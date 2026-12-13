@@ -313,7 +313,7 @@ function discussion(data, preview) {
 (async()=>{
   try {
     const data=await api('item'); const item=data.item;
-    document.getElementById('title').textContent=item.name;document.title=item.name+' · Synchronous';
+    document.getElementById('title').textContent=item.name;document.title=item.name+' · Briq';
     if(item.type==='Calendar'){showSharedCalendar(item.calendar);return;}
     if (item.type==='Form') {
       styleFormHeading(document.getElementById('title'),item.brand);

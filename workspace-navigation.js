@@ -80,7 +80,7 @@ const workspaceNavigation = (() => {
     history[push?'pushState':'replaceState']({...history.state,[key]:entry},'',url);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
-    document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Synchronous';
+    document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
   }
 
   function changed() {
