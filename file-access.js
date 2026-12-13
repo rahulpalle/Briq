@@ -21,38 +21,72 @@ function renderSharedLibrary(target){
   const status=element('p','','home-empty');
   status.setAttribute('role','status');
   const list=element('div','','shared-library-list');
-  const more=button('Show more',()=>load());
-  const copyGuest=button('Copy guest ID',async()=>{
-    try{await navigator.clipboard.writeText(copyGuest.dataset.user);status.hidden=false;status.textContent='Guest ID copied.';}
-    catch{status.hidden=false;status.textContent=copyGuest.dataset.user;}
+  const toolbar=element('div','','library-toolbar file-library-toolbar');
+  toolbar.setAttribute('role','group');
+  toolbar.setAttribute('aria-label','Shared file controls');
+  const search=element('input');
+  search.type='search';
+  search.placeholder='Search shared files';
+  search.setAttribute('aria-label',search.placeholder);
+  let items=[], role='', descending=false, layout=libraryView(), loading=false, guestId='';
+  const filter=toolbarChoiceMenu('Filter shared files','filter',['All roles','Editor','Viewer'],i=>{
+    role=['','editor','viewer'][i];draw();
   });
-  copyGuest.hidden=true;
-  more.hidden=true;
-  section.append(status,list,more,copyGuest);
-  target.append(section);
-  let after='';
+  filter[0].classList.add('toolbar-group-start');
+  const sort=toolbarChoiceMenu('Sort shared files','sort',['Name A–Z','Name Z–A'],i=>{
+    descending=Boolean(i);draw();
+  });
+  const layouts=['list','grid'].map(kind=>ribbonTool(kind==='list'?'List view':'Grid view',kind==='list'?'libraryList':'libraryGrid',()=>{
+    layout=kind;
+    workspaceStorage.setItem('synchronous.libraryView.Shared',kind);
+    draw();
+  }));
+  const [options,menu]=toolbarMore('More shared file actions',[['Refresh shared files',load]]);
+  const copyGuest=button('Copy guest ID',async()=>{
+    menu.hidePopover();
+    try{await navigator.clipboard.writeText(guestId);status.textContent='Guest ID copied.';}
+    catch{status.textContent=guestId;}
+    status.hidden=false;
+  });
+  copyGuest.hidden=true;menu.append(copyGuest);
+  toolbar.append(toolbarSearch(search),...filter,...sort,...layouts,options,menu);
+  section.append(status,list);
+  target.append(toolbar,section);
+  placePageSearch(toolbar);
+  search.oninput=draw;
+  function draw(){
+    const query=search.value.trim().toLowerCase();
+    const matches=items.filter(item=>(!role || item.role===role) && item.name.toLowerCase().includes(query))
+      .sort((a,b)=>libraryCollator.compare(a.name,b.name)*(descending?-1:1));
+    list.classList.toggle('shared-library-grid',layout==='grid');
+    layouts.forEach((control,i)=>control.setAttribute('aria-pressed',String(layout===(i?'grid':'list'))));
+    list.replaceChildren(...matches.map(item=>{
+      const row=button('',()=>showFileAccess(null,item.id,true),'home-item');
+      row.append(workspaceAppIcon(types[item.type]?.[0] || 'doc'),element('span',item.name,'home-item-title'),
+        element('span',item.role[0].toUpperCase()+item.role.slice(1)));
+      return row;
+    }));
+    status.textContent=loading?'Loading shared files…':matches.length?'':items.length?'No matching shared files.':'No shared files yet.';
+    status.hidden=!status.textContent;
+  }
   async function load(){
-    more.disabled=true;
-    status.textContent='Loading shared files…';
+    if(loading)return;
+    loading=true;draw();
     try{
       const account=await fileIdentity(null);
       copyGuest.hidden=!account.guest;
-      copyGuest.dataset.user=account.user;
-      const {items,next}=await fileAccountRequest(null,'file-list',{after});
-      if(!section.isConnected)return;
-      for(const item of items){
-        const name=element('span',item.name,'home-item-title');
-        const role=element('span',item.role[0].toUpperCase()+item.role.slice(1));
-        const row=button('',()=>showFileAccess(null,item.id,true),'home-item');
-        row.append(outlineIcon(types[item.type]?.[0] || 'doc'),name,role);
-        list.append(row);
-      }
-      status.textContent=list.childElementCount?'':'No shared files yet.';
-      status.hidden=!status.textContent;
-      after=next;
-      more.hidden=!after;
+      guestId=account.user;
+      let after='';
+      const loaded=[];
+      do{
+        const page=await fileAccountRequest(null,'file-list',{after});
+        if(!section.isConnected)return;
+        loaded.push(...page.items);
+        after=page.next;
+      }while(after);
+      items=loaded;loading=false;draw();
     }catch(error){status.hidden=false;status.textContent=error.message;}
-    finally{more.disabled=false;}
+    finally{loading=false;}
   }
   void load();
 }

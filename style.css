@@ -1378,3 +1378,13 @@ body.assistant-open{--sidebar-expanded:clamp(var(--sidebar-rail),calc(65vw - 310
 .assistant-add-menu .home-app-icon,.scout-file-picker-row .plugin-icon,.assistant-context-tab .plugin-icon{width:16px;height:16px;flex:none}
 .scout-file-picker-row .plugin-icon img,.assistant-context-tab .plugin-icon img{width:100%;height:100%;object-fit:contain}
 .scout-file-picker-row:has(>.outline-icon)>.outline-icon{color:#b29bf1}
+
+.shared-library-list.shared-library-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:8px}
+.shared-library-grid .home-item{border:1px solid var(--line);border-radius:8px;grid-template-columns:minmax(0,1fr);gap:4px;text-align:start}
+.shared-library-grid .home-item-title{white-space:normal;overflow-wrap:anywhere}
+@container workspace-page (max-width:250px){
+  .activity-page-panel:has(.shared-library-list){padding:6px}
+  .shared-library-list:not(.shared-library-grid) .home-item{grid-template-columns:16px minmax(0,1fr);gap:3px;padding:5px 0}
+  .shared-library-list:not(.shared-library-grid) .home-item>span:last-child{grid-column:2}
+  .shared-library-list .home-item-title{white-space:normal;overflow-wrap:anywhere}
+}
