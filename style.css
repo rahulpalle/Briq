@@ -506,6 +506,7 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-file-picker-row :is(.home-app-icon,.outline-icon){width:16px;height:16px;flex:none}
 .scout-popup .scout-file-picker-row span{color:inherit;min-width:0}
 .scout-project-divider{margin:5px 7px;border:0;border-top:1px solid #39393d}
+.scout-menu-heading{margin:0;padding:5px 10px;color:var(--muted);font-size:12px;font-weight:400;line-height:1.4}
 .assistant-add-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:transparent;font-size:12px;overflow-wrap:anywhere}
 .assistant-add-menu button:is(:hover,:focus-visible,[aria-pressed=true]){background:#29292c}
 .assistant-add-menu button[aria-pressed=true]::after{content:'';flex:none;width:5px;height:9px;margin-inline-start:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
