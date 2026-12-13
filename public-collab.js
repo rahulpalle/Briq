@@ -79,7 +79,7 @@ function renderPublicMessages(host,openLogin=false){
     more.panel.append(menu('New group',()=>compose('group')),menu('Local drafts and imports',localDrafts),menu('Export conversations',()=>chartExportCsv('Messages',[['Conversation','Members','Latest message'],...rooms.map(r=>[r.name,r.members.join(', '),r.last])])),menu('Sign out @'+user,async()=>{try{await request('logout',{},{});drafts.clear();rooms=[];showLogin();}catch(e){errorText(e);}}));
     toolbar.replaceChildren(toolbarSearch(search),pageCreate('New message','message',()=>compose('direct')),ribbonTool('New group','people',()=>compose('group')),contacts.trigger,contacts.panel,
       ...toolbarChoiceMenu('Filter messages','filter',['All conversations','Direct messages','Groups'],i=>{filter=i;inbox();}),
-      ...toolbarChoiceMenu('Sort messages','sort',['Newest first','Oldest first','Name A–Z'],i=>{sort=i;inbox();}),more.trigger,more.panel);
+      ...toolbarChoiceMenu('Sort messages','sort',['Newest first','Oldest first','Name A–Z'],i=>{sort=i;inbox();}),...recordViewButtons('Messages',panel),more.trigger,more.panel);
     placePageSearch(toolbar);
     inbox();
   }

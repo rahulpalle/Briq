@@ -173,6 +173,7 @@ function renderMailbox(key,host) {
     toolbar.append(search,pageCreate('New email','mail',()=>composeCloudMail(key,{},load)),emailImportButton(mail=>composeCloudMail(key,mail,load),true),ribbonTool('Refresh mailbox','recent',()=>load()),disconnectAccount(key,root,render),folders,
       ...toolbarChoiceMenu('Filter email','filter',['All loaded messages','Unread','Read'],index=>{readFilter=index;drawMail();}),
       ...toolbarChoiceMenu('Sort email','sort',['Mailbox order','Subject A–Z','Subject Z–A'],index=>{subjectOrder=index;drawMail();}),
+      ...recordViewButtons('Email',list),
       ...toolbarMore('More email actions', [['Export loaded list',()=>chartExportCsv(cloudApps[key]+' '+folder,[['Subject','From','To','Date'],...visibleMail().map(m=>[m.subject,m.from,m.to,m.date])])],['Manage accounts',()=>openWorkspaceSettings('connections')]]));
     root.append(toolbar,list);
     placePageSearch(toolbar);

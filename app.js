@@ -1177,6 +1177,23 @@ function libraryPopup(label, glyph) {
   return {trigger, panel};
 }
 
+function recordViewButtons(page, container) {
+  const key = 'synchronous.libraryView.' + page;
+  const controls = ['list', 'grid'].map(layout => {
+    const grid = layout === 'grid';
+    return ribbonTool(grid ? 'Grid view' : 'List view', grid ? 'libraryGrid' : 'libraryList', () => {
+      select(layout);
+      workspaceStorage.setItem(key, layout);
+    });
+  });
+  function select(layout) {
+    container.classList.toggle('record-grid', layout === 'grid');
+    controls.forEach((control, index) => control.setAttribute('aria-pressed', String(index === Number(layout === 'grid'))));
+  }
+  select(workspaceStorage.getItem(key) || 'list');
+  return controls;
+}
+
 function toolbarMore(label, actions) {
   const {trigger, panel} = libraryPopup(label, 'more');
   for (const [title, run] of actions) {

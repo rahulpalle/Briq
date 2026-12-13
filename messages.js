@@ -136,7 +136,7 @@ function renderMessages(host,localOnly=false){
   more.panel.addEventListener('beforetoggle',()=>{more.panel.lastElementChild.disabled=thread.hidden || !recipient.value.trim();});
   toolbar.append(contacts.trigger,contacts.panel,...toolbarChoiceMenu('Filter messages','filter',['All dates','Last 7 days','Last 30 days'],index=>{days=[0,7,30][index];showInbox();}),
     ...toolbarChoiceMenu('Sort messages','sort',['Newest first','Oldest first','Recipient A–Z'],index=>{sort=index;showInbox();}),
-    more.trigger,more.panel);
+    ...recordViewButtons('Messages',results),more.trigger,more.panel);
   layout.append(sidebar,thread);host.append(toolbar,layout);
   placePageSearch(toolbar);
   search.oninput=()=>showInbox();

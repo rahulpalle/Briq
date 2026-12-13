@@ -741,6 +741,7 @@ function renderLocalWorkspace(page, host) {
     importEmail.addEventListener('click', () => menu.hidePopover());
     menu.prepend(importEmail);
   }
+  if (email) toolbar.append(...recordViewButtons(page,list));
   toolbar.append(more,menu);
   host.append(toolbar,list);
   placePageSearch(toolbar);

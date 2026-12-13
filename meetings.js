@@ -367,15 +367,17 @@ function renderMeetings(host) {
   bar.append(toolbarSearch(search));
   host.append(bar);
   placePageSearch(bar);
+  const list = element('div','','meeting-list');
   const providers=renderMeetingLobby(host,bar,draw);
   bar.append(schedule,ribbonTool('Refresh meetings','refresh',refresh),periods.trigger,periods.panel,
     ...toolbarChoiceMenu('Sort meetings','sort',['By period','Earliest first','Latest first','Title A–Z'],index=>{sort=index;draw();}),
+    ...recordViewButtons('Meetings',list),
     ...toolbarMore('More meeting actions', [
       ['Export agenda',()=>chartExportCsv('Meeting agenda',[
         ['Meeting','Start','End','Location'],...visibleMeetings().map(r=>[r.title,r.when,r.end,r.location])])],
       ['Open calendar',()=>navigate('Calendar')]
     ]));
-  const list = element('div','','meeting-list');host.append(status,list);
+  host.append(status,list);
   async function refresh() {
     const generation = ++requestNumber;
     sources.clear();status.replaceChildren();draw();
