@@ -32,7 +32,6 @@ function renderSharedLibrary(target){
   const filter=toolbarChoiceMenu('Filter shared files','filter',['All roles','Editor','Viewer'],i=>{
     role=['','editor','viewer'][i];draw();
   });
-  filter[0].classList.add('toolbar-group-start');
   const sort=toolbarChoiceMenu('Sort shared files','sort',['Name A–Z','Name Z–A'],i=>{
     descending=Boolean(i);draw();
   });

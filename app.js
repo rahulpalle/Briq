@@ -149,6 +149,7 @@ function ribbonTool(label, glyph, action, showLabel = false) {
   const control = button('', action, 'ribbon-tool');
   control.title = label;
   control.setAttribute('aria-label', label);
+  if (glyph === 'libraryList') control.classList.add('toolbar-group-start');
   control.append(typeof glyph === 'string' ? outlineIcon(glyph) : glyph);
   if (showLabel) control.append(element('span', label));
   return control;
@@ -1152,7 +1153,7 @@ function libraryFileEntry(file, useGrid, customPreview) {
 function libraryPopup(label, glyph) {
   const trigger = element('button', '', 'library-button');
   trigger.type = 'button';
-  if (glyph === 'filter') trigger.classList.add('toolbar-group-start');
+  if (glyph === 'more') trigger.classList.add('toolbar-more');
   trigger.title = label;
   trigger.setAttribute('aria-label', label);
   trigger.append(typeof glyph === 'string' ? outlineIcon(glyph) : glyph);
