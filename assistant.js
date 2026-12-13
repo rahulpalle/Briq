@@ -34,7 +34,7 @@ function assistantFileText(file) {
 
 function assistantReadingMode() {
   const value = workspacePreference('assistantContext');
-  return value==='false' || value==='off' ? 'off' : ['selection','folder','workspace'].includes(value) ? value : 'page';
+  return value==='true' ? 'page' : ['page','folder','project','workspace'].includes(value) ? value : 'off';
 }
 
 const isScoutWorkspace=file=>!file.trash && ['Project','Folder'].includes(file.type);
@@ -43,9 +43,15 @@ function assistantProject(selection) {
   return files.find(file=>file.id===selection && isScoutWorkspace(file));
 }
 
-function assistantReadingFolder(project, item) {
-  const id = item ? item.parent : folder;
-  return project || files.find(file=>file.id===id && isContainer(file) && !file.trash);
+function assistantReadingContainer(mode, selected, item) {
+  const byId=new Map(files.filter(file=>!file.trash).map(file=>[file.id,file]));
+  const seen=new Set();
+  let current=selected || byId.get(item ? item.parent : folder);
+  while(current && !seen.has(current.id)){
+    if(current.type===(mode==='folder'?'Folder':'Project'))return current;
+    seen.add(current.id);
+    current=byId.get(current.parent);
+  }
 }
 
 function assistantScope(selection = assistantProjects.get(assistantThreadId), mode = assistantReadingMode(), includeText=true) {
@@ -53,8 +59,10 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
   const project = assistantProject(selection);
   const item = activeEditor?.readFile();
   if(mode==='selection')return {mode,item,label:item?.name || 'Office selection',text:''};
-  const container = mode==='folder' ? assistantReadingFolder(project,item) : null;
-  if (mode==='page' || (mode==='folder' && !container)) {
+  const scopedContainer = mode==='folder' || mode==='project';
+  const container = scopedContainer ? assistantReadingContainer(mode,project,item) : null;
+  if(scopedContainer && !container)return null;
+  if (mode==='page') {
     const page = item && !includeText ? {label:item.name || 'Untitled file',item} : currentAssistantPage(item);
     return {...page,mode:'page',parent:project?.id || page.parent};
   }
@@ -119,10 +127,12 @@ function refreshAssistantContext() {
   $('assistant-projects').title = project?.name || 'No workspace selected';
   const mode = scope?.mode || 'off';
   const contextMenu = $('assistant-context-menu');
-  const container = assistantReadingFolder(project,item || activeEditor?.readFile());
-  const folderOption = contextMenu.querySelector('[value=folder]');
-  folderOption.disabled = !container;
-  folderOption.parentElement.title = container?.name || 'Open a folder or select a project to use this scope';
+  for(const kind of ['folder','project']){
+    const container=assistantReadingContainer(kind,project,item || activeEditor?.readFile());
+    const option=contextMenu.querySelector('[value='+kind+']');
+    option.disabled=!container;
+    option.parentElement.title=container?.name || 'Open or select a '+kind+' to use this scope';
+  }
   contextMenu.querySelector('[value='+mode+']').checked = true;
   const detail = mode==='selection' ? 'Selection only · Highlight text, select cells, or select a slide text box' :
     mode==='off' ? 'Workspace context is off' : (mode==='folder'?'Folder: ':mode==='page'?'Page: ':'')+scope.label;
@@ -1389,7 +1399,7 @@ function renderAssistantContextTabs(project,mode,detail) {
     key,name,icon:types[file?.type || fileType]?.[0] || (plugin?'plug':image?'picture':matrix?'sheet':'doc')
   }));
   if(mode!=='off'){
-    const name={selection:'Office selection',page:'This page only',folder:'Entire folder',workspace:'Entire workspace'}[mode];
+    const name={selection:'Office selection',page:'This page',folder:'This folder',project:'This project',workspace:'Entire workspace'}[mode];
     tabs.unshift({key:mode,name,icon:'documentSearch',detail,kind:'scope'});
   }
   if(project)tabs.unshift({key:project.id,name:project.name,icon:project.type==='Folder'?'folder':'project',kind:'project'});
