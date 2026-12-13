@@ -1794,7 +1794,7 @@ function initializeAssistantAttachments() {
     }]
   ];
   for (const [id,icon,handler] of commands) {
-    $(id).prepend(workspaceAppIcon(icon));
+    $(id).prepend(outlineIcon(icon));
     $(id).onclick = handler;
   }
   for(const input of [$('assistant-file'),$('assistant-media')]){
