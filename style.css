@@ -799,6 +799,11 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
   .topbar,.topbar:has(> .editor-file-actions){grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:2px;padding:6px}
   .topbar :is(.breadcrumb,#file-path,.top-actions,.editor-file-actions){grid-area:auto / 1}
   .topbar .top-actions{justify-content:flex-start;flex-wrap:wrap}
+  .topbar:has(> #workspace-path:not([hidden])){display:grid;grid-template-columns:max-content minmax(0,1fr);grid-template-rows:auto;padding-inline:clamp(1px,2cqi,5px);column-gap:2px}
+  .topbar:has(> #workspace-path:not([hidden])) > .breadcrumb{grid-area:1 / 1;max-width:8ch;font-size:clamp(10px,7cqi,13px)}
+  .topbar:has(> #workspace-path:not([hidden])) > .top-actions{grid-area:1 / 2;flex-wrap:nowrap;justify-content:flex-end;gap:0}
+  .topbar:has(> #workspace-path:not([hidden])) .top-actions .icon-button{width:25%;max-width:34px;min-width:0;padding-inline:0;flex-shrink:1}
+  .topbar:has(> #workspace-path:not([hidden])) .top-actions svg{width:min(100%,17px);height:auto;aspect-ratio:1}
   .catalog-toolbar{flex-wrap:wrap;gap:4px}
   .catalog-search{flex-basis:100%}
   .plugin-category-link{max-width:100%;text-align:start;overflow-wrap:anywhere}
