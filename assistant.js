@@ -37,8 +37,10 @@ function assistantReadingMode() {
   return value==='false' || value==='off' ? 'off' : ['selection','folder','workspace'].includes(value) ? value : 'page';
 }
 
+const isScoutWorkspace=file=>!file.trash && ['Project','Folder'].includes(file.type);
+
 function assistantProject(selection) {
-  return files.find(file=>file.id===selection && file.type==='Project' && !file.trash);
+  return files.find(file=>file.id===selection && isScoutWorkspace(file));
 }
 
 function assistantReadingFolder(project, item) {
@@ -92,15 +94,16 @@ function currentAssistantPage(item) {
 function refreshAssistantContext() {
   if ($('assistant-panel').inert) return;
   const list = $('assistant-workspace');
-  const projects = files.filter(file => !file.trash && file.type === 'Project')
+  const projects = files.filter(isScoutWorkspace)
     .sort((a,b)=>a.name.localeCompare(b.name));
-  const choices = [...projects.map(file=>[file.id,file.name]),[':new','New project…'],['current','Don’t work in a project']];
+  const choices = [...projects.map(file=>[file.id,file.name,file.type]),[':new','New project'],[':folder','New folder'],['current','No workspace selected']];
   const optionsKey = JSON.stringify(choices);
   if (list.dataset.choices !== optionsKey) {
-    list.replaceChildren(...choices.flatMap(([id,name]) => {
+    list.replaceChildren(...choices.flatMap(([id,name,type]) => {
       const option = button(name, () => chooseScoutProject(id));
+      if(type)option.prepend(outlineIcon(type==='Project'?'project':'folder'));
       option.value = id;
-      return id===':new' ? [element('hr','','scout-project-divider'),option] : [option];
+      return id===':new' && projects.length ? [element('hr','','scout-project-divider'),option] : [option];
     }));
     list.dataset.choices = optionsKey;
   }
@@ -108,12 +111,12 @@ function refreshAssistantContext() {
   const selected = project?.id || 'current';
   assistantProjects.set(assistantThreadId,selected);
   for (const option of list.querySelectorAll('button')) {
-    if (option.value !== ':new') option.setAttribute('aria-pressed',String(option.value===selected));
+    if (!option.value.startsWith(':')) option.setAttribute('aria-pressed',String(option.value===selected));
   }
   const scope = assistantScope(undefined,undefined,false);
   const item = scope?.item;
   $('assistant-projects').dataset.scoped = String(Boolean(project));
-  $('assistant-projects').title = project?.name || 'Don’t work in a project';
+  $('assistant-projects').title = project?.name || 'No workspace selected';
   const mode = scope?.mode || 'off';
   const contextMenu = $('assistant-context-menu');
   const container = assistantReadingFolder(project,item || activeEditor?.readFile());
@@ -444,7 +447,7 @@ function openAssistantThread(id, focusTab = false, container = null) {
     assistantNewTabs.add(id);
     if (container) {
       assistantDraftParents.set(id,container.id);
-      if (container.type==='Project') assistantProjects.set(id,container.id);
+      if (isScoutWorkspace(container)) assistantProjects.set(id,container.id);
     }
   }
   assistantOpenTabs.add(id);
@@ -1389,7 +1392,7 @@ function renderAssistantContextTabs(project,mode,detail) {
     const name={selection:'Office selection',page:'This page only',folder:'Entire folder',workspace:'Entire workspace'}[mode];
     tabs.unshift({key:mode,name,icon:'documentSearch',detail,kind:'scope'});
   }
-  if(project)tabs.unshift({key:project.id,name:project.name,icon:'project',kind:'project'});
+  if(project)tabs.unshift({key:project.id,name:project.name,icon:project.type==='Folder'?'folder':'project',kind:'project'});
   const signature=JSON.stringify(tabs);
   if(strip.dataset.signature===signature)return;
   strip.dataset.signature=signature;
@@ -1591,7 +1594,7 @@ function closeScoutPicker() {
 }
 function chooseScoutProject(choice) {
   const tab=assistantThreadId;
-  if(choice!==':new'){
+  if(choice!==':new' && choice!==':folder'){
     assistantProjects.set(tab,choice);
     refreshAssistantContext();
     $('assistant-project-menu').open=false;
@@ -1599,20 +1602,21 @@ function chooseScoutProject(choice) {
     return;
   }
   const form=element('form');
-  const name=field('Project name','input','',form);
+  const type=choice===':folder'?'Folder':'Project';
+  const name=field(type+' name','input','',form);
   name.required=true;
-  form.append(element('button','Create project'));
+  form.append(element('button','Create '+type.toLowerCase()));
   form.onsubmit=event=>{
     event.preventDefault();
     const title=name.value.trim();
     if(!title)return name.focus();
-    const project={...create('Project',title),parent:null};
+    const project={...create(type,title),parent:null};
     if(!save([...files,project]))return;
     assistantProjects.set(tab,project.id);
     refreshAssistantContext();
     closeScoutPicker();
   };
-  openScoutPicker('New project',[form],'assistant-projects');
+  openScoutPicker('New '+type.toLowerCase(),[form],'assistant-projects');
 }
 
 async function assistantMediaPreview(file) {
