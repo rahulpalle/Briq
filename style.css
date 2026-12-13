@@ -516,7 +516,6 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-choice-menu label:has(:disabled){color:var(--muted);cursor:default}
 .scout-choice-menu label:has(:checked)::after{content:'';flex:none;width:5px;height:9px;margin-inline-start:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .scout-choice-menu input[type=radio]{position:absolute;width:1px;height:1px;margin:0;opacity:0}
-#assistant-context-detail{padding:5px 8px 2px;margin:0;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
 #assistant-mic[aria-pressed=true]{background:#383838}
 @media(max-width:840px){
   body.workspace-shell{--assistant-width:clamp(152px,42vw,280px);height:100dvh;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)}

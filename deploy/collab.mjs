@@ -312,7 +312,8 @@ const scoutRoutes=new Map([
 const scout=createScoutHandler({
   apiKey:process.env.OPENAI_API_KEY,
   anthropicKey:process.env.ANTHROPIC_API_KEY || process.env.Claudekey,
-  models:(process.env.SYNCHRONOUS_MODELS || 'gpt-6.2-sol,claude-opus-5-5').split(',').map(value=>value.trim()).filter(Boolean),
+  geminiKey:process.env.GEMINI_API_KEY,
+  models:(process.env.SYNCHRONOUS_MODELS || 'gpt-6.2-sol,claude-opus-5-5,claude-sonnet-5-5,gemini-3.8-flash,gpt-6-luna').split(',').map(value=>value.trim()).filter(Boolean),
   secure:true
 });
 export default async function handler(req,res){

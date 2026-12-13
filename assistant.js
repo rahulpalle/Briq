@@ -124,7 +124,6 @@ function refreshAssistantContext() {
   const detail = mode==='selection' ? 'Selection only · Highlight text, select cells, or select a slide text box' :
     mode==='off' ? 'Workspace context is off' : (mode==='folder'?'Folder: ':mode==='page'?'Page: ':'')+scope.label;
   $('assistant-context').textContent = detail;
-  $('assistant-context-detail').textContent = detail;
   $('assistant-document-context').title = 'Reading scope · '+detail;
   renderAssistantContextTabs(project,mode,detail);
 }
@@ -1741,43 +1740,32 @@ function initializeAssistantAttachments() {
     if(dialog.open && event.relatedTarget && !dialog.contains(event.relatedTarget))dialog.close();
   });
   const finish = () => { dialog.close(); $('assistant-prompt').focus(); };
-  const commands = [
-    ['assistant-attach','folder',()=>{
-      const upload = button('Upload from device…',()=>{
-        dialog.close();
-        $('assistant-file').click();
-      },'record-row');
-      const entries = files.filter(file=>!file.trash && !file.assistantChat).map(file=>{
-        const row=button('',()=>{
-          addAssistantAttachment(file.name,assistantFileText(file),{file});
-          finish();
-        },'record-row scout-file-picker-row');
-        row.append(workspaceAppIcon(types[file.type]?.[0] || 'doc'),element('span',file.name+' · '+file.type));
-        return row;
-      });
-      openScoutPicker('Files and folders',[upload,...entries]);
-    }],
-    ['assistant-add-media','picture',()=>{
-      $('assistant-add').open = false;
-      $('assistant-media').click();
-    }],
-    ['assistant-add-reference','link',()=>{
-      const form = element('form');
-      const reference = field('Link or reference text','textarea','',form);
-      reference.maxLength = 12000;
-      reference.required = true;
-      const add = element('button','Add reference','primary');
-      add.type = 'submit';
-      form.append(add);
-      form.onsubmit = event=>{
-        event.preventDefault();
-        const text = reference.value.trim();
-        if(!text)return;
-        addAssistantAttachment(text.split('\n')[0].slice(0,80),text);
+  function pickWorkspaceItem(type){
+    const entries=files.filter(file=>!file.trash && !file.assistantChat &&
+      (type==='File' ? !isContainer(file) : file.type===type)).map(file=>{
+      const row=button('',()=>{
+        addAssistantAttachment(file.name,assistantFileText(file),{file});
         finish();
-      };
-      openScoutPicker('References',[form]);
-    }],
+      },'record-row scout-file-picker-row');
+      row.append(workspaceAppIcon(types[file.type]?.[0] || 'doc'),element('span',file.name));
+      return row;
+    });
+    if(type==='File')entries.unshift(button('Upload from device…',()=>{
+      dialog.close();$('assistant-file').click();
+    },'record-row'));
+    openScoutPicker(type,entries.length ? entries : [element('p','No '+type.toLowerCase()+'s yet.')]);
+  }
+  function pickMedia(accept){
+    $('assistant-add').open=false;
+    $('assistant-media').accept=accept;
+    $('assistant-media').click();
+  }
+  const commands = [
+    ['assistant-add-media','picture',()=>pickMedia('image/png,image/jpeg,image/webp,image/gif')],
+    ['assistant-add-video','video',()=>pickMedia('video/*')],
+    ['assistant-attach','doc',()=>pickWorkspaceItem('File')],
+    ['assistant-add-folder','folder',()=>pickWorkspaceItem('Folder')],
+    ['assistant-add-project','project',()=>pickWorkspaceItem('Project')],
     ['assistant-add-plugin','plug',()=>{
       const installed = pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>
         button(app.name,()=>{

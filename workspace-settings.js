@@ -1,7 +1,14 @@
+const scoutModelNames=new Map([
+  ['gpt-6.2-sol','GPT-6.2 Sol'],
+  ['claude-sonnet-5-5','Claude Sonnet 5.5'],
+  ['gemini-3.8-flash','Gemini 3.8 Flash'],
+  ['gpt-6-luna','GPT-6 Luna'],
+  ['claude-opus-5-5','Claude Opus 5.5']
+]);
 const workspacePreferences={
   compact:['compact','false'], sidebarCollapsed:['settings-sidebar','false'], sidebarMotion:['settings-motion','system'],
   defaultFileView:['settings-view','auto'], assistantModel:['settings-model',':auto'],
-  assistantContext:['settings-context','true'], assistantActions:['settings-actions','true'],
+  assistantContext:['settings-context','off'], assistantActions:['settings-actions','true'],
   assistantMemory:['settings-memory-enabled','false'], assistantEffort:[null,'1'],
   assistantEffortAuto:[null,'true']
 };
@@ -37,8 +44,8 @@ function renderAssistantModelControls() {
 function resolvedAssistantModel() {
   const preferred=$('settings-model').value;
   if (preferred && preferred!==':auto') return preferred;
-  const connected=[...$('settings-model').options].filter(option=>![':auto','local'].includes(option.value));
-  const preferredGuest=assistantGuestMode && connected.find(option=>option.value.startsWith('claude-'));
+  const connected=[...$('settings-model').options].filter(option=>!option.disabled && ![':auto','local'].includes(option.value));
+  const preferredGuest=assistantGuestMode && (connected.find(option=>option.value==='claude-opus-5-5') || connected.find(option=>option.value.startsWith('claude-')));
   return (connected.find(option=>option.value.startsWith('personal:')) || preferredGuest || connected[0])?.value || 'local';
 }
 
@@ -47,13 +54,15 @@ function applyWorkspacePreference(name) {
   const control=$(workspacePreferences[name][0]);
   if(control?.type==='checkbox')control.checked=value==='true';
   else if(name==='assistantModel'){
-    control.value=[...control.options].some(option=>option.value===value)?value:':auto';
+    control.value=[...control.options].some(option=>!option.disabled && option.value===value)?value:':auto';
     $('assistant-model-options').replaceChildren(...[...control.options].filter(option=>option.value!=='local').map(option=>{
       const row=button(option.text,()=>{
         setWorkspacePreference('assistantModel',option.value);
         $('assistant-model-menu').open=false;
         $('assistant-model-trigger').focus();
       });
+      row.disabled=option.disabled;
+      if(option.disabled)row.title='Provider not connected for this model';
       row.setAttribute('aria-pressed',String(option.value===control.value));
       return row;
     }));
@@ -100,7 +109,11 @@ async function refreshAssistantModels() {
     reasoningLevelsByModel=reasoningLevels || {};
     const select=$('settings-model');
     select.replaceChildren(new Option('Auto',':auto'),new Option('Built-in','local'));
-    for(const name of models || [])select.add(new Option(name==='claude-opus-5-5'?'Claude Opus 5.5':name,name));
+    for(const id of new Set([...scoutModelNames.keys(),...(models || [])])){
+      const option=new Option(scoutModelNames.get(id) || id,id);
+      option.disabled=!models?.includes(id);
+      select.add(option);
+    }
     setPersonalModelOption(personalModel);
     applyWorkspacePreference('assistantModel');
     $('settings-key-storage').textContent=personalStorage==='account'?'Your API key is encrypted in your account.':'The server keeps this connection in memory for up to 12 hours.';
@@ -206,7 +219,7 @@ async function loadSettingsUsage() {
     const breakdownFields=['requests','input','output'];
     for(const row of rows){
       for(const field of fields)totals[field]+=row[field];
-      for(const [group,key] of [[models,row.model],[dates,row.day]]){
+      for(const [group,key] of [[models,scoutModelNames.get(row.model) || row.model],[dates,row.day]]){
         const entry=group.get(key) || {requests:0,input:0,output:0};
         for(const field of breakdownFields)entry[field]+=row[field];
         group.set(key,entry);

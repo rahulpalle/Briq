@@ -27,6 +27,7 @@ export function createWorkspaceHandler({
   meetingProxySecret=process.env.SYNCHRONOUS_MEETING_PROXY_SECRET,
   apiKey = process.env.OPENAI_API_KEY,
   anthropicKey = process.env.ANTHROPIC_API_KEY,
+  geminiKey = process.env.GEMINI_API_KEY,
   models = (process.env.SYNCHRONOUS_MODELS ?? '').split(',').map(value => value.trim()).filter(Boolean),
   calendarOptions, assistantGrants,
   shareService = createShareService(),
@@ -35,7 +36,7 @@ export function createWorkspaceHandler({
   meetingNetworkConfig=meetingNetwork(),
   meetingArchiveDirectory=process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives'
 } = {}) {
-  const assistant=createScoutHandler({apiKey,anthropicKey,models,assistantGrants,queryModel,assistantUsage,
+  const assistant=createScoutHandler({apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
     secure:workspaceOrigin?.startsWith('https:')});
   const calendars = createCalendarProviders({...calendarOptions,workspaceOrigin});
   const meetings = createMeetingService({...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory});

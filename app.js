@@ -629,22 +629,18 @@ function renderActivityAnalytics(heatmap) {
   return analytics;
 }
 
-const activityModelLabels=new Map([
-  ['gpt6luna','GPT-6 Luna'],['opus55','Opus 5.5'],
-  ['gpt56sol','GPT-5.6 Sol'],['fable52','Fable 5.2']
-]);
+const activityModelLabels=new Map([...scoutModelNames].map(([id,label])=>[id.replace(/[^a-z0-9]/g,''),label]));
 
 function drawActivityModels(target,rows) {
   const counts=new Map([...activityModelLabels.values()].map(name=>[name,0]));
   for(const {model,requests} of rows || []){
     if(!Number.isFinite(requests) || requests<=0) continue;
     const id=String(model).toLowerCase().replace(/^.*[/:]/,'').replace(/-\d{4}-?\d{2}-?\d{2}$/,'').replace(/[^a-z0-9]/g,'');
-    const name=activityModelLabels.get(id.replace(/^claude/,'')) ||
-      (id==='gptsol56' ? 'GPT-5.6 Sol' : 'Other models');
+    const name=activityModelLabels.get(id) || activityModelLabels.get('claude'+id) || 'Other models';
     counts.set(name,(counts.get(name)||0)+requests);
   }
   const total=[...counts.values()].reduce((sum,count)=>sum+count,0);
-  const shades=['#efefef','#b6b6b6','#828282','#545454','#363636'];
+  const shades=['#efefef','#b6b6b6','#828282','#646464','#484848','#363636'];
   const percent=new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1});
   const legend=element('ul','','activity-model-legend');
   const stops=[];

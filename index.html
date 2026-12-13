@@ -298,7 +298,7 @@
   </div>
   <div class="assistant-compose-area">
   <dialog id="assistant-attach-dialog" class="scout-popup" aria-labelledby="assistant-attach-title">
-    <header class="dialog-top"><strong id="assistant-attach-title">Files and folders</strong><button type="button" class="icon-button" aria-label="Close picker">×</button></header>
+    <header class="dialog-top"><strong id="assistant-attach-title">File</strong><button type="button" class="icon-button" aria-label="Close picker">×</button></header>
     <div id="assistant-files" class="dialog-content"></div>
   </dialog>
   <div id="assistant-attachments" class="assistant-attachments" role="group" aria-label="Scout context and attachments" hidden></div>
@@ -308,9 +308,11 @@
       <details id="assistant-add" class="catalog-options" name="scout-menu">
         <summary id="assistant-add-icon" class="icon-button" aria-label="Add context" title="Add context"></summary>
         <div class="assistant-add-menu scout-popup">
-          <button id="assistant-attach" type="button">Files and folders</button>
-          <button id="assistant-add-media" type="button">Images and videos</button>
-          <button id="assistant-add-reference" type="button">References</button>
+          <button id="assistant-add-media" type="button">Image</button>
+          <button id="assistant-add-video" type="button">Video</button>
+          <button id="assistant-attach" type="button">File</button>
+          <button id="assistant-add-folder" type="button">Folder</button>
+          <button id="assistant-add-project" type="button">Project</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
         </div>
       </details>
@@ -324,11 +326,10 @@
         <summary class="icon-button" id="assistant-document-context" aria-label="Scout reading scope" aria-describedby="assistant-context"></summary>
         <div class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-label="Scout reading scope options">
           <label><input type="radio" name="assistant-reading-scope" value="selection">Use current Office selection</label>
-          <label><input type="radio" name="assistant-reading-scope" value="page" checked>Read this page only</label>
+          <label><input type="radio" name="assistant-reading-scope" value="page">Read this page only</label>
           <label><input type="radio" name="assistant-reading-scope" value="folder">Read the entire folder</label>
           <label><input type="radio" name="assistant-reading-scope" value="workspace">Read the entire workspace</label>
-          <label><input type="radio" name="assistant-reading-scope" value="off">No workspace context</label>
-          <p id="assistant-context-detail"></p>
+          <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace context</label>
         </div>
       </details>
       <span class="sr-only" id="assistant-context"></span>
