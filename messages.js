@@ -10,7 +10,6 @@ function disposeMessages(){
 
 function renderMessages(host,localOnly=false){
   if(workspaceStaticPreview && !localOnly)return renderPublicMessages(host);
-  if(workspaceStaticPreview)host.append(button('Online messages',()=>{disposeMessages();host.replaceChildren();renderMessages(host);}));
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
   let poll,refreshVersion=0,conversations=[],older=[],recent=[],cursor=null,loaded=false,sending=false;
@@ -120,6 +119,9 @@ function renderMessages(host,localOnly=false){
     }));
   });
   const more=libraryPopup('More message actions','more');
+  if(workspaceStaticPreview)more.panel.append(button('Online messages',()=>{
+    disposeMessages();host.replaceChildren();renderPublicMessages(host,true);
+  }));
   more.panel.append(button('Import history from CSV',importHistory),button('Refresh',()=>{
     more.panel.hidePopover();
     if(hosted)refresh();else {conversations=drafts();drawInbox(true);}

@@ -50,7 +50,7 @@ function collabRoomForm(host,kind,complete,cancel) {
     catch(error){status.textContent=error.message;}finally{submit.disabled=false;}
   };
 }
-function renderPublicMessages(host){
+function renderPublicMessages(host,openLogin=false){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const panel=element('section','','messages-workspace'),toolbar=element('div','','library-toolbar');
   const status=element('p','','messages-status');status.setAttribute('role','status');
@@ -192,5 +192,5 @@ function renderPublicMessages(host){
     }catch(e){if(version===generation){if(e.status===401)showLogin();else if(e.status===404 && mode==='thread'){inbox();errorText(e);}else {unchanged=Math.min(unchanged+1,4);errorText(e);}}}
     finally{if(!signal.aborted && !document.hidden && ticket===syncIndex && ['inbox','thread'].includes(mode))timer=setTimeout(sync,Math.min(mode==='thread'?20000:45000,3500*2**unchanged));}
   }
-  request('session').then(result=>{if(!signal.aborted){if(result.user)enter(result.user);else showLogin();}}).catch(errorText);
+  request('session').then(result=>{if(!signal.aborted){if(result.user)enter(result.user);else if(openLogin)showLogin();else localDrafts();}}).catch(errorText);
 }

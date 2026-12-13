@@ -1368,3 +1368,9 @@ body.assistant-open{--sidebar-expanded:clamp(var(--sidebar-rail),calc(65vw - 310
   #file-section .file-name{padding-inline:0;text-align:start}
   #file-section .file-name .library-filename{white-space:normal;overflow-wrap:anywhere}
 }
+
+@container workspace-page (min-width:281px) and (max-width:560px){
+  .records-toolbar:has(>select){flex-wrap:wrap}
+  .records-toolbar:has(>select)>.page-search-row{flex-basis:90px}
+  .records-toolbar>select{order:1;flex:1 0 100%;max-width:100%}
+}
