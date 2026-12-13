@@ -912,7 +912,8 @@ function render() {
   $('nav').replaceChildren();
   const providerLinks = providerViews.map(label => [label, connectors[label]]);
   const groups = [
-    [['Home', 'home'], ['Plugins', 'plug'], ['Recent', 'recent'], ...(workspaceStaticPreview?[['Shared','link']]:[]), ['Activity', 'chart'], ['Scheduled', 'calendar'], ['Starred', 'star'], ['Drafts', 'draft']],
+    [['Home', 'home'], ['Activity', 'chart'], ['Plugins', 'plug']],
+    [['Recent', 'recent'], ...(workspaceStaticPreview?[['Shared','link']]:[]), ['Scheduled', 'calendar'], ['Starred', 'star'], ['Drafts', 'draft']],
     [...providerLinks, ['Messages', 'message']],
     sidebarTypes.map(type => [types[type][1], types[type][0]]),
     [['Trash', 'trash']]
