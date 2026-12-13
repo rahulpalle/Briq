@@ -1374,3 +1374,9 @@ body.assistant-open{--sidebar-expanded:clamp(var(--sidebar-rail),calc(65vw - 310
   .records-toolbar:has(>select)>.page-search-row{flex-basis:90px}
   .records-toolbar>select{order:1;flex:1 0 100%;max-width:100%}
 }
+
+.assistant-add-menu .home-app-icon,.scout-file-picker-row .plugin-icon,.assistant-context-tab .plugin-icon{width:16px;height:16px;flex:none}
+.scout-file-picker-row .plugin-icon img,.assistant-context-tab .plugin-icon img{width:100%;height:100%;object-fit:contain}
+#assistant-upload .outline-icon{color:#68a9ff}
+#assistant-add-media .outline-icon{color:#66c796}
+#assistant-add-plugin .outline-icon,.scout-file-picker-row:has(>.outline-icon)>.outline-icon{color:#b29bf1}

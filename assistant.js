@@ -109,7 +109,7 @@ function refreshAssistantContext() {
   if (list.dataset.choices !== optionsKey) {
     list.replaceChildren(...choices.flatMap(([id,name,type]) => {
       const option = button(name, () => chooseScoutProject(id));
-      if(type)option.prepend(outlineIcon(type==='Project'?'project':'folder'));
+      if(type)option.prepend(workspaceAppIcon(type==='Project'?'project':'folder'));
       option.value = id;
       return id===':new' && projects.length ? [element('hr','','scout-project-divider'),option] : [option];
     }));
@@ -1422,7 +1422,8 @@ function renderAssistantContextTabs(project,mode,detail) {
     remove.setAttribute('aria-label',description);
     remove.title=description;
     remove.append(outlineIcon('close'));
-    tab.append(workspaceAppIcon(icon),label,remove);
+    const app=icon==='plug' && pluginApps.find(app=>app.name===name);
+    tab.append(app?pluginIcon(app):workspaceAppIcon(icon),label,remove);
     return tab;
   }));
 }
@@ -1764,9 +1765,6 @@ function initializeAssistantAttachments() {
       row.append(workspaceAppIcon(types[file.type]?.[0] || 'doc'),element('span',file.name));
       return row;
     });
-    if(type==='File')entries.unshift(button('Upload from device…',()=>{
-      dialog.close();$('assistant-file').click();
-    },'record-row'));
     openScoutPicker(type,entries.length ? entries : [element('p','No '+type.toLowerCase()+'s yet.')]);
   }
   function pickMedia(accept){
@@ -1775,23 +1773,28 @@ function initializeAssistantAttachments() {
     $('assistant-media').click();
   }
   const commands = [
+    ['assistant-upload','import',()=>{
+      $('assistant-add').open=false;
+      $('assistant-file').click();
+    }],
     ['assistant-add-media','picture',()=>pickMedia('image/png,image/jpeg,image/webp,image/gif')],
     ['assistant-add-video','video',()=>pickMedia('video/*')],
     ['assistant-attach','doc',()=>pickWorkspaceItem('File')],
     ['assistant-add-folder','folder',()=>pickWorkspaceItem('Folder')],
     ['assistant-add-project','project',()=>pickWorkspaceItem('Project')],
     ['assistant-add-plugin','plug',()=>{
-      const installed = pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>
-        button(app.name,()=>{
-          attachScoutPlugin(app);
-          finish();
-        },'record-row'));
-      const browse = button('Browse plugins',()=>{dialog.close();navigate('Plugins');},'record-row');
+      const installed=pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>{
+        const row=button('',()=>{attachScoutPlugin(app);finish();},'record-row scout-file-picker-row');
+        row.append(pluginIcon(app),element('span',app.name));
+        return row;
+      });
+      const browse=button('Browse plugins',()=>{dialog.close();navigate('Plugins');},'record-row scout-file-picker-row');
+      browse.prepend(workspaceAppIcon('plug'));
       openScoutPicker('Plugins',installed.length ? [...installed,browse] : [element('p','No plugins added yet.'),browse]);
     }]
   ];
   for (const [id,icon,handler] of commands) {
-    $(id).prepend(outlineIcon(icon));
+    $(id).prepend(workspaceAppIcon(icon));
     $(id).onclick = handler;
   }
   for(const input of [$('assistant-file'),$('assistant-media')]){
