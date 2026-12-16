@@ -152,7 +152,8 @@ async function verify(browser, base) {
     await entry.click();await route('plugin','Canva');await page.goBack();await visible(page.locator('#plugin-search'));
     await page.waitForFunction(y=>Math.abs(window.scrollY-y)<4,scroll);
     await page.goto(base+'#docs');await visible(button('Operating plan'));await route('view','Docs');
-    await page.goto(base+'?file=missing-navigation-fixture');await visible(page.getByText('This item is unavailable in this workspace.'));
+    await page.goto(base+'?file=missing-navigation-fixture');await visible(page.locator('main'));
+    assert.equal(await page.locator('dialog[open]').count(),0);
     assert.deepEqual(errors,[]);
   } finally {await context.close();}
 }

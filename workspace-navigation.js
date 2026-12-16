@@ -245,8 +245,7 @@ const workspaceNavigation = (() => {
       if (edit && window.betaAccount && !sameEditor && !missing) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
       scroller().scrollTo(0,state?.scroll || 0);
-      if (missing) workspaceAlert('This item is unavailable in this workspace.');
-      else if(state?.searchReturn) workspaceSearch.restore(state.searchReturn);
+      if(!missing && state?.searchReturn) workspaceSearch.restore(state.searchReturn);
     }
     if (sameEditor || closeEditor(apply,stay)) apply();
   }
