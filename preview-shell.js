@@ -1402,6 +1402,9 @@ if(window.parent===window){
         labelWorkspaceTab(tab,record.type || 'Page');
         return tab;
       }
+      if(!layout.panes && !layout.top.some(record=>record.placeholder)){
+        firstTabGroup.hidden=true;
+      }
       const top=layout.top.map(record=>restore(record,false));
       if(layout.panes){
         paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
