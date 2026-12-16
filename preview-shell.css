@@ -601,7 +601,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .global-tab-bar .space-tab-list{display:contents}
 .global-tab-bar .home-chat-controls{column-gap:3px;overflow:clip}
 .global-tab-bar .home-chat-controls :is(.assistant-tab,.closable-tab,.empty-chat-tab){
-  flex:0 1 var(--workspace-tab-width);min-width:0;overflow:clip;container-type:inline-size
+  position:relative;flex:0 1 var(--workspace-tab-width);min-width:0;overflow:clip;container-type:inline-size
 }
 .global-tab-bar .closable-tab>button:first-child{width:100%;min-width:0;overflow:hidden}
 @container (max-width:75px){
@@ -760,3 +760,7 @@ body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{widt
 :is(.preview-context,#rail-flyout) [data-nav-group="Meetings"]>button[aria-label="Upcoming"][aria-current="page"]:not(:hover):not(:focus-visible){
   background:transparent;color:var(--nav-text,#bbb)
 }
+
+.global-tab-bar :is(.assistant-tab,.closable-tab){user-select:none;touch-action:pan-y}
+.global-tab-bar .home-chat-controls :is(.closable-tab,.assistant-tab).workspace-tab-dragging{z-index:3;background:#000!important;cursor:grabbing}
+.global-tab-bar .workspace-tab-dragging button{cursor:grabbing}

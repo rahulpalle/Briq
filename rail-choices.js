@@ -14,6 +14,7 @@ function renderRailChoices(group, ui) {
       route('Meetings', 'video');
       break;
     case 'New': {
+      ui.item('Tab','globe',ui.newTab);
       const original = $('new-menu');
       const addOption = button => {
         const type = button.dataset.createType;
