@@ -1309,10 +1309,13 @@ function browseLibrary(shown,host){
   for(const [i,file] of shown.entries()){
     const day=collated?file.name.trim().charAt(0).toLocaleUpperCase():new Date(libraryFileTime(file)).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
     if(day!==last){rail.append(element('small',day));last=day}
-    const b=button('',event=>choose(i,event,true));b.title=file.name;
+    const b=button('',event=>{
+      if(file.trash || event.shiftKey || event.metaKey || event.ctrlKey)return choose(i,event,true);
+      previewSelectionByPage.set(key,file.id);
+      open(file);
+    });b.title=file.name;
     b.append(outlineIcon(file.type==='Chat'&&!file.assistantChat?'message':types[file.type]?.[0]||'doc'),element('span',file.name));
     if(file.starred)b.append(element('span','★','drive-star'));
-    b.ondblclick=e=>{if(!file.trash && !e.shiftKey&&!e.metaKey&&!e.ctrlKey)open(file)};
     b.onkeydown=e=>{
       if(e.key==='Enter'&&!marked.size && !file.trash){e.preventDefault();open(file);return}
       if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='a'){
