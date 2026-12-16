@@ -178,10 +178,13 @@ h1{font-weight:600;letter-spacing:-.055em}
 .plugin-section{margin-top:30px}
 .plugin-section h2{font-size:16px;margin:0 0 10px}
 .plugin-category-link{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:transparent;font:inherit}
-.plugin-category-link span{color:var(--muted)}
+.plugin-category-link svg{width:13px;height:13px;flex:none;color:var(--muted);transform:rotate(90deg)}
 .plugin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px}
-.plugin-row{display:flex;align-items:center;min-width:0;gap:4px;border-radius:8px}
-.plugin-row:hover{background:var(--chrome-hover)}
+.plugin-row{position:relative;isolation:isolate;display:flex;align-items:center;min-width:0;gap:4px;border-radius:8px}
+.plugin-row:is(:hover,:focus-within){background:var(--chrome-selected,#202020)}
+#plugin-results .plugin-row>button:is(:hover,:focus-visible){background:transparent}
+.plugin-entry::after{content:"";position:absolute;inset:0;border-radius:8px;cursor:pointer}
+.plugin-row-action{position:relative;z-index:1}
 .plugin-entry{display:flex;align-items:center;gap:11px;flex:1;min-width:0;text-align:left;border:0;padding:8px 4px;background:transparent}
 .plugin-row-action{flex:none;margin-inline-end:4px}
 #plugin-results{container:plugin-results / inline-size}
@@ -229,7 +232,7 @@ h1{font-weight:600;letter-spacing:-.055em}
 .plugin-detail-section{margin-top:30px}
 .plugin-detail-section h2{font-size:18px;font-weight:550;line-height:1.4;margin:0 0 16px}
 .plugin-app-count{margin-inline-start:6px;color:var(--muted);font-weight:400}
-.plugin-detail-app .plugin-launch{align-self:center;gap:5px;white-space:nowrap;font-size:13px;text-decoration:none;padding:7px 0 7px 6px}
+.plugin-detail-app .plugin-launch{align-self:center;display:inline-grid;place-items:center;width:38px;height:38px;flex:none;padding:0}
 .plugin-detail-app .plugin-launch:hover{text-decoration:underline}
 .plugin-launch .outline-icon,.plugin-info-link .outline-icon{width:15px;height:15px}
 .plugin-detail-info dl{display:grid;grid-template-columns:minmax(115px,130px) minmax(0,1fr);align-items:center;gap:8px 16px;margin:0;font-size:15px;line-height:1.5;overflow-wrap:anywhere}

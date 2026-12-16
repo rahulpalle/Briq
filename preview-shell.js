@@ -509,44 +509,42 @@ $('workspace-content').after(homeSurface);
 const homeHeading=element('h1','','scout-home-title');
 chatPanel.prepend(homeHeading);
 const homeChats=document.createElement('div');homeChats.className='home-chat-controls';
-const tabVisits = [];
-let visitIndex = -1;
-const backTab = buttonFor('Go back','previous',()=>revisitTab(-1));
-const forwardTab = buttonFor('Go forward','next',()=>revisitTab(1));
+const backTab = buttonFor('Previous tab','previous',()=>stepTab(-1));
+const forwardTab = buttonFor('Next tab','next',()=>stepTab(1));
 const tabNavigation = element('div','','home-tab-navigation');
 tabNavigation.setAttribute('role','group');
-tabNavigation.ariaLabel = 'Scout tab history';
+tabNavigation.ariaLabel = 'Tab navigation';
 tabNavigation.append(backTab,forwardTab);
 homeChats.append(tabNavigation);
 
-function updateTabHistory() {
-  // Closing a tab can also bring two visits to the same chat together.
-  for (let i = 0; i < tabVisits.length;) {
-    if (assistantOpenTabs.has(tabVisits[i]) && tabVisits[i] !== tabVisits[i-1]) {
-      i++;
-    } else {
-      tabVisits.splice(i,1);
-      if (i <= visitIndex) visitIndex--;
-    }
-  }
-  if (isFullPageScout() && assistantOpenTabs.has(assistantThreadId) && tabVisits[visitIndex] !== assistantThreadId) {
-    tabVisits.splice(visitIndex+1);
-    tabVisits.push(assistantThreadId);
-    visitIndex = tabVisits.length-1;
-  }
-  backTab.disabled = visitIndex < 1;
-  forwardTab.disabled = visitIndex < 0 || visitIndex === tabVisits.length-1;
+function orderedTabs(){
+  const tabs = [...homeChats.querySelectorAll('.assistant-tab>[role=tab],.closable-tab>button:first-child,.empty-chat-tab')];
+  return tabs.filter(tab=>tab.getClientRects().length).sort((a,b)=>
+    Number(a.parentElement.style.order)-Number(b.parentElement.style.order));
 }
-function revisitTab(step) {
-  const next = visitIndex + step;
-  const id = tabVisits[next];
-  if (!assistantOpenTabs.has(id)) return;
-  visitIndex = next;
-  openScoutHome(id);
-  const control = step < 0 ? backTab : forwardTab;
-  if (!control.disabled) control.focus({preventScroll:true});
+function selectedIndex(tabs){
+  const current = tabs.find(tab=>tab.matches('.launcher-tab[aria-current]')) ||
+    tabs.find(tab=>tab.matches('[aria-pressed=true]')) ||
+    tabs.find(tab=>tab.matches('[aria-selected=true],.empty-chat-tab'));
+  return tabs.indexOf(current);
 }
-chatTabs.addEventListener('scout-tabs-changed',updateTabHistory);
+function updateTabNavigation(){
+  const tabs=orderedTabs(), index=selectedIndex(tabs);
+  backTab.disabled=index<=0;
+  forwardTab.disabled=index>=tabs.length-1;
+}
+function stepTab(step){
+  const tabs=orderedTabs();
+  tabs[selectedIndex(tabs)+step]?.click();
+}
+new MutationObserver(updateTabNavigation).observe(homeChats,{
+  subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-pressed','aria-selected','hidden','style']
+});
+homeChats.addEventListener('click',event=>{
+  if(event.target.closest('.assistant-tab>[role=tab],.space-tab-list .closable-tab>button:first-child,.empty-chat-tab')){
+    for(const tab of homeChats.querySelectorAll('.launcher-tab[aria-current]'))tab.removeAttribute('aria-current');
+  }
+},true);
 
 const tabBar = element('nav','','global-tab-bar');
 tabBar.ariaLabel = 'Workspace tabs';
@@ -556,7 +554,7 @@ pageToolbar.before(pageHeader);
 pageHeader.append(tabBar,pageToolbar);
 const tabMenu = libraryPopup('Selected tab actions','more');
 tabMenu.trigger.classList.add('icon-button');
-tabBar.append(mobile,homeChats,$('notifications-toggle'),$('workspace-notifications'),tabMenu.trigger,tabMenu.panel);
+tabBar.append(mobile,homeChats,$('assistant'),$('notifications-toggle'),$('workspace-notifications'),tabMenu.trigger,tabMenu.panel);
 tabMenu.panel.addEventListener('beforetoggle', event => {
   if(event.newState !== 'open') return;
   const id = assistantThreadId;
@@ -666,7 +664,7 @@ newChat.addEventListener('click',event=>{
 },true);
 document.addEventListener('click',event=>{
   if(searchPage.hidden || searchPage.contains(event.target))return;
-  if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new'))return;
+  if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new,.home-tab-navigation'))return;
   if(event.target.closest('.home-chat-controls button,.preview-rail [data-group],.preview-context button,#rail-flyout button'))workspaceSearch.close();
 },true);
 chatTabs.addEventListener('click',event=>{
@@ -678,7 +676,7 @@ fileStrip.ariaLabel='Open files';homeChats.append(fileStrip);
 const emptyChat=button('New chat',()=>openScoutHome(),'empty-chat-tab');
 labelWorkspaceTab(emptyChat,'Chat');
 homeChats.append(emptyChat);
-const spaceTabs=new Map(), spaceVisits=[];let spaceIndex=-1,stripSignature='';
+const spaceTabs=new Map();let stripSignature='';
 function visitSpace(key){
   const target=spaceTabs.get(key);if(!target)return;
   if(target.id){const file=files.find(f=>f.id===target.id&&!f.trash);if(file)openWorkspaceFile(file);}
@@ -693,16 +691,11 @@ function renderSpaceTabs(group){
   if(editing){
     const label=id?files.find(f=>f.id===id)?.name || $('file-path').querySelector('input')?.value || types[type][1]:types[type][1];
     spaceTabs.set(key,{id,type,label});
-    if(spaceVisits[spaceIndex]!==key){spaceVisits.splice(spaceIndex+1);spaceVisits.push(key);spaceIndex++;}
   }
   for(const [k,t] of spaceTabs)if(t.id && k!==key && !files.some(f=>f.id===t.id&&!f.trash))spaceTabs.delete(k);
   fileStrip.hidden=!spaceTabs.size;
-  const signature=JSON.stringify([key,spaceIndex,spaceVisits.length,[...spaceTabs],files.filter(f=>f.tabPinned).map(f=>f.id)]);
+  const signature=JSON.stringify([key,[...spaceTabs],files.filter(f=>f.tabPinned).map(f=>f.id)]);
   if(signature===stripSignature)return;stripSignature=signature;fileStrip.replaceChildren();
-  if(editing)for(const [step,name,glyph] of [[-1,'Previous Space tab','previous'],[1,'Next Space tab','next']]){
-    let at=spaceIndex+step;while(at>=0 && at<spaceVisits.length && !spaceTabs.has(spaceVisits[at]))at+=step;
-    const b=buttonFor(name,glyph,()=>{spaceIndex=at;visitSpace(spaceVisits[at])});b.disabled=at<0||at>=spaceVisits.length;fileStrip.append(b);
-  }
   const list=element('div','','space-tab-list');fileStrip.append(list);
   for(const [k,t] of [...spaceTabs].sort((a,b)=>Number(Boolean(files.find(f=>f.id===b[1].id)?.tabPinned))-Number(Boolean(files.find(f=>f.id===a[1].id)?.tabPinned)))){const b=button(t.label,()=>visitSpace(k));labelWorkspaceTab(b,t.type);b.setAttribute('aria-pressed',String(k===key));const fileGroup=closableTab(b,t.label,()=>{
     if(k!==key){
@@ -765,7 +758,7 @@ for(const b of rail.querySelectorAll('[data-group]')){
 }
 const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
-updateTabHistory();
+updateTabNavigation();
 renderContext(group);
 }
 function refreshSection(event){
