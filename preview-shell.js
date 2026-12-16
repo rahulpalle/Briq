@@ -29,7 +29,7 @@ function showRoute(route){
   sync();
 }
 const logo=buttonFor('Briq menu','home',null);
-const mark=new Image();mark.src='/vendor/briq-tab.svg';mark.alt='';logo.replaceChildren(mark);rail.prepend(logo);
+const mark=new Image();mark.src='/vendor/briq-mark.svg';mark.alt='';logo.replaceChildren(mark);rail.prepend(logo);
 const moreContent=document.createElement('div');
 function filterSidebar(){
   const filter=context.querySelector('input[type="search"]');
