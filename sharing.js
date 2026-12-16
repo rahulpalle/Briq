@@ -110,7 +110,7 @@ function managePublishedShare(file) {
     if(activeEditor?.readFile().id===current.id) {closeEditor();openWorkspaceFile(files.find(f=>f.id===current.id));}
   }
   function createControls() {
-    const explanation={Chart:'Publish an interactive snapshot of the report pages and their filtered chart values. Readers can explore the figures and tables.',Note:'Anyone with the link can edit the shared note and checklist. You can bring those changes back here.',Form:'Anyone with the link can submit this version of the form. Responses are visible to you.',Chat:'Anyone with the link can read this saved conversation and post new messages.',Folder:'Share the names of the items in this folder and collect review comments.',Project:'Share the current task board and file names and collect review comments.'};
+    const explanation={Chart:'Publish an interactive snapshot of the report pages and their filtered chart values. Readers can explore the figures and tables.',Note:'Anyone with the link can edit the shared note and checklist. You can bring those changes back here.',Form:'Anyone with the link can submit this version of the form. Responses are visible to you.',Chat:'Anyone with the link can read this saved conversation and post new messages.',Folder:'Share the names of files and tasks in this folder and collect review comments.'};
     area.replaceChildren(element('p',explanation[file.type] || 'Anyone with the link can download this saved version and leave review comments.'));
     run('Create share link',async()=>{
       const current=files.find(f=>f.id===file.id && !f.trash);

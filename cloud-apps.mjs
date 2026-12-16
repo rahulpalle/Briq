@@ -13,8 +13,8 @@ const importable = new Set(['doc','docx','odt','rtf','xlsx','xls','ods','pptx','
 const fileLimit = 32 * 1024 * 1024;
 const graphSelect = 'id,name,webUrl,file,folder,size,lastModifiedDateTime';
 const driveFields = 'id,name,mimeType,modifiedTime,size,webViewLink,capabilities(canDownload)';
-const messageFields = 'id,subject,from,toRecipients,receivedDateTime,isRead,bodyPreview,webLink,isDraft,hasAttachments';
-const mailboxFolders = {inbox:['INBOX','inbox'],sent:['SENT','sentitems'],drafts:['DRAFT','drafts'],trash:['TRASH','deleteditems']};
+const messageFields = 'id,conversationId,subject,from,toRecipients,receivedDateTime,isRead,bodyPreview,webLink,isDraft,hasAttachments,flag';
+const mailboxFolders = {inbox:['INBOX','inbox'],sent:['SENT','sentitems'],drafts:['DRAFT','drafts'],trash:['TRASH','deleteditems'],starred:['STARRED',null],important:['IMPORTANT',null],scheduled:['SCHEDULED','outbox'],archive:[null,'archive'],all:[null,null],spam:['SPAM','junkemail'],shared:[null,null]};
 
 function fail(status,message) { throw Object.assign(new Error(message),{status}); }
 function idPart(value) {
@@ -46,7 +46,7 @@ function cloudFile(raw,google) {
     web:google ? raw.webViewLink : raw.webUrl,updated:google ? raw.modifiedTime : raw.lastModifiedDateTime};
 }
 function formatMessage(raw,google) {
-  if (!google) return {id:raw.id,subject:raw.subject || '(No subject)',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
+  if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
     date:raw.receivedDateTime,unread:raw.isRead === false,preview:raw.bodyPreview || '',body:raw.body?.content,html:raw.body?.contentType?.toLowerCase()==='html',web:raw.webLink};
   const headers = raw.payload?.headers || [];
   const header = key => headers.find(h=>h.name.toLowerCase()===key)?.value || '';
@@ -63,7 +63,7 @@ function formatMessage(raw,google) {
   collect(raw.payload);
   const plain = parts.filter(part=>part.mimeType==='text/plain');
   const selected = plain.length ? plain : parts.filter(part=>part.mimeType==='text/html');
-  return {id:raw.id,subject:header('subject') || '(No subject)',from:header('from'),to:header('to'),date:raw.internalDate ? new Date(Number(raw.internalDate)).toISOString() : header('date'),
+  return {id:raw.id,threadId:raw.threadId,starred:raw.labelIds?.includes('STARRED'),subject:header('subject') || '(No subject)',from:header('from'),to:header('to'),date:raw.internalDate ? new Date(Number(raw.internalDate)).toISOString() : header('date'),
     unread:raw.labelIds?.includes('UNREAD'),preview:raw.snippet || '',body:selected.map(part=>Buffer.from(part.body.data,'base64url').toString('utf8')).join('\n'),
     html:!plain.length && selected.length>0,attachments};
 }
@@ -130,17 +130,19 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
       url = new URL(graph+'/drive/'+(term ? "root/search(q='"+encodeURIComponent(term.replaceAll("'","''")).replaceAll("'","%27")+"')" : path+'/children'));
       url.searchParams.set('$select',graphSelect);url.searchParams.set('$top','50');
     } else {
-      if (!Object.hasOwn(mailboxFolders,folder)) fail(400,'Choose a mailbox folder.');
+      if (!Object.hasOwn(mailboxFolders,folder) && !(folder==='all' && term)) fail(400,'Choose a mailbox folder.');
+      if(folder==='shared')fail(422,'This provider does not expose a shared-mail collection.');
       if (google) {
         url = new URL(gmail+(folder==='drafts' ? '/drafts' : '/messages'));
         url.searchParams.set('maxResults','15');
-        if (folder!=='drafts') url.searchParams.set('labelIds',mailboxFolders[folder][0]);
-        if (folder==='trash') url.searchParams.set('includeSpamTrash','true');
-        if (term) url.searchParams.set('q',term);
+        if (folder!=='drafts' && mailboxFolders[folder][0]) url.searchParams.set('labelIds',mailboxFolders[folder][0]);
+        if (folder==='trash'||folder==='spam') url.searchParams.set('includeSpamTrash','true');
+        if (term || folder==='archive') url.searchParams.set('q',[folder==='archive'?'-in:inbox -in:sent -in:drafts -in:spam -in:trash':'',term].filter(Boolean).join(' '));
       } else {
-        url = new URL(graph+'/mailFolders/'+mailboxFolders[folder][1]+'/messages');
+        url = new URL(!mailboxFolders[folder][1] ? graph+'/messages' : graph+'/mailFolders/'+mailboxFolders[folder][1]+'/messages');
         url.searchParams.set('$select',messageFields);url.searchParams.set('$top','25');
         if (term) url.searchParams.set('$search','"'+term.replace(/["\\]/g,' ')+'"');
+        else if(folder==='starred' || folder==='important')url.searchParams.set('$filter',folder==='starred'?"flag/flagStatus eq 'flagged'":"importance eq 'high'");
         else url.searchParams.set('$orderby','receivedDateTime desc');
       }
     }
@@ -197,6 +199,22 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     res.end(bytes);return;
   }
   if (storage) fail(405,'Unknown cloud file action.');
+  if (action === 'thread' && req.method === 'GET') {
+    const id = idPart(params.get('id'));
+    if (google) {
+      const endpoint = new URL(gmail + '/threads/' + id);
+      endpoint.searchParams.set('format', 'metadata');
+      for (const key of ['From','To','Subject','Date']) endpoint.searchParams.append('metadataHeaders', key);
+      const thread = await read(endpoint);
+      return json(200, {items:(thread.messages || []).map(message => formatMessage(message, true))});
+    }
+    const endpoint = new URL(graph + '/messages');
+    endpoint.searchParams.set('$filter', "conversationId eq '" + decodeURIComponent(id).replaceAll("'", "''") + "'");
+    endpoint.searchParams.set('$select', messageFields);
+    endpoint.searchParams.set('$top', '100');
+    const result = await read(endpoint);
+    return json(200, {items:result.value.map(message => formatMessage(message, false)), partial:!!result['@odata.nextLink']});
+  }
   if (action==='message' && req.method==='GET') {
     const id = idPart(params.get('id'));
     const data = await read(google ? gmail+'/messages/'+id+'?format=full' : graph+'/messages/'+id+'?$select='+messageFields+',body', 'GET',undefined,google ? {} : {Prefer:'outlook.body-content-type="text"'});
@@ -240,6 +258,25 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   const bytes = await bounded(req,action==='draft'? 3*1024*1024 : 256*1024);
   try {data=JSON.parse(bytes);} catch {fail(400,'Invalid mailbox request.');}
   if (!data || typeof data!=='object') fail(400,'Invalid mailbox request.');
+  if (data.connectionId && data.connectionId !== account.connectionId) fail(409,'The connected mailbox changed. Reopen your inbox.');
+  if (action==='star') {
+    const id=idPart(data.id);
+    if (typeof data.starred !== 'boolean') fail(400,'Choose a star state.');
+    await read(google ? gmail+'/messages/'+id+'/modify' : graph+'/messages/'+id,google ? 'POST':'PATCH',google ?
+      (data.starred ? {addLabelIds:['STARRED']} : {removeLabelIds:['STARRED']}) :
+      {flag:{flagStatus:data.starred ? 'flagged':'notFlagged'}});
+    return json(200,{ok:true});
+  }
+  if (action==='archive') {
+    const id=idPart(data.id);
+    if (typeof data.undo !== 'boolean') fail(400,'Choose archive or undo.');
+    if (google) {
+      await read(gmail+'/messages/'+id+'/modify','POST',data.undo ? {addLabelIds:['INBOX']} : {removeLabelIds:['INBOX']});
+      return json(200,{id:data.id});
+    }
+    const moved = await read(graph+'/messages/'+id+'/move','POST',{destinationId:data.undo ? 'inbox':'archive'});
+    return json(200,{id:moved.id});
+  }
   if (action==='mark') {
     const id=idPart(data.id);
     if (typeof data.unread!=='boolean') fail(400,'Choose a read state.');

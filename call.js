@@ -620,6 +620,16 @@ byId('join').onsubmit = async event => {
       if(joined.id && !joined.waiting)await request('leave',{},joined);
       return;
     }
+    if(joined.managedRelay){
+      try{
+        const relay=await request('ice-servers',undefined,joined);
+        joined.iceServers.push(...relay.iceServers);
+      }catch(error){
+        await request('leave',{},joined).catch(()=>{});
+        throw error;
+      }
+      if(generation!==epoch){await request('leave',{},joined);return;}
+    }
     session=joined;waitingTicket=null;byId('cancel-wait').hidden=true;
     if(pendingRecording?.owner!==joined)pendingRecording=null;
     byId('export-meeting').hidden=false;

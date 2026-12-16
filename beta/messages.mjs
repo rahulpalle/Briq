@@ -7,6 +7,17 @@ const threadSize=100;
 export async function handleMessages(db,req,res,uri,viewer,countAttempt){
   const findAccount=email=>db.prepare('SELECT id FROM accounts WHERE email=?').get(email);
   if(req.method==='GET'){
+    if (uri.searchParams.has('q')) {
+      const term=uri.searchParams.get('q').trim();
+      requireValue(term.length>=2 && term.length<=160,400,'Search with 2 to 160 characters.');
+      const matches=db.prepare(`
+        SELECT m.id,m.message,m.sent,a.email FROM direct_messages m
+        JOIN accounts a ON a.id=CASE WHEN m.sender=? THEN m.recipient ELSE m.sender END
+        WHERE (m.sender=? OR m.recipient=?) AND (instr(lower(m.message),lower(?))>0 OR instr(lower(a.email),lower(?))>0)
+        ORDER BY m.id DESC LIMIT 51
+      `).all(viewer,viewer,viewer,term,term);
+      return send(res,200,{matches:matches.slice(0,50),more:matches.length>50});
+    }
     if(uri.searchParams.has('with')){
       const email=uri.searchParams.get('with').trim().toLowerCase();
       const before=Number(uri.searchParams.get('before') || Number.MAX_SAFE_INTEGER);

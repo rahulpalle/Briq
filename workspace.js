@@ -6,12 +6,20 @@ function trashFile(file) {
 
 function restoreFile(file) {
   const parent = files.find(item => item.id === file.parent && !item.trash);
-  return save(files.map(item => {
+  const restored=save(files.map(item => {
     if (item.trash?.root !== file.id) return item;
     const { trash, ...restored } = item;
     if (item.id === file.id && !parent) restored.parent = null;
     return restored;
   }));
+  if(restored){
+    const notice=element('div','Restored '+file.name+' to '+driveFolderPath(parent?.id)+'.','drive-operation-status');
+    notice.setAttribute('role','status');
+    $('workspace-content').querySelector('.drive-operation-status')?.remove();
+    $('workspace-content').append(notice);
+    setTimeout(()=>notice.remove(),4500);
+  }
+  return restored;
 }
 
 function fileTree(file) {
@@ -102,7 +110,7 @@ function duplicateFile(file) {
     parent: ids.get(item.parent) ?? item.parent,
     ...(item.responseSourceForm ? {responseSourceForm:ids.get(item.responseSourceForm) || item.responseSourceForm} : {}),
     source: item.source && { ...item.source, id: ids.get(item.source.id) ?? item.source.id },
-    ...(item.type==='Chat' ? {content:item.content.map(m=>typeof m==='string'?m:{...m,links:m.links.map(l=>({...l,id:ids.get(l.id) || l.id}))})} : {}),
+    ...(item.type==='Chat' ? {content:item.content.map(m=>typeof m==='string'?m:{...m,links:(m.links || []).map(l=>({...l,id:ids.get(l.id) || l.id}))})} : {}),
     ...(item.type==='Chart' ? {content:remapChartSource(item.content,ids)} : {}),
     ...(item.note?.fileIds ? { note:{...item.note,fileIds:item.note.fileIds.map(id=>ids.get(id) || id)} } : {}),
     ...(item.tasks ? {tasks:item.tasks.map(t=>({...t,fileId:ids.get(t.fileId) || t.fileId}))} : {}),
@@ -128,6 +136,7 @@ function exportFormat(file) {
   if (file.type === 'Doc') {
     return ['HTML', 'html', 'text/html', '<!doctype html><meta charset="utf-8"><body>' + documentContent(file).innerHTML + '</body>'];
   }
+  if (file.type === 'Snippet') return ['Markdown','md','text/markdown',file.content];
   if (file.type === 'Note') return ['text', 'txt', 'text/plain', noteText(file)];
   if (file.type === 'Drawing' && file.content) return ['SVG', 'svg', 'image/svg+xml', drawingSvg(file.content).outerHTML];
   return ['JSON', 'json', 'application/json', JSON.stringify(isContainer(file) ? fileTree(file).map(exportRecord) : exportRecord(file), null, 2)];
@@ -535,7 +544,7 @@ function drawingEditor(file, form) {
   surface.tabIndex=0;
   surface.setAttribute('role','group');
   surface.setAttribute('aria-label','Drawing canvas');
-  const toolbar = element('div','','app-ribbon');
+  const toolbar = element('div','','sketch-controls');
   let pointer, start;
   let mode = 'Pen';
   let width = 2;
@@ -556,8 +565,13 @@ function drawingEditor(file, form) {
   }
   const thickness = ribbonSelect('Stroke width',['1 px','2 px','4 px','8 px','12 px'],value => { width = parseInt(value); });
   thickness.value = '2 px';
-  toolbar.append(ribbonGroup('History',undoButton,redoButton),ribbonGroup('Draw',...tools.values()),
-    ribbonGroup('Stroke',thickness,ink));
+  const palette=element('div','','sketch-palette');
+  palette.setAttribute('role','toolbar');palette.setAttribute('aria-label','Sketch tools');
+  const styleMenu=libraryPopup('Stroke settings','paint');
+  const line=element('label','Stroke width'),color=element('label','Ink color');
+  line.append(thickness);color.append(ink);styleMenu.panel.append(line,color);
+  palette.append(...tools.values(),styleMenu.trigger,styleMenu.panel,undoButton,redoButton);
+  toolbar.append(palette);
   function changed() { form.dispatchEvent(new Event('input',{bubbles:true})); }
   function draw() {
     surface.replaceChildren(drawingSvg(strokes));
@@ -683,69 +697,89 @@ function toolbarChoiceMenu(label, glyph, choices, onChange) {
   return [trigger,panel];
 }
 
+function communicationEmpty(icon,title,description,actions=[]) {
+  const state=element('div','','comm-empty'), mark=element('div','','comm-empty-mark');
+  mark.append(outlineIcon(icon));state.append(mark,element('h2',title),element('p',description));
+  if(actions.length){const bar=element('div','','comm-empty-actions');bar.append(...actions);state.append(bar)}
+  return state;
+}
+
+function mountCommunicationActions(owner,tools) {
+  if (!owner.isConnected || !$('local-workspace').contains(owner)) return;
+  tools.classList.add('comm-context-actions');
+  tools.dataset.section=view;
+  $('collection-actions').replaceChildren(tools);
+}
+
+function renderLocalMail(page,host) {
+  const root=element('section','','comm-page'), actions=element('div','','comm-tools');
+  const count=element('small','','comm-list-count');
+  host.append(root);
+  const compose=()=>editRecord({type:'draft'});
+  const create=pageCreate('New draft','draft',compose);
+  const imported=emailImportButton(mail=>editRecord({type:'draft',title:mail.subject,recipient:mail.to,body:mail.body}));
+  imported.className='';imported.textContent='Import email';
+  const menu=libraryPopup('More email actions','more');
+  const folderSetting=element('label','Folder','mail-location-setting');
+  folderSetting.append(accountSelect('Mail folders',{inbox:'Inbox',drafts:'Drafts'},'drafts',choice=>openMailFolder(choice)));
+  menu.panel.append(folderSetting);
+  getMailAccounts().then(accounts=>{
+    const choices=accounts.filter(account=>account.connected);
+    if (!root.isConnected || !choices.length) return;
+    const setting=element('label','Draft mailbox');
+    setting.append(accountSelect('Draft mailbox',{local:'On this device',...Object.fromEntries(choices.map(account=>[account.provider,cloudApps[account.provider]]))},'local',value=>{if(value!=='local')openMailFolder('drafts',value);}));
+    menu.panel.prepend(setting);
+  });
+  imported.addEventListener('click',()=>menu.panel.hidePopover());
+  const list=element('div','','comm-mail-list'), surface=element('div','','comm-mail-surface'), reader=element('article','','comm-reader');
+  const records=localRecordsFor('Drafts');
+  const search=element('input');search.type='search';search.placeholder='Search drafts';search.setAttribute('aria-label','Search drafts');
+  const searchRow=toolbarSearch(search), searchToggle=pageSearchToggle(searchRow);
+  let recipientFilter=0,order=0,selected;
+  function visible(){
+    const term=search.value.trim().toLowerCase();
+    return records.filter(r=>(!recipientFilter||Boolean(r.recipient?.trim())===(recipientFilter===1))&&
+      [r.recipient,r.body,r.title].some(text=>String(text||'').toLowerCase().includes(term)))
+      .sort((a,b)=>(order?-1:1)*libraryCollator.compare(a.title||'',b.title||''));
+  }
+  function show(r,drill){
+    selected=r.id;
+    for(const b of list.querySelectorAll('button[data-id]'))b.setAttribute('aria-pressed',String(b.dataset.id===r.id));
+    reader.replaceChildren();
+    const back=button('All drafts',()=>{surface.classList.remove('drill');list.querySelector('[aria-pressed=true]')?.focus()},'comm-back');
+    const meta=element('header','','comm-reader-actions'),secondary=libraryPopup('Draft actions','more');
+    secondary.panel.append(button('Create linked task',()=>{secondary.panel.hidePopover();sourceTaskDialog({kind:'record',id:r.id,name:r.title||'Untitled draft'})}));
+    meta.append(back,button('Edit draft',()=>editRecord(r)),secondary.trigger,secondary.panel);
+    reader.append(meta,element('h1',r.title||'Untitled draft'),element('small',r.recipient?'To '+r.recipient:'No recipient'),element('p',r.body||'Empty draft','comm-mail-body'));
+    if(drill)surface.classList.add('drill');
+  }
+  function draw(){
+    const matches=visible(),grid=surface.classList.contains('record-grid');
+    surface.replaceChildren();surface.classList.remove('drill');
+    count.textContent=matches.length+' '+(matches.length===1?'draft':'drafts');
+    if(!matches.length){const searching=search.value.trim()||recipientFilter;
+      surface.append(communicationEmpty(searching?'find':'draft',searching?'No matching drafts':'No drafts yet',searching?'Try another search or clear the filters.':'Saved on this device. Open a draft in your mail app when you’re ready to send.',searching?[button('Clear filters',()=>{search.value='';recipientFilter=0;filter.value='0';draw()})]:[]));return;}
+    list.replaceChildren();
+    for(const r of matches){const row=button('',()=>grid?editRecord(r):show(r,true),'comm-mail-row');row.dataset.id=r.id;
+      const text=element('div');text.append(element('strong',r.title||'Untitled draft'),element('span',r.recipient||'No recipient'),element('small',r.body||'Empty draft'));row.append(outlineIcon('draft'),text);list.append(row)}
+    surface.append(list);if(!grid){surface.append(reader);show(matches.find(r=>r.id===selected)||matches[0],false)}
+  }
+  const filter=accountSelect('Filter drafts',{'0':'All recipients','1':'With recipients','2':'Without recipients'},'0',value=>{recipientFilter=Number(value);draw()});
+  const sort=accountSelect('Sort drafts',{'0':'Subject A–Z','1':'Subject Z–A'},'0',value=>{order=Number(value);draw()});
+  for(const [name,field] of [['Filter',filter],['Sort',sort]]){const wrap=element('label',name);wrap.append(field);menu.panel.append(wrap)}
+  const layouts=element('div','','comm-layouts');for(const control of recordViewButtons(page,surface)){control.append(element('span',control.title.split(' ')[0]));layouts.append(control)}menu.panel.append(layouts);
+  menu.panel.classList.add('comm-display');menu.panel.append(imported,button('Export drafts',()=>{menu.panel.hidePopover();chartExportCsv('Email drafts',[['Subject','To','Body'],...visible().map(r=>[r.title,r.recipient,r.body])])}));
+  actions.append(count,searchToggle,create,menu.trigger,menu.panel);mountCommunicationActions(root,actions);
+  root.append(searchRow,surface);surface.addEventListener('record-layout',draw);search.oninput=draw;draw();
+}
+
 function renderLocalWorkspace(page, host) {
+  if (page === 'Scheduled') return renderScheduledAgenda(host);
   const email = isDraftView(page);
   if (page === 'Meetings') { renderMeetings(host); return; }
-  if (page === 'Email' && activeMailbox) {renderMailbox(activeMailbox,host);return;}
-  const toolbar = element('div', '', 'library-toolbar records-toolbar');
-  const list = element('div');
-  const search = element('input');
-  search.type = 'search';
-  search.placeholder = email ? 'Search drafts' : 'Search schedule';
-  search.setAttribute('aria-label',search.placeholder);
-  const records = localRecordsFor(page);
-  let recipientFilter = 0, subjectOrder = 0;
-  let scheduleOrder=0, scheduleType=0;
-  function visibleRecords() {
-    const term = search.value.trim().toLowerCase();
-    const matches = records.filter(item => (!scheduleType || item.type === (scheduleType===1?'event':'meeting')) && (!recipientFilter || Boolean(item.recipient?.trim()) === (recipientFilter === 1)) && [item.title,item.body,item.recipient,item.when].some(value => value?.toLowerCase().includes(term)));
-    if (email) matches.sort((a,b) => a.title.localeCompare(b.title));
-    if (email ? subjectOrder === 1 : scheduleOrder === 1) matches.reverse();
-    return matches;
-  }
-  function renderList() {
-    const matches = visibleRecords();
-    list.replaceChildren(...matches.map(record => {
-      const row = button('',() => editRecord(record),'record-row');
-      row.append(element('strong',record.title || (email ? 'Untitled draft' : 'Untitled event')));
-      if (record.when) row.append(element('span',record.allDay ? calendarDate(record.when).toLocaleDateString() : calendarDate(record.when).toLocaleString()));
-      if (record.recipient) row.append(element('span',record.recipient));
-      return row;
-    }));
-    if (!matches.length) list.append(element('p',search.value.trim() || recipientFilter || scheduleType ? 'No matches.' : (email ? 'No drafts yet.' : 'No upcoming events.')));
-  }
-  search.oninput = renderList;
-  const newItem = pageCreate(page === 'Email' ? 'New email' : email ? 'New draft' : 'New event', connectors[page],
-    () => editRecord({type:email ? 'draft' : 'event'}));
-  toolbar.append(toolbarSearch(search),newItem);
-  const importEmail = email && emailImportButton(mail => editRecord({type:'draft', title:mail.subject, recipient:mail.to, body:mail.body}));
-  if (email) {
-    if (page !== 'Drafts') toolbar.append(importEmail);
-    toolbar.append(
-      ...toolbarChoiceMenu('Filter email','filter',['All drafts','With recipients','Without recipients'],index => {recipientFilter=index;renderList();}),
-      ...toolbarChoiceMenu('Sort email','sort',['Subject A–Z','Subject Z–A'],index => {subjectOrder=index;renderList();}));
-  } else toolbar.append(...toolbarChoiceMenu('Filter schedule','filter',['All items','Events','Meetings'],index=>{scheduleType=index;renderList();}),
-    ...toolbarChoiceMenu('Sort schedule','sort',['Earliest first','Latest first'],index=>{scheduleOrder=index;renderList();}));
-  const [more, menu] = toolbarMore(email ? 'More email actions' : 'More schedule actions', [
-    email ? [page==='Drafts'?'Export list':'Export drafts', () => chartExportCsv('Email drafts', [
-      ['Subject','To','Body'], ...visibleRecords().map(r=>[r.title,r.recipient,r.body])])]
-      : ['Export as CSV', () => chartExportCsv('Schedule', [
-        ['Title','Start','End','Location'], ...visibleRecords().map(r=>[r.title,r.when,r.end,r.location])])],
-    ...(page === 'Email' && workspaceHasProviderAPI ? ['gmail','outlook'].map(key => ['Open ' + cloudApps[key], () => { activeMailbox = key; render(); }]) : []),
-    ...(email && workspaceHasProviderAPI ? [['Manage accounts',()=>openWorkspaceSettings('connections')]] : []),
-    ...(!email ? [['Open calendar',()=>navigate('Calendar')]] : [])
-  ]);
-  if (page === 'Drafts') {
-    importEmail.textContent = 'Import email';
-    importEmail.classList.remove('ribbon-tool');
-    importEmail.addEventListener('click', () => menu.hidePopover());
-    menu.prepend(importEmail);
-  }
-  if (email) toolbar.append(...recordViewButtons(page,list));
-  toolbar.append(more,menu);
-  host.append(toolbar,list);
-  placePageSearch(toolbar);
-  renderList();
+  if (page === 'Email') {renderMailbox(activeMailbox,host);return;}
+  if(email){renderLocalMail(page,host);return;}
+
 }
 
 function editRecord(record, occurrence = null) {
@@ -758,7 +792,7 @@ function editRecord(record, occurrence = null) {
   }
   const dialog = $('file-action-dialog');
   const email = record.type === 'draft';
-  $('file-action-title').textContent = { draft: 'Email draft', meeting: 'Meeting', event: 'Calendar event' }[record.type];
+  $('file-action-title').textContent = record.appointmentSchedule ? 'Appointment schedule' : { draft: 'Email draft', meeting: 'Meeting', event: 'Calendar event' }[record.type];
   const form = element('form');
   $('file-action-body').replaceChildren(form);
   const title = field(email ? 'Subject' : 'Title', 'input', record.title ?? '', form);
@@ -874,6 +908,7 @@ function editRecord(record, occurrence = null) {
       }
       return true;
     }
+    actions.append(button('Create linked task',()=>{if(saveDraft())sourceTaskDialog({kind:'record',id,name:title.value.trim()||'Untitled draft'})}));
     function scheduleDraft() {
       clearTimeout(timer);
       dismiss.textContent = autosaveEnabled() ? 'Close draft' : 'Cancel';

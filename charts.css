@@ -118,3 +118,26 @@
 .assistant-message-source{display:block;font-size:11px;color:#aaa;overflow-wrap:anywhere}
 
 .report-export-plot{position:fixed;left:-10000px;top:0;width:900px;height:calc(450px + var(--report-key-height,0px));pointer-events:none}
+.report-editor .report-ribbon{overflow:visible;padding:5px 8px}.report-editor .report-tools{min-width:0;flex:1;flex-wrap:wrap}
+.report-command-group{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:5px 8px;border:0;background:transparent;width:auto}
+.report-command-group svg{width:16px;height:16px}
+.report-tools .library-popup .ribbon-tool{display:flex;width:100%;align-items:center;justify-content:flex-start;gap:7px;font-size:13px;padding:6px}
+.report-inspector .report-visual-tools{flex-wrap:wrap;border:0;padding:0}
+.sketch-controls{display:flex;justify-content:center;align-items:center;padding-block:6px}
+.sketch-palette{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-radius:8px;border:1px solid #242424;padding:3px;background:#101010}
+.sketch-palette>button{display:inline-grid;place-items:center;width:30px;height:30px;border:0;padding:5px;background:transparent}
+.sketch-palette>button[aria-pressed=true]{background:#333;border-radius:5px}.sketch-palette .library-popup label{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px}
+.report-host{container-type:inline-size;container-name:report-body}
+.report-layout:not(.editing-visual){grid-template-columns:minmax(0,1fr)}
+.visual-settings-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.visual-settings-heading h3{margin:0}.visual-settings-heading button{padding:4px;flex:none}
+.report-page-filters{margin:3px 0 10px;color:#aaa;font-size:12px}.report-page-filters summary{width:fit-content;padding:3px 0}
+@container report-body (max-width:650px){
+  .report-layout,.report-layout.editing-visual{display:flex;flex-direction:column;gap:0}
+  .report-canvas,.report-inspector{width:100%;min-width:0}
+  .report-layout.editing-visual .report-canvas{display:none}
+  .report-inspector{padding:6px 0;border:0}.report-inspector-back{display:inline-flex}
+}
+.report-options .report-option-group{display:block;padding:9px 8px 3px;color:#888;font-size:11px}.report-options>.ribbon-tool{min-height:28px}
+.report-tools>.toolbar-more,.report-tools>button[aria-label="Report options"]{margin-inline-start:auto}
+.report-host .report-meta{min-height:36px;padding-block:5px}

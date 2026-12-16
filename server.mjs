@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
 
-const assets = new Set([
+const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
   'shared-edit-merge.js','file-access.js','scout-board.js','scout-finance.js','scout-file-edit.js','financial-planning.js',
   'messages.js', 'public-collab.js', 'whiteboards.js', 'office-connections.js', 'query-data.js', 'vendor/query/worker.js', 'slide-media.js', 'vendor/mail/postal-mime-4.2.1.js', 'vendor/mail/LICENSE.txt',
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',
@@ -20,7 +20,7 @@ const assets = new Set([
   'chart-visual-options.js', 'chart-data.js', 'charts.js', 'charts.css', 'vendor/charts/echarts-6.0.0.min.js', 'vendor/charts/xlsx-0.20.3.min.js',
   'chats.js', 'share-activity.js', 'recovery.js', 'projects.js', 'sharing.js', 'form-questions.js', 'office-export.js', 'document-merge.js', 'office-opening.js', 'native-office.js', 'office/frame.html', 'office/frame.js', 'office/player.js', 'office/animation-program.js', 'office/ribbon.js', 'office/validation.js', 'office/choice-dialog.js', 'office/choice-controls.js', 'office/editor-navigation.js', 'office/frame.css', 'office/runtime/ribbon.json', 'office/transfer.html', 'office/transfer.js', 'office/thread.js', 'office/editor-theme.js', 'office/vendor/zeta.js', 'plugins.js', 'connected-calendars.js', 'cloud-workspace.js', 'calendar.js', 'assistant.js', 'workspace-navigation.js', 'workspace-search.js', 'library-previews.js', 'app.js'
 ]);
-const types = { svg:'image/svg+xml', zip:'application/zip', ttf:'font/ttf', woff2:'font/woff2', txt:'text/plain; charset=utf-8', json: 'application/json', html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8' };
+const types = { mjs:'text/javascript', wasm:'application/wasm', svg:'image/svg+xml', zip:'application/zip', ttf:'font/ttf', woff2:'font/woff2', txt:'text/plain; charset=utf-8', json: 'application/json', html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8' };
 export function createWorkspaceHandler({
   workspaceOrigin,
   meetingOrigin=workspaceOrigin ? null : process.env.SYNCHRONOUS_MEETING_ORIGIN,
@@ -117,12 +117,14 @@ export function createWorkspaceHandler({
       return;
     }
     const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
-    if (request.method !== 'GET' || !assets.has(asset)) return reply(404, { error: 'Page not found.' });
+    const pdfResource = /^vendor\/pdf\/(standard_fonts|cmaps|iccs|wasm)\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(asset);
+    if (request.method !== 'GET' || !(assets.has(asset) || pdfResource)) return reply(404, { error: 'Page not found.' });
     try {
       const content = await readFile(new URL(asset, import.meta.url));
-      response.writeHead(200, { 'Content-Type': types[asset.split('.').at(-1)], 'Cache-Control': asset === 'office/vendor/images_sifr_dark.zip' ? 'private, max-age=86400' : 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      response.writeHead(200, { 'Content-Type': types[asset.split('.').at(-1)] || 'application/octet-stream', 'Cache-Control': asset === 'office/vendor/images_sifr_dark.zip' ? 'private, max-age=86400' : 'no-store', 'X-Content-Type-Options': 'nosniff' });
       response.end(content);
-    } catch {
+    } catch (error) {
+      if (error.code === 'ENOENT') return reply(404, { error: 'Page not found.' });
       reply(500, { error: 'The page could not be loaded.' });
     }
   };

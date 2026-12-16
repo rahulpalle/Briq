@@ -1,8 +1,167 @@
 const localDayKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 const calendarTime = (date, allDay) => allDay ? localDayKey(date) : localDayKey(date) + 'T' + [date.getHours(),date.getMinutes()].map(n => String(n).padStart(2,'0')).join(':');
 const calendarDate = value => new Date(value?.length === 10 ? value + 'T00:00' : value);
-const calendarState = { view: 'dayGridMonth', date: null, instance: null };
+const calendarState = { view: 'timeGridWeek', date: null, instance: null, source:'all' };
 const calendarViews = { timeGridDay: 'Day', timeGridWeek: 'Week', dayGridMonth: 'Month', multiMonthYear: 'Year', listWeek: 'Agenda' };
+
+function notifyCalendarNavigation() {
+  window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Calendar'}));
+}
+
+function calendarNewEvent(start = new Date(), end = null, allDay = false) {
+  const provider = calendarState.source === 'all' ? cloudCalendars.destination : calendarState.source;
+  if (Object.hasOwn(calendarNames,provider)) {
+    if (!cloudCalendars.accounts[provider]?.connected) return calendarAccounts();
+    return editCloudEvent(provider,null,start,end,allDay);
+  }
+  editRecord({type:'event',allDay,when:calendarTime(start,allDay),end:end ? calendarTime(end,allDay) : ''});
+}
+
+function scheduleDetails(record, edit) {
+  const dialog = $('file-action-dialog'), body = $('file-action-body');
+  const provider = record.provider;
+  const origin = calendarNames[provider] || 'Local calendar';
+  const start = calendarDate(record.when || record.start);
+  const finish = record.end ? calendarDate(record.end) : null;
+  const heading = $('file-action-title');
+  heading.textContent = record.title || 'Untitled event';
+  const details = element('dl', '', 'schedule-detail');
+  function field(label, value) {
+    if (value) details.append(element('dt', label), element('dd', value));
+  }
+  const sameDate = finish && localDayKey(start) === localDayKey(finish);
+  let when = start.toLocaleDateString(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric'});
+  if (record.allDay) {
+    if (finish && +finish > +start) {
+      const inclusive = new Date(finish); inclusive.setDate(inclusive.getDate()-1);
+      if (+inclusive > +start) when += ' – '+inclusive.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+    }
+    when += ' · All day';
+  } else {
+    when += ' · '+agendaClock(start);
+    if (finish) when += ' – '+(sameDate ? agendaClock(finish) : finish.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+  }
+  field('When',when);
+  field('Calendar',origin);
+  field('Location',record.location);
+  field('Guests',(record.guests || []).join(', '));
+  field('Notes',record.body || record.description);
+  const actions = element('div','','dialog-actions');
+  const join = record.join || record.url;
+  if (safeMeetingUrl(join)) actions.append(meetingAnchor('Join meeting',join));
+  if (!provider || record.editable) actions.append(button('Edit '+(record.type==='meeting'?'meeting':'event'),()=>{dialog.close();edit();}));
+  actions.append(button('Done',()=>dialog.close()));
+  body.replaceChildren(details,actions);
+  dialog.showModal();
+}
+
+function openScheduledItem(item) {
+  scheduleDetails(item, () => {
+    if (item.provider) return editCloudEvent(item.provider,item);
+    const series = item.scheduleOccurrence && workspaceRecords.find(record => record.id === item.id);
+    return editRecord(item,series ? {record:series,key:item.scheduleOccurrence} : null);
+  });
+}
+
+async function calendarUpcoming(source, accounts) {
+  const local = source === 'all' || source === 'local' ? localRecordsFor('Scheduled') : [];
+  const providers = Object.keys(calendarNames).filter(provider => accounts[provider]?.connected && !hiddenCalendarProviders.has(provider) && (source === 'all' || source === provider));
+  const responses = await Promise.allSettled(providers.map(upcomingCloudEvents));
+  const events = [...local], warnings = [];
+  for (const [index,response] of responses.entries()) {
+    if (response.status === 'fulfilled') events.push(...response.value);
+    else warnings.push(calendarNames[providers[index]]+' · '+response.reason.message);
+  }
+  events.sort((a,b) => calendarDate(a.when)-calendarDate(b.when));
+  return {events, warnings};
+}
+
+const hiddenCalendarProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenCalendarProviders') || '[]'));
+function renderCalendarNavigation(ui) {
+  const current = !folder && !activeEditor && (view === 'Calendar' || view === 'Scheduled');
+  const source = calendarState.source;
+  function openCalendar(changes) {
+    if (!closeEditor(() => openCalendar(changes))) return;
+    Object.assign(calendarState, changes);
+    ui.go('Calendar');
+  }
+  const create = ui.disclosure('New', 'plus');
+  const event = create.item('Event', 'calendar', () => calendarNewEvent(calendarState.date || new Date()));
+  create.item('Tasks', 'form', () => sourceTaskDialog());
+  create.item('Appointment schedule', 'scheduledMail', () => {
+    const start = new Date(calendarState.date || Date.now());
+    start.setHours(9, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(17);
+    editRecord({type:'event', appointmentSchedule:true, availability:'free',
+      when:calendarTime(start, false), end:calendarTime(end, false)});
+  });
+  const menu = event.parentElement;
+  menu.classList.add('sidebar-create-menu');
+  const mini=element('section','','mini-month');menu.after(mini);
+  let cursor=new Date(calendarState.date || Date.now());cursor.setDate(1);
+  function drawMonth(){
+    const title = element('select');
+    title.ariaLabel = 'Choose month';
+    for (let month = 0; month < 12; month++) {
+      const date = new Date(cursor.getFullYear(), month, 1);
+      title.add(new Option(date.toLocaleDateString(undefined, {month:'long', year:'numeric'}), String(month)));
+    }
+    title.value = String(cursor.getMonth());
+    title.onchange = () => { cursor.setMonth(Number(title.value)); drawMonth(); mini.querySelector('select').focus(); };
+    const prev=button('‹',()=>{cursor.setMonth(cursor.getMonth()-1);drawMonth()});prev.ariaLabel='Previous month';
+    const next=button('›',()=>{cursor.setMonth(cursor.getMonth()+1);drawMonth()});next.ariaLabel='Next month';
+    const picker = element('label', '', 'mini-month-picker');
+    const caption = element('span', title.selectedOptions[0].text);
+    caption.setAttribute('aria-hidden', 'true');
+    picker.append(caption, title);
+    const header=element('header');header.append(picker,prev,next);const grid=element('div');
+    for(const day of 'SMTWTFS')grid.append(element('small',day));
+    for(let i=0;i<cursor.getDay();i++)grid.append(element('span'));
+    for(let day=1;day<=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();day++){
+      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>openCalendar({date}));b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(calendarState.date||new Date())));grid.append(b);
+    }mini.replaceChildren(header,grid);
+  }drawMonth();
+  const sources=ui.disclosure('All calendars','calendar');
+  for(const [id,label,domain] of [['microsoft','Outlook','outlook.cloud.microsoft'],['google','Google Calendar','calendar.google.com']]){
+    const box=sources.checkbox(label,workspaceAppIcons[domain],!hiddenCalendarProviders.has(id),checked=>{
+      if(checked)hiddenCalendarProviders.delete(id);else hiddenCalendarProviders.add(id);
+      workspaceStorage.setItem('briq.hiddenCalendarProviders',JSON.stringify([...hiddenCalendarProviders]));
+      for(const input of document.querySelectorAll('input[data-calendar-provider]')){
+        if(input.dataset.calendarProvider===id)input.checked=checked;
+      }
+      if(current){calendarState.source='all';render()}
+      window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Calendar'}));
+    });
+    box.dataset.calendarProvider=id;
+    box.closest('details').after(mini);
+  }
+  const accounts=getCalendarAccounts();
+  ui.item('Scheduled','recent',() => ui.go('Scheduled'),current && view === 'Scheduled');
+  const links=ui.disclosure('Booking links','link');
+  const linkKey='briq.calendar.bookingLinks';
+  function addLink(item){links.item(item.name,'link',()=>window.open(item.url,'_blank','noopener'));}
+  for(const item of JSON.parse(workspaceStorage.getItem(linkKey)||'[]'))addLink(item);
+  links.item('Add booking link','plus',async()=>{const value=await workspacePrompt('Booking page URL');if(!value)return;let url;try{url=new URL(value);if(url.protocol!=='https:')throw Error()}catch{return workspaceAlert('Enter an HTTPS booking page URL.');}const item={name:url.hostname,url:url.href};const stored=JSON.parse(workspaceStorage.getItem(linkKey)||'[]');if(!stored.some(x=>x.url===item.url)){workspaceStorage.setItem(linkKey,JSON.stringify([...stored,item]));addLink(item);}});
+  ui.section('Upcoming events');
+  accounts.catch(() => ({})).then(async states => {
+    const {events,warnings} = await calendarUpcoming(source,states);
+    if (!mini.isConnected) return;
+    if(warnings.length)ui.empty('Some calendars could not be loaded.');
+    if(!events.length && !warnings.length)ui.empty('No upcoming events.');
+
+    for (const event of events.slice(0,5)) {
+      const row=ui.item(event.title || 'Untitled event',event.type==='meeting'?'video':'calendar',() => openScheduledItem(event));
+      const start=calendarDate(event.when);
+      const date=start.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+      const time=event.allDay?'All day':agendaClock(start);
+      const label=row.querySelector('.context-item-label');
+      if(label) label.append(element('small',date+' · '+time,'upcoming-date'));
+      row.ariaLabel=(event.title || 'Untitled event')+', '+date+', '+time;
+      row.title = [event.title,calendarNames[event.provider] || 'Local calendar',start.toLocaleString()].join(' · ');
+    }
+  }).catch(() => {});
+}
 
 function restoreCalendarLink() {
   const params = new URLSearchParams(location.search), view = params.get('calendar'), day = params.get('date');
@@ -175,6 +334,126 @@ async function calendarShareSnapshot(start,end,providers) {
   return {start,end,events};
 }
 
+function availabilityHours(day,startTime,endTime,minutes) {
+  function boundary(time){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(time))throw Error('Choose a date and working hours.');
+    const stamp=day+'T'+time,date=calendarDate(stamp);
+    if(!Number.isFinite(+date) || calendarTime(date,false)!==stamp)throw Error('That time does not exist on this date in your time zone. Choose a different time.');
+    // Offset changes are not always one hour. Distinguish repeated wall times at either boundary.
+    const tomorrow=new Date(date);tomorrow.setDate(tomorrow.getDate()+1);
+    const delta=tomorrow.getTimezoneOffset()-date.getTimezoneOffset();
+    if(delta>0 && calendarTime(new Date(+date+delta*60000),false)===stamp)throw Error('That clock time occurs twice on this date. Choose working hours outside the repeated hour.');
+    return date;
+  }
+  const start=boundary(startTime),end=boundary(endTime);
+  if(end<=start)throw Error('Working hours must end after they start.');
+  if(!Number.isInteger(minutes) || minutes<1 || minutes>1440)throw Error('Choose a duration between 1 and 1,440 minutes.');
+  return {start,end};
+}
+
+async function availabilityWindows({day,startTime,endTime,minutes,source}) {
+  const {start,end}=availabilityHours(day,startTime,endTime,minutes);
+  const busy=[],checked=[];
+  function add(from,to,availability,allDay,provider) {
+    if(availability==='free')return;
+    const begin=calendarDate(from);
+    let finish=calendarDate(to);
+    if(!from || !Number.isFinite(+begin) || (to && !Number.isFinite(+finish)))throw Error('An event has an unreadable time.');
+    if(!(finish>begin)){
+      if(provider || (to && +finish!==+begin))throw Error('An event has an incomplete time range.');
+      finish=new Date(begin);
+      if(allDay)finish.setDate(finish.getDate()+1);else finish=new Date(+begin+30*60000);
+    }
+    if(begin<end && finish>start)busy.push([Math.max(+start,+begin),Math.min(+end,+finish)]);
+  }
+  if(source==='all' || source==='local') {
+    const previousDay=calendarDate(day);previousDay.setDate(previousDay.getDate()-1);
+    for(const event of workspaceRecords){
+      if(!['event','meeting'].includes(event.type))continue;
+      if(!event.when || !Number.isFinite(+calendarDate(event.when)) || (event.end && !Number.isFinite(+calendarDate(event.end))))throw Error('A local event has an unreadable time. Check the calendar before copying.');
+      for(const {item} of calendarOccurrences(event,previousDay,end))add(item.when,item.end,item.availability,item.allDay,false);
+    }
+    checked.push('Local calendar');
+  }
+  if(source!=='local') {
+    let accounts;
+    try{accounts=await cloudCalendarRequest('status');}catch{throw Error('Connected calendars could not be checked. Retry or choose Local calendar only.');}
+    const providers=source==='all'?Object.keys(calendarNames):[source];
+    const range=new URLSearchParams({start:start.toISOString(),end:end.toISOString()});
+    await Promise.all(providers.map(async provider=>{
+      if(typeof accounts?.[provider]?.connected!=='boolean')throw Error('Connection status for '+(calendarNames[provider] || 'this calendar')+' is unknown.');
+      if(!accounts[provider].connected){
+        if(source===provider)throw Error(calendarNames[provider]+' is disconnected.');
+        return;
+      }
+      try{
+        const {events}=await cloudCalendarRequest(provider+'/events?'+range);
+        if(!Array.isArray(events))throw Error();
+        for(const event of events)add(event.start,event.end,event.availability,event.allDay,true);
+      }catch{throw Error(calendarNames[provider]+' could not be checked. Retry or choose another source.');}
+    }));
+    for(const provider of providers)if(accounts[provider].connected)checked.push(calendarNames[provider]+' (primary)');
+  }
+  const windows=[],minimum=minutes*60000;
+  let cursor=Math.max(+start,Math.ceil(Date.now()/60000)*60000);
+  for(const [from,to] of busy.sort((a,b)=>a[0]-b[0])){
+    if(from-cursor>=minimum)windows.push([new Date(cursor),new Date(from)]);
+    cursor=Math.max(cursor,to);
+  }
+  if(+end-cursor>=minimum)windows.push([new Date(cursor),end]);
+  return {windows,checked};
+}
+
+function copyCalendarAvailability(selectedDay) {
+  const dialog=$('file-action-dialog'),form=element('form');
+  $('file-action-title').textContent='Copy availability';
+  const date=field('Date','input','',form);date.type='date';date.value=localDayKey(selectedDay);date.required=true;
+  const hours=element('div','','availability-hours');form.append(hours);
+  const start=field('Work starts','input','',hours),end=field('Work ends','input','',hours);
+  for(const [input,time] of [[start,'09:00'],[end,'18:00']]){input.type='time';input.required=true;input.value=time;}
+  const minutes=field('Meeting length (minutes)','input','',form);minutes.type='number';minutes.min='1';minutes.max='1440';minutes.required=true;minutes.value='30';
+  const source=field('Check calendars','select','',form);
+  if(workspaceHasProviderAPI)source.add(new Option('Local and all connected calendars','all'));
+  source.add(new Option('Local calendar only','local'));
+  const appendProvider=provider=>{if(!Array.from(source.options).some(option=>option.value===provider))source.add(new Option(calendarNames[provider]+' (primary) only',provider));};
+  if(workspaceHasProviderAPI && Object.hasOwn(calendarNames,calendarState.source))appendProvider(calendarState.source);
+  source.value=workspaceHasProviderAPI ? calendarState.source : 'local';
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  form.append(element('small','Time zone · '+zone));
+  const status=element('p');status.setAttribute('role','status');
+  const output=element('textarea');output.readOnly=true;output.hidden=true;output.rows=5;output.ariaLabel='Availability text';
+  const actions=element('div','','dialog-actions'),preview=element('button','Preview times');
+  const copy=button('Copy times',async()=>{
+    try{await navigator.clipboard.writeText(output.value);status.textContent='Availability copied.';}
+    catch{output.focus();output.select();status.textContent='Use your device’s Copy command for the highlighted text.';}
+  },'primary');
+  copy.disabled=true;actions.append(preview,copy);form.append(status,output,actions);
+  let version=0;
+  const reset=()=>{++version;output.hidden=true;output.value='';copy.disabled=true;preview.disabled=false;status.textContent='';};
+  form.addEventListener('input',reset);form.addEventListener('change',reset);
+  form.onsubmit=async event=>{
+    event.preventDefault();reset();
+    const revision=version;
+    preview.disabled=true;status.textContent='Checking calendars…';
+    try{
+      const length=Number(minutes.value);
+      const {windows,checked}=await availabilityWindows({day:date.value,startTime:start.value,endTime:end.value,minutes:length,source:source.value});
+      if(revision!==version || !form.isConnected || !dialog.open)return;
+      if(!windows.length){status.textContent='No upcoming '+length+'-minute windows in these working hours. Checked '+checked.join(', ')+'.';return;}
+      const dateLabel=calendarDate(date.value).toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+      const clock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+      output.value=['Available windows for a '+length+'-minute meeting',dateLabel+' · '+zone,...windows.map(([a,b])=>clock.format(a)+' – '+clock.format(b)),'Calendars checked: '+checked.join(', ')].join('\n');
+      output.hidden=false;copy.disabled=false;status.textContent=windows.length+(windows.length===1?' window':' windows')+' available.';
+    }catch(error){if(revision===version)status.textContent=error.message;}
+    finally{if(revision===version)preview.disabled=false;}
+  };
+  $('file-action-body').replaceChildren(form);dialog.showModal();date.focus();
+  if(workspaceHasProviderAPI)getCalendarAccounts().then(accounts=>{
+    if(!form.isConnected)return;
+    for(const provider of Object.keys(calendarNames))if(accounts[provider]?.connected)appendProvider(provider);
+  }).catch(()=>{});
+}
+
 function manageCalendarShare(first,last) {
   const dialog=$('file-action-dialog'),body=$('file-action-body'),area=element('div','','share-manager');
   $('file-action-title').textContent='Share calendar';
@@ -281,13 +560,30 @@ function renderMonthCalendar(host) {
     const focused = calendar.getDate();
     calendarState.date = focused;
     dateText.dateTime = date.value = localDayKey(focused);
-    dateText.textContent = calendar.view.type === 'multiMonthYear' ? String(focused.getFullYear()) : dayFormat.format(focused);
+    dateText.textContent = calendar.view.type === 'multiMonthYear' ? String(focused.getFullYear()) : calendar.view.type==='timeGridDay' ? dayFormat.format(focused) : focused.toLocaleDateString(undefined,{month:'long',year:'numeric'});
     dateText.title = focused.toLocaleDateString(undefined,{dateStyle:'full'});
     shortDate.dateTime = dateText.dateTime;
     shortDate.title = dateText.title;
     shortDate.textContent = calendar.view.type === 'multiMonthYear' ? dateText.textContent : focused.toLocaleDateString(undefined,{month:'short',day:'numeric'});
   }
+  const surface = element('section', '', 'calendar-surface');
   const calendarHost = element('div', '', 'calendar-grid');
+  const agenda = element('aside', '', 'day-itinerary');
+  agenda.setAttribute('aria-label','Daily agenda');
+  function showDayAgenda(events, focus) {
+    const from = new Date(focus); from.setHours(0,0,0,0);
+    const until = new Date(from); until.setDate(until.getDate()+1);
+    const shown = events.filter(e=>e.start < until && (e.end ? e.end>from : e.start>=from)).sort((a,b)=>a.start-b.start);
+    const day=element('h3',from.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'}));
+    const list=element('div','','itinerary-items');
+    for (const event of shown) {
+      const item=button('',()=>openCalendarEvent(event),'itinerary-event');
+      item.append(element('time',event.allDay?'All day':agendaClock(event.start)),element('span',event.title));list.append(item);
+    }
+    if (!shown.length)list.append(element('p',search.value?'No matching events.':'No events scheduled.'));
+    agenda.replaceChildren(element('small','Agenda'),day,list);
+  }
+  surface.append(calendarHost,agenda);
   const warning = element('div', '', 'calendar-warning');
   warning.setAttribute('role','status');
   const select = element('select');
@@ -300,8 +596,7 @@ function renderMonthCalendar(host) {
   viewPicker.append(viewLabel,select);
   const destination = element('select'); destination.hidden = true; destination.setAttribute('aria-label','Create events in');
   destination.add(new Option('This workspace','local')); destination.onchange = () => {cloudCalendars.destination = destination.value;};
-  const encounter = (start, end, allDay) => destination.value !== 'local' ? editCloudEvent(destination.value,null,start,end,allDay) : editRecord({ type:'event', allDay,
-    when:calendarTime(start,allDay), end:end ? calendarTime(end,allDay) : '' });
+  const encounter = calendarNewEvent;
   const previous = ribbonTool('Previous period','previous',() => calendar.prev());
   const next = ribbonTool('Next period','next',() => calendar.next());
   controls.append(previous,button('Today',() => {calendar.today();syncDate();}),next);
@@ -319,7 +614,9 @@ function renderMonthCalendar(host) {
   const dateLabel = element('label','Go to date');dateLabel.append(date);
   menu.append(dateLabel,destination);
   if (workspaceHasProviderAPI) menu.append(ribbonTool('Calendar accounts','plug',calendarAccounts,true),
-    ribbonTool('Refresh calendars','redo',() => calendar.refetchEvents(),true));
+    ribbonTool('Refresh calendars','redo',() => {
+      calendarAccountsCache=null;upcomingCalendarCache.clear();render();
+    },true));
   let timing=0;
   const matchesTiming=allDay=>!timing || Boolean(allDay)===(timing===1);
   const filters=toolbarChoiceMenu('Filter calendar','filter',['All events','All-day events','Timed events'],index=>{timing=index;calendar.refetchEvents();});
@@ -333,6 +630,8 @@ function renderMonthCalendar(host) {
   toolbar.append(period);
   const searchRow=element('div','','library-toolbar calendar-search-row');
   const [more,morePanel]=toolbarMore('More calendar actions', [
+      ['Copy availability',()=>copyCalendarAvailability(calendar.getDate())],
+      ['Toggle daily agenda',()=>{surface.classList.toggle('show-itinerary');calendar.updateSize()}],
       ['Import calendar file', importCalendar],
       ['Export calendar', exportWorkspaceCalendar],
       ['Show or hide weekends', () => calendar.setOption('weekends', !calendar.getOption('weekends'))],
@@ -351,13 +650,26 @@ function renderMonthCalendar(host) {
     }));
   }
   morePanel.prepend(compactNavigation);
-  searchRow.append(toolbarSearch(search),pageCreate('New event','calendar',()=>encounter(calendar.getDate(),null,false)),
-    ribbonTool('Share calendar link','link',shareCalendar),...filters,cabinet,more,morePanel);
+  const share=ribbonTool('Share calendar link','link',()=>{
+    if(morePanel.matches(':popover-open'))morePanel.hidePopover();
+    shareCalendar();
+  });
+  morePanel.classList.add('calendar-overflow');
+  morePanel.prepend(share,...filters,cabinet);
+  const [find,searchField]=agendaSearch(search);
+  searchRow.append(find,pageCreate('New event','calendar',()=>encounter(calendar.getDate(),null,false)),more,morePanel);
+  toolbar.classList.add('calendar-workbar');
+  toolbar.append(searchRow);
   const providerWarnings = element('div','','calendar-warning');
   providerWarnings.setAttribute('role','status');
-  host.replaceChildren(toolbar,searchRow,warning,providerWarnings,calendarHost);
-  placePageSearch(searchRow);
+  host.replaceChildren(toolbar,searchField,warning,providerWarnings,surface);
   const instances = new Map();
+  function openCalendarEvent(event) {
+    const {provider,remote}=event.extendedProps;
+    if(provider)return openScheduledItem({...remote,provider,when:remote.start,type:remote.join?'meeting':'event'});
+    const hit=instances.get(event.id);
+    if(hit)scheduleDetails(hit.item,()=>editRecord(hit.item,hit.key?{record:hit.record,key:hit.key}:null));
+  }
   function move(info) {
     const { record, key, item } = instances.get(info.event.id);
     const changed = { ...item, when:calendarTime(info.event.start,info.event.allDay),
@@ -374,7 +686,20 @@ function renderMonthCalendar(host) {
     height:'100%', editable:true, selectable:true, nowIndicator:true, dayMaxEvents:3,
     navLinks:true, eventResizableFromStart:true, defaultTimedEventDuration:'00:30:00', forceEventDuration:true,
     views: {multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false}},
+    eventsSet(events){showDayAgenda(events,calendar.getDate())},
+    dayHeaderContent(info) {
+      if(info.view.type==='dayGridMonth'){
+        const name=element('span',info.text,'month-day-full'),initial=element('span',info.date.toLocaleDateString(undefined,{weekday:'narrow'}),'month-day-initial');
+        initial.title=info.date.toLocaleDateString(undefined,{weekday:'long'});return {domNodes:[name,initial]};
+      }
+      if(info.view.type!=='timeGridWeek')return info.text;
+      const full=element('span',info.text,'week-day-full');
+      const compact=element('span','','week-day-compact');
+      compact.append(element('span',info.date.toLocaleDateString(undefined,{weekday:'narrow'})),element('span',String(info.date.getDate())));
+      return {domNodes:[full,compact]};
+    },
     datesSet(info) {
+      showDayAgenda(calendar.getEvents(),calendar.getDate());
       if(info.view.type==='multiMonthYear') {
         calendarHost.querySelectorAll('.fc-multimonth-title').forEach((title,index)=>{
           const firstDay=new Date(info.view.currentStart.getFullYear(),index,1);
@@ -388,21 +713,27 @@ function renderMonthCalendar(host) {
           };
         });
       }
+      const viewChanged = calendarState.view !== info.view.type;
+      const dateChanged = !calendarState.date || localDayKey(calendarState.date)!==localDayKey(calendar.getDate());
       syncDate();
       calendarState.view = select.value = info.view.type;
       select.title = calendarViews[info.view.type];viewLabel.textContent = select.title;
       viewLabel.dataset.initial = select.title[0];
+      if (viewChanged || dateChanged) {
+        workspaceNavigation.changed();
+        if (viewChanged) notifyCalendarNavigation();
+      }
     },
     select(info) { calendar.unselect(); encounter(info.start,info.end,info.allDay); },
-    eventClick(info) {
-      const {provider,remote} = info.event.extendedProps;
-      if (provider) { editCloudEvent(provider,remote); return; }
-      const hit = instances.get(info.event.id);
-      if (hit) editRecord(hit.item,hit.key ? {record:hit.record,key:hit.key} : null);
-    },
+    eventClick(info) { openCalendarEvent(info.event); },
     eventDrop:move, eventResize:move,
     events(range,done) {
       instances.clear();
+      if (calendarState.source !== 'all' && calendarState.source !== 'local') {
+        warning.textContent = '';
+        done([]);
+        return;
+      }
       const results = [];
       const issues = [];
       for (const record of workspaceRecords.filter(r => r.type === 'meeting' || r.type === 'event')) {
@@ -530,4 +861,82 @@ function findCalendarSlot(record, occurrence, when, end, allDay) {
     if (current > horizon) return null;
   }
   return { when: calendarTime(current,allDay), end: calendarTime(finish(current),allDay) };
+}
+
+function agendaSearch(input){
+  const field=toolbarSearch(input);
+  const toggle=pageSearchToggle(field);
+  field.classList.add('agenda-search-field');
+  return [toggle,field];
+}
+
+function agendaClock(date) {
+  return date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+}
+
+function renderScheduledAgenda(host) {
+  const frame=element('section','','scheduled-agenda');
+  const tools=element('header','','agenda-heading');
+  const search=element('input');search.type='search';search.placeholder='Find an event';search.ariaLabel='Search schedule';
+  const month=element('h2','Upcoming');
+  const [find,searchField]=agendaSearch(search);
+  tools.append(month,find,ribbonTool('New event','plus',()=>calendarNewEvent()));
+  const filters=element('div','','agenda-choices');
+  let type='All',reverse=false;
+  for(const label of ['All','Events','Meetings'])filters.append(button(label,()=>{type=label;draw()}));
+  const order=ribbonTool('Reverse date order','sort',()=>{reverse=!reverse;draw();panel.hidePopover()},true);
+  const [more,panel]=toolbarMore('More schedule actions',[
+    ['Open calendar',()=>navigate('Calendar')],
+    ['Export as CSV',()=>chartExportCsv('Schedule',[['Title','Start','End','Location'],...matches().map(r=>[r.title,r.when,r.end,r.location])])]
+  ]);
+  panel.classList.add('agenda-more');panel.prepend(filters,order);tools.append(more,panel);
+  const feed=element('div','','schedule-days');
+  const warning=element('p','','calendar-warning');
+  warning.setAttribute('role','status');
+  const source=calendarState.source;
+  let scheduled=source==='all' || source==='local' ? localRecordsFor('Scheduled') : [];
+  function matches(){
+    const term=search.value.trim().toLowerCase();
+    const rows=scheduled.filter(r=>(type==='All'||r.type===(type==='Events'?'event':'meeting'))&&
+      [r.title,r.body,r.when,r.location,...(r.guests||[])].some(v=>v?.toLowerCase().includes(term)));
+    return reverse?rows.reverse():rows;
+  }
+  function draw(){
+    feed.replaceChildren();
+    for(const b of filters.children)b.setAttribute('aria-pressed',String(b.textContent===type));
+    order.setAttribute('aria-pressed',String(reverse));
+    let last='',lastMonth='',group;
+    for(const r of matches()){
+      const start=calendarDate(r.when),key=localDayKey(start);
+      if(key.slice(0,7)!==lastMonth){
+        lastMonth=key.slice(0,7);
+        feed.append(element('h3',start.toLocaleDateString(undefined,{month:'long',year:'numeric'}),'schedule-month'));
+      }
+      if(key!==last){
+        last=key;group=element('section','','agenda-date-group');
+        const day=element('div','','agenda-date');
+        day.append(element('small',start.toLocaleDateString(undefined,{weekday:'short'})),element('strong',String(start.getDate())),element('small',start.toLocaleDateString(undefined,{month:'short'})));
+        const entries=element('div');group.append(day,entries);feed.append(group);
+      }
+      const item=button('',()=>openScheduledItem(r),'agenda-item');
+      const origin=calendarNames[r.provider] || 'Local calendar';
+      item.title=[r.title,origin,r.location].filter(Boolean).join(' · ');
+      item.append(element('time',r.allDay?'All day':agendaClock(start)),outlineIcon(r.type==='meeting'?'video':'calendar'),element('span',r.title),element('small',[r.location,r.provider?origin:''].filter(Boolean).join(' · ')));
+      group.lastElementChild.append(item);
+    }
+    if(!feed.childElementCount){
+      const empty=element('div','','agenda-empty');
+      empty.append(outlineIcon('calendar'),element('h3',search.value.trim()?'No matching events':'Your schedule is clear'),
+        button('Open calendar',()=>navigate('Calendar')));
+      feed.append(empty);
+    }
+  }
+  search.oninput=draw;
+  frame.append(tools,searchField,warning,feed);host.replaceChildren(frame);draw();
+  if(source!=='local')getCalendarAccounts().then(async accounts=>{
+    const {events,warnings}=await calendarUpcoming(source,accounts);
+    if(!frame.isConnected)return;
+    if(source!=='all' && !accounts[source]?.connected)warnings.push(calendarNames[source]+' is disconnected.');
+    scheduled=events;warning.textContent=warnings.join(' · ');draw();
+  }).catch(error=>{if(frame.isConnected)warning.textContent=error.message});
 }

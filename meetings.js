@@ -233,7 +233,7 @@ function meetingAnchor(name,url) {
   return link;
 }
 function renderMeetingLobby(host, toolbar, meetingSaved) {
-  const {trigger,panel:options}=libraryPopup('New meeting',creationIcon('video'));
+  const {trigger,panel:options}=libraryPopup('New meeting',outlineIcon('plus'));
   trigger.classList.add('meeting-launch-trigger','page-create');
   options.classList.add('meeting-launch-options');
   const closeOptions=()=>{if(options.matches(':popover-open'))options.hidePopover();};
@@ -266,7 +266,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
     }catch(error){tab?.close();workspaceAlert(error.message || 'Could not create the meeting.');}
     finally{launch.disabled=later.disabled=false;}
   }
-  if (workspaceHasServer) {
+  if (workspaceHasServer || window.briqNativeMeetings) {
     options.append(launch,later);
   } else if (location.protocol === 'file:') {
     options.append(meetingAnchor('Open Synchronous Meetings','http://127.0.0.1:8080/#meetings'));
@@ -291,7 +291,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   joinMenu.panel.append(join,providers);
   toolbar.append(trigger,options,joinMenu.trigger,joinMenu.panel);
   host.append(invite);
-  if (workspaceStaticPreview) host.append(element('p','Live Synchronous meetings will be available when the meeting server is connected.'));
+  if (workspaceStaticPreview && !window.briqNativeMeetings) host.append(element('p','Live Synchronous meetings will be available when the meeting server is connected.'));
   return providers;
 }
 function openMeetingNote(record, title, body) {
@@ -350,34 +350,200 @@ async function downloadMeetingArchive(file) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function meetingRecordId(record) {
+  if (record.provider) return record.provider + ':' + record.remote.id;
+  return record.id + (record.scheduleOccurrence ? ':' + record.scheduleOccurrence : '');
+}
+
+function localMeetingPeriods() {
+  const now = new Date();
+  return {
+    upcoming: localRecordsFor('Scheduled').filter(record => record.type === 'meeting'),
+    past: localRecordsFor('Meetings').filter(record => calendarDate(record.end || record.when) < now).reverse()
+  };
+}
+
+async function connectedMeetingRecords(provider, period) {
+  const start = new Date(), end = new Date();
+  if (period !== 'past') end.setDate(end.getDate() + 90);
+  if (period !== 'upcoming') start.setDate(start.getDate() - 90);
+  const params = new URLSearchParams({start:start.toISOString(), end:end.toISOString()});
+  const result = await cloudCalendarRequest(provider + '/events?' + params);
+  return result.events.filter(event => safeMeetingUrl(event.join)).map(event => ({
+    provider, remote:event, title:event.title, when:event.start, end:event.end,
+    allDay:event.allDay, guests:event.guests, url:event.join, location:event.location
+  }));
+}
+
+let meetingNavigationRequest;
+function otherPageMeetings() {
+  if (!workspaceHasServer) return Promise.resolve([]);
+  if (!meetingNavigationRequest) {
+    meetingNavigationRequest = cloudCalendarRequest('status').then(async accounts => {
+      const providers = Object.keys(calendarNames).filter(key => accounts[key]?.connected);
+      const lists = await Promise.allSettled(providers.map(key => connectedMeetingRecords(key, 'all')));
+      return lists.filter(result => result.status === 'fulfilled').flatMap(result => result.value);
+    }).finally(() => {meetingNavigationRequest = null;});
+  }
+  return meetingNavigationRequest;
+}
+
+const meetingServices=[
+  ['Zoom','zoom.us',['zoom.us','zoom.com','zoomgov.com']],
+  ['Google Meet','meet.google.com',['meet.google.com']],
+  ['Microsoft Teams','teams.microsoft.com',['teams.microsoft.com','teams.live.com','teams.cloud.microsoft']]
+];
+const hiddenMeetingServices=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMeetingServices') || '[]'));
+function matchesMeetingServices(record){
+  let host;
+  try{host=new URL(record.url || record.location).hostname}catch{return true}
+  const service=meetingServices.find(([, ,domains])=>domains.some(domain=>host===domain || host.endsWith('.'+domain)));
+  return !service || !hiddenMeetingServices.has(service[0]);
+}
+function renderMeetingsNavigation(ui) {
+  const controller = view === 'Meetings' && !activeEditor ? $('local-workspace').querySelector('.call-hub')?.navigation : null;
+  const state = controller?.state();
+  function invoke(action) {
+    if (!closeEditor(() => invoke(action))) return;
+    if (view !== 'Meetings' || !$('local-workspace').querySelector('.call-hub')) ui.go('Meetings');
+    const current = $('local-workspace').querySelector('.call-hub')?.navigation;
+    if (current) action(current);
+  }
+  const create = ui.disclosure('New', 'plus');
+  const instant = create.item('New meeting', 'video', () => invoke(current => current.start()));
+  instant.parentElement.classList.add('sidebar-create-menu');
+  create.item('Scheduled meeting', 'calendar', () => invoke(current => current.schedule()));
+  const period = value => invoke(current => current.period(value));
+  const periods = ui.disclosure('All meetings', 'video');
+  for(const [name,domain] of meetingServices){
+    const input=periods.checkbox(name,workspaceAppIcons[domain],!hiddenMeetingServices.has(name),checked=>{
+      if(checked)hiddenMeetingServices.delete(name);else hiddenMeetingServices.add(name);
+      workspaceStorage.setItem('briq.hiddenMeetingServices',JSON.stringify([...hiddenMeetingServices]));
+      for(const box of document.querySelectorAll('input[data-meeting-service]')){
+        if(box.dataset.meetingService===name)box.checked=checked;
+      }
+      document.querySelector('.call-hub')?.navigation?.updateFilters();
+      window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Meetings'}));
+    });
+    input.dataset.meetingService=name;
+  }
+  const first=ui.item('Upcoming', 'calendar', () => period('upcoming'), !!state && state.period === 'upcoming' && !state.selected);
+  ui.item('Past meetings', 'recent', () => period('past'), !!state && state.period === 'past' && !state.selected);
+
+  const meetings = localMeetingPeriods();
+  for (const record of state?.remote || []) {
+    const bucket = calendarDate(record.end || record.when) < new Date() ? meetings.past : meetings.upcoming;
+    bucket.push(record);
+  }
+  for (const [key,title] of [['upcoming','Upcoming meetings'], ['past','Recent meetings']]) {
+    meetings[key]=meetings[key].filter(matchesMeetingServices);
+    meetings[key].sort((a,b) => (key === 'past' ? -1 : 1) * (calendarDate(a.when) - calendarDate(b.when)));
+    if (meetings[key].length) ui.section(title);
+    for (const record of meetings[key].slice(0,5)) {
+      ui.item(record.title || 'Untitled meeting', 'video', () => invoke(current => current.inspect(record,key)), state?.selected === meetingRecordId(record));
+    }
+  }
+  const archives = files.filter(file => !file.trash && file.meetingArchiveKey && file.meetingId).sort((a,b) => b.updated - a.updated);
+  if (archives.length) ui.section('Saved archives');
+  for (const file of archives.slice(0,5)) ui.item(file.name, 'folder', () => openWorkspaceFile(file));
+  if (controller) return;
+  otherPageMeetings().then(records => {
+    if (!first.isConnected) return;
+    if (!records.length) return;
+    ui.section('Connected calendars');
+    records.sort((a,b) => Math.abs(calendarDate(a.when)-Date.now()) - Math.abs(calendarDate(b.when)-Date.now()));
+    for (const record of records.filter(matchesMeetingServices).slice(0,10)) {
+      const target = calendarDate(record.end || record.when) < new Date() ? 'past' : 'upcoming';
+      ui.item(record.title || 'Untitled meeting', 'video', () => invoke(current => current.inspect(record,target)));
+    }
+  }).catch(() => {});
+}
+
 function renderMeetings(host) {
   const sources = new Map();
   let requestNumber = 0;
   const status = element('div','','calendar-warning');status.setAttribute('role','status');
-  const bar = element('div','','library-toolbar');
-  bar.setAttribute('role','group');bar.setAttribute('aria-label','Meeting controls');
-  const periods=libraryPopup('Filter meetings','filter');
-  const upcoming = button('Upcoming',() => { period = 'upcoming';periods.panel.hidePopover();refresh(); });
-  const past = button('Past',() => { period = 'past';periods.panel.hidePopover();refresh(); });
-  periods.panel.append(upcoming,past);
+  const periodTabs=element('div','','agenda-choices');
+  const all = button('All', () => showPeriod('all'));
+  const upcoming = button('Upcoming', () => showPeriod('upcoming'));
+  const past = button('Past', () => showPeriod('past'));
+  periodTabs.append(all,upcoming,past);
   const search = element('input');
   search.type = 'search';search.placeholder = 'Search meetings';search.setAttribute('aria-label',search.placeholder);
-  let period = 'upcoming', sort=0;
-  const schedule = ribbonTool('Schedule meeting','calendar',() => editRecord({type:'meeting'}));
-  bar.append(toolbarSearch(search));
-  host.append(bar);
-  placePageSearch(bar);
+  let period = 'all', sort=0;
+  const actions=element('header','','call-hub-actions');
+  const title=element('h2','All meetings');
+  actions.append(title);
+  const schedule = ribbonTool('Schedule meeting','calendar',() => editRecord({type:'meeting'}),true);
+  const page=element('section','','call-hub');host.append(page);
+  const [find,searchField]=agendaSearch(search);
+  page.append(actions,searchField);
   const list = element('div','','meeting-list');
-  const providers=renderMeetingLobby(host,bar,draw);
-  bar.append(schedule,ribbonTool('Refresh meetings','refresh',refresh),periods.trigger,periods.panel,
-    ...toolbarChoiceMenu('Sort meetings','sort',['By period','Earliest first','Latest first','Title A–Z'],index=>{sort=index;draw();}),
-    ...recordViewButtons('Meetings',list),
-    ...toolbarMore('More meeting actions', [
-      ['Export agenda',()=>chartExportCsv('Meeting agenda',[
-        ['Meeting','Start','End','Location'],...visibleMeetings().map(r=>[r.title,r.when,r.end,r.location])])],
-      ['Open calendar',()=>navigate('Calendar')]
-    ]));
-  host.append(status,list);
+  const providers=renderMeetingLobby(page,actions,draw);
+  const launch=actions.querySelector('.meeting-launch-trigger');
+  launch.append(element('span','New'));
+  const join=actions.querySelector('[aria-label="Join a meeting"]');
+  join.append(element('span','Join'));
+  const [more,menu]=toolbarMore('More meeting actions', [
+    ['Refresh meetings',refresh],
+    ['Export agenda',()=>chartExportCsv('Meeting agenda',[
+      ['Meeting','Start','End','Location'],...visibleMeetings().map(r=>[r.title,r.when,r.end,r.location])])],
+    ['Open calendar',()=>navigate('Calendar')]
+  ]);
+  menu.classList.add('agenda-more');
+  const sorting=toolbarChoiceMenu('Sort meetings','sort',['By period','Earliest first','Latest first','Title A–Z'],index=>{sort=index;draw()});
+  sorting[0].append(element('span','Sort meetings'));
+  const layouts=recordViewButtons('Meetings',list);
+  for(const control of layouts)control.append(element('span',control.title));
+  schedule.addEventListener('click',()=>menu.hidePopover());
+  menu.prepend(schedule,...sorting,...layouts);
+  actions.append(find,more,menu);
+  periodTabs.setAttribute('aria-label','Show meetings');
+  for (const tab of periodTabs.children) tab.addEventListener('click',()=>menu.hidePopover());
+  menu.prepend(periodTabs);
+  const inspector=element('section','','call-inspector');
+  const body=element('div','','call-index');body.append(list,inspector);page.append(status,body);
+  let key='', selected='', navigationVersion='';
+  const keyOf=meetingRecordId;
+  function navigationChanged(){
+    const version=JSON.stringify([period,selected,...[...sources.values()].flat().map(r=>[keyOf(r),r.title,r.when]), ...workspaceRecords.filter(r=>r.type==='meeting').map(r=>[r.id,r.title,r.when])]);
+    if(version===navigationVersion)return;
+    navigationVersion=version;
+    queueMicrotask(()=>window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Meetings'})));
+  }
+  function showPeriod(next) {
+    period=next;
+    selected=key='';
+    search.value='';
+    refresh();
+  }
+  function inspect(record, explicit=false){
+    key=keyOf(record);
+    if(explicit)selected=key;
+    navigationChanged();
+    for(const row of list.querySelectorAll('.meeting-entry-title'))row.setAttribute('aria-pressed',String(row.dataset.key===key));
+    const start=calendarDate(record.when);
+    inspector.hidden=false;
+    inspector.replaceChildren(element('small',record.provider?calendarNames[record.provider]:'Meeting details'),
+      element('h2',record.title));
+    const metadata=element('dl','','schedule-detail');
+    const field=(name,value)=>{if(value)metadata.append(element('dt',name),element('dd',value))};
+    const finish=record.end ? calendarDate(record.end) : null;
+    const sameDay=finish && localDayKey(start)===localDayKey(finish);
+    field('When', start.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})+' · '+(record.allDay?'All day':agendaClock(start)+(finish?' – '+(sameDay?agendaClock(finish):finish.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})):'')));
+    field('Location',record.location);
+    field('Guests',(record.guests || []).join(', '));
+    field('Notes',record.body);
+    inspector.append(metadata);
+    const edit=button(record.provider && !record.remote.editable?'View event':'Edit meeting',()=>record.provider?editCloudEvent(record.provider,record.remote):editRecord(record));
+    inspector.append(edit);
+    if(safeMeetingUrl(record.url))inspector.append(meetingAnchor(record.meetingArchiveAccess?'Start as host':'Join',organizerMeetingLink(record)));
+    if(!record.provider){
+      const materials=files.filter(f=>!f.trash&&f.meetingId===record.id);
+      if(materials.length){inspector.append(element('h3','Meeting materials'));for(const f of materials)inspector.append(button(f.name,()=>openWorkspaceFile(f)))}
+      if(!materials.some(f=>f.type==='Note'&&!f.meetingArchiveKey))inspector.append(button('Create meeting notes',()=>openMeetingNote(record,record.title,record.body || '')));
+    }
+  }
   async function refresh() {
     const generation = ++requestNumber;
     sources.clear();status.replaceChildren();draw();
@@ -386,34 +552,31 @@ function renderMeetings(host) {
       const accounts = await cloudCalendarRequest('status');
       if (!list.isConnected || requestNumber !== generation) return;
       providers.querySelectorAll('[data-schedule-provider]').forEach(node => node.remove());
-      const start = new Date(), end = new Date();
-      if (period === 'upcoming') end.setDate(end.getDate() + 90); else start.setDate(start.getDate() - 90);
-      const params = new URLSearchParams({start:start.toISOString(),end:end.toISOString()});
       await Promise.all(Object.keys(calendarNames).filter(p => accounts[p]?.connected).map(async provider => {
         const scheduleCloud = button(provider === 'google' ? 'Schedule Google Meet' : 'Schedule Teams meeting',() => {
           editCloudEvent(provider,null,new Date(),null,false,true);
         });
         scheduleCloud.dataset.scheduleProvider = provider;providers.append(scheduleCloud);
         try {
-          const result = await cloudCalendarRequest(provider + '/events?' + params);
+          const records = await connectedMeetingRecords(provider, period);
           if (!list.isConnected || requestNumber !== generation) return;
-          sources.set(provider,result.events.filter(event => safeMeetingUrl(event.join)).map(event => ({
-            provider,remote:event,title:event.title,when:event.start,end:event.end,allDay:event.allDay,guests:event.guests,url:event.join,location:event.location
-          })));
+          sources.set(provider,records);
           draw();
         } catch(error) {if (list.isConnected && requestNumber === generation) status.append(element('p',calendarNames[provider] + ' · ' + error.message));}
       }));
     } catch(error) {if (list.isConnected && requestNumber === generation) status.textContent = error.message;}
   }
   function visibleMeetings() {
-    const now = new Date();
-    const records = period === 'upcoming' ? localRecordsFor('Scheduled').filter(r => r.type === 'meeting') :
-      localRecordsFor('Meetings').filter(r => calendarDate(r.end || r.when) < now).reverse();
+    const periods = localMeetingPeriods();
+    const records = period === 'all' ? [...periods.upcoming, ...periods.past] : periods[period];
     const query = search.value.trim().toLowerCase();
-    return [...records,...[...sources.values()].flat()].sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
+    return [...records,...[...sources.values()].flat()].filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
   }
   function draw() {
+    title.textContent=period==='all'?'All meetings':period==='past'?'Past meetings':'Upcoming meetings';
     list.replaceChildren();
+    navigationChanged();
+    all.setAttribute('aria-pressed',String(period === 'all'));
     upcoming.setAttribute('aria-pressed',String(period === 'upcoming'));past.setAttribute('aria-pressed',String(period === 'past'));
     const found=visibleMeetings(), query=search.value.trim();
     for (const record of found) {
@@ -421,18 +584,29 @@ function renderMeetings(host) {
       const date = calendarDate(record.when);
       const stamp = element('time','','meeting-date');stamp.dateTime = record.when;
       stamp.append(element('small',date.toLocaleDateString(undefined,{month:'short'})),element('strong',String(date.getDate())));
-      const open = button('',() => record.provider ? editCloudEvent(record.provider,record.remote) : editRecord(record),'meeting-entry-title');
+      const open = button('',() => inspect(record,true),'meeting-entry-title');open.dataset.key=keyOf(record);
       open.append(element('strong',record.title),element('small',record.allDay ? 'All day' : date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})));
       if (record.provider) open.append(element('small',calendarNames[record.provider]));
       row.append(stamp,open);
-      if (safeMeetingUrl(record.url)) row.append(meetingAnchor(record.meetingArchiveAccess?'Start as host':'Join',organizerMeetingLink(record)));
       list.append(row);
     }
+    if(found.length)inspect(found.find(r=>keyOf(r)===(selected || key))||found[0]);
     if (!found.length) {
+      inspector.hidden=true;
       const empty = element('div','','meeting-empty');
-      empty.append(outlineIcon(query ? 'find' : 'calendar'),element('p',query ? 'No matching meetings.' : period === 'upcoming' ? 'No upcoming meetings' : 'No past meetings'));
+      empty.append(outlineIcon(query ? 'find' : 'calendar'),element('p',query ? 'No matching meetings.' : period === 'upcoming' ? 'No upcoming meetings' : period === 'past' ? 'No past meetings' : 'No meetings yet'));
+      if(!query && period!=='past')empty.append(button('Schedule meeting',()=>schedule.click()));
       list.append(empty);
     }
   }
+  page.navigation={
+    state:()=>({period,selected,remote:[...sources.values()].flat()}),
+    updateFilters:draw, period:showPeriod, start:()=>launch.click(), join:()=>join.click(), schedule:()=>schedule.click(),
+    inspect(record,targetPeriod){
+      search.value='';
+      if(period!=='all' && period!==targetPeriod){period=targetPeriod;refresh();}
+      inspect(record,true);
+    }
+  };
   search.oninput = draw;refresh();
 }

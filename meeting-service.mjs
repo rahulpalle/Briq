@@ -12,9 +12,11 @@ export function meetingNetwork(env=process.env) {
   const turnUrls=(env.SYNCHRONOUS_TURN_URLS || '').split(',').map(uri=>uri.trim()).filter(Boolean);
   const turnSecret=env.SYNCHRONOUS_TURN_SECRET;
   if (turnUrls.length && (!turnSecret || turnSecret.length<32 || turnUrls.some(uri=>!/^turns?:[^\s@]+$/i.test(uri)))) throw Error('Configure TURN addresses and a secret of at least 32 characters.');
-  return {iceServers,turnUrls,turnSecret};
+  const cloudflareKey=env.CLOUDFLARE_TURN_KEY_ID, cloudflareToken=env.CLOUDFLARE_TURN_KEY_API_TOKEN;
+  if(Boolean(cloudflareKey)!==Boolean(cloudflareToken))throw Error('Configure both Cloudflare TURN credentials.');
+  return {iceServers,turnUrls,turnSecret,cloudflareKey,cloudflareToken};
 }
-export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,archiveDirectory} = {}) {
+export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory} = {}) {
   function connections(id){
     if(!turnUrls.length)return iceServers;
     const username=Math.floor(Date.now()/1000+12*3600)+':'+id;
@@ -98,7 +100,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,archi
       broadcast(members,peer,roomState(members));
       notifyHost(members);
     }
-    return reply(res,201,{id:peer.id,token:peer.token,peers:others,room:roomState(members),iceServers:connections(peer.id),
+    return reply(res,201,{id:peer.id,token:peer.token,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun)});
   }
@@ -267,6 +269,21 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,archi
     const peer = room?.get(req.headers['x-participant']);
     if (!peer || req.headers.authorization !== 'Bearer ' + peer.token) return reply(res,403,{error:'Your session ended. Rejoin the meeting.'});
     peer.seen = performance.now();
+    if(action==='ice-servers' && req.method==='GET' && cloudflareKey){
+      if(!peer.relayCredentials){
+        peer.relayCredentials=fetch('https://rtc.live.cloudflare.com/v1/turn/keys/'+encodeURIComponent(cloudflareKey)+'/credentials/generate-ice-servers',{
+          method:'POST',headers:{Authorization:'Bearer '+cloudflareToken,'Content-Type':'application/json'},
+          body:JSON.stringify({ttl:43200}),signal:AbortSignal.timeout(8000)
+        }).then(async response=>{
+          if(!response.ok)throw Error('TURN unavailable');
+          const {iceServers}=await response.json();
+          if(!Array.isArray(iceServers) || !iceServers.some(server=>[server.urls].flat().some(url=>/^turns?:/.test(url))))throw Error('Missing TURN URLs');
+          return iceServers;
+        });
+      }
+      try{return reply(res,200,{iceServers:await peer.relayCredentials});}
+      catch{delete peer.relayCredentials;return reply(res,503,{error:'The meeting relay is unavailable. Please try again.'});}
+    }
     if(action==='materials' && req.method==='GET'){
       return reply(res,200,{notes:room.notes?.text || '',chat:room.chat || [],transcript:room.transcript || [],
         assets:Array.from(room.assets?.values() || [],asset=>asset.info)});

@@ -10,7 +10,7 @@ function renderNotes(host) {
   const archive = ribbonTool('Archive', 'archive', () => {
     noteBoard.archive = !noteBoard.archive;
     renderNotes(host);
-    host.querySelector('button[aria-label="More file actions"]').focus();
+    $('collection-actions').querySelector('button[aria-label="View options"]')?.focus();
   });
   archive.setAttribute('aria-pressed', String(noteBoard.archive));
   const imports = libraryPopup('Import', 'import');
@@ -21,7 +21,7 @@ function renderNotes(host) {
   }, {capture: true});
   const labels = [...new Set(notes.flatMap(file => file.note?.labels || []))].sort(libraryCollator.compare);
   const tools = libraryToolbar('notes', [
-    pageCreate('New note', 'note', () => openWorkspaceFile(create('Note'), true)), archive, imports.trigger, imports.panel
+    archive, imports.trigger, imports.panel
   ], draw, {labels,moreActions:[
     ['Export as text', () => {
       const visible=filterLibraryFiles(notes.filter(file=>Boolean(file.note?.archived)===noteBoard.archive));
@@ -41,6 +41,32 @@ function renderNotes(host) {
     function change(file, patch) {
       save(files.map(current => current.id === file.id ? { ...file, note: { ...file.note, ...patch }, updated: Date.now() } : current));
     }
+    if (libraryView()==='list' && shown.length) {
+      const browser=element('section','','browse-library');board.append(browser);
+      browseLibrary([...shown].sort((a,b)=>Number(!!b.note?.pinned)-Number(!!a.note?.pinned)),browser);
+      function noteControls(){
+        const chosen=previewSelectionByPage.get(view);
+        const file=shown.find(item=>item.id===chosen);
+        if(!file || (hasFileRoles(file) && existingSharedId(file)))return;
+        if(file.note?.items?.length){
+          const body=browser.querySelector('.drive-preview-body');
+          body.replaceChildren();
+          if(file.content)body.append(element('p',file.content,'drive-document'));
+          for(const [i,item] of file.note.items.entries()){
+            if(file.note.hideCompleted && item.done)continue;
+            const line=element('label','','drive-note-check'),box=element('input');box.type='checkbox';box.checked=item.done;
+            box.onchange=()=>change(file,{items:file.note.items.map((value,index)=>index===i?{...value,done:box.checked}:value)});
+            line.append(box,element('span',item.text));body.append(line);
+          }
+        }
+        const actions=browser.querySelector('.browse-actions');
+        const pin=!!file.note?.pinned;
+        actions.append(ribbonTool(pin?'Unpin in Notes':'Pin in Notes','pin',()=>change(file,{pinned:!pin})),ribbonTool(noteBoard.archive?'Unarchive note':'Archive note','archive',()=>change(file,{archived:!noteBoard.archive})));
+      }
+      noteControls();
+      browser.querySelector('.browse-items').addEventListener('click',event=>{if(event.target.closest('button'))noteControls()});
+      return;
+    }
     for (const pinned of [true, false]) {
       const group = shown.filter(file => Boolean(file.note?.pinned) === pinned);
       if (!group.length) continue;
@@ -57,7 +83,7 @@ function renderNotes(host) {
         card.classList.add('note-card');
         const body = tiled ? content : card;
         body.style.backgroundColor = noteColors[file.note?.color] || '';
-        const pin = ribbonTool(pinned ? 'Unpin note' : 'Pin note', 'pin', () => change(file, { pinned: !pinned }));
+        const pin = ribbonTool(pinned ? 'Unpin in Notes' : 'Pin in Notes', 'pin', () => change(file, { pinned: !pinned }));
         const top = element('div', '', 'note-card-head');
         if (!tiled) {
           top.append(button(file.name, () => openWorkspaceFile(file), 'note-title'),pin);
@@ -88,12 +114,16 @@ function renderNotes(host) {
       }
       board.append(grid);
     }
-    if (!shown.length) board.append(element('p', library.search.trim() || library.label || library.starred || library.days ? 'No matching notes.' : noteBoard.archive ? 'Archive is empty.' : 'No notes yet.'));
+    if (!shown.length){
+      const empty=driveEmptyState('note',library.search.trim() || library.label || library.tag || library.starred || library.days ? 'No matching notes' : noteBoard.archive ? 'Archive is empty' : 'No notes yet');
+      if(!noteBoard.archive)empty.append(button('New note',()=>openWorkspaceFile(create('Note'),true)));
+      board.append(empty);
+    }
   }
   host.replaceChildren(tools, board); draw();
 }
 
-function noteFindBar(surface, fields) {
+function noteFindBar(surface, fields, onOpen) {
   const bar=element('div','','note-find');bar.hidden=true;
   const query=element('input');query.type='search';query.placeholder='Find in note';query.setAttribute('aria-label','Find text in note');
   const replacement=element('input');replacement.placeholder='Replace with';replacement.setAttribute('aria-label','Replace with');
@@ -130,6 +160,7 @@ function noteFindBar(surface, fields) {
     collect();status.value=targets.length+' replaced';
   }
   function open(){
+    onOpen?.();
     if(bar.hidden)returnFocus=document.activeElement;
     bar.hidden=false;query.focus();query.select();collect();
   }
@@ -155,6 +186,7 @@ function noteFindBar(surface, fields) {
 }
 
 function buildNoteEditor(file, surface) {
+  surface.classList.add('comm-note-editor');
   const canvas = element('div', '', 'note-paper');
   const input=element('textarea');input.value=file.content || '';input.setAttribute('aria-label','Content');
   input.placeholder='Write a note…';input.className='note-writing-area';canvas.append(input);
@@ -228,12 +260,13 @@ function buildNoteEditor(file, surface) {
   }
   for (const data of file.note?.items || []) addItem(data,false,true);
   canvas.append(checks,sketch,linked);
-  const label = field('Labels (comma separated)', 'input', (file.note?.labels || []).join(', '), canvas);
+  const properties=element('details','','comm-note-properties');properties.append(element('summary','Properties'));
+  const label = field('Labels (comma separated)', 'input', (file.note?.labels || []).join(', '), properties);
   const color = ribbonSelect('Note color', Object.keys(noteColors), () => { canvas.style.backgroundColor = noteColors[color.value]; });
   color.value = file.note?.color || 'Default'; canvas.style.backgroundColor = noteColors[color.value];
   const tools = element('div', '', 'app-ribbon');
   updateMoveButtons();
-  const find=noteFindBar(surface,()=>[input,...items.filter(item=>!item.text.parentElement.hidden).map(item=>item.text)]);
+  const find=noteFindBar(surface,()=>[input,...items.filter(item=>!item.text.parentElement.hidden).map(item=>item.text)],()=>readMode(false));
   const convert=ribbonTool('Convert text to checklist','form',()=>{
     const lines=input.value.split(/\r?\n/).filter(line=>line.trim());
     if(!lines.length)return;
@@ -247,13 +280,45 @@ function buildNoteEditor(file, surface) {
   const updateConvert=()=>{convert.disabled=!input.value.trim();};
   input.addEventListener('input',updateConvert);updateConvert();
 
-  tools.append(ribbonGroup('Find',ribbonTool('Find in note','find',find.open)),ribbonGroup('Insert',ribbonTool('Link workspace file','link',chooseLink,true), ribbonTool('Checklist item', 'form', () => addItem({ text:'' }, true), true),
-    ribbonTool('Bullet', 'bullets', () => insertText(input, '• ')), ribbonTool('Date', 'calendar', () => insertText(input, new Date().toLocaleDateString()))),
-    ribbonGroup('Checklist',convert,visibility),ribbonGroup('Appearance', color));
+  const noteActions=element('header','','comm-note-tools'),modes=element('div','','comm-note-modes');
+  const reading=element('article','','comm-note-reading');reading.hidden=true;input.after(reading);
+  let writingPosition;
+  function readMode(read){
+    if(read && !input.hidden)writingPosition={start:input.selectionStart,end:input.selectionEnd,top:input.scrollTop,direction:input.selectionDirection};
+    if(!read && writingPosition){
+      input.setSelectionRange(writingPosition.start,writingPosition.end,writingPosition.direction);
+      requestAnimationFrame(()=>{input.scrollTop=writingPosition.top});
+    }
+    reading.hidden=!read;input.hidden=read;edit.setAttribute('aria-pressed',String(!read));preview.setAttribute('aria-pressed',String(read));
+    if(!read)return;
+    reading.replaceChildren();
+    let list;
+    for(const line of input.value.split(/\r?\n/)){
+      const heading=/^(#{1,4})\s+(.+)$/.exec(line),bullet=/^(?:([-*•])|(\d+)[.)])\s+(.+)$/.exec(line);
+      if(bullet){
+        const type=bullet[2]?'ol':'ul';
+        if(!list||list.localName!==type){list=element(type);if(type==='ol')list.start=Number(bullet[2]);reading.append(list)}
+        list.append(element('li',bullet[3]));continue;
+      }
+      list=null;
+      if(heading)reading.append(element('h'+(heading[1].length+1),heading[2]));
+      else if(line.trim())reading.append(element('p',line));
+    }
+    if(!reading.childElementCount)reading.append(element('p','Empty note.'));
+  }
+  const edit=button('Write',()=>{readMode(false);input.focus({preventScroll:true})}),preview=button('Read',()=>readMode(true));
+  modes.append(edit,preview);readMode(false);
+  const insert=libraryPopup('Insert in note','plus');
+  for(const [name,action] of [['Checklist item',()=>addItem({text:''},true)],['Link file',chooseLink],['Bullet',()=>{readMode(false);insertText(input,'• ')}],['Date',()=>{readMode(false);insertText(input,new Date().toLocaleDateString())}]]){
+    insert.panel.append(button(name,()=>{insert.panel.hidePopover();action()}));
+  }
+  properties.append(color,convert,visibility);canvas.append(properties);
+  const findAction=ribbonTool('Find in note','find',find.open);
+  noteActions.append(modes,findAction,insert.trigger,insert.panel);
   if(file.meetingArchiveKey)tools.append(ribbonGroup('Meeting',ribbonTool('Download meeting archive','export',async()=>{
     try{await downloadMeetingArchive(file);}catch(error){workspaceAlert(error.message);}
   },true)));
-  surface.append(tools, find.bar, canvas);
+  surface.append(tools,noteActions, find.bar, canvas);
   return { content: () => input.value, metadata: () => ({ ...file.note, hideCompleted,color: color.value, sketch:readSketch(),fileIds:[...links],
     labels: [...new Set(label.value.split(',').map(s => s.trim()).filter(Boolean))],
     items: items.filter(item => item.text.value.trim()).map(item => ({ id: item.id, text: item.text.value, done: item.box.checked })) }) };

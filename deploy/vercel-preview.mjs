@@ -59,7 +59,17 @@ const frameHtml=await readFile(join(office,'frame.html'),'utf8');
 const frameScript='<script src="frame.js"';
 if(!frameHtml.includes(frameScript))throw Error('The editor bootstrap script is missing.');
 await writeFile(join(files,'office','frame.html'),frameHtml.replace(frameScript,'<script data-runtime="runtime/'+runtimeName+'" '+binaryAttributes+' src="frame.js"'));
-await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\n');
+const meetingOrigin=process.env.SYNCHRONOUS_MEETING_ORIGIN;
+const meetingsEnabled=Boolean(meetingOrigin && process.env.SYNCHRONOUS_MEETING_PROXY_SECRET?.length >= 32);
+if (meetingsEnabled) {
+  const url=new URL(meetingOrigin);
+  if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
+  const organizer=join(output,'functions','api','meeting-organizer.func');
+  await mkdir(organizer,{recursive:true});
+  await cp(join(root,'deploy','meeting-organizer.cjs'),join(organizer,'index.cjs'));
+  await writeFile(join(organizer,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:60}));
+}
+await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\n');
 const storageScript='<script src="account-storage.js" defer>';
 if(!html.includes(storageScript))throw Error('The workspace storage script is missing.');
 const openingScript='<script src="office-opening.js"';
@@ -68,6 +78,10 @@ await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<s
 for (const name of ['privacy.html','terms.html','legal.css']) await cp(join(root,name),join(files,name));
 await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'}],routes:[
+    ...(meetingsEnabled ? [
+      {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
+      {src:'^/api/meetings/([a-f0-9-]{36}/(?:reserve|archive(?:/[a-zA-Z0-9_.-]+){0,2}))$',dest:'/api/meeting-organizer?route=$1'}
+    ] : []),
     {src:'^/api/((?:accounts|calendars|onenote)/[a-z/]+)$',dest:'/api/collab?space=providers&route=$1'},
     {src:'/(.*)',headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'},continue:true},
     {src:'^/office/runtime/soffice\\.'+runtimeHash+'\\.js$',headers:{'Cache-Control':'public, max-age=31536000, immutable','Cross-Origin-Resource-Policy':'same-origin'},continue:true},

@@ -80,7 +80,12 @@ function applyWorkspacePreference(name) {
   }
 }
 function setWorkspacePreference(name,value) {
-  try {workspaceStorage.setItem('synchronous.'+name,value);applyWorkspacePreference(name);$('settings-status').textContent='';}
+  try {
+    workspaceStorage.setItem('synchronous.'+name,value);
+    if(name==='assistantContext')assistantFolderReads.clear();
+    applyWorkspacePreference(name);
+    $('settings-status').textContent='';
+  }
   catch(error){applyWorkspacePreference(name);$('settings-status').textContent=error.message;}
 }
 function setPersonalModelOption(model){
@@ -183,7 +188,7 @@ const settingsNumbers = new Intl.NumberFormat();
 function writeSettingsMetrics(id, pairs) {
   $(id).replaceChildren(...pairs.map(([label,value])=>{
     const metric = element('div');
-    metric.append(element('dt',label),element('dd',settingsNumbers.format(value)));
+    metric.append(element('dt',label),element('dd',typeof value==='number'?settingsNumbers.format(value):value));
     return metric;
   }));
 }
@@ -192,11 +197,24 @@ function renderSettingsMetrics() {
   const active = files.filter(file=>!file.trash);
   const chats = active.filter(file=>file.assistantChat);
   const library = active.filter(file=>!file.assistantChat && !isContainer(file));
-  writeSettingsMetrics('settings-overview',[['Projects',active.filter(file=>file.type==='Project').length],['Files',library.length],['Scout chats',chats.length]]);
+  writeSettingsMetrics('settings-overview',[['Folders',active.filter(file=>file.type==='Folder').length],['Files',library.length],['Scout chats',chats.length]]);
   writeSettingsMetrics('settings-storage-metrics',[
     ['Files',library.length],['Items in Trash',files.filter(file=>file.trash).length],
     ['File versions and archives',new Set(files.flatMap(officeBlobKeys)).size]
   ]);
+}
+
+function weeklyAllowanceLabel(summary){
+  if(!Number.isFinite(summary?.weeklyRemainingFraction))return 'Unavailable';
+  const left=Math.max(0,Math.min(1,summary.weeklyRemainingFraction));
+  return new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(left)+' left';
+}
+async function workspaceUsageSummary(days){
+  const response=await fetch(scoutEndpoint('usage','days='+days),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw Error('Could not load AI usage.');
+  const summary=await response.json();
+  if(!Array.isArray(summary.rows))throw Error('Usage figures are unavailable.');
+  return summary;
 }
 
 let usageRequest=0;
@@ -210,9 +228,8 @@ async function loadSettingsUsage() {
   status.textContent='Loading AI usage…';
   const days=$('settings-usage-range').value;
   try {
-    const response=await fetch(scoutEndpoint('usage','days='+days),{cache:'no-store',signal:AbortSignal.timeout(10000)});
-    if(!response.ok)throw Error('Could not load AI usage.');
-    const {rows,scope}=await response.json();
+    const summary=await workspaceUsageSummary(days);
+    const {rows,scope}=summary;
     if(request!==usageRequest)return;
     const fields=['requests','measured','input','output','cached','reasoning'];
     const totals=Object.fromEntries(fields.map(field=>[field,0])), models=new Map(), dates=new Map();
@@ -227,7 +244,9 @@ async function loadSettingsUsage() {
     }
     writeSettingsMetrics('settings-usage-metrics',[
       ['Model requests',totals.requests],['Input tokens',totals.input],['Output tokens',totals.output],
-      ['Cached input tokens',totals.cached],['Reasoning tokens',totals.reasoning]
+      ['Cached input tokens',totals.cached],['Reasoning tokens',totals.reasoning],
+      ['Weekly limit',weeklyAllowanceLabel(summary)],
+      ...(Number.isFinite(summary.credits)?[['Credits',summary.credits+' credit'+(summary.credits===1?'':'s')]]:[])
     ]);
     const missing=totals.requests-totals.measured;
     const note=scope==='account'?'Completed provider responses for this account.':'Completed provider responses since the local server started.';
@@ -268,6 +287,21 @@ function renderSettingsPlugins() {
   if (!added.length) list.append(element('p','No plugins added yet.','settings-hint'));
 }
 
+async function workspaceStorageSummary(details=false){
+  if(window.betaAccount){
+    if(details)await betaFlush();
+    const response=await betaRequest('/beta/storage'+(details?'?details=1':''),{signal:AbortSignal.timeout(10000)});
+    return response.json();
+  }
+  const estimate=await navigator.storage?.estimate?.().catch(()=>null);
+  if(!Number.isFinite(estimate?.usage)||!(estimate.quota>0)){
+    const saved=await localFileStorage();
+    return {used:saved.used,quota:null,revisions:saved.revisions};
+  }
+  const revisions=details?(await localFileStorage()).revisions:undefined;
+  return {used:estimate.usage,quota:estimate.quota,revisions};
+}
+
 let storageRequest=0;
 async function loadSettingsStorage() {
   const request=++storageRequest;
@@ -277,33 +311,35 @@ async function loadSettingsStorage() {
   const refresh=$('settings-storage-refresh');
   meter.hidden=table.hidden=true;
   const hosted=Boolean(window.betaAccount);
-  $('settings-storage-title').textContent=hosted?'Cloud storage':'Workspace storage';
-  scope.textContent=hosted?'Includes saved versions and files in Trash.':'Files are stored on this device. Available space depends on your browser.';
+  $('settings-storage-title').textContent=hosted?'Cloud storage':'Browser storage';
+  scope.textContent=hosted?'Includes saved versions and files in Trash.':'Includes files and cached editor resources for this site on this device.';
   percent.textContent='';
   refresh.hidden=false;
   refresh.disabled=true;
   status.textContent='Checking storage…';
   try {
-    if(hosted)await betaFlush();
-    const {used,quota,revisions}=hosted
-      ? await (await betaRequest('/beta/storage?details=1',{signal:AbortSignal.timeout(10000)})).json()
-      : await localFileStorage();
+    const {used,quota,revisions}=await workspaceStorageSummary(true);
     if(request!==storageRequest)return;
     const format=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
     const display=bytes=>{
-      const units=['B','KB','MB','GB'];
+      const units=['B','KB','MB','GB','TB'];
       let unit=0;
       while(bytes>=1000 && unit<units.length-1){bytes/=1000;unit++;}
       return format.format(bytes)+' '+units[unit];
     };
-    const tenths=Math.floor(used/quota*1000);
-    percent.textContent=used>0 && tenths===0?'<0.1%':format.format(tenths/10)+'%';
-    status.textContent=display(used)+' of '+display(quota)+' used';
-    meter.max=quota;
-    meter.value=used;
-    meter.classList.toggle('has-usage',used>0);
-    meter.setAttribute('aria-valuetext',status.textContent);
-    meter.hidden=false;
+    status.textContent=display(used)+' used';
+    if(quota>0){
+      const tenths=Math.floor(used/quota*1000);
+      percent.textContent=used>0 && tenths===0?'<0.1%':format.format(tenths/10)+'%';
+      status.textContent=display(used)+' of '+display(quota)+' used';
+      meter.max=quota;
+      meter.value=used;
+      meter.classList.toggle('has-usage',used>0);
+      meter.setAttribute('aria-valuetext',status.textContent);
+      meter.hidden=false;
+    }else if(!hosted){
+      scope.textContent='Saved workspace files on this device. This browser does not report its storage limit.';
+    }
     const sizes=new Map((revisions || []).map(({key,bytes})=>[key,bytes]));
     const largest=files.map(file=>({file,bytes:[...new Set(officeBlobKeys(file))].reduce((sum,key)=>sum+(sizes.get(key)||0),0)}))
       .filter(item=>item.bytes>0).sort((a,b)=>b.bytes-a.bytes || a.file.name.localeCompare(b.file.name)).slice(0,10);
@@ -412,6 +448,8 @@ function initializeWorkspaceSettings(){
   const dialog=$('settings-dialog');
   initializeSettingsSms(dialog);
   const tabs=[...dialog.querySelectorAll('[role=tab]')];
+  const symbols = {general:'home',account:'user',billing:'project',usage:'activity',storage:'storage',preferences:'settings',assistant:'scout',plugins:'plug',connections:'link',memory:'note',sms:'message'};
+  for(const tab of tabs)tab.prepend(outlineIcon(symbols[tab.id.replace('settings-tab-','')]));
   function selectTab(tab){
     for(const item of tabs){
       const selected=item===tab;
@@ -554,7 +592,7 @@ function initializeWorkspaceSettings(){
     avatar.replaceChildren(initials || outlineIcon('profile'));
     libraryPreviews.refreshPeople();
     setSidebarProfileName(name || email || 'User');
-    $('sidebar-profile').setAttribute('aria-label',email?'Account settings':'Sign in or sign up');
+    $('sidebar-profile').setAttribute('aria-label',email?'Account settings':'Local profile');
     $('settings-account').textContent=name || email || 'Local workspace';
     $('settings-account-mode').textContent=email
       ? name ? 'Signed in as '+email : 'Signed in to the beta workspace.'

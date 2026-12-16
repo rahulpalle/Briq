@@ -397,8 +397,9 @@ Module.zetajs.then(bridge => {
     desktopControls?.(false);
     const sidebar=controller.getSidebar?.();
     sidebar?.setVisible(false);
+    const managedPages=['simpress','sdraw'].includes(formats[extension][0]) && hideNativePagePane(controller);
     for (const id of ['.uno:Sidebar','.uno:InputLineVisible','.uno:Ruler','.uno:ShowRuler','.uno:LeftPaneImpress','.uno:LeftPaneDraw']) {
-      if(id==='.uno:Sidebar' && sidebar)continue;
+      if((id==='.uno:Sidebar' && sidebar) || (managedPages && id.startsWith('.uno:LeftPane')))continue;
       const parsed={val:new css.util.URL({Complete:id})};
       transform.parseStrict(parsed);
       const url=parsed.val, dispatch=controller.queryDispatch(url,'_self',0);
@@ -411,6 +412,14 @@ Module.zetajs.then(bridge => {
     if (workbook) controller.setPropertyValue('HasSheetTabs',false);
     showScrollbars(false);
     styleEditorWindows(controller.getFrame());
+  }
+  function hideNativePagePane(controller){
+    const configuration=controller.getConfigurationController?.();
+    if(!configuration)return false;
+    const requested=configuration.getRequestedConfiguration();
+    const pages=requested.getResources(null,'private:resource/pane/Left',css.drawing.framework.AnchorBindingMode.DIRECT);
+    for(const page of pages)configuration.requestResourceDeactivation(page);
+    return true;
   }
   function watchCommands(data) {
     generation = data.generation;
@@ -657,7 +666,10 @@ Module.zetajs.then(bridge => {
   }
   function selectionState({pickId,addressRequest,editCell=false,focusSlide=false,goalSeek=false,browseFunctions=false}={}) {
     const controller=model.getCurrentController(),factory=formats[extension][0];
-    if (factory==='scalc') {
+    if(factory==='swriter'){
+      const cursor=controller.getViewCursor();
+      port.postMessage({kind:'navigation-state',textSelected:!cursor.isCollapsed()});
+    }else if (factory==='scalc') {
       const sheet=controller.getActiveSheet(), selection=controller.getSelection();
       const range=selection?.getRangeAddress?.() || selection?.getRangeAddresses?.()[0];
       const sheets=model.getSheets();
@@ -1446,9 +1458,13 @@ Module.zetajs.then(bridge => {
           d.executeDispatch(nativeDispatchProvider,'.uno:CharFontName','_self',0,[prop('CharFontName.FamilyName',data.font),prop('SynchronMode',true)]);
         if (Number.isFinite(data.size) && data.size >= 1 && data.size <= 200)
           d.executeDispatch(nativeDispatchProvider,'.uno:FontHeight','_self',0,[prop('FontHeight.Height',new bridge.Any(bridge.type.float,data.size)),prop('SynchronMode',true)]);
+      } else if (data.kind === 'fit-page-to-pane' && ['simpress','sdraw'].includes(formats[extension][0])) {
+        hideNativePagePane(model.getCurrentController());
+        const dispatch=css.frame.DispatchHelper.create(bridge.getUnoComponentContext());
+        dispatch.executeDispatch(nativeDispatchProvider,'.uno:ZoomPage','_self',0,[]);
       } else if (data.kind === 'hide-startup-toolbars') {
-        // Impress and Draw create a second native toolbar when their first page view activates.
-        desktopControls?.(false);
+        // The native page views can restore their prior docking layout after the file loads.
+        setCompactView();
       } else if (data.kind === 'desktop-controls') {
         if (data.show) {
           model.getCurrentController().getFrame().getPropertyValue('LayoutManager').setVisible(true);

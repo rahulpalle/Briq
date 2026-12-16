@@ -33,15 +33,15 @@ function collabLogin(host,done,title='Messages account',request=collabRequest,mo
 }
 function collabRoomForm(host,kind,complete,cancel) {
   const form=element('form','','messages-compose collab-auth'),group=kind!=='direct';
-  form.append(element('h2',kind==='board'?'New whiteboard':group?'New group':'New message'));
-  const name=group?field(kind==='board'?'Board name':'Group name','input','',form):null;
+  form.append(element('h2',kind==='board'?'New whiteboard':group?'New channel':'New message'));
+  const name=group?field(kind==='board'?'Board name':'Channel name','input','',form):null;
   if(name){name.required=true;name.maxLength=100;}
   const manager=kind==='group'?field('Group manager','select','',form):null;
   if(manager){manager.add(new Option('Group creator','creator'));manager.add(new Option('Chosen by member vote','vote'));}
   const members=field(group?'Member usernames':'Recipient username','input','',form);
   members.placeholder=group?'alex, sam':'alex';members.required=kind!=='board';
   const status=element('p');status.setAttribute('role','status');
-  const submit=element('button',kind==='board'?'Create board':group?'Create group':'Open conversation'),actions=element('div','','messages-compose-actions');
+  const submit=element('button',kind==='board'?'Create board':group?'Create channel':'Open conversation'),actions=element('div','','messages-compose-actions');
   actions.append(button('Cancel',cancel),submit);form.append(actions,status);host.replaceChildren(form);
   const id=crypto.randomUUID();
   form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
@@ -50,20 +50,20 @@ function collabRoomForm(host,kind,complete,cancel) {
     catch(error){status.textContent=error.message;}finally{submit.disabled=false;}
   };
 }
-function renderPublicMessages(host,openLogin=false){
+function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
-  const panel=element('section','','messages-workspace'),toolbar=element('div','','library-toolbar');
+  const surface=element('section','','comm-page'),panel=element('section','','messages-workspace public-threads'),toolbar=element('header','','comm-header');
   const status=element('p','','messages-status');status.setAttribute('role','status');
   toolbar.setAttribute('aria-label','Message controls');
-  host.append(toolbar,panel,status);
+  surface.append(toolbar,panel,status);host.append(surface);
   let user,rooms=[],mode='loading',room=null,timer,generation=0,query='',filter=0,sort=0,threadPaint,lastList='';
   const drafts=new Map();
   messageCleanup=()=>{clearTimeout(timer);lifetime.abort();};
   const request=(action,params,data)=>collabRequest(action,params,data,signal);
   function localDrafts(){disposeMessages();host.replaceChildren();renderMessages(host,true);}
   function errorText(error){if(!signal.aborted && error.name!=='AbortError')status.textContent=error.message;}
-  function reset(next){mode=next;room=null;threadPaint=null;generation++;lastList='';status.textContent='';panel.replaceChildren();}
-  function showLogin(){reset('login');host.querySelector('.page-search-row')?.remove();query='';toolbar.replaceChildren(button('Local drafts',localDrafts));collabLogin(panel,enter);}
+  function reset(next){mode=next;room=null;threadPaint=null;generation++;lastList='';status.textContent='';panel.replaceChildren();updateMessageNavigation();}
+  function showLogin(){$('collection-actions').querySelector('.comm-context-actions[data-section=Messages]')?.remove();messageNavigation=null;rooms=[];reset('login');window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));host.querySelector('.page-search-row')?.remove();query='';toolbar.replaceChildren(button('Local drafts',localDrafts));collabLogin(panel,enter);}
   function enter(handle){user=handle;const search=element('input');search.type='search';search.placeholder='Search messages';search.setAttribute('aria-label',search.placeholder);
     search.oninput=()=>{query=search.value.toLowerCase();if(mode!=='inbox')inbox();else paintList();};
     const contacts=libraryPopup('Contacts','profile');
@@ -77,11 +77,36 @@ function renderPublicMessages(host,openLogin=false){
     const more=libraryPopup('More message actions','more');
     const menu=(label,action)=>button(label,()=>{more.panel.hidePopover();action();});
     more.panel.append(menu('New group',()=>compose('group')),menu('Local drafts and imports',localDrafts),menu('Export conversations',()=>chartExportCsv('Messages',[['Conversation','Members','Latest message'],...rooms.map(r=>[r.name,r.members.join(', '),r.last])])),menu('Sign out @'+user,async()=>{try{await request('logout',{},{});drafts.clear();rooms=[];showLogin();}catch(e){errorText(e);}}));
-    toolbar.replaceChildren(toolbarSearch(search),pageCreate('New message','message',()=>compose('direct')),ribbonTool('New group','people',()=>compose('group')),contacts.trigger,contacts.panel,
-      ...toolbarChoiceMenu('Filter messages','filter',['All conversations','Direct messages','Groups'],i=>{filter=i;inbox();}),
-      ...toolbarChoiceMenu('Sort messages','sort',['Newest first','Oldest first','Name A–Z'],i=>{sort=i;inbox();}),...recordViewButtons('Messages',panel),more.trigger,more.panel);
-    placePageSearch(toolbar);
+    const tabs=element('nav','','comm-tabs'), tools=element('div','','comm-tools'), row=toolbarSearch(search);
+    tabs.setAttribute('aria-label','Conversation types');
+    ['All','Direct','Groups'].forEach((label,index)=>{
+      const tab=button(label,()=>{filter=index;for(const item of tabs.children)item.setAttribute('aria-pressed',String(item===tab));inbox()});
+      tab.setAttribute('aria-pressed',String(index===filter));tabs.append(tab);
+    });
+    const sorting=accountSelect('Sort conversations',{0:'Newest first',1:'Oldest first',2:'Name A–Z'},'0',v=>{sort=Number(v);inbox()});
+    const label=element('label','Sort');label.append(sorting);more.panel.classList.add('comm-display');
+    contacts.trigger.append('Contacts');more.panel.prepend(label,contacts.trigger,contacts.panel);
+    tools.append(pageSearchToggle(row),pageCreate('New message','message',()=>compose('direct')),more.trigger,more.panel);
+    for(const choice of recordViewButtons('Messages',panel)){choice.append(choice.title);more.panel.append(choice)}
+    toolbar.replaceChildren(tabs);mountCommunicationActions(surface,tools);
+    toolbar.after(row);
+    registerMessageNavigation({
+      all:()=>tabs.firstElementChild.click(),
+      compose:()=>compose('direct'),
+      channel:()=>compose('group'),
+      contacts:()=>{
+        if (!more.panel.matches(':popover-open')) more.trigger.click();
+        contacts.trigger.click();
+      },
+      thread:row=>{
+        const target=rooms.find(item=>item.id===row.id) || row.room;
+        if(target)open(target);
+        else inbox();
+      },
+      state:()=>({current:room?.id, composing:mode==='compose', rows:rooms.map(item=>({id:item.id,name:item.name,room:item}))})
+    });
     inbox();
+    if(initialKind){compose(initialKind);initialKind=null;}
   }
   function compose(kind){reset('compose');collabRoomForm(panel,kind,open,inbox);}
   function inbox(){reset('inbox');paintList();sync();}
@@ -92,10 +117,10 @@ function renderPublicMessages(host,openLogin=false){
     const list=element('ul','','messages-conversations');
     for(const item of entries){const row=element('li'),pick=button('',()=>open(item),'messages-conversation');
       pick.append(element('strong',item.name),element('span',item.last || item.members.map(m=>'@'+m).join(', ')),element('time',messageDate.format(item.updated)));row.append(pick);list.append(row);}
-    panel.replaceChildren(entries.length?list:element('p',rooms.length?'No matching conversations.':'No conversations yet.','messages-empty'));
+    panel.replaceChildren(entries.length?list:communicationEmpty(query?'find':'message',query?'No matching conversations':'No conversations yet',query?'Try another name or message.':'Start a direct message or create a group.'));
   }
   function open(item){
-    reset('thread');room=item;
+    reset('thread');room=item;updateMessageNavigation();
     const heading=element('header','','messages-thread-header');heading.append(ribbonTool('Back to messages','previous',inbox),element('h2',item.name));
     const info=element('p',item.members.map(m=>'@'+m).join(', '),'messages-note');
     let members=item.members;
@@ -121,6 +146,8 @@ function renderPublicMessages(host,openLogin=false){
       }catch(e){errorText(e);}finally{submit.disabled=false;}};
     }else manage.hidden=true;
     const history=element('div','','messages-history'),log=element('ol','','messages-log');log.setAttribute('role','log');
+    const finder = conversationFind(log);
+    heading.append(finder.trigger);
     let threadRoot=null;
     const allMessages=button('Show all messages',()=>{threadRoot=null;painted='';update([]);allMessages.hidden=true;draft.id=crypto.randomUUID();});
     allMessages.hidden=true;heading.append(allMessages);
@@ -144,16 +171,16 @@ function renderPublicMessages(host,openLogin=false){
       earlier.hidden=!(olderLoaded?oldestPage:before);
       const sorted=[...rows.values()].filter(m=>!threadRoot || m.id===threadRoot || m.threadId===threadRoot).sort((a,b)=>a.sent-b.sent || a.id.localeCompare(b.id)),key=sorted.map(r=>r.id).join(' ');
       if(key===painted)return;const atEnd=history.scrollHeight-history.clientHeight-history.scrollTop<30;painted=key;
-      log.replaceChildren(...sorted.map(m=>{const li=element('li','','messages-bubble');li.classList.toggle('outgoing',m.author===user);
+      log.replaceChildren(...sorted.map(m=>{const li=element('li','','messages-bubble');li.dataset.sourceMessage=m.id;li.classList.toggle('outgoing',m.author===user);
         const meta=element('div','','messages-bubble-meta');meta.append(element('strong','@'+m.author),element('time',messageDate.format(m.sent)),button('Reply',()=>{draft.reply=m;draft.id=crypto.randomUUID();renderReply();content.focus();},'messages-reply'));li.append(meta);
         if(item.kind==='group' && !threadRoot)meta.append(button('View thread',()=>{threadRoot=m.threadId || m.id;draft.id=crypto.randomUUID();draft.reply=null;renderReply();allMessages.hidden=false;painted='';update([]);},'messages-reply'));
         if(m.quote)li.append(element('blockquote','@'+m.quote.author+' · '+m.quote.message,'messages-quote'));
         if(m.message)li.append(element('p',m.message));
         for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:item.id,key:f.key,name:f.name});a.download=f.name;li.append(a);}
-        return li;}));if(atEnd)history.scrollTop=history.scrollHeight;
+        return li;}));if(!finder.bar.hidden) finder.refresh();else if(atEnd)history.scrollTop=history.scrollHeight;
     }
     threadPaint=page=>{if((page.room.owner || null)!==(item.owner || null)){open(page.room);return;}members=page.room.members;info.textContent=members.map(m=>'@'+m).join(', ');before=page.before;if(!olderLoaded)oldestPage=before;update(page.items);};
-    const section=element('section','','messages-thread');section.append(heading,info,manage,history,form);panel.replaceChildren(section);
+    const section=element('section','','messages-thread');section.append(heading,finder.bar,info,manage,history,form);panel.replaceChildren(section);
     form.onsubmit=async event=>{event.preventDefault();if(submit.disabled)return;
       if(!draft.text.trim()&&!draft.files.length){content.focus();return;}
       if(draft.files.length>8 || draft.files.reduce((sum,f)=>sum+f.size,0)>64*1024*1024){status.textContent='Choose up to eight files totaling 64 MB.';return;}
@@ -186,7 +213,7 @@ function renderPublicMessages(host,openLogin=false){
   async function sync(){
     clearTimeout(timer);const version=generation,ticket=++syncIndex;
     let snapshot;
-    try{if(mode==='inbox'){const response=await request('inbox');if(version===generation && ticket===syncIndex){rooms=response.rooms.filter(r=>r.kind!=='board');paintList();snapshot=JSON.stringify(rooms);}}
+    try{if(mode==='inbox'){const response=await request('inbox');if(version===generation && ticket===syncIndex){rooms=response.rooms.filter(r=>r.kind!=='board');paintList();updateMessageNavigation();snapshot=JSON.stringify(rooms);}}
       else if(mode==='thread'){const page=await request('history',{room:room.id});if(version===generation && ticket===syncIndex){threadPaint(page);snapshot=JSON.stringify([page.room.id,page.room.members,page.room.owner,page.items.at(-1)?.id]);}}
       if(snapshot!==undefined){unchanged=snapshot===lastSnapshot?Math.min(unchanged+1,4):0;lastSnapshot=snapshot;}
     }catch(e){if(version===generation){if(e.status===401)showLogin();else if(e.status===404 && mode==='thread'){inbox();errorText(e);}else {unchanged=Math.min(unchanged+1,4);errorText(e);}}}

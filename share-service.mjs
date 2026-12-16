@@ -29,7 +29,7 @@ function advanceSharedNote(state,note) {
 }
 function snapshot(data) {
   demand(data && types.has(data.type) && string(data.name,512) && data.name.trim(),'A saved file with a title is required.');
-  const clean = {type:data.type,name:data.name};
+  const clean = {type:data.type === 'Project' ? 'Folder' : data.type,name:data.name};
   if(data.type==='Calendar'){
     const {start,end,events}=data.calendar || {};
     const date=value=>typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -360,6 +360,7 @@ export function createShareService({directory = process.env.SYNCHRONOUS_SHARE_DI
           return send(200,{version,messages:state.messages,revision:state.revision,accepting:!viewOnly && !state.readOnly && acceptingChanges(state),readOnly:viewOnly || Boolean(state.readOnly)});
         }
         const item = JSON.parse(await readFile(join(dir,'item.json')));
+        if (item.type === 'Project') item.type = 'Folder';
         if (req.method === 'GET' && (owner || path === '/shared/item')) {
           const result = {item,note:state.note,revision:state.revision,messages:state.messages,accepting:!viewOnly && !state.readOnly && acceptingChanges(state),readOnly:viewOnly || Boolean(state.readOnly)};
           if(item.type==='Form'){

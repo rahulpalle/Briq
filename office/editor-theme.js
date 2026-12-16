@@ -31,19 +31,19 @@ function hideDesktopControls(frame,css,bridge,moduleName,onTextToolbar) {
   const hidden=[];
   let desktop=false,pending=false;
   const queue=css.awt.AsyncCallback.create(bridge.getUnoComponentContext());
-  const replaceTextToolbar=bridge.unoObject([css.awt.XCallback],{notify(){
+  const reconcileToolbars=bridge.unoObject([css.awt.XCallback],{notify(){
     pending=false;
-    if(desktop || !layout.isElementVisible(textToolbar))return;
-    if(!hidden.includes(textToolbar))hidden.push(textToolbar);
-    layout.hideElement(textToolbar);
-    onTextToolbar();
+    if(desktop)return;
+    const textVisible=layout.isElementVisible(textToolbar);
+    hide();
+    if(textVisible)onTextToolbar();
   }});
   // Context changes run inside native layout. Finish that layout before replacing the bar.
   layout.addLayoutManagerEventListener(bridge.unoObject([css.frame.XLayoutManagerListener],{
     disposing(){},
     layoutEvent(_source,event){
       if(desktop || pending || event!==css.frame.LayoutManagerEvents.UIELEMENT_VISIBLE)return;
-      pending=true;queue.addCallback(replaceTextToolbar,null);
+      pending=true;queue.addCallback(reconcileToolbars,null);
     }
   }));
   function hide() {

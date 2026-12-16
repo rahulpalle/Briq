@@ -63,7 +63,7 @@ const pluginGroups = {
     ['Penpot', 'penpot.app', 'Design and prototyping'],
     ['Unsplash', 'unsplash.com', 'Photography library'],
   ],
-  Projects: [
+  'Task planning': [
     ['Google Tasks', 'tasks.google.com', 'Personal tasks'],
     ['Microsoft Planner', 'planner.cloud.microsoft', 'Team plans and tasks'],
     ['Microsoft To Do', 'to-do.live.com', 'Personal task lists'],
@@ -142,6 +142,20 @@ const pluginAccountKeys = new Map([
 let pluginAccounts = {};
 let pluginAccountsRequest = 0;
 
+function pluginConnection(app) {
+  return pluginAccounts[pluginAccountKeys.get(app.name)];
+}
+function pluginStatus(app) {
+  if (pluginConnection(app)?.connected) return 'Connected account';
+  if (addedPlugins.has(app.name)) return 'Added shortcut';
+  return pluginConnection(app)?.configured ? 'Available to connect' : 'Available shortcut';
+}
+function pluginAccountAction(app) {
+  if (pluginConnection(app)?.connected) return openWorkspaceSettings('connections');
+  if (['Gmail','Microsoft Outlook'].includes(app.name)) return openMailConnections();
+  return managePluginAccount(app);
+}
+
 async function refreshPluginAccounts() {
   if (!workspaceHasProviderAPI) return;
   const request = ++pluginAccountsRequest;
@@ -154,6 +168,7 @@ async function refreshPluginAccounts() {
       accounts[key]?.configured !== pluginAccounts[key]?.configured);
     pluginAccounts = accounts;
     if(changed && !$('plugin-catalog').hidden)renderPluginCatalog();
+    if(changed && selectedPlugin && !$('plugin-detail').hidden)renderPluginDetail(selectedPlugin);
   } catch {
     // Shortcut management is still available if account status cannot load.
   }
@@ -234,7 +249,7 @@ const pluginCategoryPrompts = {
   Learning: ['Turn this lesson into a practice exercise with a worked example.', 'Write five questions that check understanding of this material and include an answer key.', 'Build a study plan from this syllabus with milestones before the exam.'],
   Meetings: ['Summarize these meeting notes and list the decisions the group reached.', 'Build the next agenda around the open questions and suggest a time for each item.', 'Write a follow-up assigning each action to the owner named in the notes.'],
   Productivity: ['Turn these notes into a one-page brief with the decision we need to make.', 'Compare these drafts and flag conflicting commitments or missing details.', 'Create a checklist from this plan with an owner and due date for each step.'],
-  Projects: ['Turn this project brief into milestones with dependencies and owners.', 'Review these tasks and flag blockers that could move the delivery date.', 'Write a status update from these notes with completed work and decisions needed.'],
+  'Task planning': ['Turn this project brief into milestones with dependencies and owners.', 'Review these tasks and flag blockers that could move the delivery date.', 'Write a status update from these notes with completed work and decisions needed.'],
   Publishing: ['Turn this outline into a first draft for the audience in the brief.', 'Edit this article for clarity and show which claims still need a source.', 'Build a publishing checklist from these editorial notes and target dates.'],
   Scheduling: ['Compare these proposed times and find a slot that works across time zones.', 'Group these calendar events by project and find two uninterrupted focus blocks.', 'Draft a rescheduling message that offers two alternatives from the availability I share.']
 };
@@ -269,7 +284,7 @@ function pluginProfile(app) {
   const gmail = app.name === 'Gmail';
   const krayin = app.name === 'Krayin';
   return {
-    website: gmail ? 'https://workspace.google.com/products/gmail/' : app.url,
+    provider, website: gmail ? 'https://workspace.google.com/products/gmail/' : app.url,
     privacy, terms,
     tagline: gmail ? 'Email summaries and reply drafts' : app.description,
     appDescription: gmail ? 'Read, organize, and reply to email in your inbox.' : app.description,
@@ -321,10 +336,10 @@ function pluginDetailActions(app, added, infoHeading) {
   const options = [
     ['View app information', () => infoHeading.focus()]
   ];
-  if (workspaceHasProviderAPI && pluginAccountKeys.has(app.name)) {
-    options.push(['Account settings', () => managePluginAccount(app)]);
+  if (pluginConnection(app)?.connected || pluginConnection(app)?.configured) {
+    options.push([pluginConnection(app).connected?'Manage connection':'Connect account', () => pluginAccountAction(app)]);
   }
-  if (added) options.push(['Remove from workspace', () => {
+  if (added) options.push(['Remove shortcut', () => {
     setPluginAdded(app, false);
     $('plugin-primary-action')?.focus();
   }]);
@@ -335,7 +350,7 @@ function pluginDetailActions(app, added, infoHeading) {
       run();
     }));
   }
-  const primary = button(added ? 'Try' : '', () => {
+  const primary = button(added ? 'Try in Scout' : 'Add shortcut', () => {
     if (added) startPluginScout(app,'Help me with ' + app.name + '. ');
     else {
       setPluginAdded(app, true);
@@ -343,7 +358,7 @@ function pluginDetailActions(app, added, infoHeading) {
     }
   }, added ? 'plugin-primary-action plugin-try' : 'plugin-primary-action');
   primary.id = 'plugin-primary-action';
-  primary.title = added ? 'Try ' + app.name + ' in Scout' : 'Add ' + app.name + ' to workspace';
+  primary.title = added ? 'Try ' + app.name + ' in Scout' : 'Add ' + app.name + ' shortcut';
   primary.setAttribute('aria-label', primary.title);
   primary.prepend(outlineIcon(added ? 'chat' : 'plus'));
   actions.append(trigger, panel, primary);
@@ -377,8 +392,9 @@ function pluginInformation(app, profile, heading) {
     entry.append(value);
     fields.append(element('dt', label), entry);
   }
+  field('Connection',pluginStatus(app));
   field('Capabilities', 'Open app, draft in Scout');
-  field('Developer', 'Synchronous');
+  field('Provider', profile.provider);
   field('Category', app.group);
   field('Version', pluginIntegrationVersion);
   for (const [label, url] of [
@@ -418,7 +434,7 @@ function renderPluginDetail(app) {
   const title = element('h1', app.name);
   title.id = 'plugin-detail-title';
   title.tabIndex = -1;
-  titleBlock.append(title, element('p', 'By Synchronous · ' + profile.tagline));
+  titleBlock.append(title, element('p', profile.tagline),element('small',pluginStatus(app),'plugin-state'));
   identity.append(pluginIcon(app), titleBlock);
   intro.append(identity, pluginDetailActions(app, addedPlugins.has(app.name), infoHeading));
 
@@ -436,34 +452,32 @@ function renderPluginDetail(app) {
     apps, pluginInformation(app, profile, infoHeading));
 }
 
-function catalogOptions(target, menuId, options, selected, update) {
-  const menu = $(menuId);
-  menu.querySelector('summary').classList.toggle('catalog-option-active', selected !== options[0]);
-  $(target).replaceChildren(...options.map(option => {
-    const item = button(option, () => {
-      update(option);
-      renderPluginCatalog();
-      menu.open = false;
-      menu.querySelector('summary').focus();
-    });
-    item.setAttribute('aria-pressed', String(option === selected));
-    return item;
-  }));
-}
-
 function renderPluginCatalog() {
-  const toolbar = document.querySelector('#plugin-catalog .catalog-toolbar');
-  if (!toolbar.querySelector('.library-button')) {
-    toolbar.append(...toolbarMore('More plugin actions', [
+  const catalog=$('plugin-catalog');
+  const toolbar=catalog.querySelector('.catalog-toolbar');
+  if (!toolbar.querySelector('.toolbar-more')) {
+    const [trigger,popup]=toolbarMore('More plugin actions',[
       ['Settings',()=>openWorkspaceSettings('plugins')],
       ['Export added apps',()=>chartExportCsv('Added apps',[['App','Category'],...pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>[app.name,app.group])])]
-    ]));
+    ]);
+    const filters=element('div','','directory-filters');
+    for(const [name,options] of [['Category',['All apps','Connected','Added',...Object.keys(pluginGroups)]],['Sort',['By category','Name A–Z','Name Z–A']]]){
+      const control=field(name,'select','',filters);
+      for(const option of options)control.add(new Option(option==='Added'?'Added shortcuts':option==='Connected'?'Connected accounts':option,option));
+      control.onchange=()=>{
+        if(name==='Category')pluginCategory=control.value;
+        else pluginSort=control.value;
+        renderPluginCatalog();
+      };
+    }
+    popup.prepend(filters);
+    toolbar.append(trigger,popup);
+    toolbar.prepend(element('h1'));
   }
-  catalogOptions('plugin-filters', 'plugin-filter-menu', ['All apps', 'Added', ...Object.keys(pluginGroups)],
-    pluginCategory, option => { pluginCategory = option; });
-  catalogOptions('plugin-sorts', 'plugin-sort-menu', ['By category', 'Name A–Z', 'Name Z–A'],
-    pluginSort, option => { pluginSort = option; });
-
+  toolbar.querySelector('[aria-label="Category"]').value=pluginCategory;
+  toolbar.querySelector('[aria-label="Sort"]').value=pluginSort;
+  toolbar.querySelector('h1').textContent=pluginCategory==='All apps'?'App directory':pluginCategory==='Added'?'Added shortcuts':pluginCategory==='Connected'?'Connected accounts':pluginCategory;
+  catalog.dispatchEvent(new CustomEvent('plugin-category-change',{detail:pluginCategory}));
   const results = $('plugin-results');
   const query = $('plugin-search').value.trim().toLowerCase();
   const key = JSON.stringify([query, pluginCategory, pluginSort]);
@@ -472,7 +486,7 @@ function renderPluginCatalog() {
     pluginPageLimit = pluginPageSize;
   }
   const matches = pluginApps.filter(app =>
-    (pluginCategory === 'All apps' || (pluginCategory === 'Added' ? addedPlugins.has(app.name) : pluginCategory === app.group)) &&
+    (pluginCategory === 'All apps' || (pluginCategory === 'Added' ? addedPlugins.has(app.name) : pluginCategory === 'Connected' ? pluginConnection(app)?.connected : pluginCategory === app.group)) &&
     (app.name + ' ' + app.group + ' ' + app.description).toLowerCase().includes(query));
   const grouped = pluginSort === 'By category';
   if (!grouped) {
@@ -481,7 +495,12 @@ function renderPluginCatalog() {
   }
   const previewCategories = grouped && !query && pluginCategory === 'All apps';
   const visible = previewCategories ? matches : matches.slice(0, pluginPageLimit);
-  const sections = grouped ? Object.keys(pluginGroups).map(group => [group, visible.filter(app => app.group === group)]) : [['', visible]];
+  const providers=previewCategories ? visible.filter(app=>pluginConnection(app)?.connected || pluginConnection(app)?.configured) : [];
+  const providerSet=new Set(providers);
+  const sections = grouped ? [
+    ...(providers.length ? [['Account integrations',providers]] : []),
+    ...Object.keys(pluginGroups).map(group => [group, visible.filter(app => app.group === group && !providerSet.has(app))])
+  ] : [['', visible]];
   results.replaceChildren();
   for (const [group, apps] of sections) {
     if (!apps.length) continue;
@@ -489,7 +508,7 @@ function renderPluginCatalog() {
     const grid = element('div', '', 'plugin-grid');
     if (group) {
       const heading=element('h2');
-      if (previewCategories && apps.length > 6) {
+      if (previewCategories && group!=='Account integrations' && apps.length > 6) {
         const category=button(group,()=>{
           pluginCategory=group;
           renderPluginCatalog();
@@ -503,29 +522,31 @@ function renderPluginCatalog() {
       section.append(heading);
     }
     section.append(grid);
-    for (const app of previewCategories ? apps.slice(0, 6) : apps) {
+    for (const app of previewCategories && group!=='Account integrations' ? apps.slice(0, 6) : apps) {
       const row = element('div','','plugin-row');
       const showDetails = () => openPluginDetail(app);
       const entry = button('', showDetails, 'plugin-entry');
-      entry.append(pluginIcon(app), pluginIdentity(app));
-      const account = pluginAccounts[pluginAccountKeys.get(app.name)];
-      const managed = account?.configured || account?.connected ? account.connected : addedPlugins.has(app.name);
-      const action = button('', managed ? showDetails : account?.configured ? () => managePluginAccount(app) : () => {
+      const identity=pluginIdentity(app);
+      entry.append(pluginIcon(app),identity);
+      const account=pluginConnection(app), connected=account?.connected, connectable=account?.configured;
+      const isAdded=addedPlugins.has(app.name);
+      const label=(connected?'Manage connection for ':connectable?'Connect ':isAdded?'Manage shortcut for ':'Add shortcut for ')+app.name;
+      const action = button('', () => {
+        if(connected || connectable)return pluginAccountAction(app);
+        if(isAdded)return showDetails();
         setPluginAdded(app,true);
-        results.querySelectorAll('.plugin-row-action').forEach(control=>{
-          if(control.getAttribute('aria-label')==='Manage '+app.name)control.focus();
-        });
+        for(const control of results.querySelectorAll('.plugin-row-action')){
+          if(control.ariaLabel==='Manage shortcut for '+app.name){control.focus();break;}
+        }
       }, 'icon-button plugin-row-action');
-      const label = (managed ? 'Manage ' : account?.configured ? 'Connect ' : 'Add ') + app.name;
-      action.setAttribute('aria-label',label);
-      action.title=label;
-      action.append(outlineIcon(managed ? 'more' : 'plus'));
+      action.ariaLabel=action.title=label;
+      action.append(outlineIcon(connected || isAdded?'more':connectable?'plug':'plus'));
       row.append(entry,action);
       grid.append(row);
     }
     results.append(section);
   }
-  if (!results.children.length) results.append(element('p', !query && pluginCategory === 'Added' ? 'No apps added yet.' : 'No apps match your search.', 'catalog-empty'));
+  if (!results.children.length) results.append(element('p', !query && pluginCategory === 'Added' ? 'No added shortcuts.' : !query && pluginCategory==='Connected' ? 'No connected accounts.' : 'No apps match your search.', 'catalog-empty'));
   if (!previewCategories && visible.length < matches.length) {
     const next = button('Show more apps (' + visible.length + ' of ' + matches.length + ')', () => {
       pluginPageLimit += pluginPageSize;
@@ -537,15 +558,3 @@ function renderPluginCatalog() {
 }
 
 document.getElementById('plugin-search').addEventListener('input', renderPluginCatalog);
-const catalogMenus = [...document.querySelectorAll('.catalog-options')];
-document.addEventListener('click', event => {
-  for (const menu of catalogMenus) if (!menu.contains(event.target)) menu.open = false;
-});
-document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
-  for (const menu of catalogMenus) {
-    if (!menu.open) continue;
-    menu.open = false;
-    menu.querySelector('summary').focus();
-  }
-});

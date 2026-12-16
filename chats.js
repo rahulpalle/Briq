@@ -3,12 +3,16 @@ function messageText(message) {
   return [message.text,...(message.links || []).map(link=>link.name)].filter(Boolean).join(' · ');
 }
 function chatEditor(file,surface,form) {
-  const messages=element('ol','','chat-messages');
+  surface.classList.add('comm-chat-editor');
+  const messages=element('ol','','chat-messages comm-chat-history');
+  messages.setAttribute('aria-label','Conversation history');
   const list=[...file.content];
   let attached=structuredClone(file.chatDraft?.links || []);
   let posting=false;
   function messageRow(message) {
-    const row=element('li',typeof message==='string'?message:message.text);
+    const row=element('li');
+    const label=element('small',message.role==='assistant'?'Scout':message.author||'You');
+    row.append(label,element('p',typeof message==='string'?message:message.text||''));
     for(const link of message.links || []) {
       const target=files.find(f=>f.id===link.id && !f.trash);
       if (target) row.append(ribbonTool('Open '+target.name,types[target.type][0],()=>openWorkspaceFile(target),true));
@@ -18,9 +22,12 @@ function chatEditor(file,surface,form) {
   }
   messages.replaceChildren(...list.map(messageRow));
   const tools=element('div','','app-ribbon');
-  surface.append(tools,messages);
-  const draft=field('Message','textarea',file.chatDraft?.text || '',surface);draft.placeholder='Write a message';
-  const chips=element('div','','chat-attachments');surface.append(chips);
+  const conversation=element('section','','comm-chat-stream'), composer=element('div','','comm-chat-box');
+  const start=communicationEmpty('chat','Start a conversation','Write your first message or attach a workspace file.');
+  start.hidden=!!list.length;
+  conversation.append(start,messages,composer);surface.append(tools,conversation);
+  const draft=field('Message','textarea',file.chatDraft?.text || '',composer);draft.placeholder='Write a message…';draft.rows=2;
+  const chips=element('div','','chat-attachments');composer.append(chips);
   function showAttachments() {
     chips.replaceChildren(...attached.map(link=>ribbonTool('Remove '+link.name,'close',()=>{
       attached=attached.filter(a=>a.id!==link.id);showAttachments();
@@ -38,7 +45,9 @@ function chatEditor(file,surface,form) {
     posting=true;
     try { form.requestSubmit(); } finally { posting=false; }
   },true);
-  tools.append(ribbonGroup('Conversation',post,ribbonTool('Attach workspace file','link',chooseFile)));
+  const actions=element('div','','comm-chat-controls');
+  actions.append(ribbonTool('Attach workspace file','link',chooseFile),post);composer.append(actions);
+  draft.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key==='Enter'&&!event.isComposing){event.preventDefault();post.click()}});
   let stopLive=()=>{};
   if(workspaceHasServer) {
     const live=element('details','','chat-live');live.hidden=!workspaceStorage.getItem(shareKey(file));
@@ -102,6 +111,7 @@ function chatEditor(file,surface,form) {
     content:()=>{const next=posting && pending();return next ? [...list,next] : [...list];},
     afterSave:()=>{
       if(!posting) return;
+      start.hidden=true;
       const next=pending();list.push(next);messages.append(messageRow(next));
       draft.value='';attached=[];showAttachments();draft.focus();
     }

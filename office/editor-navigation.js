@@ -49,9 +49,9 @@ function mountEditorNavigation(moduleName,port) {
     if(event.altKey && !event.metaKey && !event.ctrlKey && ['ArrowUp','ArrowDown'].includes(event.key)){
       event.preventDefault();reorderPage(index,index+(event.key==='ArrowUp'?-1:1));return;
     }
-    if(!event.metaKey && !event.ctrlKey && !event.altKey && ['ArrowUp','ArrowDown','Home','End'].includes(event.key)){
+    if(!event.metaKey && !event.ctrlKey && !event.altKey && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
       const next=event.key==='Home'?0:event.key==='End'?rail.childElementCount-1:
-        index+(event.key==='ArrowUp'?-1:1);
+        index+(['ArrowUp','ArrowLeft'].includes(event.key)?-1:1);
       const target=rail.children[Math.max(0,Math.min(rail.childElementCount-1,next))];
       event.preventDefault();target.focus();target.click();
       return;
@@ -480,7 +480,7 @@ function mountEditorNavigation(moduleName,port) {
       formula.setSelectionRange(formula.value.length,formula.value.length);
     }
   }
-  if(sheet||pages){canvas.addEventListener('pointerup',request);canvas.addEventListener('keyup',request);request();}
+  if(sheet||pages||moduleName==='swriter'){canvas.addEventListener('pointerup',request);canvas.addEventListener('keyup',request);request();}
   window.dispatchEvent(new Event('resize'));
   handle.commitFormula=commitFormula;
   return handle;

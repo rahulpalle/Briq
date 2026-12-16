@@ -277,7 +277,7 @@ function planningDeck(read) {
   sectionText(o,40,149,411,'Sources','The workbook contains monthly FY26 actuals, a fixed FY27 budget and three rolling forecast cases. Change the scenario drivers to test another plan.');
   sectionText(o,496,149,410,'Checks','Revenue, profit and cash reconcile on the Checks tab. Quarterly base sales must also tie to the annual figure.');
   sectionText(o,40,317,411,'Scope','All figures are illustrative. Sales and cash are in USD. Working capital is modeled as an investment, not a full balance sheet.');
-  sectionText(o,496,317,410,'Refresh','The Charts report reads the saved workbook. Use Build board snapshot in the project to produce a new deck from the latest model.');
+  sectionText(o,496,317,410,'Refresh','The Charts report reads the saved workbook. Use Build board snapshot in the folder to produce a new deck from the latest model.');
   const notes=[
     'The committee is reviewing the FY27 base operating plan. The prepared figures are illustrative. Keep the decision about operating targets separate from approval of individual capital commitments.',
     'Record the operating targets and the cash threshold as separate decisions. If the downside path develops, Treasury should bring the next release back to the committee.',
@@ -295,11 +295,11 @@ function planningDeck(read) {
   return slides;
 }
 
-function openFinancialPlan(target='project') {
+function openFinancialPlan(target='folder') {
   if (!closeEditor(()=>openFinancialPlan(target))) return;
-  let project=files.find(f=>f.planningPack===1 && f.type==='Project' && !f.trash && !f.parent);
+  let project=files.find(f=>f.planningPack===1 && f.type==='Folder' && !f.trash && !f.parent);
   if(!project){
-    project={...create('Project','Northline Systems · FY2027 operating plan'),parent:null,planningPack:1};
+    project={...create('Folder','Northline Systems · FY2027 operating plan'),parent:null,planningPack:1};
     const child=(type,name,content,role)=>({...create(type,name,content),parent:project.id,planningRole:role,planningTheme:2});
     const workbook=child('Sheet','Operating model',planningWorkbook(),'workbook');
     const tabs=workbook.content.worksheets;
@@ -333,8 +333,9 @@ function openFinancialPlan(target='project') {
     });
     if(!save(upgraded))return;
   }
+  projectSectionById.set(project.id,'Tasks');
   navigate('Home',project.id);
-  if(target!=='project'){
+  if(target!=='folder' && target!=='project'){
     const file=files.find(f=>f.parent===project.id && f.planningRole===target && !f.trash);
     if(file)openWorkspaceFile(file);
   }
@@ -362,14 +363,14 @@ function planningProjectHome(project) {
         const source=await chartWorkbook(model);
         const deck=planningDeck(source.read);
         if(!files.some(f=>f.id===model.id && f.updated===model.updated && !f.trash) ||
-            !files.some(f=>f.id===project.id && !f.trash))throw Error('The source changed. Reopen the project and try again.');
+            !files.some(f=>f.id===project.id && !f.trash))throw Error('The source changed. Reopen the folder and try again.');
         const stamp=new Date().toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
         const file={...create('Slide','Board snapshot · '+stamp,deck),parent:project.id};
         if(save([...files,file]))openWorkspaceFile(file);
       }catch(error){workspaceAlert(error.message);}finally{snapshot.disabled=false;}
     });
     section.append(button('Update with Scout',()=>{
-      openAssistantThread(null,false,project);
+      openAssistantThread(null,false,project,{readFolder:true});
       $('assistant-prompt').value='Update the board pack from the saved workbook.';
       $('assistant-prompt').focus();
     }),snapshot);
@@ -380,5 +381,5 @@ function openFinancialPlanLink(){
   const route=/^#financial-planning(?:\/(workbook|dashboard|presentation))?$/.exec(location.hash);
   if(!route)return;
   history.replaceState(null,'',location.pathname+location.search);
-  openFinancialPlan(route[1] || 'project');
+  openFinancialPlan(route[1] || 'folder');
 }

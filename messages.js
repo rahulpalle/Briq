@@ -3,7 +3,173 @@ let messageCleanup, pendingMessageRequest;
 const unsentMessages=new Map();
 const messageDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 
+let messageNavigation, deferredMessageAction, messageNavigationVersion = '';
+let offPageInboxRequest;
+
+function conversationFind(log) {
+  const bar = element('div', '', 'conversation-find');
+  const input = element('input');
+  input.type = 'search';
+  input.placeholder = 'Find in loaded messages';
+  input.setAttribute('aria-label', input.placeholder);
+  const status = element('span', '', 'conversation-find-count');
+  status.setAttribute('role','status');
+  let selectedId = null;
+  const trigger = ribbonTool('Find in conversation','find', () => {
+    if (!bar.hidden) return close(true);
+    bar.hidden = false;
+    trigger.setAttribute('aria-expanded','true');
+    input.focus();
+  });
+  trigger.setAttribute('aria-expanded','false');
+  const previous = ribbonTool('Previous match','previous', () => refresh(-1,true));
+  const next = ribbonTool('Next match','next', () => refresh(1,true));
+  const dismiss = ribbonTool('Close conversation search','close', () => close(true));
+  function refresh(step=0, scroll=false) {
+    const term = input.value.trim().toLowerCase();
+    const matches = [];
+    for (const row of log.children) {
+      row.classList.remove('conversation-find-current');
+      if (term && Array.from(row.querySelectorAll(':scope > p,:scope > a')).some(node=>node.textContent.toLowerCase().includes(term))) matches.push(row);
+    }
+    let index = matches.findIndex(row=>(row.dataset.findKey || row.dataset.sourceMessage)===selectedId);
+    if (index < 0 && matches.length) index = 0;
+    else if (matches.length) index = (index + step + matches.length) % matches.length;
+    const active = matches[index];
+    selectedId = active?.dataset.findKey || active?.dataset.sourceMessage;
+    previous.disabled = next.disabled = matches.length < 2;
+    const count = !term ? '' : !active ? 'No matches' : (index+1) + ' of ' + matches.length;
+    if (status.textContent !== count) status.textContent = count;
+    if (active) {
+      active.classList.add('conversation-find-current');
+      if (scroll) active.scrollIntoView({block:'nearest'});
+    }
+  }
+  function close(focus=false) {
+    bar.hidden = true;
+    trigger.setAttribute('aria-expanded','false');
+    input.value = '';
+    refresh();
+    if (focus) trigger.focus();
+  }
+  input.addEventListener('input',()=>{selectedId=null;refresh(0,true);});
+  bar.addEventListener('keydown',event=>{
+    if(event.key==='Escape') {event.stopPropagation();event.preventDefault();close(true);}
+    else if(event.target===input && event.key==='Enter') {event.preventDefault();refresh(event.shiftKey?-1:1,true);}
+  });
+  bar.append(input,status,previous,next,dismiss);
+  bar.hidden = true;
+  return {trigger,bar,refresh,close};
+}
+
+function updateMessageNavigation() {
+  if (!messageNavigation) return;
+  const state = messageNavigation.state();
+  const version = JSON.stringify([state.current, state.composing, state.rows.map(row => [row.id, row.name])]);
+  if (version === messageNavigationVersion) return;
+  messageNavigationVersion = version;
+  queueMicrotask(() => window.dispatchEvent(new CustomEvent('section-navigation-changed', {detail:'Messages'})));
+}
+
+function registerMessageNavigation(controller) {
+  messageNavigation = controller;
+  updateMessageNavigation();
+  if (deferredMessageAction) {
+    const action = deferredMessageAction;
+    deferredMessageAction = null;
+    queueMicrotask(() => {
+      if (view === 'Messages' && messageNavigation === controller) action(controller);
+    });
+  }
+}
+
+function localConversationRows(entries) {
+  const rows = new Map();
+  for (const item of entries) {
+    if (!item.email || (rows.has(item.email) && rows.get(item.email).updated >= item.sent)) continue;
+    rows.set(item.email, {id:item.email, name:item.email, updated:item.sent});
+  }
+  return [...rows.values()].sort((a,b) => b.updated - a.updated);
+}
+
+async function otherPageConversations() {
+  // Shared only while the two navigation surfaces load, so switching users cannot reuse an old inbox.
+  if (offPageInboxRequest) return offPageInboxRequest;
+  offPageInboxRequest = (async () => {
+    if (workspaceStaticPreview) {
+      const session = await collabRequest('session');
+      if (session.user) {
+        const {rooms} = await collabRequest('inbox');
+        return rooms.filter(room => room.kind !== 'board').map(room => ({id:room.id, name:room.name, room}));
+      }
+    }
+    const imports = JSON.parse(workspaceStorage.getItem('synchronous.importedMessageHistory') || '[]');
+    const conversations = window.betaAccount
+      ? (await (await betaRequest('/beta/messages')).json()).conversations
+      : JSON.parse(workspaceStorage.getItem(messageDraftsKey) || '[]');
+    return localConversationRows([...conversations, ...imports]);
+  })().finally(() => {offPageInboxRequest = null;});
+  return offPageInboxRequest;
+}
+
+function openMessageSearchResult(row) {
+  if (!closeEditor(()=>openMessageSearchResult(row))) return;
+  if (view!=='Messages' || !messageNavigation) navigate('Messages');
+  if (row.local && workspaceStaticPreview && !window.betaAccount) {
+    disposeMessages();
+    const host=$('local-workspace');
+    host.replaceChildren();
+    renderMessages(host,true);
+  }
+  const visit=controller=>controller.thread(row);
+  if(messageNavigation) visit(messageNavigation);
+  else deferredMessageAction=visit;
+}
+
+function renderMessagesNavigation(ui) {
+  const current = view === 'Messages' && !activeEditor ? messageNavigation : null;
+  const state = current?.state();
+  function invoke(action) {
+    if (!closeEditor(() => invoke(action))) return;
+    if (view !== 'Messages' || !messageNavigation) ui.go('Messages');
+    if (view !== 'Messages') return;
+    if (messageNavigation) action(messageNavigation);
+    else deferredMessageAction = action;
+  }
+  const create = ui.disclosure('New', 'plus');
+  const channel = create.item('Channel', 'channelHash', () => invoke(controller => controller.channel()));
+  channel.parentElement.classList.add('sidebar-create-menu');
+  create.item('Message', 'chat', () => invoke(controller => controller.compose()));
+  const all = ui.item('All messages', 'conversationStack', () => invoke(controller => controller.all()), !!current && !state.current && !state.composing);
+  all.classList.add('all-messages-row');
+  function show(rows) {
+    const key='briq.messageBookmarks';
+    const saved=JSON.parse(workspaceStorage.getItem(key)||'{}');
+    const groups = [
+      ['All channels', 'channelHash', rows.filter(r => r.room?.kind === 'group'), 'channels'],
+      ['Texts', 'chat', rows.filter(r => r.room?.kind !== 'group'), 'texts'],
+      ['Pinned', 'pin', rows.filter(r => saved[r.id]?.Pinned), 'pinned conversations'],
+      ['Starred', 'star', rows.filter(r => saved[r.id]?.Starred), 'starred conversations']
+    ];
+    for (const [label, icon, list, description] of groups) {
+      if (label === 'Texts') ui.item('Contacts', 'people', () => invoke(controller => controller.contacts()));
+      const group = ui.disclosure(label, icon);
+      for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => invoke(controller => controller.thread(r)));
+      if (!list.length) group.item('No '+description+' yet', icon, ()=>{}).disabled = true;
+      if(state?.current && ['Pinned','Starred'].includes(label))group.item(saved[state.current]?.[label]?'Remove current conversation':'Add current conversation','plus',()=>{
+        const next=JSON.parse(workspaceStorage.getItem(key)||'{}');next[state.current]||={};next[state.current][label]=!next[state.current][label];workspaceStorage.setItem(key,JSON.stringify(next));window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
+      });
+    }
+  }
+  if (state) show(state.rows);
+  else otherPageConversations().then(rows => {if (all.isConnected) show(rows);})
+    .catch(() => {if (all.isConnected) ui.empty('Conversations unavailable');});
+}
+
 function disposeMessages(){
+  $('collection-actions')?.querySelector('.comm-context-actions[data-section=Messages]')?.remove();
+  messageNavigation=null;messageNavigationVersion='';
+  if(view!=='Messages')deferredMessageAction=null;
   messageCleanup?.();
   messageCleanup=null;
 }
@@ -13,12 +179,13 @@ function renderMessages(host,localOnly=false){
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
   let poll,refreshVersion=0,conversations=[],older=[],recent=[],cursor=null,loaded=false,sending=false;
-  let inboxKey, messageRecipient='';
+  let inboxKey, messageRecipient='',searchAnchor=null;
   messageCleanup=()=>{clearTimeout(poll);lifetime.abort();};
   const drafts=()=>JSON.parse(workspaceStorage.getItem(messageDraftsKey) || '[]');
   const historyKey='synchronous.importedMessageHistory';
   const readImports=()=>JSON.parse(workspaceStorage.getItem(historyKey) || '[]');
   let imported=readImports();
+  const importedFindKeys = new WeakMap();
   function inboxItems(){
     const latest=new Map(conversations.map(item=>[item.email,item]));
     for(const item of imported){
@@ -56,14 +223,15 @@ function renderMessages(host,localOnly=false){
         };
       });
   }
-  const layout=element('section','','messages-workspace');
+  const layout=element('section','','messages-workspace comm-conversations');
+  let category='All';
   layout.setAttribute('aria-label','Messages');
   const sidebar=element('aside','','messages-inbox');
   const search=element('input');
   search.type='search';search.placeholder='Search messages';
   search.setAttribute('aria-label',search.placeholder);
   const results=element('ul','','messages-conversations');
-  const empty=element('p','','messages-empty');
+  const empty=element('div','','messages-empty');
   sidebar.append(results,empty);
 
   const thread=element('section','','messages-thread');
@@ -92,12 +260,35 @@ function renderMessages(host,localOnly=false){
   form.append(actions);
   const back=ribbonTool('Back to messages','previous',()=>showInbox(true));
   const threadHeader=element('header','','messages-thread-header');
-  threadHeader.append(back,heading);
-  thread.append(threadHeader,history,form);
-  if(!hosted)thread.append(element('p','Drafts are saved in this browser. Delivery is available in the signed-in workspace.','messages-note'));
-  const toolbar=element('div','','library-toolbar');
-  toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Message controls');
-  toolbar.append(toolbarSearch(search),pageCreate('New message','message',()=>open('',true)));
+  const latest=button('Latest messages',()=>open(messageRecipient,true));
+  latest.hidden=true;
+  const finder = conversationFind(log);
+  threadHeader.append(back,heading,latest,finder.trigger);
+  thread.append(threadHeader,finder.bar,history,form);
+  if (!hosted) {
+    const note = element('div', 'Device draft · Only you can see this message.', 'messages-note comm-delivery');
+    if (workspaceStaticPreview) note.append(button('Sign in to send', () => {
+      if (content.value && !recipient.reportValidity()) return;
+      if (content.value.trim()) {
+        const email = recipient.value.trim().toLowerCase();
+        try {workspaceStorage.setItem(messageDraftsKey, JSON.stringify([{email,message:content.value,sent:Date.now()}, ...drafts().filter(row => row.email !== email)]));}
+        catch {status.textContent='Could not save the draft on this device.';return;}
+      }
+      disposeMessages();host.replaceChildren();renderPublicMessages(host,true);
+    }));
+    threadHeader.after(note);
+  }
+  const page=element('section','','comm-page'),toolbar=element('header','','comm-header'),tabs=element('nav','','comm-tabs'),tools=element('div','','comm-tools');
+  tabs.setAttribute('aria-label','Message categories');
+  const categories=hosted?['All','Imported']:['All','Drafts','Imported'];
+  const picker=accountSelect('Message categories',Object.fromEntries(categories.map(name=>[name,name])),'All',name=>tabs.querySelector('[data-name="'+name+'"]').click());picker.className='comm-folder-picker';
+  for(const name of categories){
+    const tab=button(name,()=>{category=picker.value=name;for(const b of tabs.children)b.setAttribute('aria-pressed',String(b===tab));showInbox()});
+    tab.dataset.name=name;tab.setAttribute('aria-pressed',String(category===name));tabs.append(tab);
+  }
+  toolbar.append(tabs,picker);page.append(toolbar);
+  const searchRow=toolbarSearch(search);
+  tools.append(pageSearchToggle(searchRow),pageCreate('New message','message',()=>open('',true)));
   let days=0, sort=0;
   const contacts=libraryPopup('Contacts','profile');
   contacts.panel.addEventListener('beforetoggle',event=>{
@@ -133,21 +324,28 @@ function renderMessages(host,localOnly=false){
     try {await navigator.clipboard.writeText(recipient.value);status.textContent='Address copied.';}
     catch {status.textContent='Could not copy the address.';}
   }));
-  more.panel.addEventListener('beforetoggle',()=>{more.panel.lastElementChild.disabled=thread.hidden || !recipient.value.trim();});
-  toolbar.append(contacts.trigger,contacts.panel,...toolbarChoiceMenu('Filter messages','filter',['All dates','Last 7 days','Last 30 days'],index=>{days=[0,7,30][index];showInbox();}),
-    ...toolbarChoiceMenu('Sort messages','sort',['Newest first','Oldest first','Recipient A–Z'],index=>{sort=index;showInbox();}),
-    ...recordViewButtons('Messages',results),more.trigger,more.panel);
-  layout.append(sidebar,thread);host.append(toolbar,layout);
-  placePageSearch(toolbar);
+  more.panel.lastElementChild.dataset.copyAddress='';
+  more.panel.addEventListener('beforetoggle',()=>{more.panel.querySelector('[data-copy-address]').disabled=thread.hidden || !recipient.value.trim();});
+  const sorting=accountSelect('Sort conversations',{0:'Newest first',1:'Oldest first',2:'Recipient A–Z'},'0',value=>{sort=Number(value);showInbox()});
+  const filtering=accountSelect('Filter conversations',{0:'All dates',7:'Last 7 days',30:'Last 30 days'},'0',value=>{days=Number(value);showInbox()});
+  more.panel.classList.add('comm-display');
+  for(const [name,select] of [['Sort',sorting],['Filter',filtering]]){const label=element('label',name);label.append(select);more.panel.prepend(label)}
+  const choices=element('div','','comm-layouts');for(const control of recordViewButtons('Messages',results)){control.append(control.title.split(' ')[0]);choices.append(control)}more.panel.append(choices);
+  contacts.trigger.append('Contacts');more.panel.prepend(contacts.trigger,contacts.panel);
+  tools.append(more.trigger,more.panel);
+  const selection=communicationEmpty('message','Select a conversation','Choose a conversation to read its messages or write a reply.');
+  layout.append(sidebar,selection,thread);page.append(searchRow,layout);host.append(page);mountCommunicationActions(page,tools);
   search.oninput=()=>showInbox();
   content.oninput=()=>unsentMessages.set(messageRecipient,content.value);
   form.onsubmit=event=>{event.preventDefault();sendMessage();};
 
   function drawInbox(force=false){
     const query=search.value.trim().toLowerCase();
-    const shown=inboxItems().filter(item=>(!days || item.sent>=Date.now()-days*86400000) &&
+    const source=category==='All'?inboxItems():category==='Drafts'?drafts():Array.from(new Map([...imported].sort((a,b)=>a.sent-b.sent).map(m=>[m.email,m])).values());
+    const shown=source.filter(item=>(!days || item.sent>=Date.now()-days*86400000) &&
       [item.email,item.message].some(value=>value.toLowerCase().includes(query)));
     shown.sort((a,b)=>sort===2?libraryCollator.compare(a.email,b.email):sort===1?a.sent-b.sent:b.sent-a.sent);
+    updateMessageNavigation();
     const key=JSON.stringify([messageRecipient,shown]);
     if(!force && inboxKey===key)return;
     inboxKey=key;
@@ -155,14 +353,17 @@ function renderMessages(host,localOnly=false){
       const row=element('li');
       const choice=button('',()=>open(item.email,true),'messages-conversation');
       if(item.email===messageRecipient)choice.setAttribute('aria-current','true');
-      choice.append(element('strong',item.email),element('span',item.message));
+      const avatar=element('i',item.email.slice(0,1).toUpperCase(),'comm-avatar');avatar.setAttribute('aria-hidden','true');choice.append(avatar,element('strong',item.email),element('span',item.message));
       const timestamp=element('time',messageDate.format(item.sent));
       timestamp.dateTime=new Date(item.sent).toISOString();
       choice.append(timestamp);
       row.append(choice);return row;
     }));
     empty.hidden=shown.length>0;
-    empty.textContent=query || days?'No matching conversations.':hosted?'No conversations yet.':'No saved drafts.';
+    selection.hidden=!thread.hidden||!shown.length;
+    const searching=query||days;
+    empty.replaceChildren(communicationEmpty(searching?'find':'message',searching?'No matching conversations':category==='Imported'?'No imported conversations':category==='Drafts'?'No message drafts yet':'No conversations yet',searching?'Change your search or date filter.':category==='Imported'?'Import a CSV of your messages to read them here.':hosted?'Start a conversation with someone in your workspace.':'Write a message and save it on this device.',!searching&&category==='Imported'?[button('Import history',importHistory)]:[]));
+    layout.classList.toggle('no-threads',!shown.length);
   }
   function drawHistory(scroll=false){
     olderButton.hidden=!hosted || cursor===null;
@@ -184,11 +385,21 @@ function renderMessages(host,localOnly=false){
           content.focus();
         },'messages-reply'));
       }
-      row.append(meta);
+      const source={kind:'message',email:messageRecipient,id:item.id||String(item.sent),name:item.message.slice(0,160),sent:item.sent};
+      row.dataset.sourceMessage=source.id;
+      if (item.imported) {
+        if (!importedFindKeys.has(item)) importedFindKeys.set(item,crypto.randomUUID());
+        row.dataset.findKey = importedFindKeys.get(item);
+      }
+      meta.append(button('Create task',()=>sourceTaskDialog(source),'messages-reply'));row.append(meta);
       if(item.replyTo)row.append(quoteBlock(item.quoteOutgoing,item.quoteMessage));
       row.append(element('p',item.message));return row;
     }));
-    if(scroll)history.scrollTop=history.scrollHeight;
+    if (!finder.bar.hidden) {finder.refresh();return;}
+    if(searchAnchor) {
+      const target=[...log.children].find(node=>node.dataset.sourceMessage===searchAnchor);
+      if(target){target.classList.add('preview-source-message');if(scroll)target.scrollIntoView({block:'center'});}
+    } else if(scroll)history.scrollTop=history.scrollHeight;
   }
   function quoteBlock(outgoing,message){
     const block=element('blockquote','','messages-quote');
@@ -209,16 +420,20 @@ function renderMessages(host,localOnly=false){
   function showInbox(focus=false){
     if(sending)return;
     const wasOpen=!thread.hidden;
-    thread.hidden=true;sidebar.hidden=false;
+    thread.hidden=true;sidebar.hidden=false;layout.classList.remove('thread-open');
     messageRecipient='';
     sidebar.append(status);status.textContent='';
     drawInbox(true);
     if(hosted && wasOpen)refresh();
-    if(focus)toolbar.querySelector('.page-create').focus();
+    if(focus)tools.querySelector('.page-create').focus();
   }
-  function open(email,focus=false){
+  function open(email,focus=false,anchor=null){
     if(sending)return;
-    sidebar.hidden=true;thread.hidden=false;actions.prepend(status);
+    finder.close();
+    finder.trigger.hidden = !email;
+    searchAnchor=anchor;
+    latest.hidden=!hosted || !anchor;
+    sidebar.hidden=false;thread.hidden=false;selection.hidden=true;layout.classList.add('thread-open');actions.prepend(status);
     messageRecipient=email;
     older=[];recent=[];cursor=null;loaded=false;
     heading.textContent=email || 'New message';
@@ -231,6 +446,7 @@ function renderMessages(host,localOnly=false){
     if(hosted)refresh();
     if(focus)(email?content:recipient).focus();
   }
+  host.addEventListener('preview-open-message',e=>{open(e.detail.email);const locate=()=>{const row=Array.from(log.children).find(n=>n.dataset.sourceMessage===e.detail.id);if(row){row.scrollIntoView({block:'center'});row.classList.add('preview-source-message');return true}return false};if(!locate()){const observer=new MutationObserver(()=>{if(locate())observer.disconnect()});observer.observe(log,{childList:true});setTimeout(()=>observer.disconnect(),5000)}},{signal:lifetime.signal});
   async function fetchMessages(suffix='',options={}){
     const response=await betaRequest('/beta/messages'+suffix,{signal:lifetime.signal,...options});
     return response.json();
@@ -239,7 +455,7 @@ function renderMessages(host,localOnly=false){
     clearTimeout(poll);
     const version=++refreshVersion,email=messageRecipient;
     try{
-      const [inbox,detail]=await Promise.all([fetchMessages(),email?fetchMessages('?with='+encodeURIComponent(email)):null]);
+      const [inbox,detail]=await Promise.all([fetchMessages(),email?fetchMessages('?'+new URLSearchParams({with:email,...(searchAnchor?{before:String(Number(searchAnchor)+1)}:{})})):null]);
       if(version!==refreshVersion || lifetime.signal.aborted)return;
       conversations=inbox.conversations;drawInbox();
       if(detail){
@@ -322,4 +538,19 @@ function renderMessages(host,localOnly=false){
   },{signal:lifetime.signal});
   if(!hosted)conversations=drafts();
   showInbox();
+  registerMessageNavigation({
+    all:()=>tabs.firstElementChild.click(),
+    compose:()=>open('',true),
+    channel:()=>{
+      disposeMessages();
+      host.replaceChildren();
+      renderPublicMessages(host,true,'group');
+    },
+    contacts:()=>{
+      if (!more.panel.matches(':popover-open')) more.trigger.click();
+      contacts.trigger.click();
+    },
+    thread:row=>open(row.id,!row.target,row.target ? String(row.target.id || row.target.sent) : null),
+    state:()=>({current:messageRecipient, composing:!thread.hidden && !messageRecipient, rows:localConversationRows(inboxItems())})
+  });
 }
