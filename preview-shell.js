@@ -124,7 +124,7 @@ function groupSidebarChoices(body){
 }
 const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
-  openNew(){openScoutHome();openContextSidebar();},
+  openNew(){newChat.click();},
   render(group,content,actions,close,trigger){
     const ui=sectionControls(group,content,actions,run=>{
       close(true);
@@ -691,7 +691,7 @@ newChat.addEventListener('click',event=>{
     }
     launcherDestinations.set(tab,item);
     tab.textContent=item.name;
-    labelWorkspaceTab(tab,item.file?.type || item.type,item.glyph);
+    labelWorkspaceTab(tab,item.file?.type || item.type,item.app?'plug':item.glyph);
     tab.setAttribute('aria-current','page');
     const dismiss=group.querySelector('.tab-dismiss');
     dismiss.title=dismiss.ariaLabel='Close '+item.name+' tab';
@@ -812,7 +812,7 @@ function syncPageTab(group,title){
       const mail=view==='Email'?getMailSelection():null;
       currentPageSlot=key;
       pageTabs.set(key,{title:plugin?.name || files.find(f=>f.id===parent)?.name || title || view,
-        glyph:railIcons[group]?.[0] || 'globe',
+        glyph:pageView==='Plugins'?'plug':railIcons[group]?.[0] || 'globe',
         open:()=>mail?openMailFolder(mail.folder,mail.provider):navigate(pageView,parent,plugin)});
     }
   }else if(searchPage.hidden && native){
@@ -833,9 +833,19 @@ function syncPageTab(group,title){
     }
   }
 }
+function syncRailSelection(){
+  const group=activeEditor||folder?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
+  const current=searchPage.hidden?rail.querySelector('[data-group="'+group+'"]'):$('new');
+  for(const button of [$('new'),...rail.querySelectorAll('[data-group]')]){
+    button.classList.toggle('active',button===current);
+    if(button===current)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  return group;
+}
+new MutationObserver(syncRailSelection).observe(searchPage,{attributes:true,attributeFilter:['hidden']});
 function sync(restored=false){
-const group=activeEditor||folder?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
-for(const b of rail.querySelectorAll('[data-group]'))b.classList.toggle('active',b.dataset.group===group);
+const group=syncRailSelection();
 placeCreateButton();renderSpaceTabs(group);
 const centered=isFullPageScout();
 homeHeading.textContent=(centered && files.find(f=>f.id===homeChatFolderId && !f.trash)?.name) || '';
@@ -867,9 +877,6 @@ const parent=$('workspace-path').querySelector('.preview-parent') || element('sp
 parent.textContent=parentLabel;
 parent.hidden=!parentLabel || crumbLabel===parentLabel || (view==='Email'&&parentLabel==='Mail');
 if(!parent.isConnected)$('crumb').before(parent);
-for(const b of rail.querySelectorAll('[data-group]')){
-  if(b.classList.contains('active'))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
-}
 const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);

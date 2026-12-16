@@ -116,7 +116,7 @@ async function verifyWorkspace(browser, url, width, signIn) {
     await button('New message').click();
     assert.equal(await page.getByRole('textbox',{name:'To',exact:true}).evaluate(input=>input===document.activeElement),true);
     await navigate('Meetings');
-    await assertCreateRow('Search meetings','New meeting');
+    await assertCreateRow('Search meetings','Host meeting');
     await button('Schedule meeting').click();
     await record.getByLabel('Title',{exact:true}).fill('Pilot review');
     await record.getByLabel('Start',{exact:true}).fill('2031-09-18T11:00');

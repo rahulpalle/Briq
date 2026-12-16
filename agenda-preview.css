@@ -22,7 +22,11 @@
 .agenda-empty,.call-hub .meeting-empty{display:grid;place-items:center;align-content:center;gap:10px;min-height:220px;text-align:center;color:#aaa}
 .agenda-empty h3,.meeting-empty p{margin:0}
 .call-hub-actions>.library-button,.call-hub-actions>.ribbon-tool{display:inline-flex;height:30px;width:auto;align-items:center;gap:5px}
-.call-hub-actions>.meeting-launch-trigger{background:#eee!important;color:#131313!important}
+.call-hub-actions>button.meeting-action:not(.library-popup button){
+  display:inline-flex;align-items:center;gap:6px;width:auto;height:30px;padding:0 9px;
+  background:#202020;color:var(--muted);border:0;border-radius:7px
+}
+.call-hub-actions>button.meeting-action:not(.library-popup button):is(:hover,:focus-visible){background:#292929;color:#eee}
 .call-hub>.library-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:3px;overflow:visible}
 .call-hub .library-search{flex:1 1 100px;min-width:50px}
 .call-index{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px}.call-index:has(.call-inspector[hidden]){display:block}
