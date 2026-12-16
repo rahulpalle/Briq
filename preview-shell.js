@@ -713,7 +713,13 @@ const fileStrip=element('nav','','space-tab-strip');
 fileStrip.ariaLabel='Open files';homeChats.append(fileStrip);
 const emptyChat=button('New chat',()=>openScoutHome(),'empty-chat-tab');
 labelWorkspaceTab(emptyChat,'Chat');
-homeChats.append(emptyChat);
+const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
+  const activate=afterTabClose(emptyChat);
+  firstTabGroup.hidden=true;
+  activate();
+});
+firstTabGroup.classList.add('first-workspace-tab');
+homeChats.append(firstTabGroup);
 const spaceTabs=new Map();let stripSignature='';
 function visitSpace(key){
   const target=spaceTabs.get(key);if(!target)return;
@@ -763,11 +769,11 @@ function afterTabClose(tab){
   const active=tabs[selectedIndex(tabs)]===tab;
   const index=tabs.indexOf(tab);
   const candidates=[...tabs.slice(index+1),...tabs.slice(0,index).reverse()];
-  const neighbor=candidates.find(other=>other!==emptyChat);
+  const neighbor=candidates[0];
   const key=slotOf(neighbor);
   pageTabs.delete(slotOf(tab));
   return ()=>{
-    if(!neighbor){currentPageSlot=null;showRoute('Home');}
+    if(!neighbor){firstTabGroup.hidden=false;currentPageSlot=null;showRoute('Home');}
     else if(active)orderedTabs().find(other=>slotOf(other)===key)?.click();
   };
 }

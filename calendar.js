@@ -555,7 +555,7 @@ function renderMonthCalendar(host) {
   const dateText = element('time');
   const shortDate = element('time', '', 'calendar-short-date');
   heading.append(dateText,shortDate);
-  const dayFormat = new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+  const dayFormat = new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
   function syncDate() {
     const focused = calendar.getDate();
     calendarState.date = focused;
@@ -570,6 +570,8 @@ function renderMonthCalendar(host) {
   const calendarHost = element('div', '', 'calendar-grid');
   const agenda = element('aside', '', 'day-itinerary');
   agenda.setAttribute('aria-label','Daily agenda');
+  agenda.id='calendar-daily-agenda';
+  agenda.hidden=true;
   function showDayAgenda(events, focus) {
     const from = new Date(focus); from.setHours(0,0,0,0);
     const until = new Date(from); until.setDate(until.getDate()+1);
@@ -583,12 +585,14 @@ function renderMonthCalendar(host) {
     if (!shown.length)list.append(element('p',search.value?'No matching events.':'No events scheduled.'));
     agenda.replaceChildren(element('small','Agenda'),day,list);
   }
-  surface.append(calendarHost,agenda);
+  surface.append(agenda,calendarHost);
   const warning = element('div', '', 'calendar-warning');
   warning.setAttribute('role','status');
   const select = element('select');
   const viewPicker = element('div', '', 'calendar-view-picker');
   const viewLabel = element('span', '', 'calendar-view-label');viewLabel.setAttribute('aria-hidden','true');
+  const fullViewName=element('span','','calendar-full-view-name');
+  viewLabel.append(fullViewName);
   select.setAttribute('aria-label','Calendar view');
   for (const [id,label] of Object.entries(calendarViews)) select.add(new Option(label,id));
   select.value = calendarState.view;
@@ -599,7 +603,9 @@ function renderMonthCalendar(host) {
   const encounter = calendarNewEvent;
   const previous = ribbonTool('Previous period','previous',() => calendar.prev());
   const next = ribbonTool('Next period','next',() => calendar.next());
-  controls.append(previous,button('Today',() => {calendar.today();syncDate();}),next);
+  controls.setAttribute('role','group');
+  controls.setAttribute('aria-label','Calendar navigation');
+  controls.append(button('Today',() => {calendar.today();syncDate();}),previous,next);
   const search = element('input');
   search.type = 'search'; search.placeholder = 'Search this calendar'; search.setAttribute('aria-label',search.placeholder);
   search.value = calendarState.search || '';
@@ -626,12 +632,18 @@ function renderMonthCalendar(host) {
     manageCalendarShare(calendar.view.currentStart,calendar.view.currentEnd);
   };
   const period = element('div','','calendar-period');
-  period.append(controls,heading,viewPicker);
+  const agendaToggle=button('Agenda',()=>{
+    agenda.hidden=!agenda.hidden;
+    agendaToggle.setAttribute('aria-expanded',String(!agenda.hidden));
+    calendar.updateSize();
+  });
+  agendaToggle.setAttribute('aria-controls',agenda.id);
+  agendaToggle.setAttribute('aria-expanded','false');
+  period.append(heading);
   toolbar.append(period);
   const searchRow=element('div','','library-toolbar calendar-search-row');
   const [more,morePanel]=toolbarMore('More calendar actions', [
       ['Copy availability',()=>copyCalendarAvailability(calendar.getDate())],
-      ['Toggle daily agenda',()=>{surface.classList.toggle('show-itinerary');calendar.updateSize()}],
       ['Import calendar file', importCalendar],
       ['Export calendar', exportWorkspaceCalendar],
       ['Show or hide weekends', () => calendar.setOption('weekends', !calendar.getOption('weekends'))],
@@ -649,7 +661,7 @@ function renderMonthCalendar(host) {
       control.click();
     }));
   }
-  morePanel.prepend(compactNavigation);
+  morePanel.prepend(compactNavigation,agendaToggle);
   const share=ribbonTool('Share calendar link','link',()=>{
     if(morePanel.matches(':popover-open'))morePanel.hidePopover();
     shareCalendar();
@@ -657,7 +669,13 @@ function renderMonthCalendar(host) {
   morePanel.classList.add('calendar-overflow');
   morePanel.prepend(share,...filters,cabinet);
   const [find,searchField]=agendaSearch(search);
-  searchRow.append(find,pageCreate('New event','calendar',()=>encounter(calendar.getDate(),null,false)),more,morePanel);
+  const [create,createMenu]=toolbarMore('New calendar item',[
+    ['Event',()=>encounter(calendar.getDate(),null,false)],
+    ['All-day event',()=>encounter(calendar.getDate(),null,true)]
+  ]);
+  create.classList.add('calendar-create');
+  create.replaceChildren(outlineIcon('plus'),element('span','New'));
+  searchRow.append(controls,viewPicker,create,createMenu,find,more,morePanel);
   toolbar.classList.add('calendar-workbar');
   toolbar.append(searchRow);
   const providerWarnings = element('div','','calendar-warning');
@@ -683,7 +701,7 @@ function renderMonthCalendar(host) {
   }
   const calendar = new FullCalendar.Calendar(calendarHost, {
     initialView:calendarState.view, initialDate:calendarState.date || new Date(), headerToolbar:false,
-    height:'100%', editable:true, selectable:true, nowIndicator:true, dayMaxEvents:3,
+    height:'100%', editable:true, selectable:true, nowIndicator:false, allDaySlot:false, dayMaxEvents:3,
     navLinks:true, eventResizableFromStart:true, defaultTimedEventDuration:'00:30:00', forceEventDuration:true,
     views: {multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false}},
     eventsSet(events){showDayAgenda(events,calendar.getDate())},
@@ -692,11 +710,10 @@ function renderMonthCalendar(host) {
         const name=element('span',info.text,'month-day-full'),initial=element('span',info.date.toLocaleDateString(undefined,{weekday:'narrow'}),'month-day-initial');
         initial.title=info.date.toLocaleDateString(undefined,{weekday:'long'});return {domNodes:[name,initial]};
       }
-      if(info.view.type!=='timeGridWeek')return info.text;
-      const full=element('span',info.text,'week-day-full');
-      const compact=element('span','','week-day-compact');
-      compact.append(element('span',info.date.toLocaleDateString(undefined,{weekday:'narrow'})),element('span',String(info.date.getDate())));
-      return {domNodes:[full,compact]};
+      if(!['timeGridWeek','timeGridDay'].includes(info.view.type))return info.text;
+      const weekday=element('span',info.date.toLocaleDateString(undefined,{weekday:'short'}),'calendar-weekday');
+      const dateNumber=element('span',String(info.date.getDate()),'calendar-date-number');
+      return {domNodes:[weekday,dateNumber]};
     },
     datesSet(info) {
       showDayAgenda(calendar.getEvents(),calendar.getDate());
@@ -717,7 +734,7 @@ function renderMonthCalendar(host) {
       const dateChanged = !calendarState.date || localDayKey(calendarState.date)!==localDayKey(calendar.getDate());
       syncDate();
       calendarState.view = select.value = info.view.type;
-      select.title = calendarViews[info.view.type];viewLabel.textContent = select.title;
+      select.title = calendarViews[info.view.type];fullViewName.textContent = select.title;
       viewLabel.dataset.initial = select.title[0];
       if (viewChanged || dateChanged) {
         workspaceNavigation.changed();
@@ -759,10 +776,17 @@ function renderMonthCalendar(host) {
   calendarState.gridObserver.observe(calendarHost);
   // Compare the rendered date with the space between Today and the view picker.
   const observer = new ResizeObserver(() => {
+    const fullWidth=fullViewName.offsetWidth + 30;
+    const available=heading.clientWidth + viewPicker.offsetWidth - dateText.offsetWidth;
+    const compact=available < fullWidth;
+    viewPicker.style.width=(compact ? 40 : fullWidth)+'px';
+    viewLabel.classList.toggle('use-initial',compact);
     heading.classList.toggle('use-short-date', dateText.getBoundingClientRect().width > heading.clientWidth);
   });
   observer.observe(heading);
   observer.observe(dateText);
+  observer.observe(viewLabel);
+  observer.observe(fullViewName);
   calendarState.dateObserver = observer;
   attachConnectedCalendars(calendar,calendarHost,destination,search,providerWarnings,matchesTiming);
 }
