@@ -20,7 +20,18 @@ const railIcons = {
   Meetings: ['video', 'M4.3 5.5h9.2a2.3 2.3 0 0 1 2.3 2.3v8.4a2.3 2.3 0 0 1-2.3 2.3H4.3A2.3 2.3 0 0 1 2 16.2V7.8a2.3 2.3 0 0 1 2.3-2.3ZM17.4 10l3.5-2.5a.8.8 0 0 1 1.3.7v7.6a.8.8 0 0 1-1.3.7L17.4 14Z'],
   More: ['more', 'M3 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm7 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm7 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0Z']
 };
+function activeTabFrame(){
+  return document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
+}
 function showRoute(route){
+  const frame=activeTabFrame();
+  if(frame){
+    const open=()=>frame.contentWindow.showTabRoute?.(route);
+    if(frame.contentWindow.showTabRoute)open();else frame.addEventListener('load',open,{once:true});
+    renderContext(Object.keys(groups).find(group=>groups[group].includes(route)) || 'More');
+    return;
+  }
+  workspaceSearch.close();
   dismissSidebar();
   if(route!=='Home'&&document.body.classList.contains('preview-scout'))toggleAssistant(false);
   if(route==='Home' && homeChatFolderId){navigate('Home');openAssistantThread(null);}
@@ -28,6 +39,7 @@ function showRoute(route){
   else navigate(route);
   sync();
 }
+window.showTabRoute=showRoute;
 const logo=buttonFor('Briq menu','home',null);
 const mark=new Image();mark.src='/vendor/briq-mark.svg';mark.alt='';logo.replaceChildren(mark);rail.prepend(logo);
 const moreContent=document.createElement('div');
@@ -131,7 +143,7 @@ const closeFlyout=installRailFlyout(rail,{
       if(group==='New')dismissSidebar();
       run();
     });
-    renderRailChoices(group,ui);
+    (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
     groupSidebarChoices(content);
   }
 });
@@ -492,7 +504,7 @@ function renderContext(group){
   contextActions.replaceChildren();
   const ui=sectionControls(group,contextBody,contextActions,run=>{dismissSidebar();run()});
   if(group==='More')renderToolsNavigation(ui);
-  else renderRailChoices(group,ui);
+  else (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
   groupSidebarChoices(contextBody);
   for(const item of contextBody.querySelectorAll('.section-disclosure')) item.open=expanded.has(item.firstElementChild.ariaLabel);
   filterContextChoices();
@@ -624,7 +636,7 @@ for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggl
       }
     })] : []),
     ...(!embeddedScout && window.name !== 'briq-split-tab' ? [button(document.body.classList.contains('tab-body-split')?'Unsplit tabs':'Split', () => {
-      if(document.body.classList.contains('tab-body-split')){menu.panel.hidePopover();showBodies(primaryBody);return;}
+      if(document.body.classList.contains('tab-body-split')){menu.panel.hidePopover();showBodies(activeTabFrame() ? splitItems.find(tab=>liveBodies.get(tab)===activeTabFrame()) : null);return;}
       showSplitPicker(menu);
     })] : []),
     action('Copy',item=>duplicateFile(item)),
@@ -983,6 +995,7 @@ function showBodies(primary, secondary = null) {
   document.body.classList.toggle('native-body-right', split && !secondary);
   for (const [tab,frame] of liveBodies) {
     frame.hidden = tab !== primary && tab !== secondary;
+    frame.toggleAttribute('data-nav-active',tab===primary);
     frame.dataset.side = tab === primary ? 'left' : 'right';
     if (tab === primary) tab.setAttribute('aria-current','page');
     else tab.removeAttribute('aria-current');
@@ -1002,18 +1015,37 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   frame.src = location.pathname + '?' + (editorSession ? 'view=Recent' : params ?? 'splitSearch=');
   frame.addEventListener('load',()=>{
     const doc=frame.contentDocument;
-    if(!doc || params !== null)return;
+    if(!doc)return;
+    const selectPane=()=>{
+      if(frame.hidden)return;
+      for(const other of liveBodies.values())other.toggleAttribute('data-nav-active',other===frame);
+    };
+    doc.addEventListener('pointerdown',selectPane,true);
+    doc.addEventListener('focusin',selectPane,true);
+    frame.contentWindow.addEventListener('focus',selectPane);
     function syncTitle(){
       const selected=doc.querySelector('.global-tab-bar [data-workspace-selected]');
-      if(!selected?.title || tab.title===selected.title)return;
-      frame.title=selected.title;
-      tab.textContent=selected.title;
-      labelWorkspaceTab(tab,selected.querySelector('.workspace-tab-icon')?.dataset.type || 'Page');
-      const icon=selected.querySelector('.workspace-tab-icon');
+      const route=doc.body.dataset.route;
+      const pageTitle=doc.querySelector('.tab-search-page:not([hidden])')?'New tab':
+        !doc.querySelector('#editor:not([hidden])') && route!=='Home' && doc.getElementById('crumb')?.textContent;
+      const title=pageTitle || selected?.title;
+      if(!title || tab.title===title)return;
+      frame.title=title;
+      tab.textContent=title;
+      labelWorkspaceTab(tab,selected?.querySelector('.workspace-tab-icon')?.dataset.type || 'Page');
+      const icon=selected?.querySelector('.workspace-tab-icon');
       if(icon)tab.querySelector('.workspace-tab-icon').replaceWith(icon.cloneNode(true));
       const dismiss=tab.parentElement.querySelector('.tab-dismiss');
-      dismiss.title=dismiss.ariaLabel='Close '+frame.title+' tab';
+      if(dismiss)dismiss.title=dismiss.ariaLabel='Close '+title+' tab';
+      paneTabs.forEach((items,i)=>{
+        const pill=splitHeaders[i].querySelectorAll('.pane-tab-group>button:first-child')[items.indexOf(tab)];
+        if(!pill)return;
+        pill.title=pill.ariaLabel=title;
+        pill.querySelector('.workspace-tab-label').textContent=title;
+        if(icon)pill.querySelector('.workspace-tab-icon')?.replaceWith(icon.cloneNode(true));
+      });
     }
+    doc.addEventListener('workspace-tab-rendered',syncTitle);
     const bar=doc.querySelector('.global-tab-bar');
     if(bar)new MutationObserver(syncTitle).observe(bar,{subtree:true,childList:true,attributes:true,attributeFilter:['title','data-workspace-selected']});
     syncTitle();
@@ -1165,6 +1197,7 @@ function placeInPane(tab,index){
   if(!paneTabs[index].includes(tab))paneTabs[index].push(tab);
   next[index]=tab;
   displaySplit(next);
+  for(const [item,frame] of liveBodies)frame.toggleAttribute('data-nav-active',item===tab);
 }
 function showSplitPicker(menu) {
   const tabs = orderedTabs();
@@ -1190,12 +1223,10 @@ function showSplitPicker(menu) {
   }
   menu.panel.querySelector('button')?.focus();
 }
-// Sidebar actions belong to the outer workspace, even while tab bodies are visible.
-document.addEventListener('click',event=>{
-  if(!primaryBody && !secondaryBody)return;
-  if(!event.target.closest('.preview-rail,.preview-context,#rail-flyout'))return;
-  showBodies(null);
-  currentPageSlot=nativeTabKey;
+document.addEventListener('pointerdown',event=>{
+  if(document.body.classList.contains('tab-body-split') && event.target.closest('main') && !event.target.closest('.global-tab-bar')){
+    for(const frame of liveBodies.values())frame.removeAttribute('data-nav-active');
+  }
 },true);
 function syncPageTab(group,title){
   if(primaryBody || secondaryBody)return;
@@ -1279,6 +1310,7 @@ if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);
 updateTabNavigation();
 renderContext(group);
+document.dispatchEvent(new Event('workspace-tab-rendered'));
 }
 function refreshSection(event){
   const current=rail.querySelector('[aria-current="page"]')?.dataset.group;
@@ -1367,7 +1399,8 @@ if(window.parent===window){
     if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
     return {id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
       native,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
-      params,draftId:frame?.dataset.draftId,fileId:frame?.briqEditorSession?.file.id,state};
+      params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
+        (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
   }
   window.addEventListener('pagehide',()=>{
     try{
