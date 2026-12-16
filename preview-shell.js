@@ -1363,7 +1363,7 @@ if(window.parent===window){
     const native=!frame && slotOf(tab)===nativeTabKey;
     const state=frame?.contentWindow?.captureSplitBody?.() || (native?window.captureSplitBody():null);
     const chat=tab.id.startsWith('assistant-tab-') && tab.id.slice(14);
-    let params=state?.params || pageTabs.get(slotOf(tab))?.params || (chat?'chat='+encodeURIComponent(chat):'splitSearch=');
+    let params=state?.params || pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch=');
     if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
     return {id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
       native,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
@@ -1371,8 +1371,11 @@ if(window.parent===window){
   }
   window.addEventListener('pagehide',()=>{
     try{
-      if(!document.body.classList.contains('tab-body-split')){sessionStorage.removeItem(layoutKey);return;}
-      const layout={panes:paneTabs.map(items=>items.map(snapshot)),active:splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)),top:orderedTabs().map(snapshot)};
+      const tabs=orderedTabs();
+      const split=document.body.classList.contains('tab-body-split');
+      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),
+        panes:split?paneTabs.map(items=>items.map(snapshot)):null,
+        active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       sessionStorage.setItem(layoutKey,JSON.stringify(layout));
     }catch{}
   });
@@ -1399,9 +1402,16 @@ if(window.parent===window){
         labelWorkspaceTab(tab,record.type || 'Page');
         return tab;
       }
-      layout.top.forEach(record=>restore(record,false));
-      paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
-      displaySplit(paneTabs.map((items,i)=>items[layout.active[i]]));
+      const top=layout.top.map(record=>restore(record,false));
+      if(layout.panes){
+        paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
+        displaySplit(paneTabs.map((items,i)=>items[layout.active[i]]));
+      }else{
+        const selected=top[layout.selected];
+        if(selected && liveBodies.has(selected))showBodies(selected);
+        else if(selected)currentPageSlot=slotOf(selected);
+        updateTabNavigation();
+      }
     }
   }
 }
