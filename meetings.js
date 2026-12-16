@@ -290,7 +290,6 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   joinMenu.panel.append(join,providers);
   toolbar.append(trigger,joinMenu.trigger,joinMenu.panel);
   host.append(invite);
-  if (workspaceStaticPreview && !window.briqNativeMeetings) host.append(element('p','Live Synchronous meetings will be available when the meeting server is connected.'));
   return {providers,hostOptions:canHost?[later,google]:[google]};
 }
 function openMeetingNote(record, title, body) {
