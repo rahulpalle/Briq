@@ -32,7 +32,7 @@ function renderRailChoices(group, ui) {
       break;
     }
     case 'Search':
-      ui.item('Search workspace', 'find', ui.search);
+      ui.item('Search', 'find', ui.search);
       break;
     case 'Home': {
       const menu=ui.disclosure('New','plus');
