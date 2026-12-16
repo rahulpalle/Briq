@@ -131,7 +131,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
     });
     if (trigger === newButton) {
       trigger.onclick = () => { close(); openScoutHome(); };
-    } else if (name === 'More' || name === 'New') {
+    } else if (trigger === logo || name === 'More' || name === 'New') {
       trigger.onclick = () => anchor === trigger && pinned ? close(true) : open(trigger, true);
     } else {
       trigger.addEventListener('click', () => close(), { capture: true });

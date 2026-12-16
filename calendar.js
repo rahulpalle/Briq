@@ -138,20 +138,20 @@ function renderCalendarNavigation(ui) {
   }
   const accounts=getCalendarAccounts();
   ui.item('Scheduled','recent',() => ui.go('Scheduled'),current && view === 'Scheduled');
-  const links=ui.disclosure('Booking links','link');
+  const links=ui.disclosure('Booking links','link',false);
   const linkKey='briq.calendar.bookingLinks';
   function addLink(item){links.item(item.name,'link',()=>window.open(item.url,'_blank','noopener'));}
   for(const item of JSON.parse(workspaceStorage.getItem(linkKey)||'[]'))addLink(item);
   links.item('Add booking link','plus',async()=>{const value=await workspacePrompt('Booking page URL');if(!value)return;let url;try{url=new URL(value);if(url.protocol!=='https:')throw Error()}catch{return workspaceAlert('Enter an HTTPS booking page URL.');}const item={name:url.hostname,url:url.href};const stored=JSON.parse(workspaceStorage.getItem(linkKey)||'[]');if(!stored.some(x=>x.url===item.url)){workspaceStorage.setItem(linkKey,JSON.stringify([...stored,item]));addLink(item);}});
-  ui.section('Upcoming events');
+  const upcoming=ui.disclosure('Upcoming events','calendar',false);
   accounts.catch(() => ({})).then(async states => {
     const {events,warnings} = await calendarUpcoming(source,states);
     if (!mini.isConnected) return;
-    if(warnings.length)ui.empty('Some calendars could not be loaded.');
-    if(!events.length && !warnings.length)ui.empty('No upcoming events.');
+    if(warnings.length)upcoming.empty('Some calendars could not be loaded.');
+    if(!events.length && !warnings.length)upcoming.empty('No upcoming events.');
 
     for (const event of events.slice(0,5)) {
-      const row=ui.item(event.title || 'Untitled event',event.type==='meeting'?'video':'calendar',() => openScheduledItem(event));
+      const row=upcoming.item(event.title || 'Untitled event',event.type==='meeting'?'video':'calendar',() => openScheduledItem(event));
       const start=calendarDate(event.when);
       const date=start.toLocaleDateString(undefined,{month:'short',day:'numeric'});
       const time=event.allDay?'All day':agendaClock(start);
