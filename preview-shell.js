@@ -526,8 +526,8 @@ function toggleChatDrawer(){
 }
 $('assistant').addEventListener('click',event=>{
   if(document.body.classList.contains('tab-body-split')){
-    showBodies(null);
-    currentPageSlot=nativeTabKey;
+    event.stopImmediatePropagation();
+    return;
   }
   if(!isFullPageScout() || embeddedScout)return;
   event.stopImmediatePropagation();
@@ -971,6 +971,14 @@ function showBodies(primary, secondary = null) {
     for(const group of homeChats.querySelectorAll('[data-in-split]'))group.removeAttribute('data-in-split');
     for(const header of splitHeaders)header.replaceChildren();
   }
+  if(split){
+    if(sideChatFrame && !sideChatFrame.hidden){
+      sideChatFrame.hidden=true;
+      updateScoutTrigger(false);
+    }
+    if(!isFullPageScout() && !chatPanel.inert)toggleAssistant(false);
+  }
+  $('assistant').disabled=split;
   document.body.classList.toggle('tab-body-split', split);
   document.body.classList.toggle('native-body-right', split && !secondary);
   for (const [tab,frame] of liveBodies) {

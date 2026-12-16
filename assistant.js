@@ -1500,6 +1500,8 @@ function isFullPageScout(){
   return view==='Home'&&!folder&&!activeEditor;
 }
 function toggleAssistant(open) {
+  if(open && !isFullPageScout() && (document.body.classList.contains('tab-body-split') ||
+    (window.name==='briq-split-tab' && window.frameElement?.ownerDocument.body.classList.contains('tab-body-split'))))return;
   $('assistant-panel').inert = !open;
   document.body.classList.add('assistant-motion');
   document.body.classList.toggle('assistant-open', open);
