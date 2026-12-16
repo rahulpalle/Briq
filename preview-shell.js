@@ -491,17 +491,41 @@ function renderContext(group){
   contextBody.scrollTop=scroll;
 }
 const chatTabs=$('assistant-tabs'), newChat=$('assistant-new'), scoutHeader=newChat.parentElement;
+// Full-page chats already use the main Scout composer. Give their side chat
+// its own conversation and draft while reusing the regular Scout drawer.
+const embeddedScout=window.parent!==window && window.name==='briq-scout-drawer';
+let sideChatFrame;
+function updateScoutTrigger(open){
+  const trigger=$('assistant');
+  trigger.setAttribute('aria-expanded',String(open));
+  trigger.title=trigger.ariaLabel=open?'Close Scout sidebar':'Open Scout sidebar';
+}
+function toggleChatDrawer(){
+  if(!sideChatFrame){
+    sideChatFrame=document.createElement('iframe');
+    sideChatFrame.name='briq-scout-drawer';
+    sideChatFrame.id='scout-chat-drawer';
+    sideChatFrame.title='Scout sidebar chat';
+    sideChatFrame.hidden=true;
+    sideChatFrame.src='?view=Recent';
+    document.body.append(sideChatFrame);
+  }
+  sideChatFrame.hidden=!sideChatFrame.hidden;
+  updateScoutTrigger(!sideChatFrame.hidden);
+  if(sideChatFrame.hidden)$('assistant').focus();
+  else sideChatFrame.contentDocument?.getElementById('assistant-prompt')?.focus();
+}
+$('assistant').addEventListener('click',event=>{
+  if(!isFullPageScout() || embeddedScout)return;
+  event.stopImmediatePropagation();
+  toggleChatDrawer();
+},true);
 const chatPanel=$('assistant-panel'),chatSideSlot=chatPanel.parentElement;
 const dockControls=element('div','','scout-dock-controls');
-const expandScout=buttonFor('Expand Scout','previous',()=>{
-  const expanded=chatPanel.toggleAttribute('data-expanded');
-  expandScout.setAttribute('aria-expanded',String(expanded));
-  expandScout.ariaLabel=expandScout.title=expanded?'Reduce Scout':'Expand Scout';
-});
-expandScout.setAttribute('aria-expanded','false');
-expandScout.setAttribute('aria-controls',chatPanel.id);
 const closeDock=buttonFor('Close Scout drawer','close',()=>toggleAssistant(false));
-dockControls.append(expandScout,closeDock);
+const drawerMenu=libraryPopup('Scout chat options','more');
+dockControls.append(drawerMenu.trigger,closeDock);
+scoutHeader.append(drawerMenu.panel);
 scoutHeader.append(dockControls);
 const homeSurface=element('section','','scout-home-page');
 homeSurface.setAttribute('aria-label','Scout');
@@ -524,12 +548,14 @@ function orderedTabs(){
 }
 function selectedIndex(tabs){
   const current = tabs.find(tab=>tab.matches('.launcher-tab[aria-current]')) ||
+    tabs.find(tab=>tab.hasAttribute('data-page-current')) ||
     tabs.find(tab=>tab.matches('[aria-pressed=true]')) ||
     tabs.find(tab=>tab.matches('[aria-selected=true],.empty-chat-tab'));
   return tabs.indexOf(current);
 }
 function updateTabNavigation(){
   const tabs=orderedTabs(), index=selectedIndex(tabs);
+  tabs.forEach((tab,i)=>tab.toggleAttribute('data-workspace-selected',i===index));
   backTab.disabled=index<=0;
   forwardTab.disabled=index>=tabs.length-1;
 }
@@ -538,7 +564,7 @@ function stepTab(step){
   tabs[selectedIndex(tabs)+step]?.click();
 }
 new MutationObserver(updateTabNavigation).observe(homeChats,{
-  subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-pressed','aria-selected','hidden','style']
+  subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-pressed','aria-selected','data-page-current','hidden','style']
 });
 homeChats.addEventListener('click',event=>{
   if(event.target.closest('.assistant-tab>[role=tab],.space-tab-list .closable-tab>button:first-child,.empty-chat-tab')){
@@ -555,16 +581,18 @@ pageHeader.append(tabBar,pageToolbar);
 const tabMenu = libraryPopup('Selected tab actions','more');
 tabMenu.trigger.classList.add('icon-button');
 tabBar.append(mobile,homeChats,$('assistant'),$('notifications-toggle'),$('workspace-notifications'),tabMenu.trigger,tabMenu.panel);
-tabMenu.panel.addEventListener('beforetoggle', event => {
+for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggle', event => {
   if(event.newState !== 'open') return;
   const id = assistantThreadId;
-  const target = files.find(f=>f.id===activeEditor?.routeFile?.id) || activeEditor?.routeFile || assistantConversation(id);
+  const inDrawer = menu===drawerMenu;
+  const editorFile = inDrawer ? null : activeEditor?.routeFile;
+  const target = files.find(f=>f.id===editorFile?.id) || editorFile || assistantConversation(id);
   const file = () => target ? files.find(f=>f.id===target.id && !f.trash) : assistantConversation(id);
   function action(label, run) {
     return button(label, () => {
-      tabMenu.panel.hidePopover();
+      menu.panel.hidePopover();
       let item=file();
-      if(!item && !target && assistantOpenTabs.has(id)){
+      if(!item && !target && (inDrawer || assistantOpenTabs.has(id))){
         item={...create('Chat','New chat'),id,assistantChat:true,parent:assistantDraftParents.get(id)||null};
         if(!save([...files,item])) return;
         assistantNewTabs.delete(id);
@@ -572,13 +600,15 @@ tabMenu.panel.addEventListener('beforetoggle', event => {
       if(item)run(item);
     });
   }
-  tabMenu.panel.replaceChildren(
+  menu.panel.replaceChildren(
     action('Rename',item=>manageFile(item,'Rename')),
     action(target?.tabPinned?'Unpin':'Pin',item=>save(files.map(f=>f.id===item.id?{...f,tabPinned:!f.tabPinned}:f))),
     action(target?.starred?'Unstar':'Star',item=>save(files.map(f=>f.id===item.id?{...f,starred:!f.starred}:f))),
     ...(!target || target.type==='Chat' ? [action('Fork',item=>{
       const fork={...structuredClone(item),id:crypto.randomUUID(),name:item.name+' (fork)',starred:false,tabPinned:false};
-      if(save([...files,fork])) openWorkspaceFile(fork);
+      if(save([...files,fork])){
+        if(inDrawer)openAssistantThread(fork.id);else openWorkspaceFile(fork);
+      }
     })] : []),
     action('Copy',item=>duplicateFile(item)),
     action('Share',item=>manageShare(item)),
@@ -587,7 +617,7 @@ tabMenu.panel.addEventListener('beforetoggle', event => {
       const archive=existing || {...create('Folder','Archive'),archiveFolder:true,parent:null};
       save([...files.map(f=>f.id===item.id?{...f,parent:archive.id}:f),...(existing?[]:[archive])]);
     }),
-    action('Delete',item=>{trashFile(item);if(files.find(f=>f.id===item.id)?.trash)openScoutHome();}),
+    action('Delete',item=>{trashFile(item);if(files.find(f=>f.id===item.id)?.trash){if(inDrawer)openAssistantThread(null);else openScoutHome();}}),
     action('Move',item=>manageFile(item,'Move')),
     action('Change location',item=>manageFile(item,'Move'))
   );
@@ -620,6 +650,7 @@ const launcherDestinations=new WeakMap();
 function selectSearchTab(tab){
   for(const other of launcherTabs.querySelectorAll('[aria-current]'))other.removeAttribute('aria-current');
   const destination=launcherDestinations.get(tab);
+  currentPageSlot=slotOf(tab);
   if(destination){
     workspaceSearch.close();
     destination.open();
@@ -635,12 +666,10 @@ newChat.addEventListener('click',event=>{
   labelWorkspaceTab(tab,'Search');
   newChat.before(launcherTabs);
   const group=closableTab(tab,'new',()=>{
-    const active=tab.hasAttribute('aria-current');
-    const neighbor=group.previousElementSibling || group.nextElementSibling;
-    if(active)workspaceSearch.close();
+    const finish=afterTabClose(tab);
+    if(tab.hasAttribute('aria-current'))workspaceSearch.close();
     group.remove();
-    if(active && neighbor)selectSearchTab(neighbor.firstElementChild);
-    else if(active)newChat.focus();
+    finish();
   });
   tab.addEventListener('tab-destination',({detail:item})=>{
     if(item.file && (fileTypes.includes(item.file.type) || item.file.assistantChat)){
@@ -698,18 +727,14 @@ function renderSpaceTabs(group){
   if(signature===stripSignature)return;stripSignature=signature;fileStrip.replaceChildren();
   const list=element('div','','space-tab-list');fileStrip.append(list);
   for(const [k,t] of [...spaceTabs].sort((a,b)=>Number(Boolean(files.find(f=>f.id===b[1].id)?.tabPinned))-Number(Boolean(files.find(f=>f.id===a[1].id)?.tabPinned)))){const b=button(t.label,()=>visitSpace(k));labelWorkspaceTab(b,t.type);b.setAttribute('aria-pressed',String(k===key));const fileGroup=closableTab(b,t.label,()=>{
-    if(k!==key){
-      tabPositions.delete('file:'+k);
-      spaceTabs.delete(k);
-      renderSpaceTabs(group);
-      return;
-    }
-    const next=[...spaceTabs.keys()].find(id=>id!==k);
+    const activate=afterTabClose(b);
     const finish=()=>{
       tabPositions.delete('file:'+k);
       spaceTabs.delete(k);
-      if(next)visitSpace(next);else showRoute('Recent');
+      if(k!==key)renderSpaceTabs(group);
+      activate();
     };
+    if(k!==key){finish();return;}
     if(closeEditor(finish))finish();
   });
   fileGroup.dataset.fileTab=k;
@@ -718,6 +743,81 @@ function renderSpaceTabs(group){
   }
 
 }
+// A workspace page can occupy the same tab that previously showed a chat or search.
+const pageTabs=new Map();
+let currentPageSlot=null;
+function slotOf(tab){
+  return tab?.id || tab?.parentElement?.dataset.fileTab || tab;
+}
+function afterTabClose(tab){
+  const tabs=orderedTabs();
+  const active=tabs[selectedIndex(tabs)]===tab;
+  const index=tabs.indexOf(tab);
+  const candidates=[...tabs.slice(index+1),...tabs.slice(0,index).reverse()];
+  const neighbor=candidates.find(other=>other!==emptyChat);
+  const key=slotOf(neighbor);
+  pageTabs.delete(slotOf(tab));
+  return ()=>{
+    if(!neighbor){currentPageSlot=null;showRoute('Home');}
+    else if(active)orderedTabs().find(other=>slotOf(other)===key)?.click();
+  };
+}
+chatTabs.addEventListener('workspace-chat-closing',event=>{
+  const tab=document.getElementById('assistant-tab-'+event.detail.id);
+  if(tab)event.detail.afterClose=afterTabClose(tab);
+});
+function currentTabButton(){
+  const tabs=orderedTabs();
+  return tabs.find(t=>slotOf(t)===currentPageSlot) || tabs[selectedIndex(tabs)];
+}
+homeChats.addEventListener('click',event=>{
+  const tab=event.target.closest('.launcher-tab,.empty-chat-tab,[role=tab],.closable-tab>button:first-child');
+  if(!tab)return;
+  const key=slotOf(tab), page=pageTabs.get(key);
+  currentPageSlot=key;
+  if(page){
+    event.stopImmediatePropagation();
+    workspaceSearch.close();
+    page.open();
+  }
+},true);
+document.addEventListener('pointerdown',event=>{
+  if(event.target.closest('.preview-rail,.preview-context,#rail-flyout')){
+    currentPageSlot=slotOf(currentTabButton());
+  }
+},true);
+function syncPageTab(group,title){
+  const tabs=orderedTabs();
+  const native=tabs.find(t=>t.matches('[aria-pressed=true]')) ||
+    tabs.find(t=>t.matches('[aria-selected=true],.empty-chat-tab'));
+  if(searchPage.hidden && !activeEditor && !isFullPageScout()){
+    const tab=currentTabButton() || native;
+    if(tab){
+      const key=slotOf(tab), pageView=view, parent=folder, plugin=selectedPlugin;
+      const mail=view==='Email'?getMailSelection():null;
+      currentPageSlot=key;
+      pageTabs.set(key,{title:plugin?.name || files.find(f=>f.id===parent)?.name || title || view,
+        glyph:railIcons[group]?.[0] || 'globe',
+        open:()=>mail?openMailFolder(mail.folder,mail.provider):navigate(pageView,parent,plugin)});
+    }
+  }else if(searchPage.hidden && native){
+    currentPageSlot=slotOf(native);
+    pageTabs.delete(currentPageSlot);
+  }
+  for(const tab of tabs){
+    const key=slotOf(tab),page=pageTabs.get(key);
+    tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && searchPage.hidden));
+    if(page && (tab.title!==page.title || tab.dataset.pageGlyph!==page.glyph)){
+      tab.textContent=page.title;
+      labelWorkspaceTab(tab,'Page',page.glyph);
+      tab.dataset.pageGlyph=page.glyph;
+    }else if(!page && tab.dataset.pageGlyph){
+      delete tab.dataset.pageGlyph;
+      tab.textContent=tab===emptyChat?'New chat':assistantConversation(tab.id.replace('assistant-tab-',''))?.name || 'New chat';
+      labelWorkspaceTab(tab,'Chat');
+    }
+  }
+}
 function sync(restored=false){
 const group=activeEditor||folder?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
 for(const b of rail.querySelectorAll('[data-group]'))b.classList.toggle('active',b.dataset.group===group);
@@ -725,17 +825,16 @@ placeCreateButton();renderSpaceTabs(group);
 const centered=isFullPageScout();
 homeHeading.textContent=(centered && files.find(f=>f.id===homeChatFolderId && !f.trash)?.name) || '';
 newChat.ariaLabel=newChat.title='Open new tab';
-if(chatPanel.inert || centered){
-  chatPanel.removeAttribute('data-expanded');
-  expandScout.setAttribute('aria-expanded','false');
-  expandScout.ariaLabel=expandScout.title='Expand Scout';
-}
 const wasCentered=document.body.classList.contains('preview-scout');
 document.body.classList.toggle('preview-scout',centered);
+if(!centered && sideChatFrame)sideChatFrame.hidden=true;
 if(centered){
   if(chatPanel.parentNode!==homeSurface)homeSurface.append(chatPanel);
   if(chatPanel.inert)toggleAssistant(true);
+  updateScoutTrigger(Boolean(sideChatFrame && !sideChatFrame.hidden));
+  $('assistant').setAttribute('aria-controls',sideChatFrame?.id || 'assistant-panel');
 }else if(chatPanel.parentNode!==chatSideSlot){
+  $('assistant').setAttribute('aria-controls','assistant-panel');
   chatSideSlot.append(chatPanel);
   // History restoration can explicitly request a side chat on the destination.
   if(wasCentered&&restored!==true&&!chatPanel.inert)toggleAssistant(false);
@@ -758,6 +857,7 @@ for(const b of rail.querySelectorAll('[data-group]')){
 }
 const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
+syncPageTab(group,crumbLabel);
 updateTabNavigation();
 renderContext(group);
 }
@@ -779,4 +879,18 @@ new MutationObserver(sync).observe($('editor'),{attributes:true,attributeFilter:
 new MutationObserver(sync).observe($('assistant-panel'),{attributes:true,attributeFilter:['inert']});
 new MutationObserver(()=>{if(isFullPageScout())sync()}).observe(chatTabs,{childList:true});
 sync();
+if(embeddedScout){
+  document.body.classList.add('embedded-scout-drawer');
+  toggleAssistant(true);
+  const closeEmbeddedDrawer=()=>{
+    if(window.frameElement && !window.frameElement.hidden)window.parent.document.getElementById('assistant').click();
+  };
+  closeDock.onclick=closeEmbeddedDrawer;
+  new MutationObserver(()=>{
+    if(chatPanel.inert){
+      closeEmbeddedDrawer();
+      toggleAssistant(true);
+    }
+  }).observe(chatPanel,{attributes:true,attributeFilter:['inert']});
+}
 })();

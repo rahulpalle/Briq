@@ -176,10 +176,11 @@ function renderAssistantLinks() {
   }
   const priorOpen = new Map([...list.querySelectorAll('details[data-container]')].map(node=>[node.dataset.container,node.open]));
   const sections = [];
-  function section(title) {
+  function section(title, glyph) {
     const disclosure = element('details','','scout-history-section');
     disclosure.open = Boolean(query) || !collapsedAssistantHistorySections.has(title);
     const summary = element('summary',title);
+    summary.prepend(outlineIcon(glyph));
     const group = element('div');
     if (!query) disclosure.addEventListener('toggle', () => {
       if (disclosure.open) collapsedAssistantHistorySections.delete(title);
@@ -204,10 +205,11 @@ function renderAssistantLinks() {
     }
   }
   if (query) {
-    if (searchMatches.length) addChats(section('Chats'),searchMatches);
+    if (searchMatches.length) addChats(section('Chats','chat'),searchMatches);
   } else {
-    addChats(section('Starred'),threads.filter(chat=>chat.starred),'No starred chats');
-    const recent = section('Recents');
+    addChats(section('Pinned','pin'),threads.filter(chat=>chat.tabPinned),'No pinned chats');
+    addChats(section('Starred','star'),threads.filter(chat=>chat.starred),'No starred chats');
+    const recent = section('Recents','recent');
     addChats(recent,threads.slice(0,5),'No recent chats');
     if (threads.length>5) recent.append(button('Show all chats',()=>{
       allChatsSection.open = true;
@@ -216,7 +218,7 @@ function renderAssistantLinks() {
   }
   const members = containers.filter(file=>file.name.toLowerCase().includes(query));
   if (!query || members.length) {
-    const group = section('Folders');
+    const group = section('Folders','folder');
     if (!members.length) group.append(element('p','No folders yet'));
     for (const file of members) {
       const chats = grouped.get(file.id);
@@ -233,7 +235,7 @@ function renderAssistantLinks() {
     }
   }
   if (!query) {
-    const chats = section('Chats');
+    const chats = section('Chats','chat');
     allChatsSection = chats.parentElement;
     addChats(chats,threads,'No chats yet');
   }
@@ -307,6 +309,8 @@ async function closeAssistantTab(id) {
   if (assistantNewTabs.has(id) && (draft?.prompt.trim() || draft?.attachments.size || assistantUploadQueues.has(draft?.attachments) || chatSkills(id).length) &&
       !await workspaceConfirm('Discard this unsent chat?', 'Discard')) return;
   if (!assistantOpenTabs.has(id)) return;
+  const closing={id};
+  $('assistant-tabs').dispatchEvent(new CustomEvent('workspace-chat-closing',{detail:closing}));
   const tabs = [...assistantOpenTabs];
   const replacement = tabs[tabs.indexOf(id)+1] || tabs[tabs.indexOf(id)-1];
   assistantOpenTabs.delete(id);
@@ -327,6 +331,7 @@ async function closeAssistantTab(id) {
       assistantAttachments=new Map();
     }
   }
+  closing.afterClose?.();
 }
 
 function appendScoutText(paragraph,text) {
