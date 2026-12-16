@@ -754,8 +754,16 @@ homeChats.addEventListener('click',event=>{
   event.preventDefault();
   event.stopImmediatePropagation();
 },true);
+let hadChatTabs=false;
 function positionChatTabs(){
-  for(const tab of chatTabs.querySelectorAll('[role=tab]'))positionTab(tab.parentElement,tab.id);
+  const tabs=chatTabs.querySelectorAll('[role=tab]');
+  const placeholder=homeChats.querySelector('.first-workspace-tab');
+  // The first real chat replaces the visible New chat placeholder in the strip.
+  if(!hadChatTabs && tabs.length && placeholder && !placeholder.hidden && !tabPositions.has(tabs[0].id)){
+    tabPositions.set(tabs[0].id,Number(placeholder.style.order));
+  }
+  hadChatTabs=tabs.length>0;
+  for(const tab of tabs)positionTab(tab.parentElement,tab.id);
 }
 positionChatTabs();
 chatTabs.addEventListener('scout-tabs-changed',positionChatTabs);
