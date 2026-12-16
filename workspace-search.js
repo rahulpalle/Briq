@@ -69,6 +69,17 @@ function initializeWorkspaceSearch() {
   const list = $('search-results');
   const trigger = $('search-toggle');
   const sort = $('search-sort');
+  const filter=element('label','','search-source-filter');
+  const sourcePicker=element('select');
+  sourcePicker.ariaLabel='Filter results by source';
+  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages'];
+  sourcePicker.add(new Option('All sources',''));
+  for(const source of sources)sourcePicker.add(new Option(source,source));
+  filter.title='Filter results by source';
+  filter.append(outlineIcon('filter'),sourcePicker);
+  sort.before(filter);
+  sort.append(outlineIcon('sort'));
+  sourcePicker.onchange=()=>draw();
   let returnFocus,returnToken,pendingSelection;
   const visits=new Map();
   let oldestFirst = false, timer, request;
@@ -198,11 +209,13 @@ function initializeWorkspaceSearch() {
     $('search-summary').textContent = !shown.length ? (query ? (searchNote==='Checking connected sources…' ? 'Searching…' : 'No matching workspace items.') : 'No recent files.')
       : query ? results.length + (results.length === 1 ? ' result' : ' results') : 'Recent files';
     sort.hidden = !query || !results.some(item=>item.time);
-    sort.textContent = oldestFirst ? 'Oldest first' : 'Newest first';
+    sort.title=sort.ariaLabel=oldestFirst?'Sort newest first':'Sort oldest first';
+    sort.dataset.order=oldestFirst?'oldest':'newest';
+    filter.hidden=!dialog.classList.contains('submitted-search');
     const activeKey=document.activeElement?.dataset.searchKey;
     const scrollTop=list.scrollTop;
     const grouped=dialog.classList.contains('submitted-search');
-    const sections=new Map(['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages'].map(name=>[name,[]]));
+    const sections=new Map(sources.map(name=>[name,[]]));
     const rows=shown.map(item => {
       const row = element('li');
       const searchKey=item.key || item.file?.id || JSON.stringify([item.type,item.name,item.time]);
@@ -250,8 +263,12 @@ function initializeWorkspaceSearch() {
           const row=element('li');row.append(link);sections.get('Web').push(row);
         }
       }
+      if(sourcePicker.value){
+        const count=sections.get(sourcePicker.value).length;
+        $('search-summary').textContent=count+' '+sourcePicker.value+' '+(count===1?'result':'results');
+      }
       list.replaceChildren(...Array.from(sections).flatMap(([name,items])=>{
-        if(!items.length)return [];
+        if(!items.length || (sourcePicker.value && name!==sourcePicker.value))return [];
         const section=element('li','','search-result-group');
         const matches=element('ul');
         const heading=element('h3',name);
@@ -289,6 +306,7 @@ function initializeWorkspaceSearch() {
   let tabHost=null;
   function open(origin = document.activeElement, token, tabMode=null) {
     if(tabHost) close();
+    sourcePicker.value='';
     expandedSections.clear();
     if (dialog.open || document.querySelector('dialog:modal')) return;
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));

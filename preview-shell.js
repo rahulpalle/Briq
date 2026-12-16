@@ -609,6 +609,19 @@ function closableTab(tab,label,close){
   group.append(tab,dismiss);
   return group;
 }
+// The chat and file renderers rebuild their DOM independently. Keep each
+// logical tab's position across those rebuilds and across search navigation.
+const tabPositions=new Map();
+let lastTabPosition=0;
+function positionTab(group,key){
+  if(!tabPositions.has(key))tabPositions.set(key,++lastTabPosition);
+  group.style.order=tabPositions.get(key);
+}
+function positionChatTabs(){
+  for(const tab of chatTabs.querySelectorAll('[role=tab]'))positionTab(tab.parentElement,tab.id);
+}
+positionChatTabs();
+chatTabs.addEventListener('scout-tabs-changed',positionChatTabs);
 const launcherDestinations=new WeakMap();
 function selectSearchTab(tab){
   for(const other of launcherTabs.querySelectorAll('[aria-current]'))other.removeAttribute('aria-current');
@@ -637,6 +650,10 @@ newChat.addEventListener('click',event=>{
   });
   tab.addEventListener('tab-destination',({detail:item})=>{
     if(item.file && (fileTypes.includes(item.file.type) || item.file.assistantChat)){
+      const key=item.file.assistantChat?'assistant-tab-'+item.file.id:'file:'+item.file.id;
+      tabPositions.set(key,Number(group.style.order));
+      if(item.file.assistantChat)positionChatTabs();
+      else for(const fileGroup of fileStrip.querySelectorAll('[data-file-tab]'))positionTab(fileGroup,'file:'+fileGroup.dataset.fileTab);
       group.remove();
       return;
     }
@@ -647,6 +664,7 @@ newChat.addEventListener('click',event=>{
     const dismiss=group.querySelector('.tab-dismiss');
     dismiss.title=dismiss.ariaLabel='Close '+item.name+' tab';
   });
+  group.style.order=++lastTabPosition;
   launcherTabs.append(group);
   selectSearchTab(tab);
 },true);
@@ -673,34 +691,42 @@ function visitSpace(key){
 function renderSpaceTabs(group){
   const record=activeEditor?.routeFile;
   const type=record?.type;
-  fileStrip.hidden=group!=='Space'||!fileTypes.includes(type);
-  homeChats.classList.toggle('showing-file',!fileStrip.hidden);
-  if(fileStrip.hidden)return;
-  const id=record?.id,key=id||type;
-  const label=id?files.find(f=>f.id===id)?.name || $('file-path').querySelector('input')?.value || types[type][1]:types[type][1];
-  spaceTabs.set(key,{id,type,label});
-  if(spaceVisits[spaceIndex]!==key){spaceVisits.splice(spaceIndex+1);spaceVisits.push(key);spaceIndex++;}
+  const editing=group==='Space' && fileTypes.includes(type);
+  const id=editing?record.id:null,key=editing?(id||type):null;
+  homeChats.classList.toggle('showing-file',editing);
+  if(editing){
+    const label=id?files.find(f=>f.id===id)?.name || $('file-path').querySelector('input')?.value || types[type][1]:types[type][1];
+    spaceTabs.set(key,{id,type,label});
+    if(spaceVisits[spaceIndex]!==key){spaceVisits.splice(spaceIndex+1);spaceVisits.push(key);spaceIndex++;}
+  }
   for(const [k,t] of spaceTabs)if(t.id && k!==key && !files.some(f=>f.id===t.id&&!f.trash))spaceTabs.delete(k);
+  fileStrip.hidden=!spaceTabs.size;
   const signature=JSON.stringify([key,spaceIndex,spaceVisits.length,[...spaceTabs],files.filter(f=>f.tabPinned).map(f=>f.id)]);
   if(signature===stripSignature)return;stripSignature=signature;fileStrip.replaceChildren();
-  for(const [step,name,glyph] of [[-1,'Previous Space tab','previous'],[1,'Next Space tab','next']]){
+  if(editing)for(const [step,name,glyph] of [[-1,'Previous Space tab','previous'],[1,'Next Space tab','next']]){
     let at=spaceIndex+step;while(at>=0 && at<spaceVisits.length && !spaceTabs.has(spaceVisits[at]))at+=step;
     const b=buttonFor(name,glyph,()=>{spaceIndex=at;visitSpace(spaceVisits[at])});b.disabled=at<0||at>=spaceVisits.length;fileStrip.append(b);
   }
   const list=element('div','','space-tab-list');fileStrip.append(list);
-  for(const [k,t] of [...spaceTabs].sort((a,b)=>Number(Boolean(files.find(f=>f.id===b[1].id)?.tabPinned))-Number(Boolean(files.find(f=>f.id===a[1].id)?.tabPinned)))){const b=button(t.label,()=>visitSpace(k));labelWorkspaceTab(b,t.type);b.setAttribute('aria-pressed',String(k===key));list.append(closableTab(b,t.label,()=>{
+  for(const [k,t] of [...spaceTabs].sort((a,b)=>Number(Boolean(files.find(f=>f.id===b[1].id)?.tabPinned))-Number(Boolean(files.find(f=>f.id===a[1].id)?.tabPinned)))){const b=button(t.label,()=>visitSpace(k));labelWorkspaceTab(b,t.type);b.setAttribute('aria-pressed',String(k===key));const fileGroup=closableTab(b,t.label,()=>{
     if(k!==key){
+      tabPositions.delete('file:'+k);
       spaceTabs.delete(k);
       renderSpaceTabs(group);
       return;
     }
     const next=[...spaceTabs.keys()].find(id=>id!==k);
     const finish=()=>{
+      tabPositions.delete('file:'+k);
       spaceTabs.delete(k);
       if(next)visitSpace(next);else showRoute('Recent');
     };
     if(closeEditor(finish))finish();
-  }));}
+  });
+  fileGroup.dataset.fileTab=k;
+  positionTab(fileGroup,'file:'+k);
+  list.append(fileGroup);
+  }
 
 }
 function sync(restored=false){

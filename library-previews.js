@@ -582,10 +582,10 @@ function renderSpaceNavigation(ui, contextual = false) {
   createMenu.item('Chat',types.Chat[0],()=>createFile('Chat'));
   const newFolder=createMenu.item('Folder','folder',()=>createFile('Folder'));
   newFolder.parentElement.classList.add('sidebar-create-menu');
-  createMenu.item('Import','import',chooseWorkspaceImport);
   for(const type of ['Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
     createMenu.item(types[type][1],types[type][0],()=>createFile(type));
   }
+  createMenu.item('Import','import',chooseWorkspaceImport);
   const live = files.filter(file => !file.trash);
   const byId = new Map(live.map(file => [file.id, file]));
   const routeFile = contextual && activeEditor?.routeFile;
