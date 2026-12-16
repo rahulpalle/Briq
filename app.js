@@ -147,6 +147,12 @@ function outlineIcon(name) {
   svg.setAttribute('class', 'outline-icon');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
+  if (name === 'scout') {
+    const symbolRef = document.createElementNS(ns, 'use');
+    symbolRef.setAttribute('href', '#home-icon-scout');
+    svg.append(symbolRef);
+    return svg;
+  }
   if (iconPaths[name]) path.setAttribute('d', iconPaths[name]);
   if(previewIconShapes[name]){for(const [tag,attrs] of previewIconShapes[name]){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);svg.append(node)}}else svg.append(path);
   return svg;

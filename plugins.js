@@ -350,7 +350,7 @@ function pluginDetailActions(app, added, infoHeading) {
       run();
     }));
   }
-  const primary = button(added ? 'Try in Scout' : 'Add shortcut', () => {
+  const primary = button(added ? 'Try in Scout' : '', () => {
     if (added) startPluginScout(app,'Help me with ' + app.name + '. ');
     else {
       setPluginAdded(app, true);
@@ -444,7 +444,9 @@ function renderPluginDetail(app) {
   const row = element('div', '', 'plugin-detail-app');
   const description = element('div', '', 'plugin-identity');
   description.append(element('strong', app.name), element('span', profile.appDescription));
-  const launch = pluginLink('Open app', app.url, 'plugin-launch');
+  const launch = pluginLink('', app.url, 'plugin-launch');
+  launch.title = 'Open ' + app.name;
+  launch.setAttribute('aria-label', launch.title);
   launch.append(outlineIcon('externalLink'));
   row.append(pluginIcon(app), description, launch);
   apps.append(appsHeading, row);
@@ -514,7 +516,7 @@ function renderPluginCatalog() {
           renderPluginCatalog();
           results.querySelector('.plugin-entry').focus();
         },'plugin-category-link');
-        const arrow = element('span', '›');
+        const arrow = outlineIcon('next');
         arrow.setAttribute('aria-hidden', 'true');
         category.append(arrow);
         heading.append(category);
