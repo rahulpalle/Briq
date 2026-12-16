@@ -124,6 +124,8 @@ async function openRoom(user,id){
 }
 function summary(room,user,last=room.items.at(-1)){
   return {id:room.id,name:room.kind==='direct'?room.members.find(member=>member!==user):room.name,kind:room.kind,
+    hasSent:last?.author===user || room.items.some(item=>item.author===user),
+    hasShared:[...room.items,last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
     members:room.members,owner:room.owner,last:last?.message || last?.file?.name || '',updated:last?.sent || room.created};
 }
 async function createRoom(user,data){

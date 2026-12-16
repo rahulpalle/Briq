@@ -711,10 +711,17 @@ function mountCommunicationActions(owner,tools) {
   $('collection-actions').replaceChildren(tools);
 }
 
-function renderLocalMail(page,host) {
+async function renderLocalMail(page,host) {
   const root=element('section','','comm-page'), actions=element('div','','comm-tools');
   const count=element('small','','comm-list-count');
   host.append(root);
+  const accounts = await getMailAccounts();
+  if (!root.isConnected) return;
+  if (!accounts.some(account => account.connected)) {
+    mountCommunicationActions(root,actions);
+    root.append(disconnectedInbox(accounts));
+    return;
+  }
   const compose=()=>editRecord({type:'draft'});
   const create=pageCreate('New draft','draft',compose);
   const imported=emailImportButton(mail=>editRecord({type:'draft',title:mail.subject,recipient:mail.to,body:mail.body}));
@@ -758,7 +765,7 @@ function renderLocalMail(page,host) {
     surface.replaceChildren();surface.classList.remove('drill');
     count.textContent=matches.length+' '+(matches.length===1?'draft':'drafts');
     if(!matches.length){const searching=search.value.trim()||recipientFilter;
-      surface.append(communicationEmpty(searching?'find':'draft',searching?'No matching drafts':'No drafts yet',searching?'Try another search or clear the filters.':'Saved on this device. Open a draft in your mail app when you’re ready to send.',searching?[button('Clear filters',()=>{search.value='';recipientFilter=0;filter.value='0';draw()})]:[]));return;}
+      surface.append(communicationEmpty(searching?'find':'draft',searching?'No matching drafts':'No drafts yet',searching?'Try another search or clear the filters.':'Write a draft and pick it up later on this device.',searching?[button('Clear filters',()=>{search.value='';recipientFilter=0;filter.value='0';draw()})]:[button('Write a draft',compose),button('Back to inbox',()=>openMailFolder('inbox'))]));return;}
     list.replaceChildren();
     for(const r of matches){const row=button('',()=>grid?editRecord(r):show(r,true),'comm-mail-row');row.dataset.id=r.id;
       const text=element('div');text.append(element('strong',r.title||'Untitled draft'),element('span',r.recipient||'No recipient'),element('small',r.body||'Empty draft'));row.append(outlineIcon('draft'),text);list.append(row)}
@@ -782,7 +789,8 @@ function renderLocalWorkspace(page, host) {
 
 }
 
-function editRecord(record, occurrence = null) {
+async function editRecord(record, occurrence = null) {
+  if (record.type === 'draft' && !(await getMailAccounts()).some(account => account.connected)) return openMailConnections();
   if (record.scheduleOccurrence) occurrence = { record: workspaceRecords.find(item => item.id === record.id), key: record.scheduleOccurrence };
   if (!occurrence && record.id && (record.series || record.repeat)) {
     const source = new ICAL.Component(ICAL.parse(record.series || calendarEvent(record)));

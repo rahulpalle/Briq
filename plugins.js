@@ -339,7 +339,7 @@ function pluginDetailActions(app, added, infoHeading) {
   if (pluginConnection(app)?.connected || pluginConnection(app)?.configured) {
     options.push([pluginConnection(app).connected?'Manage connection':'Connect account', () => pluginAccountAction(app)]);
   }
-  if (added) options.push(['Remove shortcut', () => {
+  if (added) options.push(['Try in Scout', () => startPluginScout(app,'Help me with ' + app.name + '. ')], ['Remove shortcut', () => {
     setPluginAdded(app, false);
     $('plugin-primary-action')?.focus();
   }]);
@@ -350,17 +350,15 @@ function pluginDetailActions(app, added, infoHeading) {
       run();
     }));
   }
-  const primary = button(added ? 'Try in Scout' : '', () => {
-    if (added) startPluginScout(app,'Help me with ' + app.name + '. ');
-    else {
-      setPluginAdded(app, true);
-      $('plugin-primary-action')?.focus();
-    }
-  }, added ? 'plugin-primary-action plugin-try' : 'plugin-primary-action');
+  const primary = button('', () => {
+    setPluginAdded(app, true);
+    $('plugin-primary-action')?.parentElement.querySelector('.library-button')?.focus();
+  }, 'plugin-primary-action');
   primary.id = 'plugin-primary-action';
-  primary.title = added ? 'Try ' + app.name + ' in Scout' : 'Add ' + app.name + ' shortcut';
+  primary.disabled = added;
+  primary.title = added ? app.name + ' shortcut already added' : 'Add ' + app.name + ' shortcut';
   primary.setAttribute('aria-label', primary.title);
-  primary.prepend(outlineIcon(added ? 'chat' : 'plus'));
+  primary.append(outlineIcon('plus'));
   actions.append(trigger, panel, primary);
   return actions;
 }

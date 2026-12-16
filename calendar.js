@@ -64,7 +64,7 @@ function openScheduledItem(item) {
 }
 
 async function calendarUpcoming(source, accounts) {
-  const local = source === 'all' || source === 'local' ? localRecordsFor('Scheduled') : [];
+  const local = source === 'all' || source === 'local' ? localRecordsFor('Scheduled').filter(visibleCalendarRecord) : [];
   const providers = Object.keys(calendarNames).filter(provider => accounts[provider]?.connected && !hiddenCalendarProviders.has(provider) && (source === 'all' || source === provider));
   const responses = await Promise.allSettled(providers.map(upcomingCloudEvents));
   const events = [...local], warnings = [];
@@ -77,6 +77,9 @@ async function calendarUpcoming(source, accounts) {
 }
 
 const hiddenCalendarProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenCalendarProviders') || '[]'));
+function visibleCalendarRecord(record) {
+  return !hiddenCalendarProviders.has('apple') || !/^PRODID:[^\r\n]*\bApple(?: Inc\.)?\/\//im.test(record.icalSource || record.series || '');
+}
 function renderCalendarNavigation(ui) {
   const current = !folder && !activeEditor && (view === 'Calendar' || view === 'Scheduled');
   const source = calendarState.source;
@@ -124,8 +127,9 @@ function renderCalendarNavigation(ui) {
     }mini.replaceChildren(header,grid);
   }drawMonth();
   const sources=ui.disclosure('All calendars','calendar');
-  for(const [id,label,domain] of [['microsoft','Outlook','outlook.cloud.microsoft'],['google','Google Calendar','calendar.google.com']]){
-    const box=sources.checkbox(label,workspaceAppIcons[domain],!hiddenCalendarProviders.has(id),checked=>{
+  const appleIcon='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="white"/><path d="M7 0h18a7 7 0 0 1 7 7v3H0V7a7 7 0 0 1 7-7" fill="#ff453a"/><text x="16" y="26" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" fill="#161616">17</text></svg>');
+  for(const [id,label,icon] of [['microsoft','Outlook',workspaceAppIcons['outlook.cloud.microsoft']],['google','Google Calendar',workspaceAppIcons['calendar.google.com']],['apple','Apple Calendar',appleIcon]]){
+    const box=sources.checkbox(label,icon,!hiddenCalendarProviders.has(id),checked=>{
       if(checked)hiddenCalendarProviders.delete(id);else hiddenCalendarProviders.add(id);
       workspaceStorage.setItem('briq.hiddenCalendarProviders',JSON.stringify([...hiddenCalendarProviders]));
       for(const input of document.querySelectorAll('input[data-calendar-provider]')){
@@ -767,6 +771,7 @@ function renderMonthCalendar(host) {
       const results = [];
       const issues = [];
       for (const record of workspaceRecords.filter(r => r.type === 'meeting' || r.type === 'event')) {
+        if(!visibleCalendarRecord(record))continue;
         try {
           for (const hit of calendarOccurrences(record,range.start,range.end)) {
             const {item,key} = hit;
@@ -931,7 +936,7 @@ function renderScheduledAgenda(host) {
   const warning=element('p','','calendar-warning');
   warning.setAttribute('role','status');
   const source=calendarState.source;
-  let scheduled=source==='all' || source==='local' ? localRecordsFor('Scheduled') : [];
+  let scheduled=source==='all' || source==='local' ? localRecordsFor('Scheduled').filter(visibleCalendarRecord) : [];
   function matches(){
     const term=search.value.trim().toLowerCase();
     const rows=scheduled.filter(r=>(type==='All'||r.type===(type==='Events'?'event':'meeting'))&&

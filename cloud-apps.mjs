@@ -46,7 +46,7 @@ function cloudFile(raw,google) {
     web:google ? raw.webViewLink : raw.webUrl,updated:google ? raw.modifiedTime : raw.lastModifiedDateTime};
 }
 function formatMessage(raw,google) {
-  if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
+  if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',fromName:raw.from?.emailAddress?.name || '',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
     date:raw.receivedDateTime,unread:raw.isRead === false,preview:raw.bodyPreview || '',body:raw.body?.content,html:raw.body?.contentType?.toLowerCase()==='html',web:raw.webLink};
   const headers = raw.payload?.headers || [];
   const header = key => headers.find(h=>h.name.toLowerCase()===key)?.value || '';
