@@ -49,14 +49,15 @@ function organizerMeetingLink(record) {
     ? record.url+'~'+record.meetingArchiveAccess
     : record.url;
 }
-function showAutomaticMeetingArchives(record,area) {
+function showAutomaticMeetingArchives(record,area,material) {
   const room=meetingRoomId(record.url);
   if(!room || !record.meetingArchiveAccess)return;
   const section=element('section','','meeting-archives');
   const status=element('p');status.setAttribute('role','status');
   const items=element('div','','record-actions');
   const refresh=button('Refresh meeting materials',load);
-  section.append(element('h3','Saved meeting materials'),refresh,status,items);
+  if(!material)section.append(element('h3','Saved meeting materials'));
+  section.append(refresh,status,items);
   area.append(section);
   const address='/api/meetings/'+room+'/archive';
   const previews=[];
@@ -90,13 +91,14 @@ function showAutomaticMeetingArchives(record,area) {
       status.textContent=sessions.length?'':'Materials appear here after a call ends.';
       items.replaceChildren();
       for(const session of sessions){
+        if(material==='recordings' && !session.recordings.length)continue;
         const entry=element('details');
         const date=new Date(session.created);
         entry.append(element('summary',date.toLocaleString()));
-        entry.append(button('Download notes, transcript, chat and files',()=>download('/'+session.id,record.title+' '+date.toISOString().slice(0,10)+'.zip')));
+        if(!material)entry.append(button('Download notes, transcript, chat and files',()=>download('/'+session.id,record.title+' '+date.toISOString().slice(0,10)+'.zip')));
         const sessionPath='/'+session.id;
         const videoPane=element('div','','meeting-recording-preview');
-        if(session.recordings.length){
+        if((!material || material==='recordings') && session.recordings.length){
           const controls=element('div','','meeting-preview-actions');
           const player=element('div');
           const show=meetingPreviewSlot(player,previews);
@@ -128,10 +130,11 @@ function showAutomaticMeetingArchives(record,area) {
           view.disabled=true;
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
-            notes.replaceChildren(element('h4','Notes'),element('pre',saved.notes || 'No notes'),
+            if(material)notes.replaceChildren(element('pre',material==='notes' ? saved.notes || 'No notes' : saved.transcript || 'No transcript'));
+            else notes.replaceChildren(element('h4','Notes'),element('pre',saved.notes || 'No notes'),
               element('h4','Transcript'),element('pre',saved.transcript || 'No transcript'),
               element('h4','Chat'),element('pre',saved.chat || 'No messages'));
-            if(saved.files?.length){
+            if(!material && saved.files?.length){
               const list=element('div','','meeting-preview-actions'),viewer=element('div');
               const show=meetingPreviewSlot(viewer,previews);
               let archive;
@@ -155,14 +158,16 @@ function showAutomaticMeetingArchives(record,area) {
         discussion.append(videoPane,view,notes);
         entry.addEventListener('toggle',()=>{
           if(!entry.open)videoPane.querySelector('video')?.pause();
-          else if(!notes.childElementCount)view.click();
+          else if(material!=='recordings' && !notes.childElementCount)view.click();
         });
         entry.append(layout);items.append(entry);
       }
+      if(material && !items.childElementCount)status.textContent='No saved '+material+'.';
     }catch(error){status.textContent=error.message;}
     finally{refresh.disabled=false;}
   }
   load();
+  return clearPreviews;
 }
 function meetingPreviewSlot(host,cleanups){
   let current, selected;
@@ -424,6 +429,9 @@ function renderMeetingsNavigation(ui) {
   const first=ui.item('Upcoming', 'calendar', () => period('upcoming'), !!state && state.period === 'upcoming' && !state.selected);
   ui.item('Past meetings', 'recent', () => period('past'), !!state && state.period === 'past' && !state.selected);
 
+  for(const [id,label,icon] of [['recordings','Recordings','video'],['transcripts','Transcripts','doc'],['notes','Notes','note']]){
+    ui.item(label,icon,()=>period(id),state?.period===id);
+  }
   const meetings = localMeetingPeriods();
   for (const record of state?.remote || []) {
     const bucket = calendarDate(record.end || record.when) < new Date() ? meetings.past : meetings.upcoming;
@@ -458,16 +466,16 @@ function renderMeetings(host) {
   let requestNumber = 0;
   const status = element('div','','calendar-warning');status.setAttribute('role','status');
   const periodTabs=element('div','','agenda-choices');
-  const all = button('All', () => showPeriod('all'));
   const upcoming = button('Upcoming', () => showPeriod('upcoming'));
   const past = button('Past', () => showPeriod('past'));
-  periodTabs.append(all,upcoming,past);
+  upcoming.prepend(outlineIcon('calendar'));
+  past.prepend(outlineIcon('recent'));
+  periodTabs.append(upcoming,past);
   const search = element('input');
   search.type = 'search';search.placeholder = 'Search meetings';search.setAttribute('aria-label',search.placeholder);
-  let period = 'all', sort=0;
+  let period = 'upcoming', sort=0;
   const actions=element('header','','call-hub-actions');
-  const title=element('h2','All meetings');
-  actions.append(title);
+  actions.append(periodTabs);
   const schedule = ribbonTool('Schedule meeting','calendar',() => editRecord({type:'meeting'}),true);
   const page=element('section','','call-hub');host.append(page);
   const [find,searchField]=agendaSearch(search);
@@ -492,12 +500,43 @@ function renderMeetings(host) {
   schedule.querySelector('span').textContent='Schedule';
   for(const control of [launch,join,schedule])control.classList.add('meeting-action');
   menu.prepend(...sorting,...layouts);
+  const overflowItems = [];
+  for (const [label, control] of [['Schedule meeting', schedule], ['Past', past], ['Upcoming', upcoming]]) {
+    const entry = button(label, () => {
+      menu.hidePopover();
+      control.click();
+    }, 'meeting-overflow-action');
+    menu.prepend(entry);
+    overflowItems.push({control, entry});
+  }
   menu.append(...hostOptions);
   for(const option of hostOptions)option.addEventListener('click',()=>menu.hidePopover());
   actions.append(schedule,find,more,menu);
+  function fitToolbar() {
+    periodTabs.hidden = false;
+    actions.classList.remove('icon-only-actions');
+    for (const {control, entry} of overflowItems) {
+      control.hidden = false;
+      entry.hidden = true;
+    }
+    const fits = () => {
+      const first = [upcoming, past, launch].find(control => !control.hidden);
+      return first.getBoundingClientRect().left >= actions.getBoundingClientRect().left - 0.25
+        && more.getBoundingClientRect().right <= actions.getBoundingClientRect().right + 0.25;
+    };
+    for (const {control, entry} of overflowItems) {
+      if (fits()) break;
+      control.hidden = true;
+      entry.hidden = false;
+      periodTabs.hidden = upcoming.hidden && past.hidden;
+    }
+    actions.classList.toggle('icon-only-actions', !fits());
+  }
+  const toolbarObserver = new ResizeObserver(fitToolbar);
+  toolbarObserver.observe(actions);
+  document.fonts.ready.then(() => { if (actions.isConnected) fitToolbar(); });
   periodTabs.setAttribute('aria-label','Show meetings');
-  for (const tab of periodTabs.children) tab.addEventListener('click',()=>menu.hidePopover());
-  menu.prepend(periodTabs);
+  periodTabs.setAttribute('role','group');
   const inspector=element('section','','call-inspector');
   const body=element('div','','call-index');body.append(list,inspector);page.append(status,body);
   let key='', selected='', navigationVersion='';
@@ -544,7 +583,7 @@ function renderMeetings(host) {
   async function refresh() {
     const generation = ++requestNumber;
     sources.clear();status.replaceChildren();draw();
-    if (!workspaceHasServer) return;
+    if (!workspaceHasServer || isMaterialView()) return;
     try {
       const accounts = await cloudCalendarRequest('status');
       if (!list.isConnected || requestNumber !== generation) return;
@@ -564,17 +603,40 @@ function renderMeetings(host) {
     } catch(error) {if (list.isConnected && requestNumber === generation) status.textContent = error.message;}
   }
   function visibleMeetings() {
+    if(isMaterialView())return [];
     const periods = localMeetingPeriods();
     const records = period === 'all' ? [...periods.upcoming, ...periods.past] : periods[period];
     const query = search.value.trim().toLowerCase();
     return [...records,...[...sources.values()].flat()].filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
   }
+  function isMaterialView(){return ['recordings','transcripts','notes'].includes(period);}
+  let releasePreview;
   function draw() {
-    title.textContent=period==='all'?'All meetings':period==='past'?'Past meetings':'Upcoming meetings';
+    releasePreview?.();
+    releasePreview=null;
     list.replaceChildren();
     navigationChanged();
-    all.setAttribute('aria-pressed',String(period === 'all'));
     upcoming.setAttribute('aria-pressed',String(period === 'upcoming'));past.setAttribute('aria-pressed',String(period === 'past'));
+    if(isMaterialView()){
+      inspector.hidden=true;
+      const query=search.value.trim().toLowerCase();
+      if(period!=='recordings')list.append(element('h2',period==='notes'?'Notes':'Transcripts'));
+      const entries=[];
+      if(period==='notes')for(const file of files.filter(f=>f.meetingId && !f.trash && f.type==='Note')){
+        if(file.name.toLowerCase().includes(query))entries.push(button(file.name,()=>openWorkspaceFile(file),'meeting-entry-title'));
+      }
+      for(const record of workspaceRecords.filter(r=>r.type==='meeting' && r.meetingArchiveAccess && meetingRoomId(r.url))){
+        if(!record.title.toLowerCase().includes(query))continue;
+        entries.push(button(record.title,()=>{
+          releasePreview?.();inspector.replaceChildren();inspector.hidden=false;
+          inspector.append(element('h2',record.title));
+          releasePreview=showAutomaticMeetingArchives(record,inspector,period);
+        },'meeting-entry-title'));
+      }
+      list.append(...entries);
+      if(!entries.length)list.append(element('p',query?'No matching results.':'No saved '+period+'.','meeting-empty'));
+      return;
+    }
     const found=visibleMeetings(), query=search.value.trim();
     for (const record of found) {
       const row = element('div','','meeting-entry');
@@ -591,8 +653,26 @@ function renderMeetings(host) {
     if (!found.length) {
       inspector.hidden=true;
       const empty = element('div','','meeting-empty');
-      empty.append(outlineIcon(query ? 'find' : 'calendar'),element('p',query ? 'No matching meetings.' : period === 'upcoming' ? 'No upcoming meetings' : period === 'past' ? 'No past meetings' : 'No meetings yet'));
-      if(!query && period!=='past')empty.append(button('Schedule meeting',()=>schedule.click()));
+      if (!query && period === 'upcoming') {
+        empty.classList.add('upcoming-empty');
+        const art = element('div','','empty-calendar-art');
+        art.setAttribute('aria-hidden','true');
+        const sheet = element('div','','empty-calendar-sheet');
+        for (let day = 0; day < 12; day++) sheet.append(element('i'));
+        art.append(sheet);
+        const controls = element('div','','empty-meeting-actions');
+        const create = button('Schedule meeting', () => schedule.click());
+        create.prepend(outlineIcon('plus'));
+        const enter = button('Join with a link', () => join.click());
+        const arrow = element('span','↗');
+        arrow.setAttribute('aria-hidden','true');
+        enter.append(arrow);
+        controls.append(create,enter);
+        empty.append(art,element('h2','No upcoming meetings'),element('p','Schedule a meeting or join one with a link.'),controls);
+      } else {
+        empty.append(outlineIcon(query ? 'find' : 'calendar'),element('p',query ? 'No matching meetings.' : period === 'past' ? 'No past meetings' : 'No meetings yet'));
+        if (!query && period !== 'past') empty.append(button('Schedule meeting',() => schedule.click()));
+      }
       list.append(empty);
     }
   }

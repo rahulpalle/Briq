@@ -26,8 +26,8 @@ body.workspace-shell{
 .context-actions{display:flex;align-items:center}
 .context-actions:empty{display:none}
 .section-choices{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#303030 transparent}
-.section-choices h3,.rail-flyout-body h3{margin:15px 8px 4px;color:#999;font-size:12px;line-height:1.5;font-weight:500}
-.section-choices h3:first-child{margin-top:3px}
+.section-choices h3,.rail-flyout-body h3{margin:var(--sidebar-group-gap) 8px 4px;color:#999;font-size:12px;line-height:1.5;font-weight:500}
+:is(.section-choices,.rail-flyout-body) h3:first-child{margin-top:3px}
 .section-nav-empty{margin:4px 8px 8px;color:#999;font-size:12px;line-height:1.45}
 .section-choices>button[aria-current=page]{background:#202020;color:#fff}
 .section-choices>button:focus-visible{outline:1px solid #888;outline-offset:-1px}
@@ -262,7 +262,7 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 #rail-flyout button>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rail-flyout-body{min-height:0;max-height:min(580px,75dvh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .rail-flyout-body[hidden]{display:none}
-.rail-flyout-body h3{margin:14px 10px 4px;color:#999;font-size:12px;line-height:1.5;font-weight:500}
+.rail-flyout-body h3{margin:var(--sidebar-group-gap) 10px 4px;color:#999;font-size:12px;line-height:1.5;font-weight:500}
 
 .scout-dock-controls{display:none}
 @media(hover:hover) and (pointer:fine){
@@ -352,7 +352,7 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 .preview-context .section-new,.preview-context .sidebar-create-action,#rail-flyout .sidebar-create-action{background:#202020;color:#eee;border-radius:7px}
 .section-new{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:8px 10px;border:0;border-radius:7px;background:#1c1c1c;color:inherit;font:inherit}.section-new span{flex:1;text-align:left}.section-new svg{width:15px;height:15px}.section-new[hidden]{display:none}
 
-.mini-month{padding:6px;min-width:0;margin-block-end:14px}.mini-month header{display:flex;align-items:center;gap:2px}
+.mini-month{padding:6px;min-width:0;margin-block-end:var(--sidebar-group-gap)}.mini-month header{display:flex;align-items:center;gap:2px}
 .mini-month-picker{position:relative;display:inline-flex;align-items:center;gap:8px;margin-inline-end:auto;white-space:nowrap;font-size:12px;font-weight:600}
 .section-new::after,.mini-month-picker::after{flex:none;content:"";width:4px;height:4px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg)}
 .mini-month-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;color-scheme:dark}
@@ -406,14 +406,16 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 .workspace-page-header .global-tab-bar>.preview-sections>svg,.preview-context .context-head button[title="Collapse sidebar"]>svg{width:16px;height:16px;flex:none}
 
 /* Separate navigation groups while keeping related destinations together. */
-:is(.section-choices,.rail-flyout-body) > :is(.all-messages-row,details:has(> summary[aria-label="All meetings"])){margin-block-end:12px}
-[data-nav-group="Calendar"] > details:has(> summary[aria-label="All calendars"]){margin-block-end:14px}
-[data-nav-group="Messages"] > details:has(> summary[aria-label="Pinned"]),
+:root{--sidebar-group-gap:14px}
+:is(.section-choices,.rail-flyout-body) > :is(.all-messages-row,details:has(> summary[aria-label="All meetings"])){margin-block-end:var(--sidebar-group-gap)}
+[data-nav-group="Calendar"] > details:has(> summary[aria-label="All calendars"]){margin-block-end:var(--sidebar-group-gap)}
+[data-nav-group="Messages"] > details:has(> summary:is([aria-label="Channels"],[aria-label="Sent"])),
+[data-nav-group="Meetings"] > button[aria-label="Past meetings"] + button,
 [data-nav-group="Home"] > details:has(> summary[aria-label="Folders"]),
 [data-nav-group="Space"] > [data-nav-route="Folders"],
 [data-nav-group="New"] > [data-nav-create="Doc"],
-[data-nav-group="New"] > button[aria-label="Import"]{margin-block-start:14px}
-.section-new{margin-block-end:12px}
+[data-nav-group="New"] > button[aria-label="Import"]{margin-block-start:var(--sidebar-group-gap)}
+.section-new{margin-block-end:var(--sidebar-group-gap)}
 /* Keep the sidebar's lightness steps on the lighter flyout surface. */
 #rail-flyout [data-nav-group="Meetings"] > details > summary[aria-label="All meetings"],
 #rail-flyout :is(.sidebar-create-action,.sidebar-create-menu > summary){background:#383838}
@@ -484,7 +486,7 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 :is(.preview-context,#rail-flyout) [data-nav-group="Mail"] :is(.sidebar-create-action,.mail-inboxes>summary):is(:hover,:focus-visible){background:var(--mail-action-hover)}
 
 [data-nav-group="Home"]>.section-disclosure:not(.sidebar-create-menu)>summary>svg:last-child{display:none}
-:is([data-nav-group="Home"],[data-nav-group="Space"])>.sidebar-create-menu{margin-block-end:14px}
+:is([data-nav-group="Home"],[data-nav-group="Space"])>.sidebar-create-menu{margin-block-end:var(--sidebar-group-gap)}
 :is(.preview-context,#rail-flyout) [data-nav-group="Space"]>button[data-nav-route="Recent"]:not(:hover):not(:focus-visible){color:var(--nav-text,#bbb)}
 
 [data-nav-group="Calendar"]{--calendar-action-fill:#202020;--calendar-action-hover:#292929}
@@ -520,7 +522,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 :is(.preview-context,#rail-flyout) [data-nav-group] .sidebar-create-choices :is(button:not(:disabled),.provider-check,.context-item-label,.outline-icon){color:#fff}
 .sidebar-create-choices .provider-check input{accent-color:#fff}
 
-:is(.preview-context,#rail-flyout) [data-nav-group] button:is(.mail-inbox-folder,.all-messages-row,[data-nav-route="Recent"])[aria-current="page"]:not(:hover):not(:focus-visible){
+:is(.preview-context,#rail-flyout) [data-nav-group] button:is(.all-messages-row,[data-nav-route="Recent"])[aria-current="page"]:not(:hover):not(:focus-visible){
   color:var(--nav-text,#bbb);
 }
 
@@ -753,4 +755,8 @@ body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{widt
 .global-tab-bar .home-chat-controls:has(#assistant-tabs:not(:empty)) .first-workspace-tab{display:none}
 .global-tab-bar .home-chat-controls .first-workspace-tab>.empty-chat-tab{
   flex:1;container-type:normal
+}
+
+:is(.preview-context,#rail-flyout) [data-nav-group="Meetings"]>button[aria-label="Upcoming"][aria-current="page"]:not(:hover):not(:focus-visible){
+  background:transparent;color:var(--nav-text,#bbb)
 }

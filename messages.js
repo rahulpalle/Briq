@@ -65,7 +65,7 @@ function conversationFind(log) {
 function updateMessageNavigation() {
   if (!messageNavigation) return;
   const state = messageNavigation.state();
-  const version = JSON.stringify([state.current, state.composing, state.rows.map(row => [row.id, row.name])]);
+  const version = JSON.stringify([state.current, state.composing, state.rows.map(row => [row.id, row.name, row.room?.hasSent ?? row.hasSent, row.room?.hasShared ?? row.hasShared])]);
   if (version === messageNavigationVersion) return;
   messageNavigationVersion = version;
   queueMicrotask(() => window.dispatchEvent(new CustomEvent('section-navigation-changed', {detail:'Messages'})));
@@ -86,8 +86,12 @@ function registerMessageNavigation(controller) {
 function localConversationRows(entries) {
   const rows = new Map();
   for (const item of entries) {
-    if (!item.email || (rows.has(item.email) && rows.get(item.email).updated >= item.sent)) continue;
-    rows.set(item.email, {id:item.email, name:item.email, updated:item.sent});
+    if (!item.email) continue;
+    const row=rows.get(item.email) || {id:item.email,name:item.email,updated:0,hasSent:false,hasShared:false};
+    row.updated=Math.max(row.updated,item.sent || 0);
+    row.hasSent ||= Boolean(item.hasSent || item.outgoing);
+    row.hasShared ||= Boolean(item.hasShared || /https?:\/\//i.test(item.message || ''));
+    rows.set(item.email,row);
   }
   return [...rows.values()].sort((a,b) => b.updated - a.updated);
 }
@@ -166,8 +170,11 @@ function renderMessagesNavigation(ui) {
     const groups = [
       ['Pinned', 'pin', rows.filter(r => saved[r.id]?.Pinned), 'pinned conversations'],
       ['Starred', 'star', rows.filter(r => saved[r.id]?.Starred), 'starred conversations'],
+      ['Recents', 'recent', [...rows].sort((a,b)=>(b.room?.updated ?? b.updated ?? 0)-(a.room?.updated ?? a.updated ?? 0)), 'recent conversations'],
       ['Channels', 'channelHash', rows.filter(r => r.room?.kind === 'group'), 'channels'],
-      ['Texts', 'chat', rows.filter(r => r.room?.kind !== 'group'), 'texts']
+      ['Texts', 'chat', rows.filter(r => r.room?.kind !== 'group'), 'texts'],
+      ['Sent', 'sentMail', rows.filter(r => r.room?.hasSent || r.hasSent), 'sent conversations'],
+      ['Shared', 'link', rows.filter(r => r.room?.hasShared || r.hasShared), 'shared links or files']
     ];
     for (const [label, icon, list, description] of groups) {
       const group = ui.disclosure(label, icon, false);
@@ -569,6 +576,6 @@ function renderMessages(host,localOnly=false){
       contacts.trigger.click();
     },
     thread:row=>open(row.id,!row.target,row.target ? String(row.target.id || row.target.sent) : null),
-    state:()=>({current:messageRecipient, composing:!thread.hidden && !messageRecipient, rows:localConversationRows(inboxItems())})
+    state:()=>({current:messageRecipient, composing:!thread.hidden && !messageRecipient, rows:localConversationRows([...conversations,...imported])})
   });
 }

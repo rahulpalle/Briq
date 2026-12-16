@@ -172,6 +172,7 @@ function getMailAccounts() {
   if (!pendingMailAccounts) {
     pendingMailAccounts = fetch('/api/accounts/status', {cache:'no-store', signal:AbortSignal.timeout(10000)})
       .then(async response => {
+        if (!window.betaAccount && response.status === 401) return [];
         if (!response.ok) throw Error('Couldn’t load mail account status.');
         const states = await response.json();
         return mailProviders.map(provider => {
@@ -259,19 +260,26 @@ function clearMailRecovery(id) {
 async function composeMail(initial = {}, refresh = render) {
   const selection = getMailSelection();
   const startView = view;
-  const localDraft = () => editRecord({type:'draft', title:initial.subject, recipient:initial.to, body:initial.body});
-  if (startView === 'Drafts') return localDraft();
   const accounts = await getMailAccounts();
   if (view !== startView || activeMailbox !== selection.provider || selectedMailFolder !== selection.folder) return;
   const connected = accounts.filter(account => account.connected && (!selection.provider || account.provider === selection.provider));
-  if (!connected.length) {
-    if (initial.attachments?.length && !await workspaceConfirm('Local drafts support message text only. Import without attachments?', 'Import text')) return;
-    return localDraft();
-  }
+  if (!connected.length) return openMailConnections();
   const start = provider => composeCloudMail(provider, initial, refresh, null, connected.find(a=>a.provider===provider)?.connectionId);
   if (connected.length === 1) return start(connected[0].provider);
   const {body} = mailDialog('Send from');
   for (const account of connected) body.append(button(cloudApps[account.provider], () => start(account.provider)));
+}
+
+function disconnectedInbox(accounts) {
+  if (accounts.some(account => account.error)) {
+    return communicationEmpty('mail','Couldn’t check mail accounts','Try again to load your inbox.',[button('Retry',render)]);
+  }
+  const state = communicationEmpty('mail','Connect your inbox','Connect your emails to Briq to get started.',[button('Connect mailbox',openMailConnections)]);
+  state.classList.add('mail-connect-empty');
+  const art = state.querySelector('.comm-empty-mark');
+  art.setAttribute('aria-hidden','true');
+  art.replaceChildren(element('i'),element('i'));
+  return state;
 }
 
 async function renderMailbox(provider, host) {
@@ -408,8 +416,12 @@ async function renderMailbox(provider, host) {
       row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider));
       row.classList.toggle('unread-message', !!item.unread);
       const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
-      row.append(element('span', item.subject || 'No subject'), element('small', [!provider && cloudApps[item.provider], address].filter(Boolean).join(' · ')));
-      if (item.date && Number.isFinite(Date.parse(item.date))) row.append(element('time', new Date(item.date).toLocaleString()));
+      const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
+      const sender = element('span', (folder !== 'sent' && folder !== 'drafts' && item.fromName) || displayAddress || address || 'Unknown', 'mail-sender');
+      sender.title = address || '';
+      const summary = element('span','','mail-summary');
+      summary.append(element('strong',item.subject || 'No subject'),element('span',item.preview || '','mail-snippet'));
+      row.append(sender,summary);
       const wrap=element('div','','mail-list-item');
       wrap.append(row);
       if (folder !== 'drafts') {
@@ -419,13 +431,14 @@ async function renderMailbox(provider, host) {
             control.disabled=true;
             try{await fn();}catch(error){control.disabled=false;listErrors.set(item.provider,error.message);draw();}
           });
+          control.setAttribute('aria-pressed',String(label.startsWith('Un')));
           quick.append(control);
         };
         const account=sources.find(a=>a.provider===item.provider);
         const pinned=pinnedMail(account).some(pin=>pin.id===item.id);
         run(pinned?'Unpin email':'Pin email','pin',()=>{
           const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
-          if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
+          if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,fromName:item.fromName,preview:item.preview,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
           workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
           if(folder==='pinned')load();else draw();
         });
@@ -434,12 +447,27 @@ async function renderMailbox(provider, host) {
           item.starred=!item.starred;draw();
           if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
         });
-        if(folder==='inbox') run('Archive email','archive',async()=>{
+        const options = [['Open message', () => openMessage(item)]];
+        if(folder==='inbox') options.push(['Archive email',async()=>{
+          try {
           const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
           showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
-        });
-        wrap.append(quick);
+          } catch(error) {listErrors.set(item.provider,error.message);draw();}
+        }]);
+        const [more,menu] = toolbarMore('More email actions',options);
+        quick.append(more);
+        wrap.append(quick,menu);
       }
+      const time = element('time');
+      if (item.date && Number.isFinite(Date.parse(item.date))) {
+        const date = new Date(item.date);
+        time.dateTime = date.toISOString();
+        time.title = date.toLocaleString();
+        time.textContent = date.toDateString() === new Date().toDateString()
+          ? date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})
+          : date.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+      }
+      wrap.append(time);
       list.append(wrap);
     }
     refreshReaderNavigation?.();
@@ -514,7 +542,9 @@ async function renderMailbox(provider, host) {
   ])]);
   const [more, menu] = toolbarMore('More email actions', actions);
   const imported = emailImportButton(mail => composeMail(mail, () => load()), !!sources.length);
-  const extra = [imported];
+  const extra = [];
+  imported.className = '';
+  imported.textContent = 'Import email';
   if (provider && sources.length) extra.push(disconnectAccount(provider, root, render));
   for (const action of extra) {
     action.classList.remove('ribbon-tool');
@@ -523,7 +553,32 @@ async function renderMailbox(provider, host) {
     menu.append(action);
   }
   menu.prepend(display);
-  tools.append(pageCreate('New email', 'mail', () => composeMail({}, () => load())), more, menu);
+  const create = libraryPopup('New email options','plus');
+  create.trigger.classList.add('mail-new-button');
+  create.trigger.append(element('span','New'),outlineIcon('next'));
+  const scheduleEmail = () => {
+    const {body} = mailDialog('Schedule email');
+    body.append(element('p','Choose a send time from the Send menu in your mail app.'));
+    const providers = provider ? [provider] : sources.length ? sources.map(account => account.provider) : mailProviders;
+    for (const key of new Set(providers)) {
+      const url = key === 'gmail' ? 'https://mail.google.com/mail/?view=cm&fs=1' : 'https://outlook.office.com/mail/deeplink/compose';
+      body.append(providerLink(url,'Compose in '+cloudApps[key]));
+    }
+  };
+  for (const [label, action] of [
+    ['Email', () => composeMail({}, () => load())],
+    ['Schedule', scheduleEmail],
+    ['Draft', () => editRecord({type:'draft'})]
+  ]) {
+    create.panel.append(button(label, () => {
+      create.panel.hidePopover();
+      action();
+    }));
+  }
+  imported.addEventListener('click', () => menu.hidePopover());
+  if (sources.length) menu.append(imported);
+  if (sources.length) tools.prepend(create.trigger,create.panel);
+  tools.append(more,menu);
   mountCommunicationActions(root,tools);
   for (const account of statusErrors) {
     const note = element('p', cloudApps[account.provider] + ' · ' + account.error);
@@ -534,17 +589,7 @@ async function renderMailbox(provider, host) {
       root.append(communicationEmpty('mail','No inboxes selected','Select a connected provider under All inboxes.'));
       return;
     }
-    const selectedAccount = accounts.find(account => account.provider === provider);
-    if (selectedAccount && !selectedAccount.error) {
-      modelAccount(provider, root, render, selectedAccount);
-    } else {
-      const actions = [button('Open drafts', () => openMailFolder('drafts'))];
-      if (statusErrors.length) actions.unshift(button('Retry', render));
-      const canConnect = accounts.some(account => account.configured && !account.connected && !account.error);
-      if (!statusErrors.length && canConnect) actions.unshift(button('Connect email', openMailConnections));
-      root.append(communicationEmpty('mail', statusErrors.length ? 'Couldn’t check mail accounts' : canConnect ? 'Connect a mailbox' : 'Mail is available for drafts',
-        statusErrors.length ? 'Try again to load connected mailboxes.' : canConnect ? 'Connect Gmail or Outlook to see mail here.' : 'Write and save email on this device. An administrator can enable connected mail in Settings.', actions));
-    }
+    root.append(disconnectedInbox(provider ? accounts.filter(account => account.provider === provider) : accounts));
     return;
   }
   list.addEventListener('record-layout', () => {
@@ -688,7 +733,10 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   } catch(error) {status.textContent=error.message;}
   finally {body.removeAttribute('aria-busy');}
 }
-function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {
+async function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {
+  const accounts = await getMailAccounts();
+  if (!accounts.some(account => account.connected && account.provider === key)) return openMailConnections();
+  if (container && !container.isConnected) return;
   const body=container || mailDialog('Compose in '+cloudApps[key]).body;
   if (container) container.replaceChildren();
   const recoveryId=initial.id || crypto.randomUUID();

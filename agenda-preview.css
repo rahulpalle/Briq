@@ -22,6 +22,7 @@
 .agenda-empty,.call-hub .meeting-empty{display:grid;place-items:center;align-content:center;gap:10px;min-height:220px;text-align:center;color:#aaa}
 .agenda-empty h3,.meeting-empty p{margin:0}
 .call-hub-actions>.library-button,.call-hub-actions>.ribbon-tool{display:inline-flex;height:30px;width:auto;align-items:center;gap:5px}
+.call-hub .call-hub-actions>.agenda-choices>button,
 .call-hub-actions>button.meeting-action:not(.library-popup button){
   display:inline-flex;align-items:center;gap:6px;width:auto;height:30px;padding:0 9px;
   background:#202020;color:var(--muted);border:0;border-radius:7px
@@ -113,7 +114,7 @@ body:not(.context-closed) .activity-local-scopes{display:none}
 .calendar-workbar .calendar-view-label.use-initial::before{content:attr(data-initial);font-size:inherit}
 .calendar-workbar .calendar-view-label.use-initial .calendar-full-view-name{position:absolute;visibility:hidden}
 .calendar-workbar .calendar-view-label::after{display:block;flex:none}
-main:has(>#workspace-content.calendar-content:not([hidden]))>.workspace-page-header>.topbar{display:none}
+main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:not([hidden]) .call-hub)>.workspace-page-header>.topbar{display:none}
 
 
 .calendar-workbar .calendar-search-row>.toolbar-more{margin-inline-start:0}
@@ -165,3 +166,37 @@ main:has(>#workspace-content.calendar-content:not([hidden]))>.workspace-page-hea
   .calendar-workbar .calendar-period h2 .calendar-short-date{display:inline;white-space:nowrap}
   .calendar-compact-navigation{display:grid}
 }
+.call-hub-actions>.agenda-choices{margin-inline-end:auto}
+
+.call-hub-actions>.agenda-choices{gap:4px}
+.call-hub .call-hub-actions>.agenda-choices>button:is(:hover,:focus-visible,[aria-pressed=true]){
+  background:#303030;color:#eee
+}
+
+#workspace-content:has(.call-hub){max-width:none;padding-inline:0;padding-block-start:0}
+.call-hub{max-width:none;padding-inline:8px;padding-block-start:4px}
+.call-hub .call-hub-actions{column-gap:4px;justify-content:flex-end}
+.call-hub .call-hub-actions>button:is([aria-label="Search meetings"],[aria-label="More meeting actions"]){
+  box-sizing:border-box;width:27px;min-width:0;padding:0;justify-content:center
+}
+
+.call-hub .call-hub-actions,.call-hub-actions>.agenda-choices{flex-wrap:nowrap}
+.call-hub-actions>button,.call-hub-actions>.agenda-choices{flex:none;white-space:nowrap}
+.call-hub-actions [hidden]{display:none!important}
+.call-hub-actions.icon-only-actions>button.meeting-action>span{display:none}
+.call-index:has(.upcoming-empty){display:block}
+.call-hub .upcoming-empty{box-sizing:border-box;min-height:min(70dvh,620px);gap:0;padding:32px 12px}
+.upcoming-empty h2{font-size:24px;line-height:1.2;letter-spacing:-.045em;color:#eee;margin:24px 0 8px}
+.upcoming-empty p{font-size:14px;color:#999}
+.empty-calendar-art{position:relative;width:93px;height:84px}
+.empty-calendar-art::before,.empty-calendar-sheet{position:absolute;box-sizing:border-box;width:74px;height:70px;border:1px solid #414145;border-radius:9px}
+.empty-calendar-art::before{content:"";background:#101011;left:3px;top:4px;transform:rotate(-12deg)}
+.empty-calendar-sheet{right:1px;bottom:1px;transform:rotate(5deg);background:linear-gradient(#232325 15px,#444 15px 16px,#19191b 16px);display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:24px 9px 10px}
+.empty-calendar-sheet i{background:#373739;border-radius:2px}
+.empty-calendar-sheet i:nth-child(7){background:#b79bd5}
+.empty-meeting-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:24px}
+.upcoming-empty .empty-meeting-actions button{display:inline-flex;align-items:center;gap:10px;border:0;border-radius:7px;background:#202022;color:#ccc;font:inherit;font-size:14px;font-weight:500;padding:9px 14px}
+.upcoming-empty .empty-meeting-actions button:first-child{background:#eee;color:#181818}
+.upcoming-empty .empty-meeting-actions .outline-icon{width:15px;height:15px}
+.empty-meeting-actions button:hover{filter:brightness(1.15)}
+.call-hub .call-hub-actions button:is(.meeting-action,[aria-label="Search meetings"]) svg{width:16px;height:16px}
