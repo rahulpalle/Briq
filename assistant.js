@@ -317,7 +317,8 @@ async function closeAssistantTab(id) {
   assistantScrollPositions.delete(id);
   assistantFolderReads.delete(id);
   if (!assistantOpenTabs.size) {
-    if(isFullPageScout())openAssistantThread(null);
+    if(closing.afterClose)renderAssistantTabs();
+    else if(isFullPageScout())openAssistantThread(null);
     else {toggleAssistant(false);renderAssistantTabs()}
   }
   else if (id === assistantThreadId) openAssistantThread(replacement, true);
