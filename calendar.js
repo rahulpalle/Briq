@@ -1,7 +1,7 @@
 const localDayKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 const calendarTime = (date, allDay) => allDay ? localDayKey(date) : localDayKey(date) + 'T' + [date.getHours(),date.getMinutes()].map(n => String(n).padStart(2,'0')).join(':');
 const calendarDate = value => new Date(value?.length === 10 ? value + 'T00:00' : value);
-const calendarState = { view: 'timeGridWeek', date: null, instance: null, source:'all' };
+const calendarState = { view: 'timeGridWeek', date: null, miniSelection: null, instance: null, source:'all' };
 const calendarViews = { timeGridDay: 'Day', timeGridWeek: 'Week', dayGridMonth: 'Month', multiMonthYear: 'Year', listWeek: 'Agenda' };
 
 function notifyCalendarNavigation() {
@@ -99,7 +99,8 @@ function renderCalendarNavigation(ui) {
   const menu = event.parentElement;
   menu.classList.add('sidebar-create-menu');
   const mini=element('section','','mini-month');menu.after(mini);
-  let cursor=new Date(calendarState.date || Date.now());cursor.setDate(1);
+  const selectedDay = calendarState.miniSelection || new Date();
+  let cursor=new Date(selectedDay);cursor.setDate(1);
   function drawMonth(){
     const title = element('select');
     title.ariaLabel = 'Choose month';
@@ -119,7 +120,7 @@ function renderCalendarNavigation(ui) {
     for(const day of 'SMTWTFS')grid.append(element('small',day));
     for(let i=0;i<cursor.getDay();i++)grid.append(element('span'));
     for(let day=1;day<=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();day++){
-      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>openCalendar({date}));b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(calendarState.date||new Date())));grid.append(b);
+      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>openCalendar({date,miniSelection:date}));b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(selectedDay)));grid.append(b);
     }mini.replaceChildren(header,grid);
   }drawMonth();
   const sources=ui.disclosure('All calendars','calendar');
@@ -564,7 +565,8 @@ function renderMonthCalendar(host) {
     dateText.title = focused.toLocaleDateString(undefined,{dateStyle:'full'});
     shortDate.dateTime = dateText.dateTime;
     shortDate.title = dateText.title;
-    shortDate.textContent = calendar.view.type === 'multiMonthYear' ? dateText.textContent : focused.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+    const compactFormat = calendar.view.type === 'timeGridDay' ? {month:'short',day:'numeric'} : {month:'short',year:'numeric'};
+    shortDate.textContent = calendar.view.type === 'multiMonthYear' ? dateText.textContent : focused.toLocaleDateString(undefined,compactFormat);
   }
   const surface = element('section', '', 'calendar-surface');
   const calendarHost = element('div', '', 'calendar-grid');
@@ -605,7 +607,7 @@ function renderMonthCalendar(host) {
   const next = ribbonTool('Next period','next',() => calendar.next());
   controls.setAttribute('role','group');
   controls.setAttribute('aria-label','Calendar navigation');
-  controls.append(button('Today',() => {calendar.today();syncDate();}),previous,next);
+  controls.append(button('Today',() => {calendarState.miniSelection=null;calendar.today();syncDate();notifyCalendarNavigation();}),previous,next);
   const search = element('input');
   search.type = 'search'; search.placeholder = 'Search this calendar'; search.setAttribute('aria-label',search.placeholder);
   search.value = calendarState.search || '';
@@ -655,8 +657,8 @@ function renderMonthCalendar(host) {
       }]
     ]);
   const compactNavigation = element('div', '', 'calendar-compact-navigation');
-  for (const control of [previous,next]) {
-    compactNavigation.append(button(control.title, () => {
+  for (const control of controls.children) {
+    compactNavigation.append(button(control.title || control.textContent, () => {
       morePanel.hidePopover();
       control.click();
     }));
@@ -669,10 +671,20 @@ function renderMonthCalendar(host) {
   morePanel.classList.add('calendar-overflow');
   morePanel.prepend(share,...filters,cabinet);
   const [find,searchField]=agendaSearch(search);
-  const [create,createMenu]=toolbarMore('New calendar item',[
+  const createActions=[
     ['Event',()=>encounter(calendar.getDate(),null,false)],
     ['All-day event',()=>encounter(calendar.getDate(),null,true)]
-  ]);
+  ];
+  const [create,createMenu]=toolbarMore('New calendar item',createActions);
+  const compactView=element('select');
+  compactView.ariaLabel='Calendar view';
+  for(const [id,label] of Object.entries(calendarViews)) compactView.add(new Option(label,id));
+  compactView.onchange=()=>{morePanel.hidePopover();calendar.changeView(compactView.value);};
+  compactNavigation.append(compactView);
+  for(const [label,run] of createActions) compactNavigation.append(button('New '+label.toLowerCase(),()=>{
+    morePanel.hidePopover();
+    run();
+  }));
   create.classList.add('calendar-create');
   create.replaceChildren(outlineIcon('plus'),element('span','New'));
   searchRow.append(controls,viewPicker,create,createMenu,find,more,morePanel);
@@ -734,6 +746,7 @@ function renderMonthCalendar(host) {
       const dateChanged = !calendarState.date || localDayKey(calendarState.date)!==localDayKey(calendar.getDate());
       syncDate();
       calendarState.view = select.value = info.view.type;
+      compactView.value = info.view.type;
       select.title = calendarViews[info.view.type];fullViewName.textContent = select.title;
       viewLabel.dataset.initial = select.title[0];
       if (viewChanged || dateChanged) {

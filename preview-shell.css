@@ -608,6 +608,9 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
   .global-tab-bar :is(.assistant-tab,.closable-tab):has(>[data-workspace-selected]):is(:hover,:has(>:focus-visible:last-child))>:is(.assistant-tab-close,.tab-dismiss){
     opacity:1;pointer-events:auto
   }
+  .global-tab-bar .first-workspace-tab.closable-tab>.tab-dismiss{
+    inset:0;width:100%;height:100%;transform:none;z-index:1
+  }
   .global-tab-bar :is(.assistant-tab,.closable-tab):has(>[data-workspace-selected]):is(:hover,:has(>:focus-visible:last-child)) .workspace-tab-icon{visibility:hidden}
 }
 
