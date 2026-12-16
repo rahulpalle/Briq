@@ -233,17 +233,18 @@ function meetingAnchor(name,url) {
   return link;
 }
 function renderMeetingLobby(host, toolbar, meetingSaved) {
-  const {trigger,panel:options}=libraryPopup('New meeting',outlineIcon('plus'));
+  const canHost = workspaceHasServer || window.briqNativeMeetings;
+  const trigger = ribbonTool('Host meeting','video',()=>{
+    if(canHost)saveRoom(true);
+    else window.open(location.protocol==='file:'?'http://127.0.0.1:8080/#meetings':'https://meet.new/','_blank','noopener');
+  });
   trigger.classList.add('meeting-launch-trigger','page-create');
-  options.classList.add('meeting-launch-options');
-  const closeOptions=()=>{if(options.matches(':popover-open'))options.hidePopover();};
   const invite = element('div','','meeting-invite'); invite.hidden = true;
-  const launch = ribbonTool('Start meeting','video',() => saveRoom(true),true);
   const later = ribbonTool('Create invite link','link',() => saveRoom(false),true);
   async function saveRoom(startNow) {
     const tab=startNow?window.open('','_blank'):null;
     if(tab)tab.opener=null;
-    launch.disabled=later.disabled=true;
+    trigger.disabled=later.disabled=true;
     try{
       const now=new Date(), end=new Date(now.getTime()+3600000);
       const record={id:crypto.randomUUID(),type:'meeting',title:'Instant meeting',
@@ -253,7 +254,6 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
       if(!saved){tab?.close();return;}
       workspaceRecords=saved;
       meetingSaved();
-      closeOptions();
       trigger.focus({preventScroll:true});
       const organizer=organizerMeetingLink(record);
       if(tab && !tab.closed){tab.location.replace(organizer);return;}
@@ -264,16 +264,9 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
       }),meetingAnchor('Start as host',organizer));
       if(isLocalRoom(new URL(record.url)))invite.append(element('p','This room is accessible on this computer.'));
     }catch(error){tab?.close();workspaceAlert(error.message || 'Could not create the meeting.');}
-    finally{launch.disabled=later.disabled=false;}
-  }
-  if (workspaceHasServer || window.briqNativeMeetings) {
-    options.append(launch,later);
-  } else if (location.protocol === 'file:') {
-    options.append(meetingAnchor('Open Synchronous Meetings','http://127.0.0.1:8080/#meetings'));
+    finally{trigger.disabled=later.disabled=false;}
   }
   const google=meetingAnchor('Start in Google Meet','https://meet.new/');
-  google.onclick=closeOptions;
-  options.append(google);
   const providers = element('details','','meeting-providers');
   providers.append(element('summary','Other providers'),meetingAnchor('Google Meet','https://meet.google.com/'),meetingAnchor('Microsoft Teams','https://teams.microsoft.com/'),meetingAnchor('Zoom','https://zoom.us/join'));
 
@@ -283,16 +276,17 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   const submit = element('button','Join'); submit.type = 'submit';
   const joinMenu=libraryPopup('Join a meeting','link');
   join.append(address,submit);
+  joinMenu.panel.addEventListener('toggle',()=>{if(joinMenu.panel.matches(':popover-open'))address.focus();});
   join.onsubmit = e => { e.preventDefault(); const link = meetingDestination(address.value); if (link) {
       meetingAnchor('Join meeting',link).click();joinMenu.panel.hidePopover();
     }
     else {address.setCustomValidity('Enter a valid meeting link or Google Meet code.');address.reportValidity();} };
   if (workspaceHasProviderAPI) providers.append(button('Calendar accounts',calendarAccounts));
   joinMenu.panel.append(join,providers);
-  toolbar.append(trigger,options,joinMenu.trigger,joinMenu.panel);
+  toolbar.append(trigger,joinMenu.trigger,joinMenu.panel);
   host.append(invite);
   if (workspaceStaticPreview && !window.briqNativeMeetings) host.append(element('p','Live Synchronous meetings will be available when the meeting server is connected.'));
-  return providers;
+  return {providers,hostOptions:canHost?[later,google]:[google]};
 }
 function openMeetingNote(record, title, body) {
   const previous = files.find(file => file.meetingId === record.id && !file.trash && file.type === 'Note' && !file.meetingArchiveKey);
@@ -479,9 +473,9 @@ function renderMeetings(host) {
   const [find,searchField]=agendaSearch(search);
   page.append(actions,searchField);
   const list = element('div','','meeting-list');
-  const providers=renderMeetingLobby(page,actions,draw);
+  const {providers,hostOptions}=renderMeetingLobby(page,actions,draw);
   const launch=actions.querySelector('.meeting-launch-trigger');
-  launch.append(element('span','New'));
+  launch.append(element('span','Host'));
   const join=actions.querySelector('[aria-label="Join a meeting"]');
   join.append(element('span','Join'));
   const [more,menu]=toolbarMore('More meeting actions', [
@@ -495,9 +489,12 @@ function renderMeetings(host) {
   sorting[0].append(element('span','Sort meetings'));
   const layouts=recordViewButtons('Meetings',list);
   for(const control of layouts)control.append(element('span',control.title));
-  schedule.addEventListener('click',()=>menu.hidePopover());
-  menu.prepend(schedule,...sorting,...layouts);
-  actions.append(find,more,menu);
+  schedule.querySelector('span').textContent='Schedule';
+  for(const control of [launch,join,schedule])control.classList.add('meeting-action');
+  menu.prepend(...sorting,...layouts);
+  menu.append(...hostOptions);
+  for(const option of hostOptions)option.addEventListener('click',()=>menu.hidePopover());
+  actions.append(schedule,find,more,menu);
   periodTabs.setAttribute('aria-label','Show meetings');
   for (const tab of periodTabs.children) tab.addEventListener('click',()=>menu.hidePopover());
   menu.prepend(periodTabs);

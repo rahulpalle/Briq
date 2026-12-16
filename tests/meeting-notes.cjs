@@ -20,7 +20,7 @@ const {join} = require('node:path');
     watch(page); await page.goto(url);
     const nav = name => page.locator('#nav').getByRole('button',{name,exact:true}).click();
     const btn = (parent,name) => parent.getByRole('button',{name,exact:true});
-    await nav('Meetings'); await page.locator('.meeting-launch-trigger').click(); await btn(page,'Create invite link').click();
+    await nav('Meetings'); await btn(page,'More meeting actions').click(); await btn(page,'Create invite link').click();
     const invite = await page.getByLabel('Meeting link',{exact:true}).inputValue();
     const organizer=await page.locator('.meeting-invite').getByRole('link',{name:'Start as host',exact:true}).getAttribute('href');
     assert.ok(organizer.startsWith(invite+'~'));

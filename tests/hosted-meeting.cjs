@@ -65,9 +65,8 @@ async function main(){
     }});
     assert.equal(login.status(),200);
     await host.goto('/#meetings');
-    await button(host,'New meeting').click();
     const [organizer]=await Promise.all([
-      host.waitForEvent('popup'),button(host,'Start meeting').click()
+      host.waitForEvent('popup'),button(host,'Host meeting').click()
     ]);
     await organizer.getByRole('heading',{name:'Start as host',exact:true}).waitFor();
     await host.close();

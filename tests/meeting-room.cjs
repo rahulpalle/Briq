@@ -166,9 +166,8 @@ async function main() {
       await button(guest,'Download '+label).click();
       assert.ok((await readFile(await (await pending).path(),'utf8')).includes(content));
     }
-    await workspace.locator('.meeting-launch-trigger').click();
     const instant=workspace.waitForEvent('popup');
-    await button(workspace,'Start meeting').click();
+    await button(workspace,'Host meeting').click();
     const call=await instant;
     await call.waitForURL(url=>url.pathname==='/call.html');
     await button(call,'Start meeting').waitFor();
