@@ -596,6 +596,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 }
 .global-tab-bar .closable-tab>button:first-child{width:100%;min-width:0;overflow:hidden}
 @container (max-width:75px){
+  .global-tab-bar :is(.assistant-tab,.closable-tab):not(:has(>[data-workspace-selected]))>:is(.assistant-tab-close,.tab-dismiss){display:none}
   .global-tab-bar .workspace-tab-label,.global-tab-bar [role=tab]>svg:not(.workspace-tab-icon){display:none}
   .global-tab-bar .home-chat-controls :is(.closable-tab>button:first-child,.assistant-tab>[role=tab]){justify-content:center;padding-inline:0;gap:0}
   .global-tab-bar .empty-chat-tab>.workspace-tab-icon{position:absolute;left:50%;transform:translateX(-50%)}
@@ -732,5 +733,3 @@ body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{widt
     width:var(--nav-button-width,27px);min-width:var(--nav-button-width,27px)
   }
 }
-
-.global-tab-bar :is(.assistant-tab,.closable-tab):not(:has(>[data-workspace-selected]))>:is(.assistant-tab-close,.tab-dismiss){display:none}

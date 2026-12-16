@@ -56,7 +56,10 @@ function showRailNotifications(group){
 }
 Object.keys(groups).forEach(group=>{
   const [icon, solidPath] = railIcons[group];
-  const button=buttonFor(group,icon,()=>showRoute(groups[group][0]));
+  const button=buttonFor(group,icon,()=>{
+    showRoute(groups[group][0]);
+    openContextSidebar();
+  });
   const svg = button.firstElementChild;
   const solid = document.createElementNS(svg.namespaceURI,'path');
   solid.classList.add('rail-selected-glyph');
@@ -121,6 +124,7 @@ function groupSidebarChoices(body){
 }
 const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
+  openNew(){openScoutHome();openContextSidebar();},
   render(group,content,actions,close,trigger){
     const ui=sectionControls(group,content,actions,run=>{
       close(true);
@@ -338,6 +342,11 @@ for(const [title,key] of [['Usage','usage'],['Storage','storage']]){
 function contextOverlaysPage(){
   return matchMedia('(max-width:760px)').matches ||
     (matchMedia('(max-width:950px)').matches && document.body.classList.contains('assistant-open') && !isFullPageScout());
+}
+function openContextSidebar(){
+  document.body.classList.remove('context-closed');
+  sidebar.classList.toggle('peek',contextOverlaysPage());
+  mobile.setAttribute('aria-expanded','true');
 }
 function flip(){
   const overlay=contextOverlaysPage();
