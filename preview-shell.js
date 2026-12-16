@@ -636,7 +636,13 @@ for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggl
       }
     })] : []),
     ...(!embeddedScout && window.name !== 'briq-split-tab' ? [button(document.body.classList.contains('tab-body-split')?'Unsplit tabs':'Split', () => {
-      if(document.body.classList.contains('tab-body-split')){menu.panel.hidePopover();showBodies(activeTabFrame() ? splitItems.find(tab=>liveBodies.get(tab)===activeTabFrame()) : null);return;}
+      if(document.body.classList.contains('tab-body-split')){
+        menu.panel.hidePopover();
+        for(const tab of paneTabs.flat())setTabOrder(tab,++lastTabPosition);
+        const frame=activeTabFrame();
+        showBodies(frame ? splitItems.find(tab=>liveBodies.get(tab)===frame) : null);
+        return;
+      }
       showSplitPicker(menu);
     })] : []),
     action('Copy',item=>duplicateFile(item)),
@@ -670,17 +676,18 @@ function positionTab(group,key){
   if(!tabPositions.has(key))tabPositions.set(key,++lastTabPosition);
   group.style.order=tabPositions.get(key);
 }
+function setTabOrder(tab,order){
+  const group=tab.parentElement;
+  group.style.order=order;
+  if(tab.matches('[role=tab]'))tabPositions.set(tab.id,order);
+  if(group.dataset.fileTab)tabPositions.set('file:'+group.dataset.fileTab,order);
+}
 // Reuse the existing order slots so a rerender of a chat or file retains its position.
 function moveWorkspaceTab(tab, tabs, targetIndex){
   const slots=tabs.map(item=>Number(item.parentElement.style.order));
   tabs.splice(tabs.indexOf(tab),1);
   tabs.splice(targetIndex,0,tab);
-  tabs.forEach((item,index)=>{
-    const group=item.parentElement;
-    group.style.order=slots[index];
-    if(item.matches('[role=tab]'))tabPositions.set(item.id,slots[index]);
-    if(group.dataset.fileTab)tabPositions.set('file:'+group.dataset.fileTab,slots[index]);
-  });
+  tabs.forEach((item,index)=>setTabOrder(item,slots[index]));
   updateTabNavigation();
 }
 let tabDrag=null, suppressDragClick=false;
