@@ -139,6 +139,7 @@ function initializeWorkspaceSearch() {
     },300);
   }
 
+  const expandedSections=new Set();
   function draw() {
     const query = input.value.trim().toLowerCase();
     const results = [];
@@ -220,15 +221,15 @@ function initializeWorkspaceSearch() {
       if(dialog.classList.contains('submitted-search')){
         const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
         sections.get(section).push(row);
-        action.append(item.app ? pluginIcon(item.app) : outlineIcon(item.glyph),element('span',item.name,'result-title'),
-          element('small',item.app?.url || (file?'Space › ':'')+location,'result-location'));
-        let excerpt=item.excerpt || item.app?.description || file?.officeExcerpt;
-        if(!excerpt && file && !file.sharedDocument && !file.officeBlob){
-          if(file.type==='Doc')excerpt=documentContent(file).textContent;
-          if(file.type==='Note')excerpt=noteText(file);
-          if(file.type==='Sheet')excerpt=workbookSheets(file.content)[0]?.rows?.slice(0,2).map(row=>row.join(' · ')).join(' — ');
-        }
-        if(typeof excerpt==='string' && excerpt.trim())action.append(element('span',excerpt.trim().slice(0,320),'result-excerpt'));
+        const page=item.type==='Page'?item.key.slice(5):section==='Mail'?'Email':section;
+        const params=file ? file.sharedDocument?{edit:file.sharedDocument}:file.assistantChat?{chat:file.id}:isContainer(file)?{folder:file.id}:{file:file.id}
+          :item.app?{plugin:item.app.name}:{view:page};
+        const destination=new URL(window.location.pathname,window.location.href);
+        destination.search=new URLSearchParams(params);
+        const icon=item.app?pluginIcon(item.app):outlineIcon(item.glyph);
+        icon.dataset.type=file?.type || item.type;
+        icon.classList.add('result-icon');
+        action.append(icon,element('span',item.name,'result-title'),element('small',destination.href,'result-location'));
       }else action.append(outlineIcon(item.glyph),element('span',item.name),element('small',location));
       warmOfficeOnIntent(action,item.file);
       row.append(action);
@@ -236,17 +237,44 @@ function initializeWorkspaceSearch() {
     });
     if(grouped){
       if(query && !parsed.filters.length){
-        const link=element('a','','workspace-search-result');
-        link.href='https://www.google.com/search?'+new URLSearchParams({q:input.value.trim()});
-        link.target='_blank';link.rel='noopener noreferrer';
-        link.append(outlineIcon('globe'),element('span','Search the web for “'+input.value.trim()+'”','result-title'),element('small','google.com','result-location'));
-        const row=element('li');row.append(link);sections.get('Web').push(row);
+        const websites=new Map();
+        for(const app of pluginApps){
+          if(parsed.matches({kind:'plugin'},[app.name,app.domain]) && /^https?:\/\//i.test(app.url)) websites.set(app.url,app.name);
+        }
+        websites.set('https://www.google.com/search?'+new URLSearchParams({q:input.value.trim()}),'Search the web for “'+input.value.trim()+'”');
+        for(const [href,title] of websites){
+          const link=element('a','','workspace-search-result');
+          link.href=href;link.target='_blank';link.rel='noopener noreferrer';
+          const icon=outlineIcon('globe');icon.classList.add('result-icon');
+          link.append(icon,element('span',title,'result-title'),element('small',href,'result-location'));
+          const row=element('li');row.append(link);sections.get('Web').push(row);
+        }
       }
       list.replaceChildren(...Array.from(sections).flatMap(([name,items])=>{
         if(!items.length)return [];
         const section=element('li','','search-result-group');
-        const matches=element('ul');matches.append(...items);
-        section.append(element('h3',name),matches);
+        const matches=element('ul');
+        const heading=element('h3',name);
+        matches.id='search-section-'+name.toLowerCase();
+        const hasMore=items.length>5;
+        const toggle=button(name,()=>{
+          if(expandedSections.has(name))expandedSections.delete(name);
+          else expandedSections.add(name);
+          updateSection();
+        },'result-section-toggle');
+        toggle.append(outlineIcon('next'));
+        toggle.setAttribute('aria-controls',matches.id);
+        heading.replaceChildren(toggle);
+        function updateSection(){
+          const changed=expandedSections.has(name);
+          const expanded=hasMore?changed:!changed;
+          toggle.setAttribute('aria-expanded',String(expanded));
+          toggle.title=hasMore?(expanded?'Show first five results':'Show all '+items.length+' results'):(expanded?'Hide results':'Show results');
+          matches.hidden=!hasMore && !expanded;
+          matches.replaceChildren(...(expanded?items:items.slice(0,5)));
+        }
+        updateSection();
+        section.append(heading,matches);
         return [section];
       }));
     }else list.replaceChildren(...rows);
@@ -261,6 +289,7 @@ function initializeWorkspaceSearch() {
   let tabHost=null;
   function open(origin = document.activeElement, token, tabMode=null) {
     if(tabHost) close();
+    expandedSections.clear();
     if (dialog.open || document.querySelector('dialog:modal')) return;
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));
     dialog.classList.toggle('submitted-search',Boolean(tabMode && origin.dataset.submitted));
@@ -366,7 +395,7 @@ function initializeWorkspaceSearch() {
   trigger.setAttribute('aria-keyshortcuts','Control+K Meta+K /');
   trigger.onclick = () => open(trigger);
   sort.onclick = () => { oldestFirst = !oldestFirst; draw(); };
-  input.oninput=()=>{pendingSelection=null;list.scrollTop=0;queryConnected();};
+  input.oninput=()=>{expandedSections.clear();pendingSelection=null;list.scrollTop=0;queryConnected();};
   dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
   dialog.addEventListener('click',event => {
     if (event.target !== dialog) return;
@@ -388,7 +417,7 @@ function initializeWorkspaceSearch() {
     }
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (event.target === input || list.contains(event.target))) {
       event.preventDefault();
-      const buttons = [...list.querySelectorAll('button')];
+      const buttons = [...list.querySelectorAll('.workspace-search-result')];
       const index = buttons.indexOf(event.target);
       const next = event.key === 'ArrowDown' ? Math.min(index+1,buttons.length-1) : index-1;
       (buttons[next] || input).focus();
