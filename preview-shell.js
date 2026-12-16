@@ -1002,6 +1002,36 @@ function showBodies(primary, secondary = null) {
   }
   updateTabNavigation();
 }
+function workspaceTabLocation(){
+  if(!searchPage.hidden)return {title:'New tab',type:'Search',glyph:'globe'};
+  if(activeEditor){
+    const type=activeEditor.type;
+    return {title:$('file-path').querySelector('input')?.value || activeEditor.routeFile?.name || types[type][1],type,glyph:types[type][0]};
+  }
+  const parent=files.find(item=>item.id===folder);
+  if(parent)return {title:parent.name,type:parent.type,glyph:types[parent.type]?.[0] || 'folder'};
+  if(isFullPageScout())return {title:assistantConversation()?.name || 'New chat',type:'Chat',glyph:'scout'};
+  const group=Object.keys(groups).find(g=>groups[g].includes(view));
+  return {title:selectedPlugin?.name || $('crumb').textContent || view,type:'Page',glyph:selectedPlugin?'plug':railIcons[group]?.[0] || 'globe'};
+}
+window.workspaceTabLocation=workspaceTabLocation;
+function updateLocationLabel(tab,{title,type,glyph}){
+  if(tab.title===title && tab.dataset.locationGlyph===glyph && tab.querySelector('.workspace-tab-icon')?.dataset.type===type)return;
+  tab.textContent=title;
+  labelWorkspaceTab(tab,type,glyph);
+  tab.dataset.locationGlyph=glyph;
+  const dismiss=tab.parentElement.querySelector('.tab-dismiss');
+  if(dismiss)dismiss.title=dismiss.ariaLabel='Close '+title+' tab';
+  paneTabs.forEach((items,i)=>{
+    const pill=splitHeaders[i].querySelectorAll('.pane-tab-group>button:first-child')[items.indexOf(tab)];
+    if(!pill)return;
+    pill.textContent=title;
+    labelWorkspaceTab(pill,type,glyph);
+    pill.ariaLabel=title;
+    const close=pill.parentElement.querySelector('.pane-dismiss');
+    close.title=close.ariaLabel='Close '+title+' tab';
+  });
+}
 function createLiveBody(tab, params = null, draftId = null, background = false, editorSession = null, restored = null) {
   if (!params && !primaryBody && !background) nativeTabKey = slotOf(currentTabButton());
   const frame = document.createElement('iframe');
@@ -1024,28 +1054,14 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     doc.addEventListener('focusin',selectPane,true);
     frame.contentWindow.addEventListener('focus',selectPane);
     function syncTitle(){
-      const selected=doc.querySelector('.global-tab-bar [data-workspace-selected]');
-      const route=doc.body.dataset.route;
-      const pageTitle=doc.querySelector('.tab-search-page:not([hidden])')?'New tab':
-        !doc.querySelector('#editor:not([hidden])') && route!=='Home' && doc.getElementById('crumb')?.textContent;
-      const title=pageTitle || selected?.title;
-      if(!title || tab.title===title)return;
-      frame.title=title;
-      tab.textContent=title;
-      labelWorkspaceTab(tab,selected?.querySelector('.workspace-tab-icon')?.dataset.type || 'Page');
-      const icon=selected?.querySelector('.workspace-tab-icon');
-      if(icon)tab.querySelector('.workspace-tab-icon').replaceWith(icon.cloneNode(true));
-      const dismiss=tab.parentElement.querySelector('.tab-dismiss');
-      if(dismiss)dismiss.title=dismiss.ariaLabel='Close '+title+' tab';
-      paneTabs.forEach((items,i)=>{
-        const pill=splitHeaders[i].querySelectorAll('.pane-tab-group>button:first-child')[items.indexOf(tab)];
-        if(!pill)return;
-        pill.title=pill.ariaLabel=title;
-        pill.querySelector('.workspace-tab-label').textContent=title;
-        if(icon)pill.querySelector('.workspace-tab-icon')?.replaceWith(icon.cloneNode(true));
-      });
+      const location=frame.contentWindow.workspaceTabLocation?.();
+      if(location){
+        frame.title=location.title;
+        updateLocationLabel(tab,location);
+      }
     }
     doc.addEventListener('workspace-tab-rendered',syncTitle);
+    doc.addEventListener('input',event=>{if(event.target.closest('#file-path'))syncTitle()});
     const bar=doc.querySelector('.global-tab-bar');
     if(bar)new MutationObserver(syncTitle).observe(bar,{subtree:true,childList:true,attributes:true,attributeFilter:['title','data-workspace-selected']});
     syncTitle();
@@ -1310,6 +1326,10 @@ if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);
 updateTabNavigation();
 renderContext(group);
+if(document.body.classList.contains('tab-body-split')){
+  const native=splitItems.find(tab=>!liveBodies.has(tab));
+  if(native)updateLocationLabel(native,workspaceTabLocation());
+}
 document.dispatchEvent(new Event('workspace-tab-rendered'));
 }
 function refreshSection(event){
