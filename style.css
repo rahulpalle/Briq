@@ -1259,7 +1259,7 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
 
 /* Workspace search sits above the current view and owns its scrolling. */
 html:has(#search-box[open]){overflow:hidden}
-#search-box{position:fixed;inset:clamp(12px,12dvh,100px) 0 auto;margin:0 auto;width:min(540px,calc(100% - 24px));max-height:76dvh;padding:0;overflow:hidden}
+#search-box{position:fixed;inset:0;margin:auto;width:min(540px,calc(100% - 24px));max-height:76dvh;padding:0;overflow:hidden}
 #search-box[open]{display:flex;flex-direction:column}
 #search-box::backdrop{background:rgb(0 0 0 / 52%)}
 .workspace-search-field,.workspace-search-meta,.workspace-search-result{display:flex;align-items:center;gap:10px}

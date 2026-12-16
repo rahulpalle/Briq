@@ -191,7 +191,22 @@ function renderMessagesNavigation(ui) {
     .catch(() => {if (all.isConnected) ui.empty('Conversations unavailable');});
 }
 
+let captureMessagePosition=null;
+let pendingMessagePosition=window.frameElement?.briqRestore?.state?.messages;
+const messageReloadKey='briq.messages.reload.'+location.pathname+'.'+(typeof betaAccount==='undefined'?'guest':betaAccount.id);
+if(window.parent===window){
+  if(performance.getEntriesByType('navigation')[0]?.type==='reload'){
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(messageReloadKey));
+      if(saved?.url===location.href)pendingMessagePosition=saved.position;
+    }catch{}
+  }
+  window.addEventListener('pagehide',()=>{
+    try{sessionStorage.setItem(messageReloadKey,JSON.stringify({url:location.href,position:captureMessagePosition?.() || pendingMessagePosition}));}catch{}
+  });
+}
 function disposeMessages(){
+  captureMessagePosition=null;
   $('collection-actions')?.querySelector('.comm-context-actions[data-section=Messages]')?.remove();
   messageNavigation=null;messageNavigationVersion='';
   if(view!=='Messages')deferredMessageAction=null;
@@ -199,7 +214,40 @@ function disposeMessages(){
   messageCleanup=null;
 }
 
-function renderMessages(host,localOnly=false){
+function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel,importHistory){
+  tabs.setAttribute('aria-label','Conversation views');
+  const views=['Channels','Texts'];
+  function selectView(name){
+    for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.name===name));
+    select(name);
+  }
+  for(const name of views){
+    const tab=button(name,()=>selectView(name));
+    tab.dataset.name=name;tab.prepend(outlineIcon(name==='Texts'?'message':'hash'));
+    tab.setAttribute('aria-pressed',String(name==='Texts'));tabs.append(tab);
+  }
+  const menu=libraryPopup('New','plus');
+  menu.trigger.classList.add('messages-new');
+  menu.trigger.append(element('span','New'),outlineIcon('chevronDown'));
+  for(const [label,action] of [['New message',compose],['New channel',channel],['Import conversation',importHistory]]){
+    menu.panel.append(button(label,()=>{menu.panel.hidePopover();action();}));
+  }
+  tools.append(menu.trigger,menu.panel,pageSearchToggle(searchRow),more.trigger,more.panel);
+}
+
+function messagesStartEmpty(compose,importConversation){
+  const wrap=element('div','','upcoming-empty messages-start-empty');
+  const art=element('div','','empty-message-art');
+  art.setAttribute('aria-hidden','true');
+  art.innerHTML='<svg viewBox="0 0 93 84" width="93" height="84"><g stroke="#414145" stroke-linejoin="round"><path transform="rotate(-12 38 36)" fill="#101011" d="M13 9h49q8 0 8 8v33q0 8-8 8H32L18 69V58h-5q-8 0-8-8V17q0-8 8-8Z"/><path transform="rotate(5 55 48)" fill="#202022" d="M30 25h50q8 0 8 8v28q0 8-8 8h-4v10L62 69H30q-8 0-8-8V33q0-8 8-8Z"/></g><g fill="#666" transform="rotate(5 55 48)"><circle cx="41" cy="47" r="3.6"/><circle cx="54" cy="47" r="3.6"/><circle cx="67" cy="47" r="3.6" fill="#e05c62"/></g></svg>';
+  const actions=element('div','','empty-meeting-actions');
+  for(const [label,icon,run] of [['New message','plus',compose],['Import conversation','download',importConversation]]){
+    const action=button(label,run);action.prepend(outlineIcon(icon));actions.append(action);
+  }
+  wrap.append(art,element('h2','No conversations yet'),element('p','Write your first message or import a conversation.'),actions);
+  return wrap;
+}
+function renderMessages(host,localOnly=false,openImport=false){
   if(workspaceStaticPreview && !localOnly)return renderPublicMessages(host);
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
@@ -305,15 +353,10 @@ function renderMessages(host,localOnly=false){
   }
   const page=element('section','','comm-page'),toolbar=element('header','','comm-header'),tabs=element('nav','','comm-tabs'),tools=element('div','','comm-tools');
   tabs.setAttribute('aria-label','Message categories');
-  const categories=hosted?['All','Imported']:['All','Drafts','Imported'];
-  const picker=accountSelect('Message categories',Object.fromEntries(categories.map(name=>[name,name])),'All',name=>tabs.querySelector('[data-name="'+name+'"]').click());picker.className='comm-folder-picker';
-  for(const name of categories){
-    const tab=button(name,()=>{category=picker.value=name;for(const b of tabs.children)b.setAttribute('aria-pressed',String(b===tab));showInbox()});
-    tab.dataset.name=name;tab.setAttribute('aria-pressed',String(category===name));tabs.append(tab);
-  }
-  toolbar.append(tabs,picker);page.append(toolbar);
+  toolbar.classList.add('messages-toolbar');
+  toolbar.append(tabs,tools);page.append(toolbar);
   const searchRow=toolbarSearch(search);
-  tools.append(pageSearchToggle(searchRow),pageCreate('New message','message',()=>open('',true)));
+  function newChannel(){disposeMessages();host.replaceChildren();renderPublicMessages(host,true,'group');}
   let days=0, sort=0;
   const contacts=libraryPopup('Contacts','profile');
   contacts.panel.addEventListener('beforetoggle',event=>{
@@ -357,21 +400,23 @@ function renderMessages(host,localOnly=false){
   for(const [name,select] of [['Sort',sorting],['Filter',filtering]]){const label=element('label',name);label.append(select);more.panel.prepend(label)}
   const choices=element('div','','comm-layouts');for(const control of recordViewButtons('Messages',results)){control.append(control.title.split(' ')[0]);choices.append(control)}more.panel.append(choices);
   contacts.trigger.append('Contacts');more.panel.prepend(contacts.trigger,contacts.panel);
-  tools.append(more.trigger,more.panel);
+  messagesToolbar(tabs,tools,searchRow,more,name=>{
+    category=name==='Texts'?'All':'Channels';showInbox();
+  },()=>open('',true),newChannel,importHistory);
   const selection=communicationEmpty('message','Select a conversation','Choose a conversation to read its messages or write a reply.');
-  layout.append(sidebar,selection,thread);page.append(searchRow,layout);host.append(page);mountCommunicationActions(page,tools);
+  layout.append(sidebar,selection,thread);page.append(searchRow,layout);host.append(page);
   search.oninput=()=>showInbox();
   content.oninput=()=>unsentMessages.set(messageRecipient,content.value);
   form.onsubmit=event=>{event.preventDefault();sendMessage();};
 
   function drawInbox(force=false){
     const query=search.value.trim().toLowerCase();
-    const source=category==='All'?inboxItems():category==='Drafts'?drafts():Array.from(new Map([...imported].sort((a,b)=>a.sent-b.sent).map(m=>[m.email,m])).values());
+    const source=category==='Channels'?[]:category==='All'?inboxItems():category==='Drafts'?drafts():Array.from(new Map([...imported].sort((a,b)=>a.sent-b.sent).map(m=>[m.email,m])).values());
     const shown=source.filter(item=>(!days || item.sent>=Date.now()-days*86400000) &&
       [item.email,item.message].some(value=>value.toLowerCase().includes(query)));
     shown.sort((a,b)=>sort===2?libraryCollator.compare(a.email,b.email):sort===1?a.sent-b.sent:b.sent-a.sent);
     updateMessageNavigation();
-    const key=JSON.stringify([messageRecipient,shown]);
+    const key=JSON.stringify([messageRecipient,category,query,days,shown]);
     if(!force && inboxKey===key)return;
     inboxKey=key;
     results.replaceChildren(...shown.map(item=>{
@@ -387,7 +432,7 @@ function renderMessages(host,localOnly=false){
     empty.hidden=shown.length>0;
     selection.hidden=!thread.hidden||!shown.length;
     const searching=query||days;
-    empty.replaceChildren(communicationEmpty(searching?'find':'message',searching?'No matching conversations':category==='Imported'?'No imported conversations':category==='Drafts'?'No message drafts yet':'No conversations yet',searching?'Change your search or date filter.':category==='Imported'?'Import a CSV of your messages to read them here.':hosted?'Start a conversation with someone in your workspace.':'Write a message and save it on this device.',!searching&&category==='Imported'?[button('Import history',importHistory)]:[]));
+    empty.replaceChildren(category==='Channels'?communicationEmpty('message','No channels yet','Create a channel to start a group conversation.',[button('New channel',newChannel)]):!searching && category==='All'?messagesStartEmpty(()=>open('',true),importHistory):communicationEmpty(searching?'find':'message',searching?'No matching conversations':category==='Imported'?'No imported conversations':category==='Drafts'?'No message drafts yet':'No conversations yet',searching?'Change your search or date filter.':category==='Imported'?'Import a CSV of your messages to read them here.':hosted?'Start a conversation with someone in your workspace.':'Write a message and save it on this device.',!searching&&category==='Imported'?[button('Import history',importHistory)]:[]));
     layout.classList.toggle('no-threads',!shown.length);
   }
   function drawHistory(scroll=false){
@@ -450,7 +495,7 @@ function renderMessages(host,localOnly=false){
     sidebar.append(status);status.textContent='';
     drawInbox(true);
     if(hosted && wasOpen)refresh();
-    if(focus)tools.querySelector('.page-create').focus();
+    if(focus)tools.querySelector('.messages-new').focus();
   }
   function open(email,focus=false,anchor=null){
     if(sending)return;
@@ -564,7 +609,7 @@ function renderMessages(host,localOnly=false){
   if(!hosted)conversations=drafts();
   showInbox();
   registerMessageNavigation({
-    all:()=>tabs.firstElementChild.click(),
+    all:()=>tabs.querySelector('[data-name=Texts]').click(),
     compose:()=>open('',true),
     channel:()=>{
       disposeMessages();
@@ -578,4 +623,18 @@ function renderMessages(host,localOnly=false){
     thread:row=>open(row.id,!row.target,row.target ? String(row.target.id || row.target.sent) : null),
     state:()=>({current:messageRecipient, composing:!thread.hidden && !messageRecipient, rows:localConversationRows([...conversations,...imported])})
   });
+  captureMessagePosition=()=>({category,query:search.value,searchOpen:!searchRow.hidden,days,sort,
+    thread:!thread.hidden,email:messageRecipient,to:recipient.value,body:content.value,
+    historyTop:history.scrollTop,inboxTop:sidebar.scrollTop});
+  const saved=pendingMessagePosition;
+  pendingMessagePosition=null;
+  if(saved){
+    tabs.querySelector('[data-name="'+(saved.category==='Channels'?'Channels':'Texts')+'"]').click();
+    sorting.value=String(sort=saved.sort);filtering.value=String(days=saved.days);
+    if(saved.searchOpen)tools.querySelector('[aria-controls="'+searchRow.id+'"]').click();
+    search.value=saved.query;showInbox();
+    if(saved.thread){open(saved.email);recipient.value=saved.to;content.value=saved.body;}
+    requestAnimationFrame(()=>{history.scrollTop=saved.historyTop;sidebar.scrollTop=saved.inboxTop;});
+  }
+  if(openImport)importHistory();
 }

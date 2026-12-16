@@ -267,3 +267,19 @@
 .mail-connect-empty .comm-empty-mark i+i{left:34px;top:28px;transform:rotate(12deg)}
 .mail-connect-empty .comm-empty-mark i+i::after{content:"";position:absolute;left:34px;top:27px;width:8px;height:8px;border-radius:50%;background:#60a5fa}
 .mail-connect-empty .comm-empty-actions button{background:#eee;color:#171717;padding:8px 15px;border:0}
+
+main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-header>.topbar{display:none}
+.messages-toolbar.comm-header{display:flex;align-items:center;flex-wrap:wrap;border:0}
+.messages-toolbar .comm-tabs button,.messages-toolbar .comm-tools>.messages-new{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;height:30px;padding:0 10px;background:#202020;color:#aaa;border-radius:7px}
+.messages-toolbar .comm-tabs button[aria-pressed=true],.messages-toolbar .comm-tabs button:hover,.messages-toolbar .comm-tools>.messages-new:hover{background:#303030;color:#eee}
+.messages-toolbar .comm-tabs svg{display:block}
+.workspace-shell #workspace-content:has(.messages-toolbar){max-width:none;padding-inline:0;padding-block-start:0}
+.comm-page:has(>.messages-toolbar){box-sizing:border-box;padding-inline:8px;padding-block-start:4px}
+.messages-toolbar.comm-header{min-height:40px;padding:4px 0 12px;gap:4px}
+.messages-toolbar :is(.comm-tabs,.comm-tools){gap:4px}
+.messages-toolbar .comm-tabs button,.messages-toolbar .comm-tools>.messages-new{padding:0 9px;font-size:12px;line-height:1.2;font-weight:400;color:var(--muted)}
+.messages-toolbar .comm-tabs button[aria-pressed=true]{color:#eee}
+.messages-toolbar .comm-tools>button:not(.messages-new){width:27px;height:30px;padding:0}
+.messages-toolbar :is(.comm-tabs,.comm-tools)>button>svg{display:block;width:16px;height:16px;flex:none}
+.messages-toolbar .comm-tools>.messages-new>svg:last-child{width:12px;height:12px}
+.mail-toolbar .comm-tabs>.library-button>svg:last-child{width:12px;height:12px}

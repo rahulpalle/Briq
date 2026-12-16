@@ -56,7 +56,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   const status=element('p','','messages-status');status.setAttribute('role','status');
   toolbar.setAttribute('aria-label','Message controls');
   surface.append(toolbar,panel,status);host.append(surface);
-  let user,rooms=[],mode='loading',room=null,timer,generation=0,query='',filter=0,sort=0,threadPaint,lastList='';
+  let user,rooms=[],mode='loading',room=null,timer,generation=0,query='',filter=1,sort=0,threadPaint,lastList='';
   const drafts=new Map();
   messageCleanup=()=>{clearTimeout(timer);lifetime.abort();};
   const request=(action,params,data)=>collabRequest(action,params,data,signal);
@@ -79,19 +79,15 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     more.panel.append(menu('New group',()=>compose('group')),menu('Local drafts and imports',localDrafts),menu('Export conversations',()=>chartExportCsv('Messages',[['Conversation','Members','Latest message'],...rooms.map(r=>[r.name,r.members.join(', '),r.last])])),menu('Sign out @'+user,async()=>{try{await request('logout',{},{});drafts.clear();rooms=[];showLogin();}catch(e){errorText(e);}}));
     const tabs=element('nav','','comm-tabs'), tools=element('div','','comm-tools'), row=toolbarSearch(search);
     tabs.setAttribute('aria-label','Conversation types');
-    ['All','Direct','Groups'].forEach((label,index)=>{
-      const tab=button(label,()=>{filter=index;for(const item of tabs.children)item.setAttribute('aria-pressed',String(item===tab));inbox()});
-      tab.setAttribute('aria-pressed',String(index===filter));tabs.append(tab);
-    });
     const sorting=accountSelect('Sort conversations',{0:'Newest first',1:'Oldest first',2:'Name A–Z'},'0',v=>{sort=Number(v);inbox()});
     const label=element('label','Sort');label.append(sorting);more.panel.classList.add('comm-display');
     contacts.trigger.append('Contacts');more.panel.prepend(label,contacts.trigger,contacts.panel);
-    tools.append(pageSearchToggle(row),pageCreate('New message','message',()=>compose('direct')),more.trigger,more.panel);
+    messagesToolbar(tabs,tools,row,more,name=>{filter=name==='Texts'?1:2;inbox();},()=>compose('direct'),()=>compose('group'),()=>{disposeMessages();host.replaceChildren();renderMessages(host,true,true);});
     for(const choice of recordViewButtons('Messages',panel)){choice.append(choice.title);more.panel.append(choice)}
-    toolbar.replaceChildren(tabs);mountCommunicationActions(surface,tools);
+    toolbar.classList.add('messages-toolbar');toolbar.replaceChildren(tabs,tools);
     toolbar.after(row);
     registerMessageNavigation({
-      all:()=>tabs.firstElementChild.click(),
+      all:()=>tabs.querySelector('[data-name=Texts]').click(),
       compose:()=>compose('direct'),
       channel:()=>compose('group'),
       contacts:()=>{
@@ -113,11 +109,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   function paintList(){
     const entries=rooms.filter(r=>(!filter || r.kind===(filter===1?'direct':'group')) && (r.name+' '+r.last+' '+r.members.join(' ')).toLowerCase().includes(query));
     if(sort===1)entries.reverse();if(sort===2)entries.sort((a,b)=>a.name.localeCompare(b.name));
-    const key=JSON.stringify(entries);if(key===lastList)return;lastList=key;
+    const key=JSON.stringify([query,filter,entries]);if(key===lastList)return;lastList=key;
     const list=element('ul','','messages-conversations');
     for(const item of entries){const row=element('li'),pick=button('',()=>open(item),'messages-conversation');
       pick.append(element('strong',item.name),element('span',item.last || item.members.map(m=>'@'+m).join(', ')),element('time',messageDate.format(item.updated)));row.append(pick);list.append(row);}
-    panel.replaceChildren(entries.length?list:communicationEmpty(query?'find':'message',query?'No matching conversations':'No conversations yet',query?'Try another name or message.':'Start a direct message or create a group.'));
+    panel.replaceChildren(entries.length?list:!query && filter===2?communicationEmpty('message','No channels yet','Create a channel to start a group conversation.',[button('New channel',()=>compose('group'))]):!query?messagesStartEmpty(()=>compose('direct'),()=>{disposeMessages();host.replaceChildren();renderMessages(host,true,true);}):communicationEmpty(query?'find':'message',query?'No matching conversations':'No conversations yet',query?'Try another name or message.':'Start a direct message or create a group.'));
   }
   function open(item){
     reset('thread');room=item;updateMessageNavigation();

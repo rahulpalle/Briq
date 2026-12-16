@@ -29,7 +29,7 @@ function renderSharedLibrary(target){
   search.placeholder='Search shared files';
   search.setAttribute('aria-label',search.placeholder);
   let items=[], role='', scope='', descending=false, layout=libraryView(), loading=false, guestId='';
-  const [options,menu]=toolbarMore('View options',[['Refresh shared files',load]]);
+  const [options,menu]=toolbarMore('More file actions',[['Refresh shared files',load]]);
   const fields=element('div','','drive-view-options');
   function chooseLayout(kind){
     layout=kind;
@@ -37,11 +37,11 @@ function renderSharedLibrary(target){
     draw();
     if(menu.matches(':popover-open'))menu.hidePopover();
   }
-  const quickLayout=collectionLayoutSwitch(()=>layout,chooseLayout);
+  const viewChoices=element('div','','drive-view-options');
   const layouts=['list','grid'].map(kind=>{
     const label=kind==='list'?'List view':'Grid view';
     const item=ribbonTool(label,kind==='list'?'libraryList':'libraryGrid',()=>chooseLayout(kind),true);
-    item.classList.remove('toolbar-group-start');fields.append(item);return item;
+    item.classList.remove('toolbar-group-start');viewChoices.append(item);return item;
   });
   function selectField(title,choices,change){
     const label=element('label',title,'drive-view-field'),select=element('select');
@@ -52,7 +52,7 @@ function renderSharedLibrary(target){
   selectField('Shared files',[['','All shared files'],['received','Shared with you'],['owned','Shared by you']],value=>{scope=value});
   selectField('Role',[['','All roles'],['owner','Owner'],['editor','Editor'],['viewer','Viewer']],value=>{role=value});
   selectField('Sort shared files',[['asc','Name A–Z'],['desc','Name Z–A']],value=>{descending=value==='desc'});
-  menu.prepend(fields);menu.classList.add('drive-options-menu');
+  menu.classList.add('drive-options-menu');
   const copyGuest=button('Copy guest ID',async()=>{
     menu.hidePopover();
     try{await navigator.clipboard.writeText(guestId);status.textContent='Guest ID copied.';}
@@ -62,10 +62,10 @@ function renderSharedLibrary(target){
   copyGuest.hidden=true;menu.append(copyGuest);
   const searchRow=toolbarSearch(search);
   toolbar.classList.add('drive-controls');
-  toolbar.append(pageSearchToggle(searchRow));
+
   const shareable=()=>files.filter(file=>!file.trash&&!file.responseSourceForm&&(workspaceHasServer||hasFileRoles(file)));
-  if(shareable().length)toolbar.append(ribbonTool('Share a file','link',()=>chooseLibraryItem('Share a file',shareable(),manageShare)));
-  toolbar.append(quickLayout.group,options,menu);
+  if(shareable().length)menu.append(ribbonTool('Share a file','link',()=>chooseLibraryItem('Share a file',shareable(),manageShare)));
+  spaceToolbarMenus(toolbar,pageSearchToggle(searchRow),options,menu,fields,viewChoices);
   section.append(status,list);
   $('collection-actions').replaceChildren(toolbar);
   target.append(searchRow,section);
@@ -82,7 +82,6 @@ function renderSharedLibrary(target){
     const query=search.value.trim().toLowerCase();
     const matches=items.filter(item=>(!role || item.role===role) && (!scope || (scope==='owned'?item.role==='owner':['viewer','editor'].includes(item.role))) && item.name.toLowerCase().includes(query))
       .sort((a,b)=>libraryCollator.compare(a.name,b.name)*(descending?-1:1));
-    quickLayout.sync();
     list.classList.toggle('shared-library-grid',layout==='grid');
     layouts.forEach((control,i)=>control.setAttribute('aria-pressed',String(layout===(i?'grid':'list'))));
     list.replaceChildren(...matches.map(item=>{

@@ -185,7 +185,10 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .call-hub-actions [hidden]{display:none!important}
 .call-hub-actions.icon-only-actions>button.meeting-action>span{display:none}
 .call-index:has(.upcoming-empty){display:block}
-.call-hub .upcoming-empty{box-sizing:border-box;min-height:min(70dvh,620px);gap:0;padding:32px 12px}
+.messages-start-empty{display:grid;justify-items:center;align-content:center;text-align:center}
+.messages-start-empty p{margin:0}
+.empty-message-art{width:93px;height:84px}
+.call-hub .upcoming-empty,.messages-start-empty{box-sizing:border-box;min-height:min(70dvh,620px);gap:0;padding:32px 12px}
 .upcoming-empty h2{font-size:24px;line-height:1.2;letter-spacing:-.045em;color:#eee;margin:24px 0 8px}
 .upcoming-empty p{font-size:14px;color:#999}
 .empty-calendar-art{position:relative;width:93px;height:84px}

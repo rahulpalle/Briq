@@ -825,19 +825,7 @@ function syncSidebarSelection() {
     if(selected) link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
 }
-function render() {
-  $('collection-actions').hidden=false;
-  $('collection-actions').replaceChildren();
-  $('file-section').querySelector('.browse-library')?.remove();
-  libraryOfficeCandidate=undefined;
-  libraryPreviews.reset();
-  updateActivityTime=undefined;
-  homeActivityObserver?.disconnect();
-  closeFileMenu();
-  syncAssistantConversation();
-  refreshAssistantContext();
-  const current = files.find(file => file.id === folder);
-  $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name : view;
+function buildWorkspaceNav(){
   $('nav').replaceChildren();
   const providerLinks = providerViews.map(label => [label, connectors[label]]);
   const groups = [
@@ -858,6 +846,20 @@ function render() {
       $('nav').append(item);
     }
   }
+}
+function render() {
+  $('collection-actions').hidden=false;
+  $('collection-actions').replaceChildren();
+  $('file-section').querySelector('.browse-library')?.remove();
+  libraryOfficeCandidate=undefined;
+  libraryPreviews.reset();
+  updateActivityTime=undefined;
+  homeActivityObserver?.disconnect();
+  closeFileMenu();
+  syncAssistantConversation();
+  refreshAssistantContext();
+  const current = files.find(file => file.id === folder);
+  $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name : view;
   syncSidebarSelection();
   const connector = connectors[view] || view==='Tasks' || view==='CRM';
   const messages = view === 'Messages';
@@ -1509,18 +1511,25 @@ function placePageSearch(toolbar) {
   return toggle;
 }
 
-function collectionLayoutSwitch(current, change) {
-  const group=element('div','','collection-layout-switch');
-  group.setAttribute('role','group');
-  group.setAttribute('aria-label','File layout');
-  for(const [layout,label,icon] of [['list','List view','libraryList'],['grid','Grid view','libraryGrid']]){
-    const control=ribbonTool(label,icon,()=>change(layout));
-    control.dataset.layout=layout;
-    group.append(control);
+function spaceToolbarMenus(bar,search,more,menu,filters,layouts){
+  const create=libraryPopup('New','plus');
+  create.trigger.classList.add('space-new');
+  create.trigger.append('New',outlineIcon('chevronDown'));
+  for(const type of ['Chat','Folder','Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
+    create.panel.append(button(type,()=>{
+      create.panel.hidePopover();
+      $('new-menu').querySelector('[data-create-type="'+type+'"]').click();
+    }));
   }
-  function sync(){for(const control of group.children)control.setAttribute('aria-pressed',String(control.dataset.layout===current()));}
-  sync();
-  return {group,sync};
+  create.panel.append(button('Import',()=>{create.panel.hidePopover();chooseWorkspaceImport();}));
+  const filter=libraryPopup('Filter files','filter');
+  filter.panel.classList.add('drive-options-menu');
+  filter.panel.append(filters);
+  const viewMenu=libraryPopup('View options','libraryList');
+  viewMenu.panel.classList.add('drive-options-menu');
+  viewMenu.panel.append(layouts);
+  layouts.addEventListener('click',event=>{if(event.target.closest('button'))viewMenu.panel.hidePopover();});
+  bar.append(create.trigger,create.panel,search,filter.trigger,filter.panel,viewMenu.trigger,viewMenu.panel,more,menu);
 }
 
 function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extraActions = [], moreActions = []} = {}) {
@@ -1536,7 +1545,7 @@ function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extr
   const searchRow = toolbarSearch(search);
   const searchToggle = pageSearchToggle(searchRow);
   bar.append(searchToggle);
-  const [more, menu] = toolbarMore('View options', moreActions);
+  const [more, menu] = toolbarMore('More file actions', moreActions);
   const options=element('div','','drive-view-options');
   function chooseLayout(layout){
     library.layout=layout;
@@ -1545,11 +1554,11 @@ function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extr
     workspaceNavigation.remember();
     if(menu.matches(':popover-open'))menu.hidePopover();
   }
-  const quickLayout=collectionLayoutSwitch(libraryView,chooseLayout);
+  const layouts=element('div','','drive-view-options');
   const viewButtons = ['list','grid'].map((layout,i)=>{
     const label=i?'Grid view':'List view';
     const item=ribbonTool(label,i?'libraryGrid':'libraryList',()=>chooseLayout(layout),true);
-    item.classList.remove('toolbar-group-start');options.append(item);return item;
+    item.classList.remove('toolbar-group-start');layouts.append(item);return item;
   });
   function selectField(title,choices,key){
     const field=element('label',title,'drive-view-field'),select=element('select');
@@ -1576,10 +1585,9 @@ function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extr
     for(const [key,select] of filters)library[key]=select.value='';
     library.starred=star.checked=false;update();
   });
-  options.append(reset);menu.prepend(options);menu.classList.add('drive-options-menu');
+  options.append(reset);menu.classList.add('drive-options-menu');
   function syncControls(){
-    quickLayout.sync();
-    reset.disabled=!(library.starred || library.days || library.type || library.label);
+    reset.disabled=!(library.starred || library.days || library.type || library.label || library.tag);
     viewButtons.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(libraryView()===(i?'grid':'list'))));
   }
   function update(){syncControls();draw()}
@@ -1594,7 +1602,7 @@ function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extr
     menu.append(action);
   }
   bar.classList.add('drive-controls');
-  bar.append(quickLayout.group,more,menu);
+  spaceToolbarMenus(bar,searchToggle,more,menu,options,layouts);
   syncControls();
   const group = element('div', '', 'file-library-controls');
   $('collection-actions').replaceChildren(bar);
@@ -2240,7 +2248,7 @@ placePageSearch($('plugin-catalog').querySelector('.catalog-toolbar')).id = 'plu
 if (restoreCalendarLink()) view = 'Calendar';
 const linkedLibraries=new Map(['Docs','Sheets','Slides','Drawings','Messages','Meetings'].map(name=>['#'+name.toLowerCase(),name]));
 if(linkedLibraries.has(location.hash))view=linkedLibraries.get(location.hash);
-render();
+buildWorkspaceNav();
 workspaceNavigation.initialize();
 openFinancialPlanLink();
 window.addEventListener('hashchange',openFinancialPlanLink);

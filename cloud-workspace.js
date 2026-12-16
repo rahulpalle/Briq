@@ -301,12 +301,22 @@ async function renderMailbox(provider, host) {
   for (const account of accounts) {
     if (account.connected || account.provider === provider) mailboxes[account.provider] = cloudApps[account.provider];
   }
-  const switcher = accountSelect('Mailbox', mailboxes, provider || 'all', value => openMailFolder(folder, value === 'all' ? null : value));
-  const accountSetting = element('label', 'Account', 'mail-location-setting');
-  accountSetting.append(switcher);
+  const accountMenu=libraryPopup('Accounts','mail');
+  accountMenu.trigger.append('Accounts',outlineIcon('chevronDown'));
+  for(const [key,label] of Object.entries(mailboxes)){
+    const choice=button(label,()=>{
+      accountMenu.panel.hidePopover();
+      openMailFolder(folder,key==='all'?null:key);
+    });
+    choice.setAttribute('aria-pressed',String(key===(provider || 'all')));
+    accountMenu.panel.append(choice);
+  }
+  accountMenu.panel.append(button('Connect mailbox',()=>{
+    accountMenu.panel.hidePopover();openMailConnections();
+  }));
   const folderSetting=element('label','Folder','mail-location-setting');
   folderSetting.append(folders);
-  display.append(accountSetting,folderSetting);
+  display.append(folderSetting);
   const list = element('div', '', 'account-results comm-mail-list');
   const split = element('section', '', 'comm-mail-surface');
   const reader = element('article', '', 'comm-reader');
@@ -524,7 +534,7 @@ async function renderMailbox(provider, host) {
     }
   }
 
-  const search = accountSearch('Search ' + (provider ? cloudApps[provider] : 'mail'), value => {term = value; load();});
+  const search = accountSearch('Search ' + (provider ? cloudApps[provider] : 'mail'), value => {term = value; if(sources.length)load();});
   const filter = accountSelect('Filter email', {0:'All messages',1:'Unread',2:'Read'}, '0', value => {readFilter = Number(value); draw();});
   const sort = accountSelect('Sort email', {0:'Newest first',1:'Subject A–Z',2:'Subject Z–A'}, '0', value => {sortOrder = Number(value); draw();});
   if (sources.length) {
@@ -534,7 +544,7 @@ async function renderMailbox(provider, host) {
     const layouts = element('div', '', 'comm-layouts');
     for (const control of recordViewButtons('Email', list)) {control.append(control.title.split(' ')[0]);layouts.append(control);}
     display.append(layouts);
-    tools.append(pageSearchToggle(search));
+
   }
   const actions = [['Refresh mailbox', () => render()], ['Manage accounts', () => openWorkspaceSettings('connections')]];
   if (sources.length) actions.splice(1, 0, ['Export loaded list', () => chartExportCsv(mailFolders[folder], [
@@ -554,8 +564,8 @@ async function renderMailbox(provider, host) {
   }
   menu.prepend(display);
   const create = libraryPopup('New email options','plus');
-  create.trigger.classList.add('mail-new-button');
-  create.trigger.append(element('span','New'),outlineIcon('next'));
+  create.trigger.classList.add('messages-new');
+  create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
   const scheduleEmail = () => {
     const {body} = mailDialog('Schedule email');
     body.append(element('p','Choose a send time from the Send menu in your mail app.'));
@@ -577,9 +587,12 @@ async function renderMailbox(provider, host) {
   }
   imported.addEventListener('click', () => menu.hidePopover());
   if (sources.length) menu.append(imported);
-  if (sources.length) tools.prepend(create.trigger,create.panel);
-  tools.append(more,menu);
-  mountCommunicationActions(root,tools);
+  const header=element('header','','comm-header messages-toolbar mail-toolbar');
+  const locations=element('div','','comm-tabs');
+  locations.append(accountMenu.trigger);
+  tools.append(create.trigger,create.panel,pageSearchToggle(search),more,menu);
+  header.append(locations,accountMenu.panel,tools);
+  root.append(header,search);
   for (const account of statusErrors) {
     const note = element('p', cloudApps[account.provider] + ' · ' + account.error);
     note.setAttribute('role', 'status');root.append(note);
@@ -620,7 +633,7 @@ async function renderMailbox(provider, host) {
     }
   }
   split.append(list, reader);
-  root.append(search, split);
+  root.append(split);
   load();
 }
 function mailDialog(title) {

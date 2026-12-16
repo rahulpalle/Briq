@@ -847,3 +847,6 @@ body.workspace-shell.embedded-split-tab > main {
 .search-create-shortcuts button:hover{background:#303030}
 .search-create-shortcuts svg{width:15px;height:15px}
 #search-box.tab-launcher:not(.submitted-search)[open]{height:96px}
+#collection-actions .drive-controls>.space-new{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;height:30px;padding:0 9px;background:#202020;color:#aaa;border:0;border-radius:7px;font-size:12px;white-space:nowrap}
+.drive-controls>.space-new svg{width:16px;height:16px}
+.drive-controls>.space-new svg:last-child{width:12px;height:12px}

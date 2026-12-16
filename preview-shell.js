@@ -1008,6 +1008,8 @@ function showBodies(primary, secondary = null) {
     else tab.removeAttribute('aria-current');
   }
   updateTabNavigation();
+  const active=activeTabFrame();
+  if(active?.briqRestore?.railGroup && !active.contentWindow.workspaceTabLocation)renderContext(active.briqRestore.railGroup);
 }
 function workspaceTabLocation(){
   if(!searchPage.hidden)return {title:'New tab',type:'Search',glyph:'globe'};
@@ -1063,6 +1065,11 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     function syncTitle(){
       const location=frame.contentWindow.workspaceTabLocation?.();
       if(location){
+        if(frame===activeTabFrame()){
+          syncRailSelection();
+          const activeGroup=doc.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group;
+          if(activeGroup && contextTitle.textContent!==activeGroup)renderContext(activeGroup);
+        }
         frame.title=location.title;
         updateLocationLabel(tab,location);
       }
@@ -1073,6 +1080,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     if(bar)new MutationObserver(syncTitle).observe(bar,{subtree:true,childList:true,attributes:true,attributeFilter:['title','data-workspace-selected']});
     syncTitle();
   });
+  new MutationObserver(syncRailSelection).observe(frame,{attributes:true,attributeFilter:['data-nav-active','hidden']});
   liveBodies.set(tab,frame);
   if(params === null){
     const cover=element('div','','new-tab-loading-cover');
@@ -1286,14 +1294,23 @@ function syncPageTab(group,title){
 }
 function syncRailSelection(){
   const group=activeEditor||folder?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
-  const current=searchPage.hidden?rail.querySelector('[data-group="'+group+'"]'):$('new');
-  for(const button of [$('new'),...rail.querySelectorAll('[data-group]')]){
+  const activeFrame=activeTabFrame();
+  const frameSelection=activeFrame?.contentDocument?.querySelector('.preview-rail [aria-current="page"]');
+  const destination=frameSelection?.dataset.group || activeFrame?.briqRestore?.railGroup || group;
+  const search=$('search-toggle');
+  const searching=$('search-box').open && !$('search-box').classList.contains('tab-launcher');
+  const newTab=frameSelection?frameSelection.id==='new':!searchPage.hidden;
+  const pinnedMore=rail.querySelector('[data-group="More"][data-flyout-pinned]');
+  const current=pinnedMore || (searching?search:newTab?$('new'):rail.querySelector('[data-group="'+destination+'"]'));
+  for(const button of [search,$('new'),...rail.querySelectorAll('[data-group]')]){
     button.classList.toggle('active',button===current);
     if(button===current)button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   }
   return group;
 }
+new MutationObserver(syncRailSelection).observe($('search-box'),{attributes:true,attributeFilter:['open','class']});
+new MutationObserver(syncRailSelection).observe(rail.querySelector('[data-group="More"]'),{attributes:true,attributeFilter:['data-flyout-pinned']});
 new MutationObserver(syncRailSelection).observe(searchPage,{attributes:true,attributeFilter:['hidden']});
 function sync(restored=false){
 const group=syncRailSelection();
@@ -1332,7 +1349,7 @@ const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);
 updateTabNavigation();
-renderContext(group);
+renderContext(activeTabFrame()?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || group);
 if(document.body.classList.contains('tab-body-split')){
   const native=splitItems.find(tab=>!liveBodies.has(tab));
   if(native)updateLocationLabel(native,workspaceTabLocation());
@@ -1393,6 +1410,8 @@ function splitControls(){
   return [...document.querySelectorAll('#assistant-prompt, #editor-body textarea, #editor-body input:not([type]), #editor-body input[type=text], .tab-search-page input')];
 }
 window.captureSplitBody=()=>({
+  messages:captureMessagePosition?.(),
+  pageScroll:workspaceNavigation.scroller().scrollTop,
   params:workspaceNavigation.currentParams().toString(),
   controls:splitControls().map(el=>[el.value,el.selectionStart,el.selectionEnd,el.scrollTop]),
   threadScroll:$('assistant-thread').scrollTop,
@@ -1413,19 +1432,20 @@ if(window.frameElement?.briqRestore){
     });
     $('assistant-thread').scrollTop=state.threadScroll;
     document.querySelector('main').scrollTop=state.mainScroll;
+    if(Number.isFinite(state.pageScroll))workspaceNavigation.scroller().scrollTop=state.pageScroll;
   });
 }
 if(window.parent===window){
   const layoutKey='briq.split.reload.'+location.pathname+'.'+(typeof betaAccount==='undefined'?'guest':betaAccount.id);
   function snapshot(tab){
     const frame=liveBodies.get(tab);
-    const native=!frame && slotOf(tab)===nativeTabKey;
-    const state=frame?.contentWindow?.captureSplitBody?.() || (native?window.captureSplitBody():null);
+    const native=!frame && slotOf(tab)===(nativeTabKey ?? slotOf(currentTabButton()));
+    const state=frame?.contentWindow?.captureSplitBody?.() || frame?.briqRestore?.state || (native?window.captureSplitBody():null);
     const chat=tab.id.startsWith('assistant-tab-') && tab.id.slice(14);
-    let params=state?.params || pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch=');
+    let params=state?.params ?? frame?.briqRestore?.params ?? (pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch='));
     if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
     return {id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
-      native,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
+      native,railGroup:frame?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
       params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
         (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
   }
@@ -1433,7 +1453,7 @@ if(window.parent===window){
     try{
       const tabs=orderedTabs();
       const split=document.body.classList.contains('tab-body-split');
-      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),
+      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       sessionStorage.setItem(layoutKey,JSON.stringify(layout));
@@ -1443,10 +1463,12 @@ if(window.parent===window){
     const saved=sessionStorage.getItem(layoutKey);
     if(saved){
       const layout=JSON.parse(saved);
+      if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.scroller().scrollTop=layout.nativeScroll);
       function restore(record,inPane){
         const existing=(record.placeholder && emptyChat) ||
           (record.fileTab && fileStrip.querySelector('[data-file-tab="'+CSS.escape(record.fileTab)+'"] > button')) ||
-          (record.id && document.getElementById(record.id));
+          (record.id && document.getElementById(record.id)) ||
+          (record.native && record.id?.startsWith('assistant-tab-') && !assistantConversation(record.id.slice(14)) && currentTabButton());
         const file=files.find(item=>item.id===record.fileId);
         const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
         if(Number.isFinite(record.order)){
@@ -1455,7 +1477,7 @@ if(window.parent===window){
           if(record.fileTab)tabPositions.set('file:'+record.fileTab,record.order);
           if(record.id)tabPositions.set(record.id,record.order);
         }
-        if(existing && record.native)currentPageSlot=slotOf(tab);
+        if(existing && record.native)nativeTabKey=currentPageSlot=slotOf(tab);
         else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
         if(existing)return tab;
         tab.textContent=record.title;

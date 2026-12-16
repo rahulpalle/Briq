@@ -32,6 +32,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
   function clearAnchor() {
     if (!anchor) return;
     anchor.removeAttribute('data-preview-open');
+    anchor.removeAttribute('data-flyout-pinned');
     if (anchor !== searchButton) anchor.setAttribute('aria-expanded', 'false');
     anchor = null;
     pinned = false;
@@ -89,6 +90,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
     }
     if (pin) {
       pinned = true;
+      trigger.setAttribute('data-flyout-pinned','');
       position();
       buttons()[0]?.focus({ preventScroll: true });
     }

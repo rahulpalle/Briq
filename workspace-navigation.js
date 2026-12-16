@@ -166,7 +166,7 @@ const workspaceNavigation = (() => {
     const target = location.href, url = new URL(target);
     const params = routeParams(url);
     const legacyView = linkedLibraries.get(url.hash);
-    if (url.hash && !legacyView && !url.hash.startsWith('#workspace?')) return;
+    if (url.hash && !legacyView && !url.hash.startsWith('#workspace?')) {if(initial)render();return;}
     workspaceSearch.close();
     const previous = entry;
     restoring = true;
@@ -255,7 +255,7 @@ const workspaceNavigation = (() => {
     entry={url:location.href,index:state?.index || 0};
     history.scrollRestoration='manual';
     const query=new URLSearchParams(location.search);
-    if (!state && !location.hash && !keys.some(name=>query.has(name))) commit(true);
+    if (!state && !location.hash && !keys.some(name=>query.has(name))) {render();commit(true);}
     else restore(state,true);
     window.addEventListener('popstate',event=>restore(event.state?.[key]));
     window.addEventListener('pagehide',remember);
