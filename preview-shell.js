@@ -1365,7 +1365,8 @@ if(window.parent===window){
     const chat=tab.id.startsWith('assistant-tab-') && tab.id.slice(14);
     let params=state?.params || pageTabs.get(slotOf(tab))?.params || (chat?'chat='+encodeURIComponent(chat):'splitSearch=');
     if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
-    return {id:tab.id,title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
+    return {id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
+      native,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
       params,draftId:frame?.dataset.draftId,fileId:frame?.briqEditorSession?.file.id,state};
   }
   window.addEventListener('pagehide',()=>{
@@ -1380,11 +1381,20 @@ if(window.parent===window){
     if(saved){
       const layout=JSON.parse(saved);
       function restore(record,inPane){
-        const existing=record.id && document.getElementById(record.id);
-        if(existing && !inPane)return existing;
+        const existing=(record.placeholder && emptyChat) ||
+          (record.fileTab && fileStrip.querySelector('[data-file-tab="'+CSS.escape(record.fileTab)+'"] > button')) ||
+          (record.id && document.getElementById(record.id));
         const file=files.find(item=>item.id===record.fileId);
         const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
-        if(existing)createLiveBody(tab,record.params,record.draftId,true,null,record);
+        if(Number.isFinite(record.order)){
+          tab.parentElement.style.order=record.order;
+          lastTabPosition=Math.max(lastTabPosition,record.order);
+          if(record.fileTab)tabPositions.set('file:'+record.fileTab,record.order);
+          if(record.id)tabPositions.set(record.id,record.order);
+        }
+        if(existing && record.native)currentPageSlot=slotOf(tab);
+        else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
+        if(existing)return tab;
         tab.textContent=record.title;
         labelWorkspaceTab(tab,record.type || 'Page');
         return tab;
