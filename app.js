@@ -1727,6 +1727,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     return;
   }
   if (isContainer(file) && !isNew) return navigate('Home', file.id);
+  if(window.openPersistentFileTab?.(file,isNew,options))return;
   if (!closeEditor(()=>openWorkspaceFile(file,isNew,options))) return;
   libraryPreviews.recordOpen(file.id);
   rememberLocalOfficeFile(file);

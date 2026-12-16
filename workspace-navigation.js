@@ -267,5 +267,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,setSearchReturn,remember,changed,backToList,scroller};
+  return {initialize,currentParams,setSearchReturn,remember,changed,backToList,scroller};
 })();

@@ -82,6 +82,23 @@ function initializeWorkspaceSearch() {
     });
     categories.append(choice);
   }
+  const shortcuts=element('div','','search-create-shortcuts');
+  shortcuts.setAttribute('role','group');
+  shortcuts.ariaLabel='Create new';
+  for(const [label,glyph,type] of [['Chat','scout'],['Docs','doc','Doc'],['Slides','slide','Slide'],['Sheets','sheet','Sheet'],['Meetings','video']]){
+    const shortcut=button(label,()=>{
+      close();
+      if(type)openWorkspaceFile(create(type),true,{blank:true});
+      else if(label==='Chat')openScoutHome();
+      else {
+        navigate('Meetings');
+        $('local-workspace').querySelector('.call-hub')?.navigation?.start();
+      }
+    });
+    shortcut.prepend(outlineIcon(glyph));
+    shortcuts.append(shortcut);
+  }
+  dialog.querySelector('.workspace-search-field').after(shortcuts);
   sort.parentElement.before(categories);
   sort.append(outlineIcon('sort'));
   let returnFocus,returnToken,pendingSelection;
@@ -271,6 +288,11 @@ function initializeWorkspaceSearch() {
         if(!items.length || (category!=='All' && name!==category))return [];
         const section=element('li','','search-result-group');
         const matches=element('ul');
+        if(['Web','Space','Plugins'].includes(name)){
+          matches.append(...items);
+          section.append(matches);
+          return [section];
+        }
         const heading=element('h3',name);
         matches.id='search-section-'+name.toLowerCase();
         const hasMore=items.length>5;
