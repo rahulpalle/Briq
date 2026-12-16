@@ -382,10 +382,10 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 .workspace-shell .topbar #workspace-path.home-breadcrumb{display:none}
 
 .workspace-shell main>.topbar:has(>.global-tab-bar){border-bottom:0;box-shadow:none}
-.home-chat-controls.showing-file :is(.home-tab-navigation,#assistant-tabs){display:none}
+.home-chat-controls.showing-file .home-tab-navigation{display:none}
 .home-chat-controls .empty-chat-tab{display:none}
-.home-chat-controls:not(.showing-file):has(#assistant-tabs:empty) .empty-chat-tab,.space-tab-list button[aria-pressed=true]{background:#202020;border:0;border-radius:8px;padding:6px 10px;color:#eee}
-.home-chat-controls:not(.showing-file):has(#assistant-tabs:empty) .empty-chat-tab{display:block}
+.home-chat-controls:has(#assistant-tabs:empty) .empty-chat-tab,.space-tab-list button[aria-pressed=true]{background:#202020;border:0;border-radius:8px;padding:6px 10px;color:#eee}
+.home-chat-controls:has(#assistant-tabs:empty) .empty-chat-tab{display:block}
 
 .section-new[aria-expanded=true]::after,.mini-month-picker:has(select:open)::after{transform:rotate(-45deg)}
 .workspace-page-header{flex:none;min-width:0;background:#000}
@@ -547,7 +547,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
   align-items:center;gap:6px
 }
 .global-tab-bar .home-chat-controls :is(.closable-tab>button:first-child,.assistant-tab>[role=tab]),
-.global-tab-bar .home-chat-controls:not(.showing-file):has(#assistant-tabs:empty) .empty-chat-tab{display:flex}
+.global-tab-bar .home-chat-controls:has(#assistant-tabs:empty) .empty-chat-tab{display:flex}
 .workspace-tab-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .global-tab-bar .workspace-tab-icon{width:14px;height:14px;flex:none;color:#83b6ff}
 .global-tab-bar .workspace-tab-icon:is([data-type=Chat],[data-type=Form]){color:#ba99ef}
@@ -584,7 +584,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 
 /* Put all visible tab types in one flex row so they shrink equally. */
 .global-tab-bar .home-chat-controls .launcher-tabs,
-.global-tab-bar .home-chat-controls:not(.showing-file) #assistant-tabs,
+.global-tab-bar .home-chat-controls #assistant-tabs,
 .global-tab-bar .space-tab-strip:not([hidden]),
 .global-tab-bar .space-tab-list{display:contents}
 .global-tab-bar .home-chat-controls{column-gap:min(3px,.25vw);overflow:clip}
@@ -620,3 +620,16 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .result-section-toggle{display:inline-flex;align-items:center;gap:7px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .result-section-toggle svg{width:12px;height:12px;transform:rotate(90deg)}
 .result-section-toggle[aria-expanded=true] svg{transform:none}
+
+.workspace-search-meta .search-source-filter,.workspace-search-meta #search-sort{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border-radius:6px;color:#bbb;cursor:pointer}
+.workspace-search-meta .search-source-filter{margin-inline-start:auto}
+.workspace-search-meta :is(.search-source-filter,#search-sort)[hidden]{display:none}
+.workspace-search-meta :is(.search-source-filter,#search-sort):is(:hover,:focus-within){background:#242424;color:white}
+.search-source-filter select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.workspace-search-meta svg{width:16px;height:16px}
+#search-sort[data-order=oldest] svg{transform:scaleY(-1)}
+
+.global-tab-bar .home-tab-navigation,.global-tab-bar .space-tab-strip>button{order:-1}
+.global-tab-bar .home-chat-controls.showing-file :is(.empty-chat-tab,.assistant-tab:has([aria-selected=true])){background:transparent}
+
+.global-tab-bar #assistant-new{order:2147483647}
