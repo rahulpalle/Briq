@@ -46,7 +46,6 @@
   .scheduled-agenda .library-search{width:100%;min-width:0;box-sizing:border-box}
   .scheduled-agenda .library-search input{width:100%;min-width:0}
 }
-@media(max-width:360px){body.workspace-shell.assistant-open:has(.calendar-surface){--assistant-width:clamp(120px,calc(60vw - 64px),152px)}}
 @container calendar-pane (max-width:200px){
   .calendar-period .calendar-view-picker{min-width:12px}
   .calendar-period .calendar-view-picker select{min-width:0;padding:0;margin:0;box-sizing:border-box}
