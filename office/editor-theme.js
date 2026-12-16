@@ -3,7 +3,7 @@ function applyWorkspaceColors(css,bridge,factory) {
   const access=css.configuration.ReadWriteAccess.create(bridge.getUnoComponentContext(),'en-US');
   const scheme=access.getByHierarchicalName('/org.openoffice.Office.UI/ColorScheme/ColorSchemes').getByName('COLOR_SCHEME_LIBREOFFICE_AUTOMATIC');
   const colors={DocColor:0x000000,AppBackground:0x000000,FontColor:0xf3f3f3,DocBoundaries:0x373737,
-    ObjectBoundaries:0x494949,TableBoundaries:0x555555,CalcGrid:0x292929,WriterTextGrid:0x333333,
+    ObjectBoundaries:0x494949,TableBoundaries:0x555555,CalcGrid:0x222222,WriterTextGrid:0x333333,
     CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:0x444444,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
   if (factory === 'swriter') {
     colors.DocColor = 0x202020;
