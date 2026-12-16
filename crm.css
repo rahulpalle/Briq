@@ -1,0 +1,28 @@
+.crm-page{margin:0 auto;max-width:1400px;padding:clamp(8px,2vw,24px);container:crm / inline-size;min-width:0;color:var(--text)}
+.crm-toolbar,.crm-detail header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.crm-toolbar{padding-bottom:12px;border-bottom:1px solid #202020}
+.crm-toolbar select,.crm-detail select{max-width:100%;border:1px solid #303030;border-radius:6px;padding:5px;background:#141414;color:#eee;font:inherit}
+.crm-page .crm-toolbar select{width:auto;min-width:0;margin-right:auto;font-weight:600}
+.crm-toolbar>button{min-width:28px;min-height:30px;padding:5px;background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.crm-toolbar button.crm-create{background:#222;border-radius:7px;padding-inline:9px}.crm-toolbar svg,.crm-detail button svg{width:16px;height:16px;flex:none}
+.crm-workspace,.crm-list,.crm-detail{min-width:0}
+.crm-workspace.has-selection{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
+.crm-workspace.has-selection .crm-detail{border-left:1px solid #202020;padding-left:18px}
+.crm-entry{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:2px 8px;padding:8px;width:100%;text-align:left;border:0;background:none;border-radius:6px;overflow-wrap:anywhere}
+.crm-entry svg{width:15px;height:15px;color:#a0a0a0}.crm-entry strong{font-weight:500}.crm-entry small{grid-column:2;color:#999;font-size:11px}
+.crm-entry:is(:hover,[aria-pressed=true]){background:#1c1c1c}
+.crm-pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px}
+.crm-stage{min-width:0;min-height:120px;padding-top:5px;border-top:1px solid #262626}.crm-stage h2,.crm-detail h3{font-weight:550;font-size:13px;margin:6px 0 10px}
+.crm-stage h2{display:flex;align-items:center;gap:8px}.crm-stage h2 small{font-size:11px;font-weight:400;color:#888}
+.crm-stage .crm-entry{background:#121212;margin:5px 0}.crm-stage .crm-entry:is(:hover,[aria-pressed=true]){background:#222}
+.crm-detail{padding-block:12px}.crm-detail h2{font-size:19px;line-height:1.25;font-weight:600;flex:1;margin:0;overflow-wrap:anywhere}
+.crm-detail button,.crm-empty button{background:transparent;border:1px solid #303030;padding:6px 9px;border-radius:6px}
+.crm-detail .crm-back{display:none}.crm-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-items:baseline;font-size:13px;margin:16px 0}
+.crm-detail dt,.crm-relations h3{color:#aaa}.crm-detail dd{margin:0;overflow-wrap:anywhere}.crm-notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.crm-relations{margin-top:18px}.crm-relations button{display:flex;align-items:center;gap:6px;text-align:left;padding:5px 7px;border:0;overflow-wrap:anywhere}
+.crm-empty{padding:clamp(25px,8%,72px) 8px;text-align:center}.crm-empty svg{width:22px;height:22px;color:#999}.crm-empty h2{font-size:15px;margin:10px 0}
+@container crm (max-width:850px){.has-selection .crm-pipeline{display:block}.has-selection .crm-stage{min-height:auto;margin-block:10px}.has-selection .crm-stage:not(:has(.crm-entry)){display:none}}
+@container crm (max-width:640px){.crm-workspace.has-selection{display:block}.crm-workspace.has-selection .crm-list{display:none}.crm-workspace.has-selection .crm-detail{border:0;padding-inline:0}.crm-detail .crm-back{display:block;flex-basis:100%;text-align:left;margin-bottom:4px;padding-inline:0;border:0;color:#aaa}.crm-pipeline{display:block}.crm-stage{min-height:auto}.crm-stage:not(:has(.crm-entry)){display:none}}
+@container crm (max-width:310px){.crm-toolbar{gap:3px}.crm-toolbar .crm-create span{display:none}.crm-detail dl{grid-template-columns:minmax(0,1fr);gap:2px}.crm-detail dd{margin-bottom:8px}}
+
+.crm-layout{display:inline-flex;align-items:center;gap:2px}.crm-layout button{display:grid;place-items:center;border:0;background:transparent;border-radius:6px;padding:6px;min-width:28px;min-height:28px}.crm-layout button[aria-pressed=true]{background:#242424}.crm-stage:has([draggable=true]) .crm-entry{cursor:grab}.crm-stage.is-drop-target{background:#171717;border-color:#888}

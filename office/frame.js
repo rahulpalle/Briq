@@ -510,6 +510,7 @@ async function boot() {
           host.postMessage({ ...data, bytes: bytes.buffer }, [bytes.buffer]);
         } else {
           if (data.kind === 'ready') {
+            document.body.dataset.officeModule=data.module;
             updateNavigation=mountEditorNavigation(data.module,officeThread);
             window.dispatchEvent(new Event('resize'));
             if (data.module==='swriter') {
@@ -520,7 +521,16 @@ async function boot() {
             }
             mountOfficeRibbon(data.module, officeThread, insertPicture,data.fonts,data.floatingForms).then(apply => {
               applyCommandState=apply;
-              if(['simpress','sdraw'].includes(data.module))officeThread.postMessage({kind:'hide-startup-toolbars'});
+              if(['simpress','sdraw'].includes(data.module)){
+                officeThread.postMessage({kind:'hide-startup-toolbars'});
+                let fitTimer,previousWidth;
+                new ResizeObserver(([entry])=>{
+                  const width=Math.round(entry.contentRect.width);
+                  if(!width || previousWidth===width)return;
+                  previousWidth=width;clearTimeout(fitTimer);
+                  fitTimer=setTimeout(()=>officeThread.postMessage({kind:'fit-page-to-pane'}),160);
+                }).observe(document.getElementById('qtcanvas'));
+              }
               canvas.style.visibility='visible';
               notify(data);
             }).catch(() => notify({kind:'error',message:'The editor toolbar could not load. Retry opening the file.'}));

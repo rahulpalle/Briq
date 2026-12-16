@@ -98,9 +98,9 @@ async function runScoutBoard({scope,attached,prompt,request,id,grant}){
   if(/\bshare\b/i.test(prompt) && (!grant || !/^(?:the |new |latest )*(?:board )?(deck|presentation|snapshot)$/i.test(grant.target)))
     throw Error('To share the result, say “and share the deck with @username as viewer” or choose editor.');
   const visible=scope?.items || [],models=visible.filter(f=>f.planningRole==='workbook' && !f.trash);
-  const project=files.find(f=>f.type==='Project' && f.planningPack===1 && !f.trash &&
+  const project=files.find(f=>f.type==='Folder' && f.planningPack===1 && !f.trash &&
     (f.id===scope?.parent || scope?.mode==='workspace' && models.length===1 && models[0].parent===f.id));
-  if(!project)throw Error('Open the operating plan project and choose Update with Scout.');
+  if(!project)throw Error('Open the operating plan folder and choose Update with Scout.');
   const child=role=>files.find(f=>f.parent===project.id && f.planningRole===role && !f.trash);
   const model=child('workbook'),dashboard=child('dashboard');
   if(![model,dashboard].every(f=>f && visible.some(v=>v.id===f.id)))throw Error('Choose Read entire folder for the operating plan so Scout can read its workbook and dashboard.');
@@ -160,7 +160,7 @@ async function runScoutBoard({scope,attached,prompt,request,id,grant}){
     const outdated=[project,model,dashboard,table?.file].filter(Boolean).some(file=>
       JSON.stringify(stored.find(current=>current.id===file.id))!==JSON.stringify(file));
     if(!thread || !assistantActionsEnabled() || outdated)
-      throw Error('The source or project changed during review. Run the update again.');
+      throw Error('The source or folder changed during review. Run the update again.');
     const edited=activeEditor?.readFile?.();
     if([model.id,dashboard.id].includes(edited?.id))throw Error('Close the workbook or dashboard editor before applying the board pack.');
     const links=[model,dashboard,snapshot].map(({id,name})=>({id,name}));

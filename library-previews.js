@@ -11,6 +11,9 @@ const libraryPreviews = (() => {
   function openedKey(id) {
     return 'synchronous.opened.' + (window.betaAccount?.id || 'local') + '.' + id;
   }
+  function openedTime(id) {
+    try { return Number(localStorage.getItem(openedKey(id))) || 0; } catch { return 0; }
+  }
   function recordOpen(id) {
     try { localStorage.setItem(openedKey(id), String(Date.now())); } catch { /* Storage can be full. */ }
   }
@@ -24,8 +27,7 @@ const libraryPreviews = (() => {
     }
   }
   function footer(file) {
-    let opened;
-    try { opened = Number(localStorage.getItem(openedKey(file.id))); } catch { /* Use the file timestamp. */ }
+    const opened = openedTime(file.id);
     const ownView = opened && !file.trash;
     const stamp = new Date(ownView ? opened : libraryFileTime(file));
     const row = element('span','','library-card-footer');
@@ -184,6 +186,11 @@ const libraryPreviews = (() => {
 
   function localPage(file) {
     if (isContainer(file)) return containerPage(file);
+    if(file.type==='Snippet') return textPage(file.content);
+    if (file.type==='Database' && validBriqDatabase(file.content)) {
+      const {fields,records}=file.content;
+      return sheetPage([fields.map(field=>field.name),...records.slice(0,5).map(row=>fields.map(field=>field.type==='relation'?'':String(row.values[field.id] ?? '')))]);
+    }
     switch (file.type) {
       case 'Slide': {
         const first=file.content?.[0];
@@ -506,5 +513,123 @@ const libraryPreviews = (() => {
     return localPage(file);
   }
 
-  return {card,reset,footer,recordOpen,refreshPeople};
+  return {card,reset,footer,recordOpen,openedTime,refreshPeople};
 })();
+
+
+// Keep sidebar entries tied to their records. Names may change while a menu is open.
+function libraryNavFile(ui, file, selected = false) {
+  const button = ui.item(file.name || 'Untitled', types[file.type]?.[0] || 'doc', () => {
+    if (activeEditor?.routeFile?.id === file.id) return;
+    if (file.sharedDocument) return betaOpenShared(file);
+    const current = files.find(item => item.id === file.id && !item.trash);
+    if (current) openWorkspaceFile(current);
+    else workspaceAlert('This item is no longer available.');
+  }, selected);
+  button.dataset.navFile = file.id;
+  return button;
+}
+
+function libraryNavRoute(ui, label, icon, destination, container = ui) {
+  const selected = view === destination && !folder && !activeEditor;
+  const button = container.item(label, icon, () => ui.go(destination), selected);
+  button.dataset.navRoute = destination;
+}
+
+function recentNavFiles(records) {
+  const scored = records.map(file => ({
+    file, time:Math.max(Number(libraryFileTime(file)) || 0, libraryPreviews.openedTime(file.id))
+  }));
+  return scored.sort((a, b) => b.time - a.time || libraryCollator.compare(a.file.name, b.file.name)).map(entry => entry.file);
+}
+
+function renderHomeNavigation(ui) {
+  const live = files.filter(file => !file.trash);
+  const folders = live.filter(file => isContainer(file) && !file.parent)
+    .sort((a, b) => libraryCollator.compare(a.name, b.name));
+  const chats = recentNavFiles(live.filter(file => file.type === 'Chat' && (!homeChatFolderId || file.parent===homeChatFolderId)));
+  const current = view === 'Home' && !folder ? assistantThreadId : null;
+  function chatSection(label, icon, records, limit) {
+    const section = ui.disclosure(label, icon);
+    if (!records.length) section.empty('No '+label.toLowerCase()+' chats yet.');
+    for (const file of records.slice(0, limit)) {
+      const kind = file.assistantChat ? 'Scout chat' : 'Workspace chat';
+      const row = section.item(file.name, file.assistantChat ? 'scout' : 'message', () => {
+        const saved = files.find(item => item.id === file.id && !item.trash);
+        if (saved) openWorkspaceFile(saved);
+      }, current === file.id);
+      row.dataset.navFile = file.id;
+      row.ariaLabel = file.name + ' · ' + kind;
+      row.title = row.ariaLabel;
+      row.append(element('span', file.assistantChat ? 'Scout' : 'Space', 'chat-kind'));
+    }
+  }
+  chatSection('Pinned', 'pin', chats.filter(chat => chat.tabPinned), 5);
+  chatSection('Starred', 'star', chats.filter(chat => chat.starred), 5);
+  chatSection('Recents', 'recent', chats, 8);
+  const folderSection = ui.disclosure('Folders', 'folder');
+  for (const record of folders) folderSection.item(record.name,'folder',()=>openHomeFolder(record.id),record.id===homeChatFolderId);
+  if (!folders.length) folderSection.empty('No folders yet.');
+  if (folders.length > 5) libraryNavRoute(ui,'All folders','folder','Folders',folderSection);
+  const chatList = ui.disclosure('Chats', 'conversationStack');
+  for (const chat of chats) libraryNavFile(chatList,chat,chat.id===current);
+  libraryNavRoute(ui,'All saved chats','scout','Chats',chatList);
+}
+
+function renderSpaceNavigation(ui, contextual = false) {
+  const createMenu=ui.disclosure('New','plus');
+  const createFile=type=>$('new-menu').querySelector('[data-create-type="'+type+'"]').click();
+  createMenu.item('Chat',types.Chat[0],()=>createFile('Chat'));
+  const newFolder=createMenu.item('Folder','folder',()=>createFile('Folder'));
+  newFolder.parentElement.classList.add('sidebar-create-menu');
+  createMenu.item('Import','import',chooseWorkspaceImport);
+  for(const type of ['Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
+    createMenu.item(types[type][1],types[type][0],()=>createFile(type));
+  }
+  const live = files.filter(file => !file.trash);
+  const byId = new Map(live.map(file => [file.id, file]));
+  const routeFile = contextual && activeEditor?.routeFile;
+  const currentEditor = routeFile && (byId.get(routeFile.id) || {
+    ...routeFile, name:$('file-path').querySelector('input')?.value, parent:folder
+  });
+  const parentId = contextual ? (currentEditor ? currentEditor.parent : folder) : null;
+  const parent = byId.get(parentId);
+  const selectedId = currentEditor?.id || parent?.id;
+  const type = currentEditor?.type || (contextual && sidebarTypes.find(key => types[key][1] === view));
+  if (currentEditor || parent) {
+    ui.section('Location');
+    if (type) libraryNavRoute(ui, 'All ' + (type==='PDF'?'PDFs':types[type][1].toLowerCase()), types[type][0], types[type][1]);
+    const trail = [], seen = new Set();
+    for (let at = parent; at && !seen.has(at.id); at = byId.get(at.parent)) {
+      seen.add(at.id);
+      trail.push(at);
+    }
+    for (const item of trail.reverse()) libraryNavFile(ui, item, item.id === selectedId);
+    if (currentEditor) libraryNavFile(ui, currentEditor, true);
+  }
+  const entries = live.filter(file => {
+    if (selectedId === file.id) return false;
+    if (type) return file.type === type;
+    return !parent || file.parent === parent.id;
+  });
+  if (type && window.betaAccount && officeDefaults[type]) {
+    entries.push(...betaLibraryFiles(type).filter(file => file.id !== selectedId && !byId.has(file.id)));
+  }
+  const recent = recentNavFiles(entries);
+  const items = recent.filter(file => !isContainer(file));
+  const pinned=ui.disclosure('Pinned','pin',false);
+  const pinnedFiles=items.filter(file=>file.tabPinned);
+  if (!pinnedFiles.length) pinned.empty('No pinned files yet.');
+  for (const file of pinnedFiles.slice(0,5)) libraryNavFile(pinned,file);
+  for (const [label, icon, destination] of [
+    ['Starred', 'star', 'Starred'],
+    ['Shared', 'link', 'Shared'], ['Recents', 'recent', 'Recent'], ['Folders', 'folder', 'Folders']
+  ]) libraryNavRoute(ui, label, icon, destination);
+  const collections = ui.disclosure('Files', 'doc', false);
+  for (const key of fileTypes.filter(type=>!['Chat','PDF','Database','Snippet'].includes(type))) {
+    const [icon, collection] = types[key];
+    libraryNavRoute(ui, collection, icon, collection, collections);
+  }
+
+  libraryNavRoute(ui,'Chats','conversationStack','Chats');
+}

@@ -37,6 +37,7 @@ function forgetReportSchedule(fileId){
 function chartEditor(file,surface,options={}) {
   surface.classList.add('report-editor');
   let report=structuredClone(file.content),pageId=report.pages[0].id,visualId=report.pages[0].visuals[0]?.id;
+  let inspectorOpen=false;
   let mode='Report',cross=null,dataPage=0,dataSearch='',disposed=false,renderId=0,dialog=null;
   let refreshTimer,refreshRequest,refreshStatus='';
   const fieldDrag='application/x-synchronous-report-field', visualDrag='application/x-synchronous-report-visual', pageDrag='application/x-synchronous-report-page';
@@ -561,8 +562,8 @@ function chartEditor(file,surface,options={}) {
     const box=element('article','','report-card');
     box.classList.toggle('is-selected',v.id===visualId);box.classList.toggle('is-wide',v.wide);
     const header=element('header'),pick=button(chartTitle(v,report),()=>{
-      visualId=v.id;syncInspector();
-      if (matchMedia('(max-width:720px)').matches) host.querySelector('.report-inspector select')?.focus();
+      visualId=v.id;inspectorOpen=true;syncInspector();
+      host.querySelector('.report-inspector .inspector-dismiss')?.focus({preventScroll:true});
     },'report-card-name');
     box.dataset.visual=v.id;pick.title='Edit '+chartTitle(v,report);
     header.draggable=true;
@@ -582,8 +583,9 @@ function chartEditor(file,surface,options={}) {
     });
     const {shape,points,panels}=visualData(v);
     const drill=drills.get(v.id);
-    const inspect=()=>{visualId=v.id;syncInspector();};
-    box.addEventListener('pointerdown',inspect);
+    box.addEventListener('pointerdown',()=>{
+      if(visualId!==v.id){visualId=v.id;syncInspector();}
+    });
     header.append(pick,element('small',chartKinds[v.kind]));
     if (drill) {
       const back=button('‹ '+(drill.value || '(blank)'),()=>{drills.delete(v.id);if(cross?.id===v.id)cross=null;draw();},'report-drill-back');
@@ -618,7 +620,7 @@ function chartEditor(file,surface,options={}) {
     box.append(header,plot);return box;
   }
   function insertVisual(v) {
-    commit(()=>{page().visuals.push(v);visualId=v.id;mode='Report';});
+    inspectorOpen=true;commit(()=>{page().visuals.push(v);visualId=v.id;mode='Report';});
     const selected=host.querySelector('.report-card.is-selected');
     selected?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
@@ -693,9 +695,17 @@ function chartEditor(file,surface,options={}) {
     visualTools.replaceChildren();
     const png=tools.querySelector('[aria-label="Export PNG"]');
     if(png)png.hidden=!v || ['table','kpi'].includes(v.kind);
-    if(!v){old.append(element('h3','Build visual'));return;}
+    old.hidden=!v||!inspectorOpen;
+    old.parentElement.classList.toggle('editing-visual',!old.hidden);
+    if(old.hidden)return;
+    const close=ribbonTool('Close visual settings','close',()=>{
+      inspectorOpen=false;syncInspector();
+      [...host.querySelectorAll('.report-card')].find(node=>node.dataset.visual===visualId)?.querySelector('.report-card-name')?.focus({preventScroll:true});
+    });
+    close.classList.add('inspector-dismiss');
+    const head=element('header','','visual-settings-heading');head.append(element('h3','Visual settings'),close);old.append(head);
     const measures=chartMeasures(report);
-    old.append(element('h3','Build visual'),reportSelect('Visual type',[],v.kind,kind=>{
+    old.append(reportSelect('Visual type',[],v.kind,kind=>{
       editVisual(reportKindBindings(report,v,kind,measures));
     },reportVisualFamilies));
     const title=field('Visual title','input',v.title,old);title.placeholder=chartTitle({...v,title:''},report);
@@ -769,6 +779,7 @@ function chartEditor(file,surface,options={}) {
       if(reportSupportsErrorBars(v.kind))tool('Error bars','filter',()=>reportErrorBarsDialog(makeDialog,v,report,errorBars=>editVisual({errorBars})));
       if(reportFacetKinds.includes(v.kind))tool('Small multiples','grid',()=>reportFacetsDialog(makeDialog,v,report,facets=>editVisual({facets})));
     }
+    if(visualTools.childElementCount)old.append(element('h3','Appearance'),visualTools);
     old.append(reportVisualFilters(v,report,makeDialog,editVisual));
     const operations=element('div','','report-mini-actions'),items=page().visuals,index=items.indexOf(v);
     const move=offset=>commit(()=>{const list=page().visuals;list.splice(index+offset,0,list.splice(index,1)[0]);});
@@ -778,7 +789,7 @@ function chartEditor(file,surface,options={}) {
       ribbonTool('Duplicate visual','copy',()=>commit(()=>{const next={...v,id:crypto.randomUUID()};page().visuals.splice(index+1,0,next);visualId=next.id;})),
       ribbonTool('Remove visual','trash',()=>commit(()=>{page().visuals.splice(index,1);visualId=page().visuals[0]?.id;cross=null;})));
     old.append(operations);
-    const back=button('Back to visual',()=>[...host.querySelectorAll('.report-card')].find(c=>c.dataset.visual===visualId)?.querySelector('button')?.focus(),'report-inspector-back');
+    const back=button('Back to visual',()=>close.click(),'report-inspector-back');
     old.append(back);
   }
   function showData(area) {
@@ -863,15 +874,31 @@ function chartEditor(file,surface,options={}) {
     stopPlots();const ticket=++renderId;
     host.replaceChildren();tools.replaceChildren();visualTools.replaceChildren();
     pages.hidden=!report.columns.length;
-    const addTool=(label,glyph,fn,show=true)=>{const t=ribbonTool(label,glyph,fn,show);tools.append(t);return t;};
+    const {trigger:more,panel:commands}=libraryPopup('Report options','more');
+    commands.classList.add('report-options');
+    tools.append(more,commands);
+    let target=commands;
+    function commandGroup(label) {
+      commands.append(element('small',label,'report-option-group'));
+      return commands;
+    }
+    const addTool=(label,glyph,fn,show=true)=>{
+      const menu=target===tools?null:target;
+      const tool=ribbonTool(label,glyph,()=>{if(menu?.matches(':popover-open'))menu.hidePopover();fn()},show||Boolean(menu));
+      if(target===tools)more.before(tool);else target.append(tool);
+      return tool;
+    };
     addTool('Undo report change','undo',()=>travel(undo,redo),false).disabled=!undo.length;
     addTool('Redo report change','redo',()=>travel(redo,undo),false).disabled=!redo.length;
     if(report.columns.length){
+      target=tools;
       for(const tab of ['Report','Data'])addTool(tab,tab==='Report'?'layout':'grid',()=>{mode=tab;host.scrollTop=0;draw();}).setAttribute('aria-pressed',String(mode===tab));
+      target=commandGroup('Visuals');
       addTool('Chart gallery','chart',chartGallery);
       addTool('Add visual','plus',addVisual,false);
-      if(mode==='Report')tools.append(visualTools);
+      
     }
+    target=commandGroup('Data tools');
     addTool('Data source','sheet',chooseData);
     if(canRefresh()){
       addTool(report.source.databaseId?'Refresh database':report.source.url?'Refresh live feed':'Refresh worksheet','refresh',()=>refreshData(),false);
@@ -885,17 +912,18 @@ function chartEditor(file,surface,options={}) {
     addTool('Join worksheet','link',chooseJoin);
     addTool('Prepare data','filter',editPreparation);
     addTool('Measures','sum',editMeasures);
-    addTool('Bookmarks','star',editBookmarks);
+    addTool('Bookmarks','star',editBookmarks,false);
     addTool('Calculated field','sum',()=>reportCalculationDialog(makeDialog,report,(calc,data)=>commit(()=>{
       Object.assign(report,data);report.calculations=[...(report.calculations || []),calc];
     })));
     if (visual() && mode==='Report') {
+      target=commandGroup('Export visual');
       addTool('Insert into Office','plus',()=> {
         const {shape,points,panels}=visualData(visual());
         try { chooseOfficeTarget(makeDialog,reportOfficeFigures(shape,points,panels),shape.title,file.parent); }
         catch(error) { workspaceAlert(error.message); }
       });
-      addTool('Export visual','export',()=>{
+      addTool('Export graphic','export',()=>{
         const v=visual(),{shape,points:rows,panels}=visualData(v);
         if(panels){
           if(panels.issue){workspaceAlert(panels.issue);return;}
@@ -973,7 +1001,9 @@ function chartEditor(file,surface,options={}) {
       remove.setAttribute('aria-label','Remove filter '+label);slicer.append(remove);
     });
     if(cross)slicer.append(button(cross.field+' · '+(cross.value || '(blank)')+' ×',()=>{cross=null;draw();},'report-clear-filter'));
-    host.append(slicer);
+    const filters=element('details','','report-page-filters');
+    filters.open=Boolean(page().filterField || page().filters?.length || cross);
+    filters.append(element('summary','Page filters'),slicer);host.append(filters);
     if(mode==='Data') {const data=element('section','','report-data');host.append(data);showData(data);return;}
     const layout=element('div','','report-layout'),canvas=element('section','','report-canvas'),inspector=element('aside','','report-inspector');
     canvas.setAttribute('aria-label','Report canvas');layout.append(canvas,inspector);host.append(layout);

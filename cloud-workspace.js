@@ -6,8 +6,10 @@ let activeMailbox = null;
 async function accountRequest(key,action,data,signal) {
   const response = await fetch(cloudEndpoint(key,action),{method:data ? 'POST' : 'GET',cache:'no-store',signal,
     ...(data ? {headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:JSON.stringify(data)} : {})});
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || 'Account request failed.');
+  let result;
+  try {result=await response.json();} catch {throw Error('The provider returned an unreadable response.');}
+  if (!result || typeof result!=='object' || Array.isArray(result)) throw Error('The provider returned an incomplete response.');
+  if (!response.ok) throw Error(typeof result.error==='string' ? result.error : 'Account request failed.');
   return result;
 }
 function accountSelect(label,choices,selected,onchange) {
@@ -27,12 +29,12 @@ function providerLink(target,text) {
     return link;
   } catch {return null;}
 }
-async function modelAccount(key,container,connected) {
+async function modelAccount(key,container,connected,knownState) {
   const area=element('div','','cloud-account-state');
   container.append(area);
   const status=element('p','Checking account…');status.setAttribute('role','status');area.append(status);
   try {
-    const state=await accountRequest(key,'status');
+    const state=knownState || await accountRequest(key,'status');
     if (!area.isConnected) return;
     if (state.connected) {area.remove();connected();return;}
     status.textContent = state.configured ? 'Connect '+cloudApps[key]+' to use your account here.' :
@@ -138,61 +140,421 @@ function browseCloudFiles(key='drive') {
     load();
   });
 }
-function mailboxSelector(key) {
-  return accountSelect('Mailbox',{local:'Local drafts',gmail:'Gmail',outlook:'Outlook'},key || 'local',value=>{
-    activeMailbox=value==='local'?null:value;render();
+const mailProviders = ['gmail', 'outlook'];
+const mailFolders = {inbox:'Inbox', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
+let selectedMailFolder = 'inbox';
+let selectedMailMessage = null;
+let pendingMailAccounts;
+const hiddenMailProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMailProviders') || '[]'));
+
+function getMailSelection() {
+  return view === 'Drafts'
+    ? {folder:'drafts', provider:null}
+    : {folder:selectedMailFolder, provider:activeMailbox};
+}
+
+function selectMailLocation(folder = 'inbox', provider = null, message = null) {
+  if (!Object.hasOwn(mailFolders, folder) || (provider !== null && !mailProviders.includes(provider))) return false;
+  selectedMailMessage = message;
+  activeMailbox = provider;
+  selectedMailFolder = folder === 'drafts' && !provider ? 'inbox' : folder;
+  return true;
+}
+
+function openMailFolder(folder = 'inbox', provider = null, message = null) {
+  if (!closeEditor(() => openMailFolder(folder, provider, message))) return;
+  if (!selectMailLocation(folder, provider, message)) return;
+  navigate(folder === 'drafts' && !provider ? 'Drafts' : 'Email');
+}
+
+function getMailAccounts() {
+  if (!workspaceHasProviderAPI) return Promise.resolve([]);
+  if (!pendingMailAccounts) {
+    pendingMailAccounts = fetch('/api/accounts/status', {cache:'no-store', signal:AbortSignal.timeout(10000)})
+      .then(async response => {
+        if (!response.ok) throw Error('Couldn’t load mail account status.');
+        const states = await response.json();
+        return mailProviders.map(provider => {
+          const state=states?.[provider];
+          if (!state || typeof state.connected!=='boolean' || (!state.error && typeof state.configured!=='boolean'))
+            return {provider,connected:false,error:'Could not check this account.'};
+          return {...state,provider};
+        });
+      })
+      .catch(error => mailProviders.map(provider => ({provider, connected:false, configured:false, error:error.message})))
+      .finally(() => { pendingMailAccounts = null; });
+  }
+  return pendingMailAccounts;
+}
+
+// Recovery copies include attachments and are isolated to the current authorized mailbox connection.
+let mailRecoveryDatabase;
+function mailRecoveryStore(mode, operation) {
+  if (!mailRecoveryDatabase) {
+    mailRecoveryDatabase = new Promise((resolve,reject) => {
+      const request = indexedDB.open('briq.mail-recovery',1);
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore('drafts',{keyPath:'id'});
+        store.createIndex('connection','connection');
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch(error => {mailRecoveryDatabase=null;throw error;});
+  }
+  return mailRecoveryDatabase.then(db => new Promise((resolve,reject) => {
+    const tx=db.transaction('drafts',mode), request=operation(tx.objectStore('drafts'));
+    tx.oncomplete=()=>resolve(request.result);
+    tx.onabort=()=>reject(tx.error || request.error || Error('Draft storage is unavailable.'));
+  }));
+}
+
+const mailRecoveryWrites = new Map();
+const pendingMailRecoveries = new Map();
+window.addEventListener('beforeunload',event=>{if(pendingMailRecoveries.size){event.preventDefault();event.returnValue='';}});
+async function recoveryIdentity(connection) {
+  const bytes = new TextEncoder().encode(connection);
+  const digest = async purpose => crypto.subtle.digest('SHA-256',new Uint8Array([...new TextEncoder().encode(purpose),...bytes]));
+  const [index,secret] = await Promise.all([digest('briq-index:'),digest('briq-key:')]);
+  return {index:Array.from(new Uint8Array(index),v=>v.toString(16).padStart(2,'0')).join(''),
+    key:await crypto.subtle.importKey('raw',secret,'AES-GCM',false,['encrypt','decrypt'])};
+}
+function queueMailRecovery(id, operation) {
+  const task=(mailRecoveryWrites.get(id) || Promise.resolve()).catch(()=>{}).then(operation);
+  mailRecoveryWrites.set(id,task);
+  task.finally(()=>{if(mailRecoveryWrites.get(id)===task) mailRecoveryWrites.delete(id);}).catch(()=>{});
+  return task;
+}
+function saveMailRecovery(connection,value) {
+  const pending={connection,value};
+  pendingMailRecoveries.set(value.id,pending);
+  return queueMailRecovery(value.id,async()=>{
+    const identity=await recoveryIdentity(connection), iv=crypto.getRandomValues(new Uint8Array(12));
+    const attachments=await Promise.all(value.attachments.map(async file=>({name:file.name,type:file.type,bytes:await fileBase64(file)})));
+    const payload=new TextEncoder().encode(JSON.stringify({...value,attachments}));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},identity.key,payload);
+    await mailRecoveryStore('readwrite',store=>store.put({id:value.id,connection:identity.index,iv,data}));
+    if(pendingMailRecoveries.get(value.id)===pending) pendingMailRecoveries.delete(value.id);
   });
 }
-function renderMailbox(key,host) {
-  const root=element('section','','account-workspace');
-  root.append(mailboxSelector(key));host.append(root);
-  modelAccount(key,root,()=>{
-    const toolbar=element('div','','mailbox-toolbar library-toolbar'),list=element('div','','account-results');
-    let folder='inbox',term='',generation=0;
-    let loaded=[], nextPage=null, readFilter=0, subjectOrder=0;
-    function visibleMail() {
-      const shown=loaded.filter(item=>!readFilter || Boolean(item.unread)===(readFilter===1));
-      if(subjectOrder) shown.sort((a,b)=>(subjectOrder===1?1:-1)*libraryCollator.compare(a.subject || '',b.subject || ''));
-      return shown;
-    }
-    function drawMail() {
-      const shown=visibleMail();
-      list.replaceChildren();
-      for (const item of shown) {
-        const row=button('',()=>readCloudMail(key,item,load),'mailbox-row');
-        row.classList.toggle('unread-message',!!item.unread);
-        row.append(element('span',item.subject),element('small',folder==='sent'||folder==='drafts'?item.to:item.from),
-          element('time',item.date && !isNaN(Date.parse(item.date)) ? new Date(item.date).toLocaleString() : ''));
-        list.append(row);
-      }
-      if (!shown.length) list.append(element('p',nextPage?'No matches in loaded messages.':'No messages found.'));
-      if (nextPage) list.append(button('More messages',()=>load(nextPage)));
-    }
-    const folders=accountSelect('Mail folder',{inbox:'Inbox',sent:'Sent',drafts:'Drafts',trash:'Trash'},folder,v=>{folder=v;load();});
-    const search=accountSearch('Search '+cloudApps[key],q=>{term=q;load();});
-    toolbar.append(search,pageCreate('New email','mail',()=>composeCloudMail(key,{},load)),emailImportButton(mail=>composeCloudMail(key,mail,load),true),ribbonTool('Refresh mailbox','recent',()=>load()),disconnectAccount(key,root,render),folders,
-      ...toolbarChoiceMenu('Filter email','filter',['All loaded messages','Unread','Read'],index=>{readFilter=index;drawMail();}),
-      ...toolbarChoiceMenu('Sort email','sort',['Mailbox order','Subject A–Z','Subject Z–A'],index=>{subjectOrder=index;drawMail();}),
-      ...recordViewButtons('Email',list),
-      ...toolbarMore('More email actions', [['Export loaded list',()=>chartExportCsv(cloudApps[key]+' '+folder,[['Subject','From','To','Date'],...visibleMail().map(m=>[m.subject,m.from,m.to,m.date])])],['Manage accounts',()=>openWorkspaceSettings('connections')]]));
-    root.append(toolbar,list);
-    placePageSearch(toolbar);
-    async function load(cursor) {
-      const request=++generation;
-      if (!cursor) {loaded=[];list.replaceChildren();}
-      nextPage=null;
-      if(cursor) drawMail();
-      const progress=element('p','Loading messages…');progress.setAttribute('role','status');list.append(progress);
-      try {
-        const page=await accountRequest(key,'list?'+new URLSearchParams({folder,q:term,...(cursor?{cursor}:{})}));
-        if (request!==generation || !list.isConnected) return;
-        loaded.push(...page.items);
-        nextPage=page.next;
-        drawMail();
-      } catch(error) {if(request===generation) {nextPage=cursor;drawMail();progress.textContent=error.message;list.append(progress);}}
-    }
-    load();
+async function loadMailRecoveries(connection) {
+  const identity=await recoveryIdentity(connection);
+  const pending=[...pendingMailRecoveries.values()].filter(draft=>draft.connection===connection).map(draft=>draft.value);
+  let items;
+  try {items=await mailRecoveryStore('readonly',store=>store.index('connection').getAll(identity.index));}
+  catch(error){if(pending.length)return pending;throw error;}
+  const updated=new Set(pending.map(draft=>draft.id));
+  const saved=await Promise.all(items.filter(item=>!updated.has(item.id)).map(async item=>{
+    const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:item.iv},identity.key,item.data);
+    const value=JSON.parse(new TextDecoder().decode(bytes));
+    value.attachments=value.attachments.map(file=>new File([Uint8Array.from(atob(file.bytes),c=>c.charCodeAt(0))],file.name,{type:file.type}));
+    return value;
+  }));
+  return [...pending,...saved];
+}
+function clearMailRecovery(id) {
+  pendingMailRecoveries.delete(id);
+  return queueMailRecovery(id,()=>mailRecoveryStore('readwrite',store=>store.delete(id)));
+}
+
+async function composeMail(initial = {}, refresh = render) {
+  const selection = getMailSelection();
+  const startView = view;
+  const localDraft = () => editRecord({type:'draft', title:initial.subject, recipient:initial.to, body:initial.body});
+  if (startView === 'Drafts') return localDraft();
+  const accounts = await getMailAccounts();
+  if (view !== startView || activeMailbox !== selection.provider || selectedMailFolder !== selection.folder) return;
+  const connected = accounts.filter(account => account.connected && (!selection.provider || account.provider === selection.provider));
+  if (!connected.length) {
+    if (initial.attachments?.length && !await workspaceConfirm('Local drafts support message text only. Import without attachments?', 'Import text')) return;
+    return localDraft();
+  }
+  const start = provider => composeCloudMail(provider, initial, refresh, null, connected.find(a=>a.provider===provider)?.connectionId);
+  if (connected.length === 1) return start(connected[0].provider);
+  const {body} = mailDialog('Send from');
+  for (const account of connected) body.append(button(cloudApps[account.provider], () => start(account.provider)));
+}
+
+async function renderMailbox(provider, host) {
+  const folder = selectedMailFolder;
+  const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
+  const checking = element('p', 'Checking mail accounts…');
+  checking.setAttribute('role', 'status');
+  root.append(checking);
+  host.append(root);
+  const accounts = await getMailAccounts();
+  if (!root.isConnected) return;
+  checking.remove();
+  const sources = accounts.filter(account => account.connected && (provider ? account.provider === provider : !hiddenMailProviders.has(account.provider)));
+  const statusErrors = accounts.filter(account => account.error && (!provider || account.provider === provider));
+  const tools = element('div', '', 'comm-tools');
+  const display = element('div', '', 'comm-display');
+  const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
+  const mailboxes = {all:'All inboxes'};
+  for (const account of accounts) {
+    if (account.connected || account.provider === provider) mailboxes[account.provider] = cloudApps[account.provider];
+  }
+  const switcher = accountSelect('Mailbox', mailboxes, provider || 'all', value => openMailFolder(folder, value === 'all' ? null : value));
+  const accountSetting = element('label', 'Account', 'mail-location-setting');
+  accountSetting.append(switcher);
+  const folderSetting=element('label','Folder','mail-location-setting');
+  folderSetting.append(folders);
+  display.append(accountSetting,folderSetting);
+  const list = element('div', '', 'account-results comm-mail-list');
+  const split = element('section', '', 'comm-mail-surface');
+  const reader = element('article', '', 'comm-reader');
+  let term = '', readFilter = 0, sortOrder = 0, selected = null, request = 0, loading = false;
+  let messages = new Map(), cursors = new Map(), listErrors = new Map();
+  let visibleThreads = [], refreshReaderNavigation;
+  reader.tabIndex = -1;
+  function currentThreadIndex() {
+    return visibleThreads.findIndex(item => selected && item.provider === selected.provider &&
+      (item.id === selected.id || (folder !== 'drafts' && item.threadId && item.threadId === selected.threadId)));
+  }
+  function stepThread(offset) {
+    const index = currentThreadIndex();
+    const target = index < 0 ? null : visibleThreads[index + offset];
+    if (!target) return false;
+    openMessage(target);
+    reader.focus({preventScroll:true});
+    reader.scrollTop = 0;
+    return true;
+  }
+  reader.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        event.target.closest('input,textarea,select,[contenteditable],form,dialog,[popover]')) return;
+    const offset = event.key === 'j' ? 1 : event.key === 'k' ? -1 : 0;
+    if (offset && stepThread(offset)) event.preventDefault();
   });
+
+  function resetReader() {
+    selected = null;
+    refreshReaderNavigation = null;
+    split.classList.remove('drill');
+    reader.replaceChildren(communicationEmpty('mail', 'Select an email', 'Choose a message to read it here.'));
+  }
+  function openMessage(item) {
+    selected = item;
+    selectedMailMessage = {provider:item.provider,id:item.id};
+    workspaceNavigation.changed();
+    for (const row of list.querySelectorAll('[data-id]')) {
+      row.setAttribute('aria-pressed', String(row.dataset.id === item.id && row.dataset.provider === item.provider));
+    }
+    split.classList.add('drill');
+    const back = button('All messages', () => {
+      selectedMailMessage=null;workspaceNavigation.changed();
+      resetReader();draw();
+      Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider)?.focus();
+    }, 'comm-back');
+    const head = element('header', '', 'comm-reader-actions');
+    const previous = ribbonTool('Previous conversation', 'previous', () => stepThread(-1));
+    const next = ribbonTool('Next conversation', 'next', () => stepThread(1));
+    previous.setAttribute('aria-keyshortcuts','k');
+    next.setAttribute('aria-keyshortcuts','j');
+    previous.title = 'Previous conversation (K)';
+    next.title = 'Next conversation (J)';
+    const position = element('small', '', 'mail-reader-position');
+    refreshReaderNavigation = () => {
+      const index = currentThreadIndex();
+      previous.disabled = index <= 0;
+      next.disabled = index < 0 || index >= visibleThreads.length - 1;
+      position.textContent = index < 0 ? '' : (index + 1) + ' of ' + visibleThreads.length;
+    };
+    head.append(back,position,previous,next);
+    refreshReaderNavigation();
+    const content = element('section', '', 'mail-detail');
+    reader.replaceChildren(head, element('h1', item.subject || 'No subject'), content);
+    readCloudMail(item.provider, item, () => load(), content, {
+      connectionId:sources.find(source=>source.provider===item.provider)?.connectionId, folder,
+      fromSearch:!messages.has(item.provider+'/'+item.id), heading:reader.querySelector('h1'),
+      onArchive:showArchiveUndo, onStar:value=>{item.starred=value;draw();}
+    });
+  }
+  function showArchiveUndo(undo) {
+    selectedMailMessage=null;
+    workspaceNavigation.changed();
+    const feedback=element('div','','mail-undo');
+    feedback.setAttribute('role','status');
+    feedback.append(element('span','Email archived'),button('Undo',async()=>{
+      try {await undo();feedback.remove();load();} catch(error){feedback.replaceChildren(element('span',error.message));}
+    }));
+    root.querySelector('.mail-undo')?.remove();root.prepend(feedback);load();
+  }
+  function visibleMail() {
+    const visible = [...messages.values()].filter(item => !readFilter || Boolean(item.unread) === (readFilter === 1));
+    if (sortOrder) return visible.sort((a,b) => (sortOrder === 1 ? 1 : -1) * libraryCollator.compare(a.subject || '', b.subject || ''));
+    return visible.sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+  }
+  function draw() {
+    const visible = visibleMail();
+    list.replaceChildren();
+    const threadKeys=new Set();
+    visibleThreads = [];
+    for (const item of visible) {
+      if (folder !== 'drafts' && item.threadId) {
+        const key=item.provider+'/'+item.threadId;
+        if (threadKeys.has(key)) continue;
+        threadKeys.add(key);
+      }
+      visibleThreads.push(item);
+      const row = button('', () => openMessage(item), 'mailbox-row');
+      row.dataset.id = item.id;
+      row.dataset.provider = item.provider;
+      row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider));
+      row.classList.toggle('unread-message', !!item.unread);
+      const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
+      row.append(element('span', item.subject || 'No subject'), element('small', [!provider && cloudApps[item.provider], address].filter(Boolean).join(' · ')));
+      if (item.date && Number.isFinite(Date.parse(item.date))) row.append(element('time', new Date(item.date).toLocaleString()));
+      const wrap=element('div','','mail-list-item');
+      wrap.append(row);
+      if (folder !== 'drafts') {
+        const quick=element('div','','mail-row-actions'), connectionId=sources.find(a=>a.provider===item.provider)?.connectionId;
+        const run=(label,glyph,fn)=>{
+          const control=ribbonTool(label,glyph,async()=>{
+            control.disabled=true;
+            try{await fn();}catch(error){control.disabled=false;listErrors.set(item.provider,error.message);draw();}
+          });
+          quick.append(control);
+        };
+        run(item.starred?'Unstar email':'Star email','star',async()=>{
+          await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
+          item.starred=!item.starred;draw();
+          if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
+        });
+        if(folder==='inbox') run('Archive email','archive',async()=>{
+          const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
+          showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
+        });
+        wrap.append(quick);
+      }
+      list.append(wrap);
+    }
+    refreshReaderNavigation?.();
+    if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
+    for (const [source, message] of listErrors) {
+      const note = element('p', cloudApps[source] + ' · ' + message);
+      note.setAttribute('role', 'status');
+      list.append(note);
+    }
+    if (loading) {
+      const progress = element('p', 'Loading messages…');progress.setAttribute('role', 'status');list.append(progress);
+    } else if (cursors.size) {
+      list.append(button(listErrors.size ? 'Retry or load more' : 'More messages', () => load(true)));
+    }
+  }
+  async function load(more = false) {
+    if (more && (loading || !cursors.size)) return;
+    const generation = ++request;
+    if (!more) {
+      messages.clear(); listErrors.clear(); resetReader();
+      cursors = new Map(sources.map(account => [account.provider, '']));
+    }
+    loading = true;
+    draw();
+    await Promise.all([...cursors].map(async ([source, cursor]) => {
+      try {
+        const params = new URLSearchParams({folder, q:term});
+        if (cursor) params.set('cursor', cursor);
+        const page = await accountRequest(source, 'list?' + params);
+        if (generation !== request || !root.isConnected) return;
+        if (!Array.isArray(page.items) || page.items.some(item=>!item || typeof item.id!=='string')) throw Error('The provider returned an incomplete mail list.');
+        for (const item of page.items) messages.set(source + '/' + item.id, {...item, provider:source});
+        listErrors.delete(source);
+        if (page.next) cursors.set(source, page.next);
+        else cursors.delete(source);
+      } catch (error) {
+        if (generation === request && root.isConnected) listErrors.set(source, error.message);
+      }
+    }));
+    if (generation !== request || !root.isConnected) return;
+    loading = false;
+    draw();
+    if (!more && selectedMailMessage && sources.some(source=>source.provider===selectedMailMessage.provider)) {
+      const ref=selectedMailMessage;
+      openMessage(messages.get(ref.provider+'/'+ref.id) || {...ref});
+    }
+  }
+
+  const search = accountSearch('Search ' + (provider ? cloudApps[provider] : 'mail'), value => {term = value; load();});
+  const filter = accountSelect('Filter email', {0:'All messages',1:'Unread',2:'Read'}, '0', value => {readFilter = Number(value); draw();});
+  const sort = accountSelect('Sort email', {0:'Newest first',1:'Subject A–Z',2:'Subject Z–A'}, '0', value => {sortOrder = Number(value); draw();});
+  if (sources.length) {
+    for (const [label, field] of [['Filter', filter], ['Sort', sort]]) {
+      const setting = element('label', label);setting.append(field);display.append(setting);
+    }
+    const layouts = element('div', '', 'comm-layouts');
+    for (const control of recordViewButtons('Email', list)) {control.append(control.title.split(' ')[0]);layouts.append(control);}
+    display.append(layouts);
+    tools.append(pageSearchToggle(search));
+  }
+  const actions = [['Refresh mailbox', () => render()], ['Manage accounts', () => openWorkspaceSettings('connections')]];
+  if (sources.length) actions.splice(1, 0, ['Export loaded list', () => chartExportCsv(mailFolders[folder], [
+    ['Account', 'Subject', 'From', 'To', 'Date'], ...visibleMail().map(m => [cloudApps[m.provider], m.subject, m.from, m.to, m.date])
+  ])]);
+  const [more, menu] = toolbarMore('More email actions', actions);
+  const imported = emailImportButton(mail => composeMail(mail, () => load()), !!sources.length);
+  const extra = [imported];
+  if (provider && sources.length) extra.push(disconnectAccount(provider, root, render));
+  for (const action of extra) {
+    action.classList.remove('ribbon-tool');
+    action.append(action.title);
+    action.addEventListener('click', () => menu.hidePopover());
+    menu.append(action);
+  }
+  menu.prepend(display);
+  tools.append(pageCreate('New email', 'mail', () => composeMail({}, () => load())), more, menu);
+  mountCommunicationActions(root,tools);
+  for (const account of statusErrors) {
+    const note = element('p', cloudApps[account.provider] + ' · ' + account.error);
+    note.setAttribute('role', 'status');root.append(note);
+  }
+  if (!sources.length) {
+    if(!provider && accounts.some(account=>account.connected)){
+      root.append(communicationEmpty('mail','No inboxes selected','Select a connected provider under All inboxes.'));
+      return;
+    }
+    const selectedAccount = accounts.find(account => account.provider === provider);
+    if (selectedAccount && !selectedAccount.error) {
+      modelAccount(provider, root, render, selectedAccount);
+    } else {
+      const actions = [button('Open drafts', () => openMailFolder('drafts'))];
+      if (statusErrors.length) actions.unshift(button('Retry', render));
+      const canConnect = accounts.some(account => account.configured && !account.connected && !account.error);
+      if (!statusErrors.length && canConnect) actions.unshift(button('Connect email', openMailConnections));
+      root.append(communicationEmpty('mail', statusErrors.length ? 'Couldn’t check mail accounts' : canConnect ? 'Connect a mailbox' : 'Mail is available for drafts',
+        statusErrors.length ? 'Try again to load connected mailboxes.' : canConnect ? 'Connect Gmail or Outlook to see mail here.' : 'Write and save email on this device. An administrator can enable connected mail in Settings.', actions));
+    }
+    return;
+  }
+  list.addEventListener('record-layout', () => {
+    split.classList.toggle('grid-mail', list.classList.contains('record-grid'));
+    split.classList.remove('drill');
+  });
+  split.classList.toggle('grid-mail', list.classList.contains('record-grid'));
+  if (folder === 'drafts') {
+    const recoveries = element('section','','mail-recoveries');
+    root.append(recoveries);
+    for (const account of sources.filter(source => source.connectionId)) {
+      try {
+        const drafts = await loadMailRecoveries(account.connectionId);
+        if (!root.isConnected) return;
+        for (const draft of drafts.sort((a,b)=>b.updated-a.updated)) {
+          const resume=button((draft.subject || 'Untitled draft') + ' · ' + cloudApps[account.provider], () =>
+            composeCloudMail(account.provider,draft,render,null,account.connectionId));
+          resume.prepend(outlineIcon('draft'));
+          const discard=button('Discard',async()=>{
+            if (!await workspaceConfirm('Discard this recovery copy?', 'Discard')) return;
+            try {await clearMailRecovery(draft.id);render();}
+            catch {discard.textContent='Could not discard';}
+          });
+          if (!recoveries.childElementCount) recoveries.append(element('h2','Drafts on this device'));
+          const row=element('div');row.append(resume,discard);recoveries.append(row);
+        }
+      } catch {recoveries.append(element('p','Device drafts could not be loaded.'));}
+    }
+  }
+  split.append(list, reader);
+  root.append(search, split);
+  load();
 }
 function mailDialog(title) {
   const dialog=$('file-action-dialog');
@@ -208,16 +570,36 @@ function plainMail(message) {
   template.content.querySelectorAll('br,p,div,tr,li').forEach(node=>node.append(document.createTextNode('\n')));
   return template.content.textContent.trim();
 }
-async function readCloudMail(key,item,refresh) {
-  const {dialog,body}=mailDialog(item.subject);
+async function readCloudMail(key,item,refresh,inlineBody,options={}) {
+  const {dialog,body}=inlineBody?{dialog:null,body:inlineBody}:mailDialog(item.subject);
   const status=element('p');status.setAttribute('role','status');body.append(status);
   body.setAttribute('aria-busy','true');
   try {
     const message=await accountRequest(key,'message?id='+encodeURIComponent(item.id));
-    if (!body.isConnected || !dialog.open) return;
+    if (!body.isConnected || (dialog && !dialog.open)) return;
+    if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
+    if (options.heading) options.heading.textContent=message.subject || 'No subject';
     const text=plainMail(message);
     body.replaceChildren(element('small','From '+message.from),element('small','To '+message.to),element('p',text,'mail-text'),status);
     status.textContent='';
+    if (!options.child && message.threadId && !item.draftId) {
+      const history=element('section','','mail-thread-history');
+      body.prepend(history);
+      accountRequest(key,'thread?id='+encodeURIComponent(message.threadId)).then(thread=>{
+        if (!history.isConnected) return;
+        for (const relative of thread.items.filter(m=>m.id!==message.id).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))) {
+          const detail=element('details');
+          const title=element('summary',(relative.from || 'Sender')+' · '+(relative.date?new Date(relative.date).toLocaleDateString():'Email'));
+          const content=element('section','','mail-detail');
+          detail.append(title,content);
+          detail.addEventListener('toggle',()=>{
+            if (detail.open && !content.childNodes.length) readCloudMail(key,relative,refresh,content,{...options,heading:null,child:true});
+          });
+          history.append(detail);
+        }
+        if (thread.partial) history.append(element('small','Showing up to 100 messages. Open the original for the full conversation.'));
+      }).catch(()=>{if(history.isConnected)history.append(element('small','Earlier messages could not be loaded.'));});
+    }
     for(const part of message.attachments || []) {
       const download=ribbonTool('Download '+part.name,'export',async()=>{
         download.disabled=true;
@@ -230,44 +612,86 @@ async function readCloudMail(key,item,refresh) {
       },true);
       body.append(download);
     }
-    const actions=element('div','','actions');
+    const actions=element('div','','actions mail-message-actions');
+    const extra=libraryPopup('More message actions','more');
+    extra.panel.append(button('Create linked task',()=>sourceTaskDialog({kind:'mail',provider:key,id:item.id,name:message.subject||item.subject||'Email'})));
     if (item.draftId) {
       const send=button('Send saved draft',async()=>{
         if (!await workspaceConfirm('Send this saved draft to '+(message.to || 'its recipients')+'?', 'Send')) return;
         send.disabled=true;
-        try {await accountRequest(key,'send',{id:item.draftId});dialog.close();refresh();}
+        try {await accountRequest(key,'send',{id:item.draftId});dialog?.close();refresh();}
         catch(error) {status.textContent=error.message+' Check Sent and Drafts before trying again.';}
       });
-      actions.append(send,button('Use as new draft',()=>composeCloudMail(key,{to:message.to,subject:message.subject,body:text},refresh)));
+      actions.append(send,button('Use as new draft',()=>composeCloudMail(key,{to:message.to,subject:message.subject,body:text},refresh,null,options.connectionId)));
     } else {
       const replyTo=message.from.match(/<([^<>]+)>\s*$/)?.[1] || message.from;
-      actions.append(button('Reply',()=>composeCloudMail(key,{to:replyTo,subject:/^re:/i.test(message.subject)?message.subject:'Re: '+message.subject,replyTo:item.id},refresh)));
+      const reply=element('section','','mail-inline-reply');
+      const trigger=button('Reply',async()=>{
+        if(reply.childElementCount){reply.querySelector('textarea')?.focus();return;}
+        const connection=options.connectionId || (await getMailAccounts()).find(account=>account.provider===key && account.connected)?.connectionId;
+        if (!reply.isConnected) return;
+        composeCloudMail(key,{to:replyTo,subject:/^re:/i.test(message.subject)?message.subject:'Re: '+message.subject,replyTo:item.id},refresh,reply,connection);
+      });
+      actions.append(trigger);
+      body.append(reply);
     }
     const mark=button(message.unread?'Mark as read':'Mark as unread',async()=>{
       mark.disabled=true;
-      try {await accountRequest(key,'mark',{id:item.id,unread:!message.unread});dialog.close();refresh();}
+      try {await accountRequest(key,'mark',{id:item.id,unread:!message.unread});dialog?.close();refresh();}
       catch(error) {status.textContent=error.message;mark.disabled=false;}
     });
-    actions.append(mark);
-    const link=providerLink(message.web,'Open original');if(link)actions.append(link);
-    body.append(actions);
+    extra.panel.append(mark);
+    const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
+    extra.panel.addEventListener('click',()=>extra.panel.hidePopover());
+    actions.append(extra.trigger,extra.panel);
+    if (!item.draftId) {
+      const star=button(message.starred?'Unstar':'Star',async()=>{
+        star.disabled=true;
+        try {await accountRequest(key,'star',{id:item.id,starred:!message.starred,connectionId:options.connectionId});message.starred=!message.starred;star.textContent=message.starred?'Unstar':'Star';if(!options.child) options.onStar?.(message.starred);}
+        catch(error){status.textContent=error.message;} finally {star.disabled=false;}
+      });
+      star.classList.add('mail-star');
+      actions.append(star);
+      if (options.folder==='inbox' && options.onArchive && !options.child && !options.fromSearch) {
+        const archive=button('Archive',async()=>{
+          archive.disabled=true;
+          try {const moved=await accountRequest(key,'archive',{id:item.id,undo:false,connectionId:options.connectionId});
+            options.onArchive(()=>accountRequest(key,'archive',{id:moved.id,undo:true,connectionId:options.connectionId}));}
+          catch(error){status.textContent=error.message;archive.disabled=false;}
+        });
+        actions.append(archive);
+      }
+    }
+    body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
   } catch(error) {status.textContent=error.message;}
   finally {body.removeAttribute('aria-busy');}
 }
-function composeCloudMail(key,initial,refresh) {
-  const {body}=mailDialog('Compose in '+cloudApps[key]);
+function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {
+  const body=container || mailDialog('Compose in '+cloudApps[key]).body;
+  if (container) container.replaceChildren();
+  const recoveryId=initial.id || crypto.randomUUID();
+  let uncertain=!!initial.uncertain;
   const form=element('form');body.append(form);
   const to=field('To','input',initial.to || '',form);to.type='email';to.multiple=true;
   const subject=field('Subject','input',initial.subject || '',form);
   const message=field('Message','textarea',initial.body || '',form);
+  if (container) {
+    form.classList.add('mail-reply-form');
+    const details=element('details','','mail-reply-details');
+    details.append(element('summary','Reply to '+(initial.to || 'sender')),to.parentElement,subject.parentElement);
+    form.prepend(details);
+    message.placeholder='Write a reply…';
+    message.parentElement.classList.add('mail-reply-content');
+  }
   const attachments=[];
+  let trackChanges=false;
   const attachmentsUI=element('div','','mail-attachments');
   const upload=element('input');upload.type='file';upload.multiple=true;upload.hidden=true;upload.setAttribute('aria-label','Attachment files');
   const attach=button('Attach files',()=>upload.click());
   const list=element('div');
   function drawAttachments() {
     list.replaceChildren(...attachments.map((file,index)=>button(file.name+' ×',()=>{
-      attachments.splice(index,1);drawAttachments();
+      attachments.splice(index,1);drawAttachments();persistRecovery();
     })));
   }
   function add(files) {
@@ -275,7 +699,7 @@ function composeCloudMail(key,initial,refresh) {
       attachments.length+files.length>8 || [...attachments,...files].reduce((n,f)=>n+f.size,0)>2*1024*1024) {
       status.textContent='Choose up to eight files, 2 MiB total, with filenames under 201 characters.';return;
     }
-    attachments.push(...files);status.textContent='';drawAttachments();
+    attachments.push(...files);status.textContent='';drawAttachments();if(trackChanges)persistRecovery();
   }
   upload.onchange=()=>{add([...upload.files]);upload.value='';};
   const workspace=element('select');workspace.setAttribute('aria-label','Attach workspace file');
@@ -300,21 +724,59 @@ function composeCloudMail(key,initial,refresh) {
   form.onsubmit=e=>e.preventDefault();
   actions.append(save,send);form.append(actions,status);
   if (initial.attachments?.length) add(initial.attachments);
+  trackChanges=true;
+  const recoveryStatus=element('small',initial.id?'Recovered on this device.':'','mail-draft-status');
+  recoveryStatus.setAttribute('role','status');form.append(recoveryStatus);
+  let revision=0, frozen=false;
+  function persistRecovery() {
+    if (!trackChanges || frozen) return;
+    if (!connectionId) {recoveryStatus.textContent='Save to drafts before leaving.';return;}
+    const version=++revision;
+    const value={id:recoveryId,updated:Date.now(),uncertain,to:to.value,subject:subject.value,
+      body:message.value,replyTo:initial.replyTo,attachments:[...attachments]};
+    recoveryStatus.textContent='Saving on this device…';
+    saveMailRecovery(connectionId,value).then(()=>{
+      if(version===revision) recoveryStatus.textContent='Saved on this device · '+cloudApps[key]+' drafts';
+    },()=>{if(version===revision) recoveryStatus.textContent='Device storage unavailable. This tab holds your draft. Save to the mailbox before closing it.';});
+  }
+  form.addEventListener('input',persistRecovery);
+  if (initial.attachments?.length && !initial.id) persistRecovery();
+  function reviewPreviousAttempt() {
+    save.disabled=send.disabled=true;
+    to.readOnly=subject.readOnly=message.readOnly=true;
+    attach.disabled=workspace.disabled=true;
+    for (const control of list.querySelectorAll('button'))control.disabled=true;
+    const visit=folder=>{if(!container)$('file-action-dialog').close();openMailFolder(folder,key);};
+    actions.replaceChildren(button('Check provider drafts',()=>visit('drafts')),button('Check sent mail',()=>visit('sent')));
+  }
+  if(uncertain) {
+    status.textContent='A previous submission could have reached the mailbox. Check Drafts and Sent before starting another.';
+    reviewPreviousAttempt();
+  }
+  if (container) message.focus();
   async function submit(deliver) {
     if (save.disabled || send.disabled) return;
     to.required=deliver;
+    if (!form.checkValidity()) {const details=form.querySelector('.mail-reply-details');if(details)details.open=true;}
     if (!form.reportValidity()) return;
-    save.disabled=send.disabled=true;
+    save.disabled=send.disabled=true;to.readOnly=subject.readOnly=message.readOnly=true;
+    frozen=true; attach.disabled=workspace.disabled=true;
+    for(const control of list.querySelectorAll('button'))control.disabled=true;
     try {
       const parts=await Promise.all(attachments.map(async file=>({name:file.name,base64:await fileBase64(file)})));
-      const draft=await accountRequest(key,'draft',{attachments:parts,to:to.value.split(',').map(s=>s.trim()).filter(Boolean),subject:subject.value,body:message.value,replyTo:initial.replyTo});
-      if (deliver) await accountRequest(key,'send',{id:draft.id});
+      const draft=await accountRequest(key,'draft',{connectionId,attachments:parts,to:to.value.split(',').map(s=>s.trim()).filter(Boolean),subject:subject.value,body:message.value,replyTo:initial.replyTo});
+      if (typeof draft.id!=='string' || !draft.id) throw Error('The provider did not confirm the draft.');
+      if (deliver) {
+        const result=await accountRequest(key,'send',{id:draft.id,connectionId});
+        if(result.ok!==true) throw Error('The provider did not confirm delivery.');
+      }
+      if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
       if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
       refresh();
     } catch(error) {
       status.textContent=error.message+' Check Drafts and Sent before retrying.';
-      // An interrupted write may have reached the provider. Reopen the mailbox to resolve it.
-      actions.replaceChildren(button('Return to mailbox',()=>{$('file-action-dialog').close();refresh();}));
+      uncertain=true;frozen=false;persistRecovery();frozen=true;
+      reviewPreviousAttempt();
     }
   }
 }

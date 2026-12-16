@@ -1,11 +1,143 @@
+const workspaceQueryTypes = new Map();
+for (const [kind, aliases] of Object.entries({
+  Doc:'doc docs document documents', PDF:'pdf pdfs', Folder:'folder folders', Sheet:'sheet sheets spreadsheet spreadsheets',
+  Drawing:'drawing drawings canvas canvases', Snippet:'snippet snippets', Note:'note notes', Database:'database databases',
+  Form:'form forms', Chart:'chart charts', Slide:'slide slides presentation presentations', Chat:'chat chats', Space:'space spaces',
+  task:'task tasks', email:'email emails mail', calendar:'event events calendar calendars meeting meetings',
+  message:'message messages dm dms', channel:'channel channels'
+})) for (const alias of aliases.split(' ')) workspaceQueryTypes.set(alias,kind);
+
+function parseWorkspaceQuery(raw) {
+  const filters = [], words = [], literals = [];
+  const statusNames = {todo:'to do',to_do:'to do',not_started:'to do',in_progress:'in progress',done:'done',completed:'done',open:'open'};
+  const tokens=raw.match(/(?:[^"\s]|"[^"]*"?)+/g) || [];
+  let join=false, invalidFilter=false, providerSyntax=false;
+  for (let i=0;i<tokens.length;i++) {
+    const token=tokens[i];
+    if (/^or$/i.test(token) && i>0 && i+1<tokens.length) {join=true;continue;}
+    const match=token.match(/^(-?)(type|status|priority|tag|assignee):(.+)$/i);
+    const name=match?.[2].toLowerCase();
+    let value=match?.[3].replace(/^"|"$/g,'').toLowerCase();
+    if (name==='status' && ['in progress','to do'].includes(value+' '+tokens[i+1]?.toLowerCase())) value+=' '+tokens[++i].toLowerCase();
+    if(name==='type') value=workspaceQueryTypes.get(value);
+    if(name==='status') {const key=value.replace(/[ -]/g,'_');value=Object.hasOwn(statusNames,key)?statusNames[key]:null;}
+    if(name==='priority' && !['low','medium','high','urgent'].includes(value)) value=null;
+    if(match && value && (!match[1] || name==='assignee')){
+      const negated=!!match[1];
+      const prior=filters.at(-1);
+      const group=(['type','priority','status'].includes(name)?filters.find(f=>f.name===name):join && prior?.name===name && prior.negated===negated?prior:null);
+      if(group) group.values.push(value);else filters.push({name,values:[value],negated});
+    }else{
+      if(match || /^(?:type|status|priority|tag|assignee):$/i.test(token)) invalidFilter=true;
+      if (/^-?(?:author|from|to|cc|bcc|subject|in|inbox|is|has|after|before|newer_than|older_than|label):/i.test(token)) providerSyntax=true;
+      const negative=token.startsWith('-') && token.length>1 && !match;
+      const text=(negative?token.slice(1):token).replace(/^"|"$/g,'').toLowerCase();
+      if(text) {words.push({text,negative});literals.push(token);}
+    }
+    join=false;
+  }
+  const types=filters.find(f=>f.name==='type')?.values;
+  const scope=(kind)=>!types || types.includes(kind);
+  function matches(metadata,fields) {
+    const matchWord=typeof fields==='function'?fields:term=>fields.some(text=>typeof text==='string'&&text.toLowerCase().includes(term));
+    for(const filter of filters){
+      const {name,values}=filter;
+      if(name==='type') {if(!scope(metadata.kind))return false;continue;}
+      if(name==='tag'){if(!values.some(v=>metadata.tags?.some(tag=>tag.toLowerCase()===v)))return false;continue;}
+      if(metadata.kind!=='task')return false;
+      if(name==='status' && !values.some(v=>v==='open'?metadata.status!=='done':metadata.status===v))return false;
+      if(name==='priority' && !values.includes(metadata.priority))return false;
+      if(name==='assignee') {
+        const assignee=metadata.assignee || '';
+        const found=values.some(v=>{
+          if(v==='me') return !!metadata.myNames?.includes(assignee);
+          if(v.includes('@')) return v===assignee;
+          return v.split(/\s+/).every(part=>assignee.split(/[\s@._+-]+/).some(word=>word.startsWith(part)));
+        });
+        if(found===filter.negated)return false;
+      }
+    }
+    return words.every(({text,negative})=>Boolean(matchWord(text))!==negative);
+  }
+  const typeOnly=filters.every(f=>f.name==='type');
+  return {filters,words,matches,scope,typeOnly,invalidFilter,providerSyntax,term:literals.join(' '),raw};
+}
+
 function initializeWorkspaceSearch() {
   const dialog = $('search-box');
   const input = $('search');
   const list = $('search-results');
   const trigger = $('search-toggle');
   const sort = $('search-sort');
-  let returnFocus;
-  let oldestFirst = false;
+  let returnFocus,returnToken,pendingSelection;
+  const visits=new Map();
+  let oldestFirst = false, timer, request;
+  let connectedResults=[], searchNote='', parsed=parseWorkspaceQuery('');
+  const scope=element('small','','search-coverage');
+  list.before(scope);
+
+  function queryConnected() {
+    clearTimeout(timer);
+    request?.abort();
+    connectedResults=[];
+    parsed=parseWorkspaceQuery(input.value.trim());
+    const filtered=parsed.filters.length>0;
+    const term=filtered?parsed.term:parsed.raw;
+    const searchMail=parsed.typeOnly && parsed.scope('email');
+    const searchMessages=parsed.typeOnly && (parsed.scope('message') || parsed.scope('channel'));
+    const usesConnected=!parsed.invalidFilter && (searchMail||searchMessages) && term.length>=2;
+    const limits=filtered && !usesConnected && (searchMail||searchMessages)
+      ? 'Showing saved items. Add two or more search characters to include connected sources.'
+      : '';
+    searchNote=parsed.invalidFilter ? 'Unrecognized filter searched as local text.' : usesConnected ? 'Checking connected sources…' : limits ||
+      (!filtered && term ? 'Type two characters to include connected mail and messages.' : '');
+    draw();
+    if (!usesConnected) return;
+    if (term.length>160) {searchNote='Connected search supports up to 160 characters.';draw();return;}
+    const controller=new AbortController(), signal=controller.signal;
+    request=controller;
+    timer=setTimeout(async()=>{
+      const notes=parsed.providerSyntax?['Connected mail uses its provider’s search syntax.']:[], rows=[];
+      const accounts=searchMail?await getMailAccounts():[];
+      if (signal.aborted) return;
+      const connected=accounts.filter(account=>account.connected);
+      if (accounts.some(account=>account.error)) notes.push('Mail account status unavailable.');
+      await Promise.allSettled([
+        ...connected.map(async account=>{
+          try {
+            const page=await accountRequest(account.provider,'list?'+new URLSearchParams({folder:'all',q:term}),null,signal);
+            for(const item of page.items) rows.push({key:account.provider+':'+item.id,name:item.subject || 'No subject',type:cloudApps[account.provider]+' · Email',
+              glyph:'mail',time:Date.parse(item.date)||0,open:()=>openMailFolder('inbox',account.provider,{id:item.id,provider:account.provider})});
+            if(page.next)notes.push('More matches are available in '+cloudApps[account.provider]+'.');
+          } catch {if(!signal.aborted)notes.push(cloudApps[account.provider]+' search unavailable.');}
+        }),
+        (async()=>{
+          try {
+            if(!searchMessages) return;
+            if(window.betaAccount) {
+              if(!parsed.scope('message'))return;
+              const response=await betaRequest('/beta/messages?'+new URLSearchParams({q:term}),{signal});
+              const result=await response.json();
+              for(const item of result.matches)rows.push({name:item.message,type:'Message · '+item.email,glyph:'message',time:item.sent,
+                open:()=>openMessageSearchResult({id:item.email,target:item})});
+              if(result.more)notes.push('Showing the first 50 matching messages.');
+            } else if(workspaceStaticPreview) {
+              const session=await collabRequest('session',{},null,signal);
+              if(!session.user)return;
+              const {rooms}=await collabRequest('inbox',{},null,signal);
+              for(const room of rooms.filter(room=>room.kind!=='board' && parsed.scope(room.kind==='group'?'channel':'message') && [room.name,room.last,...room.members].some(value=>value?.toLowerCase().includes(term.toLowerCase()))))
+                rows.push({name:room.name,type:'Conversation · '+room.kind,glyph:'message',time:room.updated,open:()=>openMessageSearchResult({id:room.id,room})});
+              notes.push('Online conversations match names, members and latest messages.');
+            }
+          } catch {if(!signal.aborted)notes.push('Online message search unavailable.');}
+        })()
+      ]);
+      if(signal.aborted || !dialog.open)return;
+      connectedResults=rows;
+      searchNote=notes.join(' ');
+      draw();
+    },300);
+  }
 
   function draw() {
     const query = input.value.trim().toLowerCase();
@@ -15,75 +147,231 @@ function initializeWorkspaceSearch() {
       for (const kind of Object.keys(officeDefaults)) available.push(...betaLibraryFiles(kind));
     }
     for (const file of available) {
-      if (query && !(file.sharedDocument ? file.name.toLowerCase().includes(query) : fileMatchesQuery(file, query))) continue;
+      if (query && !parsed.matches({kind:file.type,tags:[...(file.tags||[]),...(file.note?.labels||[])]},text=>file.sharedDocument?file.name.toLowerCase().includes(text):fileMatchesQuery(file,text))) continue;
       results.push({
-        file, name:file.name, type:file.assistantChat ? 'Scout chat' : file.type,
-        glyph:types[file.type][0], time:libraryFileTime(file),
+        file, name:file.name, type:file.type==='Chat' ? (file.assistantChat ? 'Scout chat' : 'Workspace chat') : file.type,
+        glyph:file.type==='Chat'&&!file.assistantChat?'message':types[file.type][0], time:libraryFileTime(file),
         open:() => file.sharedDocument ? betaOpenShared(file) : openWorkspaceFile(file)
       });
     }
     if (query) {
+      const profileName=$('sidebar-profile-name')?.textContent.trim().toLowerCase();
+      const myNames=[window.betaAccount?.email,window.betaAccount?.user?.email,profileName].filter(n=>typeof n==='string' && n && !['guest','user'].includes(n)).map(n=>n.toLowerCase());
+      for(const project of available.filter(f=>f.type==='Folder'))for(const task of project.tasks||[]){
+        if(parsed.matches({kind:'task',status:(task.status||'To do').toLowerCase(),priority:task.priority?.toLowerCase(),assignee:task.assignee?.toLowerCase(),myNames},[task.title,task.assignee,task.description,project.name]))
+          results.push({name:task.title,excerpt:task.description,type:'Task · '+project.name,glyph:'form',time:project.updated,open:()=>projectTaskDialog(project,task)});
+      }
+      for (const item of JSON.parse(workspaceStorage.getItem(messageDraftsKey) || '[]')) {
+        if (parsed.matches({kind:'message'},[item.email,item.message]))
+          results.push({name:item.message,type:'Message draft · '+item.email,glyph:'draft',time:item.sent,open:()=>openMessageSearchResult({id:item.email,local:true})});
+      }
+      for(const item of JSON.parse(workspaceStorage.getItem('synchronous.importedMessageHistory')||'[]')){
+        if(parsed.matches({kind:'message'},[item.email,item.message]))results.push({name:item.message,type:'Message · '+item.email,glyph:'message',time:item.sent,open:()=>openMessageSearchResult({id:item.email,target:item,local:true})});
+      }
       for (const record of workspaceRecords) {
         const fields = [record.title,record.body,record.recipient,record.location,...(record.guests || [])];
-        if (!fields.some(value => value?.toLowerCase().includes(query))) continue;
+        if (!parsed.matches({kind:record.type==='draft'?'email':'calendar'},fields)) continue;
         const [type,glyph] = {draft:['Email draft','mail'],event:['Calendar event','calendar'],meeting:['Meeting','video']}[record.type];
-        results.push({name:record.title || type,type,glyph,
+        results.push({key:'record:'+record.id,name:record.title || type,excerpt:record.body,type,glyph,
           time:record.updated || (record.when ? calendarDate(record.when).getTime() : 0),open:() => editRecord(record)});
       }
     }
+    if(query) results.push(...connectedResults);
+    scope.textContent=searchNote;scope.hidden=!searchNote;
     const ascending = query && oldestFirst;
     results.sort((a,b) => (ascending ? a.time-b.time : b.time-a.time) || libraryCollator.compare(a.name,b.name));
     if (query) {
       for (const app of pluginApps) {
-        if (app.name.toLowerCase().includes(query))
-          results.push({name:app.name,type:'Plugin',glyph:'plug',open:() => openPluginDetail(app)});
+        if (parsed.matches({kind:'plugin'},[app.name]))
+          results.push({name:app.name,type:'Plugin',app,glyph:'plug',open:() => openPluginDetail(app)});
+      }
+    }
+    if(query && !parsed.filters.length){
+      const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
+      const term=query.replace(/^open\s+/, '').trim();
+      for(const [name,glyph] of destinations){
+        if(term && name.toLowerCase().includes(term)) results.push({key:'page:'+name,name:'Open '+name,type:'Page',glyph,open:()=>navigate(name)});
       }
     }
     const shown = query ? results : results.slice(0,6);
-    $('search-summary').textContent = !shown.length ? (query ? 'No matching workspace items.' : 'No recent files.')
+    $('search-summary').textContent = !shown.length ? (query ? (searchNote==='Checking connected sources…' ? 'Searching…' : 'No matching workspace items.') : 'No recent files.')
       : query ? results.length + (results.length === 1 ? ' result' : ' results') : 'Recent files';
     sort.hidden = !query || !results.some(item=>item.time);
     sort.textContent = oldestFirst ? 'Oldest first' : 'Newest first';
-    list.replaceChildren(...shown.map(item => {
+    const activeKey=document.activeElement?.dataset.searchKey;
+    const scrollTop=list.scrollTop;
+    const grouped=dialog.classList.contains('submitted-search');
+    const sections=new Map(['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages'].map(name=>[name,[]]));
+    const rows=shown.map(item => {
       const row = element('li');
-      const action = button('', () => { close(); item.open(); }, 'workspace-search-result');
-      action.append(outlineIcon(item.glyph),element('span',item.name),element('small',item.type));
+      const searchKey=item.key || item.file?.id || JSON.stringify([item.type,item.name,item.time]);
+      const action=button('',()=>{
+        returnToken??=crypto.randomUUID();
+        visits.set(returnToken,{query:input.value,oldestFirst,key:searchKey,scroll:list.scrollTop});
+        workspaceNavigation.setSearchReturn(returnToken);
+        const sourceTab=tabHost ? returnFocus : null;
+        close();
+        item.open();
+        sourceTab?.dispatchEvent(new CustomEvent('tab-destination',{detail:item}));
+      },'workspace-search-result');
+      action.dataset.searchKey=searchKey;
+      const file=item.file;
+      const location=[item.type,file?.parent && available.find(f=>f.id===file.parent)?.name].filter(Boolean).join(' · ');
+      if(dialog.classList.contains('submitted-search')){
+        const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
+        sections.get(section).push(row);
+        action.append(item.app ? pluginIcon(item.app) : outlineIcon(item.glyph),element('span',item.name,'result-title'),
+          element('small',item.app?.url || (file?'Space › ':'')+location,'result-location'));
+        let excerpt=item.excerpt || item.app?.description || file?.officeExcerpt;
+        if(!excerpt && file && !file.sharedDocument && !file.officeBlob){
+          if(file.type==='Doc')excerpt=documentContent(file).textContent;
+          if(file.type==='Note')excerpt=noteText(file);
+          if(file.type==='Sheet')excerpt=workbookSheets(file.content)[0]?.rows?.slice(0,2).map(row=>row.join(' · ')).join(' — ');
+        }
+        if(typeof excerpt==='string' && excerpt.trim())action.append(element('span',excerpt.trim().slice(0,320),'result-excerpt'));
+      }else action.append(outlineIcon(item.glyph),element('span',item.name),element('small',location));
       warmOfficeOnIntent(action,item.file);
       row.append(action);
       return row;
-    }));
-    list.scrollTop = 0;
+    });
+    if(grouped){
+      if(query && !parsed.filters.length){
+        const link=element('a','','workspace-search-result');
+        link.href='https://www.google.com/search?'+new URLSearchParams({q:input.value.trim()});
+        link.target='_blank';link.rel='noopener noreferrer';
+        link.append(outlineIcon('globe'),element('span','Search the web for “'+input.value.trim()+'”','result-title'),element('small','google.com','result-location'));
+        const row=element('li');row.append(link);sections.get('Web').push(row);
+      }
+      list.replaceChildren(...Array.from(sections).flatMap(([name,items])=>{
+        if(!items.length)return [];
+        const section=element('li','','search-result-group');
+        const matches=element('ul');matches.append(...items);
+        section.append(element('h3',name),matches);
+        return [section];
+      }));
+    }else list.replaceChildren(...rows);
+    const match=Array.from(list.querySelectorAll('button')).find(row=>row.dataset.searchKey===(pendingSelection?.key || activeKey));
+    if(match)match.focus({preventScroll:true});
+    list.scrollTop=pendingSelection?.scroll ?? scrollTop;
+    if(match && pendingSelection)pendingSelection=null;
   }
 
-  function open(origin = document.activeElement) {
+  const dialogAnchor=document.createComment('Workspace search');
+  dialog.before(dialogAnchor);
+  let tabHost=null;
+  function open(origin = document.activeElement, token, tabMode=null) {
+    if(tabHost) close();
     if (dialog.open || document.querySelector('dialog:modal')) return;
+    dialog.classList.toggle('tab-launcher',Boolean(tabMode));
+    dialog.classList.toggle('submitted-search',Boolean(tabMode && origin.dataset.submitted));
+    input.type=tabMode?'text':'search';
+    input.placeholder=tabMode?'Search files or enter a URL':'Search workspace…';
     returnFocus = origin;
-    input.value = '';
-    oldestFirst = false;
-    draw();
-    dialog.showModal();
+    returnToken=token;
+    pendingSelection=visits.get(token);
+    input.value=pendingSelection?.query || '';
+    oldestFirst=pendingSelection?.oldestFirst || false;
+    if(tabMode){
+      tabHost=tabMode;
+      tabHost.hidden=false;
+      tabHost.append(dialog);
+      dialog.show();
+      input.value=origin.dataset.query || '';
+      input.focus();
+    }else dialog.showModal();
+    list.scrollTop=0;
+    queryConnected();
     trigger.setAttribute('aria-expanded','true');
   }
 
   function close() {
     if (!dialog.open) return;
-    dialog.close();
+    if(listening){const session=listening;listening=null;session.abort();}
+    clearTimeout(timer);request?.abort();dialog.close();
+    if(tabHost){
+      returnFocus.dataset.query=input.value;
+      returnFocus.removeAttribute('aria-current');
+      tabHost.hidden=true;
+      dialogAnchor.after(dialog);
+      tabHost=null;
+    }
     trigger.setAttribute('aria-expanded','false');
     (returnFocus?.isConnected ? returnFocus : trigger).focus({preventScroll:true});
     returnFocus = null;
   }
 
+  function dismiss(){
+    if(returnToken)visits.delete(returnToken);
+    workspaceNavigation.setSearchReturn(null);
+    close();
+  }
+
+  input.title='Search by words or combine filters, for example type:task status:open priority:high.';
   input.before(outlineIcon('find'));
+  function submitSearch(){
+    const value=input.value.trim();
+    if(dialog.classList.contains('tab-launcher') && /^(https?:\/\/|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:?#]|$)|localhost[:/])/i.test(value) && !/\s/.test(value)){
+      try{
+        const url=new URL(/^https?:/i.test(value)?value:'https://'+value);
+        if(['http:','https:'].includes(url.protocol)){
+          window.open(url.href,'_blank','noopener,noreferrer');
+          dismiss();return;
+        }
+      }catch{}
+    }
+    if(tabHost){
+      if(value){
+        returnFocus.dataset.submitted='true';
+        dialog.classList.add('submitted-search');
+        list.scrollTop=0;
+        draw();
+      }
+      input.focus();
+      return;
+    }
+    list.querySelector('button')?.click();
+  }
+  const Recognition=window.SpeechRecognition || window.webkitSpeechRecognition;
+  let listening=null;
+  const mic=button('',()=>{
+    if(listening){listening.stop();return;}
+    const session=new Recognition();
+    listening=session;
+    session.lang=document.documentElement.lang || 'en';
+    session.onresult=event=>{
+      if(listening!==session)return;
+      input.value=[input.value.trim(),event.results[0][0].transcript].filter(Boolean).join(' ');
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+    };
+    session.onend=()=>{
+      if(listening===session)listening=null;
+      if(!listening)mic.setAttribute('aria-pressed','false');
+    };
+    session.onerror=event=>{mic.title='Dictation failed: '+event.error};
+    try{session.start();mic.setAttribute('aria-pressed','true')}
+    catch{session.onend();mic.title='Microphone unavailable'}
+  },'icon-button search-tab-control');
+  mic.disabled=!Recognition;
+  mic.ariaLabel='Dictate search';
+  mic.title=Recognition?'Dictate search':'Dictation unavailable in this browser';
+  mic.setAttribute('aria-pressed','false');
+  mic.append(outlineIcon('microphone'));
+  const submit=button('',submitSearch,'icon-button search-tab-control');
+  submit.title=submit.ariaLabel='Submit search';
+  submit.append(outlineIcon('send'));
+  $('search-close').before(mic,submit);
   $('search-close').append(outlineIcon('close'));
-  $('search-close').onclick = close;
+  $('search-close').onclick = dismiss;
+  trigger.setAttribute('aria-keyshortcuts','Control+K Meta+K /');
   trigger.onclick = () => open(trigger);
   sort.onclick = () => { oldestFirst = !oldestFirst; draw(); };
-  input.oninput = draw;
-  dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
+  input.oninput=()=>{pendingSelection=null;list.scrollTop=0;queryConnected();};
+  dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
   dialog.addEventListener('click',event => {
     if (event.target !== dialog) return;
     const rect = dialog.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss();
   });
   dialog.addEventListener('keydown',event => {
     // Modal keys belong to search even when a workspace editor or Scout is open underneath.
@@ -91,12 +379,12 @@ function initializeWorkspaceSearch() {
     if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      close();
+      dismiss();
       return;
     }
     if (event.target === input && event.key === 'Enter') {
       event.preventDefault();
-      list.querySelector('button')?.click();
+      submitSearch();
     }
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (event.target === input || list.contains(event.target))) {
       event.preventDefault();
@@ -107,10 +395,12 @@ function initializeWorkspaceSearch() {
     }
   });
   document.addEventListener('keydown',event => {
-    if (event.key !== '/' || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    const shortcut=(event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase()==='k';
+    const slash=event.key==='/' && !event.metaKey && !event.ctrlKey;
+    if ((!shortcut && !slash) || event.defaultPrevented || event.isComposing || event.altKey) return;
     if (event.target.isContentEditable || event.target.closest('input,textarea,select,[role="textbox"]') || document.querySelector('dialog[open]')) return;
     event.preventDefault();
     open();
   });
-  return {open,close};
+  return {open,openTab:(origin,host)=>open(origin,undefined,host),close,restore:token=>{if(visits.has(token))open(trigger,token);}};
 }

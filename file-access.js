@@ -17,8 +17,8 @@ async function roleRequest(action,id,data){
   return (await betaRequest(url,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})).json();
 }
 function renderSharedLibrary(target){
-  const section=element('section','','activity-page-panel');
-  const status=element('p','','home-empty');
+  const section=element('section','','shared-drive');
+  const status=element('div','','home-empty');
   status.setAttribute('role','status');
   const list=element('div','','shared-library-list');
   const toolbar=element('div','','library-toolbar file-library-toolbar');
@@ -28,19 +28,31 @@ function renderSharedLibrary(target){
   search.type='search';
   search.placeholder='Search shared files';
   search.setAttribute('aria-label',search.placeholder);
-  let items=[], role='', descending=false, layout=libraryView(), loading=false, guestId='';
-  const filter=toolbarChoiceMenu('Filter shared files','filter',['All roles','Editor','Viewer'],i=>{
-    role=['','editor','viewer'][i];draw();
-  });
-  const sort=toolbarChoiceMenu('Sort shared files','sort',['Name A–Z','Name Z–A'],i=>{
-    descending=Boolean(i);draw();
-  });
-  const layouts=['list','grid'].map(kind=>ribbonTool(kind==='list'?'List view':'Grid view',kind==='list'?'libraryList':'libraryGrid',()=>{
+  let items=[], role='', scope='', descending=false, layout=libraryView(), loading=false, guestId='';
+  const [options,menu]=toolbarMore('View options',[['Refresh shared files',load]]);
+  const fields=element('div','','drive-view-options');
+  function chooseLayout(kind){
     layout=kind;
     workspaceStorage.setItem('synchronous.libraryView.Shared',kind);
     draw();
-  }));
-  const [options,menu]=toolbarMore('More shared file actions',[['Refresh shared files',load]]);
+    if(menu.matches(':popover-open'))menu.hidePopover();
+  }
+  const quickLayout=collectionLayoutSwitch(()=>layout,chooseLayout);
+  const layouts=['list','grid'].map(kind=>{
+    const label=kind==='list'?'List view':'Grid view';
+    const item=ribbonTool(label,kind==='list'?'libraryList':'libraryGrid',()=>chooseLayout(kind),true);
+    item.classList.remove('toolbar-group-start');fields.append(item);return item;
+  });
+  function selectField(title,choices,change){
+    const label=element('label',title,'drive-view-field'),select=element('select');
+    select.setAttribute('aria-label',title);
+    for(const [value,text] of choices)select.add(new Option(text,value));
+    select.onchange=()=>{change(select.value);draw()};label.append(select);fields.append(label);
+  }
+  selectField('Shared files',[['','All shared files'],['received','Shared with you'],['owned','Shared by you']],value=>{scope=value});
+  selectField('Role',[['','All roles'],['owner','Owner'],['editor','Editor'],['viewer','Viewer']],value=>{role=value});
+  selectField('Sort shared files',[['asc','Name A–Z'],['desc','Name Z–A']],value=>{descending=value==='desc'});
+  menu.prepend(fields);menu.classList.add('drive-options-menu');
   const copyGuest=button('Copy guest ID',async()=>{
     menu.hidePopover();
     try{await navigator.clipboard.writeText(guestId);status.textContent='Guest ID copied.';}
@@ -48,30 +60,55 @@ function renderSharedLibrary(target){
     status.hidden=false;
   });
   copyGuest.hidden=true;menu.append(copyGuest);
-  toolbar.append(toolbarSearch(search),...filter,...sort,...layouts,options,menu);
+  const searchRow=toolbarSearch(search);
+  toolbar.classList.add('drive-controls');
+  toolbar.append(pageSearchToggle(searchRow));
+  const shareable=()=>files.filter(file=>!file.trash&&!file.responseSourceForm&&(workspaceHasServer||hasFileRoles(file)));
+  if(shareable().length)toolbar.append(ribbonTool('Share a file','link',()=>chooseLibraryItem('Share a file',shareable(),manageShare)));
+  toolbar.append(quickLayout.group,options,menu);
   section.append(status,list);
-  target.append(toolbar,section);
-  placePageSearch(toolbar);
+  $('collection-actions').replaceChildren(toolbar);
+  target.append(searchRow,section);
   search.oninput=draw;
+  let indexedFiles,workingCopies;
   function draw(){
+    if(indexedFiles!==files){
+      indexedFiles=files;workingCopies=new Map();
+      for(const file of files)if(!file.trash){
+        const id=existingSharedId(file);
+        if(id)workingCopies.set(id,file);
+      }
+    }
     const query=search.value.trim().toLowerCase();
-    const matches=items.filter(item=>(!role || item.role===role) && item.name.toLowerCase().includes(query))
+    const matches=items.filter(item=>(!role || item.role===role) && (!scope || (scope==='owned'?item.role==='owner':['viewer','editor'].includes(item.role))) && item.name.toLowerCase().includes(query))
       .sort((a,b)=>libraryCollator.compare(a.name,b.name)*(descending?-1:1));
+    quickLayout.sync();
     list.classList.toggle('shared-library-grid',layout==='grid');
     layouts.forEach((control,i)=>control.setAttribute('aria-pressed',String(layout===(i?'grid':'list'))));
     list.replaceChildren(...matches.map(item=>{
-      const row=button('',()=>showFileAccess(null,item.id,true),'home-item');
-      row.append(workspaceAppIcon(types[item.type]?.[0] || 'doc'),element('span',item.name,'home-item-title'),
-        element('span',item.role[0].toUpperCase()+item.role.slice(1)));
+      const row=button('',()=>showFileAccess(null,item.id,true),'drive-shared-row');
+      const title=element('span',item.name,'drive-shared-title');
+      const local=workingCopies.get(item.id);
+      const details=[driveFileKind(item),item.role==='owner'?'Shared by you':item.owner?'From '+item.owner:'',local?driveFolderPath(local.parent):''].filter(Boolean);
+      title.append(element('small',details.join(' · ')));
+      row.append(outlineIcon(types[item.type]?.[0] || 'doc'),title,element('small',item.role?item.role[0].toUpperCase()+item.role.slice(1):'Working copy'));
       return row;
     }));
     status.textContent=loading?'Loading shared files…':matches.length?'':items.length?'No matching shared files.':'No shared files yet.';
     status.hidden=!status.textContent;
+    if(!loading && !matches.length){
+      status.replaceChildren(driveEmptyState('link',items.length?'No matching shared files':'No shared files yet',items.length?'Try a different name or role.':'Files shared with your account appear here.'));
+      if(guestId && !copyGuest.hidden)status.firstChild.append(button('Copy guest ID',()=>copyGuest.click()));
+    }
   }
   async function load(){
     if(loading)return;
     loading=true;draw();
     try{
+      if(!workspaceStaticPreview && !window.betaAccount){
+        items=files.filter(f=>!f.trash && existingSharedId(f)).map(f=>({id:existingSharedId(f),name:f.name,type:f.type}));
+        loading=false;draw();return;
+      }
       const account=await fileIdentity(null);
       copyGuest.hidden=!account.guest;
       guestId=account.user;
@@ -233,7 +270,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       accountActions();
       return;
     }
-    area.append(element('p',current.role[0].toUpperCase()+current.role.slice(1)+' · Version '+current.contentVersion));
+    area.append(element('p',[current.role[0].toUpperCase()+current.role.slice(1),'Version '+current.contentVersion,current.role!=='owner'&&current.owner?'Shared by '+current.owner:''].filter(Boolean).join(' · ')));
     const url=new URL(location.pathname,location.origin);url.searchParams.set('sharedFile',linkId);
     const link=field('Restricted link','input',url.href,area);link.readOnly=true;
     action('Copy link',async()=>{await navigator.clipboard.writeText(url.href);status.textContent='Link copied.';});

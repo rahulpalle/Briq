@@ -68,6 +68,7 @@
 <script src="whiteboards.js" defer></script>
 <script src="messages.js" defer></script>
 <script src="projects.js" defer></script>
+<script src="pdf-reader.js" defer></script>
 <script src="financial-planning.js" defer></script>
 <script src="scout-finance.js" defer></script>
 <script src="scout-board.js" defer></script>
@@ -75,8 +76,20 @@
 <script src="workspace-navigation.js" defer></script>
 <script src="library-previews.js" defer></script>
 <script src="workspace-icons.js" defer></script>
+<script src="inbox-views.js" defer></script>
+<script src="snippets.js" defer></script>
+<script src="database.js" defer></script>
+<script src="crm.js" defer></script>
 <script src="app.js" defer></script>
-</head>
+<link rel="stylesheet" href="preview-shell.css"><link rel="stylesheet" href="inbox-views.css">
+<link rel="stylesheet" href="library-preview.css">
+<link rel="stylesheet" href="communication-preview.css">
+<link rel="stylesheet" href="agenda-preview.css">
+<link rel="stylesheet" href="database.css">
+<link rel="stylesheet" href="crm.css">
+<script defer src="rail-choices.js"></script>
+<script defer src="rail-flyout.js"></script>
+<script defer src="preview-shell.js"></script></head>
 <body class="workspace-shell">
 <aside class="sidebar">
   <div class="sidebar-heading"><a class="brand" id="brand" href="./index.html">Briq</a><button class="icon-button" id="sidebar-toggle" aria-label="Collapse sidebar" aria-controls="nav" aria-expanded="true"></button></div>
@@ -97,6 +110,7 @@
   <header class="topbar">
     <div id="file-path" aria-label="File path" hidden></div>
     <span class="breadcrumb" id="workspace-path"><strong id="crumb">Home</strong></span>
+    <div id="collection-actions"></div>
     <div class="top-actions" role="group" aria-label="Workspace tools">
       <button class="icon-button" id="search-toggle" aria-label="Search workspace" aria-haspopup="dialog" aria-controls="search-box" aria-expanded="false" title="Search workspace (/)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
@@ -246,18 +260,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
           <span class="sr-only">Search apps</span><input id="plugin-search" type="search" placeholder="Search apps">
         </label>
-        <details class="catalog-options" id="plugin-filter-menu">
-          <summary class="icon-button" aria-label="Filter apps" title="Filter apps">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>
-          </summary>
-          <div class="catalog-popover" id="plugin-filters" aria-label="Filter apps"></div>
-        </details>
-        <details class="catalog-options" id="plugin-sort-menu">
-          <summary class="icon-button" aria-label="Sort apps" title="Sort apps">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16m-4-4 4 4 4-4m3-11h5m-5 5h4m-4 5h3"/></svg>
-          </summary>
-          <div class="catalog-popover" id="plugin-sorts" aria-label="Sort apps"></div>
-        </details>
+
       </div>
       <div id="plugin-results"></div>
     </section>
@@ -284,7 +287,7 @@
         <button class="icon-button" id="assistant-history-toggle" type="button" aria-label="Conversation history" title="Conversation history" aria-controls="assistant-library" aria-expanded="false"></button>
       </div>
       <div id="assistant-library" hidden>
-        <input type="search" id="assistant-history-search" aria-label="Search chats, projects, and folders" placeholder="Search" hidden>
+        <input type="search" id="assistant-history-search" aria-label="Search chats and folders" placeholder="Search" hidden>
         <button type="button" id="assistant-library-new" class="scout-library-new">New chat</button>
         <div id="assistant-history-list" class="assistant-history"></div>
       </div>
@@ -314,16 +317,16 @@
           <button id="assistant-add-video" type="button">Video</button>
           <button id="assistant-attach" type="button">File</button>
           <button id="assistant-add-folder" type="button">Folder</button>
-          <button id="assistant-add-project" type="button">Project</button>
+          <button id="assistant-add-skill" type="button">Skill</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
         </div>
       </details>
       <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
       <input id="assistant-media" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*" multiple hidden>
       <details id="assistant-project-menu" class="catalog-options" name="scout-menu">
-        <summary class="icon-button" id="assistant-projects" aria-label="Scout workspace"></summary>
+        <summary class="icon-button" id="assistant-projects" aria-label="Scout space"></summary>
         <div class="assistant-add-menu scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-workspace-heading">
-          <h3 class="scout-menu-heading" id="assistant-workspace-heading">Workspace</h3>
+          <h3 class="scout-menu-heading" id="assistant-workspace-heading">Space</h3>
           <div id="assistant-workspace"></div>
         </div>
       </details>
@@ -333,7 +336,6 @@
           <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
           <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
           <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
-          <label><input type="radio" name="assistant-reading-scope" value="project">This project</label>
           <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
           <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>
         </div>
@@ -501,7 +503,7 @@
           </form>
         </details>
         <label class="setting"><span>Include workspace context<small>Choose what Scout can read from the document icon in the chat composer.</small></span><input id="settings-context" type="checkbox" aria-label="Include workspace context"></label>
-        <label class="setting"><span>Allow workspace actions<small>Create files, organize projects, schedule events, and prepare drafts.</small></span><input id="settings-actions" type="checkbox" aria-label="Allow workspace actions"></label>
+        <label class="setting"><span>Allow workspace actions<small>Create files, organize folders, schedule events, and prepare drafts.</small></span><input id="settings-actions" type="checkbox" aria-label="Allow workspace actions"></label>
       </section>
       <section id="settings-plugins" role="tabpanel" aria-labelledby="settings-tab-plugins" hidden>
         <div class="settings-section-heading"><h3>Added plugins</h3><button type="button" id="settings-browse-plugins">Browse plugins</button></div>

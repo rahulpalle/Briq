@@ -40,7 +40,7 @@ async function main() {
     assert.equal((await post('join',{name:'Guest'})).status,404,'An unknown invite must not start a separate room.');
     const workspace=await browser.newPage();
     await workspace.goto(origin);
-    await button(workspace,'Meetings').click();
+    await workspace.locator('#nav [data-view="Meetings"]').click();
     await button(workspace,'Schedule meeting').click();
     const schedule=workspace.locator('#file-action-dialog');
     await schedule.getByLabel('Title',{exact:true}).fill('Archive pilot');

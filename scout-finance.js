@@ -1,14 +1,14 @@
-// Translate a financial project brief into one shared model. Monetary values use USD thousands.
+// Translate a financial folder brief into one shared model. Monetary values use USD thousands.
 function scoutFinanceIntent(prompt) {
   return /^\s*(?:(?:scout|please|can you|could you|would you)[,\s]+)*(?:build|create|generate|make|assemble)\b/i.test(prompt) &&
-    /\bproject\b/i.test(prompt) && /\b(?:financial|finance|operating)\s+(?:planning|model|plan)\b/i.test(prompt) &&
+    /\b(?:folder|project)\b/i.test(prompt) && /\b(?:financial|finance|operating)\s+(?:planning|model|plan)\b/i.test(prompt) &&
     /\bdashboards?\b/i.test(prompt) && /\b(?:decks?|presentations?|slides)\b/i.test(prompt);
 }
 
 function scoutFinanceBrief(prompt) {
   const name=(prompt.match(/\b(?:named|called|titled)\s+["“]([^"”\n]+)["”]/i) ||
     prompt.match(/\b(?:named|called|titled)\s+([^.\n]{1,100})/i))?.[1]?.trim();
-  if(!name || name.length>120)throw Error('Give the new financial project a name in quotation marks.');
+  if(!name || name.length>120)throw Error('Give the new financial folder a name in quotation marks.');
   const money=String.raw`\$\s*([\d,]+(?:\.\d+)?)\s*(million|thousand|[mk])?\b`;
   const amount=m=>Number(m[1].replaceAll(',',''))*({m:1000,million:1000,k:1,thousand:1}[m[2]?.toLowerCase()] ?? .001);
   const quarters=prompt.match(/\bquarterly (?:sales|revenue)\s*(?:of|is|are|=|:)?\s*((?:\$\s*[\d,.]+\s*(?:million|thousand|[mk])?(?:\s*,?\s*(?:and\s+)?)){4})/i);
@@ -256,17 +256,17 @@ function scoutFinanceDrawing(name,pages) {
 }
 
 async function buildScoutFinanceProject(prompt,parent,id,request) {
-  if(!assistantActionsEnabled())throw Error('Enable workspace actions in Scout settings to create the project.');
+  if(!assistantActionsEnabled())throw Error('Enable workspace actions in Scout settings to create the folder.');
   const p=scoutFinanceBrief(prompt),key=prompt.trim().replace(/\s+/g,' ');
-  const existingProject=()=>files.find(f=>f.type==='Project' && !f.trash && f.parent===(parent||null) && f.scoutFinancePrompt===key);
+  const existingProject=()=>files.find(f=>f.type==='Folder' && !f.trash && f.parent===(parent||null) && f.scoutFinancePrompt===key);
   function linkExisting(prior){
     const existing=files.filter(f=>!f.trash&&f.parent===prior.id);
     const links=[prior,...existing].map(({id,name})=>({id,name}));
-    if(!writeAssistantMessage(assistantConversation(id),'assistant','This project already exists. Here are its current files.',{links}))throw Error('Could not save the project links.');
+    if(!writeAssistantMessage(assistantConversation(id),'assistant','This folder already exists. Here are its current files.',{links}))throw Error('Could not save the folder links.');
   }
   const prior=existingProject();
   if(prior)return linkExisting(prior);
-  const project={...create('Project',p.name),parent:parent||null,scoutFinancePrompt:key};
+  const project={...create('Folder',p.name),parent:parent||null,scoutFinancePrompt:key};
   const child=(type,name,content)=>({...create(type,name,content),parent:project.id});
   const model=scoutFinanceModel(p),story=scoutFinanceStory(p,model);
   const workbook=child('Sheet','Financial model',model.workbook);
@@ -308,7 +308,7 @@ async function buildScoutFinanceProject(prompt,parent,id,request) {
     const receipt={id:crypto.randomUUID(),role:'assistant',text,links,at:Date.now()};
     request.committing=true;
     committed=save([...files.map(f=>f.id===id?{...thread,updated:receipt.at,content:[...thread.content,receipt]}:f),project,...children]);
-    if(!committed)throw Error('Could not save the financial project to this workspace.');
+    if(!committed)throw Error('Could not save the financial folder to this workspace.');
     if(window.betaAccount)await betaFlush();
   }finally{
     if(!committed)await Promise.allSettled(stored.map(removeUnusedOfficeBlob));

@@ -38,7 +38,7 @@ function mergeFormResponses(local,remote) {
 // reopening the form or importing the same responses again must not recreate tasks.
 function withResponseTasks(before, after, records) {
   if (after.type !== 'Form' || !after.content.createResponseTasks) return records;
-  const project = records.find(f => f.id === after.parent && f.type === 'Project' && !f.trash);
+  const project = records.find(f => f.id === after.parent && f.type === 'Folder' && !f.trash);
   if (!project) return records;
   const seen = new Set((before?.content.responses || []).map(r => r.id));
   const fresh = (after.content.responses || []).filter(r => r.id && !seen.has(r.id));
@@ -130,7 +130,9 @@ function formEditor(file, surface, editorForm, fileName) {
   const toolbar = element('div','','app-ribbon');
   const builder = element('section','','form-builder');
   let brand=validFormBrand(file.content.brand)?file.content.brand:null;
-  const kit=field('Brand kit','select','',builder);
+  const settings=element('details','','form-editor-settings');
+  settings.append(element('summary','Form settings'));
+  const kit=field('Brand kit','select','',settings);
   fillBrandPicker(kit,'Workspace styling');
   if(brand){kit.add(new Option(brand.name+' (applied)','applied'));kit.value='applied';}
   const previousBrand=brand;
@@ -140,21 +142,25 @@ function formEditor(file, surface, editorForm, fileName) {
       background:'#'+chosen.colors[0],text:'#'+chosen.colors[1],accent:'#'+chosen.colors[2]}:null;
     changed();
   };
-  const description = field('Description','textarea',file.content.description || '',builder);
+  const description = field('Description','textarea',file.content.description || '',settings);
   const responseTasks = element('input');
   responseTasks.type = 'checkbox';
   responseTasks.checked = Boolean(file.content.createResponseTasks);
-  if (files.some(item => item.id === file.parent && item.type === 'Project' && !item.trash)) {
+  if (files.some(item => item.id === file.parent && item.type === 'Folder' && !item.trash)) {
     const rule = element('label', '', 'form-task-rule');
-    rule.append(responseTasks, 'Create a project task for each saved or imported response');
-    builder.append(rule);
+    rule.append(responseTasks, 'Create a folder task for each saved or imported response');
+    settings.append(rule);
   }
   const cards = element('div','','form-questions');
-  builder.append(cards);
+  builder.append(cards,settings);
   const detail = element('section','','form-detail');
   surface.append(toolbar,builder,detail);
   function changed() { editorForm.dispatchEvent(new Event('input',{bubbles:true})); }
-  function markEdited() { builder.hidden = false; detail.replaceChildren(); }
+  function selectMode(name) {
+    for (const tab of toolbar.querySelectorAll('[data-form-mode]')) tab.setAttribute('aria-pressed',String(tab.dataset.formMode===name));
+    addField.hidden=name!=='Questions';
+  }
+  function markEdited() { selectMode('Questions');builder.hidden = false; detail.replaceChildren(); }
   let moveChecks=[];
   function refreshMoves(){for(const check of moveChecks)check();}
   function renderFields() {
@@ -266,7 +272,9 @@ function formEditor(file, surface, editorForm, fileName) {
         moveQuestion(1,'Move question down','down'),
         action('Duplicate question','copy',() => fields.splice(index+1,0,{...structuredClone(question),id:crypto.randomUUID()})),
         action('Remove question','trash',() => fields.splice(index,1)));
-      card.append(actions); cards.append(card);
+      card.append(actions);cards.append(card);
+      const insert=ribbonTool('Insert question after question '+(index+1),'plus',()=>addQuestionAt(index+1));
+      insert.classList.add('form-insertion');cards.append(insert);
     }
   }
   function schema() {
@@ -280,9 +288,9 @@ function formEditor(file, surface, editorForm, fileName) {
     }
     return definitions;
   }
-  function addQuestion() {
-    markEdited(); fields.push(makeQuestion()); renderFields(); changed();
-    cards.lastElementChild.querySelector('input').focus();
+  function addQuestionAt(index) {
+    fields.splice(index,0,makeQuestion());markEdited();renderFields();changed();
+    cards.querySelectorAll('.form-question')[index].querySelector('input').focus();
   }
   function responseRows(entries) {
     return formResponseRows(entries);
@@ -341,6 +349,7 @@ function formEditor(file, surface, editorForm, fileName) {
     return summary;
   }
   function showResponses() {
+    selectMode('Responses');
     builder.hidden = true;
     const heading=element('h2'), status=element('p'), listing=element('div');
     status.setAttribute('role','status');
@@ -423,6 +432,7 @@ function formEditor(file, surface, editorForm, fileName) {
       input.addEventListener('input',() => input.setCustomValidity(''),{once:true});
       return;
     }
+    selectMode('Preview');
     builder.hidden = true;
     const heading=element('h2',brand?(fileName.value.trim() || file.name):'Preview');
     styleFormHeading(heading,brand);detail.replaceChildren(heading);
@@ -442,8 +452,15 @@ function formEditor(file, surface, editorForm, fileName) {
       showResponses();
     });detail.append(submit);readers.setSubmit(submit);
   }
-  toolbar.append(ribbonGroup('Build',ribbonTool('Edit questions','form',markEdited,true),ribbonTool('Add question','plus',addQuestion,true)),
-    ribbonGroup('View',ribbonTool('Preview questions','form',showPreview,true),ribbonTool('Responses','bullets',showResponses,true)));
+  toolbar.classList.add('form-mode-bar');
+  const addField=ribbonTool('Add question','plus',()=>addQuestionAt(fields.length));
+  for (const [label,action] of [['Questions',markEdited],['Preview',showPreview],['Responses',showResponses]]) {
+    const tab=button(label,action);
+    tab.dataset.formMode=label;
+    toolbar.append(tab);
+  }
+  toolbar.append(addField);
+  selectMode('Questions');
   renderFields();
   return () => { const definitions = schema(); return {description:description.value.trim(),fields:definitions,questions:definitions.map(q => q.label),responses:[...responses],...(responseTasks.checked?{createResponseTasks:true}:{}),...(brand?{brand}:{})}; };
 }

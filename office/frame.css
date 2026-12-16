@@ -171,3 +171,28 @@ button,input,select{font:inherit;color:inherit}
 #page-strip [data-drop=after]{box-shadow:inset 0 -2px #ccc}
 #goal-seek label,#goal-seek output{display:block;margin-block:10px}
 #goal-seek label input{margin-top:3px}
+#commands.canvas-tools{gap:3px}
+#commands.canvas-tools [data-command=".uno:FormatArea"],#commands.canvas-tools [data-command=".uno:Undo"]{margin-inline-start:8px}
+
+/* A native tool-group picker leaves a single command row above the editor. */
+.focused-ribbon .ribbon-scroll-row:has(#commands) { align-items:center;gap:2px;padding-inline:7px; }
+.focused-ribbon .editor-group-picker { flex:0 1 auto;min-width:0;max-width:min(140px,28vw);height:28px;border:0;border-radius:6px;padding:3px 5px;color:#ddd;background:#161616;font:inherit;font-size:12px; }
+.focused-ribbon #commands { border:0;min-height:36px;padding:2px 5px;scrollbar-width:none; }
+.focused-ribbon #commands button,.focused-ribbon #commands select { height:27px; }
+.focused-ribbon #commands button { min-width:27px; }
+.focused-ribbon #commands .command-separator { height:14px;margin-inline:3px;border-color:#272727; }
+.focused-ribbon .ribbon-scroll { flex-basis:18px; }
+.focused-ribbon .editor-group-picker:focus-visible { outline:2px solid #aaa;outline-offset:-2px; }
+.compact-editor-tools{align-self:flex-start;background:#121212;color:#ddd;border:0;border-radius:5px;padding:4px 9px;margin:3px 5px;cursor:pointer;font:inherit;font-size:12px}
+.compact-editor-tools[aria-expanded=true]{background:#272727}
+@media(max-width:480px){
+  #formula-strip:has(.compact-editor-tools){grid-template-columns:min(52px,23%) auto minmax(0,1fr) auto;gap:2px;padding-inline:3px}
+  #formula-strip .compact-editor-tools{margin:0;padding-inline:5px;align-self:center}
+}
+@media(max-width:660px){
+ body:is([data-office-module=simpress],[data-office-module=sdraw]) #office-stage{flex-direction:column}
+ body:is([data-office-module=simpress],[data-office-module=sdraw]) #qtcanvas{width:100%;min-height:0;flex:1}
+ #page-strip{order:2;flex:0 0 auto;flex-direction:row;align-items:center;gap:4px;min-height:0;width:100%;height:54px;overflow:auto hidden;padding:3px;border:0;border-top:1px solid #262626}
+ #page-strip button{display:flex;align-items:center;width:auto;max-width:90px;padding:3px;gap:3px}
+ #page-strip .page-thumbnail{width:auto;height:36px}
+}

@@ -376,7 +376,7 @@ async function downloadSavedOfficeFile(file) {
     const name=file.name+'.'+file.officeExtension;
     let blob=await savedOfficeBlob(file);
     if(file.officeExtension==='xlsx')blob=await workbookPivotCharts(blob,undefined,name);
-    downloadFile(name,'application/octet-stream',blob);
+    downloadFile(name,file.type==='PDF'?'application/pdf':'application/octet-stream',blob);
   } catch (error) { workspaceAlert(error.message); }
 }
 function importOfficeFile(type) {
@@ -627,7 +627,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   let channel, port, frame, startTimer, stagedPayload;
   let connected=false, recoveredStartup=false;
   actions.classList.add('native-file-actions');
-  status.className = 'office-status';
+  status.className = 'office-status editor-save-state';
   const notice = element('div', '', 'office-notice');
   notice.setAttribute('role', 'status');
   notice.hidden = true;
@@ -635,13 +635,13 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   const formatPicker = element('select', '', 'office-formats');
   formatPicker.setAttribute('aria-label', 'Export format');
   const alternates = { Doc: ['docx', 'odt', 'doc', 'rtf'], Sheet: ['xlsx', 'ods', 'csv', 'xls'], Slide: ['pptx', 'odp', 'ppt', 'svg', 'png', 'jpg','png-zip','svg-zip'], Drawing: ['odg', 'svg', 'png', 'jpg','png-zip','svg-zip'] };
-  formatPicker.add(new Option('Synchronous file (.sync)','sync'));
+  formatPicker.add(new Option('Briq file (.sync)','sync'));
   for (const format of new Set([extension, ...alternates[file.type], 'pdf'])) {
     const label = {png:'PNG · current page',jpg:'JPG · current page',csv:'CSV · active sheet','png-zip':'PNG · all pages (ZIP)','svg-zip':'SVG · all pages (ZIP)'};
     formatPicker.add(new Option(label[format] || format.toUpperCase(), format));
   }
   formatPicker.title = 'Format for the Export button';
-  actions.insertBefore(formatPicker, status);
+  formatPicker.value=extension;
   document.querySelector('.top-actions').before(actions);
   let closedClean=false;
   let previous = isNew ? undefined : file;
@@ -816,7 +816,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }
   }
   form.onsubmit = event => { event.preventDefault(); request('save'); };
-  download.onclick = () => request('download');
+  download.onclick = () => fileAction('save-as');
   async function packageEditor(action){
     if(action==='timeline' && extension!=='pptx'){workspaceAlert('Save a PPTX copy to edit its animation timeline.');return;}
     const sourceFrame=frame;
@@ -863,7 +863,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       content.append(label, submit, cancel);
       content.onsubmit = () => request('download', filename.value.trim(), formats.value);
     } else {
-      if(action==='open')content.append(button('Open Synchronous file',()=>{dialog.close();chooseSynchronousFile();}));
+      if(action==='open')content.append(button('Open Briq file',()=>{dialog.close();chooseSynchronousFile();}));
       content.append(button(action === 'open' ? 'Choose Office file' : 'Choose image', () => {
         dialog.close();
         if (action === 'open') importOfficeFile();
@@ -1032,6 +1032,11 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   startFrame();
   return {
     type:file.type, trigger, form, readFile, dirty, prepareQueryRefresh, isNew: () => isNew,
+    updateTags(current,write){
+      if(pending || leaving || disposed)throw Error('Finish saving the file before changing its tags.');
+      if(JSON.stringify(previous)!==JSON.stringify(current))throw Error('The file changed. Reopen its latest version before editing tags.');
+      file=previous=write();
+    },
     assistantBase(current) {
       if(isNew || pending || leaving || name.value.trim()!==file.name)throw Error('Finish saving the file before changing its details.');
       if(JSON.stringify(previous)!==JSON.stringify(current))throw Error('Reopen the latest version of this file before changing it.');

@@ -14,7 +14,7 @@ async function makeWorkspaceBackup() {
   const stored=JSON.parse(workspaceStorage.getItem('synchronous.files') || 'null') || files;
   const records=JSON.parse(workspaceStorage.getItem(recordsKey) || '[]');
   const manifest={id:crypto.randomUUID(),created:new Date().toISOString(),files:stored,records,
-    apps:[...addedPlugins],brandKits:slideBrands(),blobs:[]};
+    apps:[...addedPlugins],brandKits:slideBrands(),crmRecords:crmRead(),blobs:[]};
   return encodeWorkspaceArchive(manifest);
 }
 async function encodeWorkspaceArchive(manifest, currentBlobs=new Map()) {
@@ -40,9 +40,10 @@ function validateArchive(manifest) {
   const rows=rr=>Array.isArray(rr) && rr.every(row=>Array.isArray(row) && row.every(v=>str(v) || v==null || typeof v==='number'));
   archiveCheck(manifest && /^[a-f\d-]{36}$/i.test(manifest.id) && Number.isFinite(Date.parse(manifest.created)));
   archiveCheck(records(manifest.files,f=>{
-    if(!Object.hasOwn(types,f.type) || !str(f.name) || !Number.isFinite(f.updated)) return false;
+    if(!(Object.hasOwn(types,f.type) || f.type==='Project') || !str(f.name) || !Number.isFinite(f.updated)) return false;
     const v=f.content;
-    if(f.officeBlob && (!id(f.officeBlob) || officeExtensions[f.officeExtension]!==f.type)) return false;
+    if(f.tags!==undefined && (!Array.isArray(f.tags) || f.tags.length>40 || !f.tags.every(t=>str(t) && t.trim().length>0 && t.length<=100)))return false;
+    if(f.officeBlob && (!id(f.officeBlob) || (f.type==='PDF'?f.officeExtension!=='pdf':officeExtensions[f.officeExtension]!==f.type))) return false;
     if(f.meetingArchiveKey && (f.type!=='Note' || !id(f.meetingArchiveKey) || !/^[a-f0-9]{64}$/.test(f.meetingArchiveDigest))) return false;
     if(f.officeOriginal && !id(f.officeOriginal.key)) return false;
     if(f.officeVersions && (!Array.isArray(f.officeVersions) || f.officeVersions.some(x=>!x || !id(x.key)))) return false;
@@ -52,7 +53,7 @@ function validateArchive(manifest) {
         !Object.entries(f.officeVersionNames).every(([key,label])=>keys.has(key) && str(label)))return false;
     }
     if(f.tasks && !records(f.tasks,t=>str(t.title) && projectStages.includes(t.status))) return false;
-    if(isContainer(f)) return true;
+    if(isContainer(f) || f.type==='Project') return true;
     if(f.type==='Chat') {
       const linkedMessage=m=>m && str(m.text) && Array.isArray(m.links) && m.links.every(l=>l && id(l.id) && str(l.name));
       return Array.isArray(v) && v.every(m=>str(m) || linkedMessage(m)) && (!f.chatDraft || linkedMessage(f.chatDraft));
@@ -60,9 +61,12 @@ function validateArchive(manifest) {
     if(f.type==='Note') return str(v) && (!f.note?.labels || Array.isArray(f.note.labels) && f.note.labels.every(str)) &&
       (!f.note?.items || records(f.note.items,x=>str(x.text))) && (!f.note?.sketch || strokes(f.note.sketch)) &&
       (!f.note?.fileIds || Array.isArray(f.note.fileIds) && f.note.fileIds.every(id));
+    if(f.type==='PDF')return Boolean(f.officeBlob) && validPdfMarks(v);
     if(f.type==='Doc') return str(v) || v && str(v.html);
     if(f.type==='Slide') return Array.isArray(v) && v.every(t=>Array.isArray(t) && str(t[0]) && str(t[1]));
     if(f.type==='Sheet') return rows(v) || Array.isArray(v?.worksheets) && v.worksheets.length && v.worksheets.every(sheet=>sheet && str(sheet.name) && rows(sheet.rows));
+    if(f.type==='Snippet') return str(v);
+    if(f.type==='Database') return validBriqDatabase(v);
     if(f.type==='Chart') return validChartReport(v);
     if(f.type==='Drawing') return v==='' || strokes(v);
     if(f.type==='Form') return v && Array.isArray(v.questions) && v.questions.every(str) && (!v.fields || records(v.fields,q=>str(q.label) && str(q.type) && Array.isArray(q.options) && q.options.every(str) &&
@@ -73,6 +77,7 @@ function validateArchive(manifest) {
   archiveCheck(records(manifest.records,r=>['event','meeting','draft'].includes(r.type) && str(r.title) &&
     (r.type==='draft' || str(r.when) && Number.isFinite(calendarDate(r.when).getTime())) && (!r.guests || Array.isArray(r.guests) && r.guests.every(str))));
   archiveCheck(Array.isArray(manifest.apps) && manifest.apps.every(str));
+  if(manifest.crmRecords!==undefined)crmValidate(manifest.crmRecords);
   if(manifest.brandKits!==undefined){
     archiveCheck(records(manifest.brandKits,kit=>Boolean(normalizeBrand(kit)) && typeof kit.isDefault==='boolean') &&
       manifest.brandKits.filter(kit=>kit.isDefault).length<=1,'The backup contains invalid brand kits.');
@@ -110,7 +115,7 @@ async function inspectArchive(upload) {
 // connections belong to the workspace where the user chose to share the original.
 function nativeFileRecord(file) {
   const record={id:file.id,name:file.name,type:file.type,content:file.content,updated:file.updated,parent:null};
-  for(const key of ['officeBlob','officeExtension','documentBrand','documentPageColor','workbookBrand','slideBrand','officeTemplate','officeExcerpt','officeSheetPreview','meetingArchiveKey','meetingArchiveDigest']){
+  for(const key of ['tags','officeBlob','officeExtension','documentBrand','documentPageColor','workbookBrand','slideBrand','officeTemplate','officeExcerpt','officeSheetPreview','meetingArchiveKey','meetingArchiveDigest']){
     if(file[key]!==undefined)record[key]=file[key];
   }
   if(file.type==='Chart')record.content={...file.content,source:{name:file.content.source?.name || 'Imported data'},refreshSeconds:0};
@@ -136,9 +141,10 @@ async function exportSynchronousFile(file,editorBytes) {
 async function openSynchronousFile(upload,{parent=folder,open=true}={}) {
   const {manifest,blocks}=await inspectArchive(upload);
   archiveCheck(manifest.kind==='synchronous-file' && manifest.version===1 && manifest.files.length===1 &&
-    roleFileTypes.has(manifest.files[0].type),'Choose an exported Synchronous file (.sync).');
+    (['PDF','Database','Snippet'].includes(manifest.files[0].type) || roleFileTypes.has(manifest.files[0].type)),'Choose an exported Synchronous file (.sync).');
   const source=nativeFileRecord(manifest.files[0]);
   const file={...source,id:crypto.randomUUID(),parent:parent || null,updated:Date.now(),starred:false};
+  if(file.type==='Database') file.content=remapBriqDatabase(source.content,new Map([[source.id,file.id]]));
   for(const key of ['officeBlob','meetingArchiveKey']){
     if(!source[key])continue;
     const block=blocks.get(source[key]);
@@ -158,8 +164,15 @@ async function restoreArchive({manifest:m,blocks}) {
   const prefix='recovered-'+m.id+'-', root=prefix+'folder';
   const ids=new Map(m.files.map((f,i)=>[f.id,prefix+'file-'+i]));
   const appointments=new Map(m.records.map((r,i)=>[r.id,prefix+'record-'+i]));
+  const crmIds=new Map((m.crmRecords || []).map((record,index)=>[record.id,prefix+'crm-'+index]));
+  const recoveredCrm=(m.crmRecords || []).map(record=>({
+    ...record,id:crmIds.get(record.id),
+    ...(record.companyId?{companyId:crmIds.get(record.companyId)}:{}),
+    ...(record.personId?{personId:crmIds.get(record.personId)}:{}),
+    ...(record.fileId?{fileId:ids.get(record.fileId) || ''}:{})
+  }));
   const version=v=>({...v,key:blocks.get(v.key).key});
-  const restored=m.files.map(f=>{
+  const restored=folderRecords(m.files).map(f=>{
     const out={...f,id:ids.get(f.id),parent:ids.get(f.parent) || root};
     if(f.type==='Chat') {
       const remap=m=>({
@@ -171,12 +184,16 @@ async function restoreArchive({manifest:m,blocks}) {
       out.content=f.content.map(m=>typeof m==='string'?m:remap(m));
       if(f.chatDraft) out.chatDraft=remap(f.chatDraft);
     }
+    if(f.type==='Database') out.content=remapBriqDatabase(f.content,ids);
     if(f.type==='Chart') out.content=remapChartSource(f.content,ids);
     if(f.source) out.source={...f.source,id:ids.get(f.source.id) || f.source.id};
     if(f.note?.fileIds) out.note={...f.note,fileIds:f.note.fileIds.map(id=>ids.get(id)).filter(Boolean)};
     if(f.meetingId) out.meetingId=appointments.get(f.meetingId) || f.meetingId;
     if(f.responseSourceForm)out.responseSourceForm=ids.get(f.responseSourceForm) || f.responseSourceForm;
-    if(f.tasks) out.tasks=f.tasks.map(t=>({...t,fileId:ids.get(t.fileId) || null}));
+    if(f.tasks) out.tasks=f.tasks.map(t=>{
+      const source=t.source,sourceIds=source?.kind==='file'?ids:source?.kind==='record'?appointments:null;
+      return {...t,fileId:ids.get(t.fileId)||null,...(sourceIds?.has(source.id)?{source:{...source,id:sourceIds.get(source.id)}}:{})};
+    });
     if(f.trash) out.trash={...f.trash,root:ids.get(f.trash.root) || out.id};
     if(f.officeBlob) out.officeBlob=blocks.get(f.officeBlob).key;
     if(f.meetingArchiveKey) out.meetingArchiveKey=blocks.get(f.meetingArchiveKey).key;
@@ -191,12 +208,22 @@ async function restoreArchive({manifest:m,blocks}) {
     // Validate and stage all bytes before making their metadata visible.
     for(const {key,blob} of blocks.values()) await writeOfficeRevision(key,blob);
     const previousFiles=workspaceStorage.getItem('synchronous.files'), previousRecords=workspaceStorage.getItem(recordsKey);
-    const beforeFiles=JSON.parse(previousFiles || '[]'),beforeRecords=JSON.parse(previousRecords || '[]');
+    const beforeFiles=folderRecords(JSON.parse(previousFiles || '[]')),beforeRecords=JSON.parse(previousRecords || '[]');
     const existing=new Set(beforeFiles.map(f=>f.id)), scheduled=new Set(beforeRecords.map(r=>r.id));
     const newFiles=restored.filter(f=>!existing.has(f.id)),newRecords=schedule.filter(r=>!scheduled.has(r.id));
     const nextFiles=[...beforeFiles,...newFiles],nextRecords=[...beforeRecords,...newRecords];
     const apps=[...new Set([...(JSON.parse(workspaceStorage.getItem(pluginStorageKey) || '[]')),...m.apps])];
     const payloads=[['synchronous.files',JSON.stringify(nextFiles),previousFiles],[recordsKey,JSON.stringify(nextRecords),previousRecords],[pluginStorageKey,JSON.stringify(apps),workspaceStorage.getItem(pluginStorageKey)]];
+    let crmCount=0;
+    if(recoveredCrm.length){
+      const crmKey=crmStorageKey(),previous=localStorage.getItem(crmKey);
+      const current=JSON.parse(previous || '[]'),known=new Set(current.map(record=>record.id));
+      const added=recoveredCrm.filter(record=>!known.has(record.id));
+      if(added.length){
+        const merged=[...current,...added];crmValidate(merged);
+        payloads.push([crmKey,JSON.stringify(merged),previous,localStorage]);crmCount=added.length;
+      }
+    }
     if(m.brandKits?.length){
       const kits=slideBrands(),known=new Set(kits.map(kit=>kit.id)),hasDefault=kits.some(kit=>kit.isDefault);
       const missing=m.brandKits.filter(kit=>!known.has(kit.id)).map(kit=>({
@@ -206,16 +233,17 @@ async function restoreArchive({manifest:m,blocks}) {
     }
     const committed=[];
     try {
-      for(const [key,value,previous] of payloads) {workspaceStorage.setItem(key,value);committed.push([key,previous]);}
+      for(const [key,value,previous,store=workspaceStorage] of payloads){store.setItem(key,value);committed.push([key,previous,store]);}
     } catch(e) {
-      for(const [key,previous] of committed.reverse()) previous===null?workspaceStorage.removeItem(key):workspaceStorage.setItem(key,previous);
+      for(const [key,previous,store] of committed.reverse()) previous===null?store.removeItem(key):store.setItem(key,previous);
       // Unreferenced staged bytes are safe to reuse on retry.
       throw Error('The browser could not store this workspace. Free storage and retry the same backup.');
     }
     files=nextFiles;workspaceRecords=nextRecords;addedPlugins=new Set(apps);render();
-    return {files:newFiles.filter(f=>f.id!==root).length,records:newRecords.length,root};
+    return {files:newFiles.filter(f=>f.id!==root).length,records:newRecords.length,crm:crmCount,root};
   };
-  return navigator.locks ? navigator.locks.request('synchronous.restore',action) : action();
+  if(!navigator.locks)return action();
+  return navigator.locks.request('synchronous.restore',()=>recoveredCrm.length?navigator.locks.request(crmStorageKey(),action):action());
 }
 function initializeRecovery() {
   const status=$('backup-status'),picker=$('backup-picker'),exporter=$('backup-export'),importer=$('backup-import'),restore=$('backup-confirm');
@@ -239,14 +267,15 @@ function initializeRecovery() {
     status.textContent='Checking the backup…';inspected=await inspectArchive(upload);
     const m=inspected.manifest;
     const kits=m.brandKits?.length?', '+m.brandKits.length+' brand kits':'';
-    status.textContent=m.files.length+' files, '+m.records.length+' calendar, meeting and mail records, '+m.blobs.length+' office revisions'+kits+'. Files will be added in a recovered folder.';
+    const crm=m.crmRecords?.length?', '+m.crmRecords.length+' CRM records':'';
+    status.textContent=m.files.length+' files, '+m.records.length+' calendar, meeting and mail records, '+m.blobs.length+' office revisions'+kits+crm+'. Files will be added in a recovered folder.';
     restore.hidden=false;
   });
   restore.onclick=()=>perform(async()=>{
     if(!inspected) return;
     const result=await restoreArchive(inspected);inspected=null;restore.hidden=true;
     renderSettingsMetrics();await loadSettingsStorage();
-    status.textContent='Restored '+result.files+' files and '+result.records+' records.';
+    status.textContent='Restored '+result.files+' files and '+result.records+' records'+(result.crm?', plus '+result.crm+' CRM records':'')+'.';
   });
   $('settings-dialog').addEventListener('close',()=>{inspected=null;restore.hidden=true;status.textContent='';});
 }

@@ -1,5 +1,40 @@
 const calendarNames = {google:'Google Calendar',microsoft:'Outlook Calendar'};
 const cloudCalendars = {accounts:{},destination:'local'};
+let calendarAccountsCache;
+const upcomingCalendarCache = new Map();
+
+function getCalendarAccounts() {
+  if (!workspaceHasProviderAPI) return Promise.resolve({});
+  if (!calendarAccountsCache || Date.now() >= calendarAccountsCache.expires) {
+    const entry = {expires:Date.now() + 30000};
+    entry.request = cloudCalendarRequest('status').then(accounts => {
+      if (calendarAccountsCache === entry) cloudCalendars.accounts = accounts;
+      return accounts;
+    }).catch(error => {
+      if (calendarAccountsCache === entry) calendarAccountsCache = null;
+      throw error;
+    });
+    calendarAccountsCache = entry;
+  }
+  return calendarAccountsCache.request;
+}
+
+function upcomingCloudEvents(provider) {
+  const cached = upcomingCalendarCache.get(provider);
+  if (cached && Date.now() < cached.expires) return cached.request;
+  const start = new Date(), end = new Date(start);
+  end.setFullYear(end.getFullYear() + 1);
+  const range = new URLSearchParams({start:start.toISOString(),end:end.toISOString()});
+  const entry = {expires:Date.now()+60000};
+  entry.request = cloudCalendarRequest(provider+'/events?'+range).then(({events}) => events.map(event => ({
+    ...event, provider, when:event.start, type:event.join?'meeting':'event'
+  }))).catch(error => {
+    if (upcomingCalendarCache.get(provider) === entry) upcomingCalendarCache.delete(provider);
+    throw error;
+  });
+  upcomingCalendarCache.set(provider,entry);
+  return entry.request;
+}
 
 async function cloudCalendarRequest(path,method='GET',data) {
   const response = await fetch('/api/calendars/' + path,{method,cache:'no-store',
@@ -24,7 +59,13 @@ async function calendarAccounts() {
       row.append(name,info);
       if (account.configured) row.append(button(account.connected ? 'Disconnect' : 'Connect', async () => {
         if (!account.connected) { location.assign('/api/calendars/' + provider + '/connect'); return; }
-        try { await cloudCalendarRequest(provider + '/disconnect','POST'); dialog.close(); render(); } catch(error) { info.textContent = error.message; }
+        try {
+          await cloudCalendarRequest(provider + '/disconnect','POST');
+          calendarAccountsCache = null;
+          upcomingCalendarCache.delete(provider);
+          if(calendarState.source === provider) calendarState.source = 'all';
+          dialog.close(); render();
+        } catch(error) { info.textContent = error.message; }
       }));
       content.append(row);
     }
@@ -34,19 +75,20 @@ async function calendarAccounts() {
 async function attachConnectedCalendars(calendar,host,destination,search,warning,matchesTiming) {
   if (!workspaceHasProviderAPI) return;
   try {
-    const accounts = await cloudCalendarRequest('status');
+    const accounts = await getCalendarAccounts();
     if (!host.isConnected || calendarState.instance !== calendar) return;
     cloudCalendars.accounts = accounts;
     for (const [provider,account] of Object.entries(accounts)) {
-      if (!account.connected) continue;
+      if (!account.connected || !Object.hasOwn(calendarNames,provider)) continue;
       destination.add(new Option(calendarNames[provider],provider));
+      if (hiddenCalendarProviders.has(provider) || (calendarState.source !== 'all' && calendarState.source !== provider)) continue;
       calendar.addEventSource({id:provider,editable:false,color:provider === 'google' ? '#375991' : '#593f7e',
         async events(range,done) {
           try {
             const params = new URLSearchParams({start:range.start.toISOString(),end:range.end.toISOString()});
             const {events} = await cloudCalendarRequest(provider + '/events?' + params);
             const query = search.value.trim().toLowerCase();
-            done(events.filter(item => matchesTiming(item.allDay) && [item.title,item.location,...item.guests].some(v => v.toLowerCase().includes(query))).map(event => ({
+            done(events.filter(item => matchesTiming(item.allDay) && [item.title,item.location,...(item.guests || [])].some(v => v?.toLowerCase().includes(query))).map(event => ({
               id:provider + ':' + event.id,title:event.title,start:event.start,end:event.end,allDay:event.allDay,extendedProps:{provider,remote:event}
             })));
             warning.querySelector('[data-provider="' + provider + '"]')?.remove();
@@ -58,8 +100,12 @@ async function attachConnectedCalendars(calendar,host,destination,search,warning
           }
         }});
     }
-    destination.hidden = destination.options.length < 2;
-    destination.value = accounts[cloudCalendars.destination]?.connected ? cloudCalendars.destination : 'local';
+    destination.hidden = calendarState.source !== 'all' || destination.options.length < 2;
+    const selected = calendarState.source === 'all' ? cloudCalendars.destination : calendarState.source;
+    destination.value = accounts[selected]?.connected ? selected : 'local';
+    if (Object.hasOwn(calendarNames,calendarState.source) && !accounts[calendarState.source]?.connected) {
+      warning.textContent = calendarNames[calendarState.source]+' is disconnected.';
+    }
   } catch(error) {
     if (host.isConnected) warning.textContent = error.message;
   }
@@ -112,7 +158,11 @@ function editCloudEvent(provider,record,start,end,allDay=false,video=false) {
     for (const control of actions.querySelectorAll('button')) control.disabled = true;
     try {
       await cloudCalendarRequest(provider + '/events',method,payload);
-      dialog.close(); if (view === 'Meetings') render(); else calendarState.instance?.refetchEvents();
+      upcomingCalendarCache.delete(provider);
+      dialog.close();
+      if (view === 'Meetings' || view === 'Scheduled') render();
+      else calendarState.instance?.refetchEvents();
+      notifyCalendarNavigation();
     } catch(error) {notice.textContent = error.message;}
     finally {for (const control of actions.querySelectorAll('button')) control.disabled = false;}
   }

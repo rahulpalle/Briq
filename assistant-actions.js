@@ -1,10 +1,10 @@
 // The same allowlist describes model tools and validates their output before any workspace write.
 const assistantActionFields = {
-  create_project:['name','destination'], create_folder:['name','destination'],
+  create_folder:['name','destination'],
   create_note:['name','text','destination'], create_file:['fileType','name','destination'], append_note:['file','text'],
   write_file:['fileType','name','destination','text'], open_file:['file'],
   rename:['file','name'], move:['file','destination'], star:['file'], unstar:['file'],
-  add_task:['project','title','assignee','due'], update_task:['project','title','assignee','due'], set_task_status:['project','title','status'],
+  add_task:['folder','title','assignee','due'], update_task:['folder','title','assignee','due'], set_task_status:['folder','title','status'],
   schedule_event:['title','start','end'], schedule_meeting:['title','start','end'], draft_email:['to','subject','body']
 };
 const optionalActionFields = new Set(['assignee','due','destination','end','to','body','text']);
@@ -40,22 +40,24 @@ function assistantLocalActions(prompt) {
   const encoded=prompt.trim().replace(/"([^"\n]*)"|“([^”\n]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);
   const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|draft)';
-  const parts=encoded.split(new RegExp('(?:[;\\n]+\\s*(?:then\\s+)?|,?\\s+(?:and\\s+then|then|and)\\s+)(?='+verb+'\\b)','i'));
+  const steps=encoded.split(new RegExp('(?:[;\\n]+\\s*(?:then\\s+)?|,?\\s+(?:and\\s+then|then)\\s+)(?='+verb+'\\b)','i'));
+  const parts=steps.flatMap(step=>/^(?:(?:please|can you|could you|would you)\s+)*(?:create|make) (?:a |new )*(?:folder|project)\s+.+?\s+with (?:these |the )?tasks\b/i.test(step.trim())
+    ? [step] : step.split(new RegExp(',?\\s+and\\s+(?='+verb+'\\b)','i')));
   const actions=[];
   for (const raw of parts) {
     const line=raw.trim().replace(/^(?:(?:please|can you|could you|would you)\s+)+/i,'').replace(/[.!?]$/,'');
     let m,action;
-    if ((m=/^(?:create|make) (?:a |new )*project\s+(?:(?:called|named)\s+)?(.+?)\s+with (?:these |the )?tasks\s*:?\s+(.+)$/i.exec(line))) {
+    if ((m=/^(?:create|make) (?:a |new )*(?:folder|project)\s+(?:(?:called|named)\s+)?(.+?)\s+with (?:these |the )?tasks\s*:?\s+(.+)$/i.exec(line))) {
       const project=read(m[1]);
       const titles=m[2].split(/\s*,\s*(?:and\s+)?|\s+and\s+/i).map(read);
-      actions.push({action:'create_project',name:project},...titles.map(title=>({action:'add_task',title,project})));
+      actions.push({action:'create_folder',name:project},...titles.map(title=>({action:'add_task',title,folder:project})));
       continue;
     }
     if (/^(?:create|make|add)\s+.*?\b(?:called|named|titled)\s+.+?\s+(?:from|with|based on|using|about|containing)\s/i.test(line))return null;
     if (/^(?:create|make|add) (?:a |new )*(?:task|project|folder)\s+(?:list\s+)?(?:from|based on|using)\b/i.test(line))return null;
     if (/\b(?:and|then)\s+(?:extract|organize|list|send|delete|share|summarize|generate|convert|build)\b/i.test(line)) return null;
     if ((m=/^(?:create|make|add) (?:an? |new )*(project|folder)\s+(?:(?:called|named)\s+)?(.+?)(?:\s+(?:in|under)\s+(.+))?$/i.exec(line)))
-      action={action:'create_'+m[1].toLowerCase(),name:read(m[2]),destination:read(m[3])};
+      action={action:'create_folder',name:read(m[2]),destination:read(m[3])};
     else if ((m=/^(?:create|make|add) (?:a |new )*note\s+(?:(?:called|named)\s+)?(.+?)\s*:\s*(.+)$/is.exec(line)))
       action={action:'create_note',name:read(m[1]),text:read(m[2])};
     else if ((m=/^(?:create|make|add) (?:a |new )*note\s+(?:(?:called|named)\s+(.+)|([\uE000]\d+[\uE001]))$/i.exec(line)))
@@ -66,16 +68,16 @@ function assistantLocalActions(prompt) {
     }
     else if ((m=/^append (.+?) to (?:the note |note )?(.+)$/is.exec(line)))
       action={action:'append_note',text:read(m[1]),file:read(m[2])};
-    else if ((m=/^(?:add|create) (?:a |new )*task\s+(?:(?:called|named)\s+)?(.+?)(?:\s+(?:to|in)\s+(?:the project |project )?(.+?))?(?:\s+assigned to\s+(.+?))?(?:\s+due\s+(.+))?$/i.exec(line)))
-      action={action:'add_task',title:read(m[1]),project:read(m[2]) || 'this project',assignee:read(m[3]),due:read(m[4])};
-    else if ((m=/^mark (?:the task |task )?(.+?) (?:as )?(to do|in progress|done|complete|completed)(?: in (?:project )?(.+))?$/i.exec(line)))
-      action={action:'set_task_status',title:read(m[1]),status:/^complet/i.test(m[2])?'Done':m[2],project:read(m[3]) || 'this project'};
-    else if ((m=/^complete (?:the task |task )?(.+?)(?: in (?:project )?(.+))?$/i.exec(line)))
-      action={action:'set_task_status',title:read(m[1]),status:'Done',project:read(m[2]) || 'this project'};
-    else if ((m=/^assign (?:the task |task )?(.+?) to (.+?)(?: in (?:project )?(.+))?$/i.exec(line)))
-      action={action:'update_task',title:read(m[1]),assignee:read(m[2]),project:read(m[3]) || 'this project'};
-    else if ((m=/^set (?:the )?(?:deadline|due date) for (.+?) to (\S+)(?: in (?:project )?(.+))?$/i.exec(line)))
-      action={action:'update_task',title:read(m[1]),due:read(m[2]),project:read(m[3]) || 'this project'};
+    else if ((m=/^(?:add|create) (?:a |new )*task\s+(?:(?:called|named)\s+)?(.+?)(?:\s+(?:to|in)\s+(?:(?:the )?(?:folder|project) )?(.+?))?(?:\s+assigned to\s+(.+?))?(?:\s+due\s+(.+))?$/i.exec(line)))
+      action={action:'add_task',title:read(m[1]),folder:read(m[2]) || 'this folder',assignee:read(m[3]),due:read(m[4])};
+    else if ((m=/^mark (?:the task |task )?(.+?) (?:as )?(to do|in progress|done|complete|completed)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
+      action={action:'set_task_status',title:read(m[1]),status:/^complet/i.test(m[2])?'Done':m[2],folder:read(m[3]) || 'this folder'};
+    else if ((m=/^complete (?:the task |task )?(.+?)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
+      action={action:'set_task_status',title:read(m[1]),status:'Done',folder:read(m[2]) || 'this folder'};
+    else if ((m=/^assign (?:the task |task )?(.+?) to (.+?)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
+      action={action:'update_task',title:read(m[1]),assignee:read(m[2]),folder:read(m[3]) || 'this folder'};
+    else if ((m=/^set (?:the )?(?:deadline|due date) for (.+?) to (\S+)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
+      action={action:'update_task',title:read(m[1]),due:read(m[2]),folder:read(m[3]) || 'this folder'};
     else if ((m=/^(rename|move) (?:the file )?(.+?) (?:to|into) (?:the folder |the project )?(.+)$/i.exec(line)))
       action={action:m[1].toLowerCase(),file:read(m[2]),[m[1].toLowerCase()==='rename'?'name':'destination']:read(m[3])};
     else if ((m=/^(?:open|enter) (?:the )?(?:(?:file|folder|project|document) )?(.+)$/i.exec(line)))
@@ -161,7 +163,7 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
       candidates=candidates.filter(f=>f.id===id);
     }
     else candidates=candidates.filter(f=>f.id===name || matches(f.name,name));
-    if(candidates.length!==1)throw Error(candidates.length?'More than one item is named “'+name+'”. Choose a project or attach the exact item.':'Could not find “'+name+'” in the selected context. Choose its project, open its page, or attach it.');
+    if(candidates.length!==1)throw Error(candidates.length?'More than one item is named “'+name+'”. Choose a folder or attach the exact item.':'Could not find “'+name+'” in the selected context. Choose its folder, open its page, or attach it.');
     return candidates[0];
   }
   function destination(name) {
@@ -178,9 +180,9 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
     permitted.add(file.id);last=lastStep=file.id;links.set(file.id,{id:file.id,name:file.name});lines.push(label);
   }
   for(const a of actions){
-    if(['create_project','create_folder','create_note','create_file','write_file'].includes(a.action)){
+    if(['create_folder','create_note','create_file','write_file'].includes(a.action)){
       if(['create_file','write_file'].includes(a.action) && !['Doc','Slide','Sheet','Chart','Form','Drawing'].includes(a.fileType))throw Error('Choose a supported workspace file type.');
-      const type=a.fileType || {create_project:'Project',create_folder:'Folder',create_note:'Note'}[a.action];
+      const type=a.fileType || {create_folder:'Folder',create_note:'Note'}[a.action];
       const parent=destination(a.destination),name=a.name.trim();
       checkName(name,parent,type);
       const content=a.action==='write_file' ? assistantWrittenContent(type,a.text) : a.text;
@@ -212,7 +214,7 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
       }
       records.push(record);links.set(record.id,{id:record.id,record:true,name:record.title});
     } else if(['add_task','update_task','set_task_status'].includes(a.action)){
-      const project=resolve(a.project,f=>f.type==='Project'),tasks=[...(project.tasks || [])];
+      const project=resolve(a.folder,f=>f.type==='Folder'),tasks=[...(project.tasks || [])];
       const existing=tasks.filter(t=>matches(t.title,a.title));
       const due=a.due?assistantCalendarValue(a.due):'';
       if(due.length>10)throw Error('Use a date for the task deadline.');
@@ -250,7 +252,7 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
         updated.name=a.name.trim();checkName(updated.name,file.parent,file.type,file.id);
         label='Renamed “'+file.name+'” to “'+updated.name+'”.';
       }else if(a.action==='move'){
-        if(!a.destination?.trim())throw Error('Choose a destination folder or project.');
+        if(!a.destination?.trim())throw Error('Choose a destination folder.');
         const parent=destination(a.destination);
         const seen=new Set([file.id]);let ancestor=parent;
         while(ancestor){if(seen.has(ancestor))throw Error('A folder cannot move inside itself.');seen.add(ancestor);ancestor=next.find(f=>f.id===ancestor)?.parent;}

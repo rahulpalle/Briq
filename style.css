@@ -581,10 +581,10 @@ main{min-width:0}
 .table-wrap{position:relative}
 .file-menu{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain}
 @media(max-width:600px){
-  #file-section table{table-layout:fixed}
-  #file-section :is(td,th):nth-child(2){display:none}
-  #file-section :is(td,th):nth-child(3){width:88px;font-size:11px}
-  #file-section :is(td,th):last-child{width:36px;padding-inline:2px}
+  #file-section > .table-wrap table{table-layout:fixed}
+  #file-section > .table-wrap :is(td,th):nth-child(2){display:none}
+  #file-section > .table-wrap :is(td,th):nth-child(3){width:88px;font-size:11px}
+  #file-section > .table-wrap :is(td,th):last-child{width:36px;padding-inline:2px}
   #file-section .file-name{max-width:100%;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #file-section .file-name .file-icon{vertical-align:middle;margin-right:4px}
   .calendar-scroll .month-calendar{min-width:0}
@@ -960,8 +960,8 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
 .library-card .note-actions .ribbon-tool{margin:0}
 @media(max-width:760px){.library-toolbar{gap:6px}.library-search{min-width:78px;padding-inline:7px}.library-actions,.library-display{gap:1px}}
 @media(pointer:coarse){.library-toolbar .ribbon-tool,.library-button{min-width:36px;min-height:38px}}
-#file-section th:first-child[aria-sort=ascending]:after{content:' ↑'}
-#file-section th:first-child[aria-sort=descending]:after{content:' ↓'}
+#file-section > .table-wrap th:first-child[aria-sort=ascending]:after{content:' ↑'}
+#file-section > .table-wrap th:first-child[aria-sort=descending]:after{content:' ↓'}
 .library-more .outline-icon{stroke-width:3}
 @media(max-width:760px){.library-display .library-button,.library-views .ribbon-tool{padding-inline:5px}.library-views{gap:0}}
 #file-section{container:file-list / inline-size}
@@ -977,12 +977,12 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
   .file-library-toolbar :is(.toolbar-group-start, :where(.library-toolbar,.catalog-toolbar):not(:has(.toolbar-group-start)) .toolbar-more)::before{inset-inline-start:-3px}
 }
 @container file-list (max-width:260px){
-  #file-section table,#file-section thead,#file-section tbody{display:block}
-  #file-section tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-top:1px solid var(--line)}
-  #file-section :is(th,td){min-width:0;width:auto;border:0;padding:4px}
-  #file-section :is(th,td):nth-child(2),#file-section th:last-child{display:none}
-  #file-section td:nth-child(3){grid-area:2 / 1;padding-top:0;color:var(--muted);font-size:11px}
-  #file-section td:last-child{grid-area:1 / 2 / span 2;width:auto}
+  #file-section > .table-wrap table,#file-section > .table-wrap thead,#file-section > .table-wrap tbody{display:block}
+  #file-section > .table-wrap tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-top:1px solid var(--line)}
+  #file-section > .table-wrap :is(th,td){min-width:0;width:auto;border:0;padding:4px}
+  #file-section > .table-wrap :is(th,td):nth-child(2),#file-section > .table-wrap th:last-child{display:none}
+  #file-section > .table-wrap td:nth-child(3){grid-area:2 / 1;padding-top:0;color:var(--muted);font-size:11px}
+  #file-section > .table-wrap td:last-child{grid-area:1 / 2 / span 2;width:auto}
   #file-section .file-name{display:flex;max-width:100%;gap:4px}
 }
 
@@ -1351,10 +1351,10 @@ body.assistant-open{--sidebar-expanded:clamp(var(--sidebar-rail),calc(65vw - 310
   .plugin-category-link{text-align:start;gap:2px}
 }
 @container file-list (max-width:200px){
-  #file-section thead tr{grid-template-columns:minmax(0,1fr)}
-  #file-section thead th:nth-child(3){grid-column:1}
-  #file-section tbody td:first-child{grid-column:1/-1}
-  #file-section tbody td:last-child{grid-row:2}
+  #file-section > .table-wrap thead tr{grid-template-columns:minmax(0,1fr)}
+  #file-section > .table-wrap thead th:nth-child(3){grid-column:1}
+  #file-section > .table-wrap tbody td:first-child{grid-column:1/-1}
+  #file-section > .table-wrap tbody td:last-child{grid-row:2}
   #file-section .file-name{white-space:normal;overflow-wrap:anywhere}
 }
 @container workspace-page (max-width:200px){

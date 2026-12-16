@@ -32,7 +32,8 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     const previous=arrow(-1,'previous','Scroll back through'),next=arrow(1,'next','Scroll forward through');
     row.append(previous,viewport,next);
     function refresh() {
-      const overflow=viewport.scrollWidth>row.clientWidth+1;
+      const arrowSpace=previous.hidden?0:previous.offsetWidth+next.offsetWidth+2*(parseFloat(getComputedStyle(row).columnGap)||0);
+      const overflow=viewport.scrollWidth>viewport.clientWidth+arrowSpace+1;
       previous.hidden=next.hidden=!overflow;
       previous.disabled=viewport.scrollLeft<1;
       next.disabled=viewport.scrollLeft+viewport.clientWidth>=viewport.scrollWidth-1;
@@ -71,8 +72,19 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   const drawingPalettes = new Set(['BasicShapes','SymbolShapes','ArrowShapes','StarShapes','CalloutShapes',
     'FlowChartShapes','ArrowsToolbox','LineToolbox','Objects3DToolbox','ConnectorToolbox'].map(name=>'.uno:'+name));
   const primary = ['Home', 'Insert', 'Text format', 'Table', 'Layout', 'Page', 'Draw', 'Arrange', 'Formulas', 'Data', 'References', 'Transitions', 'Animations', 'Slide Show', 'Review', 'View'];
+  if(moduleName==='sdraw')primary.unshift('Canvas');
   const secondary = Object.keys(panes).filter(name => !primary.includes(name));
   const more = document.createElement('select');
+  // Compact editing uses the same UNO dispatch, availability and selection tracking as the full ribbon.
+  const compactProfiles={
+    swriter:{label:'Writing', commands:['Undo','Redo','Bold','Italic','Underline','DefaultBullet','DefaultNumbering','InsertAnnotation']},
+    scalc:{label:'Cells', commands:['Undo','Redo','Bold','Italic','NumberFormatPercent','NumberFormatIncDecimals','NumberFormatDecDecimals','AutoSum','DataFilterAutoFilter']},
+    simpress:{label:'Slides', commands:['InsertSlide','AssignLayout','PresentationCurrentSlide','NotesMode','NormalMultiPaneGUI','ZoomPage','Sidebar','DuplicateSlide','Undo','Redo']},
+    sdraw:{label:'Canvas', commands:['SelectObject','Freeline_Unfilled','Line','BasicShapes.rectangle','BasicShapes.ellipse','Text','ZoomPage','Sidebar','FormatArea','FormatLine','Undo','Redo']}
+  };
+  const profile=compactProfiles[moduleName];
+  let groupPicker;
+
   const homeOrder={
     swriter:['Bold','Italic','Underline','Strikeout','LeftPara','CenterPara','RightPara','JustifyPara','DefaultBullet','DefaultNumbering','IncrementIndent','DecrementIndent','InsertGraphic','InsertAnnotation'],
     scalc:['Bold','Italic','Underline','AlignLeft','AlignHorizontalCenter','AlignRight','WrapText','ToggleMergeCells','NumberFormatPercent','NumberFormatIncDecimals','NumberFormatDecDecimals','AutoSum','DataSort','DataFilterAutoFilter','InsertRowsBefore','InsertColumnsBefore'],
@@ -382,6 +394,8 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   let activeTitle,previousTextTab,selectedTextShape=false;
   function select(title) {
     activeTitle=title;
+    if(groupPicker)groupPicker.value=title;
+    controls.classList.toggle('canvas-tools',moduleName==='sdraw' && title==='Canvas');
     if(title!=='Text format'){previousTextTab=undefined;selectedTextShape=false;}
     buttons.clear();
     tableHint = null;
@@ -393,6 +407,15 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     }
     more.value = secondary.includes(title) ? title : '';
     let ids = panes[title] || [];
+    if(moduleName==='sdraw' && title==='Canvas'){
+      ids=['SelectObject','Freeline_Unfilled','Line','BasicShapes.rectangle','BasicShapes.ellipse','Text','ConnectorToolbox','FormatArea','FormatLine','Undo','Redo'].map(name=>'.uno:'+name).filter(id=>commands[id]);
+    }
+    if(profile && title===profile.label){
+      ids=profile.commands.map(name=>'.uno:'+name).filter(id=>commands[id]);
+    }
+    if(moduleName==='swriter' && title==='Selection'){
+      ids=['Bold','Italic','Underline','CharBackColor','InsertAnnotation','HyperlinkDialog'].map(name=>'.uno:'+name).filter(id=>commands[id]);
+    }
     if(title==='Text format'){
       appendFontPickers();
       const frequent=['Bold','Italic','Underline','Strikeout','Color','CharBackColor','FormatArea','AlignLeft','AlignHorizontalCenter','AlignRight','AlignBlock','LeftPara','CenterPara','RightPara','JustifyPara','ParagraphDialog'];
@@ -554,7 +577,9 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       button.dataset.command = id;
       button.title = id === '.uno:TableDialog' ? 'Table properties, borders, and shading' : label;
       button.setAttribute('aria-label', label);
-      if(title==='Home' && (moduleName==='sdraw' ? id==='.uno:Text' : index===2)){controls.append(separator());appendFontPickers();}
+      if((title==='Home' && (moduleName==='sdraw' ? id==='.uno:Text' : index===2)) || (title===profile?.label && moduleName==='swriter' && index===2)){
+        controls.append(separator());appendFontPickers();
+      }
       const glyph=parent.officeCommandGlyph(command.slice(5));
       if(glyph) button.append(parent.outlineIcon(glyph));
       else if (png) {
@@ -633,13 +658,13 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       ribbonIds=ribbonIds.filter(id=>id!=='.uno:DistributeSelection');
       ribbonIds.push('.uno:DistributeHorzLeft');
     }
-    if(title==='Home' || title==='Text format') ribbonIds.push('.uno:CharFontName','.uno:FontHeight');
+    if(title==='Home' || title==='Text format' || (title===profile?.label && moduleName==='swriter')) ribbonIds.push('.uno:CharFontName','.uno:FontHeight');
     watch(ribbonIds);
     controls.scrollLeft=0;
     requestAnimationFrame(()=>{refreshTabs();refreshCommands();});
     window.dispatchEvent(new Event('resize'));
   }
-  for (const title of primary.filter(title => title === 'Home' || panes[title]?.length)) {
+  for (const title of primary.filter(title => title === 'Home' || title === 'Canvas' || panes[title]?.length)) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.setAttribute('role','tab');
@@ -671,8 +696,52 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     };
     tabs.append(more);
   }
-  document.getElementById('ribbon').hidden = false;
-  select('Home');
+  const ribbon=document.getElementById('ribbon');
+  if(profile){
+    const tabRow=tabs.parentElement;
+    const commandRow=controls.parentElement;
+    ribbon.classList.add('focused-ribbon');
+    groupPicker=document.createElement('select');
+    groupPicker.className='editor-group-picker';
+    groupPicker.setAttribute('aria-label','Editing tool group');
+    groupPicker.add(new Option(profile.label,profile.label));
+    if(moduleName==='swriter')groupPicker.add(new Option('Selection','Selection'));
+    const groups=document.createElement('optgroup');groups.label='Tool groups';groupPicker.append(groups);
+    for(const title of [...primary,...secondary].filter(name=>panes[name]?.length))groups.append(new Option(title,title));
+    const reveal=new Option('Show full ribbon','full');groupPicker.add(reveal);
+    groupPicker.add(new Option('Toggle desktop menus','desktop'));
+    groupPicker.onchange=()=>{
+      if(groupPicker.value==='full'){
+        tabRow.hidden=!tabRow.hidden;
+        reveal.textContent=tabRow.hidden?'Show full ribbon':'Hide full ribbon';
+        select(tabRow.hidden?profile.label:(activeTitle===profile.label?'Home':activeTitle));
+      }else if(groupPicker.value==='desktop'){
+        more.value='desktop';more.onchange();groupPicker.value=activeTitle;
+      }else select(groupPicker.value);
+    };
+    tabRow.hidden=true;
+    commandRow.prepend(groupPicker);
+    const compact=matchMedia('(max-width:480px)');
+    const toggle=document.createElement('button');
+    toggle.type='button';toggle.className='compact-editor-tools';toggle.textContent='Tools';
+    toggle.setAttribute('aria-label','Editing tools');toggle.setAttribute('aria-controls','ribbon');
+    let expanded=false;
+    function arrange(){
+      if(moduleName==='scalc' && compact.matches && !document.getElementById('formula-strip').hidden){
+        const formula=document.getElementById('formula-strip');
+        formula.append(toggle);
+      }else ribbon.before(toggle);
+      toggle.hidden=!compact.matches;
+      ribbon.hidden=compact.matches && !expanded;
+      toggle.setAttribute('aria-expanded',String(!ribbon.hidden));
+      window.dispatchEvent(new Event('resize'));
+    }
+    toggle.onclick=()=>{expanded=!expanded;arrange();if(expanded)groupPicker.focus()};
+    if(moduleName==='scalc')new MutationObserver(arrange).observe(document.getElementById('formula-strip'),{attributes:true,attributeFilter:['hidden']});
+    compact.addEventListener('change',()=>{expanded=false;arrange()});
+    arrange();
+  }else ribbon.hidden=false;
+  select(profile?.label || (moduleName==='sdraw'?'Canvas':'Home'));
   return data => {
     if(data.kind==='text-format-context'){
       // Calc also shows its text toolbar when a newly drawn shape is selected.
@@ -683,6 +752,10 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       return;
     }
     if (data.kind === 'navigation-state') {
+      if(moduleName==='swriter' && typeof data.textSelected==='boolean'){
+        if(data.textSelected && activeTitle==='Writing')select('Selection');
+        if(!data.textSelected && activeTitle==='Selection')select('Writing');
+      }
       if(moduleName==='scalc' && previousTextTab && activeTitle==='Text format'){
         if(data.address==='')selectedTextShape=true;
         else if(selectedTextShape && data.address)select(previousTextTab);

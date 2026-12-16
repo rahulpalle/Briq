@@ -1,6 +1,6 @@
 import { oneNotePages } from './onenote-pages.mjs';
 import { handleConnectedApp } from './cloud-apps.mjs';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, createHmac } from 'node:crypto';
 
 const catalogs = {
   google: {name:'Google Calendar',auth:'https://accounts.google.com/o/oauth2/v2/auth',token:'https://oauth2.googleapis.com/token',
@@ -13,7 +13,7 @@ const connectedApps = {
   drive: ['google','Google Drive','https://www.googleapis.com/auth/drive.readonly'],
   onedrive: ['microsoft','OneDrive','https://graph.microsoft.com/Files.Read'],
   gmail: ['google','Gmail','https://www.googleapis.com/auth/gmail.modify'],
-  outlook: ['microsoft','Outlook','https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send']
+  outlook: ['microsoft','Outlook','https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/User.Read']
 };
 for (const [key,[provider,name,scope]] of Object.entries(connectedApps)) {
   catalogs[key] = {...catalogs[provider],name,scope};
@@ -94,7 +94,12 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     const forget=key=>{if(persistent)grants.remove(req.workspaceAccount,key);else delete session.accounts[key];};
     const status = key => {
       const entry=load(key);
-      return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected:Boolean(entry && (entry.expires>clock || entry.refresh))};
+      const connected = Boolean(entry && (entry.expires>clock || entry.refresh));
+      if (connected && ['gmail','outlook'].includes(key)) {
+        if (!entry.connectionId) {entry.connectionId=nonce();store(key,entry);}
+        return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected,connectionId:entry.connectionId,...(entry.email ? {email:entry.email} : {})};
+      }
+      return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected};
     };
     if (listAccounts) return json(200,Object.fromEntries(Object.keys(catalogs).map(key=>[key,status(key)])));
     if ((appPath || notePath) && action === 'status') return json(200,status(provider));
@@ -132,7 +137,25 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
           redirect_uri,code:input.searchParams.get('code'),code_verifier:pending.verifier}),signal:AbortSignal.timeout(15000)});
         const auth = await result.json();
         if (!result.ok || !auth.access_token) return json(401,{error:'Authorization failed. Check the OAuth registration and callback address.'});
-        store(provider,{token:auth.access_token,refresh:persistent?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || 3600)*1000});
+        const grant={token:auth.access_token,refresh:persistent?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || 3600)*1000};
+        if (appPath && ['gmail','outlook'].includes(provider)) {
+          // A verified mailbox identity lets the same account recover device drafts after signing in again.
+          // An unavailable profile still allows mail access, with recovery confined to this grant.
+          grant.connectionId=nonce();
+          try {
+            const profile=await upstream(provider==='gmail' ? 'https://gmail.googleapis.com/gmail/v1/users/me/profile' :
+              'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName', {headers:{Authorization:'Bearer '+auth.access_token},redirect:'error',signal:AbortSignal.timeout(5000)});
+            if (profile.ok) {
+              const person=await profile.json(), email=provider==='gmail' ? person.emailAddress : person.mail || person.userPrincipalName;
+              const id=provider==='gmail' ? email?.toLowerCase() : person.id;
+              if(typeof id==='string' && id && id.length<=512) {
+                grant.connectionId=createHmac('sha256',config.client_secret).update(JSON.stringify(['mail-recovery-v1',req.workspaceAccount || null,provider,id])).digest('base64url');
+                if(typeof email==='string' && email.includes('@')) grant.email=email;
+              }
+            }
+          } catch { /* A missing profile must not fail the authorized mailbox connection. */ }
+        }
+        store(provider,grant);
         return redirect(pending.settings?'/#settings-connections':returnPath);
       }
       let account=load(provider);
@@ -150,7 +173,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
               if(data.error==='invalid_grant'){forget(provider);return;}
               throw Error('Account refresh unavailable.');
             }
-            store(provider,{token:data.access_token,refresh:data.refresh_token || starting.refresh,expires:Date.now()+Number(data.expires_in || 3600)*1000});
+            store(provider,{...starting,token:data.access_token,refresh:data.refresh_token || starting.refresh,expires:Date.now()+Number(data.expires_in || 3600)*1000});
           })().finally(()=>refreshing.delete(key));
           refreshing.set(key,renew);
         }
