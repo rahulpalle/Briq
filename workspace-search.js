@@ -295,7 +295,8 @@ function initializeWorkspaceSearch() {
         return [section];
       }));
     }else list.replaceChildren(...rows);
-    const match=Array.from(list.querySelectorAll('button')).find(row=>row.dataset.searchKey===(pendingSelection?.key || activeKey));
+    const restoreKey = pendingSelection?.key ?? activeKey;
+    const match = restoreKey && Array.from(list.querySelectorAll('[data-search-key]')).find(row=>row.dataset.searchKey===restoreKey);
     if(match)match.focus({preventScroll:true});
     list.scrollTop=pendingSelection?.scroll ?? scrollTop;
     if(match && pendingSelection)pendingSelection=null;
