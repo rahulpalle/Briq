@@ -483,7 +483,8 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 :is(.preview-context,#rail-flyout) [data-nav-group="Mail"] :is(.sidebar-create-action,.mail-inboxes>summary){background:var(--mail-action-fill);color:#f3f3f3}
 :is(.preview-context,#rail-flyout) [data-nav-group="Mail"] :is(.sidebar-create-action,.mail-inboxes>summary):is(:hover,:focus-visible){background:var(--mail-action-hover)}
 
-[data-nav-group="Space"]>.sidebar-create-menu{margin-block-end:14px}
+[data-nav-group="Home"]>.section-disclosure:not(.sidebar-create-menu)>summary>svg:last-child{display:none}
+:is([data-nav-group="Home"],[data-nav-group="Space"])>.sidebar-create-menu{margin-block-end:14px}
 :is(.preview-context,#rail-flyout) [data-nav-group="Space"]>button[data-nav-route="Recent"]:not(:hover):not(:focus-visible){color:var(--nav-text,#bbb)}
 
 [data-nav-group="Calendar"]{--calendar-action-fill:#202020;--calendar-action-hover:#292929}
@@ -633,3 +634,8 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .global-tab-bar .home-chat-controls.showing-file :is(.empty-chat-tab,.assistant-tab:has([aria-selected=true])){background:transparent}
 
 .global-tab-bar #assistant-new{order:2147483647}
+
+[data-nav-group="Home"]>.section-disclosure:not(.sidebar-create-menu):not([open]):has([aria-current="page"])>summary:not(:hover):not(:focus-visible){background:transparent;color:var(--nav-text,#bbb)}
+
+.preview-context [data-nav-group="Messages"] .all-messages-row>summary{background:#202020;color:#f3f3f3}
+.preview-context [data-nav-group="Messages"] .all-messages-row>summary:is(:hover,:focus-visible){background:#292929}

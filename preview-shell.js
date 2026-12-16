@@ -28,7 +28,7 @@ function showRoute(route){
   else navigate(route);
   sync();
 }
-const logo=buttonFor('Briq Home','home',()=>showRoute('Home'));
+const logo=buttonFor('Briq menu','home',null);
 const mark=new Image();mark.src='/vendor/briq-tab.svg';mark.alt='';logo.replaceChildren(mark);rail.prepend(logo);
 const moreContent=document.createElement('div');
 function filterSidebar(){
@@ -127,11 +127,7 @@ const closeFlyout=installRailFlyout(rail,{
       if(group==='New')dismissSidebar();
       run();
     });
-    if(group==='Home'){
-      ui.item('New','draft',ui.newChat);
-      ui.item('Search','find',ui.search);
-    }
-    renderRailChoices(group==='Home'?'Briq':group,ui);
+    renderRailChoices(group,ui);
     groupSidebarChoices(content);
   }
 });
@@ -755,7 +751,7 @@ document.body.dataset.route=view;
 const parentLabel=group==='More'?'':group;
 if(group==='Mail'&&view==='Email'){
   const selection=getMailSelection();
-  const mailTitle={inbox:selection.provider ? cloudApps[selection.provider] : 'All inboxes',sent:'Sent',trash:'Trash',drafts:'Drafts'};
+  const mailTitle={pinned:'Pinned',inbox:selection.provider ? cloudApps[selection.provider] : 'All inboxes',sent:'Sent',trash:'Trash',drafts:'Drafts'};
   $('crumb').textContent=mailTitle[selection.folder] || mailFolders[selection.folder] || 'All inboxes';
 }
 const crumbLabel=$('crumb').textContent;

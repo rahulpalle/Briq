@@ -141,7 +141,7 @@ function browseCloudFiles(key='drive') {
   });
 }
 const mailProviders = ['gmail', 'outlook'];
-const mailFolders = {inbox:'Inbox', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
+const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
 let selectedMailFolder = 'inbox';
 let selectedMailMessage = null;
 let pendingMailAccounts;
@@ -379,6 +379,12 @@ async function renderMailbox(provider, host) {
     }));
     root.querySelector('.mail-undo')?.remove();root.prepend(feedback);load();
   }
+  function pinStore(account){
+    return 'briq.mail.pins.'+account.provider+'.'+(account.email || account.connectionId);
+  }
+  function pinnedMail(account){
+    return JSON.parse(workspaceStorage.getItem(pinStore(account)) || '[]');
+  }
   function visibleMail() {
     const visible = [...messages.values()].filter(item => !readFilter || Boolean(item.unread) === (readFilter === 1));
     if (sortOrder) return visible.sort((a,b) => (sortOrder === 1 ? 1 : -1) * libraryCollator.compare(a.subject || '', b.subject || ''));
@@ -415,6 +421,14 @@ async function renderMailbox(provider, host) {
           });
           quick.append(control);
         };
+        const account=sources.find(a=>a.provider===item.provider);
+        const pinned=pinnedMail(account).some(pin=>pin.id===item.id);
+        run(pinned?'Unpin email':'Pin email','pin',()=>{
+          const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
+          if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
+          workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+          if(folder==='pinned')load();else draw();
+        });
         run(item.starred?'Unstar email':'Star email','star',async()=>{
           await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
           item.starred=!item.starred;draw();
@@ -447,6 +461,14 @@ async function renderMailbox(provider, host) {
     if (!more) {
       messages.clear(); listErrors.clear(); resetReader();
       cursors = new Map(sources.map(account => [account.provider, '']));
+    }
+    if(folder==='pinned'){
+      cursors.clear();
+      for(const account of sources)for(const pin of pinnedMail(account)){
+        if([pin.subject,pin.from,pin.to].join(' ').toLowerCase().includes(term.toLowerCase()))messages.set(account.provider+'/'+pin.id,pin);
+      }
+      draw();
+      return;
     }
     loading = true;
     draw();

@@ -140,26 +140,44 @@ function renderMessagesNavigation(ui) {
   const channel = create.item('Channel', 'channelHash', () => invoke(controller => controller.channel()));
   channel.parentElement.classList.add('sidebar-create-menu');
   create.item('Message', 'chat', () => invoke(controller => controller.compose()));
-  const all = ui.item('All messages', 'conversationStack', () => invoke(controller => controller.all()), !!current && !state.current && !state.composing);
+  const providers=ui.disclosure('All messages','conversationStack');
+  const preferenceKey='briq.hiddenMessageProviders';
+  let all;
+  for(const [name,domain] of [['Microsoft Teams','teams.microsoft.com'],['Google Chat','chat.google.com'],['Discord','discord.com'],['Slack','slack.com']]){
+    const readHidden=()=>new Set(JSON.parse(workspaceStorage.getItem(preferenceKey)||'[]'));
+    const box=providers.checkbox(name,workspaceAppIcons[domain],!readHidden().has(domain),checked=>{
+      const hidden=readHidden();
+      if(checked)hidden.delete(domain);else hidden.add(domain);
+      workspaceStorage.setItem(preferenceKey,JSON.stringify([...hidden]));
+      for(const input of document.querySelectorAll('input[data-message-provider]')){
+        if(input.dataset.messageProvider===domain)input.checked=checked;
+      }
+    });
+    box.dataset.messageProvider=domain;
+    all=box.closest('details');
+  }
   all.classList.add('all-messages-row');
+  all.querySelector('summary').addEventListener('click',()=>{
+    if(current && (state.current || state.composing))invoke(controller=>controller.all());
+  });
   function show(rows) {
     const key='briq.messageBookmarks';
     const saved=JSON.parse(workspaceStorage.getItem(key)||'{}');
     const groups = [
-      ['All channels', 'channelHash', rows.filter(r => r.room?.kind === 'group'), 'channels'],
-      ['Texts', 'chat', rows.filter(r => r.room?.kind !== 'group'), 'texts'],
       ['Pinned', 'pin', rows.filter(r => saved[r.id]?.Pinned), 'pinned conversations'],
-      ['Starred', 'star', rows.filter(r => saved[r.id]?.Starred), 'starred conversations']
+      ['Starred', 'star', rows.filter(r => saved[r.id]?.Starred), 'starred conversations'],
+      ['Channels', 'channelHash', rows.filter(r => r.room?.kind === 'group'), 'channels'],
+      ['Texts', 'chat', rows.filter(r => r.room?.kind !== 'group'), 'texts']
     ];
     for (const [label, icon, list, description] of groups) {
-      if (label === 'Texts') ui.item('Contacts', 'people', () => invoke(controller => controller.contacts()));
-      const group = ui.disclosure(label, icon);
+      const group = ui.disclosure(label, icon, false);
       for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => invoke(controller => controller.thread(r)));
       if (!list.length) group.item('No '+description+' yet', icon, ()=>{}).disabled = true;
       if(state?.current && ['Pinned','Starred'].includes(label))group.item(saved[state.current]?.[label]?'Remove current conversation':'Add current conversation','plus',()=>{
         const next=JSON.parse(workspaceStorage.getItem(key)||'{}');next[state.current]||={};next[state.current][label]=!next[state.current][label];workspaceStorage.setItem(key,JSON.stringify(next));window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
       });
     }
+    ui.item('Contacts', 'people', () => invoke(controller => controller.contacts()));
   }
   if (state) show(state.rows);
   else otherPageConversations().then(rows => {if (all.isConnected) show(rows);})

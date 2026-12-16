@@ -4,6 +4,8 @@ function renderRailChoices(group, ui) {
     ui.item(label, icon, () => ui.go(destination));
   switch (group) {
     case 'Briq':
+      ui.item('New','draft',ui.newChat);
+      ui.item('Search','find',ui.search);
       route('Home', 'home');
       route('Space', 'folder', 'Recent');
       route('Mail', 'mail', 'Email');
@@ -77,7 +79,7 @@ function renderMailNavigation(ui) {
   const connect = inboxes.item('Connect email', 'plug', openMailConnections);
   connect.hidden = true;
   const folders = [
-    ['inbox','Inbox','mail'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
+    ['inbox','Inbox','mail'], ['pinned','Pinned','pin'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
     ['sent','Sent','sentMail'], ['scheduled','Scheduled','scheduledMail'],
     ['spam','Spam','spamMail'], ['trash','Trash','trash'], ['all','All mail','mail'],
     ['shared','Shared','link'], ['archive','Archived','archive']
