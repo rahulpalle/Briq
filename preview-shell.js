@@ -839,7 +839,11 @@ homeChats.append(firstTabGroup);
 const spaceTabs=new Map();let stripSignature='';
 function visitSpace(key){
   const target=spaceTabs.get(key);if(!target)return;
-  if(target.id){const file=files.find(f=>f.id===target.id&&!f.trash);if(file)openWorkspaceFile(file);}
+  if(target.id){
+    if(activeEditor?.routeFile?.id===target.id)return;
+    const file=files.find(f=>f.id===target.id&&!f.trash);
+    if(file)openWorkspaceFile(file,false,{nativeFileTab:true});
+  }
   else showRoute(types[target.type][1]);
 }
 function renderSpaceTabs(group){
@@ -1377,7 +1381,7 @@ if(window.parent===window){
 }
 if(window.parent===window){
   window.openPersistentFileTab=(file,isNew,options)=>{
-    if(!fileTypes.includes(file.type) || file.sharedDocument || options.sharedReady)return false;
+    if(options.nativeFileTab || !fileTypes.includes(file.type) || file.sharedDocument || options.sharedReady)return false;
     for(const [tab,frame] of liveBodies){
       if(frame.briqEditorSession?.file.id===file.id && tab.isConnected){
         showBodies(tab);
