@@ -857,3 +857,16 @@ html:has(>body.workspace-shell),
 .workspace-shell :is(.preview-rail,.section-choices,.sidebar #nav,.global-tab-bar){
   overscroll-behavior-y:none;
 }
+
+#search-box:not(.tab-launcher) .search-categories {
+  display:flex; flex:none; gap:3px; overflow-x:auto; padding:8px 14px 2px;
+}
+#search-box:not(.tab-launcher) .search-categories button[aria-pressed=true] {background:#393939}
+#search-box:not(.tab-launcher) #search::-webkit-search-cancel-button {display:none}
+#search-box:not(.tab-launcher) #search-results .workspace-search-result {
+  display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:10px; text-align:start;
+}
+#search-box:not(.tab-launcher) .workspace-search-result .result-icon {
+  width:18px; height:18px; padding:0; justify-self:start;
+}
+#search-box:not(.tab-launcher) .result-icon img {width:100%;height:100%;object-fit:contain}

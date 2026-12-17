@@ -69,12 +69,12 @@ function initializeWorkspaceSearch() {
   const list = $('search-results');
   const trigger = $('search-toggle');
   const sort = $('search-sort');
-  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages'];
+  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages','Connections'];
   const categories=element('div','','search-categories');
   categories.setAttribute('role','group');
   categories.ariaLabel='Search categories';
   let category='All';
-  for(const name of ['All','Web','Space','Mail','Messages','Meetings','Plugins']){
+  for(const name of ['All','Web','Pages','Space','Mail','Messages','Meetings','Plugins','Connections']){
     const choice=button(name,()=>{
       category=name;
       list.scrollTop=0;
@@ -174,9 +174,35 @@ function initializeWorkspaceSearch() {
     },300);
   }
 
+  const historyKey='briq.browser.recentQueries';
+  function recentQueries(){
+    try{
+      const saved=JSON.parse(workspaceStorage.getItem(historyKey));
+      return Array.isArray(saved)?saved.filter(text=>typeof text==='string' && text.trim()):[];
+    }catch{return [];}
+  }
+  function rememberQuery(value){
+    const others=recentQueries().filter(text=>text.toLowerCase()!==value.toLowerCase());
+    workspaceStorage.setItem(historyKey,JSON.stringify([value,...others].slice(0,20)));
+  }
   const expandedSections=new Set();
   function draw() {
     const query = input.value.trim().toLowerCase();
+    if(tabHost && !query){
+      scope.hidden=true;
+      list.replaceChildren(...recentQueries().slice(0,6).map(text=>{
+        const row=element('li');
+        const action=button('',()=>{
+          input.value=text;
+          queryConnected();
+          submitSearch();
+        },'workspace-search-result');
+        action.append(outlineIcon('recent'),element('span',text));
+        row.append(action);
+        return row;
+      }));
+      return;
+    }
     const results = [];
     const available = files.filter(file => !file.trash);
     if (window.betaAccount) {
@@ -216,20 +242,20 @@ function initializeWorkspaceSearch() {
     scope.textContent=searchNote;scope.hidden=!searchNote;
     const ascending = query && oldestFirst;
     results.sort((a,b) => (ascending ? a.time-b.time : b.time-a.time) || libraryCollator.compare(a.name,b.name));
-    if (query) {
+    if (query || category==='Connections') {
       for (const app of pluginApps) {
         if (parsed.matches({kind:'plugin'},[app.name]))
           results.push({name:app.name,type:'Plugin',app,glyph:'plug',open:() => openPluginDetail(app)});
       }
     }
-    if(query && !parsed.filters.length){
+    if((query || category==='Pages') && !parsed.filters.length){
       const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
       const term=query.replace(/^open\s+/, '').trim();
       for(const [name,glyph] of destinations){
-        if(term && name.toLowerCase().includes(term)) results.push({key:'page:'+name,name:'Open '+name,type:'Page',glyph,open:()=>navigate(name)});
+        if(name.toLowerCase().includes(term)) results.push({key:'page:'+name,name:'Open '+name,type:'Page',glyph,open:()=>navigate(name)});
       }
     }
-    const shown = query ? results : results.slice(0,6);
+    const shown = query || ['Pages','Connections'].includes(category) ? results : results.slice(0,6);
     $('search-summary').textContent = !shown.length ? (query ? (searchNote==='Checking connected sources…' ? 'Searching…' : 'No matching workspace items.') : 'No recent files.')
       : query ? results.length + (results.length === 1 ? ' result' : ' results') : 'Recent files';
     sort.hidden = !query || !results.some(item=>item.time);
@@ -258,9 +284,10 @@ function initializeWorkspaceSearch() {
       const icon=item.app?pluginIcon(item.app):outlineIcon(item.glyph);
       icon.dataset.type=file?.type || item.type;
       icon.classList.add('result-icon');
-      if(dialog.classList.contains('submitted-search')){
-        const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
-        sections.get(section).push(row);
+      const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
+      sections.get(section).push(row);
+      if(category==='Connections' && item.app && (pluginAccountKeys.has(item.app.name) || fileConnectors.has(item.app.name)))sections.get('Connections').push(row);
+      if(grouped){
         const page=item.type==='Page'?item.key.slice(5):section==='Mail'?'Email':section;
         const params=file ? file.sharedDocument?{edit:file.sharedDocument}:file.assistantChat?{chat:file.id}:isContainer(file)?{folder:file.id}:{file:file.id}
           :item.app?{plugin:item.app.name}:{view:page};
@@ -272,7 +299,7 @@ function initializeWorkspaceSearch() {
       row.append(action);
       return row;
     });
-    if(grouped){
+    if(grouped || category==='Web'){
       if(query && !parsed.filters.length){
         const websites=new Map();
         for(const app of pluginApps){
@@ -320,7 +347,13 @@ function initializeWorkspaceSearch() {
         return [section];
       }));
       if(!list.childElementCount)list.append(element('li',searchNote==='Checking connected sources…'?'Searching…':'No matching results.','search-category-empty'));
-    }else list.replaceChildren(...rows);
+    }else list.replaceChildren(...(category==='All'?rows:sections.get(category)));
+    if(!tabHost && category!=='All'){
+      const count=list.querySelectorAll('.workspace-search-result').length;
+      $('search-summary').textContent=count+' '+(count===1?'result':'results');
+      if(!list.childElementCount)list.append(element('li','No matching results.','search-category-empty'));
+      scope.hidden=!['Mail','Messages'].includes(category)||!searchNote;
+    }
     const restoreKey = pendingSelection?.key ?? activeKey;
     const match = restoreKey && Array.from(list.querySelectorAll('[data-search-key]')).find(row=>row.dataset.searchKey===restoreKey);
     if(match)match.focus({preventScroll:true});
@@ -334,6 +367,7 @@ function initializeWorkspaceSearch() {
   function open(origin = document.activeElement, token, tabMode=null) {
     if(tabHost) close();
     category='All';
+    for(const choice of categories.children)choice.hidden=tabMode?['Pages','Connections'].includes(choice.textContent):choice.textContent==='Web';
     expandedSections.clear();
     if (dialog.open || document.querySelector('dialog:modal')) return;
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));
@@ -395,6 +429,7 @@ function initializeWorkspaceSearch() {
     }
     if(tabHost){
       if(value){
+        rememberQuery(value);
         returnFocus.dataset.submitted='true';
         dialog.classList.add('submitted-search');
         list.scrollTop=0;
@@ -403,7 +438,7 @@ function initializeWorkspaceSearch() {
       input.focus();
       return;
     }
-    list.querySelector('button')?.click();
+    list.querySelector('button,a')?.click();
   }
   const Recognition=window.SpeechRecognition || window.webkitSpeechRecognition;
   let listening=null;
@@ -440,7 +475,7 @@ function initializeWorkspaceSearch() {
   trigger.setAttribute('aria-keyshortcuts','Control+K Meta+K /');
   trigger.onclick = () => open(trigger);
   sort.onclick = () => { oldestFirst = !oldestFirst; draw(); };
-  input.oninput=()=>{expandedSections.clear();pendingSelection=null;list.scrollTop=0;queryConnected();};
+  input.oninput=()=>{if(tabHost && !input.value.trim()){delete returnFocus.dataset.submitted;dialog.classList.remove('submitted-search');category='All';}expandedSections.clear();pendingSelection=null;list.scrollTop=0;queryConnected();};
   dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
   dialog.addEventListener('click',event => {
     if (event.target !== dialog) return;
