@@ -53,12 +53,15 @@ logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" style="fill:#ff
 rail.prepend(logo);
 const moreContent=document.createElement('div');
 function filterSidebar(){
-  const filter=context.querySelector('input[type="search"]');
-  if(!filter)return;
+  if(!contextFilter.hidden){
+    closeSidebarFilter();
+    return;
+  }
   if(contextOverlaysPage())sidebar.classList.add('peek');
   else document.body.classList.remove('context-closed');
-  filter.hidden=false;
-  filter.focus();
+  contextFilter.hidden=false;
+  searchSidebarButton.ariaExpanded="true";
+  contextFilter.focus();
 }
 function entry(label,icon,fn){
   const button=buttonFor(label,icon,()=>{closeFlyout(true);fn()});
@@ -391,19 +394,25 @@ const contextActions=element('div','','context-actions');
 const contextFilter=element('input');
 const contextBody=element('div','','section-choices');
 contextBody.setAttribute('role','navigation');
-contextHead.append(contextTitle,contextActions,buttonFor('Search sidebar','find',filterSidebar),buttonFor('Collapse sidebar','sidebar',flip));
+const searchSidebarButton=buttonFor('Search sidebar','find',filterSidebar);
+searchSidebarButton.ariaExpanded='false';
+contextHead.append(contextTitle,contextActions,searchSidebarButton,buttonFor('Collapse sidebar','sidebar',flip));
 contextFilter.type='search';
 contextFilter.ariaLabel='Filter sidebar';
 contextFilter.hidden=true;
 contextFilter.addEventListener('keydown',event=>{
   if(event.key==='Escape'){
     event.stopPropagation();
-    contextFilter.value='';
-    contextFilter.hidden=true;
-    filterContextChoices();
-    contextHead.lastElementChild.focus();
+    closeSidebarFilter();
   }
 });
+function closeSidebarFilter(){
+  contextFilter.value='';
+  contextFilter.hidden=true;
+  searchSidebarButton.ariaExpanded='false';
+  filterContextChoices();
+  searchSidebarButton.focus();
+}
 function filterContextChoices(){
   const query=contextFilter.value.trim().toLowerCase();
   let hasItem=false;
@@ -508,6 +517,7 @@ function renderContext(group){
   const scroll=same ? contextBody.scrollTop : 0;
   if(!same){
     contextLocation=location;
+    searchSidebarButton.ariaExpanded='false';
     contextFilter.hidden=true;
     contextFilter.value='';
   }
