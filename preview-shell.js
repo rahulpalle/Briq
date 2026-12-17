@@ -436,7 +436,9 @@ function filterContextChoices(){
 }
 contextFilter.addEventListener('input',filterContextChoices);
 new MutationObserver(()=>{if(contextFilter.value)filterContextChoices()}).observe(contextBody,{childList:true});
-context.append(contextHead,contextFilter,contextBody);
+const filterBar=element('div','','sidebar-filter-bar');
+filterBar.append(outlineIcon('find'),contextFilter);
+context.append(contextHead,filterBar,contextBody);
 
 // Keep one creation trigger, including when the context sidebar becomes a drawer.
 function placeCreateButton(){

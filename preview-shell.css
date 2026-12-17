@@ -589,11 +589,10 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 
 #search-box.tab-launcher.submitted-search #search-results{background:transparent;border-radius:0;padding:0 14px}
 .submitted-search .workspace-search-result{display:grid;justify-items:start;gap:4px;padding:12px 0;background:transparent}
-.submitted-search .workspace-search-result:is(:hover,:focus-visible){background:transparent}
+.submitted-search .workspace-search-result:is(:hover,:focus-visible){background:var(--hover,#292929)}
 .submitted-search .result-source{display:flex;align-items:center;gap:7px;margin:0;font-size:12px}
 .submitted-search .result-source :is(svg,.plugin-icon,img){width:16px;height:16px;object-fit:contain}
 .submitted-search .result-title{font-size:14px;line-height:20px;color:#fff}
-.submitted-search .workspace-search-result:is(:hover,:focus-visible) .result-title{text-decoration:underline}
 .submitted-search .result-excerpt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:1.5;color:#bbb}
 
 /* Put all visible tab types in one flex row so they shrink equally. */
@@ -871,3 +870,17 @@ html:has(>body.workspace-shell),
   width:18px; height:18px; padding:0; justify-self:start;
 }
 #search-box:not(.tab-launcher) .result-icon img {width:100%;height:100%;object-fit:contain}
+
+.preview-context .sidebar-filter-bar {
+  display:flex; align-items:center; gap:7px; margin:0 8px 6px;
+  padding:0 9px; border-radius:7px; background:#292929; color:#bbb;
+}
+.preview-context .sidebar-filter-bar:has(input[hidden]) {display:none}
+.preview-context:has(.sidebar-filter-bar input:not([hidden])) button[title="Search sidebar"] {background:#202020;color:#eee}
+.preview-context .sidebar-filter-bar:focus-within {background:#353535}
+.preview-context .sidebar-filter-bar svg {width:15px;height:15px;flex:none}
+.preview-context .sidebar-filter-bar input[type=search] {
+  appearance:none; flex:1; min-width:0; height:30px; margin:0; padding:0;
+  font:inherit; color:white; background:transparent; border:0; outline:none; box-shadow:none;
+}
+.preview-context .sidebar-filter-bar input::placeholder {color:#bbb}

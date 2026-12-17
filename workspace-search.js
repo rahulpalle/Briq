@@ -126,8 +126,7 @@ function initializeWorkspaceSearch() {
     const limits=filtered && !usesConnected && (searchMail||searchMessages)
       ? 'Showing saved items. Add two or more search characters to include connected sources.'
       : '';
-    searchNote=parsed.invalidFilter ? 'Unrecognized filter searched as local text.' : usesConnected ? 'Checking connected sources…' : limits ||
-      (!filtered && term ? 'Type two characters to include connected mail and messages.' : '');
+    searchNote=parsed.invalidFilter ? 'Unrecognized filter searched as local text.' : usesConnected ? 'Checking connected sources…' : limits;
     draw();
     if (!usesConnected) return;
     if (term.length>160) {searchNote='Connected search supports up to 160 characters.';draw();return;}
@@ -262,7 +261,8 @@ function initializeWorkspaceSearch() {
     const shown = query ? results : results.slice(0,6);
     $('search-summary').textContent = !shown.length ? (query ? (searchNote==='Checking connected sources…' ? 'Searching…' : 'No matching workspace items.') : 'No recent files.')
       : query ? results.length + (results.length === 1 ? ' result' : ' results') : 'Recent files';
-    sort.hidden = !query || !results.some(item=>item.time);
+    sort.hidden = true;
+    sort.parentElement.hidden = !tabHost && (category!=='All' || Boolean(query && shown.length));
     sort.title=sort.ariaLabel=oldestFirst?'Sort newest first':'Sort oldest first';
     sort.dataset.order=oldestFirst?'oldest':'newest';
     for(const choice of categories.children)choice.setAttribute('aria-pressed',String(choice.textContent===category));
