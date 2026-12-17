@@ -80,6 +80,7 @@ function render(){
  let content='';
  if(i===0)content='<div class="color-preview"><span class="logo-well"><span class="accent-mark"></span></span><strong>'+color+'</strong></div><div class="swatches" role="group" aria-label="Workspace color">'+Object.entries(colors).map(([name,hex])=>'<button type="button" data-action="color-'+name+'" aria-label="'+name+'" aria-pressed="'+(color===name)+'" style="--swatch:'+hex+'">'+(color===name?'✓':'')+'</button>').join('')+'</div>';
  if(i===1)content=field('Full name','name','text',state.name)+field('Username','username','text',state.username,'pattern="[a-zA-Z0-9_]{3,32}" title="3–32 letters, numbers or underscores"')+'<div class="pair">'+
+   select('Account','accountType',['Individual','Enterprise'])+
    select('Gender','gender',['Woman','Man','Nonbinary','Self-described','Prefer not to say'])+
    select('Age range','age',ageBands.map(([,label])=>label))+'</div>';
  if(i===2)content='<div class="group-tabs">'+Object.keys(groups).map((name,k)=>'<button type="button" data-action="group'+k+'" aria-pressed="'+(name===group)+'">'+name+'</button>').join('')+'</div><div class="tiles">'+groups[group].map(app=>appTile(app,apps.indexOf(app),'app',state.apps.includes(app))).join('')+'</div>';
@@ -128,7 +129,7 @@ form.onsubmit=async e=>{e.preventDefault();
    if(error || data.user?.id!==identity.id){location.replace('/');return;}
    const result=await client.auth.updateUser({data:{
      full_name:state.name.trim(),
-     briq_onboarding:{version:1,username:state.username,gender:state.gender || '',age:state.age || '',
+     briq_onboarding:{version:1,username:state.username,accountType:state.accountType || '',gender:state.gender || '',age:state.age || '',
        color:state.color,apps:state.apps,preferred_plan:state.plan}
    }});
    if(result.error)throw result.error;
