@@ -197,7 +197,7 @@
 .mail-summary>*{min-width:0;overflow:hidden;text-overflow:clip}
 .mailbox-row>.mail-sender,.mailbox-row.unread-message>.mail-sender{font-weight:400}
 .mail-summary .mail-snippet{flex:1;min-width:0;color:#999;font-weight:400}
-.mail-row-actions{display:flex;align-items:center;gap:4px;flex:none;margin-inline-end:clamp(0px,calc(5cqi - 24px),26px)}
+.mail-row-actions{display:flex;align-items:center;gap:4px;flex:none;margin-inline-end:0}
 .mail-list-item .mail-row-actions button{width:24px;height:26px;padding:4px;border:0;background:transparent;color:#aaa}
 .mail-list-item .mail-row-actions button:hover{color:#fff;background:#292929}
 .mail-row-actions button[aria-pressed=true] svg path{fill:currentColor}
@@ -319,3 +319,8 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 }
 .comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:#000}
 .comm-connected-mail>.comm-mail-surface:not(.drill){flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none}
+
+.comm-connected-mail .comm-mail-surface .comm-mail-list { padding-inline-end: 0; }
+.mail-list-item .mail-row-actions button { width: 22px; }
+.mail-list-item .mail-row-actions { position: relative; inset-inline-start: 6px; }
+.mail-list-item .mail-row-actions svg { transform: translateX(3px); }

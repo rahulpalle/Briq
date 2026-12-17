@@ -526,32 +526,26 @@ async function renderMailbox(provider, host) {
       wrap.append(row);
       if (folder !== 'drafts') {
         const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
-        const run=(label,glyph,fn)=>{
-          const control=ribbonTool(label,glyph,async()=>{
-            control.disabled=true;
-            try{await fn();}catch(error){control.disabled=false;listErrors.set(item.provider,error.message);draw();}
-          });
-          control.setAttribute('aria-pressed',String(label.startsWith('Un')));
-          quick.append(control);
-        };
         const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
         const pinned=pinnedMail(account).some(pin=>pin.id===item.id);
-        run(pinned?'Unpin email':'Pin email','pin',()=>{
+        const options = [['Open', () => openMessage(item)]];
+        if(folder==='inbox') options.push(['Archive',async()=>{
+          try {
+          const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
+          showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
+          } catch(error) {listErrors.set(item.provider,error.message);draw();}
+        }]);
+        options.push([pinned?'Unpin':'Pin',()=>{
           const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
           if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,fromName:item.fromName,preview:item.preview,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
           workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
           if(folder==='pinned')load();else draw();
-        });
-        run(item.starred?'Unstar email':'Star email','star',async()=>{
+        }]);
+        options.push([item.starred?'Unstar':'Star',async()=>{
+          try {
           await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
           item.starred=!item.starred;draw();
           if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
-        });
-        const options = [['Open message', () => openMessage(item)]];
-        if(folder==='inbox') options.push(['Archive email',async()=>{
-          try {
-          const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
-          showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
           } catch(error) {listErrors.set(item.provider,error.message);draw();}
         }]);
         const [more,menu] = toolbarMore('More email actions',options);
@@ -567,7 +561,7 @@ async function renderMailbox(provider, host) {
           ? date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})
           : date.toLocaleDateString(undefined,{month:'short',day:'numeric'});
       }
-      wrap.append(time);
+      row.after(time);
       list.append(wrap);
     }
     refreshReaderNavigation?.();
