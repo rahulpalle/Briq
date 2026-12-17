@@ -472,9 +472,16 @@ async function renderMailbox(provider, host) {
     if (summary.children[1]) fitMailWords(summary.children[1]);
   }
   const labelObserver = new ResizeObserver(entries => {
+    if (entries.some(({target}) => target === list || target === create.trigger || target.tagName === 'TIME')) {
+      const time = list.querySelector('.mail-list-item > time');
+      if (time && create.trigger.offsetWidth) {
+        const offset = create.trigger.getBoundingClientRect().left - time.getBoundingClientRect().left;
+        list.style.setProperty('--mail-time-offset', offset + 'px');
+      }
+    }
     for (const {target} of entries) if (target.isConnected) {
       if (target.classList.contains("mail-summary")) fitSummary(target);
-      else fitMailWords(target);
+      else if (target.classList.contains("mail-sender-name")) fitMailWords(target);
     }
   });
   document.fonts.ready.then(() => {
@@ -557,13 +564,17 @@ async function renderMailbox(provider, host) {
         const date = new Date(item.date);
         time.dateTime = date.toISOString();
         time.title = date.toLocaleString();
-        time.textContent = date.toDateString() === new Date().toDateString()
+        time.append(element('span', date.toDateString() === new Date().toDateString()
           ? date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})
-          : date.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+          : date.toLocaleDateString(undefined,{month:'short',day:'numeric'})));
       }
       row.after(time);
       list.append(wrap);
     }
+    labelObserver.observe(list);
+    labelObserver.observe(create.trigger);
+    const firstTime = list.querySelector(".mail-list-item > time");
+    if (firstTime) labelObserver.observe(firstTime);
     refreshReaderNavigation?.();
     if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
     for (const [source, message] of listErrors) {
