@@ -55,7 +55,7 @@ async function calendarAccounts() {
     for (const [provider,account] of Object.entries(accounts)) {
       const row = element('div','','cloud-account');
       const name = element('strong',calendarNames[provider]);
-      const info = element('small',account.connected ? 'Connected for this session' : account.configured ? 'Account disconnected' : 'OAuth credentials required on this server');
+      const info = element('small',account.connected ? (account.email || 'Connected for this session') : account.configured ? 'Ready to connect' : 'OAuth credentials required on this server');
       row.append(name,info);
       if (account.configured) row.append(button(account.connected ? 'Disconnect' : 'Connect', async () => {
         if (!account.connected) { location.assign('/api/calendars/' + provider + '/connect'); return; }
@@ -64,12 +64,15 @@ async function calendarAccounts() {
           calendarAccountsCache = null;
           upcomingCalendarCache.delete(provider);
           if(calendarState.source === provider) calendarState.source = 'all';
-          dialog.close(); render();
+          dialog.close(); render(); notifyCalendarNavigation();
         } catch(error) { info.textContent = error.message; }
       }));
       content.append(row);
     }
-    content.append(button('Done',() => dialog.close()));
+    const apple = element('div','','cloud-account');
+    apple.append(element('strong','Apple Calendar'), element('small','Imported Apple events stay in this workspace. Show or hide them from All calendars.'));
+    apple.append(button('Import', () => { dialog.close(); importCalendar(); }));
+    content.append(apple, button('Done',() => dialog.close()));
   } catch(error) { status.textContent = error.message; }
 }
 async function attachConnectedCalendars(calendar,host,destination,search,warning,matchesTiming) {

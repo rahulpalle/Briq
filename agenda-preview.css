@@ -100,10 +100,10 @@ body:not(.context-closed) .activity-local-scopes{display:none}
 
 #local-workspace .fc .fc-timegrid-slot-minor{border-top-color:transparent}#local-workspace .fc .fc-timegrid-event{border-radius:5px;border-inline-start-width:3px}#local-workspace .fc .fc-col-header-cell{font-weight:500}#local-workspace .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion{color:#fff}
 
-.calendar-workbar .calendar-view-picker,.calendar-workbar .calendar-search-row>.calendar-create{
+.calendar-workbar .calendar-view-picker,.calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){
   background:#202020;color:var(--muted);border:0;border-radius:7px;padding:0 8px;line-height:18px
 }
-.calendar-workbar .calendar-search-row>.calendar-create{
+.calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){
   display:inline-flex;align-items:center;justify-content:center;gap:var(--calendar-control-gap);width:auto;flex:none
 }
 .calendar-create::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg)}
@@ -122,11 +122,11 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 
 .content.calendar-content{padding-inline:0}
 .calendar-content .calendar-workbar{padding-inline:8px}
-.calendar-workbar .calendar-search-row>button:not(.calendar-create){
+.calendar-workbar .calendar-search-row>button:not(.calendar-create,.calendar-connect){
   box-sizing:border-box;width:27px;min-width:27px;height:28px;flex:none;padding:0;
   display:inline-grid;place-items:center
 }
-.calendar-workbar .calendar-search-row>button:not(.calendar-create)>svg{width:16px;height:16px}
+.calendar-workbar .calendar-search-row>button:not(.calendar-create,.calendar-connect)>svg{width:16px;height:16px}
 
 .calendar-surface .fc .fc-scrollgrid,
 .calendar-surface .fc .fc-scrollgrid-section-header>th,
@@ -138,7 +138,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 
 .calendar-workbar .calendar-controls>button,
 .calendar-workbar .calendar-view-picker,
-.calendar-workbar .calendar-search-row>.calendar-create{box-sizing:border-box;height:28px;font-size:var(--calendar-toolbar-text-size)}
+.calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){box-sizing:border-box;height:28px;font-size:var(--calendar-toolbar-text-size)}
 .calendar-workbar .calendar-controls>.ribbon-tool{width:16px;min-width:16px;padding:0;align-items:center;justify-content:center}
 .calendar-workbar :is(.calendar-controls,.calendar-search-row)>button>svg{width:16px;height:16px;flex:none}
 
@@ -161,7 +161,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-workbar .calendar-controls>button:is(:hover,:focus-visible){background:#292929}
 @container calendar-pane (max-width:360px){
   .calendar-workbar .calendar-controls,.calendar-workbar .calendar-view-picker,
-  .calendar-workbar .calendar-search-row>.calendar-create{display:none}
+  .calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){display:none}
   .calendar-workbar .calendar-period h2 time:first-child{position:absolute;visibility:hidden}
   .calendar-workbar .calendar-period h2 .calendar-short-date{display:inline;white-space:nowrap}
   .calendar-compact-navigation{display:grid}
