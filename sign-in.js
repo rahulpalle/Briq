@@ -26,7 +26,7 @@ function render(){
     case 'login':
       html='<h1>Sign in</h1>'+form(email+'<div class="login-password">'+field('Password','password','password','current-password')+'<a class="forgot" href="#forgot">Forgot password?</a></div>','Sign in')+providers(view)+'<p class="switch">Don’t have an account? <a href="#signup">Sign up</a></p>';break;
     case 'signup':
-      html='<h1>Sign up</h1>'+form(field('Full name','name','text','name')+email+field('Password','password','password','new-password'),'Sign up')+providers(view)+'<p class="switch">Have an account? <a href="#login">Sign in</a></p>';break;
+      html='<h1>Sign up</h1>'+form(field('Full name','name','text','name')+email+field('Password','password','password','new-password'),'Sign up')+providers(view)+'<p class="switch">Already have an account? <a href="#login">Sign in</a></p>';break;
     case 'forgot':
       html='<h1>Forgot password?</h1><p>Enter your email to receive a password reset link.</p>'+form(email,'Continue')+'<p class="switch"><a href="#login">Back to sign in</a></p>';break;
     case 'reset':
