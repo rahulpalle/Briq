@@ -851,3 +851,9 @@ body.workspace-shell.embedded-split-tab > main {
 #collection-actions .drive-controls>.space-new{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;height:30px;padding:0 9px;background:#202020;color:#aaa;border:0;border-radius:7px;font-size:12px;white-space:nowrap}
 .drive-controls>.space-new svg{width:16px;height:16px}
 .drive-controls>.space-new svg:last-child{width:12px;height:12px}
+
+/* Suppress elastic scrolling at the viewport and navigation boundaries. */
+html:has(>body.workspace-shell),
+.workspace-shell :is(.preview-rail,.section-choices,.sidebar #nav,.global-tab-bar){
+  overscroll-behavior-y:none;
+}

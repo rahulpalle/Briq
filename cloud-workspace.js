@@ -376,7 +376,9 @@ async function renderMailbox(provider, host) {
     split.classList.remove('drill');
     reader.replaceChildren(communicationEmpty('mail', 'Select an email', 'Choose a message to read it here.'));
   }
+  let inboxScrollTop = 0;
   function openMessage(item) {
+    if (!split.classList.contains('drill')) inboxScrollTop = split.scrollTop;
     selected = item;
     selectedMailMessage = {provider:item.provider,id:item.id};
     workspaceNavigation.changed();
@@ -387,7 +389,8 @@ async function renderMailbox(provider, host) {
     const back = ribbonTool('Back to messages', 'previous', () => {
       selectedMailMessage=null;workspaceNavigation.changed();
       resetReader();draw();
-      Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider && (row.dataset.connection || '') === (item.connectionId || ''))?.focus();
+      split.scrollTop = inboxScrollTop;
+      Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider && (row.dataset.connection || '') === (item.connectionId || ''))?.focus({preventScroll:true});
     });
     back.classList.add('comm-back');
     const head = element('header', '', 'comm-reader-actions');
@@ -408,6 +411,10 @@ async function renderMailbox(provider, host) {
     refreshReaderNavigation();
     const content = element('section', '', 'mail-detail');
     reader.replaceChildren(head, element('h1', item.subject || 'No subject'), content);
+    workspaceNavigation.scroller().scrollTop = 0;
+    split.scrollTop = 0;
+    reader.scrollTop = 0;
+    reader.focus({preventScroll:true});
     readCloudMail(item.provider, item, () => load(), content, {
       connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
       toolbar:head, navigation:[position,previous,next],
