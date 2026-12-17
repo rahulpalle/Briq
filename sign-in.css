@@ -41,3 +41,14 @@ body[data-view] input:-webkit-autofill {
 body[data-view] .action:not(.primary):focus-visible { text-decoration: underline; }
 body[data-view] :is(a:not(.action), button):focus-visible { background-color: #383838; }
 body[data-view] .primary:focus-visible { background-color: #ccc; }
+
+body:is([data-view=signup], [data-view=login]) form {
+  --label-height: 19px;
+  --label-gap: 6px;
+  --field-gap: 16px;
+  row-gap: var(--field-gap);
+}
+body:is([data-view=signup], [data-view=login]) label { line-height: var(--label-height); gap: var(--label-gap); }
+body:is([data-view=signup], [data-view=login]) form .primary { margin-top: calc(var(--label-height) + var(--label-gap)); }
+.login-password { position: relative; }
+.login-password .forgot { position: absolute; inset: 100% 0 auto auto; line-height: calc(var(--field-gap) + var(--label-height) + var(--label-gap)); }
