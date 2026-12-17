@@ -69,12 +69,12 @@ function initializeWorkspaceSearch() {
   const list = $('search-results');
   const trigger = $('search-toggle');
   const sort = $('search-sort');
-  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages','Connections'];
+  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages'];
   const categories=element('div','','search-categories');
   categories.setAttribute('role','group');
   categories.ariaLabel='Search categories';
   let category='All';
-  for(const name of ['All','Web','Pages','Space','Mail','Messages','Meetings','Plugins','Connections']){
+  for(const name of ['All','Web','Space','Mail','Messages','Calendar','Meetings','Plugins']){
     const choice=button(name,()=>{
       category=name;
       list.scrollTop=0;
@@ -246,20 +246,20 @@ function initializeWorkspaceSearch() {
     scope.textContent=searchNote;scope.hidden=!searchNote;
     const ascending = query && oldestFirst;
     results.sort((a,b) => (ascending ? a.time-b.time : b.time-a.time) || libraryCollator.compare(a.name,b.name));
-    if (query || category==='Connections') {
+    if (query) {
       for (const app of pluginApps) {
         if (parsed.matches({kind:'plugin'},[app.name]))
           results.push({name:app.name,type:'Plugin',app,glyph:'plug',open:() => openPluginDetail(app)});
       }
     }
-    if(!tabHost && (query || category==='Pages') && !parsed.filters.length){
+    if(!tabHost && query && !parsed.filters.length){
       const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
       const term=query.replace(/^open\s+/, '').trim();
       for(const [name,glyph] of destinations){
         if(name.toLowerCase().includes(term)) results.push({key:'page:'+name,name:'Open '+name,type:'Page',glyph,open:()=>navigate(name)});
       }
     }
-    const shown = query || ['Pages','Connections'].includes(category) ? results : results.slice(0,6);
+    const shown = query ? results : results.slice(0,6);
     $('search-summary').textContent = !shown.length ? (query ? (searchNote==='Checking connected sources…' ? 'Searching…' : 'No matching workspace items.') : 'No recent files.')
       : query ? results.length + (results.length === 1 ? ' result' : ' results') : 'Recent files';
     sort.hidden = !query || !results.some(item=>item.time);
@@ -290,7 +290,6 @@ function initializeWorkspaceSearch() {
       icon.classList.add('result-icon');
       const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
       sections.get(section).push(row);
-      if(category==='Connections' && item.app && (pluginAccountKeys.has(item.app.name) || fileConnectors.has(item.app.name)))sections.get('Connections').push(row);
       if(grouped){
         const page=item.type==='Page'?item.key.slice(5):section==='Mail'?'Email':section;
         const params=file ? file.sharedDocument?{edit:file.sharedDocument}:file.assistantChat?{chat:file.id}:isContainer(file)?{folder:file.id}:{file:file.id}
@@ -371,7 +370,7 @@ function initializeWorkspaceSearch() {
   function open(origin = document.activeElement, token, tabMode=null) {
     if(tabHost) close();
     category='All';
-    for(const choice of categories.children)choice.hidden=tabMode?['Pages','Connections'].includes(choice.textContent):choice.textContent==='Web';
+    for(const choice of categories.children)choice.hidden=tabMode ? choice.textContent==='Calendar' : choice.textContent==='Web';
     expandedSections.clear();
     if (dialog.open || document.querySelector('dialog:modal')) return;
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));
