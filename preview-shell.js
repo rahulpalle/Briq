@@ -1411,6 +1411,7 @@ function splitControls(){
 }
 window.captureSplitBody=()=>({
   messages:captureMessagePosition?.(),
+  calendarScroll:calendarScrollArea()?.scrollTop ?? pendingCalendarScroll,
   pageScroll:workspaceNavigation.scroller().scrollTop,
   params:workspaceNavigation.currentParams().toString(),
   controls:splitControls().map(el=>[el.value,el.selectionStart,el.selectionEnd,el.scrollTop]),
@@ -1453,7 +1454,7 @@ if(window.parent===window){
     try{
       const tabs=orderedTabs();
       const split=document.body.classList.contains('tab-body-split');
-      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,
+      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       sessionStorage.setItem(layoutKey,JSON.stringify(layout));
@@ -1463,6 +1464,7 @@ if(window.parent===window){
     const saved=sessionStorage.getItem(layoutKey);
     if(saved){
       const layout=JSON.parse(saved);
+      if(view==='Calendar')requestAnimationFrame(()=>restoreCalendarScroll(layout.nativeCalendarScroll));
       if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
       function restore(record,inPane){
         const existing=(record.placeholder && emptyChat) ||

@@ -552,6 +552,19 @@ function manageCalendarShare(first,last) {
     .then(()=>{draw();status.textContent='';}).catch(e=>{status.textContent=e.message;});
 }
 
+function calendarScrollArea(){
+  return Array.from(document.querySelectorAll('.calendar-grid .fc-scroller')).find(el=>el.clientHeight && el.scrollHeight>el.clientHeight);
+}
+let pendingCalendarScroll=window.frameElement?.briqRestore?.state?.calendarScroll;
+function restoreCalendarScroll(top){
+  if(!Number.isFinite(top))return;
+  const area=calendarScrollArea();
+  if(area){
+    pendingCalendarScroll=undefined;
+    workspaceNavigation.restoreScroll(top,area);
+  }else pendingCalendarScroll=top;
+}
+
 function renderMonthCalendar(host) {
   const toolbar = element('div', '', 'calendar-toolbar');
   const controls = element('div', '', 'calendar-controls');
@@ -790,6 +803,7 @@ function renderMonthCalendar(host) {
   });
   calendarState.instance = calendar;
   calendar.render();
+  requestAnimationFrame(()=>restoreCalendarScroll(pendingCalendarScroll));
   calendarState.gridObserver = new ResizeObserver(() => calendar.updateSize());
   calendarState.gridObserver.observe(calendarHost);
   // Compare the rendered date with the space between Today and the view picker.
