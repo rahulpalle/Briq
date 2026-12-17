@@ -51,6 +51,15 @@ function cloudFile(raw,google) {
   return {id:raw.id,name:raw.name,folder,ext:!folder && (format || !raw.mimeType?.startsWith('application/vnd.google-apps.')) && importable.has(ext) && raw.capabilities?.canDownload !== false ? ext : null,
     web:google ? raw.webViewLink : raw.webUrl,updated:google ? raw.modifiedTime : raw.lastModifiedDateTime};
 }
+function cleanGmailSnippet(value) {
+  const named = {amp:'&',apos:"'",quot:'"',lt:'<',gt:'>',nbsp:' ',shy:'',zwnj:'',ensp:' ',emsp:' ',thinsp:' '};
+  return (value || '').replace(/&(#[0-9]+|#x[0-9a-f]+|[a-z]+);/gi,(entity,key)=>{
+    if (key[0] !== '#') return Object.hasOwn(named,key.toLowerCase()) ? named[key.toLowerCase()] : entity;
+    const hex = key[1].toLowerCase() === 'x';
+    const code = parseInt(key.slice(hex ? 2 : 1),hex ? 16 : 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  }).replace(/[\u00ad\u034f\u200b\u2060\u200e\u200f\ufeff]/gu,'').replace(/[\s\u200c]{2,}/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
+}
 function formatMessage(raw,google) {
   if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',fromName:raw.from?.emailAddress?.name || '',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
     date:raw.receivedDateTime,unread:raw.isRead === false,preview:raw.bodyPreview || '',body:raw.body?.content,html:raw.body?.contentType?.toLowerCase()==='html',web:raw.webLink};
@@ -70,7 +79,7 @@ function formatMessage(raw,google) {
   const plain = parts.filter(part=>part.mimeType==='text/plain');
   const selected = plain.length ? plain : parts.filter(part=>part.mimeType==='text/html');
   return {id:raw.id,threadId:raw.threadId,starred:raw.labelIds?.includes('STARRED'),subject:header('subject') || '(No subject)',from:header('from'),to:header('to'),date:raw.internalDate ? new Date(Number(raw.internalDate)).toISOString() : header('date'),
-    unread:raw.labelIds?.includes('UNREAD'),preview:raw.snippet || '',body:selected.map(part=>Buffer.from(part.body.data,'base64url').toString('utf8')).join('\n'),
+    unread:raw.labelIds?.includes('UNREAD'),preview:cleanGmailSnippet(raw.snippet),body:selected.map(part=>Buffer.from(part.body.data,'base64url').toString('utf8')).join('\n'),
     html:!plain.length && selected.length>0,attachments};
 }
 function googleMime(data,reply) {
@@ -182,13 +191,13 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
         try {
           const item = formatMessage(await read(endpoint),true);
           // Some senders pad their preheader, exhausting Gmail's snippet before the body.
-          if (item.preview.replace(/[\s\u00ad\u034f\u200b\u2060]+/gu,' ').trim().length < 80) {
+          if (item.preview.length < 80) {
             try {
               const full = formatMessage(await read(gmail+'/messages/'+idPart(id)+'?format=full'),true);
               const body = full.html ? full.body
                 .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
                 .replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;|&#xa0;/gi,' ') : full.body;
-              const preview = body.replace(/[\s\u00ad\u034f\u200b\u2060]+/gu,' ').trim().slice(0,2000);
+              const preview = cleanGmailSnippet(body).slice(0,2000);
               if (preview.length > item.preview.trim().length) item.preview = preview;
             } catch { /* The provider snippet remains available if the body cannot be read. */ }
           }
