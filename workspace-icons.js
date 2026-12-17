@@ -97,6 +97,8 @@ const iconPaths = {
   cut: 'M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM8 15 18 3M16 15 6 3',
   copy: 'M8 8h12v13H8zM16 5V3H4v14h2',
   play: 'm7 4 14 8-14 8z',
+  reply: 'm9 5-6 6 6 6M3 11h8c5 0 8 2 10 7',
+  forward: 'm15 5 6 6-6 6m6-6h-8c-5 0-8 2-10 7',
   previous: 'm15 5-7 7 7 7',
   next: 'm9 5 7 7-7 7',
   rectangle: 'M3 5h18v14H3z',

@@ -819,6 +819,8 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         subject:/^fwd:/i.test(message.subject)?message.subject:'Fwd: '+message.subject,
         body:'\n\n---------- Forwarded message ----------\nFrom: '+message.from+'\nSubject: '+message.subject+'\nTo: '+message.to+'\n\n'+text
       },refresh,null,options.connectionId));
+      trigger.prepend(outlineIcon('reply'));
+      forward.prepend(outlineIcon('forward'));
       actions.append(trigger,forward);
       body.append(reply);
     }

@@ -958,8 +958,10 @@ homeChats.addEventListener('click',event=>{
   const tab=event.target.closest('.launcher-tab,.empty-chat-tab,[role=tab],.closable-tab>button:first-child');
   if(!tab)return;
   if(liveBodies.has(tab)){event.stopImmediatePropagation();showBodies(tab);return;}
-  if(primaryBody || secondaryBody)showBodies(null);
   const key=slotOf(tab), page=pageTabs.get(key);
+  const alreadyMounted=page && key===currentPageSlot && searchPage.hidden && !activeEditor && !isFullPageScout();
+  if(primaryBody || secondaryBody)showBodies(null);
+  if(alreadyMounted){event.stopImmediatePropagation();return;}
   currentPageSlot=key;
   if(page){
     event.stopImmediatePropagation();
