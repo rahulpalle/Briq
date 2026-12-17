@@ -144,24 +144,8 @@ function renderCalendarNavigation(ui) {
     box.dataset.calendarProvider=id;
     box.closest('details').after(mini);
   }
-  const connect = sources.item('Connect calendar', 'plug', calendarAccounts);
-  connect.hidden = true;
-  connect.dataset.calendarAction = 'connect';
+  sources.item('Add calendar','plus',calendarAccounts);
   const accounts=getCalendarAccounts();
-  accounts.then(states => {
-    if (!connect.isConnected) return;
-    connect.hidden = !Object.keys(calendarNames).some(id => states[id]?.configured && !states[id].connected);
-    let previous = connect;
-    for (const id of Object.keys(calendarNames)) {
-      const account = states[id];
-      if (!account?.connected) continue;
-      const entry = sources.item(account.email || calendarNames[id], 'calendar', () => openCalendar({source:id}), current && source === id);
-      entry.dataset.calendarAccount = id;
-      entry.title = calendarNames[id] + (account.email ? ' · ' + account.email : '');
-      previous.after(entry);
-      previous = entry;
-    }
-  }).catch(() => {});
   ui.item('Scheduled','recent',() => ui.go('Scheduled'),current && view === 'Scheduled');
   const links=ui.disclosure('Booking links','link',false);
   const linkKey='briq.calendar.bookingLinks';
