@@ -101,7 +101,7 @@ button[data-action=commit]:disabled{opacity:.45}
 .profile-picker summary,.profile-options{background:#101010;border-radius:8px}
 .profile-picker summary{display:flex;align-items:center;justify-content:space-between;padding:0 12px;min-height:42px;cursor:pointer;font-weight:550;list-style:none}
 .profile-picker summary::-webkit-details-marker{display:none}
-.profile-picker summary::after{content:"";width:7px;height:7px;border:solid #bbb;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.profile-picker summary::after{margin-inline-start:auto;content:"";width:7px;height:7px;border:solid #bbb;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .profile-picker details[open] summary::after{transform:rotate(225deg)}
 .profile-options{margin-top:4px;padding:4px;background:#191919}
 .profile-options button{display:flex;justify-content:space-between;padding:8px 10px;border:0;background:transparent}

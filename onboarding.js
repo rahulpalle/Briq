@@ -55,7 +55,7 @@ function select(label,key,options) {
   const choices=[...options];
   if(value && !choices.includes(value)) choices.push(value);
   return '<div class="profile-picker"><strong>'+label+'</strong><details name="profile-fields" data-field="'+key+'">'+
-    '<summary aria-label="'+esc(value ? label+': '+value : label)+'">'+esc(value)+'</summary><div class="profile-options">'+
+    '<summary aria-label="'+esc(label+': '+(value || 'Select'))+'">'+esc(value || 'Select')+'</summary><div class="profile-options">'+
     choices.map(option=>'<button type="button" data-value="'+esc(option)+'" aria-pressed="'+(option===value)+'">'+esc(option)+'</button>').join('')+
     '</div></details></div>';
 
