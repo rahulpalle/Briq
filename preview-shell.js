@@ -23,10 +23,10 @@ const railIcons = {
 function activeTabFrame(){
   return document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
 }
-function showRoute(route){
+function showRoute(route, sectionTitle = null){
   const frame=activeTabFrame();
   if(frame){
-    const open=()=>frame.contentWindow.showTabRoute?.(route);
+    const open=()=>frame.contentWindow.showTabRoute?.(route,sectionTitle);
     if(frame.contentWindow.showTabRoute)open();else frame.addEventListener('load',open,{once:true});
     syncRailSelection();
     renderContext(Object.keys(groups).find(group=>groups[group].includes(route)) || 'More');
@@ -36,8 +36,8 @@ function showRoute(route){
   dismissSidebar();
   if(route!=='Home'&&document.body.classList.contains('preview-scout'))toggleAssistant(false);
   if(route==='Home' && homeChatFolderId){navigate('Home');openAssistantThread(null);}
-  else if(route==='Email')openMailFolder('inbox');
-  else navigate(route);
+  else if(route==='Email')openMailFolder('inbox',null,null,undefined,sectionTitle);
+  else navigate(route,null,null,sectionTitle);
   sync();
 }
 window.showTabRoute=showRoute;
@@ -65,8 +65,8 @@ function entry(label,icon,fn){
   button.append(label);
   moreContent.append(button);
 }
-for(const [label,icon] of [['Activity','activity'],['Plugins','plug'],['Trash','trash']])entry(label,icon,()=>showRoute(label));
-entry('Tasks','form',()=>showRoute('Tasks'));
+const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form'};
+for(const [label,icon] of Object.entries(morePageIcons))entry(label,icon,()=>showRoute(label));
 entry('Skills','scout',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()});
 function showRailNotifications(group){
   const trigger=rail.querySelector('[data-group="'+group+'"]');
@@ -78,7 +78,7 @@ function showRailNotifications(group){
 Object.keys(groups).forEach(group=>{
   const [icon, solidPath] = railIcons[group];
   const button=buttonFor(group,icon,()=>{
-    showRoute(groups[group][0]);
+    showRoute(groups[group][0],group==='Space' || group==='Mail' ? group : null);
     openContextSidebar();
   });
   const svg = button.firstElementChild;
@@ -492,9 +492,12 @@ function renderToolsNavigation(ui){
     }else ui.empty('Trash is empty');
   }
 }
+window.renderToolsNavigation = renderToolsNavigation;
 let contextLocation='';
 function renderContext(group){
-  const location=[group,view,folder,activeEditor?.routeFile?.id].join('/');
+  const frame = activeTabFrame();
+  const frameTitle = frame?.contentDocument?.querySelector('.preview-context h2')?.textContent;
+  const location = frame ? [group,frame.src,frameTitle].join('/') : [group,view,folder,activeEditor?.routeFile?.id].join('/');
   const same=location===contextLocation;
   const previous=same && contextBody.contains(document.activeElement) ? document.activeElement.ariaLabel : null;
   const expanded = new Set(same ? Array.from(contextBody.querySelectorAll('.section-disclosure'))
@@ -506,13 +509,13 @@ function renderContext(group){
     contextFilter.hidden=true;
     contextFilter.value='';
   }
-  contextTitle.textContent=group==='More' ? view : types[activeEditor?.type]?.[1] || group;
+  contextTitle.textContent=frame ? frameTitle || group : group==='More' ? view : types[activeEditor?.type]?.[1] || group;
   contextBody.ariaLabel=contextTitle.textContent+' navigation';
   contextFilter.placeholder='Filter '+contextTitle.textContent;
   contextBody.replaceChildren();
   contextActions.replaceChildren();
   const ui=sectionControls(group,contextBody,contextActions,run=>{dismissSidebar();run()});
-  if(group==='More')renderToolsNavigation(ui);
+  if(group==='More')(frame?.contentWindow.renderToolsNavigation || renderToolsNavigation)(ui);
   else (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
   groupSidebarChoices(contextBody);
   for(const item of contextBody.querySelectorAll('.section-disclosure')) item.open=expanded.has(item.firstElementChild.ariaLabel);
@@ -1019,8 +1022,7 @@ function showBodies(primary, secondary = null) {
     else tab.removeAttribute('aria-current');
   }
   updateTabNavigation();
-  const active=activeTabFrame();
-  if(active?.briqRestore?.railGroup && !active.contentWindow.workspaceTabLocation)renderContext(active.briqRestore.railGroup);
+  renderContext(syncRailSelection());
 }
 function workspaceTabLocation(){
   if(!searchPage.hidden)return {title:'New tab',type:'Search',glyph:'globe'};
@@ -1032,7 +1034,7 @@ function workspaceTabLocation(){
   if(parent)return {title:parent.name,type:parent.type,glyph:types[parent.type]?.[0] || 'folder'};
   if(isFullPageScout())return {title:assistantConversation()?.name || 'New chat',type:'Chat',glyph:'scout'};
   const group=Object.keys(groups).find(g=>groups[g].includes(view));
-  return {title:selectedPlugin?.name || $('crumb').textContent || view,type:'Page',glyph:selectedPlugin?'plug':railIcons[group]?.[0] || 'globe'};
+  return {title:selectedPlugin?.name || railTabTitle || $('crumb').textContent || view,type:'Page',glyph:selectedPlugin?'plug':morePageIcons[view] || railIcons[group]?.[0] || 'globe'};
 }
 window.workspaceTabLocation=workspaceTabLocation;
 function updateLocationLabel(tab,{title,type,glyph}){
@@ -1088,7 +1090,10 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
         updateLocationLabel(tab,location);
       }
     }
-    doc.addEventListener('workspace-tab-rendered',syncTitle);
+    doc.addEventListener('workspace-tab-rendered',()=>{
+      syncTitle();
+      if(frame===activeTabFrame())renderContext(syncRailSelection());
+    });
     doc.addEventListener('input',event=>{if(event.target.closest('#file-path'))syncTitle()});
     const bar=doc.querySelector('.global-tab-bar');
     if(bar)new MutationObserver(syncTitle).observe(bar,{subtree:true,childList:true,attributes:true,attributeFilter:['title','data-workspace-selected']});
@@ -1283,10 +1288,11 @@ function syncPageTab(group,title){
     if(tab){
       const key=slotOf(tab), pageView=view, parent=folder, plugin=selectedPlugin;
       const mail=view==='Email'?getMailSelection():null;
+      const sectionTitle=railTabTitle;
       currentPageSlot=key;
-      pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || title || view,
-        glyph:pageView==='Plugins'?'plug':railIcons[group]?.[0] || 'globe',
-        open:()=>mail?openMailFolder(mail.folder,mail.provider):navigate(pageView,parent,plugin)});
+      pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || sectionTitle || title || view,
+        glyph:morePageIcons[pageView] || railIcons[group]?.[0] || 'globe',
+        open:()=>mail?openMailFolder(mail.folder,mail.provider,null,mail.connection,sectionTitle):navigate(pageView,parent,plugin,sectionTitle)});
     }
   }else if(searchPage.hidden && native){
     currentPageSlot=slotOf(native);
@@ -1382,7 +1388,8 @@ $('plugin-catalog').addEventListener('plugin-category-change',event=>{
   }
 });
 window.addEventListener('section-navigation-changed',refreshSection);
-window.addEventListener('workspace-route-restored',()=>sync(true));
+document.addEventListener('workspace-page-navigated',()=>sync());
+window.addEventListener('workspace-route-restored',()=>{railTabTitle=null;sync(true)});
 new MutationObserver(sync).observe($('nav'),{childList:true});
 new MutationObserver(sync).observe($('editor'),{attributes:true,attributeFilter:['hidden']});
 new MutationObserver(sync).observe($('assistant-panel'),{attributes:true,attributeFilter:['inert']});

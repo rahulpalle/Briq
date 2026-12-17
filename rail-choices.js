@@ -129,7 +129,14 @@ function renderMailNavigation(ui) {
 
 
 function confirmMailboxConnection(id, name, src, additional) {
-  const {dialog,body} = mailDialog('Connect ' + name);
+  showAppConfirmation('Connect ' + name, name, src, () => {
+    const connect = () => location.assign(cloudEndpoint(id, additional ? 'connect?add=1' : 'connect'));
+    if (closeEditor(connect)) connect();
+  }, openMailConnections);
+}
+
+function showAppConfirmation(title, name, src, onContinue, onBack) {
+  const {dialog,body} = mailDialog(title);
   body.classList.add('mailbox-confirm');
   const logos = element('div','','mailbox-brand-pair');
   const brand = element('img');
@@ -142,11 +149,10 @@ function confirmMailboxConnection(id, name, src, additional) {
   provider.alt = name;
   logos.append(brand,dots,provider);
   const proceed = button('Continue to ' + name, () => {
-    const connect = () => location.assign(cloudEndpoint(id, additional ? 'connect?add=1' : 'connect'));
     dialog.close();
-    if (closeEditor(connect)) connect();
+    onContinue();
   }, 'primary');
-  body.append(logos,proceed,button('Back',openMailConnections,'mailbox-back'));
+  body.append(logos,proceed,button('Back',onBack || (() => dialog.close()),'mailbox-back'));
   proceed.focus();
 }
 

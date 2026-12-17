@@ -175,11 +175,11 @@ function selectMailLocation(folder = 'inbox', provider = null, message = null, c
   return true;
 }
 
-function openMailFolder(folder = 'inbox', provider = null, message = null, connection = undefined) {
-  if (!closeEditor(() => openMailFolder(folder, provider, message, connection))) return;
+function openMailFolder(folder = 'inbox', provider = null, message = null, connection = undefined, sectionTitle = null) {
+  if (!closeEditor(() => openMailFolder(folder, provider, message, connection, sectionTitle))) return;
   const next = connection === undefined ? (provider === activeMailbox ? activeMailConnection : null) : connection;
   if (!selectMailLocation(folder, provider, message, next)) return;
-  navigate(folder === 'drafts' && !provider ? 'Drafts' : 'Email');
+  navigate(folder === 'drafts' && !provider ? 'Drafts' : 'Email', null, null, sectionTitle);
 }
 
 function getMailAccounts() {

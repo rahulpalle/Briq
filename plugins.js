@@ -177,6 +177,26 @@ function openFileConnector(app) {
   browseCloudFiles(connector.account, {kind:connector.kind, title:app.name});
   return true;
 }
+function confirmPluginAdd(app) {
+  const file = fileConnectors.get(app.name);
+  const key = file?.account || pluginAccountKeys.get(app.name);
+  const account = pluginConnection(app);
+  const connects = workspaceHasProviderAPI && key && (account?.configured || file || mailConnector(app));
+  showAppConfirmation((connects ? 'Connect ' : 'Add ') + app.name, app.name, pluginLogo(app), () => {
+    if (!connects) return setPluginAdded(app, true);
+    if (!account?.configured || account.connected) return pluginAccountAction(app);
+    const connect = () => {
+      if (driveService(key)) {
+        sessionStorage.setItem('synchronous.cloudReturn', JSON.stringify({view,provider:key,kind:file?.kind || '',title:file ? app.name : ''}));
+      }
+      const url = key === 'google' ? '/api/calendars/google/connect' :
+        key === 'onenote' ? '/api/onenote/connect' : cloudEndpoint(key,'connect');
+      location.assign(url);
+    };
+    if (closeEditor(connect)) connect();
+  });
+}
+
 function pluginAccountAction(app) {
   if (fileConnectors.has(app.name)) return openFileConnector(app);
   if (mailConnector(app)) {
@@ -394,11 +414,7 @@ function pluginDetailActions(app, added, infoHeading) {
   }
   actions.append(trigger, panel);
   if (added || pluginConnection(app)?.connected) return actions;
-  const primary = button('', () => {
-    if (library || mail || pluginConnection(app)?.configured) return pluginAccountAction(app);
-    setPluginAdded(app, true);
-    document.querySelector('.plugin-detail-actions .library-button')?.focus();
-  }, 'plugin-primary-action');
+  const primary = button('', () => confirmPluginAdd(app), 'plugin-primary-action');
   primary.id = 'plugin-primary-action';
   primary.title = pluginConnection(app)?.configured ? 'Connect ' + app.name : 'Add ' + app.name + ' shortcut';
   primary.setAttribute('aria-label', primary.title);
@@ -547,7 +563,7 @@ function renderPluginCatalog() {
   const providers=previewCategories ? visible.filter(app=>pluginConnection(app)?.connected || pluginConnection(app)?.configured) : [];
   const providerSet=new Set(providers);
   const sections = grouped ? [
-    ...(providers.length ? [['Account integrations',providers]] : []),
+    ...(providers.length ? [['Connections',providers]] : []),
     ...Object.keys(pluginGroups).map(group => [group, visible.filter(app => app.group === group && !providerSet.has(app))])
   ] : [['', visible]];
   results.replaceChildren();
@@ -557,7 +573,7 @@ function renderPluginCatalog() {
     const grid = element('div', '', 'plugin-grid');
     if (group) {
       const heading=element('h2');
-      if (previewCategories && group!=='Account integrations' && apps.length > 6) {
+      if (previewCategories && group!=='Connections' && apps.length > 6) {
         const category=button(group,()=>{
           pluginCategory=group;
           renderPluginCatalog();
@@ -571,15 +587,13 @@ function renderPluginCatalog() {
       section.append(heading);
     }
     section.append(grid);
-    for (const app of previewCategories && group!=='Account integrations' ? apps.slice(0, 6) : apps) {
+    for (const app of previewCategories && group!=='Connections' ? apps.slice(0, 6) : apps) {
       const row = element('div','','plugin-row');
       const showDetails = () => openPluginDetail(app);
       const entry = button('', showDetails, 'plugin-entry');
       const identity=pluginIdentity(app);
       entry.append(pluginIcon(app),identity);
       const account=pluginConnection(app), connected=account?.connected, connectable=account?.configured;
-      const library=fileConnectors.has(app.name) && workspaceHasProviderAPI;
-      const mail=mailConnector(app);
       const isAdded=addedPlugins.has(app.name);
       const label=(connected?'Manage connection for ':isAdded?'Manage shortcut for ':connectable?'Connect ':'Add shortcut for ')+app.name;
       if (connected || isAdded) {
@@ -595,13 +609,7 @@ function renderPluginCatalog() {
         grid.append(row);
         continue;
       }
-      const action = button('', () => {
-        if(library || mail || connectable)return pluginAccountAction(app);
-        setPluginAdded(app,true);
-        for(const control of results.querySelectorAll('.plugin-row-action')){
-          if(control.ariaLabel==='Manage shortcut for '+app.name){control.focus();break;}
-        }
-      }, 'icon-button plugin-row-action');
+      const action = button('', () => confirmPluginAdd(app), 'icon-button plugin-row-action');
       action.ariaLabel=action.title=label;
       action.append(outlineIcon('plus'));
       row.append(entry,action);

@@ -238,10 +238,12 @@ function openHomeFolder(id){
   navigate('Home');homeChatFolderId=id;
   openAssistantThread(null,false,parent);render();workspaceNavigation.changed();
 }
-function navigate(next, parent = null, plugin = null) {
+let railTabTitle = null;
+function navigate(next, parent = null, plugin = null, sectionTitle = null) {
   if(next==='Project'||next==='Projects')next=parent?'Home':'Folders';
   workspaceNavigation.remember();
-  if (!closeEditor(()=>navigate(next,parent,plugin))) return;
+  if (!closeEditor(()=>navigate(next,parent,plugin,sectionTitle))) return;
+  railTabTitle = sectionTitle;
   homeChatFolderId=null;
   if (parent) libraryPreviews.recordOpen(parent);
   const changed = view !== next || folder !== parent;
@@ -251,6 +253,7 @@ function navigate(next, parent = null, plugin = null) {
   folder = parent;
   render();
   workspaceNavigation.changed();
+  document.dispatchEvent(new Event('workspace-page-navigated'));
   if(changed || plugin) workspaceNavigation.scroller().scrollTo(0,0);
   if(changed && !matchMedia('(prefers-reduced-motion: reduce)').matches && workspacePreference('sidebarMotion')!=='off')
     $('workspace-content').animate([{opacity:.55,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:150,easing:'ease-out'});
