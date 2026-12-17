@@ -256,32 +256,20 @@ detail.addEventListener('keydown',event=>{
 });
 function detailButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;detail.append(b);return b}
 function heading(title){detail.append(element('strong',title,'detail-heading'))}
-function accountMenu(user=window.betaAccount || window.briqIdentity){
+function accountMenu(){
+  const user=window.briqIdentity || window.betaAccount;
   detail.replaceChildren();
   const divider=()=>detail.append(document.createElement('hr'));
   const settings=section=>{closeAccountDetail(true);openWorkspaceSettings(section)};
-  if(user){
-    const name=workspaceStorage.getItem(displayNameKey) || user.name || (window.briqIdentity ? 'Your profile' : user.email || String(user));
-    const identity=element('div','','profile-menu-identity');
-    const icon=element('span','','profile-menu-avatar');
-    icon.append(outlineIcon('profile'));
-    const labels=element('div');
-    labels.append(element('b',name),element('small',user.plan || $('sidebar-profile-plan').textContent));
-    identity.append(icon,labels);detail.append(identity);divider();
-    detailButton('Personalization',()=>settings('preferences'));
-    detailButton('Profile settings',()=>settings('account'));
-  }else{
-    for(const [label,mode] of [['Sign in','login'],['Sign up','signup']]){
-      detailButton(label,()=>{
-        collabLogin(detail,accountMenu,label,async(action,query,data)=>{
-          try{return await fileAccountRequest(null,action,query,data)}
-          catch(error){if(error instanceof SyntaxError)throw new Error('The account service is unavailable in this preview.');throw error}
-        },mode);
-        detailButton('Back',()=>accountMenu());
-        detail.querySelector('input').focus();
-      });
-    }
-  }
+  const name=workspaceStorage.getItem(displayNameKey) || user?.name || 'Your profile';
+  const identity=element('div','','profile-menu-identity');
+  const icon=element('span','','profile-menu-avatar');
+  icon.append(outlineIcon('profile'));
+  const labels=element('div');
+  labels.append(element('b',name),element('small',user?.plan || $('sidebar-profile-plan').textContent));
+  identity.append(icon,labels);detail.append(identity);divider();
+  detailButton('Personalization',()=>settings('preferences'));
+  detailButton('Profile settings',()=>settings('account'));
   divider();
   for(const [name,url] of [['Help','#readme'],['Support','/issues']]){
     const link=element('a',name);
@@ -289,17 +277,22 @@ function accountMenu(user=window.betaAccount || window.briqIdentity){
     link.target='_blank';link.rel='noopener';
     detail.append(link);
   }
-  if(user)detailButton('Sign out',async()=>{
-    if(window.briqIdentity){location.assign('/sign-in.html#logout');return}
-    if(window.betaAccount){closeAccountDetail();$('settings-sign-out').click();return}
-    try{await fileAccountRequest(null,'logout',{},{});accountMenu(null)}
-    catch(error){workspaceAlert(error.message)}
+  detailButton('Sign out',()=>{
+    if(!window.briqIdentity && window.betaAccount){closeAccountDetail();$('settings-sign-out').click();return}
+    location.assign('/sign-in.html#logout');
   });
 }
-const profile=$('sidebar-profile');profile.setAttribute('aria-controls',detail.id);profile.onclick=()=>{if(showDetail(profile,'Account')){accountMenu();const first=detail.querySelector('button');first.focus();if(!window.betaAccount && !window.briqIdentity)fileAccountRequest(null,'session').then(({user})=>{if(user && first.isConnected && detail.matches(':popover-open')){accountMenu(user);detail.querySelector('button').focus()}}).catch(()=>{})}};
+const profile=$('sidebar-profile');
+profile.setAttribute('aria-controls',detail.id);
+profile.onclick=()=>{
+  if(showDetail(profile,'Account')){
+    accountMenu();
+    detail.querySelector('button').focus();
+  }
+};
 railHint(profile,()=>{
-  const plan=(window.betaAccount?.plan || $('sidebar-profile-plan').textContent).replace(/\s+plan$/i,'').trim();
-  return 'Profile · '+(window.briqIdentity || window.betaAccount ? plan : 'Guest');
+  const plan=((window.briqIdentity || window.betaAccount)?.plan || $('sidebar-profile-plan').textContent).replace(/\s+plan$/i,'').trim();
+  return 'Profile · '+plan;
 });
 for(const [title,key] of [['Usage','usage'],['Storage','storage']]){
  const trigger=buttonFor(title,key,async()=>{
