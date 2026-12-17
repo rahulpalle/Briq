@@ -21,3 +21,14 @@ footer{display:flex;justify-content:center;gap:12px;padding:12px 0 18px;color:#8
 .error{color:#ffc2bd;margin:0}.error:empty{display:none}
 
 .action:has(svg){gap:9px}
+
+/* Auth screens share a flat surface treatment for pointer and keyboard input. */
+body[data-view] :is(input, button, .action) { border: 0; }
+body[data-view] :is(a, button, input) {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body[data-view] .switch a { text-decoration: none; }
+body[data-view] input:focus { background-color: #202020; }
+body[data-view] :is(a, button):focus-visible { background-color: #383838; }
+body[data-view] .primary:focus-visible { background-color: #ccc; }
