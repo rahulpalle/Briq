@@ -238,7 +238,9 @@ async function openMailConnections() {
         }
         details.append(button('Add account', () => confirmMailboxConnection(id,name,src,true), 'mailbox-add'));
         row.replaceWith(group);
-        group.append(row,trigger,panel,details);
+        const bar = element('div','','mailbox-provider-bar');
+        bar.append(row,trigger,panel);
+        group.append(bar,details);
       }
     });
   }

@@ -62,7 +62,7 @@
 .mailbox-choice small{display:block;color:#aaa;margin-top:3px}
 .mailbox-choice .outline-icon{width:18px;color:#aaa}
 .mailbox-picker [role=status]:empty{display:none}
-.mailbox-group{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.mailbox-provider-bar{border-radius:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .mailbox-provider-name,.mailbox-address{display:flex;align-items:center;gap:8px}
 .mailbox-provider-name .outline-icon{width:13px;height:13px}
 .mailbox-choice[aria-expanded=true] .mailbox-provider-name svg{transform:rotate(180deg)}
@@ -70,8 +70,8 @@
 .mailbox-accounts button{background:transparent;border:0;color:white;padding:8px 0;text-align:left}
 .mailbox-address img{width:20px;height:20px;object-fit:contain}
 .mailbox-address span{overflow-wrap:anywhere}
-.mailbox-group > .library-button:focus{outline:none;box-shadow:none}
-.mailbox-group > .library-button:focus-visible{background:#383838}
+.mailbox-provider-bar > .library-button:focus{outline:none;box-shadow:none}
+.mailbox-provider-bar > .library-button:focus-visible{background:#383838}
 .mailbox-account-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .mailbox-account-row > .library-button:focus{outline:none}
 .mailbox-account-row > .library-button:focus-visible{background:#383838}
@@ -85,3 +85,6 @@
 .library-popup .mail-account-choice{display:flex;align-items:center;gap:8px}
 .mail-account-choice img{width:18px;height:18px;object-fit:contain;flex:none}
 .mail-account-choice span{min-width:0;overflow-wrap:anywhere}
+
+.mailbox-provider-bar:is(:hover,:focus-within,:has(:popover-open)){background:#171717}
+.mailbox-provider-bar > .library-button:is(:hover,:focus){background:transparent}
