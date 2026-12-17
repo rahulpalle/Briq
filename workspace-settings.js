@@ -147,23 +147,40 @@ async function loadSettingsConnections() {
     target.replaceChildren();
     for(const [key,name,path] of settingsProviders){
       const state=states[key];
-      const row=element('div','','settings-provider'),label=element('div');
-      const status=element('small',!state?'Unavailable':state.connected?'Connected':state.configured?'Ready to connect':'Server setup required');
-      label.append(element('span',name),status);row.append(label);target.append(row);
-      if(!state || (!state.connected && !state.configured))continue;
-      const action=button(state.connected?'Disconnect':'Connect',async()=>{
-        if(!state.connected){
-          const connect=()=>location.assign('/api/'+path+'/connect?return=settings');
-          if(closeEditor(connect))connect();return;
-        }
-        action.disabled=true;
-        try{
-          const r=await fetch('/api/'+path+'/disconnect',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:'{}'});
-          if(!r.ok)throw Error('Could not disconnect '+name+'.');
-          await loadSettingsConnections();if(!activeEditor)render();
-        }catch(error){status.textContent=error.message;action.disabled=false;}
-      });
-      action.setAttribute('aria-label',(state.connected?'Disconnect ':'Connect ')+name);row.append(action);
+      const boxes=key==='gmail' && state?.connected && Array.isArray(state.mailboxes) && state.mailboxes.length ? state.mailboxes : state?.connected ? [{email:state.email,connectionId:state.connectionId}] : [];
+      const connect=()=>{
+        const start=()=>location.assign('/api/'+path+'/connect?return=settings');
+        if(closeEditor(start))start();
+      };
+      if(!boxes.length){
+        const row=element('div','','settings-provider'),label=element('div');
+        const status=element('small',!state?'Unavailable':state.configured?'Ready to connect':'Server setup required');
+        label.append(element('span',name),status);row.append(label);target.append(row);
+        if(!state?.configured)continue;
+        const action=button('Connect',()=>connect());
+        action.setAttribute('aria-label','Connect '+name);row.append(action);
+        continue;
+      }
+      for(const box of boxes){
+        const row=element('div','','settings-provider'),label=element('div');
+        const status=element('small',box.email || 'Connected');
+        label.append(element('span',name),status);row.append(label);
+        const action=button('Disconnect',async()=>{
+          action.disabled=true;
+          try{
+            const suffix=box.connectionId ? '?connection='+encodeURIComponent(box.connectionId) : '';
+            const r=await fetch('/api/'+path+'/disconnect'+suffix,{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:'{}'});
+            if(!r.ok)throw Error('Could not disconnect '+name+'.');
+            await loadSettingsConnections();if(!activeEditor)render();
+          }catch(error){status.textContent=error.message;action.disabled=false;}
+        });
+        action.setAttribute('aria-label','Disconnect '+(box.email || name));row.append(action);target.append(row);
+      }
+      if(key==='gmail' && state.configured){
+        const row=element('div','','settings-provider');
+        const action=button('Connect another Google account',()=>connect());
+        row.append(action);target.append(row);
+      }
     }
   }catch(error){if(generation===connectionsRequest)target.textContent=error.message;}
   finally{if(generation===connectionsRequest)refresh.disabled=false;}

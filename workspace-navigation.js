@@ -1,7 +1,7 @@
 // Keep the workspace location in the URL. Per-entry list settings and scroll
 // belong to browser history, so copying a file link doesn't copy private searches.
 const workspaceNavigation = (() => {
-  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailMessage','mailMessageProvider','calendarSource','crmKind','crmRecord','pdfPage'];
+  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','pdfPage'];
   let entry, restoring = false, scheduled = false, scrollTimer;
   const key = 'synchronousNavigation';
 
@@ -47,9 +47,11 @@ const workspaceNavigation = (() => {
       const mail = getMailSelection();
       if (mail.folder !== 'inbox') params.set('mailFolder', mail.folder);
       if (mail.provider) params.set('mailAccount', mail.provider);
+      if (mail.connection) params.set('mailConnection', mail.connection);
       if (selectedMailMessage) {
         params.set('mailMessage',selectedMailMessage.id);
         params.set('mailMessageProvider',selectedMailMessage.provider);
+        if (mailConnectionId(selectedMailMessage.connectionId)) params.set('mailMessageConnection', selectedMailMessage.connectionId);
       }
     }
     if (view === 'Calendar' || view === 'Scheduled') {
@@ -178,8 +180,9 @@ const workspaceNavigation = (() => {
       }
     }
     const messageId=params.get('mailMessage'), messageProvider=params.get('mailMessageProvider');
-    const mailRef=messageId && messageId.length<=1024 && mailProviders.includes(messageProvider) ? {id:messageId,provider:messageProvider} : null;
-    if (view === 'Email' && !selectMailLocation(params.get('mailFolder') || 'inbox', params.get('mailAccount'),mailRef)) {
+    const messageConnection=mailConnectionId(params.get('mailMessageConnection'));
+    const mailRef=messageId && messageId.length<=1024 && mailProviders.includes(messageProvider) ? {id:messageId,provider:messageProvider,...(messageConnection ? {connectionId:messageConnection} : {})} : null;
+    if (view === 'Email' && !selectMailLocation(params.get('mailFolder') || 'inbox', params.get('mailAccount'),mailRef,params.get('mailConnection'))) {
       selectMailLocation('inbox', null);
     }
     return params.has('folder') && !parent || params.has('plugin') && !plugin;

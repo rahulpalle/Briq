@@ -114,13 +114,13 @@ function renderMailNavigation(ui) {
   // Only the surface that requested account names may receive the results.
   getMailAccounts().then(accounts => {
     if (!connect.isConnected) return;
-    connect.hidden = !accounts.some(account => account.configured && !account.connected && !account.error);
+    connect.hidden = !accounts.some(account => account.configured && !account.error && (!account.connected || account.provider === 'gmail'));
     let previous = connect;
     for (const account of accounts.filter(item => item.connected)) {
       const name = account.email || account.name || cloudApps[account.provider];
-      const selected = insideMail && selection.folder === 'inbox' && provider === account.provider;
-      const entry = inboxes.item(name, 'mail', () => openMailFolder('inbox', account.provider), selected);
-      entry.dataset.mailAccount = account.provider;
+      const selected = insideMail && selection.folder === 'inbox' && provider === account.provider && selection.connection === (account.connectionId || null);
+      const entry = inboxes.item(name, 'mail', () => openMailFolder('inbox', account.provider, null, account.connectionId || null), selected);
+      entry.dataset.mailAccount = account.connectionId || account.provider;
       previous.after(entry);
       previous = entry;
     }
@@ -137,22 +137,45 @@ async function openMailConnections() {
     if (!dialog.open || !body.isConnected) return;
     body.replaceChildren();
     if (!accounts.length) body.append(element('p', 'No email providers are available.'));
-    for (const account of accounts) {
-      const provider = account.provider, name = cloudApps[provider];
-      const row = element('div', '', 'settings-provider');
-      const label = element('div', name);
-      const state = account.connected ? account.email || 'Connected' : account.error ? 'Could not check account' :
-        account.configured ? 'Ready to connect' : 'Server setup required';
-      label.append(element('small', state));
-      row.append(label);
-      if (account.configured && !account.connected && !account.error) {
-        row.append(button('Connect ' + name, () => {
-          const connect = () => location.assign(cloudEndpoint(provider, 'connect'));
-          dialog.close();
-          if (closeEditor(connect)) connect();
-        }));
+    for (const provider of mailProviders) {
+      const group = accounts.filter(account => account.provider === provider);
+      const sample = group[0];
+      if (!sample) continue;
+      const name = cloudApps[provider];
+      const connected = group.filter(account => account.connected);
+      const connect = () => {
+        const start = () => location.assign(cloudEndpoint(provider, 'connect'));
+        dialog.close();
+        if (closeEditor(start)) start();
+      };
+      if (!connected.length) {
+        const row = element('div', '', 'settings-provider');
+        const label = element('div', name);
+        const state = sample.error ? 'Could not check account' : sample.configured ? 'Ready to connect' : 'Server setup required';
+        label.append(element('small', state));
+        row.append(label);
+        if (sample.configured && !sample.error) row.append(button('Connect ' + name, connect));
+        body.append(row);
+        continue;
       }
-      body.append(row);
+      for (const account of connected) {
+        const row = element('div', '', 'settings-provider');
+        const label = element('div', name);
+        label.append(element('small', account.email || 'Connected'));
+        const remove = button('Disconnect', async () => {
+          remove.disabled = true;
+          try {
+            await accountRequest(provider, 'disconnect', account.connectionId ? {connectionId: account.connectionId} : {});
+            openMailConnections();
+          } catch (error) {
+            remove.disabled = false;
+            label.querySelector('small').textContent = error.message;
+          }
+        });
+        row.append(label, remove);
+        body.append(row);
+      }
+      if (provider === 'gmail' && sample.configured && !sample.error) body.append(button('Connect another Google account', connect));
     }
   } catch {
     if (!dialog.open || !body.isConnected) return;

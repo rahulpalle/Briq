@@ -137,10 +137,13 @@ function initializeWorkspaceSearch() {
       await Promise.allSettled([
         ...connected.map(async account=>{
           try {
-            const page=await accountRequest(account.provider,'list?'+new URLSearchParams({folder:'all',q:term}),null,signal);
-            for(const item of page.items) rows.push({key:account.provider+':'+item.id,name:item.subject || 'No subject',type:cloudApps[account.provider]+' · Email',
-              glyph:'mail',time:Date.parse(item.date)||0,open:()=>openMailFolder('inbox',account.provider,{id:item.id,provider:account.provider})});
-            if(page.next)notes.push('More matches are available in '+cloudApps[account.provider]+'.');
+            const params=new URLSearchParams({folder:'all',q:term});
+            if(account.connectionId) params.set('connection', account.connectionId);
+            const page=await accountRequest(account.provider,'list?'+params,null,signal);
+            const mailbox=account.email || cloudApps[account.provider];
+            for(const item of page.items) rows.push({key:(account.connectionId || account.provider)+':'+item.id,name:item.subject || 'No subject',type:mailbox+' · Email',
+              glyph:'mail',time:Date.parse(item.date)||0,open:()=>openMailFolder('inbox',account.provider,{id:item.id,provider:account.provider,connectionId:account.connectionId},account.connectionId || null)});
+            if(page.next)notes.push('More matches are available in '+mailbox+'.');
           } catch {if(!signal.aborted)notes.push(cloudApps[account.provider]+' search unavailable.');}
         }),
         (async()=>{
