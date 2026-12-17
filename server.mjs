@@ -7,7 +7,7 @@ import { request as requestHttps } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
 
 const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
@@ -57,6 +57,12 @@ export function createWorkspaceHandler({
       return reply(403, { error: 'Open Synchronous from its local server.' });
     }
     const pathname = (request.url ?? '/').split('?')[0];
+    if(pathname==='/sign-in.js' && ['GET','HEAD'].includes(request.method)){
+      const {build}=await import('esbuild');
+      const bundle=await build({entryPoints:[fileURLToPath(new URL('./sign-in.js',import.meta.url))],bundle:true,format:'esm',platform:'browser',write:false});
+      response.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
+      return response.end(bundle.outputFiles[0].contents);
+    }
     if(pathname==='/api/report-sources' || pathname.startsWith('/api/report-sources/'))return reportSources.handle(request,pathname,reply,scheduledReportSource);
     if (pathname.startsWith('/shared/') || pathname.startsWith('/api/shares/')) return shareService(request,response,pathname);
     if ((pathname.startsWith('/api/calendars/') || pathname.startsWith('/api/onenote/') || pathname.startsWith('/api/accounts/'))) return calendars(request,response,pathname);
