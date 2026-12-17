@@ -14,6 +14,14 @@ module.exports = async function(req,res){
   }
   const onboarding=account.user_metadata?.briq_onboarding?.version!==1;
   if(onboarding && page!=='index.html'){res.writeHead(302,{Location:'/'});return res.end();}
+  // Consume the navigation marker once. Supabase has already verified the account.
+  const freshLogin=(req.headers.cookie || '').split(';').some(cookie=>cookie.trim()==='__Host-briq-login='+account.id);
+  if(freshLogin){
+    res.setHeader('Set-Cookie',[].concat(res.getHeader('Set-Cookie') || [],'__Host-briq-login=; Path=/; Secure; SameSite=Lax; Max-Age=0'));
+  }else if(onboarding){
+    res.writeHead(302,{Location:'/sign-in.html#logout'});
+    return res.end();
+  }
   let html = await readFile(path.join(__dirname,'pages',onboarding?'onboarding.html':page),'utf8');
   if(page==='index.html'){
     const metadata=account.user_metadata || {};

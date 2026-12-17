@@ -14,6 +14,10 @@ function providers(view){
   return '<div class="divider">or</div><div class="stack">'+action(icon+verb+' with Google',(view==='signup'?'signup-':'')+'google')+'</div>';
 }
 const form=(fields,submit)=>'<form>'+fields+'<p class="error" role="alert"></p><button class="primary">'+submit+'</button></form>';
+function enterAfterLogin(user){
+  document.cookie='__Host-briq-login='+user.id+'; Path=/; Secure; SameSite=Lax; Max-Age=90';
+  location.replace('/');
+}
 function render(){
   const view=location.hash.slice(1)||'welcome';
   document.body.dataset.view=view;
@@ -54,7 +58,7 @@ function render(){
       if(result.error)throw result.error;
       if(view==='forgot')status.textContent='Check your email for a password reset link.';
       else if(view==='signup'&&!result.data.session)status.textContent='Check your email to confirm your account before signing in.';
-      else location.replace('/');
+      else enterAfterLogin(result.data.user);
     }catch(error){status.textContent=error.message;}
     finally{submit.disabled=false;}
   };
@@ -66,7 +70,7 @@ async function start(){
     const {data,error}=await client.auth.exchangeCodeForSession(query.get('code'));
     if(error)throw error;
     if(data.redirectType==='recovery')history.replaceState(null,'','/sign-in.html#reset');
-    else {location.replace('/');return;}
+    else {enterAfterLogin(data.user);return;}
   }
   if(location.hash==='#logout'){
     const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;
