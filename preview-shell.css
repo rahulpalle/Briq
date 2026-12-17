@@ -771,6 +771,8 @@ body.workspace-shell.assistant-open:not(.preview-scout,.embedded-scout-drawer),
 body.workspace-shell:has(>#scout-chat-drawer:not([hidden])){--live-right:var(--assistant-width)}
 body.tab-body-split{--pane-half:calc(var(--live-width) / 2)}
 .live-tab-body{position:fixed;inset-block:var(--shell-top-row) 0;left:var(--live-left);width:var(--live-width);height:calc(100dvh - var(--shell-top-row));border:0;background:#000;z-index:9}
+body:not(.tab-body-split) > .live-tab-body[data-sheet-editor],
+body:not(.tab-body-split) > .live-tab-body[data-sheet-editor] + .new-tab-loading-cover{z-index:13}
 .tab-body-split .live-tab-body{width:var(--pane-half)}
 .tab-body-split .live-tab-body[data-side=right]{left:calc(var(--live-left) + var(--pane-half))}
 body.workspace-shell.tab-body-split>main{width:50%;min-width:0;max-width:50%;justify-self:start;box-sizing:border-box;margin-inline:0}

@@ -16,7 +16,8 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   const fontSizes=[8,9,10,11,12,14,16,18,20,24,28,32,36,48,60,72,96];
   const panes = modules[moduleName];
   const tabs = document.getElementById('tabs');
-  const controls = document.getElementById('commands');
+  const toolbar = document.getElementById('commands');
+  let controls = toolbar;
   function enableToolbarScroll(viewport,label) {
     const row=document.createElement('div');
     row.className='ribbon-scroll-row';
@@ -78,11 +79,93 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   // Compact editing uses the same UNO dispatch, availability and selection tracking as the full ribbon.
   const compactProfiles={
     swriter:{label:'Writing', commands:['Undo','Redo','Bold','Italic','Underline','DefaultBullet','DefaultNumbering','InsertAnnotation']},
-    scalc:{label:'Cells', commands:['Undo','Redo','Bold','Italic','NumberFormatPercent','NumberFormatIncDecimals','NumberFormatDecDecimals','AutoSum','DataFilterAutoFilter']},
+    scalc:{label:'Cells', commands:['Undo','Redo','Bold','Italic','Underline','NumberFormatCurrency','NumberFormatPercent','NumberFormatIncDecimals','NumberFormatDecDecimals','AlignLeft','AlignHorizontalCenter','AlignRight','WrapText','ToggleMergeCells','AutoSum','DataFilterAutoFilter','SearchDialog']},
     simpress:{label:'Slides', commands:['InsertSlide','AssignLayout','PresentationCurrentSlide','NotesMode','NormalMultiPaneGUI','ZoomPage','Sidebar','DuplicateSlide','Undo','Redo']},
     sdraw:{label:'Canvas', commands:['SelectObject','Freeline_Unfilled','Line','BasicShapes.rectangle','BasicShapes.ellipse','Text','ZoomPage','Sidebar','FormatArea','FormatLine','Undo','Redo']}
   };
   const profile=compactProfiles[moduleName];
+  const sheet = moduleName === 'scalc';
+  const sheetToolbarIds=new Set(sheet ? [...profile.commands,'CharFontName','FontHeight','Color','BackgroundColor'].map(name=>'.uno:'+name) : []);
+  const workflows=sheet && mountSheetWorkflows(port,()=>port.postMessage({kind:'command',id:'.uno:SearchDialog',generation}));
+  if(sheet){
+    document.body.classList.add('sheet-editor');
+    canvas.addEventListener('sheet-find',workflows.find);
+  }
+  const sheetLabels = {Home:'Format',Layout:'Design'};
+  const sheetEdit = ['Undo','Redo','Cut','Copy','Paste','SearchDialog'].map(name=>'.uno:'+name);
+  const visibleTabs=sheet ? ['File','Edit','View','Insert','Home','Formulas','Data','Charts','Review','Tools'] :
+    primary.filter(title => title === 'Home' || title === 'Canvas' || panes[title]?.length);
+  const toolGroups=sheet ? Object.keys(panes).filter(title=>!visibleTabs.includes(title)) : secondary;
+  const groupLabel=title=>sheet ? sheetLabels[title] || title : title;
+  const sheetExtras={
+    PasteSpecial:'Paste special…',DeleteCell:'Delete cells…',DeleteContents:'Clear contents…',
+    InsertRowsAfter:'Insert rows below',InsertColumnsAfter:'Insert columns to the right',
+    ConditionalFormatManagerDialog:'Conditional formatting…',FormatCellDialog:'Format cells…'
+  };
+  function sheetCommand(id){
+    const label=sheetExtras[id.slice(5)];
+    return commands[id] || (sheet && label ? [label,null,id] : undefined);
+  }
+  const sheetMenuCommands = {
+    File:['Print'],
+    Edit:['Undo','Redo','Cut','Copy','Paste','PasteSpecial','DeleteCell','DeleteContents','DeleteRows','DeleteColumns','SearchDialog'],
+    View:['NormalViewMode','PagebreakMode','PrintPreview','ToggleFormula','Show','Group','Ungroup','ShowAllNotes','HideAllNotes'],
+    Insert:['InsertRowsBefore','InsertRowsAfter','InsertColumnsBefore','InsertColumnsAfter','DataDataPilotRun','InsertAnnotation','CheckBox','Validation'],
+    Home:['NumberFormatDate','ChooseDesign','FormatCellDialog','ConditionalFormatManagerDialog','AutoFormat','ResetAttributes'],
+    Data:['DefineName','AddName','Protect','ToolProtectionDocument','DataSort','SortAscending','DataFilterAutoFilter'],
+    Charts:['InsertObjectChart']
+  };
+  const menuOwners=new Map(Object.entries(sheetMenuCommands).flatMap(([group,names])=>names.map(name=>['.uno:'+name,group])));
+  if(sheet){
+    for(const group of ['View','Data','Review','Insert','Home','Formulas','Layout','Draw','Image','Object','Media','Print','Text format','Form']){
+      for(const id of panes[group] || [])if(!menuOwners.has(id))menuOwners.set(id,group);
+    }
+  }
+  // Outline symbols for commands whose catalog art is missing or shared.
+  const dataPaths = {
+    ChooseDesign:'M3 4h14v8M3 4v16h8 M3 9h13M8 9v9 M12 19l1-4 6-6 3 3-6 6z',
+    DataFilterStandardFilter:'M3 4h18l-7 8v7l-4 2v-9z',
+    DataFilterSpecialFilter:'M2 4h16l-6 7v7l-4 2v-9z M15 14h7m-7 5h7 M17 12v4m3 1v4',
+    CalloutShapes:'M3 4h14v10H9l-5 4v-4H3z M19 8h2v11h-3v3l-4-3h-3',
+    InsertDraw:'M2 19l4-9 4 9z M13 12h8v8h-8z M11 4a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+    DataProviderRefresh:'M4 5c0-3 12-3 12 0s-12 3-12 0v9c0 2 3 3 6 3 M21 13a5 5 0 1 0 0 6 M21 9v5h-5',
+    Calculate:'M18 4H6l7 8-7 8h12',
+    RecalcPivotTable:'M3 4h13v5H3z M3 9v10h5V9 M20 13a5 5 0 1 0 0 7 M21 10v5h-5',
+    DeletePivotTable:'M3 4h15v5H3z M3 9v11h5V9 M13 13l8 8m0-8-8 8',
+    TextToColumns:'M2 7h6M5 7v10 M9 12h5m-3-3 3 3-3 3 M16 5h6v14h-6z M19 5v14',
+    DataConsolidate:'M3 3h5v5H3z M16 3h5v5h-5z M5 10v2l7 3 7-3v-2 M9 17h6v5H9z',
+    DefineDBName:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5 M8 15l1-4 6-6 3 3-6 6z',
+    SelectDB:'M8 3H3v5m13-5h5v5M3 16v5h5 M10 9l4 12 2-5 5-2z',
+    DataAreaRefresh:'M8 3H3v5m13-5h5v5M3 16v5h5 M17 11a5 5 0 1 0 3 8 M20 9v5h-5',
+    Protect:'M3 4h12v7H3z M9 4v7 M12 15h9v7h-9z M14 15v-3a2.5 2.5 0 0 1 5 0v3',
+    ToolProtectionDocument:'M3 3h14v5 M3 3v16h6 M6 7h6 M16 10l6 2v4q0 4-6 7-6-3-6-7v-4z',
+    DataSubTotals:'M3 4h9M3 9h7M3 14h7 M14 9h7l-4 5 4 5h-7 M3 20h7',
+    HideDetail:'M3 5v13h6 M10 7h11v11H10z M13 12h5',
+    ShowDetail:'M3 5v13h6 M10 7h11v11H10z M13 12h5m-2.5-2.5v5'
+  };
+  const sheetSymbols=new Map(), usedSymbols=new Set();
+  function sheetMenuSymbol(command,label){
+    if(sheetSymbols.has(command))return sheetSymbols.get(command).cloneNode(true);
+    let svg=parent.outlineIcon(parent.officeCommandGlyph(command) || 'grid');
+    if(dataPaths[command])svg.replaceChildren(svg.querySelector('path') || document.createElementNS(svg.namespaceURI,'path'));
+    if(dataPaths[command])svg.firstChild.setAttribute('d',dataPaths[command]);
+    const known=dataPaths[command] || parent.officeCommandGlyph(command);
+    let key=svg.innerHTML;
+    if(!known || usedSymbols.has(key)){
+        const words=label.match(/[a-z0-9]+/gi) || [command];
+        const initials=words.map(word=>word[0]).join('').slice(0,3).toUpperCase();
+        const letters=command.replace(/[^a-z0-9]/gi,'').toUpperCase();
+        const candidates=[initials,...Array.from(letters.slice(1),ch=>letters[0]+ch)];
+        let mark=candidates.find(candidate=>!usedSymbols.has(candidate));
+        for(let suffix=2;!mark;suffix++)if(!usedSymbols.has(initials[0]+suffix))mark=initials[0]+suffix;
+        const text=document.createElementNS(svg.namespaceURI,'text');
+        text.setAttribute('x','12');text.setAttribute('y','16');text.setAttribute('text-anchor','middle');
+        text.setAttribute('style','font:600 12px system-ui;fill:currentColor;stroke:none');
+        text.textContent=mark;svg.replaceChildren(text);key=mark;
+    }
+    usedSymbols.add(key);sheetSymbols.set(command,svg);return svg.cloneNode(true);
+  }
+
   let groupPicker;
 
   const homeOrder={
@@ -175,6 +258,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   }
   function separator() {const line=document.createElement('span');line.className='command-separator';line.setAttribute('aria-hidden','true');return line;}
   function appendFontPickers(){
+    if(sheet && controls!==toolbar)return;
     controls.append(formatPicker('Font family',fonts,font=>port.postMessage({kind:'font-format',font})),
       formatPicker('Font size',fontSizes,size=>port.postMessage({kind:'font-format',size:Number(size)})),separator());
   }
@@ -190,7 +274,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     control.style.setProperty('--swatch',initial);
     const apply=value=>{
       if(value)input.value=value;
-      control.style.setProperty('--swatch',value || 'transparent');
+      control.style.setProperty('--swatch',value || 'transparent');group.style.setProperty('--swatch',value || 'transparent');
       canvas.focus();
       change(value);
     };
@@ -209,12 +293,41 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       };
       const samples=document.createElement('div');samples.className='ribbon-color-samples';
       for(const [name,value] of [['Black','#000000'],['Gray','#808080'],['White','#ffffff'],['Red','#d44b48'],['Orange','#ee913f'],['Yellow','#ffdc62'],['Green','#41a66b'],['Blue','#4584db'],['Purple','#9a69ca'],['Pink','#de76a0']])samples.append(choose(name,value));
-      colorOptions.append(samples,choose(resetLabel,null));colorOptions.showPopover();
+      if(sheet){
+        colorOptions.classList.add('sheet-swatches');
+        const base=Array.from(samples.children);
+        for(const lightness of [84,66,44,28]){
+          for(const swatch of base){
+            const rgb=swatch.style.backgroundColor.match(/\d+/g).map(Number);
+            const hue=rgb.map(n=>lightness>50 ? n+(255-n)*(lightness-50)/50 : n*lightness/50);
+            const hex='#'+hue.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('');
+            samples.append(choose(swatch.title+' '+hex,hex));
+          }
+        }
+        for(const swatch of samples.children){
+          const current=swatch.style.backgroundColor.match(/\d+/g).map(n=>Number(n).toString(16).padStart(2,'0')).join('');
+          if('#'+current===control.style.getPropertyValue('--swatch').toLowerCase()){
+            swatch.textContent='✓';swatch.style.color=parseInt(current.slice(2,4),16)>140?'#121212':'#fff';
+          }
+        }
+        const custom=document.createElement('button');custom.type='button';custom.textContent='Custom color…';
+        custom.onclick=()=>{colorOptions.hidePopover();input.showPicker();};
+        colorOptions.append(choose(resetLabel,null),samples,custom);
+      }else colorOptions.append(samples,choose(resetLabel,null));
+      colorOptions.showPopover();
       const rect=group.getBoundingClientRect();
       colorOptions.style.left=Math.max(4,Math.min(rect.left,innerWidth-colorOptions.offsetWidth-4))+'px';
       colorOptions.style.top=Math.max(4,Math.min(rect.bottom+4,innerHeight-colorOptions.offsetHeight-4))+'px';
       samples.firstElementChild.focus();
     };
+    if(sheet){
+      moreColors.replaceChildren(parent.outlineIcon(glyph));
+      moreColors.classList.add('sheet-palette-trigger');
+      moreColors.setAttribute('aria-label',label);
+      group.classList.add('sheet-color-control');
+      group.style.setProperty('--swatch',initial);
+      moreColors.title=label;
+    }
     group.append(control,moreColors);return group;
   }
   function showFormulaReport(data) {
@@ -401,12 +514,27 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     tableHint = null;
     controls.replaceChildren();
     for (const tab of tabs.querySelectorAll('[role="tab"]')) {
-      const active=tab.textContent===title;
+      const active=(tab.dataset.group || tab.textContent)===title;
       tab.setAttribute('aria-selected',String(active));
-      tab.tabIndex=active || (secondary.includes(title) && tab.textContent==='Home') ? 0 : -1;
+      tab.tabIndex=active || (!visibleTabs.includes(title) && tab.dataset.group===visibleTabs[0]) ? 0 : -1;
     }
-    more.value = secondary.includes(title) ? title : '';
+    more.value = toolGroups.includes(title) ? title : '';
     let ids = panes[title] || [];
+    if(sheet){
+      const entry={File:['Record video…',workflows.record],Data:['Saved filter views…',workflows.filters],Insert:['Smart chips · Link…',workflows.chip]}[title];
+      if(entry){const item=document.createElement('button');item.type='button';item.textContent=entry[0];item.onclick=entry[1];controls.append(item);}
+    }
+    if(sheet && title==='Edit')ids=sheetEdit;
+    if(sheet && title==='Charts')ids=['.uno:InsertObjectChart'];
+    if(sheet && title==='File'){
+      for(const [action,label] of [['new-sheet','New spreadsheet'],['open','Open…'],['import','Import…'],['copy-file','Make a copy'],['share-file','Share…'],['rename-file','Rename…'],['history','Version history'],['file-details','File details'],['trash-file','Move to trash…'],['save','Save'],['save-as','Download a copy…'],['pdf','Export PDF']]){
+        const control=document.createElement('button');
+        control.type='button';control.append(parent.outlineIcon(({'new-sheet':'newFile',open:'folder',import:'import','copy-file':'copy','share-file':'sheetShare','rename-file':'sheetRename',history:'sheetHistory','file-details':'sheetDetails','trash-file':'trash',save:'save','save-as':'sheetDownload',pdf:'export'})[action]),label);
+        control.onclick=()=>notify({kind:'file-action',action});
+        controls.append(control);
+      }
+      ids=['.uno:Print'];
+    }
     if(moduleName==='sdraw' && title==='Canvas'){
       ids=['SelectObject','Freeline_Unfilled','Line','BasicShapes.rectangle','BasicShapes.ellipse','Text','ConnectorToolbox','FormatArea','FormatLine','Undo','Redo'].map(name=>'.uno:'+name).filter(id=>commands[id]);
     }
@@ -467,6 +595,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       const goal=document.createElement('button');goal.type='button';goal.textContent='Goal Seek';
       goal.setAttribute('aria-haspopup','dialog');goal.onclick=()=>updateNavigation?.({kind:'open-goal-seek'});controls.append(goal);
     }
+    if(sheet && title==='Insert')ids=ids.filter(id=>id!=='.uno:FunctionBox');
     if (moduleName === 'scalc' && title === 'Formulas') {
       const library = document.createElement('button');
       library.type = 'button';
@@ -487,13 +616,23 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         outline.setAttribute('aria-expanded',String(!document.getElementById('document-outline').hidden));
         outline.onclick=()=>updateNavigation?.({kind:'toggle-outline'});controls.append(outline);
       }
+      const percentages=[50,75,100,125,150,200];
+      if(sheet){
+        for(const percent of percentages){
+          const option=document.createElement('button');
+          option.type='button';option.textContent=percent+'%';option.dataset.zoom=String(percent);
+          option.onclick=()=>port.postMessage({kind:'zoom',value:String(percent)});
+          controls.append(option);
+        }
+      }else{
       const zoom=document.createElement('select');
       zoom.title='Zoom';zoom.setAttribute('aria-label','Zoom');
       zoom.add(new Option('Zoom…',''));
       if (moduleName==='swriter') {zoom.add(new Option('Fit page width','width'));zoom.add(new Option('Fit page','page'));}
-      for (const percent of [50,75,100,125,150,200]) zoom.add(new Option(percent+'%',String(percent)));
+      for (const percent of percentages) zoom.add(new Option(percent+'%',String(percent)));
       zoom.onchange=()=>{if(zoom.value)port.postMessage({kind:'zoom',value:zoom.value});zoom.value='';canvas.focus();};
       controls.append(zoom);
+      }
     }
     if (moduleName === 'simpress' && title === 'Slide Show') {
       const animated = document.createElement('button');
@@ -512,10 +651,16 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         controls.append(record);
       }
     }
+    if(sheet)ids=ids.filter(id=>!['.uno:Sidebar','.uno:Menubar','.uno:InputLineVisible'].includes(id));
+    if(sheet && controls!==toolbar){
+      ids=[...new Set([...(sheetMenuCommands[title] || []).map(name=>'.uno:'+name),...ids])]
+        .filter(id=>sheetCommand(id) && !sheetToolbarIds.has(id) && (!menuOwners.has(id) || menuOwners.get(id)===title) && id!=='.uno:Zoom');
+    }
     ids.forEach((command, index) => {
-      const [nativeLabel, png, id] = commands[command];
+      const [nativeLabel, png, id] = sheetCommand(command);
       const pencil = moduleName === 'sdraw' && id === '.uno:Freeline_Unfilled';
-      const label = pencil ? 'Pencil' : nativeLabel;
+      const spellingLabels={'.uno:SpellDialog':'Check spelling now','.uno:SpellOnline':'Check spelling as I type'};
+      const label = sheet ? spellingLabels[id] || nativeLabel.replace(/\s*\(double[- ]click for multi-selection\)/ig,'').trim() : pencil ? 'Pencil' : nativeLabel;
       if (buttons.has(id)) return;
       if (nativeChoices[id]) {
         const picker = document.createElement('select');
@@ -540,6 +685,11 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         const input = picker.querySelector('input');
         input.disabled = true;
         buttons.set(id,input);
+        if(sheet && controls!==toolbar){
+          const trigger=picker.querySelector('.sheet-palette-trigger');
+          trigger.append(trigger.title);
+          trigger.classList.add('sheet-menu-color-action');
+        }
         controls.append(picker);
         return;
       }
@@ -576,25 +726,30 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       }
       button.dataset.command = id;
       button.title = id === '.uno:TableDialog' ? 'Table properties, borders, and shading' : label;
+      if(sheet && nativeLabel!==label && /double[- ]click/i.test(nativeLabel))button.title=nativeLabel;
       button.setAttribute('aria-label', label);
-      if((title==='Home' && (moduleName==='sdraw' ? id==='.uno:Text' : index===2)) || (title===profile?.label && moduleName==='swriter' && index===2)){
+      if((title==='Home' && (moduleName==='sdraw' ? id==='.uno:Text' : index===2)) || (title===profile?.label && (moduleName==='swriter' || sheet) && index===2)){
         controls.append(separator());appendFontPickers();
       }
+      if(sheet && controls===toolbar && ['.uno:NumberFormatCurrency','.uno:AlignLeft','.uno:AutoSum'].includes(id))controls.append(separator());
       const glyph=parent.officeCommandGlyph(command.slice(5));
-      if(glyph) button.append(parent.outlineIcon(glyph));
+      if(sheet && controls!==toolbar) button.append(sheetMenuSymbol(command.slice(5),label));
+      else if(glyph) button.append(parent.outlineIcon(glyph));
       else if (png) {
         const icon = new Image();
         icon.src = 'data:image/png;base64,' + png;
         icon.alt = '';
         button.append(icon);
       }
-      if (pencil || (!glyph && !png) || (ids.length < 5 && title!=='Home')) button.append(label);
+      if ((sheet && controls !== toolbar) || pencil || (!glyph && !png) || (ids.length < 5 && title!=='Home')) button.append(label);
       if (commandGroups[command] || id === '.uno:InsertTable') button.setAttribute('aria-haspopup','dialog');
       button.addEventListener('mousedown',event=>{if(event.button===0)event.preventDefault();});
       button.addEventListener('click', async () => {
         if(moduleName==='sdraw' && (id==='.uno:InsertLayer' || id==='.uno:ModifyLayer')){
           return port.postMessage({kind:'read-layer',create:id==='.uno:InsertLayer'});
         }
+        if(sheet && id==='.uno:DataDataPilotRun')return workflows.pivot();
+        if(sheet && id==='.uno:SearchDialog')return workflows.find();
         if(id==='.uno:Paste' && browserCommands.has(id))return pasteFromBrowser();
         if(id==='.uno:RenameTable' && moduleName==='scalc')return updateNavigation?.({kind:'rename-sheet-prompt'});
         if(id===panelCommand) {
@@ -646,7 +801,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         tableHint.hidden = true;
         controls.append(tableHint);
       }
-      if(title==='Home' && id==='.uno:Underline' && ['swriter','scalc'].includes(moduleName)) {
+      if((title==='Home' || (sheet && title==='Cells')) && id==='.uno:Underline' && ['swriter','scalc'].includes(moduleName)) {
         const applyColor = property => value => port.postMessage({kind:'selection-color',property,value});
         controls.append(colorPicker('Text color','textColor','#ffffff',applyColor('CharColor'),'Automatic text color'),
           moduleName==='scalc' ? colorPicker('Cell fill','fillColor','#333333',applyColor('CellBackColor')) : colorPicker('Highlight color','paint','#454545',applyColor('CharBackColor'),'No highlight'),separator());
@@ -658,18 +813,136 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       ribbonIds=ribbonIds.filter(id=>id!=='.uno:DistributeSelection');
       ribbonIds.push('.uno:DistributeHorzLeft');
     }
-    if(title==='Home' || title==='Text format' || (title===profile?.label && moduleName==='swriter')) ribbonIds.push('.uno:CharFontName','.uno:FontHeight');
+    if(title==='Home' || title==='Text format' || (title===profile?.label && (moduleName==='swriter' || sheet))) ribbonIds.push('.uno:CharFontName','.uno:FontHeight');
     watch(ribbonIds);
     controls.scrollLeft=0;
     requestAnimationFrame(()=>{refreshTabs();refreshCommands();});
     window.dispatchEvent(new Event('resize'));
   }
-  for (const title of primary.filter(title => title === 'Home' || title === 'Canvas' || panes[title]?.length)) {
+  function mountSheetMenus() {
+    const popup=document.createElement('div');
+    popup.className='sheet-command-menu';
+    popup.hidden=true;
+    document.body.append(popup);
+    tabs.setAttribute('role','group');
+    tabs.setAttribute('aria-label','Spreadsheet menus');
+    let anchor, toolbarButtons, toolbarIds;
+    function close() {
+      if (!anchor) return;
+      anchor.setAttribute('aria-expanded','false');
+      anchor=null;
+      popup.hidden=true;
+      controls=toolbar;
+      activeTitle='Cells';
+      buttons.clear();
+      for(const [id,control] of toolbarButtons)buttons.set(id,control);
+      ribbonIds=toolbarIds;
+      tableHint=null;
+      watch(ribbonIds);
+    }
+    function position() {
+      const rect=anchor.getBoundingClientRect();
+      popup.style.top=rect.bottom+'px';
+      popup.style.left=Math.max(4,Math.min(rect.left,innerWidth-popup.offsetWidth-4))+'px';
+      popup.style.maxHeight=Math.max(80,innerHeight-rect.bottom-8)+'px';
+    }
+    function organizeMenu(title,container){
+      const sections={
+        File:[['Create and import',/new spreadsheet|import/i],['Manage file',/copy-file|make a copy|share|rename|history|details|trash/i],['Export and print',/download|pdf|print/i]],
+        Edit:[['Clipboard',/cut|copy|paste/i],['Delete and clear',/delete|clear/i]],
+        View:[['Zoom and fit',/zoom|optimal|entire page|page width/i],['Display',/view|formula|headers|grid|highlight|page break/i],['Groups and comments',/group|comment/i]],
+        Insert:[['Shapes',/polygon|rectangle|ellipse|callout|curve|shapes|stars and banners|flowchart|line toolbox|insert line|lines and arrows|draw functions/i],['Cells and sheets',/rows|columns|sheet|cell/i],['Drawing and media',/shape|graphic|image|draw|line|polygon|ellipse|text|caption|gallery|symbol|equation/i],['Fields and links',/function|link|checkbox|validation|name/i]],
+        Home:[['Text and font',/font|bold|italic|underline|strike|script|grow|shrink|color/i],['Alignment and wrapping',/align|indent|wrap|direction|merge/i],['Number formats',/number|decimal|percent/i],['Cell appearance',/format|design|attributes/i]],
+        Data:[['Sort and filter',/sort|filter/i],['Names and ranges',/name|range|selectdb/i],['Groups and subtotals',/group|detail|subtotal/i],['Protection and validation',/protect|valid/i],['Queries and analysis',/query|pivot|calculate|provider|consolidate|goal seek|text to columns/i]],
+        Review:[['Spelling and language',/spell|thesaurus|hyphen/i],['Comments and notes',/comment|note/i],['Changes and comparisons',/change|compare|merge/i]]
+      };
+      const items=Array.from(container.children);
+      for(const separator of container.querySelectorAll('.command-separator'))separator.remove();
+      for(const [label,pattern] of sections[title] || []){
+        const matches=items.filter(item=>item.parentElement===container && pattern.test([item.dataset.zoom && 'Zoom',item.dataset.command,item.title,item.getAttribute('aria-label'),item.textContent].join(' ')));
+        if(matches.length<2)continue;
+        const group=document.createElement('details'),summary=document.createElement('summary');
+        summary.append(label,parent.outlineIcon('chevronDown'));
+        group.append(summary);container.insertBefore(group,matches[0]);group.append(...matches);
+      }
+    }
+    function open(button,title) {
+      if(!anchor){toolbarButtons=new Map(buttons);toolbarIds=ribbonIds;}
+      anchor?.setAttribute('aria-expanded','false');
+      anchor=button;
+      anchor.setAttribute('aria-expanded','true');
+      popup.hidden=false;
+      controls=popup;
+      if(title==='Tools'){
+        popup.replaceChildren();
+        let expanded;
+        for(const group of toolGroups){
+          if(group==='Form' && !floatingForms && !panes.Form.some(id=>id.includes('ContentControl')))continue;
+          const item=document.createElement('button');
+          const panel=document.createElement('div');
+          panel.id='sheet-tools-'+toolGroups.indexOf(group);
+          panel.className='sheet-tool-panel';
+          panel.hidden=true;
+          item.type='button';
+          item.append(groupLabel(group),parent.outlineIcon('chevronDown'));
+          item.setAttribute('aria-controls',panel.id);
+          item.setAttribute('aria-expanded','false');
+          item.onclick=event=>{
+            event.stopPropagation();
+            const opening=panel.hidden;
+            if(expanded){
+              expanded.item.setAttribute('aria-expanded','false');
+              expanded.panel.hidden=true;
+              expanded.panel.replaceChildren();
+              expanded=null;
+            }
+            if(opening){
+              expanded={item,panel};
+              panel.hidden=false;
+              item.setAttribute('aria-expanded','true');
+              controls=panel;
+              select(group);
+            }
+            position();
+          };
+          popup.append(item,panel);
+        }
+      }else {select(title);organizeMenu(title,popup);}
+      position();
+      popup.querySelector('button:not(:disabled),select:not(:disabled)')?.focus({preventScroll:true});
+    }
+    for(const title of visibleTabs){
+      const button=document.createElement('button');
+      button.type='button';button.textContent=groupLabel(title);
+      button.setAttribute('aria-expanded','false');
+      button.onclick=()=>anchor===button?close():open(button,title);
+      tabs.append(button);
+    }
+    popup.addEventListener('click',event=>{
+      if(event.target.closest('button') && !event.target.closest('.ribbon-color') && !paletteButtons)close();
+    });
+    document.addEventListener('pointerdown',event=>{
+      if(anchor && !colorOptions.contains(event.target) && !popup.contains(event.target) && !tabs.contains(event.target) && !event.target.closest('dialog'))close();
+    },true);
+    document.addEventListener('keydown',event=>{
+      if(anchor && event.key==='Escape' && !document.querySelector('dialog[open]')){
+        const button=anchor;close();button.focus();event.preventDefault();
+      }
+    });
+    window.addEventListener('resize',()=>{if(anchor)position()});
+    tabs.addEventListener('scroll',()=>{if(anchor)position()});
+    document.getElementById('ribbon').classList.add('focused-ribbon','sheet-menus');
+    document.getElementById('ribbon').hidden=false;
+  }
+  if(sheet)mountSheetMenus();
+  else {
+  for (const title of visibleTabs) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.setAttribute('role','tab');
     tab.setAttribute('aria-controls','commands');
-    tab.textContent = title;
+    tab.dataset.group = title;
+    tab.textContent = groupLabel(title);
     tab.onclick = () => select(title);
     tab.onkeydown = event => {
       const primaryTabs=Array.from(tabs.querySelectorAll('[role="tab"]'));
@@ -685,10 +958,10 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   }
   {
     more.setAttribute('aria-label', 'More tool groups');
-    more.add(new Option('More tools', ''));
-    for (const title of secondary) more.add(new Option(title, title));
+    more.add(new Option(sheet ? 'Tools' : 'More tools', ''));
+    for (const title of toolGroups) more.add(new Option(title, title));
     let desktop=false;
-    const advanced=new Option('Show desktop menus','desktop');more.add(advanced);
+    const advanced=new Option('Show desktop menus','desktop');if(!sheet)more.add(advanced);
     more.onchange=()=>{
       if (more.value!=='desktop') return select(more.value || 'Home');
       desktop=!desktop;advanced.textContent=desktop?'Hide desktop menus':'Show desktop menus';
@@ -707,9 +980,11 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     groupPicker.add(new Option(profile.label,profile.label));
     if(moduleName==='swriter')groupPicker.add(new Option('Selection','Selection'));
     const groups=document.createElement('optgroup');groups.label='Tool groups';groupPicker.append(groups);
-    for(const title of [...primary,...secondary].filter(name=>panes[name]?.length))groups.append(new Option(title,title));
-    const reveal=new Option('Show full ribbon','full');groupPicker.add(reveal);
-    groupPicker.add(new Option('Toggle desktop menus','desktop'));
+    for(const title of [...visibleTabs,...toolGroups]){
+      if(sheet || panes[title]?.length)groups.append(new Option(groupLabel(title),title));
+    }
+    const reveal=new Option('Show full ribbon','full');if(!sheet)groupPicker.add(reveal);
+    if(!sheet)groupPicker.add(new Option('Toggle desktop menus','desktop'));
     groupPicker.onchange=()=>{
       if(groupPicker.value==='full'){
         tabRow.hidden=!tabRow.hidden;
@@ -719,33 +994,34 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         more.value='desktop';more.onchange();groupPicker.value=activeTitle;
       }else select(groupPicker.value);
     };
-    tabRow.hidden=true;
+    tabRow.hidden=!sheet;
     commandRow.prepend(groupPicker);
-    const compact=matchMedia('(max-width:480px)');
-    const toggle=document.createElement('button');
-    toggle.type='button';toggle.className='compact-editor-tools';toggle.textContent='Tools';
-    toggle.setAttribute('aria-label','Editing tools');toggle.setAttribute('aria-controls','ribbon');
-    let expanded=false;
-    function arrange(){
-      if(moduleName==='scalc' && compact.matches && !document.getElementById('formula-strip').hidden){
-        const formula=document.getElementById('formula-strip');
-        formula.append(toggle);
-      }else ribbon.before(toggle);
-      toggle.hidden=!compact.matches;
-      ribbon.hidden=compact.matches && !expanded;
-      toggle.setAttribute('aria-expanded',String(!ribbon.hidden));
-      window.dispatchEvent(new Event('resize'));
+    if(sheet){
+      ribbon.hidden=false;
+    }else{
+      const compact=matchMedia('(max-width:480px)');
+      const toggle=document.createElement('button');
+      toggle.type='button';toggle.className='compact-editor-tools';toggle.textContent='Tools';
+      toggle.setAttribute('aria-label','Editing tools');toggle.setAttribute('aria-controls','ribbon');
+      let expanded=false;
+      function arrange(){
+        ribbon.before(toggle);
+        toggle.hidden=!compact.matches;
+        ribbon.hidden=compact.matches && !expanded;
+        toggle.setAttribute('aria-expanded',String(!ribbon.hidden));
+        window.dispatchEvent(new Event('resize'));
+      }
+      toggle.onclick=()=>{expanded=!expanded;arrange();if(expanded)groupPicker.focus()};
+      compact.addEventListener('change',()=>{expanded=false;arrange()});
+      arrange();
     }
-    toggle.onclick=()=>{expanded=!expanded;arrange();if(expanded)groupPicker.focus()};
-    if(moduleName==='scalc')new MutationObserver(arrange).observe(document.getElementById('formula-strip'),{attributes:true,attributeFilter:['hidden']});
-    compact.addEventListener('change',()=>{expanded=false;arrange()});
-    arrange();
   }else ribbon.hidden=false;
+  }
   select(profile?.label || (moduleName==='sdraw'?'Canvas':'Home'));
   return data => {
     if(data.kind==='text-format-context'){
       // Calc also shows its text toolbar when a newly drawn shape is selected.
-      if(!insertingSheetShape && panes['Text format'] && activeTitle!=='Text format'){
+      if(!sheet && !insertingSheetShape && panes['Text format'] && activeTitle!=='Text format'){
         previousTextTab=activeTitle;
         select('Text format');
       }
@@ -819,7 +1095,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       if(Number.isInteger(data.display)){
         const value=data.display>=0 && data.display<=0xffffff?'#'+data.display.toString(16).padStart(6,'0'):'transparent';
         if(value!=='transparent')button.value=value;
-        button.parentElement.style.setProperty('--swatch',value);
+        button.parentElement.style.setProperty('--swatch',value);group.style.setProperty('--swatch',value);
       }
       return;
     }
@@ -832,4 +1108,133 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     if (data.id === '.uno:AssignLayout' && button.tagName === 'SELECT') button.value = String(data.display ?? '');
     if (typeof data.checked === 'boolean') button.setAttribute('aria-pressed', String(data.checked));
   };
+}
+
+// Dialogs issue workbook operations through the same port as the formula bar.
+function mountSheetWorkflows(port,advancedSearch) {
+  const dialog=document.createElement('dialog');
+  dialog.className='sheet-workflow';
+  document.body.append(dialog);
+  let status,serial=0;
+  function send(action,values={}) {
+    const id=++serial;
+    return new Promise((resolve,reject)=>{
+      const receive=({data})=>{
+        if(data.kind!=='sheet-workflow-result'||data.id!==id)return;
+        port.removeEventListener('message',receive);
+        data.error?reject(Error(data.error)):resolve(data.result);
+      };
+      port.addEventListener('message',receive);
+      port.postMessage({kind:'sheet-workflow',id,action,...values});
+    });
+  }
+  function button(host,label,run){
+    const b=document.createElement('button');b.type='button';b.textContent=label;
+    b.onclick=async()=>{b.disabled=true;try{await run();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};
+    host.append(b);return b;
+  }
+  function field(host,label,type='text'){
+    const wrap=document.createElement('label'),input=document.createElement('input');
+    input.type=type;wrap.append(label,input);host.append(wrap);return input;
+  }
+  function open(title){
+    dialog.replaceChildren();
+    const heading=document.createElement('header'),h=document.createElement('h2');
+    h.textContent=title;heading.append(h);
+    button(heading,'×',()=>dialog.close()).setAttribute('aria-label','Close');
+    dialog.append(heading);dialog.setAttribute('aria-label',title);
+    status=document.createElement('output');dialog.showModal();
+  }
+  function finish(){dialog.append(status);dialog.querySelector('input')?.focus();}
+  function find(){
+    open('Find and replace');
+    const text=field(dialog,'Find'),replacement=field(dialog,'Replace with');
+    const options=document.createElement('details'),summary=document.createElement('summary');
+    summary.textContent='Search options';options.append(summary);dialog.append(options);
+    const exact=field(options,'Entire cells','checkbox'),match=field(options,'Match case','checkbox'),
+      formatted=field(options,'Formatted display','checkbox'),all=field(options,'All sheets','checkbox');
+    button(options,'Advanced search options…',()=>{dialog.close();advancedSearch();});
+    const actions=document.createElement('footer');dialog.append(actions);
+    for(const [index,label] of ['Find next','Find all','Replace','Replace all','Find previous'].entries()){
+      button(actions,label,async()=>{
+        if(!text.value){text.focus();return;}
+        status.textContent=await send('search',{text:text.value,replacement:replacement.value,exact:exact.checked,match:match.checked,formatted:formatted.checked,all:all.checked,index});
+
+      });
+    }
+    text.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();actions.firstElementChild.click();}};
+    finish();
+  }
+  function chip(){
+    open('Insert link chip');
+    const label=field(dialog,'Display text'),url=field(dialog,'Link','url');
+    button(dialog,'Insert',async()=>{
+      const target=new URL(url.value);
+      if(!['https:','http:','mailto:'].includes(target.protocol))throw Error('Enter a web or email link.');
+      await send('chip',{label:label.value.trim() || target.href,url:target.href});dialog.close();
+    });finish();
+  }
+  async function filters(){
+    open('Saved filter views');
+    const saved=document.createElement('select');saved.setAttribute('aria-label','Saved views');dialog.append(saved);
+    async function reload(){
+      const views=await send('views');saved.replaceChildren();
+      for(const v of views)saved.add(new Option(v,v));
+    }
+    button(dialog,'Apply saved view',async()=>{if(saved.value){await send('apply-view',{name:saved.value});dialog.close();}});
+    const name=field(dialog,'View name'),range=field(dialog,'Range including headers'),column=field(dialog,'Column number within range','number'),value=field(dialog,'Equals');
+    column.min='1';column.value='1';range.placeholder='A1:C20';
+    button(dialog,'Save and apply',async()=>{
+      if(!name.value.trim() || !range.value.trim() || !column.checkValidity())throw Error('Enter a name, range and column.');
+      await send('save-view',{name:name.value.trim(),range:range.value.trim(),column:Number(column.value),value:value.value});await reload();status.textContent='View saved and applied.';
+    });
+    button(dialog,'Clear filter',async()=>{if(saved.value){await send('clear-view',{name:saved.value});dialog.close();}});
+    finish();try{await reload();}catch(e){status.textContent=e.message;}
+  }
+  let recorder;
+  function record(){
+    if(recorder?.state==='recording'){recorder.stop();return;}
+    open('Record worksheet video');
+    button(dialog,'Start recording',()=>{
+      const stream=document.querySelector('#qtcanvas').captureStream(24);
+      const chunks=[];
+      try{recorder=new MediaRecorder(stream);}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}
+      const stop=document.createElement('button');stop.className='sheet-record-stop';stop.textContent='Stop recording';
+      stop.onclick=()=>{if(recorder.state==='recording')recorder.stop();};
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+      recorder.onstop=()=>{
+        stream.getTracks().forEach(t=>t.stop());stop.remove();
+        const blob=new Blob(chunks,{type:recorder.mimeType}),a=document.createElement('a');
+        a.href=URL.createObjectURL(blob);a.download='Worksheet recording.'+(blob.type.includes('mp4')?'mp4':'webm');a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      };
+      recorder.start(500);document.body.append(stop);dialog.close();
+    });finish();
+  }
+  async function pivot(){
+    open('Pivot table');
+    const source=field(dialog,'Source range'),fields=document.createElement('section');
+    const pick=(label,options)=>{
+      const wrap=document.createElement('label'),select=document.createElement('select');
+      select.setAttribute('aria-label',label);wrap.append(label,select);fields.append(wrap);
+      for(const [value,text] of options)select.add(new Option(text,value));
+      return select;
+    };
+    async function load(){
+      const info=await send('pivot-source',{range:source.value.trim()});
+      source.value=info.range;source.readOnly=Boolean(info.existing);fields.replaceChildren();
+      const choices=info.headers.map((h,i)=>[i,h||'Column '+(i+1)]);
+      const rows=pick('Rows',choices),cols=pick('Columns',[[-1,'None'],...choices]),values=pick('Values',choices);
+      const aggregation=pick('Summarize by',['Sum','Count','Average','Min','Max'].map(x=>[x.toUpperCase(),x]));
+      rows.value=info.row;cols.value=info.column;values.value=info.value;aggregation.value=info.aggregate;
+      status.textContent=info.existing?'Editing '+info.existing:'Results will open in a new worksheet.';
+      button(fields,info.existing?'Apply changes':'Create pivot table',async()=>{
+        if(source.value!==info.range){await load();return;}
+        await send('pivot-save',{existing:info.existing,range:info.range,row:Number(rows.value),column:Number(cols.value),value:Number(values.value),aggregate:aggregation.value});dialog.close();
+      });
+    }
+    button(dialog,'Load fields',load);dialog.append(fields);finish();
+    try{await load();}catch(error){status.textContent=error.message;}
+  }
+  return {find,chip,filters,record,pivot};
 }

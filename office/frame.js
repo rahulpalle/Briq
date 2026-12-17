@@ -367,6 +367,9 @@ canvas.addEventListener('keydown', event => {
     }
   }
   const command=modifier && editingShortcuts.get((event.shiftKey?'shift+':'')+key);
+  if(command==='SearchDialog' && document.body.classList.contains('sheet-editor')){
+    event.stopImmediatePropagation();canvas.dispatchEvent(new Event('sheet-find'));return;
+  }
   if(command && officeThread && hasActiveDocument()){
     event.stopImmediatePropagation();
     officeThread.postMessage({kind:'edit-shortcut',command});

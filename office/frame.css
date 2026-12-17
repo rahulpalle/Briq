@@ -196,3 +196,107 @@ button,input,select{font:inherit;color:inherit}
  #page-strip button{display:flex;align-items:center;width:auto;max-width:90px;padding:3px;gap:3px}
  #page-strip .page-thumbnail{width:auto;height:36px}
 }
+
+.sheet-menus #tabs button { border:0;border-radius:5px;text-decoration:none; }
+.sheet-menus #tabs button[aria-expanded=true] { background:#333;color:#fff; }
+.sheet-command-menu { position:fixed;z-index:30;display:flex;flex-direction:column;align-items:stretch;overflow:auto;overscroll-behavior:contain;width:min(260px,calc(100vw - 8px));padding:5px;background:#202020;color:#eee;border:1px solid #373737;border-radius:8px;box-shadow:0 8px 24px #0007; }
+.sheet-command-menu [hidden],.sheet-command-menu[hidden] { display:none; }
+.sheet-command-menu button,.sheet-command-menu select { display:flex;align-items:center;gap:8px;background:transparent;border:0;border-radius:4px;color:inherit;text-align:left;font:inherit;padding:6px 8px;cursor:pointer; }
+.sheet-command-menu button:hover,.sheet-command-menu button:focus-visible { background:#353535; }
+.sheet-command-menu button:disabled { opacity:.45; }
+.sheet-command-menu img,.sheet-command-menu svg { width:16px;height:16px;flex:none; }
+.sheet-command-menu svg { fill:none;stroke:currentColor;stroke-width:1.65; }
+
+.sheet-tool-panel { display:flex;flex-direction:column;padding-left:12px;margin-left:8px; }
+.sheet-command-menu button[aria-expanded] { justify-content:space-between; }
+.sheet-command-menu button[aria-expanded=true] { background:#353535; }
+.sheet-menus #tabs button { display:inline-flex;align-items:center;gap:4px; }
+.sheet-menus #tabs button svg,.sheet-command-menu button[aria-expanded] svg { width:12px;height:12px; }
+
+.sheet-command-menu details { display:block; }
+.sheet-command-menu summary { display:flex;align-items:center;justify-content:space-between;cursor:pointer;border-radius:4px;padding:7px 8px; }
+.sheet-command-menu summary:hover,.sheet-command-menu details[open]>summary { background:#333; }
+.sheet-command-menu summary::-webkit-details-marker { display:none; }
+.sheet-command-menu details>button,.sheet-command-menu details>select { margin-left:9px; }
+.sheet-command-menu details>button { width:calc(100% - 9px); }
+.sheet-command-menu details>button[hidden] { display:none; }
+.sheet-color-control>.color-picker { position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none; }
+#commands .sheet-palette-trigger,.sheet-command-menu .sheet-palette-trigger { position:relative;width:30px;min-width:30px;justify-content:center; }
+#commands .sheet-palette-trigger svg { width:16px; }
+.sheet-palette-trigger::after { content:'';position:absolute;bottom:1px;left:7px;right:7px;height:3px;background:var(--swatch); }
+.sheet-swatches .ribbon-color-samples { grid-template-columns:repeat(10,22px);gap:3px;padding:6px 0; }
+.sheet-swatches .color-sample { width:22px;height:22px;border-radius:50%;padding:0;font-weight:700; }
+.sheet-swatches .color-sample:hover { outline:2px solid #aaa; }
+.sheet-editor dialog {border:0;border-radius:12px;background:#202020;color:#eee;box-shadow:0 12px 42px #0008;}
+.sheet-workflow {width:min(380px,90vw);padding:20px;font:14px system-ui;}
+.sheet-workflow header,.sheet-workflow footer {display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.sheet-workflow header {justify-content:space-between;margin-bottom:14px;}
+.sheet-workflow h2 {font-size:16px;margin:0;}
+.sheet-workflow label {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;}
+.sheet-workflow input,.sheet-workflow select,.sheet-workflow button,.sheet-record-stop {border:0;border-radius:6px;background:#353535;color:#eee;padding:7px;}
+.sheet-workflow summary {cursor:pointer;margin:12px 0;}
+.sheet-workflow button {cursor:pointer;margin:2px;}
+.sheet-workflow output {display:block;margin-top:8px;}
+.sheet-record-stop {position:fixed;z-index:32;right:10px;bottom:36px;}
+
+/* Use a filled focus state across Sheets, including the workbook dialogs. */
+.sheet-editor :is(#ribbon,#formula-strip,#sheet-strip,dialog,[popover]) :focus-visible {
+  outline:0;
+  box-shadow:none;
+  background-color:#404040;
+  color:#fff;
+}
+.sheet-editor #commands .sheet-color-control>.color-picker {display:none}
+.sheet-editor #commands select {border:0;border-radius:5px;min-width:0}
+.sheet-editor #commands select:is(:focus,:open) {outline:0;background-color:#303030}
+.sheet-editor .sheet-swatches .color-sample:focus-visible {outline:1px dashed #999;outline-offset:1px}
+@supports (appearance:base-select) {
+  .sheet-editor :is(.font-picker,.size-picker),
+  .sheet-editor :is(.font-picker,.size-picker)::picker(select) {appearance:base-select}
+  .sheet-editor :is(.font-picker,.size-picker)::picker(select) {
+    color:#eee;background:#222;border:0;border-radius:7px;padding:4px;max-height:min(50vh,340px);
+    box-shadow:0 5px 20px #0007;
+  }
+  .sheet-editor :is(.font-picker,.size-picker) option {
+    padding:5px 9px;border:0;border-radius:4px;color:#ddd;background:#222;outline:0;
+  }
+  .sheet-editor :is(.font-picker,.size-picker) option:is(:checked,:hover,:focus) {background:#404040;color:#fff}
+}
+@media (forced-colors:active) {
+  .sheet-editor :is(#ribbon,#formula-strip,#sheet-strip,dialog,[popover]) :focus-visible {outline:1px dashed Highlight}
+}
+
+.sheet-command-menu .sheet-menu-color-action {width:auto;justify-content:flex-start}
+.sheet-menu-color-action::after {width:15px;right:auto}
+
+/* Give Sheets dialogs one continuous grey surface, including native list boxes. */
+.sheet-editor dialog {
+  --sheet-dialog-fill:#202020;
+  --sheet-dialog-active:#404040;
+  --dialog-surface:var(--sheet-dialog-fill);
+}
+.sheet-editor dialog :is(select,option,textarea,input:not([type=color],[type=checkbox],[type=radio]),button:not(.color-sample)) {
+  background-color:var(--sheet-dialog-fill) !important;
+  color:#eee;
+}
+.sheet-editor dialog :is(button:enabled:hover,button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,option:checked,option:hover) {
+  background-color:var(--sheet-dialog-active) !important;
+}
+.sheet-editor .sheet-workflow :is(input,select,button,option) {text-decoration:none;border:0;color:#eee;}
+.sheet-editor .sheet-workflow select {min-width:45%;background:#292929;}
+.sheet-editor .sheet-workflow section {margin-block:14px;}
+
+@supports (appearance: base-select) {
+  .sheet-editor dialog select:not([multiple]):not([size]),
+  .sheet-editor dialog select:not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+  .sheet-editor dialog select::picker(select) {
+    background: #292929;
+    color: #eee;
+    border: 0;
+    border-radius: 8px;
+    padding: 4px;
+  }
+  .sheet-editor dialog select option {padding: 5px 8px;}
+}

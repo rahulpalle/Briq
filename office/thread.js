@@ -1089,7 +1089,7 @@ Module.zetajs.then(bridge => {
         }
         frame.getContainerWindow().FullScreen = true;
         connectFileMenu(frame);
-        try { choiceDialogs=connectChoiceDialogs(css,bridge,model,port); }
+        try { choiceDialogs=connectChoiceDialogs(css,bridge,model,port,factory === "scalc"); }
         catch(error){console.warn('Office dialog theme',error.Message || error.message);}
         try {desktopControls=hideDesktopControls(frame,css,bridge,factory,()=>port.postMessage({kind:'text-format-context'}));} catch(error) {console.warn('Desktop controls',error?.Message || error?.message || String(error));}
 
@@ -1743,6 +1743,138 @@ Module.zetajs.then(bridge => {
         let text;
         try { text = contextText(); } catch { /* A text preview is optional for binary documents. */ }
         port.postMessage({ kind: 'saved', revision, text, sheetPreview,pivotCharts,hasLookupFallbacks,highlights:extension==='xlsx'?worksheetTextHighlights():undefined });
+      } else if(data.kind==='sheet-workflow'){
+        try{
+          const controller=model.getCurrentController(),sheet=controller.getActiveSheet();
+          let result;
+          if(data.action==='search'){
+            const sheets=model.getSheets(), names=data.all?model.getSheets().getElementNames().filter(name=>sheets.getByName(name).getPropertyValue('IsVisible')):[sheet.getName()];
+            const hits=[];
+            let replacements=0;
+            for(const name of names){
+              const ws=sheets.getByName(name),descriptor=ws.createReplaceDescriptor();
+              descriptor.setSearchString(data.text);descriptor.setReplaceString(data.replacement);
+              descriptor.setPropertyValue('SearchWords',data.exact);
+              descriptor.setPropertyValue('SearchCaseSensitive',data.match);
+              if(descriptor.getPropertySetInfo().hasPropertyByName('SearchType'))
+                descriptor.setPropertyValue('SearchType',new bridge.Any(bridge.type.short,data.formatted?1:0));
+              if(data.index===3){replacements+=ws.replaceAll(descriptor);continue;}
+              const found=ws.findAll(descriptor);
+              if(found)for(const range of found.getRangeAddresses())hits.push({name,range,ws,descriptor});
+            }
+            if(data.index===3)result=replacements+' replacements';
+            else if(!hits.length)result='No matches';
+            else{
+              const current=controller.getSelection().getRangeAddress?.();
+              let index=0;
+              if(current){
+                const same=hits.findIndex(h=>h.range.Sheet===current.Sheet && h.range.StartRow===current.StartRow && h.range.StartColumn===current.StartColumn);
+                if(same>=0)index=(same+(data.index===4?-1:data.index===0?1:0)+hits.length)%hits.length;
+                else if(data.index===4)index=hits.length-1;
+              }
+              const hit=hits[index],r=hit.range,cell=hit.ws.getCellByPosition(r.StartColumn,r.StartRow);
+              controller.setActiveSheet(hit.ws);
+              if(data.index===1)controller.select(hit.ws.findAll(hit.descriptor));
+              else controller.select(cell);
+              result=data.index===2?cell.getSpreadsheet().getCellRangeByPosition(r.StartColumn,r.StartRow,r.StartColumn,r.StartRow).replaceAll(hit.descriptor)+' replacements':hits.length+' matching ranges';
+              selectionState();
+            }
+          }else if(data.action==='pivot-source'||data.action==='pivot-save'){
+            const sheets=model.getSheets(),selection=controller.getSelection().getRangeAddress();
+            const tables=sheet.getDataPilotTables();
+            const pivotName=tables.getElementNames().find(name=>{
+              const r=tables.getByName(name).getOutputRange();
+              return selection.StartRow>=r.StartRow && selection.StartRow<=r.EndRow && selection.StartColumn>=r.StartColumn && selection.StartColumn<=r.EndColumn;
+            });
+            const pivot=pivotName && tables.getByName(pivotName);
+            if(pivot && (pivot.getRowFields().getCount()!==1 || pivot.getColumnFields().getCount()>1 || pivot.getDataFields().getCount()!==1 || pivot.getPageFields().getCount())){
+              throw Error('This pivot uses a multi-field layout. Its configuration has been preserved.');
+            }
+            const src=pivot?pivot.getSourceRange():selection,source=sheets.getByIndex(src.Sheet);
+            let range;
+            if(data.range)range=source.getCellRangeByName(data.range);
+            else{
+              range=source.getCellRangeByPosition(src.StartColumn,src.StartRow,src.EndColumn,src.EndRow);
+              if(!pivot && src.StartRow===src.EndRow && src.StartColumn===src.EndColumn){
+                const cursor=source.createCursorByRange(range);cursor.collapseToCurrentRegion();range=cursor;
+              }
+            }
+            const r=range.getRangeAddress(),headers=[];
+            if(r.EndColumn-r.StartColumn>500)throw Error('Select a source range of up to 501 columns.');
+            for(let c=r.StartColumn;c<=r.EndColumn;c++)headers.push(source.getCellByPosition(c,r.StartRow).getString());
+            if(data.action==='pivot-source'){
+              const address=range.getPropertyValue('AbsoluteName').split('.').pop().replaceAll('$','');
+              result={sheet:source.getName(),range:address,headers,existing:pivotName||'',row:0,column:-1,value:Math.min(1,headers.length-1),aggregate:'SUM'};
+              if(pivot){
+                const fields=pivot.getDataPilotFields();
+                for(let i=0;i<headers.length;i++){
+                  const f=fields.getByIndex(i),o=f.getPropertyValue('Orientation');
+                  for(const [key,orientation] of [['row','ROW'],['column','COLUMN'],['value','DATA']])if(o===css.sheet.DataPilotFieldOrientation[orientation]){
+                    result[key]=i;if(key==='value')result.aggregate=['SUM','COUNT','AVERAGE','MIN','MAX'].find(a=>css.sheet.GeneralFunction[a]===f.getPropertyValue('Function'))||'SUM';
+                  }
+                }
+              }
+            }else{
+              if(model.isReadonly()||sheet.isProtected()||(!pivot && !canChangeWorksheets()))throw Error('This workbook is protected.');
+              if((pivotName||'')!==data.existing)throw Error('Select the pivot again to edit it.');
+              const used=[data.row,data.value,...(data.column===-1?[]:[data.column])];
+              if(r.StartRow===r.EndRow||headers.some(h=>!h.trim())||new Set(headers).size!==headers.length)throw Error('Choose data with a unique heading for each column and at least one data row.');
+              if(used.some(i=>!Number.isInteger(i)||i<0||i>=headers.length)||new Set(used).size!==used.length)throw Error('Choose different fields for Rows, Columns, and Values.');
+              if(!['SUM','COUNT','AVERAGE','MIN','MAX'].includes(data.aggregate))throw Error('Choose a summary function.');
+              let output=sheet,newName;
+              try{
+                if(!pivot){
+                  newName='Pivot table';for(let n=2;sheets.hasByName(newName);n++)newName='Pivot table '+n;
+                  sheets.insertNewByName(newName,sheets.getCount());output=sheets.getByName(newName);
+                }
+                const collection=output.getDataPilotTables(),d=pivot||collection.createDataPilotDescriptor();
+                if(!pivot)d.setSourceRange(r);
+                const fields=d.getDataPilotFields();
+                for(let i=0;i<headers.length;i++){
+                  const f=fields.getByIndex(i),role=i===data.row?'ROW':i===data.column?'COLUMN':i===data.value?'DATA':'HIDDEN';
+                  if(!pivot && role==='HIDDEN')continue;
+                  f.setPropertyValue('Orientation',css.sheet.DataPilotFieldOrientation[role]);
+                  if(role==='DATA')f.setPropertyValue('Function',css.sheet.GeneralFunction[data.aggregate]);
+                }
+                if(!pivot){d.setPropertyValue('ShowFilterButton',false);collection.insertNewByName('Summary',output.getCellByPosition(0,0).getCellAddress(),d);}
+                else pivot.refresh();
+                controller.setActiveSheet(output);controller.select(output.getCellByPosition(pivot?selection.StartColumn:0,pivot?selection.StartRow:0));selectionState();
+              }catch(e){if(newName && sheets.hasByName(newName))sheets.removeByName(newName);throw e;}
+            }
+          }else if(data.action==='chip'){
+            const selection=controller.getSelection(),r=selection.getRangeAddress();
+            if(r.StartColumn!==r.EndColumn||r.StartRow!==r.EndRow)throw Error('Select one cell.');
+            if(!/^(https?:|mailto:)/i.test(data.url))throw Error('Unsupported link.');
+            const cell=sheet.getCellByPosition(r.StartColumn,r.StartRow);
+            if(model.isReadonly() || sheet.isProtected() && cell.getPropertyValue('CellProtection').IsLocked)throw Error('This cell is protected.');
+            const quote=value=>'"'+value.replaceAll('"','""')+'"';
+            cell.setFormula('=HYPERLINK('+quote(data.url)+';'+quote(data.label)+')');
+          }else{
+            const props=model.getDocumentProperties().getUserDefinedProperties(),key='BriqFilterViews';
+            const exists=props.getPropertySetInfo().hasPropertyByName(key);
+            const views=exists?JSON.parse(props.getPropertyValue(key)):[];
+            if(data.action==='views')result=views.map(v=>v.name);
+            else{
+              const view=data.action==='save-view'?{sheet:sheet.getName(),name:data.name,range:data.range,column:data.column,value:data.value}:views.find(v=>v.name===data.name);
+              if(!view)throw Error('Choose a saved filter view.');
+              const target=model.getSheets().getByName(view.sheet),range=target.getCellRangeByName(view.range),r=range.getRangeAddress();
+              if(!Number.isInteger(view.column)||view.column<1||view.column>r.EndColumn-r.StartColumn+1)throw Error('The filter column is outside this range.');
+              if(model.isReadonly()||target.isProtected())throw Error('This sheet is protected.');
+              const descriptor=range.createFilterDescriptor(true);
+              descriptor.setPropertyValue('ContainsHeader',true);
+              if(data.action!=='clear-view'){
+                descriptor.setFilterFields([new css.sheet.TableFilterField({Field:view.column-1,Operator:css.sheet.FilterOperator.EQUAL,IsNumeric:false,StringValue:view.value})]);
+              }
+              range.filter(descriptor);controller.setActiveSheet(target);
+              if(data.action==='save-view'){
+                const json=JSON.stringify([...views.filter(v=>v.name!==view.name),view]);
+                if(exists)props.setPropertyValue(key,json);else props.addProperty(key,128,json);
+                model.setModified(true);
+              }
+            }
+          }
+          port.postMessage({kind:'sheet-workflow-result',id:data.id,result});
+        }catch(error){port.postMessage({kind:'sheet-workflow-result',id:data.id,error:error?.Message||error?.message||String(error)});}
       } else if (data.kind==='query-view'){
         if(!['xlsx','xls','ods'].includes(extension)){
           port.postMessage({kind:'query-view',id:data.id,modified:model.isModified(),revision});return;

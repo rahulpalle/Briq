@@ -1,4 +1,11 @@
 const iconPaths = {
+  sheetFullscreen: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  sheetHistory: 'M3 5v5h5M4 9a8 8 0 1 1 0 7m8-9v5l3 2',
+  sheetDetails: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-10v6m0-10v1',
+  sheetRename: 'm4 16 11-11 4 4L8 20H4zm9-9 4 4',
+  sheetShare: 'M12 16V3m-5 5 5-5 5 5M5 13v8h14v-8',
+  sheetDownload: 'M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5',
+
   hash: 'M10 3 7 21M17 3l-3 18M4 9h17M3 15h17',
   chevronDown: 'm5 9 7 7 7-7',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 2c-6 5-6 15 0 20 6-5 6-15 0-20ZM12 2v20M2 12h20M4 6.5h16M4 17.5h16',

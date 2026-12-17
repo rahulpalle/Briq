@@ -835,6 +835,29 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }catch(error){workspaceAlert(error.message);}finally{if(!disposed && frame===sourceFrame)sourceFrame.inert=false;}
   }
   function fileAction(action) {
+    if(action==='file-details')return workspaceAlert([name.value,extension.toUpperCase()+' spreadsheet',status.textContent].join(' · '));
+    if(action==='trash-file'){
+      return workspaceConfirm('Move '+name.value+' to Trash?', 'Move to Trash').then(async confirmed=>{
+        if(!confirmed)return;
+        const current=await saveForInsertion();
+        const remove=()=>trashFile(current);
+        if(closeEditor(remove))remove();
+      }).catch(error=>workspaceAlert(error.message));
+    }
+    if(action==='import')return importOfficeFile();
+    if(action==='rename-file'){
+      return workspacePrompt('Rename spreadsheet',name.value).then(value=>{
+        if(value?.trim()){name.value=value.trim();request('save');}
+      });
+    }
+    if(['new-sheet','copy-file','history','share-file'].includes(action)){
+      return saveForInsertion().then(current=>{
+        if(action==='new-sheet')return openWorkspaceFile(create('Sheet','Untitled spreadsheet'),true);
+        if(action==='copy-file')return duplicateFile(current);
+        if(action==='history')return showOfficeHistory(current);
+        return manageShare(current);
+      }).catch(error=>workspaceAlert(error.message));
+    }
     if(action==='timeline' || action==='power-query')return packageEditor(action);
     if (action === 'new-window' || action === 'print') {
       if (pending) { queuedFileAction = action; return; }

@@ -1098,6 +1098,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
           const activeGroup=doc.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group;
           if(activeGroup && contextTitle.textContent!==activeGroup)renderContext(activeGroup);
         }
+        frame.toggleAttribute('data-sheet-editor',location.type==='Sheet');
         frame.title=location.title;
         updateLocationLabel(tab,location);
       }
