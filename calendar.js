@@ -135,13 +135,33 @@ function renderCalendarNavigation(ui) {
       for(const input of document.querySelectorAll('input[data-calendar-provider]')){
         if(input.dataset.calendarProvider===id)input.checked=checked;
       }
+      if(checked && id !== 'apple') getCalendarAccounts().then(accounts => {
+        if (accounts[id]?.configured && !accounts[id].connected) calendarAccounts();
+      }).catch(() => {});
       if(current){calendarState.source='all';render()}
-      window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Calendar'}));
+      notifyCalendarNavigation();
     });
     box.dataset.calendarProvider=id;
     box.closest('details').after(mini);
   }
+  const connect = sources.item('Connect calendar', 'plug', calendarAccounts);
+  connect.hidden = true;
+  connect.dataset.calendarAction = 'connect';
   const accounts=getCalendarAccounts();
+  accounts.then(states => {
+    if (!connect.isConnected) return;
+    connect.hidden = !Object.keys(calendarNames).some(id => states[id]?.configured && !states[id].connected);
+    let previous = connect;
+    for (const id of Object.keys(calendarNames)) {
+      const account = states[id];
+      if (!account?.connected) continue;
+      const entry = sources.item(account.email || calendarNames[id], 'calendar', () => openCalendar({source:id}), current && source === id);
+      entry.dataset.calendarAccount = id;
+      entry.title = calendarNames[id] + (account.email ? ' · ' + account.email : '');
+      previous.after(entry);
+      previous = entry;
+    }
+  }).catch(() => {});
   ui.item('Scheduled','recent',() => ui.go('Scheduled'),current && view === 'Scheduled');
   const links=ui.disclosure('Booking links','link',false);
   const linkKey='briq.calendar.bookingLinks';
@@ -704,7 +724,14 @@ function renderMonthCalendar(host) {
   }));
   create.classList.add('calendar-create');
   create.replaceChildren(outlineIcon('plus'),element('span','New'));
-  searchRow.append(controls,viewPicker,create,createMenu,find,more,morePanel);
+  const connectCalendar = button('Connect calendar', calendarAccounts, 'calendar-connect');
+  connectCalendar.hidden = true;
+  connectCalendar.replaceChildren(outlineIcon('plug'), element('span','Connect'));
+  getCalendarAccounts().then(accounts => {
+    if (!connectCalendar.isConnected) return;
+    connectCalendar.hidden = !Object.keys(calendarNames).some(id => accounts[id]?.configured && !accounts[id].connected);
+  }).catch(() => {});
+  searchRow.append(controls,viewPicker,connectCalendar,create,createMenu,find,more,morePanel);
   toolbar.classList.add('calendar-workbar');
   toolbar.append(searchRow);
   const providerWarnings = element('div','','calendar-warning');

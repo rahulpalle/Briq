@@ -119,7 +119,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       const entry=load(key);
       if (['gmail','outlook'].includes(key)) return mailboxStatus(key,entry);
       const connected = Boolean(entry && (entry.expires>clock || entry.refresh));
-      return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected};
+      return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected,...(connected && entry?.email ? {email:entry.email} : {})};
     };
     if (listAccounts) return json(200,Object.fromEntries(Object.keys(catalogs).map(key=>[key,status(key)])));
     if ((appPath || notePath) && action === 'status') return json(200,status(provider));
@@ -152,10 +152,11 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       const target = new URL(service.auth);
       target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',scope:service.scope,redirect_uri,state,
         code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
-      if(persistent){
-        if(service.auth===catalogs.google.auth){target.searchParams.set('access_type','offline');target.searchParams.set('prompt','consent select_account');}
-        else target.searchParams.set('scope',service.scope+' offline_access');
-      }
+      if(service.auth===catalogs.google.auth && (persistent || provider==='google')){
+        target.searchParams.set('include_granted_scopes','true');
+        target.searchParams.set('prompt','consent select_account');
+        if(persistent)target.searchParams.set('access_type','offline');
+      }else if(persistent)target.searchParams.set('scope',service.scope+' offline_access');
       return redirect(target.href);
     }
     try {
@@ -185,6 +186,20 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
               }
             }
           } catch { /* A missing profile must not fail the authorized mailbox connection. */ }
+        }
+        if (!appPath && !notePath && (provider === 'google' || provider === 'microsoft')) {
+          // The calendar scope can name the primary calendar without a separate profile permission.
+          try {
+            const profile = await upstream(provider === 'google'
+              ? 'https://www.googleapis.com/calendar/v3/calendars/primary?fields=id'
+              : 'https://graph.microsoft.com/v1.0/me/calendar?$select=owner',
+              {headers:{Authorization:'Bearer '+auth.access_token},redirect:'error',signal:AbortSignal.timeout(5000)});
+            if (profile.ok) {
+              const person = await profile.json();
+              const email = provider === 'google' ? person.id : person.owner?.address;
+              if (typeof email === 'string' && email.includes('@') && email.length <= 320) grant.email = email;
+            }
+          } catch { /* A missing calendar name must not fail the authorized connection. */ }
         }
         if (isMailbox) {
           const existing = mailboxGrants(load(provider)).filter(box => box.expires > clock || box.refresh);
@@ -270,7 +285,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
           {startDateTime:start.toISOString(),endDateTime:end.toISOString(),$top:'500',$select:'id,subject,start,end,isAllDay,location,attendees,showAs,webLink,onlineMeeting,isCancelled,isOrganizer,changeKey,sensitivity'});
         const events = [];
         for (let page=0; page<50; page++) {
-          const response = await read(url); if (!response.ok) return failed(response.status);
+          const response = await read(url); if (!response.ok) return failed(response);
           const data = await response.json();
           events.push(...(google ? data.items : data.value).filter(event => event.status !== 'cancelled' && !event.isCancelled).map(event => localEvent(provider,event)));
           if (google && data.nextPageToken) url.searchParams.set('pageToken',data.nextPageToken);
@@ -315,10 +330,24 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         }
       }
       if (google) {url.searchParams.set('sendUpdates','all');if (creating && data.video) url.searchParams.set('conferenceDataVersion','1');}
-      const result = await read(url,{method:req.method,body}); if (!result.ok) return failed(result.status);
+      const result = await read(url,{method:req.method,body}); if (!result.ok) return failed(result);
       return json(200,{ok:true});
-      function failed(status) {
+      async function failed(response) {
+        const status = response.status;
+        let reason = '', detail = '';
+        try {
+          const body = await response.json();
+          const error = body?.error;
+          if (error && typeof error === 'object') {
+            reason = String(error.errors?.[0]?.reason || error.code || error.status || '');
+            detail = typeof error.message === 'string' ? error.message : '';
+          }
+        } catch { /* Keep the status message when the provider body is not JSON. */ }
         if (status === 401 && load(provider)?.token===account.token) forget(provider);
+        if (google && (reason === 'accessNotConfigured' || /has not been used in project|it is disabled/i.test(detail)))
+          return json(403,{error:'Enable the Google Calendar API for this OAuth client, then reconnect.'});
+        if (status === 403 && (/insufficient/i.test(reason) || /insufficient/i.test(detail)))
+          return json(403,{error:'Reconnect and allow access to your calendar.'});
         const errors = {401:'Reconnect your calendar account.',403:'Your calendar account does not allow this action.',
           404:'The event was removed. Refresh the calendar.',409:'This event may already exist. Refresh the calendar.',412:'The event changed. Refresh it before editing.',429:'Calendar rate limit reached. Try again shortly.'};
         return json(errors[status] ? status : 502,{error:errors[status] || 'Your calendar provider could not complete this request.'});

@@ -127,7 +127,8 @@
 }
 .workspace-shell #workspace-content:has(.comm-page){padding-top:8px}
 
-:is(.preview-context, #rail-flyout) button[data-mail-account] {
+:is(.preview-context, #rail-flyout) button[data-mail-account],
+:is(.preview-context, #rail-flyout) button[data-calendar-account] {
   padding-inline-start: 22px;
 }
 :is(.preview-context, #rail-flyout) button[data-mail-action="compose"] {
