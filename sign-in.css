@@ -1,0 +1,24 @@
+@font-face{font-family:"Instrument Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url("vendor/fonts/instrument-sans.ttf") format("truetype")}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html{color-scheme:dark;background:#000}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:16px/1.5 "Instrument Sans",system-ui,sans-serif}
+main{width:min(100% - 48px,360px);padding:48px 0}
+.mark{display:block;width:48px;height:48px}
+h1{margin:24px 0 0;font-size:32px;font-weight:600;letter-spacing:-.04em;line-height:1.1}
+p{margin:8px 0 0;color:#aaa}
+.google{display:flex;align-items:center;justify-content:center;margin-top:32px;min-height:44px;padding:12px 16px;border-radius:8px;background:#fff;color:#000;font-weight:600;text-decoration:none}
+.google:hover{background:#e8e8e8}
+.google:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.google[aria-disabled="true"]{opacity:.5;pointer-events:none}
+.status{min-height:24px;color:#fff}
+.status:empty{display:none}
+.session{margin-top:32px;display:grid;gap:8px;justify-items:start}
+.session a{color:#fff}
+.session button{padding:0;border:0;background:none;color:#aaa;font:inherit;cursor:pointer}
+.session button:hover{color:#fff}
+.session button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+nav{display:flex;gap:16px;margin-top:48px;font-size:13px}
+nav a{color:#aaa;text-decoration:none}
+nav a:hover{color:#fff}
+::selection{background:#333;color:#fff}

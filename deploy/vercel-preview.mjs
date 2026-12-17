@@ -75,7 +75,7 @@ if(!html.includes(storageScript))throw Error('The workspace storage script is mi
 const openingScript='<script src="office-opening.js"';
 const workspaceHtml=html.replace(openingScript,'<script data-wasm="office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="office-opening.js"');
 await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="preview-mode.js" defer></script>\n'+storageScript));
-for (const name of ['privacy.html','terms.html','legal.css']) await cp(join(root,name),join(files,name));
+for (const name of ['privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','sign-in.js']) await cp(join(root,name),join(files,name));
 await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'}],routes:[
     ...(meetingsEnabled ? [
