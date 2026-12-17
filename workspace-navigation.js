@@ -9,6 +9,29 @@ const workspaceNavigation = (() => {
     return matchMedia('(max-width:840px)').matches ? document.querySelector('main') : document.scrollingElement;
   }
 
+  // Async views can still be shorter than the saved offset on their first frame.
+  function restoreScroll(top, target=scroller()) {
+    if (!Number.isFinite(top)) return;
+    const lifetime=new AbortController();
+    const observer=new MutationObserver(apply);
+    const resize=new ResizeObserver(apply);
+    function stop(){
+      observer.disconnect();
+      resize.disconnect();
+      lifetime.abort();
+    }
+    function apply(){
+      target.scrollTop=top;
+      if(Math.abs(target.scrollTop-top)<1)stop();
+    }
+    observer.observe(document.body,{childList:true,subtree:true});
+    resize.observe(target);
+    for(const event of ['pointerdown','wheel','keydown','touchstart','pagehide','popstate']){
+      window.addEventListener(event,stop,{capture:true,passive:true,signal:lifetime.signal});
+    }
+    apply();
+  }
+
   function baseParams() {
     const params = new URLSearchParams();
     if(view==='Home' && homeChatFolderId) params.set('homeFolder',homeChatFolderId);
@@ -266,5 +289,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,currentParams,setSearchReturn,remember,changed,backToList,scroller};
+  return {initialize,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();

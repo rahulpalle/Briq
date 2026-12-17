@@ -1432,7 +1432,7 @@ if(window.frameElement?.briqRestore){
     });
     $('assistant-thread').scrollTop=state.threadScroll;
     document.querySelector('main').scrollTop=state.mainScroll;
-    if(Number.isFinite(state.pageScroll))workspaceNavigation.scroller().scrollTop=state.pageScroll;
+    if(Number.isFinite(state.pageScroll))workspaceNavigation.restoreScroll(state.pageScroll);
   });
 }
 if(window.parent===window){
@@ -1463,7 +1463,7 @@ if(window.parent===window){
     const saved=sessionStorage.getItem(layoutKey);
     if(saved){
       const layout=JSON.parse(saved);
-      if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.scroller().scrollTop=layout.nativeScroll);
+      if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
       function restore(record,inPane){
         const existing=(record.placeholder && emptyChat) ||
           (record.fileTab && fileStrip.querySelector('[data-file-tab="'+CSS.escape(record.fileTab)+'"] > button')) ||

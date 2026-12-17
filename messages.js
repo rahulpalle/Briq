@@ -625,7 +625,7 @@ function renderMessages(host,localOnly=false,openImport=false){
   });
   captureMessagePosition=()=>({category,query:search.value,searchOpen:!searchRow.hidden,days,sort,
     thread:!thread.hidden,email:messageRecipient,to:recipient.value,body:content.value,
-    historyTop:history.scrollTop,inboxTop:sidebar.scrollTop});
+    pageTop:workspaceNavigation.scroller().scrollTop,historyTop:history.scrollTop,inboxTop:sidebar.scrollTop});
   const saved=pendingMessagePosition;
   pendingMessagePosition=null;
   if(saved){
@@ -634,7 +634,11 @@ function renderMessages(host,localOnly=false,openImport=false){
     if(saved.searchOpen)tools.querySelector('[aria-controls="'+searchRow.id+'"]').click();
     search.value=saved.query;showInbox();
     if(saved.thread){open(saved.email);recipient.value=saved.to;content.value=saved.body;}
-    requestAnimationFrame(()=>{history.scrollTop=saved.historyTop;sidebar.scrollTop=saved.inboxTop;});
+    requestAnimationFrame(()=>{
+      workspaceNavigation.restoreScroll(saved.historyTop,history);
+      workspaceNavigation.restoreScroll(saved.inboxTop,sidebar);
+      workspaceNavigation.restoreScroll(saved.pageTop);
+    });
   }
   if(openImport)importHistory();
 }
