@@ -58,7 +58,7 @@ function cleanGmailSnippet(value) {
     const hex = key[1].toLowerCase() === 'x';
     const code = parseInt(key.slice(hex ? 2 : 1),hex ? 16 : 10);
     return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-  }).replace(/[\u00ad\u034f\u200b\u2060\u200e\u200f\ufeff]/gu,'').replace(/[\s\u200c]{2,}/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
+  }).replace(/[\u00ad\u034f\u200b\u2060\u200e\u200f\ufeff]/gu,'').replace(/(?:^|\s)[\u200c\u200d]+(?=\s|$)/gu,' ').replace(/[\s\u200c]{2,}/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
 }
 function formatMessage(raw,google) {
   if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',fromName:raw.from?.emailAddress?.name || '',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),

@@ -384,11 +384,12 @@ async function renderMailbox(provider, host) {
       row.setAttribute('aria-pressed', String(row.dataset.id === item.id && row.dataset.provider === item.provider && (row.dataset.connection || '') === (item.connectionId || '')));
     }
     split.classList.add('drill');
-    const back = button('All messages', () => {
+    const back = ribbonTool('Back to messages', 'previous', () => {
       selectedMailMessage=null;workspaceNavigation.changed();
       resetReader();draw();
       Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider && (row.dataset.connection || '') === (item.connectionId || ''))?.focus();
-    }, 'comm-back');
+    });
+    back.classList.add('comm-back');
     const head = element('header', '', 'comm-reader-actions');
     const previous = ribbonTool('Previous conversation', 'previous', () => stepThread(-1));
     const next = ribbonTool('Next conversation', 'next', () => stepThread(1));
@@ -403,12 +404,13 @@ async function renderMailbox(provider, host) {
       next.disabled = index < 0 || index >= visibleThreads.length - 1;
       position.textContent = index < 0 ? '' : (index + 1) + ' of ' + visibleThreads.length;
     };
-    head.append(back,position,previous,next);
+    head.append(back);
     refreshReaderNavigation();
     const content = element('section', '', 'mail-detail');
     reader.replaceChildren(head, element('h1', item.subject || 'No subject'), content);
     readCloudMail(item.provider, item, () => load(), content, {
       connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
+      toolbar:head, navigation:[position,previous,next],
       fromSearch:!messages.has(item.provider+'/'+(item.connectionId || '')+'/'+item.id), heading:reader.querySelector('h1'),
       onArchive:showArchiveUndo, onStar:value=>{item.starred=value;draw();}
     });
@@ -503,7 +505,7 @@ async function renderMailbox(provider, host) {
       sender.title = [address, item.accountEmail].filter(Boolean).join(' · ');
       const summary = element('span','','mail-summary');
       summary.append(element('strong',(item.subject || 'No subject').replace(/[\s\u200b\ufeff]+/gu,' ').trim()));
-      const snippet = (plainMail(item).trim() || item.preview || '').replace(/[\u00ad\u034f\u2060]/gu,'').replace(/[\s\u200b\ufeff]+/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
+      const snippet = (plainMail(item).trim() || item.preview || '').replace(/[\u00ad\u034f\u2060]/gu,'').replace(/(?:^|\s)[\u200c\u200d]+(?=\s|$)/gu,' ').replace(/[\s\u200b\ufeff]+/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
       if (snippet) summary.append(element('span',snippet,'mail-snippet'));
       for (const label of [sender.firstElementChild,...summary.children]) {
         if (!label.textContent) continue;
@@ -773,7 +775,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
           const content=element('section','','mail-detail');
           detail.append(title,content);
           detail.addEventListener('toggle',()=>{
-            if (detail.open && !content.childNodes.length) readCloudMail(key,relative,refresh,content,{...options,heading:null,child:true});
+            if (detail.open && !content.childNodes.length) readCloudMail(key,relative,refresh,content,{...options,toolbar:null,navigation:null,heading:null,child:true});
           });
           history.append(detail);
         }
@@ -813,7 +815,11 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         if (!reply.isConnected) return;
         composeCloudMail(key,{to:replyTo,subject:/^re:/i.test(message.subject)?message.subject:'Re: '+message.subject,replyTo:item.id},refresh,reply,connection);
       });
-      actions.append(trigger);
+      const forward=button('Forward',()=>composeCloudMail(key,{
+        subject:/^fwd:/i.test(message.subject)?message.subject:'Fwd: '+message.subject,
+        body:'\n\n---------- Forwarded message ----------\nFrom: '+message.from+'\nSubject: '+message.subject+'\nTo: '+message.to+'\n\n'+text
+      },refresh,null,options.connectionId));
+      actions.append(trigger,forward);
       body.append(reply);
     }
     const mark=button(message.unread?'Mark as read':'Mark as unread',async()=>{
@@ -824,6 +830,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     extra.panel.append(mark);
     const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
     extra.panel.addEventListener('click',()=>extra.panel.hidePopover());
+    extra.trigger.classList.add('mail-reader-more');
     actions.append(extra.trigger,extra.panel);
     if (!item.draftId) {
       const star=button(message.starred?'Unstar':'Star',async()=>{
@@ -832,7 +839,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         catch(error){status.textContent=error.message;} finally {star.disabled=false;}
       });
       star.classList.add('mail-star');
-      actions.append(star);
+      extra.panel.append(star);
       if (options.folder==='inbox' && options.onArchive && !options.child && !options.fromSearch) {
         const archive=button('Archive',async()=>{
           archive.disabled=true;
@@ -840,10 +847,12 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
             options.onArchive(()=>accountRequest(key,'archive',{id:moved.id,undo:true,connectionId:options.connectionId}));}
           catch(error){status.textContent=error.message;archive.disabled=false;}
         });
-        actions.append(archive);
+        extra.panel.append(archive);
       }
     }
-    body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
+    if (options.navigation) extra.panel.append(...options.navigation);
+    if (options.toolbar) options.toolbar.append(actions);
+    else body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
   } catch(error) {status.textContent=error.message;}
   finally {body.removeAttribute('aria-busy');}
 }

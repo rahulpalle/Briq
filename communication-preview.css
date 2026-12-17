@@ -296,3 +296,13 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 .messages-toolbar :is(.comm-tabs,.comm-tools)>button>svg{display:block;width:16px;height:16px;flex:none}
 .messages-toolbar .comm-tools>.messages-new>svg:last-child{width:12px;height:12px}
 .mail-toolbar .comm-tabs>.library-button>svg:last-child{width:12px;height:12px}
+
+.comm-connected-mail:has(.comm-mail-surface.drill)>.mail-toolbar,
+.comm-connected-mail .comm-mail-surface.drill>.comm-mail-list{display:none}
+.comm-connected-mail .comm-mail-surface.drill{display:block}
+.comm-connected-mail .comm-mail-surface.drill>.comm-reader{width:100%;box-sizing:border-box;border:0;padding-inline:0}
+.comm-connected-mail .comm-reader-actions .comm-back{display:inline-grid;margin-inline-end:auto}
+.comm-connected-mail .comm-reader-actions .mail-message-actions{display:flex;align-items:center;gap:6px;margin:0}
+.comm-connected-mail .comm-reader-actions .mail-message-actions>button:not(.mail-reader-more){background:#292929;color:#eee}
+
+.comm-connected-mail .comm-reader-actions .mail-message-actions>button.mail-reader-more{background:transparent;border:0;box-shadow:none}
