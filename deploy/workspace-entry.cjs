@@ -14,8 +14,10 @@ module.exports = async function(req,res){
   }
   let html = await readFile(path.join(__dirname,'pages',page),'utf8');
   if(page==='index.html'){
-    const accountData=JSON.stringify({id:account.id,email:account.email}).replace(/</g,'\\u003c');
-    html=html.replace('<head>','<head><script>window.briqIdentity='+accountData+'</script><script type="module" src="/workspace-session.js"></script>');
+    const metadata=account.user_metadata || {};
+    const name=[metadata.full_name,metadata.name,...(account.identities || []).map(identity=>identity.identity_data?.full_name || identity.identity_data?.name)].find(value=>typeof value==='string' && value.trim())?.trim();
+    const accountData=JSON.stringify({id:account.id,email:account.email,name}).replace(/</g,'\\u003c');
+    html=html.replace('<head>',()=>'<head><script>window.briqIdentity='+accountData+'</script><script type="module" src="/workspace-session.js"></script>');
   }
   res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);
 };

@@ -261,7 +261,7 @@ function accountMenu(user=window.betaAccount || window.briqIdentity){
   const divider=()=>detail.append(document.createElement('hr'));
   const settings=section=>{closeAccountDetail(true);openWorkspaceSettings(section)};
   if(user){
-    const name=workspaceStorage.getItem(displayNameKey) || user.name || user.email || String(user);
+    const name=workspaceStorage.getItem(displayNameKey) || user.name || (window.briqIdentity ? 'Your profile' : user.email || String(user));
     const identity=element('div','','profile-menu-identity');
     const icon=element('span','','profile-menu-avatar');
     icon.append(outlineIcon('profile'));
@@ -298,8 +298,8 @@ function accountMenu(user=window.betaAccount || window.briqIdentity){
 }
 const profile=$('sidebar-profile');profile.setAttribute('aria-controls',detail.id);profile.onclick=()=>{if(showDetail(profile,'Account')){accountMenu();const first=detail.querySelector('button');first.focus();if(!window.betaAccount && !window.briqIdentity)fileAccountRequest(null,'session').then(({user})=>{if(user && first.isConnected && detail.matches(':popover-open')){accountMenu(user);detail.querySelector('button').focus()}}).catch(()=>{})}};
 railHint(profile,()=>{
-  const name=workspaceStorage.getItem(displayNameKey) || window.betaAccount?.email || 'Guest';
-  return 'Profile · '+name;
+  const plan=(window.betaAccount?.plan || $('sidebar-profile-plan').textContent).replace(/\s+plan$/i,'').trim();
+  return 'Profile · '+(window.briqIdentity || window.betaAccount ? plan : 'Guest');
 });
 for(const [title,key] of [['Usage','usage'],['Storage','storage']]){
  const trigger=buttonFor(title,key,async()=>{

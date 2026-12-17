@@ -584,14 +584,14 @@ function initializeWorkspaceSettings(){
     $('sidebar-profile').title=name+' · '+$('sidebar-profile-plan').textContent;
   }
   function renderAccountIdentity(){
-    const name=workspaceStorage.getItem(displayNameKey);
-    const email=window.betaAccount?.email;
+    const name=workspaceStorage.getItem(displayNameKey) || window.briqIdentity?.name;
+    const email=window.betaAccount?.email || window.briqIdentity?.email;
     const avatar=$('sidebar-profile-avatar');
     const initials=(name || email?.split('@')[0] || '').trim().split(/[\s._-]+/).filter(Boolean).slice(0,2)
       .map(part=>[...part][0].toLocaleUpperCase()).join('');
     avatar.replaceChildren(initials || outlineIcon('profile'));
     libraryPreviews.refreshPeople();
-    setSidebarProfileName(name || email || 'User');
+    setSidebarProfileName(name || (window.briqIdentity ? 'Your profile' : email || 'User'));
     $('sidebar-profile').setAttribute('aria-label',email?'Account settings':'Local profile');
     $('settings-account').textContent=name || email || 'Local workspace';
     $('settings-account-mode').textContent=email
