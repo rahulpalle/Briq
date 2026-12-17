@@ -954,7 +954,7 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
 .library-card-footer time{flex:none;margin-inline:auto calc(var(--card-icon-column) / 2);white-space:nowrap}
 .library-card-footer .sidebar-profile-avatar{justify-self:center;width:18px;height:18px;font-size:9px}
 .library-card-footer .outline-icon{width:12px;height:12px}
-.note-card.library-card .grid-note-board{display:block;padding:12px;overflow:auto;font-size:12px}
+.note-card.library-card .grid-note-board{display:block;padding:12px;overflow:auto;overflow-anchor:none;font-size:12px}
 .grid-note-board .note-preview{margin:0 0 .4em}
 .grid-note-board :is(label,button),.library-card .note-actions button{position:relative;z-index:2;pointer-events:auto}
 .library-card .note-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0 8px 5px}

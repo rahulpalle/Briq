@@ -1416,7 +1416,15 @@ function notePreviewOffsets(){
 function restoreNotePreviews(offsets){
   for(const [id,top] of offsets || []){
     const preview=document.querySelector('[data-note-preview="'+CSS.escape(id)+'"]');
-    if(preview)workspaceNavigation.restoreScroll(top,preview);
+    if(!preview)continue;
+    workspaceNavigation.restoreScroll(top,preview);
+    // Web fonts can change the preview's line heights after its first layout.
+    if(document.fonts.status==='loading'){
+      const initialOffset=preview.scrollTop;
+      document.fonts.ready.then(()=>{
+        if(preview.isConnected && preview.scrollTop===initialOffset)workspaceNavigation.restoreScroll(top,preview);
+      });
+    }
   }
 }
 window.captureSplitBody=()=>({
