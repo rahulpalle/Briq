@@ -3,6 +3,31 @@
 <head>
 <meta charset="utf-8"><meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+(function(){
+  var host=location.hostname;
+  if(host!=='briq.sh'&&host!=='www.briq.sh')return;
+  var key='briq.auth';
+  var hash=new URLSearchParams(location.hash.slice(1));
+  if(hash.get('access_token')){
+    var token=hash.get('access_token');
+    var account={};
+    try{account=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));}catch(e){}
+    localStorage.setItem(key,JSON.stringify({
+      accessToken:token,
+      refreshToken:hash.get('refresh_token'),
+      expiresAt:Date.now()+Number(hash.get('expires_in')||3600)*1000,
+      email:account.email||'',
+      name:(account.user_metadata&&(account.user_metadata.full_name||account.user_metadata.name))||''
+    }));
+    history.replaceState(null,'',location.pathname+location.search);
+    return;
+  }
+  var saved=null;
+  try{saved=JSON.parse(localStorage.getItem(key)||'');}catch(e){}
+  if(!saved||!saved.accessToken||saved.expiresAt<=Date.now())location.replace('/sign-in.html');
+})();
+</script>
 <title>Briq</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Briq">

@@ -1,4 +1,34 @@
 // The local prototype keeps demo accounts only in memory for this page load.
+const authUrl='https://pnbgbvgrcdzfdoluhozs.supabase.co/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(location.origin+location.pathname);
+const storageKey='briq.auth';
+function tokenPayload(token){
+  try{return JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));}
+  catch{return {};}
+}
+function readSession(){
+  try{return JSON.parse(localStorage.getItem(storageKey)||'');}
+  catch{return null;}
+}
+const oauthHash=new URLSearchParams(location.hash.slice(1));
+const oauthQuery=new URLSearchParams(location.search);
+let oauthError='';
+if(oauthHash.get('access_token')){
+  const token=oauthHash.get('access_token');
+  const account=tokenPayload(token);
+  localStorage.setItem(storageKey,JSON.stringify({
+    accessToken:token,
+    refreshToken:oauthHash.get('refresh_token'),
+    expiresAt:Date.now()+Number(oauthHash.get('expires_in')||3600)*1000,
+    email:account.email||'',
+    name:account.user_metadata?.full_name||account.user_metadata?.name||''
+  }));
+  location.replace('/');
+}else if(oauthHash.get('error')||oauthQuery.get('error')){
+  oauthError=oauthHash.get('error_description')||oauthQuery.get('error_description')||'Google sign-in did not finish.';
+  history.replaceState(null,'',location.pathname);
+}
+const existing=readSession();
+if(!oauthError&&existing?.accessToken&&existing.expiresAt>Date.now())location.replace('/');
 const accounts=new Map();
 const screen=document.querySelector('#screen');
 let resetEmail='', identity='';
@@ -11,6 +41,7 @@ function providers(view){
   const verb=view==='signup'?'Sign up':'Sign in';
   const buttons=['Google','Apple'].map(name=>{
     const icon='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24">'+(name==='Google'?googleMark:appleMark)+'</svg>';
+    if(name==='Google')return '<a class="action" href="'+authUrl+'">'+icon+verb+' with Google</a>';
     return action(icon+verb+' with '+name,(view==='signup'?'signup-':'')+name.toLowerCase());
   });
   return '<div class="divider">or</div><div class="stack">'+buttons.join('')+'</div>';
@@ -39,7 +70,7 @@ function render(){
     case 'account':
       if(!identity){location.replace('#login');return}
       html='<h1>Signed in</h1><p id="identity"></p><div class="stack"><a class="action primary" href="/">Open workspace</a><button id="logout">Log out</button></div>';break;
-    default:html='<div class="stack">'+action('Sign in','login',true)+action('Sign up','signup')+'</div>';
+    default:html=(oauthError?'<p class="error">'+oauthError.replace(/[&<>]/g,character=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[character]))+'</p>':'')+'<div class="stack">'+action('Sign in','login',true)+action('Sign up','signup')+'</div>';
   }
   screen.innerHTML=html;
   document.title=(screen.querySelector('h1')?.textContent||'Welcome')+' · Briq';
