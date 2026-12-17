@@ -1,30 +1,99 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Sign in · Briq</title>
-<link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=3">
-<link rel="stylesheet" href="sign-in.css">
-</head>
-<body>
-<main>
-<img class="mark" src="vendor/briq-mark.svg" alt="">
-<h1>Briq</h1>
-<p>Sign in to your workspace.</p>
-<a class="google" href="https://pnbgbvgrcdzfdoluhozs.supabase.co/auth/v1/authorize?provider=google">Continue with Google</a>
-<p class="status" role="status"></p>
-<div class="session" hidden>
-<p>Signed in as <strong></strong></p>
-<a href="/">Open workspace</a>
-<button type="button">Sign out</button>
-</div>
-<nav>
-<a href="/privacy.html">Privacy</a>
-<a href="/terms.html">Terms</a>
-</nav>
-</main>
-<script src="sign-in.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Briq</title><link rel="icon" href="/vendor/briq-tab.svg"><style>@font-face{font-family:Instrument;src:url('/vendor/fonts/instrument-sans.ttf') format('truetype');font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+html{background:#000;color:#f5f5f5;color-scheme:dark;font:15px/1.45 Instrument,system-ui,sans-serif}
+body{margin:0;min-height:100svh;display:grid;grid-template-rows:1fr auto}
+main{align-self:center;justify-self:center;width:min(348px,calc(100% - 40px));padding:40px 0}
+.brand{display:flex;align-items:center;justify-content:center;gap:11px;text-decoration:none;font-size:31px;font-weight:650;letter-spacing:-.065em;margin-bottom:32px}
+.brand img{width:38px;height:38px}
+body[data-view=welcome] .brand{font-size:44px;margin-bottom:38px}
+body[data-view=welcome] .brand img{width:51px;height:51px}
+h1{margin:0 0 21px;text-align:center;font-size:23px;line-height:1.2;letter-spacing:-.04em}
+a{color:inherit} form,.stack{display:grid;gap:12px}
+label{display:grid;gap:6px;font-size:13px;font-weight:550}
+input,button,.action{font:inherit}
+input{width:100%;height:43px;border:1px solid #363636;border-radius:8px;background:#101010;color:#fff;padding:0 12px}
+button,.action{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:43px;border-radius:8px;border:1px solid #373737;background:#171717;color:#f5f5f5;font-size:14px;font-weight:570;cursor:pointer;text-decoration:none}
+.primary{background:#f1f1f1;color:#141414;border-color:#f1f1f1}
+.action:hover,button:hover{filter:brightness(1.13)}:focus-visible{outline:2px solid #aaa;outline-offset:3px}
+.forgot{justify-self:end;font-size:12px;color:#bbb}.divider{display:flex;align-items:center;gap:12px;margin:20px 0;color:#898989;font-size:12px}.divider:before,.divider:after{content:'';flex:1;height:1px;background:#292929}
+.switch,p{text-align:center;color:#aaa;font-size:14px}.switch{margin:22px 0 0}.switch a{color:white;margin-left:4px}
+footer{display:flex;justify-content:center;gap:12px;padding:12px 0 18px;color:#858585;font-size:12px}footer a,.forgot{text-decoration:none}footer a:hover,.forgot:hover{text-decoration:underline}
+.error{color:#ffc2bd;margin:0}.error:empty{display:none}
+
+.action:has(svg){gap:9px}
+</style></head>
+<body><main>
+<a class="brand" href="#welcome" aria-label="Briq welcome"><img src="/vendor/briq-mark.svg" alt="">Briq</a>
+<section id="screen" aria-live="polite"></section>
+</main><footer><a href="/privacy.html">Privacy</a><span>·</span><a href="/terms.html">Terms</a></footer>
+<script>// The local prototype keeps demo accounts only in memory for this page load.
+const accounts=new Map();
+const screen=document.querySelector('#screen');
+let resetEmail='', identity='';
+const action=(label,route,primary=false)=>'<a class="action '+(primary?'primary':'')+'" href="#'+route+'">'+label+'</a>';
+const field=(label,name,type,autocomplete)=>'<label>'+label+'<input required name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"'+(type==='password'&&autocomplete==='new-password'?' minlength="8"':'')+'></label>';
+const email=field('Email','email','email','email');
+const googleMark='<path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.88h5.38a4.6 4.6 0 0 1-2 3.02v2.51h3.24c1.9-1.75 2.98-4.33 2.98-7.36Z"/><path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.41l-3.24-2.51c-.9.6-2.05.96-3.38.96-2.6 0-4.8-1.75-5.59-4.1H3.07v2.59A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.41 13.94a6 6 0 0 1 0-3.88V7.47H3.07a10 10 0 0 0 0 9.06Z"/><path fill="#EA4335" d="M12 5.96c1.47 0 2.79.51 3.82 1.5l2.86-2.86A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.93 5.47l3.34 2.59A5.99 5.99 0 0 1 12 5.96Z"/>';
+const appleMark='<path fill="currentColor" d="M17.1 12.5c0-2.1 1.7-3.2 1.8-3.3-1-1.5-2.6-1.7-3.2-1.7-1.4-.2-2.7.8-3.4.8-.7 0-1.8-.8-3-.8-1.6 0-3.1 1-3.9 2.4-1.7 2.9-.4 7.3 1.2 9.7.8 1.1 1.6 2.3 2.9 2.2 1.2 0 1.6-.7 3.1-.7s1.9.7 3.2.7c1.3 0 2.1-1.1 2.9-2.2.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.9-1.1-2.9-4.4ZM14.8 6c.7-.9 1.3-2.2 1.2-3.5-1.1.1-2.5.7-3.3 1.7-.7.8-1.3 2.1-1.1 3.3 1.3.1 2.5-.6 3.2-1.5Z"/>';
+function providers(view){
+  const verb=view==='signup'?'Sign up':'Sign in';
+  const buttons=['Google','Apple'].map(name=>{
+    const icon='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24">'+(name==='Google'?googleMark:appleMark)+'</svg>';
+    return action(icon+verb+' with '+name,(view==='signup'?'signup-':'')+name.toLowerCase());
+  });
+  return '<div class="divider">or</div><div class="stack">'+buttons.join('')+'</div>';
+}
+const form=(fields,submit)=>'<form>'+fields+'<p class="error" role="alert"></p><button class="primary">'+submit+'</button></form>';
+function render(){
+  const view=location.hash.slice(1)||'welcome';
+  document.body.dataset.view=view;
+  let html;
+  switch(view){
+    case 'login':
+      html='<h1>Sign in</h1>'+form(email+field('Password','password','password','current-password')+'<a class="forgot" href="#forgot">Forgot password?</a>','Sign in')+providers(view)+'<p class="switch">Don’t have an account? <a href="#signup">Sign up</a></p>';break;
+    case 'signup':
+      html='<h1>Sign up</h1>'+form(field('Full name','name','text','name')+email+field('Password','password','password','new-password'),'Sign up')+providers(view)+'<p class="switch">Have an account? <a href="#login">Sign in</a></p>';break;
+    case 'forgot':
+      html='<h1>Forgot password?</h1><p>Enter the email you used for this local preview.</p>'+form(email,'Continue')+'<p class="switch"><a href="#login">Back to sign in</a></p>';break;
+    case 'reset':
+      if(!accounts.has(resetEmail)){location.replace('#forgot');return}
+      html='<h1>Reset your password</h1><p>This reset applies to your local demo account.</p>'+form(field('New password','password','password','new-password'),'Save password');break;
+    case 'google':case 'apple':case 'signup-google':case 'signup-apple':{
+      const provider=view.endsWith('google')?'Google':'Apple';
+      const signup=view.startsWith('signup-');
+      html='<h1>'+ (signup?'Sign up':'Sign in') +' with '+provider+'</h1><p>Preview this flow with a demo account.</p><div class="stack">'+action('Continue as demo user','demo-'+provider.toLowerCase(),true)+action(signup?'Back to sign up':'Back to sign in',signup?'signup':'login')+'</div>';break;}
+    case 'demo-apple':case 'demo-google':
+      identity='Demo user';location.replace('#account');return;
+    case 'account':
+      if(!identity){location.replace('#login');return}
+      html='<h1>Signed in</h1><p id="identity"></p><div class="stack"><a class="action primary" href="/">Open workspace</a><button id="logout">Log out</button></div>';break;
+    default:html='<div class="stack">'+action('Sign in','login',true)+action('Sign up','signup')+'</div>';
+  }
+  screen.innerHTML=html;
+  document.title=(screen.querySelector('h1')?.textContent||'Welcome')+' · Briq';
+  if(view==='account'){
+    screen.querySelector('#identity').textContent=identity;
+    screen.querySelector('#logout').onclick=()=>{identity='';location.hash='welcome'};
+  }
+  const currentForm=screen.querySelector('form');
+  if(currentForm)currentForm.onsubmit=async event=>{
+    event.preventDefault();
+    const data=new FormData(currentForm), address=String(data.get('email')||resetEmail).trim().toLowerCase();
+    const account=accounts.get(address),error=currentForm.querySelector('.error');
+    if(view==='forgot'){
+      if(!account){error.textContent='Create a local demo account with this email first.';return}
+      resetEmail=address;location.hash='reset';return;
+    }
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data.get('password'))))).join(',');
+    if(view==='reset'){account.digest=digest;resetEmail='';location.hash='login';return}
+    if(view==='signup'){
+      if(account){error.textContent='This email already has a local account.';return}
+      accounts.set(address,{name:data.get('name').trim(),digest});
+    }else if(!account||account.digest!==digest){error.textContent='Check your email and password.';return}
+    identity=accounts.get(address).name||address;location.hash='account';
+  };
+}
+window.addEventListener('hashchange',render);
+render();
+</script></body></html>
