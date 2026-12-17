@@ -320,7 +320,9 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:#000}
 .comm-connected-mail>.comm-mail-surface:not(.drill){flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none}
 
-.comm-connected-mail .comm-mail-surface .comm-mail-list { padding-inline-end: 0; }
-.mail-list-item .mail-row-actions button { width: 22px; }
-.mail-list-item .mail-row-actions { position: relative; inset-inline-start: 6px; }
-.mail-list-item .mail-row-actions svg { transform: translateX(3px); }
+/* Preserve the original three-button action column when measuring the message text. */
+.mail-list-item:has(.mail-row-actions) > time {
+  margin-inline-start: 56px;
+  margin-inline-end: calc(5px + clamp(0px, 5cqi - 24px, 26px));
+}
+.mail-list-item .mail-row-actions { position: relative; inset-inline-start: 9px; }
