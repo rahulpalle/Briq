@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const drive = 'https://www.googleapis.com/drive/v3/files';
 const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -106,7 +106,7 @@ function googleMime(data,reply) {
   return Buffer.from(lines.join('\r\n')).toString('base64url');
 }
 
-export async function handleConnectedApp(provider,action,req,res,input,account,upstream,json) {
+export async function handleConnectedApp(provider,action,req,res,input,account,upstream,json,cursorSecret) {
   const google = provider === 'drive' || provider === 'gmail';
   const storage = provider === 'drive' || provider === 'onedrive';
   const params = input.searchParams;
@@ -122,8 +122,17 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     if (storage && kind && !Object.hasOwn(fileKinds, kind)) fail(400,'Choose a file type.');
     const category = JSON.stringify([parent,term,folder,kind]);
     const cursor = params.get('cursor');
+    // Bind mail continuations to this mailbox and query across server instances.
+    const signature = payload => createHmac('sha256',cursorSecret)
+      .update(JSON.stringify(['mail-list-v1',provider,req.workspaceAccount || '',account.connectionId,category,payload])).digest();
     let url;
-    if (cursor) {
+    if (cursor && !storage && cursorSecret) {
+      const [payload,mac,...extra]=cursor.split('.');
+      const expected=signature(payload);
+      const supplied=Buffer.from(mac || '', 'base64url');
+      if(extra.length || supplied.length!==expected.length || !timingSafeEqual(supplied,expected)) fail(400,'Invalid mailbox continuation.');
+      url=new URL(Buffer.from(payload,'base64url').toString());
+    } else if (cursor) {
       const page = account.pages?.get(cursor);
       if (!page || page.category!==category) fail(400,'Refresh the list to continue.');
       url = new URL(page.url);
@@ -183,7 +192,10 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
       next=candidate.href;
     }
     let nextCursor;
-    if (next) {
+    if (next && !storage && cursorSecret) {
+      const payload=Buffer.from(next).toString('base64url');
+      nextCursor=payload+'.'+signature(payload).toString('base64url');
+    } else if (next) {
       account.pages ??= new Map();
       if (account.pages.size>=128) account.pages.delete(account.pages.keys().next().value);
       nextCursor=randomUUID();account.pages.set(nextCursor,{category,url:next});

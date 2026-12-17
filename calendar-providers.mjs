@@ -245,7 +245,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         let pages=pageCaches.get(cacheId);
         if(!pages){pages=new Map();pageCaches.set(cacheId,pages);if(pageCaches.size>256)pageCaches.delete(pageCaches.keys().next().value);}
         account.pages=pages;
-        try { return await handleConnectedApp(provider,action,req,res,input,account,upstream,json); }
+        try { return await handleConnectedApp(provider,action,req,res,input,account,upstream,json,config.client_secret); }
         catch (error) {
           if (error.status === 401 && account.token) {
             const boxes = isMailbox ? mailboxGrants(load(provider)) : [];

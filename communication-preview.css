@@ -186,7 +186,7 @@
 .mail-reply-form .mail-attachments:empty,.mail-reply-form p:empty,.mail-reply-form small:empty{display:none}
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
 .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:#191919}
-.comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:fit-content(min(28%,190px)) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:0;text-align:left}
+.comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:clamp(96px,16cqi,180px) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:0;text-align:left}
 .comm-connected-mail .mailbox-row :is(.mail-sender,.mail-summary,.mail-summary>*){font-size:13px}
 .mailbox-row .mail-sender{display:flex;flex-direction:column;min-width:0}
 .mail-account{color:#8d8d8d;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -201,7 +201,7 @@
 .mail-row-actions button[aria-pressed=true] svg path{fill:currentColor}
 .mail-list-item .mail-row-actions svg{width:15px;height:15px}
 .mail-page-end{height:1px;pointer-events:none}
-.mail-list-item>time{flex:none;text-align:right;color:#999;font-size:13px;white-space:nowrap;margin-inline-end:5px}
+.mail-list-item>time{flex:0 0 8ch;text-align:right;color:#999;font-size:13px;white-space:nowrap;margin-inline-end:5px}
 .comm-connected-mail .comm-mail-surface:not(.drill):has(.comm-reader .comm-empty){grid-template-columns:minmax(0,1fr)}
 .comm-connected-mail .comm-mail-surface:not(.drill) .comm-reader:has(.comm-empty){display:none}
 .comm-connected-mail .account-results{container-type:inline-size}
