@@ -77,8 +77,7 @@ function renderMailNavigation(ui) {
     box.dataset.mailProvider=id;
     box.closest('details').classList.add('mail-inboxes');
   }
-  const connect = inboxes.item('Connect email', 'plug', openMailConnections);
-  connect.hidden = true;
+  inboxes.item('Add mail', 'plus', openMailConnections);
   const folders = [
     ['inbox','Inbox','mail'], ['pinned','Pinned','pin'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
     ['sent','Sent','sentMail'], ['scheduled','Scheduled','scheduledMail'],
@@ -111,20 +110,7 @@ function renderMailNavigation(ui) {
     tags.parentElement.append(item);
   }
 
-  // Only the surface that requested account names may receive the results.
-  getMailAccounts().then(accounts => {
-    if (!connect.isConnected) return;
-    connect.hidden = !accounts.some(account => account.configured && !account.error && (!account.connected || account.provider === 'gmail'));
-    let previous = connect;
-    for (const account of accounts.filter(item => item.connected)) {
-      const name = account.email || account.name || cloudApps[account.provider];
-      const selected = insideMail && selection.folder === 'inbox' && provider === account.provider && selection.connection === (account.connectionId || null);
-      const entry = inboxes.item(name, 'mail', () => openMailFolder('inbox', account.provider, null, account.connectionId || null), selected);
-      entry.dataset.mailAccount = account.connectionId || account.provider;
-      previous.after(entry);
-      previous = entry;
-    }
-  }).catch(() => {});
+
 }
 
 
@@ -212,7 +198,7 @@ async function openMailConnections() {
           dialog.close();
           openPluginDetail(plugin);
         }));
-        panel.append(button('Add account', () => {
+        panel.append(button('Add email', () => {
           panel.hidePopover();
           confirmMailboxConnection(id,name,src,true);
         }));
@@ -242,7 +228,7 @@ async function openMailConnections() {
             change('disconnect', entry);
           }));
         }
-        details.append(button('Add account', () => confirmMailboxConnection(id,name,src,true), 'mailbox-add'));
+        details.append(button('Add email', () => confirmMailboxConnection(id,name,src,true), 'mailbox-add'));
         row.replaceWith(group);
         const bar = element('div','','mailbox-provider-bar');
         bar.append(row,trigger,panel);

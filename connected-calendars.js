@@ -58,6 +58,7 @@ async function calendarAccounts() {
     row.append(icon,label);
     row.append(outlineIcon(glyph));
     body.insertBefore(row,status);
+    return row;
   }
   let accounts={};
   try{
@@ -69,19 +70,49 @@ async function calendarAccounts() {
     const account=accounts[provider];
     const src=workspaceAppIcons[provider==='google'?'calendar.google.com':'outlook.cloud.microsoft'];
     if(account?.connected){
-      providerRow(name,account.email || 'Connected for this session',src,'Manage '+name,()=>{
-        const {dialog:manage,body:options}=mailDialog(name);
-        options.classList.add('mailbox-confirm');
-        const notice=element('p');notice.setAttribute('role','status');
-        options.append(button('Disconnect',async()=>{
+      const address=account.email || name;
+      const details=element('div','','mailbox-accounts');
+      details.hidden=true;
+      const row=providerRow(name,account.email || 'Connected for this session',src,name+' accounts',()=>{
+        details.hidden=!details.hidden;
+        row.setAttribute('aria-expanded',String(!details.hidden));
+      });
+      row.setAttribute('aria-expanded','false');
+      row.lastChild.remove();
+      const heading=element('span',name,'mailbox-provider-name');
+      heading.append(outlineIcon('chevronDown'));
+      row.children[1].firstChild.replaceWith(heading);
+      const group=element('div','','mailbox-group');
+      const bar=element('div','','mailbox-provider-bar');
+      const options=libraryPopup(name+' options','more');
+      const accountRow=element('div','','mailbox-account-row');
+      const accountButton=button('',()=>{
+        dialog.close();
+        openCalendar({source:provider});
+      },'mailbox-address');
+      accountButton.append(row.firstChild.cloneNode(),element('span',address));
+      const menu=libraryPopup(address+' options','more');
+      function addDisconnect(panel){
+        panel.append(button('Disconnect '+address,async()=>{
+          panel.hidePopover();
           try{
             await cloudCalendarRequest(provider+'/disconnect','POST');
-            calendarAccountsCache=null;upcomingCalendarCache.delete(provider);
+            calendarAccountsCache=null;
+            upcomingCalendarCache.delete(provider);
             if(calendarState.source===provider)calendarState.source='all';
-            manage.close();render();notifyCalendarNavigation();
-          }catch(error){notice.textContent=error.message;}
-        }),button('Back',calendarAccounts,'mailbox-back'),notice);
-      },'more');
+            render();
+            calendarAccounts();
+          }catch(error){status.textContent=error.message;}
+        }));
+      }
+      addDisconnect(menu.panel);
+      addDisconnect(options.panel);
+      options.panel.append(button('Add calendar',()=>{options.panel.hidePopover();calendarAccounts();}));
+      accountRow.append(accountButton,menu.trigger,menu.panel);
+      details.append(accountRow,button('Add calendar',calendarAccounts,'mailbox-add'));
+      row.replaceWith(group);
+      bar.append(row,options.trigger,options.panel);
+      group.append(bar,details);
     }else{
       const connect=()=>showAppConfirmation('Connect '+name,name,src,
         ()=>location.assign('/api/calendars/'+provider+'/connect'),calendarAccounts);
