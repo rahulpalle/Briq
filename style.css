@@ -1260,6 +1260,8 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
 /* Workspace search sits above the current view and owns its scrolling. */
 html:has(#search-box[open]){overflow:hidden}
 #search-box{border:0;position:fixed;inset:0;margin:auto;width:min(540px,calc(100% - 24px));max-height:76dvh;padding:0;overflow:hidden}
+#search-box:not(.tab-launcher){height:min(380px,76dvh)}
+#search-box:not(.tab-launcher) #search-results{flex:1;min-height:0}
 #search-box[open]{display:flex;flex-direction:column}
 #search-box::backdrop{background:rgb(0 0 0 / 52%)}
 .workspace-search-field,.workspace-search-meta,.workspace-search-result{display:flex;align-items:center;gap:10px}

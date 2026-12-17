@@ -112,6 +112,11 @@ function initializeWorkspaceSearch() {
     clearTimeout(timer);
     request?.abort();
     connectedResults=[];
+    if(tabHost && input.value.trim() && !dialog.classList.contains('submitted-search')){
+      list.replaceChildren();
+      scope.hidden=true;
+      return;
+    }
     parsed=parseWorkspaceQuery(input.value.trim());
     const filtered=parsed.filters.length>0;
     const term=filtered?parsed.term:parsed.raw;
@@ -190,11 +195,10 @@ function initializeWorkspaceSearch() {
     const query = input.value.trim().toLowerCase();
     if(tabHost && !query){
       scope.hidden=true;
-      list.replaceChildren(...recentQueries().slice(0,6).map(text=>{
+      list.replaceChildren(...recentQueries().slice(0,5).map(text=>{
         const row=element('li');
         const action=button('',()=>{
           input.value=text;
-          queryConnected();
           submitSearch();
         },'workspace-search-result');
         action.append(outlineIcon('recent'),element('span',text));
@@ -248,7 +252,7 @@ function initializeWorkspaceSearch() {
           results.push({name:app.name,type:'Plugin',app,glyph:'plug',open:() => openPluginDetail(app)});
       }
     }
-    if((query || category==='Pages') && !parsed.filters.length){
+    if(!tabHost && (query || category==='Pages') && !parsed.filters.length){
       const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
       const term=query.replace(/^open\s+/, '').trim();
       for(const [name,glyph] of destinations){
@@ -432,10 +436,11 @@ function initializeWorkspaceSearch() {
         rememberQuery(value);
         returnFocus.dataset.submitted='true';
         dialog.classList.add('submitted-search');
+        tabHost.scrollTop=0;
         list.scrollTop=0;
-        draw();
+        queryConnected();
       }
-      input.focus();
+      input.focus({preventScroll:true});
       return;
     }
     list.querySelector('button,a')?.click();
@@ -475,7 +480,7 @@ function initializeWorkspaceSearch() {
   trigger.setAttribute('aria-keyshortcuts','Control+K Meta+K /');
   trigger.onclick = () => open(trigger);
   sort.onclick = () => { oldestFirst = !oldestFirst; draw(); };
-  input.oninput=()=>{if(tabHost && !input.value.trim()){delete returnFocus.dataset.submitted;dialog.classList.remove('submitted-search');category='All';}expandedSections.clear();pendingSelection=null;list.scrollTop=0;queryConnected();};
+  input.oninput=()=>{if(tabHost){delete returnFocus.dataset.submitted;dialog.classList.remove('submitted-search');category='All';}expandedSections.clear();pendingSelection=null;list.scrollTop=0;queryConnected();};
   dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
   dialog.addEventListener('click',event => {
     if (event.target !== dialog) return;

@@ -565,16 +565,17 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 #search-box.tab-launcher .workspace-search-field{gap:var(--search-action-gap);padding-inline:18px var(--search-action-inset)}
 #search-box.tab-launcher .workspace-search-field>input{margin-inline-start:6px;min-width:0}
 #search-box.tab-launcher .search-tab-control{width:var(--search-action-size);height:var(--search-action-size);padding:5px}
-.tab-search-page #search-box.tab-launcher.submitted-search[open]{inset:20px 0 auto;height:auto;max-height:calc(100% - 36px);overflow:auto}
+.tab-search-page:has(.submitted-search[open]){overflow:clip}
+.tab-search-page #search-box.tab-launcher.submitted-search[open]{position:relative;inset:auto;margin:20px auto 16px;height:calc(100% - 36px);max-height:none;overflow:clip}
 #search-box .search-categories{display:none}
 #search-box.tab-launcher.submitted-search .workspace-search-meta{display:none}
 #search-box.tab-launcher.submitted-search .search-categories{
-  display:flex;align-items:center;justify-content:safe center;gap:4px;overflow-x:auto;padding:8px 2px;
+  display:flex;flex:none;align-items:center;justify-content:safe center;gap:4px;overflow-x:auto;padding:8px 2px;
 }
 .search-categories button{flex:none;background:transparent;border:0;border-radius:999px;color:#aaa;padding:5px 10px;font-size:12px}
 .search-categories button:hover,.search-categories button[aria-pressed=true]{background:#202020;color:#eee}
 .search-category-empty{padding:12px;color:var(--muted)}
-#search-box.tab-launcher.submitted-search #search-results{position:static;max-height:none;margin-top:6px}
+#search-box.tab-launcher.submitted-search #search-results{position:static;flex:1;min-height:0;max-height:none;margin-top:6px}
 
 /* Expanded creation and provider menus share one continuous surface. */
 :is(.preview-context,#rail-flyout) details[open]:has(>.sidebar-create-choices)>summary{
