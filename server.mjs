@@ -5,7 +5,7 @@ import { createMeetingService, meetingNetwork } from './meeting-service.mjs';
 import { createServer, request as requestHttp } from 'node:http';
 import { request as requestHttps } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
@@ -146,7 +146,23 @@ export function publicShareHandler(origin, shareService) {
   };
 }
 
+function applyEnvFile(file) {
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch { return; }
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const split = trimmed.indexOf('=');
+    if (split < 1) continue;
+    const key = trimmed.slice(0, split).trim();
+    let value = trimmed.slice(split + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  applyEnvFile(fileURLToPath(new URL('./deploy/.env', import.meta.url)));
   const port = Number(process.env.SYNCHRONOUS_PORT ?? 8080);
   const origin = process.env.SYNCHRONOUS_SHARE_ORIGIN;
   if (origin && (new URL(origin).origin !== origin || new URL(origin).protocol !== 'https:')) throw Error('Set SYNCHRONOUS_SHARE_ORIGIN to an HTTPS origin.');

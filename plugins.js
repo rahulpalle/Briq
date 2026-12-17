@@ -139,20 +139,55 @@ const pluginAccountKeys = new Map([
   ['Gmail', 'gmail'], ['Microsoft Outlook', 'outlook'],
   ['Google Calendar', 'google'], ['Microsoft OneNote', 'onenote']
 ]);
+// These read and import files through the Drive or OneDrive account already used by the workspace.
+const fileConnectors = new Map([
+  ['Google Docs', {account:'drive', kind:'document'}],
+  ['Google Sheets', {account:'drive', kind:'spreadsheet'}],
+  ['Google Slides', {account:'drive', kind:'presentation'}],
+  ['Google Drawings', {account:'drive', kind:'drawing'}],
+  ['Microsoft Word', {account:'onedrive', kind:'document'}],
+  ['Microsoft Excel', {account:'onedrive', kind:'spreadsheet'}],
+  ['Microsoft PowerPoint', {account:'onedrive', kind:'presentation'}],
+  ['Microsoft Visio', {account:'onedrive', kind:'drawing'}]
+]);
 let pluginAccounts = {};
 let pluginAccountsRequest = 0;
 
 function pluginConnection(app) {
-  return pluginAccounts[pluginAccountKeys.get(app.name)];
+  return pluginAccounts[fileConnectors.get(app.name)?.account || pluginAccountKeys.get(app.name)];
+}
+function mailConnector(app) {
+  return workspaceHasProviderAPI && ['Gmail', 'Microsoft Outlook'].includes(app.name);
 }
 function pluginStatus(app) {
-  if (pluginConnection(app)?.connected) return 'Connected account';
+  const account = pluginConnection(app);
+  if (account?.connected) {
+    const count = Array.isArray(account.mailboxes) ? account.mailboxes.length : 0;
+    if (count > 1) return count + ' connected accounts';
+    return account.email ? 'Connected · ' + account.email : 'Connected account';
+  }
+  if (fileConnectors.has(app.name) && workspaceHasProviderAPI) return account?.configured ? 'Available to connect' : 'Needs a connected account';
+  if (mailConnector(app)) return account?.configured ? 'Available to connect' : 'Needs server setup';
   if (addedPlugins.has(app.name)) return 'Added shortcut';
-  return pluginConnection(app)?.configured ? 'Available to connect' : 'Available shortcut';
+  return account?.configured ? 'Available to connect' : 'Available shortcut';
+}
+function openFileConnector(app) {
+  const connector = fileConnectors.get(app.name);
+  if (!connector) return false;
+  browseCloudFiles(connector.account, {kind:connector.kind, title:app.name});
+  return true;
 }
 function pluginAccountAction(app) {
+  if (fileConnectors.has(app.name)) return openFileConnector(app);
+  if (mailConnector(app)) {
+    if (pluginConnection(app)?.connected) {
+      activeMailbox = pluginAccountKeys.get(app.name);
+      activeMailConnection = null;
+      return navigate('Email');
+    }
+    return openMailConnections();
+  }
   if (pluginConnection(app)?.connected) return openWorkspaceSettings('connections');
-  if (['Gmail','Microsoft Outlook'].includes(app.name)) return openMailConnections();
   return managePluginAccount(app);
 }
 
@@ -312,7 +347,11 @@ function openPluginDetail(app) {
 }
 
 function attachScoutPlugin(app) {
-  addAssistantAttachment(app.name,app.name+' · '+app.description+'. App reference only. Private account data is available only through an authorized tool or material the user supplies.',{plugin:true});
+  const connector = fileConnectors.get(app.name);
+  const text = connector
+    ? app.name+' files are available through the connected '+connector.account+' app. Search that app for '+app.description.toLowerCase()+'.'
+    : app.name+' · '+app.description+'. App reference only. Private account data is available only through an authorized tool or material the user supplies.';
+  addAssistantAttachment(app.name,text,{plugin:true});
 }
 
 function startPluginScout(app,prompt) {
@@ -333,10 +372,13 @@ function pluginLink(label, url, className) {
 
 function pluginDetailActions(app, added, infoHeading) {
   const actions = element('div', '', 'plugin-detail-actions');
+  const library = fileConnectors.has(app.name) && workspaceHasProviderAPI;
+  const mail = mailConnector(app);
   const options = [
     ['View app information', () => infoHeading.focus()]
   ];
-  if (pluginConnection(app)?.connected || pluginConnection(app)?.configured) {
+  if (mail) options.push([pluginConnection(app)?.connected ? 'Open inbox' : 'Connect account', () => pluginAccountAction(app)]);
+  else if (!library && (pluginConnection(app)?.connected || pluginConnection(app)?.configured)) {
     options.push([pluginConnection(app).connected?'Manage connection':'Connect account', () => pluginAccountAction(app)]);
   }
   if (added) options.push(['Try in Scout', () => startPluginScout(app,'Help me with ' + app.name + '. ')], ['Remove shortcut', () => {
@@ -353,7 +395,7 @@ function pluginDetailActions(app, added, infoHeading) {
   actions.append(trigger, panel);
   if (added || pluginConnection(app)?.connected) return actions;
   const primary = button('', () => {
-    if (pluginConnection(app)?.configured) return pluginAccountAction(app);
+    if (library || mail || pluginConnection(app)?.configured) return pluginAccountAction(app);
     setPluginAdded(app, true);
     document.querySelector('.plugin-detail-actions .library-button')?.focus();
   }, 'plugin-primary-action');
@@ -393,7 +435,7 @@ function pluginInformation(app, profile, heading) {
     fields.append(element('dt', label), entry);
   }
   field('Connection',pluginStatus(app));
-  field('Capabilities', 'Open app, draft in Scout');
+  field('Capabilities', fileConnectors.has(app.name) ? 'Browse files, import a copy, draft in Scout' : mailConnector(app) ? 'Connect an account, read mail, reply from Briq' : 'Open app, draft in Scout');
   field('Provider', profile.provider);
   field('Category', app.group);
   field('Version', pluginIntegrationVersion);
@@ -408,7 +450,12 @@ function pluginInformation(app, profile, heading) {
     field(label, link);
   }
   const note = element('p', '', 'plugin-data-note');
-  note.append('Adding ' + app.name + ' saves a shortcut in your workspace. Workflow examples open as editable drafts in Scout. You choose what to share before sending a message.');
+  const connector = fileConnectors.get(app.name);
+  note.append(connector
+    ? app.name+' uses your '+(connector.account==='drive'?'Google Drive':'OneDrive')+' connection. You can browse files and import an editable copy. Workflow examples open as drafts in Scout, and you choose what to send.'
+    : mailConnector(app)
+    ? app.name+' reads the mailbox you connect. Briq lists those messages, and replies are sent from the account you choose.'
+    : 'Adding ' + app.name + ' saves a shortcut in your workspace. Workflow examples open as editable drafts in Scout. You choose what to share before sending a message.');
   if (profile.terms && profile.privacy) {
     note.append(' For details about using ' + app.name + ', see the provider’s ',
       pluginLink('terms of service', profile.terms), ' and ', pluginLink('privacy policy', profile.privacy), '.');
@@ -531,6 +578,8 @@ function renderPluginCatalog() {
       const identity=pluginIdentity(app);
       entry.append(pluginIcon(app),identity);
       const account=pluginConnection(app), connected=account?.connected, connectable=account?.configured;
+      const library=fileConnectors.has(app.name) && workspaceHasProviderAPI;
+      const mail=mailConnector(app);
       const isAdded=addedPlugins.has(app.name);
       const label=(connected?'Manage connection for ':isAdded?'Manage shortcut for ':connectable?'Connect ':'Add shortcut for ')+app.name;
       if (connected || isAdded) {
@@ -547,7 +596,7 @@ function renderPluginCatalog() {
         continue;
       }
       const action = button('', () => {
-        if(connectable)return pluginAccountAction(app);
+        if(library || mail || connectable)return pluginAccountAction(app);
         setPluginAdded(app,true);
         for(const control of results.querySelectorAll('.plugin-row-action')){
           if(control.ariaLabel==='Manage shortcut for '+app.name){control.focus();break;}

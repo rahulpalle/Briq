@@ -188,7 +188,9 @@
 .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:#191919}
 .comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:fit-content(min(28%,190px)) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:0;text-align:left}
 .comm-connected-mail .mailbox-row :is(.mail-sender,.mail-summary,.mail-summary>*){font-size:13px}
-.mailbox-row .mail-sender,.mail-summary>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mailbox-row .mail-sender{display:flex;flex-direction:column;min-width:0}
+.mail-account{color:#8d8d8d;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mailbox-row .mail-sender-name,.mail-summary>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mailbox-row .mail-summary{display:flex;align-items:baseline;gap:6px;min-width:0}
 .mail-summary strong{color:#eee;font-weight:400;flex:0 1 auto}
 .mailbox-row>.mail-sender,.mailbox-row.unread-message>.mail-sender{font-weight:400}

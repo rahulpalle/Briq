@@ -982,14 +982,27 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const source=appSources.get(app);
       if(!source || typeof term!=='string')throw Error('That app is outside the selected context.');
       setAssistantProgress(request,'Searching '+source.name);
-      const {items}=await accountRequest(app,'list?'+new URLSearchParams({q:term}),undefined,request.signal);
+      const boxes=app==='gmail' && Array.isArray(pluginAccounts.gmail?.mailboxes) ? pluginAccounts.gmail.mailboxes.filter(box=>mailConnectionId(box?.connectionId)) : [];
+      const targets=boxes.length ? boxes : [null];
       let matches;
-      if(driveService(app))matches=items.slice(0,15).map(({name,folder,updated,web})=>({name,folder,updated,web}));
-      else{
-        matches=await Promise.all(items.slice(0,5).map(async item=>{
-          const mail=await accountRequest(app,'message?id='+encodeURIComponent(item.id),undefined,request.signal);
-          return {subject:mail.subject,from:mail.from,date:mail.date,body:plainMail(mail).slice(0,1800)};
-        }));
+      if(driveService(app)){
+        const {items}=await accountRequest(app,'list?'+new URLSearchParams({q:term}),undefined,request.signal);
+        matches=items.slice(0,15).map(({name,folder,updated,web})=>({name,folder,updated,web}));
+      } else {
+        matches=[];
+        for(const box of targets){
+          if(matches.length>=5) break;
+          const params=new URLSearchParams({q:term});
+          if(box?.connectionId) params.set('connection', box.connectionId);
+          const {items}=await accountRequest(app,'list?'+params,undefined,request.signal);
+          const page=await Promise.all(items.slice(0,5-matches.length).map(async item=>{
+            const query=new URLSearchParams({id:item.id});
+            if(box?.connectionId) query.set('connection', box.connectionId);
+            const mail=await accountRequest(app,'message?'+query,undefined,request.signal);
+            return {account:box?.email,subject:mail.subject,from:mail.from,date:mail.date,body:plainMail(mail).slice(0,1800)};
+          }));
+          matches.push(...page);
+        }
       }
       request.signal.throwIfAborted();
       source.text=JSON.stringify({provider:source.name,query:term,matches});

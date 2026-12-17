@@ -2,8 +2,14 @@ const cloudApps = {drive:'Google Drive',onedrive:'OneDrive',gmail:'Gmail',outloo
 const driveService = key => key === 'drive' || key === 'onedrive';
 const cloudEndpoint = (key,action) => '/api/accounts/' + key + '/' + action;
 let activeMailbox = null;
+let activeMailConnection = null;
+function mailConnectionId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value) ? value : null;
+}
 
 async function accountRequest(key,action,data,signal) {
+  if (data && typeof data.connectionId === 'string' && data.connectionId && !/[?&]connection=/.test(action))
+    action += (action.includes('?') ? '&' : '?') + 'connection=' + encodeURIComponent(data.connectionId);
   const response = await fetch(cloudEndpoint(key,action),{method:data ? 'POST' : 'GET',cache:'no-store',signal,
     ...(data ? {headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:JSON.stringify(data)} : {})});
   let result;
@@ -29,7 +35,7 @@ function providerLink(target,text) {
     return link;
   } catch {return null;}
 }
-async function modelAccount(key,container,connected,knownState) {
+async function modelAccount(key,container,connected,knownState,libraryTitle) {
   const area=element('div','','cloud-account-state');
   container.append(area);
   const status=element('p','Checking account…');status.setAttribute('role','status');area.append(status);
@@ -37,10 +43,12 @@ async function modelAccount(key,container,connected,knownState) {
     const state=knownState || await accountRequest(key,'status');
     if (!area.isConnected) return;
     if (state.connected) {area.remove();connected();return;}
-    status.textContent = state.configured ? 'Connect '+cloudApps[key]+' to use your account here.' :
-      'Set up '+cloudApps[key]+' on this server to connect an account.';
+    const through = libraryTitle && libraryTitle !== cloudApps[key] ? ' to use '+libraryTitle : '';
+    status.textContent = state.configured
+      ? 'Connect '+cloudApps[key]+(through ? through+'.' : ' to use your account here.')
+      : 'Set up '+cloudApps[key]+' on this server'+(through || ' to connect an account')+'.';
     if (state.configured) area.append(button('Connect '+cloudApps[key],()=>{
-      sessionStorage.setItem('synchronous.cloudReturn',JSON.stringify({view,provider:key}));
+      sessionStorage.setItem('synchronous.cloudReturn',JSON.stringify({view,provider:key,kind:container.dataset.cloudKind || '',title:libraryTitle || ''}));
       location.assign(cloudEndpoint(key,'connect'));
     },'primary'));
     else {
@@ -60,10 +68,10 @@ function accountSearch(label,update) {
   search.addEventListener('search',()=>{if (!search.value) update('');});
   return form;
 }
-function disconnectAccount(key,container,reload) {
-  const control=ribbonTool('Disconnect '+cloudApps[key],'plug',async()=>{
+function disconnectAccount(key,container,reload,connectionId) {
+  const control=ribbonTool('Disconnect '+(connectionId ? 'this account' : cloudApps[key]),'plug',async()=>{
     control.disabled=true;
-    try {await accountRequest(key,'disconnect',{});if(container.isConnected)reload();}
+    try {await accountRequest(key,'disconnect',connectionId ? {connectionId} : {});if(container.isConnected)reload();}
     catch(error) {control.disabled=false;container.append(element('p',error.message));}
   });return control;
 }
@@ -89,19 +97,24 @@ async function importCloudFile(key,item,dialog) {
     dialog.close(); openWorkspaceFile(imported);
   }
 }
-function browseCloudFiles(key='drive') {
+const cloudFileKinds = new Set(['document','spreadsheet','presentation','drawing']);
+function browseCloudFiles(key='drive', options={}) {
+  const kind = cloudFileKinds.has(options.kind) ? options.kind : '';
+  const libraryTitle = kind && options.title ? options.title : '';
   const dialog=$('file-action-dialog'),body=$('file-action-body');
-  $('file-action-title').textContent='Cloud files';
+  $('file-action-title').textContent=libraryTitle || 'Cloud files';
   const root=element('section','','account-workspace');
+  if (kind) root.dataset.cloudKind = kind;
   body.replaceChildren(root);
   if (!dialog.open) dialog.showModal();
-  root.append(accountSelect('File account',{drive:'Google Drive',onedrive:'OneDrive'},key,browseCloudFiles));
+  if (!kind) root.append(accountSelect('File account',{drive:'Google Drive',onedrive:'OneDrive'},key,next=>browseCloudFiles(next)));
   modelAccount(key,root,()=>{
-    const trail=[{id:'root',name:cloudApps[key]}];
+    const trail=[{id:'root',name:libraryTitle || cloudApps[key]}];
     const locationBar=element('nav','','account-path');locationBar.setAttribute('aria-label','Cloud folder');
     const results=element('div','','account-results');
-    const search=accountSearch('Search files in '+cloudApps[key],value=>{term=value;load();});
-    root.append(search,locationBar,results,disconnectAccount(key,root,()=>browseCloudFiles(key)));
+    const search=accountSearch('Search files in '+(libraryTitle || cloudApps[key]),value=>{term=value;load();});
+    const reopen = () => browseCloudFiles(key, kind ? {kind, title:libraryTitle} : {});
+    root.append(search,locationBar,results,disconnectAccount(key,root,reopen));
     let term='',generation=0;
     async function load(cursor) {
       const request=++generation, parent=trail.at(-1);
@@ -111,7 +124,7 @@ function browseCloudFiles(key='drive') {
       if (!cursor) results.replaceChildren();
       const progress=element('p','Loading files…');progress.setAttribute('role','status');results.append(progress);
       try {
-        const page=await accountRequest(key,'list?'+new URLSearchParams({parent:parent.id,q:term,...(cursor?{cursor}:{})}));
+        const page=await accountRequest(key,'list?'+new URLSearchParams({parent:parent.id,q:term,...(kind?{kind}:{}),...(cursor?{cursor}:{})}));
         if (!results.isConnected || request!==generation) return;
         progress.remove();
         for (const item of page.items) {
@@ -138,7 +151,7 @@ function browseCloudFiles(key='drive') {
       } catch(error) {if(request===generation)progress.textContent=error.message;}
     }
     load();
-  });
+  },undefined,libraryTitle);
 }
 const mailProviders = ['gmail', 'outlook'];
 const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
@@ -149,21 +162,23 @@ const hiddenMailProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hidd
 
 function getMailSelection() {
   return view === 'Drafts'
-    ? {folder:'drafts', provider:null}
-    : {folder:selectedMailFolder, provider:activeMailbox};
+    ? {folder:'drafts', provider:null, connection:null}
+    : {folder:selectedMailFolder, provider:activeMailbox, connection:activeMailConnection};
 }
 
-function selectMailLocation(folder = 'inbox', provider = null, message = null) {
+function selectMailLocation(folder = 'inbox', provider = null, message = null, connection = null) {
   if (!Object.hasOwn(mailFolders, folder) || (provider !== null && !mailProviders.includes(provider))) return false;
   selectedMailMessage = message;
   activeMailbox = provider;
+  activeMailConnection = provider ? mailConnectionId(connection) : null;
   selectedMailFolder = folder === 'drafts' && !provider ? 'inbox' : folder;
   return true;
 }
 
-function openMailFolder(folder = 'inbox', provider = null, message = null) {
-  if (!closeEditor(() => openMailFolder(folder, provider, message))) return;
-  if (!selectMailLocation(folder, provider, message)) return;
+function openMailFolder(folder = 'inbox', provider = null, message = null, connection = undefined) {
+  if (!closeEditor(() => openMailFolder(folder, provider, message, connection))) return;
+  const next = connection === undefined ? (provider === activeMailbox ? activeMailConnection : null) : connection;
+  if (!selectMailLocation(folder, provider, message, next)) return;
   navigate(folder === 'drafts' && !provider ? 'Drafts' : 'Email');
 }
 
@@ -175,11 +190,13 @@ function getMailAccounts() {
         if (!window.betaAccount && response.status === 401) return [];
         if (!response.ok) throw Error('Couldn’t load mail account status.');
         const states = await response.json();
-        return mailProviders.map(provider => {
+        return mailProviders.flatMap(provider => {
           const state=states?.[provider];
           if (!state || typeof state.connected!=='boolean' || (!state.error && typeof state.configured!=='boolean'))
-            return {provider,connected:false,error:'Could not check this account.'};
-          return {...state,provider};
+            return [{provider,connected:false,error:'Could not check this account.'}];
+          const boxes=Array.isArray(state.mailboxes) ? state.mailboxes.filter(box => box && mailConnectionId(box.connectionId)) : [];
+          if (state.connected && boxes.length) return boxes.map(box => ({provider,connected:true,configured:!!state.configured,connectionId:box.connectionId,...(typeof box.email==='string' ? {email:box.email} : {})}));
+          return [{...state,provider}];
         });
       })
       .catch(error => mailProviders.map(provider => ({provider, connected:false, configured:false, error:error.message})))
@@ -261,13 +278,13 @@ async function composeMail(initial = {}, refresh = render) {
   const selection = getMailSelection();
   const startView = view;
   const accounts = await getMailAccounts();
-  if (view !== startView || activeMailbox !== selection.provider || selectedMailFolder !== selection.folder) return;
-  const connected = accounts.filter(account => account.connected && (!selection.provider || account.provider === selection.provider));
+  if (view !== startView || activeMailbox !== selection.provider || selectedMailFolder !== selection.folder || activeMailConnection !== selection.connection) return;
+  const connected = accounts.filter(account => account.connected && (!selection.provider || account.provider === selection.provider) && (!selection.connection || account.connectionId === selection.connection));
   if (!connected.length) return openMailConnections();
-  const start = provider => composeCloudMail(provider, initial, refresh, null, connected.find(a=>a.provider===provider)?.connectionId);
-  if (connected.length === 1) return start(connected[0].provider);
+  const start = account => composeCloudMail(account.provider, initial, refresh, null, account.connectionId);
+  if (connected.length === 1) return start(connected[0]);
   const {body} = mailDialog('Send from');
-  for (const account of connected) body.append(button(cloudApps[account.provider], () => start(account.provider)));
+  for (const account of connected) body.append(button(account.email || cloudApps[account.provider], () => start(account)));
 }
 
 function disconnectedInbox(accounts) {
@@ -292,37 +309,33 @@ async function renderMailbox(provider, host) {
   const accounts = await getMailAccounts();
   if (!root.isConnected) return;
   checking.remove();
-  const sources = accounts.filter(account => account.connected && (provider ? account.provider === provider : !hiddenMailProviders.has(account.provider)));
+  const connection = activeMailConnection;
+  const sources = accounts.filter(account => account.connected && (provider ? account.provider === provider : !hiddenMailProviders.has(account.provider)) && (!connection || account.connectionId === connection));
   const statusErrors = accounts.filter(account => account.error && (!provider || account.provider === provider));
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
   const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
+  const mailboxes = [{key:'all', label:'All inboxes', provider:null, connection:null}];
+  const gmailAccounts = accounts.filter(account => account.connected && account.provider === 'gmail' && account.connectionId);
+  if (gmailAccounts.length > 1) mailboxes.push({key:'gmail', label:'All Gmail', provider:'gmail', connection:null});
+  for (const account of accounts) {
+    if (account.connected || account.provider === provider) mailboxes.push({key:account.connectionId || account.provider, label:account.email || cloudApps[account.provider], provider:account.provider, connection:account.connectionId || null});
+  }
   const accountMenu=libraryPopup('Accounts','mail','start');
   accountMenu.trigger.append('Accounts',outlineIcon('chevronDown'));
-  const all=button('All inboxes',()=>{
-    accountMenu.panel.hidePopover();
-    openMailFolder(folder,null);
-  });
-  all.setAttribute('aria-pressed',String(!provider));
-  accountMenu.panel.append(all);
-  for (const account of accounts.filter(item=>item.connected)) {
-    for (const entry of account.accounts?.length ? account.accounts : [account]) {
-      const key=account.provider;
-      const choice=button('',async()=>{
-        accountMenu.panel.hidePopover();
-        if(entry.connectionId && entry.connectionId!==account.connectionId){
-          try {await accountRequest(key,'activate?account='+encodeURIComponent(entry.connectionId),{});}
-          catch(error){workspaceAlert(error.message);return;}
-        }
-        openMailFolder(folder,key);
-      },'mail-account-choice');
-      const logo=element('img');
-      logo.alt='';
-      logo.src=workspaceAppIcons[key==='gmail'?'mail.google.com':'outlook.cloud.microsoft'];
-      choice.append(logo,element('span',entry.email || cloudApps[key]));
-      choice.setAttribute('aria-pressed',String(key===provider && entry.connectionId===account.connectionId));
-      accountMenu.panel.append(choice);
+  for(const choice of mailboxes){
+    const item=button(choice.label,()=>{
+      accountMenu.panel.hidePopover();
+      openMailFolder(folder, choice.provider, null, choice.connection);
+    });
+    if(choice.provider){
+      const logo=element('img');logo.alt='';logo.src=workspaceAppIcons[choice.provider==='gmail'?'mail.google.com':'outlook.cloud.microsoft'];
+      item.classList.add('mail-account-choice');item.prepend(logo);
     }
+    const sole = !connection && sources.length === 1 ? sources[0].connectionId || null : null;
+    const pressed = choice.key === 'all' ? !provider : provider === choice.provider && (connection || sole) === choice.connection;
+    item.setAttribute('aria-pressed', String(pressed));
+    accountMenu.panel.append(item);
   }
   accountMenu.panel.append(button('Add account',()=>{
     accountMenu.panel.hidePopover();openMailConnections();
@@ -338,7 +351,7 @@ async function renderMailbox(provider, host) {
   let visibleThreads = [], refreshReaderNavigation;
   reader.tabIndex = -1;
   function currentThreadIndex() {
-    return visibleThreads.findIndex(item => selected && item.provider === selected.provider &&
+    return visibleThreads.findIndex(item => selected && item.provider === selected.provider && (item.connectionId || '') === (selected.connectionId || '') &&
       (item.id === selected.id || (folder !== 'drafts' && item.threadId && item.threadId === selected.threadId)));
   }
   function stepThread(offset) {
@@ -368,13 +381,13 @@ async function renderMailbox(provider, host) {
     selectedMailMessage = {provider:item.provider,id:item.id};
     workspaceNavigation.changed();
     for (const row of list.querySelectorAll('[data-id]')) {
-      row.setAttribute('aria-pressed', String(row.dataset.id === item.id && row.dataset.provider === item.provider));
+      row.setAttribute('aria-pressed', String(row.dataset.id === item.id && row.dataset.provider === item.provider && (row.dataset.connection || '') === (item.connectionId || '')));
     }
     split.classList.add('drill');
     const back = button('All messages', () => {
       selectedMailMessage=null;workspaceNavigation.changed();
       resetReader();draw();
-      Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider)?.focus();
+      Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider && (row.dataset.connection || '') === (item.connectionId || ''))?.focus();
     }, 'comm-back');
     const head = element('header', '', 'comm-reader-actions');
     const previous = ribbonTool('Previous conversation', 'previous', () => stepThread(-1));
@@ -395,8 +408,8 @@ async function renderMailbox(provider, host) {
     const content = element('section', '', 'mail-detail');
     reader.replaceChildren(head, element('h1', item.subject || 'No subject'), content);
     readCloudMail(item.provider, item, () => load(), content, {
-      connectionId:sources.find(source=>source.provider===item.provider)?.connectionId, folder,
-      fromSearch:!messages.has(item.provider+'/'+item.id), heading:reader.querySelector('h1'),
+      connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
+      fromSearch:!messages.has(item.provider+'/'+(item.connectionId || '')+'/'+item.id), heading:reader.querySelector('h1'),
       onArchive:showArchiveUndo, onStar:value=>{item.starred=value;draw();}
     });
   }
@@ -438,19 +451,22 @@ async function renderMailbox(provider, host) {
       const row = button('', () => openMessage(item), 'mailbox-row');
       row.dataset.id = item.id;
       row.dataset.provider = item.provider;
-      row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider));
+      row.dataset.connection = item.connectionId || '';
+      row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider && (selected.connectionId || '') === (item.connectionId || '')));
       row.classList.toggle('unread-message', !!item.unread);
       const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
       const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
-      const sender = element('span', (folder !== 'sent' && folder !== 'drafts' && item.fromName) || displayAddress || address || 'Unknown', 'mail-sender');
-      sender.title = address || '';
+      const sender = element('span', '', 'mail-sender');
+      sender.append(element('span', (folder !== 'sent' && folder !== 'drafts' && item.fromName) || displayAddress || address || 'Unknown', 'mail-sender-name'));
+      if (sources.length > 1 && item.accountEmail) sender.append(element('small', item.accountEmail, 'mail-account'));
+      sender.title = [address, item.accountEmail].filter(Boolean).join(' · ');
       const summary = element('span','','mail-summary');
       summary.append(element('strong',item.subject || 'No subject'),element('span',item.preview || '','mail-snippet'));
       row.append(sender,summary);
       const wrap=element('div','','mail-list-item');
       wrap.append(row);
       if (folder !== 'drafts') {
-        const quick=element('div','','mail-row-actions'), connectionId=sources.find(a=>a.provider===item.provider)?.connectionId;
+        const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
         const run=(label,glyph,fn)=>{
           const control=ribbonTool(label,glyph,async()=>{
             control.disabled=true;
@@ -459,7 +475,7 @@ async function renderMailbox(provider, host) {
           control.setAttribute('aria-pressed',String(label.startsWith('Un')));
           quick.append(control);
         };
-        const account=sources.find(a=>a.provider===item.provider);
+        const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
         const pinned=pinnedMail(account).some(pin=>pin.id===item.id);
         run(pinned?'Unpin email':'Pin email','pin',()=>{
           const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
@@ -498,7 +514,8 @@ async function renderMailbox(provider, host) {
     refreshReaderNavigation?.();
     if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
     for (const [source, message] of listErrors) {
-      const note = element('p', cloudApps[source] + ' · ' + message);
+      const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);
+      const note = element('p', (account?.email || cloudApps[account?.provider] || 'Mail') + ' · ' + message);
       note.setAttribute('role', 'status');
       list.append(note);
     }
@@ -523,12 +540,13 @@ async function renderMailbox(provider, host) {
     const generation = ++request;
     if (!more) {
       messages.clear(); listErrors.clear(); resetReader();
-      cursors = new Map(sources.map(account => [account.provider, '']));
+      cursors = new Map(sources.map(account => [account.provider+'/'+(account.connectionId || ''), '']));
     }
     if(folder==='pinned'){
       cursors.clear();
       for(const account of sources)for(const pin of pinnedMail(account)){
-        if([pin.subject,pin.from,pin.to].join(' ').toLowerCase().includes(term.toLowerCase()))messages.set(account.provider+'/'+pin.id,pin);
+        if([pin.subject,pin.from,pin.to,account.email].join(' ').toLowerCase().includes(term.toLowerCase()))
+          messages.set(account.provider+'/'+(account.connectionId || '')+'/'+pin.id,{...pin,provider:account.provider,connectionId:account.connectionId,accountEmail:account.email});
       }
       draw();
       return;
@@ -536,13 +554,15 @@ async function renderMailbox(provider, host) {
     loading = true;
     draw();
     await Promise.all([...cursors].map(async ([source, cursor]) => {
+      const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);
       try {
         const params = new URLSearchParams({folder, q:term});
         if (cursor) params.set('cursor', cursor);
-        const page = await accountRequest(source, 'list?' + params);
+        if (account.connectionId) params.set('connection', account.connectionId);
+        const page = await accountRequest(account.provider, 'list?' + params);
         if (generation !== request || !root.isConnected) return;
         if (!Array.isArray(page.items) || page.items.some(item=>!item || typeof item.id!=='string')) throw Error('The provider returned an incomplete mail list.');
-        for (const item of page.items) messages.set(source + '/' + item.id, {...item, provider:source});
+        for (const item of page.items) messages.set(source + '/' + item.id, {...item, provider:account.provider, connectionId:account.connectionId, accountEmail:account.email});
         listErrors.delete(source);
         if (page.next && page.next === cursor) throw Error('Mailbox pagination did not advance.');
         if (page.next) cursors.set(source, page.next);
@@ -554,9 +574,9 @@ async function renderMailbox(provider, host) {
     if (generation !== request || !root.isConnected) return;
     loading = false;
     draw();
-    if (!more && selectedMailMessage && sources.some(source=>source.provider===selectedMailMessage.provider)) {
+    if (!more && selectedMailMessage && sources.some(source=>source.provider===selectedMailMessage.provider && (!selectedMailMessage.connectionId || source.connectionId===selectedMailMessage.connectionId))) {
       const ref=selectedMailMessage;
-      openMessage(messages.get(ref.provider+'/'+ref.id) || {...ref});
+      openMessage(messages.get(ref.provider+'/'+(ref.connectionId || '')+'/'+ref.id) || {...ref, accountEmail:sources.find(source=>source.connectionId && source.connectionId===ref.connectionId)?.email});
     }
   }
 
@@ -581,7 +601,7 @@ async function renderMailbox(provider, host) {
   const extra = [];
   imported.className = '';
   imported.textContent = 'Import email';
-  if (provider && sources.length) extra.push(disconnectAccount(provider, root, render));
+  if (provider && sources.length === 1) extra.push(disconnectAccount(provider, root, render, sources[0].connectionId));
   for (const action of extra) {
     action.classList.remove('ribbon-tool');
     action.append(action.title);
@@ -681,7 +701,9 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   const status=element('p');status.setAttribute('role','status');body.append(status);
   body.setAttribute('aria-busy','true');
   try {
-    const message=await accountRequest(key,'message?id='+encodeURIComponent(item.id));
+    const messageQuery=new URLSearchParams({id:item.id});
+    if (options.connectionId) messageQuery.set('connection', options.connectionId);
+    const message=await accountRequest(key,'message?'+messageQuery);
     if (!body.isConnected || (dialog && !dialog.open)) return;
     if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
     if (options.heading) options.heading.textContent=message.subject || 'No subject';
@@ -691,7 +713,9 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     if (!options.child && message.threadId && !item.draftId) {
       const history=element('section','','mail-thread-history');
       body.prepend(history);
-      accountRequest(key,'thread?id='+encodeURIComponent(message.threadId)).then(thread=>{
+      const threadQuery=new URLSearchParams({id:message.threadId});
+      if (options.connectionId) threadQuery.set('connection', options.connectionId);
+      accountRequest(key,'thread?'+threadQuery).then(thread=>{
         if (!history.isConnected) return;
         for (const relative of thread.items.filter(m=>m.id!==message.id).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))) {
           const detail=element('details');
@@ -711,6 +735,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         download.disabled=true;
         try {
           const params=new URLSearchParams({message:message.id,...(part.id?{id:part.id}:{part:part.part})});
+          if (options.connectionId) params.set('connection', options.connectionId);
           const response=await fetch(cloudEndpoint(key,'attachment?'+params));
           if(!response.ok) throw Error((await response.json()).error || 'Download failed.');
           downloadFile(part.name,'application/octet-stream',await response.blob());

@@ -18,6 +18,17 @@ const connectedApps = {
 for (const [key,[provider,name,scope]] of Object.entries(connectedApps)) {
   catalogs[key] = {...catalogs[provider],name,scope};
 }
+const mailboxId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value);
+function mailboxGrants(entry) {
+  if (!entry) return [];
+  const boxes = Array.isArray(entry.mailboxes) ? entry.mailboxes : entry.token || entry.refresh ? [entry] : [];
+  return boxes.filter(box => box && (box.token || box.refresh));
+}
+function storedMailbox(box) {
+  const copy = {...box};
+  delete copy.pages;
+  return copy;
+}
 const nonce = () => randomBytes(32).toString('base64url');
 const utc = value => new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : value + 'Z').toISOString();
 function localEvent(provider,event) {
@@ -56,7 +67,7 @@ function eventPayload(provider,event,creating) {
 }
 
 export function createCalendarProviders({env = process.env, upstream = fetch, workspaceOrigin, grants,browserSession} = {}) {
-  const sessions = new Map(), refreshing=new Map();
+  const sessions = new Map(), refreshing=new Map(), pageCaches=new Map();
   const credentials = Object.fromEntries(Object.keys(catalogs).map(key => {
     const prefix = 'SYNCHRONOUS_' + (key === 'onenote' ? 'microsoft' : connectedApps[key]?.[0] || key).toUpperCase();
     return [key,{client_id:env[prefix + '_CLIENT_ID'],client_secret:env[prefix + '_CLIENT_SECRET']}];
@@ -92,25 +103,22 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     const load=key=>persistent?grants.get(req.workspaceAccount,key):session?.accounts[key];
     const store=(key,value)=>{if(persistent)grants.set(req.workspaceAccount,key,value);else session.accounts[key]=value;};
     const forget=key=>{if(persistent)grants.remove(req.workspaceAccount,key);else delete session.accounts[key];};
-    const mailbox = ['gmail','outlook'].includes(provider);
-    const available = entry => entry && (entry.expires > clock || entry.refresh);
-    function mailboxGrants(entry) {
-      if (!entry) return [];
-      const {otherMailboxes = [], ...active} = entry;
-      return [active, ...otherMailboxes].filter(available);
-    }
-    function saveMailboxes(entries) {
-      if (!entries.length) return forget(provider);
-      const [active, ...otherMailboxes] = entries;
-      store(provider, {...active, otherMailboxes});
-    }
+    const mailboxStatus = (key,entry) => {
+      const configured = Boolean(credentials[key].client_id && credentials[key].client_secret);
+      const boxes = mailboxGrants(entry);
+      let dirty = false;
+      for (const box of boxes) if (!box.connectionId) {box.connectionId = nonce(); dirty = true;}
+      if (dirty) store(key, Array.isArray(entry?.mailboxes) ? {mailboxes:boxes.map(storedMailbox)} : entry);
+      const live = boxes.filter(box => box.expires > clock || box.refresh);
+      const primary = live[0];
+      return {configured, connected:live.length > 0, ...(primary?.connectionId ? {connectionId:primary.connectionId} : {}),
+        ...(primary?.email ? {email:primary.email} : {}),
+        mailboxes:live.map(box => ({connectionId:box.connectionId, ...(box.email ? {email:box.email} : {})}))};
+    };
     const status = key => {
       const entry=load(key);
+      if (['gmail','outlook'].includes(key)) return mailboxStatus(key,entry);
       const connected = Boolean(entry && (entry.expires>clock || entry.refresh));
-      if (connected && ['gmail','outlook'].includes(key)) {
-        if (!entry.connectionId) {entry.connectionId=nonce();store(key,entry);}
-        return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected,accounts:mailboxGrants(entry).map(({connectionId,email})=>({connectionId,email})),connectionId:entry.connectionId,...(entry.email ? {email:entry.email} : {})};
-      }
       return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected};
     };
     if (listAccounts) return json(200,Object.fromEntries(Object.keys(catalogs).map(key=>[key,status(key)])));
@@ -122,24 +130,25 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     if (!session && (!persistent || action==='callback'))return json(401,{error:'Connect the account first.'});
     if (req.method !== 'GET' && (req.headers.origin !== origin || req.headers['x-workspace-calendar'] !== '1'))
       return json(403,{error:'Open the calendar in Synchronous.'});
-    if (mailbox && req.method === 'POST' && (action === 'activate' || action === 'disconnect')) {
-      const entries = mailboxGrants(load(provider));
-      const id = input.searchParams.get('account') || entries[0]?.connectionId;
-      const selected = entries.find(entry => entry.connectionId === id);
-      if (!selected) return json(404,{error:'Mailbox is no longer connected.'});
-      const others = entries.filter(entry => entry !== selected);
-      saveMailboxes(action === 'activate' ? [selected,...others] : others);
-      if (action === 'disconnect' && session) delete session.pending[provider];
+    const isMailbox=['gmail','outlook'].includes(provider);
+    if (action === 'disconnect' && req.method === 'POST') {
+      const target = isMailbox ? input.searchParams.get('connection') : '';
+      if (target && !mailboxId(target)) return json(400,{error:'Unknown mailbox.'});
+      if (target) {
+        const left = mailboxGrants(load(provider)).filter(box => box.connectionId !== target).map(storedMailbox);
+        if (!left.length) forget(provider);
+        else store(provider, left.length === 1 ? left[0] : {mailboxes:left});
+      } else forget(provider);
+      if(session)delete session.pending[provider];
       return json(200,{ok:true});
     }
-    if (action === 'disconnect' && req.method === 'POST') {forget(provider);if(session)delete session.pending[provider];return json(200,{ok:true});}
     if (!config.client_id || !config.client_secret) return json(503,{error:service.name + ' credentials are not configured on this server.'});
     const redirect_uri = origin + (notePath ? '/api/onenote' : (appPath ? '/api/accounts/' : '/api/calendars/') + provider) + '/callback';
     const returnPath = appPath ? '/#account-' + provider : notePath ? '/#notes-account' : '/#calendar-connected';
     const redirect = async url => {await session?.persist?.();res.writeHead(302,{Location:url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();};
     if (action === 'connect' && req.method === 'GET') {
       const state = nonce(), verifier = nonce();
-      session.pending[provider] = {state,verifier,expires:clock + 600000,add:mailbox && input.searchParams.get('add')==='1',settings:input.searchParams.get('return')==='settings'};
+      session.pending[provider] = {state,verifier,expires:clock + 600000,settings:input.searchParams.get('return')==='settings'};
       const target = new URL(service.auth);
       target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',scope:service.scope,redirect_uri,state,
         code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
@@ -177,40 +186,74 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
             }
           } catch { /* A missing profile must not fail the authorized mailbox connection. */ }
         }
-        if (mailbox) {
-          const existing = mailboxGrants(load(provider));
-          const retained = pending.add ? existing : existing.slice(1);
-          saveMailboxes([grant,...retained.filter(item=>item.connectionId!==grant.connectionId)]);
+        if (isMailbox) {
+          const existing = mailboxGrants(load(provider)).filter(box => box.expires > clock || box.refresh);
+          const match = grant.email ? existing.findIndex(box => box.email?.toLowerCase() === grant.email.toLowerCase()) : -1;
+          if (match >= 0) existing[match] = {...storedMailbox(existing[match]), token:grant.token, refresh:grant.refresh || existing[match].refresh, expires:grant.expires, email:grant.email, connectionId:existing[match].connectionId || grant.connectionId};
+          else {
+            if (existing.length >= 8) return json(409,{error:'Disconnect a mailbox before connecting another.'});
+            existing.push(grant);
+          }
+          store(provider, existing.length === 1 ? storedMailbox(existing[0]) : {mailboxes:existing.map(storedMailbox)});
         } else store(provider,grant);
         return redirect(pending.settings?'/#settings-connections':returnPath);
       }
-      let account=load(provider);
+      const requested = isMailbox ? input.searchParams.get('connection') || '' : '';
+      if (requested && !mailboxId(requested)) return json(400,{error:'Unknown mailbox.'});
+      const pickMailbox = () => {
+        if (!isMailbox) return load(provider);
+        const boxes = mailboxGrants(load(provider)).filter(box => box.expires > Date.now() || box.refresh);
+        return requested ? boxes.find(box => box.connectionId === requested) : boxes[0];
+      };
+      let account = pickMailbox();
+      if (isMailbox && requested && !account) return json(404,{error:'That Google account is not connected.'});
       if(persistent && account?.refresh && account.expires<=clock+30000){
-        const key=req.workspaceAccount+'/'+provider;
+        const key=req.workspaceAccount+'/'+provider+'/'+(account.connectionId || '');
         const starting=account;
         if(!refreshing.has(key)){
           const renew=(async()=>{
             const response=await upstream(service.token,{method:'POST',body:new URLSearchParams({...config,grant_type:'refresh_token',refresh_token:starting.refresh}),redirect:'error',signal:AbortSignal.timeout(15000)});
             const data=await response.json();
-            // A disconnect or fresh consent wins over an already-running refresh.
             const current=load(provider);
-            if(current?.refresh!==starting.refresh || current?.token!==starting.token)return;
+            const boxes=isMailbox ? mailboxGrants(current) : null;
+            const currentBox=boxes ? boxes.find(item => (starting.connectionId && item.connectionId===starting.connectionId) || item.refresh===starting.refresh) : current;
+            // A disconnect or fresh consent wins over an already-running refresh.
+            if(!currentBox || currentBox.refresh!==starting.refresh || currentBox.token!==starting.token)return;
             if(!response.ok || !data.access_token){
-              if(data.error==='invalid_grant'){if(mailbox)saveMailboxes(mailboxGrants(current).slice(1));else forget(provider);throw Error('Reconnect this account.');}
+              if(data.error==='invalid_grant'){
+                if(boxes && boxes.length>1){
+                  const left=boxes.filter(item => item!==currentBox).map(storedMailbox);
+                  store(provider,left.length===1 ? left[0] : {mailboxes:left});
+                } else forget(provider);
+                return;
+              }
               throw Error('Account refresh unavailable.');
             }
-            store(provider,{...starting,token:data.access_token,refresh:data.refresh_token || starting.refresh,expires:Date.now()+Number(data.expires_in || 3600)*1000});
+            const updated={...storedMailbox(currentBox),token:data.access_token,refresh:data.refresh_token || currentBox.refresh,expires:Date.now()+Number(data.expires_in || 3600)*1000};
+            if(boxes){
+              const next=boxes.map(item => item===currentBox ? updated : storedMailbox(item));
+              store(provider,Array.isArray(current?.mailboxes) || next.length>1 ? {mailboxes:next} : updated);
+            } else store(provider,updated);
           })().finally(()=>refreshing.delete(key));
           refreshing.set(key,renew);
         }
-        await refreshing.get(key);account=load(provider);
+        await refreshing.get(key);account=pickMailbox();
       }
       if (!account || account.expires <= clock) return json(401,{error:'Reconnect your ' + service.name + ' account.'});
       if (appPath) {
+        const cacheId=(req.workspaceAccount || cookie || 'local')+'/'+provider+'/'+(account.connectionId || 'default');
+        let pages=pageCaches.get(cacheId);
+        if(!pages){pages=new Map();pageCaches.set(cacheId,pages);if(pageCaches.size>256)pageCaches.delete(pageCaches.keys().next().value);}
+        account.pages=pages;
         try { return await handleConnectedApp(provider,action,req,res,input,account,upstream,json); }
         catch (error) {
-          if (error.status === 401 && load(provider)?.token===account.token) {
-            if(mailbox) saveMailboxes(mailboxGrants(account).slice(1)); else forget(provider);
+          if (error.status === 401 && account.token) {
+            const boxes = isMailbox ? mailboxGrants(load(provider)) : [];
+            if (boxes.length > 1) {
+              const left = boxes.filter(box => box.token !== account.token).map(storedMailbox);
+              if (left.length) store(provider, left.length === 1 ? left[0] : {mailboxes:left});
+              else forget(provider);
+            } else if (boxes[0]?.token === account.token || load(provider)?.token === account.token) forget(provider);
           }
           return json(error.status || 502,{error:error.status ? error.message : service.name + ' could not complete the request.'});
         }

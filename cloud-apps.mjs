@@ -10,6 +10,12 @@ const formats = {
   drawing: ['svg','image/svg+xml']
 };
 const importable = new Set(['doc','docx','odt','rtf','xlsx','xls','ods','pptx','ppt','odp','odg','svg','vsd','vdx','vsdx','csv']);
+const fileKinds = {
+  document: {mime:'application/vnd.google-apps.document', ext:new Set(['doc','docx','odt','rtf'])},
+  spreadsheet: {mime:'application/vnd.google-apps.spreadsheet', ext:new Set(['xls','xlsx','ods','csv'])},
+  presentation: {mime:'application/vnd.google-apps.presentation', ext:new Set(['ppt','pptx','odp'])},
+  drawing: {mime:'application/vnd.google-apps.drawing', ext:new Set(['svg','odg','vsd','vdx','vsdx'])}
+};
 const fileLimit = 32 * 1024 * 1024;
 const graphSelect = 'id,name,webUrl,file,folder,size,lastModifiedDateTime';
 const driveFields = 'id,name,mimeType,modifiedTime,size,webViewLink,capabilities(canDownload)';
@@ -112,7 +118,9 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   };
   if (action === 'list' && req.method === 'GET') {
     const parent = params.get('parent') || 'root', term = (params.get('q')||'').trim().slice(0,160), folder = params.get('folder') || 'inbox';
-    const category = JSON.stringify([parent,term,folder]);
+    const kind = params.get('kind') || '';
+    if (storage && kind && !Object.hasOwn(fileKinds, kind)) fail(400,'Choose a file type.');
+    const category = JSON.stringify([parent,term,folder,kind]);
     const cursor = params.get('cursor');
     let url;
     if (cursor) {
@@ -123,7 +131,9 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
       idPart(parent);
       const quote = v=>v.replaceAll('\\','\\\\').replaceAll("'","\\'");
       url = new URL(drive);
-      url.search = new URLSearchParams({q:'trashed = false and '+(term ? "name contains '"+quote(term)+"'" : "'"+quote(parent)+"' in parents"),
+      const scope = term ? "name contains '"+quote(term)+"'" : "'"+quote(parent)+"' in parents";
+      const typed = kind ? " and (mimeType = '"+fileKinds[kind].mime+"' or mimeType = 'application/vnd.google-apps.folder')" : '';
+      url.search = new URLSearchParams({q:'trashed = false and '+scope+typed,
         fields:'nextPageToken,files('+driveFields+')',orderBy:'folder,name_natural',pageSize:'50',supportsAllDrives:'true',includeItemsFromAllDrives:'true'});
     } else if (storage) {
       const path = parent==='root' ? 'root' : 'items/'+idPart(parent);
@@ -148,7 +158,10 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     }
     const data = await read(url);
     let items;
-    if (storage) items = (google ? data.files : data.value).map(f=>cloudFile(f,google));
+    if (storage) {
+      items = (google ? data.files : data.value).map(f=>cloudFile(f,google));
+      if (kind && !google) items = items.filter(item => item.folder || fileKinds[kind].ext.has(item.ext));
+    }
     else if (!google) items = data.value.map(m=>({...formatMessage(m,false),draftId:m.isDraft ? m.id : null}));
     else {
       const drafts = folder==='drafts', refs = (drafts ? data.drafts : data.messages) || [];

@@ -114,13 +114,13 @@ function renderMailNavigation(ui) {
   // Only the surface that requested account names may receive the results.
   getMailAccounts().then(accounts => {
     if (!connect.isConnected) return;
-    connect.hidden = !accounts.some(account => account.configured && !account.connected && !account.error);
+    connect.hidden = !accounts.some(account => account.configured && !account.error && (!account.connected || account.provider === 'gmail'));
     let previous = connect;
     for (const account of accounts.filter(item => item.connected)) {
       const name = account.email || account.name || cloudApps[account.provider];
-      const selected = insideMail && selection.folder === 'inbox' && provider === account.provider;
-      const entry = inboxes.item(name, 'mail', () => openMailFolder('inbox', account.provider), selected);
-      entry.dataset.mailAccount = account.provider;
+      const selected = insideMail && selection.folder === 'inbox' && provider === account.provider && selection.connection === (account.connectionId || null);
+      const entry = inboxes.item(name, 'mail', () => openMailFolder('inbox', account.provider, null, account.connectionId || null), selected);
+      entry.dataset.mailAccount = account.connectionId || account.provider;
       previous.after(entry);
       previous = entry;
     }
@@ -185,7 +185,7 @@ async function openMailConnections() {
     accounts.then(items => {
       if (row.isConnected && items.some(item => item.provider === id && item.connected)) {
         const account = items.find(item => item.provider === id && item.connected);
-        const entries = account.accounts?.length ? account.accounts : [account];
+        const entries = items.filter(item => item.provider === id && item.connected);
         const group = element('div', '', 'mailbox-group');
         const details = element('div', '', 'mailbox-accounts');
         details.hidden = true;
@@ -212,11 +212,11 @@ async function openMailConnections() {
         }));
         const change = async (action, entry) => {
           try {
-            await accountRequest(id, action + '?account=' + encodeURIComponent(entry.connectionId), {});
+            if(action==='disconnect') await accountRequest(id,'disconnect',{connectionId:entry.connectionId});
             if (!body.isConnected) return;
             if (action === 'activate') {
               dialog.close();
-              openMailFolder('inbox', id);
+              openMailFolder('inbox', id, null, entry.connectionId);
             } else {
               render();
               openMailConnections();

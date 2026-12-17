@@ -39,3 +39,61 @@ test('guests can connect a private app across server instances with browser-scop
   assert.equal((await call('/api/accounts/gmail/disconnect',{method:'POST'})).status,200);
   assert.equal((await call('/api/accounts/gmail/status')).data.connected,false);
 });
+
+test('gmail keeps every connected Google account and lists that account’s mail',async()=>{
+  const env={SYNCHRONOUS_GOOGLE_CLIENT_ID:'test-client',SYNCHRONOUS_GOOGLE_CLIENT_SECRET:'test-secret'};
+  const origin='https://workspace.example';
+  const tokens=[];
+  const upstream=async(url,options)=>{
+    const href=String(url);
+    if(href==='https://oauth2.googleapis.com/token'){
+      const token='token-'+(tokens.length+1);
+      tokens.push(token);
+      return Response.json({access_token:token,expires_in:3600});
+    }
+    if(href==='https://gmail.googleapis.com/gmail/v1/users/me/profile'){
+      const token=options.headers.Authorization.split(' ')[1];
+      return Response.json({emailAddress:token+'@example.com'});
+    }
+    if(href.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/messages')){
+      const token=options.headers.Authorization.split(' ')[1];
+      if(href.includes('/messages/')) return Response.json({id:token,threadId:'t',labelIds:['INBOX'],snippet:token,payload:{mimeType:'text/plain',headers:[{name:'Subject',value:token},{name:'From',value:token+'@example.com'}]}});
+      return Response.json({messages:[{id:token}]});
+    }
+    throw Error(href);
+  };
+  const handle=createCalendarProviders({env,workspaceOrigin:origin,upstream});
+  let cookie='';
+  const call=async(path,{method='GET'}={})=>{
+    const headers={},res={setHeader:(k,v)=>{headers[k]=v;},writeHead(status,h){this.status=status;Object.assign(headers,h);},end(value){this.value=value;}};
+    await handle({method,url:path,headers:{origin,'x-workspace-calendar':'1',cookie}},res,path.split('?')[0]);
+    if(headers['Set-Cookie'])cookie=headers['Set-Cookie'].split(';')[0];
+    return {status:res.status,location:headers.Location,data:res.value && JSON.parse(res.value)};
+  };
+  async function connect(){
+    const start=await call('/api/accounts/gmail/connect');
+    assert.equal(start.status,302);
+    const oauth=new URL(start.location);
+    assert.equal((await call('/api/accounts/gmail/callback?code=fixture&state='+oauth.searchParams.get('state'))).status,302);
+  }
+  await connect();
+  await connect();
+  const status=await call('/api/accounts/gmail/status');
+  assert.equal(status.data.connected,true);
+  assert.equal(status.data.mailboxes.length,2);
+  assert.deepEqual(status.data.mailboxes.map(box=>box.email).sort(),['token-1@example.com','token-2@example.com']);
+  const listed=[];
+  for(const box of status.data.mailboxes){
+    const page=await call('/api/accounts/gmail/list?folder=inbox&connection='+box.connectionId);
+    assert.equal(page.status,200);
+    listed.push(page.data.items[0].subject);
+  }
+  assert.deepEqual(listed.sort(),['token-1','token-2']);
+  const first=status.data.mailboxes[0];
+  assert.equal((await call('/api/accounts/gmail/disconnect?connection='+first.connectionId,{method:'POST'})).status,200);
+  const after=await call('/api/accounts/gmail/status');
+  assert.equal(after.data.connected,true);
+  assert.equal(after.data.mailboxes.length,1);
+  assert.notEqual(after.data.mailboxes[0].connectionId,first.connectionId);
+  assert.equal((await call('/api/accounts/gmail/list?folder=inbox&connection='+first.connectionId)).status,404);
+});
