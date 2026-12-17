@@ -44,36 +44,56 @@ async function cloudCalendarRequest(path,method='GET',data) {
   return result;
 }
 async function calendarAccounts() {
-  const dialog = $('file-action-dialog');
-  $('file-action-title').textContent = 'Calendar accounts';
-  const content = $('file-action-body'); const status = element('p','Loading accounts…');
-  content.replaceChildren(status); dialog.showModal();
-  try {
-    const accounts = await cloudCalendarRequest('status');
-    if (!dialog.open || !status.isConnected) return;
-    status.remove();
-    for (const [provider,account] of Object.entries(accounts)) {
-      const row = element('div','','cloud-account');
-      const name = element('strong',calendarNames[provider]);
-      const info = element('small',account.connected ? (account.email || 'Connected for this session') : account.configured ? 'Ready to connect' : 'OAuth credentials required on this server');
-      row.append(name,info);
-      if (account.configured) row.append(button(account.connected ? 'Disconnect' : 'Connect', async () => {
-        if (!account.connected) { location.assign('/api/calendars/' + provider + '/connect'); return; }
-        try {
-          await cloudCalendarRequest(provider + '/disconnect','POST');
-          calendarAccountsCache = null;
-          upcomingCalendarCache.delete(provider);
-          if(calendarState.source === provider) calendarState.source = 'all';
-          dialog.close(); render(); notifyCalendarNavigation();
-        } catch(error) { info.textContent = error.message; }
-      }));
-      content.append(row);
+  const {dialog,body}=mailDialog('Connect calendar');
+  body.classList.add('mailbox-picker');
+  const status=element('p','Loading accounts…');
+  status.setAttribute('role','status');
+  body.append(status);
+  function providerRow(name,description,src,actionLabel,action,glyph='plus'){
+    const row=button('',action,'mailbox-choice');
+    row.ariaLabel=actionLabel;
+    const icon=element('img');icon.src=src;icon.alt='';
+    const label=element('span',name);
+    label.append(element('small',description));
+    row.append(icon,label);
+    row.append(outlineIcon(glyph));
+    body.insertBefore(row,status);
+  }
+  let accounts={};
+  try{
+    accounts=await cloudCalendarRequest('status');
+    status.textContent='';
+  }catch(error){status.textContent=error.message;}
+  if(!dialog.open || !body.isConnected)return;
+  for(const [provider,name] of Object.entries(calendarNames)){
+    const account=accounts[provider];
+    const src=workspaceAppIcons[provider==='google'?'calendar.google.com':'outlook.cloud.microsoft'];
+    if(account?.connected){
+      providerRow(name,account.email || 'Connected for this session',src,'Manage '+name,()=>{
+        const {dialog:manage,body:options}=mailDialog(name);
+        options.classList.add('mailbox-confirm');
+        const notice=element('p');notice.setAttribute('role','status');
+        options.append(button('Disconnect',async()=>{
+          try{
+            await cloudCalendarRequest(provider+'/disconnect','POST');
+            calendarAccountsCache=null;upcomingCalendarCache.delete(provider);
+            if(calendarState.source===provider)calendarState.source='all';
+            manage.close();render();notifyCalendarNavigation();
+          }catch(error){notice.textContent=error.message;}
+        }),button('Back',calendarAccounts,'mailbox-back'),notice);
+      },'more');
+    }else{
+      const connect=()=>showAppConfirmation('Connect '+name,name,src,
+        ()=>location.assign('/api/calendars/'+provider+'/connect'),calendarAccounts);
+      providerRow(name,'Events from your '+(provider==='google'?'Google':'Microsoft')+' account',src,'Connect '+name,()=>{
+        if(account?.configured)connect();
+        else status.textContent=name+' connection is unavailable in this workspace.';
+      });
     }
-    const apple = element('div','','cloud-account');
-    apple.append(element('strong','Apple Calendar'), element('small','Imported Apple events stay in this workspace. Show or hide them from All calendars.'));
-    apple.append(button('Import', () => { dialog.close(); importCalendar(); }));
-    content.append(apple, button('Done',() => dialog.close()));
-  } catch(error) { status.textContent = error.message; }
+  }
+  providerRow('Apple Calendar','Import a calendar file (.ics)',appleCalendarIcon,'Import Apple Calendar',()=>{
+    showAppConfirmation('Import Apple Calendar','Apple Calendar',appleCalendarIcon,importCalendar,calendarAccounts);
+  });
 }
 async function attachConnectedCalendars(calendar,host,destination,search,warning,matchesTiming) {
   if (!workspaceHasProviderAPI) return;

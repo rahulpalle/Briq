@@ -1,3 +1,4 @@
+const appleCalendarIcon='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="white"/><path d="M7 0h18a7 7 0 0 1 7 7v3H0V7a7 7 0 0 1 7-7" fill="#ff453a"/><text x="16" y="26" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" fill="#161616">17</text></svg>');
 const localDayKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 const calendarTime = (date, allDay) => allDay ? localDayKey(date) : localDayKey(date) + 'T' + [date.getHours(),date.getMinutes()].map(n => String(n).padStart(2,'0')).join(':');
 const calendarDate = value => new Date(value?.length === 10 ? value + 'T00:00' : value);
@@ -127,8 +128,7 @@ function renderCalendarNavigation(ui) {
     }mini.replaceChildren(header,grid);
   }drawMonth();
   const sources=ui.disclosure('All calendars','calendar');
-  const appleIcon='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="white"/><path d="M7 0h18a7 7 0 0 1 7 7v3H0V7a7 7 0 0 1 7-7" fill="#ff453a"/><text x="16" y="26" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" fill="#161616">17</text></svg>');
-  for(const [id,label,icon] of [['microsoft','Outlook',workspaceAppIcons['outlook.cloud.microsoft']],['google','Google Calendar',workspaceAppIcons['calendar.google.com']],['apple','Apple Calendar',appleIcon]]){
+  for(const [id,label,icon] of [['microsoft','Outlook',workspaceAppIcons['outlook.cloud.microsoft']],['google','Google Calendar',workspaceAppIcons['calendar.google.com']],['apple','Apple Calendar',appleCalendarIcon]]){
     const box=sources.checkbox(label,icon,!hiddenCalendarProviders.has(id),checked=>{
       if(checked)hiddenCalendarProviders.delete(id);else hiddenCalendarProviders.add(id);
       workspaceStorage.setItem('briq.hiddenCalendarProviders',JSON.stringify([...hiddenCalendarProviders]));
