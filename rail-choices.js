@@ -148,7 +148,7 @@ function showAppConfirmation(title, name, src, onContinue, onBack) {
   provider.src = src;
   provider.alt = name;
   logos.append(brand,dots,provider);
-  const proceed = button('Continue to ' + name, () => {
+  const proceed = button('Continue', () => {
     dialog.close();
     onContinue();
   }, 'primary');

@@ -53,7 +53,7 @@
 #home-grid .inbox-title button{display:grid;place-items:center;width:28px;height:28px;padding:4px;border:0;background:transparent}
 #home-grid .inbox-title button svg{width:16px;height:16px}
 
-#file-action-dialog:has(.mailbox-picker){background:#000;border:0;box-shadow:none}
+#file-action-dialog:has(.mailbox-picker){background:#202020;border:0;box-shadow:none}
 #file-action-dialog:has(.mailbox-picker) > .dialog-top{border-bottom:0}
 .mailbox-picker{display:grid;gap:4px}
 .mailbox-picker .mailbox-choice{display:grid;grid-template-columns:28px minmax(0,1fr) 22px;align-items:center;gap:16px;padding:12px;background:transparent;color:inherit;border:0;text-align:left;width:100%}
@@ -75,7 +75,7 @@
 .mailbox-account-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .mailbox-account-row > .library-button:focus{outline:none}
 .mailbox-account-row > .library-button:focus-visible{background:#383838}
-#file-action-dialog:has(.mailbox-confirm){background:#000;border:0;box-shadow:none}
+#file-action-dialog:has(.mailbox-confirm){background:#202020;border:0;box-shadow:none}
 #file-action-dialog:has(.mailbox-confirm) > .dialog-top{border-bottom:0}
 .mailbox-confirm{display:grid;justify-items:center;gap:14px;padding:20px}
 .mailbox-brand-pair{display:flex;align-items:center;gap:16px;margin-bottom:16px}
