@@ -5,7 +5,7 @@ import {createBrowserClient} from '@supabase/ssr';
 import {projectUrl,publishableKey} from './deploy/auth-project.mjs';
 const client=createBrowserClient(projectUrl,publishableKey);
 const catalog={
- Productivity:[
+ Inbox:[
   ['Gmail','mail.google.com'],['iCloud Mail'],['Yahoo Mail'],['Outlook','outlook.cloud.microsoft'],
   ['Proton Mail'],['Slack','slack.com'],['Discord','discord.com'],['Teams','teams.microsoft.com'],
   ['Google Chat','chat.google.com'],['Google Meet','meet.google.com'],['Zoom','zoom.us'],['Google Calendar','calendar.google.com'],
@@ -30,7 +30,7 @@ const catalog={
 const providers=Object.fromEntries(Object.values(catalog).flat());
 const apps=Object.keys(providers);
 const groups=Object.fromEntries(Object.entries(catalog).map(([name,entries])=>[name,entries.map(([app])=>app)]));
-let group='Productivity';
+let group='Inbox';
 const colors={White:'#fff',Red:'#fa635e',Orange:'#ff9c55',Yellow:'#ffd65a',Green:'#67ce91',Blue:'#68aaff',Purple:'#b394ff',Pink:'#fc96c8'};
 const oldColors={Pearl:'White',Iris:'Purple',Coral:'Red',Amber:'Yellow',Mint:'Green',Sky:'Blue'};
 const plans={Free:0,Student:10,Pro:20,Max:100};
@@ -52,11 +52,11 @@ const choice=(id,title,detail,on)=>'<button type="button" data-action="'+id+'" c
 function select(label,key,options) {
   const saved=String(state[key] || '');
   const value=options.find(option=>option.toLowerCase()===saved.toLowerCase()) || saved;
-  const choices=['',...options];
+  const choices=[...options];
   if(value && !choices.includes(value)) choices.push(value);
   return '<div class="profile-picker"><strong>'+label+'</strong><details name="profile-fields" data-field="'+key+'">'+
-    '<summary aria-label="'+label+': '+esc(value || 'Select')+'">'+esc(value || 'Select')+'</summary><div class="profile-options">'+
-    choices.map(option=>'<button type="button" data-value="'+esc(option)+'" aria-pressed="'+(option===value)+'">'+esc(option || 'Select')+'</button>').join('')+
+    '<summary aria-label="'+esc(value ? label+': '+value : label)+'">'+esc(value)+'</summary><div class="profile-options">'+
+    choices.map(option=>'<button type="button" data-value="'+esc(option)+'" aria-pressed="'+(option===value)+'">'+esc(option)+'</button>').join('')+
     '</div></details></div>';
 
 }
@@ -89,6 +89,14 @@ function render(){
 $('#back').onclick=()=>{if(state?.step>0)move(state.step-1);};
 function move(step){state.step=step;save();render();window.scrollTo(0,0);}
 form.oninput=e=>{if(state?.step===1 && e.target.name){state[e.target.name]=e.target.value;save();}};
+form.addEventListener('toggle',event=>{
+ const picker=event.target;
+ if(!picker.matches('.profile-picker details[open]'))return;
+ const next=picker.closest('.profile-picker').nextElementSibling || form.querySelector('.nav');
+ if(next.getBoundingClientRect().bottom>window.innerHeight){
+   picker.querySelector('summary').scrollIntoView({block:'start'});
+ }
+},true);
 form.addEventListener('click',event=>{
  const option=event.target.closest('.profile-options button');
  if(!option)return;
