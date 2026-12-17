@@ -513,7 +513,7 @@ function renderContext(group){
   }
   contextTitle.textContent=frame ? frameTitle || group : group==='More' ? view : types[activeEditor?.type]?.[1] || group;
   contextBody.ariaLabel=contextTitle.textContent+' navigation';
-  contextFilter.placeholder='Filter '+contextTitle.textContent;
+  contextFilter.placeholder='Search';
   contextBody.replaceChildren();
   contextActions.replaceChildren();
   const ui=sectionControls(group,contextBody,contextActions,run=>{dismissSidebar();run()});
