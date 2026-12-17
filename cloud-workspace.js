@@ -434,9 +434,36 @@ async function renderMailbox(provider, host) {
     if (sortOrder) return visible.sort((a,b) => (sortOrder === 1 ? 1 : -1) * libraryCollator.compare(a.subject || '', b.subject || ''));
     return visible.sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
   }
+  // The invisible sizing copy keeps each label's width stable while its visible text changes.
+  function fitMailWords(label) {
+    const full = label.dataset.fullText;
+    const text = label.firstChild;
+    text.data = full;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const width = label.getBoundingClientRect().width;
+    if (range.getBoundingClientRect().width <= width) return;
+    const words = full.split(/\s+/u);
+    let low = 0, high = words.length - 1;
+    while (low < high) {
+      const count = Math.ceil((low + high) / 2);
+      text.data = words.slice(0,count).join(' ') + '…';
+      range.selectNodeContents(text);
+      if (range.getBoundingClientRect().width <= width) low = count;
+      else high = count - 1;
+    }
+    text.data = words.slice(0,low).join(' ') + '…';
+  }
+  const labelObserver = new ResizeObserver(entries => {
+    for (const {target} of entries) if (target.isConnected) fitMailWords(target);
+  });
+  document.fonts.ready.then(() => {
+    if (list.isConnected) list.querySelectorAll('[data-full-text]').forEach(fitMailWords);
+  });
   let pageObserver;
   function draw() {
     pageObserver?.disconnect();
+    labelObserver.disconnect();
     const visible = visibleMail();
     list.replaceChildren();
     const threadKeys=new Set();
@@ -461,7 +488,15 @@ async function renderMailbox(provider, host) {
       if (sources.length > 1 && item.accountEmail) sender.append(element('small', item.accountEmail, 'mail-account'));
       sender.title = [address, item.accountEmail].filter(Boolean).join(' · ');
       const summary = element('span','','mail-summary');
-      summary.append(element('strong',item.subject || 'No subject'),element('span',item.preview || '','mail-snippet'));
+      summary.append(element('strong',(item.subject || 'No subject').replace(/[\s\u200b\ufeff]+/gu,' ').trim()));
+      const snippet = (item.preview || '').replace(/[\s\u200b\ufeff]+/gu,' ').trim();
+      if (snippet) summary.append(' ',element('span',snippet,'mail-snippet'));
+      for (const label of [sender.firstElementChild,...summary.children]) {
+        if (!label.textContent) continue;
+        label.dataset.fullText = label.textContent;
+        label.title = label.textContent;
+        labelObserver.observe(label);
+      }
       row.append(sender,summary);
       const wrap=element('div','','mail-list-item');
       wrap.append(row);
