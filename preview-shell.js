@@ -1409,7 +1409,18 @@ if (window.parent !== window && window.name === 'briq-split-tab') {
 function splitControls(){
   return [...document.querySelectorAll('#assistant-prompt, #editor-body textarea, #editor-body input:not([type]), #editor-body input[type=text], .tab-search-page input')];
 }
+function notePreviewOffsets(){
+  return Array.from(document.querySelectorAll('[data-note-preview]'))
+    .filter(el=>el.scrollTop).map(el=>[el.dataset.notePreview,el.scrollTop]);
+}
+function restoreNotePreviews(offsets){
+  for(const [id,top] of offsets || []){
+    const preview=document.querySelector('[data-note-preview="'+CSS.escape(id)+'"]');
+    if(preview)workspaceNavigation.restoreScroll(top,preview);
+  }
+}
 window.captureSplitBody=()=>({
+  notePreviews:notePreviewOffsets(),
   messages:captureMessagePosition?.(),
   calendarScroll:calendarScrollArea()?.scrollTop ?? pendingCalendarScroll,
   pageScroll:workspaceNavigation.scroller().scrollTop,
@@ -1421,6 +1432,7 @@ window.captureSplitBody=()=>({
 if(window.frameElement?.briqRestore){
   const state=window.frameElement.briqRestore.state;
   if(state)requestAnimationFrame(()=>{
+    restoreNotePreviews(state.notePreviews);
     splitControls().forEach((el,index)=>{
       const saved=state.controls[index];
       if(!saved)return;
@@ -1454,7 +1466,7 @@ if(window.parent===window){
     try{
       const tabs=orderedTabs();
       const split=document.body.classList.contains('tab-body-split');
-      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,
+      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       sessionStorage.setItem(layoutKey,JSON.stringify(layout));
@@ -1464,6 +1476,7 @@ if(window.parent===window){
     const saved=sessionStorage.getItem(layoutKey);
     if(saved){
       const layout=JSON.parse(saved);
+      if(view==='Notes')requestAnimationFrame(()=>restoreNotePreviews(layout.nativeNotePreviews));
       if(view==='Calendar')requestAnimationFrame(()=>restoreCalendarScroll(layout.nativeCalendarScroll));
       if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
       function restore(record,inPane){

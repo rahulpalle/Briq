@@ -79,6 +79,7 @@ function renderNotes(host) {
           continue;
         }
         const content = element('div','','library-card-preview grid-note-board');
+        content.dataset.notePreview=file.id;
         const card = tiled ? libraryFileEntry(file,true,content) : element('article');
         card.classList.add('note-card');
         const body = tiled ? content : card;
