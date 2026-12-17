@@ -1,30 +1,6 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Sign in · Briq</title>
-<link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=3">
-<link rel="stylesheet" href="sign-in.css">
-</head>
-<body>
-<main>
-<img class="mark" src="vendor/briq-mark.svg" alt="">
-<h1>Briq</h1>
-<p>Sign in to your workspace.</p>
-<a class="google" href="https://pnbgbvgrcdzfdoluhozs.supabase.co/auth/v1/authorize?provider=google">Continue with Google</a>
-<p class="status" role="status"></p>
-<div class="session" hidden>
-<p>Signed in as <strong></strong></p>
-<a href="/">Open workspace</a>
-<button type="button">Sign out</button>
-</div>
-<nav>
-<a href="/privacy.html">Privacy</a>
-<a href="/terms.html">Terms</a>
-</nav>
-</main>
-<script src="sign-in.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Welcome · Briq</title><link rel="icon" href="/vendor/briq-tab.svg"><link rel="stylesheet" href="/sign-in.css"></head>
+<body><main><a class="brand" href="#welcome" aria-label="Briq welcome"><img src="/vendor/briq-mark.svg" alt="">Briq</a>
+<section id="screen" aria-live="polite"><div class="stack"><a class="action primary" href="#login">Sign in</a><a class="action" href="#signup">Sign up</a></div></section>
+<p id="status" role="status"></p></main><footer><a href="/privacy.html">Privacy</a><span>·</span><a href="/terms.html">Terms</a></footer>
+<script type="module" src="/sign-in.js"></script></body></html>

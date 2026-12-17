@@ -1,24 +1,23 @@
-@font-face{font-family:"Instrument Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url("vendor/fonts/instrument-sans.ttf") format("truetype")}
+@font-face{font-family:Instrument;src:url('/vendor/fonts/instrument-sans.ttf') format('truetype');font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}
-[hidden]{display:none !important}
-html{color-scheme:dark;background:#000}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:16px/1.5 "Instrument Sans",system-ui,sans-serif}
-main{width:min(100% - 48px,360px);padding:48px 0}
-.mark{display:block;width:48px;height:48px}
-h1{margin:24px 0 0;font-size:32px;font-weight:600;letter-spacing:-.04em;line-height:1.1}
-p{margin:8px 0 0;color:#aaa}
-.google{display:flex;align-items:center;justify-content:center;margin-top:32px;min-height:44px;padding:12px 16px;border-radius:8px;background:#fff;color:#000;font-weight:600;text-decoration:none}
-.google:hover{background:#e8e8e8}
-.google:focus-visible{outline:2px solid #fff;outline-offset:3px}
-.google[aria-disabled="true"]{opacity:.5;pointer-events:none}
-.status{min-height:24px;color:#fff}
-.status:empty{display:none}
-.session{margin-top:32px;display:grid;gap:8px;justify-items:start}
-.session a{color:#fff}
-.session button{padding:0;border:0;background:none;color:#aaa;font:inherit;cursor:pointer}
-.session button:hover{color:#fff}
-.session button:focus-visible{outline:2px solid #fff;outline-offset:3px}
-nav{display:flex;gap:16px;margin-top:48px;font-size:13px}
-nav a{color:#aaa;text-decoration:none}
-nav a:hover{color:#fff}
-::selection{background:#333;color:#fff}
+html{background:#000;color:#f5f5f5;color-scheme:dark;font:15px/1.45 Instrument,system-ui,sans-serif}
+body{margin:0;min-height:100svh;display:grid;grid-template-rows:1fr auto}
+main{align-self:center;justify-self:center;width:min(348px,calc(100% - 40px));padding:40px 0}
+.brand{display:flex;align-items:center;justify-content:center;gap:11px;text-decoration:none;font-size:31px;font-weight:650;letter-spacing:-.065em;margin-bottom:32px}
+.brand img{width:38px;height:38px}
+body[data-view=welcome] .brand{font-size:44px;margin-bottom:38px}
+body[data-view=welcome] .brand img{width:51px;height:51px}
+h1{margin:0 0 21px;text-align:center;font-size:23px;line-height:1.2;letter-spacing:-.04em}
+a{color:inherit} form,.stack{display:grid;gap:12px}
+label{display:grid;gap:6px;font-size:13px;font-weight:550}
+input,button,.action{font:inherit}
+input{width:100%;height:43px;border:1px solid #363636;border-radius:8px;background:#101010;color:#fff;padding:0 12px}
+button,.action{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:43px;border-radius:8px;border:1px solid #373737;background:#171717;color:#f5f5f5;font-size:14px;font-weight:570;cursor:pointer;text-decoration:none}
+.primary{background:#f1f1f1;color:#141414;border-color:#f1f1f1}
+.action:hover,button:hover{filter:brightness(1.13)}:focus-visible{outline:2px solid #aaa;outline-offset:3px}
+.forgot{justify-self:end;font-size:12px;color:#bbb}.divider{display:flex;align-items:center;gap:12px;margin:20px 0;color:#898989;font-size:12px}.divider:before,.divider:after{content:'';flex:1;height:1px;background:#292929}
+.switch,p{text-align:center;color:#aaa;font-size:14px}.switch{margin:22px 0 0}.switch a{color:white;margin-left:4px}
+footer{display:flex;justify-content:center;gap:12px;padding:12px 0 18px;color:#858585;font-size:12px}footer a,.forgot{text-decoration:none}footer a:hover,.forgot:hover{text-decoration:underline}
+.error{color:#ffc2bd;margin:0}.error:empty{display:none}
+
+.action:has(svg){gap:9px}

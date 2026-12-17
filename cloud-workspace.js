@@ -193,7 +193,7 @@ let mailRecoveryDatabase;
 function mailRecoveryStore(mode, operation) {
   if (!mailRecoveryDatabase) {
     mailRecoveryDatabase = new Promise((resolve,reject) => {
-      const request = indexedDB.open('briq.mail-recovery',1);
+      const request = indexedDB.open('briq.mail-recovery'+(window.briqIdentity ? '.'+window.briqIdentity.id : ''),1);
       request.onupgradeneeded = () => {
         const store = request.result.createObjectStore('drafts',{keyPath:'id'});
         store.createIndex('connection','connection');

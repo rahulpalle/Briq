@@ -8,7 +8,7 @@ const crmCurrencies = ['USD','EUR','GBP','CAD','AUD','JPY','CHF','INR'];
 function crmDealValue(record) {
   return record.amount!=='' && record.amount!=null ? new Intl.NumberFormat(undefined,{style:'currency',currency:record.currency || 'USD'}).format(record.amount) : '';
 }
-const crmStorageKey = () => 'briq.crm.records.v1.'+(window.betaAccount?.id || window.betaAccount?.email || 'local');
+const crmStorageKey = () => 'briq.crm.records.v1.'+(window.briqIdentity?.id || window.betaAccount?.id || window.betaAccount?.email || 'local');
 const crmState = {kind:'deal',id:null,query:''};
 
 function crmSelection() { return {kind:crmState.kind,id:crmState.id}; }

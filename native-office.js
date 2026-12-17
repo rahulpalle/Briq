@@ -155,7 +155,7 @@ function configureOfficeFrame(frame) {
 let officeDatabase;
 function officeStore(mode, operation) {
   if (!officeDatabase) officeDatabase = new Promise((resolve, reject) => {
-    const request = indexedDB.open('synchronous.office', 1);
+    const request = indexedDB.open('synchronous.office'+(window.briqIdentity ? '.'+window.briqIdentity.id : ''), 1);
     request.onupgradeneeded = () => request.result.createObjectStore('documents');
     request.onerror = () => { officeDatabase = undefined; reject(request.error); };
     request.onsuccess = () => resolve(request.result);

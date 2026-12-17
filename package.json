@@ -38,6 +38,8 @@
   },
   "dependencies": {
     "@microsoft/powerquery-parser": "^6.1.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
     "@vercel/blob": "2.9.0",
     "@vercel/functions": "^3.12.2"
   },

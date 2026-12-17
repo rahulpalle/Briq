@@ -256,7 +256,7 @@ detail.addEventListener('keydown',event=>{
 });
 function detailButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;detail.append(b);return b}
 function heading(title){detail.append(element('strong',title,'detail-heading'))}
-function accountMenu(user=window.betaAccount){
+function accountMenu(user=window.betaAccount || window.briqIdentity){
   detail.replaceChildren();
   const divider=()=>detail.append(document.createElement('hr'));
   const settings=section=>{closeAccountDetail(true);openWorkspaceSettings(section)};
@@ -289,13 +289,14 @@ function accountMenu(user=window.betaAccount){
     link.target='_blank';link.rel='noopener';
     detail.append(link);
   }
-  if(user)detailButton('Log out',async()=>{
+  if(user)detailButton('Sign out',async()=>{
+    if(window.briqIdentity){location.assign('/sign-in.html#logout');return}
     if(window.betaAccount){closeAccountDetail();$('settings-sign-out').click();return}
     try{await fileAccountRequest(null,'logout',{},{});accountMenu(null)}
     catch(error){workspaceAlert(error.message)}
   });
 }
-const profile=$('sidebar-profile');profile.setAttribute('aria-controls',detail.id);profile.onclick=()=>{if(showDetail(profile,'Account')){accountMenu();const first=detail.querySelector('button');first.focus();if(!window.betaAccount)fileAccountRequest(null,'session').then(({user})=>{if(user && first.isConnected && detail.matches(':popover-open')){accountMenu(user);detail.querySelector('button').focus()}}).catch(()=>{})}};
+const profile=$('sidebar-profile');profile.setAttribute('aria-controls',detail.id);profile.onclick=()=>{if(showDetail(profile,'Account')){accountMenu();const first=detail.querySelector('button');first.focus();if(!window.betaAccount && !window.briqIdentity)fileAccountRequest(null,'session').then(({user})=>{if(user && first.isConnected && detail.matches(':popover-open')){accountMenu(user);detail.querySelector('button').focus()}}).catch(()=>{})}};
 railHint(profile,()=>{
   const name=workspaceStorage.getItem(displayNameKey) || window.betaAccount?.email || 'Guest';
   return 'Profile · '+name;
@@ -1457,7 +1458,7 @@ if(window.frameElement?.briqRestore){
   });
 }
 if(window.parent===window){
-  const layoutKey='briq.split.reload.'+location.pathname+'.'+(typeof betaAccount==='undefined'?'guest':betaAccount.id);
+  const layoutKey='briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
   function snapshot(tab){
     const frame=liveBodies.get(tab);
     const native=!frame && slotOf(tab)===(nativeTabKey ?? slotOf(currentTabButton()));

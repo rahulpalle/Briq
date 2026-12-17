@@ -1,0 +1,33 @@
+const {createServerClient, parseCookieHeader, serializeCookieHeader} = require('@supabase/ssr');
+const {projectUrl,publishableKey} = require('./auth-project.mjs');
+
+exports.user = async (req,res) => {
+  res.setHeader('Cache-Control','private, no-store');
+  const cookies = parseCookieHeader(req.headers.cookie || '');
+  if (!cookies.some(c => c.name.startsWith('sb-pnbgbvgrcdzfdoluhozs-auth-token'))) return null;
+  const client = createServerClient(projectUrl,publishableKey,{cookies:{
+    getAll:()=>cookies,
+    setAll:entries=>res.setHeader('Set-Cookie',entries.map(c=>serializeCookieHeader(c.name,c.value,{...c.options,secure:true})))
+  }});
+  const {data,error} = await client.auth.getUser();
+  if (error && error.status >= 500) throw error;
+  return data.user;
+};
+exports.protectedApi = handler => async (req,res) => {
+  const account=await exports.user(req,res);
+  if (!account) {res.statusCode=401;return res.end('Sign in required');}
+  // Existing collaboration cookies must only apply to their owning Briq session.
+  const prefix='__Host-briq-'+account.id+'-';
+  req.headers.cookie=(req.headers.cookie || '').split(';').map(value=>value.trim())
+    .filter(value=>value.startsWith(prefix)).map(value=>value.replace(prefix,'__Host-synchronous-')).join('; ');
+  const setHeader=res.setHeader.bind(res);
+  const refreshed=res.getHeader('Set-Cookie') || [];
+  res.setHeader=(name,value)=>{
+    if(name.toLowerCase()==='set-cookie'){
+      const scoped=[value].flat().map(cookie=>cookie.replace(/^__Host-synchronous-/,prefix));
+      return setHeader(name,[...refreshed,...scoped]);
+    }
+    return setHeader(name,value);
+  };
+  return handler(req,res);
+};
