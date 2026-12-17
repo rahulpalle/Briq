@@ -88,3 +88,19 @@
 
 .mailbox-provider-bar:is(:hover,:focus-within,:has(:popover-open)){background:#171717}
 .mailbox-provider-bar > .library-button:is(:hover,:focus){background:transparent}
+
+.mailbox-picker { --picker-action-width: 36px; --picker-action-inset: 6px; }
+.mailbox-picker .mailbox-choice {
+  grid-template-columns: 28px minmax(0, 1fr) var(--picker-action-width);
+  padding-inline-end: var(--picker-action-inset);
+}
+.mailbox-picker .mailbox-choice > .outline-icon:last-child { justify-self: center; }
+.mailbox-picker .mailbox-provider-bar { padding-inline-end: var(--picker-action-inset); }
+.mailbox-picker .mailbox-accounts { padding-inline-end: var(--picker-action-inset); }
+.mailbox-picker :is(.mailbox-provider-bar, .mailbox-account-row) > .library-button {
+  width: var(--picker-action-width);
+  margin-inline: 0;
+  padding-inline: 0;
+  display: grid;
+  place-items: center;
+}
