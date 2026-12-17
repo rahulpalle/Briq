@@ -29,6 +29,15 @@ body[data-view] :is(a, button, input) {
   -webkit-tap-highlight-color: transparent;
 }
 body[data-view] .switch a { text-decoration: none; }
-body[data-view] input:focus { background-color: #202020; }
-body[data-view] :is(a, button):focus-visible { background-color: #383838; }
+body[data-view] { --auth-surface: #171717; }
+body[data-view] :is(input, .action:not(.primary)) {
+  background-color: var(--auth-surface);
+  filter: none;
+}
+body[data-view] input:-webkit-autofill {
+  box-shadow: inset 0 0 0 100px var(--auth-surface);
+  -webkit-text-fill-color: #fff;
+}
+body[data-view] .action:not(.primary):focus-visible { text-decoration: underline; }
+body[data-view] :is(a:not(.action), button):focus-visible { background-color: #383838; }
 body[data-view] .primary:focus-visible { background-color: #ccc; }
