@@ -389,6 +389,7 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
 
 .section-new[aria-expanded=true]::after,.mini-month-picker:has(select:open)::after{transform:rotate(-45deg)}
 .workspace-page-header{flex:none;min-width:0;background:#000}
+body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-page-header{position:sticky;top:0;z-index:12}
 .workspace-page-header>.global-tab-bar{box-sizing:border-box;flex-wrap:nowrap;padding-inline:8px}
 .global-tab-bar .space-tab-strip{flex:0 1 auto;width:auto;max-width:100%}
 .global-tab-bar .space-tab-strip>button{flex:0 0 28px;width:28px;height:30px;padding:4px}
