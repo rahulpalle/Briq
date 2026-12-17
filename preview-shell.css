@@ -886,3 +886,15 @@ html:has(>body.workspace-shell),
   font:inherit; color:white; background:transparent; border:0; outline:none; box-shadow:none;
 }
 .preview-context .sidebar-filter-bar input::placeholder {color:#bbb}
+
+.workspace-shell .workspace-page-header > .topbar:has(> #file-path:not([hidden])):has(> .editor-file-actions) {
+  padding-inline-end:8px;
+  column-gap:0;
+}
+.workspace-shell .workspace-page-header .topbar .editor-file-actions > button.editor-file-menu {
+  box-sizing:border-box;width:27px;min-width:27px;height:28px;padding:0;
+}
+.workspace-page-header .editor-file-actions > .editor-file-menu svg {width:16px;height:16px}
+.workspace-page-header .topbar .editor-file-actions > .editor-save-state {
+  position:static;clip-path:none;width:auto;height:auto;margin-inline-end:6px;
+}
