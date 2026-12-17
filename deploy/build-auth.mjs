@@ -1,4 +1,4 @@
-import {mkdir,rename,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,rename,writeFile} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {build} from 'esbuild';
 
@@ -12,6 +12,9 @@ export async function buildAuth(root,output,files){
     await mkdir(dirname(destination),{recursive:true});
     await rename(join(files,page),destination);
   }
+  await copyFile(join(root,'onboarding.html'),join(entry,'pages/onboarding.html'));
+  await copyFile(join(root,'onboarding.css'),join(files,'onboarding.css'));
+  await build({entryPoints:[join(root,'onboarding.js')],outfile:join(files,'onboarding.js'),platform:'browser',format:'esm',bundle:true,minify:true});
   await writeFile(join(entry,'protected-pages.json'),JSON.stringify(pages));
   await build({entryPoints:[join(root,'deploy/workspace-entry.cjs')],external:['./protected-pages.json'],outfile:join(entry,'index.cjs'),platform:'node',format:'cjs',bundle:true,target:'node22'});
   await writeFile(join(entry,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false}));
