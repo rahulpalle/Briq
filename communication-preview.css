@@ -191,11 +191,10 @@
 .mailbox-row .mail-sender{display:flex;flex-direction:column;min-width:0}
 .mail-account{color:#8d8d8d;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mailbox-row .mail-sender-name{max-inline-size:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mailbox-row .mail-summary{display:flex;align-items:baseline;gap:4px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mail-summary strong{flex:none;display:inline-block;max-inline-size:min(38ch,60%);overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;color:#eee;font-weight:400}
+.mailbox-row .mail-summary{display:flex;align-items:baseline;column-gap:4px;min-width:0;white-space:nowrap;overflow:hidden;text-align:start}
+.mail-summary strong{flex:none;max-width:100%;color:#eee;font-weight:400}
+.mail-summary>*{min-width:0;overflow:hidden;text-overflow:clip}
 .mailbox-row>.mail-sender,.mailbox-row.unread-message>.mail-sender{font-weight:400}
-.mail-summary [data-full-text],.mail-sender-name[data-full-text]{display:inline-grid;grid-template-columns:minmax(0,1fr);overflow:hidden;text-overflow:clip}
-.mail-summary [data-full-text]::after,.mail-sender-name[data-full-text]::after{content:attr(data-full-text) / "";visibility:hidden;height:0;overflow:hidden}
 .mail-summary .mail-snippet{flex:1;min-width:0;color:#999;font-weight:400}
 .mail-row-actions{display:flex;align-items:center;gap:4px;flex:none;margin-inline-end:clamp(0px,calc(5cqi - 24px),26px)}
 .mail-list-item .mail-row-actions button{width:24px;height:26px;padding:4px;border:0;background:transparent;color:#aaa}
