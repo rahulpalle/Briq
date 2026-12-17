@@ -597,7 +597,6 @@ function assistantArtifactType(prompt) {
   if (!match) return null;
   const name=match[0].toLowerCase();
   if (/presentation|deck|slides|powerpoint/.test(name)) return 'Slide';
-  if (name==='report' && assistantGuestMode) return 'Doc';
   if (/report|dashboard|chart/.test(name)) return 'Chart';
   if (/form|survey|questionnaire/.test(name)) return 'Form';
   if (/spreadsheet|workbook|sheet/.test(name)) return 'Sheet';

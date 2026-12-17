@@ -8,3 +8,5 @@ supabase/.temp/
 .DS_Store
 /dist/*.tar.gz
 /dist/*.tar.gz.sha256
+.vercel
+.env*

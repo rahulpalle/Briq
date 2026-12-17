@@ -92,12 +92,24 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     const load=key=>persistent?grants.get(req.workspaceAccount,key):session?.accounts[key];
     const store=(key,value)=>{if(persistent)grants.set(req.workspaceAccount,key,value);else session.accounts[key]=value;};
     const forget=key=>{if(persistent)grants.remove(req.workspaceAccount,key);else delete session.accounts[key];};
+    const mailbox = ['gmail','outlook'].includes(provider);
+    const available = entry => entry && (entry.expires > clock || entry.refresh);
+    function mailboxGrants(entry) {
+      if (!entry) return [];
+      const {otherMailboxes = [], ...active} = entry;
+      return [active, ...otherMailboxes].filter(available);
+    }
+    function saveMailboxes(entries) {
+      if (!entries.length) return forget(provider);
+      const [active, ...otherMailboxes] = entries;
+      store(provider, {...active, otherMailboxes});
+    }
     const status = key => {
       const entry=load(key);
       const connected = Boolean(entry && (entry.expires>clock || entry.refresh));
       if (connected && ['gmail','outlook'].includes(key)) {
         if (!entry.connectionId) {entry.connectionId=nonce();store(key,entry);}
-        return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected,connectionId:entry.connectionId,...(entry.email ? {email:entry.email} : {})};
+        return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected,accounts:mailboxGrants(entry).map(({connectionId,email})=>({connectionId,email})),connectionId:entry.connectionId,...(entry.email ? {email:entry.email} : {})};
       }
       return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected};
     };
@@ -110,6 +122,16 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     if (!session && (!persistent || action==='callback'))return json(401,{error:'Connect the account first.'});
     if (req.method !== 'GET' && (req.headers.origin !== origin || req.headers['x-workspace-calendar'] !== '1'))
       return json(403,{error:'Open the calendar in Synchronous.'});
+    if (mailbox && req.method === 'POST' && (action === 'activate' || action === 'disconnect')) {
+      const entries = mailboxGrants(load(provider));
+      const id = input.searchParams.get('account') || entries[0]?.connectionId;
+      const selected = entries.find(entry => entry.connectionId === id);
+      if (!selected) return json(404,{error:'Mailbox is no longer connected.'});
+      const others = entries.filter(entry => entry !== selected);
+      saveMailboxes(action === 'activate' ? [selected,...others] : others);
+      if (action === 'disconnect' && session) delete session.pending[provider];
+      return json(200,{ok:true});
+    }
     if (action === 'disconnect' && req.method === 'POST') {forget(provider);if(session)delete session.pending[provider];return json(200,{ok:true});}
     if (!config.client_id || !config.client_secret) return json(503,{error:service.name + ' credentials are not configured on this server.'});
     const redirect_uri = origin + (notePath ? '/api/onenote' : (appPath ? '/api/accounts/' : '/api/calendars/') + provider) + '/callback';
@@ -117,7 +139,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     const redirect = async url => {await session?.persist?.();res.writeHead(302,{Location:url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();};
     if (action === 'connect' && req.method === 'GET') {
       const state = nonce(), verifier = nonce();
-      session.pending[provider] = {state,verifier,expires:clock + 600000,settings:input.searchParams.get('return')==='settings'};
+      session.pending[provider] = {state,verifier,expires:clock + 600000,add:mailbox && input.searchParams.get('add')==='1',settings:input.searchParams.get('return')==='settings'};
       const target = new URL(service.auth);
       target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',scope:service.scope,redirect_uri,state,
         code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
@@ -155,7 +177,11 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
             }
           } catch { /* A missing profile must not fail the authorized mailbox connection. */ }
         }
-        store(provider,grant);
+        if (mailbox) {
+          const existing = mailboxGrants(load(provider));
+          const retained = pending.add ? existing : existing.slice(1);
+          saveMailboxes([grant,...retained.filter(item=>item.connectionId!==grant.connectionId)]);
+        } else store(provider,grant);
         return redirect(pending.settings?'/#settings-connections':returnPath);
       }
       let account=load(provider);
@@ -170,7 +196,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
             const current=load(provider);
             if(current?.refresh!==starting.refresh || current?.token!==starting.token)return;
             if(!response.ok || !data.access_token){
-              if(data.error==='invalid_grant'){forget(provider);return;}
+              if(data.error==='invalid_grant'){if(mailbox)saveMailboxes(mailboxGrants(current).slice(1));else forget(provider);throw Error('Reconnect this account.');}
               throw Error('Account refresh unavailable.');
             }
             store(provider,{...starting,token:data.access_token,refresh:data.refresh_token || starting.refresh,expires:Date.now()+Number(data.expires_in || 3600)*1000});
@@ -183,7 +209,9 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       if (appPath) {
         try { return await handleConnectedApp(provider,action,req,res,input,account,upstream,json); }
         catch (error) {
-          if (error.status === 401 && load(provider)?.token===account.token) forget(provider);
+          if (error.status === 401 && load(provider)?.token===account.token) {
+            if(mailbox) saveMailboxes(mailboxGrants(account).slice(1)); else forget(provider);
+          }
           return json(error.status || 502,{error:error.status ? error.message : service.name + ' could not complete the request.'});
         }
       }

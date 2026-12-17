@@ -127,39 +127,120 @@ function renderMailNavigation(ui) {
   }).catch(() => {});
 }
 
+
+function confirmMailboxConnection(id, name, src, additional) {
+  const {dialog,body} = mailDialog('Connect ' + name);
+  body.classList.add('mailbox-confirm');
+  const logos = element('div','','mailbox-brand-pair');
+  const brand = element('img');
+  brand.src = 'vendor/briq-mark.svg';
+  brand.alt = 'Briq';
+  const dots = element('span','•••');
+  dots.setAttribute('aria-hidden','true');
+  const provider = element('img');
+  provider.src = src;
+  provider.alt = name;
+  logos.append(brand,dots,provider);
+  const proceed = button('Continue to ' + name, () => {
+    const connect = () => location.assign(cloudEndpoint(id, additional ? 'connect?add=1' : 'connect'));
+    dialog.close();
+    if (closeEditor(connect)) connect();
+  }, 'primary');
+  body.append(logos,proceed,button('Back',openMailConnections,'mailbox-back'));
+  proceed.focus();
+}
+
 async function openMailConnections() {
   const {dialog, body} = mailDialog('Connect email');
-  const status = element('p', 'Checking email accounts…');
+  body.classList.add('mailbox-picker');
+  const status = element('p', '');
   status.setAttribute('role', 'status');
-  body.append(status);
-  try {
-    const accounts = await getMailAccounts();
-    if (!dialog.open || !body.isConnected) return;
-    body.replaceChildren();
-    if (!accounts.length) body.append(element('p', 'No email providers are available.'));
-    for (const account of accounts) {
-      const provider = account.provider, name = cloudApps[provider];
-      const row = element('div', '', 'settings-provider');
-      const label = element('div', name);
-      const state = account.connected ? account.email || 'Connected' : account.error ? 'Could not check account' :
-        account.configured ? 'Ready to connect' : 'Server setup required';
-      label.append(element('small', state));
-      row.append(label);
-      if (account.configured && !account.connected && !account.error) {
-        row.append(button('Connect ' + name, () => {
-          const connect = () => location.assign(cloudEndpoint(provider, 'connect'));
-          dialog.close();
-          if (closeEditor(connect)) connect();
-        }));
+  const providers = [
+    ['gmail', 'Gmail', 'Email and follow-ups', workspaceAppIcons['mail.google.com']],
+    ['icloud', 'iCloud Mail', 'Mail for your Apple account', 'vendor/mail/icloud.jpeg'],
+    ['yahoo', 'Yahoo Mail', 'Your Yahoo inbox and folders', 'vendor/mail/yahoo.jpeg'],
+    ['outlook', 'Outlook', 'Email and calendar', workspaceAppIcons['outlook.cloud.microsoft']],
+    ['proton', 'Proton Mail', 'Privacy-focused email', 'vendor/mail/proton.jpeg']
+  ];
+  const accounts = getMailAccounts().catch(() => []);
+  for (const [id, name, description, src] of providers) {
+    const row = button('', async () => {
+      const account = (await accounts).find(item => item.provider === id);
+      if (!dialog.open || !row.isConnected) return;
+      if (account?.connected) return;
+      if (account?.configured && !account.error) {
+        confirmMailboxConnection(id,name,src,false);
+      } else {
+        status.textContent = account?.error ? 'Could not check the ' + name + ' connection.' : name + ' connection is unavailable in this workspace.';
       }
-      body.append(row);
-    }
-  } catch {
-    if (!dialog.open || !body.isConnected) return;
-    status.textContent = 'Email connections could not be loaded.';
+    }, 'mailbox-choice');
+    const icon = element('img');
+    icon.alt = '';
+    icon.src = src;
+    const label = element('span', name);
+    label.append(element('small', description));
+    row.ariaLabel = 'Connect ' + name;
+    row.append(icon, label, outlineIcon('plus'));
+    body.append(row);
+    accounts.then(items => {
+      if (row.isConnected && items.some(item => item.provider === id && item.connected)) {
+        const account = items.find(item => item.provider === id && item.connected);
+        const entries = account.accounts?.length ? account.accounts : [account];
+        const group = element('div', '', 'mailbox-group');
+        const details = element('div', '', 'mailbox-accounts');
+        details.hidden = true;
+        const heading = element('span', name, 'mailbox-provider-name');
+        heading.append(outlineIcon('chevronDown'));
+        label.replaceChildren(heading, element('small', account.email || description));
+        row.lastChild.remove();
+        row.ariaLabel = name + ' accounts';
+        row.setAttribute('aria-expanded','false');
+        row.onclick = () => {
+          details.hidden = !details.hidden;
+          row.setAttribute('aria-expanded', String(!details.hidden));
+        };
+        const {trigger,panel} = libraryPopup(name + ' options','more');
+        const plugin = pluginApps.find(app => app.name === (id === 'outlook' ? 'Microsoft Outlook' : name));
+        if (plugin) panel.append(button('View plugin details', () => {
+          panel.hidePopover();
+          dialog.close();
+          openPluginDetail(plugin);
+        }));
+        panel.append(button('Add account', () => {
+          panel.hidePopover();
+          confirmMailboxConnection(id,name,src,true);
+        }));
+        const change = async (action, entry) => {
+          try {
+            await accountRequest(id, action + '?account=' + encodeURIComponent(entry.connectionId), {});
+            if (!body.isConnected) return;
+            if (action === 'activate') {
+              dialog.close();
+              openMailFolder('inbox', id);
+            } else {
+              render();
+              openMailConnections();
+            }
+          } catch (error) {status.textContent = error.message;}
+        };
+        for (const entry of entries) {
+          const email = entry.email || name;
+          const address = button('', () => change('activate', entry), 'mailbox-address');
+          address.append(icon.cloneNode(), element('span', email));
+          const accountRow = element('div','','mailbox-account-row');
+          const menu = libraryPopup(email + ' options','more');
+          accountRow.append(address,menu.trigger,menu.panel);
+          details.append(accountRow);
+          menu.panel.append(button('Disconnect ' + email, () => {
+            menu.panel.hidePopover();
+            change('disconnect', entry);
+          }));
+        }
+        details.append(button('Add account', () => confirmMailboxConnection(id,name,src,true), 'mailbox-add'));
+        row.replaceWith(group);
+        group.append(row,trigger,panel,details);
+      }
+    });
   }
-  body.append(button('Manage accounts', () => {
-    dialog.close();
-    openWorkspaceSettings('connections');
-  }));
+  body.append(status);
 }

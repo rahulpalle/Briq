@@ -28,6 +28,7 @@ function showRoute(route){
   if(frame){
     const open=()=>frame.contentWindow.showTabRoute?.(route);
     if(frame.contentWindow.showTabRoute)open();else frame.addEventListener('load',open,{once:true});
+    syncRailSelection();
     renderContext(Object.keys(groups).find(group=>groups[group].includes(route)) || 'More');
     return;
   }
@@ -41,7 +42,15 @@ function showRoute(route){
 }
 window.showTabRoute=showRoute;
 const logo=buttonFor('Briq menu','home',null);
-const mark=new Image();mark.src='/vendor/briq-mark.svg';mark.alt='';logo.replaceChildren(mark);rail.prepend(logo);
+logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" style="fill:#fff;stroke:none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <g fill="#fff" transform="translate(16 16) scale(1.2) translate(-16 -15.75)">
+    <path d="m16 3 10 5-10 5L6 8Z"/>
+    <path d="m5 10 4 2v3l-4-2Zm6 3 5 2.5 5-2.5v3l-5 2.5-5-2.5Zm12-1 4-2v3l-4 2Z"/>
+    <path d="m5 15 10 5v3L5 18Zm12 5 10-5v3l-10 5Z"/>
+    <path d="m5 20 4 2v3l-4-2Zm6 3 5 2.5 5-2.5v3l-5 2.5-5-2.5Zm12-1 4-2v3l-4 2Z"/>
+  </g>
+</svg>`;
+rail.prepend(logo);
 const moreContent=document.createElement('div');
 function filterSidebar(){
   const filter=context.querySelector('input[type="search"]');
@@ -299,15 +308,20 @@ for(const [title,key] of [['Usage','usage'],['Storage','storage']]){
  if(!showDetail(trigger,title))return;const version=++generation;
  const usage=key==='usage';
  function row(label,value){const r=element('div','','quota-row'),v=element('span',value);r.append(element('span',label),v);detail.append(r);return v}
- const remaining=row(usage?'Weekly limit':'Storage limit','Checking…');
- const balance=row(usage?'Credits':'Storage used','Checking…');
+ const remaining=row(usage?'Weekly limit':'Storage limit',usage?'':'Checking…');
+ const balance=row(usage?'Credits':'Storage used',usage?'':'Checking…');
+ if(usage){
+   remaining.parentElement.hidden=balance.parentElement.hidden=!latestUsage;
+   if(latestUsage){remaining.textContent=latestUsage.remaining || (latestUsage.requests===0?'100% left':'Unavailable');balance.textContent=latestUsage.credits==null?'Unavailable':latestUsage.credits+' credit'+(latestUsage.credits===1?'':'s');}
+ }
  const divider=document.createElement('hr');
  detail.append(divider);
  const manage=detailButton('Manage '+key,()=>{closeAccountDetail(true);openWorkspaceSettings(key)});
  manage.focus({preventScroll:true});
  if(usage){
-   const data=await readRailUsage().catch(()=>null);
+   const data=await readRailUsage().catch(()=>latestUsage);
    if(version!==generation)return;
+   remaining.parentElement.hidden=balance.parentElement.hidden=false;
    remaining.textContent=data?.remaining || (data?.requests===0?'100% left':'Unavailable');
    const credits=data?.credits ?? 0;
    balance.textContent=data && Number.isFinite(credits) ? credits+' credit'+(credits===1?'':'s') : 'Unavailable';
@@ -336,6 +350,7 @@ for(const [title,key] of [['Usage','usage'],['Storage','storage']]){
    void refreshStorage();
    railHint(trigger,()=>storageHint(latestStorage),refreshStorage);
  }else{
+   void readRailUsage().catch(()=>{});
    railHint(trigger,usageHint,async()=>{
      await readRailUsage().catch(()=>{latestUsage=null;});
      if(hintSource===trigger)hintText.textContent=usageHint();
@@ -1051,7 +1066,10 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     if(!doc)return;
     const selectPane=()=>{
       if(frame.hidden)return;
+      if(frame===activeTabFrame())return;
       for(const other of liveBodies.values())other.toggleAttribute('data-nav-active',other===frame);
+      const selectedGroup=syncRailSelection();
+      renderContext(selectedGroup);
     };
     doc.addEventListener('pointerdown',selectPane,true);
     doc.addEventListener('focusin',selectPane,true);
@@ -1301,7 +1319,7 @@ function syncRailSelection(){
     if(button===current)button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   }
-  return group;
+  return destination;
 }
 new MutationObserver(syncRailSelection).observe($('search-box'),{attributes:true,attributeFilter:['open','class']});
 new MutationObserver(syncRailSelection).observe(rail.querySelector('[data-group="More"]'),{attributes:true,attributeFilter:['data-flyout-pinned']});

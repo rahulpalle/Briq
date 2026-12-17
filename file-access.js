@@ -6,11 +6,6 @@ function fileAccountRequest(id,action,query={},data){
   // database must never inherit access to an older account's file.
   return collabRequest(action,{...query,...(!id || id[14]==='7'?{space:'files'}:{})},data);
 }
-function fileIdentity(id){
-  if(id && id[14]!=='7')return fileAccountRequest(id,'session');
-  const identify=()=>fileAccountRequest(id,'file-guest',{},{});
-  return navigator.locks?navigator.locks.request('synchronous-guest-files',identify):identify();
-}
 async function roleRequest(action,id,data){
   if(!window.betaAccount)return fileAccountRequest(id,action,id?{id}:{},data);
   const url='/beta/shared-files?'+new URLSearchParams({action,...(id?{id}:{})});
@@ -28,7 +23,7 @@ function renderSharedLibrary(target){
   search.type='search';
   search.placeholder='Search shared files';
   search.setAttribute('aria-label',search.placeholder);
-  let items=[], role='', scope='', descending=false, layout=libraryView(), loading=false, guestId='';
+  let items=[], role='', scope='', descending=false, layout=libraryView(), loading=false;
   const [options,menu]=toolbarMore('More file actions',[['Refresh shared files',load]]);
   const fields=element('div','','drive-view-options');
   function chooseLayout(kind){
@@ -53,13 +48,6 @@ function renderSharedLibrary(target){
   selectField('Role',[['','All roles'],['owner','Owner'],['editor','Editor'],['viewer','Viewer']],value=>{role=value});
   selectField('Sort shared files',[['asc','Name A–Z'],['desc','Name Z–A']],value=>{descending=value==='desc'});
   menu.classList.add('drive-options-menu');
-  const copyGuest=button('Copy guest ID',async()=>{
-    menu.hidePopover();
-    try{await navigator.clipboard.writeText(guestId);status.textContent='Guest ID copied.';}
-    catch{status.textContent=guestId;}
-    status.hidden=false;
-  });
-  copyGuest.hidden=true;menu.append(copyGuest);
   const searchRow=toolbarSearch(search);
   toolbar.classList.add('drive-controls');
 
@@ -97,7 +85,6 @@ function renderSharedLibrary(target){
     status.hidden=!status.textContent;
     if(!loading && !matches.length){
       status.replaceChildren(driveEmptyState('link',items.length?'No matching shared files':'No shared files yet',items.length?'Try a different name or role.':'Files shared with your account appear here.'));
-      if(guestId && !copyGuest.hidden)status.firstChild.append(button('Copy guest ID',()=>copyGuest.click()));
     }
   }
   async function load(){
@@ -108,9 +95,6 @@ function renderSharedLibrary(target){
         items=files.filter(f=>!f.trash && existingSharedId(f)).map(f=>({id:existingSharedId(f),name:f.name,type:f.type}));
         loading=false;draw();return;
       }
-      const account=await fileIdentity(null);
-      copyGuest.hidden=!account.guest;
-      guestId=account.user;
       let after='';
       const loaded=[];
       do{
@@ -206,7 +190,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     workspaceNavigation.changed();
     box.addEventListener('close',workspaceNavigation.changed,{once:true});
   }
-  let current,user,guest=false,conflict=false;
+  let current,user,conflict=false;
   function action(label,fn,host=area){
     const b=button(label,async()=>{
       if(area.inert)return;
@@ -266,23 +250,23 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
         linkId=current.id;rememberWorkingLink(file,user,current);attachSharedSession(file,user,current);draw();
       });
       if(workspaceHasServer)action('Publish a snapshot',()=>{box.close();managePublishedShare(checkedLocal());});
-      accountActions();
       return;
     }
-    area.append(element('p',[current.role[0].toUpperCase()+current.role.slice(1),'Version '+current.contentVersion,current.role!=='owner'&&current.owner?'Shared by '+current.owner:''].filter(Boolean).join(' · ')));
+    area.append(element('p',[current.role[0].toUpperCase()+current.role.slice(1),'Version '+current.contentVersion,current.role!=='owner' && window.betaAccount?'Shared by '+current.owner:''].filter(Boolean).join(' · ')));
     const url=new URL(location.pathname,location.origin);url.searchParams.set('sharedFile',linkId);
     const link=field('Restricted link','input',url.href,area);link.readOnly=true;
     action('Copy link',async()=>{await navigator.clipboard.writeText(url.href);status.textContent='Link copied.';});
     if(current.role==='owner'){
       const list=element('div','','access-members');area.append(list);
-      list.append(element('p',current.owner+' · Owner'));
+      list.append(element('p','You · Owner'));
       for(const [member,role] of Object.entries(current.members)){
-        const row=element('div','','access-member'),select=element('select');select.setAttribute('aria-label','Role for '+member);
+        const label=current.memberLabels?.[member] || (/^guest-[a-f0-9]{24}$/.test(member)?'Previous collaborator':member);
+        const row=element('div','','access-member'),select=element('select');select.setAttribute('aria-label','Role for '+label);
         for(const value of ['viewer','editor'])select.append(new Option(value==='viewer'?'Viewer':'Editor',value));
-        select.value=role;row.append(element('span',member),select);
+        select.value=role;row.append(element('span',label),select);
         action('Update',()=>change(member,select.value),row);action('Remove',()=>change(member,'remove'),row);list.append(row);
       }
-      const userField=field(window.betaAccount?'Member email':'Username or guest ID','input','',area);
+      const userField=field('Member email','input','',area);
       const roleField=field('Access','select','',area);roleField.append(new Option('Viewer','viewer'),new Option('Editor','editor'));
       action('Grant access',()=>change(userField.value,roleField.value));
     }
@@ -322,22 +306,6 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       }
     });
     action('Reload shared version',reload);
-    accountActions();
-  }
-  function accountActions(){
-    if(window.betaAccount || linkId && linkId[14]!=='7')return;
-    if(guest){
-      action('Copy guest ID',async()=>{try{await navigator.clipboard.writeText(user);status.textContent='Guest ID copied.';}catch{status.textContent=user;}});
-      action('Sign in with a username',()=>{guest=false;current=null;return start(null);});
-      return;
-    }
-    action('Sign out @'+user,async()=>{
-      await fileAccountRequest(linkId,'logout',{},{});
-      for(const [id,session] of sharedEditingSessions)if(session.user===user && session.id[14]==='7'){
-        sharedEditStatus(id,'Shared · Signed out');sharedEditingSessions.delete(id);
-      }
-      current=null;user=null;await start(null);
-    });
   }
   async function change(member,role){
     current=await roleRequest('file-access',linkId,{revision:current.revision,member,role});draw();status.textContent='Access updated.';
@@ -346,18 +314,16 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     try{
       user=account;
       if(!box.open)return;
-      if(!user){collabLogin(area,start,linkId && linkId[14]!=='7'?'Workspace account':'File sharing account',
-        (action,query,data)=>fileAccountRequest(linkId,action,query,data));return;}
+      if(!user)throw Error('Your Briq session has expired. Reload the workspace.');
       linkId ||= workingLink(local,user)?.id;
       if(linkId){
         await reload();
         if(box.open && openFromLibrary && current.role!=='viewer')await openWorkingCopy();
       }else draw();
-    }catch(e){area.replaceChildren();status.textContent=e.message;if(guest)accountActions();}
+    }catch(e){area.replaceChildren();status.textContent=e.message;}
   }
   try{
-    const identity=window.betaAccount?{user:window.betaAccount.email}:await fileIdentity(linkId);
-    guest=identity.guest===true;await start(identity.user);
+    await start(window.briqIdentity?.id || window.betaAccount?.email);
   }catch(e){status.textContent=e.message;}
 }
 function manageShare(file){
@@ -491,8 +457,8 @@ function scoutGrantCommand(prompt){
 }
 async function scoutGrantFile(file,grant,signal){
   if(!hasFileRoles(file))throw Error('Restricted sharing requires a signed-in workspace.');
-  const user=window.betaAccount?.email || (await fileIdentity(existingSharedId(file))).user;
-  if(!user)throw Error('Sign in through Share on the file, then ask Scout to grant access.');
+  const user=window.briqIdentity?.id || window.betaAccount?.email;
+  if(!user)throw Error('Your Briq session has expired. Reload the workspace.');
   const local=files.find(f=>f.id===file.id && !f.trash);
   if(!local || local.updated!==file.updated)throw Error('The file changed. Review the latest version before sharing.');
   signal.throwIfAborted();
@@ -522,7 +488,7 @@ async function runScoutGrant(grant,scope,attached,request,id){
     matches=[...candidates.values()].filter(f=>f.planningSnapshotOf).sort((a,b)=>b.updated-a.updated).slice(0,1);
   }
   if(!matches.length && ['this file','this'].includes(target))matches=attached.some(a=>a.file)?attached.filter(a=>a.file).map(a=>a.file):[scope?.item].filter(Boolean);
-  if(matches.length!==1)throw Error('Name one file in the reading scope, or attach it and say “Share this file with @username as viewer”.');
+  if(matches.length!==1)throw Error('Name one file in the reading scope, or attach it and say “Share this file with name@example.com as viewer”.');
   const file=matches[0];
   if(!await workspaceConfirm('Grant '+grant.member+' '+grant.role+' access to the shared version of '+file.name+'?', 'Grant access'))return;
   request.signal.throwIfAborted();

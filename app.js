@@ -1392,7 +1392,7 @@ function libraryFileEntry(file, useGrid, customPreview) {
   return entry;
 }
 
-function libraryPopup(label, glyph) {
+function libraryPopup(label, glyph, align = 'end') {
   const trigger = element('button', '', 'library-button');
   trigger.type = 'button';
   if (glyph === 'more') trigger.classList.add('toolbar-more');
@@ -1409,7 +1409,7 @@ function libraryPopup(label, glyph) {
     const rect = trigger.getBoundingClientRect();
     const width = Math.min(214, window.innerWidth - 16);
     panel.style.width = width + 'px';
-    panel.style.left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) + 'px';
+    panel.style.left = Math.max(8, Math.min(align === 'start' ? rect.left : rect.right - width, window.innerWidth - width - 8)) + 'px';
     const below = window.innerHeight - rect.bottom;
     const above = below < 260 && rect.top > below;
     panel.style.top = above ? 'auto' : rect.bottom + 5 + 'px';

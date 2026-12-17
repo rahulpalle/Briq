@@ -186,18 +186,20 @@
 .mail-reply-form .mail-attachments:empty,.mail-reply-form p:empty,.mail-reply-form small:empty{display:none}
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
 .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:#191919}
-.comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,min(20%,160px)) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:0;text-align:left}
+.comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:fit-content(min(28%,190px)) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:0;text-align:left}
+.comm-connected-mail .mailbox-row :is(.mail-sender,.mail-summary,.mail-summary>*){font-size:13px}
 .mailbox-row .mail-sender,.mail-summary>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mailbox-row .mail-summary{display:flex;align-items:baseline;gap:6px;min-width:0}
 .mail-summary strong{color:#eee;font-weight:400;flex:0 1 auto}
 .mailbox-row>.mail-sender,.mailbox-row.unread-message>.mail-sender{font-weight:400}
 .mail-summary .mail-snippet{color:#999;font-weight:400;flex:1 10 0}
-.mail-row-actions{display:flex;align-items:center;gap:4px;flex:none;margin-inline-end:clamp(0px,calc(8cqi - 32px),48px)}
+.mail-row-actions{display:flex;align-items:center;gap:4px;flex:none}
 .mail-list-item .mail-row-actions button{width:24px;height:26px;padding:4px;border:0;background:transparent;color:#aaa}
 .mail-list-item .mail-row-actions button:hover{color:#fff;background:#292929}
 .mail-row-actions button[aria-pressed=true] svg path{fill:currentColor}
 .mail-list-item .mail-row-actions svg{width:15px;height:15px}
-.mail-list-item>time{flex:none;width:7ch;text-align:right;color:#999;font-size:11px;white-space:nowrap;margin-inline-end:5px}
+.mail-page-end{height:1px;pointer-events:none}
+.mail-list-item>time{flex:none;text-align:right;color:#999;font-size:13px;white-space:nowrap;margin-inline-end:5px}
 .comm-connected-mail .comm-mail-surface:not(.drill):has(.comm-reader .comm-empty){grid-template-columns:minmax(0,1fr)}
 .comm-connected-mail .comm-mail-surface:not(.drill) .comm-reader:has(.comm-empty){display:none}
 .comm-connected-mail .account-results{container-type:inline-size}

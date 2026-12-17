@@ -130,7 +130,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
     if (pathname === '/api/assistant/models' && request.method === 'GET') {
       const linked=personal.read(request);
       const reasoningLevels = Object.fromEntries([...available,...(linked?[linked.model]:[])].map(model=>[model,modelReasoningLevels(model)]));
-      return reply(200,{models:available,personalModel:linked?.model || null,personalStorage:personal.stored(request)?'account':'session',reasoningLevels,...(request.scoutGuest?{guest:true}:{})});
+      return reply(200,{models:available,personalModel:linked?.model || null,personalStorage:personal.stored(request)?'account':'session',reasoningLevels});
     }
     if (pathname === '/api/assistant' && request.method === 'POST') {
       const linked=personal.read(request);

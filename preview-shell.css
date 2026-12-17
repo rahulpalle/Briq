@@ -629,13 +629,13 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .search-result-group .workspace-search-result>:first-child{grid-column:1;grid-row:1;justify-self:center}
 .search-result-group :is(.result-title,.result-location,.result-excerpt){grid-column:2;min-width:0}
 .search-result-group .workspace-search-result .result-location{margin:0;font-size:12px;line-height:16px;color:#aaa;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.search-result-group .plugin-icon,.search-result-group .plugin-icon img{display:block;width:18px;height:18px;padding:0;object-fit:contain}
+.workspace-search-result .plugin-icon,.workspace-search-result .plugin-icon img{display:block;width:18px;height:18px;padding:0;object-fit:contain}
 
-.submitted-search .workspace-search-result .result-icon{color:#83b6ff}
-.submitted-search .result-icon:is([data-type=Chat],[data-type=Form]){color:#ba99ef}
-.submitted-search .result-icon:is([data-type=Sheet],[data-type=Database]){color:#78cc99}
-.submitted-search .result-icon:is([data-type=Folder],[data-type=Note],[data-type=Slide]){color:#efbd69}
-.submitted-search .result-icon:is([data-type=Drawing],[data-type=PDF]){color:#ef929c}
+.workspace-search-result .result-icon{color:#83b6ff}
+.workspace-search-result .result-icon:is([data-type=Chat],[data-type=Form]){color:#ba99ef}
+.workspace-search-result .result-icon:is([data-type=Sheet],[data-type=Database]){color:#78cc99}
+.workspace-search-result .result-icon:is([data-type=Folder],[data-type=Note],[data-type=Slide]){color:#efbd69}
+.workspace-search-result .result-icon:is([data-type=Drawing],[data-type=PDF]){color:#ef929c}
 .submitted-search .result-title{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 
 .result-section-toggle{display:inline-flex;align-items:center;gap:7px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}

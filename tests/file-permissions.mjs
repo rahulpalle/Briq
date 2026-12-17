@@ -29,3 +29,19 @@ test('owner, editor and viewer share one revision-controlled file',async()=>{
   await call('owner','file-access',{revision:current.revision,member:'viewer',role:'remove'});
   await assert.rejects(call('viewer','file-open'),{status:404});
 });
+
+test('a proven historical file identity upgrades only its own permissions',async()=>{
+  const {upgradeFileIdentity}=await import('../deploy/file-identity-upgrade.mjs');
+  const owner=crypto.randomUUID(),member=crypto.randomUUID();
+  let file={owner:'old-owner',members:{'old-member':'editor',untouched:'viewer'},revision:3};
+  const store={read:async()=>({value:structuredClone(file),etag:file.revision}),
+    write:async(key,next,{ifMatch})=>{assert.equal(ifMatch,file.revision);file=next}};
+  await upgradeFileIdentity(store,'file',owner,['unrelated']);
+  assert.equal(file.revision,3);
+  await upgradeFileIdentity(store,'file',owner,['old-owner']);
+  await upgradeFileIdentity(store,'file',member,['old-member']);
+  await upgradeFileIdentity(store,'file',member,['old-member']);
+  assert.equal(file.owner,owner);
+  assert.deepEqual(file.members,{[member]:'editor',untouched:'viewer'});
+  assert.equal(file.revision,5);
+});

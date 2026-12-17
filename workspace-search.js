@@ -252,6 +252,9 @@ function initializeWorkspaceSearch() {
       action.dataset.searchKey=searchKey;
       const file=item.file;
       const location=[item.type,file?.parent && available.find(f=>f.id===file.parent)?.name].filter(Boolean).join(' · ');
+      const icon=item.app?pluginIcon(item.app):outlineIcon(item.glyph);
+      icon.dataset.type=file?.type || item.type;
+      icon.classList.add('result-icon');
       if(dialog.classList.contains('submitted-search')){
         const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
         sections.get(section).push(row);
@@ -260,11 +263,8 @@ function initializeWorkspaceSearch() {
           :item.app?{plugin:item.app.name}:{view:page};
         const destination=new URL(window.location.pathname,window.location.href);
         destination.search=new URLSearchParams(params);
-        const icon=item.app?pluginIcon(item.app):outlineIcon(item.glyph);
-        icon.dataset.type=file?.type || item.type;
-        icon.classList.add('result-icon');
         action.append(icon,element('span',item.name,'result-title'),element('small',destination.href,'result-location'));
-      }else action.append(outlineIcon(item.glyph),element('span',item.name),element('small',location));
+      }else action.append(icon,element('span',item.name),element('small',location));
       warmOfficeOnIntent(action,item.file);
       row.append(action);
       return row;

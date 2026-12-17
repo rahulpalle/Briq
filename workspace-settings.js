@@ -45,8 +45,7 @@ function resolvedAssistantModel() {
   const preferred=$('settings-model').value;
   if (preferred && preferred!==':auto') return preferred;
   const connected=[...$('settings-model').options].filter(option=>!option.disabled && ![':auto','local'].includes(option.value));
-  const preferredGuest=assistantGuestMode && (connected.find(option=>option.value==='claude-opus-5-5') || connected.find(option=>option.value.startsWith('claude-')));
-  return (connected.find(option=>option.value.startsWith('personal:')) || preferredGuest || connected[0])?.value || 'local';
+  return (connected.find(option=>option.value.startsWith('personal:')) || connected[0])?.value || 'local';
 }
 
 function applyWorkspacePreference(name) {
@@ -95,7 +94,6 @@ function setPersonalModelOption(model){
   $('settings-model-disconnect').hidden=!model;
 }
 let pendingAssistantModels;
-let assistantGuestMode=false;
 function loadAssistantModels() {
   pendingAssistantModels ||= refreshAssistantModels().finally(()=>{pendingAssistantModels=undefined;});
   return pendingAssistantModels;
@@ -109,8 +107,7 @@ async function refreshAssistantModels() {
   try{
     const response=await fetch(scoutEndpoint('models'),{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error('Could not load models from the workspace server.');
-    const {models,personalModel,personalStorage,reasoningLevels,guest}=await response.json();if(request!==modelRequest)return;
-    assistantGuestMode=guest===true;
+    const {models,personalModel,personalStorage,reasoningLevels}=await response.json();if(request!==modelRequest)return;
     reasoningLevelsByModel=reasoningLevels || {};
     const select=$('settings-model');
     select.replaceChildren(new Option('Auto',':auto'),new Option('Built-in','local'));

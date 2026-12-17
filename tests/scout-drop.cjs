@@ -31,7 +31,7 @@ async function main(){
     await page.goto(base);
     await page.locator('#assistant').click();
     await page.evaluate(()=>loadAssistantModels());
-    if(live)assert.ok(await page.evaluate(()=>assistantGuestMode && resolvedAssistantModel().startsWith('claude-')));
+    if(live)assert.ok(await page.evaluate(()=>window.briqIdentity?.id && resolvedAssistantModel()!=='local'));
     await page.getByRole('button',{name:'New Scout conversation'}).click();
     await prompt.fill(question);
     await prompt.drop({files:csv});

@@ -21,15 +21,17 @@ function checkedContent(file){
 }
 
 // File content and access control share one conditional write. A stale save cannot undo a revocation.
-export async function sharedFileAction({read,write,validUser=name=>handles.test(name),makeId=randomUUID},user,action,id,data){
+export async function sharedFileAction({read,write,validUser=name=>handles.test(name),makeId=randomUUID,resolveMember},user,action,id,data){
   requireValue(typeof user==='string' && validUser(user),401,'Sign in to the workspace.');
   if(action==='file-create'){
     const file=checkedContent(data.file);
     const record={id:makeId(),owner:user,members:{},revision:1,contentVersion:1,file};
     if(data.member!==undefined){
-      requireValue(validUser(data.member) && data.member!==user && ['viewer','editor'].includes(data.role),400,'Choose another workspace account and a valid role.');
-      requireValue(await read('users/'+data.member),404,'That workspace account does not exist.');
-      record.members[data.member]=data.role;
+      const member=resolveMember?await resolveMember(data.member):data.member;
+      requireValue(validUser(member) && member!==user && ['viewer','editor'].includes(data.role),400,'Choose another workspace account and a valid role.');
+      if(!resolveMember)requireValue(await read('users/'+member),404,'That workspace account does not exist.');
+      record.members[member]=data.role;
+      if(resolveMember)record.memberLabels={[member]:data.member.trim().toLowerCase()};
     }
     await write('shared-files/'+record.id,record);
     return present(record,user);
@@ -44,15 +46,22 @@ export async function sharedFileAction({read,write,validUser=name=>handles.test(
   requireValue(data?.revision===current.revision,409,'The shared file changed. Open the latest version before updating it.');
   const next={...current,revision:current.revision+1};
   if(action==='file-access'){
-    const member=String(data.member || '').trim().toLowerCase();
-    requireValue(validUser(member) && member!==current.owner,400,'Choose another workspace account.');
+    const input=String(data.member || '').trim().toLowerCase();
+    const member=resolveMember && !Object.hasOwn(current.members,input)?await resolveMember(input):input;
+    requireValue((validUser(member) || Object.hasOwn(current.members,member)) && member!==current.owner,400,'Choose another workspace account.');
     requireValue(['viewer','editor','remove'].includes(data.role),400,'Choose Viewer or Editor.');
     if(data.role!=='remove'){
       requireValue(Object.keys(current.members).length<100 || Object.hasOwn(current.members,member),400,'The file already has 100 members.');
-      requireValue(await read('users/'+member),404,'That workspace account does not exist.');
+      if(!resolveMember)requireValue(await read('users/'+member),404,'That workspace account does not exist.');
     }
     next.members={...current.members};
-    if(data.role==='remove')delete next.members[member];else next.members[member]=data.role;
+    if(data.role==='remove'){
+      delete next.members[member];
+      if(next.memberLabels){next.memberLabels={...next.memberLabels};delete next.memberLabels[member];}
+    }else{
+      next.members[member]=data.role;
+      if(resolveMember && input!==member)next.memberLabels={...next.memberLabels,[member]:input};
+    }
   }else{
     next.file=checkedContent(data.file);
     next.contentVersion=current.contentVersion+1;
@@ -67,5 +76,5 @@ export async function sharedFileAction({read,write,validUser=name=>handles.test(
 }
 function present(record,user){
   return {id:record.id,user,owner:record.owner,role:record.owner===user?'owner':record.members[user],revision:record.revision,contentVersion:record.contentVersion,file:record.file,
-    ...(record.owner===user?{members:record.members}:{})};
+    ...(record.owner===user?{members:record.members,memberLabels:record.memberLabels}:{})};
 }

@@ -11,6 +11,16 @@ exports.user = async (req,res) => {
   }});
   const {data,error} = await client.auth.getUser();
   if (error && error.status >= 500) throw error;
+  if(data.user?.is_anonymous)return null;
+  if(data.user){
+    req.briqAccountId=data.user.id;
+    req.resolveBriqEmail=async email=>{
+      const {data:id,error}=await client.rpc('briq_sharing_recipient',{recipient_email:email});
+      if(error)throw Object.assign(Error('Account lookup is unavailable.'),{status:503});
+      if(!id)throw Object.assign(Error('No confirmed Briq account has that email.'),{status:404});
+      return id;
+    };
+  }
   return data.user;
 };
 exports.protectedApi = handler => async (req,res) => {

@@ -297,21 +297,34 @@ async function renderMailbox(provider, host) {
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
   const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
-  const mailboxes = {all:'All inboxes'};
-  for (const account of accounts) {
-    if (account.connected || account.provider === provider) mailboxes[account.provider] = cloudApps[account.provider];
-  }
-  const accountMenu=libraryPopup('Accounts','mail');
+  const accountMenu=libraryPopup('Accounts','mail','start');
   accountMenu.trigger.append('Accounts',outlineIcon('chevronDown'));
-  for(const [key,label] of Object.entries(mailboxes)){
-    const choice=button(label,()=>{
-      accountMenu.panel.hidePopover();
-      openMailFolder(folder,key==='all'?null:key);
-    });
-    choice.setAttribute('aria-pressed',String(key===(provider || 'all')));
-    accountMenu.panel.append(choice);
+  const all=button('All inboxes',()=>{
+    accountMenu.panel.hidePopover();
+    openMailFolder(folder,null);
+  });
+  all.setAttribute('aria-pressed',String(!provider));
+  accountMenu.panel.append(all);
+  for (const account of accounts.filter(item=>item.connected)) {
+    for (const entry of account.accounts?.length ? account.accounts : [account]) {
+      const key=account.provider;
+      const choice=button('',async()=>{
+        accountMenu.panel.hidePopover();
+        if(entry.connectionId && entry.connectionId!==account.connectionId){
+          try {await accountRequest(key,'activate?account='+encodeURIComponent(entry.connectionId),{});}
+          catch(error){workspaceAlert(error.message);return;}
+        }
+        openMailFolder(folder,key);
+      },'mail-account-choice');
+      const logo=element('img');
+      logo.alt='';
+      logo.src=workspaceAppIcons[key==='gmail'?'mail.google.com':'outlook.cloud.microsoft'];
+      choice.append(logo,element('span',entry.email || cloudApps[key]));
+      choice.setAttribute('aria-pressed',String(key===provider && entry.connectionId===account.connectionId));
+      accountMenu.panel.append(choice);
+    }
   }
-  accountMenu.panel.append(button('Connect mailbox',()=>{
+  accountMenu.panel.append(button('Add account',()=>{
     accountMenu.panel.hidePopover();openMailConnections();
   }));
   const folderSetting=element('label','Folder','mail-location-setting');
@@ -408,7 +421,9 @@ async function renderMailbox(provider, host) {
     if (sortOrder) return visible.sort((a,b) => (sortOrder === 1 ? 1 : -1) * libraryCollator.compare(a.subject || '', b.subject || ''));
     return visible.sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
   }
+  let pageObserver;
   function draw() {
+    pageObserver?.disconnect();
     const visible = visibleMail();
     list.replaceChildren();
     const threadKeys=new Set();
@@ -490,7 +505,17 @@ async function renderMailbox(provider, host) {
     if (loading) {
       const progress = element('p', 'Loading messages…');progress.setAttribute('role', 'status');list.append(progress);
     } else if (cursors.size) {
-      list.append(button(listErrors.size ? 'Retry or load more' : 'More messages', () => load(true)));
+      if (listErrors.size) {
+        list.append(button('Retry', () => load(true)));
+      } else {
+        const end = element('div','','mail-page-end');
+        end.setAttribute('aria-hidden','true');
+        list.append(end);
+        pageObserver = new IntersectionObserver(entries => {
+          if (end.isConnected && entries.some(entry => entry.isIntersecting)) load(true);
+        }, {rootMargin:'0px 0px 160px'});
+        pageObserver.observe(end);
+      }
     }
   }
   async function load(more = false) {
@@ -519,6 +544,7 @@ async function renderMailbox(provider, host) {
         if (!Array.isArray(page.items) || page.items.some(item=>!item || typeof item.id!=='string')) throw Error('The provider returned an incomplete mail list.');
         for (const item of page.items) messages.set(source + '/' + item.id, {...item, provider:source});
         listErrors.delete(source);
+        if (page.next && page.next === cursor) throw Error('Mailbox pagination did not advance.');
         if (page.next) cursors.set(source, page.next);
         else cursors.delete(source);
       } catch (error) {

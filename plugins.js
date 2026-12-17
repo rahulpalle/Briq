@@ -350,16 +350,18 @@ function pluginDetailActions(app, added, infoHeading) {
       run();
     }));
   }
+  actions.append(trigger, panel);
+  if (added || pluginConnection(app)?.connected) return actions;
   const primary = button('', () => {
+    if (pluginConnection(app)?.configured) return pluginAccountAction(app);
     setPluginAdded(app, true);
-    $('plugin-primary-action')?.parentElement.querySelector('.library-button')?.focus();
+    document.querySelector('.plugin-detail-actions .library-button')?.focus();
   }, 'plugin-primary-action');
   primary.id = 'plugin-primary-action';
-  primary.disabled = added;
-  primary.title = added ? app.name + ' shortcut already added' : 'Add ' + app.name + ' shortcut';
+  primary.title = pluginConnection(app)?.configured ? 'Connect ' + app.name : 'Add ' + app.name + ' shortcut';
   primary.setAttribute('aria-label', primary.title);
   primary.append(outlineIcon('plus'));
-  actions.append(trigger, panel, primary);
+  actions.append(primary);
   return actions;
 }
 
@@ -530,17 +532,29 @@ function renderPluginCatalog() {
       entry.append(pluginIcon(app),identity);
       const account=pluginConnection(app), connected=account?.connected, connectable=account?.configured;
       const isAdded=addedPlugins.has(app.name);
-      const label=(connected?'Manage connection for ':connectable?'Connect ':isAdded?'Manage shortcut for ':'Add shortcut for ')+app.name;
+      const label=(connected?'Manage connection for ':isAdded?'Manage shortcut for ':connectable?'Connect ':'Add shortcut for ')+app.name;
+      if (connected || isAdded) {
+        const {trigger, panel} = libraryPopup(label, 'more');
+        trigger.classList.add('plugin-row-action');
+        panel.append(button('View app details', showDetails));
+        if (connected || connectable) panel.append(button(connected ? 'Manage connection' : 'Connect account', () => {
+          panel.hidePopover();
+          pluginAccountAction(app);
+        }));
+        if (isAdded) panel.append(button('Remove shortcut', () => setPluginAdded(app, false)));
+        row.append(entry, trigger, panel);
+        grid.append(row);
+        continue;
+      }
       const action = button('', () => {
-        if(connected || connectable)return pluginAccountAction(app);
-        if(isAdded)return showDetails();
+        if(connectable)return pluginAccountAction(app);
         setPluginAdded(app,true);
         for(const control of results.querySelectorAll('.plugin-row-action')){
           if(control.ariaLabel==='Manage shortcut for '+app.name){control.focus();break;}
         }
       }, 'icon-button plugin-row-action');
       action.ariaLabel=action.title=label;
-      action.append(outlineIcon(connected || isAdded?'more':connectable?'plug':'plus'));
+      action.append(outlineIcon('plus'));
       row.append(entry,action);
       grid.append(row);
     }

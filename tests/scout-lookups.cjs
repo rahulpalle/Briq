@@ -56,9 +56,9 @@ async function main() {
     await page.locator('#assistant').click();
     await page.evaluate(()=>loadAssistantModels());
     if(process.env.SCOUT_LIVE_LOOKUP_URL){
-      const session=await page.evaluate(()=>({guest:assistantGuestMode,model:resolvedAssistantModel()}));
-      assert.ok(session.guest && session.model.startsWith('claude-'),JSON.stringify(session));
-      console.log('Live guest model:',session.model);
+      const session=await page.evaluate(()=>({signedIn:Boolean(window.briqIdentity?.id),model:resolvedAssistantModel()}));
+      assert.ok(session.signedIn && session.model!=='local',JSON.stringify(session));
+      console.log('Live signed-in model:',session.model);
     }
     await page.getByRole('button',{name:'New Scout conversation'}).click();
     const ask = async prompt => {

@@ -142,7 +142,7 @@ async function scoutEditOfficeFile(file,edit,request,readRoot){
   if(shared){
     const remote=await roleRequest('file-open',shared);
     if(!['owner','editor'].includes(remote.role))throw Error('This shared file is view only.');
-    const user=window.betaAccount?.email || (await fileIdentity(shared)).user,link=workingLink(file,user);
+    const user=remote.user,link=workingLink(file,user);
     if(!link || link.version!==remote.contentVersion)throw Error('Open the latest shared version before editing.');
     attachSharedSession(file,user,remote);
   }
