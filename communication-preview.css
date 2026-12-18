@@ -309,6 +309,12 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 .comm-connected-mail .comm-reader-actions .mail-message-actions>button.mail-reader-more{background:transparent;border:0;box-shadow:none}
 
 /* Keep both navigation rows outside the inbox scrollport. */
+html:has(> body.workspace-shell > main > #workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill)),
+body.workspace-shell:has(> main > #workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill)) {
+  height:100dvh;
+  overflow:clip;
+  overscroll-behavior:none;
+}
 main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill)){
   display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:clip;box-sizing:border-box;
 }
@@ -474,4 +480,14 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   background-position:right 13px center,right 9px center;
   background-size:4px 4px;
   background-repeat:no-repeat;
+}
+
+.comm-connected-mail > .comm-mail-surface:not(.drill) {
+  scrollbar-width:none;
+}
+
+.comm-connected-mail > .comm-mail-surface:not(.drill)
+  .comm-mail-list:not(.record-grid) .mail-row-actions {
+  inset-inline-end:-9px;
+  inset-inline-start:auto;
 }

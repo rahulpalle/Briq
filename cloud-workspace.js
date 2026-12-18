@@ -615,7 +615,7 @@ async function renderMailbox(provider, host) {
         list.append(end);
         pageObserver = new IntersectionObserver(entries => {
           if (end.isConnected && entries.some(entry => entry.isIntersecting)) load(true);
-        }, {rootMargin:'0px 0px 160px'});
+        }, {root:split,rootMargin:'0px 0px 160px'});
         pageObserver.observe(end);
       }
     }
