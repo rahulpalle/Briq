@@ -105,7 +105,7 @@ function googleMime(data,reply) {
   const attachments=data.attachments || [];
   const boundary='Synchronous_'+randomUUID();
   if(attachments.length) lines.push('Content-Type: multipart/mixed; boundary="'+boundary+'"','','--'+boundary);
-  lines.push('Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',wrap(Buffer.from(data.body).toString('base64')));
+  lines.push('Content-Type: '+(data.html===true?'text/html':'text/plain')+'; charset=UTF-8','Content-Transfer-Encoding: base64','',wrap(Buffer.from(data.body).toString('base64')));
   for(const file of attachments) {
     const fallback=file.name.replace(/[^a-zA-Z0-9._ -]/g,'_');
     const filename=encodeURIComponent(file.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
@@ -353,7 +353,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     if(size>2*1024*1024)fail(413,'Attach up to 2 MiB in total.');
     const replyId = data.replyTo ? idPart(data.replyTo) : null;
     const original = replyId && google ? await read(gmail+'/messages/'+replyId+'?format=metadata') : null;
-    const dto = google ? {message:{raw:googleMime(data,original),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:'Text',content:data.body},toRecipients:data.to.map(address=>({emailAddress:{address}}))};
+    const dto = google ? {message:{raw:googleMime(data,original),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:data.html===true?'HTML':'Text',content:data.body},toRecipients:data.to.map(address=>({emailAddress:{address}}))};
     const endpoint = google ? gmail+'/drafts' : replyId ? graph+'/messages/'+replyId+'/createReply' : graph+'/messages';
     const result = await read(endpoint,'POST',replyId && !google ? {message:dto} : dto);
     if(!google && attachments.length) {

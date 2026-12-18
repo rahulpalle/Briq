@@ -907,7 +907,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   const accounts = await getMailAccounts();
   if (!accounts.some(account => account.connected && account.provider === key)) return openMailConnections();
   if (container && !container.isConnected) return;
-  const body=container || mailDialog('Compose in '+cloudApps[key]).body;
+  const body=container || mailDialog('New email').body;
   if (container) container.replaceChildren();
   const recoveryId=initial.id || crypto.randomUUID();
   let uncertain=!!initial.uncertain;
@@ -963,6 +963,37 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   const send=button('Send message',()=>submit(true),'primary');
   form.onsubmit=e=>e.preventDefault();
   actions.append(save,send);form.append(actions,status);
+  let rich;
+  if (!container) {
+    const dialog=body.closest('dialog');
+    body.classList.add('compose-sheet');
+    const top=dialog.querySelector('.dialog-top');
+    const controls=element('div','','compose-window-tools');
+    const minimize=button('−',()=>{body.hidden=!body.hidden;minimize.setAttribute('aria-label',body.hidden?'Restore composer':'Minimize composer');});
+    minimize.setAttribute('aria-label','Minimize composer');
+    const expand=button('⤢',()=>{body.hidden=false;dialog.classList.toggle('compose-wide');});
+    expand.setAttribute('aria-label','Resize composer');
+    controls.append(minimize,expand);top.insertBefore(controls,top.lastElementChild);
+    dialog.addEventListener('close',()=>{controls.remove();dialog.classList.remove('compose-wide');},{once:true});
+    for(const input of [to,subject]){input.placeholder=input.getAttribute('aria-label');input.parentNode.firstChild.remove();}
+    message.parentElement.hidden=true;
+    rich=element('div','','compose-editor');rich.contentEditable='true';rich.setAttribute('role','textbox');rich.setAttribute('aria-label','Message');rich.setAttribute('aria-multiline','true');rich.textContent=message.value;
+    rich.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));};
+    rich.ondrop=e=>e.preventDefault();
+    rich.oninput=()=>{message.value=rich.innerText;};
+    const bar=element('div','','compose-format');bar.setAttribute('aria-label','Formatting');
+    for(const [label,glyph,cmd] of [['Bold','B','bold'],['Italic','𝘐','italic'],['Underline','U̲','underline'],['Bulleted list','• List','insertUnorderedList'],['Numbered list','1. List','insertOrderedList'],['Undo','↶','undo']]){
+      const tool=button(glyph,()=>{rich.focus();document.execCommand(cmd);});tool.title=label;tool.setAttribute('aria-label',label);tool.onmousedown=e=>e.preventDefault();bar.append(tool);
+    }
+    form.insertBefore(rich,attachmentsUI);form.insertBefore(bar,attachmentsUI);
+    send.textContent='Send';
+    const split=element('div','','compose-send-group');
+    const menu=element('div','','compose-send-menu');menu.hidden=true;
+    const toggle=button('▾',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});toggle.setAttribute('aria-label','Send options');toggle.setAttribute('aria-expanded','false');
+    menu.append(button('Schedule send',()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false');submit(false,true);}));
+    split.append(send,toggle,menu);actions.prepend(split);
+    to.focus();
+  }
   if (initial.attachments?.length) add(initial.attachments);
   trackChanges=true;
   const recoveryStatus=element('small',initial.id?'Recovered on this device.':'','mail-draft-status');
@@ -994,7 +1025,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     reviewPreviousAttempt();
   }
   if (container) message.focus();
-  async function submit(deliver) {
+  async function submit(deliver,schedule=false) {
     if (save.disabled || send.disabled) return;
     to.required=deliver;
     if (!form.checkValidity()) {const details=form.querySelector('.mail-reply-details');if(details)details.open=true;}
@@ -1004,7 +1035,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     for(const control of list.querySelectorAll('button'))control.disabled=true;
     try {
       const parts=await Promise.all(attachments.map(async file=>({name:file.name,base64:await fileBase64(file)})));
-      const draft=await accountRequest(key,'draft',{connectionId,attachments:parts,to:to.value.split(',').map(s=>s.trim()).filter(Boolean),subject:subject.value,body:message.value,replyTo:initial.replyTo});
+      const draft=await accountRequest(key,'draft',{connectionId,attachments:parts,to:to.value.split(',').map(s=>s.trim()).filter(Boolean),subject:subject.value,body:rich ? rich.innerHTML : message.value,html:!!rich,replyTo:initial.replyTo});
       if (typeof draft.id!=='string' || !draft.id) throw Error('The provider did not confirm the draft.');
       if (deliver) {
         const result=await accountRequest(key,'send',{id:draft.id,connectionId});
@@ -1012,6 +1043,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       }
       if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
       if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
+      if(schedule && body.isConnected) body.append(providerLink(key==='gmail'?'https://mail.google.com/mail/u/0/#drafts':'https://outlook.office.com/mail/drafts','Choose a send time in '+cloudApps[key]));
       refresh();
     } catch(error) {
       status.textContent=error.message+' Check Drafts and Sent before retrying.';

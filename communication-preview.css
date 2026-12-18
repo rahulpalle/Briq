@@ -336,3 +336,22 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   .mail-list-item { --mail-column-gap: 6px; }
   .comm-mail-list .mail-list-item > time > span { left: 0; }
 }
+
+#file-action-dialog:has(.compose-sheet) { border:0; outline:0; background:#242424; color:#eee; border-radius:14px; width:min(610px,94vw); }
+#file-action-dialog.compose-wide:has(.compose-sheet){width:min(960px,96vw)}
+#file-action-dialog:has(.compose-sheet) .dialog-top {background:#303030;border:0;padding:10px 16px;display:flex;align-items:center}
+.compose-window-tools{margin-left:auto;display:flex}
+#file-action-dialog:has(.compose-sheet) button {border:0;background:transparent;color:inherit;box-shadow:none}
+#file-action-dialog:has(.compose-sheet) button:hover {background:#484848}
+#file-action-dialog:has(.compose-sheet) .dialog-content {padding:0 16px}
+.compose-sheet[hidden],.compose-sheet [hidden]{display:none!important}
+.compose-sheet form>label input {border:0!important;border-bottom:1px solid #393939!important;background:transparent!important;border-radius:0!important;box-shadow:none!important;padding:10px 0!important}
+.compose-editor{min-height:clamp(90px,24vh,280px);padding:12px 0;white-space:pre-wrap;overflow-wrap:anywhere;outline:none}
+.compose-format,.compose-send-group{display:flex;align-items:center;background:#383838;border-radius:8px;width:fit-content}
+.compose-format{padding:2px 4px;gap:3px}
+.compose-format button{min-width:30px}
+.compose-sheet .actions{justify-content:flex-start;align-items:center;border:0}
+.compose-send-group{position:relative;background:#505050}
+.compose-send-group>button:first-child{padding-inline:20px}
+.compose-send-menu{position:absolute;bottom:calc(100% + 5px);left:0;background:#404040;border-radius:8px;padding:4px;white-space:nowrap;z-index:3}
+.compose-sheet .mail-attachments{border:0}
