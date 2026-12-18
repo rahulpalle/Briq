@@ -325,6 +325,14 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   margin-inline-start: 56px;
   margin-inline-end: calc(5px + clamp(0px, 5cqi - 24px, 26px));
 }
-.mail-list-item .mail-row-actions { position: relative; inset-inline-start: 9px; }
+.mail-list-item .mail-row-actions { position: relative; inset-inline-start: 0; }
 
 .comm-mail-list:not(.record-grid) .mail-list-item > time > span { position: relative; left: var(--mail-time-offset, 0); }
+
+.comm-connected-mail > .comm-mail-surface:not(.drill) { overflow-x: hidden; }
+.mail-detail .mail-html-body, .mail-html-body { display:block; box-sizing:border-box; border:0; width:100%; min-width:0; height:clamp(320px,70vh,900px); }
+@container (max-width: 360px) {
+  .mail-list-item:has(.mail-row-actions) > time { margin-inline: 0; }
+  .mail-list-item { --mail-column-gap: 6px; }
+  .comm-mail-list .mail-list-item > time > span { left: 0; }
+}

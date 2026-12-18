@@ -60,7 +60,7 @@ function cleanGmailSnippet(value) {
     return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
   }).replace(/[\u00ad\u034f\u200b\u2060\u200e\u200f\ufeff]/gu,'').replace(/(?:^|\s)[\u200c\u200d]+(?=\s|$)/gu,' ').replace(/[\s\u200c]{2,}/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
 }
-function formatMessage(raw,google) {
+function formatMessage(raw,google,rich=false) {
   if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',fromName:raw.from?.emailAddress?.name || '',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
     date:raw.receivedDateTime,unread:raw.isRead === false,preview:raw.bodyPreview || '',body:raw.body?.content,html:raw.body?.contentType?.toLowerCase()==='html',web:raw.webLink};
   const headers = raw.payload?.headers || [];
@@ -77,10 +77,11 @@ function formatMessage(raw,google) {
   }
   collect(raw.payload);
   const plain = parts.filter(part=>part.mimeType==='text/plain');
-  const selected = plain.length ? plain : parts.filter(part=>part.mimeType==='text/html');
+  const htmlParts = parts.filter(part=>part.mimeType==='text/html');
+  const selected = rich && htmlParts.length ? htmlParts : plain.length ? plain : parts.filter(part=>part.mimeType==='text/html');
   return {id:raw.id,threadId:raw.threadId,starred:raw.labelIds?.includes('STARRED'),subject:header('subject') || '(No subject)',from:header('from'),to:header('to'),date:raw.internalDate ? new Date(Number(raw.internalDate)).toISOString() : header('date'),
     unread:raw.labelIds?.includes('UNREAD'),preview:cleanGmailSnippet(raw.snippet),body:selected.map(part=>Buffer.from(part.body.data,'base64url').toString('utf8')).join('\n'),
-    html:!plain.length && selected.length>0,attachments};
+    html:selected[0]?.mimeType==='text/html',attachments};
 }
 function googleMime(data,reply) {
   const lines = ['MIME-Version: 1.0','To: ' + data.to.join(', ')];
@@ -265,8 +266,8 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   }
   if (action==='message' && req.method==='GET') {
     const id = idPart(params.get('id'));
-    const data = await read(google ? gmail+'/messages/'+id+'?format=full' : graph+'/messages/'+id+'?$select='+messageFields+',body', 'GET',undefined,google ? {} : {Prefer:'outlook.body-content-type="text"'});
-    const message=formatMessage(data,google);
+    const data = await read(google ? gmail+'/messages/'+id+'?format=full' : graph+'/messages/'+id+'?$select='+messageFields+',body', 'GET',undefined,google ? {} : {Prefer:'outlook.body-content-type="html"'});
+    const message=formatMessage(data,google,true);
     if(!google && data.hasAttachments) {
       let next=graph+'/messages/'+id+'/attachments?$select=id,name,size&$top=100';
       message.attachments=[];
@@ -313,6 +314,12 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     await read(google ? gmail+'/messages/'+id+'/modify' : graph+'/messages/'+id,google ? 'POST':'PATCH',google ?
       (data.starred ? {addLabelIds:['STARRED']} : {removeLabelIds:['STARRED']}) :
       {flag:{flagStatus:data.starred ? 'flagged':'notFlagged'}});
+    return json(200,{ok:true});
+  }
+  if (action==='trash') {
+    const id=idPart(data.id);
+    if (google) await read(gmail+'/messages/'+id+'/trash','POST');
+    else await read(graph+'/messages/'+id+'/move','POST',{destinationId:'deleteditems'});
     return json(200,{ok:true});
   }
   if (action==='archive') {

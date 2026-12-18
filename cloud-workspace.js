@@ -535,13 +535,7 @@ async function renderMailbox(provider, host) {
         const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
         const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
         const pinned=pinnedMail(account).some(pin=>pin.id===item.id);
-        const options = [['Open', () => openMessage(item)]];
-        if(folder==='inbox') options.push(['Archive',async()=>{
-          try {
-          const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
-          showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
-          } catch(error) {listErrors.set(item.provider,error.message);draw();}
-        }]);
+        const options = [];
         options.push([pinned?'Unpin':'Pin',()=>{
           const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
           if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,fromName:item.fromName,preview:item.preview,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
@@ -553,6 +547,20 @@ async function renderMailbox(provider, host) {
           await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
           item.starred=!item.starred;draw();
           if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
+          } catch(error) {listErrors.set(item.provider,error.message);draw();}
+        }]);
+        options.push(['Open', () => openMessage(item)]);
+        if(folder==='inbox') options.push(['Archive',async()=>{
+          try {
+          const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
+          showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
+          } catch(error) {listErrors.set(item.provider,error.message);draw();}
+        }]);
+        if(folder!=='trash') options.push(['Delete',async()=>{
+          try {
+            await accountRequest(item.provider,'trash',{id:item.id,connectionId});
+            workspaceStorage.setItem(pinStore(account),JSON.stringify(pinnedMail(account).filter(pin=>pin.id!==item.id)));
+            await load();
           } catch(error) {listErrors.set(item.provider,error.message);draw();}
         }]);
         const [more,menu] = toolbarMore('More email actions',options);
@@ -760,6 +768,31 @@ function plainMail(message) {
   template.content.querySelectorAll('br,p,div,tr,li').forEach(node=>node.append(document.createTextNode('\n')));
   return template.content.textContent.trim();
 }
+function emailBody(message,text) {
+  if (!message.html) return element('p',text,'mail-text');
+  const template=document.createElement('template');
+  template.innerHTML=message.body;
+  const tags=new Set('style div p span a img table thead tbody tfoot tr td th col colgroup center h1 h2 h3 h4 h5 h6 br hr ul ol li b strong i em u s small blockquote pre code font sub sup section header footer article main'.split(' '));
+  const attrs=new Set('style class id dir lang width height align valign bgcolor border cellpadding cellspacing colspan rowspan color face size alt title'.split(' '));
+  for(const node of template.content.querySelectorAll('*')){
+    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || !tags.has(node.localName)){
+      node.remove();continue;
+    }
+    for(const attr of [...node.attributes]){
+      if(attrs.has(attr.name))continue;
+      if(node.localName==='img' && attr.name==='src' && /^https:\/\//i.test(attr.value))continue;
+      if(node.localName==='a' && attr.name==='href' && /^https?:\/\//i.test(attr.value))continue;
+      node.removeAttribute(attr.name);
+    }
+    if(node.localName==='a'){node.target='_blank';node.rel='noopener noreferrer';}
+  }
+  const frame=element('iframe','','mail-html-body');
+  frame.title=message.subject || 'Email body';
+  frame.setAttribute('sandbox','allow-popups');
+  frame.referrerPolicy='no-referrer';
+  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https:; base-uri 'none'; form-action 'none'"><style>html{color-scheme:light;background:white;color:#222}body{margin:0;overflow-wrap:anywhere}img,table{max-width:100%}</style>`+template.innerHTML;
+  return frame;
+}
 async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   const {dialog,body}=inlineBody?{dialog:null,body:inlineBody}:mailDialog(item.subject);
   const status=element('p');status.setAttribute('role','status');body.append(status);
@@ -772,7 +805,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
     if (options.heading) options.heading.textContent=message.subject || 'No subject';
     const text=plainMail(message);
-    body.replaceChildren(element('small','From '+message.from),element('small','To '+message.to),element('p',text,'mail-text'),status);
+    body.replaceChildren(element('small','From '+message.from),element('small','To '+message.to),emailBody(message,text),status);
     status.textContent='';
     if (!options.child && message.threadId && !item.draftId) {
       const history=element('section','','mail-thread-history');
