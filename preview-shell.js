@@ -887,7 +887,7 @@ chatTabs.addEventListener('click',event=>{
 },true);
 const fileStrip=element('nav','','space-tab-strip');
 fileStrip.ariaLabel='Open files';homeChats.append(fileStrip);
-const emptyChat=button('New chat',()=>openScoutHome(),'empty-chat-tab');
+const emptyChat=button('Chat',()=>openScoutHome(),'empty-chat-tab');
 labelWorkspaceTab(emptyChat,'Chat');
 const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
   const activate=afterTabClose(emptyChat);
@@ -962,7 +962,7 @@ function afterTabClose(tab){
       homeChatFolderId=null;
       workspaceSearch.close();
       dismissSidebar();
-      openScoutHome();
+      createLauncherTab();
     }
     else if(active)orderedTabs().find(other=>slotOf(other)===key)?.click();
   };

@@ -269,9 +269,9 @@ const assistantHomeTabs=new Set();
 
 function assistantTabLabel(id){
   const conversation=assistantConversation(id);
-  if(conversation)return {title:conversation.name || 'New chat',type:'Chat',glyph:'scout'};
+  if(conversation)return {title:conversation.name || 'Chat',type:'Chat',glyph:'scout'};
   if(assistantHomeTabs.has(id))return {title:'Home',type:'Page',glyph:'home'};
-  return {title:'New chat',type:'Chat',glyph:'scout'};
+  return {title:'Chat',type:'Chat',glyph:'scout'};
 }
 
 function renderAssistantTabs() {
