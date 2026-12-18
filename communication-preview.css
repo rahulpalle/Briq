@@ -501,3 +501,9 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   .comm-mail-list:not(.record-grid) .mail-row-actions button:hover {
   background:transparent;
 }
+
+/* Extend the scrollport to contain the highlight while preserving the row's content width. */
+.comm-connected-mail > .comm-mail-surface:not(.drill):has(.comm-mail-list:not(.record-grid)) {
+  margin-inline-end:-4px;
+  padding-inline-end:4px;
+}
