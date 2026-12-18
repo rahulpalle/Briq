@@ -460,3 +460,18 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 
 :is(.mail-toolbar-menu-trigger,.space-new):hover {box-shadow:none}
 .mail-toolbar-menu-trigger:focus-visible {outline:1px solid #888;outline-offset:2px}
+
+.compose-sheet .compose-format {
+  flex-wrap:nowrap;
+  overflow-x:auto;
+  scrollbar-width:thin;
+}
+.compose-sheet .compose-format > :is(select,button) {flex:none}
+.compose-sheet .compose-format select:is([aria-label="Font"],[aria-label="Text size"]) {
+  appearance:none;
+  padding-inline:8px 25px;
+  background-image:linear-gradient(45deg,transparent 50%,#aaa 50%),linear-gradient(135deg,#aaa 50%,transparent 50%);
+  background-position:right 13px center,right 9px center;
+  background-size:4px 4px;
+  background-repeat:no-repeat;
+}

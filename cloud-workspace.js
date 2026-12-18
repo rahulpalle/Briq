@@ -700,10 +700,12 @@ async function renderMailbox(provider, host) {
   create.trigger.classList.add('mail-toolbar-menu-trigger');
   create.panel.classList.add('mail-toolbar-menu');
   for (const [label, action] of mailCreateActions(load)) {
-    create.panel.append(button(label, () => {
+    const item=button(label,()=>{
       create.panel.hidePopover();
       action();
-    }));
+    });
+    item.prepend(outlineIcon({Email:'mail',Schedule:'calendar',Draft:'draft'}[label]));
+    create.panel.append(item);
   }
   imported.addEventListener('click', () => menu.hidePopover());
   if (sources.length) menu.append(imported);
@@ -1039,7 +1041,6 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     colors.setAttribute('aria-label','Text color palette');
     const colorButton=button('A',()=>{},'compose-color-trigger');
     colorButton.setAttribute('aria-label','Text color');
-    colorButton.append(outlineIcon('chevronDown'));
     colorButton.popoverTargetElement=colors;
     colors.addEventListener('beforetoggle',event=>{
       if(event.newState!=='open')return;
@@ -1077,7 +1078,19 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     customLabel.append(custom);
     colors.append(swatches,customLabel);
     bar.append(colorButton,colors);
-    picker('Alignment',[['≔','justifyLeft'],['≡','justifyCenter'],['≕','justifyRight'],['☰','justifyFull']],v=>format(v));
+    const alignments=[['left','justifyLeft'],['center','justifyCenter'],['right','justifyRight'],['justify','justifyFull']];
+    const alignment=button('',()=>{
+      remember();
+      const current=alignments.findIndex(([,command])=>document.queryCommandState(command));
+      const [icon,command]=alignments[(Math.max(current,0)+1)%alignments.length];
+      format(command);
+      alignment.replaceChildren(outlineIcon(icon));
+    });
+    alignment.title='Cycle text alignment';
+    alignment.setAttribute('aria-label',alignment.title);
+    alignment.onmousedown=event=>event.preventDefault();
+    alignment.append(outlineIcon('left'));
+    bar.append(alignment);
     for(const [name,glyph,cmd,value] of [['Numbered list','≣¹','insertOrderedList'],['Bulleted list','☷','insertUnorderedList'],['Decrease indent','⇤','outdent'],['Increase indent','⇥','indent'],['Quote','❞','formatBlock','blockquote'],['Strikethrough','S̶','strikeThrough'],['Clear formatting','T̸','removeFormat'],['Undo','↶','undo']])tool(name,glyph,()=>format(cmd,value));
     form.insertBefore(rich,attachmentsUI);form.insertBefore(bar,attachmentsUI);
     send.textContent='Send';
@@ -1087,11 +1100,13 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     let day=new Date();
     day.setDate(day.getDate()+1);
     const date=element('input');
-    date.type='date';
+    date.placeholder='YYYY-MM-DD';
+    date.autocomplete='off';
     date.value=localDayKey(day);
     date.setAttribute('aria-label','Send date');
     const time=element('input');
-    time.type='time';
+    time.placeholder='HH:MM or H:MM AM';
+    time.autocomplete='off';
     time.value='09:00';
     time.setAttribute('aria-label','Send time');
     const scheduleChoice=button('Schedule send',()=>{
@@ -1102,22 +1117,32 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
           date.value=localDayKey(selected);
         });
       }
+      function typedDate(){
+        const value=date.value.trim();
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+        const parsed=new Date(value+'T12:00');
+        return localDayKey(parsed)===value ? parsed : null;
+      }
       date.onchange=()=>{
-        if(!date.value)return;
-        day=new Date(date.value+'T12:00');
-        drawCalendar();
+        const parsed=typedDate();
+        if(parsed){day=parsed;drawCalendar();}
       };
       drawCalendar();
       const notice=element('small');
       notice.setAttribute('role','status');
       notice.hidden=true;
       const confirmTime=button('Schedule send',()=>{
-        const [hours,minutes]=time.value.split(':').map(Number);
-        const when=new Date(date.value+'T12:00');
-        when.setHours(hours,minutes,0,0);
-        if(!date.value || !time.value || when<=new Date() || when.getHours()!==hours){
+        const when=typedDate();
+        const match=time.value.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(am|pm))?$/i);
+        let hours=Number(match?.[1]);
+        const minutes=Number(match?.[2]);
+        const period=match?.[3]?.toLowerCase();
+        const validHours=period ? hours>=1 && hours<=12 : hours>=0 && hours<=23;
+        if(period)hours=hours%12+(period==='pm'?12:0);
+        when?.setHours(hours,minutes,0,0);
+        if(!when || !validHours || minutes>59 || when<=new Date() || when.getHours()!==hours){
           notice.hidden=false;
-          notice.textContent='Choose a valid future time.';
+          notice.textContent='Enter a future date (YYYY-MM-DD) and time (HH:MM or H:MM AM/PM).';
           return;
         }
         submit(false,when);
