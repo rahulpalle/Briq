@@ -617,6 +617,7 @@ function renderSpaceNavigation(ui, contextual = false) {
   }
   const recent = recentNavFiles(entries);
   const items = recent.filter(file => !isContainer(file));
+  ui.section('Library');
   const pinned=ui.disclosure('Pinned','pin',false);
   const pinnedFiles=items.filter(file=>file.tabPinned);
   if (!pinnedFiles.length) pinned.empty('No pinned files yet.');
