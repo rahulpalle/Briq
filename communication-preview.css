@@ -491,3 +491,13 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   inset-inline-end:-9px;
   inset-inline-start:auto;
 }
+
+.comm-connected-mail > .comm-mail-surface:not(.drill)
+  .comm-mail-list:not(.record-grid) .mail-list-item:has(.mail-row-actions) {
+  margin-inline-end:-9px;
+  padding-inline-end:9px;
+}
+.comm-connected-mail > .comm-mail-surface:not(.drill)
+  .comm-mail-list:not(.record-grid) .mail-row-actions button:hover {
+  background:transparent;
+}
