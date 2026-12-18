@@ -434,3 +434,16 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   background:#383838;border-radius:7px;font-weight:650;margin-top:8px;
 }
 #file-action-dialog .compose-sheet .compose-confirm-schedule:hover {background:#303030}
+
+.compose-sheet .compose-format {column-gap:7px;row-gap:5px}
+.compose-sheet .compose-format > button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:28px;min-height:28px}
+.compose-format > button svg {width:15px;height:15px}
+.compose-color-trigger {text-decoration:underline;text-decoration-color:var(--selected-color,currentColor);text-underline-offset:3px}
+.compose-colors[popover] {
+  position:fixed;inset:auto;margin:0;padding:12px;overflow:auto;
+  background:#303030;color:#eee;border:0;border-radius:10px;box-shadow:0 5px 18px #0008;
+}
+.compose-color-grid {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px}
+#file-action-dialog .compose-color-grid button {width:100%;aspect-ratio:1;min-width:0;min-height:0;padding:0;border-radius:50%;border:1px solid #ffffff26}
+#file-action-dialog .compose-color-grid button[aria-pressed=true] {outline:2px solid #eee;outline-offset:1px}
+.compose-colors label {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}

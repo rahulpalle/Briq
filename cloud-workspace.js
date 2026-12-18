@@ -1015,13 +1015,61 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     }
     function tool(label,glyph,apply){
       const control=button(glyph,apply);control.title=label;control.setAttribute('aria-label',label);
-      control.onmousedown=e=>e.preventDefault();bar.append(control);
+      control.onmousedown=e=>e.preventDefault();
+      const icon={Bold:'bold',Italic:'italic',Underline:'underline','Numbered list':'numbered',
+        'Bulleted list':'bullets','Decrease indent':'outdent','Increase indent':'indent',
+        Strikethrough:'strike','Clear formatting':'clear',Undo:'undo'}[label];
+      if(icon)control.replaceChildren(outlineIcon(icon));
+      bar.append(control);
     }
     picker('Font',[['Sans serif','sans-serif'],['Serif','serif'],['Monospace','monospace'],
       ...[...officeFontFamilies].sort().map(name=>[name,name])],v=>format('fontName',v));
     picker('Text size',[['16','3'],['10','1'],['13','2'],['18','4'],['24','5'],['32','6'],['48','7']],v=>format('fontSize',v));
     for(const [name,glyph] of [['Bold','B'],['Italic','𝘐'],['Underline','U̲']])tool(name,glyph,()=>format(name.toLowerCase()));
-    picker('Text color',[['A','currentColor'],['Black','#111111'],['Grey','#666666'],['Red','#ba3030'],['Blue','#2465ae'],['Green','#167143']],v=>format('foreColor',v==='currentColor'?'#111111':v));
+    const colors=element('div','','compose-colors');
+    colors.popover='auto';
+    colors.setAttribute('role','group');
+    colors.setAttribute('aria-label','Text color palette');
+    const colorButton=button('A',()=>{},'compose-color-trigger');
+    colorButton.setAttribute('aria-label','Text color');
+    colorButton.append(outlineIcon('chevronDown'));
+    colorButton.popoverTargetElement=colors;
+    colors.addEventListener('beforetoggle',event=>{
+      if(event.newState!=='open')return;
+      const anchor=colorButton.getBoundingClientRect();
+      const width=Math.min(356,innerWidth-16);
+      colors.style.width=width+'px';
+      colors.style.left=Math.max(8,Math.min(anchor.left,innerWidth-width-8))+'px';
+      colors.style.bottom=Math.max(8,innerHeight-anchor.top+6)+'px';
+      colors.style.maxHeight=Math.max(80,anchor.top-14)+'px';
+    });
+    const swatches=element('div','','compose-color-grid');
+    function applyColor(value){
+      colors.hidePopover();
+      format('foreColor',value);
+      colorButton.style.setProperty('--selected-color',value);
+      for(const swatch of swatches.children)swatch.setAttribute('aria-pressed',String(swatch.dataset.color===value));
+    }
+    function swatch(value){
+      const control=button('',()=>applyColor(value));
+      control.dataset.color=value;
+      control.title=value;
+      control.setAttribute('aria-label','Text color '+value);
+      control.setAttribute('aria-pressed','false');
+      control.style.backgroundColor=value;
+      swatches.append(control);
+    }
+    for(let column=0;column<12;column++)swatch('hsl(0 0% '+Math.round(column*100/11)+'%)');
+    for(const shade of [92,80,68,55,42,30,18]){
+      for(let hue=0;hue<360;hue+=30)swatch('hsl('+hue+' 82% '+shade+'%)');
+    }
+    const customLabel=element('label','Custom color');
+    const custom=element('input');
+    custom.type='color';
+    custom.onchange=()=>applyColor(custom.value);
+    customLabel.append(custom);
+    colors.append(swatches,customLabel);
+    bar.append(colorButton,colors);
     picker('Alignment',[['≔','justifyLeft'],['≡','justifyCenter'],['≕','justifyRight'],['☰','justifyFull']],v=>format(v));
     for(const [name,glyph,cmd,value] of [['Numbered list','≣¹','insertOrderedList'],['Bulleted list','☷','insertUnorderedList'],['Decrease indent','⇤','outdent'],['Increase indent','⇥','indent'],['Quote','❞','formatBlock','blockquote'],['Strikethrough','S̶','strikeThrough'],['Clear formatting','T̸','removeFormat'],['Undo','↶','undo']])tool(name,glyph,()=>format(cmd,value));
     form.insertBefore(rich,attachmentsUI);form.insertBefore(bar,attachmentsUI);
