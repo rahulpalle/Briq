@@ -179,22 +179,23 @@ function initializeWorkspaceSearch() {
   }
 
   const historyKey='briq.browser.recentQueries';
+  const recentQueryLimit=5;
   function recentQueries(){
     try{
       const saved=JSON.parse(workspaceStorage.getItem(historyKey));
-      return Array.isArray(saved)?saved.filter(text=>typeof text==='string' && text.trim()):[];
+      return Array.isArray(saved)?saved.filter(text=>typeof text==='string' && text.trim()).slice(0,recentQueryLimit):[];
     }catch{return [];}
   }
   function rememberQuery(value){
     const others=recentQueries().filter(text=>text.toLowerCase()!==value.toLowerCase());
-    workspaceStorage.setItem(historyKey,JSON.stringify([value,...others].slice(0,20)));
+    workspaceStorage.setItem(historyKey,JSON.stringify([value,...others].slice(0,recentQueryLimit)));
   }
   const expandedSections=new Set();
   function draw() {
     const query = input.value.trim().toLowerCase();
     if(tabHost && !query){
       scope.hidden=true;
-      list.replaceChildren(...recentQueries().slice(0,5).map(text=>{
+      list.replaceChildren(...recentQueries().map(text=>{
         const row=element('li');
         const action=button('',()=>{
           input.value=text;
