@@ -909,3 +909,9 @@ html:has(>body.workspace-shell),
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Folder"] {color:#f5d75e}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Note"] {color:#dcbba2}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="chart"] {color:#c4f542}
+
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Page"][data-glyph="activity"] {color:#365fd6}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Page"][data-glyph="plug"] {color:#ed50d7}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Page"][data-glyph="trash"] {color:#72829d}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Page"][data-glyph="form"] {color:#8254ff}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Chat"][data-glyph="scout"] {color:#fff}
