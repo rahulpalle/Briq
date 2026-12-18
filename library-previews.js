@@ -586,6 +586,7 @@ function renderSpaceNavigation(ui, contextual = false) {
     createMenu.item(types[type][1],types[type][0],()=>createFile(type));
   }
   createMenu.item('Import','import',chooseWorkspaceImport);
+  ui.item('Library','space',()=>ui.go('Recent'));
   const live = files.filter(file => !file.trash);
   const byId = new Map(live.map(file => [file.id, file]));
   const routeFile = contextual && activeEditor?.routeFile;
@@ -617,7 +618,6 @@ function renderSpaceNavigation(ui, contextual = false) {
   }
   const recent = recentNavFiles(entries);
   const items = recent.filter(file => !isContainer(file));
-  ui.section('Library');
   const pinned=ui.disclosure('Pinned','pin',false);
   const pinnedFiles=items.filter(file=>file.tabPinned);
   if (!pinnedFiles.length) pinned.empty('No pinned files yet.');
