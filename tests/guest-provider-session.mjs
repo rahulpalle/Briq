@@ -97,3 +97,40 @@ test('gmail keeps every connected Google account and lists that account’s mail
   assert.notEqual(after.data.mailboxes[0].connectionId,first.connectionId);
   assert.equal((await call('/api/accounts/gmail/list?folder=inbox&connection='+first.connectionId)).status,404);
 });
+
+test('a signed-in Briq account keeps the mailbox after the browser session ends',async()=>{
+  const records=new Map(),key=randomBytes(32);
+  const store={read:async path=>records.get(path),write:async(path,value,{ifMatch})=>{
+    assert.equal(records.get(path)?.etag,ifMatch);
+    records.set(path,{value,etag:(ifMatch || 0)+1});
+  }};
+  const origin='https://briq.sh',env={SYNCHRONOUS_GOOGLE_CLIENT_ID:'test-client',SYNCHRONOUS_GOOGLE_CLIENT_SECRET:'test-secret'};
+  const upstream=async(url,options)=>{
+    const href=String(url);
+    if(href==='https://oauth2.googleapis.com/token'){
+      const grant=options.body.get('grant_type');
+      if(grant==='refresh_token'){
+        assert.equal(options.body.get('refresh_token'),'stored-refresh');
+        return Response.json({access_token:'refreshed-token',expires_in:3600});
+      }
+      return Response.json({access_token:'first-token',refresh_token:'stored-refresh',expires_in:1});
+    }
+    if(href==='https://gmail.googleapis.com/gmail/v1/users/me/profile')return Response.json({emailAddress:'owner@example.com'});
+    throw Error(href);
+  };
+  const call=async(path,{method='GET',user='briq-user',cookie=''}={})=>{
+    const headers={},res={setHeader(){},writeHead(status,h){this.status=status;Object.assign(headers,h||{});},end(value){this.value=value;}};
+    const handle=createCalendarProviders({env,workspaceOrigin:origin,upstream,browserSession:providerBrowserSession(store,key)});
+    await handle({method,url:path,workspaceAccount:user,headers:{origin,'x-workspace-calendar':'1',cookie}},res,path.split('?')[0]);
+    return {status:res.status,location:headers.Location,data:res.value && JSON.parse(res.value)};
+  };
+  const start=await call('/api/accounts/gmail/connect');
+  assert.equal(start.status,302);
+  const oauth=new URL(start.location);
+  assert.equal(oauth.searchParams.get('access_type'),'offline');
+  assert.equal((await call('/api/accounts/gmail/callback?code=fixture&state='+oauth.searchParams.get('state'))).status,302);
+  assert.equal((await call('/api/accounts/gmail/status',{cookie:''})).data.connected,true);
+  assert.equal((await call('/api/accounts/gmail/status',{user:'someone-else'})).data.connected,false);
+  assert.equal((await call('/api/accounts/gmail/status')).data.email,'owner@example.com');
+  assert.ok(!JSON.stringify([...records.values()]).includes('stored-refresh'));
+});
