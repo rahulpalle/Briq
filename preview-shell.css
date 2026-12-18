@@ -898,3 +898,14 @@ html:has(>body.workspace-shell),
 .workspace-page-header .topbar .editor-file-actions > .editor-save-state {
   position:static;clip-path:none;width:auto;height:auto;margin-inline-end:6px;
 }
+
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="message"] {color:#53d6cf}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="slide"] {color:#ff5964}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="calendar"] {color:#ff9b42}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="video"] {color:#f48dc5}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Sheet"] {color:#73d99b}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Search"] {color:#a8adb7}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon:is([data-type="Space"],[data-type="Page"][data-glyph="folder"]) {color:#a0a5ff}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Folder"] {color:#f5d75e}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Note"] {color:#dcbba2}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="chart"] {color:#c4f542}

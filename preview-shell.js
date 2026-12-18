@@ -1036,6 +1036,11 @@ function showBodies(primary, secondary = null) {
   updateTabNavigation();
   renderContext(syncRailSelection());
 }
+function workspacePageTabAppearance(route,group,plugin=false) {
+  const type=sidebarTypes.find(kind=>types[kind][1]===route);
+  if(type && type!=='Chat')return {type,glyph:types[type][0]};
+  return {type:'Page',glyph:plugin?'plug':morePageIcons[route] || railIcons[group]?.[0] || 'globe'};
+}
 function workspaceTabLocation(){
   if(!searchPage.hidden)return {title:'New tab',type:'Search',glyph:'globe'};
   if(activeEditor){
@@ -1046,7 +1051,7 @@ function workspaceTabLocation(){
   if(parent)return {title:parent.name,type:parent.type,glyph:types[parent.type]?.[0] || 'folder'};
   if(isFullPageScout())return {title:assistantConversation()?.name || 'New chat',type:'Chat',glyph:'scout'};
   const group=Object.keys(groups).find(g=>groups[g].includes(view));
-  return {title:selectedPlugin?.name || railTabTitle || $('crumb').textContent || view,type:'Page',glyph:selectedPlugin?'plug':morePageIcons[view] || railIcons[group]?.[0] || 'globe'};
+  return {title:selectedPlugin?.name || railTabTitle || $('crumb').textContent || view,...workspacePageTabAppearance(view,group,!!selectedPlugin)};
 }
 window.workspaceTabLocation=workspaceTabLocation;
 function updateLocationLabel(tab,{title,type,glyph}){
@@ -1304,7 +1309,7 @@ function syncPageTab(group,title){
       const sectionTitle=railTabTitle;
       currentPageSlot=key;
       pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || sectionTitle || title || view,
-        glyph:morePageIcons[pageView] || railIcons[group]?.[0] || 'globe',
+        ...workspacePageTabAppearance(pageView,group,!!plugin),
         open:()=>mail?openMailFolder(mail.folder,mail.provider,null,mail.connection,sectionTitle):navigate(pageView,parent,plugin,sectionTitle)});
     }
   }else if(searchPage.hidden && native){
@@ -1314,9 +1319,9 @@ function syncPageTab(group,title){
   for(const tab of tabs){
     const key=slotOf(tab),page=pageTabs.get(key);
     tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && searchPage.hidden));
-    if(page && (tab.title!==page.title || tab.dataset.pageGlyph!==page.glyph)){
+    if(page && (tab.title!==page.title || tab.dataset.pageGlyph!==page.glyph || tab.querySelector('.workspace-tab-icon')?.dataset.type!==page.type)){
       tab.textContent=page.title;
-      labelWorkspaceTab(tab,'Page',page.glyph);
+      labelWorkspaceTab(tab,page.type,page.glyph);
       tab.dataset.pageGlyph=page.glyph;
     }else if(!page && tab.dataset.pageGlyph){
       delete tab.dataset.pageGlyph;
@@ -1500,7 +1505,7 @@ if(window.parent===window){
     let params=state?.params ?? frame?.briqRestore?.params ?? (pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch='));
     if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
     return {id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
-      native,railGroup:frame?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,
+      native,railGroup:frame?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,glyph:tab.querySelector('.workspace-tab-icon')?.dataset.glyph,
       params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
         (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
   }
@@ -1538,7 +1543,13 @@ if(window.parent===window){
         else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
         if(existing)return tab;
         tab.textContent=record.title;
-        labelWorkspaceTab(tab,record.type || 'Page');
+        const params=new URLSearchParams(record.params);
+        const route=params.get('view');
+        const group=Object.keys(groups).find(name=>groups[name].includes(route));
+        const appearance=record.type==='Page' && route
+          ? workspacePageTabAppearance(route,group,params.has('plugin'))
+          : {type:record.type || 'Page',glyph:record.glyph};
+        labelWorkspaceTab(tab,appearance.type,appearance.glyph);
         return tab;
       }
       if(!layout.panes && !layout.top.some(record=>record.placeholder)){
