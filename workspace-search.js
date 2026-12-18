@@ -375,6 +375,7 @@ function initializeWorkspaceSearch() {
     if (dialog.open || document.querySelector('dialog:modal')) return;
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));
     dialog.classList.toggle('submitted-search',Boolean(tabMode && origin.dataset.submitted));
+    input.classList.remove('browser-search-submitted-caret');
     input.type=tabMode?'text':'search';
     input.placeholder=tabMode?'Search files or enter a URL':'Search workspace…';
     returnFocus = origin;
@@ -439,6 +440,7 @@ function initializeWorkspaceSearch() {
         list.scrollTop=0;
         queryConnected();
       }
+      if(dialog.classList.contains('submitted-search'))input.classList.add('browser-search-submitted-caret');
       input.focus({preventScroll:true});
       return;
     }
@@ -479,7 +481,19 @@ function initializeWorkspaceSearch() {
   trigger.setAttribute('aria-keyshortcuts','Control+K Meta+K /');
   trigger.onclick = () => open(trigger);
   sort.onclick = () => { oldestFirst = !oldestFirst; draw(); };
-  input.oninput=()=>{if(tabHost){delete returnFocus.dataset.submitted;dialog.classList.remove('submitted-search');category='All';}expandedSections.clear();pendingSelection=null;list.scrollTop=0;queryConnected();};
+  function showSearchCaret(){input.classList.remove('browser-search-submitted-caret');}
+  input.addEventListener('pointerdown',showSearchCaret);
+  input.addEventListener('keydown',event=>{
+    if(event.key!=='Enter')showSearchCaret();
+  });
+  input.oninput=()=>{
+    showSearchCaret();
+    if(tabHost && !dialog.classList.contains('submitted-search'))category='All';
+    expandedSections.clear();
+    pendingSelection=null;
+    list.scrollTop=0;
+    queryConnected();
+  };
   dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
   dialog.addEventListener('click',event => {
     if (event.target !== dialog) return;

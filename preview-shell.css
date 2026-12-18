@@ -925,3 +925,5 @@ html:has(>body.workspace-shell),
 
 body.workspace-shell:not(.tab-body-split):has(> .live-tab-body[data-browser-view]:not([hidden]))
   > main > .workspace-page-header > .topbar {display:none!important}
+
+#search-box.tab-launcher #search.browser-search-submitted-caret {caret-color:transparent}
