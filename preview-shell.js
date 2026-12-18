@@ -1114,6 +1114,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
           if(activeGroup && contextTitle.textContent!==activeGroup)renderContext(activeGroup);
         }
         frame.toggleAttribute('data-sheet-editor',location.type==='Sheet');
+        frame.toggleAttribute('data-browser-view',location.type==='Search');
         frame.title=location.title;
         updateLocationLabel(tab,location);
       }

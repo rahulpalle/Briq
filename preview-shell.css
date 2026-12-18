@@ -922,3 +922,6 @@ html:has(>body.workspace-shell),
 :is(.global-tab-bar,.split-pane-nav) .workspace-tab-label {color:#aaa}
 .global-tab-bar [data-workspace-selected] > .workspace-tab-label,
 .split-pane-nav .pane-tab-group > button[aria-pressed="true"] > .workspace-tab-label {color:#fff}
+
+body.workspace-shell:not(.tab-body-split):has(> .live-tab-body[data-browser-view]:not([hidden]))
+  > main > .workspace-page-header > .topbar {display:none!important}
