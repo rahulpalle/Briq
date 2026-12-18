@@ -543,7 +543,7 @@ function recentNavFiles(records) {
   return scored.sort((a, b) => b.time - a.time || libraryCollator.compare(a.file.name, b.file.name)).map(entry => entry.file);
 }
 
-function renderHomeNavigation(ui) {
+function renderHomeNavigation(ui, browse = false) {
   const live = files.filter(file => !file.trash);
   const folders = live.filter(file => isContainer(file) && !file.parent)
     .sort((a, b) => libraryCollator.compare(a.name, b.name));
@@ -567,6 +567,7 @@ function renderHomeNavigation(ui) {
   chatSection('Pinned', 'pin', chats.filter(chat => chat.tabPinned), 5);
   chatSection('Starred', 'star', chats.filter(chat => chat.starred), 5);
   chatSection('Recents', 'recent', chats, 8);
+  if(browse)return;
   const folderSection = ui.disclosure('Folders', 'folder');
   for (const record of folders) folderSection.item(record.name,'folder',()=>openHomeFolder(record.id),record.id===homeChatFolderId);
   if (!folders.length) folderSection.empty('No folders yet.');
