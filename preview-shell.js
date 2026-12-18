@@ -1531,53 +1531,56 @@ if(window.parent===window){
       sessionStorage.setItem(layoutKey,JSON.stringify(layout));
     }catch{}
   });
-  if(performance.getEntriesByType('navigation')[0]?.type==='reload'){
-    const saved=sessionStorage.getItem(layoutKey);
-    if(saved){
-      const layout=JSON.parse(saved);
-      if(view==='Notes')requestAnimationFrame(()=>restoreNotePreviews(layout.nativeNotePreviews));
-      if(view==='Calendar')requestAnimationFrame(()=>restoreCalendarScroll(layout.nativeCalendarScroll));
-      if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
-      function restore(record,inPane){
-        const existing=(record.placeholder && emptyChat) ||
-          (record.fileTab && fileStrip.querySelector('[data-file-tab="'+CSS.escape(record.fileTab)+'"] > button')) ||
-          (record.id && document.getElementById(record.id)) ||
-          (record.native && record.id?.startsWith('assistant-tab-') && !assistantConversation(record.id.slice(14)) && currentTabButton());
-        const file=files.find(item=>item.id===record.fileId);
-        const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
-        if(Number.isFinite(record.order)){
-          tab.parentElement.style.order=record.order;
-          lastTabPosition=Math.max(lastTabPosition,record.order);
-          if(record.fileTab)tabPositions.set('file:'+record.fileTab,record.order);
-          if(record.id)tabPositions.set(record.id,record.order);
-        }
-        if(existing && record.native)nativeTabKey=currentPageSlot=slotOf(tab);
-        else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
-        if(existing)return tab;
-        tab.textContent=record.type==='Search' && record.title==='New tab' ? 'Browser' : record.title;
-        const params=new URLSearchParams(record.params);
-        const route=params.get('view');
-        const group=Object.keys(groups).find(name=>groups[name].includes(route));
-        const appearance=record.type==='Page' && route
-          ? workspacePageTabAppearance(route,group,params.has('plugin'))
-          : {type:record.type || 'Page',glyph:record.glyph};
-        labelWorkspaceTab(tab,appearance.type,appearance.glyph);
-        return tab;
+  const entry=performance.getEntriesByType('navigation')[0];
+  const launchUrl=new URL(entry?.name || location.href);
+  const saved=entry?.type==='reload' ? sessionStorage.getItem(layoutKey) : null;
+  if(saved){
+    const layout=JSON.parse(saved);
+    if(view==='Notes')requestAnimationFrame(()=>restoreNotePreviews(layout.nativeNotePreviews));
+    if(view==='Calendar')requestAnimationFrame(()=>restoreCalendarScroll(layout.nativeCalendarScroll));
+    if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
+    function restore(record,inPane){
+      const existing=(record.placeholder && emptyChat) ||
+        (record.fileTab && fileStrip.querySelector('[data-file-tab="'+CSS.escape(record.fileTab)+'"] > button')) ||
+        (record.id && document.getElementById(record.id)) ||
+        (record.native && record.id?.startsWith('assistant-tab-') && !assistantConversation(record.id.slice(14)) && currentTabButton());
+      const file=files.find(item=>item.id===record.fileId);
+      const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
+      if(Number.isFinite(record.order)){
+        tab.parentElement.style.order=record.order;
+        lastTabPosition=Math.max(lastTabPosition,record.order);
+        if(record.fileTab)tabPositions.set('file:'+record.fileTab,record.order);
+        if(record.id)tabPositions.set(record.id,record.order);
       }
-      if(!layout.panes && !layout.top.some(record=>record.placeholder)){
-        firstTabGroup.hidden=true;
-      }
-      const top=layout.top.map(record=>restore(record,false));
-      if(layout.panes){
-        paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
-        displaySplit(paneTabs.map((items,i)=>items[layout.active[i]]));
-      }else{
-        const selected=top[layout.selected];
-        if(selected && liveBodies.has(selected))showBodies(selected);
-        else if(selected)currentPageSlot=slotOf(selected);
-        updateTabNavigation();
-      }
+      if(existing && record.native)nativeTabKey=currentPageSlot=slotOf(tab);
+      else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
+      if(existing)return tab;
+      tab.textContent=record.type==='Search' && record.title==='New tab' ? 'Browser' : record.title;
+      const params=new URLSearchParams(record.params);
+      const route=params.get('view');
+      const group=Object.keys(groups).find(name=>groups[name].includes(route));
+      const appearance=record.type==='Page' && route
+        ? workspacePageTabAppearance(route,group,params.has('plugin'))
+        : {type:record.type || 'Page',glyph:record.glyph};
+      labelWorkspaceTab(tab,appearance.type,appearance.glyph);
+      return tab;
     }
+    if(!layout.panes && !layout.top.some(record=>record.placeholder)){
+      firstTabGroup.hidden=true;
+    }
+    const top=layout.top.map(record=>restore(record,false));
+    if(layout.panes){
+      paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
+      displaySplit(paneTabs.map((items,i)=>items[layout.active[i]]));
+    }else{
+      const selected=top[layout.selected];
+      if(selected && liveBodies.has(selected))showBodies(selected);
+      else if(selected)currentPageSlot=slotOf(selected);
+      updateTabNavigation();
+    }
+  }else if(!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor){
+    firstTabGroup.hidden=true;
+    createLauncherTab();
   }
 }
 if(window.parent===window){
