@@ -969,14 +969,6 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   if (!container) {
     const dialog=body.closest('dialog');
     body.classList.add('compose-sheet');
-    const top=dialog.querySelector('.dialog-top');
-    const controls=element('div','','compose-window-tools');
-    const minimize=button('−',()=>{body.hidden=!body.hidden;minimize.setAttribute('aria-label',body.hidden?'Restore composer':'Minimize composer');});
-    minimize.setAttribute('aria-label','Minimize composer');
-    const expand=button('⤢',()=>{body.hidden=false;dialog.classList.toggle('compose-wide');});
-    expand.setAttribute('aria-label','Resize composer');
-    controls.append(minimize,expand);top.insertBefore(controls,top.lastElementChild);
-    dialog.addEventListener('close',()=>{controls.remove();dialog.classList.remove('compose-wide');},{once:true});
     for(const input of [to,subject]){input.placeholder=input.getAttribute('aria-label');input.parentNode.firstChild.remove();}
     const row=element('div','','compose-to');
     form.insertBefore(row,to.parentElement);row.append(to.parentElement);
@@ -984,10 +976,24 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       const key=name.toLowerCase();
       const input=field(name,'input',initial[key] || '',form);
       copies[key]=input;input.type='email';input.multiple=true;input.placeholder=name;
-      const wrapper=input.parentElement;wrapper.firstChild.remove();wrapper.hidden=!input.value;
+      const label=input.parentElement;
+      label.firstChild.remove();
+      const wrapper=element('div','','compose-to compose-copy-row');
       form.insertBefore(wrapper,subject.parentElement);
+      wrapper.hidden=!input.value;
       const show=button(name,()=>{wrapper.hidden=false;show.hidden=true;input.focus();});
-      show.hidden=!!input.value;row.append(show);
+      const remove=button('×',()=>{
+        if(input.readOnly)return;
+        input.value='';
+        wrapper.hidden=true;
+        show.hidden=false;
+        show.focus();
+        persistRecovery();
+      });
+      remove.setAttribute('aria-label','Remove '+name);
+      wrapper.append(label,remove);
+      show.hidden=!!input.value;
+      row.append(show);
     }
     message.parentElement.hidden=true;
     rich=element('div','','compose-editor');rich.contentEditable='true';rich.setAttribute('role','textbox');rich.setAttribute('aria-label','Message');rich.setAttribute('aria-multiline','true');rich.textContent=message.value;

@@ -340,7 +340,6 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 #file-action-dialog:has(.compose-sheet) { border:0; outline:0; background:#242424; color:#eee; border-radius:14px; width:min(610px,94vw); }
 #file-action-dialog.compose-wide:has(.compose-sheet){width:min(960px,96vw)}
 #file-action-dialog:has(.compose-sheet) .dialog-top {background:#303030;border:0;padding:10px 16px;display:flex;align-items:center}
-.compose-window-tools{margin-left:auto;display:flex}
 #file-action-dialog:has(.compose-sheet) button {border:0;background:transparent;color:inherit;box-shadow:none}
 #file-action-dialog:has(.compose-sheet) button:hover {background:#484848}
 #file-action-dialog:has(.compose-sheet) .dialog-content {padding:0 16px}
@@ -447,3 +446,14 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 #file-action-dialog .compose-color-grid button {width:100%;aspect-ratio:1;min-width:0;min-height:0;padding:0;border-radius:50%;border:1px solid #ffffff26}
 #file-action-dialog .compose-color-grid button[aria-pressed=true] {outline:2px solid #eee;outline-offset:1px}
 .compose-colors label {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+
+#file-action-dialog:has(.compose-sheet) .dialog-top > button {margin-inline-start:auto}
+#file-action-dialog:has(.compose-sheet) .dialog-top > button,
+#file-action-dialog .compose-copy-row > button {width:32px;height:32px;padding:0;flex:none}
+
+:is(.preview-context,#rail-flyout) [data-nav-group="Mail"] .mail-new-menu > summary {
+  padding-inline:10px;
+  gap:10px;
+}
+[data-nav-group="Mail"] .mail-new-menu > summary::after {content:none}
+[data-nav-group="Mail"] .mail-new-menu > summary > svg:last-child {color:#999}
