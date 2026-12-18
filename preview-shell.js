@@ -514,7 +514,9 @@ window.renderToolsNavigation = renderToolsNavigation;
 let contextLocation='';
 function renderContext(group){
   const frame = activeTabFrame();
-  const frameTitle = frame?.contentDocument?.querySelector('.preview-context h2')?.textContent;
+  const browserPage=(frame?.contentDocument || document).querySelector('.tab-search-page:not([hidden])');
+  if(browserPage)group='Browse';
+  const frameTitle = group==='Browse' ? 'Browse' : frame?.contentDocument?.querySelector('.preview-context h2')?.textContent;
   const location = frame ? [group,frame.src,frameTitle].join('/') : [group,view,folder,activeEditor?.routeFile?.id].join('/');
   const same=location===contextLocation;
   const previous=same && contextBody.contains(document.activeElement) ? document.activeElement.ariaLabel : null;
@@ -1107,7 +1109,8 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
       if(location){
         if(frame===activeTabFrame()){
           syncRailSelection();
-          const activeGroup=doc.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group;
+          const activeGroup=location.type==='Search' ? 'Browse' :
+            doc.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group;
           if(activeGroup && contextTitle.textContent!==activeGroup)renderContext(activeGroup);
         }
         frame.toggleAttribute('data-sheet-editor',location.type==='Sheet');
@@ -1357,7 +1360,7 @@ function syncRailSelection(){
 }
 new MutationObserver(syncRailSelection).observe($('search-box'),{attributes:true,attributeFilter:['open','class']});
 new MutationObserver(syncRailSelection).observe(rail.querySelector('[data-group="More"]'),{attributes:true,attributeFilter:['data-flyout-pinned']});
-new MutationObserver(syncRailSelection).observe(searchPage,{attributes:true,attributeFilter:['hidden']});
+new MutationObserver(()=>renderContext(syncRailSelection())).observe(searchPage,{attributes:true,attributeFilter:['hidden']});
 function sync(restored=false){
 const group=syncRailSelection();
 placeCreateButton();renderSpaceTabs(group);

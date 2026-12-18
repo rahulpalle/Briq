@@ -487,7 +487,7 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 :is(.preview-context,#rail-flyout) [data-nav-group="Mail"] :is(.sidebar-create-action,.mail-inboxes>summary):is(:hover,:focus-visible){background:var(--mail-action-hover)}
 
 [data-nav-group="Home"]>.section-disclosure:not(.sidebar-create-menu)>summary>svg:last-child{display:none}
-:is([data-nav-group="Home"],[data-nav-group="Space"])>.sidebar-create-menu{margin-block-end:var(--sidebar-group-gap)}
+:is([data-nav-group="Home"],[data-nav-group="Space"],[data-nav-group="Browse"])>.sidebar-create-menu{margin-block-end:var(--sidebar-group-gap)}
 :is(.preview-context,#rail-flyout) [data-nav-group="Space"]>button[data-nav-route="Recent"]:not(:hover):not(:focus-visible){color:var(--nav-text,#bbb)}
 
 [data-nav-group="Calendar"]{--calendar-action-fill:#202020;--calendar-action-hover:#292929}
@@ -915,3 +915,6 @@ html:has(>body.workspace-shell),
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Page"][data-glyph="trash"] {color:#72829d}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Page"][data-glyph="form"] {color:#8254ff}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Chat"][data-glyph="scout"] {color:#fff}
+
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}
+:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Doc"] {color:#ffbd85}

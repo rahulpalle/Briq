@@ -4,7 +4,7 @@ function renderRailChoices(group, ui) {
     ui.item(label, icon, () => ui.go(destination));
   switch (group) {
     case 'Briq':
-      ui.item('New','draft',ui.newChat);
+      ui.item('New','draft',ui.newTab);
       ui.item('Search','find',ui.search);
       route('Home', 'home');
       route('Space', 'folder', 'Recent');
@@ -34,6 +34,7 @@ function renderRailChoices(group, ui) {
     case 'Search':
       ui.item('Search', 'find', ui.search);
       break;
+    case 'Browse':
     case 'Home': {
       const menu=ui.disclosure('New','plus');
       const chat=menu.item('Chat','draft',()=>openScoutHome());
@@ -42,7 +43,7 @@ function renderRailChoices(group, ui) {
         const name=(await workspacePrompt('New folder name'))?.trim();
         if(name)save([...files,{...create('Folder',name),parent:null}]);
       });
-      return renderHomeNavigation(ui);
+      return renderHomeNavigation(ui,group==='Browse');
     }
     case 'Space': return renderSpaceNavigation(ui, true);
     case 'Mail': return renderMailNavigation(ui);
