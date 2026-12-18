@@ -396,7 +396,6 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 }
 .mail-toolbar-menu button {display:flex;align-items:center;gap:8px}
 .mail-toolbar-menu button svg {width:15px;height:15px}
-.mail-toolbar-menu-trigger:is(:hover,:focus-visible),
 .mail-toolbar-menu button:focus-visible,
 :is(.mail-inboxes,.mail-new-menu) > summary:focus-visible {
   outline:none;
@@ -457,3 +456,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 }
 [data-nav-group="Mail"] .mail-new-menu > summary::after {content:none}
 [data-nav-group="Mail"] .mail-new-menu > summary > svg:last-child {color:#999}
+
+
+:is(.mail-toolbar-menu-trigger,.space-new):hover {box-shadow:none}
+.mail-toolbar-menu-trigger:focus-visible {outline:1px solid #888;outline-offset:2px}

@@ -331,6 +331,7 @@ async function renderMailbox(provider, host) {
   }
   const accountMenu=libraryPopup('Accounts','mail','start');
   accountMenu.trigger.classList.add('mail-toolbar-menu-trigger');
+  accountMenu.trigger.removeAttribute('title');
   accountMenu.panel.classList.add('mail-toolbar-menu');
   accountMenu.trigger.append('Accounts',outlineIcon('chevronDown'));
   for(const choice of mailboxes){
