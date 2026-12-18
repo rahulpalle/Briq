@@ -35,8 +35,15 @@ function showRoute(route, sectionTitle = null){
   workspaceSearch.close();
   dismissSidebar();
   if(route!=='Home'&&document.body.classList.contains('preview-scout'))toggleAssistant(false);
-  if(route==='Home' && homeChatFolderId){navigate('Home');openAssistantThread(null);}
-  else if(route==='Email')openMailFolder('inbox',null,null,undefined,sectionTitle);
+  if(route==='Home'){
+    const needsHomeDraft=!!homeChatFolderId || !!assistantConversation();
+    navigate('Home');
+    if(isFullPageScout()){
+      if(needsHomeDraft)openAssistantThread(null);
+      assistantHomeTabs.add(assistantThreadId);
+      renderAssistantTabs();
+    }
+  }else if(route==='Email')openMailFolder('inbox',null,null,undefined,sectionTitle);
   else navigate(route,null,null,sectionTitle);
   sync();
 }
@@ -830,7 +837,7 @@ newChat.addEventListener('click',event=>{
 },true);
 function createLauncherTab(background=false, editorSession=null, restored=null){
   const standalone=window.parent===window;
-  const tab=button('New tab',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
+  const tab=button('Browser',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
   labelWorkspaceTab(tab,'Search');
   newChat.before(launcherTabs);
   const group=closableTab(tab,'new',()=>{
@@ -1042,14 +1049,14 @@ function workspacePageTabAppearance(route,group,plugin=false) {
   return {type:'Page',glyph:plugin?'plug':morePageIcons[route] || railIcons[group]?.[0] || 'globe'};
 }
 function workspaceTabLocation(){
-  if(!searchPage.hidden)return {title:'New tab',type:'Search',glyph:'globe'};
+  if(!searchPage.hidden)return {title:'Browser',type:'Search',glyph:'globe'};
   if(activeEditor){
     const type=activeEditor.type;
     return {title:$('file-path').querySelector('input')?.value || activeEditor.routeFile?.name || types[type][1],type,glyph:types[type][0]};
   }
   const parent=files.find(item=>item.id===folder);
   if(parent)return {title:parent.name,type:parent.type,glyph:types[parent.type]?.[0] || 'folder'};
-  if(isFullPageScout())return {title:assistantConversation()?.name || 'New chat',type:'Chat',glyph:'scout'};
+  if(isFullPageScout())return assistantTabLabel(assistantThreadId);
   const group=Object.keys(groups).find(g=>groups[g].includes(view));
   return {title:selectedPlugin?.name || railTabTitle || $('crumb').textContent || view,...workspacePageTabAppearance(view,group,!!selectedPlugin)};
 }
@@ -1325,8 +1332,9 @@ function syncPageTab(group,title){
       tab.dataset.pageGlyph=page.glyph;
     }else if(!page && tab.dataset.pageGlyph){
       delete tab.dataset.pageGlyph;
-      tab.textContent=tab===emptyChat?'New chat':assistantConversation(tab.id.replace('assistant-tab-',''))?.name || 'New chat';
-      labelWorkspaceTab(tab,'Chat');
+      const {title,type,glyph}=assistantTabLabel(tab===emptyChat?assistantThreadId:tab.id.replace('assistant-tab-',''));
+      tab.textContent=title;
+      labelWorkspaceTab(tab,type,glyph);
     }
   }
 }
@@ -1542,7 +1550,7 @@ if(window.parent===window){
         if(existing && record.native)nativeTabKey=currentPageSlot=slotOf(tab);
         else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
         if(existing)return tab;
-        tab.textContent=record.title;
+        tab.textContent=record.type==='Search' && record.title==='New tab' ? 'Browser' : record.title;
         const params=new URLSearchParams(record.params);
         const route=params.get('view');
         const group=Object.keys(groups).find(name=>groups[name].includes(route));

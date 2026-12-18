@@ -265,9 +265,18 @@ function keepScoutTabVisible(bar) {
     bar.scrollLeft = group.offsetLeft + group.offsetWidth - bar.clientWidth;
 }
 
+const assistantHomeTabs=new Set();
+
+function assistantTabLabel(id){
+  const conversation=assistantConversation(id);
+  if(conversation)return {title:conversation.name || 'New chat',type:'Chat',glyph:'scout'};
+  if(assistantHomeTabs.has(id))return {title:'Home',type:'Page',glyph:'home'};
+  return {title:'New chat',type:'Chat',glyph:'scout'};
+}
+
 function renderAssistantTabs() {
   const bar = $('assistant-tabs');
-  const tabs = [...assistantOpenTabs].map(id => [id,assistantConversation(id)?.name || 'New chat',!!assistantConversation(id)?.tabPinned]).sort((a,b)=>Number(b[2])-Number(a[2]));
+  const tabs = [...assistantOpenTabs].map(id => [id,assistantTabLabel(id).title,!!assistantConversation(id)?.tabPinned]).sort((a,b)=>Number(b[2])-Number(a[2]));
   const signature = JSON.stringify([assistantThreadId,tabs]);
   if (bar.dataset.signature === signature) return;
   const focusedTab = bar.contains(document.activeElement);
@@ -278,7 +287,8 @@ function renderAssistantTabs() {
     group.setAttribute('role','presentation');
     const tab = button(title, () => openAssistantThread(id, true));
     tab.id = 'assistant-tab-'+id;
-    labelWorkspaceTab(tab,'Chat');
+    const {type,glyph}=assistantTabLabel(id);
+    labelWorkspaceTab(tab,type,glyph);
     if(pinned) tab.prepend(outlineIcon('pin'));
     tab.title = title;
     tab.setAttribute('role','tab');
@@ -314,6 +324,7 @@ async function closeAssistantTab(id) {
   const tabs = [...assistantOpenTabs];
   const replacement = tabs[tabs.indexOf(id)+1] || tabs[tabs.indexOf(id)-1];
   assistantOpenTabs.delete(id);
+  assistantHomeTabs.delete(id);
   assistantScrollPositions.delete(id);
   assistantFolderReads.delete(id);
   if (!assistantOpenTabs.size) {
@@ -1161,6 +1172,7 @@ async function runAssistantMessage(value) {
     return;
   }
   assistantNewTabs.delete(id);
+  assistantHomeTabs.delete(id);
   assistantDraftParents.delete(id);
   const history=assistantConversation(id).content.slice(-80).map((message,index,messages)=>{
     let text=messageText(message);

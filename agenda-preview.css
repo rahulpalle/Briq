@@ -1,6 +1,7 @@
 .calendar-content .calendar-surface{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
 .calendar-surface .calendar-grid{flex:1;min-width:0;height:100%;--fc-border-color:#0d0d0d;--fc-today-bg-color:transparent;--fc-neutral-bg-color:#101010;--fc-now-indicator-color:#fff}
 .workspace-shell .calendar-content #local-workspace{height:calc(100dvh - 54px);min-height:230px}
+.calendar-surface .fc-scroller {scrollbar-width:none}
 .calendar-surface .fc-timegrid-slot{height:32px}
 .calendar-surface .fc-col-header-cell{font-size:12px;font-weight:500}
 .calendar-surface .fc-timegrid-axis,.calendar-surface .fc-timegrid-slot-label{font-size:10px;color:#969696}
