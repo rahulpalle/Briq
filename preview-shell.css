@@ -918,3 +918,7 @@ html:has(>body.workspace-shell),
 
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon[data-type="Doc"] {color:#ffbd85}
+
+:is(.global-tab-bar,.split-pane-nav) .workspace-tab-label {color:#aaa}
+.global-tab-bar [data-workspace-selected] > .workspace-tab-label,
+.split-pane-nav .pane-tab-group > button[aria-pressed="true"] > .workspace-tab-label {color:#fff}
