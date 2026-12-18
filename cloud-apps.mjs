@@ -85,6 +85,7 @@ function formatMessage(raw,google,rich=false) {
 }
 function googleMime(data,reply) {
   const lines = ['MIME-Version: 1.0','To: ' + data.to.join(', ')];
+  for(const [name,addresses] of [['Cc',data.cc],['Bcc',data.bcc]]) if(addresses?.length) lines.push(name+': '+addresses.join(', '));
   if (reply) {
     const header = name => (reply.payload?.headers || []).find(h=>h.name.toLowerCase()===name)?.value || '';
     const messageId = header('message-id');
@@ -340,7 +341,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     return json(200,{ok:true});
   }
   if (action==='draft') {
-    if (!Array.isArray(data.to) || data.to.length>100 || data.to.some(s=>typeof s!=='string' || !/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(s)) ||
+    if ([data.to,data.cc ?? [],data.bcc ?? []].some(group=>!Array.isArray(group) || group.length>100 || group.some(s=>typeof s!=='string' || !/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(s))) ||
         typeof data.body!=='string' || typeof data.subject!=='string' || /[\r\n]/.test(data.subject) || data.subject.length>998) fail(400,'Enter valid recipients and a single-line subject.');
     const attachments=data.attachments ?? [];
     if(!Array.isArray(attachments) || attachments.length>8) fail(400,'Choose up to eight attachments.');
@@ -353,7 +354,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     if(size>2*1024*1024)fail(413,'Attach up to 2 MiB in total.');
     const replyId = data.replyTo ? idPart(data.replyTo) : null;
     const original = replyId && google ? await read(gmail+'/messages/'+replyId+'?format=metadata') : null;
-    const dto = google ? {message:{raw:googleMime(data,original),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:data.html===true?'HTML':'Text',content:data.body},toRecipients:data.to.map(address=>({emailAddress:{address}}))};
+    const dto = google ? {message:{raw:googleMime(data,original),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:data.html===true?'HTML':'Text',content:data.body},...Object.fromEntries([['toRecipients',data.to],['ccRecipients',data.cc],['bccRecipients',data.bcc]].map(([key,list])=>[key,(list || []).map(address=>({emailAddress:{address}}))]))};
     const endpoint = google ? gmail+'/drafts' : replyId ? graph+'/messages/'+replyId+'/createReply' : graph+'/messages';
     const result = await read(endpoint,'POST',replyId && !google ? {message:dto} : dto);
     if(!google && attachments.length) {

@@ -964,6 +964,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   form.onsubmit=e=>e.preventDefault();
   actions.append(save,send);form.append(actions,status);
   let rich;
+  const copies={};
   if (!container) {
     const dialog=body.closest('dialog');
     body.classList.add('compose-sheet');
@@ -976,22 +977,119 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     controls.append(minimize,expand);top.insertBefore(controls,top.lastElementChild);
     dialog.addEventListener('close',()=>{controls.remove();dialog.classList.remove('compose-wide');},{once:true});
     for(const input of [to,subject]){input.placeholder=input.getAttribute('aria-label');input.parentNode.firstChild.remove();}
+    const row=element('div','','compose-to');
+    form.insertBefore(row,to.parentElement);row.append(to.parentElement);
+    for(const name of ['Cc','Bcc']){
+      const key=name.toLowerCase();
+      const input=field(name,'input',initial[key] || '',form);
+      copies[key]=input;input.type='email';input.multiple=true;input.placeholder=name;
+      const wrapper=input.parentElement;wrapper.firstChild.remove();wrapper.hidden=!input.value;
+      form.insertBefore(wrapper,subject.parentElement);
+      const show=button(name,()=>{wrapper.hidden=false;show.hidden=true;input.focus();});
+      show.hidden=!!input.value;row.append(show);
+    }
     message.parentElement.hidden=true;
     rich=element('div','','compose-editor');rich.contentEditable='true';rich.setAttribute('role','textbox');rich.setAttribute('aria-label','Message');rich.setAttribute('aria-multiline','true');rich.textContent=message.value;
     rich.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));};
     rich.ondrop=e=>e.preventDefault();
     rich.oninput=()=>{message.value=rich.innerText;};
     const bar=element('div','','compose-format');bar.setAttribute('aria-label','Formatting');
-    for(const [label,glyph,cmd] of [['Bold','B','bold'],['Italic','𝘐','italic'],['Underline','U̲','underline'],['Bulleted list','• List','insertUnorderedList'],['Numbered list','1. List','insertOrderedList'],['Undo','↶','undo']]){
-      const tool=button(glyph,()=>{rich.focus();document.execCommand(cmd);});tool.title=label;tool.setAttribute('aria-label',label);tool.onmousedown=e=>e.preventDefault();bar.append(tool);
+    let selection;
+    function remember(){
+      const current=window.getSelection();
+      if(current.rangeCount && rich.contains(current.anchorNode) && rich.contains(current.focusNode))selection=current.getRangeAt(0).cloneRange();
     }
+    rich.onkeyup=rich.onmouseup=rich.onblur=remember;
+    function format(command,value){
+      rich.focus();
+      if(selection && rich.contains(selection.commonAncestorContainer)){
+        const current=window.getSelection();current.removeAllRanges();current.addRange(selection);
+      }
+      document.execCommand(command,false,value);remember();
+    }
+    function picker(label,options,apply){
+      const select=element('select');select.title=label;select.setAttribute('aria-label',label);
+      for(const [text,value] of options)select.add(new Option(text,value));
+      select.onchange=()=>apply(select.value);bar.append(select);
+    }
+    function tool(label,glyph,apply){
+      const control=button(glyph,apply);control.title=label;control.setAttribute('aria-label',label);
+      control.onmousedown=e=>e.preventDefault();bar.append(control);
+    }
+    picker('Font',[['Sans serif','Arial'],['Serif','Georgia'],['Monospace','monospace']],v=>format('fontName',v));
+    picker('Text size',[['16','3'],['10','1'],['13','2'],['18','4'],['24','5'],['32','6'],['48','7']],v=>format('fontSize',v));
+    for(const [name,glyph] of [['Bold','B'],['Italic','𝘐'],['Underline','U̲']])tool(name,glyph,()=>format(name.toLowerCase()));
+    picker('Text color',[['A','currentColor'],['Black','#111111'],['Grey','#666666'],['Red','#ba3030'],['Blue','#2465ae'],['Green','#167143']],v=>format('foreColor',v==='currentColor'?'#111111':v));
+    picker('Alignment',[['≔','justifyLeft'],['≡','justifyCenter'],['≕','justifyRight'],['☰','justifyFull']],v=>format(v));
+    for(const [name,glyph,cmd,value] of [['Numbered list','≣¹','insertOrderedList'],['Bulleted list','☷','insertUnorderedList'],['Decrease indent','⇤','outdent'],['Increase indent','⇥','indent'],['Quote','❞','formatBlock','blockquote'],['Strikethrough','S̶','strikeThrough'],['Clear formatting','T̸','removeFormat'],['Undo','↶','undo']])tool(name,glyph,()=>format(cmd,value));
     form.insertBefore(rich,attachmentsUI);form.insertBefore(bar,attachmentsUI);
     send.textContent='Send';
     const split=element('div','','compose-send-group');
     const menu=element('div','','compose-send-menu');menu.hidden=true;
     const toggle=button('▾',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});toggle.setAttribute('aria-label','Send options');toggle.setAttribute('aria-expanded','false');
-    menu.append(button('Schedule send',()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false');submit(false,true);}));
+    let day=new Date();
+    day.setDate(day.getDate()+1);
+    const time=element('input');
+    time.type='time';
+    time.value='09:00';
+    time.setAttribute('aria-label','Send time');
+    const scheduleChoice=button('Schedule send',()=>{
+      const calendar=element('section','','mini-month');
+      renderMiniMonth(calendar,day,date=>{day=date;});
+      const notice=element('small','Keep this tab open and online until delivery.');
+      const confirmTime=button('Schedule send',()=>{
+        const [hours,minutes]=time.value.split(':').map(Number);
+        const when=new Date(day);
+        when.setHours(hours,minutes,0,0);
+        if(!time.value || when<=new Date() || when.getHours()!==hours){
+          notice.textContent='Choose a valid future time.';
+          return;
+        }
+        submit(false,when);
+      });
+      menu.replaceChildren(calendar,time,notice,confirmTime);
+      menu.scrollIntoView({block:'nearest'});
+    });
+    toggle.addEventListener('click',()=>{
+      menu.replaceChildren(scheduleChoice);
+      if(!menu.hidden) menu.scrollIntoView({block:'nearest'});
+    });
     split.append(send,toggle,menu);actions.prepend(split);
+    const panel=element('div','','compose-tools-panel');
+    panel.hidden=true;form.insertBefore(panel,actions);
+    function showPanel(name,...children){
+      const closing=!panel.hidden && panel.dataset.tool===name;
+      panel.replaceChildren(...children);panel.dataset.tool=name;panel.hidden=closing;
+      if(!closing) panel.querySelector('input,textarea,select,button')?.focus();
+    }
+    function actionIcon(label,icon,run){
+      const control=button('',run);control.title=label;control.setAttribute('aria-label',label);
+      control.append(outlineIcon(icon));actions.append(control);return control;
+    }
+    attach.hidden=true;workspace.hidden=true;
+    actionIcon('Attach files','paperclip',()=>attach.click());
+    actionIcon('Insert link','link',()=>{
+      const url=element('input');url.type='url';url.placeholder='https://';url.setAttribute('aria-label','Link URL');
+      const insert=button('Insert link',()=>{
+        if(!/^https?:\/\//i.test(url.value) || !url.reportValidity()){url.focus();return;}
+        panel.hidden=true;
+        if(selection && !selection.collapsed)format('createLink',url.value);
+        else {const anchor=element('a',url.value);anchor.href=url.value;format('insertHTML',anchor.outerHTML);}
+      });
+      showPanel('link',url,insert);
+    });
+    actionIcon('Insert from Space','folder',()=>{workspace.hidden=false;showPanel('space',workspace);});
+    actionIcon('Insert signature','signaturePen',()=>{
+      const input=element('textarea');input.placeholder='Signature';input.setAttribute('aria-label','Signature');
+      input.value=workspaceStorage.getItem('mail-signature-'+(connectionId || key)) || '';
+      showPanel('signature',input,button('Insert signature',()=>{
+        if(!input.value.trim())return;
+        workspaceStorage.setItem('mail-signature-'+(connectionId || key),input.value);
+        panel.hidden=true;format('insertText','\n'+input.value);
+      }));
+    });
+    save.remove();
+    actionIcon('More options','more',()=>showPanel('more',save));
     to.focus();
   }
   if (initial.attachments?.length) add(initial.attachments);
@@ -1003,7 +1101,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     if (!trackChanges || frozen) return;
     if (!connectionId) {recoveryStatus.textContent='Save to drafts before leaving.';return;}
     const version=++revision;
-    const value={id:recoveryId,updated:Date.now(),uncertain,to:to.value,subject:subject.value,
+    const value={id:recoveryId,updated:Date.now(),uncertain,to:to.value,cc:copies.cc?.value,bcc:copies.bcc?.value,subject:subject.value,
       body:message.value,replyTo:initial.replyTo,attachments:[...attachments]};
     recoveryStatus.textContent='Saving on this device…';
     saveMailRecovery(connectionId,value).then(()=>{
@@ -1027,7 +1125,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   if (container) message.focus();
   async function submit(deliver,schedule=false) {
     if (save.disabled || send.disabled) return;
-    to.required=deliver;
+    to.required=!!(deliver || schedule) && !Object.values(copies).some(input=>input.value.trim());
     if (!form.checkValidity()) {const details=form.querySelector('.mail-reply-details');if(details)details.open=true;}
     if (!form.reportValidity()) return;
     save.disabled=send.disabled=true;to.readOnly=subject.readOnly=message.readOnly=true;
@@ -1035,7 +1133,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     for(const control of list.querySelectorAll('button'))control.disabled=true;
     try {
       const parts=await Promise.all(attachments.map(async file=>({name:file.name,base64:await fileBase64(file)})));
-      const draft=await accountRequest(key,'draft',{connectionId,attachments:parts,to:to.value.split(',').map(s=>s.trim()).filter(Boolean),subject:subject.value,body:rich ? rich.innerHTML : message.value,html:!!rich,replyTo:initial.replyTo});
+      const draft=await accountRequest(key,'draft',{connectionId,attachments:parts,...Object.fromEntries(Object.entries(copies).map(([name,input])=>[name,input.value.split(',').map(v=>v.trim()).filter(Boolean)])),to:to.value.split(',').map(s=>s.trim()).filter(Boolean),subject:subject.value,body:rich ? rich.innerHTML : message.value,html:!!rich,replyTo:initial.replyTo});
       if (typeof draft.id!=='string' || !draft.id) throw Error('The provider did not confirm the draft.');
       if (deliver) {
         const result=await accountRequest(key,'send',{id:draft.id,connectionId});
@@ -1043,7 +1141,33 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       }
       if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
       if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
-      if(schedule && body.isConnected) body.append(providerLink(key==='gmail'?'https://mail.google.com/mail/u/0/#drafts':'https://outlook.office.com/mail/drafts','Choose a send time in '+cloudApps[key]));
+      if(schedule){
+        const info=element('p','Scheduled for '+schedule.toLocaleString()+'. Keep this tab open and online.');
+        let timer;
+        const cancel=button('Cancel scheduled send',()=>{
+          clearTimeout(timer);
+          info.textContent='Cancelled. Message saved in Drafts.';
+          cancel.remove();
+        });
+        body.replaceChildren(info,cancel);
+        async function deliverDraft(){
+          const delay=schedule.getTime()-Date.now();
+          if(delay>0){
+            timer=setTimeout(deliverDraft,Math.min(delay,2147483647));
+            return;
+          }
+          cancel.remove();
+          try {
+            const result=await accountRequest(key,'send',{id:draft.id,connectionId});
+            if(!result.ok)throw Error();
+            info.textContent='Message sent.';
+          } catch {
+            info.textContent='Delivery unconfirmed. Check Drafts and Sent.';
+            if(!info.isConnected)window.alert(info.textContent);
+          }
+        }
+        deliverDraft();
+      }
       refresh();
     } catch(error) {
       status.textContent=error.message+' Check Drafts and Sent before retrying.';

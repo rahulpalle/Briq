@@ -104,29 +104,7 @@ function renderCalendarNavigation(ui) {
   menu.classList.add('sidebar-create-menu');
   const mini=element('section','','mini-month');menu.after(mini);
   const selectedDay = calendarState.miniSelection || new Date();
-  let cursor=new Date(selectedDay);cursor.setDate(1);
-  function drawMonth(){
-    const title = element('select');
-    title.ariaLabel = 'Choose month';
-    for (let month = 0; month < 12; month++) {
-      const date = new Date(cursor.getFullYear(), month, 1);
-      title.add(new Option(date.toLocaleDateString(undefined, {month:'long', year:'numeric'}), String(month)));
-    }
-    title.value = String(cursor.getMonth());
-    title.onchange = () => { cursor.setMonth(Number(title.value)); drawMonth(); mini.querySelector('select').focus(); };
-    const prev=button('‹',()=>{cursor.setMonth(cursor.getMonth()-1);drawMonth()});prev.ariaLabel='Previous month';
-    const next=button('›',()=>{cursor.setMonth(cursor.getMonth()+1);drawMonth()});next.ariaLabel='Next month';
-    const picker = element('label', '', 'mini-month-picker');
-    const caption = element('span', title.selectedOptions[0].text);
-    caption.setAttribute('aria-hidden', 'true');
-    picker.append(caption, title);
-    const header=element('header');header.append(picker,prev,next);const grid=element('div');
-    for(const day of 'SMTWTFS')grid.append(element('small',day));
-    for(let i=0;i<cursor.getDay();i++)grid.append(element('span'));
-    for(let day=1;day<=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();day++){
-      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>openCalendar({date,miniSelection:date}));b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(selectedDay)));grid.append(b);
-    }mini.replaceChildren(header,grid);
-  }drawMonth();
+  renderMiniMonth(mini,selectedDay,date=>openCalendar({date,miniSelection:date}));
   const sources=ui.disclosure('All calendars','calendar');
   for(const [id,label,icon] of [['microsoft','Outlook',workspaceAppIcons['outlook.cloud.microsoft']],['google','Google Calendar',workspaceAppIcons['calendar.google.com']],['apple','Apple Calendar',appleCalendarIcon]]){
     const box=sources.checkbox(label,icon,!hiddenCalendarProviders.has(id),checked=>{
@@ -1006,4 +984,30 @@ function renderScheduledAgenda(host) {
     if(source!=='all' && !accounts[source]?.connected)warnings.push(calendarNames[source]+' is disconnected.');
     scheduled=events;warning.textContent=warnings.join(' · ');draw();
   }).catch(error=>{if(frame.isConnected)warning.textContent=error.message});
+}
+
+function renderMiniMonth(mini,selectedDay,onSelect){
+  let cursor=new Date(selectedDay);cursor.setDate(1);
+  function drawMonth(){
+    const title = element('select');
+    title.ariaLabel = 'Choose month';
+    for (let month = 0; month < 12; month++) {
+      const date = new Date(cursor.getFullYear(), month, 1);
+      title.add(new Option(date.toLocaleDateString(undefined, {month:'long', year:'numeric'}), String(month)));
+    }
+    title.value = String(cursor.getMonth());
+    title.onchange = () => { cursor.setMonth(Number(title.value)); drawMonth(); mini.querySelector('select').focus(); };
+    const prev=button('‹',()=>{cursor.setMonth(cursor.getMonth()-1);drawMonth()});prev.ariaLabel='Previous month';
+    const next=button('›',()=>{cursor.setMonth(cursor.getMonth()+1);drawMonth()});next.ariaLabel='Next month';
+    const picker = element('label', '', 'mini-month-picker');
+    const caption = element('span', title.selectedOptions[0].text);
+    caption.setAttribute('aria-hidden', 'true');
+    picker.append(caption, title);
+    const header=element('header');header.append(picker,prev,next);const grid=element('div');
+    for(const day of 'SMTWTFS')grid.append(element('small',day));
+    for(let i=0;i<cursor.getDay();i++)grid.append(element('span'));
+    for(let day=1;day<=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();day++){
+      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>{selectedDay=date;drawMonth();onSelect(date)});b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(selectedDay)));grid.append(b);
+    }mini.replaceChildren(header,grid);
+  }drawMonth();
 }

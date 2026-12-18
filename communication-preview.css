@@ -355,3 +355,37 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-send-group>button:first-child{padding-inline:20px}
 .compose-send-menu{position:absolute;bottom:calc(100% + 5px);left:0;background:#404040;border-radius:8px;padding:4px;white-space:nowrap;z-index:3}
 .compose-sheet .mail-attachments{border:0}
+
+.compose-to{display:flex;align-items:center;border-bottom:1px solid #393939}
+.compose-to label{flex:1;min-width:0}
+#file-action-dialog .compose-sheet .compose-to input{width:100%;border:0;background:transparent;padding:10px 0}
+#file-action-dialog .compose-sheet input:focus{outline:none!important;box-shadow:none!important}
+#file-action-dialog .compose-sheet label:focus-within{outline:none!important}
+#file-action-dialog:has(.compose-sheet){width:min(790px,94vw)}
+.compose-sheet .compose-format{width:100%;box-sizing:border-box;background:transparent;padding:0;flex-wrap:wrap;gap:2px}
+.compose-sheet .compose-format select,.compose-sheet .compose-format button{font:inherit;color:inherit;background:transparent;border:0;min-width:26px;padding:4px}
+.compose-sheet .compose-format select{width:auto}
+.compose-sheet .compose-format option{background:#262626}
+
+.compose-sheet .actions{display:flex;gap:4px;flex-wrap:wrap}
+.compose-sheet .actions>button[aria-label]{display:grid;place-items:center;padding:5px;width:32px;height:32px}
+.compose-sheet .actions svg{width:17px;height:17px}
+
+.compose-sheet .compose-format select[aria-label="Text size"]{background:#363636;border-radius:5px}
+.compose-tools-panel{display:flex;gap:8px;align-items:center;background:#303030;border-radius:8px;padding:8px}
+.compose-tools-panel :is(input,textarea,select){min-width:0;flex:1}
+.compose-sheet .mail-attachments:not(:has(button:not([hidden]))){display:none}
+
+.compose-sheet .actions:has(.compose-send-menu:not([hidden])) {align-items:flex-start}
+.compose-sheet .compose-send-group:has(.compose-send-menu:not([hidden])) {
+  display:grid;grid-template-columns:1fr auto;overflow:hidden;max-width:100%;
+}
+.compose-sheet .compose-send-menu {
+  position:static;grid-column:1/-1;padding:0;background:inherit;border-radius:0;white-space:normal;
+}
+.compose-sheet .compose-send-menu>button {width:100%;white-space:nowrap}
+.compose-sheet .compose-send-menu:has(.mini-month) {padding:8px;width:246px;max-width:100%;box-sizing:border-box}
+.compose-sheet .compose-send-menu input[type=time] {display:block;width:100%;box-sizing:border-box;margin:6px 0;color-scheme:dark}
+#file-action-dialog .compose-sheet .mini-month button {padding:2px;min-width:0;height:26px}
+#file-action-dialog .compose-sheet .mini-month button[aria-pressed=true] {background:#777}
+.compose-sheet .compose-send-menu small {display:block;font-size:12px}

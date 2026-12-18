@@ -39,6 +39,8 @@ const iconPaths = {
   checkboxField:'M4 4h16v16H4zM7 12l3 3 7-7',
   dropdownField:'M3 6h18v12H3zM6 12h5m3-1 2 2 2-2',
   comboField:'M3 5h18v14H3zM14 5v14m2-8 2 2 2-2M6 9h4m-2 0v6m-2 0h4',
+  paperclip: 'm9 14 7-7a2 2 0 0 1 3 3l-9 9a4 4 0 0 1-6-6L14 3a3 3 0 0 1 5 5l-9 9',
+  signaturePen: 'm4 17 1-4L15 3l4 4L9 17l-5 1zm1 4h15',
   more: 'M4 12h.5m7.25 0h.5m7.25 0h.5',
   libraryList: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
   libraryGrid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
