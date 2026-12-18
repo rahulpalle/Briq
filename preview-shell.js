@@ -68,7 +68,7 @@ function entry(label,icon,fn){
   button.append(label);
   moreContent.append(button);
 }
-const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form'};
+const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form',Drawings:'drawing'};
 for(const [label,icon] of Object.entries(morePageIcons))entry(label,icon,()=>showRoute(label));
 entry('Skills','scout',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()});
 function showRailNotifications(group){

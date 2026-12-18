@@ -274,6 +274,14 @@ function clearMailRecovery(id) {
   return queueMailRecovery(id,()=>mailRecoveryStore('readwrite',store=>store.delete(id)));
 }
 
+function mailCreateActions(refresh=render) {
+  return [
+    ['Email',()=>composeMail({},refresh)],
+    ['Schedule',()=>composeMail({schedule:true},refresh)],
+    ['Draft',()=>editRecord({type:'draft'})]
+  ];
+}
+
 async function composeMail(initial = {}, refresh = render) {
   const selection = getMailSelection();
   const startView = view;
@@ -322,6 +330,8 @@ async function renderMailbox(provider, host) {
     if (account.connected || account.provider === provider) mailboxes.push({key:account.connectionId || account.provider, label:account.email || cloudApps[account.provider], provider:account.provider, connection:account.connectionId || null});
   }
   const accountMenu=libraryPopup('Accounts','mail','start');
+  accountMenu.trigger.classList.add('mail-toolbar-menu-trigger');
+  accountMenu.panel.classList.add('mail-toolbar-menu');
   accountMenu.trigger.append('Accounts',outlineIcon('chevronDown'));
   for(const choice of mailboxes){
     const item=button(choice.label,()=>{
@@ -337,9 +347,11 @@ async function renderMailbox(provider, host) {
     item.setAttribute('aria-pressed', String(pressed));
     accountMenu.panel.append(item);
   }
-  accountMenu.panel.append(button('Add account',()=>{
+  const addEmail=button('Add email',()=>{
     accountMenu.panel.hidePopover();openMailConnections();
-  }));
+  });
+  addEmail.prepend(outlineIcon('plus'));
+  accountMenu.panel.append(addEmail);
   const folderSetting=element('label','Folder','mail-location-setting');
   folderSetting.append(folders);
   display.append(folderSetting);
@@ -684,20 +696,9 @@ async function renderMailbox(provider, host) {
   const create = libraryPopup('New email options','plus');
   create.trigger.classList.add('messages-new');
   create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
-  const scheduleEmail = () => {
-    const {body} = mailDialog('Schedule email');
-    body.append(element('p','Choose a send time from the Send menu in your mail app.'));
-    const providers = provider ? [provider] : sources.length ? sources.map(account => account.provider) : mailProviders;
-    for (const key of new Set(providers)) {
-      const url = key === 'gmail' ? 'https://mail.google.com/mail/?view=cm&fs=1' : 'https://outlook.office.com/mail/deeplink/compose';
-      body.append(providerLink(url,'Compose in '+cloudApps[key]));
-    }
-  };
-  for (const [label, action] of [
-    ['Email', () => composeMail({}, () => load())],
-    ['Schedule', scheduleEmail],
-    ['Draft', () => editRecord({type:'draft'})]
-  ]) {
+  create.trigger.classList.add('mail-toolbar-menu-trigger');
+  create.panel.classList.add('mail-toolbar-menu');
+  for (const [label, action] of mailCreateActions(load)) {
     create.panel.append(button(label, () => {
       create.panel.hidePopover();
       action();
@@ -1016,7 +1017,8 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       const control=button(glyph,apply);control.title=label;control.setAttribute('aria-label',label);
       control.onmousedown=e=>e.preventDefault();bar.append(control);
     }
-    picker('Font',[['Sans serif','Arial'],['Serif','Georgia'],['Monospace','monospace']],v=>format('fontName',v));
+    picker('Font',[['Sans serif','sans-serif'],['Serif','serif'],['Monospace','monospace'],
+      ...[...officeFontFamilies].sort().map(name=>[name,name])],v=>format('fontName',v));
     picker('Text size',[['16','3'],['10','1'],['13','2'],['18','4'],['24','5'],['32','6'],['48','7']],v=>format('fontSize',v));
     for(const [name,glyph] of [['Bold','B'],['Italic','𝘐'],['Underline','U̲']])tool(name,glyph,()=>format(name.toLowerCase()));
     picker('Text color',[['A','currentColor'],['Black','#111111'],['Grey','#666666'],['Red','#ba3030'],['Blue','#2465ae'],['Green','#167143']],v=>format('foreColor',v==='currentColor'?'#111111':v));
@@ -1029,25 +1031,54 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     const toggle=button('▾',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});toggle.setAttribute('aria-label','Send options');toggle.setAttribute('aria-expanded','false');
     let day=new Date();
     day.setDate(day.getDate()+1);
+    const date=element('input');
+    date.type='date';
+    date.value=localDayKey(day);
+    date.setAttribute('aria-label','Send date');
     const time=element('input');
     time.type='time';
     time.value='09:00';
     time.setAttribute('aria-label','Send time');
     const scheduleChoice=button('Schedule send',()=>{
       const calendar=element('section','','mini-month');
-      renderMiniMonth(calendar,day,date=>{day=date;});
-      const notice=element('small','Keep this tab open and online until delivery.');
+      function drawCalendar(){
+        renderMiniMonth(calendar,day,selected=>{
+          day=selected;
+          date.value=localDayKey(selected);
+        });
+      }
+      date.onchange=()=>{
+        if(!date.value)return;
+        day=new Date(date.value+'T12:00');
+        drawCalendar();
+      };
+      drawCalendar();
+      const notice=element('small');
+      notice.setAttribute('role','status');
+      notice.hidden=true;
       const confirmTime=button('Schedule send',()=>{
         const [hours,minutes]=time.value.split(':').map(Number);
-        const when=new Date(day);
+        const when=new Date(date.value+'T12:00');
         when.setHours(hours,minutes,0,0);
-        if(!time.value || when<=new Date() || when.getHours()!==hours){
+        if(!date.value || !time.value || when<=new Date() || when.getHours()!==hours){
+          notice.hidden=false;
           notice.textContent='Choose a valid future time.';
           return;
         }
         submit(false,when);
       });
-      menu.replaceChildren(calendar,time,notice,confirmTime);
+      confirmTime.classList.add('compose-confirm-schedule');
+      for(const input of [date,time])input.onkeydown=event=>{
+        if(event.key==='Enter'){
+          event.preventDefault();
+          confirmTime.click();
+        }
+      };
+      const dateField=element('label','Date','compose-schedule-field');
+      const timeField=element('label','Time','compose-schedule-field');
+      dateField.append(date);
+      timeField.append(time);
+      menu.replaceChildren(calendar,dateField,timeField,notice,confirmTime);
       menu.scrollIntoView({block:'nearest'});
     });
     toggle.addEventListener('click',()=>{
@@ -1091,6 +1122,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     save.remove();
     actionIcon('More options','more',()=>showPanel('more',save));
     to.focus();
+    if(initial.schedule){toggle.click();scheduleChoice.click();}
   }
   if (initial.attachments?.length) add(initial.attachments);
   trackChanges=true;

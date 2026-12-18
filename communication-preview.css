@@ -389,3 +389,48 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 #file-action-dialog .compose-sheet .mini-month button {padding:2px;min-width:0;height:26px}
 #file-action-dialog .compose-sheet .mini-month button[aria-pressed=true] {background:#777}
 .compose-sheet .compose-send-menu small {display:block;font-size:12px}
+
+.library-popup[popover].mail-toolbar-menu {
+  background:#202020;
+  border:0;
+  box-shadow:none;
+}
+.mail-toolbar-menu button {display:flex;align-items:center;gap:8px}
+.mail-toolbar-menu button svg {width:15px;height:15px}
+.mail-toolbar-menu-trigger:is(:hover,:focus-visible),
+.mail-toolbar-menu button:focus-visible,
+:is(.mail-inboxes,.mail-new-menu) > summary:focus-visible {
+  outline:none;
+  box-shadow:inset 0 -2px #777;
+}
+.library-popup[popover].mail-toolbar-menu button:is(:hover,[aria-pressed=true]) {background:#303030}
+:is(.preview-context,#rail-flyout) [data-nav-group="Mail"] .mail-new-menu > summary {
+  background:#202020;
+  color:#f3f3f3;
+}
+:is(.preview-context,#rail-flyout) [data-nav-group="Mail"] .mail-new-menu > summary svg:last-child {
+  display:block;
+  transform:rotate(90deg);
+}
+:is(.preview-context,#rail-flyout) [data-nav-group="Mail"] .mail-new-menu[open] > summary svg:last-child {
+  transform:none;
+}
+
+.compose-sheet .compose-format {gap:4px 6px}
+.compose-sheet .compose-format select {padding:4px 8px}
+.compose-sheet .compose-format select:is([aria-label="Font"],[aria-label="Text size"]) {
+  background:#383838;
+  border-radius:6px;
+  min-height:28px;
+}
+.compose-sheet .compose-format select[aria-label="Font"] {max-width:min(158px,100%)}
+.compose-sheet .compose-format select[aria-label="Text size"] {min-width:54px}
+.compose-sheet .compose-schedule-field {display:block;margin-bottom:8px}
+#file-action-dialog .compose-sheet .compose-schedule-field input {
+  display:block;width:100%;min-width:0;margin:3px 0 0;padding:7px 8px;
+  background:#393939;border:1px solid #656565;border-radius:6px;color-scheme:dark;
+}
+#file-action-dialog .compose-sheet .compose-confirm-schedule {
+  background:#383838;border-radius:7px;font-weight:650;margin-top:8px;
+}
+#file-action-dialog .compose-sheet .compose-confirm-schedule:hover {background:#303030}

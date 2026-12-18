@@ -57,8 +57,11 @@ function renderMailNavigation(ui) {
   const selection = getMailSelection();
   const insideMail = !activeEditor && !folder && view === 'Email';
   const provider = insideMail ? selection.provider : null;
-  const compose = ui.item('New', 'plus', composeMail);
-  compose.dataset.mailAction = 'compose';
+  const compose=ui.disclosure('New','plus');
+  for(const [label,action] of mailCreateActions()){
+    const row=compose.item(label,{Email:'mail',Schedule:'calendar',Draft:'draft'}[label],action);
+    row.closest('details').classList.add('sidebar-create-menu','mail-new-menu');
+  }
   const inboxes = ui.disclosure('All inboxes', 'mail');
   const yahooIcon='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="4" fill="#6001d2"/><path d="M3 7h4l2 5 3-5h4L8 21H4l3-6zm15-4h4l-4 11h-3zm-3 13h4l-1 4h-4z" fill="white"/></svg>');
   for(const [id,label,logo] of [
@@ -77,7 +80,7 @@ function renderMailNavigation(ui) {
     box.dataset.mailProvider=id;
     box.closest('details').classList.add('mail-inboxes');
   }
-  inboxes.item('Add mail', 'plus', openMailConnections);
+  inboxes.item('Add email', 'plus', openMailConnections);
   const folders = [
     ['inbox','Inbox','mail'], ['pinned','Pinned','pin'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
     ['sent','Sent','sentMail'], ['scheduled','Scheduled','scheduledMail'],
@@ -104,7 +107,6 @@ function renderMailNavigation(ui) {
   });
   tags.ariaLabel = tags.title = 'Add mail tag';
   tags.classList.add('mail-tags-action');
-  tags.append(outlineIcon('plus'));
   for (const tag of readTags()) {
     const item = element('div', tag, 'mail-tag-name');
     tags.parentElement.append(item);
