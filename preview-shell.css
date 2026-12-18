@@ -927,3 +927,18 @@ body.workspace-shell:not(.tab-body-split):has(> .live-tab-body[data-browser-view
   > main > .workspace-page-header > .topbar {display:none!important}
 
 #search-box.tab-launcher #search.browser-search-submitted-caret {caret-color:transparent}
+
+#search-box.tab-launcher.submitted-search #search-results:has(.browser-recent-query) {
+  flex:0 1 auto;
+  margin-top:10px;
+  padding:4px;
+  background:#101010;
+  border-radius:12px;
+}
+#search-box.tab-launcher.submitted-search .browser-recent-query {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:9px 10px;
+  border-radius:7px;
+}

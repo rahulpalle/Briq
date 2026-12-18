@@ -199,7 +199,7 @@ function initializeWorkspaceSearch() {
         const action=button('',()=>{
           input.value=text;
           submitSearch();
-        },'workspace-search-result');
+        },'workspace-search-result browser-recent-query');
         action.append(outlineIcon('recent'),element('span',text));
         row.append(action);
         return row;

@@ -14,7 +14,7 @@ function renderRailChoices(group, ui) {
       route('Meetings', 'video');
       break;
     case 'New': {
-      ui.item('Tab','globe',ui.newTab);
+      ui.item('Browser','globe',ui.newTab);
       const original = $('new-menu');
       const addOption = button => {
         const type = button.dataset.createType;
@@ -28,7 +28,6 @@ function renderRailChoices(group, ui) {
       for(const type of ['Scout','Folder','Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
         addOption(original.querySelector('[data-create-type="'+type+'"]'));
       }
-      ui.item('Import','import',()=>chooseWorkspaceImport());
       break;
     }
     case 'Search':
