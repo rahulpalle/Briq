@@ -212,7 +212,7 @@ body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transit
   width:calc(var(--context-track) - 11px);
   max-height:calc(100dvh - 16px);
   overflow:visible;
-  border:1px solid #2b2b2b;
+  border:1px solid transparent;
   border-radius:13px;
   background:#181818;
   color:#ededed;
