@@ -100,6 +100,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       sessions.set(id,session);res.setHeader('Set-Cookie','sync_cal=' + id + '; HttpOnly; SameSite=Lax; Path=/api; Max-Age=28800'+(origin.startsWith('https:')?'; Secure':''));
     }
     const persistent=Boolean(grants && req.workspaceAccount);
+    const durable=persistent || Boolean(session?.accountBound && req.workspaceAccount);
     const load=key=>persistent?grants.get(req.workspaceAccount,key):session?.accounts[key];
     const store=(key,value)=>{if(persistent)grants.set(req.workspaceAccount,key,value);else session.accounts[key]=value;};
     const forget=key=>{if(persistent)grants.remove(req.workspaceAccount,key);else delete session.accounts[key];};
@@ -152,11 +153,11 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       const target = new URL(service.auth);
       target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',scope:service.scope,redirect_uri,state,
         code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
-      if(service.auth===catalogs.google.auth && (persistent || provider==='google')){
+      if(service.auth===catalogs.google.auth && (durable || provider==='google')){
         target.searchParams.set('include_granted_scopes','true');
         target.searchParams.set('prompt','consent select_account');
-        if(persistent)target.searchParams.set('access_type','offline');
-      }else if(persistent)target.searchParams.set('scope',service.scope+' offline_access');
+        if(durable)target.searchParams.set('access_type','offline');
+      }else if(durable)target.searchParams.set('scope',service.scope+' offline_access');
       return redirect(target.href);
     }
     try {
@@ -169,7 +170,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
           redirect_uri,code:input.searchParams.get('code'),code_verifier:pending.verifier}),signal:AbortSignal.timeout(15000)});
         const auth = await result.json();
         if (!result.ok || !auth.access_token) return json(401,{error:'Authorization failed. Check the OAuth registration and callback address.'});
-        const grant={token:auth.access_token,refresh:persistent?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || 3600)*1000};
+        const grant={token:auth.access_token,refresh:durable?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || 3600)*1000};
         if (appPath && ['gmail','outlook'].includes(provider)) {
           // A verified mailbox identity lets the same account recover device drafts after signing in again.
           // An unavailable profile still allows mail access, with recovery confined to this grant.
@@ -222,7 +223,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       };
       let account = pickMailbox();
       if (isMailbox && requested && !account) return json(404,{error:'That Google account is not connected.'});
-      if(persistent && account?.refresh && account.expires<=clock+30000){
+      if(durable && account?.refresh && account.expires<=clock+30000){
         const key=req.workspaceAccount+'/'+provider+'/'+(account.connectionId || '');
         const starting=account;
         if(!refreshing.has(key)){
