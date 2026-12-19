@@ -923,7 +923,7 @@ html:has(>body.workspace-shell),
 .global-tab-bar [data-workspace-selected] > .workspace-tab-label,
 .split-pane-nav .pane-tab-group > button[aria-pressed="true"] > .workspace-tab-label {color:#fff}
 
-body.workspace-shell:not(.tab-body-split):has(> .live-tab-body[data-browser-view]:not([hidden]))
+body.workspace-shell:not(.tab-body-split):has(> .live-tab-body:not([hidden]))
   > main > .workspace-page-header > .topbar {display:none!important}
 
 #search-box.tab-launcher #search.browser-search-submitted-caret {caret-color:transparent}
