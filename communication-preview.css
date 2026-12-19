@@ -203,6 +203,30 @@
 .mail-row-actions button[aria-pressed=true] svg path{fill:currentColor}
 .mail-list-item .mail-row-actions svg{width:15px;height:15px}
 .mail-page-end{height:1px;pointer-events:none}
+.mail-live-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);border:0;white-space:nowrap}
+.mail-placeholder-frame{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.mail-placeholder-bar{display:flex;align-items:center;justify-content:space-between;flex:none;height:41px;border-bottom:1px solid #1b1b1c}
+.mail-placeholder-bar span,.mail-placeholder span{display:block;height:9px;border-radius:5px;background:#2a2a2a}
+.mail-placeholder-bar span:first-child{width:92px}.mail-placeholder-bar span:last-child{width:58px}
+.mail-placeholders{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;flex:1;min-height:0;overflow:hidden;padding:6px 8px 6px 0;container-type:inline-size}
+.mail-placeholder{display:grid;grid-template-columns:clamp(88px,18cqi,180px) minmax(0,1fr) 52px;align-items:center;gap:clamp(16px,3cqi,40px);min-height:40px;padding:8px 4px 8px 9px}
+.mail-placeholder span:nth-child(2){width:var(--mail-placeholder-width,100%)}
+.mail-placeholder span:nth-child(3){width:36px;justify-self:end}
+.comm-connected-mail>.comm-mail-surface:not(.drill):has(>.comm-mail-list>.mail-placeholder):not(:has(.mail-list-item)){grid-template-rows:minmax(0,1fr)}
+.comm-connected-mail .comm-mail-list:has(>.mail-placeholder):not(:has(>.mail-list-item)){height:100%;overflow:hidden;align-content:start}
+main:has(>#workspace-content:not([hidden]) .mail-placeholder-frame){
+  display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:clip;box-sizing:border-box;
+}
+main:has(>#workspace-content:not([hidden]) .mail-placeholder-frame)
+  :is(#workspace-content,#connector,#local-workspace,.comm-connected-mail):not([hidden]){
+  display:flex;flex-direction:column;flex:1;min-height:0;
+}
+@media(prefers-reduced-motion:no-preference){
+  .mail-placeholder span,.mail-placeholder-bar span{animation:mail-placeholder 1.5s ease-in-out infinite}
+  .mail-placeholder:nth-child(2n) span{animation-delay:.12s}
+  .mail-placeholder:nth-child(3n) span{animation-delay:.24s}
+}
+@keyframes mail-placeholder{50%{background:#3a3a3a}}
 .mail-list-item>time{flex:0 0 8ch;text-align:start;color:#999;font-size:13px;white-space:nowrap;margin-inline-end:5px}
 .comm-connected-mail .comm-mail-surface:not(.drill):has(.comm-reader .comm-empty){grid-template-columns:minmax(0,1fr)}
 .comm-connected-mail .comm-mail-surface:not(.drill) .comm-reader:has(.comm-empty){display:none}
