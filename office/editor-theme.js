@@ -1,25 +1,31 @@
 // These preferences are written to the engine's isolated session, outside the edited file.
-function applyWorkspaceColors(css,bridge,factory) {
+let workspaceAppearance='dark';
+function applyWorkspaceColors(css,bridge,factory,theme='dark') {
+  workspaceAppearance=theme==='light'?'light':'dark';
   const access=css.configuration.ReadWriteAccess.create(bridge.getUnoComponentContext(),'en-US');
   const scheme=access.getByHierarchicalName('/org.openoffice.Office.UI/ColorScheme/ColorSchemes').getByName('COLOR_SCHEME_LIBREOFFICE_AUTOMATIC');
-  const colors={DocColor:0x000000,AppBackground:0x000000,FontColor:0xf3f3f3,DocBoundaries:0x373737,
+  const colors=workspaceAppearance==='light'?{
+    DocColor:0xffffff,AppBackground:0xf4f4f5,FontColor:0x141414,DocBoundaries:0xd4d4d8,
+    ObjectBoundaries:0xc2c2c8,TableBoundaries:0xc2c2c8,CalcGrid:0xd4d4d8,WriterTextGrid:0xe6e6e9,
+    CalcNotesBackground:0xfff4cc,CalcComments:0x5c5c62,DrawGrid:0xc2c2c8,Shadow:0xd4d4d8,WriterFieldShadings:0xe6e6e9,CalcText:0x141414
+  }:{DocColor:0x000000,AppBackground:0x000000,FontColor:0xf3f3f3,DocBoundaries:0x373737,
     ObjectBoundaries:0x494949,TableBoundaries:0x555555,CalcGrid:0x222222,WriterTextGrid:0x333333,
     CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:0x444444,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
   if (factory === 'swriter') {
-    colors.DocColor = 0x202020;
+    colors.DocColor = workspaceAppearance==='light'?0xffffff:0x202020;
     // Writer also uses the section boundary color to fill the whole comments margin.
     colors.WriterSectionBoundaries = colors.AppBackground;
-    colors.Shadow = 0x888888;
+    colors.Shadow = workspaceAppearance==='light'?0xb0b0b4:0x888888;
   }
   for(const [name,value] of Object.entries(colors)) if (scheme.hasByName(name))
     scheme.getByName(name).setPropertyValue('Color',new bridge.Any(bridge.type.long,value));
   const misc=access.getByHierarchicalName('/org.openoffice.Office.Common/Misc');
   // The engine falls back to its bundled theme when a theme is unavailable.
-  misc.setPropertyValue('SymbolStyle', 'sifr_dark');
+  misc.setPropertyValue('SymbolStyle', workspaceAppearance==='light'?'sifr':'sifr_dark');
   // Use the 24px native slots for ribbon-sized hit targets and inset their artwork.
   misc.setPropertyValue('SymbolSet',new bridge.Any(bridge.type.short,1));
-  misc.setPropertyValue('ApplicationAppearance',new bridge.Any(bridge.type.short,2));
-  misc.setPropertyValue('Appearance',new bridge.Any(bridge.type.short,2));
+  misc.setPropertyValue('ApplicationAppearance',new bridge.Any(bridge.type.short,workspaceAppearance==='light'?1:2));
+  misc.setPropertyValue('Appearance',new bridge.Any(bridge.type.short,workspaceAppearance==='light'?1:2));
   const fontList=access.getByHierarchicalName('/org.openoffice.Office.Common/Font/View');
   fontList.setPropertyValue('ShowFontBoxWYSIWYG',false);
   access.commitChanges();
@@ -65,12 +71,20 @@ function hideDesktopControls(frame,css,bridge,moduleName,onTextToolbar) {
     for(const url of new Set([menu,...hidden])) layout.showElement(url);
     const toolbars=layout.getElements().filter(ui=>ui.ResourceURL.includes('/toolbar/') && layout.isElementVisible(ui.ResourceURL))
       .map(ui=>ui.getRealInterface());
-    styleOfficeWindows(toolbars,true,{FaceColor:0x000000,ButtonTextColor:0xb3b3b3});
+    styleOfficeWindows(toolbars,true,workspaceAppearance==='light'?{FaceColor:0xf4f4f5,ButtonTextColor:0x5c5c62}:{FaceColor:0x000000,ButtonTextColor:0xb3b3b3});
   };
 }
 
 function styleOfficeWindows(windows, styleFonts=false, overrides={}) {
-  const colors={
+  const colors=workspaceAppearance==='light'?{
+    FaceColor:0xf4f4f5,LightColor:0xffffff,LightBorderColor:0xe6e6e9,ShadowColor:0xd4d4d8,DarkShadowColor:0xc2c2c8,
+    ActiveBorderColor:0xc2c2c8,DeactiveBorderColor:0xd4d4d8,WindowColor:0xffffff,FieldColor:0xffffff,
+    DialogColor:0xffffff,ActiveTabColor:0xe6e6e9,InactiveTabColor:0xf4f4f5,ButtonTextColor:0x141414,
+    DialogTextColor:0x141414,FieldTextColor:0x141414,WindowTextColor:0x141414,LabelTextColor:0x222226,GroupTextColor:0x141414,
+    MenuColor:0xffffff,MenuBarColor:0xf4f4f5,MenuTextColor:0x141414,MenuBarTextColor:0x5c5c62,MenuBorderColor:0xd4d4d8,
+    HighlightColor:0xdcdce0,HighlightTextColor:0x141414,MenuHighlightColor:0xe6e6e9,MenuHighlightTextColor:0x141414,
+    HelpColor:0xffffff,HelpTextColor:0x141414,DisableColor:0x8a8a90,RadioCheckTextColor:0x141414,...overrides
+  }:{
     FaceColor:0x161616,LightColor:0x333333,LightBorderColor:0x2f2f2f,ShadowColor:0x1e1e1e,DarkShadowColor:0x333333,
     ActiveBorderColor:0x363636,DeactiveBorderColor:0x292929,WindowColor:0x101010,FieldColor:0x171717,
     DialogColor:0x101010,ActiveTabColor:0x262626,InactiveTabColor:0x111111,ButtonTextColor:0xf2f2f2,
@@ -101,7 +115,7 @@ function styleOfficeWindows(windows, styleFonts=false, overrides={}) {
 }
 
 function styleEditorWindows(frame) {
-  styleOfficeWindows([frame.getContainerWindow(),frame.getComponentWindow()],false,{FaceColor:0x000000});
+  styleOfficeWindows([frame.getContainerWindow(),frame.getComponentWindow()],false,{FaceColor:workspaceAppearance==='light'?0xf4f4f5:0x000000});
 }
 
 // Impress and Draw expose generic XWindow peers for their canvas and its two

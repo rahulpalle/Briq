@@ -30,8 +30,22 @@ const chartPalettes = {
   Ocean:['#61d2cd','#60a9ef','#9991f6','#86dbb8','#93d7f1'],
   Ember:['#ffb878','#ed817f','#d59cd9','#ffda91','#c68c74']
 };
+function chartThemeTokens(){
+  const light=typeof document!=='undefined' && document.documentElement?.dataset?.theme==='light';
+  return light?{
+    background:'#f4f4f5',text:'#222226',muted:'#5c5c62',axis:'#8a8a90',split:'#e4e4e7',
+    tooltipBg:'#ffffff',tooltipBorder:'#c2c2c8',tooltipText:'#141414',label:'#141414',
+    mono:['#141414','#5c5c62','#8a8a90','#3a3a40','#6e6e74','#2c2c30']
+  }:{
+    background:'#080808',text:'#ddd',muted:'#bbb',axis:'#565656',split:'#252525',
+    tooltipBg:'#202020',tooltipBorder:'#444',tooltipText:'#fff',label:'#eee',
+    mono:chartPalettes.Mono
+  };
+}
 function reportPaletteColors(visual){
-  return visual.appearance?.brandPalette?.colors || chartPalettes[visual.palette];
+  if(visual.appearance?.brandPalette?.colors)return visual.appearance.brandPalette.colors;
+  if(visual.palette==='Mono')return chartThemeTokens().mono;
+  return chartPalettes[visual.palette];
 }
 const chartLibraries = new Map();
 function chartLibrary(name,priority='auto') {
@@ -763,15 +777,16 @@ function baseReportPlotOption(v,points) {
     if (!grouped.has(point.series)) grouped.set(point.series,new Map());
     grouped.get(point.series).set(point.x,point.value);
   }
-  const axis={axisLine:{lineStyle:{color:'#565656'}},axisLabel:{color:'#bdbdbd',hideOverlap:true},splitLine:{lineStyle:{color:'#252525'}}};
-  const option={animation:false,color:reportPaletteColors(v),backgroundColor:'#080808',
-    textStyle:{fontFamily:'Inter, sans-serif',color:'#ddd'},
-    tooltip:{valueFormatter:n=>chartFormat(n,v.format),trigger:'item',renderMode:'richText',backgroundColor:'#202020',borderColor:'#444',textStyle:{color:'#fff'},confine:true},
-    legend:{show:Boolean(v.series),bottom:0,type:'scroll',textStyle:{color:'#bbb'},pageTextStyle:{color:'#bbb'}}};
+  const theme=chartThemeTokens();
+  const axis={axisLine:{lineStyle:{color:theme.axis}},axisLabel:{color:theme.muted,hideOverlap:true},splitLine:{lineStyle:{color:theme.split}}};
+  const option={animation:false,color:reportPaletteColors(v),backgroundColor:theme.background,
+    textStyle:{fontFamily:'Inter, sans-serif',color:theme.text},
+    tooltip:{valueFormatter:n=>chartFormat(n,v.format),trigger:'item',renderMode:'richText',backgroundColor:theme.tooltipBg,borderColor:theme.tooltipBorder,textStyle:{color:theme.tooltipText},confine:true},
+    legend:{show:Boolean(v.series),bottom:0,type:'scroll',textStyle:{color:theme.muted},pageTextStyle:{color:theme.muted}}};
   if (['pie','solidPie','rose','funnel','treemap','sunburst','sankey','gauge','radar'].includes(v.kind)) {
     option.legend.show=false;
     const marks=points.filter(p=>p.value!==null).map(p=>({name:[p.x || '(blank)',p.series].filter(Boolean).join(' · '),value:p.value,category:p.x}));
-    const label={color:'#eee',overflow:'truncate'};
+    const label={color:theme.label,overflow:'truncate'};
     if(['pie','solidPie','rose'].includes(v.kind)){
       option.series=[{type:'pie',radius:v.kind==='pie'?['39%','66%']:v.kind==='rose'?['12%','66%']:'64%',
         roseType:v.kind==='rose'?'area':undefined,stillShowZeroSum:false,label:{...label,width:75},data:marks}];
@@ -805,12 +820,12 @@ function baseReportPlotOption(v,points) {
     } else if(v.kind==='gauge'){
       const value=marks[0]?.value ?? 0, target=v.target || (v.format==='Percent'?1:100), max=Math.max(value,target);
       option.series=[{type:'gauge',min:0,max,radius:'88%',progress:{show:true},pointer:{show:false},
-        axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},detail:{color:'#eee',fontSize:22,
+        axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},detail:{color:theme.label,fontSize:22,
           formatter:n=>chartFormat(n,v.format)+' / '+chartFormat(target,v.format)},data:[{value}]}];
     } else {
       option.legend.show=Boolean(v.series);
       option.radar={radius:'62%',indicator:categories.map(x=>({name:x || '(blank)',max:Math.max(1,...points.filter(p=>p.x===x).map(p=>p.value))})),
-        axisName:{color:'#bbb'},splitArea:{show:false},splitLine:axis.splitLine};
+        axisName:{color:theme.muted},splitArea:{show:false},splitLine:axis.splitLine};
       option.tooltip={...option.tooltip,valueFormatter:undefined};
       option.series=[{type:'radar',areaStyle:{opacity:.12},data:[...grouped].map(([name,values])=>({
         name:name || v.y || 'Rows',value:categories.map(x=>values.get(x) ?? null)
@@ -853,7 +868,7 @@ function baseReportPlotOption(v,points) {
     option.yAxis={...axis,type:'category',data:heatSeries.map(name=>name || '(blank)')};
     option.grid.bottom=38;
     option.visualMap={show:true,min,max:max===min?min+1:max,dimension:2,orient:'horizontal',left:'center',bottom:2,
-      textStyle:{color:'#bbb'},inRange:{color:[reportPaletteColors(v)[0],reportPaletteColors(v)[1],reportPaletteColors(v)[2]]}};
+      textStyle:{color:theme.muted},inRange:{color:[reportPaletteColors(v)[0],reportPaletteColors(v)[1],reportPaletteColors(v)[2]]}};
     option.tooltip.valueFormatter=undefined;
     option.series=[{type:'heatmap',data:points.filter(p=>p.value!==null).map(p=>({
       value:[categoryIndex.get(p.x),seriesIndex.get(p.series),p.value],category:p.x
@@ -862,7 +877,7 @@ function baseReportPlotOption(v,points) {
   }
   if (categories.length>18 && !scatter) {
     option.dataZoom=[{type:'slider',[horizontal?'yAxisIndex':'xAxisIndex']:0,startValue:0,endValue:17,height:12,width:horizontal?12:undefined,
-      ...(horizontal?{right:0,height:'80%'}:{bottom:v.series?26:2}),backgroundColor:'#141414',borderColor:'#333',showDetail:false}];
+      ...(horizontal?{right:0,height:'80%'}:{bottom:v.series?26:2}),backgroundColor:theme.tooltipBg,borderColor:theme.split,showDetail:false}];
     if (!horizontal) option.grid.bottom+=18;
   }
   if(v.kind==='combo'){

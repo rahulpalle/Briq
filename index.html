@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="color-scheme" content="dark">
+<meta charset="utf-8"><meta name="color-scheme" content="dark light">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="theme.css">
 <title>Briq</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Briq">
@@ -459,6 +461,7 @@
       </section>
       <section id="settings-preferences" role="tabpanel" aria-labelledby="settings-tab-preferences" hidden>
         <h3>Preferences</h3>
+        <label class="setting"><span>Appearance</span><select id="settings-theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label>
         <label class="setting"><span>Compact file rows</span><input type="checkbox" id="compact"></label>
         <label class="setting"><span>Default file view<small>Used until you choose a view in a library.</small></span><select id="settings-view"><option value="auto">By library</option><option value="list">List</option><option value="grid">Grid</option></select></label>
         <label class="setting"><span>Desktop sidebar</span><select id="settings-sidebar"><option value="false">Expanded</option><option value="true">Icons only</option></select></label>

@@ -302,10 +302,12 @@ function mountHostedOffice(file,isNew,options) {
     }
     const s=await (await betaRequest('/beta/office/'+docId+'/session',{method:'POST'})).json();if(closed)return;
     room=s.room;invite.hidden=!s.owner;name.readOnly=!s.owner || !!file.sharedDocument;
-    const launch=element('form');launch.method='POST';launch.target=frame.name;launch.action=s.url;
-    const settings={access_token:s.token,access_token_ttl:s.expires,ui_theme:'dark',ui_defaults:'UIMode=tabbed;UITheme=dark;SavedUIState=false'};
-    const paper=s.type==='Doc'?'#202020':'#000';
-    settings.css_variables = '--color-canvas=#000000;--color-background-document='+paper+';--workspace-paper='+paper+';';
+    const launch=element('form');launch.method='POST';launch.target=frame.name;
+    const theme=window.synchronousTheme?.theme || document.documentElement.dataset.theme || 'dark';
+    const launchUrl=new URL(s.url,location.href);launchUrl.searchParams.set('ui_theme',theme);launch.action=launchUrl.href;
+    const settings={access_token:s.token,access_token_ttl:s.expires,ui_theme:theme,ui_defaults:'UIMode=tabbed;UITheme='+theme+';SavedUIState=false'};
+    const paper=theme==='light'?'#ffffff':s.type==='Doc'?'#202020':'#000';
+    settings.css_variables = '--color-canvas='+(theme==='light'?'#f4f4f5':'#000000')+';--color-background-document='+paper+';--workspace-paper='+paper+';';
     if (s.type === 'Doc') settings.ui_defaults += ';TextSidebar=false';
     if (frame.clientWidth <= 700) settings.ui_defaults += ';SpreadsheetSidebar=false;PresentationSidebar=false;DrawingSidebar=false';
     for(const [k,v] of Object.entries(settings)){

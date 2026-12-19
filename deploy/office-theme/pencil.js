@@ -1,6 +1,10 @@
 // Shared Draw uses the same vector objects as desktop Draw. Capture on the tile
 // canvas, then insert one open path per gesture in the current collaborative view.
 (() => {
+  const theme = new URLSearchParams(location.search).get('ui_theme');
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+})();
+(() => {
   const ink = '#a8a8a8';
   const mime = 'application/x-openoffice-drawing;windows_formatname="Drawing Format"';
   const svgNS = 'http://www.w3.org/2000/svg';

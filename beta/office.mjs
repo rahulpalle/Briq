@@ -100,7 +100,7 @@ export function createOfficeService(db,{editorOrigin,discoveryOrigin=editorOrigi
     const key=token(),expires=Date.now()+8*3600000;
     db.prepare('DELETE FROM office_tokens WHERE expires<=?').run(Date.now());
     db.prepare('INSERT INTO office_tokens VALUES(?,?,?,?)').run(hash(key),id,user.id,expires);
-    const url=new URL(target);url.searchParams.set('WOPISrc',wopiOrigin+'/wopi/files/'+doc.room);url.searchParams.set('ui_theme','dark');url.searchParams.set('lang','en-US');
+    const url=new URL(target);url.searchParams.set('WOPISrc',wopiOrigin+'/wopi/files/'+doc.room);url.searchParams.set('lang','en-US');
     return send(res,200,{url:url.href,token:key,expires,room:doc.room,owner:doc.owner===user.id,name:f.name,type:f.type});
   }
   async function wopi(req,res,url,origin) {

@@ -1,15 +1,15 @@
-:root{--dialog-surface:#151515;--dialog-edge:#444;--dialog-ink:#f3f3f3;--dialog-size:14px}
-:root{--editor-tool-size:32px;--editor-tool-font:13px;--editor-icon-size:17px;--editor-tool-hover:#252525}
+:root{--dialog-size:14px}
+:root{--editor-tool-size:32px;--editor-tool-font:13px;--editor-icon-size:17px}
 @media(pointer:coarse){:root{--editor-tool-size:38px}}
-dialog{color-scheme:dark;color:var(--dialog-ink);background:var(--dialog-surface);border:1px solid var(--dialog-edge);border-radius:10px;font-family:inherit;font-size:var(--dialog-size);line-height:1.45}
+dialog{color-scheme:inherit;color:var(--dialog-ink);background:var(--dialog-surface);border:1px solid var(--dialog-edge);border-radius:10px;font-family:inherit;font-size:var(--dialog-size);line-height:1.45}
 dialog.workspace-dialog{padding:20px;width:min(400px,calc(100% - 32px))}
-dialog.workspace-dialog::backdrop{background:#0009}
+dialog.workspace-dialog::backdrop{background:var(--overlay)}
 .workspace-dialog p{margin:0;overflow-wrap:anywhere}
-.workspace-dialog input{display:block;width:100%;margin-top:12px;padding:8px;color:#eee;background:#111;border:1px solid #555;border-radius:5px;font:inherit}
+.workspace-dialog input{display:block;width:100%;margin-top:12px;padding:8px;color:var(--text-soft);background:var(--surface);border:1px solid var(--line-strong);border-radius:5px;font:inherit}
 .workspace-dialog form>div{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-.workspace-dialog button{width:auto;padding:6px 12px;border-radius:5px;border:1px solid #444;background:#171717;color:#f5f5f5;font:inherit;cursor:pointer}
-.workspace-dialog button:hover{background:#262626}
-.workspace-dialog :focus-visible{outline:2px solid #ccc;outline-offset:2px}
+.workspace-dialog button{width:auto;padding:6px 12px;border-radius:5px;border:1px solid var(--line-strong);background:var(--raised);color:var(--text);font:inherit;cursor:pointer}
+.workspace-dialog button:hover{background:var(--selected)}
+.workspace-dialog :focus-visible{outline:2px solid var(--text-soft);outline-offset:2px}
 .table-size-dialog h2{font-size:17px;margin:0 0 12px}
 .table-size-dialog fieldset{display:grid;grid-template-columns:1fr 1fr;gap:12px;border:0;padding:0;margin:0}
 .table-size-dialog input{margin-top:4px;box-sizing:border-box}
@@ -18,38 +18,38 @@ dialog.workspace-dialog::backdrop{background:#0009}
 .lookup-dialog{box-sizing:border-box}
 .lookup-dialog h2{margin:0 0 12px;font-size:17px}
 .lookup-dialog label{display:block;margin-top:9px}
-.lookup-dialog input,.lookup-dialog select{box-sizing:border-box;display:block;width:100%;margin-top:3px;border:1px solid var(--dialog-edge);border-radius:5px;background:#111;color:var(--dialog-ink);padding:7px 9px;font:inherit}
+.lookup-dialog input,.lookup-dialog select{box-sizing:border-box;display:block;width:100%;margin-top:3px;border:1px solid var(--dialog-edge);border-radius:5px;background:var(--surface);color:var(--dialog-ink);padding:7px 9px;font:inherit}
 .lookup-dialog [role=status]:not(:empty){margin-top:10px}
 .workspace-dialog.function-library{width:min(420px,calc(100% - 24px));box-sizing:border-box;max-height:calc(100dvh - 24px);overflow:auto}
 .function-library h2{margin:0 0 12px;font-size:17px}
-.function-library input,.function-library select{box-sizing:border-box;width:100%;font:inherit;background:#101010;color:var(--dialog-ink);border:1px solid #383838;border-radius:6px}
+.function-library input,.function-library select{box-sizing:border-box;width:100%;font:inherit;background:var(--surface);color:var(--dialog-ink);border:1px solid var(--line-strong);border-radius:6px}
 .function-library input{margin:0;padding:8px 10px}
-.function-library :focus-visible{outline:1px solid #888;outline-offset:1px}
-.function-library .function-count{margin:10px 0 5px;color:#aaa;font-size:12px}
+.function-library :focus-visible{outline:1px solid var(--faint);outline-offset:1px}
+.function-library .function-count{margin:10px 0 5px;color:var(--muted);font-size:12px}
 .function-library select{display:block;padding:3px;height:min(210px,32dvh)}
 .function-library option{padding:4px 7px;border-radius:3px}
-.function-library option:checked{background:#38383b;color:#fff}
-.function-library .function-description{margin-top:10px;min-height:2.9em;color:#c4c4c4}
+.function-library option:checked{background:var(--line-strong);color:var(--text)}
+.function-library .function-description{margin-top:10px;min-height:2.9em;color:var(--text-soft)}
 .function-library button:disabled{opacity:.45}
 
 #sheet-equation h2{font-size:18px;margin:0 0 14px}
 #sheet-equation .math-templates{justify-content:flex-start;flex-wrap:wrap;margin:10px 0}
-#sheet-equation output{display:grid;place-items:center;min-height:64px;max-height:145px;overflow:auto;background:#292929;border-radius:5px;margin:12px 0;padding:8px}
+#sheet-equation output{display:grid;place-items:center;min-height:64px;max-height:145px;overflow:auto;background:var(--selected);border-radius:5px;margin:12px 0;padding:8px}
 #sheet-equation output svg{max-width:100%;max-height:125px}
-#sheet-equation [role=status]{color:#bbb;font-size:13px}
-.worksheet-menu{position:fixed;inset:auto;margin:0;padding:4px;min-width:160px;max-width:calc(100vw - 8px);background:#191919;color:#eee;border:1px solid #3b3b3b;border-radius:8px;box-shadow:0 8px 24px #0008;font:inherit}
+#sheet-equation [role=status]{color:var(--muted);font-size:13px}
+.worksheet-menu{position:fixed;inset:auto;margin:0;padding:4px;min-width:160px;max-width:calc(100vw - 8px);background:var(--raised);color:var(--text-soft);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 8px 24px var(--shadow);font:inherit}
 .worksheet-menu button{display:block;width:100%;border:0;border-radius:5px;padding:7px 10px;background:transparent;color:inherit;text-align:start;font:inherit;font-size:13px;cursor:pointer}
-.worksheet-menu button:enabled:is(:focus-visible,:hover){background:#303030;outline:0}
+.worksheet-menu button:enabled:is(:focus-visible,:hover){background:var(--line);outline:0}
 .worksheet-menu button:disabled{opacity:.45;cursor:default}
 [data-worksheet][data-worksheet-drop]{position:relative}
 [data-worksheet-movable]{touch-action:pan-y;user-select:none}
 [data-worksheet]{background-image:linear-gradient(var(--worksheet-tab-ink,transparent),var(--worksheet-tab-ink,transparent))!important;background-repeat:no-repeat!important;background-size:calc(100% - 10px) 2px!important;background-position:center bottom 1px!important}
 .workspace-dialog input[type=color]{height:42px;padding:3px}
-[data-worksheet][data-worksheet-drop]::after{content:'';position:absolute;inset-block:3px;inset-inline-start:0;width:2px;background:#b7b7b7;border-radius:1px;pointer-events:none}
+[data-worksheet][data-worksheet-drop]::after{content:'';position:absolute;inset-block:3px;inset-inline-start:0;width:2px;background:var(--muted);border-radius:1px;pointer-events:none}
 [data-worksheet][data-worksheet-drop="after"]::after{inset-inline-start:auto;inset-inline-end:0}
-.worksheet-unhide fieldset{min-width:0;max-height:40vh;overflow:auto;margin:0 0 14px;padding:6px 9px;border:1px solid #3b3b3b;border-radius:6px}
+.worksheet-unhide fieldset{min-width:0;max-height:40vh;overflow:auto;margin:0 0 14px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:6px}
 .worksheet-unhide fieldset label{display:flex;align-items:center;gap:8px;padding:5px;overflow-wrap:anywhere}
 .worksheet-unhide fieldset input[type=checkbox]{width:auto;margin:0}
 
-:root{accent-color:#c6c6c6;-webkit-tap-highlight-color:rgba(255,255,255,.12)}
-::selection{background:#555;color:#fff}
+:root{accent-color:var(--accent);-webkit-tap-highlight-color:var(--wash)}
+::selection{background:var(--line-strong);color:var(--text)}

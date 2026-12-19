@@ -186,6 +186,7 @@ async function loadSettingsConnections() {
 function openWorkspaceSettings(section='general'){
   const dialog=$('settings-dialog'),tab=$('settings-tab-'+section);
   $('settings-sidebar').value=workspacePreference('sidebarCollapsed');
+  if($('settings-theme'))$('settings-theme').value=window.synchronousTheme?.preference || 'dark';
   $('settings-memory-text').value=workspaceStorage.getItem(assistantMemoryKey) || '';
   $('settings-workspace-name').value=workspaceTitle();
   $('settings-workspace-status').textContent='';
@@ -547,6 +548,7 @@ function initializeWorkspaceSettings(){
     setWorkspacePreference('assistantEffortAuto',String(value==='auto'));
   };
   $('settings-view').value=workspacePreference('defaultFileView');
+  if($('settings-theme'))$('settings-theme').onchange=()=>window.synchronousTheme?.set($('settings-theme').value);
   window.addEventListener('storage',event=>{
     if(dialog.open && !$('settings-storage').hidden && ['synchronous.files','synchronous.records'].includes(event.key)){
       renderSettingsMetrics();loadSettingsStorage();

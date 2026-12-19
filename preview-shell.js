@@ -49,8 +49,8 @@ function showRoute(route, sectionTitle = null){
 }
 window.showTabRoute=showRoute;
 const logo=buttonFor('Briq menu','home',null);
-logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" style="fill:#fff;stroke:none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <g fill="#fff" transform="translate(16 16) scale(1.2) translate(-16 -15.75)">
+logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" style="fill:currentColor;stroke:none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <g fill="currentColor" transform="translate(16 16) scale(1.2) translate(-16 -15.75)">
     <path d="m16 3 10 5-10 5L6 8Z"/>
     <path d="m5 10 4 2v3l-4-2Zm6 3 5 2.5 5-2.5v3l-5 2.5-5-2.5Zm12-1 4-2v3l-4 2Z"/>
     <path d="m5 15 10 5v3L5 18Zm12 5 10-5v3l-10 5Z"/>

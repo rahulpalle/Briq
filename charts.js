@@ -1079,7 +1079,7 @@ function reportAppearanceDialog(makeDialog,visual,apply){
   }
   toggle(general,'Tooltips','tooltips');
   optionalColor(general,'Primary color','color',reportPaletteColors(visual)?.[0] || '#8ab4ff');
-  optionalColor(general,'Chart background','background','#080808');
+  optionalColor(general,'Chart background','background',chartThemeTokens().background);
   if(reportCartesian(visual.kind)){
     const axes=reportOptionSection(box,'Axes and navigation');
     toggle(axes,'Horizontal axis','horizontalAxis');
@@ -1529,7 +1529,7 @@ async function reportPng(svg){
     canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
     canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
     const ctx=canvas.getContext('2d');
-    ctx.fillStyle='#080808';
+    ctx.fillStyle=chartThemeTokens().background;
     ctx.fillRect(0,0,canvas.width,canvas.height);
     ctx.drawImage(image,0,0,canvas.width,canvas.height);
     const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
@@ -1563,7 +1563,7 @@ async function renderOfficeChartImage({shape,points}){
     header.setAttribute('x','16');header.setAttribute('y','27');
     frame.setAttribute('width',String(width));frame.setAttribute('height',String(height+40));
     background.setAttribute('width','100%');background.setAttribute('height','100%');
-    background.setAttribute('fill',shape.appearance?.background || '#080808');
+    background.setAttribute('fill',shape.appearance?.background || chartThemeTokens().background);
     svg.setAttribute('y','40');frame.append(background,header,svg);
     const png=await reportPng(new XMLSerializer().serializeToString(frame));
     return {bytes:await png.arrayBuffer(),aspect:width/(height+40)};
@@ -1578,7 +1578,7 @@ function reportPanelsSvg(grid,plots){
   const svg=document.createElementNS(ns,'svg');
   svg.setAttribute('width',Math.ceil(frame.width));svg.setAttribute('height',Math.ceil(frame.height));
   const background=document.createElementNS(ns,'rect');
-  background.setAttribute('width','100%');background.setAttribute('height','100%');background.setAttribute('fill','#080808');
+  background.setAttribute('width','100%');background.setAttribute('height','100%');background.setAttribute('fill',chartThemeTokens().background);
   svg.append(background);
   const parser=new DOMParser();
   for(const panel of children){
@@ -1586,7 +1586,7 @@ function reportPanelsSvg(grid,plots){
     const target=panel.querySelector('.report-plot'),bounds=target.getBoundingClientRect(),plot=plots.get(target);
     const title=document.createElementNS(ns,'text');
     title.setAttribute('x',label.left-frame.left);title.setAttribute('y',label.bottom-frame.top-2);
-    title.setAttribute('fill','#ddd');title.setAttribute('font-family','sans-serif');title.setAttribute('font-size','13');
+    title.setAttribute('fill',chartThemeTokens().text);title.setAttribute('font-family','sans-serif');title.setAttribute('font-size','13');
     title.textContent=heading.textContent;svg.append(title);
     if(plot){
       const chart=parser.parseFromString(plot.renderToSVGString(),'image/svg+xml').documentElement;
