@@ -104,7 +104,8 @@ async function officeOpenPayload(file,extension,source,csv,drawingSource) {
   const pivotCharts=extension==='xlsx' && bytes && !csv ? await workbookPivotCharts(source,undefined,undefined,bytes) : undefined;
   if (extension==='xlsx' && file.officeBlob && !csv) structureLock=await readWorkbookStructureLock(source,bytes);
   const message={kind:'open',extension,bytes,compiledArrays,pivotCharts,lockStructure:Boolean(structureLock),
-    csv:Boolean(csv),drawingType:drawingSource?.name.split('.').pop().toLowerCase()};
+    csv:Boolean(csv),drawingType:drawingSource?.name.split('.').pop().toLowerCase(),
+    theme:window.synchronousTheme?.theme || document.documentElement.dataset.theme || 'dark'};
   return {message,structureLock};
 }
 
@@ -473,7 +474,7 @@ async function convertWorkspaceOffice(blob, extension, format, signal) {
       frame.contentWindow.postMessage('office-connect',location.origin,[channel.port2]);
     }
     channel.port1.onmessage=({data})=>{
-      if(data.kind==='started')channel.port1.postMessage({kind:'open',extension,bytes},[bytes]);
+      if(data.kind==='started')channel.port1.postMessage({kind:'open',extension,bytes,theme:window.synchronousTheme?.theme || document.documentElement.dataset.theme || 'dark'},[bytes]);
       if(data.kind==='ready')channel.port1.postMessage({kind:'convert',format,recalculate:format==='xlsx'});
       if(data.kind==='converted'){
         const mime={pdf:'application/pdf',png:'image/png'}[format] || officeMime+nativeExport[officeExtensions[format]][2];

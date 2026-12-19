@@ -118,7 +118,11 @@ function connectChoiceDialogs(css, bridge, model, port, sheet) {
         port.postMessage({kind: 'native-dialog-title', title});
         if(!sheet)styleOfficeWindows([win],true);
       }
-      if(sheet)styleOfficeWindows([win], true, {
+      if(sheet)styleOfficeWindows([win], true, workspaceAppearance==='light'?{
+        FaceColor: 0xffffff, WindowColor: 0xffffff, DialogColor: 0xffffff,
+        FieldColor: 0xf4f4f5, MenuColor: 0xffffff, ActiveTabColor: 0xe6e6e9,
+        InactiveTabColor: 0xf4f4f5, ActiveBorderColor: 0xd4d4d8, DeactiveBorderColor: 0xd4d4d8
+      }:{
         FaceColor: 0x202020, WindowColor: 0x202020, DialogColor: 0x202020,
         FieldColor: 0x303030, MenuColor: 0x292929, ActiveTabColor: 0x353535,
         InactiveTabColor: 0x202020, ActiveBorderColor: 0x292929, DeactiveBorderColor: 0x292929

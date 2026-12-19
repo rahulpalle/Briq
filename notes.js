@@ -1,4 +1,6 @@
 const noteColors = { Default: '', Sage: '#24382e', Slate: '#273541', Plum: '#382c40', Sand: '#413725', Clay: '#452f2d' };
+const noteColorsLight = { Default: '', Sage: '#d7eadc', Slate: '#d9e3ee', Plum: '#eadff0', Sand: '#f0e6d2', Clay: '#f0ddd9' };
+const noteFill=name=>(document.documentElement.dataset.theme==='light'?noteColorsLight:noteColors)[name] || '';
 const noteBoard = { archive: false };
 
 function noteText(file) {
@@ -83,7 +85,7 @@ function renderNotes(host) {
         const card = tiled ? libraryFileEntry(file,true,content) : element('article');
         card.classList.add('note-card');
         const body = tiled ? content : card;
-        body.style.backgroundColor = noteColors[file.note?.color] || '';
+        body.style.backgroundColor = noteFill(file.note?.color);
         const pin = ribbonTool(pinned ? 'Unpin in Notes' : 'Pin in Notes', 'pin', () => change(file, { pinned: !pinned }));
         const top = element('div', '', 'note-card-head');
         if (!tiled) {
@@ -263,8 +265,8 @@ function buildNoteEditor(file, surface) {
   canvas.append(checks,sketch,linked);
   const properties=element('details','','comm-note-properties');properties.append(element('summary','Properties'));
   const label = field('Labels (comma separated)', 'input', (file.note?.labels || []).join(', '), properties);
-  const color = ribbonSelect('Note color', Object.keys(noteColors), () => { canvas.style.backgroundColor = noteColors[color.value]; });
-  color.value = file.note?.color || 'Default'; canvas.style.backgroundColor = noteColors[color.value];
+  const color = ribbonSelect('Note color', Object.keys(noteColors), () => { canvas.style.backgroundColor = noteFill(color.value); });
+  color.value = file.note?.color || 'Default'; canvas.style.backgroundColor = noteFill(color.value);
   const tools = element('div', '', 'app-ribbon');
   updateMoveButtons();
   const find=noteFindBar(surface,()=>[input,...items.filter(item=>!item.text.parentElement.hidden).map(item=>item.text)],()=>readMode(false));

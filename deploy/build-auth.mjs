@@ -14,6 +14,8 @@ export async function buildAuth(root,output,files){
   }
   await copyFile(join(root,'onboarding.html'),join(entry,'pages/onboarding.html'));
   await copyFile(join(root,'onboarding.css'),join(files,'onboarding.css'));
+  await copyFile(join(root,'theme.css'),join(files,'theme.css'));
+  await copyFile(join(root,'theme.js'),join(files,'theme.js'));
   await build({entryPoints:[join(root,'onboarding.js')],outfile:join(files,'onboarding.js'),platform:'browser',format:'esm',bundle:true,minify:true});
   await writeFile(join(entry,'protected-pages.json'),JSON.stringify(pages));
   await build({entryPoints:[join(root,'deploy/workspace-entry.cjs')],external:['./protected-pages.json'],outfile:join(entry,'index.cjs'),platform:'node',format:'cjs',bundle:true,target:'node22'});

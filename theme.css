@@ -1,0 +1,76 @@
+/* Shared appearance tokens. Dark is the default; light remaps the same roles. */
+:root,html[data-theme='dark']{
+  color-scheme:dark;
+  --bg:#000;
+  --panel:#000;
+  --chrome:#0e0e0f;
+  --chrome-hover:#1c1c1e;
+  --chrome-selected:#262628;
+  --surface:#101010;
+  --raised:#171717;
+  --hover:#202020;
+  --selected:#262626;
+  --line:#292929;
+  --line-strong:#383838;
+  --text:#fff;
+  --text-soft:#eee;
+  --muted:#aaa;
+  --faint:#888;
+  --accent:#fff;
+  --accent-ink:#000;
+  --accent-hover:#ddd;
+  --nav-icon:#99999d;
+  --nav-icon-hover:#d7d7da;
+  --overlay:#000a;
+  --shadow:#0008;
+  --wash:#ffffff18;
+  --wash-strong:rgba(255,255,255,.22);
+  --paper:#000;
+  --paper-text:#f3f3f3;
+  --focus:#fff;
+  --danger:#ffc2bd;
+  --control:#141414;
+  --dialog-surface:#151515;
+  --dialog-edge:#444;
+  --dialog-ink:#f3f3f3;
+  --editor-tool-hover:#252525;
+}
+html[data-theme='light']{
+  color-scheme:light;
+  --bg:#f4f4f5;
+  --panel:#f4f4f5;
+  --chrome:#ececee;
+  --chrome-hover:#e2e2e5;
+  --chrome-selected:#d6d6da;
+  --surface:#ffffff;
+  --raised:#ffffff;
+  --hover:#e6e6e9;
+  --selected:#dcdce0;
+  --line:#d4d4d8;
+  --line-strong:#c2c2c8;
+  --text:#141414;
+  --text-soft:#222226;
+  --muted:#5c5c62;
+  --faint:#6e6e74;
+  --accent:#141414;
+  --accent-ink:#fff;
+  --accent-hover:#2c2c30;
+  --nav-icon:#6b6b70;
+  --nav-icon-hover:#2a2a2e;
+  --overlay:#0006;
+  --shadow:#0002;
+  --wash:#00000014;
+  --wash-strong:rgba(0,0,0,.12);
+  --paper:#fff;
+  --paper-text:#141414;
+  --focus:#141414;
+  --danger:#9b2c2c;
+  --control:#ffffff;
+  --dialog-surface:#ffffff;
+  --dialog-edge:#c2c2c8;
+  --dialog-ink:#141414;
+  --editor-tool-hover:#e6e6e9;
+}
+html{background:var(--bg);color:var(--text)}
+html[data-theme='light'] .brand img,
+html[data-theme='light'] img[src*='briq-mark']{filter:invert(1)}

@@ -165,7 +165,7 @@ function applyChartAppearance(option,visual){
   if(settings.zoom===true && option.grid && !option.dataZoom){
     option.dataZoom=[{type:'slider',[horizontal?'yAxisIndex':'xAxisIndex']:0,
       ...(horizontal?{width:12,right:0,height:'75%'}:{height:12,bottom:2}),
-      showDetail:false,backgroundColor:'#171717',borderColor:'#444'}];
+      showDetail:false,backgroundColor:chartThemeTokens().tooltipBg,borderColor:chartThemeTokens().tooltipBorder}];
     if(horizontal)option.grid.right+=16;else option.grid.bottom+=18;
   }
   if(option.dataZoom && settings.legend==='Bottom' && !horizontal){

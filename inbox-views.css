@@ -1,22 +1,22 @@
 /* Workspace surfaces use black with contrast reserved for selections. */
-:root{--briq-panel:#0e0e0e;--briq-inset:#151515;--briq-rule:#212121;--briq-subtle:#949494}
+:root{--briq-panel:var(--bg);--briq-inset:var(--raised);--briq-rule:var(--hover);--briq-subtle:var(--faint)}
 #home-grid:not([hidden]),.activity-page{display:block;width:100%;min-width:0}
 .content:has(>#home-grid:not([hidden])),.content:has(.activity-page){padding:clamp(12px,2.4vw,34px);max-width:1180px;margin-inline:auto}
 .inbox-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
 .inbox-title h1{margin:0;font-size:clamp(18px,2vw,23px);font-weight:570;letter-spacing:-.04em}
 .inbox-title input{max-width:100%;width:170px;background:var(--briq-panel);border:1px solid var(--briq-rule);border-radius:7px;padding:6px 9px;font-size:12px}
 .inbox-scopes{display:flex;flex-wrap:wrap;gap:3px;border-bottom:1px solid var(--briq-rule);padding:0 0 10px}
-.inbox-scopes button{background:transparent;border:0;padding:5px 9px;color:#a7a7a7;font-size:12px;border-radius:6px}
-.inbox-scopes button[aria-pressed=true],.inbox-scopes button:hover{background:#212121;color:#eee}
+.inbox-scopes button{background:transparent;border:0;padding:5px 9px;color:var(--muted);font-size:12px;border-radius:6px}
+.inbox-scopes button[aria-pressed=true],.inbox-scopes button:hover{background:var(--hover);color:var(--text-soft)}
 .inbox-feed h2{font-size:11px;font-weight:530;color:var(--briq-subtle);margin:20px 8px 6px}
-.inbox-feed .inbox-row{width:100%;display:grid;grid-template-columns:18px minmax(0,1fr) minmax(50px,18%) minmax(45px,12%);align-items:center;gap:10px;min-height:36px;padding:7px 8px;background:transparent;border:0;color:#ddd;text-align:start;font-size:13px}
-.inbox-feed .inbox-row:hover{background:#181818}.inbox-row span,.inbox-row small,.inbox-row time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.inbox-feed .inbox-row svg{width:16px;height:16px;color:#a2a2a2}
-.inbox-row small,.inbox-row time{font-size:11px;color:var(--briq-subtle)}.inbox-empty{font-size:13px;color:#aaa;margin:24px 8px}
+.inbox-feed .inbox-row{width:100%;display:grid;grid-template-columns:18px minmax(0,1fr) minmax(50px,18%) minmax(45px,12%);align-items:center;gap:10px;min-height:36px;padding:7px 8px;background:transparent;border:0;color:var(--text-soft);text-align:start;font-size:13px}
+.inbox-feed .inbox-row:hover{background:var(--raised)}.inbox-row span,.inbox-row small,.inbox-row time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inbox-feed .inbox-row svg{width:16px;height:16px;color:var(--muted)}
+.inbox-row small,.inbox-row time{font-size:11px;color:var(--briq-subtle)}.inbox-empty{font-size:13px;color:var(--muted);margin:24px 8px}
 .activity-page .activity-analytics{margin-top:16px}.activity-page [hidden]{display:none}
 @container (max-width:450px){.inbox-feed .inbox-row{grid-template-columns:16px minmax(0,1fr) auto}.inbox-row>small:nth-child(3){display:none}}
-.preview-parent{display:inline-flex;align-items:center;gap:9px;margin-inline-end:9px;font-weight:450;color:#8d8d8d}
-.preview-parent::after{content:"›";color:#686868}
+.preview-parent{display:inline-flex;align-items:center;gap:9px;margin-inline-end:9px;font-weight:450;color:var(--faint)}
+.preview-parent::after{content:"›";color:var(--faint)}
 .workspace-shell .topbar:has(#workspace-path:not([hidden])){display:flex;flex-flow:row nowrap;align-items:center;justify-content:flex-start;gap:6px;padding-inline:clamp(6px,1.5vw,22px);
   min-height:var(--shell-top-row);
   flex-shrink:0;
@@ -35,58 +35,58 @@
   .workspace-shell .topbar .top-actions :is(#search-toggle,#notifications-toggle,#settings){display:none}
   .workspace-shell .topbar #workspace-path{flex:0 1 auto}
 }
-#editor:not([hidden]) .form-mode-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:#000;border-bottom:1px solid #202020;padding:6px 0 10px;margin-bottom:18px}
-.form-mode-bar>[data-form-mode]{font-size:12px;padding:5px 10px;background:transparent;border:0;color:#aaa}
-.form-mode-bar>[aria-pressed=true]{background:#202020;color:#fff}.form-mode-bar .ribbon-tool{margin-inline-start:auto}
+#editor:not([hidden]) .form-mode-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 0 10px;margin-bottom:18px}
+.form-mode-bar>[data-form-mode]{font-size:12px;padding:5px 10px;background:transparent;border:0;color:var(--muted)}
+.form-mode-bar>[aria-pressed=true]{background:var(--hover);color:var(--text)}.form-mode-bar .ribbon-tool{margin-inline-start:auto}
 #editor .form-builder,.form-detail{width:min(100%,720px);margin-inline:auto}
-#editor .form-question{border:1px solid #272727;background:#101010;border-radius:10px;padding:clamp(10px,2vw,20px)}
-#editor .form-question legend{padding-inline:5px;color:#aaa;font-size:12px}
+#editor .form-question{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:clamp(10px,2vw,20px)}
+#editor .form-question legend{padding-inline:5px;color:var(--muted);font-size:12px}
 #editor .note-paper{width:min(100%,740px);margin-inline:auto}
 #settings-dialog .settings-tabs button{display:flex;align-items:center;gap:9px;font-size:13px}
 #settings-dialog .settings-tabs svg{width:15px;height:15px;flex:none}
 #plugin-catalog .catalog-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
 #plugin-catalog .catalog-toolbar h1{margin:0 auto 0 0;min-width:0;font-size:clamp(14px,2cqi,20px);overflow-wrap:anywhere}
 .catalog-toolbar .toolbar-more::before{display:none}
-.directory-filters{display:grid;gap:8px;padding:6px 8px 10px;border-bottom:1px solid #262626}
-.directory-filters label{display:grid;gap:3px;font-size:12px;color:#aaa}
-.directory-filters select{width:100%;min-width:0;background:#161616;color:#eee;padding:5px;border:1px solid #343434;border-radius:5px}
+.directory-filters{display:grid;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--selected)}
+.directory-filters label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+.directory-filters select{width:100%;min-width:0;background:var(--raised);color:var(--text-soft);padding:5px;border:1px solid var(--line);border-radius:5px}
 #home-grid .inbox-title button{display:grid;place-items:center;width:28px;height:28px;padding:4px;border:0;background:transparent}
 #home-grid .inbox-title button svg{width:16px;height:16px}
 
-#file-action-dialog:has(.mailbox-picker){background:#202020;border:0;box-shadow:none}
+#file-action-dialog:has(.mailbox-picker){background:var(--hover);border:0;box-shadow:none}
 #file-action-dialog:has(.mailbox-picker) > .dialog-top{border-bottom:0}
 .mailbox-picker{display:grid;gap:4px}
 .mailbox-picker .mailbox-choice{display:grid;grid-template-columns:28px minmax(0,1fr) 22px;align-items:center;gap:16px;padding:12px;background:transparent;color:inherit;border:0;text-align:left;width:100%}
-.mailbox-picker .mailbox-choice:hover,.mailbox-picker .mailbox-choice:focus-visible{background:#171717}
+.mailbox-picker .mailbox-choice:hover,.mailbox-picker .mailbox-choice:focus-visible{background:var(--raised)}
 .mailbox-choice img{width:28px;height:28px;object-fit:contain}
-.mailbox-choice small{display:block;color:#aaa;margin-top:3px}
-.mailbox-choice .outline-icon{width:18px;color:#aaa}
+.mailbox-choice small{display:block;color:var(--muted);margin-top:3px}
+.mailbox-choice .outline-icon{width:18px;color:var(--muted)}
 .mailbox-picker [role=status]:empty{display:none}
 .mailbox-provider-bar{border-radius:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .mailbox-provider-name,.mailbox-address{display:flex;align-items:center;gap:8px}
 .mailbox-provider-name .outline-icon{width:13px;height:13px}
 .mailbox-choice[aria-expanded=true] .mailbox-provider-name svg{transform:rotate(180deg)}
 .mailbox-accounts{grid-column:1/-1;padding:0 12px 8px 55px}
-.mailbox-accounts button{background:transparent;border:0;color:white;padding:8px 0;text-align:left}
+.mailbox-accounts button{background:transparent;border:0;color:var(--text);padding:8px 0;text-align:left}
 .mailbox-address img{width:20px;height:20px;object-fit:contain}
 .mailbox-address span{overflow-wrap:anywhere}
 .mailbox-provider-bar > .library-button:focus{outline:none;box-shadow:none}
-.mailbox-provider-bar > .library-button:focus-visible{background:#383838}
+.mailbox-provider-bar > .library-button:focus-visible{background:var(--line-strong)}
 .mailbox-account-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .mailbox-account-row > .library-button:focus{outline:none}
-.mailbox-account-row > .library-button:focus-visible{background:#383838}
-#file-action-dialog:has(.mailbox-confirm){background:#202020;border:0;box-shadow:none}
+.mailbox-account-row > .library-button:focus-visible{background:var(--line-strong)}
+#file-action-dialog:has(.mailbox-confirm){background:var(--hover);border:0;box-shadow:none}
 #file-action-dialog:has(.mailbox-confirm) > .dialog-top{border-bottom:0}
 .mailbox-confirm{display:grid;justify-items:center;gap:14px;padding:20px}
 .mailbox-brand-pair{display:flex;align-items:center;gap:16px;margin-bottom:16px}
-.mailbox-brand-pair img{width:56px;height:56px;object-fit:contain;padding:10px;background:#171717;border-radius:12px}
-.mailbox-brand-pair span{color:#888;letter-spacing:3px}
-.mailbox-confirm .mailbox-back{border:0;background:transparent;color:#bbb}
+.mailbox-brand-pair img{width:56px;height:56px;object-fit:contain;padding:10px;background:var(--raised);border-radius:12px}
+.mailbox-brand-pair span{color:var(--faint);letter-spacing:3px}
+.mailbox-confirm .mailbox-back{border:0;background:transparent;color:var(--muted)}
 .library-popup .mail-account-choice{display:flex;align-items:center;gap:8px}
 .mail-account-choice img{width:18px;height:18px;object-fit:contain;flex:none}
 .mail-account-choice span{min-width:0;overflow-wrap:anywhere}
 
-.mailbox-provider-bar:is(:hover,:focus-within,:has(:popover-open)){background:#171717}
+.mailbox-provider-bar:is(:hover,:focus-within,:has(:popover-open)){background:var(--raised)}
 .mailbox-provider-bar > .library-button:is(:hover,:focus){background:transparent}
 
 .mailbox-picker { --picker-action-width: 36px; --picker-action-inset: 6px; }

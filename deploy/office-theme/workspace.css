@@ -1,16 +1,90 @@
+/* Shared appearance tokens. Dark is the default; light remaps the same roles. */
+:root,html[data-theme='dark']{
+  color-scheme:dark;
+  --bg:#000;
+  --panel:#000;
+  --chrome:#0e0e0f;
+  --chrome-hover:#1c1c1e;
+  --chrome-selected:#262628;
+  --surface:#101010;
+  --raised:#171717;
+  --hover:#202020;
+  --selected:#262626;
+  --line:#292929;
+  --line-strong:#383838;
+  --text:#fff;
+  --text-soft:#eee;
+  --muted:#aaa;
+  --faint:#888;
+  --accent:#fff;
+  --accent-ink:#000;
+  --accent-hover:#ddd;
+  --nav-icon:#99999d;
+  --nav-icon-hover:#d7d7da;
+  --overlay:#000a;
+  --shadow:#0008;
+  --wash:#ffffff18;
+  --wash-strong:rgba(255,255,255,.22);
+  --paper:#000;
+  --paper-text:#f3f3f3;
+  --focus:#fff;
+  --danger:#ffc2bd;
+  --control:#141414;
+  --dialog-surface:#151515;
+  --dialog-edge:#444;
+  --dialog-ink:#f3f3f3;
+  --editor-tool-hover:#252525;
+}
+html[data-theme='light']{
+  color-scheme:light;
+  --bg:#f4f4f5;
+  --panel:#f4f4f5;
+  --chrome:#ececee;
+  --chrome-hover:#e2e2e5;
+  --chrome-selected:#d6d6da;
+  --surface:#ffffff;
+  --raised:#ffffff;
+  --hover:#e6e6e9;
+  --selected:#dcdce0;
+  --line:#d4d4d8;
+  --line-strong:#c2c2c8;
+  --text:#141414;
+  --text-soft:#222226;
+  --muted:#5c5c62;
+  --faint:#6e6e74;
+  --accent:#141414;
+  --accent-ink:#fff;
+  --accent-hover:#2c2c30;
+  --nav-icon:#6b6b70;
+  --nav-icon-hover:#2a2a2e;
+  --overlay:#0006;
+  --shadow:#0002;
+  --wash:#00000014;
+  --wash-strong:rgba(0,0,0,.12);
+  --paper:#fff;
+  --paper-text:#141414;
+  --focus:#141414;
+  --danger:#9b2c2c;
+  --control:#ffffff;
+  --dialog-surface:#ffffff;
+  --dialog-edge:#c2c2c8;
+  --dialog-ink:#141414;
+  --editor-tool-hover:#e6e6e9;
+}
+
 /* Editor-owned surfaces only. Cell fills, drawings and slide artwork are document content. */
 @font-face{font-family:"Inter";src:url("workspace-fonts/inter.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
-html{color-scheme:dark;background:#000}
-html[data-theme='dark'],html:not([data-theme]){
-  --color-main-background:#000;
-  --color-background-dark:#0c0c0c;
-  --color-background-lighter:#161616;
-  --color-background-tabs-group:#181818;
-  --color-background-hover:#2b2b2b;
+html{color-scheme:inherit;background:var(--bg)}
+html{
+  --color-main-background:var(--bg);
+  --color-background-dark:var(--bg);
+  --color-background-lighter:var(--raised);
+  --color-background-tabs-group:var(--raised);
+  --color-background-hover:var(--selected);
   --cool-font:"Inter",system-ui,sans-serif;
 }
-html[data-bg-theme='dark']{--color-background-document:var(--workspace-paper,#000);--color-calc-grid:#333}
-iframe.iframe-welcome-modal{color-scheme:dark;background:#080808}
+html[data-bg-theme]{--color-background-document:var(--workspace-paper,var(--paper));--color-calc-grid:var(--line)}
+iframe.iframe-welcome-modal{color-scheme:inherit;background:var(--bg)}
 
 :is(#toolbar-up,#notebookbar,#toolbar-wrapper) button:not(:disabled) img.icon-maskable{opacity:.78}
 :is(#toolbar-up,#notebookbar,#toolbar-wrapper) button:is(:hover,:focus-visible,[aria-pressed='true']) img.icon-maskable{opacity:1}
@@ -18,12 +92,12 @@ iframe.iframe-welcome-modal{color-scheme:dark;background:#080808}
 .workspace-table-placement{
   position:fixed;z-index:1000;bottom:42px;left:50%;transform:translateX(-50%);
   display:flex;align-items:center;gap:12px;max-width:90%;width:max-content;box-sizing:border-box;
-  padding:8px 12px;background:#202020;color:#eee;border:1px solid #444;border-radius:8px;
+  padding:8px 12px;background:var(--hover);color:var(--text-soft);border:1px solid var(--line-strong);border-radius:8px;
   font:400 13px/1.4 var(--cool-font)
 }
 .workspace-table-placement button{background:transparent;color:inherit;border:0;font:inherit;cursor:pointer}
 
-#navigation-sidebar:has(#slide-sorter),#presentation-controls-wrapper #slide-sorter{background-color:#000!important}
+#navigation-sidebar:has(#slide-sorter),#presentation-controls-wrapper #slide-sorter{background-color:var(--bg)!important}
 #slide-sorter{scroll-padding-block:6px}
 #presentation-controls-wrapper:not(.parts-preview-grid) #slide-sorter .preview-frame:not(#first-drop-site){
   padding:7px 8px;align-items:center
@@ -33,56 +107,56 @@ iframe.iframe-welcome-modal{color-scheme:dark;background:#080808}
   margin:0 4px;object-fit:contain
 }
 #slide-sorter .preview-img{
-  background-color:#000;border-radius:2px;outline:1px solid #4a4a4a
+  background-color:var(--bg);border-radius:2px;outline:1px solid var(--line-strong)
 }
 #slide-sorter .preview-img:not(.preview-img-dropsite){border:0!important}
-#slide-sorter .preview-img:where(:hover){outline-color:#999}
-#slide-sorter .preview-img-selectedpart{outline:2px solid #999;outline-offset:1px}
-#slide-sorter .preview-img-currentpart{outline:2px solid #eee;outline-offset:1px}
+#slide-sorter .preview-img:where(:hover){outline-color:var(--faint)}
+#slide-sorter .preview-img-selectedpart{outline:2px solid var(--faint);outline-offset:1px}
+#slide-sorter .preview-img-currentpart{outline:2px solid var(--accent);outline-offset:1px}
 
 /* Collabora renders collaborative annotations as HTML alongside the document tiles. */
-html[data-theme='dark'] :is(.cool-annotation-content-wrapper,.cool-annotation-redline-content-wrapper,.cool-annotation-edit){
-  background:#292929!important;color:#f3f3f3!important;border-color:#666!important
+:is(.cool-annotation-content-wrapper,.cool-annotation-redline-content-wrapper,.cool-annotation-edit){
+  background:var(--selected)!important;color:var(--text)!important;border-color:var(--faint)!important
 }
-html[data-theme='dark'] :is(.cool-annotation-content,.cool-annotation-content-author,.cool-annotation-author,.cool-annotation-date){
-  color:#e2e2e2!important
+:is(.cool-annotation-content,.cool-annotation-content-author,.cool-annotation-author,.cool-annotation-date){
+  color:var(--text-soft)!important
 }
-html[data-theme='dark'] .cool-annotation-textarea{
-  color:#f3f3f3!important;background:#171717!important;border-color:#666!important;caret-color:#fff
+.cool-annotation-textarea{
+  color:var(--text)!important;background:var(--raised)!important;border-color:var(--faint)!important;caret-color:var(--text)
 }
-html[data-theme='dark'] .cool-annotation-content-wrapper :focus-visible{outline:2px solid #ccc}
+.cool-annotation-content-wrapper :focus-visible{outline:2px solid var(--text-soft)}
 
-html[data-theme='dark'] :is(.cool-annotation-content-wrapper,.jsdialog-container,.ui-dialog-title){
+:is(.cool-annotation-content-wrapper,.jsdialog-container,.ui-dialog-title){
   font-family:var(--cool-font);font-size:14px;line-height:1.45
 }
-html[data-theme='dark'] .jsdialog-container:not(.snackbar){
-  --color-main-background:#151515;--color-background-lighter:#151515;--color-border-darker:#444;
-  background-color:#151515!important;color:#f3f3f3;border:1px solid #444;border-radius:10px
+.jsdialog-container:not(.snackbar){
+  --color-main-background:var(--raised);--color-background-lighter:var(--raised);--color-border-darker:var(--line-strong);
+  background-color:var(--raised)!important;color:var(--text);border:1px solid var(--line-strong);border-radius:10px
 }
-html[data-theme='dark'] .jsdialog-container:not(.snackbar) :is(.ui-dialog-content,.ui-dialog-titlebar){background-color:#151515!important}
-html[data-theme='dark'] .jsdialog-container :is(button,input,select,textarea){font-family:inherit}
-html[data-theme='dark'] .jsdialog-container .ui-dialog-title{font-size:17px;font-weight:600}
-html[data-theme='dark'] .jsdialog-container :focus-visible{outline:2px solid #ccc;outline-offset:2px}
+.jsdialog-container:not(.snackbar) :is(.ui-dialog-content,.ui-dialog-titlebar){background-color:var(--raised)!important}
+.jsdialog-container :is(button,input,select,textarea){font-family:inherit}
+.jsdialog-container .ui-dialog-title{font-size:17px;font-weight:600}
+.jsdialog-container :focus-visible{outline:2px solid var(--text-soft);outline-offset:2px}
 
 /* Docked decks and floating inspectors share these controls across all four editors. */
-html[data-theme='dark'] :is(#sidebar-dock-wrapper,.jsdialog.sidebar,.ui-panel){
+:is(#sidebar-dock-wrapper,.jsdialog.sidebar,.ui-panel){
   --cool-font:"Inter",system-ui,sans-serif;
   --default-font-size:13px;--header-font-size:14px;
-  --color-main-text:#eee;--color-background-lighter:#191919;--color-border:#383838;
+  --color-main-text:var(--accent);--color-background-lighter:var(--raised);--color-border:var(--line-strong);
   font-family:var(--cool-font);font-size:var(--default-font-size)
 }
-html[data-theme='dark'] #sidebar-dock-wrapper :is(.ui-panel-header,.sidebar.ui-expander-label){
+#sidebar-dock-wrapper :is(.ui-panel-header,.sidebar.ui-expander-label){
   font-size:14px;font-weight:600
 }
-html[data-theme='dark'] #sidebar-dock-wrapper :is(input:not([type]),input[type=text],input[type=number],select,textarea){
-  font-family:var(--cool-font);font-size:13px;color:#f3f3f3;background-color:#111;
-  border:1px solid #404040;border-radius:4px
+#sidebar-dock-wrapper :is(input:not([type]),input[type=text],input[type=number],select,textarea){
+  font-family:var(--cool-font);font-size:13px;color:var(--text);background-color:var(--surface);
+  border:1px solid var(--line-strong);border-radius:4px
 }
-html[data-theme='dark'] #sidebar-dock-wrapper :is(input,select,textarea):focus-visible{
-  outline:2px solid #aaa;outline-offset:1px
+#sidebar-dock-wrapper :is(input,select,textarea):focus-visible{
+  outline:2px solid var(--muted);outline-offset:1px
 }
-html[data-theme='dark'] #sidebar-dock-wrapper :is(input,select,textarea):disabled{color:#999}
-html[data-theme='dark'] :is(.cooltip-text,.cool-value-tooltip,.ui-tooltip-content){
-  font:400 13px/1.4 var(--cool-font);color:#f2f2f2;background:#242424;
-  border:1px solid #444;border-radius:5px
+#sidebar-dock-wrapper :is(input,select,textarea):disabled{color:var(--faint)}
+:is(.cooltip-text,.cool-value-tooltip,.ui-tooltip-content){
+  font:400 13px/1.4 var(--cool-font);color:var(--text);background:var(--hover);
+  border:1px solid var(--line-strong);border-radius:5px
 }
