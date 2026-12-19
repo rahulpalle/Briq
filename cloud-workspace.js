@@ -157,7 +157,7 @@ const mailProviders = ['gmail', 'outlook'];
 const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
 let selectedMailFolder = 'inbox';
 let selectedMailMessage = null;
-let pendingMailAccounts;
+let pendingMailAccounts, cachedMailAccounts;
 const hiddenMailProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMailProviders') || '[]'));
 
 function getMailSelection() {
@@ -199,6 +199,7 @@ function getMailAccounts() {
           return [{...state,provider}];
         });
       })
+      .then(accounts => {cachedMailAccounts = accounts; return accounts;})
       .catch(error => mailProviders.map(provider => ({provider, connected:false, configured:false, error:error.message})))
       .finally(() => { pendingMailAccounts = null; });
   }
@@ -307,16 +308,45 @@ function disconnectedInbox(accounts) {
   return state;
 }
 
+function mailAccountStamp(accounts) {
+  return JSON.stringify((accounts || []).map(account => [account.provider, !!account.connected, account.connectionId || '', account.email || '', account.error || '']));
+}
+function mailPlaceholderRows(count = Math.ceil(window.innerHeight / 40)) {
+  const widths = [100, 94, 86, 100, 91, 78, 97, 88];
+  return Array.from({length:count}, (_,index) => {
+    const row = element('div', '', 'mail-placeholder');
+    row.setAttribute('aria-hidden', 'true');
+    row.style.setProperty('--mail-placeholder-width', widths[index % widths.length] + '%');
+    row.append(element('span'), element('span'), element('span'));
+    return row;
+  });
+}
+function mailAccountPlaceholders() {
+  const status = element('p', 'Checking mail accounts', 'mail-live-status');
+  status.setAttribute('role', 'status');
+  const bar = element('div', '', 'mail-placeholder-bar');
+  bar.setAttribute('aria-hidden', 'true');
+  bar.append(element('span'), element('span'));
+  const list = element('div', '', 'comm-mail-list mail-placeholders');
+  list.append(...mailPlaceholderRows());
+  const frame = element('div', '', 'mail-placeholder-frame');
+  frame.append(status, bar, list);
+  return frame;
+}
+
 async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
-  const checking = element('p', 'Checking mail accounts…');
-  checking.setAttribute('role', 'status');
-  root.append(checking);
+  const known = cachedMailAccounts;
+  if (!known) root.append(mailAccountPlaceholders());
   host.append(root);
-  const accounts = await getMailAccounts();
+  const accounts = known || await getMailAccounts();
   if (!root.isConnected) return;
-  checking.remove();
+  if (!known) root.replaceChildren();
+  else getMailAccounts().then(next => {
+    if (!root.isConnected || next.some(account => account.error)) return;
+    if (mailAccountStamp(next) !== mailAccountStamp(known)) render();
+  });
   const connection = activeMailConnection;
   const sources = accounts.filter(account => account.connected && (provider ? account.provider === provider : !hiddenMailProviders.has(account.provider)) && (!connection || account.connectionId === connection));
   const statusErrors = accounts.filter(account => account.error && (!provider || account.provider === provider));
@@ -605,7 +635,9 @@ async function renderMailbox(provider, host) {
       list.append(note);
     }
     if (loading) {
-      const progress = element('p', 'Loading messages…');progress.setAttribute('role', 'status');list.append(progress);
+      const progress = element('p', visible.length ? 'Loading more messages' : 'Loading messages', 'mail-live-status');
+      progress.setAttribute('role', 'status');
+      list.append(progress, ...(listErrors.size ? [] : mailPlaceholderRows(visible.length ? 2 : undefined)));
     } else if (cursors.size) {
       if (listErrors.size) {
         list.append(button('Retry', () => load(true)));
