@@ -4,7 +4,7 @@
 #settings-title{position:absolute;clip-path:inset(100%)}
 #settings-dialog .settings-layout{grid-template-columns:clamp(178px,20cqw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .pref-heading{display:flex;flex:1 0 auto;align-items:center;justify-content:space-between;color:var(--muted)}
-.pref-heading h2{font-size:16px;margin:0;color:inherit}
+.pref-heading h2{font-size:16px;margin:0;color:var(--text)}
 #settings-dialog .pref-heading{flex:none;padding-right:44px}
 #settings-dialog .pref-heading button{background:none;border:0;padding:5px;color:inherit}
 .pref-heading button svg{width:16px;height:16px}
