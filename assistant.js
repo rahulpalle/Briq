@@ -405,7 +405,7 @@ function syncAssistantConversation() {
       else paragraph.append(body.slice(offset));
       entry.append(paragraph);
       if(/^[0-9a-f-]{36}$/.test(message.sharedFileId)){
-        const url=new URL(location.pathname,location.origin);url.searchParams.set('sharedFile',message.sharedFileId);
+        const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:message.sharedFileId}) || ('/?sharedFile='+encodeURIComponent(message.sharedFileId)), location.origin);
         const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;entry.append(link);
       }
       const detail=[message.contextLabel,...(Array.isArray(message.attachmentNames)?message.attachmentNames:[])].filter(Boolean);

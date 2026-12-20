@@ -253,7 +253,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       return;
     }
     area.append(element('p',[current.role[0].toUpperCase()+current.role.slice(1),'Version '+current.contentVersion,current.role!=='owner' && window.betaAccount?'Shared by '+current.owner:''].filter(Boolean).join(' · ')));
-    const url=new URL(location.pathname,location.origin);url.searchParams.set('sharedFile',linkId);
+    const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:linkId}) || ('/?sharedFile='+encodeURIComponent(linkId)), location.origin);
     const link=field('Restricted link','input',url.href,area);link.readOnly=true;
     action('Copy link',async()=>{await navigator.clipboard.writeText(url.href);status.textContent='Link copied.';});
     if(current.role==='owner'){

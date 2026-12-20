@@ -295,8 +295,7 @@ function initializeWorkspaceSearch() {
         const page=item.type==='Page'?item.key.slice(5):section==='Mail'?'Email':section;
         const params=file ? file.sharedDocument?{edit:file.sharedDocument}:file.assistantChat?{chat:file.id}:isContainer(file)?{folder:file.id}:{file:file.id}
           :item.app?{plugin:item.app.name}:{view:page};
-        const destination=new URL(window.location.pathname,window.location.href);
-        destination.search=new URLSearchParams(params);
+        const destination=new URL(window.workspaceRoute?.hrefFromParams(params) || window.location.href);
         action.append(icon,element('span',item.name,'result-title'),element('small',destination.href,'result-location'));
       }else action.append(icon,element('span',item.name),element('small',location));
       warmOfficeOnIntent(action,item.file);

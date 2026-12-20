@@ -8,7 +8,7 @@ function choosePdfImport(){
 let pdfLibrary;
 async function pdfEngine(){
   if(!pdfLibrary)pdfLibrary=import('./vendor/pdf/pdf.min.mjs').then(engine=>{
-    engine.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf/pdf.worker.min.mjs',location.href).href;
+    engine.GlobalWorkerOptions.workerSrc=new URL('/vendor/pdf/pdf.worker.min.mjs',location.origin).href;
     return engine;
   }).catch(error=>{pdfLibrary=undefined;throw error;});
   return pdfLibrary;
@@ -29,7 +29,7 @@ function openPdfReader(file,surface,form){
   const notes=element('section','','pdf-notes');notes.hidden=true;notes.ariaLabel='PDF annotations';
   surface.append(toolbar,notice,sheet,notes);sheet.append(board);
   const annotations=structuredClone(file.content?.annotations || []);
-  const params=new URL(location.href).searchParams;
+  const params=window.workspaceRoute?.paramsFromLocation(location) || new URL(location.href).searchParams;
   const initialPage=params.get('file')===file.id?Number(params.get('pdfPage')):1;
   let doc,loader,engine,renderJob,textJob,disposed=false,version=0,page=1,lastWidth=-1,textLayer,marks,selection,ready=false;
   const previous=ribbonTool('Previous page','previous',()=>go(page-1)),next=ribbonTool('Next page','next',()=>go(page+1));
@@ -40,8 +40,7 @@ function openPdfReader(file,surface,form){
   annotate.onpointerdown=e=>e.preventDefault();
   const add=ribbonTool('Add page note','note',addNote),toggle=ribbonTool('Annotations','message',()=>showNotes(notes.hidden));
   const copy=ribbonTool('Copy page location','link',async()=>{
-    const url=new URL(location.pathname,location.origin);
-    url.searchParams.set('file',file.id);url.searchParams.set('pdfPage',String(page));
+    const url=new URL(window.workspaceRoute?.hrefFromParams({file:file.id,pdfPage:String(page)}) || ('/?file='+encodeURIComponent(file.id)+'&pdfPage='+page), location.origin);
     try{await navigator.clipboard.writeText(url.href);notice.textContent='Page location copied.';notice.hidden=false;}
     catch{await workspaceDialog('Page location',{value:url.href,action:'Done'});}
   });
@@ -176,7 +175,7 @@ function openPdfReader(file,surface,form){
   (async()=>{
     try{
       engine=await pdfEngine();const bytes=await (await savedOfficeBlob(file)).arrayBuffer();if(disposed)return;
-      const root=new URL('./vendor/pdf/',location.href).href;
+      const root=new URL('/vendor/pdf/',location.origin).href;
       loader=engine.getDocument({data:bytes,cMapUrl:root+'cmaps/',cMapPacked:true,standardFontDataUrl:root+'standard_fonts/',wasmUrl:root+'wasm/',iccUrl:root+'iccs/',isEvalSupported:false});
       loader.onPassword=async(update,reason)=>{const value=await workspaceDialog(reason===2?'Incorrect PDF password. Try again.':'PDF password',{value:'',inputType:'password',cancel:true});if(!disposed){if(value!==null)update(value);else {notice.textContent='This PDF is locked.';await loader.destroy();}}};
       doc=await loader.promise;if(disposed)return;page=Math.min(doc.numPages,Math.max(1,Number.isInteger(initialPage)?initialPage:1));await draw();

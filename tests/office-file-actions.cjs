@@ -187,7 +187,7 @@ async function checkPreview(page, section, file) {
   try {
     await second.frameLocator('.office-frame').getByRole('tab',{name:'Home',exact:true}).waitFor({timeout:90000});
     const saved=await second.evaluate(async()=>{
-      const id=new URL(location.href).searchParams.get('file');
+      const id=window.workspaceRoute?.paramsFromLocation(location).get('file') || new URL(location.href).searchParams.get('file');
       const record=files.find(f=>f.id===id);
       const pkg=await readOfficeArchive(await savedOfficeBlob(record));
       const doc=pkg.names.includes('word/document.xml')?await (await pkg.read('word/document.xml',4000000)).text():null;

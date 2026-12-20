@@ -177,7 +177,7 @@ async function verify(browser,base,width){
     if(process.env.GRID_SCREENSHOT && width>600) await page.screenshot({path:process.env.GRID_SCREENSHOT});
     await page.locator('#nav [data-view="Slides"]').click();
     await btn('Weekly review').click();
-    await page.waitForURL(url=>url.searchParams.get('file')==='sample-4');
+    await page.waitForURL(url=>url.searchParams.get('file')==='sample-4' || url.pathname==='/file/sample-4');
     assert.deepEqual(errors,[]);
     console.log(width+'px passed grid previews, revision updates, opened dates, file actions and navigation.');
   }finally{await context.close();}
