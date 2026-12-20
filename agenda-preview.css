@@ -140,7 +140,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-grid .fc-timeGridWeek-view{min-width:570px}
 .calendar-grid .fc-timegrid-event .fc-event-main-frame{display:flex;flex-direction:row;align-items:baseline;gap:3px;white-space:nowrap}
 .calendar-grid .fc-timegrid-event .fc-event-time{flex:none;white-space:nowrap;word-spacing:-1px}
-.calendar-grid .fc-timegrid-event .fc-event-title-container{flex:1;min-width:0}
+.calendar-grid .fc-timegrid-event .fc-event-title-container{order:-1;flex:0 1 auto;min-width:0}
 .calendar-grid .fc-timegrid-event .fc-event-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .calendar-surface .fc td.fc-timegrid-slot-label{vertical-align:top;border-top-color:transparent}
