@@ -551,7 +551,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 }
 .global-tab-bar .home-chat-controls :is(.closable-tab>button:first-child,.assistant-tab>[role=tab]),
 .global-tab-bar .home-chat-controls:has(#assistant-tabs:empty) .empty-chat-tab{display:flex}
-.workspace-tab-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-tab-label{font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon{width:14px;height:14px;flex:none}
 :root .workspace-tab-icon{color:#83b6ff}
 :root .workspace-tab-icon:is([data-type=Chat],[data-type=Form]){color:#ba99ef}
@@ -936,3 +936,14 @@ body.workspace-shell:not(.tab-body-split):has(> .live-tab-body:not([hidden]))
   padding:9px 10px;
   border-radius:7px;
 }
+
+/* Workspace typography. Keep the root size and file editing surfaces independent. */
+body.workspace-shell{font-size:14px;line-height:1.45}
+:where(.workspace-shell #editor){font-size:1rem;line-height:1.5}
+.workspace-shell :is(.preview-context,.global-tab-bar,.split-pane-nav,.workspace-page-header,.library-toolbar,.calendar-workbar,.call-hub,.plugin-section,#settings-dialog),
+.workspace-shell :is(.preview-context,.global-tab-bar,.split-pane-nav,.workspace-page-header,.library-toolbar,.calendar-workbar,.call-hub,.plugin-section,#settings-dialog) button{
+  letter-spacing:-.015em
+}
+.workspace-shell .preview-context .section-choices>button{font-size:14px;font-weight:400}
+.workspace-shell .preview-context>.preview-create #new,
+.workspace-shell .library-toolbar .library-button{font-size:14px;font-weight:500}

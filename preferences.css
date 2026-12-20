@@ -19,12 +19,12 @@
 :is(#settings-dialog,#contextual-browser .pref-nav) [hidden]{display:none!important}
 #settings-dialog .settings-panels{padding:28px 5cqw 50px;overscroll-behavior:contain}
 #settings-dialog .settings-panels>section{max-width:745px}
-#settings-dialog h3{font-size:25px;font-weight:500;margin:0 0 12px}
+#settings-dialog h3{font-size:24px;font-weight:500;letter-spacing:-.015em;margin:0 0 12px}
 #settings-dialog h4{font-size:16px;font-weight:500;margin:32px 0 12px}
 #settings-dialog .setting{padding:16px 0;border-top:1px solid var(--divider,var(--line));overflow-wrap:anywhere}
-#settings-dialog .setting small,.pref-sub,.pref-value{font-size:14px;color:var(--muted);line-height:1.5;margin:5px 0 0}
+#settings-dialog .setting small,.pref-sub,.pref-value{font-size:13px;color:var(--muted);line-height:1.45;margin:5px 0 0}
 #settings-dialog .setting small{font-size:13px}
-#settings-dialog .settings-panels button,#settings-dialog select,.color-chip{border-radius:20px;font-size:13px;padding:8px 13px;background:var(--hover);color:var(--text);border:0;margin:2px}
+#settings-dialog .settings-panels button,#settings-dialog select,.color-chip{border-radius:20px;font-size:14px;font-weight:500;padding:8px 13px;background:var(--hover);color:var(--text);border:0;margin:2px}
 #settings-dialog .settings-panels button:hover{background:var(--line-strong)}
 #settings-dialog .settings-credentials input,#settings-dialog textarea{background:var(--hover);border:0;padding:10px;border-radius:8px;margin-top:5px}
 #settings-dialog .settings-account{padding:12px 0;background:none}
