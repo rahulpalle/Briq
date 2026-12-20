@@ -136,6 +136,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 
 .calendar-surface .fc td.fc-timegrid-slot-label{vertical-align:top;border-top-color:transparent}
 .calendar-surface .fc .fc-timegrid-slot-label-frame{transform:translateY(-50%)}
+.calendar-surface .fc td[data-time="00:00:00"] .fc-timegrid-slot-label-frame{transform:none}
 
 .calendar-workbar .calendar-controls>button,
 .calendar-workbar .calendar-view-picker,
