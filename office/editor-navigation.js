@@ -417,17 +417,26 @@ function mountEditorNavigation(moduleName,port) {
     if(next.index!==state?.index)rail.children[next.index]?.scrollIntoView({block:'nearest'});
   }
   const outline=doc('document-outline');
-  let outlineTimer;
-  function toggleOutline(){
-    outline.hidden=!outline.hidden;
+  const showComments=moduleName==='swriter' && mountDocComments(port);
+  let outlineTimer,commentTimer;
+  function toggleOutline(anchor){
+    const panel=doc('doc-labels');
+    if(panel && !panel.getClientRects().length && (anchor || outline.hidden)){
+      showDocPanel(panel,(anchor || doc('tabs')).getBoundingClientRect());
+      outline.hidden=false;
+    }else outline.hidden=!outline.hidden;
     document.querySelector('[aria-controls="document-outline"]')?.setAttribute('aria-expanded',String(!outline.hidden));
     if(!outline.hidden)port.postMessage({kind:'read-outline'});
-    window.dispatchEvent(new Event('resize'));
   }
   outline.querySelector('button').onclick=()=>{toggleOutline();canvas.focus();};
   function handle(data) {
     if(data.kind==='open-goal-seek'){port.postMessage({kind:'navigation-state',goalSeek:true});return;}
-    if(data.kind==='toggle-outline'){toggleOutline();return;}
+    if(data.kind==='toggle-outline'){toggleOutline(data.anchor);return;}
+    if(data.kind==='doc-comments'){showComments(data.comments);return;}
+    if(showComments && (data.kind==='changed' || data.kind==='navigation-dirty')){
+      clearTimeout(commentTimer);
+      commentTimer=setTimeout(()=>port.postMessage({kind:'read-comments'}),250);
+    }
     if(data.kind==='document-outline'){
       const entries=outline.querySelector('.outline-entries');
       const headings=data.headings.map(({title,level},index)=>{
@@ -557,23 +566,44 @@ function openGoalSeek(port,sheet,address){
   document.body.append(dialog);dialog.append(form);dialog.showModal();goal.focus();
 }
 
+function showDocPanel(panel,rect){
+  if(getComputedStyle(panel).display==='none'){
+    panel.popover='auto';
+    panel.style.top=rect.bottom+'px';
+    panel.style.left=Math.max(4,Math.min(rect.left,innerWidth-264))+'px';
+    panel.style.maxHeight=Math.max(80,innerHeight-rect.bottom-8)+'px';
+    panel.showPopover();
+    const dismiss=()=>panel.hidePopover();
+    window.addEventListener('resize',dismiss);
+    panel.addEventListener('beforetoggle',()=>{
+      window.removeEventListener('resize',dismiss);
+      queueMicrotask(()=>{
+        panel.removeAttribute('popover');
+        for(const key of ['top','left','max-height'])panel.style.removeProperty(key);
+      });
+    },{once:true});
+  }
+}
+
+function docControl(title,icon,action){
+  const button=document.createElement('button');
+  button.type='button';
+  button.title=title;
+  button.setAttribute('aria-label',title);
+  if(icon)button.append(parent.outlineIcon(icon));
+  if(action)button.onclick=action;
+  return button;
+}
+
 // The host owns saved revisions. Keep the label controls beside Writer's canvas.
 function renderDocLabels(labels,active,change) {
   const outline=document.getElementById('document-outline');
   const nav=document.createElement('nav');
   nav.id='doc-labels';
-  nav.setAttribute('aria-label','Labels');
-  function control(title,icon,action){
-    const button=document.createElement('button');
-    button.type='button';
-    button.title=title;
-    button.setAttribute('aria-label',title);
-    if(icon)button.append(parent.outlineIcon(icon));
-    if(action)button.onclick=action;
-    return button;
-  }
+  nav.className='doc-rail';
+  nav.setAttribute('aria-label','Tabs');
   const header=document.createElement('header');
-  header.append('Labels',control('Add tab','plus',()=>change('add')));
+  header.append('Tabs',docControl('Add tab','plus',()=>change('add')));
   nav.append(header);
   function rows(parentId,depth){
     for(const item of labels.filter(label=>label.parentId===parentId)){
@@ -581,18 +611,18 @@ function renderDocLabels(labels,active,change) {
       const row=document.createElement('div');
       row.className='doc-label';
       row.style.paddingInlineStart=Math.min(depth,5)*12+'px';
-      const open=control(item.name,item.emoji?null:'doc',()=>change('open',item.id));
+      const open=docControl(item.name,item.emoji?null:'doc',()=>change('open',item.id));
       const text=document.createElement('span');
       text.textContent=(item.emoji?item.emoji+' ':'')+item.name;
       open.append(text);
       if(current)open.setAttribute('aria-current','page');
-      const more=control('Options for '+item.name,'more');
+      const more=docControl('Options for '+item.name,'more');
       bindWorksheetMenu(more,()=>[
         ['Add subtab','child'],['Duplicate','duplicate'],['Rename','rename'],
         ['Choose emoji','emoji'],['Copy link','link'],
         ...(current?[[outline.hidden?'Show outline':'Hide outline','outline']]:[]),
         ...(labels.length>1 && !labels.some(t=>t.parentId===item.id)?[['Delete','delete']]:[])
-      ].map(([label,key])=>({label,action:()=>key==='outline'?outline.querySelector('button').click():change(key,item.id)})),true,more.title,true);
+      ].map(([label,key])=>({label,action:()=>key==='outline'?updateNavigation({kind:'toggle-outline'}):change(key,item.id)})),true,more.title,true);
       row.append(open,more);
       nav.append(row);
       rows(item.id,depth+1);
@@ -602,6 +632,55 @@ function renderDocLabels(labels,active,change) {
   const old=document.getElementById(nav.id);
   if(old)old.replaceWith(nav);
   else outline.before(nav);
+  nav.append(outline);
   nav.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
   window.dispatchEvent(new Event('resize'));
+}
+
+function mountDocComments(port){
+  const nav=document.createElement('nav'),header=document.createElement('header'),rows=document.createElement('div');
+  nav.id='doc-comments';
+  nav.className='doc-rail';
+  nav.setAttribute('aria-label','Comments');
+  function compose(comment){
+    document.dispatchEvent(new CustomEvent('compose-comment',{detail:comment}));
+  }
+  header.append('Comments',docControl('Add comment','plus',()=>compose()));
+  nav.append(header,rows);
+  canvas.after(nav);
+  let last;
+  function render(comments){
+    const key=JSON.stringify(comments);
+    if(key===last)return;
+    last=key;
+    rows.replaceChildren();
+    // Offer the first slot without inserting an empty annotation in the file.
+    (comments.length?comments:[null]).forEach((comment,index)=>{
+      const name='Comment '+(index+1);
+      const row=document.createElement('div');
+      row.className='doc-label';
+      const open=docControl(name,'chat',()=>compose(comment));
+      const text=document.createElement('span');
+      text.textContent=name;
+      open.append(text);
+      const more=docControl('Options for '+name,'more');
+      bindWorksheetMenu(more,()=>comment?[
+        {label:'Go to comment',action:()=>{port.postMessage({kind:'jump-comment',comment});canvas.focus();}},
+        {label:'Edit comment',action:()=>compose(comment)},
+        {label:'Delete comment',action:async()=>{
+          if(await parent.workspaceConfirm('Delete '+name+'?'))port.postMessage({kind:'delete-comment',comment});
+        }}
+      ]:[{label:'Write comment',action:()=>compose()}],true,more.title,true);
+      row.append(open,more);
+      rows.append(row);
+      if(comment){
+        const body=document.createElement('p');
+        body.className='doc-comment-text';
+        body.textContent=comment.text;
+        rows.append(body);
+      }
+    });
+  }
+  port.postMessage({kind:'read-comments'});
+  return render;
 }

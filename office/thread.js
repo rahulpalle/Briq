@@ -242,7 +242,7 @@ Module.zetajs.then(bridge => {
   let choiceDialogs;
   let pageScrollbars;
   let workbookView;
-  let printLayout;
+  let printLayout,fitZoom;
   let extension;
   let revision = 0;
   let scoutSelection;
@@ -408,6 +408,10 @@ Module.zetajs.then(bridge => {
       const listener=bridge.unoObject([css.frame.XStatusListener],{disposing(){},statusChanged(event){active=event.IsEnabled && bridge.fromAny(event.State)===true;}});
       dispatch.addStatusListener(listener,url);dispatch.removeStatusListener(listener,url);
       if (active) dispatch.dispatch(url,[]);
+    }
+    if(formats[extension][0]==='swriter'){
+      const settings=controller.getViewSettings();
+      if(settings.getPropertySetInfo().hasPropertyByName('ShowAnnotations'))settings.setPropertyValue('ShowAnnotations',false);
     }
     if (workbook) controller.setPropertyValue('HasSheetTabs',false);
     showScrollbars(false);
@@ -741,6 +745,20 @@ Module.zetajs.then(bridge => {
       }
       port.postMessage(view);
     }
+  }
+  function writerComments(){
+    const fields=model.getTextFields().createEnumeration(),notes=[];
+    while(fields.hasMoreElements()){
+      const field=fields.nextElement();
+      if(field.supportsService?.('com.sun.star.text.TextField.Annotation'))notes.push(field);
+    }
+    return notes;
+  }
+  function writerComment(comment){
+    const note=writerComments()[comment.index];
+    if(!note || note.getPropertyValue('Content')!==comment.text || comment.revision!==revision)
+      throw Error('Comments changed. Please reopen the comment.');
+    return note;
   }
   function insertComment(value) {
     if (typeof value !== 'string' || !value.trim() || value.length > 8192) throw Error('Enter a comment.');
@@ -1341,6 +1359,15 @@ Module.zetajs.then(bridge => {
       } else if(data.kind==='selection-statistic' && formats[extension][0]==='scalc'){
         if(['SUM','AVERAGE','COUNT','COUNTNUMS','MIN','MAX'].includes(data.statistic))statistic=data.statistic;
         selectionState();
+      } else if(data.kind==='read-comments' && formats[extension][0]==='swriter'){
+        const comments=writerComments().map((note,index)=>({index,revision,text:note.getPropertyValue('Content')}));
+        port.postMessage({kind:'doc-comments',comments});
+      } else if(data.kind==='jump-comment' && formats[extension][0]==='swriter'){
+        model.getCurrentController().getViewCursor().gotoRange(writerComment(data.comment).getAnchor(),false);
+      } else if(data.kind==='delete-comment' && formats[extension][0]==='swriter'){
+        const note=writerComment(data.comment);
+        note.getAnchor().getText().removeTextContent(note);
+        port.postMessage({kind:'navigation-dirty'});
       } else if(data.kind==='read-outline' && formats[extension][0]==='swriter'){
         sendDocumentOutline();
       } else if(data.kind==='jump-heading' && formats[extension][0]==='swriter'){
@@ -1453,6 +1480,11 @@ Module.zetajs.then(bridge => {
         const modified=model.isModified();
         writing=true;
         try {
+          if(fitZoom && (data.narrow || data.width>=854)){
+            view.setPropertyValue('ZoomValue',new bridge.Any(bridge.type.short,fitZoom.zoom));
+            view.setPropertyValue('ZoomType',new bridge.Any(bridge.type.short,fitZoom.type));
+            fitZoom=null;
+          }
           if (data.narrow && !printLayout) {
             printLayout={online:view.getPropertyValue('ShowOnlineLayout'),type:view.getPropertyValue('ZoomType'),zoom:view.getPropertyValue('ZoomValue')};
             view.setPropertyValue('ShowOnlineLayout',true);
@@ -1463,6 +1495,10 @@ Module.zetajs.then(bridge => {
             view.setPropertyValue('ZoomType',new bridge.Any(bridge.type.short,printLayout.type));
             printLayout=null;
           }
+          if(!data.narrow && data.width<854){
+            fitZoom ??= {type:view.getPropertyValue('ZoomType'),zoom:view.getPropertyValue('ZoomValue')};
+            view.setPropertyValue('ZoomType',new bridge.Any(bridge.type.short,css.view.DocumentZoomType.PAGE_WIDTH));
+          }
         } finally {
           if(model.isModified()!==modified)model.setModified(modified);
           writing=false;
@@ -1470,6 +1506,7 @@ Module.zetajs.then(bridge => {
       } else if (data.kind === 'zoom') {
         const controller=model.getCurrentController(),writer=formats[extension][0]==='swriter';
         const view=writer ? controller.getViewSettings() : controller;
+        if(writer)fitZoom=null;
         const set=(property,value)=>view.setPropertyValue(property,new bridge.Any(bridge.type.short,value));
         if (writer && ['width','page'].includes(data.value)) {
           view.setPropertyValue('ShowOnlineLayout',false);
@@ -1619,7 +1656,10 @@ Module.zetajs.then(bridge => {
         const undo = model.getUndoManager();
         undo.enterUndoContext('Insert ' + data.mode);
         try {
-          if (data.mode === 'comment') insertComment(data.value);
+          if(data.mode==='comment' && data.editingComment && formats[extension][0]==='swriter'){
+            if(!data.value.trim() || data.value.length>8192)throw Error('Enter a comment.');
+            writerComment(data.editingComment).setPropertyValue('Content',data.value);
+          } else if (data.mode === 'comment') insertComment(data.value);
           else insertContent(data.mode, data.mode === 'equation' && data.mathML ? readMathML(data.mathML) : data.value);
           port.postMessage({kind:'insertion-result'});
           port.postMessage({kind:'navigation-dirty'});
@@ -1978,7 +2018,7 @@ Module.zetajs.then(bridge => {
       if(data.kind==='goal-seek'){
         port.postMessage({kind:'goal-result',id:data.id,error:error?.message || error?.Message || 'Check the formula, input cell and target.'});return;
       }
-      if(['read-outline','jump-heading','reorder-page','selection-statistic'].includes(data.kind)){
+      if(['read-comments','jump-comment','delete-comment','read-outline','jump-heading','reorder-page','selection-statistic'].includes(data.kind)){
         port.postMessage({kind:'view-feedback',message:error?.Message || error?.message || 'The editor could not complete the command.'});
         selectionState();return;
       }

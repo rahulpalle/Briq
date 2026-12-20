@@ -72,5 +72,6 @@ html[data-theme='light']{
   --editor-tool-hover:#e6e6e9;
 }
 html{background:var(--bg);color:var(--text)}
+html[data-workspace-startup] body.workspace-shell{opacity:0;pointer-events:none}
 html[data-theme='light'] .brand img,
 html[data-theme='light'] img[src*='briq-mark']{filter:invert(1)}

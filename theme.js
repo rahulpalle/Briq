@@ -27,20 +27,34 @@
     return apply(next);
   };
   apply(read());
-  // Mail routes restore after the static Home markup and deferred shell scripts.
-  if(new URLSearchParams(location.search).get('view')==='Email' || location.pathname==='/mail' || location.pathname.startsWith('/mail/')){
+  // Hide static Home markup until navigation and the saved tabs have restored.
+  // Keep layout measurable for calendars, editors and scroll restoration.
+  if(document.currentScript?.hasAttribute('data-workspace')){
     const root=document.documentElement;
-    root.dataset.mailStartup='shell';
+    root.dataset.workspaceStartup='';
     document.addEventListener('DOMContentLoaded',()=>{
-      const mail=document.querySelector('#local-workspace .comm-connected-mail');
-      if(!mail || mail.hasAttribute('data-mail-ready')){
-        delete root.dataset.mailStartup;
-        return;
-      }
-
-      root.dataset.mailStartup='inbox';
-      // Keep navigation available even if an account provider stalls.
-      setTimeout(()=>delete root.dataset.mailStartup,1500);
+      const controller=new AbortController();
+      const finish=()=>{
+        clearTimeout(fallback);
+        controller.abort();
+        delete root.dataset.workspaceStartup;
+      };
+      const fallback=setTimeout(finish,1500);
+      const check=()=>{
+        if(controller.signal.aborted)return;
+        const frames=document.querySelectorAll('iframe.live-tab-body:not([hidden])');
+        for(const frame of frames){
+          const doc=frame.contentDocument;
+          if(!doc || doc.URL==='about:blank' || doc.readyState!=='complete')return;
+        }
+        if(!frames.length && document.querySelector('#local-workspace .comm-connected-mail:not([data-mail-ready])'))return;
+        finish();
+      };
+      const options={signal:controller.signal};
+      document.addEventListener('mail-ready',check,options);
+      for(const frame of document.querySelectorAll('iframe.live-tab-body:not([hidden])'))
+        frame.addEventListener('load',check,options);
+      requestAnimationFrame(check);
     },{once:true});
   }
   media.addEventListener('change',()=>{if(read()==='system')apply('system');});

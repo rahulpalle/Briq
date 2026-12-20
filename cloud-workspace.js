@@ -443,10 +443,9 @@ async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
   function mailboxReady(){
-    if(!root.isConnected || !document.documentElement.hasAttribute('data-mail-startup'))return;
+    if(!root.isConnected || root.hasAttribute('data-mail-ready'))return;
     root.dataset.mailReady='';
-    if(document.documentElement.dataset.mailStartup==='inbox')
-      delete document.documentElement.dataset.mailStartup;
+    root.dispatchEvent(new Event('mail-ready',{bubbles:true}));
   }
   const known = mailSession.accounts;
   host.append(root);
@@ -1145,9 +1144,9 @@ function styleMailDocument(doc) {
         if(style.outlineStyle!=='none' && !node.matches(':focus'))changes.push([node,'outline','none']);
       }
       if(light){
-        // A light wrapper behind a nested white table otherwise leaves a thin grey frame.
+        // Match white panels and layout tables to the message canvas. Keep pale badges distinct.
         const wrapper=node.matches('table,tbody,tr,td,th,center') && node.childElementCount;
-        changes.push([node,'background-color',wrapper || Math.min(...bg.slice(0,3))>=247?'#000':'#191919']);
+        changes.push([node,'background-color',wrapper || Math.min(...bg.slice(0,3))>=247?'#191919':'#2b2b2b']);
       }
       if((fg[3]??1)>0 && fg[0]*.213+fg[1]*.715+fg[2]*.072<128)
         changes.push([node,'color',node.closest('a')?'#91bdff':'#ededed']);
