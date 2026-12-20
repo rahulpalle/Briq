@@ -401,7 +401,6 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 .preview-scout .workspace-page-header>.topbar:not(:has(.preview-sections:is(:focus-visible))){min-height:0;padding-block:0}
 .preview-scout .workspace-page-header .top-actions{display:none}
 
-.preview-context button[data-nav-route="Recent"][aria-current=page]:not(:hover),#rail-flyout button[data-nav-route="Recent"][aria-current=page]:not(:hover){background:transparent}
 .workspace-page-header .global-tab-bar>.preview-sections{display:inline-grid;order:-1}
 .workspace-page-header .global-tab-bar>.preview-sections[hidden]{display:none}
 .workspace-page-header .global-tab-bar>.preview-sections>svg,.preview-context .context-head button[title="Collapse sidebar"]>svg{width:16px;height:16px;flex:none}
@@ -488,7 +487,6 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 
 [data-nav-group="Home"]>.section-disclosure:not(.sidebar-create-menu)>summary>svg:last-child{display:none}
 :is([data-nav-group="Home"],[data-nav-group="Space"],[data-nav-group="Browse"])>.sidebar-create-menu{margin-block-end:var(--sidebar-group-gap)}
-:is(.preview-context,#rail-flyout) [data-nav-group="Space"]>button[data-nav-route="Recent"]:not(:hover):not(:focus-visible){color:var(--nav-text,var(--muted))}
 
 [data-nav-group="Calendar"]{--calendar-action-fill:var(--hover);--calendar-action-hover:var(--selected)}
 #rail-flyout [data-nav-group="Calendar"]{--calendar-action-fill:var(--line-strong);--calendar-action-hover:var(--line-strong)}
@@ -523,7 +521,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 :is(.preview-context,#rail-flyout) [data-nav-group] .sidebar-create-choices :is(button:not(:disabled),.provider-check,.context-item-label,.outline-icon){color:var(--text)}
 .sidebar-create-choices .provider-check input{accent-color:var(--accent)}
 
-:is(.preview-context,#rail-flyout) [data-nav-group] button:is(.all-messages-row,[data-nav-route="Recent"])[aria-current="page"]:not(:hover):not(:focus-visible){
+:is(.preview-context,#rail-flyout) [data-nav-group] button.all-messages-row[aria-current="page"]:not(:hover):not(:focus-visible){
   color:var(--nav-text,var(--muted));
 }
 

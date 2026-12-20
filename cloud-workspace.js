@@ -15,7 +15,29 @@ async function accountRequest(key,action,data,signal) {
   let result;
   try {result=await response.json();} catch {throw Error('The provider returned an unreadable response.');}
   if (!result || typeof result!=='object' || Array.isArray(result)) throw Error('The provider returned an incomplete response.');
-  if (!response.ok) throw Error(typeof result.error==='string' ? result.error : 'Account request failed.');
+  if (!response.ok) throw Object.assign(Error(typeof result.error==='string' ? result.error : 'Account request failed.'),{status:response.status});
+  if (data && mailProviders.includes(key) && !action.startsWith('image')) {
+    for (const account of mailSession.accounts || []) {
+      if (account.provider!==key || (data.connectionId && data.connectionId!==account.connectionId)) continue;
+      const box=mailBoxCache(account);
+      if (action.split('?')[0]==='mark') {
+        for (const page of box.pages.values()) {
+          const row=page.items.find(entry=>entry.id===data.id);
+          if (row) row.unread=data.unread;
+        }
+        const cached=box.bodies.get(data.id);
+        if (cached) cached.unread=data.unread;
+        continue;
+      }
+      box.revision++;
+      box.pages.clear();
+      if (data.id) box.bodies.delete(data.id);
+      if (action.startsWith('disconnect')) {
+        mailSession.boxes.delete(mailBoxKey(account));
+        mailSession.accounts=null;
+      }
+    }
+  }
   return result;
 }
 function accountSelect(label,choices,selected,onchange) {
@@ -157,7 +179,7 @@ const mailProviders = ['gmail', 'outlook'];
 const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
 let selectedMailFolder = 'inbox';
 let selectedMailMessage = null;
-let pendingMailAccounts, cachedMailAccounts;
+let pendingMailAccounts;
 const hiddenMailProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMailProviders') || '[]'));
 
 function getMailSelection() {
@@ -199,7 +221,12 @@ function getMailAccounts() {
           return [{...state,provider}];
         });
       })
-      .then(accounts => {cachedMailAccounts = accounts; return accounts;})
+      .then(accounts => {
+        const connected=new Set(accounts.filter(a=>a.connected).map(mailBoxKey));
+        for (const key of mailSession.boxes.keys()) if (!connected.has(key)) mailSession.boxes.delete(key);
+        mailSession.accounts=accounts;
+        return accounts;
+      })
       .catch(error => mailProviders.map(provider => ({provider, connected:false, configured:false, error:error.message})))
       .finally(() => { pendingMailAccounts = null; });
   }
@@ -298,7 +325,7 @@ async function composeMail(initial = {}, refresh = render) {
 
 function disconnectedInbox(accounts) {
   if (accounts.some(account => account.error)) {
-    return communicationEmpty('mail','Couldn’t check mail accounts','Try again to load your inbox.',[button('Retry',render)]);
+    return communicationEmpty('mail','Mail is offline','Check your connection or open Accounts.',[button('Accounts',openMailConnections)]);
   }
   const state = communicationEmpty('mail','Connect your inbox','Connect your emails to Briq to get started.',[button('Connect mailbox',openMailConnections)]);
   state.classList.add('mail-connect-empty');
@@ -311,34 +338,109 @@ function disconnectedInbox(accounts) {
 function mailAccountStamp(accounts) {
   return JSON.stringify((accounts || []).map(account => [account.provider, !!account.connected, account.connectionId || '', account.email || '', account.error || '']));
 }
-function mailPlaceholderRows(count = Math.ceil(window.innerHeight / 40)) {
-  const widths = [100, 94, 86, 100, 91, 78, 97, 88];
-  return Array.from({length:count}, (_,index) => {
-    const row = element('div', '', 'mail-placeholder');
-    row.setAttribute('aria-hidden', 'true');
-    row.style.setProperty('--mail-placeholder-width', widths[index % widths.length] + '%');
-    row.append(element('span'), element('span'), element('span'));
-    return row;
+// Workspace tabs are same-origin frames. Keep mail in memory for this workspace
+// session only, partitioned by connected mailbox, including legacy single accounts.
+const mailSession = (() => {
+  let host = window;
+  try { if (parent.location.origin === location.origin) host = parent; } catch {}
+  return host.briqMailSession ??= {boxes:new Map(), accounts:null};
+})();
+function mailBoxKey(account) {
+  return JSON.stringify([account.provider,account.connectionId,account.email]);
+}
+function mailBoxCache(account) {
+  const key = mailBoxKey(account);
+  if (!mailSession.boxes.has(key)) mailSession.boxes.set(key,{
+    pages:new Map(), bodies:new Map(), pending:new Map(), images:new Map(), revision:0
   });
+  return mailSession.boxes.get(key);
 }
-function mailAccountPlaceholders() {
-  const status = element('p', 'Checking mail accounts', 'mail-live-status');
-  status.setAttribute('role', 'status');
-  const bar = element('div', '', 'mail-placeholder-bar');
-  bar.setAttribute('aria-hidden', 'true');
-  bar.append(element('span'), element('span'));
-  const list = element('div', '', 'comm-mail-list mail-placeholders');
-  list.append(...mailPlaceholderRows());
-  const frame = element('div', '', 'mail-placeholder-frame');
-  frame.append(status, bar, list);
-  return frame;
+function rememberMail(map,key,value,limit) {
+  map.delete(key);
+  map.set(key,value);
+  while (map.size > limit) map.delete(map.keys().next().value);
 }
-
+function mailRead(box,provider,action) {
+  if (box.pending.has(action)) return box.pending.get(action);
+  const read = async () => {
+    for (let attempt=0; ; attempt++) {
+      try {
+        return await accountRequest(provider,action,null,AbortSignal.timeout(30000));
+      } catch(error) {
+        if (attempt >= 2 || (error.status && error.status !== 429 && error.status < 500)) throw error;
+        await new Promise(resolve=>setTimeout(resolve,1000 * 3**attempt + Math.random()*300));
+      }
+    }
+  };
+  const pending = read().finally(()=>box.pending.delete(action));
+  box.pending.set(action,pending);
+  return pending;
+}
+async function mailBodyRead(account,id,draft=false) {
+  const box=mailBoxCache(account);
+  if (!draft && box.bodies.has(id)) return {...box.bodies.get(id)};
+  const params=new URLSearchParams({id});
+  if (account.connectionId) params.set('connection',account.connectionId);
+  const message=await mailRead(box,account.provider,'message?'+params);
+  if (message.id !== id || typeof message.from !== 'string') throw Error('Incomplete message');
+  if (!draft && message.body?.length < 1000000) rememberMail(box.bodies,id,message,20);
+  return {...message};
+}
+async function mailPage(account,folder,term,cursor) {
+  const box=mailBoxCache(account);
+  const params=new URLSearchParams({folder,q:term});
+  if (cursor) params.set('cursor',cursor);
+  if (account.connectionId) params.set('connection',account.connectionId);
+  const result=await mailRead(box,account.provider,'list?'+params);
+  const page={...result,items:result.items?.slice()};
+  if (!Array.isArray(page.items) || page.items.some(item=>!item || typeof item.id!=='string') ||
+      (page.next && page.next===cursor)) throw Error('Incomplete mail list');
+  return page;
+}
+async function warmInbox(account,first) {
+  const box=mailBoxCache(account);
+  const revision=++box.revision;
+  const items=[...first.items];
+  let next=first.next;
+  const current=()=>revision===box.revision && mailSession.boxes.get(mailBoxKey(account))===box;
+  const save=()=>rememberMail(box.pages,'inbox',{items:[...items],next},12);
+  save();
+  async function warmBodies() {
+    for (const item of items.slice(0,20)) {
+      if (!current()) break;
+      await mailBodyRead(account,item.id);
+    }
+  }
+  void warmBodies().catch(()=>{});
+  try {
+    // Page sequentially, retaining the cursor at a complete page boundary.
+    while (next && items.length<100 && current()) {
+      const page=await mailPage(account,'inbox','',next);
+      if (!current() || !page.items.length) break;
+      if (items.length + page.items.length>100) break;
+      items.push(...page.items);
+      next=page.next;
+      save();
+    }
+  } catch { /* Keep the last successful page. Foreground reads can resume here. */ }
+}
+window.addEventListener('load',async()=>{
+  if (window!==parent || !workspaceHasProviderAPI) return;
+  const accounts=await getMailAccounts();
+  for (const account of accounts) {
+    if (!account.connected || hiddenMailProviders.has(account.provider)) continue;
+    const box=mailBoxCache(account);
+    if (box.pages.has('inbox')) continue;
+    try {
+      const first=await mailPage(account,'inbox','','');
+      if (!box.pages.has('inbox')) void warmInbox(account,first);
+    } catch { /* Opening Mail will try again. */ }
+  }
+});
 async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
-  const known = cachedMailAccounts;
-  if (!known) root.append(mailAccountPlaceholders());
+  const known = mailSession.accounts;
   host.append(root);
   const accounts = known || await getMailAccounts();
   if (!root.isConnected) return;
@@ -349,7 +451,7 @@ async function renderMailbox(provider, host) {
   });
   const connection = activeMailConnection;
   const sources = accounts.filter(account => account.connected && (provider ? account.provider === provider : !hiddenMailProviders.has(account.provider)) && (!connection || account.connectionId === connection));
-  const statusErrors = accounts.filter(account => account.error && (!provider || account.provider === provider));
+
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
   const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
@@ -423,7 +525,7 @@ async function renderMailbox(provider, host) {
   function openMessage(item) {
     if (!split.classList.contains('drill')) inboxScrollTop = split.scrollTop;
     selected = item;
-    selectedMailMessage = {provider:item.provider,id:item.id};
+    selectedMailMessage = {provider:item.provider,id:item.id,connectionId:item.connectionId};
     workspaceNavigation.changed();
     for (const row of list.querySelectorAll('[data-id]')) {
       row.setAttribute('aria-pressed', String(row.dataset.id === item.id && row.dataset.provider === item.provider && (row.dataset.connection || '') === (item.connectionId || '')));
@@ -462,6 +564,19 @@ async function renderMailbox(provider, host) {
       connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
       toolbar:head, navigation:[position,previous,next],
       fromSearch:!messages.has(item.provider+'/'+(item.connectionId || '')+'/'+item.id), heading:reader.querySelector('h1'),
+      onReadState(id,unread) {
+        const account=sources.find(a=>a.provider===item.provider && (!item.connectionId || a.connectionId===item.connectionId));
+        if (!account) return;
+        const row=messages.get(account.provider+'/'+(account.connectionId || '')+'/'+id);
+        if (row) row.unread=unread;
+        const pins=pinnedMail(account);
+        const pin=pins.find(entry=>entry.id===id);
+        if (pin && pin.unread!==unread) {
+          pin.unread=unread;
+          workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+        }
+        if (!selected && root.isConnected) draw();
+      },
       onArchive:showArchiveUndo, onStar:value=>{item.starred=value;draw();}
     });
   }
@@ -543,7 +658,7 @@ async function renderMailbox(provider, host) {
     visibleThreads = [];
     for (const item of visible) {
       if (folder !== 'drafts' && item.threadId) {
-        const key=item.provider+'/'+item.threadId;
+        const key=item.provider+'/'+(item.connectionId || '')+'/'+item.threadId;
         if (threadKeys.has(key)) continue;
         threadKeys.add(key);
       }
@@ -554,6 +669,7 @@ async function renderMailbox(provider, host) {
       row.dataset.connection = item.connectionId || '';
       row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider && (selected.connectionId || '') === (item.connectionId || '')));
       row.classList.toggle('unread-message', !!item.unread);
+      row.classList.toggle('read-message',item.unread===false && folder!=='drafts' && folder!=='sent');
       const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
       const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
       const sender = element('span', '', 'mail-sender');
@@ -628,35 +744,45 @@ async function renderMailbox(provider, host) {
     if (firstTime) labelObserver.observe(firstTime);
     refreshReaderNavigation?.();
     if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
+    accountMenu.panel.querySelectorAll('.mail-sync-note').forEach(node=>node.remove());
+    accountMenu.trigger.classList.toggle('mail-sync-paused',listErrors.size>0);
     for (const [source, message] of listErrors) {
       const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);
       const note = element('p', (account?.email || cloudApps[account?.provider] || 'Mail') + ' · ' + message);
       note.setAttribute('role', 'status');
-      list.append(note);
+      if (account && visible.length) {
+        note.className='mail-sync-note';
+        accountMenu.panel.append(note);
+      } else list.append(note);
     }
-    if (loading) {
-      const progress = element('p', visible.length ? 'Loading more messages' : 'Loading messages', 'mail-live-status');
-      progress.setAttribute('role', 'status');
-      list.append(progress, ...(listErrors.size ? [] : mailPlaceholderRows(visible.length ? 2 : undefined)));
-    } else if (cursors.size) {
-      if (listErrors.size) {
-        list.append(button('Retry', () => load(true)));
-      } else {
-        const end = element('div','','mail-page-end');
-        end.setAttribute('aria-hidden','true');
-        list.append(end);
-        pageObserver = new IntersectionObserver(entries => {
-          if (end.isConnected && entries.some(entry => entry.isIntersecting)) load(true);
-        }, {root:split,rootMargin:'0px 0px 160px'});
-        pageObserver.observe(end);
-      }
+    list.setAttribute('aria-busy',String(loading));
+    if (!loading && [...cursors.keys()].some(key=>!listErrors.has(key))) {
+      const end = element('div','','mail-page-end');
+      end.setAttribute('aria-hidden','true');
+      list.append(end);
+      pageObserver = new IntersectionObserver(entries => {
+        if (end.isConnected && entries.some(entry => entry.isIntersecting)) load(true,true);
+      }, {root:split,rootMargin:'0px 0px 480px'});
+      pageObserver.observe(end);
     }
   }
-  async function load(more = false) {
+  function addPage(account,page) {
+    const source=account.provider+'/'+(account.connectionId || '');
+    for (const item of page.items) messages.set(source+'/'+item.id,{
+      ...item,provider:account.provider,connectionId:account.connectionId,accountEmail:account.email
+    });
+  }
+  let refreshTimer;
+  async function load(more = false, automatic = false, failedOnly = false) {
     if (more && (loading || !cursors.size)) return;
+    if (!automatic) clearTimeout(refreshTimer);
     const generation = ++request;
     if (!more) {
       messages.clear(); listErrors.clear(); resetReader();
+      if (!term && folder!=='pinned') for (const account of sources) {
+        const cached=mailBoxCache(account).pages.get(folder);
+        if (cached) addPage(account,cached);
+      }
       cursors = new Map(sources.map(account => [account.provider+'/'+(account.connectionId || ''), '']));
     }
     if(folder==='pinned'){
@@ -671,27 +797,48 @@ async function renderMailbox(provider, host) {
     loading = true;
     draw();
     await Promise.all([...cursors].map(async ([source, cursor]) => {
+      if (automatic && listErrors.has(source)) return;
+      if (failedOnly && !listErrors.has(source)) return;
       const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);
       try {
-        const params = new URLSearchParams({folder, q:term});
-        if (cursor) params.set('cursor', cursor);
-        if (account.connectionId) params.set('connection', account.connectionId);
-        const page = await accountRequest(account.provider, 'list?' + params);
+        const box=mailBoxCache(account);
+        const cached=!term && box.pages.get(folder);
+        const page=await mailPage(account,folder,term,cursor);
         if (generation !== request || !root.isConnected) return;
-        if (!Array.isArray(page.items) || page.items.some(item=>!item || typeof item.id!=='string')) throw Error('The provider returned an incomplete mail list.');
-        for (const item of page.items) messages.set(source + '/' + item.id, {...item, provider:account.provider, connectionId:account.connectionId, accountEmail:account.email});
+        if (!cursor) {
+          for (const key of messages.keys()) if (key.startsWith(source+'/')) messages.delete(key);
+          if (!term && folder==='inbox') {
+            if (cached && page.next && cached.items.length >= page.items.length &&
+                page.items.every((item,i)=>item.id===cached.items[i].id)) {
+              page.items.push(...cached.items.slice(page.items.length));
+              page.next=cached.next;
+            }
+            void warmInbox(account,page);
+          } else if (!term) rememberMail(box.pages,folder,page,12);
+        }
+        addPage(account,page);
         listErrors.delete(source);
-        if (page.next && page.next === cursor) throw Error('Mailbox pagination did not advance.');
-        if (page.next) cursors.set(source, page.next);
+        if (page.next) cursors.set(source,page.next);
         else cursors.delete(source);
+        draw();
       } catch (error) {
-        if (generation === request && root.isConnected) listErrors.set(source, error.message);
+        if (generation !== request || !root.isConnected) return;
+        const reconnect=[401,403].includes(error.status);
+        const hasRows=Array.from(messages.keys()).some(key=>key.startsWith(source+'/'));
+        listErrors.set(source,reconnect ? 'Check your connection in Accounts.' :
+          hasRows ? 'Showing saved mail.' : 'Mail is temporarily unavailable.');
+        if (!reconnect && (!error.status || error.status>=500 || error.status===429)) {
+          clearTimeout(refreshTimer);
+          refreshTimer=setTimeout(()=>{
+            if (root.isConnected && !selected && !loading) load(true,false,true);
+          },60000);
+        }
       }
     }));
     if (generation !== request || !root.isConnected) return;
     loading = false;
     draw();
-    if (!more && selectedMailMessage && sources.some(source=>source.provider===selectedMailMessage.provider && (!selectedMailMessage.connectionId || source.connectionId===selectedMailMessage.connectionId))) {
+    if (!more && !selected && selectedMailMessage && sources.some(source=>source.provider===selectedMailMessage.provider && (!selectedMailMessage.connectionId || source.connectionId===selectedMailMessage.connectionId))) {
       const ref=selectedMailMessage;
       openMessage(messages.get(ref.provider+'/'+(ref.connectionId || '')+'/'+ref.id) || {...ref, accountEmail:sources.find(source=>source.connectionId && source.connectionId===ref.connectionId)?.email});
     }
@@ -747,10 +894,6 @@ async function renderMailbox(provider, host) {
   tools.append(create.trigger,create.panel,pageSearchToggle(search),more,menu);
   header.append(locations,accountMenu.panel,tools);
   root.append(header,search);
-  for (const account of statusErrors) {
-    const note = element('p', cloudApps[account.provider] + ' · ' + account.error);
-    note.setAttribute('role', 'status');root.append(note);
-  }
   if (!sources.length) {
     if(!provider && accounts.some(account=>account.connected)){
       root.append(communicationEmpty('mail','No inboxes selected','Select a connected provider under All inboxes.'));
@@ -804,44 +947,209 @@ function plainMail(message) {
   template.content.querySelectorAll('br,p,div,tr,li').forEach(node=>node.append(document.createTextNode('\n')));
   return template.content.textContent.trim();
 }
-function emailBody(message,text) {
+async function mailImageSource(source,message,account) {
+  const box=mailBoxCache(account);
+  const inline=source.startsWith('cid:');
+  const key=inline ? message.id+'/'+source : source;
+  if (box.images.has(key)) return box.images.get(key);
+  const {provider,connectionId}=account;
+  let url;
+  if (inline) {
+    const cid=decodeURIComponent(source.slice(4));
+    const file=message.attachments?.find(part=>part.cid===cid);
+    if (!file || !/^image\/(png|gif|jpeg|webp|avif)$/i.test(file.type)) return;
+    const params=new URLSearchParams({message:message.id,...(file.id?{id:file.id}:{part:file.part})});
+    if (connectionId) params.set('connection',connectionId);
+    const response=await fetch(cloudEndpoint(provider,'attachment?'+params),{signal:AbortSignal.timeout(12000)});
+    if (!response.ok) return;
+    const blob=await response.blob();
+    url=await new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result);
+      reader.onerror=reject;
+      reader.readAsDataURL(blob.slice(0,blob.size,file.type));
+    });
+  } else {
+    const image=await accountRequest(provider,'image',{url:source,connectionId},AbortSignal.timeout(12000));
+    url='data:'+image.type+';base64,'+image.data;
+  }
+  if (url.length<500000) rememberMail(box.images,key,url,40);
+  return url;
+}
+function emailBody(message,text,account) {
   if (!message.html) return element('p',text,'mail-text');
   const template=document.createElement('template');
   template.innerHTML=message.body;
   const tags=new Set('style div p span a img table thead tbody tfoot tr td th col colgroup center h1 h2 h3 h4 h5 h6 br hr ul ol li b strong i em u s small blockquote pre code font sub sup section header footer article main'.split(' '));
   const attrs=new Set('style class id dir lang width height align valign bgcolor border cellpadding cellspacing colspan rowspan color face size alt title'.split(' '));
+  const sources=[];
   for(const node of template.content.querySelectorAll('*')){
     if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || !tags.has(node.localName)){
       node.remove();continue;
     }
+    const source=node.getAttribute('src') || '';
     for(const attr of [...node.attributes]){
       if(attrs.has(attr.name))continue;
-      if(node.localName==='img' && attr.name==='src' && /^https:\/\//i.test(attr.value))continue;
       if(node.localName==='a' && attr.name==='href' && /^https?:\/\//i.test(attr.value))continue;
       node.removeAttribute(attr.name);
     }
     if(node.localName==='a'){node.target='_blank';node.rel='noopener noreferrer';}
+    if(node.localName==='img'){
+      if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(source)) node.src=source;
+      else if (/^(https:\/\/|cid:)/i.test(source) && node.width!==1 && node.height!==1) {
+        node.dataset.image=String(sources.push(source)-1);
+      } else node.replaceWith(node.alt);
+    }
   }
   const frame=element('iframe','','mail-html-body');
   frame.title=message.subject || 'Email body';
-  frame.setAttribute('sandbox','allow-popups');
+  // Parent can measure and style the document. Scripts, forms and network
+  // requests inside the email remain disabled.
+  frame.setAttribute('sandbox','allow-same-origin allow-popups');
   frame.referrerPolicy='no-referrer';
-  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https:; base-uri 'none'; form-action 'none'"><style>html{color-scheme:light;background:white;color:#222}body{margin:0;overflow-wrap:anywhere}img,table{max-width:100%}</style>`+template.innerHTML;
+  frame.addEventListener('load',()=>{
+    const doc=frame.contentDocument;
+    if (!doc?.body || !frame.isConnected) return;
+    const resize=new ResizeObserver(()=>{
+      frame.style.height=Math.ceil(doc.body.getBoundingClientRect().height)+'px';
+    });
+    resize.observe(doc.body);
+    frame.contentWindow.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
+    if (document.documentElement.dataset.theme!=='light') {
+      const changes=[];
+      for (const node of [doc.body,...doc.body.querySelectorAll('*')]) {
+        if (!node.style || node.localName==='img') continue;
+        const style=doc.defaultView.getComputedStyle(node);
+        const bg=style.backgroundColor.match(/[\d.]+/g)?.map(Number);
+        const fg=style.color.match(/[\d.]+/g)?.map(Number);
+        if (!bg || !fg) continue;
+        const opaque=bg.length===3 || bg[3]>0.5;
+        const light=opaque && Math.min(...bg.slice(0,3))>180;
+        const keep=opaque ? !light : node.parentElement?.hasAttribute('data-keep');
+        if (keep) node.setAttribute('data-keep','');
+        else changes.push({node,light,dark:Math.max(...fg.slice(0,3))<150});
+      }
+      const originals=changes.map(({node})=>[node,node.style.cssText]);
+      const originalStyles=doc.documentElement.style.cssText;
+      function applyDark() {
+        doc.documentElement.style.backgroundColor='#000';
+        for (const {node,light,dark} of changes) {
+          if (light) node.style.setProperty('background-color','#191919','important');
+          if (dark) node.style.setProperty('color','#efefef','important');
+        }
+      }
+      applyDark();
+      let original=false;
+      const toggle=button('View original',()=>{
+        original=!original;
+        if (original) {
+          for (const [node,css] of originals) node.style.cssText=css;
+          doc.documentElement.style.cssText=originalStyles;
+        } else applyDark();
+        toggle.textContent=original?'View dark':'View original';
+      },'flat mail-theme-toggle');
+      frame.before(toggle);
+    }
+    const images=Array.from(doc.querySelectorAll('img[data-image]'));
+    async function fillImages() {
+      while (frame.isConnected && images.length) {
+        const image=images.shift();
+        const fallback=()=>image.replaceWith(image.alt);
+        image.onerror=fallback;
+        try {
+          const url=await mailImageSource(sources[image.dataset.image],message,account);
+          if (url) image.src=url;
+          else fallback();
+        } catch { fallback(); }
+      }
+    }
+    for (let i=0;i<4;i++) void fillImages();
+  },{once:true});
+  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html{background:white;color:#222}body{display:flow-root;margin:0;overflow-wrap:anywhere}img,table{max-width:100%!important}img{height:auto}a{color:#508fea}</style><body>`+template.innerHTML;
   return frame;
+}
+function mailAddressHeader(message,account,item) {
+  const details=message.details || {};
+  const from=details.from || message.from;
+  const to=details.to || message.to;
+  const profile=workspaceStorage.getItem(displayNameKey) || window.briqIdentity?.name;
+  const owner=window.briqIdentity?.email || window.betaAccount?.email || account.email;
+  function names(value,fallback) {
+    if (!value) return fallback || 'Undisclosed recipients';
+    try {
+      const entries=PostalMimeLibrary.addressParser(value,{flatten:true});
+      return entries.map(({name,address})=>{
+        if (profile && address && address.toLowerCase()===owner?.toLowerCase()) return profile.trim();
+        if (name && !name.includes('@')) return name;
+        return fallback || address || value;
+      }).join(', ') || value;
+    } catch {return value;}
+  }
+  const header=element('div','','mail-address-header');
+  const sender=element('div');
+  const inboxName=item.fromName || names(item.from || from,message.fromName);
+  const senderName=inboxName.replace(/\s+(?:[-–—|]\s*)?(?:careers|recruiting|recruitment|talent acquisition|jobs)(?: team)?$/i,'');
+  sender.append('From: ',element('strong',senderName || inboxName));
+  const {trigger,panel}=libraryPopup('Message details','chevronDown','start');
+  trigger.className='mail-address-trigger';
+  trigger.prepend(element('span','To: '+names(to)));
+  panel.classList.add('mail-address-panel');
+  panel.addEventListener('beforetoggle',event=>{
+    if (event.newState!=='open') return;
+    const width=Math.min(440,window.innerWidth-16);
+    const rect=trigger.getBoundingClientRect();
+    panel.style.width=width+'px';
+    panel.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-width-8))+'px';
+  });
+  const rows=element('dl');
+  function row(label,value) {
+    if (!value) return;
+    const field=element('dd');
+    field.append(value);
+    rows.append(element('dt',label+':'),field);
+  }
+  function link(text,url) {
+    const anchor=element('a',text);
+    anchor.href=url;
+    anchor.target='_blank';
+    anchor.rel='noopener noreferrer';
+    return anchor;
+  }
+  row('From',from);
+  row('Reply-to',details.replyTo);
+  row('To',to || 'Undisclosed recipients');
+  row('Cc',details.cc);
+  row('Bcc',details.bcc);
+  if (message.date && Number.isFinite(Date.parse(message.date))) {
+    row('Date',new Date(message.date).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+  }
+  row('Subject',message.subject);
+  row('Mailed-by',details.mailedBy);
+  row('Signed-by',details.signedBy);
+  if (/^(https:\/\/|mailto:)/i.test(details.unsubscribe || '')) {
+    row('Unsubscribe',link('Unsubscribe from this sender',details.unsubscribe));
+  }
+  const security=element('span',details.tlsReported?'TLS reported in headers · ':'Encryption details unavailable · ');
+  security.append(link('Learn more','https://support.google.com/mail/answer/7039474'));
+  row('Security',security);
+  panel.append(rows);
+  header.append(sender,trigger,panel);
+  return header;
 }
 async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   const {dialog,body}=inlineBody?{dialog:null,body:inlineBody}:mailDialog(item.subject);
   const status=element('p');status.setAttribute('role','status');body.append(status);
   body.setAttribute('aria-busy','true');
   try {
-    const messageQuery=new URLSearchParams({id:item.id});
-    if (options.connectionId) messageQuery.set('connection', options.connectionId);
-    const message=await accountRequest(key,'message?'+messageQuery);
+    const account={provider:key,connectionId:options.connectionId,email:item.accountEmail};
+    const message=await mailBodyRead(account,item.id,!!item.draftId);
+    if (typeof item.starred==='boolean') message.starred=item.starred;
+    if (typeof item.unread==='boolean') message.unread=item.unread;
     if (!body.isConnected || (dialog && !dialog.open)) return;
     if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
     if (options.heading) options.heading.textContent=message.subject || 'No subject';
     const text=plainMail(message);
-    body.replaceChildren(element('small','From '+message.from),element('small','To '+message.to),emailBody(message,text),status);
+    body.replaceChildren(mailAddressHeader(message,account,item),emailBody(message,text,account),status);
     status.textContent='';
     if (!options.child && message.threadId && !item.draftId) {
       const history=element('section','','mail-thread-history');
@@ -864,6 +1172,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       }).catch(()=>{if(history.isConnected)history.append(element('small','Earlier messages could not be loaded.'));});
     }
     for(const part of message.attachments || []) {
+      if (part.cid && message.html && message.body.includes('cid:'+part.cid)) continue;
       const download=ribbonTool('Download '+part.name,'export',async()=>{
         download.disabled=true;
         try {
@@ -883,7 +1192,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       const send=button('Send saved draft',async()=>{
         if (!await workspaceConfirm('Send this saved draft to '+(message.to || 'its recipients')+'?', 'Send')) return;
         send.disabled=true;
-        try {await accountRequest(key,'send',{id:item.draftId});dialog?.close();refresh();}
+        try {await accountRequest(key,'send',{id:item.draftId,connectionId:options.connectionId});dialog?.close();refresh();}
         catch(error) {status.textContent=error.message+' Check Sent and Drafts before trying again.';}
       });
       actions.append(send,button('Use as new draft',()=>composeCloudMail(key,{to:message.to,subject:message.subject,body:text},refresh,null,options.connectionId)));
@@ -905,11 +1214,34 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       actions.append(trigger,forward);
       body.append(reply);
     }
-    const mark=button(message.unread?'Mark as read':'Mark as unread',async()=>{
+    function showReadState(unread) {
+      message.unread=unread;
+      item.unread=unread;
+      mark.textContent=unread?'Mark as read':'Mark as unread';
+      options.onReadState?.(item.id,unread);
+    }
+    async function changeReadState(unread,automatic=false) {
+      const previous=message.unread;
       mark.disabled=true;
-      try {await accountRequest(key,'mark',{id:item.id,unread:!message.unread});dialog?.close();refresh();}
-      catch(error) {status.textContent=error.message;mark.disabled=false;}
-    });
+      showReadState(unread);
+      try {
+        await accountRequest(key,'mark',{id:item.id,unread,connectionId:options.connectionId});
+        if (!automatic && body.isConnected) {
+          dialog?.close();
+          if (options.toolbar) options.toolbar.querySelector('.comm-back').click();
+          else if (!options.child) refresh();
+        }
+      } catch(error) {
+        showReadState(previous);
+        if (!automatic) status.textContent=error.message;
+      } finally {
+        mark.disabled=false;
+      }
+    }
+    const mark=button(message.unread?'Mark as read':'Mark as unread',()=>changeReadState(!message.unread));
+    if (message.unread && !item.draftId && options.onReadState && options.folder!=='drafts') {
+      void changeReadState(false,true);
+    }
     extra.panel.append(mark);
     const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
     extra.panel.addEventListener('click',()=>extra.panel.hidePopover());
@@ -936,7 +1268,10 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     if (options.navigation) extra.panel.append(...options.navigation);
     if (options.toolbar) options.toolbar.append(actions);
     else body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
-  } catch(error) {status.textContent=error.message;}
+  } catch(error) {
+    status.textContent=[401,403].includes(error.status) ? 'Check your mail connection in Accounts.' : 'This message is currently unavailable.';
+    if (item.preview) status.before(element('p',item.preview,'mail-text'));
+  }
   finally {body.removeAttribute('aria-busy');}
 }
 async function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {

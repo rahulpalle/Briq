@@ -587,7 +587,8 @@ function renderSpaceNavigation(ui, contextual = false) {
     createMenu.item(types[type][1],types[type][0],()=>createFile(type));
   }
   createMenu.item('Import','import',chooseWorkspaceImport);
-  ui.item('Library','space',()=>ui.go('Recent'));
+  const overview = view === 'Recent' && !folder && !activeEditor;
+  ui.item('Library','space',()=>ui.go('Recent','Space'),overview && railTabTitle !== 'Recents');
   const live = files.filter(file => !file.trash);
   const byId = new Map(live.map(file => [file.id, file]));
   const routeFile = contextual && activeEditor?.routeFile;
@@ -625,8 +626,10 @@ function renderSpaceNavigation(ui, contextual = false) {
   for (const file of pinnedFiles.slice(0,5)) libraryNavFile(pinned,file);
   for (const [label, icon, destination] of [
     ['Starred', 'star', 'Starred'],
-    ['Shared', 'link', 'Shared'], ['Recents', 'recent', 'Recent'], ['Folders', 'folder', 'Folders']
+    ['Shared', 'link', 'Shared']
   ]) libraryNavRoute(ui, label, icon, destination);
+  ui.item('Recents','recent',()=>ui.go('Recent','Recents'),overview && railTabTitle === 'Recents');
+  libraryNavRoute(ui,'Folders','folder','Folders');
   const collections = ui.disclosure('Files', 'doc', false);
   for (const key of fileTypes.filter(type=>!['Chat','PDF','Database','Snippet'].includes(type))) {
     const [icon, collection] = types[key];

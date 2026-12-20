@@ -1,3 +1,6 @@
+import {BlockList} from 'node:net';
+import {lookup} from 'node:dns/promises';
+import {get} from 'node:https';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const drive = 'https://www.googleapis.com/drive/v3/files';
@@ -44,6 +47,37 @@ async function bounded(body,max) {
   }
   return Buffer.concat(chunks);
 }
+// Resolve once and pin the public address on each hop. Never forward provider
+// credentials, browser cookies or referer headers to a sender's image server.
+const privateNetworks=new BlockList();
+for (const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8',
+  '169.254.0.0/16','172.16.0.0/12','192.0.0.0/24','192.0.2.0/24','192.88.99.0/24',
+  '192.168.0.0/16','198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3']) {
+  const [address,bits]=subnet.split('/');
+  privateNetworks.addSubnet(address,Number(bits));
+}
+async function mailImage(url,signal,hops=0) {
+  if (url.protocol!=='https:' || url.username || url.password || url.port || hops>3 ||
+      url.href.length>8192 || url.hostname.startsWith('[')) fail(400,'Unsupported image.');
+  const {address}=await lookup(url.hostname,{family:4});
+  if (privateNetworks.check(address)) fail(400,'Unsupported image.');
+  const response=await new Promise((resolve,reject)=>{
+    get(url,{agent:false,signal,family:4,lookup:(_host,_options,done)=>done(null,address,4)},
+      resolve).on('error',reject);
+  });
+  if ([301,302,303,307,308].includes(response.statusCode) && response.headers.location) {
+    response.destroy();
+    return mailImage(new URL(response.headers.location,url),signal,hops+1);
+  }
+  const type=response.headers['content-type']?.split(';')[0].trim().toLowerCase();
+  if (response.statusCode!==200 || !/^image\/(png|jpeg|gif|webp|avif)$/.test(type)) {
+    response.destroy();
+    fail(404,'Image unavailable.');
+  }
+  const bytes=await bounded(response,3*1024*1024);
+  return {type,data:bytes.toString('base64')};
+}
+
 function cloudFile(raw,google) {
   const folder = google ? raw.mimeType === 'application/vnd.google-apps.folder' : !!raw.folder;
   const format = google && raw.mimeType?.startsWith('application/vnd.google-apps.') ? formats[raw.mimeType.slice('application/vnd.google-apps.'.length)] : null;
@@ -60,6 +94,26 @@ function cleanGmailSnippet(value) {
     return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
   }).replace(/[\u00ad\u034f\u200b\u2060\u200e\u200f\ufeff]/gu,'').replace(/(?:^|\s)[\u200c\u200d]+(?=\s|$)/gu,' ').replace(/[\s\u200c]{2,}/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
 }
+function mailHeaderDetails(data,google) {
+  const headers=(google ? data.payload?.headers : data.internetMessageHeaders) || [];
+  const values=name=>headers.filter(h=>h.name.toLowerCase()===name).map(h=>h.value);
+  const recipients=list=>(list || []).map(({emailAddress:{name,address}})=>
+    name && name!==address ? JSON.stringify(name)+' <'+address+'>' : address).join(', ');
+  const unsubscribe=Array.from((values('list-unsubscribe')[0] || '').matchAll(/<([^>]+)>/g),match=>match[1]);
+  const received=values('received').find(line=>/\bfrom\s.+?\sby\s/i.test(line.replace(/\s+/g,' ')));
+  const signature=values('dkim-signature')[0] || '';
+  return {
+    from:google ? values('from')[0] : recipients(data.from ? [data.from] : []),
+    replyTo:google ? values('reply-to')[0] : recipients(data.replyTo),
+    to:google ? values('to').join(', ') : recipients(data.toRecipients),
+    cc:google ? values('cc').join(', ') : recipients(data.ccRecipients),
+    bcc:google ? values('bcc').join(', ') : recipients(data.bccRecipients),
+    mailedBy:values('return-path')[0]?.match(/@([\w.-]+)/)?.[1],
+    signedBy:signature.match(/(?:^|;)\s*d=([\w.-]+)/i)?.[1],
+    unsubscribe:unsubscribe.find(url=>/^https:\/\//i.test(url)) || unsubscribe.find(url=>/^mailto:/i.test(url)),
+    tlsReported:/\b(?:ESMTPSA?|TLSv?1(?:\.\d)?)\b/i.test(received || '')
+  };
+}
 function formatMessage(raw,google,rich=false) {
   if (!google) return {id:raw.id,threadId:raw.conversationId,starred:raw.flag?.flagStatus==='flagged',subject:raw.subject || '(No subject)',fromName:raw.from?.emailAddress?.name || '',from:raw.from?.emailAddress?.address || '',to:(raw.toRecipients || []).map(r=>r.emailAddress?.address).join(', '),
     date:raw.receivedDateTime,unread:raw.isRead === false,preview:raw.bodyPreview || '',body:raw.body?.content,html:raw.body?.contentType?.toLowerCase()==='html',web:raw.webLink};
@@ -68,8 +122,9 @@ function formatMessage(raw,google,rich=false) {
   const parts = [],attachments=[];
   function collect(part,location='0') {
     if(!part) return;
-    if(part.filename) {
-      if(part.body?.attachmentId || typeof part.body?.data==='string') attachments.push({name:part.filename,size:part.body.size || 0,id:part.body.attachmentId || null,part:part.body.attachmentId?null:location});
+    const cid=part.headers?.find(h=>h.name.toLowerCase()==='content-id')?.value?.replace(/[<>]/g,'');
+    if(part.filename || (cid && part.mimeType?.startsWith('image/'))) {
+      if(part.body?.attachmentId || typeof part.body?.data==='string') attachments.push({name:part.filename || 'Inline image',cid,type:part.mimeType,size:part.body.size || 0,id:part.body.attachmentId || null,part:part.body.attachmentId?null:location});
       return;
     }
     if (['text/plain','text/html'].includes(part.mimeType) && part.body?.data) parts.push(part);
@@ -124,7 +179,14 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   const send = (url,method='GET',dto,extra={}) => upstream(url,{method,headers:{Authorization:'Bearer '+account.token,...(dto ? {'Content-Type':'application/json'} : {}),...extra},
     body:dto ? JSON.stringify(dto) : undefined,redirect:'manual',signal:AbortSignal.timeout(25000)});
   const read = async (url,method,dto,extra) => {
-    const result = checked(await send(url,method,dto,extra));
+    const result = await send(url,method,dto,extra);
+    if (google && !storage && result.status===403) {
+      const details=await result.json().catch(()=>null);
+      const reason=details?.error?.errors?.[0]?.reason;
+      if (['rateLimitExceeded','userRateLimitExceeded','quotaExceeded'].includes(reason))
+        fail(429,'Mail sync is paused.');
+    }
+    checked(result);
     return [202,204].includes(result.status) ? {} : JSON.parse((await bounded(result.body,16*1024*1024)).toString());
   };
   if (action === 'list' && req.method === 'GET') {
@@ -164,7 +226,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
       if(folder==='shared')fail(422,'This provider does not expose a shared-mail collection.');
       if (google) {
         url = new URL(gmail+(folder==='drafts' ? '/drafts' : '/messages'));
-        url.searchParams.set('maxResults','15');
+        url.searchParams.set('maxResults',folder==='inbox' && !term ? '20' : '15');
         if (folder!=='drafts' && mailboxFolders[folder][0]) url.searchParams.set('labelIds',mailboxFolders[folder][0]);
         if (folder==='trash'||folder==='spam') url.searchParams.set('includeSpamTrash','true');
         if (term || folder==='archive') url.searchParams.set('q',[folder==='archive'?'-in:inbox -in:sent -in:drafts -in:spam -in:trash':'',term].filter(Boolean).join(' '));
@@ -185,7 +247,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     else if (!google) items = data.value.map(m=>({...formatMessage(m,false),draftId:m.isDraft ? m.id : null}));
     else {
       const drafts = folder==='drafts', refs = (drafts ? data.drafts : data.messages) || [];
-      items = await Promise.all(refs.map(async ref=>{
+      const fetchItem=async ref=>{
         const id = drafts ? ref.message.id : ref.id;
         const endpoint = new URL(gmail+'/messages/'+idPart(id));
         endpoint.searchParams.set('format','metadata');
@@ -206,8 +268,12 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
           return {...item,draftId:drafts ? ref.id : null};
         }
         catch(error) {if(error.status===404)return null;throw error;}
-      }));
-      items = items.filter(Boolean);
+      };
+      items=[];
+      for (let i=0;i<refs.length;i+=5) {
+        const batch=await Promise.all(refs.slice(i,i+5).map(fetchItem));
+        items.push(...batch.filter(Boolean));
+      }
     }
     let next;
     if (google && data.nextPageToken) {url.searchParams.set('pageToken',data.nextPageToken);next=url.href;}
@@ -267,14 +333,25 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   }
   if (action==='message' && req.method==='GET') {
     const id = idPart(params.get('id'));
-    const data = await read(google ? gmail+'/messages/'+id+'?format=full' : graph+'/messages/'+id+'?$select='+messageFields+',body', 'GET',undefined,google ? {} : {Prefer:'outlook.body-content-type="html"'});
+    const data = await read(google ? gmail+'/messages/'+id+'?format=full' : graph+'/messages/'+id+'?$select='+messageFields+',body,replyTo,ccRecipients,bccRecipients,internetMessageHeaders', 'GET',undefined,google ? {} : {Prefer:'outlook.body-content-type="html"'});
     const message=formatMessage(data,google,true);
-    if(!google && data.hasAttachments) {
-      let next=graph+'/messages/'+id+'/attachments?$select=id,name,size&$top=100';
+    message.details=mailHeaderDetails(data,google);
+    if(!google && (data.hasAttachments || /cid:/i.test(message.body))) {
+      let next=graph+'/messages/'+id+'/attachments?$select=id,name,size,isInline,contentType&$top=100';
       message.attachments=[];
       for(let page=0;next && page<5;page++) {
-        const result=await read(next);
-        for(const part of result.value || []) if(part['@odata.type']==='#microsoft.graph.fileAttachment') message.attachments.push({id:part.id,name:part.name,size:part.size});
+        // An unavailable attachment must not block the message itself.
+        const result=await read(next).catch(()=>null);
+        if (!result) break;
+        for(const part of result.value || []) {
+          if (part['@odata.type']!=='#microsoft.graph.fileAttachment') continue;
+          let cid=part.contentId;
+          if (!cid && part.isInline && /cid:/i.test(message.body)) {
+            const url=graph+'/messages/'+id+'/attachments/'+idPart(part.id)+'?$select=contentId';
+            cid=await read(url).then(file=>file.contentId).catch(()=>null);
+          }
+          message.attachments.push({id:part.id,name:part.name,size:part.size,cid,type:part.contentType});
+        }
         next=result['@odata.nextLink'];
         if(next && new URL(next).origin!=='https://graph.microsoft.com') fail(502,'Unexpected provider page.');
         if(result['@odata.nextLink'] && !(result.value || []).length) break;
@@ -289,7 +366,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
       if(!/^0(?:\.\d{1,4}){0,32}$/.test(part)) fail(400,'Invalid attachment path.');
       const data=await read(gmail+'/messages/'+message+'?format=full');
       let target=data.payload;for(const index of part.split('.').slice(1)) target=target?.parts?.[Number(index)];
-      if(!target?.filename || typeof target.body?.data!=='string') fail(404,'Attachment unavailable.');
+      if(!(target?.filename || target?.mimeType?.startsWith('image/')) || typeof target.body?.data!=='string') fail(404,'Attachment unavailable.');
       content=Buffer.from(target.body.data,'base64url');
     } else {
       const id=idPart(params.get('id'));
@@ -309,6 +386,9 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   try {data=JSON.parse(bytes);} catch {fail(400,'Invalid mailbox request.');}
   if (!data || typeof data!=='object') fail(400,'Invalid mailbox request.');
   if (data.connectionId && data.connectionId !== account.connectionId) fail(409,'The connected mailbox changed. Reopen your inbox.');
+  if (!storage && action==='image' && typeof data.url==='string') {
+    return json(200,await mailImage(new URL(data.url),AbortSignal.timeout(8000)));
+  }
   if (action==='star') {
     const id=idPart(data.id);
     if (typeof data.starred !== 'boolean') fail(400,'Choose a star state.');
