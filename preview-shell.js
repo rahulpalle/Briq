@@ -287,9 +287,9 @@ function accountMenu(){
   const labels=element('div');
   labels.append(element('b',name),element('small',user?.plan || $('sidebar-profile-plan').textContent));
   identity.append(icon,labels);detail.append(identity);divider();
+  detailButton('Personalization',()=>settings('memory'));
   detailButton('Profile',()=>settings('profile'));
   detailButton('Settings',()=>settings('account'));
-  detailButton('Personalization',()=>settings('memory'));
   divider();
   for(const [name,url] of [['Help','#readme'],['Support','/issues']]){
     const link=element('a',name);
