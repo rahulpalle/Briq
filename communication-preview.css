@@ -206,7 +206,10 @@
 .mail-row-actions button[aria-pressed=true] svg path{fill:currentColor}
 .mail-list-item .mail-row-actions svg{width:15px;height:15px}
 .mail-page-end{height:1px;pointer-events:none}
-.mail-sync-paused::after{content:"";width:6px;height:6px;border-radius:50%;background:#e2a445}
+html[data-mail-startup] body.workspace-shell,
+html[data-mail-startup] body.workspace-shell .assistant-panel {
+  visibility:hidden;
+}
 .mail-sync-note{font-size:12px;color:var(--muted);margin:8px;max-width:240px;overflow-wrap:anywhere}
 .mail-list-item>time{flex:0 0 8ch;text-align:start;color:var(--faint);font-size:13px;white-space:nowrap;margin-inline-end:5px}
 .comm-connected-mail .comm-mail-surface:not(.drill):has(.comm-reader .comm-empty){grid-template-columns:minmax(0,1fr)}

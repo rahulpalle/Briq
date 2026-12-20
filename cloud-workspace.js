@@ -397,6 +397,8 @@ async function mailPage(account,folder,term,cursor) {
       (page.next && page.next===cursor)) throw Error('Incomplete mail list');
   return page;
 }
+// Retain summaries only, scoped to the current account session.
+const inboxSummaryLimit=240;
 async function warmInbox(account,first,background=false) {
   const box=mailBoxCache(account);
   const revision=++box.revision;
@@ -440,6 +442,12 @@ window.addEventListener('load',async()=>{
 async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
+  function mailboxReady(){
+    if(!root.isConnected || !document.documentElement.hasAttribute('data-mail-startup'))return;
+    root.dataset.mailReady='';
+    if(document.documentElement.dataset.mailStartup==='inbox')
+      delete document.documentElement.dataset.mailStartup;
+  }
   const known = mailSession.accounts;
   host.append(root);
   const accounts = known || await getMailAccounts();
@@ -533,7 +541,7 @@ async function renderMailbox(provider, host) {
     split.classList.add('drill');
     const back = ribbonTool('Back to messages', 'previous', () => {
       selectedMailMessage=null;workspaceNavigation.changed();
-      resetReader();draw();
+      resetReader();draw(false,inboxScrollTop);
       split.scrollTop = inboxScrollTop;
       Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider && (row.dataset.connection || '') === (item.connectionId || ''))?.focus({preventScroll:true});
     });
@@ -601,55 +609,212 @@ async function renderMailbox(provider, host) {
     if (sortOrder) return visible.sort((a,b) => (sortOrder === 1 ? 1 : -1) * libraryCollator.compare(a.subject || '', b.subject || ''));
     return visible.sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
   }
-  function fitMailWords(label) {
-    const full = label.dataset.fullText;
-    const text = label.firstChild;
-    text.data = full;
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    const width = label.getBoundingClientRect().width;
-    if (range.getBoundingClientRect().width <= width) return;
-    const words = full.split(/\s+/u);
-    let low = 0, high = words.length - 1;
-    while (low < high) {
-      const count = Math.ceil((low + high) / 2);
-      text.data = words.slice(0,count).join(' ') + '…';
-      range.selectNodeContents(text);
-      if (range.getBoundingClientRect().width <= width) low = count;
-      else high = count - 1;
+  // Measure against the actual column widths without changing the DOM between
+  // measurements. Keep the same whole-word truncation as the message reader.
+  const measure=document.createElement('canvas').getContext('2d');
+  function fitMailWords(label,width,font) {
+    measure.font=font;
+    const full=label.dataset.fullText;
+    let fitted=full,used=measure.measureText(full).width;
+    if(used>width){
+      const words=full.split(/\s+/u);
+      let low=0,high=words.length-1;
+      while(low<high){
+        const count=Math.ceil((low+high)/2);
+        if(measure.measureText(words.slice(0,count).join(' ')+'…').width<=width)low=count;
+        else high=count-1;
+      }
+      fitted=words.slice(0,low).join(' ')+'…';
+      used=measure.measureText(fitted).width;
     }
-    text.data = words.slice(0,low).join(' ') + '…';
+    if(label.firstChild.data!==fitted)label.firstChild.data=fitted;
+    return used;
   }
-  // Refit the subject against the whole summary so it can grow again on resize.
-  function fitSummary(summary) {
-    const subject = summary.firstElementChild;
-    if (subject.dataset.fullText) {
-      subject.firstChild.data = subject.dataset.fullText;
-      fitMailWords(subject);
+  function fitLabels(entries){
+    const work=[];
+    for(const {target,contentRect} of entries){
+      if(!target.isConnected || !contentRect.width)continue;
+      const summary=target.classList.contains('mail-summary');
+      if(!summary && !target.classList.contains('mail-sender-name'))continue;
+      const label=summary?target.firstElementChild:target;
+      if(!label.dataset.fullText)continue;
+      const snippet=summary && target.children[1];
+      work.push({label,width:contentRect.width,font:getComputedStyle(label).font,snippet,
+        snippetFont:snippet && getComputedStyle(snippet).font,gap:snippet && parseFloat(getComputedStyle(target).columnGap)});
     }
-    if (summary.children[1]) fitMailWords(summary.children[1]);
+    for(const {label,width,font,snippet,snippetFont,gap} of work){
+      const used=fitMailWords(label,width,font);
+      if(snippet)fitMailWords(snippet,width-used-gap,snippetFont);
+    }
   }
-  const labelObserver = new ResizeObserver(entries => {
-    if (entries.some(({target}) => target === list || target === create.trigger || target.tagName === 'TIME')) {
-      const time = list.querySelector('.mail-list-item > time');
-      if (time && create.trigger.offsetWidth) {
-        const offset = create.trigger.getBoundingClientRect().left - time.getBoundingClientRect().left;
-        list.style.setProperty('--mail-time-offset', offset + 'px');
+  const labelObserver=new ResizeObserver(entries=>{
+    if(entries.some(({target})=>target===list || target===create.trigger || target.tagName==='TIME')){
+      const time=list.querySelector('.mail-list-item > time');
+      if(time && create.trigger.offsetWidth){
+        const offset=create.trigger.getBoundingClientRect().left-time.getBoundingClientRect().left;
+        list.style.setProperty('--mail-time-offset',offset+'px');
       }
     }
-    for (const {target} of entries) if (target.isConnected) {
-      if (target.classList.contains("mail-summary")) fitSummary(target);
-      else if (target.classList.contains("mail-sender-name")) fitMailWords(target);
+    fitLabels(entries);
+  });
+  if(document.fonts.status==='loading')document.fonts.ready.then(()=>{
+    if(list.isConnected)fitLabels(Array.from(list.querySelectorAll('.mail-summary,.mail-sender-name'),
+      target=>({target,contentRect:target.getBoundingClientRect()})));
+  });
+  // List rows have a uniform height at each viewport width. Keep real rows
+  // around the viewport and reserve the exact grid space for the rest.
+  const mounted=new Map();
+  const before=element('div'),after=element('div');
+  for(const spacer of [before,after])spacer.setAttribute('aria-hidden','true');
+  let stride=0,gap=0,start=0,end=0,measuredRow;
+  const dateText=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
+  const timeText=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+  const rowSize=new ResizeObserver(([entry])=>{
+    if(!entry.target.isConnected || !entry.borderBoxSize[0]?.blockSize || list.classList.contains('record-grid'))return;
+    if(!stride)gap=parseFloat(getComputedStyle(list).rowGap)||0;
+    const next=entry.borderBoxSize[0].blockSize+gap;
+    if(stride!==next){
+      stride=next;
+      renderRows(split.scrollTop);
     }
   });
-  document.fonts.ready.then(() => {
-    if (list.isConnected) {
-      list.querySelectorAll('.mail-summary').forEach(fitSummary);
-      list.querySelectorAll('.mail-sender-name[data-full-text]').forEach(fitMailWords);
+  let viewHeight=0;
+  const viewportObserver=new ResizeObserver(([entry])=>{
+    if(!selected && entry.contentRect.height && viewHeight!==entry.contentRect.height){
+      viewHeight=entry.contentRect.height;
+      renderRows(split.scrollTop);
     }
   });
+  viewportObserver.observe(split);
+  function renderRows(scrollTop){
+    const total=visibleThreads.length;
+    const windowed=!list.classList.contains('record-grid') && total>60;
+    const size=stride || 40;
+    const count=Math.ceil(viewHeight/size)+28;
+    start=windowed ? Math.max(0,Math.min(total-count,Math.floor(scrollTop/size)-14)) : 0;
+    end=windowed ? Math.min(total,start+count) : total;
+    const range=visibleThreads.slice(start,end);
+    const keep=new Set(range);
+    for(const [item,wrap] of mounted){
+      if(keep.has(item))continue;
+      for(const label of wrap.querySelectorAll('.mail-summary,.mail-sender-name,time'))labelObserver.unobserve(label);
+      wrap.remove();
+      mounted.delete(item);
+    }
+    function reserve(spacer,n){
+      spacer.hidden=!n;
+      spacer.style.height=Math.max(0,n*size-gap)+'px';
+    }
+    if(before.parentNode!==list)list.prepend(before,after);
+    reserve(before,start);
+    reserve(after,total-end);
+    const pinsByAccount=new Map();
+    let anchor=before;
+    for(const item of range){
+      let wrap=mounted.get(item);
+      if(!wrap){
+        wrap=makeRow(item,pinsByAccount);
+        mounted.set(item,wrap);
+      }
+      if(anchor.nextSibling!==wrap)anchor.after(wrap);
+      anchor=wrap;
+    }
+    if(!measuredRow?.isConnected){
+      rowSize.disconnect();
+      measuredRow=mounted.get(range[0]);
+      if(measuredRow){
+        rowSize.observe(measuredRow);
+        labelObserver.observe(measuredRow.querySelector('time'));
+      }
+    }
+  }
+  split.addEventListener('scroll',()=>{
+    if(!stride || selected || list.classList.contains('record-grid'))return;
+    const top=split.scrollTop;
+    if((start && top<(start+7)*stride) ||
+       (end<visibleThreads.length && top+viewHeight>(end-7)*stride))renderRows(top);
+  },{passive:true});
+  function makeRow(item,pinsByAccount){
+    const row = button('', () => openMessage(item), 'mailbox-row');
+    row.dataset.id = item.id;
+    row.dataset.provider = item.provider;
+    row.dataset.connection = item.connectionId || '';
+    row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider && (selected.connectionId || '') === (item.connectionId || '')));
+    row.classList.toggle('unread-message', !!item.unread);
+    row.classList.toggle('read-message',item.unread===false && folder!=='drafts' && folder!=='sent');
+    const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
+    const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
+    const sender = element('span', '', 'mail-sender');
+    sender.append(element('span', (folder !== 'sent' && folder !== 'drafts' && item.fromName) || displayAddress || address || 'Unknown', 'mail-sender-name'));
+    if (sources.length > 1 && item.accountEmail) sender.append(element('small', item.accountEmail, 'mail-account'));
+    sender.title = [address, item.accountEmail].filter(Boolean).join(' · ');
+    const summary = element('span','','mail-summary');
+    summary.append(element('strong',(item.subject || 'No subject').replace(/[\s\u200b\ufeff]+/gu,' ').trim()));
+    const snippet = (plainMail(item).trim() || item.preview || '').replace(/[\u00ad\u034f\u2060]/gu,'').replace(/(?:^|\s)[\u200c\u200d]+(?=\s|$)/gu,' ').replace(/[\s\u200b\ufeff]+/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
+    if (snippet) summary.append(element('span',snippet,'mail-snippet'));
+    for (const label of [sender.firstElementChild,...summary.children]) {
+      if (!label.textContent) continue;
+      label.dataset.fullText = label.textContent;
+      label.title = label.textContent;
+      if (label === sender.firstElementChild) labelObserver.observe(label);
+    }
+    labelObserver.observe(summary);
+    row.append(sender,summary);
+    const wrap=element('div','','mail-list-item');
+    wrap.append(row);
+    if (folder !== 'drafts') {
+      const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
+      const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
+      if(!pinsByAccount.has(account))pinsByAccount.set(account,new Set(pinnedMail(account).map(pin=>pin.id)));
+      const pinned=pinsByAccount.get(account).has(item.id);
+      const options = [];
+      options.push([pinned?'Unpin':'Pin',()=>{
+        const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
+        if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,fromName:item.fromName,preview:item.preview,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
+        workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+        if(folder==='pinned')load();else draw();
+      }]);
+      options.push([item.starred?'Unstar':'Star',async()=>{
+        try {
+        await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
+        item.starred=!item.starred;draw();
+        if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
+        } catch(error) {listErrors.set(item.provider,error.message);draw();}
+      }]);
+      options.push(['Open', () => openMessage(item)]);
+      if(folder==='inbox') options.push(['Archive',async()=>{
+        try {
+        const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
+        showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
+        } catch(error) {listErrors.set(item.provider,error.message);draw();}
+      }]);
+      if(folder!=='trash') options.push(['Delete',async()=>{
+        try {
+          await accountRequest(item.provider,'trash',{id:item.id,connectionId});
+          workspaceStorage.setItem(pinStore(account),JSON.stringify(pinnedMail(account).filter(pin=>pin.id!==item.id)));
+          await load();
+        } catch(error) {listErrors.set(item.provider,error.message);draw();}
+      }]);
+      const {trigger:more,panel:menu}=libraryPopup('More email actions','more');
+      menu.addEventListener('beforetoggle',()=>{
+        for(const [title,run] of options)menu.append(button(title,()=>{menu.hidePopover();run();}));
+      },{once:true});
+      quick.append(more);
+      wrap.append(quick,menu);
+    }
+    const time = element('time');
+    if (item.date && Number.isFinite(Date.parse(item.date))) {
+      const date = new Date(item.date);
+      time.dateTime = date.toISOString();
+      time.title = date.toLocaleString();
+      time.append(element('span', date.toDateString() === new Date().toDateString()
+        ? timeText.format(date) : dateText.format(date)));
+    }
+    row.after(time);
+    return wrap;
+  }
   let pageObserver;
-  function draw(appendOnly=false) {
+  function draw(appendOnly=false, scrollTop) {
     pageObserver?.disconnect();
     const threadKeys=new Set();
     const visible=visibleMail().filter(item=>{
@@ -659,99 +824,21 @@ async function renderMailbox(provider, host) {
       threadKeys.add(key);
       return true;
     });
-    // Reuse measured rows only when the entire existing prefix is unchanged.
-    const reuse = appendOnly && visibleThreads.length && visibleThreads.every((item,i)=>visible[i]===item);
-    if (reuse) list.querySelector('.mail-page-end')?.remove();
-    else {
+    scrollTop ??= split.classList.contains('drill') ? inboxScrollTop : split.scrollTop;
+    visibleThreads=visible;
+    list.querySelector('.mail-page-end')?.remove();
+    if(!appendOnly || !mounted.size || !visible.length){
       labelObserver.disconnect();
+      mounted.clear();
       list.replaceChildren();
     }
-    const retained=reuse ? visibleThreads.length : 0;
-    visibleThreads=visible;
-    for (const item of visible.slice(retained)) {
-      const row = button('', () => openMessage(item), 'mailbox-row');
-      row.dataset.id = item.id;
-      row.dataset.provider = item.provider;
-      row.dataset.connection = item.connectionId || '';
-      row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider && (selected.connectionId || '') === (item.connectionId || '')));
-      row.classList.toggle('unread-message', !!item.unread);
-      row.classList.toggle('read-message',item.unread===false && folder!=='drafts' && folder!=='sent');
-      const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
-      const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
-      const sender = element('span', '', 'mail-sender');
-      sender.append(element('span', (folder !== 'sent' && folder !== 'drafts' && item.fromName) || displayAddress || address || 'Unknown', 'mail-sender-name'));
-      if (sources.length > 1 && item.accountEmail) sender.append(element('small', item.accountEmail, 'mail-account'));
-      sender.title = [address, item.accountEmail].filter(Boolean).join(' · ');
-      const summary = element('span','','mail-summary');
-      summary.append(element('strong',(item.subject || 'No subject').replace(/[\s\u200b\ufeff]+/gu,' ').trim()));
-      const snippet = (plainMail(item).trim() || item.preview || '').replace(/[\u00ad\u034f\u2060]/gu,'').replace(/(?:^|\s)[\u200c\u200d]+(?=\s|$)/gu,' ').replace(/[\s\u200b\ufeff]+/gu,' ').trim().replace(/\s+(…|\.{3})$/u,'$1');
-      if (snippet) summary.append(element('span',snippet,'mail-snippet'));
-      for (const label of [sender.firstElementChild,...summary.children]) {
-        if (!label.textContent) continue;
-        label.dataset.fullText = label.textContent;
-        label.title = label.textContent;
-        if (label === sender.firstElementChild) labelObserver.observe(label);
-      }
-      labelObserver.observe(summary);
-      row.append(sender,summary);
-      const wrap=element('div','','mail-list-item');
-      wrap.append(row);
-      if (folder !== 'drafts') {
-        const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
-        const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
-        const pinned=pinnedMail(account).some(pin=>pin.id===item.id);
-        const options = [];
-        options.push([pinned?'Unpin':'Pin',()=>{
-          const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
-          if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,fromName:item.fromName,preview:item.preview,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
-          workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
-          if(folder==='pinned')load();else draw();
-        }]);
-        options.push([item.starred?'Unstar':'Star',async()=>{
-          try {
-          await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
-          item.starred=!item.starred;draw();
-          if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
-          } catch(error) {listErrors.set(item.provider,error.message);draw();}
-        }]);
-        options.push(['Open', () => openMessage(item)]);
-        if(folder==='inbox') options.push(['Archive',async()=>{
-          try {
-          const moved=await accountRequest(item.provider,'archive',{id:item.id,undo:false,connectionId});
-          showArchiveUndo(()=>accountRequest(item.provider,'archive',{id:moved.id,undo:true,connectionId}));
-          } catch(error) {listErrors.set(item.provider,error.message);draw();}
-        }]);
-        if(folder!=='trash') options.push(['Delete',async()=>{
-          try {
-            await accountRequest(item.provider,'trash',{id:item.id,connectionId});
-            workspaceStorage.setItem(pinStore(account),JSON.stringify(pinnedMail(account).filter(pin=>pin.id!==item.id)));
-            await load();
-          } catch(error) {listErrors.set(item.provider,error.message);draw();}
-        }]);
-        const [more,menu] = toolbarMore('More email actions',options);
-        quick.append(more);
-        wrap.append(quick,menu);
-      }
-      const time = element('time');
-      if (item.date && Number.isFinite(Date.parse(item.date))) {
-        const date = new Date(item.date);
-        time.dateTime = date.toISOString();
-        time.title = date.toLocaleString();
-        time.append(element('span', date.toDateString() === new Date().toDateString()
-          ? date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})
-          : date.toLocaleDateString(undefined,{month:'short',day:'numeric'})));
-      }
-      row.after(time);
-      list.append(wrap);
-    }
+    renderRows(scrollTop);
     labelObserver.observe(list);
     labelObserver.observe(create.trigger);
-    const firstTime = list.querySelector(".mail-list-item > time");
-    if (firstTime) labelObserver.observe(firstTime);
+
     refreshReaderNavigation?.();
     if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
     accountMenu.panel.querySelectorAll('.mail-sync-note').forEach(node=>node.remove());
-    accountMenu.trigger.classList.toggle('mail-sync-paused',listErrors.size>0);
     for (const [source, message] of listErrors) {
       const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);
       const note = element('p', (account?.email || cloudApps[account?.provider] || 'Mail') + ' · ' + message);
@@ -761,6 +848,7 @@ async function renderMailbox(provider, host) {
         accountMenu.panel.append(note);
       } else list.append(note);
     }
+    if(!loading || visible.length)mailboxReady();
     list.setAttribute('aria-busy',String(loading));
     if (!loading && [...cursors.keys()].some(key=>!listErrors.has(key))) {
       const end = element('div','','mail-page-end');
@@ -768,7 +856,7 @@ async function renderMailbox(provider, host) {
       list.append(end);
       pageObserver = new IntersectionObserver(entries => {
         if (end.isConnected && entries.some(entry => entry.isIntersecting)) load(true,true);
-      }, {root:split,rootMargin:'0px 0px 2000px'});
+      }, {root:split,rootMargin:!term && folder==='inbox' && !readFilter ? '0px 0px 6800px' : '0px 0px 2000px'});
       pageObserver.observe(end);
     }
   }
@@ -829,7 +917,7 @@ async function renderMailbox(provider, host) {
             }
             void warmInbox(account,page);
           } else if (!term) rememberMail(box.pages,folder,page,12);
-        } else if (folder==='inbox' && cached && cached.next===cursor && cached.items.length+page.items.length<=100) {
+        } else if (folder==='inbox' && cached && cached.next===cursor && cached.items.length+page.items.length<=inboxSummaryLimit) {
           cached.items.push(...page.items);
           cached.next=page.next;
         }
@@ -910,6 +998,7 @@ async function renderMailbox(provider, host) {
   header.append(locations,accountMenu.panel,tools);
   root.append(header,search);
   if (!sources.length) {
+    mailboxReady();
     if(!provider && accounts.some(account=>account.connected)){
       root.append(communicationEmpty('mail','No inboxes selected','Select a connected provider under All inboxes.'));
       return;
@@ -920,6 +1009,7 @@ async function renderMailbox(provider, host) {
   list.addEventListener('record-layout', () => {
     split.classList.toggle('grid-mail', list.classList.contains('record-grid'));
     split.classList.remove('drill');
+    draw();
   });
   split.classList.toggle('grid-mail', list.classList.contains('record-grid'));
   if (folder === 'drafts') {

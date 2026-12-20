@@ -27,6 +27,22 @@
     return apply(next);
   };
   apply(read());
+  // Mail routes restore after the static Home markup and deferred shell scripts.
+  if(new URLSearchParams(location.search).get('view')==='Email'){
+    const root=document.documentElement;
+    root.dataset.mailStartup='shell';
+    document.addEventListener('DOMContentLoaded',()=>{
+      const mail=document.querySelector('#local-workspace .comm-connected-mail');
+      if(!mail || mail.hasAttribute('data-mail-ready')){
+        delete root.dataset.mailStartup;
+        return;
+      }
+
+      root.dataset.mailStartup='inbox';
+      // Keep navigation available even if an account provider stalls.
+      setTimeout(()=>delete root.dataset.mailStartup,1500);
+    },{once:true});
+  }
   media.addEventListener('change',()=>{if(read()==='system')apply('system');});
   window.addEventListener('storage',event=>{
     if(event.key===key || event.key===null)apply(read());
