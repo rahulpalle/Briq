@@ -128,7 +128,7 @@ function showAppConfirmation(title, name, src, onContinue, onBack) {
   body.classList.add('mailbox-confirm');
   const logos = element('div','','mailbox-brand-pair');
   const brand = element('img');
-  brand.src = 'vendor/briq-mark.svg';
+  brand.src = '/vendor/briq-mark.svg';
   brand.alt = 'Briq';
   const dots = element('span','•••');
   dots.setAttribute('aria-hidden','true');
@@ -151,10 +151,10 @@ async function openMailConnections() {
   status.setAttribute('role', 'status');
   const providers = [
     ['gmail', 'Gmail', 'Email and follow-ups', workspaceAppIcons['mail.google.com']],
-    ['icloud', 'iCloud Mail', 'Mail for your Apple account', 'vendor/mail/icloud.jpeg'],
-    ['yahoo', 'Yahoo Mail', 'Your Yahoo inbox and folders', 'vendor/mail/yahoo.jpeg'],
+    ['icloud', 'iCloud Mail', 'Mail for your Apple account', '/vendor/mail/icloud.jpeg'],
+    ['yahoo', 'Yahoo Mail', 'Your Yahoo inbox and folders', '/vendor/mail/yahoo.jpeg'],
     ['outlook', 'Outlook', 'Email and calendar', workspaceAppIcons['outlook.cloud.microsoft']],
-    ['proton', 'Proton Mail', 'Privacy-focused email', 'vendor/mail/proton.jpeg']
+    ['proton', 'Proton Mail', 'Privacy-focused email', '/vendor/mail/proton.jpeg']
   ];
   const accounts = getMailAccounts().catch(() => []);
   for (const [id, name, description, src] of providers) {

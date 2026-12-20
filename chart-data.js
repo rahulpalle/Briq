@@ -54,7 +54,7 @@ function chartLibrary(name,priority='auto') {
   if (!chartLibraries.has(name)) chartLibraries.set(name,new Promise((resolve,reject)=>{
     const script = document.createElement('script');
     script.fetchPriority=priority;
-    script.src = 'vendor/charts/'+spec[1];
+    script.src = '/vendor/charts/'+spec[1];
     script.onload = () => resolve(window[spec[0]]);
     script.onerror = () => {chartLibraries.delete(name);script.remove();reject(Error('Could not load the report tools. Try again.'));};
     document.head.append(script);

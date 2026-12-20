@@ -81,7 +81,7 @@ async function saveSheetQuery(file,query,matrix,prepared,options){
 function runQueryWorker(script,matrix,signal,feed,member,validate=false,preview=false){
   return new Promise((resolve,reject)=>{
     if(signal.aborted)return reject(signal.reason);
-    const worker=new Worker('vendor/query/worker.js');
+    const worker=new Worker('/vendor/query/worker.js');
     function stop(){worker.terminate();clearTimeout(timer);signal.removeEventListener('abort',abort);}
     function abort(){stop();reject(signal.reason);}
     const timer=setTimeout(()=>{stop();reject(Error('The query took too long. Reduce the source rows or transformation steps.'));},12000);

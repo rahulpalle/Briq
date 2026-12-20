@@ -26,9 +26,9 @@ for(const [source,target] of [['sheet-refresh.mjs','handler.cjs'],['sheet-query-
 await writeFile(join(refresh,'index.cjs'),"module.exports=require('./handler.cjs').default;\n");
 await writeFile(join(refresh,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:120}));
 const html=await readFile(join(root,'index.html'),'utf8');
-const assets=new Set([...html.matchAll(/(?:src|href)="([\w/.-]+\.(?:js|css))"/g)].map(match=>match[1]));
+const assets=new Set([...html.matchAll(/(?:src|href)="\/?([\w/.-]+\.(?:js|css))"/g)].map(match=>match[1]));
 for(const asset of assets){
-  if(asset.startsWith('/') || asset.split('/').includes('..'))throw Error('Invalid preview asset path.');
+  if(!asset || asset.startsWith('/') || asset.split('/').includes('..'))throw Error('Invalid preview asset path.');
   if(asset.startsWith('vendor/'))continue;
   const dest=join(files,asset);
   await mkdir(dirname(dest),{recursive:true});
@@ -74,8 +74,8 @@ await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview =
 const storageScript='<script src="/account-storage.js" defer>';
 if(!html.includes(storageScript))throw Error('The workspace storage script is missing.');
 const openingScript='<script src="/office-opening.js"';
-const workspaceHtml=html.replace(openingScript,'<script data-wasm="office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
-await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="preview-mode.js" defer></script>\n'+storageScript));
+const workspaceHtml=html.replace(openingScript,'<script data-wasm="/office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
+await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="/preview-mode.js" defer></script>\n'+storageScript));
 for (const name of ['privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
