@@ -314,3 +314,17 @@ body[data-office-module="swriter"] .sheet-command-menu .sheet-palette-trigger::a
 body[data-office-module="swriter"] .sheet-workflow{width:min(500px,92vw);box-sizing:border-box}
 body[data-office-module="swriter"] .sheet-workflow input[type=text]{width:65%;background:var(--raised)!important;border-radius:6px}
 body[data-office-module="swriter"] .sheet-workflow output{display:block;color:var(--muted)}
+
+#doc-labels{flex:0 0 min(204px,27%);box-sizing:border-box;padding:14px 9px;overflow:auto;color:var(--text-soft);font-size:13px}
+#doc-labels header,.doc-label{display:flex;align-items:center;justify-content:space-between;padding-right:5px;min-height:35px}
+#doc-labels header{padding-left:11px;font-weight:600;margin-bottom:5px}
+#doc-labels button{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;color:inherit;background:transparent;border:0;border-radius:6px;flex:0 0 26px;height:26px;padding:0;font:inherit}
+#doc-labels svg{width:15px;height:15px;flex:none;fill:currentColor}
+#doc-labels header svg{stroke:currentColor;stroke-width:1.7}
+.doc-label{border-radius:9px;margin-bottom:2px}
+#doc-labels .doc-label button:first-child{flex:1;min-width:0;justify-content:start;padding-left:11px;height:35px}
+.doc-label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#doc-labels .doc-label button:last-child svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.6}
+.doc-label:hover,#doc-labels button[aria-haspopup]:hover,#doc-labels header button:hover{background:var(--hover)}
+.doc-label:has([aria-current]){background:var(--selected);color:var(--text)}
+body[data-office-module=swriter] .worksheet-menu{border:0;background:var(--hover);padding:6px;border-radius:10px}

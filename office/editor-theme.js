@@ -18,7 +18,7 @@ function applyWorkspaceColors(css,bridge,factory,theme='dark') {
     if (boundaries.getPropertySetInfo().hasPropertyByName("IsVisible")) boundaries.setPropertyValue("IsVisible", false);
     // Writer also uses the section boundary color to fill the whole comments margin.
     colors.WriterSectionBoundaries = colors.AppBackground;
-    colors.Shadow = workspaceAppearance==='light'?0xb0b0b4:0x888888;
+    colors.Shadow = colors.AppBackground;
   }
   for(const [name,value] of Object.entries(colors)) if (scheme.hasByName(name))
     scheme.getByName(name).setPropertyValue('Color',new bridge.Any(bridge.type.long,value));

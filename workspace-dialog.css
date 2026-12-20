@@ -53,3 +53,24 @@ dialog.workspace-dialog::backdrop{background:var(--overlay)}
 
 :root{accent-color:var(--accent);-webkit-tap-highlight-color:var(--wash)}
 ::selection{background:var(--line-strong);color:var(--text)}
+
+/* Sheets opens dialogs both inside the editor and in the workspace host. */
+@media (forced-colors: none) {
+  body[data-office-module="scalc"] :is(dialog,[popover],.worksheet-menu,.sheet-command-menu,.ribbon-color-options),
+  body:has(main > .office-frame[data-sheet-editor]) :is(dialog.workspace-dialog,dialog.office-file-dialog,#file-action-dialog,.worksheet-menu) {
+    border:0 !important;
+    outline:none;
+    background-color:var(--hover);
+    & :is(button,input,select,textarea,fieldset):not(.color-sample) {
+      border-color:transparent !important;
+    }
+    & :focus-visible {
+      outline:none !important;
+      background-color:var(--line-strong) !important;
+      box-shadow:inset 0 -2px var(--muted);
+    }
+    & :is(input,select,textarea):not([type=checkbox],[type=radio],[type=color]):not(:focus-visible) {
+      background-color:var(--selected) !important;
+    }
+  }
+}

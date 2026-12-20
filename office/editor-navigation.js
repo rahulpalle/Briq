@@ -556,3 +556,52 @@ function openGoalSeek(port,sheet,address){
   };
   document.body.append(dialog);dialog.append(form);dialog.showModal();goal.focus();
 }
+
+// The host owns saved revisions. Keep the label controls beside Writer's canvas.
+function renderDocLabels(labels,active,change) {
+  const outline=document.getElementById('document-outline');
+  const nav=document.createElement('nav');
+  nav.id='doc-labels';
+  nav.setAttribute('aria-label','Labels');
+  function control(title,icon,action){
+    const button=document.createElement('button');
+    button.type='button';
+    button.title=title;
+    button.setAttribute('aria-label',title);
+    if(icon)button.append(parent.outlineIcon(icon));
+    if(action)button.onclick=action;
+    return button;
+  }
+  const header=document.createElement('header');
+  header.append('Labels',control('Add tab','plus',()=>change('add')));
+  nav.append(header);
+  function rows(parentId,depth){
+    for(const item of labels.filter(label=>label.parentId===parentId)){
+      const current=active===item.id;
+      const row=document.createElement('div');
+      row.className='doc-label';
+      row.style.paddingInlineStart=Math.min(depth,5)*12+'px';
+      const open=control(item.name,item.emoji?null:'doc',()=>change('open',item.id));
+      const text=document.createElement('span');
+      text.textContent=(item.emoji?item.emoji+' ':'')+item.name;
+      open.append(text);
+      if(current)open.setAttribute('aria-current','page');
+      const more=control('Options for '+item.name,'more');
+      bindWorksheetMenu(more,()=>[
+        ['Add subtab','child'],['Duplicate','duplicate'],['Rename','rename'],
+        ['Choose emoji','emoji'],['Copy link','link'],
+        ...(current?[[outline.hidden?'Show outline':'Hide outline','outline']]:[]),
+        ...(labels.length>1 && !labels.some(t=>t.parentId===item.id)?[['Delete','delete']]:[])
+      ].map(([label,key])=>({label,action:()=>key==='outline'?outline.querySelector('button').click():change(key,item.id)})),true,more.title,true);
+      row.append(open,more);
+      nav.append(row);
+      rows(item.id,depth+1);
+    }
+  }
+  rows(undefined,0);
+  const old=document.getElementById(nav.id);
+  if(old)old.replaceWith(nav);
+  else outline.before(nav);
+  nav.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+  window.dispatchEvent(new Event('resize'));
+}

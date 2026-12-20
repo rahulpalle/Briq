@@ -55,7 +55,7 @@ function workspaceAlert(message) { return workspaceDialog(message); }
 function workspaceConfirm(message, action) { return workspaceDialog(message, {action, cancel:true}); }
 function workspacePrompt(message, value = '') { return workspaceDialog(message, {value, cancel:true}); }
 
-function bindWorksheetMenu(trigger, actions, primary=false, menuLabel='Worksheet actions') {
+function bindWorksheetMenu(trigger, actions, primary=false, menuLabel='Worksheet actions', below=false) {
   trigger.setAttribute('aria-haspopup','menu');
   function open(event, atPointer=false) {
     event.preventDefault();
@@ -83,7 +83,8 @@ function bindWorksheetMenu(trigger, actions, primary=false, menuLabel='Worksheet
     const left=atPointer?event.clientX:box.left;
     const bottom=atPointer?event.clientY:box.top;
     menu.style.left=Math.max(4,Math.min(left,innerWidth-menu.offsetWidth-4))+'px';
-    menu.style.top=Math.max(4,Math.min(bottom-menu.offsetHeight,innerHeight-menu.offsetHeight-4))+'px';
+    const top=below && !atPointer && box.bottom+menu.offsetHeight+8<=innerHeight ? box.bottom+4 : bottom-menu.offsetHeight;
+    menu.style.top=Math.max(4,Math.min(top,innerHeight-menu.offsetHeight-4))+'px';
     (menu.querySelector('button:enabled') || menu).focus({preventScroll:true});
   }
   // Safari can light-dismiss a popover on the same pointer release that opens it.

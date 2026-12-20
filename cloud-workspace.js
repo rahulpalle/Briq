@@ -991,6 +991,89 @@ async function mailImageSource(source,message,account) {
   if (url.length<500000) rememberMail(box.images,key,url,40);
   return url;
 }
+// Sample small header graphics only. A black wordmark on white or transparent
+// pixels needs light ink on the dark canvas. Leave photos and color art alone.
+function mailWordmark(image) {
+  if (!image.naturalWidth || image.naturalHeight>400 || image.naturalWidth<32) return false;
+  const canvas=document.createElement('canvas');
+  canvas.width=64;canvas.height=32;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(image,0,0,64,32);
+  const pixels=ctx.getImageData(0,0,64,32).data;
+  let ink=0,light=0,mid=0;
+  for(let i=0;i<pixels.length;i+=4){
+    if(pixels[i+3]<32)continue;
+    const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+    if(Math.max(r,g,b)-Math.min(r,g,b)>20)return false;
+    if(r<60)ink++;
+    else if(r>230)light++;
+    else mid++;
+  }
+  return ink>0 && ink<1024 && mid<400 && (light>1024 || ink+mid+light<1024);
+}
+
+function styleMailDocument(doc) {
+  const original=new Map();
+  const images=new WeakSet();
+  const dark=()=>document.documentElement.dataset.theme!=='light';
+  function set(node,property,value){
+    if(!original.has(node))original.set(node,node.style.cssText);
+    node.style.setProperty(property,value,'important');
+  }
+  function adaptImage(image){
+    if(dark() && images.has(image) && mailWordmark(image))set(image,'filter','invert(1)');
+  }
+  function apply(){
+    for(const [node,style] of original)node.style.cssText=style;
+    original.clear();
+    if(!dark())return;
+    // Read computed styles before writing so nested tables, legacy bgcolor
+    // attributes and sender stylesheets all resolve against the original.
+    const changes=[];
+    const branded=new WeakSet();
+    for(const node of doc.querySelectorAll('html,body,body *')){
+      const style=doc.defaultView.getComputedStyle(node);
+      const bg=style.backgroundColor.match(/[\d.]+/g)?.map(Number);
+      const fg=style.color.match(/[\d.]+/g)?.map(Number);
+      if(!bg || !fg)continue;
+      const opaque=(bg[3]??1)>0.4;
+      const light=opaque && Math.min(...bg.slice(0,3))>=180;
+      if(opaque ? !light && Math.max(...bg.slice(0,3))>80 : branded.has(node.parentElement)){
+        // Keep inherited dark ink readable on the sender's colored buttons.
+        if(opaque)changes.push([node,'color',style.color]);
+        branded.add(node);
+        continue;
+      }
+      // Drop decorative frames without moving the content or hiding
+      // one-sided dividers, linked buttons and keyboard focus indicators.
+      const container=node.matches('div,section,article,main,header,footer,center,table,td,th,img');
+      if(container){
+        if(style.borderTopStyle!=='none' && style.borderRightStyle!=='none' &&
+           style.borderBottomStyle!=='none' && style.borderLeftStyle!=='none')
+          changes.push([node,'border-color','transparent']);
+        if(style.boxShadow!=='none')changes.push([node,'box-shadow','none']);
+        if(style.outlineStyle!=='none' && !node.matches(':focus'))changes.push([node,'outline','none']);
+      }
+      if(light){
+        // A light wrapper behind a nested white table otherwise leaves a thin grey frame.
+        const wrapper=node.matches('table,tbody,tr,td,th,center') && node.childElementCount;
+        changes.push([node,'background-color',wrapper || Math.min(...bg.slice(0,3))>=247?'#000':'#191919']);
+      }
+      if((fg[3]??1)>0 && fg[0]*.213+fg[1]*.715+fg[2]*.072<128)
+        changes.push([node,'color',node.closest('a')?'#91bdff':'#ededed']);
+      if(node.localName==='img')images.add(node);
+    }
+    for(const change of changes)set(...change);
+    for(const image of doc.images)if(image.naturalWidth)adaptImage(image);
+  }
+  doc.addEventListener('load',event=>{
+    if(event.target.localName==='img')adaptImage(event.target);
+  },true);
+  apply();
+  window.addEventListener('synchronous-theme',apply);
+  doc.defaultView.addEventListener('pagehide',()=>window.removeEventListener('synchronous-theme',apply),{once:true});
+}
+
 function emailBody(message,text,account) {
   if (!message.html) return element('p',text,'mail-text');
   const template=document.createElement('template');
@@ -1017,6 +1100,7 @@ function emailBody(message,text,account) {
     }
   }
   const frame=element('iframe','','mail-html-body');
+  frame.style.visibility='hidden';
   frame.title=message.subject || 'Email body';
   // Parent can measure and style the document. Scripts, forms and network
   // requests inside the email remain disabled.
@@ -1030,15 +1114,8 @@ function emailBody(message,text,account) {
     });
     resize.observe(doc.body);
     frame.contentWindow.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
-    // Keep images, logos and their surrounding cells on the sender's palette.
-    // Simple text messages can inherit the reader's dark canvas.
-    if (document.documentElement.dataset.theme!=='light' && !template.content.querySelector('img,table,[bgcolor],[style*="background" i],style')) {
-      doc.documentElement.style.backgroundColor='transparent';
-      doc.documentElement.style.color='#efefef';
-      for (const node of doc.body.querySelectorAll('[color],[style*="color" i]')) {
-        node.style.setProperty('color','inherit','important');
-      }
-    }
+    try { styleMailDocument(doc); }
+    finally { frame.style.visibility='visible'; }
     const images=Array.from(doc.querySelectorAll('img[data-image]'));
     async function fillImages() {
       while (frame.isConnected && images.length) {

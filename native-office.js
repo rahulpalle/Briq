@@ -125,7 +125,7 @@ function prepareLocalOfficeSession(file,priorities) {
   idle ??=prepareOfficeEngine(true);
   if (!idle) return;
   const source=Promise.resolve().then(()=>target.blank ? null :
-    file.officeBlob ? savedOfficeBlob(file) : nativeExport[file.type][3](file));
+    file.officeBlob ? savedOfficeBlob(file) : file.docLabels ? null : nativeExport[file.type][3](file));
   const extension=file.officeExtension || officeDefaults[file.type];
   const entry={file,target,source};
   // Read and convert concurrently with engine startup. Large and legacy binary imports open on demand.
@@ -222,7 +222,7 @@ function firstOfficeVersion(file) {
   return file.officeOriginal || file.officeVersions?.at(-1) || { key: file.officeBlob, at: file.officeSavedAt || file.updated };
 }
 function officeBlobKeys(file) {
-  return [file.officeBlob, file.officeOriginal?.key, ...(file.officeVersions || []).map(version => version.key),file.meetingArchiveKey].filter(Boolean);
+  return [...(file.docLabels || []).flatMap(t=>t.saved?officeBlobKeys(t.saved):[]),file.officeBlob, file.officeOriginal?.key, ...(file.officeVersions || []).map(version => version.key),file.meetingArchiveKey].filter(Boolean);
 }
 function previousOfficeVersions(file, nextKey) {
   if (!file?.officeBlob) return [];
@@ -525,7 +525,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }
     let source=await sourceBlob();
     if (disposed || sourcePort!==port) return;
-    if (!source && !blank && nativeExport[file.type]) source=nativeExport[file.type][3](file);
+    if (!source && !blank && !file.docLabels && nativeExport[file.type]) source=nativeExport[file.type][3](file);
     return officeOpenPayload(file,extension,source,csv,drawingSource);
   }
   let ready = false, startupFailed=false;
@@ -660,7 +660,90 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     if (!disposed && ready && document.activeElement===$('file-path')?.querySelector('button'))
       frame.contentDocument?.querySelector('#qtcanvas')?.focus({preventScroll:true});
   }
+  let changingLabel=false;
+  let linkedLabel=new URL(location.href).searchParams.get('docTab');
+  const labels=()=>file.docLabels || [{id:'first',name:'Tab 1'}];
+  const currentLabel=()=>file.docLabelId || 'first';
+  function drawLabels(){
+    if(file.type!=='Doc')return;
+    frame.contentWindow.renderDocLabels(labels(),currentLabel(),changeLabel);
+    const target=linkedLabel;
+    linkedLabel=null;
+    if(target && target!==currentLabel() && labels().some(t=>t.id===target))
+      queueMicrotask(()=>changeLabel('open',target));
+  }
+  async function changeLabel(action,id){
+    if(changingLabel || !ready || disposed || leaving || (action==='open' && id===currentLabel()))return;
+    changingLabel=true;
+    const original=frame;
+    try{
+      let items=labels().map(t=>({...t}));
+      const item=items.find(t=>t.id===id);
+      let target=currentLabel();
+      if(action==='rename' || action==='emoji'){
+        const rename=action==='rename';
+        const value=await workspacePrompt(rename?'Rename tab':'Choose emoji',rename?item.name:item.emoji || '');
+        if(value==null || (rename && !value.trim()))return;
+        if(rename)item.name=value.trim();
+        else item.emoji=new Intl.Segmenter().segment(value.trim()).containing(0)?.segment || '';
+      }
+      if(action==='delete' && !await workspaceConfirm('Delete “'+item.name+'”?','Delete'))return;
+      if(disposed || original!==frame)return;
+      if(action==='link'){
+        if(!previous)await saveForInsertion();
+        const url=new URL('/',location.origin);
+        url.searchParams.set('file',file.id);
+        url.searchParams.set('docTab',id);
+        await navigator.clipboard.writeText(url.href);
+        return;
+      }
+      frame.inert=true;
+      if(dirty() || !previous?.officeBlob)await saveForInsertion();
+      if(disposed || original!==frame)return;
+      // Keep the active tab in the normal Office slot for autosave, export
+      // and history. Inactive tabs retain references to their own revisions.
+      const fields=['officeBlob','officeOriginal','officeVersions','officeVersionNames','officeSavedAt','officeExcerpt'];
+      const current=items.find(t=>t.id===currentLabel());
+      current.saved=Object.fromEntries(fields.map(key=>[key,file[key]]));
+      if(action==='open')target=id;
+      if(action==='delete'){
+        items=items.filter(t=>t!==item);
+        if(target===id)target=items[0].id;
+      }
+      if(['add','child','duplicate'].includes(action)){
+        let n=items.length+1;
+        while(items.some(t=>t.name==='Tab '+n))n++;
+        target=crypto.randomUUID();
+        const tab={id:target,name:'Tab '+n};
+        if(action==='child')tab.parentId=id;
+        if(action==='duplicate')Object.assign(tab,{parentId:item.parentId,name:'Copy of '+item.name,emoji:item.emoji,saved:{...item.saved}});
+        items.push(tab);
+      }
+      const selected=items.find(t=>t.id===target);
+      const next={...file,docLabels:items,docLabelId:target,updated:Date.now()};
+      for(const key of fields)delete next[key];
+      Object.assign(next,selected.saved);
+      delete selected.saved;
+      const switching=target!==currentLabel();
+      const source=switching && next.officeBlob ? await savedOfficeBlob(next) : null;
+      if(disposed || original!==frame)return;
+      if(JSON.stringify(files.find(t=>t.id===file.id))!==JSON.stringify(previous) ||
+        !save(files.map(t=>t.id===file.id?next:t)))throw Error('Could not save document tabs. Reopen the document and try again.');
+      file=previous=next;
+      if(!switching){drawLabels();return;}
+      sourceRead=Promise.resolve(source);
+      excerpt=next.officeExcerpt || '';
+      revision=savedRevision=0;
+      ready=false;
+      startFrame();
+    }catch(error){if(!disposed)workspaceAlert(error.message);}
+    finally{
+      changingLabel=false;
+      if(!disposed && original===frame){frame.inert=false;scheduleSave();}
+    }
+  }
   function showNative() {
+    drawLabels();
     frame.inert=false;
     delete frame.dataset.opening;
     surface.removeAttribute('aria-busy');
@@ -939,6 +1022,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     port.onmessage=receiveOfficeMessage;
     frame=warm?.frame || element('iframe');
     frame.className='office-frame';
+    frame.toggleAttribute('data-sheet-editor',file.type==='Sheet');
     frame.removeAttribute('aria-hidden');
     frame.title=officeNames[file.type]+' editor';
     if (!warm) configureOfficeFrame(frame);
@@ -1014,7 +1098,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
           display(isNew || dirty() ? 'Unsaved' : 'Saved');
           setBusy();
           scheduleSave();
-          if (drawingSource) request('save');
+          if (drawingSource || (file.docLabels && !file.officeBlob)) request('save');
           if(refreshView){port.postMessage({kind:'restore-query-view',view:refreshView});if(refreshView.focused)frame.focus();refreshView=undefined;}
           port.postMessage({ kind: 'context' });
           break;
