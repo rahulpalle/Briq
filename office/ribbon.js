@@ -360,7 +360,16 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   const insertValue = document.getElementById('insert-value');
   const insertStatus = document.getElementById('insert-status');
   const insertCommit = document.getElementById('insert-commit');
-  let insertMode;
+  let insertMode,editingComment;
+  if(moduleName==='swriter')document.addEventListener('compose-comment',event=>{
+    openInsertion('comment');
+    editingComment=event.detail;
+    if(editingComment){
+      document.getElementById('comment-value').value=editingComment.text;
+      document.getElementById('insert-title').textContent='Edit comment';
+      insertCommit.textContent='Save changes';
+    }
+  });
   const notation = document.getElementById('equation-notation');
   const latexTemplates = {
     Fraction:'\\frac{a}{b}', 'Square root':'\\sqrt{x}', Power:'x^{n}',
@@ -422,6 +431,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   }
   function openInsertion(mode) {
     insertMode = mode;
+    editingComment=null;
     const math = mode === 'equation';
     notation.hidden = !math;
     notation.value = 'starmath';
@@ -499,7 +509,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         if (parsed.querySelector('parsererror,merror')) throw Error('Check the LaTeX equation.');
         if (mathML.length > 128000) throw Error('This equation is too large to insert.');
       }
-      if (insertDialog.open) port.postMessage({kind:'insert-content', mode:insertMode, value, mathML});
+      if (insertDialog.open) port.postMessage({kind:'insert-content', mode:insertMode, value, mathML,editingComment});
     } catch (error) {
       insertStatus.textContent = error.message || 'Could not read the equation.';
       document.getElementById('insert-cancel').disabled = false;
@@ -614,7 +624,8 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         outline.type='button';outline.textContent='Document outline';
         outline.setAttribute('aria-controls','document-outline');
         outline.setAttribute('aria-expanded',String(!document.getElementById('document-outline').hidden));
-        outline.onclick=()=>updateNavigation?.({kind:'toggle-outline'});controls.append(outline);
+        outline.onclick=()=>updateNavigation?.({kind:'toggle-outline',anchor:tabs.querySelector('[aria-expanded=true]')});
+        controls.append(outline);
       }
       const percentages=[50,75,100,125,150,200];
       if(sheet){
@@ -887,6 +898,26 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         group.append(summary);container.insertBefore(group,matches[0]);group.append(...matches);
       }
     }
+    function addDocPanels(){
+      const fragment=document.createDocumentFragment();
+      for(const [name,id] of [['Tabs','doc-labels'],['Comments','doc-comments']]){
+        const item=document.createElement('button');
+        item.type='button';
+        item.textContent=name;
+        item.setAttribute('aria-controls',id);
+        item.onclick=()=>{
+          const panel=document.getElementById(id);
+          if(!panel)return;
+          const rect=anchor.getBoundingClientRect();
+          close();
+          showDocPanel(panel,rect);
+          const target=panel.querySelector('[aria-current],.doc-label button') || panel.querySelector('button');
+          target?.focus();
+        };
+        fragment.append(item);
+      }
+      popup.prepend(fragment);
+    }
     function open(button,title) {
       if(!anchor){toolbarButtons=new Map(buttons);toolbarIds=ribbonIds;}
       anchor?.setAttribute('aria-expanded','false');
@@ -939,7 +970,11 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
           };
           popup.append(item,panel);
         }
-      }else {select(title);organizeMenu(title,popup);}
+      }else {
+        select(title);
+        organizeMenu(title,popup);
+        if(writer && title==='Edit')addDocPanels();
+      }
       position();
       popup.querySelector('button:not(:disabled),select:not(:disabled)')?.focus({preventScroll:true});
     }

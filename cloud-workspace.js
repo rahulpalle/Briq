@@ -443,10 +443,9 @@ async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
   function mailboxReady(){
-    if(!root.isConnected || !document.documentElement.hasAttribute('data-mail-startup'))return;
+    if(!root.isConnected || root.hasAttribute('data-mail-ready'))return;
     root.dataset.mailReady='';
-    if(document.documentElement.dataset.mailStartup==='inbox')
-      delete document.documentElement.dataset.mailStartup;
+    root.dispatchEvent(new Event('mail-ready',{bubbles:true}));
   }
   const known = mailSession.accounts;
   host.append(root);

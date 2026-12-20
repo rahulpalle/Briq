@@ -491,7 +491,7 @@ async function boot() {
         }
         if(data.kind==='choice-dialog')return updateChoiceDialog(data);
         if (data.kind === 'navigation-state') applyCommandState?.(data);
-        if(['navigation-state','navigation-dirty','page-thumb','view-feedback','layer-result','document-outline'].includes(data.kind)) return updateNavigation?.(data);
+        if(['navigation-state','navigation-dirty','page-thumb','view-feedback','layer-result','document-outline','doc-comments'].includes(data.kind)) return updateNavigation?.(data);
         if(data.kind==='changed'){
           updateNavigation?.(data);
           if(/\.(xlsx?|ods)$/i.test(documentName)){
@@ -517,10 +517,14 @@ async function boot() {
             updateNavigation=mountEditorNavigation(data.module,officeThread);
             window.dispatchEvent(new Event('resize'));
             if (data.module==='swriter') {
-              const narrow=matchMedia('(max-width:620px)');
-              const fit=()=>officeThread.postMessage({kind:'adaptive-layout',narrow:narrow.matches});
-              narrow.addEventListener('change',fit);
-              fit();
+              // Measure the canvas itself. Side panels change the space available to Writer.
+              let lastWidth;
+              new ResizeObserver(([entry])=>{
+                const width=Math.round(entry.contentRect.width);
+                if(!width || width===lastWidth)return;
+                lastWidth=width;
+                officeThread.postMessage({kind:'adaptive-layout',narrow:width<=620,width});
+              }).observe(canvas);
             }
             mountOfficeRibbon(data.module, officeThread, insertPicture,data.fonts,data.floatingForms).then(apply => {
               applyCommandState=apply;

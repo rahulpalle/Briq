@@ -1,5 +1,5 @@
 .calendar-content .calendar-surface{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
-.calendar-surface .calendar-grid{flex:1;min-width:0;height:100%;--fc-border-color:color-mix(in srgb,var(--line) 40%,var(--bg));--fc-today-bg-color:transparent;--fc-neutral-bg-color:var(--surface);--fc-now-indicator-color:var(--accent)}
+.calendar-surface .calendar-grid{flex:1;min-width:0;height:100%;--fc-border-color:color-mix(in srgb,var(--line) 34%,var(--bg));--fc-today-bg-color:transparent;--fc-neutral-bg-color:var(--surface);--fc-now-indicator-color:var(--accent)}
 .workspace-shell .calendar-content #local-workspace{height:calc(100dvh - 54px);min-height:230px}
 .calendar-surface .fc-scroller {scrollbar-width:none}
 .calendar-surface .fc-timegrid-slot{height:32px}
@@ -216,7 +216,7 @@ body.workspace-shell:has(> main > .calendar-content:not([hidden]) .fc-timegrid) 
   display:flex;
   flex-direction:column;
   box-sizing:border-box;
-  height:100%;
+  height:100dvh;
   min-height:0;
   overflow:clip;
 }
