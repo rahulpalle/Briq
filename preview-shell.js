@@ -1044,7 +1044,8 @@ function showBodies(primary, secondary = null) {
   }
   updateTabNavigation();
   renderContext(syncRailSelection());
-  syncParentTabLocation();
+  if(primary)syncParentTabLocation();
+  else if(!split)workspaceNavigation.changed();
 }
 function tabFrameSrc(params, editorSession=null){
   if(editorSession){
@@ -1553,7 +1554,7 @@ if(window.frameElement?.briqRestore){
   });
 }
 if(window.parent===window){
-  const layoutKey=()=>'briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+  const {layoutKey,reloadLayout:layout}=workspaceNavigation;
   function snapshot(tab){
     const frame=liveBodies.get(tab);
     const native=!frame && slotOf(tab)===(nativeTabKey ?? slotOf(currentTabButton()));
@@ -1579,8 +1580,6 @@ if(window.parent===window){
   const entry=performance.getEntriesByType('navigation')[0];
   const launchUrl=new URL(entry?.name || location.href);
   const launchParams=workspaceRoute.paramsFromLocation(launchUrl);
-  const saved=entry?.type==='reload' ? sessionStorage.getItem(layoutKey()) : null;
-  const layout=saved ? JSON.parse(saved) : null;
   const emptyLayout=layout && !layout.top.length && !layout.panes;
   const startBrowser=launchParams.has('splitSearch') || emptyLayout;
   // The Home shell creates a blank Chat before Browser restores its own tabs.

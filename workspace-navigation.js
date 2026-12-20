@@ -307,9 +307,9 @@ const workspaceNavigation = (() => {
     return params.has('folder') && !parent || params.has('plugin') && !plugin;
   }
 
-  function restore(state, initial = false) {
+  function restore(state, initial = false, nativeParams = null) {
     const target = location.href, url = new URL(target);
-    const params = routeParams(url);
+    const params = nativeParams ?? routeParams(url);
     const legacyView = linkedLibraries.get(url.hash);
     if (url.hash && !legacyView && !url.hash.startsWith('#workspace?')) {if(initial)render();return;}
     workspaceSearch.close();
@@ -389,7 +389,7 @@ const workspaceNavigation = (() => {
       restoring=false;
       // Browser mounts in preview-shell after navigation initializes. Keep
       // its URL until the launcher can take over from the Home shell.
-      if (params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
+      if (nativeParams || params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
       scroller().scrollTo(0,state?.scroll || 0);
       if(!missing && state?.searchReturn) workspaceSearch.restore(state.searchReturn);
@@ -397,13 +397,28 @@ const workspaceNavigation = (() => {
     if (sameEditor || closeEditor(apply,stay)) apply();
   }
 
+  const layoutKey=()=>'briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+  function readReloadLayout(){
+    if(window.parent!==window || performance.getEntriesByType('navigation')[0]?.type!=='reload')return null;
+    try{
+      const layout=JSON.parse(sessionStorage.getItem(layoutKey()));
+      return Array.isArray(layout?.top) ? layout : null;
+    }catch{return null}
+  }
+  const reloadLayout=readReloadLayout();
+
   function initialize() {
     const state=history.state?.[key];
     entry={url:location.href,index:state?.index || 0};
     history.scrollRestoration='manual';
     const route=routeParams(new URL(location.href));
     const bareHome=location.pathname==='/' || location.pathname==='/index.html';
-    if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
+    // The address bar belongs to the selected frame. Restore the underlying
+    // workspace from its own saved route before the tab strip mounts.
+    const native=reloadLayout?.top.find(tab=>tab.native);
+    if(native && !reloadLayout.panes && native!==reloadLayout.top[reloadLayout.selected])
+      restore(state,true,new URLSearchParams(native.params));
+    else if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
     else restore(state,true);
     window.addEventListener('popstate',event=>restore(event.state?.[key]));
     window.addEventListener('pagehide',remember);
@@ -414,5 +429,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();
