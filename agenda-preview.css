@@ -101,7 +101,7 @@ body:not(.context-closed) .activity-local-scopes{display:none}
 
 .availability-hours{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.availability-hours label,.availability-hours input{min-width:0}.availability-hours~textarea[readonly]{font:inherit;line-height:1.5}
 
-#local-workspace .fc .fc-timegrid-slot-minor{border-top-color:transparent}#local-workspace .fc .fc-timegrid-event{border-radius:5px;border-inline-start-width:3px}#local-workspace .fc .fc-col-header-cell{font-weight:500}#local-workspace .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion{color:var(--text)}
+#local-workspace .fc .fc-timegrid-slot-minor{border-top-color:transparent}#local-workspace .fc .fc-timegrid-event{border-radius:5px;border-inline-start-width:3px;border-color:transparent}#local-workspace .fc .fc-col-header-cell{font-weight:500}#local-workspace .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion{color:var(--text)}
 
 .calendar-workbar .calendar-view-picker,.calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){
   background:var(--hover);color:var(--muted);border:0;border-radius:7px;padding:0 8px;line-height:18px
