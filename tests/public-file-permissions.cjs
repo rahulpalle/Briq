@@ -44,7 +44,7 @@ const {chromium}=require('playwright');
     const dialog=owner.locator('dialog.access-dialog');
     await btn(dialog,'Create restricted link').click();
     const link=await dialog.getByLabel('Restricted link').inputValue();
-    const id=new URL(link).searchParams.get('sharedFile');assert.ok(id);
+    const id=new URL(link).searchParams.get('sharedFile') || new URL(link).pathname.match(/^\/share\/([^/]+)\/file$/)?.[1];assert.ok(id);
     for(const [i,r] of [[1,'editor'],[2,'viewer']]){
       await dialog.getByLabel(server?'Member email':'Username or guest ID').fill(users[i]);await dialog.getByLabel('Access',{exact:true}).selectOption(r);
       await btn(dialog,'Grant access').click();await dialog.getByLabel('Role for '+users[i]).waitFor();
@@ -145,7 +145,7 @@ const {chromium}=require('playwright');
     assert.ok(await output.count(),await owner.locator('#assistant-thread').innerText()+' '+await owner.locator('#assistant-status').innerText());
     const deckUrl=await output.getAttribute('href');await viewer.goto(deckUrl);
     await btn(viewer,'View file').waitFor();
-    const deck=await viewer.evaluate(async id=>roleRequest('file-open',id),new URL(deckUrl).searchParams.get('sharedFile'));
+    const deck=await viewer.evaluate(async id=>roleRequest('file-open',id),new URL(deckUrl).searchParams.get('sharedFile') || new URL(deckUrl).pathname.match(/^\/share\/([^/]+)\/file$/)?.[1]);
     assert.equal(deck.role,'viewer');assert.equal(deck.file.ext,'pptx');
     const count=await viewer.evaluate(async payload=>(await readOfficeArchive(sharedOfficeBytes(payload))).names.filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).length,deck.file);
     assert.equal(count,11);

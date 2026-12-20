@@ -1,7 +1,134 @@
 // Keep the workspace location in the URL. Per-entry list settings and scroll
 // belong to browser history, so copying a file link doesn't copy private searches.
+const workspaceRoute = (() => {
+  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','pdfPage','calendar','date','docTab','splitSearch'];
+  const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Activity:'activity',Plugins:'plugins',Trash:'trash'};
+  const slugViews = Object.fromEntries(Object.entries(viewSlugs).map(([view,slug])=>[slug,view]));
+  const mailFolders = new Set(['inbox','pinned','sent','drafts','trash','starred','scheduled','important','shared','archive','all','spam']);
+  const mailProviders = new Set(['gmail','outlook']);
+  const decode = value => { try { return decodeURIComponent(value); } catch { return value; } };
+  const encode = value => encodeURIComponent(value);
+
+  function leftover(params, used) {
+    const next = new URLSearchParams();
+    for (const [name,value] of params) if (!used.has(name) && value) next.set(name,value);
+    return next;
+  }
+
+  function paramsFromPath(url) {
+    const params = new URLSearchParams(url.search);
+    const parts = url.pathname.split('/').filter(Boolean).map(decode);
+    if (!parts.length || parts[0]==='index.html') return params;
+    const [first,second,third,fourth] = parts;
+    if (first==='browser') { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
+    if (first==='space' && second==='shared') { params.set('view','Shared'); return params; }
+    if (first==='home' && second) { params.set('homeFolder', second); return params; }
+    if (first==='folder' && second) { params.set('folder', second); return params; }
+    if (first==='file' && second) { params.set('file', second); if (third==='page' && fourth) params.set('pdfPage', fourth); return params; }
+    if (first==='new' && second) { params.set('new', second); return params; }
+    if (first==='chat' && second) { params.set('chat', second); return params; }
+    if (first==='plugin' && second) { params.set('plugin', parts.slice(1).join('/')); return params; }
+    if (first==='share' && second) { params.set(third==='file'?'sharedFile':'shared', second); return params; }
+    if (first==='edit' && second) { params.set('edit', second); return params; }
+    if (first==='mail') {
+      if (second==='drafts' && !third) { params.set('view','Drafts'); return params; }
+      params.set('view','Email');
+      if (second && mailFolders.has(second)) params.set('mailFolder', second);
+      else if (second && mailProviders.has(second)) params.set('mailAccount', second);
+      if (third && mailProviders.has(third)) params.set('mailMessageProvider', third);
+      if (fourth) params.set('mailMessage', fourth);
+      else if (third && !mailProviders.has(third) && second && mailFolders.has(second)) params.set('mailMessage', third);
+      return params;
+    }
+    if (first==='calendar') {
+      params.set('view','Calendar');
+      if (second) params.set('calendar', second);
+      if (third) params.set('date', third);
+      return params;
+    }
+    if (first==='crm') {
+      params.set('view','CRM');
+      if (second) params.set('crmKind', second);
+      if (third) params.set('crmRecord', third);
+      return params;
+    }
+    if (first==='plugins' && second) { params.set('plugin', parts.slice(1).join('/')); return params; }
+    if (slugViews[first]) params.set('view', slugViews[first]);
+    return params;
+  }
+
+  function paramsFromLocation(input=location) {
+    const url = input instanceof URL ? input : new URL(input.href || input, location.origin);
+    if (url.hash.startsWith('#workspace?')) return new URLSearchParams(url.hash.slice('#workspace?'.length));
+    const legacy = url.pathname==='/' || url.pathname==='/index.html';
+    if (legacy && keys.some(name => url.searchParams.has(name))) return new URLSearchParams(url.search);
+    const params = paramsFromPath(url);
+    for (const [name,value] of url.searchParams) if (!params.has(name)) params.set(name,value);
+    return params;
+  }
+
+  function pathFromParams(params) {
+    if (params.has('splitSearch')) return '/browser';
+    if (params.has('sharedFile')) return '/share/'+encode(params.get('sharedFile'))+'/file';
+    if (params.has('shared')) return '/share/'+encode(params.get('shared'));
+    if (params.has('edit')) return '/edit/'+encode(params.get('edit'));
+    if (params.has('file')) return '/file/'+encode(params.get('file'))+(params.get('pdfPage') && params.get('pdfPage')!=='1' ? '/page/'+encode(params.get('pdfPage')) : '');
+    if (params.has('new')) return '/new/'+encode(params.get('new'));
+    if (params.has('folder')) return '/folder/'+encode(params.get('folder'));
+    if (params.has('plugin')) return '/plugins/'+encode(params.get('plugin'));
+    if (params.get('chat') && params.get('view')==null && !params.has('homeFolder')) return '/chat/'+encode(params.get('chat'));
+    if (params.has('homeFolder')) return '/home/'+encode(params.get('homeFolder'));
+    const view = params.get('view') || 'Home';
+    if (view==='Drafts') return '/mail/drafts';
+    if (view==='Email') {
+      const folder = params.get('mailFolder') || 'inbox';
+      const provider = params.get('mailMessageProvider') || '';
+      const message = params.get('mailMessage') || '';
+      if (message && provider) return '/mail/'+encode(folder)+'/'+encode(provider)+'/'+encode(message);
+      return folder==='inbox' ? '/mail' : '/mail/'+encode(folder);
+    }
+    if (view==='Calendar') {
+      const mode = params.get('calendar'), day = params.get('date');
+      return '/calendar'+(mode ? '/'+encode(mode) : '')+(mode && day ? '/'+encode(day) : '');
+    }
+    if (view==='CRM' && (params.has('crmKind') || params.has('crmRecord'))) return '/crm/'+encode(params.get('crmKind') || 'deal')+(params.get('crmRecord') ? '/'+encode(params.get('crmRecord')) : '');
+    if (view==='Shared') return '/space/shared';
+    if (view==='Plugins' && params.has('plugin')) return '/plugins/'+encode(params.get('plugin'));
+    if (view!=='Home' && viewSlugs[view]) return '/'+viewSlugs[view];
+    if (params.get('chat') && view==='Home') return '/chat/'+encode(params.get('chat'));
+    return '/';
+  }
+
+  function hrefFromParams(params, base=location.href) {
+    const source = params instanceof URLSearchParams ? params : new URLSearchParams(params);
+    const url = new URL(base);
+    if (url.protocol==='file:') {
+      url.hash = source.size ? 'workspace?'+source : '';
+      return url.href;
+    }
+    const used = new Set();
+    const path = pathFromParams(source);
+    url.pathname = path;
+    url.hash = '';
+    if (source.has('splitSearch')) {
+      used.add('splitSearch');
+      if (source.get('splitSearch')) url.searchParams.set('q', source.get('splitSearch'));
+      else url.searchParams.delete('q');
+    }
+    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','pdfPage','calendar','date']) used.add(name);
+    if (path.startsWith('/chat/')) used.add('chat');
+    if (path.startsWith('/mail/') && source.get('mailMessage')) used.add('mailMessageProvider');
+    const next = leftover(source, used);
+    url.search = next.toString();
+    return url.href;
+  }
+
+  return {keys, paramsFromLocation, pathFromParams, hrefFromParams};
+})();
+window.workspaceRoute = workspaceRoute;
+
 const workspaceNavigation = (() => {
-  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','pdfPage'];
+  const keys = workspaceRoute.keys.filter(name => !['calendar','date','docTab','splitSearch'].includes(name));
   let entry, restoring = false, scheduled = false, scrollTimer;
   const key = 'synchronousNavigation';
 
@@ -81,24 +208,11 @@ const workspaceNavigation = (() => {
   }
 
   function routeParams(url) {
-    return url.hash.startsWith('#workspace?')
-      ? new URLSearchParams(url.hash.slice('#workspace?'.length)) : url.searchParams;
+    return workspaceRoute.paramsFromLocation(url);
   }
 
   function address(params) {
-    const url = new URL(location.href);
-    if (url.protocol==='file:') {
-      url.hash = params.size ? 'workspace?'+params : '';
-    } else {
-      url.hash = '';
-      for (const name of keys) url.searchParams.delete(name);
-      if (view!=='Calendar') {
-        url.searchParams.delete('calendar');
-        url.searchParams.delete('date');
-      }
-      for (const [name,value] of params) url.searchParams.set(name,value);
-    }
-    return url.href;
+    return workspaceRoute.hrefFromParams(params);
   }
 
   function snapshot() {
@@ -123,8 +237,10 @@ const workspaceNavigation = (() => {
     const savedDraft = (prior.has('new') && (params.has('file') || params.has('folder'))) ||
       (entry.draftChat && params.get('chat')===entry.draftChat && (prior.get('chat')==='new' || (isFullPageScout()&&!prior.has('chat'))));
     const push = !replace && !savedDraft && url!==entry.url;
-    entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
-    history[push?'pushState':'replaceState']({...history.state,[key]:entry},'',url);
+    const tabOwnsLocation = window.parent===window && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
+    entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
+    if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,[key]:entry},'',url);
+    if (window.parent!==window) window.parent.syncWorkspaceTabLocation?.(url, push);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
     document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
@@ -280,8 +396,9 @@ const workspaceNavigation = (() => {
     const state=history.state?.[key];
     entry={url:location.href,index:state?.index || 0};
     history.scrollRestoration='manual';
-    const query=new URLSearchParams(location.search);
-    if (!state && !location.hash && !keys.some(name=>query.has(name))) {render();commit(true);}
+    const route=routeParams(new URL(location.href));
+    const bareHome=location.pathname==='/' || location.pathname==='/index.html';
+    if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
     else restore(state,true);
     window.addEventListener('popstate',event=>restore(event.state?.[key]));
     window.addEventListener('pagehide',remember);

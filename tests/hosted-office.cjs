@@ -54,7 +54,7 @@ const {ready,dismissIntro,insert}=require('./office-session.cjs');
     await owner.getByLabel('Beta account email').fill('reviewer@example.test');await button(owner,'Grant edit access').click();
     await owner.getByText('Edit access granted.',{exact:false}).waitFor();
     const shared=await owner.getByLabel('Document link').inputValue();await owner.locator('#file-action-dialog').getByRole('button',{name:'Close',exact:true}).click();
-    const id=new URL(shared).searchParams.get('edit');
+    const id=new URL(shared).searchParams.get('edit') || new URL(shared).pathname.match(/^\/edit\/([^/]+)$/)?.[1];
     assert.equal(await stranger.evaluate(async id=>(await fetch('/beta/office/'+id+'/info')).status,id),404);
     await editor.goto(shared);const peer=await ready(editor);console.log('Second Writer loaded');
     const user=db.prepare('SELECT id FROM accounts WHERE email=?').get('author@example.test').id;

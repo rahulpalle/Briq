@@ -561,7 +561,7 @@ function toggleChatDrawer(){
     sideChatFrame.id='scout-chat-drawer';
     sideChatFrame.title='Scout sidebar chat';
     sideChatFrame.hidden=true;
-    sideChatFrame.src='?view=Recent';
+    sideChatFrame.src=workspaceRoute.hrefFromParams({view:'Recent'});
     document.body.append(sideChatFrame);
   }
   sideChatFrame.hidden=!sideChatFrame.hidden;
@@ -1044,6 +1044,47 @@ function showBodies(primary, secondary = null) {
   }
   updateTabNavigation();
   renderContext(syncRailSelection());
+  syncParentTabLocation();
+}
+function tabFrameSrc(params, editorSession=null){
+  if(editorSession){
+    const file=editorSession.file;
+    if(file?.id && !editorSession.isNew)return workspaceRoute.hrefFromParams({file:file.id});
+    if(file?.type)return workspaceRoute.hrefFromParams({new:file.type});
+    return workspaceRoute.hrefFromParams({view:'Recent'});
+  }
+  if(params==null || params==='splitSearch=' || new URLSearchParams(params).has('splitSearch') && ![...new URLSearchParams(params).keys()].some(name=>name!=='splitSearch'))
+    return workspaceRoute.hrefFromParams({splitSearch:new URLSearchParams(params||'').get('splitSearch')||''});
+  return workspaceRoute.hrefFromParams(params);
+}
+function syncParentTabLocation(href, push=false){
+  if(window.parent!==window)return;
+  const frame=activeTabFrame();
+  if(!frame)return;
+  let next;
+  try{next=new URL(href || frame.contentWindow.location.href);}catch{return;}
+  if(next.origin!==location.origin)return;
+  const target=next.pathname+next.search+next.hash;
+  if(location.pathname+location.search+location.hash===target)return;
+  const sameRoute=window.workspaceRoute && workspaceRoute.paramsFromLocation(location).toString()===workspaceRoute.paramsFromLocation(next).toString();
+  history[sameRoute?'replaceState':'pushState'](history.state,'',target);
+}
+window.syncWorkspaceTabLocation=syncParentTabLocation;
+if(window.parent===window){
+  window.addEventListener('popstate',()=>{
+    const frame=activeTabFrame();
+    if(!frame)return;
+    const target=location.pathname+location.search+location.hash;
+    try{
+      if(workspaceRoute.paramsFromLocation(location).toString()===workspaceNavigation.currentParams().toString()){
+        showBodies(null);
+        return;
+      }
+      const current=frame.contentWindow.location;
+      if(current.origin===location.origin && current.pathname+current.search+current.hash!==target)
+        frame.contentWindow.location.replace(target);
+    }catch{}
+  });
 }
 function workspacePageTabAppearance(route,group,plugin=false) {
   const type=sidebarTypes.find(kind=>types[kind][1]===route);
@@ -1090,7 +1131,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   frame.title = tab.title;
   if(draftId)frame.dataset.draftId=draftId;
   if(editorSession)frame.briqEditorSession=editorSession;
-  frame.src = location.pathname + '?' + (editorSession ? 'view=Recent' : params ?? 'splitSearch=');
+  frame.src = tabFrameSrc(params, editorSession);
   frame.addEventListener('load',()=>{
     const doc=frame.contentDocument;
     if(!doc)return;
@@ -1121,7 +1162,10 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     }
     doc.addEventListener('workspace-tab-rendered',()=>{
       syncTitle();
-      if(frame===activeTabFrame())renderContext(syncRailSelection());
+      if(frame===activeTabFrame()){
+        renderContext(syncRailSelection());
+        syncParentTabLocation(frame.contentWindow.location.href);
+      }
     });
     doc.addEventListener('input',event=>{if(event.target.closest('#file-path'))syncTitle()});
     const bar=doc.querySelector('.global-tab-bar');
@@ -1427,7 +1471,7 @@ new MutationObserver(()=>{if(isFullPageScout())sync()}).observe(chatTabs,{childL
 sync();
 if (window.parent !== window && window.name === 'briq-split-tab') {
   const draftId=window.frameElement.dataset.draftId;
-  const conversation=draftId || new URLSearchParams(location.search).get('chat');
+  const conversation=draftId || (window.workspaceRoute?.paramsFromLocation(location) || new URLSearchParams(location.search)).get('chat');
   if(draftId){
     assistantNewTabs.add(draftId);
     openAssistantThread(draftId);
@@ -1443,7 +1487,7 @@ if (window.parent !== window && window.name === 'briq-split-tab') {
   document.body.classList.add('embedded-split-tab');
   const session=window.frameElement.briqEditorSession;
   if(session)openWorkspaceFile(session.file,session.isNew,session.options);
-  const params = new URLSearchParams(location.search);
+  const params = window.workspaceRoute?.paramsFromLocation(location) || new URLSearchParams(location.search);
   if (params.has('splitSearch')) {
     newChat.click();
     const tab = launcherTabs.querySelector('[aria-current]');

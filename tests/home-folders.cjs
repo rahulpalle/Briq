@@ -17,7 +17,7 @@ async function verify(page, base) {
     localStorage.setItem('synchronous.files',JSON.stringify(saved));
   });
   await page.goto(base + '/?view=Project');
-  await page.waitForURL('**/?view=Folders');
+  await page.waitForURL(url=>url.pathname==='/folders' || url.searchParams.get('view')==='Folders');
   assert.equal(await page.locator('#nav [data-view="Project"]').count(),0);
   await page.locator('#new').click();
   await page.locator('#new-menu').getByRole('button',{name:'New Scout chat',exact:true}).click();

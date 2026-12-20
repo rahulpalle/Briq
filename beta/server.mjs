@@ -102,7 +102,7 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
           req.meetingGuest=true;
           return await base(req,res);
         }
-        if(method==='GET' && ['/', '/index.html'].includes(path)){
+        if(method==='GET' && (['/', '/index.html'].includes(path) || (!path.includes('.') && !/^\/(api|beta|shared|office|vendor)(\/|$)/.test(path)))){
           res.writeHead(302,{Location:'/beta/login?next='+encodeURIComponent(path+uri.search)});return res.end();
         }
         return send(res,401,{error:'Sign in to your beta account.'});
@@ -239,11 +239,11 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
         res.setHeader('Content-Type',mime[format]);return res.end(bytes);
       }
       if(path.startsWith('/beta/office/'))return await office.api(req,res,path,person);
-      if(method==='GET' && (path==='/' || path==='/index.html')){
+      if(method==='GET' && (path==='/' || path==='/index.html' || (!path.includes('.') && !/^\/(api|beta|shared|office|vendor)(\/|$)/.test(path)))){
         const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
         res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('X-Frame-Options','DENY');
         res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src blob: "+editorOrigin+"; form-action 'self' "+editorOrigin+"; connect-src 'self' https:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
-        return res.end(html.replace('<script src="account-storage.js"', '<script src="/beta/session.js" defer></script><script src="/beta/merge.js" defer></script><script src="/vendor/math/load-renderer.js" defer></script><script src="/beta/sheet-equation.js" defer></script><script src="/beta/client.js" defer></script><script src="account-storage.js"'));
+        return res.end(html.replace('<script src="/account-storage.js"', '<script src="/beta/session.js" defer></script><script src="/beta/merge.js" defer></script><script src="/vendor/math/load-renderer.js" defer></script><script src="/beta/sheet-equation.js" defer></script><script src="/beta/client.js" defer></script><script src="/account-storage.js"'));
       }
       return await base(req,res);
     }catch(e){if(!res.headersSent)send(res,e.status || (e instanceof SyntaxError?400:500),{error:e.status?e.message:e instanceof SyntaxError?'Invalid request.':'The beta service could not complete this request.'});else res.end();}

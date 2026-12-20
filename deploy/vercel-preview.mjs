@@ -71,10 +71,10 @@ if (meetingsEnabled) {
   await writeFile(join(organizer,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:60}));
 }
 await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\n');
-const storageScript='<script src="account-storage.js" defer>';
+const storageScript='<script src="/account-storage.js" defer>';
 if(!html.includes(storageScript))throw Error('The workspace storage script is missing.');
-const openingScript='<script src="office-opening.js"';
-const workspaceHtml=html.replace(openingScript,'<script data-wasm="office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="office-opening.js"');
+const openingScript='<script src="/office-opening.js"';
+const workspaceHtml=html.replace(openingScript,'<script data-wasm="office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
 await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="preview-mode.js" defer></script>\n'+storageScript));
 for (const name of ['privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
@@ -92,7 +92,8 @@ await writeFile(join(output,'config.json'),JSON.stringify({
     {src:'/office/transfer\\.html$',headers:{'Cross-Origin-Opener-Policy':'unsafe-none'},continue:true},
     {src:'/office/runtime/soffice\\.dark\\.wasm$',headers:{'Content-Encoding':'br','Content-Type':'application/wasm'},continue:true},
     {src:'/office/runtime/soffice\\.data$',headers:{'Content-Encoding':'br','Content-Type':'application/octet-stream'},continue:true},
-    ...authRoutes,{handle:'filesystem'}
+    ...authRoutes,{handle:'filesystem'},
+    {src:'^/((?:[^/.]+/)*[^/.]+)$',dest:'/api/workspace-entry?page=index.html'}
   ]
 },null,2)+'\n');
 console.log(directory);

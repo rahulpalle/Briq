@@ -29,7 +29,7 @@ async function main(){
     const dialog=owner.locator('dialog.access-dialog');
     await dialog.getByRole('button',{name:'Create restricted link'}).click();
     const link=await dialog.getByLabel('Restricted link').inputValue();
-    const id=new URL(link).searchParams.get('sharedFile');
+    const id=new URL(link).searchParams.get('sharedFile') || new URL(link).pathname.match(/^\/share\/([^/]+)\/file$/)?.[1];
     const api=async(page,action,data)=>{
       const url=base+'/api/collab?'+new URLSearchParams({action,space:'files',id});
       const response=data?await page.request.post(url,{headers:{origin:new URL(base).origin},data}):await page.request.get(url);

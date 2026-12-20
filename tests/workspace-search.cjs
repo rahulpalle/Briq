@@ -13,7 +13,7 @@ async function verify(browser, base, width) {
   const trigger = page.locator('#search-toggle');
   const note = search.getByRole('button',{name:'Team sync notes Note',exact:true});
   const waitHidden = () => search.waitFor({state:'hidden'});
-  const waitRoute = (key,value) => page.waitForURL(url=>url.searchParams.get(key)===value);
+  const waitRoute = (key,value) => page.waitForFunction(([name,expected])=>(window.workspaceRoute?.paramsFromLocation(location).get(name)||null)===expected,[key,value]);
   const focused = loc => loc.evaluate(el=>el===el.ownerDocument.activeElement);
   const scrollY = () => page.evaluate(()=>window.scrollY);
   const visit = async params => {

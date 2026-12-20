@@ -151,7 +151,7 @@ function renderCalendarNavigation(ui) {
 }
 
 function restoreCalendarLink() {
-  const params = new URLSearchParams(location.search), view = params.get('calendar'), day = params.get('date');
+  const params = window.workspaceRoute?.paramsFromLocation(location) || new URLSearchParams(location.search), view = params.get('calendar'), day = params.get('date');
   if (!Object.hasOwn(calendarViews, view)) return false;
   calendarState.view = view;
   if (/^\d{4}-\d{2}-\d{2}$/.test(day || '')) {

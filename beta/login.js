@@ -11,7 +11,7 @@ for(const [action,title] of [['invite','Create beta account'],['recover','Reset 
   break;
 }
 const next=new URLSearchParams(location.search).get('next');
-if(next && /^\/\?edit=[a-f0-9-]{36}$/.test(next)) form.elements.next.value=next;
+if(next && (/^\/\?edit=[a-f0-9-]{36}$/.test(next) || /^\/edit\/[a-f0-9-]{36}$/.test(next) || (next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')))) form.elements.next.value=next;
 if(next==='/call.html' && /^#[a-f0-9-]{36}$/.test(location.hash))form.elements.next.value=next+location.hash;
 form.onsubmit=async e=>{
   e.preventDefault();const button=form.querySelector('button');button.disabled=true;

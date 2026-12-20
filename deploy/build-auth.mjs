@@ -32,5 +32,8 @@ module.exports=(req,res)=>{
   // The scheduled handler validates its own scheduler credential.
   return req.method==='GET' && (!action || action==='continue') ? handler(req,res) : protectedHandler(req,res);
 };`);
-  return pages.map(page=>({src:page==='index.html'?'^/(?:index\\.html)?$':'^/'+page.replace('.','\\.')+'$',dest:'/api/workspace-entry?page='+page}));
+  return [
+    ...pages.map(page=>({src:page==='index.html'?'^/(?:index\\.html)?$':'^/'+page.replace('.','\\.')+'$',dest:'/api/workspace-entry?page='+page})),
+    {src:'^/((?:[^/.]+/)*[^/.]+)$',dest:'/api/workspace-entry?page=index.html'}
+  ];
 }

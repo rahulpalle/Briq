@@ -95,7 +95,7 @@ function betaInviteEditors(id,saveBeforeRemoval) {
   const form=element('form'),input=field('Beta account email','input','',form);input.type='email';input.required=true;
   const add=element('button','Grant edit access');add.type='submit';const list=element('div'),status=element('p');
   status.setAttribute('role','status');form.append(add);
-  const address=field('Document link','input',location.origin+'/?edit='+id,area);address.readOnly=true;const label=address.parentElement;
+  const address=field('Document link','input',new URL(window.workspaceRoute?.hrefFromParams({edit:id}) || ('/edit/'+encodeURIComponent(id)), location.origin).href,area);address.readOnly=true;const label=address.parentElement;
   area.replaceChildren(label,form,list,status);dialog.showModal();
   const path='/beta/office/'+id+'/editors';
   input.parentElement.after(element('p','Removing an editor saves this document and restarts its live session.'));

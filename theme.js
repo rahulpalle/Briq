@@ -28,7 +28,7 @@
   };
   apply(read());
   // Mail routes restore after the static Home markup and deferred shell scripts.
-  if(new URLSearchParams(location.search).get('view')==='Email'){
+  if(new URLSearchParams(location.search).get('view')==='Email' || location.pathname==='/mail' || location.pathname.startsWith('/mail/')){
     const root=document.documentElement;
     root.dataset.mailStartup='shell';
     document.addEventListener('DOMContentLoaded',()=>{

@@ -81,8 +81,8 @@ async function verify(browser, base) {
   page.on('pageerror',e=>errors.push(e.message));
   const nav=name=>page.locator('#nav').getByRole('button',{name,exact:true}).click();
   const button=name=>page.getByRole('button',{name,exact:true});
-  const param=name=>new URL(page.url()).searchParams.get(name);
-  const route=(name,value)=>page.waitForURL(url=>url.searchParams.get(name)===value);
+  const param=name=>page.evaluate(key=>window.workspaceRoute.paramsFromLocation(location).get(key),name);
+  const route=(name,value)=>page.waitForFunction(([key,expected])=>(window.workspaceRoute?.paramsFromLocation(location).get(key)||null)===expected,[name,value]);
   const visible=loc=>loc.waitFor({state:'visible'});
   try {
     await page.goto(base);
@@ -127,7 +127,7 @@ async function verify(browser, base) {
 
     await nav('Forms');await button('New form').click();await route('new','Form');
     await page.getByLabel('File name',{exact:true}).fill('Navigation form');
-    await button('Save').click();await page.waitForURL(u=>u.searchParams.has('file'));
+    await button('Save').click();await page.waitForFunction(()=>window.workspaceRoute.paramsFromLocation(location).has('file'));
     const formUrl=page.url();await page.goBack();await visible(button('Navigation form'));
     await page.goForward();assert.equal(page.url(),formUrl);await visible(page.getByLabel('File name',{exact:true}));
 

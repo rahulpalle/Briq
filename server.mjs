@@ -122,8 +122,14 @@ export function createWorkspaceHandler({
       }
       return;
     }
-    const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
+    const asset = pathname === '/' || pathname === '/index.html' ? 'index.html' : pathname.slice(1);
     const pdfResource = /^vendor\/pdf\/(standard_fonts|cmaps|iccs|wasm)\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(asset);
+    const workspaceRoute = !pathname.includes('.') && !/^\/(api|beta|shared|office|vendor)(\/|$)/.test(pathname);
+    if (workspaceRoute && ['GET','HEAD'].includes(request.method) && !assets.has(asset) && !pdfResource) {
+      const content = await readFile(new URL('index.html', import.meta.url));
+      response.writeHead(200, { 'Content-Type': types.html, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return request.method === 'HEAD' ? response.end() : response.end(content);
+    }
     if (request.method !== 'GET' || !(assets.has(asset) || pdfResource)) return reply(404, { error: 'Page not found.' });
     try {
       const content = await readFile(new URL(asset, import.meta.url));

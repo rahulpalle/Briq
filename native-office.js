@@ -493,8 +493,7 @@ function offerOfficeWindow(file) {
   const dialog = element('dialog','','office-file-dialog office-window-dialog');
   dialog.setAttribute('aria-label','New window');
   const link = element('a','Open in new tab');
-  const address = new URL(location.pathname,location.origin);
-  address.searchParams.set('file',file.id);
+  const address = new URL(window.workspaceRoute?.hrefFromParams({file:file.id}) || ('/?file='+encodeURIComponent(file.id)), location.origin);
   link.href = address.href;
   link.target = '_blank';
   link.rel = 'noopener';
@@ -661,7 +660,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       frame.contentDocument?.querySelector('#qtcanvas')?.focus({preventScroll:true});
   }
   let changingLabel=false;
-  let linkedLabel=new URL(location.href).searchParams.get('docTab');
+  let linkedLabel=(window.workspaceRoute?.paramsFromLocation(location) || new URL(location.href).searchParams).get('docTab');
   const labels=()=>file.docLabels || [{id:'first',name:'Tab 1'}];
   const currentLabel=()=>file.docLabelId || 'first';
   function drawLabels(){
@@ -691,8 +690,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       if(disposed || original!==frame)return;
       if(action==='link'){
         if(!previous)await saveForInsertion();
-        const url=new URL('/',location.origin);
-        url.searchParams.set('file',file.id);
+        const url=new URL(window.workspaceRoute?.hrefFromParams({file:file.id}) || ('/?file='+encodeURIComponent(file.id)), location.origin);
         url.searchParams.set('docTab',id);
         await navigator.clipboard.writeText(url.href);
         return;
