@@ -45,8 +45,24 @@ const briqPreferences = (() => {
     input.onchange=()=>save(id,input.checked);
     return row(host,name,hint,input);
   }
+  // Reuse the workspace sidebar when expanded. Keep navigation in the
+  // dialog on phones and when the workspace sidebar is collapsed.
+  function placeNavigation(){
+    const context=$('contextual-browser');
+    const docked=dialog.open && context?.getBoundingClientRect().width>0;
+    const nav=tabs.parentElement;
+    if(docked && nav.parentElement!==context){
+      const head=context.querySelector('.context-head');
+      head.querySelector('h2').after(el('h2','Settings','pref-heading'));
+      context.append(nav);
+    }else if(!docked && nav.parentElement!==panels.parentElement){
+      context?.querySelector('.pref-heading')?.remove();
+      panels.before(nav);
+    }
+  }
   function fit(){
     if(!dialog.open)return;
+    placeNavigation();
     const main=document.querySelector('main').getBoundingClientRect();
     const header=document.querySelector('.global-tab-bar')?.getBoundingClientRect();
     const left=Math.max(0,main.left),top=Math.max(0,header?.bottom || main.top);
@@ -151,6 +167,7 @@ const briqPreferences = (() => {
       fit();
       if(node.open)tabs.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     });observer.observe(document.querySelector('main'));observer.observe(document.querySelector('.sidebar'));
+    node.addEventListener('close',placeNavigation);
     addEventListener('resize',fit);
     document.addEventListener('keydown',e=>{
       if(node.open && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
@@ -158,7 +175,7 @@ const briqPreferences = (() => {
       }
     });
     document.addEventListener('click',e=>{
-      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile'))node.close();
+      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.pref-nav,.context-head:has(.pref-heading)'))node.close();
     },true);
     addEventListener('popstate',()=>node.close());
     addEventListener('synchronous-theme',apply);contrast.addEventListener('change',apply);
@@ -169,9 +186,8 @@ const briqPreferences = (() => {
   function select(tab){
     const id=tab.id.replace('settings-tab-','');
     if(tab.hidden){search.value='';search.oninput()}
-    dialog.classList.toggle('profile-open',id==='profile');
     $('settings-title').textContent=id==='profile'?'Profile':'Settings';
-    if(id==='profile'){profile();$('settings-close').focus({preventScroll:true})}
+    if(id==='profile')profile();
     if(id==='account')accountDetails();
     if(id==='appearance')appearance();
     if(id==='security' && panel('password').hidden && !panel('security').querySelector('p.local-note'))

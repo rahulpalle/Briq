@@ -5,13 +5,13 @@
 #settings-dialog .settings-layout{grid-template-columns:clamp(178px,20cqw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .pref-nav{display:flex;gap:16px;flex-direction:column;min-height:0;border-right:1px solid var(--divider,var(--line));padding:14px 9px 0}
 .pref-nav input{flex:none;background:var(--hover);padding:9px 12px;border:0;border-radius:20px;color:inherit;min-width:0;width:100%;font-size:13px}
-#settings-dialog .settings-tabs{background:transparent;padding:0 0 16px;flex-direction:column;gap:3px;min-height:0;overscroll-behavior:contain}
+:is(#settings-dialog,#contextual-browser) .settings-tabs{background:transparent;padding:0 0 16px;flex-direction:column;gap:3px;min-height:0;overscroll-behavior:contain}
 @container preferences (width > 560px){
-  #settings-dialog .settings-tabs:not(.filtered) .pref-group-start{margin-top:12px}
+  :is(#settings-dialog,#contextual-browser) .settings-tabs:not(.filtered) .pref-group-start{margin-top:12px}
 }
-#settings-dialog .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--text-soft)}
-#settings-dialog .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--text)}
-#settings-dialog [hidden]{display:none!important}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--text-soft)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--text)}
+:is(#settings-dialog,#contextual-browser .pref-nav) [hidden]{display:none!important}
 #settings-dialog .settings-panels{padding:28px 5cqw 50px;overscroll-behavior:contain}
 #settings-dialog .settings-panels>section{max-width:745px}
 #settings-dialog h3{font-size:25px;font-weight:500;margin:0 0 12px}
@@ -36,9 +36,14 @@
 .color-chip input::-webkit-color-swatch{border:0}
 .pref-advanced{padding:18px 0;border-block:1px solid var(--divider,var(--line));margin:18px 0}
 .pref-advanced summary{cursor:pointer}
-#settings-dialog.profile-open .pref-nav{display:none}
-#settings-dialog.profile-open .settings-layout{grid-template-columns:1fr}
-#settings-dialog #settings-profile{max-width:595px;text-align:center}
+/* Only change the visible icon. Tab history retains the underlying page. */
+body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .workspace-tab-icon{
+  & > *{display:none}
+  background:var(--text);
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M10 1h4l.7 2.7 1.8.8 2.5-1.4 2.9 2.9-1.4 2.5.8 1.8L24 11v3l-2.7.7-.8 1.8 1.4 2.5-2.9 2.9-2.5-1.4-1.8.8L14 24h-4l-.7-2.7-1.8-.8L5 21.9 2.1 19l1.4-2.5-.8-1.8L0 14v-3l2.7-.7.8-1.8L2.1 6 5 3.1l2.5 1.4 1.8-.8ZM16 12.5a4 4 0 1 0-8 0 4 4 0 1 0 8 0'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+#settings-dialog #settings-profile{max-width:595px;text-align:center;overflow-wrap:anywhere}
+#settings-profile .profile-range{flex-wrap:wrap}
 .pref-avatar{display:grid;place-items:center;width:96px;height:96px;background:#93a6a6;color:white;border-radius:50%;font-size:34px;margin:12px auto 16px}
 #settings-profile .pref-sub{margin-bottom:12px}
 #settings-profile h4,#settings-profile .setting{text-align:left}
@@ -74,20 +79,35 @@ html.custom-font body.workspace-shell,html.custom-font :is(button,input,select){
   #settings-dialog .settings-layout{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
   #settings-dialog .pref-nav{gap:12px;padding:10px;border:0;min-width:0}
   .pref-nav input{width:calc(100% - 45px)}
-  #settings-dialog .settings-tabs{flex-direction:row;padding:0 0 8px}
+  :is(#settings-dialog,#contextual-browser) .settings-tabs{flex-direction:row;padding:0 0 8px}
   #settings-dialog .settings-panels{padding:12px 14px}
-  .profile-range{flex-wrap:wrap}
-  #settings-dialog.profile-open .settings-layout{grid-template-rows:1fr}
 }
 html:not(.scout-playback) .scout-read{display:none}
 .scout-read{font-size:12px;background:transparent;color:var(--muted);border:0}
-#settings-dialog .settings-tabs button[aria-selected=true] svg{color:var(--accent)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true] svg{color:var(--accent)}
 #settings-dialog .settings-panels .pref-modes button:hover{filter:brightness(1.12)}
 #settings-dialog .settings-panels .pref-modes button.mode-light{background:#f0f0f0}
 #settings-dialog .settings-panels .pref-modes button.mode-system{background:linear-gradient(90deg,#eee 50%,#222 50%)}
 #settings-dialog .settings-panels .pref-modes button.mode-dark{background:#252525}
 @container preferences (max-width:560px){
-  #settings-dialog .settings-tabs{min-height:50px;overflow-y:hidden;overflow-x:auto}
-  #settings-dialog .settings-tabs button{height:34px}
+  :is(#settings-dialog,#contextual-browser) .settings-tabs{min-height:50px;overflow-y:hidden;overflow-x:auto}
+  :is(#settings-dialog,#contextual-browser) .settings-tabs button{height:34px}
   #settings-dialog .pref-nav{padding-bottom:0}
+}
+
+/* Settings takes the place of the active app's navigation. */
+#contextual-browser:has(> .pref-nav){
+  > :not(.context-head,.pref-nav),
+  > .context-head > :not(.pref-heading,:last-child){display:none}
+  > .pref-nav{padding:0;border:0;flex:1}
+  .pref-nav input{margin:0}
+  .settings-tabs:not(.filtered) .pref-group-start{margin-top:12px}
+}
+#settings-dialog .settings-layout:not(:has(> .pref-nav)){
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+}
+body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .workspace-tab-label{
+  font-size:0;
+  &::before{content:"Settings";font-size:13px}
 }
