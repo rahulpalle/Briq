@@ -63,7 +63,7 @@ const briqPreferences = (() => {
   ];
   function setup(node){
     dialog=node;tabs=node.querySelector('.settings-tabs');panels=node.querySelector('.settings-panels');
-    search=el('input');search.type='search';search.placeholder='Search settings';search.ariaLabel='Search settings';
+    search=el('input');search.type='search';search.placeholder='Search';search.ariaLabel='Search settings';
     const nav=el('div','','pref-nav');tabs.before(nav);nav.append(search,tabs);
     panel('theme').parentElement.hidden=true;
     const profile=el('button','Profile');profile.id='settings-tab-profile';profile.dataset.icon='user';
@@ -78,6 +78,7 @@ const briqPreferences = (() => {
           const page=el('section');page.id='settings-'+id;page.hidden=true;page.setAttribute('role','tabpanel');
           page.setAttribute('aria-labelledby',tab.id);page.append(el('h3',name));panels.append(page);
         }
+        if(id===items[0][0])tab.classList.add('pref-group-start');
         tab.dataset.icon=icon;tab.textContent=name;tabs.append(tab);
         if(['preferences','assistant','memory'].includes(id))panel(id).querySelector('h3').textContent=name;
       }
@@ -85,6 +86,8 @@ const briqPreferences = (() => {
     const empty=el('p','No matching sections','settings-hint');tabs.append(empty);
     search.oninput=()=>{
       const q=search.value.trim().toLowerCase();
+      tabs.classList.toggle('filtered',!!q);
+      tabs.scrollTop=tabs.scrollLeft=0;
       for(const tab of tabs.querySelectorAll('button'))tab.hidden=!tab.textContent.toLowerCase().includes(q);
       empty.hidden=!!tabs.querySelector('button:not([hidden])');
     };

@@ -3,9 +3,12 @@
 #settings-dialog .dialog-top{position:absolute;top:14px;right:16px;min-height:0;padding:0;background:transparent;z-index:1}
 #settings-title{position:absolute;clip-path:inset(100%)}
 #settings-dialog .settings-layout{grid-template-columns:clamp(178px,20cqw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.pref-nav{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--divider,var(--line));padding:14px 9px 0}
-.pref-nav input{background:var(--hover);padding:9px 12px;border:0;border-radius:20px;color:inherit;min-width:0;width:100%;font-size:13px}
-#settings-dialog .settings-tabs{background:transparent;padding:12px 0;flex-direction:column;gap:1px}
+.pref-nav{display:flex;gap:16px;flex-direction:column;min-height:0;border-right:1px solid var(--divider,var(--line));padding:14px 9px 0}
+.pref-nav input{flex:none;background:var(--hover);padding:9px 12px;border:0;border-radius:20px;color:inherit;min-width:0;width:100%;font-size:13px}
+#settings-dialog .settings-tabs{background:transparent;padding:0 0 16px;flex-direction:column;gap:3px;min-height:0;overscroll-behavior:contain}
+@container preferences (width > 560px){
+  #settings-dialog .settings-tabs:not(.filtered) .pref-group-start{margin-top:12px}
+}
 #settings-dialog .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--text-soft)}
 #settings-dialog .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--text)}
 #settings-dialog [hidden]{display:none!important}
@@ -69,9 +72,9 @@ html.custom-font body.workspace-shell,html.custom-font :is(button,input,select){
 }
 @container preferences (max-width:560px){
   #settings-dialog .settings-layout{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  #settings-dialog .pref-nav{padding:10px;border:0;min-width:0}
+  #settings-dialog .pref-nav{gap:12px;padding:10px;border:0;min-width:0}
   .pref-nav input{width:calc(100% - 45px)}
-  #settings-dialog .settings-tabs{flex-direction:row;padding:6px 0}
+  #settings-dialog .settings-tabs{flex-direction:row;padding:0 0 8px}
   #settings-dialog .settings-panels{padding:12px 14px}
   .profile-range{flex-wrap:wrap}
   #settings-dialog.profile-open .settings-layout{grid-template-rows:1fr}
