@@ -28,7 +28,7 @@ await writeFile(join(refresh,'.vc-config.json'),JSON.stringify({runtime:'nodejs2
 const html=await readFile(join(root,'index.html'),'utf8');
 const assets=new Set([...html.matchAll(/(?:src|href)="([\w/.-]+\.(?:js|css))"/g)].map(match=>match[1].replace(/^\//,'')));
 for(const asset of assets){
-  if(asset.startsWith('/') || asset.split('/').includes('..'))throw Error('Invalid preview asset path.');
+  if(!asset || asset.startsWith('/') || asset.split('/').includes('..'))throw Error('Invalid preview asset path.');
   if(asset.startsWith('vendor/'))continue;
   const dest=join(files,asset);
   await mkdir(dirname(dest),{recursive:true});

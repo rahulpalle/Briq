@@ -62,7 +62,7 @@ function prepareOfficeEngine(additional=false) {
     } else if (idle.opening && ['changed','formula-edit','cell-edit'].includes(data.kind)) idle.discard();
   };
   window.addEventListener('message',listening);
-  frame.src='office/frame.html';
+  frame.src='/office/frame.html';
   $('editor').after(frame);
   return idle;
 }
@@ -484,7 +484,7 @@ async function convertWorkspaceOffice(blob, extension, format, signal) {
     };
     signal.addEventListener('abort',cancel,{once:true});
     window.addEventListener('message',connect);
-    frame.src='office/frame.html';
+    frame.src='/office/frame.html';
     document.body.append(frame);
   });
 }
@@ -1026,7 +1026,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     if (!warm) configureOfficeFrame(frame);
     frame.dataset.opening='';
     frame.inert=true;
-    if (!warm) frame.src='office/frame.html';
+    if (!warm) frame.src='/office/frame.html';
     // File preparation and native startup are independent, including on a direct or touch open.
     if (!warm?.opening && !warm?.snapshot) {
       stagedPayload=prepareCurrentFile(port,prepared);
