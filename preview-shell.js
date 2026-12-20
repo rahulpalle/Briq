@@ -1580,8 +1580,17 @@ if(window.parent===window){
   const launchUrl=new URL(entry?.name || location.href);
   const launchParams=workspaceRoute.paramsFromLocation(launchUrl);
   const saved=entry?.type==='reload' ? sessionStorage.getItem(layoutKey()) : null;
-  if(saved){
-    const layout=JSON.parse(saved);
+  const layout=saved ? JSON.parse(saved) : null;
+  const emptyLayout=layout && !layout.top.length && !layout.panes;
+  const startBrowser=launchParams.has('splitSearch') || emptyLayout;
+  // The Home shell creates a blank Chat before Browser restores its own tabs.
+  // Discard only that startup placeholder, never a saved chat or a draft.
+  if(startBrowser && !layout?.panes && !layout?.top.some(record=>record.native || record.placeholder) &&
+      assistantNewTabs.has(assistantThreadId) && !$('assistant-prompt').value && !assistantAttachments.size){
+    assistantOpenTabs.delete(assistantThreadId);
+    renderAssistantTabs();
+  }
+  if(layout && !emptyLayout){
     if(view==='Notes')requestAnimationFrame(()=>restoreNotePreviews(layout.nativeNotePreviews));
     if(view==='Calendar')requestAnimationFrame(()=>restoreCalendarScroll(layout.nativeCalendarScroll));
     if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
@@ -1624,10 +1633,10 @@ if(window.parent===window){
       else if(selected)currentPageSlot=slotOf(selected);
       updateTabNavigation();
     }
-  }else if(launchParams.has('splitSearch')){
+  }else if(!emptyLayout && launchParams.has('splitSearch')){
     firstTabGroup.hidden=true;
     showBodies(createLauncherTab(true,null,{params:launchParams.toString()}));
-  }else if(!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor){
+  }else if(emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor)){
     firstTabGroup.hidden=true;
     createLauncherTab();
   }
