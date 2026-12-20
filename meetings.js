@@ -251,7 +251,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
     if(tab)tab.opener=null;
     trigger.disabled=later.disabled=true;
     try{
-      const now=new Date(), end=new Date(now.getTime()+3600000);
+      const now=new Date(), end=new Date(now.getTime()+(parseInt(briqPreferences.get('duration'),10)||60)*60000);
       const record={id:crypto.randomUUID(),type:'meeting',title:'Instant meeting',
         when:calendarTime(now,false),end:calendarTime(end,false),allDay:false,url:await createSynchronousRoom()};
       await reserveScheduledRoom(record);

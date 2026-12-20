@@ -1,0 +1,90 @@
+#settings-dialog{position:fixed;inset:auto;z-index:150;container:preferences / inline-size;overscroll-behavior:contain}
+#settings-dialog[open]{grid-template-rows:1fr}
+#settings-dialog .dialog-top{position:absolute;top:14px;right:16px;min-height:0;padding:0;background:transparent;z-index:1}
+#settings-title{position:absolute;clip-path:inset(100%)}
+#settings-dialog .settings-layout{grid-template-columns:clamp(178px,20cqw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.pref-nav{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--divider,var(--line));padding:14px 9px 0}
+.pref-nav input{background:var(--hover);padding:9px 12px;border:0;border-radius:20px;color:inherit;min-width:0;width:100%;font-size:13px}
+#settings-dialog .settings-tabs{background:transparent;padding:12px 0;flex-direction:column;gap:1px}
+#settings-dialog .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--text-soft)}
+#settings-dialog .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--text)}
+#settings-dialog [hidden]{display:none!important}
+#settings-dialog .settings-panels{padding:28px 5cqw 50px;overscroll-behavior:contain}
+#settings-dialog .settings-panels>section{max-width:745px}
+#settings-dialog h3{font-size:25px;font-weight:500;margin:0 0 12px}
+#settings-dialog h4{font-size:16px;font-weight:500;margin:32px 0 12px}
+#settings-dialog .setting{padding:16px 0;border-top:1px solid var(--divider,var(--line));overflow-wrap:anywhere}
+#settings-dialog .setting small,.pref-sub,.pref-value{font-size:14px;color:var(--muted);line-height:1.5;margin:5px 0 0}
+#settings-dialog .setting small{font-size:13px}
+#settings-dialog .settings-panels button,#settings-dialog select,.color-chip{border-radius:20px;font-size:13px;padding:8px 13px;background:var(--hover);color:var(--text);border:0;margin:2px}
+#settings-dialog .settings-panels button:hover{background:var(--line-strong)}
+#settings-dialog .settings-credentials input,#settings-dialog textarea{background:var(--hover);border:0;padding:10px;border-radius:8px;margin-top:5px}
+#settings-dialog .settings-account{padding:12px 0;background:none}
+#settings-dialog .settings-metrics div{background:var(--hover)}
+.pref-modes,.color-chip,.profile-range,.profile-plugins,.rule-buttons{display:flex;align-items:center;gap:8px}
+#settings-dialog .pref-modes button{width:78px;height:56px;padding:6px;border-radius:9px;background:#252525}
+#settings-dialog .pref-modes .mode-light{background:#f0f0f0}
+#settings-dialog .pref-modes .mode-system{background:linear-gradient(90deg,#eee 50%,#222 50%)}
+#settings-dialog .pref-modes button[aria-pressed=true]{outline:2px solid #2198ff}
+.pref-modes i{display:block;height:100%;border:1px solid #8886;border-radius:4px;background:linear-gradient(#3099ff 0 0) 90% 24%/35% 3px no-repeat,linear-gradient(#8888 0 0) 55% 45%/55% 3px no-repeat,linear-gradient(#8889 0 0) 50% 64%/50% 3px no-repeat,linear-gradient(#3099ff 0 0) 90% 83%/25% 3px no-repeat,linear-gradient(90deg,#8884 20%,transparent 20%)}
+#settings-dialog .color-chip{display:flex;cursor:pointer}
+#settings-dialog input[type=color]{width:18px;height:18px;border:none;padding:0;border-radius:50%;overflow:hidden;cursor:pointer}
+.color-chip input::-webkit-color-swatch-wrapper{padding:0}
+.color-chip input::-webkit-color-swatch{border:0}
+.pref-advanced{padding:18px 0;border-block:1px solid var(--divider,var(--line));margin:18px 0}
+.pref-advanced summary{cursor:pointer}
+#settings-dialog.profile-open .pref-nav{display:none}
+#settings-dialog.profile-open .settings-layout{grid-template-columns:1fr}
+#settings-dialog #settings-profile{max-width:595px;text-align:center}
+.pref-avatar{display:grid;place-items:center;width:96px;height:96px;background:#93a6a6;color:white;border-radius:50%;font-size:34px;margin:12px auto 16px}
+#settings-profile .pref-sub{margin-bottom:12px}
+#settings-profile h4,#settings-profile .setting{text-align:left}
+.profile-stats{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid var(--line);border-radius:16px;margin:24px 0}
+.profile-stats div{grid-column:span 2;padding:14px 4px;font-size:15px}
+.profile-stats div:nth-child(n+4){grid-column:span 3;border-top:1px solid var(--line)}
+.profile-stats small{display:block;color:var(--muted);margin-top:6px;font-size:12px}
+.profile-showcase{background:var(--raised);border-radius:16px;display:grid;justify-items:center;padding:25px;gap:12px;color:var(--muted);font-size:14px}
+.profile-art svg{width:52px;height:50px;padding:10px;border-radius:10px;background:var(--line);color:#71cf98;transform:rotate(-12deg)}
+.profile-art svg:last-child{color:#f0b460;transform:rotate(12deg)}
+.profile-art svg:nth-child(2){position:relative;z-index:1;color:#88bbff;transform:scale(1.2);background:var(--hover)}
+#settings-dialog .profile-showcase button:first-of-type{background:var(--text);color:var(--bg);max-width:100%;overflow-wrap:anywhere}
+.profile-range{margin:32px 0 14px}
+#settings-dialog .profile-range h4{margin:0 auto 0 0}
+#settings-dialog .profile-range button{background:none;padding:2px;color:var(--muted)}
+#settings-dialog .profile-range button[aria-pressed=true]{color:var(--text)}
+.profile-grid{display:grid;grid-template-columns:repeat(30,1fr);gap:6px}
+.profile-grid i{aspect-ratio:1;border-radius:30%;background:var(--line-strong)}
+.profile-plugins,.rule-buttons{flex-wrap:wrap;color:var(--muted);font-size:13px}
+.pref-toast{position:fixed;bottom:24px;right:24px;padding:12px 16px;border-radius:12px;background:var(--hover);z-index:500;max-width:80vw;overflow-wrap:anywhere}
+.pref-toast button{margin-left:16px}
+html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-shortcuts #search-box .search-create-shortcuts,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle{display:none!important}
+html.hide-dates .meeting-entry-title{grid-column:1/-1}
+html.large-chat .assistant-message,html.large-chat .assistant-message p{font-size:18px}
+html.more-contrast body{--muted:var(--text);--faint:var(--text);--nav-icon:var(--text);--line-strong:color-mix(in srgb,var(--text) 48%,var(--bg))}
+html.custom-font body.workspace-shell,html.custom-font :is(button,input,select){font-family:var(--briq-font)}
+@container preferences (max-width:750px){
+  #settings-dialog .setting{flex-wrap:wrap}
+  #settings-dialog .settings-panels{padding:20px 22px}
+  #settings-dialog .pref-modes button{width:62px;height:46px}
+}
+@container preferences (max-width:560px){
+  #settings-dialog .settings-layout{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  #settings-dialog .pref-nav{padding:10px;border:0;min-width:0}
+  .pref-nav input{width:calc(100% - 45px)}
+  #settings-dialog .settings-tabs{flex-direction:row;padding:6px 0}
+  #settings-dialog .settings-panels{padding:12px 14px}
+  .profile-range{flex-wrap:wrap}
+  #settings-dialog.profile-open .settings-layout{grid-template-rows:1fr}
+}
+html:not(.scout-playback) .scout-read{display:none}
+.scout-read{font-size:12px;background:transparent;color:var(--muted);border:0}
+#settings-dialog .settings-tabs button[aria-selected=true] svg{color:var(--accent)}
+#settings-dialog .settings-panels .pref-modes button:hover{filter:brightness(1.12)}
+#settings-dialog .settings-panels .pref-modes button.mode-light{background:#f0f0f0}
+#settings-dialog .settings-panels .pref-modes button.mode-system{background:linear-gradient(90deg,#eee 50%,#222 50%)}
+#settings-dialog .settings-panels .pref-modes button.mode-dark{background:#252525}
+@container preferences (max-width:560px){
+  #settings-dialog .settings-tabs{min-height:50px;overflow-y:hidden;overflow-x:auto}
+  #settings-dialog .settings-tabs button{height:34px}
+  #settings-dialog .pref-nav{padding-bottom:0}
+}

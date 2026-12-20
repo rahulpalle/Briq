@@ -362,6 +362,7 @@ function managePluginAccount(app) {
 }
 
 function openPluginDetail(app) {
+  briqPreferences.track(app.name);
   navigate('Plugins',null,app);
   $('plugin-detail-title')?.focus();
 }

@@ -48,6 +48,7 @@ function eventPayload(provider,event,creating) {
   if (provider === 'google') {
     const dto = {summary:event.title.trim(),location:event.location || '',start:timing(event.start),end:timing(event.end),transparency:event.availability === 'free' ? 'transparent' : 'opaque'};
     if (creating) {
+      if (typeof event.description === 'string' && event.description) dto.description = event.description;
       dto.attendees = event.guests.map(email => ({email}));
       if (event.video) dto.conferenceData = {createRequest:{requestId:event.requestId,conferenceSolutionKey:{type:'hangoutsMeet'}}};
       // Google event IDs use lowercase base32hex characters. The client's stable UUID makes retries idempotent.
@@ -59,6 +60,7 @@ function eventPayload(provider,event,creating) {
   const dto = {subject:event.title.trim(),location:{displayName:event.location || ''},start:stamp(event.start),end:stamp(event.end),
     isAllDay:event.allDay,showAs:event.availability === 'free' ? 'free' : 'busy'};
   if (creating) {
+    if (typeof event.description === 'string' && event.description) dto.body = {contentType:'text',content:event.description};
     dto.transactionId = event.requestId;
     dto.attendees = event.guests.map(address => ({emailAddress:{address},type:'required'}));
     if (event.video) { dto.isOnlineMeeting = true; dto.onlineMeetingProvider = 'teamsForBusiness'; }

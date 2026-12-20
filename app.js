@@ -1757,6 +1757,7 @@ function closeEditor(resume, onStay) {
 }
 
 function openWorkspaceFile(file, isNew = false, options = {}) {
+  if (file.type === 'Chat' && isNew && options.blank) return openScoutHome();
   if(file.type==='PDF' && !file.officeBlob) return choosePdfImport();
   if(!isNew && !options.sharedReady && hasFileRoles(file)){
     const link=existingSharedId(file);

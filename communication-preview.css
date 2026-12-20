@@ -87,7 +87,6 @@
 }
 .comm-chat-stream,.comm-note-editor .note-paper,.comm-note-tools{width:min(100%,760px);margin-inline:auto}
 .comm-chat-stream{display:flex;min-height:min(64vh,650px);flex-direction:column;padding:8px clamp(4px,2vw,24px);gap:14px}
-.comm-chat-stream .comm-empty{flex:1;min-height:170px}
 .comm-chat-history{display:grid;align-content:start;gap:20px;flex:1;margin:8px 0}
 .comm-chat-history:empty{display:none}
 .comm-chat-history li{border:0;background:transparent;border-radius:0;padding:0 2px;min-width:0}
@@ -348,9 +347,19 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   .comm-mail-list .mail-list-item > time > span { left: 0; }
 }
 
-#file-action-dialog:has(.compose-sheet) { border:0; outline:0; background:var(--hover); color:var(--text-soft); border-radius:14px; width:min(610px,94vw); }
+#file-action-dialog:has(.compose-sheet,.calendar-event-form) {border:0;outline:0;background:var(--hover);color:var(--text-soft);border-radius:14px}
+#file-action-dialog .calendar-event-form :is(input:not([type=checkbox],[type=radio]),textarea,select,button) {
+  background:var(--line-strong);
+  color:inherit;
+  border:0;
+  border-radius:8px;
+}
+#file-action-dialog .calendar-event-form > button {margin-top:10px}
+#file-action-dialog:has(.calendar-event-form) .dialog-top button {border:0;background:transparent;color:inherit}
+#file-action-dialog .calendar-event-form button:hover {background:var(--line)}
+#file-action-dialog .calendar-event-form :is(input,textarea,select,button):focus-visible {outline:none;background:color-mix(in srgb,var(--line-strong),var(--text-soft) 15%)}
 #file-action-dialog.compose-wide:has(.compose-sheet){width:min(960px,96vw)}
-#file-action-dialog:has(.compose-sheet) .dialog-top {background:var(--line);border:0;padding:10px 16px;display:flex;align-items:center}
+#file-action-dialog:has(.compose-sheet,.calendar-event-form) .dialog-top {background:var(--line);border:0;padding:10px 16px;display:flex;align-items:center}
 #file-action-dialog:has(.compose-sheet) button {border:0;background:transparent;color:inherit;box-shadow:none}
 #file-action-dialog:has(.compose-sheet) button:hover {background:var(--line-strong)}
 #file-action-dialog:has(.compose-sheet) .dialog-content {padding:0 16px}
@@ -366,7 +375,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-send-menu{position:absolute;bottom:calc(100% + 5px);left:0;background:var(--line-strong);border-radius:8px;padding:4px;white-space:nowrap;z-index:3}
 .compose-sheet .mail-attachments{border:0}
 
-.compose-to{display:flex;align-items:center;border-bottom:1px solid var(--divider,var(--line-strong))}
+.compose-to{display:flex;align-items:center;border-bottom:1px solid var(--line-strong)}
 .compose-to label{flex:1;min-width:0}
 #file-action-dialog .compose-sheet .compose-to input{width:100%;border:0;background:transparent;padding:10px 0}
 #file-action-dialog .compose-sheet input:focus{outline:none!important;box-shadow:none!important}
@@ -523,3 +532,35 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .mail-address-panel dt{color:var(--muted);text-align:right}
 .mail-address-panel dd{margin:0;overflow-wrap:anywhere}
 .mail-address-panel a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+
+#file-action-dialog .compact-event {
+  display:grid;
+  gap:14px;
+  grid-template-columns:minmax(0,1fr);
+}
+#file-action-dialog .compact-event label {margin:0;min-width:0;color:var(--muted);font-size:13px}
+#file-action-dialog .compact-event :is(input:not([type=checkbox]),textarea,select) {
+  display:block;
+  margin-top:5px;
+  color:var(--text-soft);
+  font-size:14px;
+  min-width:0;
+  padding:9px 11px;
+}
+#file-action-dialog .compact-event textarea {min-height:76px}
+.compact-event .event-timing {display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px}
+.compact-event .event-meetings {display:flex;gap:8px;align-items:end}
+.compact-event .event-meetings label {flex:1}
+.compact-event .event-meetings span {display:block;margin-bottom:6px}
+.compact-event .event-meetings button {min-height:37px}
+.compact-event details summary {cursor:pointer;color:var(--muted);font-size:13px}
+#file-action-dialog .compact-event details > :not(summary) {margin-top:10px}
+.compact-event .actions {margin:0;justify-content:flex-start;flex-direction:row-reverse}
+#file-action-dialog .compact-event .actions button.primary {background:var(--text-soft);color:var(--bg)}
+#file-action-dialog .compact-event .actions button:not(.primary) {background:transparent}
+.compact-event p {margin:0;font-size:12px}
+@media(max-width:540px) {
+  #file-action-dialog .compact-event {gap:10px}
+  .compact-event .event-timing {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .compact-event .event-timing label:first-child {grid-column:1/-1}
+}

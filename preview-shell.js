@@ -287,8 +287,9 @@ function accountMenu(){
   const labels=element('div');
   labels.append(element('b',name),element('small',user?.plan || $('sidebar-profile-plan').textContent));
   identity.append(icon,labels);detail.append(identity);divider();
-  detailButton('Personalization',()=>settings('preferences'));
-  detailButton('Profile settings',()=>settings('account'));
+  detailButton('Profile',()=>settings('profile'));
+  detailButton('Settings',()=>settings('account'));
+  detailButton('Personalization',()=>settings('memory'));
   divider();
   for(const [name,url] of [['Help','#readme'],['Support','/issues']]){
     const link=element('a',name);
@@ -1580,8 +1581,9 @@ if(window.parent===window){
   const entry=performance.getEntriesByType('navigation')[0];
   const launchUrl=new URL(entry?.name || location.href);
   const launchParams=workspaceRoute.paramsFromLocation(launchUrl);
+  const explicitChat=launchParams.has('chat') || launchParams.get('new')==='Chat';
   const emptyLayout=layout && !layout.top.length && !layout.panes;
-  const startBrowser=launchParams.has('splitSearch') || emptyLayout;
+  const startBrowser=launchParams.has('splitSearch') || (emptyLayout && !explicitChat);
   // The Home shell creates a blank Chat before Browser restores its own tabs.
   // Discard only that startup placeholder, never a saved chat or a draft.
   if(startBrowser && !layout?.panes && !layout?.top.some(record=>record.native || record.placeholder) &&
@@ -1635,7 +1637,7 @@ if(window.parent===window){
   }else if(!emptyLayout && launchParams.has('splitSearch')){
     firstTabGroup.hidden=true;
     showBodies(createLauncherTab(true,null,{params:launchParams.toString()}));
-  }else if(emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor)){
+  }else if(!explicitChat && (emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor))){
     firstTabGroup.hidden=true;
     createLauncherTab();
   }

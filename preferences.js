@@ -1,0 +1,334 @@
+const briqPreferences = (() => {
+  const key='briq.preferences.'+(window.briqIdentity?.id || window.betaAccount?.email || 'local');
+  const read=()=>{try{return JSON.parse(localStorage.getItem(key)) || {}}catch{return {}}};
+  let prefs=read(), dialog, tabs, panels, search, lastFocus;
+  const get=name=>prefs[name];
+  const el=(tag,text='',cls='')=>element(tag,text,cls);
+  const panel=id=>$('settings-'+id);
+  const go=id=>$('settings-tab-'+id).click();
+  function save(name,value){
+    const next={...read(),[name]:value};
+    localStorage.setItem(key,JSON.stringify(next));
+    prefs=next;
+    apply();
+  }
+  const contrast=matchMedia('(prefers-contrast: more)');
+  function apply(){
+    const root=document.documentElement;
+    const light=root.dataset.theme==='light';
+    const mode=light?'light':'dark';
+    const colors=prefs[mode] || {};
+    for(const [prop,value] of Object.entries({bg:colors.bg,panel:colors.bg,text:colors.text,'text-soft':colors.text,accent:colors.accent,
+      'briq-font':{Serif:'Georgia, serif',Mono:'monospace',System:'system-ui'}[prefs.font]})){
+      if(value)root.style.setProperty('--'+prop,value);
+      else root.style.removeProperty('--'+prop);
+    }
+    root.classList.toggle('more-contrast',prefs.contrast==='On'||(!prefs.contrast||prefs.contrast==='System')&&contrast.matches);
+    for(const name of ['snippets','previews','shortcuts','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
+    root.classList.toggle('custom-font',!!prefs.font && prefs.font!=='Default');
+    root.classList.toggle('scout-playback',!!get('playback'));
+    root.classList.toggle('large-chat',prefs.largeChat===true);
+  }
+  function row(host,name,hint,control){
+    const wrap=el('div','','setting'),label=el('span',name);
+    if(hint)label.append(el('small',hint));
+    if(control.matches('select,input'))control.setAttribute('aria-label',name);
+    wrap.append(label,control);host.append(wrap);return control;
+  }
+  function selectBox(values,value,onchange){
+    const box=el('select');
+    for(const item of values)box.add(new Option(item,item));
+    box.value=value;box.onchange=()=>onchange(box.value);return box;
+  }
+  function toggle(host,name,hint,id,initial=true){
+    const input=el('input');input.type='checkbox';input.checked=get(id)??initial;
+    input.onchange=()=>save(id,input.checked);
+    return row(host,name,hint,input);
+  }
+  function fit(){
+    if(!dialog.open)return;
+    const main=document.querySelector('main').getBoundingClientRect();
+    const header=document.querySelector('.global-tab-bar')?.getBoundingClientRect();
+    const left=Math.max(0,main.left),top=Math.max(0,header?.bottom || main.top);
+    Object.assign(dialog.style,{left:left+'px',top:top+'px',width:Math.min(main.width,innerWidth-left)+'px',height:(innerHeight-top)+'px'});
+  }
+  function open(node){
+    if(!node.open){lastFocus=document.activeElement;node.show();}
+    search.value='';search.oninput();fit();
+  }
+  const groups=[
+    ['Account',['account','Account','profile'],['usage','Usage','usage'],['storage','Storage','storage'],['billing','Billing','project'],['security','Password','signaturePen']],
+    ['Preferences',['general','General','settings'],['appearance','Appearance','textColor'],['notifications','Notifications','bell'],['voice','Voice','microphone'],['memory','Personalization','brain'],['plugins','Plugins','plug'],['connections','Connections','link'],['automations','Automations','activity'],['triggers','Triggers','scheduledMail']],
+    ['Apps',['assistant','Chat','scout'],['preferences','Space','folder'],['meetings','Meetings','video'],['calendar','Calendar','calendar'],['messages','Messages','message'],['mail','Mail','mail'],['browser','Browser','globe'],['sms','SMS','message']]
+  ];
+  function setup(node){
+    dialog=node;tabs=node.querySelector('.settings-tabs');panels=node.querySelector('.settings-panels');
+    search=el('input');search.type='search';search.placeholder='Search settings';search.ariaLabel='Search settings';
+    const nav=el('div','','pref-nav');tabs.before(nav);nav.append(search,tabs);
+    panel('theme').parentElement.hidden=true;
+    const profile=el('button','Profile');profile.id='settings-tab-profile';profile.dataset.icon='user';
+    profile.setAttribute('role','tab');profile.setAttribute('aria-controls','settings-profile');
+    const page=el('section');page.id='settings-profile';page.hidden=true;page.setAttribute('role','tabpanel');page.ariaLabel='Profile';
+    panels.prepend(page);tabs.prepend(profile);
+    for(const [,...items] of groups){
+      for(const [id,name,icon] of items){
+        let tab=$('settings-tab-'+id);
+        if(!tab){
+          tab=el('button');tab.id='settings-tab-'+id;tab.setAttribute('role','tab');tab.setAttribute('aria-controls','settings-'+id);
+          const page=el('section');page.id='settings-'+id;page.hidden=true;page.setAttribute('role','tabpanel');
+          page.setAttribute('aria-labelledby',tab.id);page.append(el('h3',name));panels.append(page);
+        }
+        tab.dataset.icon=icon;tab.textContent=name;tabs.append(tab);
+        if(['preferences','assistant','memory'].includes(id))panel(id).querySelector('h3').textContent=name;
+      }
+    }
+    const empty=el('p','No matching sections','settings-hint');tabs.append(empty);
+    search.oninput=()=>{
+      const q=search.value.trim().toLowerCase();
+      for(const tab of tabs.querySelectorAll('button'))tab.hidden=!tab.textContent.toLowerCase().includes(q);
+      empty.hidden=!!tabs.querySelector('button:not([hidden])');
+    };
+    search.onkeydown=e=>{
+      if(e.key==='Enter'||e.key==='ArrowDown'){
+        e.preventDefault();
+        const first=tabs.querySelector('button:not([hidden])');
+        if(e.key==='Enter')first?.click();else first?.focus();
+      }
+    };
+    panel('security').append(panel('security-title'),panel('password-form').closest('details'),panel('sessions'));
+    panel('motion').parentElement.hidden=true;
+    const account=panel('account-panel'),details=el('div');details.id='pref-details';
+    account.querySelector('h3').after(details);
+    const editor=el('details','','pref-advanced');editor.id='pref-editor';editor.append(el('summary','Edit profile'));
+    panel('profile-form').previousElementSibling.replaceWith(editor);editor.append(panel('profile-form'));
+    const handle=field('Profile handle','input',get('handle')||'',panel('profile-form'));
+    handle.maxLength=32;handle.pattern='[a-zA-Z0-9_]{1,32}';handle.placeholder='letters, numbers or underscores';
+    panel('display-name').parentElement.after(handle.parentElement);
+    panel('profile-form').addEventListener('submit',()=>{save('handle',handle.value);queueMicrotask(accountDetails)});
+    panel('notifications').append(button('SMS security alerts',()=>go('sms')));
+    toggle(panel('notifications'),'Notification bell','Show the notification center in the top bar.','bell');
+    toggle(panel('notifications'),'Automation reminders','Show in-app reminders when rules run.','reminders');
+    const voice=panel('voice');
+    if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+      const list=el('select');
+      const populate=()=>{
+        const local=speechSynthesis.getVoices().filter(v=>v.localService);
+        list.replaceChildren(...local.map(v=>new Option(v.name+' · '+v.lang,v.voiceURI)));
+        if(local.some(v=>v.voiceURI===get('voice')))list.value=get('voice');
+        if(!local.length)list.add(new Option('No device voices',''));
+        list.disabled=!local.length;
+        preview.disabled=!local.length;
+      };
+      list.onchange=()=>save('voice',list.value);
+      const preview=button('Preview',()=>speak('Hello. This is a preview of your Scout voice.'));
+      populate();speechSynthesis.addEventListener('voiceschanged',populate);
+      row(voice,'Voice','Device voices for reading Scout replies aloud.',list);
+      row(voice,'Reading speed','',selectBox(['0.75×','1×','1.25×','1.5×','2×'],get('speed')||'1×',v=>save('speed',v)));
+      voice.append(preview,button('Stop',()=>speechSynthesis.cancel()));
+      toggle(voice,'Read aloud controls','Show a playback button under Scout replies.','playback',false);
+    }
+    const languages={'Device language':'','English (US)':'en-US','English (UK)':'en-GB',Spanish:'es-ES',French:'fr-FR',German:'de-DE',Hindi:'hi-IN',Japanese:'ja-JP'};
+    row(voice,'Dictation language','For voice input in Chat and Search.',selectBox(Object.keys(languages),Object.keys(languages).find(k=>languages[k]===get('dictation'))||'Device language',v=>save('dictation',languages[v])));
+    voice.append(el('p',window.SpeechRecognition||window.webkitSpeechRecognition?'Use the microphone in Chat to dictate.':'This browser does not support speech recognition.','settings-hint'));
+    toggle(panel('assistant'),'Larger chat text','Increase the size of conversation text.','largeChat',false);
+    toggle(panel('assistant'),'Response details','Show model information under messages.','sources');
+    const durations=['15 min','30 min','45 min','60 min','90 min'];
+    row(panel('meetings'),'Instant meeting duration','Length of the calendar entry for a hosted meeting.',selectBox(durations,get('duration')||'60 min',v=>save('duration',v)));
+    toggle(panel('meetings'),'Date badges','Show the month and day beside each meeting.','dates');
+    row(panel('calendar'),'Default invite reminder','For new local events.',selectBox(['None','5 min','10 min','15 min','30 min','60 min'],get('invite')||'None',v=>save('invite',v)));
+    toggle(panel('messages'),'Conversation previews','Show the latest message in conversation lists.','previews');
+    toggle(panel('mail'),'Email previews','Show a snippet beside each subject.','snippets');
+    toggle(panel('browser'),'New tab shortcuts','Show app shortcuts below the search bar.','shortcuts');
+    for(const id of ['meetings','mail','calendar'])row(panel(id),'Connected accounts','',button('Manage',()=>go('connections')));
+    row(panel('calendar'),'Start of week','Applies to the calendar grid.',selectBox(['Sunday','Monday','Saturday'],({0:'Sunday',1:'Monday',6:'Saturday'})[get('weekStart')||0],v=>{
+      const day={Sunday:0,Monday:1,Saturday:6}[v];save('weekStart',day);calendarState.instance?.setOption('firstDay',day);
+    }));
+    panel('general').querySelector('[data-settings-section="preferences"]').textContent='Space preferences';
+    const observer=new ResizeObserver(()=>{
+      fit();
+      if(node.open)tabs.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    });observer.observe(document.querySelector('main'));observer.observe(document.querySelector('.sidebar'));
+    addEventListener('resize',fit);
+    document.addEventListener('keydown',e=>{
+      if(node.open && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
+        e.preventDefault();node.close();lastFocus?.focus({preventScroll:true});
+      }
+    });
+    document.addEventListener('click',e=>{
+      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile'))node.close();
+    },true);
+    addEventListener('popstate',()=>node.close());
+    addEventListener('synchronous-theme',apply);contrast.addEventListener('change',apply);
+    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply()}});
+    apply();
+    if(window===top){setInterval(()=>runRules('daily'),30000);setTimeout(()=>{runRules('startup');runRules('daily')},1500)}
+  }
+  function select(tab){
+    const id=tab.id.replace('settings-tab-','');
+    if(tab.hidden){search.value='';search.oninput()}
+    dialog.classList.toggle('profile-open',id==='profile');
+    $('settings-title').textContent=id==='profile'?'Profile':'Settings';
+    if(id==='profile'){profile();$('settings-close').focus({preventScroll:true})}
+    if(id==='account')accountDetails();
+    if(id==='appearance')appearance();
+    if(id==='security' && panel('password').hidden && !panel('security').querySelector('p.local-note'))
+      panel('security').append(el('p','Password changes and session management are available for signed-in password accounts.','local-note settings-hint'));
+    if(['automations','triggers'].includes(id))rulesPage(id);
+  }
+  function identity(){
+    const user=window.briqIdentity || window.betaAccount || {};
+    const name=workspaceStorage.getItem(displayNameKey)||user.name||user.email?.split('@')[0]||'Local user';
+    return {name,email:user.email,handle:'@'+(get('handle')||user.email?.split('@')[0]||name.toLowerCase().replace(/\s/g,'')),plan:user.plan||$('sidebar-profile-plan').textContent||'Local'};
+  }
+  function accountDetails(){
+    const user=identity(),host=$('pref-details');
+    host.replaceChildren(el('p','Review your account details.','pref-sub'),el('h4','Details'));
+    for(const [label,value] of [['Name',user.name],['Username',user.handle],['Email',user.email||'Local workspace'],['Plan',user.plan]])
+      row(host,label,'',el('span',value,'pref-value'));
+    host.append(button('View profile',()=>go('profile')));
+  }
+  function appearance(){
+    const host=panel('appearance'),mode=window.synchronousTheme.theme,light=mode==='light';
+    const colors=get(mode)||{},motion=panel('motion').parentElement;
+    host.replaceChildren(el('h3','Appearance'),el('p','Choose the colors and fonts you see in Briq.','pref-sub'),el('h4','Visual style'));
+    const previews=el('div','','pref-modes');
+    for(const m of ['system','light','dark']){
+      const b=button('',()=>{panel('theme').value=m;window.synchronousTheme.set(m);appearance()},'mode-'+m);
+      b.ariaLabel=b.title=m[0].toUpperCase()+m.slice(1);
+      b.setAttribute('aria-pressed',window.synchronousTheme.preference===m);
+      b.append(el('i'));previews.append(b);
+    }
+    row(host,'Color mode','Follow your system or choose light or dark.',previews);
+    row(host,'High contrast mode','Increase contrast for secondary text and controls.',selectBox(['System','On','Off'],get('contrast')||'System',v=>save('contrast',v)));
+    const presets={Briq:{},Ocean:{bg:light?'#eff7ff':'#081522',text:light?'#102c46':'#e1f2ff',accent:light?'#005ea1':'#69bdff'},Forest:{bg:light?'#f1f8f3':'#0c1914',text:light?'#102517':'#e4fff0',accent:light?'#13713d':'#69dfac'}};
+    row(host,'Theme','Start with a preset for this color mode.',selectBox([...Object.keys(presets),'Custom'],colors.preset||'Briq',v=>{
+      save(mode,{...(presets[v]||colors),preset:v});appearance();
+    }));
+    for(const [id,label,hint] of [['accent','Accent','Highlights and selected controls'],['bg','Background','Behind app content'],['text','Foreground','Main text color']]){
+      const control=el('label','','color-chip'),picker=el('input');picker.type='color';picker.ariaLabel=label;
+      const rgb=getComputedStyle(document.documentElement).getPropertyValue('--'+id).trim();
+      picker.value=colors[id]||(/^#[a-f0-9]{6}$/i.test(rgb)?rgb:rgb.length===4?'#'+rgb.slice(1).split('').map(c=>c+c).join(''):light?'#111111':'#ededed');
+      const code=el('span',picker.value.toUpperCase());control.append(picker,code);
+      picker.oninput=()=>{code.textContent=picker.value.toUpperCase();save(mode,{...get(mode),[id]:picker.value,preset:'Custom'})};
+      picker.onchange=()=>appearance();
+      row(host,label,hint,control);
+    }
+    const advanced=el('details','','pref-advanced');advanced.append(el('summary','Advanced'));
+    row(advanced,'Interface font','',selectBox(['Default','System','Serif','Mono'],get('font')||'Default',v=>save('font',v)));
+    motion.hidden=false;advanced.append(motion);
+    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast'])save(k,null);window.synchronousTheme.set('system');appearance()}));
+  }
+  function speak(text){
+    const voices=speechSynthesis.getVoices().filter(v=>v.localService);
+    const voice=voices.find(v=>v.voiceURI===get('voice'))||voices.find(v=>v.lang.startsWith(navigator.language.split('-')[0]))||voices[0];
+    if(!voice){notify('No device voice available.');return}
+    speechSynthesis.cancel();
+    const utterance=new SpeechSynthesisUtterance(text);
+    utterance.voice=voice;utterance.lang=voice.lang;utterance.rate=parseFloat(get('speed'))||1;
+    speechSynthesis.speak(utterance);
+  }
+  function track(name){
+    const counts=get('pluginViews')||{};
+    save('pluginViews',{...counts,[name]:(counts[name]||0)+1});
+  }
+  async function profile(){
+    const host=panel('profile'),user=identity(),avatar=el('div',user.name.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(),'pref-avatar');
+    const summary=el('div','','profile-stats'),showcase=el('div','','profile-showcase'),activity=el('div'),plugins=el('div','','profile-plugins'),insights=el('div');
+    host.replaceChildren(avatar,el('h3',user.name),el('p',user.handle,'pref-sub'),button('Edit profile',()=>{go('account');$('pref-editor').open=true;panel('display-name').focus()}),summary,el('h4','Showcase'),showcase,activity,el('h4','Top plugins'),plugins,el('h4','Insights'),insights);
+    const library=files.filter(f=>!f.trash && !isContainer(f) && !f.assistantChat);
+    const featured=library.find(f=>f.id===get('featured'));
+    const choose=()=>{
+      const picker=el('select');picker.ariaLabel='Choose a workspace file';picker.add(new Option('Select a file',''));
+      for(const file of library)picker.add(new Option(file.name,file.id));
+      picker.onchange=()=>{if(picker.value){save('featured',picker.value);profile()}};
+      showcase.replaceChildren(picker,button('Cancel',profile));
+    };
+    if(featured)showcase.append(button(featured.name,()=>{dialog.close();openWorkspaceFile(featured)}),button('Remove',()=>{save('featured',null);profile()}));
+    else {
+      const art=el('div','','profile-art');for(const name of ['sheet','doc','slide'])art.append(outlineIcon(name));
+      showcase.append(art,el('span',library.length?'Feature a workspace file on this device.':'Create a workspace file to feature here.'));
+      if(library.length)showcase.append(button('Add to profile',choose));
+    }
+    const counts=get('pluginViews')||{};
+    for(const app of pluginApps.filter(a=>counts[a.name]).sort((a,b)=>counts[b.name]-counts[a.name]).slice(0,8)){
+      const tile=button('',()=>{dialog.close();openPluginDetail(app)});tile.title=tile.ariaLabel=app.name+' · '+counts[app.name]+' opens';tile.append(pluginIcon(app));plugins.append(tile);
+    }
+    if(!plugins.children.length)plugins.append(el('span','Open a plugin to see it here.'));
+    const chats=files.filter(f=>f.assistantChat&&!f.trash);
+    for(const [title,value] of [['Saved chats',chats.length],['Workspace files',library.length],['Plugins added',addedPlugins.size]])row(insights,title,'',el('span',String(value)));
+    summary.textContent='Loading activity…';
+    let data;
+    try{data=await workspaceUsageSummary(90)}catch{}
+    const byDay=new Map();
+    for(const entry of data?.rows||[])byDay.set(entry.day,(byDay.get(entry.day)||0)+entry.input+entry.output);
+    const days=Array.from({length:90},(_,i)=>new Date(Date.now()-(89-i)*86400000).toISOString().slice(0,10));
+    const values=days.map(day=>byDay.get(day)||0);
+    let streak=0,longest=0;
+    for(const v of values){streak=v?streak+1:0;longest=Math.max(longest,streak)}
+    summary.replaceChildren();
+    for(const [label,n] of [['Tokens · 90 days',values.reduce((a,b)=>a+b,0)],['Peak day',Math.max(...values)],['Active days',values.filter(Boolean).length],['Longest streak',longest],['Current streak',streak]]){
+      const item=el('div',data?settingsNumbers.format(n):'—');item.append(el('small',label));summary.append(item);
+    }
+    function draw(mode){
+      const head=el('div','','profile-range'),grid=el('div','','profile-grid');head.append(el('h4','Token activity'));
+      for(const m of ['Daily','Weekly','Cumulative']){
+        const b=button(m,()=>draw(m));b.setAttribute('aria-pressed',mode===m);head.append(b);
+      }
+      const numbers=values.map((v,i)=>mode==='Daily'?v:values.slice(mode==='Weekly'?Math.max(0,i-6):0,i+1).reduce((a,b)=>a+b,0));
+      const max=Math.max(1,...numbers);
+      numbers.forEach((v,i)=>{const dot=el('i');dot.title=days[i]+' · '+v+' tokens';if(v)dot.style.background='rgba(30,151,255,'+(.25+.75*v/max)+')';grid.append(dot)});
+      activity.replaceChildren(head,grid,el('p',!data?'Usage is unavailable.':!Math.max(...numbers)?'No tokens recorded in the last 90 days.':(mode==='Weekly'?'Rolling seven-day totals':'Last 90 days')+' · UTC','settings-hint'));
+    }
+    draw('Daily');
+  }
+  function notify(text){
+    if(get('reminders')===false)return;
+    const toast=el('div',text,'pref-toast');toast.setAttribute('role','status');
+    toast.append(button('×',()=>toast.remove()));document.body.append(toast);setTimeout(()=>toast.remove(),10000);
+  }
+  function runRules(trigger){
+    const now=new Date(),today=localDayKey(now);
+    if(trigger==='daily' && document.hidden)return;
+    for(const rule of get('rules')||[]){
+      if(!rule.enabled || rule.trigger!==trigger)continue;
+      if(trigger==='daily'){
+        if(rule.last===today || rule.time>calendarTime(now,false).slice(11))continue;
+        rule.last=today;save('rules',get('rules'));
+      }
+      notify(rule.message);
+    }
+  }
+  function rulesPage(id){
+    const host=panel(id),rules=get('rules')||[];
+    host.replaceChildren(el('h3',id==='automations'?'Automations':'Triggers'),el('p','In-app reminders run on this device while Briq is open.','pref-sub'));
+    if(get('reminders')===false)host.append(button('Enable reminders in Notifications',()=>go('notifications')));
+    function edit(rule){
+      const form=el('form','','settings-credentials');
+      const text=field('Reminder','input',rule?.message||'',form);text.required=true;text.maxLength=140;
+      const when=selectBox(['Daily','When Briq opens'],rule?.trigger==='startup'?'When Briq opens':'Daily',()=>time.parentElement.hidden=when.value!=='Daily');
+      row(form,'Trigger','',when);
+      const time=field('Local time','input','',form);time.type='time';time.value=rule?.time||'09:00';time.parentElement.hidden=when.value!=='Daily';
+      form.append(el('button','Save reminder'),button('Cancel',()=>rulesPage(id)));
+      form.onsubmit=e=>{
+        e.preventDefault();if(!text.value.trim()||(!time.value && when.value==='Daily'))return;
+        const next={id:rule?.id||crypto.randomUUID(),message:text.value.trim(),time:time.value,trigger:when.value==='Daily'?'daily':'startup',enabled:rule?.enabled??true,last:localDayKey(new Date())};
+        if(next.time>calendarTime(new Date(),false).slice(11))next.last='';
+        save('rules',rule?rules.map(r=>r.id===rule.id?next:r):[...rules,next]);rulesPage(id);
+      };
+      host.replaceChildren(el('h3',rule?'Edit reminder':'New reminder'),form);
+    }
+    host.append(button('New reminder',()=>edit()));
+    if(id==='automations')host.append(button('Build workflow',()=>{dialog.close();projectWorkflowDialog()}));
+    for(const trigger of ['daily','startup']){
+      const list=rules.filter(r=>r.trigger===trigger);
+      if(id==='triggers'||list.length)host.append(el('h4',trigger==='daily'?'Daily':'When Briq opens'));
+      if(id==='triggers'&&!list.length)host.append(el('p','No reminders assigned.','settings-hint'));
+      for(const r of list){
+        const controls=el('div','','rule-buttons');
+        controls.append(button(r.enabled?'Pause':'Resume',()=>{r.enabled=!r.enabled;save('rules',rules);rulesPage(id)}),button('Edit',()=>edit(r)),button('Remove',()=>{save('rules',rules.filter(x=>x!==r));rulesPage(id)}));
+        row(host,r.message,r.trigger==='daily'?r.time:'On startup',controls);
+      }
+    }
+  }
+  return {setup,select,open,get,track,speak};
+})();

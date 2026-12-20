@@ -25,6 +25,7 @@ const workspaceRoute = (() => {
     if (first==='home' && second) { params.set('homeFolder', second); return params; }
     if (first==='folder' && second) { params.set('folder', second); return params; }
     if (first==='file' && second) { params.set('file', second); if (third==='page' && fourth) params.set('pdfPage', fourth); return params; }
+    if (first==='new' && second==='Chat') { params.set('chat','new'); return params; }
     if (first==='new' && second) { params.set('new', second); return params; }
     if (first==='chat' && second) { params.set('chat', second); return params; }
     if (first==='plugin' && second) { params.set('plugin', parts.slice(1).join('/')); return params; }

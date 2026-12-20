@@ -802,9 +802,13 @@ async function editRecord(record, occurrence = null) {
   const email = record.type === 'draft';
   $('file-action-title').textContent = record.appointmentSchedule ? 'Appointment schedule' : { draft: 'Email draft', meeting: 'Meeting', event: 'Calendar event' }[record.type];
   const form = element('form');
+  if (record.type === 'event' && !record.appointmentSchedule) form.classList.add('calendar-event-form');
   $('file-action-body').replaceChildren(form);
   const title = field(email ? 'Subject' : 'Title', 'input', record.title ?? '', form);
   title.required = !email;
+  const newEvent = form.classList.contains('calendar-event-form') && !record.id && !occurrence;
+  title.autofocus = newEvent;
+  let refreshTiming, addRoom;
   const allDay = email ? null : field('All day', 'input', '', form);
   if (allDay) { allDay.type = 'checkbox'; allDay.checked = Boolean(record.allDay); }
   const extra = field(email ? 'To' : 'Start', 'input', '', form);
@@ -837,7 +841,7 @@ async function editRecord(record, occurrence = null) {
     reminder.add(new Option('None',''));
     for (const minutes of [...new Set([0,5,10,15,30,60,1440,...(record.reminder != null ? [record.reminder] : [])])].sort((a,b) => a-b))
       reminder.add(new Option(minutes === 0 ? 'At start' : minutes + ' minutes before', String(minutes)));
-    reminder.value = record.reminder == null ? '' : String(record.reminder);
+    reminder.value = newEvent && record.reminder == null ? String(parseInt(briqPreferences.get('invite'),10) || '') : String(record.reminder ?? '');
     const feedback = element('output');
     feedback.setAttribute('aria-live','polite');
     form.append(button('Find available time', () => {
@@ -846,6 +850,7 @@ async function editRecord(record, occurrence = null) {
       if (!slot) { feedback.textContent = 'No free slot in the next 30 days of this calendar.'; return; }
       const same = extra.value === slot.when;
       extra.value = slot.when; end.value = slot.end; end.setCustomValidity('');
+      refreshTiming?.();
       feedback.textContent = same ? 'This time is free on this calendar.' : 'Moved to the next free time on this calendar.';
     }), feedback);
   }
@@ -858,15 +863,15 @@ async function editRecord(record, occurrence = null) {
     repeat.value = record.repeat || '';
     label.append(repeat); form.append(label);
   }
-  const body = field(email ? 'Message' : 'Notes', 'textarea', record.body ?? '', form);
-  const meetingLink = !email ? field('Video meeting URL', 'input', '', form) : null;
+  const body = field(email ? 'Message' : newEvent ? 'Description' : 'Notes', 'textarea', record.body ?? '', form);
+  const meetingLink = !email ? field(newEvent ? 'Meetings' : 'Video meeting URL', 'input', '', form) : null;
   if (meetingLink) {
     meetingLink.type = 'url';
     meetingLink.value = record.url ?? '';
     meetingLink.placeholder = 'https://';
     meetingLink.oninput = () => meetingLink.setCustomValidity('');
     if (workspaceHasServer) {
-      const addRoom = button('Add Synchronous meeting', async () => {
+      addRoom = button(newEvent ? 'Add meeting' : 'Add Synchronous meeting', async () => {
         addRoom.disabled=true;
         try {
           const link=await createSynchronousRoom();
@@ -879,6 +884,10 @@ async function editRecord(record, occurrence = null) {
       });
       form.append(addRoom);
     }
+  }
+  if (newEvent) {
+    meetingLink.placeholder = 'Paste a meeting link';
+    refreshTiming = compactEventFields(form,{title,allDay,start:extra,end,guests,meeting:meetingLink,addRoom,place:locationField,description:body});
   }
   function persist(next, close = true) {
     if (record.id && JSON.stringify(occurrence?.record || record) !== JSON.stringify(workspaceRecords.find(item => item.id === record.id))) {

@@ -433,6 +433,11 @@ function syncAssistantConversation() {
         }
       }
       if(detail.length) entry.append(element('small',detail.join(' · '),'assistant-message-source'));
+      if(role==='assistant' && body && 'speechSynthesis' in window){
+        const play=button('Read aloud',()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(body),'scout-read');
+        play.title='Read aloud or stop playback';
+        entry.append(play);
+      }
       return entry;
     }));
     history.scrollTop = assistantScrollPositions.get(assistantThreadId) ?? history.scrollHeight;
@@ -1564,7 +1569,7 @@ function startAssistantDictation() {
   }
   const recognition = new Recognition();
   assistantRecognition = recognition;
-  recognition.lang = document.documentElement.lang || 'en';
+  recognition.lang = briqPreferences.get('dictation') || document.documentElement.lang || 'en';
   $('assistant-mic').setAttribute('aria-pressed', 'true');
   $('assistant-status').textContent = 'Listening…';
   const dictationThread = assistantThreadId;
@@ -1603,7 +1608,7 @@ function initializeAssistant() {
   $('assistant-history-toggle').append(outlineIcon('sidebar'));
   $('assistant-history-toggle').onclick = () => showAssistantHistory($('assistant-library').hidden);
   $('assistant-library-new').prepend(creationIcon('scout'));
-  $('assistant-library-new').onclick = () => openAssistantThread(null);
+  $('assistant-library-new').onclick = () => openScoutHome();
   $('assistant-history-find').append(outlineIcon('find'));
   $('assistant-history-find').onclick = () => {
     const search=$('assistant-history-search');

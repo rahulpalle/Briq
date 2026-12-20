@@ -452,7 +452,7 @@ function initializeWorkspaceSearch() {
     if(listening){listening.stop();return;}
     const session=new Recognition();
     listening=session;
-    session.lang=document.documentElement.lang || 'en';
+    session.lang=briqPreferences.get('dictation') || document.documentElement.lang || 'en';
     session.onresult=event=>{
       if(listening!==session)return;
       input.value=[input.value.trim(),event.results[0][0].transcript].filter(Boolean).join(' ');

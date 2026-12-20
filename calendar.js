@@ -718,7 +718,7 @@ function renderMonthCalendar(host) {
     workspaceRecords = merged; calendar.refetchEvents();
   }
   const calendar = new FullCalendar.Calendar(calendarHost, {
-    initialView:calendarState.view, initialDate:calendarState.date || new Date(), headerToolbar:false,
+    firstDay:Number(briqPreferences.get('weekStart') || 0), initialView:calendarState.view, initialDate:calendarState.date || new Date(), headerToolbar:false,
     scrollTime:'00:00:00', height:'100%', editable:true, selectable:true, nowIndicator:false, allDaySlot:false, dayMaxEvents:3,
     navLinks:true, eventResizableFromStart:true, defaultTimedEventDuration:'00:30:00', forceEventDuration:true,
     views: {multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false}},
@@ -1010,4 +1010,71 @@ function renderMiniMonth(mini,selectedDay,onSelect){
       const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>{selectedDay=date;drawMonth();onSelect(date)});b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(selectedDay)));grid.append(b);
     }mini.replaceChildren(header,grid);
   }drawMonth();
+}
+
+// Keep the record and provider serializers on local ISO values while editing the date once.
+function compactEventFields(form, {title, allDay, start, end, guests, meeting, addRoom, place, description}) {
+  form.classList.add('compact-event');
+  const timing = element('div','','event-timing');
+  const date = field('Date','input','',timing);
+  const from = field('Start','input','',timing);
+  const to = field('End','input','',timing);
+  const options = element('details');
+  options.append(element('summary','More options'),allDay.parentElement);
+  const until = field('End date','input','',options);
+  date.type = until.type = 'date';
+  from.type = to.type = 'time';
+  date.required = true;
+  start.parentElement.remove();
+  end.parentElement.remove();
+  const meetings = element('div','','event-meetings');
+  meetings.append(meeting.parentElement);
+  if (addRoom) meetings.append(addRoom);
+  const main = [title.parentElement,timing,guests.parentElement,meetings,place.parentElement,description.parentElement];
+  for (const child of [...form.children]) if (!main.includes(child)) options.append(child);
+  form.append(...main,options);
+  description.rows = 3;
+  guests.placeholder = 'Add email addresses';
+  const nextDay = value => {
+    const day = calendarDate(value);
+    day.setDate(day.getDate()+1);
+    return localDayKey(day);
+  };
+  function sync() {
+    const whole = allDay.checked;
+    from.parentElement.hidden = to.parentElement.hidden = whole;
+    from.required = !whole;
+    to.required = !whole && end.required;
+    until.required = whole;
+    until.parentElement.firstChild.textContent = whole ? 'End date (exclusive)' : 'End date';
+    start.type = end.type = whole ? 'date' : 'datetime-local';
+    start.value = whole ? date.value : date.value + 'T' + from.value;
+    end.value = whole ? until.value : to.value ? (until.value || date.value) + 'T' + to.value : '';
+    to.setCustomValidity('');
+    until.setCustomValidity('');
+    if (end.value && end.value <= start.value) {
+      const target = whole || until.value < date.value ? until : to;
+      target.setCustomValidity('Choose a later end or set the end date in More options.');
+    }
+  }
+  function refresh() {
+    date.value = start.value.slice(0,10);
+    from.value = start.value.slice(11) || '09:00';
+    to.value = allDay.checked ? '09:30' : end.value.slice(11);
+    until.value = end.value.slice(0,10) || (allDay.checked ? nextDay(date.value) : date.value);
+    options.open ||= allDay.checked || until.value !== date.value;
+    sync();
+  }
+  date.oninput = () => {
+    until.value = allDay.checked && date.value ? nextDay(date.value) : date.value;
+    sync();
+  };
+  allDay.onchange = () => {
+    until.value = allDay.checked && date.value ? nextDay(date.value) : date.value;
+    sync();
+  };
+  until.oninput = from.oninput = to.oninput = sync;
+  until.oninvalid = () => { options.open = true; };
+  refresh();
+  return refresh;
 }

@@ -194,9 +194,9 @@ function openWorkspaceSettings(section='general'){
   $('settings-profile-status').textContent='';
   $('settings-sign-out-status').textContent='';
   $('settings-status').textContent='';
+  briqPreferences.open(dialog);
   tab.click();
-  dialog.showModal();
-  tab.focus();
+  tab.focus({preventScroll:true});
 }
 
 const settingsNumbers = new Intl.NumberFormat();
@@ -462,9 +462,10 @@ function initializeSettingsSms(dialog){
 function initializeWorkspaceSettings(){
   const dialog=$('settings-dialog');
   initializeSettingsSms(dialog);
+  briqPreferences.setup(dialog);
   const tabs=[...dialog.querySelectorAll('[role=tab]')];
   const symbols = {general:'home',account:'user',billing:'project',usage:'activity',storage:'storage',preferences:'settings',assistant:'scout',plugins:'plug',connections:'link',memory:'note',sms:'message'};
-  for(const tab of tabs)tab.prepend(outlineIcon(symbols[tab.id.replace('settings-tab-','')]));
+  for(const tab of tabs)tab.prepend(outlineIcon(tab.dataset.icon || symbols[tab.id.replace('settings-tab-','')]));
   function selectTab(tab){
     for(const item of tabs){
       const selected=item===tab;
@@ -472,8 +473,9 @@ function initializeWorkspaceSettings(){
       $(item.getAttribute('aria-controls')).hidden=!selected;
     }
     dialog.querySelector('.settings-panels').scrollTop=0;
+    briqPreferences.select(tab);
     if (tab.id==='settings-tab-general' || tab.id==='settings-tab-storage')renderSettingsMetrics();
-    if(tab.id==='settings-tab-account')loadSettingsSessions();
+    if(tab.id==='settings-tab-security')loadSettingsSessions();
     if(tab.id==='settings-tab-billing')loadSettingsBilling();
     if(tab.id==='settings-tab-usage')loadSettingsUsage();
     if(tab.id==='settings-tab-connections')loadSettingsConnections();
@@ -694,7 +696,7 @@ function initializeWorkspaceSettings(){
       })();
     }
     accountPanel.replaceChildren(heading,element('hr','','sidebar-account-divider'),
-      settingsOption('Profile','account'),usage.option,storage.option,element('hr','','sidebar-account-divider'),
+      settingsOption('Profile','profile'),usage.option,storage.option,element('hr','','sidebar-account-divider'),
       settingsOption('Settings','general'),...profileHelpLinks());
     accountPanel.hidden=false;
     profileTrigger.setAttribute('aria-expanded','true');

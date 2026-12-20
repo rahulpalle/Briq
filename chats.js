@@ -23,9 +23,7 @@ function chatEditor(file,surface,form) {
   messages.replaceChildren(...list.map(messageRow));
   const tools=element('div','','app-ribbon');
   const conversation=element('section','','comm-chat-stream'), composer=element('div','','comm-chat-box');
-  const start=communicationEmpty('chat','Start a conversation','Write your first message or attach a workspace file.');
-  start.hidden=!!list.length;
-  conversation.append(start,messages,composer);surface.append(tools,conversation);
+  conversation.append(messages,composer);surface.append(tools,conversation);
   const draft=field('Message','textarea',file.chatDraft?.text || '',composer);draft.placeholder='Write a message…';draft.rows=2;
   const chips=element('div','','chat-attachments');composer.append(chips);
   function showAttachments() {
@@ -111,7 +109,6 @@ function chatEditor(file,surface,form) {
     content:()=>{const next=posting && pending();return next ? [...list,next] : [...list];},
     afterSave:()=>{
       if(!posting) return;
-      start.hidden=true;
       const next=pending();list.push(next);messages.append(messageRow(next));
       draft.value='';attached=[];showAttachments();draft.focus();
     }

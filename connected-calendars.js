@@ -166,10 +166,12 @@ async function attachConnectedCalendars(calendar,host,destination,search,warning
 }
 function editCloudEvent(provider,record,start,end,allDay=false,video=false) {
   const dialog = $('file-action-dialog'), form = element('form');
+  form.classList.add('calendar-event-form');
   const existing = Boolean(record), readonly = existing && !record.editable;
   $('file-action-title').textContent = calendarNames[provider] + (existing ? ' event' : ' · New event');
   $('file-action-body').replaceChildren(form);
   const title = field('Title','input',record?.title || '',form); title.required = true;
+  title.autofocus = !readonly;
   const whole = field('All day','input','',form); whole.type = 'checkbox'; whole.checked = record?.allDay ?? allDay;
   const begin = field('Start','input','',form), finish = field('End (exclusive for all-day events)','input','',form);
   function setType() { for (const input of [begin,finish]) input.type = whole.checked ? 'date' : 'datetime-local'; }
@@ -192,6 +194,11 @@ function editCloudEvent(provider,record,start,end,allDay=false,video=false) {
   available.add(new Option('Busy','busy')); available.add(new Option('Free','free')); available.value = record?.availability || 'busy';
   const addVideo = existing ? null : field(provider === 'google' ? 'Add Google Meet' : 'Add Teams meeting','input','',form);
   if (addVideo) {addVideo.type = 'checkbox';addVideo.checked = video;}
+  const description = existing ? null : field('Description','textarea','',form);
+  if (!existing) {
+    addVideo.parentElement.prepend(element('span','Meetings'));
+    compactEventFields(form,{title,allDay:whole,start:begin,end:finish,guests,meeting:addVideo,place,description});
+  }
   if (readonly) for (const control of form.elements) control.disabled = true;
   const notice = element('p'); notice.setAttribute('role','status'); form.append(notice);
   if (!readonly) notice.textContent = 'Changes are saved to your account. The provider can notify guests.';
@@ -232,7 +239,7 @@ function editCloudEvent(provider,record,start,end,allDay=false,video=false) {
     if (existing && !changed.length) {dialog.close();return;}
     const stamp = value => whole.checked ? value : calendarDate(value).toISOString();
     submit(existing ? 'PATCH' : 'POST',{id:record?.id,etag:record?.etag,requestId,changed,title:title.value.trim(),location:place.value.trim(),availability:available.value,
-      allDay:whole.checked,start:stamp(begin.value),end:stamp(finish.value),guests:guests.value.split(',').map(s => s.trim()).filter(Boolean),video:addVideo?.checked || false});
+      allDay:whole.checked,start:stamp(begin.value),end:stamp(finish.value),guests:guests.value.split(',').map(s => s.trim()).filter(Boolean),description:description?.value,video:addVideo?.checked || false});
   };
   dialog.showModal();
 }
