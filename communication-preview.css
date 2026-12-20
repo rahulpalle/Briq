@@ -1,6 +1,6 @@
 /* Mail and Messages share the same folder tabs, actions, and content gutter. */
 .comm-page {container:communication / inline-size; width:100%; min-width:0; color:var(--text)}
-.comm-header {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0 8px;border-bottom:1px solid var(--raised)}
+.comm-header {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0 8px;border-bottom:1px solid var(--divider,var(--raised))}
 .comm-tabs,.comm-tools,.comm-layouts,.comm-empty-actions,.comm-reader-actions {display:flex;align-items:center;gap:4px}
 .comm-tabs,.comm-tools{min-width:0;flex-wrap:wrap}
 .comm-tabs button,.comm-tools>button,.comm-reader-actions button,.comm-empty-actions button {font:inherit;border:0;background:transparent;color:var(--muted)}
@@ -28,7 +28,7 @@
 .comm-mail-row svg{width:15px;height:15px;flex:none;margin-top:2px}
 .comm-mail-row>div{min-width:0}.comm-mail-row :is(strong,small,span){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--faint)}
 .comm-mail-row strong{font-size:13px;color:var(--text-soft);font-weight:550}.comm-mail-row span{color:var(--muted)}
-.comm-reader{min-width:0;min-height:45vh;border-left:1px solid var(--raised);padding:16px clamp(12px,2.7cqw,34px)}
+.comm-reader{min-width:0;min-height:45vh;border-left:1px solid var(--divider,var(--raised));padding:16px clamp(12px,2.7cqw,34px)}
 .comm-reader-actions{justify-content:flex-end;flex-wrap:wrap;margin-bottom:18px}.comm-reader small{display:block;color:var(--faint);margin:7px 0;font-size:12px}
 .comm-reader h1,.comm-mail-body{overflow-wrap:anywhere}.comm-mail-body{white-space:pre-wrap;line-height:1.6;font-size:14px}
 .comm-back{display:none}.comm-mail-surface.record-grid .comm-mail-list{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px}.record-grid .comm-count{grid-column:1/-1}
@@ -38,7 +38,7 @@
 .comm-conversations .messages-empty{margin:0}
 .comm-conversations.no-threads:not(.thread-open) .messages-inbox,.comm-conversations.no-threads.thread-open .messages-thread{grid-column:1/-1}
 .comm-conversations.no-threads.thread-open .messages-inbox{display:none}
-.comm-conversations .messages-thread{border-left:1px solid var(--raised);padding:12px;min-width:0}
+.comm-conversations .messages-thread{border-left:1px solid var(--divider,var(--raised));padding:12px;min-width:0}
 .comm-conversations .messages-conversation{display:grid;grid-template-columns:28px minmax(0,1fr);gap:2px 8px;padding:8px;background:transparent;border:0;text-align:left}
 .comm-conversations .messages-conversation:is(:hover,[aria-current=true]){background:var(--raised)}
 .comm-avatar{grid-row:span 3;display:grid;place-items:center;align-self:center;width:26px;height:26px;background:var(--selected);color:var(--text-soft);border-radius:50%;font:500 11px Inter,sans-serif}
@@ -105,7 +105,7 @@
 #editor-body .comm-note-editor .note-writing-area{font:15px/1.65 Inter,sans-serif;color:inherit;min-height:min(40vh,360px);border:0;background:transparent}
 .comm-note-reading{min-height:min(40vh,360px);overflow-wrap:anywhere;font:15px/1.65 Inter,sans-serif;padding:6px 0}
 .comm-note-reading :is(h2,h3,h4,h5){margin:12px 0 5px;letter-spacing:-.025em;line-height:1.35}.comm-note-reading p{margin:4px 0}.comm-note-reading :is(ul,ol){padding-left:22px}
-.comm-note-properties,.comm-note-editor .note-sketch{margin-top:10px;padding:6px 0;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.comm-note-properties,.comm-note-editor .note-sketch{margin-top:10px;padding:6px 0;border-top:1px solid var(--divider,var(--line));font-size:12px;color:var(--muted)}
 .comm-note-properties summary,.comm-note-editor .note-sketch summary{cursor:pointer}
 .comm-note-properties[open]>*:not(summary){margin-top:9px}
 @container communication (max-width:300px){
@@ -162,13 +162,13 @@
 #search-results .workspace-search-result span {min-width:0;flex:1 1 130px}
 #search-results .workspace-search-result small {max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .mail-thread-history:not(:empty){margin-block:5px 12px}
-.mail-thread-history details {border-block-end:1px solid var(--hover);padding:7px 0}
+.mail-thread-history details {border-block-end:1px solid var(--divider,var(--hover));padding:7px 0}
 .mail-thread-history summary{color:var(--muted);font:12px/1.5 Inter,sans-serif;cursor:pointer;overflow-wrap:anywhere}
 .mail-undo,.mail-recoveries>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:6px}
 .mail-recoveries button,.mail-undo button {display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px}
 .mail-recoveries>h2,.mail-inline-reply h3{font-size:14px}
 .mail-recoveries svg{width:14px}
-.mail-inline-reply:not(:empty){padding-block:12px;border-block-start:1px solid var(--hover);margin-block-start:14px}
+.mail-inline-reply:not(:empty){padding-block:12px;border-block-start:1px solid var(--divider,var(--hover));margin-block-start:14px}
 .comm-page .mail-detail {min-width:0}
 .comm-page .mail-detail :is(input,select,textarea,button){min-width:0;max-width:100%;box-sizing:border-box}
 .comm-page .mail-detail .actions {display:flex;gap:5px;flex-wrap:wrap}
@@ -366,7 +366,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-send-menu{position:absolute;bottom:calc(100% + 5px);left:0;background:var(--line-strong);border-radius:8px;padding:4px;white-space:nowrap;z-index:3}
 .compose-sheet .mail-attachments{border:0}
 
-.compose-to{display:flex;align-items:center;border-bottom:1px solid var(--line-strong)}
+.compose-to{display:flex;align-items:center;border-bottom:1px solid var(--divider,var(--line-strong))}
 .compose-to label{flex:1;min-width:0}
 #file-action-dialog .compose-sheet .compose-to input{width:100%;border:0;background:transparent;padding:10px 0}
 #file-action-dialog .compose-sheet input:focus{outline:none!important;box-shadow:none!important}

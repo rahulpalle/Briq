@@ -102,9 +102,6 @@ function renderCalendarNavigation(ui) {
   });
   const menu = event.parentElement;
   menu.classList.add('sidebar-create-menu');
-  const mini=element('section','','mini-month');menu.after(mini);
-  const selectedDay = calendarState.miniSelection || new Date();
-  renderMiniMonth(mini,selectedDay,date=>openCalendar({date,miniSelection:date}));
   const sources=ui.disclosure('All calendars','calendar');
   for(const [id,label,icon] of [['microsoft','Outlook',workspaceAppIcons['outlook.cloud.microsoft']],['google','Google Calendar',workspaceAppIcons['calendar.google.com']],['apple','Apple Calendar',appleCalendarIcon]]){
     const box=sources.checkbox(label,icon,!hiddenCalendarProviders.has(id),checked=>{
@@ -120,9 +117,12 @@ function renderCalendarNavigation(ui) {
       notifyCalendarNavigation();
     });
     box.dataset.calendarProvider=id;
-    box.closest('details').after(mini);
   }
   sources.item('Add calendar','plus',calendarAccounts);
+  const eventsRow=ui.item('Events','calendar',() => openCalendar({}),current && view === 'Calendar');
+  const mini=element('section','','mini-month');eventsRow.after(mini);
+  const selectedDay = calendarState.miniSelection || new Date();
+  renderMiniMonth(mini,selectedDay,date=>openCalendar({date,miniSelection:date}));
   const accounts=getCalendarAccounts();
   ui.item('Scheduled','recent',() => ui.go('Scheduled'),current && view === 'Scheduled');
   const links=ui.disclosure('Booking links','link',false);
@@ -686,14 +686,7 @@ function renderMonthCalendar(host) {
   }));
   create.classList.add('calendar-create');
   create.replaceChildren(outlineIcon('plus'),element('span','New'));
-  const connectCalendar = button('Connect calendar', calendarAccounts, 'calendar-connect');
-  connectCalendar.hidden = true;
-  connectCalendar.replaceChildren(outlineIcon('plug'), element('span','Connect'));
-  getCalendarAccounts().then(accounts => {
-    if (!connectCalendar.isConnected) return;
-    connectCalendar.hidden = !Object.keys(calendarNames).some(id => accounts[id]?.configured && !accounts[id].connected);
-  }).catch(() => {});
-  searchRow.append(controls,viewPicker,connectCalendar,create,createMenu,find,more,morePanel);
+  searchRow.append(controls,viewPicker,create,createMenu,find,more,morePanel);
   toolbar.classList.add('calendar-workbar');
   toolbar.append(searchRow);
   const providerWarnings = element('div','','calendar-warning');

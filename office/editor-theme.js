@@ -1,5 +1,7 @@
 // These preferences are written to the engine's isolated session, outside the edited file.
 let workspaceAppearance='dark';
+// The native canvas uses packed RGB. Match theme.css --divider on black.
+const workspaceDivider=0x121212;
 function applyWorkspaceColors(css,bridge,factory,theme='dark') {
   workspaceAppearance=theme==='light'?'light':'dark';
   const access=css.configuration.ReadWriteAccess.create(bridge.getUnoComponentContext(),'en-US');
@@ -9,8 +11,8 @@ function applyWorkspaceColors(css,bridge,factory,theme='dark') {
     ObjectBoundaries:0xc2c2c8,TableBoundaries:0xc2c2c8,CalcGrid:0xd4d4d8,WriterTextGrid:0xe6e6e9,
     CalcNotesBackground:0xfff4cc,CalcComments:0x5c5c62,DrawGrid:0xc2c2c8,Shadow:0xd4d4d8,WriterFieldShadings:0xe6e6e9,CalcText:0x141414
   }:{DocColor:0x000000,AppBackground:0x000000,FontColor:0xf3f3f3,DocBoundaries:0x373737,
-    ObjectBoundaries:0x494949,TableBoundaries:0x555555,CalcGrid:0x222222,WriterTextGrid:0x333333,
-    CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:0x444444,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
+    ObjectBoundaries:0x494949,TableBoundaries:workspaceDivider,CalcGrid:workspaceDivider,WriterTextGrid:workspaceDivider,
+    CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:workspaceDivider,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
   if (factory === 'swriter') {
     colors.DocColor = workspaceAppearance==='light'?0xffffff:0x202020;
     colors.DocBoundaries = colors.DocColor;
@@ -118,7 +120,8 @@ function styleOfficeWindows(windows, styleFonts=false, overrides={}) {
 }
 
 function styleEditorWindows(frame) {
-  styleOfficeWindows([frame.getContainerWindow(),frame.getComponentWindow()],false,{FaceColor:workspaceAppearance==='light'?0xf4f4f5:0x000000});
+  styleOfficeWindows([frame.getContainerWindow(),frame.getComponentWindow()],false,workspaceAppearance==='light'?{FaceColor:0xf4f4f5}:
+    {FaceColor:0x000000,LightColor:workspaceDivider,DarkShadowColor:workspaceDivider,ShadowColor:workspaceDivider,LightBorderColor:workspaceDivider});
 }
 
 // Impress and Draw expose generic XWindow peers for their canvas and its two

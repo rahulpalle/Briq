@@ -5,12 +5,12 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);c
 body{display:flex;flex-direction:column}
 [hidden]{display:none!important}
 button,input,select{font:inherit;color:inherit}
-#ribbon{flex:none;background:var(--bg);border-bottom:1px solid var(--line);min-width:0}
+#ribbon{flex:none;background:var(--bg);border-bottom:1px solid var(--divider,var(--line));min-width:0}
 #tabs,#commands{display:flex;align-items:center;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;padding:3px 10px}
 #tabs button,#tabs select,#commands button,#commands select{background:var(--bg);border:0;cursor:pointer;white-space:nowrap}
 #tabs button,#tabs select{height:var(--editor-tool-size);color:var(--muted);padding:4px 9px;border-bottom:2px solid transparent}
 #tabs button[aria-selected=true]{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
-#commands:not(:empty){min-height:39px;border-top:1px solid var(--line)}
+#commands:not(:empty){min-height:39px;border-top:1px solid var(--divider,var(--line))}
 #commands button,#commands select{height:var(--editor-tool-size);font-size:var(--editor-tool-font)}
 #commands button{min-width:var(--editor-tool-size);display:inline-flex;justify-content:center;gap:5px;align-items:center;padding:3px 6px;border-radius:5px}
 #commands button{color:var(--muted)}
@@ -23,7 +23,7 @@ html[data-theme='light'] #commands img{filter:grayscale(1)}
 #commands button:hover,#tabs button:hover,#commands button[aria-pressed=true]{background:var(--editor-tool-hover)}
 #commands button:disabled{opacity:.48;cursor:default}
 #commands :focus-visible,#tabs :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.command-separator{height:18px;margin:0 5px;border-left:1px solid var(--line)}
+.command-separator{height:18px;margin:0 5px;border-left:1px solid var(--divider,var(--line))}
 .table-selection-hint{color:var(--muted);font-size:12px;padding:0 8px;max-width:min(34ch,50vw);line-height:1.25}
 #tabs .desktop-menus{margin-inline-start:auto}
 #qtcanvas{background:var(--bg);display:block;width:100%;flex:1;min-height:0;border:0;padding:0;outline:none;visibility:hidden}
@@ -32,7 +32,7 @@ html[data-theme='light'] #commands img{filter:grayscale(1)}
 #formula-report form{display:flex;align-items:center;justify-content:space-between}
 #formula-report h2{font-size:16px;margin:0}
 #formula-report button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:0;padding:6px}
-#formula-errors button{display:block;width:100%;border-top:1px solid var(--line);text-align:left}
+#formula-errors button{display:block;width:100%;border-top:1px solid var(--divider,var(--line));text-align:left}
 #formula-errors code{display:block;overflow-wrap:anywhere;color:var(--muted)}
 #slide-player{position:fixed;inset:0;background:var(--bg);color:var(--text);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;z-index:10;outline:0}
 #slide-image{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;cursor:pointer}
@@ -76,14 +76,14 @@ html[data-theme='light'] #commands img{filter:grayscale(1)}
 #commands .color-picker:focus-within{outline:2px solid var(--text);outline-offset:-2px}
 #commands .color-picker:has(input:disabled){opacity:.48}
 #commands .color-picker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-#formula-strip{display:grid;grid-template-columns:min(86px,18%) auto minmax(0,1fr);align-items:center;gap:7px;flex:none;width:100%;min-width:0;min-height:34px;margin:0;padding:3px clamp(8px,1.5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+#formula-strip{display:grid;grid-template-columns:min(86px,18%) auto minmax(0,1fr);align-items:center;gap:7px;flex:none;width:100%;min-width:0;min-height:34px;margin:0;padding:3px clamp(8px,1.5vw,16px);border-bottom:1px solid var(--divider,var(--line));background:var(--bg)}
 #formula-strip input{height:var(--editor-tool-size);border:0;background:transparent;border-radius:4px;padding:4px 7px;min-width:0;font-size:var(--editor-tool-font)}
 #formula-strip input:hover{background:var(--editor-tool-hover)}
 #formula-strip :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #formula-strip :is(#cell-address,#cell-expression){width:100%}
 #browse-functions{background:transparent;border:0;border-radius:4px;color:var(--muted);font-style:italic;cursor:pointer;padding:4px 6px}
 #browse-functions:hover{color:var(--text);background:var(--editor-tool-hover)}
-#sheet-strip{display:flex;align-items:center;gap:5px;padding:4px 10px;flex:none;overflow-x:auto;background:var(--bg);border-top:1px solid var(--line)}
+#sheet-strip{display:flex;align-items:center;gap:5px;padding:4px 10px;flex:none;overflow-x:auto;background:var(--bg);border-top:1px solid var(--divider,var(--line))}
 #sheet-strip button{flex:none;min-height:var(--editor-tool-size);padding:4px 10px;background:var(--bg);border:0;border-radius:4px;color:var(--muted);cursor:pointer}
 #sheet-strip button[aria-pressed=true]{background:var(--hover);color:var(--text)}
 #sheet-strip .sheet-names{display:flex;align-items:center;gap:5px;min-width:0;overflow-x:auto;scrollbar-width:thin}
@@ -93,7 +93,7 @@ html[data-theme='light'] #commands img{filter:grayscale(1)}
 #sheet-strip .add-worksheet:disabled{opacity:.45;cursor:default}
 #office-stage{flex:1;min-height:0;display:flex;overflow:hidden;background:var(--bg)}
 #office-stage canvas{min-width:0;height:100%}
-#page-strip{--thumb-height:110px;display:flex;flex-direction:column;gap:4px;flex:0 0 140px;padding:6px 0;overflow:auto;border-right:1px solid var(--line);background:var(--bg);scrollbar-width:thin;scroll-padding-block:6px}
+#page-strip{--thumb-height:110px;display:flex;flex-direction:column;gap:4px;flex:0 0 140px;padding:6px 0;overflow:auto;border-right:1px solid var(--divider,var(--line));background:var(--bg);scrollbar-width:thin;scroll-padding-block:6px}
 #page-strip button{display:grid;grid-template-columns:var(--number-width,2ch) minmax(0,1fr);align-items:center;gap:6px;flex:none;width:100%;padding:5px 10px 5px 4px;background:var(--bg);color:var(--muted);border:0;text-align:end;font-size:11px;font-variant-numeric:tabular-nums;cursor:pointer}
 #page-strip .page-thumbnail{display:block;justify-self:start;width:min(100%,calc(var(--thumb-height) * var(--page-ratio,1.77778)));aspect-ratio:var(--page-ratio,16/9);background:var(--bg);border-radius:2px;outline:1px solid var(--line-strong)}
 #page-strip img{display:block;width:100%;height:100%;object-fit:contain;border-radius:inherit}
@@ -138,7 +138,7 @@ html[data-theme='light'] #commands img{filter:grayscale(1)}
 #office-choice input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
 #office-choice select{width:calc(100% - 25px);margin:0 0 5px 25px;padding:5px 8px;background:var(--surface);border:1px solid var(--line-strong);border-radius:5px}
 #office-choice select:disabled:empty{display:none}
-#office-choice footer{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+#office-choice footer{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;border-top:1px solid var(--divider,var(--line));padding-top:12px}
 #office-choice button{padding:6px 12px;border-radius:6px;border:1px solid var(--line-strong);background:var(--hover);color:var(--text);cursor:pointer}
 #office-choice button[data-control=help]{margin-right:auto}
 #office-choice button[data-control=ok]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -163,7 +163,7 @@ html[data-theme='light'] .palette-choices img{filter:grayscale(1)}
 .selection-summary{margin-inline-start:auto;display:flex;align-items:center;gap:5px;padding-inline:8px;white-space:nowrap;color:var(--text,var(--text-soft));font-variant-numeric:tabular-nums}
 .selection-summary select{color:inherit;background:var(--surface,var(--raised));border:1px solid var(--line);border-radius:4px;font:inherit}
 .selection-summary[hidden],#document-outline[hidden]{display:none}
-#document-outline{flex:0 0 min(205px,35%);overflow:auto;border-inline-end:1px solid var(--line);padding:8px;box-sizing:border-box;color:var(--text-soft);background:var(--surface)}
+#document-outline{flex:0 0 min(205px,35%);overflow:auto;border-inline-end:1px solid var(--divider,var(--line));padding:8px;box-sizing:border-box;color:var(--text-soft);background:var(--surface)}
 #document-outline header{display:flex;align-items:center;justify-content:space-between;color:var(--text-soft);font-weight:600}
 #document-outline button{background:transparent;color:inherit;border:0;text-align:start;font:inherit;padding:6px;border-radius:4px;cursor:pointer}
 #document-outline button:hover,#document-outline button:focus-visible{background:var(--selected);color:var(--text)}
@@ -182,7 +182,7 @@ html[data-theme='light'] .palette-choices img{filter:grayscale(1)}
 .focused-ribbon #commands { border:0;min-height:36px;padding:2px 5px;scrollbar-width:none; }
 .focused-ribbon #commands button,.focused-ribbon #commands select { height:27px; }
 .focused-ribbon #commands button { min-width:27px; }
-.focused-ribbon #commands .command-separator { height:14px;margin-inline:3px;border-color:var(--line); }
+.focused-ribbon #commands .command-separator { height:14px;margin-inline:3px;border-color:var(--divider,var(--line)); }
 .focused-ribbon .ribbon-scroll { flex-basis:18px; }
 .focused-ribbon .editor-group-picker:focus-visible { outline:2px solid var(--muted);outline-offset:-2px; }
 .compact-editor-tools{align-self:flex-start;background:var(--surface);color:var(--text-soft);border:0;border-radius:5px;padding:4px 9px;margin:3px 5px;cursor:pointer;font:inherit;font-size:12px}
@@ -194,7 +194,7 @@ html[data-theme='light'] .palette-choices img{filter:grayscale(1)}
 @media(max-width:660px){
  body:is([data-office-module=simpress],[data-office-module=sdraw]) #office-stage{flex-direction:column}
  body:is([data-office-module=simpress],[data-office-module=sdraw]) #qtcanvas{width:100%;min-height:0;flex:1}
- #page-strip{order:2;flex:0 0 auto;flex-direction:row;align-items:center;gap:4px;min-height:0;width:100%;height:54px;overflow:auto hidden;padding:3px;border:0;border-top:1px solid var(--selected)}
+ #page-strip{order:2;flex:0 0 auto;flex-direction:row;align-items:center;gap:4px;min-height:0;width:100%;height:54px;overflow:auto hidden;padding:3px;border:0;border-top:1px solid var(--divider,var(--selected))}
  #page-strip button{display:flex;align-items:center;width:auto;max-width:90px;padding:3px;gap:3px}
  #page-strip .page-thumbnail{width:auto;height:36px}
 }

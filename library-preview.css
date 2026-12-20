@@ -32,11 +32,11 @@
 .drive-empty-state>svg { width:28px;height:28px;margin-bottom:6px;color:var(--faint); }.drive-empty-state strong { font-weight:550;font-size:16px;line-height:1.35;color:var(--text-soft); }
 .drive-empty-state>span { max-width:38ch;font-size:13px;line-height:1.5; }.drive-empty-state>button,.drive-task-controls>button { margin-top:4px;padding:6px 10px;font-size:12px;border-radius:7px; }
 #file-section:has(#empty:not([hidden]))>#count { display:none; }
-.project-navigation { display:flex;gap:3px;padding-block:5px;border-bottom:1px solid var(--raised); }
+.project-navigation { display:flex;gap:3px;padding-block:5px;border-bottom:1px solid var(--divider,var(--raised)); }
 .project-navigation button { padding:5px 10px;background:transparent;border:0;color:var(--muted);font-size:13px; }.project-navigation [aria-pressed=true] { background:var(--raised);color:var(--text); }
 #file-section[data-project-tab=Tasks]>:is(.table-wrap,.browse-library,#file-grid,#empty,#count) {display:none}
 .drive-task-controls { display:flex;align-items:center;justify-content:space-between; }.drive-task-controls>button { margin:0; }.task-browser>.drive-empty-state { grid-column:1/-1; }
-.shared-drive .drive-shared-row { display:flex;align-items:center;min-width:0;gap:10px;width:100%;padding:11px 10px;background:transparent;border:0;border-bottom:1px solid var(--raised);text-align:left; }
+.shared-drive .drive-shared-row { display:flex;align-items:center;min-width:0;gap:10px;width:100%;padding:11px 10px;background:transparent;border:0;border-bottom:1px solid var(--divider,var(--raised));text-align:left; }
 .drive-shared-row>svg { width:17px;height:17px;flex:none; }.drive-shared-title { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }.drive-shared-row small { color:var(--faint); }
 .shared-drive .shared-library-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px; }
 .shared-library-grid .drive-shared-row { display:grid;align-content:start;padding:15px;gap:12px;background:var(--surface);border:1px solid var(--hover);border-radius:10px; }
@@ -59,7 +59,7 @@
 .drive-controls>.toolbar-more { margin-inline-start:auto; }
 .drive-controls .toolbar-more::before { display:none; }
 .drive-controls .page-create,.drive-controls>.ribbon-tool,.drive-controls>.toolbar-more { flex:none;min-width:28px;min-height:28px; }
-.drive-options-menu .drive-view-options { display:grid;gap:3px;padding-bottom:6px;border-bottom:1px solid var(--selected);margin-bottom:4px; }
+.drive-options-menu .drive-view-options { display:grid;gap:3px;padding-bottom:6px;border-bottom:1px solid var(--divider,var(--selected));margin-bottom:4px; }
 .drive-options-menu .drive-view-options>.ribbon-tool { display:flex;width:100%;justify-content:flex-start;gap:7px;padding:6px 8px; }
 .drive-options-menu .drive-view-options>.ribbon-tool[aria-pressed=true] { background:var(--selected); }
 .drive-options-menu .drive-view-field { display:grid;gap:3px;padding:4px 7px;color:var(--muted);font-size:11px; }
@@ -80,10 +80,10 @@
 .editor-file-actions .editor-save-state{position:static;display:inline-block;width:auto;height:auto;max-width:20ch;clip-path:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--faint);font-size:11px;align-self:center}
 .editor-command-menu:popover-open{display:grid}
 .editor-file-actions .editor-command-menu>button{display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:6px 8px;width:100%;height:auto;color:var(--text-soft);font-size:13px;white-space:normal;text-align:left}
-.editor-command-menu .autosave-switch{justify-content:space-between!important;border-bottom:1px solid var(--line)!important}
+.editor-command-menu .autosave-switch{justify-content:space-between!important;border-bottom:1px solid var(--divider,var(--line))!important}
 .editor-command-menu svg{width:15px;height:15px;flex:none}
 @container workspace-page (max-width:340px){.editor-file-actions .editor-save-state{max-width:7ch}}
-.form-editor-settings{padding:9px 0;color:var(--muted);border-top:1px solid var(--hover);font-size:13px}
+.form-editor-settings{padding:9px 0;color:var(--muted);border-top:1px solid var(--divider,var(--hover));font-size:13px}
 .form-editor-settings summary,.report-page-filters summary{cursor:pointer}
 .form-editor-settings[open]>summary{margin-bottom:12px;color:var(--text-soft)}
 .form-questions .form-insertion{align-self:center;justify-self:center;justify-content:center;width:26px;height:26px;min-height:0;margin:1px auto;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:50%}
@@ -97,7 +97,7 @@
 }
 
 .editor-surface.pdf-reader {width:100%;max-width:none;margin:0;padding:0;display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
-.pdf-reader .pdf-tools {display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:5px 8px;border-bottom:1px solid var(--hover)}
+.pdf-reader .pdf-tools {display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:5px 8px;border-bottom:1px solid var(--divider,var(--hover))}
 .pdf-reader .pdf-tools input {width:3.1em;text-align:center;font:inherit;background:var(--raised);color:inherit;border:0;border-radius:5px;padding:3px}
 .pdf-page-count,.pdf-notice {color:var(--muted);font-size:12px}
 .pdf-notice {margin:8px 16px}
@@ -113,11 +113,11 @@
 .pdf-text ::selection {background:#5b94f17d;color:transparent}
 .pdf-marks {pointer-events:none}
 .pdf-marks span {position:absolute;background:#f1c64480;mix-blend-mode:multiply}
-.pdf-notes {max-height:32%;overflow:auto;padding:6px 16px 12px;background:var(--surface);border-top:1px solid var(--hover)}
+.pdf-notes {max-height:32%;overflow:auto;padding:6px 16px 12px;background:var(--surface);border-top:1px solid var(--divider,var(--hover))}
 .pdf-notes header,.pdf-note-row {display:flex;align-items:center;gap:8px}
 .pdf-notes header {justify-content:space-between}
 .pdf-notes h3,.pdf-notes p {margin:4px 0;font-size:13px}
-.pdf-note-row {padding:5px 0;border-top:1px solid var(--line)}
+.pdf-note-row {padding:5px 0;border-top:1px solid var(--divider,var(--line))}
 .pdf-note-row>span {min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;flex:1}
 .pdf-note-row button:first-child {color:var(--muted);white-space:nowrap}
 main.full-height-editor:has(.pdf-reader) .editor-form {overflow:hidden}
@@ -134,7 +134,7 @@ main.full-height-editor:has(.pdf-reader) .editor-form {overflow:hidden}
 .drive-related button {display:flex;width:100%;align-items:center;text-align:left;gap:8px;min-height:34px;padding:5px 8px}
 .drive-related button>span {min-width:0;flex:1;overflow-wrap:anywhere}
 .drive-related small {color:var(--muted)}
-.pdf-find {display:flex;align-items:center;gap:4px;min-width:0;padding:4px 8px;border-bottom:1px solid var(--hover)}
+.pdf-find {display:flex;align-items:center;gap:4px;min-width:0;padding:4px 8px;border-bottom:1px solid var(--divider,var(--hover))}
 .pdf-find input {flex:1;min-width:0;max-width:360px}
 .pdf-find span {color:var(--faint);font-size:12px;white-space:nowrap}
 .pdf-find button {flex:none;padding:3px}

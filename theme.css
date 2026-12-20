@@ -11,6 +11,7 @@
   --hover:#202020;
   --selected:#262626;
   --line:#292929;
+  --divider:color-mix(in srgb,var(--line) 45%,var(--bg));
   --line-strong:#383838;
   --text:#fff;
   --text-soft:#eee;
@@ -47,6 +48,7 @@ html[data-theme='light']{
   --hover:#e6e6e9;
   --selected:#dcdce0;
   --line:#d4d4d8;
+  --divider:initial; /* Retain each component’s light-mode separator. */
   --line-strong:#c2c2c8;
   --text:#141414;
   --text-soft:#222226;
