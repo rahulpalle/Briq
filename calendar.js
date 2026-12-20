@@ -119,7 +119,10 @@ function renderCalendarNavigation(ui) {
     box.dataset.calendarProvider=id;
   }
   sources.item('Add calendar','plus',calendarAccounts);
-  const eventsRow=ui.item('Events','calendar',() => openCalendar({}),current && view === 'Calendar');
+  const eventsRow=ui.item('Events','calendar',() => {
+    openCalendar({});
+    if (view === 'Calendar') restoreCalendarScroll(0);
+  },current && view === 'Calendar');
   const mini=element('section','','mini-month');eventsRow.after(mini);
   const selectedDay = calendarState.miniSelection || new Date();
   renderMiniMonth(mini,selectedDay,date=>openCalendar({date,miniSelection:date}));
@@ -143,7 +146,11 @@ function renderCalendarNavigation(ui) {
       const date=start.toLocaleDateString(undefined,{month:'short',day:'numeric'});
       const time=event.allDay?'All day':agendaClock(start);
       const label=row.querySelector('.context-item-label');
-      if(label) label.append(element('small',date+' · '+time,'upcoming-date'));
+      if(label) {
+        label.classList.add('upcoming-label');
+        label.replaceChildren(element('span',event.title || 'Untitled event','upcoming-title'),
+          element('small',date+' · '+time,'upcoming-date'));
+      }
       row.ariaLabel=(event.title || 'Untitled event')+', '+date+', '+time;
       row.title = [event.title,calendarNames[event.provider] || 'Local calendar',start.toLocaleString()].join(' · ');
     }
@@ -712,7 +719,7 @@ function renderMonthCalendar(host) {
   }
   const calendar = new FullCalendar.Calendar(calendarHost, {
     initialView:calendarState.view, initialDate:calendarState.date || new Date(), headerToolbar:false,
-    height:'100%', editable:true, selectable:true, nowIndicator:false, allDaySlot:false, dayMaxEvents:3,
+    scrollTime:'00:00:00', height:'100%', editable:true, selectable:true, nowIndicator:false, allDaySlot:false, dayMaxEvents:3,
     navLinks:true, eventResizableFromStart:true, defaultTimedEventDuration:'00:30:00', forceEventDuration:true,
     views: {multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false}},
     eventsSet(events){showDayAgenda(events,calendar.getDate())},

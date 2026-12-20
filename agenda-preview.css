@@ -39,8 +39,8 @@
 .call-inspector h2{font-size:21px}.call-inspector p{font-size:13px;color:var(--muted)}.call-inspector button,.call-inspector a{margin:2px 4px 2px 0}
 @container(max-width:525px){.call-index{display:block}.call-inspector{border-left:0;border-top:1px solid var(--divider,var(--line));padding-inline:0}.call-hub .library-toolbar .library-search{order:5;flex-basis:100%}.agenda-date-group{gap:4px;grid-template-columns:38px minmax(0,1fr)}}
 .calendar-grid :is(.fc-timeGridWeek-view,.fc-timeGridDay-view) .fc-col-header-cell-cushion{display:inline-grid;justify-items:center;gap:3px;padding:7px 0}
-.calendar-weekday{font-size:12px;font-weight:400;color:var(--muted)}
-.calendar-date-number{display:grid;place-items:center;min-width:28px;height:28px;border-radius:5px;font-size:18px;font-weight:500}
+.calendar-weekday{font-size:13px;font-weight:400;color:var(--muted)}
+.calendar-date-number{display:grid;place-items:center;min-width:28px;height:28px;border-radius:5px;font-size:13px;font-weight:500}
 .fc-day-today .calendar-date-number,.calendar-grid .fc-day-today .fc-daygrid-day-number{background:var(--hover);color:var(--text);border-radius:5px}
 .calendar-grid .fc .fc-timegrid-divider{padding:0;background:transparent}
 @container (max-width:260px){
@@ -77,7 +77,9 @@
 .calendar-workbar .calendar-period h2{overflow:hidden;text-overflow:ellipsis;font-size:var(--calendar-toolbar-text-size);font-weight:400}
 @container (max-width:250px){.agenda-heading h2,.call-hub-actions h2{flex-basis:100%}.agenda-heading,.call-hub-actions{gap:2px}}
 
-.context-item-label .upcoming-date{display:block;font-size:11px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere;white-space:normal}
+[data-nav-group="Calendar"] .context-item-label.upcoming-label{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.upcoming-label .upcoming-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.upcoming-label .upcoming-date{margin:0;flex:none;font-size:11px;line-height:1.4;color:var(--faint)}
 .schedule-month{font-size:13px;color:var(--muted);font-weight:550;margin:15px 0 6px;padding-inline:3px}
 .schedule-detail{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;font-size:13px;line-height:1.45;margin:12px 0 16px;min-width:0}
 .schedule-detail dt{color:var(--muted)}.schedule-detail dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-soft)}
@@ -133,6 +135,13 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-surface .fc .fc-scrollgrid-section-header>th,
 .calendar-surface .fc .fc-col-header-cell,
 .calendar-surface .fc .fc-col-header .fc-timegrid-axis{border:0}
+
+.calendar-grid .fc-view-harness:has(>.fc-timeGridWeek-view){overflow-x:auto}
+.calendar-grid .fc-timeGridWeek-view{min-width:570px}
+.calendar-grid .fc-timegrid-event .fc-event-main-frame{display:flex;flex-direction:row;align-items:baseline;gap:3px;white-space:nowrap}
+.calendar-grid .fc-timegrid-event .fc-event-time{flex:none;white-space:nowrap;word-spacing:-1px}
+.calendar-grid .fc-timegrid-event .fc-event-title-container{flex:1;min-width:0}
+.calendar-grid .fc-timegrid-event .fc-event-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .calendar-surface .fc td.fc-timegrid-slot-label{vertical-align:top;border-top-color:transparent}
 .calendar-surface .fc .fc-timegrid-slot-label-frame{transform:translateY(-50%)}
