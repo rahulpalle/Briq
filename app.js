@@ -154,8 +154,7 @@ const filledTabPaths = {
 filledTabPaths.note=filledTabPaths.pdf=filledTabPaths.doc;
 filledTabPaths.chat=filledTabPaths.message;
 
-function labelWorkspaceTab(tab,type,glyph=types[type]?.[0] || 'globe'){
-  const title=tab.textContent;
+function workspaceTabIcon(type,glyph=types[type]?.[0] || 'globe'){
   const icon=outlineIcon(glyph);
   if(filledTabPaths[glyph]){
     const path=document.createElementNS(icon.namespaceURI,'path');
@@ -170,7 +169,12 @@ function labelWorkspaceTab(tab,type,glyph=types[type]?.[0] || 'globe'){
   icon.classList.add('workspace-tab-icon');
   icon.dataset.type=type;
   icon.dataset.glyph=glyph;
-  tab.replaceChildren(icon,element('span',title,'workspace-tab-label'));
+  return icon;
+}
+
+function labelWorkspaceTab(tab,type,glyph){
+  const title=tab.textContent;
+  tab.replaceChildren(workspaceTabIcon(type,glyph),element('span',title,'workspace-tab-label'));
   tab.title=title;
 }
 function outlineIcon(name) {

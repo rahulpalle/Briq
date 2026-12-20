@@ -95,7 +95,7 @@ function initializeWorkspaceSearch() {
         $('local-workspace').querySelector('.call-hub')?.navigation?.start();
       }
     });
-    shortcut.prepend(outlineIcon(glyph));
+    shortcut.prepend(workspaceTabIcon(type || (glyph==='scout'?'Chat':'Page'),glyph));
     shortcuts.append(shortcut);
   }
   dialog.querySelector('.workspace-search-field').after(shortcuts);
@@ -144,10 +144,9 @@ function initializeWorkspaceSearch() {
             const params=new URLSearchParams({folder:'all',q:term});
             if(account.connectionId) params.set('connection', account.connectionId);
             const page=await accountRequest(account.provider,'list?'+params,null,signal);
-            const mailbox=account.email || cloudApps[account.provider];
-            for(const item of page.items) rows.push({key:(account.connectionId || account.provider)+':'+item.id,name:item.subject || 'No subject',type:mailbox+' · Email',
+            for(const item of page.items) rows.push({key:(account.connectionId || account.provider)+':'+item.id,name:item.subject || 'No subject',type:'Mail',
               glyph:'mail',time:Date.parse(item.date)||0,open:()=>openMailFolder('inbox',account.provider,{id:item.id,provider:account.provider,connectionId:account.connectionId},account.connectionId || null)});
-            if(page.next)notes.push('More matches are available in '+mailbox+'.');
+            if(page.next)notes.push('More matches are available in Mail.');
           } catch {if(!signal.aborted)notes.push(cloudApps[account.provider]+' search unavailable.');}
         }),
         (async()=>{
@@ -173,7 +172,7 @@ function initializeWorkspaceSearch() {
       ]);
       if(signal.aborted || !dialog.open)return;
       connectedResults=rows;
-      searchNote=notes.join(' ');
+      searchNote=[...new Set(notes)].join(' ');
       draw();
     },300);
   }
@@ -215,7 +214,7 @@ function initializeWorkspaceSearch() {
     for (const file of available) {
       if (query && !parsed.matches({kind:file.type,tags:[...(file.tags||[]),...(file.note?.labels||[])]},text=>file.sharedDocument?file.name.toLowerCase().includes(text):fileMatchesQuery(file,text))) continue;
       results.push({
-        file, name:file.name, type:file.type==='Chat' ? (file.assistantChat ? 'Scout chat' : 'Workspace chat') : file.type,
+        file, name:file.name, type:file.type,
         glyph:file.type==='Chat'&&!file.assistantChat?'message':types[file.type][0], time:libraryFileTime(file),
         open:() => file.sharedDocument ? betaOpenShared(file) : openWorkspaceFile(file)
       });
@@ -285,9 +284,7 @@ function initializeWorkspaceSearch() {
       },'workspace-search-result');
       action.dataset.searchKey=searchKey;
       const file=item.file;
-      const location=[item.type,file?.parent && available.find(f=>f.id===file.parent)?.name].filter(Boolean).join(' · ');
-      const icon=item.app?pluginIcon(item.app):outlineIcon(item.glyph);
-      icon.dataset.type=file?.type || item.type;
+      const icon=workspaceTabIcon(file?.type || 'Page',item.glyph);
       icon.classList.add('result-icon');
       const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
       sections.get(section).push(row);
@@ -297,7 +294,10 @@ function initializeWorkspaceSearch() {
           :item.app?{plugin:item.app.name}:{view:page};
         const destination=new URL(window.workspaceRoute?.hrefFromParams(params) || window.location.href);
         action.append(icon,element('span',item.name,'result-title'),element('small',destination.href,'result-location'));
-      }else action.append(icon,element('span',item.name),element('small',location));
+      }else{
+        const label=file?.type || ({Plugins:'Plugin',Pages:'Page',Meetings:'Meeting',Tasks:'Task'}[section] || section);
+        action.append(icon,element('span',item.name),element('small',label));
+      }
       warmOfficeOnIntent(action,item.file);
       row.append(action);
       return row;
@@ -312,7 +312,7 @@ function initializeWorkspaceSearch() {
         for(const [href,title] of websites){
           const link=element('a','','workspace-search-result');
           link.href=href;link.target='_blank';link.rel='noopener noreferrer';
-          const icon=outlineIcon('globe');icon.classList.add('result-icon');
+          const icon=workspaceTabIcon('Search','globe');icon.classList.add('result-icon');
           link.append(icon,element('span',title,'result-title'),element('small',href,'result-location'));
           const row=element('li');row.append(link);sections.get('Web').push(row);
         }

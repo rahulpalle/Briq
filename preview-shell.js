@@ -866,7 +866,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
     }
     launcherDestinations.set(tab,item);
     tab.textContent=item.name;
-    labelWorkspaceTab(tab,item.file?.type || item.type,item.app?'plug':item.glyph);
+    labelWorkspaceTab(tab,item.file?.type || 'Page',item.glyph);
     tab.setAttribute('aria-current','page');
     const dismiss=group.querySelector('.tab-dismiss');
     dismiss.title=dismiss.ariaLabel='Close '+item.name+' tab';
@@ -1057,10 +1057,10 @@ function tabFrameSrc(params, editorSession=null){
     return workspaceRoute.hrefFromParams({splitSearch:new URLSearchParams(params||'').get('splitSearch')||''});
   return workspaceRoute.hrefFromParams(params);
 }
-function syncParentTabLocation(href, push=false){
+function syncParentTabLocation(href, push=false, source=null){
   if(window.parent!==window)return;
   const frame=activeTabFrame();
-  if(!frame)return;
+  if(!frame || (source && source!==frame))return;
   let next;
   try{next=new URL(href || frame.contentWindow.location.href);}catch{return;}
   if(next.origin!==location.origin)return;
@@ -1171,6 +1171,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     const bar=doc.querySelector('.global-tab-bar');
     if(bar)new MutationObserver(syncTitle).observe(bar,{subtree:true,childList:true,attributes:true,attributeFilter:['title','data-workspace-selected']});
     syncTitle();
+    if(frame===activeTabFrame())syncParentTabLocation();
   });
   new MutationObserver(syncRailSelection).observe(frame,{attributes:true,attributeFilter:['data-nav-active','hidden']});
   liveBodies.set(tab,frame);
@@ -1552,7 +1553,7 @@ if(window.frameElement?.briqRestore){
   });
 }
 if(window.parent===window){
-  const layoutKey='briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+  const layoutKey=()=>'briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
   function snapshot(tab){
     const frame=liveBodies.get(tab);
     const native=!frame && slotOf(tab)===(nativeTabKey ?? slotOf(currentTabButton()));
@@ -1572,12 +1573,13 @@ if(window.parent===window){
       const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
-      sessionStorage.setItem(layoutKey,JSON.stringify(layout));
+      sessionStorage.setItem(layoutKey(),JSON.stringify(layout));
     }catch{}
   });
   const entry=performance.getEntriesByType('navigation')[0];
   const launchUrl=new URL(entry?.name || location.href);
-  const saved=entry?.type==='reload' ? sessionStorage.getItem(layoutKey) : null;
+  const launchParams=workspaceRoute.paramsFromLocation(launchUrl);
+  const saved=entry?.type==='reload' ? sessionStorage.getItem(layoutKey()) : null;
   if(saved){
     const layout=JSON.parse(saved);
     if(view==='Notes')requestAnimationFrame(()=>restoreNotePreviews(layout.nativeNotePreviews));
@@ -1622,6 +1624,9 @@ if(window.parent===window){
       else if(selected)currentPageSlot=slotOf(selected);
       updateTabNavigation();
     }
+  }else if(launchParams.has('splitSearch')){
+    firstTabGroup.hidden=true;
+    showBodies(createLauncherTab(true,null,{params:launchParams.toString()}));
   }else if(!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor){
     firstTabGroup.hidden=true;
     createLauncherTab();

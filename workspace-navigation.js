@@ -63,7 +63,7 @@ const workspaceRoute = (() => {
     const legacy = url.pathname==='/' || url.pathname==='/index.html';
     if (legacy && keys.some(name => url.searchParams.has(name))) return new URLSearchParams(url.search);
     const params = paramsFromPath(url);
-    for (const [name,value] of url.searchParams) if (!params.has(name)) params.set(name,value);
+    for (const [name,value] of url.searchParams) if (!params.has(name) && !(name==='q' && params.has('splitSearch'))) params.set(name,value);
     return params;
   }
 
@@ -112,13 +112,13 @@ const workspaceRoute = (() => {
     url.hash = '';
     if (source.has('splitSearch')) {
       used.add('splitSearch');
-      if (source.get('splitSearch')) url.searchParams.set('q', source.get('splitSearch'));
-      else url.searchParams.delete('q');
+      used.add('q');
     }
     for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','pdfPage','calendar','date']) used.add(name);
     if (path.startsWith('/chat/')) used.add('chat');
     if (path.startsWith('/mail/') && source.get('mailMessage')) used.add('mailMessageProvider');
     const next = leftover(source, used);
+    if (source.get('splitSearch')) next.set('q',source.get('splitSearch'));
     url.search = next.toString();
     return url.href;
   }
@@ -192,6 +192,9 @@ const workspaceNavigation = (() => {
   }
 
   function currentParams() {
+    if (document.querySelector('.tab-search-page:not([hidden])')) {
+      return new URLSearchParams({splitSearch:routeParams(new URL(location.href)).get('splitSearch') || ''});
+    }
     let params = baseParams();
     const shared = document.querySelector('dialog[open][data-route-shared]')?.dataset;
     const file = activeEditor?.routeFile;
@@ -240,7 +243,7 @@ const workspaceNavigation = (() => {
     const tabOwnsLocation = window.parent===window && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
     entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
     if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,[key]:entry},'',url);
-    if (window.parent!==window) window.parent.syncWorkspaceTabLocation?.(url, push);
+    if (window.parent!==window) window.parent.syncWorkspaceTabLocation?.(url, push, window.frameElement);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
     document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
@@ -384,7 +387,9 @@ const workspaceNavigation = (() => {
       window.dispatchEvent(new CustomEvent('workspace-route-restored'));
       entry = {...state,index:state?.index ?? (initial?0:previous.index+1),url:target};
       restoring=false;
-      if (edit && window.betaAccount && !sameEditor && !missing) history.replaceState({...history.state,[key]:entry},'');
+      // Browser mounts in preview-shell after navigation initializes. Keep
+      // its URL until the launcher can take over from the Home shell.
+      if (params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
       scroller().scrollTo(0,state?.scroll || 0);
       if(!missing && state?.searchReturn) workspaceSearch.restore(state.searchReturn);

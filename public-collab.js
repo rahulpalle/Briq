@@ -4,6 +4,10 @@ function collabUrl(action,query={}) {
 async function collabRequest(action,query={},data,signal) {
   const response=await fetch(collabUrl(action,query),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',signal,
     headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
+  if(!response.headers.get('content-type')?.includes('application/json')){
+    const expired=response.status===401 || (response.redirected && new URL(response.url).pathname==='/sign-in.html');
+    throw Object.assign(Error(expired?'Please sign in to Briq again.':'Unable to connect. Please try again.'),{status:response.status});
+  }
   const result=await response.json();
   if(!response.ok)throw Object.assign(Error(result.error || 'Request failed.'),{status:response.status});
   return result;
