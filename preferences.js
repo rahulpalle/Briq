@@ -1,7 +1,7 @@
 const briqPreferences = (() => {
   const key='briq.preferences.'+(window.briqIdentity?.id || window.betaAccount?.email || 'local');
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)) || {}}catch{return {}}};
-  let prefs=read(), dialog, tabs, panels, search, lastFocus;
+  let prefs=read(), dialog, tabs, panels, search, heading, searchButton, lastFocus;
   const get=name=>prefs[name];
   const el=(tag,text='',cls='')=>element(tag,text,cls);
   const panel=id=>$('settings-'+id);
@@ -53,10 +53,10 @@ const briqPreferences = (() => {
     const nav=tabs.parentElement;
     if(docked && nav.parentElement!==context){
       const head=context.querySelector('.context-head');
-      head.querySelector('h2').after(el('h2','Settings','pref-heading'));
+      head.lastElementChild.before(heading);
       context.append(nav);
     }else if(!docked && nav.parentElement!==panels.parentElement){
-      context?.querySelector('.pref-heading')?.remove();
+      nav.prepend(heading);
       panels.before(nav);
     }
   }
@@ -68,9 +68,15 @@ const briqPreferences = (() => {
     const left=Math.max(0,main.left),top=Math.max(0,header?.bottom || main.top);
     Object.assign(dialog.style,{left:left+'px',top:top+'px',width:Math.min(main.width,innerWidth-left)+'px',height:(innerHeight-top)+'px'});
   }
+  function setSearch(expanded){
+    search.hidden=!expanded;
+    searchButton.ariaExpanded=String(expanded);
+    if(expanded)search.focus();
+    else{search.value='';search.oninput()}
+  }
   function open(node){
     if(!node.open){lastFocus=document.activeElement;node.show();}
-    search.value='';search.oninput();fit();
+    setSearch(false);fit();
   }
   const groups=[
     ['Account',['account','Account','profile'],['usage','Usage','usage'],['storage','Storage','storage'],['billing','Billing','project'],['security','Password','signaturePen']],
@@ -80,7 +86,15 @@ const briqPreferences = (() => {
   function setup(node){
     dialog=node;tabs=node.querySelector('.settings-tabs');panels=node.querySelector('.settings-panels');
     search=el('input');search.type='search';search.placeholder='Search';search.ariaLabel='Search settings';
-    const nav=el('div','','pref-nav');tabs.before(nav);nav.append(search,tabs);
+    heading=el('div','','pref-heading');
+    search.id='pref-search';search.hidden=true;
+    searchButton=el('button');searchButton.type='button';
+    searchButton.title=searchButton.ariaLabel='Search settings';
+    searchButton.setAttribute('aria-controls',search.id);
+    searchButton.append(outlineIcon('find'));
+    searchButton.onclick=()=>setSearch(search.hidden);
+    heading.append(el('h2','Settings'),searchButton);
+    const nav=el('div','','pref-nav');tabs.before(nav);nav.append(heading,search,tabs);
     panel('theme').parentElement.hidden=true;
     const profile=el('button','Profile');profile.id='settings-tab-profile';profile.dataset.icon='user';
     profile.setAttribute('role','tab');profile.setAttribute('aria-controls','settings-profile');
@@ -171,6 +185,9 @@ const briqPreferences = (() => {
     addEventListener('resize',fit);
     document.addEventListener('keydown',e=>{
       if(node.open && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
+        if(!search.hidden){
+          e.preventDefault();setSearch(false);searchButton.focus();return;
+        }
         e.preventDefault();node.close();lastFocus?.focus({preventScroll:true});
       }
     });

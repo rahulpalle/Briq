@@ -3,14 +3,19 @@
 #settings-dialog .dialog-top{position:absolute;top:14px;right:16px;min-height:0;padding:0;background:transparent;z-index:1}
 #settings-title{position:absolute;clip-path:inset(100%)}
 #settings-dialog .settings-layout{grid-template-columns:clamp(178px,20cqw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.pref-heading{display:flex;flex:1 0 auto;align-items:center;justify-content:space-between;color:var(--muted)}
+.pref-heading h2{font-size:16px;margin:0;color:inherit}
+#settings-dialog .pref-heading{flex:none;padding-right:44px}
+#settings-dialog .pref-heading button{background:none;border:0;padding:5px;color:inherit}
+.pref-heading button svg{width:16px;height:16px}
 .pref-nav{display:flex;gap:16px;flex-direction:column;min-height:0;border-right:1px solid var(--divider,var(--line));padding:14px 9px 0}
 .pref-nav input{flex:none;background:var(--hover);padding:9px 12px;border:0;border-radius:20px;color:inherit;min-width:0;width:100%;font-size:13px}
 :is(#settings-dialog,#contextual-browser) .settings-tabs{background:transparent;padding:0 0 16px;flex-direction:column;gap:3px;min-height:0;overscroll-behavior:contain}
 @container preferences (width > 560px){
   :is(#settings-dialog,#contextual-browser) .settings-tabs:not(.filtered) .pref-group-start{margin-top:12px}
 }
-:is(#settings-dialog,#contextual-browser) .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--text-soft)}
-:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--text)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--muted)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--muted)}
 :is(#settings-dialog,#contextual-browser .pref-nav) [hidden]{display:none!important}
 #settings-dialog .settings-panels{padding:28px 5cqw 50px;overscroll-behavior:contain}
 #settings-dialog .settings-panels>section{max-width:745px}
@@ -84,7 +89,7 @@ html.custom-font body.workspace-shell,html.custom-font :is(button,input,select){
 }
 html:not(.scout-playback) .scout-read{display:none}
 .scout-read{font-size:12px;background:transparent;color:var(--muted);border:0}
-:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true] svg{color:var(--accent)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button svg{color:inherit}
 #settings-dialog .settings-panels .pref-modes button:hover{filter:brightness(1.12)}
 #settings-dialog .settings-panels .pref-modes button.mode-light{background:#f0f0f0}
 #settings-dialog .settings-panels .pref-modes button.mode-system{background:linear-gradient(90deg,#eee 50%,#222 50%)}
