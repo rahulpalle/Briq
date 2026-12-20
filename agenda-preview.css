@@ -204,3 +204,30 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .upcoming-empty .empty-meeting-actions .outline-icon{width:15px;height:15px}
 .empty-meeting-actions button:hover{filter:brightness(1.15)}
 .call-hub .call-hub-actions button:is(.meeting-action,[aria-label="Search meetings"]) svg{width:16px;height:16px}
+
+/* Size Day and Week from the space left below the actual tab bar. */
+html:has(> body.workspace-shell > main > .calendar-content:not([hidden]) .fc-timegrid),
+body.workspace-shell:has(> main > .calendar-content:not([hidden]) .fc-timegrid) {
+  height:100dvh;
+  overflow:clip;
+  overscroll-behavior-y:none;
+}
+.workspace-shell > main:has(> .calendar-content:not([hidden]) .fc-timegrid) {
+  display:flex;
+  flex-direction:column;
+  box-sizing:border-box;
+  height:100%;
+  min-height:0;
+  overflow:clip;
+}
+.workspace-shell > main > #workspace-content.calendar-content:not([hidden]):has(.fc-timegrid),
+.workspace-shell > main > .calendar-content:has(.fc-timegrid) :is(#connector,#local-workspace):not([hidden]) {
+  display:flex;
+  flex-direction:column;
+  flex:1;
+  min-height:0;
+  height:auto;
+  width:100%;
+  box-sizing:border-box;
+}
+.calendar-surface .fc-timegrid .fc-scroller {overscroll-behavior-y:none}
