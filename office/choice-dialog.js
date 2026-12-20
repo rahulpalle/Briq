@@ -1,6 +1,6 @@
 // Present native choice dialogs through the same controls as the workspace.
 // The engine remains responsible for availability, selection, validation and undo.
-function connectChoiceDialogs(css, bridge, model, port, sheet) {
+function connectChoiceDialogs(css, bridge, model, port) {
   const context = bridge.getUnoComponentContext();
   const toolkit = css.awt.Toolkit.create(context);
   const ui = context
@@ -116,9 +116,8 @@ function connectChoiceDialogs(css, bridge, model, port, sheet) {
       if (!openTitles.has(title)) {
         openTitles.add(title);
         port.postMessage({kind: 'native-dialog-title', title});
-        if(!sheet)styleOfficeWindows([win],true);
       }
-      if(sheet)styleOfficeWindows([win], true, workspaceAppearance==='light'?{
+      styleOfficeWindows([win], true, workspaceAppearance==='light'?{
         FaceColor: 0xffffff, WindowColor: 0xffffff, DialogColor: 0xffffff,
         FieldColor: 0xf4f4f5, MenuColor: 0xffffff, ActiveTabColor: 0xe6e6e9,
         InactiveTabColor: 0xf4f4f5, ActiveBorderColor: 0xd4d4d8, DeactiveBorderColor: 0xd4d4d8

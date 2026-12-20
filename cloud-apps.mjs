@@ -254,17 +254,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
         for (const h of ['From','To','Subject','Date']) endpoint.searchParams.append('metadataHeaders',h);
         try {
           const item = formatMessage(await read(endpoint),true);
-          // Some senders pad their preheader, exhausting Gmail's snippet before the body.
-          if (item.preview.length < 80) {
-            try {
-              const full = formatMessage(await read(gmail+'/messages/'+idPart(id)+'?format=full'),true);
-              const body = full.html ? full.body
-                .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
-                .replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;|&#xa0;/gi,' ') : full.body;
-              const preview = cleanGmailSnippet(body).slice(0,2000);
-              if (preview.length > item.preview.trim().length) item.preview = preview;
-            } catch { /* The provider snippet remains available if the body cannot be read. */ }
-          }
+          // Keep pagination metadata-only. Full bodies belong to the reader.
           return {...item,draftId:drafts ? ref.id : null};
         }
         catch(error) {if(error.status===404)return null;throw error;}

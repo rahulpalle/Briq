@@ -229,7 +229,7 @@ html[data-theme='light'] .palette-choices img{filter:grayscale(1)}
 .sheet-swatches .ribbon-color-samples { grid-template-columns:repeat(10,22px);gap:3px;padding:6px 0; }
 .sheet-swatches .color-sample { width:22px;height:22px;border-radius:50%;padding:0;font-weight:700; }
 .sheet-swatches .color-sample:hover { outline:2px solid var(--muted); }
-.sheet-editor dialog {border:0;border-radius:12px;background:var(--hover);color:var(--text-soft);box-shadow:0 12px 42px var(--shadow);}
+.menu-editor dialog {border:0;border-radius:12px;background:var(--hover);color:var(--text-soft);box-shadow:0 12px 42px var(--shadow);}
 .sheet-workflow {width:min(380px,90vw);padding:20px;font:14px system-ui;}
 .sheet-workflow header,.sheet-workflow footer {display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .sheet-workflow header {justify-content:space-between;margin-bottom:14px;}
@@ -241,64 +241,76 @@ html[data-theme='light'] .palette-choices img{filter:grayscale(1)}
 .sheet-workflow output {display:block;margin-top:8px;}
 .sheet-record-stop {position:fixed;z-index:32;right:10px;bottom:36px;}
 
-/* Use a filled focus state across Sheets, including the workbook dialogs. */
-.sheet-editor :is(#ribbon,#formula-strip,#sheet-strip,dialog,[popover]) :focus-visible {
+/* Keep focus visible on menus and in editor dialogs. */
+.menu-editor :is(#ribbon,#formula-strip,#sheet-strip,dialog,[popover]) :focus-visible {
   outline:0;
   box-shadow:none;
   background-color:var(--line-strong);
   color:var(--text);
 }
-.sheet-editor #commands .sheet-color-control>.color-picker {display:none}
-.sheet-editor #commands select {border:0;border-radius:5px;min-width:0}
-.sheet-editor #commands select:is(:focus,:open) {outline:0;background-color:var(--line)}
-.sheet-editor .sheet-swatches .color-sample:focus-visible {outline:1px dashed var(--faint);outline-offset:1px}
+.menu-editor #commands .sheet-color-control>.color-picker {display:none}
+.menu-editor #commands select {border:0;border-radius:5px;min-width:0}
+.menu-editor #commands select:is(:focus,:open) {outline:0;background-color:var(--line)}
+.menu-editor .sheet-swatches .color-sample:focus-visible {outline:1px dashed var(--faint);outline-offset:1px}
 @supports (appearance:base-select) {
-  .sheet-editor :is(.font-picker,.size-picker),
-  .sheet-editor :is(.font-picker,.size-picker)::picker(select) {appearance:base-select}
-  .sheet-editor :is(.font-picker,.size-picker)::picker(select) {
+  .menu-editor :is(.font-picker,.size-picker),
+  .menu-editor :is(.font-picker,.size-picker)::picker(select) {appearance:base-select}
+  .menu-editor :is(.font-picker,.size-picker)::picker(select) {
     color:var(--text-soft);background:var(--hover);border:0;border-radius:7px;padding:4px;max-height:min(50vh,340px);
     box-shadow:0 5px 20px var(--shadow);
   }
-  .sheet-editor :is(.font-picker,.size-picker) option {
+  .menu-editor :is(.font-picker,.size-picker) option {
     padding:5px 9px;border:0;border-radius:4px;color:var(--text-soft);background:var(--hover);outline:0;
   }
-  .sheet-editor :is(.font-picker,.size-picker) option:is(:checked,:hover,:focus) {background:var(--line-strong);color:var(--text)}
+  .menu-editor :is(.font-picker,.size-picker) option:is(:checked,:hover,:focus) {background:var(--line-strong);color:var(--text)}
 }
 @media (forced-colors:active) {
-  .sheet-editor :is(#ribbon,#formula-strip,#sheet-strip,dialog,[popover]) :focus-visible {outline:1px dashed Highlight}
+  .menu-editor :is(#ribbon,#formula-strip,#sheet-strip,dialog,[popover]) :focus-visible {outline:1px dashed Highlight}
 }
 
 .sheet-command-menu .sheet-menu-color-action {width:auto;justify-content:flex-start}
 .sheet-menu-color-action::after {width:15px;right:auto}
 
-/* Give Sheets dialogs one continuous grey surface, including native list boxes. */
-.sheet-editor dialog {
+/* Give editor dialogs one continuous grey surface, including native list boxes. */
+.menu-editor dialog {
   --sheet-dialog-fill:var(--hover);
   --sheet-dialog-active:var(--line-strong);
   --dialog-surface:var(--sheet-dialog-fill);
+  background:var(--sheet-dialog-fill);
 }
-.sheet-editor dialog :is(select,option,textarea,input:not([type=color],[type=checkbox],[type=radio]),button:not(.color-sample)) {
+.menu-editor dialog :is(select,option,textarea,input:not([type=color],[type=checkbox],[type=radio]),button:not(.color-sample)) {
   background-color:var(--sheet-dialog-fill) !important;
   color:var(--text-soft);
 }
-.sheet-editor dialog :is(button:enabled:hover,button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,option:checked,option:hover) {
+.menu-editor dialog :is(button:enabled:hover,button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,option:checked,option:hover) {
   background-color:var(--sheet-dialog-active) !important;
 }
-.sheet-editor .sheet-workflow :is(input,select,button,option) {text-decoration:none;border:0;color:var(--text-soft);}
-.sheet-editor .sheet-workflow select {min-width:45%;background:var(--selected);}
-.sheet-editor .sheet-workflow section {margin-block:14px;}
+.menu-editor .sheet-workflow :is(input,select,button,option) {text-decoration:none;border:0;color:var(--text-soft);}
+.menu-editor .sheet-workflow select {min-width:45%;background:var(--selected);}
+.menu-editor .sheet-workflow section {margin-block:14px;}
 
 @supports (appearance: base-select) {
-  .sheet-editor dialog select:not([multiple]):not([size]),
-  .sheet-editor dialog select:not([multiple]):not([size])::picker(select) {
+  .menu-editor dialog select:not([multiple]):not([size]),
+  .menu-editor dialog select:not([multiple]):not([size])::picker(select) {
     appearance: base-select;
   }
-  .sheet-editor dialog select::picker(select) {
+  .menu-editor dialog select::picker(select) {
     background: var(--selected);
     color: var(--text-soft);
     border: 0;
     border-radius: 8px;
     padding: 4px;
   }
-  .sheet-editor dialog select option {padding: 5px 8px;}
+  .menu-editor dialog select option {padding: 5px 8px;}
 }
+
+/* Use borderless popup surfaces across editor menus. */
+.menu-editor :is(.sheet-command-menu,.ribbon-color-options){border:0;background:var(--hover)}
+.menu-editor .sheet-command-menu :is(button,summary):focus-visible{outline:0;background:var(--line-strong)}
+body[data-office-module="swriter"] .sheet-command-menu .ribbon-color{display:flex}
+body[data-office-module="swriter"] .sheet-command-menu .sheet-menu-color-action{width:100%}
+body[data-office-module="swriter"] .sheet-command-menu .sheet-palette-trigger::after{right:auto;width:16px}
+
+body[data-office-module="swriter"] .sheet-workflow{width:min(500px,92vw);box-sizing:border-box}
+body[data-office-module="swriter"] .sheet-workflow input[type=text]{width:65%;background:var(--raised)!important;border-radius:6px}
+body[data-office-module="swriter"] .sheet-workflow output{display:block;color:var(--muted)}

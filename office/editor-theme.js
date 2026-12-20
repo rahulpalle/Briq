@@ -13,6 +13,9 @@ function applyWorkspaceColors(css,bridge,factory,theme='dark') {
     CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:0x444444,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
   if (factory === 'swriter') {
     colors.DocColor = workspaceAppearance==='light'?0xffffff:0x202020;
+    colors.DocBoundaries = colors.DocColor;
+    const boundaries = scheme.getByName("DocBoundaries");
+    if (boundaries.getPropertySetInfo().hasPropertyByName("IsVisible")) boundaries.setPropertyValue("IsVisible", false);
     // Writer also uses the section boundary color to fill the whole comments margin.
     colors.WriterSectionBoundaries = colors.AppBackground;
     colors.Shadow = workspaceAppearance==='light'?0xb0b0b4:0x888888;

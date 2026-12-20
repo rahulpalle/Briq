@@ -78,25 +78,25 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   const more = document.createElement('select');
   // Compact editing uses the same UNO dispatch, availability and selection tracking as the full ribbon.
   const compactProfiles={
-    swriter:{label:'Writing', commands:['Undo','Redo','Bold','Italic','Underline','DefaultBullet','DefaultNumbering','InsertAnnotation']},
+    swriter:{label:'Writing', commands:['Undo','Redo','Bold','Italic','Underline','Strikeout','LeftPara','CenterPara','RightPara','JustifyPara','DefaultBullet','DefaultNumbering','DecrementIndent','IncrementIndent','HyperlinkDialog','InsertGraphic','InsertAnnotation','SearchDialog']},
     scalc:{label:'Cells', commands:['Undo','Redo','Bold','Italic','Underline','NumberFormatCurrency','NumberFormatPercent','NumberFormatIncDecimals','NumberFormatDecDecimals','AlignLeft','AlignHorizontalCenter','AlignRight','WrapText','ToggleMergeCells','AutoSum','DataFilterAutoFilter','SearchDialog']},
     simpress:{label:'Slides', commands:['InsertSlide','AssignLayout','PresentationCurrentSlide','NotesMode','NormalMultiPaneGUI','ZoomPage','Sidebar','DuplicateSlide','Undo','Redo']},
     sdraw:{label:'Canvas', commands:['SelectObject','Freeline_Unfilled','Line','BasicShapes.rectangle','BasicShapes.ellipse','Text','ZoomPage','Sidebar','FormatArea','FormatLine','Undo','Redo']}
   };
   const profile=compactProfiles[moduleName];
   const sheet = moduleName === 'scalc';
+  const writer = moduleName === 'swriter';
+  const menuEditor = sheet || writer;
+  if (menuEditor) document.body.classList.add('menu-editor');
   const sheetToolbarIds=new Set(sheet ? [...profile.commands,'CharFontName','FontHeight','Color','BackgroundColor'].map(name=>'.uno:'+name) : []);
-  const workflows=sheet && mountSheetWorkflows(port,()=>port.postMessage({kind:'command',id:'.uno:SearchDialog',generation}));
-  if(sheet){
-    document.body.classList.add('sheet-editor');
-    canvas.addEventListener('sheet-find',workflows.find);
-  }
+  const workflows=menuEditor && mountEditorWorkflows(port,()=>port.postMessage({kind:'command',id:'.uno:SearchDialog',generation}),writer);
+  if(menuEditor)canvas.addEventListener('editor-find',workflows.find);
   const sheetLabels = {Home:'Format',Layout:'Design'};
   const sheetEdit = ['Undo','Redo','Cut','Copy','Paste','SearchDialog'].map(name=>'.uno:'+name);
-  const visibleTabs=sheet ? ['File','Edit','View','Insert','Home','Formulas','Data','Charts','Review','Tools'] :
+  const visibleTabs=writer ? ['File','Edit','View','Insert','Home','Table','Layout','References','Review','Tools'] : sheet ? ['File','Edit','View','Insert','Home','Formulas','Data','Charts','Review','Tools'] :
     primary.filter(title => title === 'Home' || title === 'Canvas' || panes[title]?.length);
-  const toolGroups=sheet ? Object.keys(panes).filter(title=>!visibleTabs.includes(title)) : secondary;
-  const groupLabel=title=>sheet ? sheetLabels[title] || title : title;
+  const toolGroups=menuEditor ? Object.keys(panes).filter(title=>!visibleTabs.includes(title)) : secondary;
+  const groupLabel=title=>writer && title==='Home' ? 'Format' : sheet ? sheetLabels[title] || title : title;
   const sheetExtras={
     PasteSpecial:'Paste special…',DeleteCell:'Delete cells…',DeleteContents:'Clear contents…',
     InsertRowsAfter:'Insert rows below',InsertColumnsAfter:'Insert columns to the right',
@@ -183,6 +183,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     port.postMessage({kind:'watch',ids,generation:++generation});
   }
   let ribbonIds = [];
+  let fixedIds;
   let tableHint;
   let tableRequest;
   let pointerRequest=0;
@@ -214,7 +215,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       if (dialog.open) dialog.close();
       dialog.remove();
       paletteButtons = null;
-      watch(ribbonIds);
+      watch(writer ? [...new Set([...fixedIds,...ribbonIds])] : ribbonIds);
       canvas.focus();
     }
     close.onclick = closePalette;
@@ -250,6 +251,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   }
   function formatPicker(label,values,send) {
     const picker=document.createElement('select');picker.setAttribute('aria-label',label);picker.title=label;
+    if(writer)picker.dataset.command=label==='Font family'?'.uno:CharFontName':'.uno:FontHeight';
     picker.className=label==='Font family' ? 'font-picker' : 'size-picker';
     picker.add(new Option(label==='Font family'?'Font':'Size',''));
     for (const value of values) picker.add(new Option(String(value),value));
@@ -258,7 +260,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   }
   function separator() {const line=document.createElement('span');line.className='command-separator';line.setAttribute('aria-hidden','true');return line;}
   function appendFontPickers(){
-    if(sheet && controls!==toolbar)return;
+    if(menuEditor && controls!==toolbar)return;
     controls.append(formatPicker('Font family',fonts,font=>port.postMessage({kind:'font-format',font})),
       formatPicker('Font size',fontSizes,size=>port.postMessage({kind:'font-format',size:Number(size)})),separator());
   }
@@ -293,7 +295,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       };
       const samples=document.createElement('div');samples.className='ribbon-color-samples';
       for(const [name,value] of [['Black','#000000'],['Gray','#808080'],['White','#ffffff'],['Red','#d44b48'],['Orange','#ee913f'],['Yellow','#ffdc62'],['Green','#41a66b'],['Blue','#4584db'],['Purple','#9a69ca'],['Pink','#de76a0']])samples.append(choose(name,value));
-      if(sheet){
+      if(menuEditor){
         colorOptions.classList.add('sheet-swatches');
         const base=Array.from(samples.children);
         for(const lightness of [84,66,44,28]){
@@ -320,7 +322,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       colorOptions.style.top=Math.max(4,Math.min(rect.bottom+4,innerHeight-colorOptions.offsetHeight-4))+'px';
       samples.firstElementChild.focus();
     };
-    if(sheet){
+    if(menuEditor){
       moreColors.replaceChildren(parent.outlineIcon(glyph));
       moreColors.classList.add('sheet-palette-trigger');
       moreColors.setAttribute('aria-label',label);
@@ -524,12 +526,12 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       const entry={File:['Record video…',workflows.record],Data:['Saved filter views…',workflows.filters],Insert:['Smart chips · Link…',workflows.chip]}[title];
       if(entry){const item=document.createElement('button');item.type='button';item.textContent=entry[0];item.onclick=entry[1];controls.append(item);}
     }
-    if(sheet && title==='Edit')ids=sheetEdit;
+    if(menuEditor && title==='Edit')ids=writer ? [...sheetEdit,'.uno:SelectAll'] : sheetEdit;
     if(sheet && title==='Charts')ids=['.uno:InsertObjectChart'];
-    if(sheet && title==='File'){
-      for(const [action,label] of [['new-sheet','New spreadsheet'],['open','Open…'],['import','Import…'],['copy-file','Make a copy'],['share-file','Share…'],['rename-file','Rename…'],['history','Version history'],['file-details','File details'],['trash-file','Move to trash…'],['save','Save'],['save-as','Download a copy…'],['pdf','Export PDF']]){
+    if(menuEditor && title==='File'){
+      for(const [action,label] of [writer ? ['new-doc','New document'] : ['new-sheet','New spreadsheet'],['open','Open…'],['import','Import…'],['copy-file','Make a copy'],['share-file','Share…'],['rename-file','Rename…'],['history','Version history'],['file-details','File details'],['trash-file','Move to trash…'],['save','Save'],['save-as','Download a copy…'],['pdf','Export PDF']]){
         const control=document.createElement('button');
-        control.type='button';control.append(parent.outlineIcon(({'new-sheet':'newFile',open:'folder',import:'import','copy-file':'copy','share-file':'sheetShare','rename-file':'sheetRename',history:'sheetHistory','file-details':'sheetDetails','trash-file':'trash',save:'save','save-as':'sheetDownload',pdf:'export'})[action]),label);
+        control.type='button';control.append(parent.outlineIcon(({'new-doc':'newFile','new-sheet':'newFile',open:'folder',import:'import','copy-file':'copy','share-file':'sheetShare','rename-file':'sheetRename',history:'sheetHistory','file-details':'sheetDetails','trash-file':'trash',save:'save','save-as':'sheetDownload',pdf:'export'})[action]),label);
         control.onclick=()=>notify({kind:'file-action',action});
         controls.append(control);
       }
@@ -540,9 +542,6 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     }
     if(profile && title===profile.label){
       ids=profile.commands.map(name=>'.uno:'+name).filter(id=>commands[id]);
-    }
-    if(moduleName==='swriter' && title==='Selection'){
-      ids=['Bold','Italic','Underline','CharBackColor','InsertAnnotation','HyperlinkDialog'].map(name=>'.uno:'+name).filter(id=>commands[id]);
     }
     if(title==='Text format'){
       appendFontPickers();
@@ -562,6 +561,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         const tool = document.createElement('button');
         tool.type = 'button';
         tool.textContent = label;
+        if(writer)tool.dataset.command=mode==='symbol'?'.uno:CharmapControl':'.uno:InsertObjectStarMath';
         tool.setAttribute('aria-haspopup','dialog');
         tool.onclick = () => openInsertion(mode);
         controls.append(tool);
@@ -651,6 +651,15 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         controls.append(record);
       }
     }
+    if(writer && controls!==toolbar){
+      // The text-format pane remains available in Tools for shape editing.
+      if(title==='Home'){
+        ids=[...new Set([...ids,...panes['Text format']])].filter(id=>
+          !['Cut','Copy','Paste','Undo','Redo','CharFontName','FontHeight','InsertGraphic','InsertPagebreak',
+            'InsertAnnotation','CharmapControl','Zoom','Navigator','PrintPreview'].includes(id.slice(5)));
+      }
+      if(title==='View')ids=ids.filter(id=>id!=='.uno:Print');
+    }
     if(sheet)ids=ids.filter(id=>!['.uno:Sidebar','.uno:Menubar','.uno:InputLineVisible'].includes(id));
     if(sheet && controls!==toolbar){
       ids=[...new Set([...(sheetMenuCommands[title] || []).map(name=>'.uno:'+name),...ids])]
@@ -660,7 +669,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       const [nativeLabel, png, id] = sheetCommand(command);
       const pencil = moduleName === 'sdraw' && id === '.uno:Freeline_Unfilled';
       const spellingLabels={'.uno:SpellDialog':'Check spelling now','.uno:SpellOnline':'Check spelling as I type'};
-      const label = sheet ? spellingLabels[id] || nativeLabel.replace(/\s*\(double[- ]click for multi-selection\)/ig,'').trim() : pencil ? 'Pencil' : nativeLabel;
+      const label = menuEditor ? spellingLabels[id] || nativeLabel.replace(/\s*\(double[- ]click for multi-selection\)/ig,'').trim() : pencil ? 'Pencil' : nativeLabel;
       if (buttons.has(id)) return;
       if (nativeChoices[id]) {
         const picker = document.createElement('select');
@@ -685,7 +694,8 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         const input = picker.querySelector('input');
         input.disabled = true;
         buttons.set(id,input);
-        if(sheet && controls!==toolbar){
+        if(menuEditor && controls!==toolbar){
+          picker.dataset.command=id;
           const trigger=picker.querySelector('.sheet-palette-trigger');
           trigger.append(trigger.title);
           trigger.classList.add('sheet-menu-color-action');
@@ -726,11 +736,12 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       }
       button.dataset.command = id;
       button.title = id === '.uno:TableDialog' ? 'Table properties, borders, and shading' : label;
-      if(sheet && nativeLabel!==label && /double[- ]click/i.test(nativeLabel))button.title=nativeLabel;
+      if(menuEditor && nativeLabel!==label && /double[- ]click/i.test(nativeLabel))button.title=nativeLabel;
       button.setAttribute('aria-label', label);
       if((title==='Home' && (moduleName==='sdraw' ? id==='.uno:Text' : index===2)) || (title===profile?.label && (moduleName==='swriter' || sheet) && index===2)){
         controls.append(separator());appendFontPickers();
       }
+      if(writer && controls===toolbar && ['.uno:LeftPara','.uno:DefaultBullet','.uno:HyperlinkDialog'].includes(id))controls.append(separator());
       if(sheet && controls===toolbar && ['.uno:NumberFormatCurrency','.uno:AlignLeft','.uno:AutoSum'].includes(id))controls.append(separator());
       const glyph=parent.officeCommandGlyph(command.slice(5));
       if(sheet && controls!==toolbar) button.append(sheetMenuSymbol(command.slice(5),label));
@@ -741,7 +752,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         icon.alt = '';
         button.append(icon);
       }
-      if ((sheet && controls !== toolbar) || pencil || (!glyph && !png) || (ids.length < 5 && title!=='Home')) button.append(label);
+      if ((menuEditor && controls !== toolbar) || pencil || (!glyph && !png) || (ids.length < 5 && title!=='Home')) button.append(label);
       if (commandGroups[command] || id === '.uno:InsertTable') button.setAttribute('aria-haspopup','dialog');
       button.addEventListener('mousedown',event=>{if(event.button===0)event.preventDefault();});
       button.addEventListener('click', async () => {
@@ -749,7 +760,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
           return port.postMessage({kind:'read-layer',create:id==='.uno:InsertLayer'});
         }
         if(sheet && id==='.uno:DataDataPilotRun')return workflows.pivot();
-        if(sheet && id==='.uno:SearchDialog')return workflows.find();
+        if(menuEditor && id==='.uno:SearchDialog')return workflows.find();
         if(id==='.uno:Paste' && browserCommands.has(id))return pasteFromBrowser();
         if(id==='.uno:RenameTable' && moduleName==='scalc')return updateNavigation?.({kind:'rename-sheet-prompt'});
         if(id===panelCommand) {
@@ -801,7 +812,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         tableHint.hidden = true;
         controls.append(tableHint);
       }
-      if((title==='Home' || (sheet && title==='Cells')) && id==='.uno:Underline' && ['swriter','scalc'].includes(moduleName)) {
+      if(menuEditor && controls===toolbar && id===(writer ? '.uno:Strikeout' : '.uno:Underline')) {
         const applyColor = property => value => port.postMessage({kind:'selection-color',property,value});
         controls.append(colorPicker('Text color','textColor','#ffffff',applyColor('CharColor'),'Automatic text color'),
           moduleName==='scalc' ? colorPicker('Cell fill','fillColor','#333333',applyColor('CellBackColor')) : colorPicker('Highlight color','paint','#454545',applyColor('CharBackColor'),'No highlight'),separator());
@@ -814,31 +825,35 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       ribbonIds.push('.uno:DistributeHorzLeft');
     }
     if(title==='Home' || title==='Text format' || (title===profile?.label && (moduleName==='swriter' || sheet))) ribbonIds.push('.uno:CharFontName','.uno:FontHeight');
-    watch(ribbonIds);
+    // Keep the fixed toolbar commands live while a document menu is open.
+    // Closing a menu must not invalidate a pending file picker or table dialog.
+    if(writer && controls===toolbar)fixedIds=ribbonIds;
+    watch(writer && controls!==toolbar ? [...new Set([...fixedIds,...ribbonIds])] : ribbonIds);
     controls.scrollLeft=0;
+    if(writer && controls!==toolbar)return;
     requestAnimationFrame(()=>{refreshTabs();refreshCommands();});
     window.dispatchEvent(new Event('resize'));
   }
-  function mountSheetMenus() {
+  function mountEditorMenus() {
     const popup=document.createElement('div');
     popup.className='sheet-command-menu';
     popup.hidden=true;
     document.body.append(popup);
     tabs.setAttribute('role','group');
-    tabs.setAttribute('aria-label','Spreadsheet menus');
-    let anchor, toolbarButtons, toolbarIds;
+    tabs.setAttribute('aria-label',writer ? 'Document menus' : 'Spreadsheet menus');
+    let anchor, toolbarButtons, toolbarIds, desktopVisible=false;
     function close() {
       if (!anchor) return;
       anchor.setAttribute('aria-expanded','false');
       anchor=null;
       popup.hidden=true;
       controls=toolbar;
-      activeTitle='Cells';
+      activeTitle=profile.label;
       buttons.clear();
       for(const [id,control] of toolbarButtons)buttons.set(id,control);
       ribbonIds=toolbarIds;
       tableHint=null;
-      watch(ribbonIds);
+      if(!writer)watch(ribbonIds);
     }
     function position() {
       const rect=anchor.getBoundingClientRect();
@@ -848,7 +863,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     }
     function organizeMenu(title,container){
       const sections={
-        File:[['Create and import',/new spreadsheet|import/i],['Manage file',/copy-file|make a copy|share|rename|history|details|trash/i],['Export and print',/download|pdf|print/i]],
+        File:[['Create and import',/new spreadsheet|new document|import/i],['Manage file',/copy-file|make a copy|share|rename|history|details|trash/i],['Export and print',/download|pdf|print/i]],
         Edit:[['Clipboard',/cut|copy|paste/i],['Delete and clear',/delete|clear/i]],
         View:[['Zoom and fit',/zoom|optimal|entire page|page width/i],['Display',/view|formula|headers|grid|highlight|page break/i],['Groups and comments',/group|comment/i]],
         Insert:[['Shapes',/polygon|rectangle|ellipse|callout|curve|shapes|stars and banners|flowchart|line toolbox|insert line|lines and arrows|draw functions/i],['Cells and sheets',/rows|columns|sheet|cell/i],['Drawing and media',/shape|graphic|image|draw|line|polygon|ellipse|text|caption|gallery|symbol|equation/i],['Fields and links',/function|link|checkbox|validation|name/i]],
@@ -856,6 +871,12 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         Data:[['Sort and filter',/sort|filter/i],['Names and ranges',/name|range|selectdb/i],['Groups and subtotals',/group|detail|subtotal/i],['Protection and validation',/protect|valid/i],['Queries and analysis',/query|pivot|calculate|provider|consolidate|goal seek|text to columns/i]],
         Review:[['Spelling and language',/spell|thesaurus|hyphen/i],['Comments and notes',/comment|note/i],['Changes and comparisons',/change|compare|merge/i]]
       };
+      if(writer){
+        sections.Home=[['Text and font',/font|bold|italic|underline|strike|script|grow|shrink|color|case|caps|shadow|overline/i],['Alignment and indentation',/align|indent|leftpara|rightpara|centerpara|justifypara|direction/i],['Lists and spacing',/bullet|numbering|space/i]];
+        sections.Table=[['Insert',/insert/i],['Delete',/delete/i],['Select',/select/i],['Rows and columns',/row|column/i]];
+        sections.File[0]=['Create and import',/new document|open|import/i];
+        sections.Insert[1]=['Pages and sections',/page|section/i];
+      }
       const items=Array.from(container.children);
       for(const separator of container.querySelectorAll('.command-separator'))separator.remove();
       for(const [label,pattern] of sections[title] || []){
@@ -872,9 +893,20 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       anchor=button;
       anchor.setAttribute('aria-expanded','true');
       popup.hidden=false;
+      popup.scrollTop=0;
       controls=popup;
       if(title==='Tools'){
         popup.replaceChildren();
+        if(writer){
+          const desktop=document.createElement('button');
+          desktop.type='button';
+          desktop.textContent='Toggle desktop menus';
+          desktop.onclick=()=>{
+            desktopVisible=!desktopVisible;
+            port.postMessage({kind:'desktop-controls',show:desktopVisible});
+          };
+          popup.append(desktop);
+        }
         let expanded;
         for(const group of toolGroups){
           if(group==='Form' && !floatingForms && !panes.Form.some(id=>id.includes('ContentControl')))continue;
@@ -934,7 +966,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     document.getElementById('ribbon').classList.add('focused-ribbon','sheet-menus');
     document.getElementById('ribbon').hidden=false;
   }
-  if(sheet)mountSheetMenus();
+  if(menuEditor)mountEditorMenus();
   else {
   for (const title of visibleTabs) {
     const tab = document.createElement('button');
@@ -978,7 +1010,6 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     groupPicker.className='editor-group-picker';
     groupPicker.setAttribute('aria-label','Editing tool group');
     groupPicker.add(new Option(profile.label,profile.label));
-    if(moduleName==='swriter')groupPicker.add(new Option('Selection','Selection'));
     const groups=document.createElement('optgroup');groups.label='Tool groups';groupPicker.append(groups);
     for(const title of [...visibleTabs,...toolGroups]){
       if(sheet || panes[title]?.length)groups.append(new Option(groupLabel(title),title));
@@ -1021,17 +1052,13 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   return data => {
     if(data.kind==='text-format-context'){
       // Calc also shows its text toolbar when a newly drawn shape is selected.
-      if(!sheet && !insertingSheetShape && panes['Text format'] && activeTitle!=='Text format'){
+      if(!menuEditor && !insertingSheetShape && panes['Text format'] && activeTitle!=='Text format'){
         previousTextTab=activeTitle;
         select('Text format');
       }
       return;
     }
     if (data.kind === 'navigation-state') {
-      if(moduleName==='swriter' && typeof data.textSelected==='boolean'){
-        if(data.textSelected && activeTitle==='Writing')select('Selection');
-        if(!data.textSelected && activeTitle==='Selection')select('Writing');
-      }
       if(moduleName==='scalc' && previousTextTab && activeTitle==='Text format'){
         if(data.address==='')selectedTextShape=true;
         else if(selectedTextShape && data.address)select(previousTextTab);
@@ -1075,7 +1102,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     }
     if (data.generation !== generation) return;
     if (data.id==='.uno:CharFontName' || data.id==='.uno:FontHeight') {
-      const picker=controls.querySelector(data.id==='.uno:CharFontName'?'.font-picker':'.size-picker');
+      const picker=(writer ? toolbar : controls).querySelector(data.id==='.uno:CharFontName'?'.font-picker':'.size-picker');
       if (picker) {
         picker.disabled=!data.enabled;
         const value=String(data.display ?? '');
@@ -1110,8 +1137,8 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   };
 }
 
-// Dialogs issue workbook operations through the same port as the formula bar.
-function mountSheetWorkflows(port,advancedSearch) {
+// Search and workbook dialogs use the editor thread for document operations.
+function mountEditorWorkflows(port,advancedSearch,writer) {
   const dialog=document.createElement('dialog');
   dialog.className='sheet-workflow';
   document.body.append(dialog);
@@ -1151,14 +1178,15 @@ function mountSheetWorkflows(port,advancedSearch) {
     const text=field(dialog,'Find'),replacement=field(dialog,'Replace with');
     const options=document.createElement('details'),summary=document.createElement('summary');
     summary.textContent='Search options';options.append(summary);dialog.append(options);
-    const exact=field(options,'Entire cells','checkbox'),match=field(options,'Match case','checkbox'),
-      formatted=field(options,'Formatted display','checkbox'),all=field(options,'All sheets','checkbox');
+    const exact=field(options,writer?'Whole words':'Entire cells','checkbox'),match=field(options,'Match case','checkbox'),
+      formatted=!writer && field(options,'Formatted display','checkbox'),all=!writer && field(options,'All sheets','checkbox');
     button(options,'Advanced search options…',()=>{dialog.close();advancedSearch();});
     const actions=document.createElement('footer');dialog.append(actions);
     for(const [index,label] of ['Find next','Find all','Replace','Replace all','Find previous'].entries()){
       button(actions,label,async()=>{
         if(!text.value){text.focus();return;}
-        status.textContent=await send('search',{text:text.value,replacement:replacement.value,exact:exact.checked,match:match.checked,formatted:formatted.checked,all:all.checked,index});
+        const query={text:text.value,replacement:replacement.value,exact:exact.checked,match:match.checked,index};
+        status.textContent=await send('search',writer ? query : {...query,formatted:formatted.checked,all:all.checked});
 
       });
     }

@@ -1,6 +1,6 @@
 :root{--workspace-header-height:44px}
 body.workspace-shell{
-  --sidebar-divider:1px solid var(--line);
+  --sidebar-divider:1px solid color-mix(in srgb,var(--line) 45%,var(--bg));
   --rail-width:48px;
   --assistant-width:min(288px,40vw);
   --chat-bottom-inset:max(16px,env(safe-area-inset-bottom));
@@ -688,7 +688,8 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 }
 .workspace-shell .scout-library-bar .icon-button>svg{width:16px;height:16px}
 
-#scout-chat-drawer{position:fixed;inset:0 0 0 auto;width:min(var(--assistant-width,360px),100%);height:100dvh;border:0;border-inline-start:var(--sidebar-divider);background:var(--chrome);z-index:8}
+.workspace-shell .assistant-slot>#assistant-panel{background:var(--bg)}
+#scout-chat-drawer{position:fixed;inset:0 0 0 auto;width:min(var(--assistant-width,360px),100%);height:100dvh;border:0;border-inline-start:var(--sidebar-divider);background:var(--bg);z-index:8}
 body.workspace-shell.preview-scout:has(>#scout-chat-drawer:not([hidden])){grid-template-columns:var(--sidebar-track) minmax(0,1fr) var(--assistant-width)}
 body.workspace-shell.embedded-scout-drawer{display:block;padding:0}
 .embedded-scout-drawer>.sidebar,.embedded-scout-drawer>main,.embedded-scout-drawer>.preview-account{display:none}
@@ -709,7 +710,7 @@ body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{widt
 .assistant-slot .scout-dock-controls>button:is(:hover,:focus-visible){background:var(--selected);color:var(--text)}
 .assistant-slot .scout-dock-controls>button>svg{width:16px;height:16px}
 
-.workspace-shell .scout-sidebar:has(>#assistant-library:not([hidden])){background:var(--chrome);box-shadow:none;border-inline-end:var(--sidebar-divider)}
+.workspace-shell .scout-sidebar:has(>#assistant-library:not([hidden])){background:var(--bg);box-shadow:none;border-inline-end:var(--sidebar-divider)}
 .workspace-shell #assistant-library{padding-inline:8px}
 .workspace-shell #assistant-library :is(.scout-library-new,.scout-history-link,.scout-history-section>summary,.assistant-history p){padding-inline:10px}
 .workspace-shell #assistant-library :is(.scout-library-new,.scout-history-link){

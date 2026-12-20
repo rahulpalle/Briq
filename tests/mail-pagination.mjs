@@ -23,3 +23,19 @@ for (const provider of ['gmail', 'outlook']) {
     assert.equal(urls.length,2);
   });
 }
+
+test('Gmail list pages do not fetch full bodies for short previews', async () => {
+  const requests = [];
+  const upstream = async url => {
+    const format = new URL(url).searchParams.get('format');
+    requests.push(format);
+    return Response.json(format
+      ? {id:'one',snippet:'Short preview',payload:{headers:[]},internalDate:'1797612360000'}
+      : {messages:[{id:'one'}]});
+  };
+  const page = await handleConnectedApp('gmail','list',
+    {method:'GET',workspaceAccount:'test-user'},null,new URL('http://localhost/list?folder=inbox'),
+    {connectionId:'test-mailbox',token:'test-token'},upstream,(_status,result)=>result,'test-server-secret');
+  assert.equal(page.items[0].preview,'Short preview');
+  assert.deepEqual(requests,[null,'metadata']);
+});

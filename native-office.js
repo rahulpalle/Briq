@@ -836,7 +836,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }catch(error){workspaceAlert(error.message);}finally{if(!disposed && frame===sourceFrame)sourceFrame.inert=false;}
   }
   function fileAction(action) {
-    if(action==='file-details')return workspaceAlert([name.value,extension.toUpperCase()+' spreadsheet',status.textContent].join(' · '));
+    if(action==='file-details')return workspaceAlert([name.value,extension.toUpperCase()+(file.type==='Doc'?' document':' spreadsheet'),status.textContent].join(' · '));
     if(action==='trash-file'){
       return workspaceConfirm('Move '+name.value+' to Trash?', 'Move to Trash').then(async confirmed=>{
         if(!confirmed)return;
@@ -847,12 +847,13 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }
     if(action==='import')return importOfficeFile();
     if(action==='rename-file'){
-      return workspacePrompt('Rename spreadsheet',name.value).then(value=>{
+      return workspacePrompt(file.type==='Doc'?'Rename document':'Rename spreadsheet',name.value).then(value=>{
         if(value?.trim()){name.value=value.trim();request('save');}
       });
     }
-    if(['new-sheet','copy-file','history','share-file'].includes(action)){
+    if(['new-doc','new-sheet','copy-file','history','share-file'].includes(action)){
       return saveForInsertion().then(current=>{
+        if(action==='new-doc')return openWorkspaceFile(create('Doc','Untitled doc'),true);
         if(action==='new-sheet')return openWorkspaceFile(create('Sheet','Untitled spreadsheet'),true);
         if(action==='copy-file')return duplicateFile(current);
         if(action==='history')return showOfficeHistory(current);

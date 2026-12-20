@@ -3,7 +3,7 @@ const canvas = document.getElementById('qtcanvas');
 const asset = name => new URL(name, location.href).href;
 const runtimeScript = document.currentScript.dataset.runtime || 'runtime/soffice.js';
 const runtimeAssets={
-  'soffice.wasm':document.currentScript.dataset.wasm || 'soffice.dark.wasm?v=1bdc5e90b77e',
+  'soffice.wasm':document.currentScript.dataset.wasm || 'soffice.dark.wasm?v=232e5d6b0039',
   'soffice.data':document.currentScript.dataset.data || 'soffice.data'
 };
 let host;
@@ -367,8 +367,8 @@ canvas.addEventListener('keydown', event => {
     }
   }
   const command=modifier && editingShortcuts.get((event.shiftKey?'shift+':'')+key);
-  if(command==='SearchDialog' && document.body.classList.contains('sheet-editor')){
-    event.stopImmediatePropagation();canvas.dispatchEvent(new Event('sheet-find'));return;
+  if(command==='SearchDialog' && document.body.classList.contains('menu-editor')){
+    event.stopImmediatePropagation();canvas.dispatchEvent(new Event('editor-find'));return;
   }
   if(command && officeThread && hasActiveDocument()){
     event.stopImmediatePropagation();

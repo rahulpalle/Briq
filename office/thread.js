@@ -421,6 +421,44 @@ Module.zetajs.then(bridge => {
     for(const page of pages)configuration.requestResourceDeactivation(page);
     return true;
   }
+  function searchDocument(data) {
+    const controller=model.getCurrentController();
+    const descriptor=model.createReplaceDescriptor();
+    descriptor.setSearchString(data.text);
+    descriptor.setReplaceString(data.replacement);
+    descriptor.setPropertyValue('SearchWords',data.exact);
+    descriptor.setPropertyValue('SearchCaseSensitive',data.match);
+    const action=['next','all','replace','replaceAll','previous'][data.index];
+    if(action==='replaceAll'){
+      const changed=model.replaceAll(descriptor);
+      return changed===1?'1 replacement':changed+' replacements';
+    }
+    const matches=model.findAll(descriptor);
+    const count=matches?.getCount() || 0;
+    if(!count)return 'No matches';
+    if(action==='all'){
+      controller.select(matches);
+      return count===1?'1 match':count+' matches';
+    }
+    const cursor=controller.getViewCursor();
+    const previous=action==='previous';
+    descriptor.setPropertyValue('SearchBackwards',previous);
+    const start=previous?cursor.getStart():cursor.getEnd();
+    if(action==='replace' && !cursor.isCollapsed()){
+      // Replace only a selected match, including case and whole-word constraints.
+      const hit=model.findNext(cursor.getStart(),descriptor);
+      const text=cursor.getText();
+      if(hit && text.compareRegionStarts(cursor,hit)===0 && text.compareRegionEnds(cursor,hit)===0){
+        hit.setString(data.replacement);
+        controller.select(hit.getEnd());
+        return '1 replacement';
+      }
+    }
+    const hit=model.findNext(start,descriptor) || matches.getByIndex(previous?count-1:0);
+    if(!hit)return 'No matches';
+    controller.select(hit);
+    return action==='replace'?'Match selected. Press Replace to confirm.':count===1?'1 match':count+' matches';
+  }
   function watchCommands(data) {
     generation = data.generation;
     const ids = new Set(data.ids);
@@ -1089,7 +1127,7 @@ Module.zetajs.then(bridge => {
         }
         frame.getContainerWindow().FullScreen = true;
         connectFileMenu(frame);
-        try { choiceDialogs=connectChoiceDialogs(css,bridge,model,port,factory === "scalc"); }
+        try { choiceDialogs=connectChoiceDialogs(css,bridge,model,port); }
         catch(error){console.warn('Office dialog theme',error.Message || error.message);}
         try {desktopControls=hideDesktopControls(frame,css,bridge,factory,()=>port.postMessage({kind:'text-format-context'}));} catch(error) {console.warn('Desktop controls',error?.Message || error?.message || String(error));}
 
@@ -1743,6 +1781,12 @@ Module.zetajs.then(bridge => {
         let text;
         try { text = contextText(); } catch { /* A text preview is optional for binary documents. */ }
         port.postMessage({ kind: 'saved', revision, text, sheetPreview,pivotCharts,hasLookupFallbacks,highlights:extension==='xlsx'?worksheetTextHighlights():undefined });
+      } else if(data.kind==='sheet-workflow' && data.action==='search' && formats[extension][0]==='swriter'){
+        try {
+          port.postMessage({kind:'sheet-workflow-result',id:data.id,result:searchDocument(data)});
+        } catch(error) {
+          port.postMessage({kind:'sheet-workflow-result',id:data.id,error:error?.Message || error.message});
+        }
       } else if(data.kind==='sheet-workflow'){
         try{
           const controller=model.getCurrentController(),sheet=controller.getActiveSheet();

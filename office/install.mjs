@@ -40,7 +40,7 @@ for (const [name, expected] of Object.entries(hashes)) {
   }
 }
 const themed = new URL('soffice.dark.wasm', dir);
-const paletteDigest = '1bdc5e90b77e575d471243c9e51ffbb6f8262dd5c770537ef655b1aa19579c60';
+const paletteDigest = '232e5d6b00397efe916aebb4d05c214e8ac64030d2fc6b84f1b1c98f5e5fca8a';
 const decodedDigest = bytes => createHash('sha256').update(brotliDecompressSync(bytes)).digest('hex');
 if (await readFile(themed).then(decodedDigest).catch(() => '') !== paletteDigest) {
   const built = buildNativePalette(await readFile(new URL('soffice.wasm', dir)));

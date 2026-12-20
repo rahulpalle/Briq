@@ -397,7 +397,7 @@ async function mailPage(account,folder,term,cursor) {
       (page.next && page.next===cursor)) throw Error('Incomplete mail list');
   return page;
 }
-async function warmInbox(account,first) {
+async function warmInbox(account,first,background=false) {
   const box=mailBoxCache(account);
   const revision=++box.revision;
   const items=[...first.items];
@@ -414,7 +414,7 @@ async function warmInbox(account,first) {
   void warmBodies().catch(()=>{});
   try {
     // Page sequentially, retaining the cursor at a complete page boundary.
-    while (next && items.length<100 && current()) {
+    while (background && next && items.length<100 && current()) {
       const page=await mailPage(account,'inbox','',next);
       if (!current() || !page.items.length) break;
       if (items.length + page.items.length>100) break;
@@ -433,7 +433,7 @@ window.addEventListener('load',async()=>{
     if (box.pages.has('inbox')) continue;
     try {
       const first=await mailPage(account,'inbox','','');
-      if (!box.pages.has('inbox')) void warmInbox(account,first);
+      if (!box.pages.has('inbox')) void warmInbox(account,first,true);
     } catch { /* Opening Mail will try again. */ }
   }
 });
@@ -649,20 +649,26 @@ async function renderMailbox(provider, host) {
     }
   });
   let pageObserver;
-  function draw() {
+  function draw(appendOnly=false) {
     pageObserver?.disconnect();
-    labelObserver.disconnect();
-    const visible = visibleMail();
-    list.replaceChildren();
     const threadKeys=new Set();
-    visibleThreads = [];
-    for (const item of visible) {
-      if (folder !== 'drafts' && item.threadId) {
-        const key=item.provider+'/'+(item.connectionId || '')+'/'+item.threadId;
-        if (threadKeys.has(key)) continue;
-        threadKeys.add(key);
-      }
-      visibleThreads.push(item);
+    const visible=visibleMail().filter(item=>{
+      if (folder==='drafts' || !item.threadId) return true;
+      const key=item.provider+'/'+(item.connectionId || '')+'/'+item.threadId;
+      if (threadKeys.has(key)) return false;
+      threadKeys.add(key);
+      return true;
+    });
+    // Reuse measured rows only when the entire existing prefix is unchanged.
+    const reuse = appendOnly && visibleThreads.length && visibleThreads.every((item,i)=>visible[i]===item);
+    if (reuse) list.querySelector('.mail-page-end')?.remove();
+    else {
+      labelObserver.disconnect();
+      list.replaceChildren();
+    }
+    const retained=reuse ? visibleThreads.length : 0;
+    visibleThreads=visible;
+    for (const item of visible.slice(retained)) {
       const row = button('', () => openMessage(item), 'mailbox-row');
       row.dataset.id = item.id;
       row.dataset.provider = item.provider;
@@ -762,7 +768,7 @@ async function renderMailbox(provider, host) {
       list.append(end);
       pageObserver = new IntersectionObserver(entries => {
         if (end.isConnected && entries.some(entry => entry.isIntersecting)) load(true,true);
-      }, {root:split,rootMargin:'0px 0px 480px'});
+      }, {root:split,rootMargin:'0px 0px 2000px'});
       pageObserver.observe(end);
     }
   }
@@ -773,6 +779,11 @@ async function renderMailbox(provider, host) {
     });
   }
   let refreshTimer;
+  function retryPages() {
+    if (!root.isConnected || !listErrors.size) return;
+    if (selected || loading) refreshTimer=setTimeout(retryPages,3000);
+    else load(true,false,true);
+  }
   async function load(more = false, automatic = false, failedOnly = false) {
     if (more && (loading || !cursors.size)) return;
     if (!automatic) clearTimeout(refreshTimer);
@@ -795,15 +806,18 @@ async function renderMailbox(provider, host) {
       return;
     }
     loading = true;
-    draw();
+    if (more) {
+      pageObserver?.disconnect();
+      list.setAttribute('aria-busy','true');
+    } else draw();
     await Promise.all([...cursors].map(async ([source, cursor]) => {
       if (automatic && listErrors.has(source)) return;
       if (failedOnly && !listErrors.has(source)) return;
       const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);
       try {
         const box=mailBoxCache(account);
-        const cached=!term && box.pages.get(folder);
         const page=await mailPage(account,folder,term,cursor);
+        const cached=!term && box.pages.get(folder);
         if (generation !== request || !root.isConnected) return;
         if (!cursor) {
           for (const key of messages.keys()) if (key.startsWith(source+'/')) messages.delete(key);
@@ -815,12 +829,15 @@ async function renderMailbox(provider, host) {
             }
             void warmInbox(account,page);
           } else if (!term) rememberMail(box.pages,folder,page,12);
+        } else if (folder==='inbox' && cached && cached.next===cursor && cached.items.length+page.items.length<=100) {
+          cached.items.push(...page.items);
+          cached.next=page.next;
         }
         addPage(account,page);
         listErrors.delete(source);
         if (page.next) cursors.set(source,page.next);
         else cursors.delete(source);
-        draw();
+        if (sources.length>1 && !more) draw();
       } catch (error) {
         if (generation !== request || !root.isConnected) return;
         const reconnect=[401,403].includes(error.status);
@@ -829,15 +846,13 @@ async function renderMailbox(provider, host) {
           hasRows ? 'Showing saved mail.' : 'Mail is temporarily unavailable.');
         if (!reconnect && (!error.status || error.status>=500 || error.status===429)) {
           clearTimeout(refreshTimer);
-          refreshTimer=setTimeout(()=>{
-            if (root.isConnected && !selected && !loading) load(true,false,true);
-          },60000);
+          refreshTimer=setTimeout(retryPages,15000);
         }
       }
     }));
     if (generation !== request || !root.isConnected) return;
     loading = false;
-    draw();
+    draw(more && automatic && !listErrors.size);
     if (!more && !selected && selectedMailMessage && sources.some(source=>source.provider===selectedMailMessage.provider && (!selectedMailMessage.connectionId || source.connectionId===selectedMailMessage.connectionId))) {
       const ref=selectedMailMessage;
       openMessage(messages.get(ref.provider+'/'+(ref.connectionId || '')+'/'+ref.id) || {...ref, accountEmail:sources.find(source=>source.connectionId && source.connectionId===ref.connectionId)?.email});
@@ -1015,40 +1030,14 @@ function emailBody(message,text,account) {
     });
     resize.observe(doc.body);
     frame.contentWindow.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
-    if (document.documentElement.dataset.theme!=='light') {
-      const changes=[];
-      for (const node of [doc.body,...doc.body.querySelectorAll('*')]) {
-        if (!node.style || node.localName==='img') continue;
-        const style=doc.defaultView.getComputedStyle(node);
-        const bg=style.backgroundColor.match(/[\d.]+/g)?.map(Number);
-        const fg=style.color.match(/[\d.]+/g)?.map(Number);
-        if (!bg || !fg) continue;
-        const opaque=bg.length===3 || bg[3]>0.5;
-        const light=opaque && Math.min(...bg.slice(0,3))>180;
-        const keep=opaque ? !light : node.parentElement?.hasAttribute('data-keep');
-        if (keep) node.setAttribute('data-keep','');
-        else changes.push({node,light,dark:Math.max(...fg.slice(0,3))<150});
+    // Keep images, logos and their surrounding cells on the sender's palette.
+    // Simple text messages can inherit the reader's dark canvas.
+    if (document.documentElement.dataset.theme!=='light' && !template.content.querySelector('img,table,[bgcolor],[style*="background" i],style')) {
+      doc.documentElement.style.backgroundColor='transparent';
+      doc.documentElement.style.color='#efefef';
+      for (const node of doc.body.querySelectorAll('[color],[style*="color" i]')) {
+        node.style.setProperty('color','inherit','important');
       }
-      const originals=changes.map(({node})=>[node,node.style.cssText]);
-      const originalStyles=doc.documentElement.style.cssText;
-      function applyDark() {
-        doc.documentElement.style.backgroundColor='#000';
-        for (const {node,light,dark} of changes) {
-          if (light) node.style.setProperty('background-color','#191919','important');
-          if (dark) node.style.setProperty('color','#efefef','important');
-        }
-      }
-      applyDark();
-      let original=false;
-      const toggle=button('View original',()=>{
-        original=!original;
-        if (original) {
-          for (const [node,css] of originals) node.style.cssText=css;
-          doc.documentElement.style.cssText=originalStyles;
-        } else applyDark();
-        toggle.textContent=original?'View dark':'View original';
-      },'flat mail-theme-toggle');
-      frame.before(toggle);
     }
     const images=Array.from(doc.querySelectorAll('img[data-image]'));
     async function fillImages() {

@@ -26,13 +26,13 @@ export function buildNativePalette(source) {
     if (rgba < -64n || rgba > 63n) throw Error('Color exceeds native palette slot');
     bytes[i] = Number(rgba & 127n);
   }
-  gray(palette, 23, 0x00);    // Native ribbon window and button face
+  gray(palette, 23, 0x20);    // Native ribbon window and button face
   gray(palette, 178, 0x34);   // Disabled border
   gray(palette, 252, 0x98);   // Disabled text
   gray(palette, 928, 0x39);   // Active highlight and title bar
   gray(palette, 1036, 0x39);  // Inactive highlight
   gray(palette, 1146, 0x2e);  // Disabled highlight
-  palette[109] = 2;  // Editable field base, Qt::black
+  palette[362] = 4;  // Use the window face for QPalette::Base as well.
   palette[222] = 3;  // Text, Qt::white
   palette[346] = 3;  // Window text, Qt::white
 
@@ -53,6 +53,25 @@ export function buildNativePalette(source) {
     throw Error('Review the native tooltip palette for this engine release.');
   gray(group, 612, 0x24);
   group[636] = 0x7f; // i64.const -1: white tooltip text channels
+
+  // QWasmCompositor fills the frame with a white painter background before
+  // drawing the title. Use its Window brush instead. Copy the title geometry
+  // first, then reuse its QRect slot (local 7) for the full frame rectangle.
+  const compositor = wasm.subarray(102740423, 102740423 + 6838);
+  if (createHash('sha256').update(compositor).digest('hex') !== 'ddb29e83b932b80d98d4d1c442807affc1fff23eb9e7f3597209c77d547eefab')
+    throw Error('Review the Qt window decoration renderer for this engine release.');
+  const frame = Buffer.from([
+    '2007200e10d5c50d', // makeTitleBarOptions
+    '2003200729021037038801', '2003200729020837038001', '20032007290200370378',
+    '2007201136020c', '20072010360208', '20074200370200', // frame bounds
+    '200a2007', '200741186a221b4104410a10d6800d', '10fb940d', // fillRect with palette.brush(Current, Window)
+    '20034190016a2207201b' // resume the title palette copy using the saved brush owner
+  ].join(''), 'hex');
+  const start = compositor.indexOf(Buffer.from('200320113602b001', 'hex'));
+  if (start !== 1009 || start + frame.length > 1106)
+    throw Error('Unexpected Qt frame layout');
+  compositor.fill(0x01, start, 1106); // nop padding to preserve instruction offsets
+  compositor.set(frame, start);
 
   // Qt WASM loads its UI fonts from a short list of resources, separate from
   // the office document font database. Register the workspace font in the
