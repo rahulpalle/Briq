@@ -9,13 +9,13 @@ function notifyCalendarNavigation() {
   window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Calendar'}));
 }
 
-function calendarNewEvent(start = new Date(), end = null, allDay = false) {
+function calendarNewEvent(start = new Date(), end = null, allDay = false, title = '') {
   const provider = calendarState.source === 'all' ? cloudCalendars.destination : calendarState.source;
   if (Object.hasOwn(calendarNames,provider)) {
     if (!cloudCalendars.accounts[provider]?.connected) return calendarAccounts();
-    return editCloudEvent(provider,null,start,end,allDay);
+    return editCloudEvent(provider,null,start,end,allDay,false,title);
   }
-  editRecord({type:'event',allDay,when:calendarTime(start,allDay),end:end ? calendarTime(end,allDay) : ''});
+  editRecord({type:'event',title,allDay,when:calendarTime(start,allDay),end:end ? calendarTime(end,allDay) : ''});
 }
 
 function scheduleDetails(record, edit) {

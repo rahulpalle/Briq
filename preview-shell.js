@@ -150,6 +150,20 @@ function sectionControls(group, body, actions, activate) {
   };
 }
 function groupSidebarChoices(body){
+  if(['Home','Browse'].includes(body.dataset.navGroup)){
+    const records=new Map(files.map(file=>[file.id,file]));
+    for(const section of body.querySelectorAll('.section-disclosure:not(.sidebar-create-menu)')){
+      section.classList.add('history-disclosure');
+      for(const link of section.querySelectorAll('button')){
+        link.querySelector('svg')?.remove();
+        const file=records.get(link.dataset.navFile);
+        if(file){
+          const next=link.nextSibling;
+          section.insertBefore(historyItemRow(file,link),next);
+        }
+      }
+    }
+  }
   for(const menu of body.querySelectorAll('details.sidebar-create-menu,details:has(> .provider-check)')){
     const choices=element('div','','sidebar-create-choices');
     choices.append(...Array.from(menu.children).slice(1));
@@ -435,9 +449,10 @@ function filterContextChoices(){
     }else if(row.tagName==='DETAILS'){
       const matchAll=row.firstElementChild.textContent.toLowerCase().includes(query);
       let count=0;
-      for(const choice of row.querySelectorAll('button')){
-        choice.hidden=!matchAll&&!choice.ariaLabel.toLowerCase().includes(query);
-        if(!choice.hidden)count++;
+      for(const choice of row.querySelectorAll('button:not(.file-actions)')){
+        const item=choice.closest('.scout-history-row') || choice;
+        item.hidden=!matchAll&&!choice.ariaLabel.toLowerCase().includes(query);
+        if(!item.hidden)count++;
       }
       row.hidden=!matchAll && count===0;
       if(query){
@@ -1875,6 +1890,7 @@ function restoreNotePreviews(offsets){
   }
 }
 window.captureSplitBody=()=>({
+  search:workspaceSearch.tabPosition(),
   notePreviews:notePreviewOffsets(),
   messages:captureMessagePosition?.(),
   calendarScroll:calendarScrollArea()?.scrollTop ?? pendingCalendarScroll,
@@ -1885,7 +1901,9 @@ window.captureSplitBody=()=>({
   mainScroll:document.querySelector('main').scrollTop
 });
 if(window.frameElement?.briqRestore){
+  workspaceNavigation.restoreTrail(window.frameElement.briqRestore.trail);
   const state=window.frameElement.briqRestore.state;
+  if(state?.search)workspaceSearch.restorePosition(state.search);
   if(state)requestAnimationFrame(()=>{
     restoreNotePreviews(state.notePreviews);
     splitControls().forEach((el,index)=>{
@@ -1910,9 +1928,10 @@ if(window.parent===window){
     const native=!frame && slotOf(tab)===(nativeTabKey ?? slotOf(currentTabButton()));
     const state=frame?.contentWindow?.captureSplitBody?.() || frame?.briqRestore?.state || (native?window.captureSplitBody():null);
     const chat=tab.id.startsWith('assistant-tab-') && tab.id.slice(14);
-    let params=state?.params ?? frame?.briqRestore?.params ?? (pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch='));
-    if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
-    return {savedPageId:tab.dataset.savedPageId,alias:tab.dataset.pageAlias,aliasTitle:tab.dataset.aliasTitle,pinned:tab.hasAttribute('data-page-pinned'),id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
+    const params=state?.params ?? frame?.briqRestore?.params ?? (pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch='));
+    const trail=frame ? frame.contentWindow?.tabNavigationController?.savedTrail() ?? frame.briqRestore?.trail
+      : workspaceNavigation.savedTrail(slotOf(tab));
+    return {trail,savedPageId:tab.dataset.savedPageId,alias:tab.dataset.pageAlias,aliasTitle:tab.dataset.aliasTitle,pinned:tab.hasAttribute('data-page-pinned'),id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
       native,railGroup:frame?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,glyph:tab.querySelector('.workspace-tab-icon')?.dataset.glyph,
       params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
         (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
@@ -1921,10 +1940,17 @@ if(window.parent===window){
     try{
       const tabs=orderedTabs();
       const split=document.body.classList.contains('tab-body-split');
-      const layout={top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
+      const layout={href:location.href,top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
-      sessionStorage.setItem(layoutKey(),JSON.stringify(layout));
+      try{
+        sessionStorage.setItem(layoutKey(),JSON.stringify(layout));
+      }catch(error){
+        // Preserve the tabs themselves if their histories exceed the session quota.
+        if(error.name!=='QuotaExceededError')throw error;
+        for(const tab of [...layout.top,...(layout.panes?.flat() || [])])delete tab.trail;
+        sessionStorage.setItem(layoutKey(),JSON.stringify(layout));
+      }
     }catch{}
   });
   const entry=performance.getEntriesByType('navigation')[0];
@@ -1964,6 +1990,7 @@ if(window.parent===window){
       }
       if(existing && record.native)nativeTabKey=currentPageSlot=slotOf(tab);
       else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
+      if(existing && !liveBodies.has(tab))workspaceNavigation.restoreTrail(record.trail,slotOf(tab));
       if(existing)return tab;
       tab.textContent=record.type==='Search' && record.title==='New tab' ? 'Browser' : record.title;
       const params=new URLSearchParams(record.params);

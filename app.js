@@ -302,6 +302,11 @@ function closeFileMenu() {
   menuTrigger?.setAttribute('aria-expanded', 'false');
   menuTrigger = undefined;
 }
+function historyItemRow(file,link){
+  const row=element('div','','scout-history-row');
+  row.append(link,actionTrigger(file));
+  return row;
+}
 function actionTrigger(file) {
   const actions = button('', () => showFileMenu(file, actions), 'icon-button file-actions');
   actions.dataset.id = file.id;
@@ -320,6 +325,7 @@ function showFileMenu(file, trigger) {
   if (wasOpen) return;
 
   const menu = $('file-menu');
+  const historyRow=trigger.closest('.scout-history-row');
   const original=file.cloudOriginal && providerLink(file.cloudOriginal,'Open cloud original');
   if (file.sharedDocument) menu.replaceChildren(button('Open file', () => { closeFileMenu(); betaOpenShared(file); }));
   else if (file.trash) menu.replaceChildren(
@@ -353,7 +359,7 @@ function showFileMenu(file, trigger) {
     button('Export ' + (file.officeExtension?.toUpperCase() ?? nativeExport[file.type]?.[0] ?? exportFormat(file)[0]), () => { closeFileMenu(); exportFile(file); }),
     ...(file.type === 'Sheet' ? [button('Export CSV', () => { closeFileMenu(); exportWorksheetCsv(file); })] : []),
     button('Move to Trash', () => { closeFileMenu(); trashFile(file); }, 'delete-action'),
-    button(file.starred ? 'Remove from Starred' : 'Add to Starred', () => {
+    ...(historyRow ? [] : [button(file.starred ? 'Remove from Starred' : 'Add to Starred', () => {
       const history = trigger.closest('#assistant-history-list');
       const previousGroup = trigger.closest('section')?.getAttribute('aria-label');
       closeFileMenu();
@@ -361,12 +367,37 @@ function showFileMenu(file, trigger) {
       const candidates = [...(history || document).querySelectorAll('.file-actions')].filter(item=>item.dataset.id===file.id && item.getClientRects().length);
       const replacement = candidates.find(item=>item.closest('section')?.getAttribute('aria-label')===previousGroup) || candidates[0];
       (replacement ?? (history ? $('assistant-library-new') : document.querySelector('.library-toolbar:not([hidden]) .library-search input') ?? $('sort'))).focus({preventScroll:true});
-    })
+    })])
   );
+  if(historyRow && !file.trash && !file.sharedDocument){
+    const toggle=(label,key)=>button(label,()=>{
+      closeFileMenu();
+      save(files.map(item=>item.id===file.id ? {...item,[key]:!item[key]} : item));
+    });
+    // Keep the full file menu, with frequent sidebar actions first.
+    menu.prepend(toggle(file.starred?'Unstar':'Star','starred'),
+      toggle(file.tabPinned?'Unpin':'Pin','tabPinned'),
+      button('Add to folder',()=>{
+        closeFileMenu();
+        const excluded=new Set(fileTree(file).map(item=>item.id));
+        chooseLibraryItem('Add to folder',files.filter(item=>!item.trash && isContainer(item) && !excluded.has(item.id)),
+          folder=>save(files.map(item=>item.id===file.id ? {...item,parent:folder.id} : item)));
+      }));
+  }
   menuTrigger = trigger;
   trigger.setAttribute('aria-expanded', 'true');
   menu.showPopover({ source: trigger });
   const position = trigger.getBoundingClientRect();
+  if(historyRow){
+    const row=historyRow.getBoundingClientRect();
+    const left=row.right+6+menu.offsetWidth<=window.innerWidth-8 ? row.right+6 : row.left-menu.offsetWidth-6;
+    if(left>=8){
+      menu.style.left=left+'px';
+      menu.style.top=Math.max(8,Math.min(position.top,window.innerHeight-menu.offsetHeight-8))+'px';
+      menu.firstElementChild.focus({preventScroll:true});
+      return;
+    }
+  }
   menu.style.left = Math.max(8, position.right - menu.offsetWidth) + 'px';
   menu.style.top = (position.bottom + menu.offsetHeight + 12 <= window.innerHeight
     ? position.bottom + 4 : Math.max(8, position.top - menu.offsetHeight - 4)) + 'px';
@@ -897,6 +928,7 @@ function render() {
   homeActivityObserver?.disconnect();
   closeFileMenu();
   syncAssistantConversation();
+  if(view==='Home')window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Home'}));
   refreshAssistantContext();
   const current = files.find(file => file.id === folder);
   $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name : view;

@@ -51,6 +51,9 @@ async function verify(browser, base, mode) {
   await rail('Messages');
   await check('/messages');
   await step(back,'/meetings');
+  // Both tabs have forward destinations, with Settings open in the background.
+  await page.reload();
+  await check('/meetings');
   const tabs=page.locator('.launcher-tab');
   await tabs.nth(0).click();
   await check('/settings');

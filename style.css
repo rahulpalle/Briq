@@ -1014,14 +1014,12 @@ html[data-theme='light'] .library-card-preview[data-type=Doc]>img{filter:graysca
 .assistant-history summary{list-style:none}
 .assistant-history summary::-webkit-details-marker{display:none}
 .assistant-history .scout-history-section>summary{width:fit-content}
-.assistant-history .scout-history-section>summary::after{content:'';flex:none;width:5px;height:5px;border:solid var(--nav-icon);border-width:0 1px 1px 0;margin-inline:0 2px;transform:rotate(45deg)}
 .assistant-history summary span,.scout-history-link{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .scout-history-children{margin-inline-start:16px}
 .scout-history-row{display:flex;align-items:center;min-width:0;border-radius:7px}
 .scout-history-link{flex:1;padding:6px 8px}
 .scout-library-new:hover,.assistant-history :is(summary,button):hover,.scout-history-row:is(:hover,:focus-within),.scout-history-row:has([aria-current=true]){background:var(--chrome-selected)}
 .scout-history-row .file-actions{width:26px;height:28px;padding:0;color:var(--nav-icon)}
-@media(hover:hover){.scout-history-row:not(:hover,:focus-within) .file-actions{opacity:0}}
 .assistant-history .scout-show-all{color:var(--muted);font-size:12px;padding:5px 8px}
 #assistant-prompt{display:block;width:100%;resize:none;outline:none;box-shadow:none}
 .assistant-composer:focus-within{border-color:var(--line-strong)}

@@ -549,10 +549,15 @@ function renderHomeNavigation(ui, browse = false) {
     .sort((a, b) => libraryCollator.compare(a.name, b.name));
   const chats = recentNavFiles(live.filter(file => file.type === 'Chat' && (!homeChatFolderId || file.parent===homeChatFolderId)));
   const current = view === 'Home' && !folder ? assistantThreadId : null;
+  function folderRow(section,record){
+    const link=section.item(record.name,null,()=>openHomeFolder(record.id),record.id===homeChatFolderId);
+    link.dataset.navFile=record.id;
+  }
   function chatSection(label, icon, records, limit) {
     const section = ui.disclosure(label, icon);
     if (!records.length) section.empty('No '+label.toLowerCase()+' chats yet.');
     for (const file of records.slice(0, limit)) {
+      if(isContainer(file)){folderRow(section,file);continue;}
       const kind = file.assistantChat ? 'Scout chat' : 'Workspace chat';
       const row = section.item(file.name, file.assistantChat ? 'scout' : 'message', () => {
         const saved = files.find(item => item.id === file.id && !item.trash);
@@ -561,18 +566,18 @@ function renderHomeNavigation(ui, browse = false) {
       row.dataset.navFile = file.id;
       row.ariaLabel = file.name + ' · ' + kind;
       row.title = row.ariaLabel;
-      row.append(element('span', file.assistantChat ? 'Scout' : 'Space', 'chat-kind'));
     }
   }
-  chatSection('Pinned', 'pin', chats.filter(chat => chat.tabPinned), 5);
-  chatSection('Starred', 'star', chats.filter(chat => chat.starred), 5);
+  const favorites=browse ? chats : [...chats,...folders];
+  chatSection('Pinned', 'pin', favorites.filter(chat => chat.tabPinned), 5);
+  chatSection('Starred', 'star', favorites.filter(chat => chat.starred), 5);
   chatSection('Recents', 'recent', chats, 8);
   if(browse)return;
   const folderSection = ui.disclosure('Folders', 'folder');
-  for (const record of folders) folderSection.item(record.name,'folder',()=>openHomeFolder(record.id),record.id===homeChatFolderId);
+  for (const record of folders) folderRow(folderSection,record);
   if (!folders.length) folderSection.empty('No folders yet.');
   if (folders.length > 5) libraryNavRoute(ui,'All folders','folder','Folders',folderSection);
-  const chatList = ui.disclosure('Chats', 'conversationStack');
+  const chatList = ui.disclosure('Chats', 'draft');
   for (const chat of chats) libraryNavFile(chatList,chat,chat.id===current);
   libraryNavRoute(ui,'All saved chats','scout','Chats',chatList);
 }

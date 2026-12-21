@@ -147,7 +147,7 @@ function assistantConversation(id = assistantThreadId) {
   return files.find(file => file.id === id && file.assistantChat && !file.trash);
 }
 
-const collapsedAssistantHistorySections = new Set();
+const expandedAssistantHistorySections = new Set();
 
 function renderAssistantLinks() {
   if ($('assistant-library').hidden) return;
@@ -177,14 +177,15 @@ function renderAssistantLinks() {
   const priorOpen = new Map([...list.querySelectorAll('details[data-container]')].map(node=>[node.dataset.container,node.open]));
   const sections = [];
   function section(title, glyph) {
-    const disclosure = element('details','','scout-history-section');
-    disclosure.open = Boolean(query) || !collapsedAssistantHistorySections.has(title);
-    const summary = element('summary',title);
-    summary.prepend(outlineIcon(glyph));
+    const disclosure = element('details','','scout-history-section history-disclosure');
+    disclosure.open = Boolean(query) || expandedAssistantHistorySections.has(title);
+    const summary = element('summary');
+    summary.append(outlineIcon(glyph),element('span',title),outlineIcon('next'));
     const group = element('div');
     if (!query) disclosure.addEventListener('toggle', () => {
-      if (disclosure.open) collapsedAssistantHistorySections.delete(title);
-      else collapsedAssistantHistorySections.add(title);
+      if(!disclosure.isConnected)return;
+      if (disclosure.open) expandedAssistantHistorySections.add(title);
+      else expandedAssistantHistorySections.delete(title);
     });
     disclosure.append(summary,group);
     sections.push(disclosure);
@@ -192,23 +193,27 @@ function renderAssistantLinks() {
   }
   let allChatsSection;
   function addChats(group, chats, empty) {
-    if (!chats.length) group.append(element('p',empty));
+    if (!chats.length && empty) group.append(element('p',empty));
     for (const chat of chats) {
-      const row = element('div','','scout-history-row');
       const link = button(chat.name,()=>openAssistantThread(chat.id),'scout-history-link');
       link.dataset.thread = chat.id;
       link.title = chat.name;
       link.setAttribute('aria-label','Resume '+chat.name);
       if (chat.id===assistantThreadId) link.setAttribute('aria-current','true');
-      row.append(link,actionTrigger(chat));
-      group.append(row);
+      group.append(historyItemRow(chat,link));
     }
   }
+  function favorites(title,icon,key){
+    const group=section(title,icon);
+    const folders=containers.filter(item=>item[key]);
+    addChats(group,threads.filter(item=>item[key]),folders.length ? null : 'No '+title.toLowerCase()+' chats');
+    for(const file of folders)group.append(historyItemRow(file,button(file.name,()=>openHomeFolder(file.id),'scout-history-link')));
+  }
   if (query) {
-    if (searchMatches.length) addChats(section('Chats','chat'),searchMatches);
+    if (searchMatches.length) addChats(section('Chats','draft'),searchMatches);
   } else {
-    addChats(section('Pinned','pin'),threads.filter(chat=>chat.tabPinned),'No pinned chats');
-    addChats(section('Starred','star'),threads.filter(chat=>chat.starred),'No starred chats');
+    favorites('Pinned','pin','tabPinned');
+    favorites('Starred','star','starred');
     const recent = section('Recents','recent');
     addChats(recent,threads.slice(0,5),'No recent chats');
     if (threads.length>5) recent.append(button('Show all chats',()=>{
@@ -219,23 +224,24 @@ function renderAssistantLinks() {
   const members = containers.filter(file=>file.name.toLowerCase().includes(query));
   if (!query || members.length) {
     const group = section('Folders','folder');
+    group.parentElement.classList.add('scout-history-folders');
     if (!members.length) group.append(element('p','No folders yet'));
     for (const file of members) {
       const chats = grouped.get(file.id);
       const details = element('details');
       details.dataset.container = file.id;
-      details.open = query ? true : (priorOpen.get(file.id) ?? Boolean(chats.length));
+      details.open = query ? true : (priorOpen.get(file.id) ?? false);
       const summary = element('summary');
       summary.title = file.name;
-      summary.append(outlineIcon('folder'),element('span',file.name));
+      summary.append(element('span',file.name));
       const children = element('div','','scout-history-children');
-      if (chats.length) addChats(children,chats);
+      addChats(children,chats,'No chats yet');
       details.append(summary,children);
-      group.append(details);
+      group.append(historyItemRow(file,details));
     }
   }
   if (!query) {
-    const chats = section('Chats','chat');
+    const chats = section('Chats','draft');
     allChatsSection = chats.parentElement;
     addChats(chats,threads,'No chats yet');
   }
@@ -246,6 +252,8 @@ function showAssistantHistory(open, focusNewChat = true) {
   $('assistant-library').hidden = !open;
   $('assistant-history-toggle').setAttribute('aria-expanded', String(open));
   if (open) {
+    expandedAssistantHistorySections.clear();
+    $('assistant-history-list').replaceChildren();
     renderAssistantLinks();
     if (focusNewChat) $('assistant-library-new').focus({preventScroll:true});
   }
@@ -1611,7 +1619,7 @@ function initializeAssistant() {
   });
   $('assistant-history-toggle').append(outlineIcon('sidebar'));
   $('assistant-history-toggle').onclick = () => showAssistantHistory($('assistant-library').hidden);
-  $('assistant-library-new').prepend(creationIcon('scout'));
+  $('assistant-library-new').prepend(outlineIcon('draft'));
   $('assistant-library-new').onclick = () => openScoutHome();
   $('assistant-history-find').append(outlineIcon('find'));
   $('assistant-history-find').onclick = () => {

@@ -240,8 +240,24 @@ const workspaceNavigation = (() => {
     if(!trails.has(slot))trails.set(slot,{pages:[],at:-1});
     return trails.get(slot);
   }
-  // In-tab details are kept in memory only. Do not put conversation
-  // contents, search filters or scroll offsets in shared links.
+  // Save each cursor with its tab record. Slot IDs can change when tabs remount.
+  function savedTrail(slot=window.workspaceHistorySlot()){
+    const log=trails.get(slot);
+    if(!log?.pages.length)return;
+    return {at:log.at,pages:log.pages.map(page=>{
+      if(!page.detail?.messages)return page;
+      // Keep message drafts out of historical navigation records.
+      return {...page,detail:{...page.detail,messages:{...page.detail.messages,body:''}}};
+    })};
+  }
+  function restoreTrail(log,slot=window.workspaceHistorySlot()){
+    if(!Array.isArray(log?.pages) || !Number.isInteger(log.at) || !log.pages[log.at] ||
+        log.pages.length>100 || !log.pages.every(page=>typeof page?.url==='string' &&
+          URL.canParse(page.url) && new URL(page.url).origin===location.origin))return;
+    trails.set(slot,log);
+    window.parent.refreshWorkspaceArrows?.();
+  }
+  // Keep in-tab details out of shared links.
   let restoringPosition;
   function position(){
     const search=workspaceSearch.tabPosition();
@@ -526,12 +542,14 @@ const workspaceNavigation = (() => {
     if (sameEditor || closeEditor(apply,stay)) apply();
   }
 
-  const layoutKey=()=>'briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+  // sessionStorage is browser-tab scoped. Keep one snapshot per account, not
+  // a copy of every tab's history for each URL that has ever been refreshed.
+  const layoutKey=()=>'briq.tabs.reload.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
   function readReloadLayout(){
     if(window.parent!==window || performance.getEntriesByType('navigation')[0]?.type!=='reload')return null;
     try{
       const layout=JSON.parse(sessionStorage.getItem(layoutKey()));
-      return Array.isArray(layout?.top) ? layout : null;
+      return layout?.href===location.href && Array.isArray(layout.top) ? layout : null;
     }catch{return null}
   }
   const reloadLayout=readReloadLayout();
@@ -566,5 +584,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,rememberTab,get restoringPosition(){return restoringPosition},initialSettings,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,savedTrail,restoreTrail,rememberTab,get restoringPosition(){return restoringPosition},initialSettings,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();

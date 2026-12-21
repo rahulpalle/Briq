@@ -240,7 +240,9 @@
 
 .comm-reader-actions .ribbon-tool,.conversation-find .ribbon-tool,.messages-thread-header [aria-expanded]:not([hidden]) {width:28px;height:28px;min-width:28px;min-height:28px;display:inline-grid;place-content:center;background:transparent;border:0;padding:0}
 .comm-reader-actions .ribbon-tool:disabled,.conversation-find .ribbon-tool:disabled{opacity:.3}
-.comm-reader-actions .mail-reader-position{margin:0 4px 0 auto;font-variant-numeric:tabular-nums}
+.mail-message-tags:not(:empty){display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.mail-message-tags button{border:0;border-radius:6px;padding:3px 8px;background:var(--hover);color:var(--muted);overflow-wrap:anywhere}
+.mail-message-tags button:hover{background:var(--selected);color:var(--text)}
 .conversation-find:not([hidden]){display:flex;align-items:center;gap:3px;margin:5px 0;flex-wrap:wrap}
 .conversation-find input{flex:1 1 115px;min-width:75px;width:0}
 .conversation-find-count{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
