@@ -963,13 +963,20 @@ html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {colo
 
 .global-tab-bar [data-page-pinned] .workspace-tab-label::before{content:"• ";color:var(--muted)}
 
-.scout-starters{display:none}
-.scout-home-page #assistant-panel:has(#assistant-thread:empty):has(#assistant-prompt:placeholder-shown) .scout-starters:not(:empty){
-  display:grid;width:min(100%,720px);order:1;margin-bottom:6px
+/* Reserve all three rows while the new-chat greeting is visible. */
+.scout-starters{display:none;--starter-height:45px}
+.scout-home-page #assistant-panel:has(#assistant-thread:empty) .scout-home-title:not(:empty) + .scout-starters{
+  display:grid;width:min(100%,720px);order:1;margin-bottom:6px;
+  flex:0 0 calc(3 * var(--starter-height));align-content:end
+}
+.scout-home-page #assistant-panel:has(#assistant-prompt:not(:placeholder-shown)) .scout-starter{display:none}
+/* Autofilled plugin badges can use the space left by hidden suggestions. */
+.scout-home-page #assistant-panel:has(#assistant-thread:empty):has(.starter-added-badge:empty) #assistant-attachments:not([hidden]){
+  position:absolute;inset-inline:0;bottom:100%
 }
 .scout-starter{position:relative;display:flex;align-items:center;min-width:0;padding:0 6px}
 .scout-starter button{border:0;background:none;color:var(--muted);border-radius:8px;padding:0}
-.scout-starter button:first-child{display:flex;align-items:center;gap:13px;flex:1;min-width:0;height:45px;padding-inline:9px;text-align:left;font-size:var(--pref-content,15px)}
+.scout-starter button:first-child{display:flex;align-items:center;gap:13px;flex:1;min-width:0;height:var(--starter-height);padding-inline:9px;text-align:left;font-size:var(--pref-content,15px)}
 .scout-starter :is(.workspace-tab-icon,.plugin-icon,.plugin-icon img){width:18px;height:18px;flex:none}
 .scout-starter .workspace-tab-icon[data-type="Ideas"]{color:#bd98f5}
 .scout-starter button:first-child span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -983,6 +990,6 @@ html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {colo
 @media (hover:none){.scout-starter button:nth-child(2){opacity:1}}
 @media (max-height:540px){
   .scout-home-page #assistant-panel:has(#assistant-thread:empty){overflow:auto;justify-content:safe flex-end}
-  .scout-starter button:first-child{height:36px}
+  .scout-starters{--starter-height:36px}
   .scout-starter .starter-preview{bottom:auto;top:100%}
 }

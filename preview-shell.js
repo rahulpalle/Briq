@@ -632,6 +632,7 @@ function renderStarters(centered){
   const attached=[...assistantAttachments.values()].filter(source=>source.plugin).map(source=>source.name);
   const source=JSON.stringify(attached);
   if(starters.dataset.thread===id && starters.dataset.source===source)return;
+  if(starters.dataset.thread!==id || !attached.length)starters.classList.remove('starter-added-badge');
   starters.dataset.source=source;
   starters.dataset.thread=id;
   starters.replaceChildren();
@@ -650,7 +651,10 @@ function renderStarters(centered){
     const row=element('div','','scout-starter');
     const fill=buttonFor(label,null,()=>{
       if(input.value)return;
-      if(plugin && !attached.includes(plugin.name))attachScoutPlugin(plugin);
+      if(plugin && !attached.includes(plugin.name)){
+        starters.classList.toggle('starter-added-badge',$('assistant-attachments').hidden);
+        attachScoutPlugin(plugin);
+      }
       choices.clear();
       starters.replaceChildren();
       input.value=prompt;
