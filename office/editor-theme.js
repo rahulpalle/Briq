@@ -2,7 +2,7 @@
 let workspaceAppearance='dark';
 // The native canvas uses packed RGB. Match theme.css --divider on black.
 const workspaceDivider=0x121212;
-function applyWorkspaceColors(css,bridge,factory,theme='dark') {
+function applyWorkspaceColors(css,bridge,factory,theme='dark',palette={}) {
   workspaceAppearance=theme==='light'?'light':'dark';
   const access=css.configuration.ReadWriteAccess.create(bridge.getUnoComponentContext(),'en-US');
   const scheme=access.getByHierarchicalName('/org.openoffice.Office.UI/ColorScheme/ColorSchemes').getByName('COLOR_SCHEME_LIBREOFFICE_AUTOMATIC');
@@ -13,8 +13,28 @@ function applyWorkspaceColors(css,bridge,factory,theme='dark') {
   }:{DocColor:0x000000,AppBackground:0x000000,FontColor:0xf3f3f3,DocBoundaries:0x373737,
     ObjectBoundaries:0x494949,TableBoundaries:workspaceDivider,CalcGrid:0x1a1a1a,WriterTextGrid:workspaceDivider,
     CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:workspaceDivider,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
+  // Change only the editor session's automatic colors, never explicit file styles.
+  const background=/^#[0-9a-f]{6}$/i.test(palette.bg);
+  const foreground=/^#[0-9a-f]{6}$/i.test(palette.text);
+  if(background)colors.DocColor=colors.AppBackground=parseInt(palette.bg.slice(1),16);
+  if(foreground)colors.FontColor=colors.CalcText=parseInt(palette.text.slice(1),16);
+  const tint=amount=>{
+    let result=0;
+    for(const shift of [0,8,16]){
+      const base=(colors.AppBackground>>shift)&255;
+      const ink=(colors.FontColor>>shift)&255;
+      result|=Math.round(base+(ink-base)*amount)<<shift;
+    }
+    return result;
+  };
+  if(background||foreground){
+    colors.TableBoundaries=colors.DrawGrid=colors.WriterTextGrid=tint(.08);
+    colors.CalcGrid=tint(.12);
+    colors.DocBoundaries=colors.ObjectBoundaries=tint(.2);
+    colors.CalcComments=tint(.72);
+  }
   if (factory === 'swriter') {
-    colors.DocColor = workspaceAppearance==='light'?0xf3f3f4:0x202020;
+    colors.DocColor = background||foreground?tint(.07):workspaceAppearance==='light'?0xf3f3f4:0x202020;
     colors.DocBoundaries = colors.DocColor;
     const boundaries = scheme.getByName("DocBoundaries");
     if (boundaries.getPropertySetInfo().hasPropertyByName("IsVisible")) boundaries.setPropertyValue("IsVisible", false);

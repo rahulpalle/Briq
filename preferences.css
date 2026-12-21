@@ -73,8 +73,6 @@ body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .wo
 html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-shortcuts #search-box .search-create-shortcuts,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle{display:none!important}
 html.hide-dates .meeting-entry-title{grid-column:1/-1}
 html.large-chat .assistant-message,html.large-chat .assistant-message p{font-size:18px}
-html.more-contrast body{--muted:var(--text);--faint:var(--text);--nav-icon:var(--text);--line-strong:color-mix(in srgb,var(--text) 48%,var(--bg))}
-html.custom-font body.workspace-shell,html.custom-font :is(button,input,select){font-family:var(--briq-font)}
 @container preferences (max-width:750px){
   #settings-dialog .setting{flex-wrap:wrap}
   #settings-dialog .settings-panels{padding:20px 22px}
@@ -164,7 +162,3 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
 #workspace-notifications {max-height:min(400px,70dvh);overflow:auto}
 #workspace-notifications .pref-history>div {padding:10px 0;border-top:1px solid var(--divider);overflow-wrap:anywhere}
 #workspace-notifications .pref-history small{color:var(--muted);display:block}
-html.pref-ui body.workspace-shell :is(button,select,summary,.setting,.workspace-tab-label,.pref-nav input),
-html.pref-ui body.workspace-shell {font-size:var(--pref-ui)!important}
-html.pref-content :is(.assistant-message,.assistant-message p,.messages-bubble,.comm-mail-body,.comm-note-editor .note-writing-area,.assistant-composer textarea){font-size:var(--pref-content)!important}
-html.pref-code :is(pre,code,.query-code,.snippet-editor){font-size:var(--pref-code)!important}

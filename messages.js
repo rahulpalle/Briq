@@ -493,6 +493,7 @@ function renderMessages(host,localOnly=false,openImport=false){
     const wasOpen=!thread.hidden;
     thread.hidden=true;sidebar.hidden=false;layout.classList.remove('thread-open');
     messageRecipient='';
+    if(captureMessagePosition)workspaceNavigation.changed();
     sidebar.append(status);status.textContent='';
     drawInbox(true);
     if(hosted && wasOpen)refresh();
@@ -506,6 +507,7 @@ function renderMessages(host,localOnly=false,openImport=false){
     latest.hidden=!hosted || !anchor;
     sidebar.hidden=false;thread.hidden=false;selection.hidden=true;layout.classList.add('thread-open');actions.prepend(status);
     messageRecipient=email;
+    if(captureMessagePosition)workspaceNavigation.changed();
     older=[];recent=[];cursor=null;loaded=false;
     heading.textContent=email || 'New message';
     recipient.value=email;recipient.readOnly=Boolean(email);
@@ -630,16 +632,16 @@ function renderMessages(host,localOnly=false,openImport=false){
     state:()=>({current:messageRecipient, composing:!thread.hidden && !messageRecipient, rows:localConversationRows([...conversations,...imported])})
   });
   captureMessagePosition=()=>({category,query:search.value,searchOpen:!searchRow.hidden,days,sort,
-    thread:!thread.hidden,email:messageRecipient,to:recipient.value,body:content.value,
+    thread:!thread.hidden,email:messageRecipient,anchor:searchAnchor,to:recipient.value,body:content.value,
     pageTop:workspaceNavigation.scroller().scrollTop,historyTop:history.scrollTop,inboxTop:sidebar.scrollTop});
-  const saved=pendingMessagePosition;
+  const saved=workspaceNavigation.restoringPosition?.messages || pendingMessagePosition;
   pendingMessagePosition=null;
   if(saved){
     tabs.querySelector('[data-name="'+(saved.category==='Channels'?'Channels':'Texts')+'"]').click();
     sorting.value=String(sort=saved.sort);filtering.value=String(days=saved.days);
     if(saved.searchOpen)tools.querySelector('[aria-controls="'+searchRow.id+'"]').click();
     search.value=saved.query;showInbox();
-    if(saved.thread){open(saved.email);recipient.value=saved.to;content.value=saved.body;}
+    if(saved.thread){open(saved.email,false,saved.anchor);recipient.value=saved.to;content.value=saved.body;}
     requestAnimationFrame(()=>{
       workspaceNavigation.restoreScroll(saved.historyTop,history);
       workspaceNavigation.restoreScroll(saved.inboxTop,sidebar);

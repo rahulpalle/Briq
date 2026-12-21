@@ -8,6 +8,58 @@
       return allowed.has(value)?value:'dark';
     }catch{return 'dark';}
   };
+  // Only visual settings are shared with standalone pages and editor frames.
+  const visualKey='briq.appearance';
+  const contrast=matchMedia('(prefers-contrast: more)');
+  const fonts={Default:'',System:'system-ui',Serif:'Georgia, serif',Mono:'monospace'};
+  for(const name of ['Instrument Sans','DM Sans','Manrope','Plus Jakarta Sans','Space Grotesk','Work Sans','Nunito','Sora','Roboto','Open Sans','Montserrat','Source Sans 3','Playfair Display','Lora','Source Serif 4','JetBrains Mono','Fira Code']){
+    fonts[name]='"Briq '+name+'", system-ui, sans-serif';
+  }
+  function readVisual(){
+    try{return JSON.parse(localStorage.getItem(visualKey))||{}}catch{return {}}
+  }
+  let visual=readVisual(), hasAccountPreferences=false;
+  function renderVisual(){
+    const root=document.documentElement;
+    const palette=visual[root.dataset.theme]||{};
+    function property(name,value){
+      if(value)root.style.setProperty('--'+name,value);
+      else root.style.removeProperty('--'+name);
+    }
+    const hex=value=>/^#[0-9a-f]{6}$/i.test(value)?value:null;
+    const accent=hex(palette.accent);
+    for(const name of ['bg','text','accent'])property(name,hex(palette[name]));
+    root.classList.toggle('custom-palette',!!(accent||hex(palette.bg)||hex(palette.text)));
+    const paletteId=JSON.stringify([hex(palette.bg),hex(palette.text)]);
+    if(renderVisual.paletteId!==paletteId){
+      renderVisual.paletteId=paletteId;
+      window.dispatchEvent(new Event('briq-palette'));
+    }
+    if(accent){
+      const [r,g,b]=accent.slice(1).match(/../g).map(pair=>{
+        const c=parseInt(pair,16)/255;
+        return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;
+      });
+      property('accent-ink',0.2126*r+0.7152*g+0.0722*b>0.179?'#000':'#fff');
+    }else property('accent-ink',null);
+    const font=Object.hasOwn(fonts,visual.font)?fonts[visual.font]:'';
+    property('briq-font',font);
+    root.classList.toggle('custom-font',!!font);
+    for(const id of ['ui','content','code']){
+      const size=visual[id+'Size'];
+      const valid=Number.isInteger(size)&&size>=10&&size<=24;
+      root.classList.toggle('pref-'+id,valid);
+      property('pref-'+id,valid?size+'px':null);
+    }
+    root.classList.toggle('more-contrast',visual.contrast==='On'||((!visual.contrast||visual.contrast==='System')&&contrast.matches));
+  }
+  function setAppearance({light,dark,font,contrast,uiSize,contentSize,codeSize}){
+    hasAccountPreferences=true;
+    visual={light,dark,font,contrast,uiSize,contentSize,codeSize};
+    renderVisual();
+    try{localStorage.setItem(visualKey,JSON.stringify(visual))}catch{}
+  }
+  contrast.addEventListener('change',renderVisual);
   const resolved=preference=>preference==='system'?(media.matches?'light':'dark'):preference;
   const apply=preference=>{
     const theme=resolved(preference);
@@ -17,7 +69,8 @@
     root.style.colorScheme=theme;
     const meta=document.querySelector('meta[name="color-scheme"]');
     if(meta)meta.setAttribute('content',theme);
-    window.synchronousTheme={preference,theme,set};
+    window.synchronousTheme={preference,theme,set,fonts,setAppearance};
+    renderVisual();
     window.dispatchEvent(new CustomEvent('synchronous-theme',{detail:{preference,theme}}));
     return theme;
   };
@@ -59,7 +112,7 @@
   }
   media.addEventListener('change',()=>{if(read()==='system')apply('system');});
   window.addEventListener('storage',event=>{
+    if(!hasAccountPreferences && (event.key===visualKey || event.key===null)){visual=readVisual();renderVisual()}
     if(event.key===key || event.key===null)apply(read());
   });
-  window.synchronousTheme={preference:read(),theme:resolved(read()),set};
 })();

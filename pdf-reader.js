@@ -31,6 +31,7 @@ function openPdfReader(file,surface,form){
   const annotations=structuredClone(file.content?.annotations || []);
   const params=window.workspaceRoute?.paramsFromLocation(location) || new URL(location.href).searchParams;
   const initialPage=params.get('file')===file.id?Number(params.get('pdfPage')):1;
+  surface.dataset.page=String(initialPage || 1);
   let doc,loader,engine,renderJob,textJob,disposed=false,version=0,page=1,lastWidth=-1,textLayer,marks,selection,ready=false;
   const previous=ribbonTool('Previous page','previous',()=>go(page-1)),next=ribbonTool('Next page','next',()=>go(page+1));
   const number=element('input');number.type='number';number.min='1';number.value='1';number.ariaLabel='Page number';
@@ -100,11 +101,12 @@ function openPdfReader(file,surface,form){
     pages.textContent='/ '+(doc?.numPages || '…');annotate.disabled=!ready || !selection;add.disabled=!ready;
     toggle.title=annotations.length+' annotations';
   }
+  surface.goToPage=go;
   function go(value){
     if(!doc || !Number.isInteger(value)){number.value=String(page);return;}
     const target=Math.max(1,Math.min(doc.numPages,value));
     number.value=String(target);if(target===page)return;
-    page=target;selection=null;sheet.scrollTop=0;draw();
+    page=target;surface.dataset.page=String(page);workspaceNavigation.changed();selection=null;sheet.scrollTop=0;draw();
   }
   function markChanged(){
     form.dispatchEvent(new Event('input',{bubbles:true}));paintMarks();drawNotes();state();

@@ -133,3 +133,63 @@ body.workspace-shell .library-popup[popover] button:not(.danger,:disabled):hover
     color:var(--text);background:var(--selected);
   }
 }
+
+/* Load only the selected face. Keep document formatting independent of the UI. */
+@font-face{font-family:"Briq Instrument Sans";src:url("/vendor/fonts/instrument-sans.ttf");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Briq DM Sans";src:url("/vendor/fonts/dm-sans.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Manrope";src:url("/vendor/fonts/manrope.woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Briq Plus Jakarta Sans";src:url("/vendor/fonts/plus-jakarta-sans.woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Briq Space Grotesk";src:url("/vendor/fonts/space-grotesk.woff2");font-weight:300 700;font-display:swap}
+@font-face{font-family:"Briq Work Sans";src:url("/vendor/fonts/work-sans.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Nunito";src:url("/vendor/fonts/nunito.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Sora";src:url("/vendor/fonts/sora.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Roboto";src:url("/vendor/fonts/roboto.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Open Sans";src:url("/vendor/fonts/open-sans.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Montserrat";src:url("/vendor/fonts/montserrat.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Source Sans 3";src:url("/vendor/fonts/source-sans-3.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Playfair Display";src:url("/vendor/fonts/playfair-display.woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:"Briq Lora";src:url("/vendor/fonts/lora.woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Briq Source Serif 4";src:url("/vendor/fonts/source-serif-4.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq JetBrains Mono";src:url("/vendor/fonts/jetbrains-mono.woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Briq Fira Code";src:url("/vendor/fonts/fira-code.woff2");font-weight:300 700;font-display:swap}
+html[data-theme].custom-font,html[data-theme].custom-font body,
+html[data-theme].custom-font :is(button,input,select,textarea,option,.sheet-workflow){font-family:var(--briq-font)}
+html.custom-palette{
+  --panel:var(--bg);
+  --chrome:color-mix(in srgb,var(--text) 4%,var(--bg));
+  --chrome-hover:var(--hover);
+  --chrome-selected:var(--selected);
+  --surface:var(--chrome);
+  --raised:color-mix(in srgb,var(--text) 7%,var(--bg));
+  --hover:color-mix(in srgb,var(--text) 10%,var(--bg));
+  --selected:color-mix(in srgb,var(--accent) 17%,var(--bg));
+  --line:color-mix(in srgb,var(--text) 15%,var(--bg));
+  --divider:color-mix(in srgb,var(--text) 8%,var(--bg));
+  --line-strong:color-mix(in srgb,var(--text) 24%,var(--bg));
+  --text-soft:color-mix(in srgb,var(--text) 93%,var(--bg));
+  --muted:color-mix(in srgb,var(--text) 72%,var(--bg));
+  --faint:color-mix(in srgb,var(--text) 62%,var(--bg));
+  --nav-icon:var(--muted);
+  --nav-icon-hover:var(--text);
+  --accent-hover:color-mix(in srgb,var(--accent) 85%,var(--accent-ink));
+  --focus:var(--accent);
+  --wash:color-mix(in srgb,var(--text) 9%,transparent);
+  --wash-strong:color-mix(in srgb,var(--text) 20%,transparent);
+  --paper:var(--bg);
+  --paper-text:var(--text);
+  --control:var(--raised);
+  --dialog-surface:var(--raised);
+  --dialog-edge:var(--line-strong);
+  --dialog-ink:var(--text);
+  --editor-tool-hover:var(--hover);
+}
+html[data-theme].more-contrast{
+  --muted:var(--text);
+  --faint:var(--text);
+  --nav-icon:var(--text);
+  --line-strong:color-mix(in srgb,var(--text) 48%,var(--bg));
+}
+html.pref-ui body :is(button,select,summary,.setting,.workspace-tab-label,.pref-nav input),
+html.pref-ui body {font-size:var(--pref-ui)!important}
+html.pref-content :is(.assistant-message,.assistant-message p,.messages-bubble,.comm-mail-body,.comm-note-editor .note-writing-area,.assistant-composer textarea){font-size:var(--pref-content)!important}
+html.pref-code :is(pre,code,.query-code,.snippet-editor){font-size:var(--pref-code)!important}

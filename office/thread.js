@@ -1103,7 +1103,7 @@ Module.zetajs.then(bridge => {
     try {
       if(data.kind==='appearance'){
         if(extension){
-          try { applyWorkspaceColors(css,bridge,formats[extension][0],data.theme); }
+          try { applyWorkspaceColors(css,bridge,formats[extension][0],data.theme,data.palette); }
           catch(error){ console.warn('Workspace colors',error?.Message || error?.message || String(error)); }
         }
         return;
@@ -1127,7 +1127,7 @@ Module.zetajs.then(bridge => {
           syntax.setPropertyValue('EnglishFunctionName', true);
           config.commitChanges();
         }
-        try {applyWorkspaceColors(css,bridge,factory,data.theme);} catch(error) {console.warn('Workspace colors',error?.Message || error?.message || String(error));}
+        try {applyWorkspaceColors(css,bridge,factory,data.theme,data.palette);} catch(error) {console.warn('Workspace colors',error?.Message || error?.message || String(error));}
         const security = [prop('MacroExecutionMode', new bridge.Any(bridge.type.short, css.document.MacroExecMode.NEVER_EXECUTE)), prop('UpdateDocMode', new bridge.Any(bridge.type.short, css.document.UpdateDocMode.NO_UPDATE))];
         let source = data.blank ? 'private:factory/' + factory : url;
         if (data.csv && factory === 'scalc') {

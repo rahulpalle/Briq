@@ -12,26 +12,10 @@ const briqPreferences = (() => {
     prefs=next;
     apply();
   }
-  const contrast=matchMedia('(prefers-contrast: more)');
   function apply(){
     const root=document.documentElement;
-    const light=root.dataset.theme==='light';
-    const mode=light?'light':'dark';
-    const colors=prefs[mode] || {};
-    for(const [prop,value] of Object.entries({bg:colors.bg,panel:colors.bg,text:colors.text,'text-soft':colors.text,accent:colors.accent,
-      'briq-font':{Serif:'Georgia, serif',Mono:'monospace',System:'system-ui'}[prefs.font]})){
-      if(value)root.style.setProperty('--'+prop,value);
-      else root.style.removeProperty('--'+prop);
-    }
-    for(const id of ['ui','content','code']){
-      const size=prefs[id+'Size'];
-      root.classList.toggle('pref-'+id,!!size);
-      if(size)root.style.setProperty('--pref-'+id,size+'px');
-      else root.style.removeProperty('--pref-'+id);
-    }
-    root.classList.toggle('more-contrast',prefs.contrast==='On'||(!prefs.contrast||prefs.contrast==='System')&&contrast.matches);
+    window.synchronousTheme.setAppearance(prefs);
     for(const name of ['snippets','previews','shortcuts','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
-    root.classList.toggle('custom-font',!!prefs.font && prefs.font!=='Default');
     root.classList.toggle('scout-playback',!!get('playback'));
     root.classList.toggle('large-chat',prefs.largeChat===true);
   }
@@ -198,11 +182,17 @@ const briqPreferences = (() => {
       }
     });
     document.addEventListener('click',e=>{
-      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation,.pref-nav,.context-head:has(.pref-heading)'))node.close();
+      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation,.pref-nav,.context-head:has(.pref-heading)')){
+        if(window.hideSettingsPage)window.hideSettingsPage(!!e.target.closest('.preview-rail [data-group]'));
+        else node.close();
+      }
     },true);
 
-    addEventListener('synchronous-theme',apply);contrast.addEventListener('change',apply);
-    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply()}});
+    function refreshAppearance(){
+      if(dialog.open && !panel('appearance').hidden)appearance();
+    }
+    addEventListener('synchronous-theme',refreshAppearance);
+    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply();refreshAppearance()}});
     apply();
     if(window===top){setInterval(()=>runRules('daily'),30000);setTimeout(()=>{runRules('startup');runRules('daily')},1500)}
   }
@@ -232,10 +222,11 @@ const briqPreferences = (() => {
   function appearance(){
     const host=panel('appearance'),mode=window.synchronousTheme.theme,light=mode==='light';
     const colors=get(mode)||{},motion=panel('motion').parentElement;
+    const expanded=host.querySelector('.pref-advanced')?.open;
     host.replaceChildren(el('h3','Appearance'),el('p','Choose the colors and fonts you see in Briq.','pref-sub'),el('h4','Visual style'));
     const previews=el('div','','pref-modes');
     for(const m of ['system','light','dark']){
-      const b=button('',()=>{panel('theme').value=m;window.synchronousTheme.set(m);appearance()},'mode-'+m);
+      const b=button('',()=>{panel('theme').value=m;window.synchronousTheme.set(m)},'mode-'+m);
       b.ariaLabel=b.title=m[0].toUpperCase()+m.slice(1);
       b.setAttribute('aria-pressed',window.synchronousTheme.preference===m);
       b.append(el('i'));previews.append(b);
@@ -268,7 +259,7 @@ const briqPreferences = (() => {
       picker.onchange=()=>appearance();
       row(host,label,hint,control);
     }
-    const advanced=el('details','','pref-advanced');advanced.append(el('summary','Advanced'));
+    const advanced=el('details','','pref-advanced');advanced.open=!!expanded;advanced.append(el('summary','Advanced'));
     for(const [id,label,description,base,min,max] of [
       ['ui','UI font size','Menus, navigation and controls in Briq.',14,12,20],
       ['content','Content font size','Chat messages, notes and reading views.',15,12,24],
@@ -284,9 +275,9 @@ const briqPreferences = (() => {
       };
       control.append(input,'px');row(advanced,label,description,control);
     }
-    row(advanced,'Interface font','',selectBox(['Default','System','Serif','Mono'],get('font')||'Default',v=>save('font',v)));
+    row(advanced,'Interface font','',selectBox(Object.keys(window.synchronousTheme.fonts),get('font')||'Default',v=>save('font',v)));
     motion.hidden=false;advanced.append(motion);
-    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast','uiSize','contentSize','codeSize'])save(k,null);panel('motion').value='system';panel('motion').dispatchEvent(new Event('change',{bubbles:true}));panel('theme').value='system';window.synchronousTheme.set('system');appearance()}));
+    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast','uiSize','contentSize','codeSize'])save(k,null);panel('motion').value='system';panel('motion').dispatchEvent(new Event('change',{bubbles:true}));panel('theme').value='system';window.synchronousTheme.set('system')}));
   }
   function speak(text){
     const voices=speechSynthesis.getVoices().filter(v=>v.localService);

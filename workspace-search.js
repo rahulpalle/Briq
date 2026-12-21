@@ -77,6 +77,7 @@ function initializeWorkspaceSearch() {
   for(const name of ['All','Web','Space','Mail','Messages','Calendar','Meetings','Plugins']){
     const choice=button(name,()=>{
       category=name;
+      if(tabHost)workspaceNavigation.changed();
       list.scrollTop=0;
       draw();
     });
@@ -366,7 +367,11 @@ function initializeWorkspaceSearch() {
 
   const dialogAnchor=document.createComment('Workspace search');
   dialog.before(dialogAnchor);
-  let tabHost=null;
+  let tabHost=null,submittedQuery='';
+  function tabPosition(){
+    if(!tabHost)return null;
+    return {category,query:input.value,scroll:list.scrollTop,top:tabHost.scrollTop,oldestFirst};
+  }
   function open(origin = document.activeElement, token, tabMode=null) {
     if(tabHost) close();
     category='All';
@@ -388,6 +393,7 @@ function initializeWorkspaceSearch() {
       tabHost.hidden=false;
       tabHost.append(dialog);
       input.value=origin.dataset.query || '';
+      submittedQuery=origin.dataset.submitted ? input.value : '';
       dialog.show();
       input.focus();
     }else dialog.showModal();
@@ -399,6 +405,7 @@ function initializeWorkspaceSearch() {
   function close() {
     if (!dialog.open) return;
     if(listening){const session=listening;listening=null;session.abort();}
+    if(tabHost)workspaceNavigation.rememberTab();
     clearTimeout(timer);request?.abort();dialog.close();
     if(tabHost){
       returnFocus.dataset.query=input.value;
@@ -433,6 +440,8 @@ function initializeWorkspaceSearch() {
     }
     if(tabHost){
       if(value){
+        submittedQuery=value;
+        workspaceNavigation.changed();
         rememberQuery(value);
         returnFocus.dataset.submitted='true';
         dialog.classList.add('submitted-search');
@@ -529,5 +538,14 @@ function initializeWorkspaceSearch() {
     event.preventDefault();
     open();
   });
-  return {open,openTab:(origin,host)=>open(origin,undefined,host),close,restore:token=>{if(visits.has(token))open(trigger,token);}};
+  function restorePosition(saved){
+    if(!tabHost || !saved)return;
+    category=saved.category;
+    input.value=saved.query;
+    oldestFirst=saved.oldestFirst;
+    queryConnected();
+    workspaceNavigation.restoreScroll(saved.scroll,list);
+    workspaceNavigation.restoreScroll(saved.top,tabHost);
+  }
+  return {open,tabQuery:()=>submittedQuery,tabPosition,restorePosition,openTab:(origin,host)=>open(origin,undefined,host),close,restore:token=>{if(visits.has(token))open(trigger,token);}};
 }

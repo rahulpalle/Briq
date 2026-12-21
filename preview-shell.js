@@ -24,8 +24,10 @@ function activeTabFrame(){
   return document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
 }
 function showRoute(route, sectionTitle = null){
+  if($('settings-dialog').open)window.hideSettingsPage?.(true);
   const frame=activeTabFrame();
   if(frame){
+    frame.contentWindow.tabNavigationController?.rememberTab();
     const open=()=>frame.contentWindow.showTabRoute?.(route,sectionTitle);
     if(frame.contentWindow.showTabRoute)open();else frame.addEventListener('load',open,{once:true});
     syncRailSelection();
@@ -641,23 +643,11 @@ function pageNavigation(){
 }
 function refreshArrows(){
   const nav=pageNavigation();
-  if($('settings-dialog').open){
-    backTab.disabled=!history.state?.settingsPage?.from;
-    forwardTab.disabled=true;
-    return;
-  }
   backTab.disabled=!nav?.canStep(-1);
   forwardTab.disabled=!nav?.canStep(1);
 }
 function stepPage(delta){
-  if($('settings-dialog').open){
-    if(delta<0 && history.state?.settingsPage?.from)history.back();
-    return;
-  }
-  const nav=pageNavigation();
-  const section=delta>0 && nav?.settingsForward();
-  if(section)openWorkspaceSettings(section);
-  else nav?.step(delta);
+  pageNavigation()?.step(delta);
 }
 window.refreshWorkspaceArrows=refreshArrows;
 window.tabNavigationController=workspaceNavigation;
@@ -1105,7 +1095,7 @@ function renderSpaceTabs(group){
     const label=id?files.find(f=>f.id===id)?.name || $('file-path').querySelector('input')?.value || types[type][1]:types[type][1];
     spaceTabs.set(key,{id,type,label});
   }
-  for(const [k,t] of spaceTabs)if(t.id && k!==key && !files.some(f=>f.id===t.id&&!f.trash))spaceTabs.delete(k);
+  for(const [k,t] of spaceTabs)if(t.id && k!==key && k!==currentPageSlot && !pageTabs.has(k) && !files.some(f=>f.id===t.id&&!f.trash))spaceTabs.delete(k);
   fileStrip.hidden=!spaceTabs.size;
   const signature=JSON.stringify([key,[...spaceTabs],files.filter(f=>f.tabPinned).map(f=>f.id)]);
   if(signature===stripSignature)return;stripSignature=signature;fileStrip.replaceChildren();
@@ -1234,7 +1224,17 @@ function showBodies(primary, secondary = null) {
   updateTabNavigation();
   renderContext(syncRailSelection());
   if(primary)syncParentTabLocation();
-  else if(!split)workspaceNavigation.changed();
+  // Wait for the selected native slot, but restore its Settings page
+  // before the underlying app can commit a new history entry.
+  queueMicrotask(()=>{
+    const nav=pageNavigation();
+    const section=nav?.currentSettings();
+    if(section && !$('settings-dialog').open){
+      const from=activeTabFrame()?.contentWindow.location.href || workspaceRoute.hrefFromParams(nav.currentParams());
+      window.showSettingsPage({from,section});
+    }
+  });
+  if(!primary && !split)workspaceNavigation.changed();
 }
 function tabFrameSrc(params, editorSession=null){
   if(editorSession){
@@ -1250,48 +1250,58 @@ function tabFrameSrc(params, editorSession=null){
 function syncParentTabLocation(href, push=false, source=null){
   if(window.parent!==window || $('settings-dialog').open)return;
   const frame=activeTabFrame();
-  if(!frame || (source && source!==frame))return;
+  if(!frame || (source && source!==frame) || (history.state?.settingsPage && !source))return;
   let next;
   try{next=new URL(href || frame.contentWindow.location.href);}catch{return;}
   if(next.origin!==location.origin)return;
   const target=next.pathname+next.search+next.hash;
   if(location.pathname+location.search+location.hash===target)return;
   const sameRoute=window.workspaceRoute && workspaceRoute.paramsFromLocation(location).toString()===workspaceRoute.paramsFromLocation(next).toString();
-  history[sameRoute?'replaceState':'pushState'](history.state,'',target);
+  history[sameRoute?'replaceState':'pushState']({...history.state,settingsPage:null},'',target);
 }
 window.syncWorkspaceTabLocation=syncParentTabLocation;
 if(window.parent===window){
   const dialog=$('settings-dialog');
   let settingsPage=null;
-  function showSettingsPage(state){
-    settingsPage=state || {from:null,section:'account'};
-    openWorkspaceSettings(settingsPage.section);
+  window.settingsVisibleFor=owner=>dialog.open && owner===(activeTabFrame()?.contentWindow || window);
+  function showSettingsPage(state,push=false){
+    settingsPage=push?null:state || {from:null,section:'account'};
+    openWorkspaceSettings(state?.section || 'account');
   }
   window.showSettingsPage=showSettingsPage;
   window.recordSettingsPage=section=>{
     const push=!settingsPage;
     settingsPage={from:location.href,...settingsPage,section};
     history[push?'pushState':'replaceState']({...history.state,settingsPage},'',workspaceRoute.hrefFromParams({settings:'1'}));
-    pageNavigation()?.settingsForward(section);
+    pageNavigation()?.recordSettings(section,!push);
     refreshArrows();
+  };
+  window.hideSettingsPage=(navigating=false)=>{
+    if(!settingsPage)return null;
+    const from=settingsPage?.from || '/browser';
+    settingsPage=null;
+    dialog.close();
+    if(!navigating && history.state?.settingsPage)history.replaceState({...history.state,settingsPage:null},'',from);
+    return from;
   };
   new MutationObserver(()=>{
     if(dialog.open || !settingsPage)return;
-    if(history.state?.settingsPage)history.replaceState({...history.state,settingsPage:null},'',settingsPage.from || '/browser');
-    settingsPage=null;
+    const from=window.hideSettingsPage();
+    pageNavigation()?.leaveSettings(from);
     refreshArrows();
   }).observe(dialog,{attributes:true,attributeFilter:['open']});
   window.restoreSettingsPage=event=>{
     if(workspaceRoute.paramsFromLocation(location).has('settings')){
-      showSettingsPage(event.state?.settingsPage);
+      const nav=pageNavigation();
+      const from=activeTabFrame()?.contentWindow.location.href || workspaceRoute.hrefFromParams(nav.currentParams());
+      showSettingsPage({...event.state?.settingsPage,from});
     }else if(settingsPage){
       const same=location.href===settingsPage.from;
-      // A restored Browser frame may have loaded after Settings opened.
-      if(same)pageNavigation()?.settingsForward(settingsPage.section);
       settingsPage=null;
       dialog.close();
+      const moved=pageNavigation()?.leaveSettings(location.href,!same);
       refreshArrows();
-      if(!same)return false;
+      if(!same && !moved)return false;
     }else return false;
     event.settingsHandled=true;
     return true;
@@ -1368,6 +1378,8 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   frame.addEventListener('load',()=>{
     const doc=frame.contentDocument;
     if(!doc)return;
+    if(frame===activeTabFrame() && $('settings-dialog').open)
+      pageNavigation()?.recordSettings(history.state.settingsPage.section,true);
     refreshArrows();
     const selectPane=()=>{
       if(frame.hidden)return;
@@ -1709,12 +1721,15 @@ new MutationObserver(sync).observe($('assistant-panel'),{attributes:true,attribu
 new MutationObserver(()=>{if(isFullPageScout())sync()}).observe(chatTabs,{childList:true});
 sync();
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
-window.restoreTabSearch=params=>{
+window.restoreTabSearch=(params,position)=>{
   const tab=launcherTabs.querySelector('.launcher-tab');
   if(!tab){newChat.click();return}
   launcherDestinations.delete(tab);
   tab.dataset.query=params.get('splitSearch')||'';
+  if(params.has('submitted'))tab.dataset.submitted='true';
+  else delete tab.dataset.submitted;
   selectSearchTab(tab);
+  workspaceSearch.restorePosition(position);
 };
 workspaceNavigation.recordPage();
 if (window.parent !== window && window.name === 'briq-split-tab') {
@@ -1745,6 +1760,7 @@ if (window.parent !== window && window.name === 'briq-split-tab') {
       tab.dataset.query = params.get('splitSearch');
       if (params.has('submitted')) tab.dataset.submitted = 'true';
       selectSearchTab(tab);
+      workspaceNavigation.recordPage(true);
     }
   }
 }

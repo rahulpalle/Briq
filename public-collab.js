@@ -62,6 +62,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   surface.append(toolbar,panel,status);host.append(surface);
   let user,rooms=[],mode='loading',room=null,timer,generation=0,query='',filter=1,sort=0,threadPaint,lastList='';
   const drafts=new Map();
+  const saved=workspaceNavigation.restoringPosition?.messages;
+  let resume=saved?.publicRoom ? saved : null,threadRoot=null;
+  captureMessagePosition=()=>resume || {publicRoom:true,category:filter,thread:mode==='thread',
+    email:room?.id,anchor:threadRoot,query,sort};
+  function changed(){
+    if(!signal.aborted && !resume)workspaceNavigation.changed();
+  }
   messageCleanup=()=>{clearTimeout(timer);lifetime.abort();};
   const request=(action,params,data)=>collabRequest(action,params,data,signal);
   function localDrafts(){disposeMessages();host.replaceChildren();renderMessages(host,true);}
@@ -105,11 +112,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       },
       state:()=>({current:room?.id, composing:mode==='compose', rows:rooms.map(item=>({id:item.id,name:item.name,room:item}))})
     });
+    if(resume){
+      filter=resume.category;
+      sort=resume.sort;
+      sorting.value=String(sort);
+      search.value=query=resume.query;
+      for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.name===(filter===2?'Channels':'Texts')));
+    }
     inbox();
     if(initialKind){compose(initialKind);initialKind=null;}
   }
   function compose(kind){reset('compose');collabRoomForm(panel,kind,open,inbox);}
-  function inbox(){reset('inbox');paintList();sync();}
+  function inbox(){threadRoot=null;reset('inbox');paintList();sync();changed();}
   function paintList(){
     const entries=rooms.filter(r=>(!filter || r.kind===(filter===1?'direct':'group')) && (r.name+' '+r.last+' '+r.members.join(' ')).toLowerCase().includes(query));
     if(sort===1)entries.reverse();if(sort===2)entries.sort((a,b)=>a.name.localeCompare(b.name));
@@ -148,9 +162,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const history=element('div','','messages-history'),log=element('ol','','messages-log');log.setAttribute('role','log');
     const finder = conversationFind(log);
     heading.append(finder.trigger);
-    let threadRoot=null;
-    const allMessages=button('Show all messages',()=>{threadRoot=null;painted='';update([]);allMessages.hidden=true;draft.id=crypto.randomUUID();});
-    allMessages.hidden=true;heading.append(allMessages);
+    threadRoot=resume?.anchor || null;
+    changed();
+    const allMessages=button('Show all messages',()=>{threadRoot=null;changed();painted='';update([]);allMessages.hidden=true;draft.id=crypto.randomUUID();});
+    allMessages.hidden=!threadRoot;heading.append(allMessages);
     const rows=new Map();let before,oldestPage,painted='',olderLoaded=false;
     const earlier=button('Load earlier messages',async()=>{earlier.disabled=true;try{
       const page=await request('history',{room:item.id,before:oldestPage});olderLoaded=true;oldestPage=page.before;update(page.items);
@@ -173,7 +188,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(key===painted)return;const atEnd=history.scrollHeight-history.clientHeight-history.scrollTop<30;painted=key;
       log.replaceChildren(...sorted.map(m=>{const li=element('li','','messages-bubble');li.dataset.sourceMessage=m.id;li.classList.toggle('outgoing',m.author===user);
         const meta=element('div','','messages-bubble-meta');meta.append(element('strong','@'+m.author),element('time',messageDate.format(m.sent)),button('Reply',()=>{draft.reply=m;draft.id=crypto.randomUUID();renderReply();content.focus();},'messages-reply'));li.append(meta);
-        if(item.kind==='group' && !threadRoot)meta.append(button('View thread',()=>{threadRoot=m.threadId || m.id;draft.id=crypto.randomUUID();draft.reply=null;renderReply();allMessages.hidden=false;painted='';update([]);},'messages-reply'));
+        if(item.kind==='group' && !threadRoot)meta.append(button('View thread',()=>{threadRoot=m.threadId || m.id;changed();draft.id=crypto.randomUUID();draft.reply=null;renderReply();allMessages.hidden=false;painted='';update([]);},'messages-reply'));
         if(m.quote)li.append(element('blockquote','@'+m.quote.author+' · '+m.quote.message,'messages-quote'));
         if(m.message)li.append(element('p',m.message));
         for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:item.id,key:f.key,name:f.name});a.download=f.name;li.append(a);}
@@ -213,7 +228,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function sync(){
     clearTimeout(timer);const version=generation,ticket=++syncIndex;
     let snapshot;
-    try{if(mode==='inbox'){const response=await request('inbox');if(version===generation && ticket===syncIndex){rooms=response.rooms.filter(r=>r.kind!=='board');paintList();updateMessageNavigation();snapshot=JSON.stringify(rooms);}}
+    try{if(mode==='inbox'){const response=await request('inbox');if(version===generation && ticket===syncIndex){rooms=response.rooms.filter(r=>r.kind!=='board');
+      const target=resume?.thread && rooms.find(r=>r.id===resume.email);
+      if(target)open(target);
+      else {paintList();updateMessageNavigation();}
+      resume=null;
+      snapshot=JSON.stringify(rooms);}}
       else if(mode==='thread'){const page=await request('history',{room:room.id});if(version===generation && ticket===syncIndex){threadPaint(page);snapshot=JSON.stringify([page.room.id,page.room.members,page.room.owner,page.items.at(-1)?.id]);}}
       if(snapshot!==undefined){unchanged=snapshot===lastSnapshot?Math.min(unchanged+1,4):0;lastSnapshot=snapshot;}
     }catch(e){if(version===generation){if(e.status===401)showLogin();else if(e.status===404 && mode==='thread'){inbox();errorText(e);}else {unchanged=Math.min(unchanged+1,4);errorText(e);}}}

@@ -41,7 +41,7 @@
 .comm-conversations .messages-thread{border-left:1px solid var(--divider,var(--raised));padding:12px;min-width:0}
 .comm-conversations .messages-conversation{display:grid;grid-template-columns:28px minmax(0,1fr);gap:2px 8px;padding:8px;background:transparent;border:0;text-align:left}
 .comm-conversations .messages-conversation:is(:hover,[aria-current=true]){background:var(--raised)}
-.comm-avatar{grid-row:span 3;display:grid;place-items:center;align-self:center;width:26px;height:26px;background:var(--selected);color:var(--text-soft);border-radius:50%;font:500 11px Inter,sans-serif}
+.comm-avatar{grid-row:span 3;display:grid;place-items:center;align-self:center;width:26px;height:26px;background:var(--selected);color:var(--text-soft);border-radius:50%;font:500 11px var(--briq-font,Inter,sans-serif)}
 .comm-conversations .messages-conversation :is(time,span,strong){grid-column:2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .comm-conversations .messages-history .messages-bubble{background:transparent;border:0;border-radius:0;padding:6px 0}
 .comm-conversations .messages-thread-header{padding-bottom:6px}.comm-conversations .messages-thread-header h2{font-size:15px}
@@ -93,7 +93,7 @@
 .comm-chat-history li small{font-size:12px;color:var(--muted)}.comm-chat-history li p{font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0}
 .comm-chat-box{padding:10px 12px;background:var(--control);border:1px solid var(--selected);border-radius:14px;min-width:0}
 #editor-body .comm-chat-box label{font-size:0;margin:0}
-#editor-body .comm-chat-box textarea{font:14px/1.55 Inter,sans-serif;background:transparent;min-height:60px;width:100%;resize:vertical;border:0;padding:2px}
+#editor-body .comm-chat-box textarea{font:14px/1.55 var(--briq-font,Inter,sans-serif);background:transparent;min-height:60px;width:100%;resize:vertical;border:0;padding:2px}
 .comm-chat-controls,.comm-note-tools,.comm-note-modes{display:flex;align-items:center;gap:5px}
 .comm-chat-controls{justify-content:space-between}.comm-chat-controls button{display:inline-flex;align-items:center;gap:5px;font-size:12px}
 .comm-chat-controls button:last-child{background:var(--accent-hover);color:var(--accent-ink);border-radius:20px;padding:5px 10px}
@@ -101,8 +101,8 @@
 .comm-note-tools{padding:8px clamp(2px,2vw,24px);gap:4px}.comm-note-modes{margin-right:auto}
 .comm-note-tools button{font-size:12px;min-height:28px;padding:4px 8px;color:var(--muted);background:transparent;border:0}
 .comm-note-tools button[aria-pressed=true]{background:var(--hover);color:var(--text-soft)}
-#editor-body .comm-note-editor .note-writing-area{font:15px/1.65 Inter,sans-serif;color:inherit;min-height:min(40vh,360px);border:0;background:transparent}
-.comm-note-reading{min-height:min(40vh,360px);overflow-wrap:anywhere;font:15px/1.65 Inter,sans-serif;padding:6px 0}
+#editor-body .comm-note-editor .note-writing-area{font:15px/1.65 var(--briq-font,Inter,sans-serif);color:inherit;min-height:min(40vh,360px);border:0;background:transparent}
+.comm-note-reading{min-height:min(40vh,360px);overflow-wrap:anywhere;font:15px/1.65 var(--briq-font,Inter,sans-serif);padding:6px 0}
 .comm-note-reading :is(h2,h3,h4,h5){margin:12px 0 5px;letter-spacing:-.025em;line-height:1.35}.comm-note-reading p{margin:4px 0}.comm-note-reading :is(ul,ol){padding-left:22px}
 .comm-note-properties,.comm-note-editor .note-sketch{margin-top:10px;padding:6px 0;border-top:1px solid var(--divider,var(--line));font-size:12px;color:var(--muted)}
 .comm-note-properties summary,.comm-note-editor .note-sketch summary{cursor:pointer}
@@ -156,13 +156,13 @@
   body.workspace-shell:not(.context-closed) .comm-conversations.thread-open .messages-inbox {display:none}
   body.workspace-shell:not(.context-closed) .comm-conversations .messages-thread {border:0;max-width:760px;margin-inline:auto}
 }
-.search-coverage {padding:0 14px 8px;color:var(--faint);font:12px/1.4 Inter,sans-serif}
+.search-coverage {padding:0 14px 8px;color:var(--faint);font:12px/1.4 var(--briq-font,Inter,sans-serif)}
 #search-results .workspace-search-result {flex-wrap:wrap;min-width:0}
 #search-results .workspace-search-result span {min-width:0;flex:1 1 130px}
 #search-results .workspace-search-result small {max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .mail-thread-history:not(:empty){margin-block:5px 12px}
 .mail-thread-history details {border-block-end:1px solid var(--divider,var(--hover));padding:7px 0}
-.mail-thread-history summary{color:var(--muted);font:12px/1.5 Inter,sans-serif;cursor:pointer;overflow-wrap:anywhere}
+.mail-thread-history summary{color:var(--muted);font:12px/1.5 var(--briq-font,Inter,sans-serif);cursor:pointer;overflow-wrap:anywhere}
 .mail-undo,.mail-recoveries>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:6px}
 .mail-recoveries button,.mail-undo button {display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px}
 .mail-recoveries>h2,.mail-inline-reply h3{font-size:14px}
@@ -174,14 +174,14 @@
 .mail-thread-history .mail-detail{padding-inline-start:8px}
 
 .comm-page .mail-detail .mail-message-actions {margin-block:6px 12px;align-items:center}
-.comm-page .mail-message-actions>button {gap:5px;width:auto;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:4px 8px;background:transparent;border:0;color:var(--muted);font:500 12px/1.3 Inter,sans-serif;border-radius:6px}
+.comm-page .mail-message-actions>button {gap:5px;width:auto;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:4px 8px;background:transparent;border:0;color:var(--muted);font:500 12px/1.3 var(--briq-font,Inter,sans-serif);border-radius:6px}
 .comm-page .mail-message-actions>button:first-child,.comm-page .mail-message-actions>button:hover {color:var(--text-soft);background:var(--hover)}
 .comm-page .mail-message-actions>button svg {width:15px;height:15px}
 .mail-reply-form{padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:grid;gap:8px}
-.mail-reply-details summary{font:500 12px Inter,sans-serif;color:var(--text-soft);overflow-wrap:anywhere;cursor:pointer}
+.mail-reply-details summary{font:500 12px var(--briq-font,Inter,sans-serif);color:var(--text-soft);overflow-wrap:anywhere;cursor:pointer}
 .mail-reply-form label.mail-reply-content{font-size:0}
-.mail-reply-form .mail-reply-content textarea{width:100%;min-height:75px;background:transparent;border:0;color:var(--text-soft);font:14px/1.5 Inter,sans-serif;padding:8px 0}
-.mail-reply-form .mail-attachments button,.mail-reply-form .mail-attachments select,.mail-reply-form .actions button {font:12px/1.4 Inter,sans-serif}
+.mail-reply-form .mail-reply-content textarea{width:100%;min-height:75px;background:transparent;border:0;color:var(--text-soft);font:14px/1.5 var(--briq-font,Inter,sans-serif);padding:8px 0}
+.mail-reply-form .mail-attachments button,.mail-reply-form .mail-attachments select,.mail-reply-form .actions button {font:12px/1.4 var(--briq-font,Inter,sans-serif)}
 .mail-reply-form .mail-attachments{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .mail-reply-form .mail-attachments:empty,.mail-reply-form p:empty,.mail-reply-form small:empty{display:none}
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
@@ -569,7 +569,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 html[data-theme='light'] .mail-list-item:has(>.read-message){background:var(--raised)}
 html[data-theme='light'] .comm-connected-mail .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:var(--hover)}
 html[data-theme='light'] .messages-workspace :is(input,textarea){border-color:var(--divider)}
-html[data-theme='light'] #file-action-dialog:has(.compose-sheet,.calendar-event-form){
+html[data-theme='light']:not(.custom-palette) #file-action-dialog:has(.compose-sheet,.calendar-event-form){
   --hover:#f7f7f8;
   --line:#f1f1f2;
   --line-strong:#e4e4e6;
