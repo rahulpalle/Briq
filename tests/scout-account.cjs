@@ -35,7 +35,9 @@ async function run(){
       save([...files,source]);
       await betaFlush();
       openWorkspaceFile(source,false,{nativeFileTab:true});
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
       await sendAssistantMessage('Append "Final" to this note');
+      delete document.hidden;
       if($('assistant-status').textContent)throw Error($('assistant-status').textContent);
       await betaFlush();return source.id;
     });
@@ -43,7 +45,7 @@ async function run(){
     const result=await page.evaluate(id=>[workspacePreference('assistantContext'),scoutStoredFile(id).content,files.find(f=>f.name==='Launch').tasks[0].status],id);
     assert.deepEqual(result,['workspace','First\nFinal','Done']);
     await page.locator('#notifications-toggle').click();
-    assert.equal(await page.locator('#workspace-notifications .scout-notice').count(),2);
+    assert.equal(await page.locator('#workspace-notifications .scout-notice').count(),0);
     const other=await login('other@example.test');
     await other.locator('#notifications-toggle').click();
     assert.equal(await other.locator('#workspace-notifications .scout-notice').count(),0);

@@ -62,7 +62,122 @@ function scoutPatchDocument(pkg,edit){
   pkg.saveXml(path,doc);
 }
 
+// A worksheet table references cells in place. Never regenerate their values
+// from a model's preview (which may be truncated or contain calculated values).
+function scoutTableAnswer(text,target,question){
+  if(!target || question?.target!==target || question.edit?.operation!=='create_table')return;
+  const answer=text.trim().replace(/^(?:please )?(?:use |on |in )?/i,'').replace(/[.!?]$/,'');
+  if(question.worksheets){
+    const name=answer.replace(/^(?:worksheet|tab) /i,'').replace(/^["“]|["”]$/g,'');
+    const worksheet=question.worksheets.find(w=>w.toLowerCase()===name.toLowerCase());
+    if(worksheet)return {...question.edit,worksheet};
+  }else if(/^[a-z]{1,3}[1-9]\d{0,6}:[a-z]{1,3}[1-9]\d{0,6}$/i.test(answer)){
+    return {...question.edit,range:answer};
+  }
+}
+
+async function scoutSheetTable(pkg,edit){
+  const main='xl/workbook.xml',book=pkg.doc(main),tabs=pkg.nodes(book,'sheet');
+  function ask(message,worksheets){
+    throw Object.assign(Error(message),{tableQuestion:{edit,worksheets}});
+  }
+  const tab=edit.worksheet?tabs.find(t=>t.getAttribute('name').toLowerCase()===edit.worksheet.toLowerCase()):tabs.length===1 && tabs[0];
+  if(!tab){
+    const names=tabs.map(t=>t.getAttribute('name'));
+    ask('Which worksheet should I use? '+names.join(', ')+'.',names);
+  }
+  const path=pkg.linked(main,tab),sheet=pkg.doc(path),data=pkg.nodes(sheet,'sheetData')[0];
+  if(!data || pkg.nodes(sheet,'sheetProtection').length)throw Error('The worksheet is unavailable or protected.');
+  const {utils}=await chartLibrary('workbook');
+  const cells=new Map(),columns=new Set(),rows=new Set();
+  let top=Infinity,left=Infinity,bottom=-1,right=-1;
+  for(const c of pkg.nodes(data,'c')){
+    if(!Array.from(c.children).some(n=>n.localName==='f' || n.textContent.trim()))continue;
+    const address=c.getAttribute('r');
+    if(!address)throw Error('This worksheet has cells without addresses.');
+    const at=utils.decode_cell(address);
+    cells.set(address,c);columns.add(at.c);rows.add(at.r);
+    top=Math.min(top,at.r);left=Math.min(left,at.c);bottom=Math.max(bottom,at.r);right=Math.max(right,at.c);
+  }
+  if(edit.range){
+    if(!/^[A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$/i.test(edit.range))throw Error('Which range should I use, for example A1:D20?');
+    const {s,e}=utils.decode_range(edit.range.toUpperCase());
+    top=s.r;left=s.c;bottom=e.r;right=e.c;
+  }else if(!cells.size){
+    // A new, empty worksheet gets editable headers and an empty data row.
+    await scoutPatchSheet(pkg,{operation:'set_cells',worksheet:edit.worksheet,startCell:'A1',rows:[['Column1','Column2','Column3'],['','','']]});
+    return scoutSheetTable(pkg,{...edit,range:'A1:C2'});
+  }else if(rows.size!==bottom-top+1 || columns.size!==right-left+1){
+    ask('I found separate blocks of data. Which range should become a table? Include the header row, for example A1:D20.');
+  }
+  if(top<0 || left<0 || bottom<top || right<left || bottom>=1048576 || right>=16384 || right-left>=512)
+    throw Error('Choose a worksheet range with up to 512 columns.');
+  const ref=utils.encode_range({s:{r:top,c:left},e:{r:bottom,c:right}});
+  const overlaps=node=>{
+    const {s,e}=utils.decode_range(node.getAttribute('ref'));
+    return s.r<=bottom && e.r>=top && s.c<=right && e.c>=left;
+  };
+  for(const part of pkg.nodes(sheet,'tablePart')){
+    const existing=pkg.doc(pkg.linked(path,part)).documentElement;
+    if(existing.getAttribute('ref')===ref)throw Error(ref+' is already a table. I left it unchanged.');
+    if(overlaps(existing))ask('That range overlaps another table. Which separate range should I use?');
+  }
+  if(['mergeCell','autoFilter','pivotTableParts'].some(tag=>pkg.nodes(sheet,tag).some(n=>!n.hasAttribute('ref') || overlaps(n))) ||
+     pkg.nodes(sheet,'f').some(n=>n.hasAttribute('ref') && overlaps(n)))
+    ask('The range contains merged cells, a filter, a pivot table or a grouped formula. Which other range should I use?');
+  const strings=pkg.parts['xl/sharedStrings.xml']?pkg.nodes(pkg.doc('xl/sharedStrings.xml'),'si'):[];
+  const headers=[],names=new Set();
+  for(let c=left;c<=right;c++){
+    const address=utils.encode_cell({r:top,c}),cell=cells.get(address);
+    const value=cell?.getAttribute('t')==='s'?strings[Number(cell.textContent)]?.textContent:cell?.textContent;
+    if(!value?.trim() || value.length>255 || names.has(value.trim().toLowerCase()) || pkg.nodes(cell,'f').length ||
+       !['s','inlineStr','str'].includes(cell.getAttribute('t')))
+      ask('I need unique text headers. Check '+address+' or tell me the range that starts with your header row.');
+    names.add(value.trim().toLowerCase());headers.push(value);
+  }
+  const used=new Set(pkg.nodes(book,'definedName').map(n=>n.getAttribute('name')?.toLowerCase()));
+  let id=1;
+  for(const key of Object.keys(pkg.parts).filter(k=>/^xl\/tables\/[^/]+\.xml$/.test(k))){
+    const table=pkg.doc(key).documentElement;
+    id=Math.max(id,Number(table.getAttribute('id'))+1);
+    used.add(table.getAttribute('displayName')?.toLowerCase());
+  }
+  while(used.has('table'+id) || pkg.parts['xl/tables/table'+id+'.xml'])id++;
+  const tablePath='xl/tables/table'+id+'.xml',ns=data.namespaceURI;
+  const create=(parent,tag,attrs={})=>{
+    const node=parent.ownerDocument.createElementNS(parent.namespaceURI,tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,String(value));
+    parent.append(node);return node;
+  };
+  const table=document.implementation.createDocument(ns,'table').documentElement;
+  table.setAttribute('id',id);table.setAttribute('name','Table'+id);table.setAttribute('displayName','Table'+id);
+  table.setAttribute('ref',ref);table.setAttribute('totalsRowShown','0');
+  create(table,'autoFilter',{ref});
+  const cols=create(table,'tableColumns',{count:headers.length});
+  headers.forEach((name,i)=>create(cols,'tableColumn',{id:i+1,name}));
+  create(table,'tableStyleInfo',{name:'TableStyleMedium2',showRowStripes:1,showColumnStripes:0});
+  pkg.saveXml(tablePath,table);
+  const relsPath=pkg.relPath(path),rels=pkg.parts[relsPath]?pkg.doc(relsPath):document.implementation.createDocument(packageBase+'/relationships','Relationships');
+  let rid='rIdTable'+id;
+  while(pkg.nodes(rels,'Relationship').some(r=>r.getAttribute('Id')===rid))rid+='x';
+  create(rels.documentElement,'Relationship',{Id:rid,Type:officeRelationships+'/table',Target:'/'+tablePath});
+  pkg.saveXml(relsPath,rels);
+  const types=pkg.doc('[Content_Types].xml');
+  create(types.documentElement,'Override',{PartName:'/'+tablePath,ContentType:officeMime+'spreadsheetml.table+xml'});
+  pkg.saveXml('[Content_Types].xml',types);
+  let parts=pkg.nodes(sheet,'tableParts')[0];
+  if(!parts){
+    parts=sheet.createElementNS(ns,'tableParts');
+    sheet.documentElement.insertBefore(parts,Array.from(sheet.documentElement.children).find(n=>n.localName==='extLst') || null);
+  }
+  create(parts,'tablePart').setAttributeNS(officeRelationships,'r:id',rid);
+  parts.setAttribute('count',parts.children.length);
+  pkg.saveXml(path,sheet);
+  return ref;
+}
+
 async function scoutPatchSheet(pkg,edit){
+  if(edit.operation==='create_table')return scoutSheetTable(pkg,edit);
   const append=edit.operation==='append_rows',formula=edit.operation==='set_formula',format=edit.operation==='format_cells';
   let rows=edit.rows,styles;
   if(format){
@@ -161,7 +276,7 @@ async function scoutEditOfficeFile(file,edit,request,readRoot){
   }
   const pkg=await editableOfficePackage(file.officeBlob?await savedOfficeBlob(file):nativeExport[file.type][3](file));
   if(file.type==='Doc')scoutPatchDocument(pkg,edit);
-  else if(file.type==='Sheet')await scoutPatchSheet(pkg,edit);
+  else if(file.type==='Sheet')request.tableRange=await scoutPatchSheet(pkg,edit);
   else scoutPatchCanvas(pkg,file.type,edit);
   const blob=pkg.blob(),preview=await officeContext(blob,file.type);
   const checkBeforeSave=()=>{

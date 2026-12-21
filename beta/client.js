@@ -21,6 +21,10 @@ async function betaRequest(path,options) {
   }
   return response;
 }
+// A docked Scout conversation and its document must see the same pending writes.
+// Keep a single account cache and save queue per workspace window.
+const betaHost=window.frameElement?.matches('iframe.live-tab-body, iframe#scout-chat-drawer') &&
+  parent.betaAccount?.id===betaAccount.id && parent.betaStore ? parent : window;
 const betaValues=new Map(Object.entries(betaAccount.values));
 const betaPending=new Map();
 let betaTask,betaTimer,betaStateTag,betaBlocked=false,betaEpoch=0,betaShared=[];
@@ -29,25 +33,38 @@ function betaStatus(message=''){
   if(status.textContent!==message)status.textContent=message;
   status.hidden=!message;
 }
+function betaPublish(key,oldValue,newValue,source){
+  const event={key,oldValue,newValue};
+  if(source!==window)window.dispatchEvent(new StorageEvent('storage',event));
+  for(const frame of document.querySelectorAll('iframe.live-tab-body, iframe#scout-chat-drawer')){
+    const peer=frame.contentDocument?.defaultView;
+    if(peer && peer!==source && peer.betaAccount?.id===betaAccount.id && peer.betaStore)
+      peer.dispatchEvent(new peer.StorageEvent('storage',event));
+  }
+}
 function betaApply(data) {
   for(const k of new Set([...betaValues.keys(),...Object.keys(data)])){
     if(betaPending.has(k))continue;
     const old=betaValues.get(k) ?? null,next=data[k] ?? null;
     if(old===next)continue;
     if(next===null)betaValues.delete(k);else betaValues.set(k,next);
-    window.dispatchEvent(new StorageEvent('storage',{key:k,oldValue:old,newValue:next}));
+    betaPublish(k,old,next);
   }
 }
-function betaSet(key,after) {
+function betaSet(key,after,source=window) {
+  if(betaHost!==window)return betaHost.betaSet(key,after,source);
   const before=betaValues.get(key) ?? null;
   if(before===after)return;
   const pending=betaPending.get(key);betaPending.set(key,{key,before:pending?pending.before:before,after});
   if(after===null)betaValues.delete(key);else betaValues.set(key,after);
+  // As with localStorage, deliver events to peers after the writer has updated its UI.
+  queueMicrotask(()=>betaPublish(key,before,after,source));
   clearTimeout(betaTimer);
   betaTimer=setTimeout(()=>betaFlush().catch(()=>{}),150);
 }
-window.betaStore={getItem:key=>betaValues.get(key) ?? null,setItem:(key,v)=>betaSet(key,String(v)),removeItem:key=>betaSet(key,null)};
+window.betaStore={getItem:key=>betaHost===window?betaValues.get(key) ?? null:betaHost.betaStore.getItem(key),setItem:(key,v)=>betaSet(key,String(v)),removeItem:key=>betaSet(key,null)};
 function betaFlush() {
+  if(betaHost!==window)return betaHost.betaFlush();
   if(betaTask)return betaTask;
   if(betaBlocked)return Promise.reject(Error('Resolve the workspace conflict before continuing.'));
   betaTask=(async()=>{
@@ -63,7 +80,7 @@ function betaFlush() {
           if(canonical!==item.after && item.after && canonical && pending.after && ['synchronous.files','synchronous.records'].includes(item.key)){
             pending.after=mergeWorkspaceState(item.key,item.after,pending.after,canonical);
             betaValues.set(item.key,pending.after);
-            window.dispatchEvent(new StorageEvent('storage',{key:item.key,newValue:pending.after}));
+            betaPublish(item.key,item.after,pending.after);
           }
           pending.before=canonical;
         }
@@ -76,6 +93,7 @@ function betaFlush() {
   return betaTask;
 }
 async function betaRefresh(){
+  if(betaHost!==window)return betaHost.betaRefresh();
   if(betaBlocked || betaTask)return;
   if(betaPending.size)return betaFlush();
   const seq=++betaEpoch;
@@ -85,7 +103,13 @@ async function betaRefresh(){
     if(seq===betaEpoch && !betaPending.size){betaApply(data);betaStateTag=response.headers.get('ETag');}
   }
   const shared=await (await betaRequest('/beta/office/shared')).json();
-  if(seq===betaEpoch && JSON.stringify(shared)!==JSON.stringify(betaShared)){betaShared=shared;render();}
+  if(seq===betaEpoch && JSON.stringify(shared)!==JSON.stringify(betaShared)){
+    betaShared=shared;render();
+    for(const frame of document.querySelectorAll('iframe.live-tab-body, iframe#scout-chat-drawer')){
+      const peer=frame.contentDocument?.defaultView;
+      if(peer?.betaAccount?.id===betaAccount.id)peer.render?.();
+    }
+  }
   if(seq===betaEpoch)betaStatus();
 }
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
@@ -371,6 +395,7 @@ function mountHostedOffice(file,isNew,options) {
 }
 function betaOpenShared(item){openWorkspaceFile({...item,sharedDocument:item.id,officeExtension:item.officeExtension || officeDefaults[item.type],content:''});}
 function betaLibraryFiles(kind) {
+  if(betaHost!==window)return betaHost.betaLibraryFiles(kind);
   return betaShared.filter(file => file.type === kind).map(file => ({ ...file, sharedDocument: file.id }));
 }
 document.addEventListener('DOMContentLoaded',async()=>{
@@ -405,6 +430,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
     }
     if(!activeEditor || !officeDefaults[activeEditor.type] || closeEditor(change))change();
   };
+  if(betaHost!==window)return;
   try{
     await betaFlush();
     await betaRefresh();

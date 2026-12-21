@@ -45,8 +45,10 @@ const {createServer}=require('node:http');
       await input.fill(String(size));await input.blur();
     }
     await show('Notifications');
-    await dialog.getByLabel('Scout responses',{exact:true}).selectOption('In app');
+    await dialog.getByLabel('Upcoming events from Scout',{exact:true}).selectOption('In app');
     await page.evaluate(()=>briqPreferences.notify('responses','Local reply ready'));
+    assert.equal(await page.locator('.pref-toast').count(),0);
+    await click('Send test notification');
     await page.locator('.pref-toast').getByRole('button').click();
     await show('Browser');await dialog.getByLabel('New tab shortcuts').uncheck();
     await show('Automations');await click('New reminder');

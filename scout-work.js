@@ -11,7 +11,6 @@ function scoutPendingChange(id,entry){
   const rest=scoutPending().filter(job=>job.id!==id);
   workspaceStorage.setItem(scoutPendingKey,JSON.stringify(entry?[...rest,entry]:rest));
   if(entry)scoutHost().scoutSchedulePoll();
-  scoutInboxUpdate();
 }
 function scoutSchedulePoll(){
   if(!scoutPollTimer && scoutPending().length)
@@ -81,7 +80,7 @@ async function scoutPollWork(){
         const latest=assistantConversation(item.thread);
         if(!latest)return;
         if(!latest.content.some(m=>m.scoutJob===item.id)){
-          const {text,proposal,incomplete}=result.state==='done'?scoutDeliverables(result.text,item):
+          const {text,proposal}=result.state==='done'?scoutDeliverables(result.text,item):
             {text:result.error || 'Cancelled the background task.'};
           const links=[];
           if(result.state==='done' && item.meeting && assistantActionsEnabled()){
@@ -92,9 +91,6 @@ async function scoutPollWork(){
             links.push({id:note.id,name:note.name});
           }
           if(!writeAssistantMessage(latest,'assistant',text,{links,scoutJob:item.id,proposal}))throw Error('Could not deliver the task.');
-          const receipt=assistantConversation(item.thread)?.content.find(m=>m.scoutJob===item.id);
-          const state=result.state==='done'?(incomplete?'partial':proposal?'review':item.meeting?'summary':'done'):result.state==='cancelled'?'stopped':'failed';
-          scoutInboxUpdate(item.thread,state,receipt?.id,item.id,item.promptId);
           syncAssistantConversation();
         }
         scoutPendingChange(item.id);
@@ -190,7 +186,6 @@ async function scoutPollMeeting(job){
   if(!writeAssistantMessage(latest,'assistant',note?'Saved the shared captions from “'+event.title+'”.':'The meeting ended without any captions shared with Scout.',
     {links:note?[{id:note.id,name:note.name}]:[]}))throw Error('Could not save the meeting receipt.');
   scoutPendingChange(job.id);
-  scoutInboxUpdate(job.thread,note?'notes':'ended',assistantConversation(job.thread)?.content.at(-1)?.id,job.id);
   syncAssistantConversation();
 }
 
@@ -260,7 +255,6 @@ function scoutProposalButton(entry,message){
       if(!save(checked.plan.files.map(f=>f.id===threadId?updated:f)))return;
       render();syncAssistantConversation();
       if(window.betaAccount)await betaFlush();
-      scoutInboxUpdate(threadId,'saved',saved.id,current.scoutJob);
     }catch(error){await workspaceAlert(error.message);}
     finally{review.disabled=false;}
   },'assistant-file-link');

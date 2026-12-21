@@ -21,7 +21,8 @@ const fs=require('node:fs/promises');
       await page.waitForFunction(()=>assistantAttachments.size>0);
       await page.locator('#assistant-prompt').fill('Update the board pack with November actuals.');
       await page.locator('#assistant-send').click();
-      await page.waitForFunction(()=>!!document.querySelector('dialog[aria-label="Review board pack"][open]') || !assistantRequests.size,null,{timeout:150000});
+      await page.waitForFunction(()=>!!document.querySelector('dialog[aria-label="Review board pack"][open]') ||
+        (!assistantSubmitting.size && !assistantRequests.size),null,{timeout:150000});
     }
     const snapshots=()=>page.evaluate(()=>files.filter(f=>f.name.startsWith('Board snapshot')).length);
     const verifyReview=async()=>assert.equal(await review.isVisible(),true,await page.locator('#assistant-status').innerText());

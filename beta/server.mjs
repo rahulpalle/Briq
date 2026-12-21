@@ -241,8 +241,11 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
       if(path.startsWith('/beta/office/'))return await office.api(req,res,path,person);
       if(method==='GET' && (path==='/' || path==='/index.html' || (!path.includes('.') && !/^\/(api|beta|shared|office|vendor)(\/|$)/.test(path)))){
         const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
-        res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('X-Frame-Options','DENY');
-        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src blob: "+editorOrigin+"; form-action 'self' "+editorOrigin+"; connect-src 'self' https:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        // The Scout drawer and workspace tabs load the shell in same-origin frames.
+        const embedded=req.headers['sec-fetch-dest']==='iframe' && req.headers['sec-fetch-site']==='same-origin';
+        res.setHeader('Content-Type','text/html; charset=utf-8');
+        res.setHeader('X-Frame-Options',embedded?'SAMEORIGIN':'DENY');
+        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' blob: "+editorOrigin+"; form-action 'self' "+editorOrigin+"; connect-src 'self' https:; media-src 'self' blob:; object-src 'none'; frame-ancestors "+(embedded?"'self'":"'none'")+"; base-uri 'none'");
         return res.end(html.replace('<script src="/account-storage.js"', '<script src="/beta/session.js" defer></script><script src="/beta/merge.js" defer></script><script src="/vendor/math/load-renderer.js" defer></script><script src="/beta/sheet-equation.js" defer></script><script src="/beta/client.js" defer></script><script src="/account-storage.js"'));
       }
       return await base(req,res);

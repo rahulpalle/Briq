@@ -96,7 +96,8 @@ async function main(){
     assert.equal(await ask('check my memory'),'[]');
     console.log('PASS memory opt-in, new chat, reload and forget');
     const longPlan=ask('Check a long plan');
-    await page.waitForFunction(()=>$('notifications-toggle').title.includes('Waiting for approval'));
+    await page.locator('.workspace-dialog').getByRole('button',{name:'Continue'}).waitFor();
+    assert.equal(await page.locator('#notifications-toggle .scout-count').isVisible(),false);
     await approve('Continue');
     assert.equal(await longPlan,'Plan complete');
     console.log('PASS paused and resumed a 14-step plan after approval');
@@ -112,11 +113,9 @@ async function main(){
     await page.locator('#assistant-prompt').fill('Unsent draft in a different chat');
     await bell.click();
     const ready=menu.locator('[data-state=review]');
-    assert.equal(await ready.count(),1);
-    assert.match(await ready.innerText(),/1 file and 1 task/);
-    assert.equal(await ready.locator('svg').getAttribute('data-type'),'Doc');
-    if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'review.png')});
-    await ready.click();
+    assert.equal(await ready.count(),0);
+    await bell.click();
+    await page.evaluate(id=>window.showScoutReceipt(id,assistantConversation(id).content.at(-1).id),id);
     const target=page.frameLocator('iframe.live-tab-body[data-nav-active]');
     const review=target.locator('#assistant-thread [data-scout-review]');
     await review.waitFor({timeout:8000});
@@ -138,9 +137,10 @@ async function main(){
     assert.equal(await review.count(),0);
     await bell.click();
     assert.equal(await ready.count(),0);
-    assert.equal(await menu.locator('[data-state=saved]').count(),1);
+    assert.equal(await menu.locator('[data-state=saved]').count(),0);
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'approved.png')});
-    await menu.locator('[data-state=saved]').click();
+    await bell.click();
+    await target.getByRole('button',{name:'Open Reviewed proposal',exact:true}).click();
     await page.waitForFunction(()=>scoutCurrentEditor()?.routeFile?.id===files.find(f=>f.name==='Reviewed proposal').id);
     assert.equal(await page.locator('#assistant-prompt').inputValue(),'Unsent draft in a different chat');
     await page.goto(base+'/recent');
@@ -150,11 +150,11 @@ async function main(){
     await ask('check my memory');
     const failed=ask('Background task: Write a failed draft');
     await approve('Run in background');await failed;
+    await page.evaluate(()=>openAssistantThread(null));
     await page.waitForFunction(async()=>{await scoutPollWork();return !scoutPending().length;},null,{timeout:10000});
     await bell.click();
     const failure=menu.locator('[data-state=failed]').filter({hasText:'failed draft'});
-    await failure.waitFor({timeout:4000});
-    assert.equal(await failure.count(),1);
+    assert.equal(await failure.count(),0);
     assert.ok(!await menu.locator('[data-state=working]').count());
     assert.equal(await ready.count(),0);
     assert.equal(await count(),1);
@@ -270,7 +270,7 @@ async function main(){
     await approve('Start notes');
     const job=await start;
     await page.locator('#notifications-toggle').click();
-    assert.match(await page.locator('.scout-notice[data-state=live]').innerText(),/Taking notes[\s\S]*Planning/);
+    assert.equal(await page.locator('.scout-notice[data-state=live]').count(),0);
     await page.locator('#notifications-toggle').click();
     await post('caption',{text:'Do not include me'});
     await guest.waitForFunction(()=>window.speechFixture===null);
@@ -305,11 +305,10 @@ async function main(){
     assert.equal(await page.evaluate(()=>files.find(f=>f.meetingId && f.scoutJob)?.content),'Checked and revised');
     await page.locator('#notifications-toggle').click();
     assert.equal(await page.locator('.scout-notice[data-state=live]').count(),0);
-    assert.match(await page.locator('.scout-notice[data-state=notes]').innerText(),/Planning/);
-    assert.match(await page.locator('.scout-notice[data-state=summary]').innerText(),/Planning/);
+    assert.equal(await page.locator('.scout-notice').count(),0);
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'meeting.png')});
     await page.locator('#notifications-toggle').click();
-    console.log('PASS live meeting authorization, caption consent, no duplication, recovery after closing, linked summary and meeting notifications');
+    console.log('PASS live meeting authorization, caption consent, no duplication, recovery after closing and quiet linked summary');
     await page.evaluate(()=>{
       const note=create('Note','Controls','Read this');
       save([...files,note]);

@@ -38,7 +38,17 @@ async function check(browser,base,mode){
     await page.evaluate(mode=>synchronousTheme.set(mode),mode);
     const primary=['Home','Space','Mail','Messages','Calendar','Meetings'];
     assert.deepEqual(await railOrder(),[...primary,'More']);
+    await page.locator('#assistant-add-icon').click();
+    const add=page.locator('#assistant-add .assistant-add-menu');
+    assert.deepEqual(await add.locator('button').allTextContents(),['Upload','Image','Video','File','Folder','Skill','Plugins']);
+    const skillPath=await button(add,'Skill').locator('svg path').getAttribute('d');
+    assert.ok(skillPath);
+    await shot('chat-add');
+    await button(add,'Skill').click();
+    await page.locator('#assistant-attach-dialog[open]').waitFor();
+    await page.keyboard.press('Escape');
     await more();
+    assert.equal(await button(panel,'Skills').locator('svg path').getAttribute('d'),skillPath);
     await shot('more');
     await customize();
     await dialog.waitFor();
@@ -150,6 +160,7 @@ async function check(browser,base,mode){
     }
     await app('Scout');
     await page.locator('#assistant[aria-expanded=true]').waitFor();
+    assert.equal(await button(rail,'Skills').locator('svg path').getAttribute('d'),skillPath);
     await app('Skills');
     await page.locator('#assistant-attach-dialog[open]').waitFor();
     await page.keyboard.press('Escape');
@@ -167,6 +178,7 @@ async function check(browser,base,mode){
     await page.waitForURL(base+'/browser');
     await app('Settings');
     await page.locator('#settings-dialog[open]').waitFor();
+    await page.locator('#settings-profile').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#settings-dialog[open]').waitFor({state:'hidden'});
     await app('Meetings');

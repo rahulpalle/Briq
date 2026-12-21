@@ -116,11 +116,11 @@ function pageShortcut(route,icon,label=route,inMore=false){
   },{inMore});
 }
 for(const [label,icon] of Object.entries(morePageIcons))pageShortcut(label,icon,label,true);
-registerApp('Skills','Skills','scout',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()},{inMore:true});
+registerApp('Skills','Skills','skill',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()},{inMore:true});
 registerApp('Notifications','Notifications','bell',()=>showRailNotifications('Notifications'));
 registerApp('Scout','Scout','scout',()=>$('assistant').click());
 registerApp('Browser','Browser','globe',()=>newChat.click());
-registerApp('Settings','Settings','settings',()=>openWorkspaceSettings('account'));
+registerApp('Settings','Settings','settings',()=>openWorkspaceSettings());
 pageShortcut('Recent','recent','Recents');
 pageShortcut('Starred','star');
 pageShortcut('Shared','link');
@@ -342,7 +342,7 @@ function accountMenu(){
   identity.append(icon,labels);detail.append(identity);divider();
   detailButton('Personalization',()=>settings('memory'));
   detailButton('Profile',()=>settings('profile'));
-  detailButton('Settings',()=>settings('account'));
+  detailButton('Settings',()=>settings());
   divider();
   for(const [name,url] of [['Help','#readme'],['Support','/issues']]){
     const link=element('a',name);
@@ -425,8 +425,7 @@ for(const [title,key] of [['Usage','usage'],['Storage','storage']]){
  dock.prepend(trigger);
 }
 function contextOverlaysPage(){
-  return matchMedia('(max-width:760px)').matches ||
-    (matchMedia('(max-width:950px)').matches && document.body.classList.contains('assistant-open') && !isFullPageScout());
+  return narrowSidebar.matches;
 }
 function openContextSidebar(){
   document.body.classList.remove('context-closed');
@@ -1203,7 +1202,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
   return tab;
 }
 document.addEventListener('click',event=>{
-  if(searchPage.hidden || searchPage.contains(event.target))return;
+  if(searchPage.hidden || searchPage.contains(event.target) || $('settings-dialog').open)return;
   if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new,.home-tab-navigation'))return;
   if(event.target.closest('.home-chat-controls button,.preview-rail [data-group],.preview-context button,#rail-flyout button'))workspaceSearch.close();
 },true);
@@ -1412,8 +1411,8 @@ if(window.parent===window){
   let settingsPage=null;
   window.settingsVisibleFor=owner=>dialog.open && owner===(activeTabFrame()?.contentWindow || window);
   function showSettingsPage(state,push=false){
-    settingsPage=push?null:state || {from:null,section:'account'};
-    openWorkspaceSettings(state?.section || 'account');
+    settingsPage=push?null:state || {from:null};
+    openWorkspaceSettings(state?.section);
   }
   window.showSettingsPage=showSettingsPage;
   window.recordSettingsPage=section=>{
@@ -1776,6 +1775,9 @@ function syncPageTab(group,title){
     currentPageSlot=slotOf(native);
     pageTabs.delete(currentPageSlot);
   }
+  renderPageTabLabels(tabs);
+}
+function renderPageTabLabels(tabs){
   for(const tab of tabs){
     const key=slotOf(tab),page=pageTabs.get(key);
     tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && searchPage.hidden));
@@ -1887,7 +1889,12 @@ window.addEventListener('workspace-route-restored',()=>{railTabTitle=null;sync(t
 new MutationObserver(sync).observe($('nav'),{childList:true});
 new MutationObserver(sync).observe($('editor'),{attributes:true,attributeFilter:['hidden']});
 new MutationObserver(sync).observe($('assistant-panel'),{attributes:true,attributeFilter:['inert']});
-new MutationObserver(()=>{if(isFullPageScout())sync()}).observe(chatTabs,{childList:true});
+// A drawer message rebuilds the shared tab buttons. Keep the underlying
+// app's label and selection instead of replacing them with the prompt.
+new MutationObserver(()=>{
+  if(isFullPageScout())sync();
+  else if(!primaryBody && !secondaryBody)renderPageTabLabels(orderedTabs());
+}).observe(chatTabs,{childList:true});
 sync();
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
 window.restoreTabSearch=(params,position)=>{

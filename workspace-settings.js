@@ -56,7 +56,7 @@ function renderAssistantModelControls() {
   const {auto,automatic,levels,index,native}=assistantRoute($('assistant-prompt').value);
   const choice=$('settings-model').selectedOptions[0];
   const name=auto?'Auto':choice?.text || 'Built-in';
-  const label=levels[index]?.[1] || (auto?'Built-in':'Auto');
+  const label=levels[index]?.[1] || 'Auto';
   const slider=$('assistant-effort');
   const settings=$('settings-effort');
   const help=!levels.length?'Connect a model to adjust reasoning effort.':
@@ -66,17 +66,19 @@ function renderAssistantModelControls() {
   settings.disabled=auto || !levels.length;
   settings.value=settings.disabled || automatic?'auto':String(index);
   settings.title=help;
+  slider.parentElement.hidden=auto;
   slider.disabled=auto || levels.length<2;
   slider.max=String(levels.length>1?levels.length-1:2);
   slider.value=String(levels.length?index:1);
   slider.setAttribute('aria-valuetext',label);
   slider.parentElement.style.setProperty('--effort-progress',(Number(slider.value)/Number(slider.max)*100)+'%');
   slider.parentElement.title=help;
-  $('assistant-effort-help').textContent=help;
+  $('assistant-effort-help').textContent=auto?'':help;
   $('assistant-model-name').textContent=name;
-  $('assistant-effort-label').textContent=label;
-  $('assistant-model-label').textContent=name+', '+label;
-  $('assistant-model-trigger').title='Model options · '+name+' · '+label;
+  $('assistant-effort-label').hidden=auto;
+  $('assistant-effort-label').textContent=auto?'':label;
+  $('assistant-model-label').textContent=auto?name:name+', '+label;
+  $('assistant-model-trigger').title='Model options · '+name+(auto?'':' · '+label);
 }
 
 function showAssistantProviders(open){
@@ -260,7 +262,7 @@ async function loadSettingsConnections() {
   finally{if(generation===connectionsRequest)refresh.disabled=false;}
 }
 
-function openWorkspaceSettings(section='general'){
+function openWorkspaceSettings(section='profile'){
   const dialog=$('settings-dialog'),tab=$('settings-tab-'+section);
   $('settings-sidebar').value=workspacePreference('sidebarCollapsed');
   if($('settings-theme'))$('settings-theme').value=window.synchronousTheme?.preference || 'dark';
@@ -776,7 +778,7 @@ function initializeWorkspaceSettings(){
     }
     accountPanel.replaceChildren(heading,element('hr','','sidebar-account-divider'),
       settingsOption('Profile','profile'),usage.option,storage.option,element('hr','','sidebar-account-divider'),
-      settingsOption('Settings','general'),...profileHelpLinks());
+      settingsOption('Settings'),...profileHelpLinks());
     accountPanel.hidden=false;
     profileTrigger.setAttribute('aria-expanded','true');
     profileTrigger.setAttribute('aria-label','Account menu');

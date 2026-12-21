@@ -1,4 +1,5 @@
 const iconPaths = {
+  skill: 'M2 9l10-5 10 5-10 5L2 9Zm4 2v5.5Q12 21 18 16.5V11m4-2v7',
   code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
   building: 'M2 21h20M4 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17m0-13h4a1 1 0 0 1 1 1v12M8 7h.5m3 0h.5M8 11h.5m3 0h.5M8 15h.5m3 0h.5M9 21v-3h2v3',
   sheetFullscreen: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',

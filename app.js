@@ -2367,11 +2367,9 @@ $('new').setAttribute('aria-label', 'New');
 $('new').title = 'New';
 $('sidebar-toggle').append(outlineIcon('sidebar'));
 const narrowSidebar = window.matchMedia('(max-width: 760px)');
-const compactScoutLayout = window.matchMedia('(max-width: 560px)');
 let mobileSidebarCollapsed = true;
 
 function setSidebarCollapsed(collapsed, animate = true) {
-  if (compactScoutLayout.matches && !$('assistant-panel').inert) collapsed = true;
   document.body.classList.toggle('sidebar-motion', animate && document.body.classList.contains('sidebar-initialized'));
   document.body.classList.toggle('sidebar-collapsed', collapsed);
   $('sidebar-toggle').setAttribute('aria-expanded', String(!collapsed));
@@ -2397,18 +2395,8 @@ narrowSidebar.addEventListener('change', () => {
   // Crossing the initial-layout breakpoint should preserve the user's open panes.
   mobileSidebarCollapsed = document.body.classList.contains('sidebar-collapsed');
 });
-compactScoutLayout.addEventListener('change', () => {
-  if (!$('assistant-panel').inert) {
-    if (activeEditor) setSidebarCollapsed(true, false);
-    else restoreSidebar(false);
-  }
-});
 $('sidebar-toggle').onclick = () => {
   const collapsed = !document.body.classList.contains('sidebar-collapsed');
-  if (!collapsed && compactScoutLayout.matches && !$('assistant-panel').inert) {
-    toggleAssistant(false);
-    $('sidebar-toggle').focus({preventScroll:true});
-  }
   setSidebarCollapsed(collapsed);
   if (narrowSidebar.matches) {
     mobileSidebarCollapsed = collapsed;

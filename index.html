@@ -213,7 +213,13 @@
           <path d="M2 9h20l-.8 9.1a2.5 2.5 0 0 1-2.5 2.2H5.2a2.5 2.5 0 0 1-2.5-2.2Z" fill="#ffca54"/>
         </symbol>
         <symbol id="home-icon-scout" viewBox="0 0 24 24">
-          <path fill="currentColor" stroke="none" d="M12 1c1.32 0 1.89.73 2.29 2.35 1.01 4.04 2.32 5.35 6.36 6.36C22.27 10.11 23 10.68 23 12s-.73 1.89-2.35 2.29c-4.04 1.01-5.35 2.32-6.36 6.36C13.89 22.27 13.32 23 12 23s-1.89-.73-2.29-2.35C8.7 16.61 7.39 15.3 3.35 14.29 1.73 13.89 1 13.32 1 12s.73-1.89 2.35-2.29C7.39 8.7 8.7 7.39 9.71 3.35 10.11 1.73 10.68 1 12 1Z"/>
+          <path fill="currentColor" stroke="none" d="M12 1
+            C13.2 1 14.2 1.7 14.8 2.95 C16.4 6.3 17.7 7.6 21.05 9.2
+            C22.3 9.8 23 10.8 23 12 C23 13.2 22.3 14.2 21.05 14.8
+            C17.7 16.4 16.4 17.7 14.8 21.05 C14.2 22.3 13.2 23 12 23
+            C10.8 23 9.8 22.3 9.2 21.05 C7.6 17.7 6.3 16.4 2.95 14.8
+            C1.7 14.2 1 13.2 1 12 C1 10.8 1.7 9.8 2.95 9.2
+            C6.3 7.6 7.6 6.3 9.2 2.95 C9.8 1.7 10.8 1 12 1Z"/>
         </symbol>
         <symbol id="home-icon-doc" viewBox="0 0 24 24">
           <path d="M6 2h8l5.5 5.5V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#5589f7"/>
@@ -334,10 +340,9 @@
           <button id="assistant-add-folder" type="button">Folder</button>
           <button id="assistant-add-skill" type="button">Skill</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
-          <button id="assistant-background" type="button">Background task</button>
         </div>
       </details>
-      <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
+      <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.pdf,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
       <input id="assistant-media" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*" multiple hidden>
       <details id="assistant-project-menu" class="catalog-options" name="scout-menu">
         <summary class="icon-button" id="assistant-projects" aria-label="Scout space"></summary>
@@ -370,10 +375,10 @@
             <div class="scout-model-row">
               <button type="button" id="assistant-model-choice" aria-expanded="false" aria-controls="assistant-provider-menu">
                 <span id="assistant-model-name">Auto</span>
-                <span id="assistant-effort-label"></span>
+                <span id="assistant-effort-label" hidden></span>
               </button>
             </div>
-            <div class="scout-effort-track">
+            <div class="scout-effort-track" hidden>
               <input type="range" id="assistant-effort" min="0" max="2" step="1" value="1" aria-label="Reasoning effort" aria-describedby="assistant-effort-help" disabled>
             </div>
             <span class="sr-only" id="assistant-effort-help"></span>

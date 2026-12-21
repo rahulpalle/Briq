@@ -191,8 +191,8 @@ const briqPreferences = (() => {
         e.stopPropagation();
         return;
       }
-      // Both sidebar toggles and the docked section list belong to Settings while it is open.
-      if(node.open && e.target.closest('#contextual-browser,[aria-controls="contextual-browser"]'))return;
+      // Toggling a panel or menu keeps Settings on the current section.
+      if(node.open && e.target.closest('#contextual-browser,[aria-controls="contextual-browser"],#assistant,.preview-rail :is([data-group="More"],[data-group="Scout"])'))return;
       if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation')){
         if(window.hideSettingsPage)window.hideSettingsPage(!!e.target.closest('.preview-rail [data-group]'));
         else node.close();
@@ -346,11 +346,9 @@ const briqPreferences = (() => {
     disposeProfileActivity=dashboard.dispose;
   }
   const categories={
-    responses:['Scout responses','When work finishes, needs review or fails while you’re away.'],
-    messages:['Messages','New direct messages while Messages is open.'],
-    mail:['Mail','Delivery confirmations for emails sent from the composer.'],
-    calendar:['Calendar','When you save a local event.'],
-    meetings:['Meetings','When you save a meeting on your calendar.'],
+    responses:['Upcoming events from Scout','While away, alert me when Scout schedules or changes an event starting within 15 minutes.'],
+    calendar:['Calendar','Changes while away to events starting within 15 minutes.'],
+    meetings:['Meetings','Changes while away to meetings starting within 15 minutes.'],
     reminders:['Automation reminders','Daily reminders and tasks scheduled for startup.'],
     sync:['Workspace sync','When changes cannot be synced.']
   };
@@ -418,7 +416,8 @@ const briqPreferences = (() => {
     const empty=popover.querySelector('p');
     const history=el('div','','pref-history');
     const saved=window.scoutInbox?.render(history);
-    for(const {name,text,at,target} of alerts){
+    for(const {name,text,at,target,deadline} of alerts){
+      if(deadline && upcomingBriqEvent(target.recordId)!==deadline)continue;
       history.append(noticeButton({state:'activity',title:name,detail:text,at,type:target.type,
         hint:'Open '+(target.label || target.type),open:()=>openAlert(target)}));
     }
@@ -442,8 +441,16 @@ const briqPreferences = (() => {
     }
     const name=categories[id]?.[0]||'Briq';
     const openReceipt=typeof destination==='function'?destination:null;
-    const target=destination || {type:({sync:'Sync',reminders:'Reminder',mail:'Email',meetings:'Meetings',
-      calendar:'Calendar',messages:'Messages'})[id] || 'Settings'};
+    // Scout notifications must come through the inbox's away and event checks.
+    if((!Object.hasOwn(categories,id) && id!=='test') || (id==='responses' && !openReceipt))return;
+    const away=document.hidden || !document.hasFocus();
+    let deadline;
+    if(id==='calendar' || id==='meetings'){
+      deadline=upcomingBriqEvent(destination?.recordId);
+      if(!away || !deadline)return;
+      text=(destination.label || name)+' starts within 15 minutes.';
+    }
+    const target=destination || {type:({sync:'Sync',reminders:'Reminder',meetings:'Meetings',calendar:'Calendar'})[id] || 'Settings'};
     const open=openReceipt || (()=>openAlert(target));
     if(delivery!=='In app' && window.Notification?.permission==='granted'){
       try{
@@ -455,8 +462,12 @@ const briqPreferences = (() => {
         }
       }catch{/* Mobile browsers can require a service worker. */}
     }
-    if(!openReceipt){
-      alerts.unshift({name,text,at:Date.now(),target});
+    if(!openReceipt && (away || id==='test')){
+      if(deadline){
+        const old=alerts.findIndex(alert=>alert.target.recordId===target.recordId);
+        if(old>=0)alerts.splice(old,1);
+      }
+      alerts.unshift({name,text,at:Date.now(),target,deadline});
       if(alerts.length>30)alerts.pop();
       if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
     }

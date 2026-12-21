@@ -115,8 +115,12 @@ async function main() {
     assert.ok(await page.evaluate(()=>assistantConversation().content.every(message=>message.text!=='Thinking')));
 
     const failed=await pending('Explain the last step in detail.');
+    const retry=await nextModelCall();
     await failed.fulfill({status:503,json:{error:'Fixture unavailable.'}});
+    const second=await retry.promise;
+    await second.fulfill({status:503,json:{error:'Fixture unavailable.'}});
     await page.locator('#assistant-status').filter({hasText:'Fixture unavailable.'}).waitFor();
+    await page.locator('#assistant-thread .assistant-assistant').filter({hasText:'Fixture unavailable.'}).waitFor();
     assert.equal(await thinking.count(),0);
     const stopped=await pending('Explain another step.');
     await page.getByRole('button',{name:'Stop response'}).click();

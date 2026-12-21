@@ -44,19 +44,27 @@ async function main(){
     const options=page.locator('#assistant-model-options button');
     const slider=page.locator('#assistant-effort'),prompt=page.locator('#assistant-prompt');
     const label=()=>page.locator('#assistant-effort-label').textContent();
+    const checkAuto=async()=>{
+      assert.equal(await choice.innerText(),'Auto');
+      assert.equal(await trigger.getAttribute('title'),'Model options · Auto');
+      assert.equal(await page.locator('#assistant-model-label').textContent(),'Auto');
+      assert.ok(await page.locator('#assistant-effort-label').isHidden());
+      assert.ok(await page.locator('.scout-effort-track').isHidden());
+      assert.ok(await slider.isDisabled());
+    };
     const theme=mode=>page.evaluate(mode=>synchronousTheme.set(mode),mode);
     const shot=async name=>{
       if(await slider.isVisible()){
         const track=await slider.evaluate(input=>getComputedStyle(input.parentElement,'::before').backgroundImage);
         const colors=Array.from(track.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g));
         assert.ok(colors.length>=2 && colors.every(([,r,g,b])=>r===g && g===b),track);
-        const menu=page.locator('#assistant-provider-menu');
-        if(await menu.isVisible()){
-          const options=await menu.boundingBox();
-          const panel=await page.locator('.scout-model-panel').boundingBox();
-          assert.ok(Math.abs(options.y+options.height-panel.y)<1);
-          assert.equal(await menu.evaluate(node=>getComputedStyle(node).boxShadow),'none');
-        }
+      }
+      const menu=page.locator('#assistant-provider-menu');
+      if(await menu.isVisible()){
+        const options=await menu.boundingBox();
+        const panel=await page.locator('.scout-model-panel').boundingBox();
+        assert.ok(Math.abs(options.y+options.height-panel.y)<1);
+        assert.equal(await menu.evaluate(node=>getComputedStyle(node).boxShadow),'none');
       }
       if(!process.env.SCREENSHOTS)return;
       await page.mouse.move(0,0);
@@ -75,6 +83,11 @@ async function main(){
       await options.first().waitFor({state:'hidden'});
       assert.equal(await choice.isVisible(),true);
       assert.equal(await page.locator('#settings-model').inputValue(),models[index-1] || ':auto');
+      if(index===0)await checkAuto();
+      else{
+        assert.ok(await page.locator('#assistant-effort-label').isVisible());
+        assert.ok(await slider.isVisible());
+      }
     };
     const send=async (index,promptText,expectedEffort)=>{
       const count=calls.length;
@@ -100,8 +113,7 @@ async function main(){
     assert.equal(await choice.isVisible(),false);
     await theme('dark');
     await open();
-    assert.ok(await slider.isDisabled());
-    assert.equal(await label(),'Medium');
+    await checkAuto();
     await shot('dark-auto');
     await choice.click();
     assert.equal(await options.count(),6);
@@ -165,8 +177,7 @@ async function main(){
     await choice.click();
     assert.ok(await options.nth(1).isDisabled());
     assert.ok(await options.nth(2).isEnabled());
-    assert.ok(await slider.isDisabled());
-    assert.equal(await label(),'Medium');
+    await checkAuto();
     await page.keyboard.press('ArrowDown');
     assert.ok(await options.nth(2).evaluate(el=>el===document.activeElement));
     await page.keyboard.press('Escape');

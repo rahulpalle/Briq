@@ -6,6 +6,7 @@ function scoutHost(){
 }
 function scoutCurrentEditor(){
   const host=scoutHost();
+  if(host.document.querySelector('#settings-dialog[open]'))return null;
   const current=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
   // contentDocument is null for cross-origin previews or an unloading tab.
   return current ? current.contentDocument?.defaultView?.scoutEditorHere?.() : host.scoutEditorHere?.();
@@ -49,7 +50,7 @@ async function scoutCheckpoint(editor,request){
   if(editor.dirty())throw Error('The file changed while saving. Try again.');
 }
 function scoutSyncFiles(){
-  if(!window.betaAccount)files=folderRecords(JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]'));
+  files=folderRecords(JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]'));
 }
 function scoutReplaceOnce(text,find,value){
   if(typeof find!=='string' || !find || !text.includes(find) || text.indexOf(find,text.indexOf(find)+1)>=0)
@@ -58,9 +59,9 @@ function scoutReplaceOnce(text,find,value){
 }
 // PDFs keep their original bytes. Read only the text layer and store page notes
 // in the same annotation list used by the reader.
-async function scoutPdf(file,signal,readText=true){
+async function scoutPdf(file,signal,readText=true,upload){
   const engine=await pdfEngine();
-  const data=await (await savedOfficeBlob(file)).arrayBuffer();
+  const data=await (upload || await savedOfficeBlob(file)).arrayBuffer();
   const loader=engine.getDocument({data,isEvalSupported:false});
   try{
     const doc=await loader.promise;
@@ -221,7 +222,8 @@ async function scoutApplyEdit(file,edit,request,root){
     await scoutOwner(updated.id).scoutRestoreHere(updated,file);
     scoutSyncFiles();
   });
-  if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant','Updated “'+updated.name+'”.',{undoId,links:[{id:updated.id,name:updated.name}]}))
+  const receipt=edit.operation==='create_table' && request.tableRange?'Added a table to “'+updated.name+'” ('+request.tableRange+').':'Updated “'+updated.name+'”.';
+  if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',receipt,{undoId,links:[{id:updated.id,name:updated.name}]}))
     throw Error('The file was saved, but the chat receipt could not be saved.');
   if(window.betaAccount)await betaFlush();
   return updated;
@@ -247,14 +249,10 @@ function scoutEventRef(record){
 }
 async function scoutApprove(request,detail,action){
   request.signal.throwIfAborted();
-  request.waiting=true;
-  scoutInboxUpdate();
-  try{
-    if(!await workspaceConfirm(detail,action)){
-      request.cancelled=true;
-      throw Error('Cancelled. No change was made for this step.');
-    }
-  }finally{request.waiting=false;scoutInboxUpdate();}
+  if(!await workspaceConfirm(detail,action)){
+    request.cancelled=true;
+    throw Error('Cancelled. No change was made for this step.');
+  }
   request.signal.throwIfAborted();
 }
 async function scoutInspect({source,start,end,id},request,scope){
@@ -422,6 +420,8 @@ async function scoutExternal(a,request,included){
 // Quoted commands also work without a model connection.
 function scoutLiteralEdit(prompt,file){
   const text=prompt.trim().replace(/^please\s+/i,'');
+  const table=/^(?:(?:can|could|would) (?:you|u) )?(?:please )?(?:edit (?:this|the|my|the attached) (?:sheet|spreadsheet|file|workbook) and )?(?:add|insert|create|make) (?:a |an? excel )?table(?: (?:to|in|on|from|using) (?:this|the|my|the attached|the current) (?:sheet|spreadsheet|file|workbook|data))?(?: (?:in |on )?(?:worksheet |tab )?["“]([^"”]+)["”])?(?: (?:for |from |at |using |in )?([a-z]{1,3}\d+:[a-z]{1,3}\d+))?[.!?]*$/i.exec(text);
+  if(file.type==='Sheet' && table)return {operation:'create_table',worksheet:table[1] || '',range:table[2] || ''};
   const replace=/^replace ["“]([^"”]+)["”] with ["“]([^"”]*)["”](?: in (?:this|the current) (?:doc(?:ument)?|file|presentation|note|drawing))?[.!]?$/i.exec(text);
   if(replace)return {operation:'replace_text',find:replace[1],text:replace[2]};
   const append=/^append ["“]([^"”]+)["”](?: to (?:this|the current) (?:doc(?:ument)?|file|note))?[.!]?$/i.exec(text);

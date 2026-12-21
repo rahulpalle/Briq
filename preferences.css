@@ -167,7 +167,6 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
   color:var(--accent-ink);background:var(--accent);line-height:1;
   font-size:10px;font-weight:600;box-shadow:0 0 0 2px var(--bg)
 }
-#notifications-toggle .scout-count.scout-busy{min-width:7px;height:7px;padding:0;top:2px;right:2px}
 #workspace-notifications {
   width:min(336px,calc(100vw - 16px));max-height:min(480px,70dvh);overflow:auto;overscroll-behavior:contain;
   border:0;background:var(--hover);padding:8px;border-radius:12px;box-shadow:var(--popup-shadow,0 10px 32px #0005)

@@ -15,7 +15,7 @@ const prompt='Build a complete financial planning project from scratch named “
     async function send(){
       await page.getByRole('textbox',{name:'Message',exact:true}).fill(prompt);
       await page.getByRole('button',{name:'Send message'}).click();
-      await page.waitForFunction(()=>!assistantRequests.size);
+      await page.waitForFunction(()=>!assistantSubmitting.size && !assistantRequests.size);
       const log=await page.locator('#assistant-thread').innerText();
       assert(log.includes('8 editable files'),log+' '+await page.locator('#assistant-status').innerText());
     }
