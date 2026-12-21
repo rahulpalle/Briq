@@ -1604,6 +1604,19 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     $('assistant-status').textContent = '';
     if(inputError)throw Error(inputError);
     const actionsEnabled=assistantActionsEnabled();
+    const invite=!useSelection && !skills.length && scoutCalendarInvite(prompt);
+    if(invite){
+      scoutCheckRequest(request);
+      const accounts=await getCalendarAccounts();
+      const providers=Object.keys(calendarNames).filter(key=>accounts[key]?.connected);
+      const provider=providers.includes(cloudCalendars.destination)?cloudCalendars.destination:providers.length===1?providers[0]:null;
+      if(!provider)throw Error(providers.length?'Select a calendar in Create events in before inviting guests.':'Connect Google Calendar or Outlook to invite guests.');
+      const reply=await scoutExternal({...invite,provider},request);
+      request.committing=false;
+      request.applied=true;
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))throw Error('The event was created but the receipt was not saved.');
+      return;
+    }
     const appAction=!useSelection && !attached.length && !skills.length && scoutAppCommand(prompt);
     if(appAction){
       const reply=await scoutAppAction(appAction,request,scope);
@@ -1955,9 +1968,12 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     // Keep a visible answer with the original question even if its drawer or tab
     // is no longer active when the server responds.
     const conversation=assistantConversation(id);
-    if(request.promptId && conversation && (request.outcome!=='stopped' || request.cancelled)){
+    const inChat=request.promptId && conversation && (request.outcome!=='stopped' || request.cancelled);
+    if(inChat){
+      if(assistantThreadId===id)$('assistant-status').textContent='';
       const partial=request.outcome==='partial';
-      const explanation=partial?'Some changes may have been saved. Check them before continuing. '+message:
+      const explanation=partial?(request.externalAttempt?'Check the connected account before retrying. ':
+        committed?'Changes are pending account sync. ':'Some changes may have been saved. Check them before continuing. ')+message:
         request.signal.aborted?'Scout timed out before replying. Your question is saved here.':message;
       const tableQuestion=!partial && request.tableTarget && error.tableQuestion ?
         {...error.tableQuestion,target:request.tableTarget}:undefined;
@@ -1970,22 +1986,22 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(latest && !latest.content.some(m=>m.links?.some(l=>l.id===savedArtifact.id))){
         writeAssistantMessage(latest,'assistant','Created '+savedArtifact.name+'.',{links:[{id:savedArtifact.id,name:savedArtifact.name}],edits:[{after:savedArtifact}]});
       }
-      if(assistantThreadId===id)$('assistant-status').textContent=internal?'The file was created.':'The file was created. '+message;
+      if(!inChat && assistantThreadId===id)$('assistant-status').textContent=internal?'The file was created.':'The file was created. '+message;
       return;
     }
     if(committed){
-      if(assistantThreadId===id)$('assistant-status').textContent=internal?'Changes are pending account sync.':'Changes are pending account sync. '+message;
+      if(!inChat && assistantThreadId===id)$('assistant-status').textContent=internal?'Changes are pending account sync.':'Changes are pending account sync. '+message;
       return;
     }
     if(request.applied || request.externalAttempt){
       const detail=request.externalAttempt?'Check the connected account before retrying.':'Review the completed steps before continuing.';
-      if(assistantThreadId===id)$('assistant-status').textContent=message+' '+detail;
+      if(!inChat && assistantThreadId===id)$('assistant-status').textContent=message+' '+detail;
       return;
     }
     if(request.signal.aborted){
       if(assistantThreadId===id){
         const timedOut=request.signal.reason?.name==='TimeoutError';
-        $('assistant-status').textContent=timedOut?'Scout timed out before replying.':'Stopped.';
+        $('assistant-status').textContent=inChat?'':timedOut?'Scout timed out before replying.':'Stopped.';
         if(timedOut){
           $('assistant-prompt').value ||= prompt;
           for(const source of attached)assistantAttachments.set(source.key,source);
@@ -1995,7 +2011,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       return;
     }
     if (assistantThreadId === id) {
-      $('assistant-status').textContent = request.cancelled ? '' : error.name === 'TimeoutError' ? 'The model request timed out.' : message;
+      $('assistant-status').textContent = inChat || request.cancelled ? '' : error.name === 'TimeoutError' ? 'The model request timed out.' : message;
       if(!request.nextPrompt && !request.cancelled){
         if(request.awaitingReply)$('assistant-prompt').value ||= prompt;
         for (const source of attached) assistantAttachments.set(source.key,source);
@@ -2073,6 +2089,8 @@ function toggleAssistant(open) {
   // The host drawer serves the active pane. Don't mount a second drawer inside it.
   if(open && !isFullPageScout() && window.name==='briq-split-tab' &&
     window.frameElement?.ownerDocument.body.classList.contains('tab-body-split'))return;
+  // Restoring a non-chat tab can discard the startup chat placeholder.
+  if(open)assistantOpenTabs.add(assistantThreadId);
   $('assistant-panel').inert = !open;
   document.body.classList.add('assistant-motion');
   document.body.classList.toggle('assistant-open', open);

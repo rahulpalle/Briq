@@ -850,9 +850,21 @@ body.workspace-shell.embedded-split-tab > main {
 .browser-row summary::-webkit-details-marker{display:none}
 .browser-row summary:hover,.browser-row details[open] summary,.browser-options button:hover{background:var(--hover)}
 .browser-row summary svg{width:18px;height:18px}
-.browser-tiles{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+.browser-tiles{grid-column:1/-1;container-type:inline-size;display:flex;flex-wrap:wrap;justify-content:center;gap:9px}
 .browser-row button{display:flex;align-items:center;gap:8px;font:inherit;font-size:13px;color:inherit;border:0;min-width:0}
-.browser-tiles button{flex-direction:column;justify-content:center;min-height:82px;border-radius:14px;background:color-mix(in srgb,var(--hover) 75%,var(--bg))}
+.browser-tiles button{box-sizing:border-box;flex:0 0 calc((100% - 36px)/5);padding:4px 2px;white-space:nowrap;text-align:center;line-height:18px;flex-direction:column;justify-content:center;min-height:82px;border-radius:14px;background:color-mix(in srgb,var(--hover) 75%,var(--bg))}
+@container (max-width:559px){
+  .browser-row .browser-tiles button{font-size:11px}
+}
+@container (max-width:510px){
+  .browser-row .browser-tiles button{flex-basis:calc((100% - 18px)/3)}
+}
+@container (max-width:305px){
+  .browser-row .browser-tiles button{flex-basis:calc((100% - 9px)/2)}
+}
+@container (max-width:200px){
+  .browser-row .browser-tiles button{flex-basis:100%}
+}
 .browser-tiles button:hover{background:var(--chrome-selected)}
 #search-box .browser-row button :is(svg,.plugin-icon,img){display:block;width:29px;height:29px;object-fit:contain;flex:none;padding:0}
 html[data-theme=dark] .browser-row .dark-mark{background:#fff;border-radius:6px}
@@ -865,7 +877,6 @@ html[data-theme=dark] .browser-row .dark-mark{background:#fff;border-radius:6px}
 #search-box .browser-options button :is(svg,.plugin-icon,img){width:16px;height:16px}
 html.hide-shortcuts .browser-row:last-child{display:none}
 @media(max-width:540px){
-  .browser-tiles{gap:5px}
   .browser-tiles button{padding:4px 1px;font-size:11px;min-height:72px;border-radius:10px}
   #search-box .browser-tiles button :is(svg,.plugin-icon,img){width:23px;height:23px}
 }
@@ -944,10 +955,10 @@ html:has(>body.workspace-shell),
 }
 .global-tab-bar>#assistant{
   border-radius:26%;
-  background:color-mix(in srgb,currentColor 8%,var(--bg))
+  background:transparent
 }
 .workspace-shell .global-tab-bar>#assistant>svg{width:13px;height:13px}
-.global-tab-bar>#assistant:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 13%,var(--bg))}
+.global-tab-bar>#assistant:not([aria-expanded=true]):hover{background:transparent}
 .global-tab-bar>#assistant[aria-expanded=true]{background:color-mix(in srgb,currentColor 18%,var(--bg))}
 
 :root .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}

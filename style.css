@@ -693,7 +693,8 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
 .transfer-page a{margin-left:1rem;color:var(--text)}
 .calendar-content #local-workspace{container:calendar-pane / inline-size;display:flex;flex-direction:column;height:calc(100dvh - 68px);min-height:390px}
 .calendar-content .calendar-grid{flex:1;min-height:0}
-.calendar-grid{--fc-border-color:var(--line);--fc-page-bg-color:var(--bg);--fc-neutral-bg-color:var(--raised);--fc-list-event-hover-bg-color:var(--hover);--fc-today-bg-color:var(--selected);--fc-highlight-color:var(--wash-strong);-webkit-tap-highlight-color:var(--wash);--fc-event-bg-color:var(--selected);--fc-event-border-color:var(--line-strong);--fc-event-text-color:var(--accent);--fc-now-indicator-color:var(--text-soft);min-width:0}
+html[data-theme=light] .calendar-grid{--fc-event-bg-color:#e7e7e7}
+.calendar-grid{--fc-border-color:var(--line);--fc-page-bg-color:var(--bg);--fc-neutral-bg-color:var(--raised);--fc-list-event-hover-bg-color:var(--hover);--fc-today-bg-color:var(--selected);--fc-highlight-color:var(--wash-strong);-webkit-tap-highlight-color:var(--wash);--fc-event-bg-color:#353535;--fc-event-border-color:var(--fc-event-bg-color);--fc-event-text-color:var(--text);--fc-now-indicator-color:var(--text-soft);min-width:0}
 .calendar-grid .fc-scrollgrid{border-left:0;border-right:0}
 .calendar-grid .fc-scrollgrid tbody tr:hover{background:transparent}
 .calendar-grid .fc-list{border:0}

@@ -136,13 +136,19 @@ function showAppConfirmation(title, name, src, onContinue, onBack) {
   provider.src = src;
   provider.alt = name;
   provider.dataset.appLogo = name;
-  logos.append(brand,dots,provider);
+  const tile=image=>{
+    const box=element('div','','mailbox-logo-tile');
+    box.append(image);
+    return box;
+  };
+  logos.append(tile(brand),dots,tile(provider));
   const proceed = button('Continue', () => {
     dialog.close();
     onContinue();
   }, 'primary');
   body.append(logos,proceed,button('Back',onBack || (() => dialog.close()),'mailbox-back'));
-  proceed.focus();
+  body.tabIndex=-1;
+  body.focus({preventScroll:true});
 }
 
 async function openMailConnections() {

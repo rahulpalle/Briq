@@ -112,7 +112,29 @@ function assistantClockTime(text) {
   return String(hour).padStart(2,'0')+':'+(minutes || '00');
 }
 
+// Resolve relative dates in the requested zone, including daylight saving time.
+function scoutCalendarInvite(prompt){
+  const match=/^(?:please\s+)?(?:add|schedule|create)\s+(?:an?\s+)?(event|meeting)\s+(?:for\s+)?(today|tomorrow)\s+at\s+(\d{1,2}(?::\d\d)?\s*[ap]m)(?:\s+(central|eastern|mountain|pacific)(?: time)?)?[.,;]?\s+(?:and\s+)?invite\s+([^\s@]+@[^\s@]+\.[a-z]{2,})\.?$/i.exec(prompt.trim());
+  if(!match)return null;
+  const [,kind,day,clock,zone,to]=match;
+  const timeZone={central:'America/Chicago',eastern:'America/New_York',mountain:'America/Denver',pacific:'America/Los_Angeles'}[zone?.toLowerCase()];
+  const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone,dateStyle:'short',timeStyle:'short',hourCycle:'h23'});
+  const wallTime=date=>Date.parse(formatter.format(date).replace(' ','T')+'Z');
+  const date=formatter.format(new Date()).slice(0,10);
+  const target=Date.parse(date+'T'+assistantClockTime(clock)+'Z')+(/tomorrow/i.test(day)?86400000:0);
+  if(!Number.isFinite(target))throw Error('Check the event time.');
+  let start=target;
+  for(let i=0;i<2;i++)start+=target-wallTime(start);
+  if(wallTime(start)!==target)throw Error('That time does not exist in the selected time zone.');
+  return {operation:'create_event',subject:/meeting/i.test(kind)?'Meeting':'Event',body:'',to,
+    start:calendarTime(new Date(start)),end:calendarTime(new Date(start+3600000))};
+}
+
 function assistantCalendarValue(input) {
+  const iso=input.trim();
+  if(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::00(?:\.0+)?)?(?:Z|[+-]\d\d:\d\d)$/i.test(iso) && Number.isFinite(Date.parse(iso)))
+    return calendarTime(new Date(iso));
+  input=iso.replace(/(T\d\d:\d\d):00(?:\.0+)?$/, '$1');
   let value=input.trim().replace(/^(today|tomorrow)(?=T|$)/i,day=>{
     const d=new Date();if(day.toLowerCase()==='tomorrow')d.setDate(d.getDate()+1);
     return calendarTime(d,true);

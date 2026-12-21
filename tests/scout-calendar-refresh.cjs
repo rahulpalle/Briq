@@ -1,0 +1,77 @@
+const assert = require('node:assert/strict');
+const {createServer} = require('node:http');
+const {chromium} = require('playwright');
+
+async function verify(browser,base,mode,width){
+  const page=await browser.newPage({colorScheme:mode,viewport:{width,height:820}});
+  const errors=[];
+  page.on('pageerror',error=>{console.error(error.message);errors.push(error.message)});
+  page.setDefaultTimeout(30000);
+  page.setDefaultNavigationTimeout(30000);
+  await page.route('https://**/*',route=>route.abort());
+  await page.addInitScript(value=>window===top && localStorage.setItem('synchronous.theme',value),mode);
+  await page.clock.setFixedTime(new Date('2026-12-21T18:00:00Z'));
+  const posts=[];
+  await page.route('**/api/calendars/status',r=>r.fulfill({json:{google:{connected:true,email:'qa@example.test'}}}));
+  await page.route('**/api/calendars/google/events*',r=>{
+    if(r.request().method()==='POST')posts.push(r.request().postDataJSON());
+    return r.fulfill({json:{ok:true,events:[]}});
+  });
+  await page.goto(base+'/calendar/timeGridWeek/2026-12-21',{waitUntil:'domcontentloaded'});
+  const trigger=page.locator('.global-tab-bar #assistant'), prompt=page.locator('#assistant-prompt');
+  await page.locator('.calendar-grid.fc').waitFor();
+  await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
+  assert.equal(await trigger.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+  await trigger.click();
+  async function ask(text){
+    await prompt.fill(text);
+    await prompt.press('Enter');
+  }
+  await ask('hi');
+  await page.locator('.assistant-assistant').first().waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await prompt.waitFor();
+  assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+  await page.locator('.assistant-assistant').first().waitFor();
+  await ask('add event for today at 4 pm central. invite guest@example.test');
+  await page.locator('.scout-approve').waitFor();
+  assert.equal(posts.length,0);
+  await page.locator('.scout-approve').click();
+  await page.locator('.assistant-assistant').filter({hasText:'on Google Calendar'}).waitFor();
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].start,'2026-12-21T22:00:00.000Z');
+  assert.deepEqual(posts[0].guests,['guest@example.test']);
+  await ask('hello');
+  await page.locator('.assistant-assistant').nth(2).waitFor();
+  if(process.env.SCREENSHOTS)await page.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-scout.png'});
+  await page.route('**/api/calendars/status',r=>r.fulfill({json:{}}));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await ask('add event for today at 4 pm central. invite guest@example.test');
+  await page.locator('.assistant-assistant').filter({hasText:'Connect Google Calendar'}).waitFor();
+  assert.equal(await page.locator('#assistant-status').textContent(),'');
+  assert.equal(posts.length,1);
+  if(process.env.SCREENSHOTS)await page.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-disconnected.png'});
+  await trigger.click();
+  await trigger.hover();
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.global-tab-bar #assistant')).backgroundColor==='rgba(0, 0, 0, 0)');
+  assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+  assert.deepEqual(errors,[]);
+  console.log(mode,'scout calendar verified');
+  await page.close();
+}
+
+(async()=>{
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const server=createServer(createWorkspaceHandler({models:[],apiKey:'',anthropicKey:'',geminiKey:''}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  try{
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
+    const base='http://127.0.0.1:'+server.address().port;
+    await verify(browser,base,'light',1780);
+    await verify(browser,base,'dark',1780);
+  }finally{
+    await browser?.close();
+    server.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1});

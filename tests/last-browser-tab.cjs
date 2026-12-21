@@ -46,13 +46,31 @@ async function verify(browser,base,mode,width){
     await options.first().waitFor();
     assert.equal(await options.count(),5);
     const first=label==='search'?'Gmail':'Chat';
-    const replacement=label==='search'?'Google Docs':'Notes';
+    const replacement=label==='search'?'Google Sheets':'Drawings';
     const tile=tiles.nth(label==='search'?0:5);
     assert.equal(await tile.innerText(),first);
     await proof(label);
     await options.first().selectOption(replacement);
     assert.equal(await tile.innerText(),replacement);
     await trigger.click();
+    if(label==='search'){
+      for(const size of [width,440]){
+        await page.setViewportSize({width:size,height:820});
+        await home.locator('.browser-tiles img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+        await proof('aligned-'+size);
+        const failures=await tiles.evaluateAll(buttons=>buttons.filter(button=>{
+          const tile=button.getBoundingClientRect(),icon=button.firstElementChild.getBoundingClientRect();
+          const range=document.createRange();
+          range.selectNodeContents(button.lastChild);
+          const text=range.getBoundingClientRect();
+          return range.getClientRects().length!==1 || text.width>tile.width ||
+            [icon,text].some(r=>Math.abs(r.x+r.width/2-tile.x-tile.width/2)>1) ||
+            Math.abs((icon.top+text.bottom)/2-tile.y-tile.height/2)>2;
+        }).map(button=>button.innerText));
+        assert.deepEqual(failures,[]);
+      }
+      await page.setViewportSize({width,height:820});
+    }
     await trigger.click();
     assert.equal(await options.first().inputValue(),replacement);
     await home.getByRole('button',{name:'Restore defaults'}).click();

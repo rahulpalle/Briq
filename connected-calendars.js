@@ -136,7 +136,7 @@ async function attachConnectedCalendars(calendar,host,destination,search,warning
       if (!account.connected || !Object.hasOwn(calendarNames,provider)) continue;
       destination.add(new Option(calendarNames[provider],provider));
       if (hiddenCalendarProviders.has(provider) || (calendarState.source !== 'all' && calendarState.source !== provider)) continue;
-      calendar.addEventSource({id:provider,editable:false,color:provider === 'google' ? '#375991' : '#593f7e',
+      calendar.addEventSource({id:provider,editable:false,
         async events(range,done) {
           try {
             const params = new URLSearchParams({start:range.start.toISOString(),end:range.end.toISOString()});

@@ -181,7 +181,7 @@ function initializeWorkspaceSearch() {
         $('local-workspace').querySelector('.call-hub')?.navigation?.start();
       }
     });
-    shortcut.prepend(workspaceTabIcon(type,type==='Page'?'video':types[type][0]));
+    shortcut.prepend(type==='Note' ? workspaceAppIcon('note') : workspaceTabIcon(type,type==='Page'?'video':types[type][0]));
     return shortcut;
   });
   shortcuts.classList.add('search-create-shortcuts');
