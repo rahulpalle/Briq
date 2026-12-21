@@ -159,3 +159,28 @@ test('guests can use the same model, context, file reads and selection edits as 
   const edit=await request('POST','/api/assistant',{...payload,selectionKind:'cells'});
   assert.deepEqual(edit.value,{selectionEdit:{replacement:[['New value']]}});
 });
+
+test('suite tools use the same permissions and calendar lookup on all three providers', async()=>{
+  for(const model of ['gpt-6.2-sol','claude-opus-5-5','gemini-3.8-flash']){
+    let tools;
+    const name='inspect_suite',args={source:'calendar',start:'2030-01-01',end:'2030-01-02',id:''};
+    const handler=createScoutHandler({apiKey:'fixture',anthropicKey:'fixture',geminiKey:'fixture',models:[model],
+      queryModel:async(url,options)=>{
+        const payload=JSON.parse(options.body);
+        tools=(payload.tools[0]?.functionDeclarations || payload.tools).map(tool=>tool.name);
+        return Response.json({
+          output:[{type:'function_call',name,arguments:JSON.stringify(args)}],
+          content:[{type:'tool_use',name,input:args}],
+          candidates:[{content:{parts:[{functionCall:{name,args}}]}}]
+        });
+      }});
+    for(const allowActions of [false,true]){
+      const body={model,context:'{}',suiteAgent:true,allowActions,allowFileEdit:true,messages:[{role:'user',content:'Check my calendar'}]};
+      const result=await handler({method:'POST',headers:{'content-type':'application/json'},body},new EventEmitter(),
+        '/api/assistant',(status,value)=>({status,value}));
+      assert.deepEqual(result,{status:200,value:{inspect:args}},model);
+      for(const action of ['edit_workspace_file','connected_action','run_workspace_actions'])
+        assert.equal(tools.includes(action),allowActions,model+' '+action);
+    }
+  }
+});

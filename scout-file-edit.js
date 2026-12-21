@@ -1,7 +1,7 @@
 // Patch the requested Office part so other worksheets, drawings, and document formatting survive.
 function scoutEditableOfficeFile(file){
   return file && !file.trash && !file.sharedDocument && !file.responseSourceForm &&
-    ['Doc','Sheet'].includes(file.type) && (!file.officeExtension || file.officeExtension===officeDefaults[file.type]);
+    ['Doc','Sheet','Slide','Drawing'].includes(file.type) && (!file.officeExtension || file.officeExtension===officeDefaults[file.type]);
 }
 
 async function scoutWorkbookExcerpt(blob){
@@ -148,7 +148,8 @@ async function scoutEditOfficeFile(file,edit,request,readRoot){
   }
   const pkg=await editableOfficePackage(file.officeBlob?await savedOfficeBlob(file):nativeExport[file.type][3](file));
   if(file.type==='Doc')scoutPatchDocument(pkg,edit);
-  else await scoutPatchSheet(pkg,edit);
+  else if(file.type==='Sheet')await scoutPatchSheet(pkg,edit);
+  else scoutPatchCanvas(pkg,file.type,edit);
   const blob=pkg.blob(),preview=await officeContext(blob,file.type);
   const checkBeforeSave=()=>{
     request.signal.throwIfAborted();
@@ -160,4 +161,49 @@ async function scoutEditOfficeFile(file,edit,request,readRoot){
   };
   checkBeforeSave();
   return commitOfficeBlob({...file,...preview,officeExtension:officeDefaults[file.type]},file,blob,{background:true,scoutEdit:true,checkBeforeSave});
+}
+
+// Edit text runs in place to preserve other shapes, slide relationships and styles.
+function scoutPatchCanvas(pkg,type,edit){
+  const deck=type==='Slide';
+  const path='ppt/presentation.xml';
+  const pages=deck?pkg.nodes(pkg.doc(path),'sldId').map(node=>pkg.linked(path,node)):['content.xml'];
+  if(typeof edit.text!=='string' || edit.text.length>12000)throw Error('Invalid text.');
+  if(!deck && edit.operation==='add_shape'){
+    const doc=pkg.doc('content.xml'),page=pkg.nodes(doc,'page')[0];
+    const {x,y,width,height,shape}=edit;
+    if(!page || !['rect','ellipse'].includes(shape) || ![x,y,width,height].every(v=>Number.isFinite(v) && v>=0 && v<=100) || !width || !height)
+      throw Error('Choose a rectangle or ellipse and dimensions in centimeters.');
+    const ns='urn:oasis:names:tc:opendocument:xmlns:';
+    const node=doc.createElementNS(ns+'drawing:1.0','draw:'+shape);
+    for(const [key,value] of Object.entries({x,y,width,height}))node.setAttributeNS(ns+'svg-compatible:1.0','svg:'+key,value+'cm');
+    const label=doc.createElementNS(ns+'text:1.0','text:p');
+    label.textContent=edit.text;node.append(label);page.append(node);
+    pkg.saveXml('content.xml',doc);
+    return;
+  }
+  if(edit.operation!=='replace_text' || !edit.find || typeof edit.find!=='string')throw Error('Choose the exact text to replace.');
+  let match;
+  for(const part of pages){
+    const doc=pkg.doc(part);
+    for(const p of pkg.nodes(doc,'p')){
+      const nodes=[];
+      const walker=doc.createTreeWalker(p,NodeFilter.SHOW_TEXT);
+      while(walker.nextNode())if(!deck || walker.currentNode.parentNode.localName==='t')nodes.push(walker.currentNode);
+      const text=nodes.map(node=>node.data).join('');
+      const index=text.indexOf(edit.find);
+      if(index<0)continue;
+      if(match || text.includes(edit.find,index+1))throw Error('Choose text that occurs only once.');
+      match={part,doc,nodes,index};
+    }
+  }
+  if(!match)throw Error('That passage was not found.');
+  let offset=0;
+  const end=match.index+edit.find.length;
+  for(const node of match.nodes){
+    const next=offset+node.length;
+    if(next>match.index && offset<end)node.data=(offset<=match.index?node.data.slice(0,match.index-offset)+edit.text:'')+node.data.slice(Math.max(0,end-offset));
+    offset=next;
+  }
+  pkg.saveXml(match.part,match.doc);
 }

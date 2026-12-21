@@ -46,6 +46,7 @@
 <script src="/cloud-workspace.js" defer></script>
 <script src="/calendar.js" defer></script>
 <script src="/assistant-actions.js" defer></script>
+<script src="/scout-agent.js" defer></script>
 <script src="/scout-file-edit.js" defer></script>
 <script defer src="/preferences.js"></script>
 <script src="/workspace-settings.js" defer></script>
@@ -337,6 +338,8 @@
         <div class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-read-heading">
           <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
           <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
+          <label><input type="radio" name="assistant-reading-scope" value="selection" aria-label="Use current Office selection">Selection only</label>
+          <label><input type="radio" name="assistant-reading-scope" value="tabs">Open files</label>
           <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
           <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
           <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>

@@ -26,6 +26,7 @@ async function main(){
   const button=name=>page.getByRole('button',{name,exact:true});
   async function send(prompt){
     const input=page.locator('#assistant-prompt');
+    assert.ok(await page.evaluate(()=>Boolean(scoutCurrentEditor()?.readScoutSelection)),'Expected an active document');
     await input.fill(prompt);await input.press('Enter');
   }
   async function apply(prompt,name){
@@ -35,7 +36,7 @@ async function main(){
     }catch(error){throw Error(name+' · '+await page.locator('#assistant-status').innerText(),{cause:error});}
   }
   try{
-    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.goto('http://127.0.0.1:'+server.address().port+'/recent');
     const {before,ids:fileIds}=await page.evaluate(()=>{
       const before=files.filter(file=>['Doc','Sheet','Slide'].includes(file.type)).map(file=>file.id);
       const fixtures=[
@@ -51,12 +52,12 @@ async function main(){
     });
     const frame=page.frameLocator('.office-frame');
     const open=async id=>{
-      await page.evaluate(id=>openWorkspaceFile(files.find(file=>file.id===id)),id);
+      await page.evaluate(id=>openWorkspaceFile(files.find(file=>file.id===id),false,{nativeFileTab:true}),id);
       await page.waitForFunction(id=>activeEditor?.readFile().id===id,id);
       await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
     };
     await open(fileIds[0]);
-    await button('Scout').click();
+    await page.locator('#assistant').click();
     await page.locator('#assistant-document-context').click();
     await page.getByRole('radio',{name:'Use current Office selection'}).check();
     const selectLastParagraph=()=>frame.locator('#qtcanvas').evaluate(canvas=>{
@@ -77,13 +78,10 @@ async function main(){
     await page.keyboard.type('Newer user edit');
     continueReview.resolve();
     await page.locator('#assistant-status').filter({hasText:'The file or selection changed'}).waitFor();
-    await button('Save').click();
+    await page.evaluate(()=>activeEditor.saveForInsertion());
     await page.waitForFunction(id=>files.find(f=>f.id===id).officeExcerpt.includes('Newer user edit'),fileIds[0]);
     await open(fileIds[1]);
-    await button('Workspace settings').click();
-    await page.locator('#settings-dialog').getByRole('tab',{name:'Scout'}).click();
-    await page.locator('#settings-model').selectOption('local');
-    await button('Close settings').click();
+    await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
     const address=frame.getByRole('textbox',{name:'Cell address'});
     await address.fill('B1');await address.press('Enter');
     await page.waitForFunction(()=>document.querySelector('.office-frame').contentDocument.querySelector('#cell-address').dataset.selection==='B1');
@@ -116,7 +114,7 @@ async function main(){
     },fileIds[3]);
     assert.deepEqual(saved,['Keep','SUM(20,22)']);
     await open(fileIds[4]);
-    await frame.getByRole('tab',{name:'Home',exact:true}).waitFor({timeout:90000});
+    await frame.locator('#qtcanvas').waitFor({timeout:90000});
     await frame.locator('#qtcanvas').evaluate(canvas=>{
       canvas.focus();
       officeThread.postMessage({kind:'move-text-cursor',boundary:'end',extend:false});
@@ -125,7 +123,7 @@ async function main(){
     await apply('Replace selection with new native text','Native doc');
     assert.match(await page.evaluate(id=>files.find(file=>file.id===id).officeExcerpt,fileIds[4]),/Keep this line\s+new native text/);
     await open(fileIds[5]);
-    await frame.getByRole('tab',{name:'Home',exact:true}).waitFor({timeout:90000});
+    await frame.locator('#qtcanvas').waitFor({timeout:90000});
     await selectSlideShape();
     await apply('Replace selection with Edited box','Native deck');
     const slideText=await page.evaluate(id=>files.find(file=>file.id===id).officeExcerpt,fileIds[5]);

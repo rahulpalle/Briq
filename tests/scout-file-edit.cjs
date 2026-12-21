@@ -50,10 +50,10 @@ async function main(){
       assert.equal(result.reply?.links?.[0]?.id,id,JSON.stringify(result));
       assert.equal(await page.locator('.assistant-progress:visible').count(),0);
     };
-    await page.evaluate(()=>navigate('Charts'));
+    await page.evaluate(()=>{navigate('Charts');toggleAssistant(true)});
     await ask('Extend the existing Scout QA forecast. Append these two rows to its Cash Flow worksheet: month 13 amount 130, month 14 amount 140.',ids.sheet);
     await page.getByRole('button',{name:'Open Scout QA forecast',exact:true}).last().click();
-    await page.waitForFunction(id=>activeEditor?.readFile().id===id,ids.sheet);
+    await page.waitForFunction(id=>scoutCurrentEditor()?.readFile().id===id,ids.sheet);
     await page.reload();
     const result=await page.evaluate(async ids=>{
       const file=files.find(f=>f.id===ids.sheet),lib=await chartLibrary('workbook');
@@ -64,12 +64,12 @@ async function main(){
     assert.deepEqual(result.names,['Notes','Cash Flow']);assert.equal(result.count,1);
     assert.equal(result.formula,'1+2');assert.deepEqual(result.rows,[['Month','Amount'],...Array.from({length:14},(_,i)=>[i+1,(i+1)*10])]);
     console.log('PASS follow-up edited the original multitab workbook, preserved existing values and another tab’s formula, opened the file link and survived reload');
-    await page.evaluate(id=>openWorkspaceFile(files.find(f=>f.id===id)),ids.doc);
-    await page.frameLocator('.office-frame').getByRole('tab',{name:'Home',exact:true}).waitFor({timeout:90000});
-    await page.evaluate(()=>openAssistantThread(null));
+    await page.goto(url+'/recent');
+    await page.evaluate(id=>openWorkspaceFile(files.find(f=>f.id===id),false,{nativeFileTab:true}),ids.doc);
+    await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
+    await page.evaluate(()=>{openAssistantThread(null);toggleAssistant(true)});
     await ask('Replace the words "Friday" with "Monday" in the open document.',ids.doc);
     await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
-    await page.frameLocator('.office-frame').getByRole('tab',{name:'Home',exact:true}).waitFor({timeout:90000});
     assert.equal(await page.evaluate(async()=>{
       await activeEditor.requestContext();
       return activeEditor.readFile().officeExcerpt;

@@ -2158,7 +2158,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
       });
     }
   }
-  activeEditor = {type:file.type, trigger, form, readFile,
+  activeEditor = {type:file.type, trigger, form, readFile, scoutVersion:snapshot,
     updateTags(current,write){
       if(JSON.stringify(file)!==JSON.stringify(current))throw Error('The file changed. Reopen its latest version before editing tags.');
       file=write();
@@ -2440,7 +2440,9 @@ $('csv').onchange = async () => {
 };
 window.addEventListener('storage',event => {
   if (event.key === autosaveKey) return applyAutosave(event.newValue !== 'false');
-  if (event.key === 'synchronous.files' && event.newValue) files = folderRecords(JSON.parse(event.newValue));
+  // A tab can save an edit and its parent can save Scout's receipt before
+  // the first storage event arrives. Never roll either frame back to that older value.
+  if (event.key === 'synchronous.files' && event.newValue) files = folderRecords(JSON.parse(workspaceStorage.getItem(event.key) || event.newValue));
   else if (event.key === recordsKey && event.newValue) workspaceRecords = JSON.parse(event.newValue);
   else return;
   render();

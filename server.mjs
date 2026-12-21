@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
 
 const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
-  'shared-edit-merge.js','file-access.js','scout-board.js','scout-finance.js','scout-file-edit.js','financial-planning.js',
+  'shared-edit-merge.js','file-access.js','scout-board.js','scout-finance.js','scout-file-edit.js','scout-agent.js','financial-planning.js',
   'messages.js', 'public-collab.js', 'whiteboards.js', 'office-connections.js', 'query-data.js', 'vendor/query/worker.js', 'slide-media.js', 'vendor/mail/postal-mime-4.2.1.js', 'vendor/mail/LICENSE.txt', 'vendor/mail/icloud.jpeg', 'vendor/mail/yahoo.jpeg', 'vendor/mail/proton.jpeg',
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',
   'vendor/briq-tab.svg', 'vendor/briq-mark.svg', 'workspace-icons.js', 'office/runtime/workspace-icons.zip', 'office/vendor/images_sifr_dark.zip', 'office/vendor/SIFR-LICENSE.txt',
