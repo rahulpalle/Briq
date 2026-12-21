@@ -65,6 +65,7 @@ const {createServer}=require('node:http');
     assert.deepEqual(await position(),initial);
     assert.equal(sent,undefined);
     await page.locator('#assistant-model-trigger').click();
+    await page.locator('#assistant-model-choice').click();
     await page.locator('#assistant-model-options').getByRole('button',{name:'test-model',exact:true}).click();
     await input.press('Enter');
     await heading.waitFor({state:'hidden'});

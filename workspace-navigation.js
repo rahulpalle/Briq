@@ -1,8 +1,8 @@
 // Keep the workspace location in the URL. Per-entry list settings and scroll
 // belong to browser history, so copying a file link doesn't copy private searches.
 const workspaceRoute = (() => {
-  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','pdfPage','calendar','date','docTab','splitSearch'];
-  const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Activity:'activity',Plugins:'plugins',Trash:'trash'};
+  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date','docTab','splitSearch'];
+  const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Code:'code',Organizations:'organizations',Activity:'activity',Plugins:'plugins',Trash:'trash'};
   const slugViews = Object.fromEntries(Object.entries(viewSlugs).map(([view,slug])=>[slug,view]));
   const mailFolders = new Set(['inbox','pinned','sent','drafts','trash','starred','scheduled','important','shared','archive','all','spam']);
   const mailProviders = new Set(['gmail','outlook']);
@@ -46,6 +46,12 @@ const workspaceRoute = (() => {
       params.set('view','Calendar');
       if (second) params.set('calendar', second);
       if (third) params.set('date', third);
+      return params;
+    }
+    if (first==='code' || first==='organizations') {
+      params.set('view',slugViews[first]);
+      if(second)params.set('toolSection',second);
+      if(third)params.set('toolItem',third);
       return params;
     }
     if (first==='crm') {
@@ -94,6 +100,9 @@ const workspaceRoute = (() => {
       const mode = params.get('calendar'), day = params.get('date');
       return '/calendar'+(mode ? '/'+encode(mode) : '')+(mode && day ? '/'+encode(day) : '');
     }
+    if ((view==='Code' || view==='Organizations') && params.get('toolSection')) {
+      return '/'+viewSlugs[view]+'/'+encode(params.get('toolSection'))+(params.get('toolItem')?'/'+encode(params.get('toolItem')):'');
+    }
     if (view==='CRM' && (params.has('crmKind') || params.has('crmRecord'))) return '/crm/'+encode(params.get('crmKind') || 'deal')+(params.get('crmRecord') ? '/'+encode(params.get('crmRecord')) : '');
     if (view==='Shared') return '/space/shared';
     if (view==='Plugins' && params.has('plugin')) return '/plugins/'+encode(params.get('plugin'));
@@ -117,7 +126,7 @@ const workspaceRoute = (() => {
       used.add('splitSearch');
       used.add('q');
     }
-    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','pdfPage','calendar','date']) used.add(name);
+    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date']) used.add(name);
     if (path.startsWith('/chat/')) used.add('chat');
     if (path.startsWith('/mail/') && source.get('mailMessage')) used.add('mailMessageProvider');
     const next = leftover(source, used);
@@ -168,6 +177,11 @@ const workspaceNavigation = (() => {
     if (folder) params.set('folder',folder);
     else if (selectedPlugin) params.set('plugin',selectedPlugin.name);
     else if (view !== 'Home') params.set('view',view);
+    if(workspaceTools.has(view) && !folder){
+      const {section,id}=workspaceTools.selection(view);
+      if(section)params.set('toolSection',section);
+      if(id)params.set('toolItem',id);
+    }
     if(view==='CRM' && !folder){
       const {kind,id}=crmSelection();
       if(kind!=='deal')params.set('crmKind',kind);
@@ -412,6 +426,7 @@ const workspaceNavigation = (() => {
     folder = parent?.id || null;
     homeChatFolderId=view==='Home' && !parent ? files.find(f=>f.id===params.get('homeFolder')&&isContainer(f)&&!f.trash)?.id || null:null;
     selectedPlugin = plugin;
+    if(workspaceTools.has(view))workspaceTools.restore(view,{section:params.get('toolSection'),id:params.get('toolItem')});
     if(view==='CRM')restoreCrmSelection({kind:params.get('crmKind'),id:params.get('crmRecord')});
     if (view === 'Calendar' || view === 'Scheduled') {
       const source = params.get('calendarSource');

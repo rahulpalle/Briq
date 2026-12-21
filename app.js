@@ -276,16 +276,18 @@ function openHomeFolder(id){
   openAssistantThread(null,false,parent);render();workspaceNavigation.changed();
 }
 let railTabTitle = null;
-function navigate(next, parent = null, plugin = null, sectionTitle = null) {
+function navigate(next, parent = null, plugin = null, sectionTitle = null, selection = null) {
   if(next==='Project'||next==='Projects')next=parent?'Home':'Folders';
   workspaceNavigation.remember();
-  if (!closeEditor(()=>navigate(next,parent,plugin,sectionTitle))) return;
+  if (!closeEditor(()=>navigate(next,parent,plugin,sectionTitle,selection))) return;
   railTabTitle = sectionTitle;
   homeChatFolderId=null;
   if (parent) libraryPreviews.recordOpen(parent);
   const changed = view !== next || folder !== parent;
   library = libraryDefaults();
   view = next;
+  if(view==='CRM')restoreCrmSelection(selection || {});
+  if(workspaceTools.has(view))workspaceTools.restore(view,selection);
   selectedPlugin = plugin;
   folder = parent;
   render();
@@ -408,7 +410,7 @@ const sidebarTypes = ['Database','Snippet', 'Folder', 'Chat', 'Doc', 'Slide', 'S
 
 const homeActivityKey='synchronous.homeActivity';
 const homeActivityMaxWeeks=52;
-let homeActivityObserver;
+let disposeActivityPage;
 function activityDateKey(day) {
   return day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0');
 }
@@ -428,7 +430,8 @@ let activeActivityApp='Other';
 let activityLastInput=Date.now();
 let activityLastSample=activityLastInput;
 let activityWasForeground=!document.hidden && document.hasFocus();
-let updateActivityTime;
+// The Activity page and the Settings profile can both be visible in the same tab.
+const activityTimeUpdates=new Set();
 function readActivityTiming() {
   try { return JSON.parse(workspaceStorage.getItem(activityTimingKey) || '{}') || {}; }
   catch { return {}; }
@@ -464,7 +467,7 @@ function sampleActivityTime() {
       lastActive:end,
       days:Object.fromEntries(Object.entries(days).filter(([date])=>date>=activityDateKey(earliest)))
     }));
-    updateActivityTime?.();
+    for(const refresh of activityTimeUpdates)refresh();
   } catch {}
 }
 
@@ -522,14 +525,22 @@ function createActivityTooltip(target) {
     tooltip.style.left=Math.max(8,Math.min(rect.left+rect.width/2-width/2,innerWidth-width-8))+'px';
     tooltip.style.top=(rect.top>=height+12 ? rect.top-height-6 : rect.bottom+6)+'px';
   }
-  return {show:showActivityTooltip,hide:()=>tooltip.hidePopover()};
+  function hide(event){
+    if(!tooltip.matches(':popover-open'))return;
+    if(event?.key==='Escape'){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    tooltip.hidePopover();
+  }
+  return {show:showActivityTooltip,hide};
 }
 function renderActivityHeatmap(target) {
   const {show:showActivityTooltip,hide:hideActivityTooltip}=createActivityTooltip(target);
   const calendar=element('div','','home-activity-grid');
   calendar.setAttribute('role','group');
   let visibleWeeks=0;
-  homeActivityObserver=new ResizeObserver(([entry])=>{
+  const observer=new ResizeObserver(([entry])=>{
     if(!entry.contentRect.width) return;
     const styles=getComputedStyle(calendar);
     const square=parseFloat(styles.gridTemplateRows.split(' ')[1]);
@@ -579,7 +590,7 @@ function renderActivityHeatmap(target) {
       dot.addEventListener('blur',()=>hideActivityTooltip());
       dot.addEventListener('keydown',event=>{
         if(event.key==='Escape'){
-          hideActivityTooltip();
+          hideActivityTooltip(event);
           return;
         }
         const shift={ArrowUp:-1,ArrowDown:1,ArrowLeft:-7,ArrowRight:7}[event.key];
@@ -601,24 +612,46 @@ function renderActivityHeatmap(target) {
       }
     }
   });
-  homeActivityObserver.observe(calendar);
+  observer.observe(calendar);
   target.append(calendar);
+  return ()=>observer.disconnect();
 }
 
-function renderActivityAnalytics(heatmap) {
+function renderActivityAnalytics(heatmap,profileStats) {
   const analytics=element('div','','activity-analytics');
   const stats=element('div','','activity-metrics');
   const counts=readHomeActivity();
-  const streakDay=new Date();
-  if(!counts[activityDateKey(streakDay)]) streakDay.setDate(streakDay.getDate()-1);
-  let streak=0;
-  while(streak<homeActivityMaxWeeks*7 && counts[activityDateKey(streakDay)]>0){
-    streak++;
-    streakDay.setDate(streakDay.getDate()-1);
+  // Use the same local calendar days as the Commits grid. Today has until midnight to extend a streak.
+  const day=new Date();
+  let consecutive=true,streak=0,longest=0,run=0,peak=0,peakDate='';
+  for(let i=0;i<homeActivityMaxWeeks*7;i++){
+    const commits=Number(counts[activityDateKey(day)]) || 0;
+    if(commits>peak){peak=commits;peakDate=day.toLocaleDateString();}
+    if(i>0 && !commits)consecutive=false;
+    if(consecutive && commits)streak++;
+    run=commits?run+1:0;
+    longest=Math.max(longest,run);
+    day.setDate(day.getDate()-1);
   }
   const sessionValue=element('strong','','activity-metric-value');
   const peakValue=element('strong','','activity-metric-value');
-  for(const [label,icon,value,detail] of [
+  const average=element('strong','','activity-metric-value');
+  let profileAverage;
+  if(profileStats){
+    profileAverage=element('strong');
+    for(const [label,value,detail] of [
+      ['Sessions',sessionValue,'Last 30 days · 30-minute inactivity cutoff'],
+      ['Peak day',peak.toLocaleString(),peakDate?'Most commits in a day · '+peakDate:'Most commits in a day'],
+      ['Avg',profileAverage,'Daily average time this week'],
+      ['Longest streak',longest.toLocaleString(),'Longest recorded run of days with commits'],
+      ['Current streak',streak.toLocaleString(),'Consecutive days with commits']
+    ]){
+      const metric=element('div');
+      metric.title=detail;
+      metric.append(value,element('small',label));
+      profileStats.append(metric);
+    }
+  }else for(const [label,icon,value,detail] of [
     ['Sessions','sessionWindow',sessionValue,'Last 30 days · 30-minute inactivity cutoff'],
     ['Streak','activityFlame',element('strong',streak+' '+(streak===1?'day':'days'),'activity-metric-value'),'Consecutive days with commits'],
     ['Peak','activityHourglass',peakValue,'Most active time today']
@@ -633,7 +666,6 @@ function renderActivityAnalytics(heatmap) {
 
   const charts=element('div','','activity-analytics-charts');
   const timePanel=element('section','','activity-page-panel');
-  const average=element('strong','','activity-metric-value');
   const summary=element('div','','activity-time-average');
   summary.append(element('small','Avg'),average);
   const timeTooltip=createActivityTooltip(timePanel);
@@ -653,10 +685,10 @@ function renderActivityAnalytics(heatmap) {
   const hourFormat=new Intl.DateTimeFormat(undefined,{hour:'numeric'});
   const hourLabel=hour=>hourFormat.format(new Date(2000,0,1,hour));
   const weekdayFormat=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'short',day:'numeric'});
-  const duration=ms=>{
+  const duration=(ms,compact=false)=>{
     const seconds=Math.floor(ms/1000),minutes=Math.floor(seconds/60);
-    if(minutes>=60) return Math.floor(minutes/60)+' hr '+(minutes%60)+' min';
-    return minutes ? minutes+' min' : seconds+' sec';
+    if(minutes>=60)return Math.floor(minutes/60)+(compact?'h ':' hr ')+(minutes%60)+(compact?'m':' min');
+    return minutes ? minutes+(compact?'m':' min') : seconds+(compact?'s':' sec');
   };
   const bars=['','M','','W','','F',''].map(label=>{
     const bar=element('span','','activity-time-bar');
@@ -668,7 +700,7 @@ function renderActivityAnalytics(heatmap) {
     bar.addEventListener('focus',showDuration);
     bar.addEventListener('blur',timeTooltip.hide);
     bar.addEventListener('click',showDuration);
-    bar.addEventListener('keydown',event=>{if(event.key==='Escape') timeTooltip.hide();});
+    bar.addEventListener('keydown',event=>{if(event.key==='Escape') timeTooltip.hide(event);});
     const fill=element('i');
     bar.append(fill);
     chart.append(bar);
@@ -690,7 +722,7 @@ function renderActivityAnalytics(heatmap) {
     return {app,fill,row};
   });
   tasks.append(taskList);
-  updateActivityTime=()=>{
+  const updateActivityTime=()=>{
     const now=new Date(),start=new Date(now);
     start.setDate(now.getDate()-29);
     const days=readActivityTiming().days || {};
@@ -724,7 +756,9 @@ function renderActivityAnalytics(heatmap) {
       return {day,value};
     });
     const elapsedDays=week.slice(0,now.getDay()+1);
-    average.textContent=duration(elapsedDays.reduce((sum,{value})=>sum+value,0)/elapsedDays.length);
+    const dailyAverage=elapsedDays.reduce((sum,{value})=>sum+value,0)/elapsedDays.length;
+    average.textContent=duration(dailyAverage);
+    if(profileAverage)profileAverage.textContent=duration(dailyAverage,true);
     bars.forEach(([bar,fill],index)=>{
       const {day,value}=week[index];
       const label=weekdayFormat.format(day)+': '+duration(value);
@@ -742,8 +776,10 @@ function renderActivityAnalytics(heatmap) {
   models.append(breakdown);
   void loadActivityModelUsage(breakdown);
   charts.append(timePanel,models,tasks);
-  analytics.append(stats,heatmap,charts);
-  return analytics;
+  if(!profileStats)analytics.append(stats);
+  analytics.append(heatmap,charts);
+  activityTimeUpdates.add(updateActivityTime);
+  return {analytics,stop:()=>activityTimeUpdates.delete(updateActivityTime)};
 }
 
 const activityModelLabels=new Map([...scoutModelNames].map(([id,label])=>[id.replace(/[^a-z0-9]/g,''),label]));
@@ -757,13 +793,12 @@ function drawActivityModels(target,rows) {
     counts.set(name,(counts.get(name)||0)+requests);
   }
   const total=[...counts.values()].reduce((sum,count)=>sum+count,0);
-  const shades=['#efefef','#b6b6b6','#828282','#646464','#484848','#363636'];
   const percent=new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1});
   const legend=element('ul','','activity-model-legend');
   const stops=[];
   let offset=0,index=0;
   for(const [name,count] of counts){
-    const shade=shades[index++];
+    const shade='var(--model-shade-'+(++index)+')';
     const share=total ? count/total : 0;
     if(share){
       const end=offset+share*100;
@@ -811,11 +846,10 @@ async function loadActivityModelUsage(target) {
   }
 }
 
-function renderActivityPage(target) {
-  const page=element('section','','activity-page');
+function createActivityDashboard(profileStats) {
   const heatmap=element('section','','activity-page-panel activity-commits-panel');
   heatmap.append(element('h2','Commits'));
-  renderActivityHeatmap(heatmap);
+  const disconnect=renderActivityHeatmap(heatmap);
   const today=new Date(),start=new Date(today);
   start.setDate(today.getDate()-29);
   const first=activityDateKey(start),last=activityDateKey(today);
@@ -836,7 +870,15 @@ function renderActivityPage(target) {
   footer.append(legend);
   heatmap.append(footer);
 
-  drawWorkspaceActivity(page,renderActivityAnalytics(heatmap));
+  const {analytics,stop}=renderActivityAnalytics(heatmap,profileStats);
+  return {analytics,dispose(){disconnect();stop();}};
+}
+
+function renderActivityPage(target) {
+  const page=element('section','','activity-page');
+  const dashboard=createActivityDashboard();
+  disposeActivityPage=dashboard.dispose;
+  drawWorkspaceActivity(page,dashboard.analytics);
   target.append(page);
 }
 
@@ -904,7 +946,7 @@ function buildWorkspaceNav(){
     [['Recent', 'recent'], ['Shared','link'], ['Scheduled', 'calendar'], ['Starred', 'star'], ['Drafts', 'draft']],
     [...providerLinks, ['Messages', 'message']],
     sidebarTypes.map(type => [types[type][1], types[type][0]]),
-    [['Tasks','form'],['CRM','people'],['Trash', 'trash']]
+    [['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Trash', 'trash']]
   ];
   for (const [index, links] of groups.entries()) {
     if (index) $('nav').append(element('hr', '', 'nav-divider'));
@@ -924,8 +966,8 @@ function render() {
   $('file-section').querySelector('.browse-library')?.remove();
   libraryOfficeCandidate=undefined;
   libraryPreviews.reset();
-  updateActivityTime=undefined;
-  homeActivityObserver?.disconnect();
+  disposeActivityPage?.();
+  disposeActivityPage=undefined;
   closeFileMenu();
   syncAssistantConversation();
   if(view==='Home')window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Home'}));
@@ -933,7 +975,7 @@ function render() {
   const current = files.find(file => file.id === folder);
   $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name : view;
   syncSidebarSelection();
-  const connector = connectors[view] || view==='Tasks' || view==='CRM';
+  const connector = connectors[view] || view==='Tasks' || view==='CRM' || workspaceTools.has(view);
   const messages = view === 'Messages';
   const activity = view === 'Activity';
   const shared = view === 'Shared';
@@ -960,6 +1002,7 @@ function render() {
     return;
   }
   if(view==='CRM'){renderCrm($('local-workspace'));return;}
+  if(workspaceTools.has(view)){workspaceTools.render($('local-workspace'));return;}
   if(view==='Tasks'){renderAllTasks($('local-workspace'));return}
   if (shared) { renderSharedLibrary($('local-workspace')); return; }
   if (activity) { renderActivityPage($('local-workspace')); return; }
@@ -2406,11 +2449,12 @@ $('workspace-notifications').addEventListener('beforetoggle',event=>{
   if(event.newState!=='open')return;
   event.currentTarget.querySelector('p').textContent=homeNotificationText() || 'No notifications yet.';
   briqPreferences.renderAlerts();
-  const source=event.source?.closest('.preview-rail [data-group]') || document.querySelector('.preview-rail [data-group="More"]');
-  const bounds=source.getBoundingClientRect();
-  const width=Math.min(260,innerWidth-16);
-  event.currentTarget.style.top=Math.max(8,Math.min(bounds.top,innerHeight-Math.min(400,innerHeight*.7)-8))+'px';
-  event.currentTarget.style.left=Math.max(8,Math.min(bounds.right+8,innerWidth-width-8))+'px';
+  const rail=event.source?.closest('.preview-rail [data-group]');
+  const bounds=(rail || $('notifications-toggle')).getBoundingClientRect();
+  const width=Math.min(336,innerWidth-16);
+  const top=rail?Math.min(bounds.top,innerHeight-Math.min(480,innerHeight*.7)-8):bounds.bottom+6;
+  event.currentTarget.style.top=Math.max(8,top)+'px';
+  event.currentTarget.style.left=Math.max(8,Math.min(rail?bounds.right+8:bounds.right-width,innerWidth-width-8))+'px';
 });
 $('file-menu').addEventListener('toggle', event => {
   if (event.newState === 'closed' && !$('file-menu').matches(':popover-open')) closeFileMenu();

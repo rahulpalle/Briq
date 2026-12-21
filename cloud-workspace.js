@@ -325,9 +325,9 @@ async function composeMail(initial = {}, refresh = render) {
 
 function disconnectedInbox(accounts) {
   if (accounts.some(account => account.error)) {
-    return communicationEmpty('mail','Mail is offline','Check your connection or open Accounts.',[button('Accounts',openMailConnections)]);
+    return communicationEmpty('mail','Mail is offline','Check your connection or open Accounts.',[button('Accounts',()=>openMailConnections())]);
   }
-  const state = communicationEmpty('mail','Connect your inbox','Connect your emails to Briq to get started.',[button('Connect mailbox',openMailConnections)]);
+  const state = communicationEmpty('mail','Connect your inbox','Connect your emails to Briq to get started.',[button('Connect mailbox',()=>openMailConnections())]);
   state.classList.add('mail-connect-empty');
   const art = state.querySelector('.comm-empty-mark');
   art.setAttribute('aria-hidden','true');
@@ -1920,7 +1920,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       if (deliver) {
         const result=await accountRequest(key,'send',{id:draft.id,connectionId});
         if(result.ok!==true) throw Error('The provider did not confirm delivery.');
-        briqPreferences.notify('mail','Message sent.');
+        briqPreferences.notify('mail','Message sent.',undefined,{type:'Email',provider:key,connectionId,folder:'sent'});
       }
       if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
       if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
@@ -1944,7 +1944,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
             const result=await accountRequest(key,'send',{id:draft.id,connectionId});
             if(!result.ok)throw Error();
             info.textContent='Message sent.';
-            briqPreferences.notify('mail','Scheduled message sent.');
+            briqPreferences.notify('mail','Scheduled message sent.',undefined,{type:'Email',provider:key,connectionId,folder:'sent'});
           } catch {
             info.textContent='Delivery unconfirmed. Check Drafts and Sent.';
             if(!info.isConnected)window.alert(info.textContent);

@@ -22,7 +22,7 @@ function scoutPatchDocument(pkg,edit){
   if(pkg.parts['word/settings.xml'] && pkg.nodes(pkg.doc('word/settings.xml'),'documentProtection').some(node=>
     ['1','true','on'].includes(node.getAttributeNS(ns,'enforcement'))))throw Error('The document is protected.');
   const body=doc.getElementsByTagNameNS(ns,'body')[0];
-  if(!body || typeof edit.text!=='string' || edit.text.length>12000)throw Error('Invalid document edit.');
+  if(!body || (edit.text!==undefined && (typeof edit.text!=='string' || edit.text.length>12000)))throw Error('Invalid document edit.');
   const make=tag=>doc.createElementNS(ns,'w:'+tag);
   const textNode=value=>{
     const node=make('t');node.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
@@ -30,13 +30,15 @@ function scoutPatchDocument(pkg,edit){
   };
   const inline=value=>value.split(/(\r\n|[\r\n\t])/).filter(Boolean).map(part=>
     part==='\t'?make('tab'):/^[\r\n]/.test(part)?make('br'):textNode(part));
-  if(edit.operation==='append_text' && edit.text.trim()){
+  if(['insert_table','insert_paragraph','format_paragraph'].includes(edit.operation)){
+    scoutParagraphEdit(body,edit,make,inline,ns);
+  }else if(edit.operation==='append_text' && edit.text?.trim()){
     const end=Array.from(body.children).find(n=>n.localName==='sectPr') || null;
     for(const line of edit.text.split(/\r\n|[\r\n]/)){
       const p=make('p'),r=make('r');
       r.append(...inline(line));p.append(r);body.insertBefore(p,end);
     }
-  }else if(edit.operation==='replace_text' && typeof edit.find==='string' && edit.find.length){
+  }else if(edit.operation==='replace_text' && typeof edit.text==='string' && typeof edit.find==='string' && edit.find.length){
     const matches=[];
     for(const p of body.getElementsByTagNameNS(ns,'p')){
       const nodes=Array.from(p.getElementsByTagNameNS(ns,'t')).filter(n=>n.closest('p')===p || n.parentNode.parentNode===p);
@@ -61,8 +63,15 @@ function scoutPatchDocument(pkg,edit){
 }
 
 async function scoutPatchSheet(pkg,edit){
-  const append=edit.operation==='append_rows',rows=edit.rows;
-  if((!append && edit.operation!=='set_cells') || !Array.isArray(rows) || !rows.length || rows.length>500 ||
+  const append=edit.operation==='append_rows',formula=edit.operation==='set_formula',format=edit.operation==='format_cells';
+  let rows=edit.rows,styles;
+  if(format){
+    if(![edit.height,edit.width].every(v=>Number.isInteger(v) && v>0) || edit.height>500 || edit.width>64)throw Error('Choose up to 500 rows by 64 columns.');
+    rows=Array.from({length:edit.height},()=>Array(edit.width).fill(''));
+    styles=await scoutSheetStyle(pkg,edit.style);
+  }
+  if(formula)rows=[[scoutFormula(edit.text)]];
+  if((!append && !format && !formula && edit.operation!=='set_cells') || !Array.isArray(rows) || !rows.length || rows.length>500 ||
       !rows.every(row=>Array.isArray(row) && row.length>0 && row.length<=64 && (append || row.length===rows[0].length) &&
         row.every(value=>Number.isFinite(value) || typeof value==='string' && value.length<=12000)))
     throw Error('Supply worksheet rows of text or numbers.');
@@ -112,10 +121,13 @@ async function scoutPatchSheet(pkg,edit){
         cell=make('c');cell.setAttribute('r',ref);
         row.insertBefore(cell,cells.find(n=>utils.decode_cell(n.getAttribute('r')).c>c) || Array.from(row.children).find(n=>n.localName==='extLst') || null);
       }
+      if(format){styles.formatCell(cell);return;}
       if(pkg.nodes(cell,'f').some(f=>f.getAttribute('t')==='shared'))throw Error('Choose cells outside a shared formula.');
       for(const child of Array.from(cell.children))if(['v','is','f'].includes(child.localName))child.remove();
       let content;
-      if(typeof value==='number'){
+      if(formula){
+        cell.removeAttribute('t');content=make('f');content.textContent=value;
+      }else if(typeof value==='number'){
         cell.setAttribute('t','n');content=make('v');content.textContent=String(value);
       }else{
         cell.setAttribute('t','inlineStr');content=make('is');const t=make('t');
@@ -124,6 +136,7 @@ async function scoutPatchSheet(pkg,edit){
       cell.prepend(content);
     });
   });
+  styles?.save();
   const dimension=pkg.nodes(doc,'dimension')[0];
   if(dimension){
     const range=utils.decode_range(dimension.getAttribute('ref'));
@@ -166,6 +179,7 @@ async function scoutEditOfficeFile(file,edit,request,readRoot){
 // Edit text runs in place to preserve other shapes, slide relationships and styles.
 function scoutPatchCanvas(pkg,type,edit){
   const deck=type==='Slide';
+  if(deck && ['move_slide','position_shape'].includes(edit.operation))return scoutArrangeSlide(pkg,edit);
   const path='ppt/presentation.xml';
   const pages=deck?pkg.nodes(pkg.doc(path),'sldId').map(node=>pkg.linked(path,node)):['content.xml'];
   if(typeof edit.text!=='string' || edit.text.length>12000)throw Error('Invalid text.');

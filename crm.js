@@ -19,8 +19,9 @@ function restoreCrmSelection({kind,id} = {}) {
 }
 function crmNavigate(kind,id=null) {
   const changedRecord=kind!==crmState.kind || id!==crmState.id;
+  if(view!=='CRM' || folder || activeEditor)return navigate('CRM',null,null,null,{kind,id});
+  workspaceNavigation.remember();
   restoreCrmSelection({kind,id});
-  if(view!=='CRM' || folder || activeEditor)return navigate('CRM');
   const host=$('local-workspace');
   renderCrm(host);
   if(changedRecord){
@@ -29,10 +30,15 @@ function crmNavigate(kind,id=null) {
     else host.querySelector('[aria-label="CRM collection"]')?.focus({preventScroll:true});
     host.closest('main')?.scrollTo(0,0);
   }
-  window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'CRM'}));
+  document.dispatchEvent(new Event('workspace-page-navigated'));
   workspaceNavigation.changed();
 }
 function renderCrmNavigation(ui) {
+  const createMenu=ui.disclosure('New','plus');
+  for(const [kind,{label,icon}] of Object.entries(crmKinds)){
+    const row=createMenu.item(label,icon,()=>crmEditor(kind));
+    row.closest('details').classList.add('sidebar-create-menu');
+  }
   ui.section('Collections');
   for(const [kind,{plural,icon}] of Object.entries(crmKinds)){
     ui.item(plural,icon,()=>crmNavigate(kind),crmState.kind===kind && view==='CRM');
@@ -77,7 +83,7 @@ async function crmCommit(previous, next) {
   };
   return navigator.locks ? navigator.locks.request(key,commit) : commit();
 }
-async function crmDelete(current,previous) {
+async function crmDelete(current,previous,onDelete=()=>crmNavigate(current.kind)) {
   const linked=previous.filter(record=>record.companyId===current.id || record.personId===current.id);
   const message='Delete '+current.name+'?'+(linked.length?' The '+linked.length+' related '+(linked.length===1?'record will':'records will')+' be kept.':'');
   if(!await workspaceConfirm(message,'Delete '+crmKinds[current.kind].label.toLowerCase()))return;
@@ -86,20 +92,21 @@ async function crmDelete(current,previous) {
     if(record.personId===current.id)return {...record,personId:''};
     return record;
   });
-  try{await crmCommit(previous,next);crmNavigate(current.kind);}
+  try{await crmCommit(previous,next);onDelete();}
   catch(error){workspaceAlert(error.message);}
 }
 function crmSorted(records) {
   return records.slice().sort((a,b)=>libraryCollator.compare(a.name,b.name));
 }
 
-function crmEditor(kind,id=null,links={}) {
+function crmEditor(kind,id=null,links={},onSave=crmNavigate) {
   const previous=crmRead();
   const saved=previous.find(item=>item.kind===kind && item.id===id);
   if(id && !saved)return workspaceAlert('This record is no longer available.');
   const initial=saved || links;
   const dialog=$('file-action-dialog'), form=element('form');
-  const title=(saved?'Edit ':'New ')+crmKinds[kind].label.toLowerCase();
+  const noun=view==='Organizations' && kind==='company'?'organization':crmKinds[kind].label.toLowerCase();
+  const title=(saved?'Edit ':'New ')+noun;
   $('file-action-title').textContent=title;
   const name=field('Name','input',initial.name || '',form);
   name.required=true;name.maxLength=300;
@@ -135,7 +142,7 @@ function crmEditor(kind,id=null,links={}) {
   fields.notes.maxLength=32000;
   const status=element('p');status.setAttribute('role','status');
   const actions=element('div','','dialog-actions');
-  const submit=element('button',saved?'Save changes':'Create '+crmKinds[kind].label.toLowerCase(),'primary');
+  const submit=element('button',saved?'Save changes':'Create '+noun,'primary');
   actions.append(button('Cancel',()=>dialog.close()),submit);form.append(status,actions);
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -146,7 +153,7 @@ function crmEditor(kind,id=null,links={}) {
     submit.disabled=true;
     try{
       await crmCommit(previous,saved?previous.map(item=>item.id===id?record:item):[...previous,record]);
-      dialog.close();crmNavigate(kind,record.id);
+      dialog.close();onSave(kind,record.id);
     }catch(error){status.textContent=error.message;}
     finally{submit.disabled=false;}
   };

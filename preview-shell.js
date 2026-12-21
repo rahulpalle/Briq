@@ -1,5 +1,5 @@
 (()=>{
-const groups={Home:['Home','Chats'],Space:['Recent','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Activity','Plugins','Trash']};
+const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Activity','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
 const context=document.createElement('section');context.className='preview-context';sidebar.insertBefore(context,$('nav'));
@@ -35,7 +35,6 @@ function showRoute(route, sectionTitle = null){
     return;
   }
   workspaceSearch.close();
-  dismissSidebar();
   if(route!=='Home'&&document.body.classList.contains('preview-scout'))toggleAssistant(false);
   if(route==='Home'){
     const needsHomeDraft=!!homeChatFolderId || !!assistantConversation();
@@ -73,14 +72,22 @@ function filterSidebar(){
   searchSidebarButton.ariaExpanded="true";
   contextFilter.focus();
 }
-function entry(label,icon,fn){
-  const button=buttonFor(label,icon,()=>{closeFlyout(true);fn()});
-  button.append(label);
-  moreContent.append(button);
+const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form',CRM:'people',Code:'code',Organizations:'building'};
+const sidebarApps=[];
+const appTriggers=new Map();
+function registerApp(id,label,icon,run,{primary=false,inMore=false}={}){
+  const trigger=buttonFor(label,icon,run);
+  trigger.dataset.group=id;
+  if(!primary)trigger.dataset.shortcut='';
+  let entry;
+  if(primary || inMore){
+    entry=buttonFor(label,icon,()=>{closeFlyout(true);run()});
+    entry.append(label);
+  }
+  sidebarApps.push({id,label,icon,trigger,entry,primary});
+  appTriggers.set(id,trigger);
+  return trigger;
 }
-const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form',Drawings:'drawing'};
-for(const [label,icon] of Object.entries(morePageIcons))entry(label,icon,()=>showRoute(label));
-entry('Skills','scout',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()});
 function showRailNotifications(group){
   const trigger=rail.querySelector('[data-group="'+group+'"]');
   const popover=$('workspace-notifications');
@@ -88,25 +95,50 @@ function showRailNotifications(group){
   popover.showPopover({source:trigger});
   popover.focus({preventScroll:true});
 }
-Object.keys(groups).forEach(group=>{
-  const [icon, solidPath] = railIcons[group];
-  const button=buttonFor(group,icon,()=>{
+for(const group of Object.keys(groups)){
+  const [icon,solidPath]=railIcons[group];
+  const button=group==='More'?buttonFor(group,icon,null):registerApp(group,group,icon,()=>{
     showRoute(groups[group][0],group==='Space' || group==='Mail' ? group : null);
     openContextSidebar();
-  });
-  const svg = button.firstElementChild;
-  const solid = document.createElementNS(svg.namespaceURI,'path');
+  },{primary:true});
+  const svg=button.firstElementChild;
+  const solid=document.createElementNS(svg.namespaceURI,'path');
   solid.classList.add('rail-selected-glyph');
   solid.setAttribute('d',solidPath);
   svg.append(solid);
   button.dataset.group=group;
   rail.append(button);
-});
+}
+function pageShortcut(route,icon,label=route,inMore=false){
+  registerApp(route,label,icon,()=>{
+    showRoute(route,route==='Recent'?'Recents':null);
+    if(!contextOverlaysPage())openContextSidebar();
+  },{inMore});
+}
+for(const [label,icon] of Object.entries(morePageIcons))pageShortcut(label,icon,label,true);
+registerApp('Skills','Skills','scout',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()},{inMore:true});
+registerApp('Notifications','Notifications','bell',()=>showRailNotifications('Notifications'));
+registerApp('Scout','Scout','scout',()=>$('assistant').click());
+registerApp('Browser','Browser','globe',()=>newChat.click());
+registerApp('Settings','Settings','settings',()=>openWorkspaceSettings('account'));
+pageShortcut('Recent','recent','Recents');
+pageShortcut('Starred','star');
+pageShortcut('Shared','link');
+for(const type of sidebarTypes){
+  const [icon,label]=types[type];
+  pageShortcut(label,icon);
+}
+pageShortcut('Drafts','draft');
+pageShortcut('Scheduled','calendar');
+installSidebarCustomizer(rail,sidebarApps,moreContent,syncRailSelection);
 
 function sectionControls(group, body, actions, activate) {
   body.dataset.navGroup=group;
   function option(parent,label,icon,run,selected=false) {
-    const b=buttonFor(label,icon,()=>activate(run));
+    const b=buttonFor(label,icon,()=>{
+      body.querySelector('details[data-chosen]')?.removeAttribute('data-chosen');
+      activate(run);
+    });
     if(label==='New' && icon==='plus') b.classList.add('sidebar-create-action');
     if(parent!==actions){
       b.append(element('span',label,'context-item-label'));
@@ -126,6 +158,11 @@ function sectionControls(group, body, actions, activate) {
       if(showChevron)summary.append(outlineIcon('next'));
       details.append(summary);
       body.append(details);
+      summary.addEventListener('click',()=>{
+        if(group==='Home' || group==='Browse' || details.classList.contains('sidebar-create-menu'))return;
+        body.querySelector('details[data-chosen]')?.removeAttribute('data-chosen');
+        if(!details.open && !details.querySelector('.provider-check'))details.dataset.chosen='';
+      });
       details.addEventListener('keydown',event=>{
         if(event.key==='Escape' && details.open){
           event.stopPropagation();
@@ -141,7 +178,7 @@ function sectionControls(group, body, actions, activate) {
         input.onchange=()=>change(input.checked);
         row.append(logo,element('span',name),input);details.append(row);
         return input;
-      },empty:text=>details.append(element('p',text,'section-nav-empty')),item:(name,glyph,run,selected)=>option(details,name,glyph,()=>{details.open=false;run()},selected)};
+      },empty:text=>details.append(element('p',text,'section-nav-empty')),item:(name,glyph,run,selected)=>option(details,name,glyph,()=>{if(details.classList.contains('sidebar-create-menu'))details.open=false;run()},selected)};
     },
     section:label=>body.append(element('h3',label)),
     empty:text=>body.append(element('p',text,'section-nav-empty')),
@@ -176,7 +213,6 @@ const closeFlyout=installRailFlyout(rail,{
   render(group,content,actions,close,trigger){
     const ui=sectionControls(group,content,actions,run=>{
       close(true);
-      if(group==='New')dismissSidebar();
       run();
     });
     (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
@@ -421,7 +457,9 @@ const contextBody=element('div','','section-choices');
 contextBody.setAttribute('role','navigation');
 const searchSidebarButton=buttonFor('Search sidebar','find',filterSidebar);
 searchSidebarButton.ariaExpanded='false';
-contextHead.append(contextTitle,contextActions,searchSidebarButton,buttonFor('Collapse sidebar','sidebar',flip));
+const collapseSidebar=buttonFor('Collapse sidebar','sidebar',flip);
+collapseSidebar.setAttribute('aria-controls',context.id);
+contextHead.append(contextTitle,contextActions,searchSidebarButton,collapseSidebar);
 contextFilter.type='search';
 contextFilter.ariaLabel='Filter sidebar';
 contextFilter.hidden=true;
@@ -486,6 +524,7 @@ new ResizeObserver(placeCreateButton).observe(context);
 
 function renderToolsNavigation(ui){
   if(view==='CRM'){renderCrmNavigation(ui);return;}
+  if(workspaceTools.has(view)){workspaceTools.navigation(ui);return;}
   if(view==='Tasks'){
     const filter=$('local-workspace').querySelector('select[aria-label="Show tasks"]');
     ui.section('Views');
@@ -536,9 +575,10 @@ function renderContext(group){
   const browserPage=(frame?.contentDocument || document).querySelector('.tab-search-page:not([hidden])');
   if(browserPage)group='Browse';
   const frameTitle = group==='Browse' ? 'Browse' : frame?.contentDocument?.querySelector('.preview-context h2')?.textContent;
-  const location = frame ? [group,frame.src,frameTitle].join('/') : [group,view,folder,activeEditor?.routeFile?.id].join('/');
+  const location = group==='More' ? (frameTitle || view) : group;
   const same=location===contextLocation;
   const previous=same && contextBody.contains(document.activeElement) ? document.activeElement.ariaLabel : null;
+  const chosen=same && contextBody.querySelector('details[open][data-chosen] > summary')?.ariaLabel;
   const expanded = new Set(same ? Array.from(contextBody.querySelectorAll('.section-disclosure'))
     .filter(item => (item.dataset.beforeFilter ?? String(item.open)) === 'true')
     .map(item => item.firstElementChild.ariaLabel) : []);
@@ -554,11 +594,15 @@ function renderContext(group){
   contextFilter.placeholder='Search';
   contextBody.replaceChildren();
   contextActions.replaceChildren();
-  const ui=sectionControls(group,contextBody,contextActions,run=>{dismissSidebar();run()});
+  const ui=sectionControls(group,contextBody,contextActions,run=>run());
   if(group==='More')(frame?.contentWindow.renderToolsNavigation || renderToolsNavigation)(ui);
   else (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
   groupSidebarChoices(contextBody);
-  for(const item of contextBody.querySelectorAll('.section-disclosure')) item.open=expanded.has(item.firstElementChild.ariaLabel);
+  for(const item of contextBody.querySelectorAll('.section-disclosure')){
+    const label=item.firstElementChild.ariaLabel;
+    item.open=expanded.has(label);
+    if(chosen===label)item.dataset.chosen='';
+  }
   filterContextChoices();
   if(previous)Array.from(contextBody.querySelectorAll('button,summary')).find(b=>b.ariaLabel===previous)?.focus({preventScroll:true});
   contextBody.scrollTop=scroll;
@@ -1131,6 +1175,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
     if(liveBodies.has(tab)){
       liveBodies.get(tab).remove();
       liveBodies.delete(tab);
+      window.scoutInbox?.refresh();
       if(primaryBody===tab || secondaryBody===tab)showBodies(primaryBody===tab ? secondaryBody : primaryBody);
     }
     group.remove();
@@ -1500,8 +1545,10 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
         if(frame===activeTabFrame()){
           syncRailSelection();
           const activeGroup=location.type==='Search' ? 'Browse' :
-            doc.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group;
-          if(activeGroup && contextTitle.textContent!==activeGroup)renderContext(activeGroup);
+            doc.querySelector('.preview-rail')?.dataset.section;
+          // A restored frame may initially have only the group name. More uses the page title.
+          const title=activeGroup==='More' ? doc.body.dataset.route : activeGroup;
+          if(activeGroup && contextTitle.textContent!==title)renderContext(activeGroup);
         }
         frame.toggleAttribute('data-sheet-editor',location.type==='Sheet');
         frame.toggleAttribute('data-browser-view',location.type==='Search');
@@ -1509,6 +1556,11 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
         updateLocationLabel(tab,location);
       }
     }
+    frame.contentWindow.addEventListener('section-navigation-changed',event=>{
+      if(frame!==activeTabFrame())return;
+      const section=syncRailSelection();
+      if(!event.detail || event.detail===section || event.detail===doc.body.dataset.route)renderContext(section);
+    });
     doc.addEventListener('workspace-tab-rendered',()=>{
       syncTitle();
       if(frame===activeTabFrame()){
@@ -1714,10 +1766,11 @@ function syncPageTab(group,title){
       const key=slotOf(tab), pageView=view, parent=folder, plugin=selectedPlugin;
       const mail=view==='Email'?getMailSelection():null;
       const sectionTitle=railTabTitle;
+      const selection=view==='CRM'?crmSelection():workspaceTools.selection(view);
       currentPageSlot=key;
       pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || sectionTitle || title || view,
         ...workspacePageTabAppearance(pageView,group,!!plugin),
-        open:()=>mail?openMailFolder(mail.folder,mail.provider,null,mail.connection,sectionTitle):navigate(pageView,parent,plugin,sectionTitle)});
+        open:()=>mail?openMailFolder(mail.folder,mail.provider,null,mail.connection,sectionTitle):navigate(pageView,parent,plugin,sectionTitle,selection)});
     }
   }else if(searchPage.hidden && native){
     currentPageSlot=slotOf(native);
@@ -1742,20 +1795,34 @@ function syncPageTab(group,title){
 function syncRailSelection(){
   const group=activeEditor||folder?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
   const activeFrame=activeTabFrame();
-  const frameSelection=activeFrame?.contentDocument?.querySelector('.preview-rail [aria-current="page"]');
-  const destination=frameSelection?.dataset.group || activeFrame?.briqRestore?.railGroup || group;
+  // The active app's navigation stays the same when its shortcut is hidden or moved.
+  const frameRail=activeFrame?.contentDocument?.querySelector('.preview-rail');
+  const destination=frameRail?.dataset.section || activeFrame?.briqRestore?.railGroup || group;
+  const shortcut=frameRail?.dataset.page || (activeEditor || folder || (view==='Recent' && railTabTitle!=='Recents') ? group : view);
   const search=$('search-toggle');
   const searching=$('search-box').open && !$('search-box').classList.contains('tab-launcher');
-  const newTab=frameSelection?frameSelection.id==='new':!searchPage.hidden;
-  const pinnedMore=rail.querySelector('[data-group="More"][data-flyout-pinned]');
-  const current=pinnedMore || (searching?search:newTab?$('new'):rail.querySelector('[data-group="'+destination+'"]'));
-  for(const button of [search,$('new'),...rail.querySelectorAll('[data-group]')]){
+  const newTab=frameRail ? frameRail.hasAttribute('data-launcher') : !searchPage.hidden;
+  rail.dataset.section=destination;
+  rail.dataset.page=shortcut;
+  rail.toggleAttribute('data-launcher',newTab);
+  const more=rail.querySelector('[data-group="More"]');
+  const visible=id=>{
+    const trigger=appTriggers.get(id);
+    return trigger && !trigger.hidden ? trigger : null;
+  };
+  let current=visible(shortcut) || visible(destination) || more;
+  if(newTab)current=visible('Browser') || $('new');
+  if(searching)current=search;
+  if($('settings-dialog').open)current=visible('Settings') || profile;
+  if(more.hasAttribute('data-flyout-pinned'))current=more;
+  for(const button of [profile,search,$('new'),...rail.querySelectorAll('[data-group]')]){
     button.classList.toggle('active',button===current);
     if(button===current)button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   }
   return destination;
 }
+new MutationObserver(syncRailSelection).observe($('settings-dialog'),{attributes:true,attributeFilter:['open']});
 new MutationObserver(syncRailSelection).observe($('search-box'),{attributes:true,attributeFilter:['open','class']});
 new MutationObserver(syncRailSelection).observe(rail.querySelector('[data-group="More"]'),{attributes:true,attributeFilter:['data-flyout-pinned']});
 new MutationObserver(()=>renderContext(syncRailSelection())).observe(searchPage,{attributes:true,attributeFilter:['hidden']});
@@ -1796,7 +1863,7 @@ const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);
 updateTabNavigation();
-renderContext(activeTabFrame()?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || group);
+renderContext(group);
 if(document.body.classList.contains('tab-body-split')){
   const native=splitItems.find(tab=>!liveBodies.has(tab));
   if(native)updateLocationLabel(native,workspaceTabLocation());
@@ -1804,7 +1871,7 @@ if(document.body.classList.contains('tab-body-split')){
 document.dispatchEvent(new Event('workspace-tab-rendered'));
 }
 function refreshSection(event){
-  const current=rail.querySelector('[aria-current="page"]')?.dataset.group;
+  const current=rail.dataset.section;
   const changed=typeof event.detail==='string'?event.detail:null;
   if(current && (!changed || current===changed || view===changed)) renderContext(current);
 }
@@ -1932,7 +1999,7 @@ if(window.parent===window){
     const trail=frame ? frame.contentWindow?.tabNavigationController?.savedTrail() ?? frame.briqRestore?.trail
       : workspaceNavigation.savedTrail(slotOf(tab));
     return {trail,savedPageId:tab.dataset.savedPageId,alias:tab.dataset.pageAlias,aliasTitle:tab.dataset.aliasTitle,pinned:tab.hasAttribute('data-page-pinned'),id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
-      native,railGroup:frame?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,glyph:tab.querySelector('.workspace-tab-icon')?.dataset.glyph,
+      native,railGroup:frame?.contentDocument?.querySelector('.preview-rail')?.dataset.section || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,glyph:tab.querySelector('.workspace-tab-icon')?.dataset.glyph,
       params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
         (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
   }
@@ -2025,6 +2092,106 @@ if(window.parent===window){
   if(settingsLaunch)window.showSettingsPage(workspaceNavigation.initialSettings);
 }
 if(window.parent===window){
+  // Only accept known Briq destinations. Never follow URLs in a model response.
+  window.showNotificationTarget=target=>{
+    const {type,fileId,recordId,provider,connectionId}=target;
+    if($('file-action-dialog').open)return false;
+    if($('settings-dialog').open)window.hideSettingsPage();
+    if(recordId){
+      const record=workspaceRecords.find(r=>r.id===recordId);
+      if(!record)return false;
+      editRecord(record,target.occurrence?{record,key:target.occurrence}:null);
+      return true;
+    }
+    const showTasks=doc=>doc?.querySelector('.project-navigation [data-mode="Tasks"]')?.click();
+    const params=new URLSearchParams();
+    if(fileId){
+      const file=scoutStoredFile(fileId);
+      if(!file)return false;
+      if(target.taskId){
+        const task=file.tasks?.find(t=>t.id===target.taskId);
+        if(!task)return false;
+        projectTaskDialog(file,task);
+        return true;
+      }
+      const container=isContainer(file);
+      const matches=owner=>container ? owner?.tabNavigationController?.currentParams().get('folder')===fileId :
+        owner?.scoutEditorHere?.()?.routeFile?.id===fileId;
+      const match=[...liveBodies].find(([,frame])=>matches(frame.contentDocument?.defaultView));
+      if(match || matches(window)){
+        showBodies(match?.[0] || null);
+        if(target.showTasks)showTasks(match?.[1].contentDocument || document);
+        return true;
+      }
+      params.set(container?'folder':'file',fileId);
+    }else if(type==='Email'){
+      params.set('view','Email');
+      params.set('mailFolder',Object.hasOwn(mailFolders,target.folder)?target.folder:'inbox');
+      if(mailProviders.includes(provider)){
+        params.set('mailAccount',provider);
+        if(connectionId)params.set('mailConnection',connectionId);
+        if(target.messageId){
+          params.set('mailMessageProvider',provider);
+          params.set('mailMessage',target.messageId);
+          if(connectionId)params.set('mailMessageConnection',connectionId);
+        }
+      }
+    }else if(type==='Calendar'){
+      params.set('view','Calendar');
+      if(target.day){
+        params.set('calendar','timeGridDay');
+        params.set('date',target.day);
+      }
+      if(['google','microsoft','local'].includes(provider))params.set('calendarSource',provider);
+    }else if(type==='Plugin' && pluginApps.some(app=>app.name===target.plugin)){
+      params.set('plugin',target.plugin);
+    }else if(['Messages','Meetings'].includes(type)){
+      params.set('view',type);
+    }else if(['Reminder','Sync','Settings'].includes(type)){
+      window.showSettingsPage({section:type==='Reminder'?'automations':type==='Sync'?'storage':'notifications'},true);
+      return true;
+    }else return false;
+    const tab=createLauncherTab(true,null,{params:params.toString()});
+    const frame=liveBodies.get(tab);
+    if(fileId && target.showTasks){
+      frame.addEventListener('load',()=>showTasks(frame.contentDocument),{once:true});
+    }
+    if(type==='Messages' && (target.roomId || target.email)){
+      frame.addEventListener('load',()=>frame.contentWindow.openMessageSearchResult({
+        id:target.roomId || target.email,target:target.messageId?{id:target.messageId}:null
+      }),{once:true});
+    }
+    showBodies(tab);
+    return true;
+  };
+  // Reveal the original conversation without replacing the current editor or draft.
+  window.showScoutReceipt=(thread,message)=>{
+    if($('settings-dialog').open)window.hideSettingsPage();
+    const focus=owner=>owner.requestAnimationFrame(()=>owner.scoutFocusReceipt(thread,message));
+    if(sideChatFrame?.contentWindow.scoutHasThread?.(thread)){
+      if(sideChatFrame.hidden)toggleChatDrawer();
+      return focus(sideChatFrame.contentWindow);
+    }
+    for(const [tab,frame] of liveBodies){
+      if(frame.contentDocument?.defaultView?.scoutHasThread?.(thread)){
+        if(frame.hidden)showBodies(tab);
+        return focus(frame.contentWindow);
+      }
+    }
+    if(scoutHasThread(thread)){
+      if(primaryBody && !secondaryBody)showBodies(null);
+      return focus(window);
+    }
+    const native=$('assistant-tab-'+thread);
+    if(native && native.getClientRects().length && !liveBodies.has(native)){
+      native.click();
+      return focus(window);
+    }
+    const tab=createLauncherTab(true,null,{params:new URLSearchParams({chat:thread}).toString()});
+    const frame=liveBodies.get(tab);
+    frame.addEventListener('load',()=>focus(frame.contentWindow),{once:true});
+    showBodies(tab);
+  };
   window.openPersistentFileTab=(file,isNew,options)=>{
     if(options.nativeFileTab || !fileTypes.includes(file.type) || file.sharedDocument || options.sharedReady)return false;
     for(const [tab,frame] of liveBodies){

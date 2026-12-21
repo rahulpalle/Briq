@@ -72,7 +72,7 @@ async function verify(browser, base, mode) {
   await step(back,'/settings');
   await step(forward,'/calendar');
   console.log('Independent tabs and settings branching passed');
-  const routes={Recent:'recent',Starred:'starred',Shared:'space/shared',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Activity:'activity',Plugins:'plugins',Trash:'trash',Chats:'chats',Email:'mail',Drafts:'mail/drafts',Messages:'messages',Scheduled:'scheduled',Meetings:'meetings',Calendar:'calendar'};
+  const routes={Recent:'recent',Starred:'starred',Shared:'space/shared',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Code:'code',Organizations:'organizations',Activity:'activity',Plugins:'plugins',Trash:'trash',Chats:'chats',Email:'mail',Drafts:'mail/drafts',Messages:'messages',Scheduled:'scheduled',Meetings:'meetings',Calendar:'calendar'};
   let previous='/calendar';
   for(const [name,slug] of Object.entries(routes)){
     await openSettings();

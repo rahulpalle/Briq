@@ -130,6 +130,7 @@ function openMessageSearchResult(row) {
   else deferredMessageAction=visit;
 }
 
+let selectedMessageGroup='Recents';
 function renderMessagesNavigation(ui) {
   const current = view === 'Messages' && !activeEditor ? messageNavigation : null;
   const state = current?.state();
@@ -176,9 +177,16 @@ function renderMessagesNavigation(ui) {
       ['Sent', 'sentMail', rows.filter(r => r.room?.hasSent || r.hasSent), 'sent conversations'],
       ['Shared', 'link', rows.filter(r => r.room?.hasShared || r.hasShared), 'shared links or files']
     ];
+    // A conversation can appear under several headings. Select just the copy the user opened.
+    const selected=groups.some(([name,,list])=>name===selectedMessageGroup && list.some(row=>row.id===state?.current))
+      ? selectedMessageGroup : 'Recents';
     for (const [label, icon, list, description] of groups) {
       const group = ui.disclosure(label, icon, false);
-      for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => invoke(controller => controller.thread(r)));
+      for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => {
+        selectedMessageGroup=label;
+        if(state?.current===r.id)window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
+        invoke(controller => controller.thread(r));
+      }, selected===label && state?.current===r.id);
       if (!list.length) group.item('No '+description+' yet', icon, ()=>{}).disabled = true;
       if(state?.current && ['Pinned','Starred'].includes(label))group.item(saved[state.current]?.[label]?'Remove current conversation':'Add current conversation','plus',()=>{
         const next=JSON.parse(workspaceStorage.getItem(key)||'{}');next[state.current]||={};next[state.current][label]=!next[state.current][label];workspaceStorage.setItem(key,JSON.stringify(next));window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
@@ -531,8 +539,10 @@ function renderMessages(host,localOnly=false,openImport=false){
       const [inbox,detail]=await Promise.all([fetchMessages(),email?fetchMessages('?'+new URLSearchParams({with:email,...(searchAnchor?{before:String(Number(searchAnchor)+1)}:{})})):null]);
       if(version!==refreshVersion || lifetime.signal.aborted)return;
       conversations=inbox.conversations;
-      if(latestInboxId!==undefined && conversations.some(item=>item.id>latestInboxId && item.outgoing===0)){
-        briqPreferences.notify('messages','You have a new direct message.');
+      const incoming=latestInboxId!==undefined && conversations.find(item=>item.id>latestInboxId && item.outgoing===0);
+      if(incoming){
+        briqPreferences.notify('messages','You have a new direct message.',undefined,
+          {type:'Messages',email:incoming.email,messageId:incoming.id});
       }
       latestInboxId=Math.max(latestInboxId||0,Number(conversations[0]?.id)||0);
       drawInbox();

@@ -46,11 +46,17 @@
 <script src="/cloud-workspace.js" defer></script>
 <script src="/calendar.js" defer></script>
 <script src="/assistant-actions.js" defer></script>
+<script src="/scout-work.js" defer></script>
+<script src="/scout-memory.js" defer></script>
+<script src="/scout-connectors.js" defer></script>
+<script src="/scout-review.js" defer></script>
+<script src="/scout-editors.js" defer></script>
 <script src="/scout-agent.js" defer></script>
 <script src="/scout-file-edit.js" defer></script>
 <script defer src="/preferences.js"></script>
 <script src="/workspace-settings.js" defer></script>
 <script src="/assistant.js" defer></script>
+<script src="/scout-notifications.js" defer></script>
 <script src="/native-office.js" defer></script>
 <script src="/brand-kits.js" defer></script>
 <script src="/slide-templates.js" defer></script>
@@ -84,6 +90,7 @@
 <script src="/snippets.js" defer></script>
 <script src="/database.js" defer></script>
 <script src="/crm.js" defer></script>
+<script src="/workspace-tools.js" defer></script>
 <script src="/app.js" defer></script>
 <link rel="stylesheet" href="/preview-shell.css"><link rel="stylesheet" href="/inbox-views.css">
 <link rel="stylesheet" href="/library-preview.css">
@@ -91,6 +98,7 @@
 <link rel="stylesheet" href="/agenda-preview.css">
 <link rel="stylesheet" href="/database.css">
 <link rel="stylesheet" href="/crm.css">
+<link rel="stylesheet" href="/workspace-tools.css">
 <script defer src="/rail-choices.js"></script>
 <script defer src="/rail-flyout.js"></script>
 <script defer src="/preview-shell.js"></script><link rel="stylesheet" href="/preferences.css"></head>
@@ -205,7 +213,7 @@
           <path d="M2 9h20l-.8 9.1a2.5 2.5 0 0 1-2.5 2.2H5.2a2.5 2.5 0 0 1-2.5-2.2Z" fill="#ffca54"/>
         </symbol>
         <symbol id="home-icon-scout" viewBox="0 0 24 24">
-          <path fill="currentColor" stroke="none" d="M12.8 2.4c.9-1.2 2.8-.4 2.5 1.1l-1 5h5.1c1.3 0 2 .9 1.2 2.1l-9.5 11c-.9 1.1-2.8.3-2.5-1.2l1.1-5.3H4.5c-1.2 0-1.9-1.1-1.2-2.1Z"/>
+          <path fill="currentColor" stroke="none" d="M12 1c1.32 0 1.89.73 2.29 2.35 1.01 4.04 2.32 5.35 6.36 6.36C22.27 10.11 23 10.68 23 12s-.73 1.89-2.35 2.29c-4.04 1.01-5.35 2.32-6.36 6.36C13.89 22.27 13.32 23 12 23s-1.89-.73-2.29-2.35C8.7 16.61 7.39 15.3 3.35 14.29 1.73 13.89 1 13.32 1 12s.73-1.89 2.35-2.29C7.39 8.7 8.7 7.39 9.71 3.35 10.11 1.73 10.68 1 12 1Z"/>
         </symbol>
         <symbol id="home-icon-doc" viewBox="0 0 24 24">
           <path d="M6 2h8l5.5 5.5V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#5589f7"/>
@@ -291,7 +299,11 @@
       </div>
       <div id="assistant-library" hidden>
         <input type="search" id="assistant-history-search" aria-label="Search chats and folders" placeholder="Search" hidden>
-        <button type="button" id="assistant-library-new" class="scout-library-new">New chat</button>
+        <details class="scout-library-create">
+          <summary id="assistant-library-new" class="scout-library-new">New</summary>
+          <button type="button" id="assistant-library-chat">Chat</button>
+          <button type="button" id="assistant-library-folder">Folder</button>
+        </details>
         <div id="assistant-history-list" class="assistant-history"></div>
       </div>
     </aside>
@@ -322,6 +334,7 @@
           <button id="assistant-add-folder" type="button">Folder</button>
           <button id="assistant-add-skill" type="button">Skill</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
+          <button id="assistant-background" type="button">Background task</button>
         </div>
       </details>
       <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
@@ -348,9 +361,23 @@
       <span class="sr-only" id="assistant-context"></span>
       <details class="assistant-model-control" id="assistant-model-menu" name="scout-menu">
         <summary id="assistant-model-trigger" class="icon-button" title="Scout model options"><span class="sr-only">Scout model options, <span id="assistant-model-label">Auto</span></span></summary>
-        <div class="assistant-add-menu scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-model-options-heading">
-          <h3 class="scout-menu-heading" id="assistant-model-options-heading">Model</h3>
-          <div id="assistant-model-options"></div>
+        <div class="scout-model-stack">
+          <div hidden id="assistant-provider-menu" class="assistant-add-menu scout-choice-menu" role="group" aria-labelledby="assistant-model-options-heading">
+            <h3 class="scout-menu-heading" id="assistant-model-options-heading">Model</h3>
+            <div id="assistant-model-options"></div>
+          </div>
+          <div class="scout-model-panel">
+            <div class="scout-model-row">
+              <button type="button" id="assistant-model-choice" aria-expanded="false" aria-controls="assistant-provider-menu">
+                <span id="assistant-model-name">Auto</span>
+                <span id="assistant-effort-label"></span>
+              </button>
+            </div>
+            <div class="scout-effort-track">
+              <input type="range" id="assistant-effort" min="0" max="2" step="1" value="1" aria-label="Reasoning effort" aria-describedby="assistant-effort-help" disabled>
+            </div>
+            <span class="sr-only" id="assistant-effort-help"></span>
+          </div>
         </div>
       </details>
       <button id="assistant-mic" type="button" class="icon-button" aria-label="Start dictation" title="Start dictation"></button>
@@ -496,7 +523,7 @@
       <section id="settings-assistant" role="tabpanel" aria-labelledby="settings-tab-assistant" hidden>
         <div class="settings-section-heading"><h3>Scout</h3><button type="button" id="settings-open-assistant">Open Scout</button></div>
         <label class="setting"><span>Scout model</span><select id="settings-model"><option value=":auto">Auto</option><option value="local">Built-in</option></select></label>
-        <label class="setting"><span>Reasoning effort</span><select id="settings-effort"><option value="auto">Auto</option><option value="0">Light</option><option value="1">Medium</option><option value="2">High</option><option value="3">Extra high</option></select></label>
+        <label class="setting"><span>Reasoning effort</span><select id="settings-effort"><option value="auto">Auto</option><option value="0">Light</option><option value="1">Medium</option><option value="2">High</option></select></label>
         <p id="settings-model-state" class="settings-hint" role="status"></p>
         <button type="button" id="settings-model-refresh">Refresh models</button>
         <details id="settings-personal-model" class="settings-disclosure"><summary>Personal OpenAI connection</summary>

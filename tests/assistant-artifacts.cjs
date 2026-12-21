@@ -74,10 +74,12 @@ async function main(){
       await page.setViewportSize(viewport);
       for(const trigger of ['assistant-add-icon','assistant-projects','assistant-document-context','assistant-model-trigger']){
         await page.locator('#'+trigger).click();
-        const popup=page.locator('#assistant-form details[open] .scout-popup');
+        const popup=page.locator('#assistant-form details[open] :is(.scout-popup,.scout-model-stack)');
         const menu=await popup.boundingBox(),composer=await page.locator('#assistant-form').boundingBox();
         assert.ok(menu && menu.y>=0 && menu.y+menu.height<=composer.y,trigger+' must open above the composer');
-        assert.ok(Math.abs(menu.x-composer.x)<2 && Math.abs(menu.width-composer.width)<2,trigger+' must align with the composer');
+        if(trigger==='assistant-model-trigger'){
+          assert.ok(menu.width<=composer.width && Math.abs(menu.x+menu.width-composer.x-composer.width)<2,'Model panel aligns with the composer’s right edge');
+        }else assert.ok(Math.abs(menu.x-composer.x)<2 && Math.abs(menu.width-composer.width)<2,trigger+' must align with the composer');
       }
       await page.keyboard.press('Escape');
       assert.equal(await prompt.inputValue(),'Unsent Scout draft');

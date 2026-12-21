@@ -276,14 +276,18 @@ async function main(){
       };
       calendarAccountsCache=null;
       await scoutExternal({operation:'send_email',to:'person@example.test',provider:'gmail',subject:'Agenda',body:'Please review.',attachment:id},request,allowed);
+      if(request.notificationTarget.folder!=='sent' || request.notificationTarget.provider!=='gmail')throw Error('Wrong sent destination');
       if(!replies[0].d.attachments[0].base64.startsWith('UEs') || replies[1].d.id!=='draftID')throw Error('Mail attachment');
       request.mailItems.set('token',{provider:'gmail',id:'mailID',from:'A',subject:'Topic'});
       await scoutExternal({operation:'star_email',provider:'gmail',id:'token'},request,allowed);
+      if(request.notificationTarget.messageId!=='mailID' || request.notificationTarget.folder!=='starred')throw Error('Wrong starred mail link');
       request.rooms.set('room',{name:'Team',members:['Test']});
       await scoutExternal({operation:'send_message',id:'room',body:'Update'},request,allowed);
+      if(request.notificationTarget.roomId!=='room')throw Error('Wrong conversation link');
       for(const operation of ['move_event','cancel_event']){
         const [event]=await scoutInspect({source:'microsoft',start:'2030-01-01',end:'2030-01-04'},request);
         await scoutExternal({operation,id:event.id,provider:'microsoft',start:'2030-01-02T10:00',end:'2030-01-02T11:00'},request,allowed);
+        if(request.notificationTarget.provider!=='microsoft' || (operation==='move_event' && request.notificationTarget.day!=='2030-01-02'))throw Error('Wrong calendar link');
         if(replies.at(-1).d.etag!=='current')throw Error('Missing calendar version');
       }
       if(prompts.length!==7 || replies.map(r=>r.a).join()!=='draft,send,star,send,PATCH,DELETE')throw Error('Incorrect request sequence');

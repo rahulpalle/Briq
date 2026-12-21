@@ -1,4 +1,6 @@
 const iconPaths = {
+  code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+  building: 'M2 21h20M4 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17m0-13h4a1 1 0 0 1 1 1v12M8 7h.5m3 0h.5M8 11h.5m3 0h.5M8 15h.5m3 0h.5M9 21v-3h2v3',
   sheetFullscreen: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   sheetHistory: 'M3 5v5h5M4 9a8 8 0 1 1 0 7m8-9v5l3 2',
   sheetDetails: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-10v6m0-10v1',

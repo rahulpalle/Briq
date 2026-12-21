@@ -792,7 +792,8 @@ function renderLocalWorkspace(page, host) {
 }
 
 async function editRecord(record, occurrence = null) {
-  if (record.type === 'draft' && !(await getMailAccounts()).some(account => account.connected)) return openMailConnections();
+  if (record.type === 'draft' && !workspaceRecords.some(r=>r.type==='draft' && r.id===record.id) &&
+      !(await getMailAccounts()).some(account => account.connected)) return openMailConnections();
   if (record.scheduleOccurrence) occurrence = { record: workspaceRecords.find(item => item.id === record.id), key: record.scheduleOccurrence };
   if (!occurrence && record.id && (record.series || record.repeat)) {
     const source = new ICAL.Component(ICAL.parse(record.series || calendarEvent(record)));
@@ -1076,7 +1077,8 @@ async function editRecord(record, occurrence = null) {
     const changed = occurrence ? occurrenceChange(occurrence.record, occurrence.key, saved) : saved;
     if(persist(record.id ? workspaceRecords.map(item => item.id === record.id ? changed : item) : [...workspaceRecords, changed]) && !email){
       const meeting=saved.type==='meeting';
-      briqPreferences.notify(meeting?'meetings':'calendar',meeting?'Meeting saved.':'Event saved.');
+      briqPreferences.notify(meeting?'meetings':'calendar',meeting?'Meeting saved.':'Event saved.',undefined,
+        {type:meeting?'Meetings':'Calendar',recordId:changed.id,occurrence:occurrence?.key,label:saved.title});
     }
   };
   if (!dialog.open) dialog.showModal();

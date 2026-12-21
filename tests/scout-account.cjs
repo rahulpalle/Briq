@@ -42,7 +42,11 @@ async function run(){
     await page.reload();
     const result=await page.evaluate(id=>[workspacePreference('assistantContext'),scoutStoredFile(id).content,files.find(f=>f.name==='Launch').tasks[0].status],id);
     assert.deepEqual(result,['workspace','First\nFinal','Done']);
+    await page.locator('#notifications-toggle').click();
+    assert.equal(await page.locator('#workspace-notifications .scout-notice').count(),2);
     const other=await login('other@example.test');
+    await other.locator('#notifications-toggle').click();
+    assert.equal(await other.locator('#workspace-notifications .scout-notice').count(),0);
     assert.equal(await other.evaluate(id=>!!scoutStoredFile(id),id),false);
     assert.deepEqual(errors,[]);
     console.log('PASS signed-in local beta account task, note edits, reload, preference persistence and account isolation');

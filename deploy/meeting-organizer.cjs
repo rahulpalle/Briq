@@ -19,7 +19,7 @@ module.exports = async function meetingOrganizer(req, res) {
   }
   const roomRoute = /^([a-f0-9-]{36})\/(reserve|archive(?:\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)?)?)$/.exec(route || '');
   if (!roomRoute || route.includes('..')) return reject(404,'Unknown meeting request.');
-  const reserve = roomRoute[2] === 'reserve';
+  const reserve = ['reserve','archive/scout/start','archive/scout/stop'].includes(roomRoute[2]);
   if (req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');
   if (reserve && req.headers.origin !== 'https://' + req.headers.host) return reject(403,'Open the meeting from Briq.');
   const headers = {'X-Synchronous-Meeting-Proxy':secret};

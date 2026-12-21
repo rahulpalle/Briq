@@ -28,11 +28,11 @@ async function main(){
     page.on('request',r=>{
       if(r.method()==='POST' && /(?:action=scout|\/api\/assistant)$/.test(r.url()))requests.push(r.postDataJSON());
     });
-    await page.goto(base);
+    await page.goto(new URL('/recent',base).href);
     await page.locator('#assistant').click();
     await page.evaluate(()=>loadAssistantModels());
     if(live)assert.ok(await page.evaluate(()=>window.briqIdentity?.id && resolvedAssistantModel()!=='local'));
-    await page.getByRole('button',{name:'New Scout conversation'}).click();
+    await page.evaluate(()=>openAssistantThread(null));
     await prompt.fill(question);
     await prompt.drop({files:csv});
     await remove(csv.name).waitFor();
@@ -48,7 +48,7 @@ async function main(){
     console.log('PASS dropped CSV kept the draft and reached Scout only on Send. Scout answered 37.');
     if(live)return;
 
-    await page.locator('#assistant-new').click();
+    await page.evaluate(()=>openAssistantThread(null));
     await page.locator('#assistant-thread').drop({files:[
       {name:'image.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+mExkAAAAASUVORK5CYII=','base64')},
       csv,{name:'unsupported.bin',mimeType:'application/octet-stream',buffer:Buffer.from([1])}
@@ -82,6 +82,7 @@ async function main(){
     });
     const file=page.getByRole('button',{name:'Drop test note',exact:true});
     for(const layout of ['Grid view','List view']){
+      await page.getByRole('button',{name:'View options',exact:true}).click();
       await page.getByRole('button',{name:layout,exact:true}).click();
       await file.dragTo(prompt);
       await remove('Drop test note').waitFor();
@@ -100,7 +101,7 @@ async function main(){
     await prompt.drop({files:textFile('slow.txt')});
     await page.waitForFunction(()=>typeof window.releaseScoutRead==='function');
     assert.ok(await page.locator('#assistant-send').isDisabled());
-    await page.locator('#assistant-new').click();
+    await page.evaluate(()=>openAssistantThread(null));
     await page.evaluate(()=>window.releaseScoutRead());
     assert.equal(await remove('slow.txt').count(),0);
     await page.locator('#assistant-tab-'+oldThread).click();

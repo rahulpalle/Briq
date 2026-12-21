@@ -22,7 +22,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
   document.body.append(panel);
 
   const triggers = new Map([[logo, 'Briq'], [newButton, 'New'], [searchButton, 'Search']]);
-  for (const button of rail.querySelectorAll('[data-group]')) triggers.set(button, button.dataset.group);
+  for (const button of rail.querySelectorAll('[data-group]:not([data-shortcut])')) triggers.set(button, button.dataset.group);
   let anchor = null;
   let timer;
   let pinned = false;
@@ -183,16 +183,181 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
     const name = triggers.get(anchor);
     if (event.detail && event.detail !== name) return;
     const focused = panel.contains(document.activeElement) ? document.activeElement.ariaLabel : null;
-    const expanded = content.querySelector('.section-disclosure[open]');
+    const expanded = new Set(Array.from(content.querySelectorAll('.section-disclosure[open]'),item=>item.firstElementChild.ariaLabel));
     const scroll = content.scrollTop;
     actions.replaceChildren();
     content.replaceChildren();
     render(name, content, actions, close, anchor);
-    if (expanded) content.querySelector('.section-disclosure')?.setAttribute('open','');
+    for(const item of content.querySelectorAll('.section-disclosure'))item.open=expanded.has(item.firstElementChild.ariaLabel);
     content.scrollTop = scroll;
     if (focused) buttons().find(button => button.ariaLabel === focused)?.focus({preventScroll:true});
     position();
   });
   rail.addEventListener('scroll', position, { passive: true });
   return close;
+}
+
+// Only page shortcuts move. The creation, search, More and account controls
+// stay reachable even if every page is unchecked.
+function installSidebarCustomizer(rail, apps, moreContent, changed) {
+  const key='briq.sidebarApps';
+  const byId=new Map(apps.map(app=>[app.id,app]));
+  const more=rail.querySelector('[data-group="More"]');
+  const customize=button('Customize sidebar',open,'customize-sidebar');
+  const divider=element('hr');
+  moreContent.append(divider,customize);
+
+  function read(){
+    const order=new Map();
+    try{
+      const saved=JSON.parse(workspaceStorage.getItem(key));
+      if(Array.isArray(saved))for(const row of saved){
+        if(byId.has(row?.id) && typeof row.visible==='boolean')order.set(row.id,row.visible);
+      }
+    }catch{}
+    for(const app of apps)if(!order.has(app.id))order.set(app.id,app.primary);
+    return Array.from(order,([id,visible])=>({id,visible}));
+  }
+
+  let rows=read();
+  function apply(){
+    let count=0;
+    for(const {id,visible} of rows){
+      const {trigger,entry}=byId.get(id);
+      trigger.hidden=!visible;
+      rail.insertBefore(trigger,more);
+      if(entry){
+        entry.hidden=visible;
+        moreContent.insertBefore(entry,divider);
+        if(!visible)count++;
+      }
+    }
+    divider.hidden=!count;
+  }
+  apply();
+
+  const dialog=element('dialog','','sidebar-customizer');
+  dialog.setAttribute('aria-labelledby','sidebar-customizer-title');
+  const header=element('header');
+  const title=element('h2','Customize sidebar');
+  title.id='sidebar-customizer-title';
+  const close=button('',()=>dialog.close());
+  close.ariaLabel='Close sidebar customizer';
+  close.append(outlineIcon('close'));
+  header.append(title,close);
+  const description=element('p','Choose which apps appear in the sidebar. Drag to reorder them.');
+  const status=element('span','','sr-only');
+  status.setAttribute('role','status');
+  const list=element('div','','sidebar-app-list');
+  dialog.append(header,description,list,status);
+  document.body.append(dialog);
+
+  function save(){
+    try{workspaceStorage.setItem(key,JSON.stringify(rows));}
+    catch{
+      rows=read();
+      render();
+      description.textContent='Could not save the sidebar. Check your available storage and try again.';
+      return;
+    }
+    apply();
+    changed();
+  }
+  function commitOrder(item){
+    rows=Array.from(list.children,node=>rows.find(row=>row.id===node.dataset.app));
+    save();
+    status.textContent=byId.get(item.dataset.app).label+' moved to position '+(rows.findIndex(row=>row.id===item.dataset.app)+1);
+  }
+  function render(){
+    list.replaceChildren();
+    for(const row of rows){
+      const {label,icon}=byId.get(row.id);
+      const item=element('div','','sidebar-app-option');
+      item.dataset.app=row.id;
+      const toggle=element('label');
+      const input=element('input');
+      input.type='checkbox';
+      input.checked=row.visible;
+      input.addEventListener('change',()=>{row.visible=input.checked;save();});
+      toggle.append(input,outlineIcon(icon),element('span',label));
+      const handle=element('button','','sidebar-grip');
+      handle.type='button';
+      handle.ariaLabel='Reorder '+label;
+      handle.title='Drag or use the up and down arrow keys';
+      handle.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown');
+      handle.addEventListener('keydown',event=>{
+        if(!['ArrowUp','ArrowDown'].includes(event.key))return;
+        event.preventDefault();
+        const up=event.key==='ArrowUp';
+        const sibling=up?item.previousElementSibling:item.nextElementSibling;
+        if(!sibling)return;
+        if(up)sibling.before(item);else sibling.after(item);
+        handle.focus({preventScroll:true});
+        item.scrollIntoView({block:'nearest'});
+        commitOrder(item);
+      });
+      item.append(toggle,handle);
+      list.append(item);
+    }
+  }
+  let drag;
+  function place(){
+    const bounds=list.getBoundingClientRect();
+    const y=drag.y;
+    const delta=y<bounds.top+24?-9:y>bounds.bottom-24?9:0;
+    const top=list.scrollTop;
+    if(delta)list.scrollTop+=delta;
+    const before=Array.from(list.children).find(node=>{
+      const rect=node.getBoundingClientRect();
+      return node!==drag.item && y<rect.top+rect.height/2;
+    });
+    if((before ?? null)!==drag.item.nextElementSibling)list.insertBefore(drag.item,before ?? null);
+    drag.frame=top!==list.scrollTop?requestAnimationFrame(place):null;
+  }
+  list.addEventListener('pointerdown',event=>{
+    const item=event.target.closest('.sidebar-app-option');
+    if(!item || drag || event.button!==0 || event.target.matches('input'))return;
+    if(event.pointerType==='touch' && !event.target.closest('.sidebar-grip'))return;
+    drag={item,pointer:event.pointerId,start:event.clientY,y:event.clientY,moved:false};
+  });
+  list.addEventListener('pointermove',event=>{
+    if(!drag || event.pointerId!==drag.pointer)return;
+    drag.y=event.clientY;
+    if(!drag.moved){
+      if(Math.abs(drag.y-drag.start)<4)return;
+      drag.moved=true;
+      list.setPointerCapture(event.pointerId);
+      drag.item.classList.add('dragging');
+    }
+    if(!drag.frame)place();
+  });
+  function endDrag(cancel){
+    const current=drag;
+    drag=null;
+    if(!current?.moved)return;
+    cancelAnimationFrame(current.frame);
+    current.item.classList.remove('dragging');
+    if(cancel)render();else commitOrder(current.item);
+  }
+  window.addEventListener('pointerup',event=>{if(drag?.pointer===event.pointerId)endDrag(false);});
+  window.addEventListener('pointercancel',event=>{if(drag?.pointer===event.pointerId)endDrag(true);});
+  dialog.addEventListener('close',()=>endDrag(true));
+  dialog.addEventListener('click',event=>{
+    if(event.target!==dialog)return;
+    const bounds=dialog.getBoundingClientRect();
+    if(event.clientX<bounds.left || event.clientX>bounds.right || event.clientY<bounds.top || event.clientY>bounds.bottom)dialog.close();
+  });
+  function open(){
+    render();
+    dialog.showModal();
+    list.scrollTop=0;
+  }
+  window.addEventListener('storage',event=>{
+    if(event.key!==key && event.key!==null)return;
+    endDrag(true);
+    rows=read();
+    apply();
+    if(dialog.open)render();
+    changed();
+  });
 }

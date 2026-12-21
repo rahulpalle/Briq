@@ -21,8 +21,7 @@ async function main() {
       modelCalls++;
       return route.fulfill({status:502,json:{error:'Simulated provider failure'}});
     });
-    await page.goto(base);
-    await page.locator('#assistant').click();
+    await page.goto(new URL('/chat/new',base).href);
     const ask = async text => {
       await page.getByPlaceholder('Work with Scout').fill(text);
       await page.locator('#assistant-send').click();
@@ -63,7 +62,7 @@ async function main() {
     await page.route(/(?:action=scout-models|\/api\/assistant\/models)$/,route=>
       route.fulfill({json:{models:['fixture-model'],guest:true}}));
     await page.evaluate(()=>loadAssistantModels());
-    await page.getByRole('button',{name:'New Scout conversation'}).click();
+    await page.evaluate(()=>openAssistantThread(null));
     const thinking=page.locator('#assistant-thread .assistant-progress').filter({hasText:/^Thinking$/});
     const nextModelCall=async ()=>{
       const incoming=Promise.withResolvers();
@@ -101,7 +100,7 @@ async function main() {
     }
     await page.emulateMedia({reducedMotion:'no-preference',forcedColors:'none'});
     const id=await page.evaluate(()=>assistantThreadId);
-    await page.getByRole('button',{name:'New Scout conversation'}).click();
+    await page.evaluate(()=>openAssistantThread(null));
     assert.equal(await thinking.count(),0);
     await page.evaluate(id=>openAssistantThread(id),id);
     await thinking.waitFor();
@@ -141,7 +140,7 @@ async function main() {
       assert.equal(await progress.count(),0);
     }
 
-    await page.getByRole('button',{name:'New Scout conversation'}).click();
+    await page.evaluate(()=>openAssistantThread(null));
     const inspect=await pending('Look up the task in my checklist.');
     const file=JSON.parse(inspect.request().postDataJSON().context).files.find(file=>file.name==='Close checklist');
     assert.ok(file,'Checklist should be available in the selected workspace');
@@ -152,7 +151,7 @@ async function main() {
     assert.match(JSON.parse(followup.request().postDataJSON().context).attachments[0].text,/Reconcile balances/);
     await finishActivity(followup,'The checklist says to reconcile balances.');
 
-    await page.getByRole('button',{name:'New Scout conversation'}).click();
+    await page.evaluate(()=>openAssistantThread(null));
     await page.locator('#assistant-file').setInputFiles({
       name:'agenda.txt',mimeType:'text/plain',buffer:Buffer.from('Review the launch schedule.')
     });

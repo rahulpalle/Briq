@@ -93,6 +93,33 @@ function scoutPatchContent(file,edit){
     if(!validPdfMarks(data))throw Error('Invalid page note.');
     return data;
   }
+  if(file.type==='Form' && operation==='rename_question' && text?.trim()){
+    const index=data.questions.indexOf(edit.find);
+    if(index<0 || data.questions.lastIndexOf(edit.find)!==index)throw Error('Choose one unique question.');
+    data.questions[index]=text;
+    if(data.fields)data.fields[index].label=text;
+    return data;
+  }
+  if(operation==='update_value' && typeof text==='string'){
+    if(file.type==='Database'){
+      const row=data.records.find(r=>r.id===edit.record);
+      const fields=data.fields.filter(f=>f.name===edit.field);
+      if(!row || fields.length!==1)throw Error('Choose one database record and field.');
+      const field=fields[0];
+      if(!text)delete row.values[field.id];
+      else row.values[field.id]=field.type==='number'?Number(text):field.type==='checkbox'?JSON.parse(text):text;
+      if(!validBriqDatabase(data))throw Error('The change does not match the database schema.');
+      return data;
+    }
+    if(file.type==='Chart'){
+      if(data.source?.sheetId || data.source?.url || data.source?.databaseId)throw Error('Edit the linked data source instead.');
+      const column=data.columns.indexOf(edit.field),row=data.rows[Number(edit.record)-1];
+      if(!row || column<0 || data.columns.lastIndexOf(edit.field)!==column)throw Error('Choose one chart row and column.');
+      row[column]=text;
+      if(!validChartReport(data))throw Error('Invalid chart value.');
+      return data;
+    }
+  }
   if(file.type==='Form' && operation==='add_question' && text?.trim()){
     if(!data.fields)data.fields=data.questions.map(label=>({id:crypto.randomUUID(),label,type:'text',required:false,options:[]}));
     data.fields.push({id:crypto.randomUUID(),label:text,type:'text',required:false,options:[]});
@@ -186,7 +213,10 @@ async function scoutApplyEdit(file,edit,request,root){
   const updated=await owner.scoutApplyHere(file,edit,request,root);
   request.applied=true;
   if(owner!==window)scoutSyncFiles();
-  if(scoutStoredFile(file.id)?.updated!==updated.updated)throw Error('The updated file could not be verified.');
+  const saved=scoutStoredFile(file.id);
+  if(!saved || saved.updated!==updated.updated || saved.officeBlob!==updated.officeBlob ||
+    (!scoutEditableOfficeFile(updated) && JSON.stringify(saved.content)!==JSON.stringify(updated.content)))
+    throw Error('The updated file could not be verified.');
   const undoId=existingSharedId(updated)?undefined:scoutRememberUndo(async()=>{
     await scoutOwner(updated.id).scoutRestoreHere(updated,file);
     scoutSyncFiles();
@@ -217,7 +247,14 @@ function scoutEventRef(record){
 }
 async function scoutApprove(request,detail,action){
   request.signal.throwIfAborted();
-  if(!await workspaceConfirm(detail,action))throw Error('Cancelled. No change was made for this step.');
+  request.waiting=true;
+  scoutInboxUpdate();
+  try{
+    if(!await workspaceConfirm(detail,action)){
+      request.cancelled=true;
+      throw Error('Cancelled. No change was made for this step.');
+    }
+  }finally{request.waiting=false;scoutInboxUpdate();}
   request.signal.throwIfAborted();
 }
 async function scoutInspect({source,start,end,id},request,scope){
@@ -300,11 +337,13 @@ async function scoutExternal(a,request,included){
     request.committing=true;
     request.externalAttempt=true;
   };
+  if(['start_live_notes','stop_live_notes'].includes(operation))return scoutLiveMeeting(a,request);
   if(operation==='send_message'){
     const room=request.rooms.get(id);
     if(!room || !body?.trim())throw Error('Choose a conversation and provide the message.');
     await confirm('Send to “'+room.name+'” ('+room.members.join(', ')+')?\n\n'+body,'Send message');
     await collabRequest('send',{room:id},{id:crypto.randomUUID(),message:body,replyTo:null});
+    request.notificationTarget={type:'Messages',roomId:id};
     return 'Sent the message to “'+room.name+'”.';
   }
   if(['create_event','move_event','cancel_event'].includes(operation)){
@@ -336,6 +375,8 @@ async function scoutExternal(a,request,included){
     upcomingCalendarCache.delete(provider);
     request.cloudEvents.delete(id);
     calendarState.instance?.refetchEvents();
+    const day=cancel && !event.allDay?localDayKey(new Date(event.start)):(cancel?event.start:a.start).slice(0,10);
+    request.notificationTarget={type:'Calendar',provider,day};
     return (create?'Created':cancel?'Cancelled':'Rescheduled')+' “'+title+'” on '+calendarNames[provider]+'.';
   }
   if(!request.mailProviders.has(provider) || !['gmail','outlook'].includes(provider))throw Error('Attach the connected Gmail or Outlook plugin first.');
@@ -362,15 +403,19 @@ async function scoutExternal(a,request,included){
     const draft=await accountRequest(provider,'draft',{connectionId,attachments,to:recipients,subject,body,html:false});
     if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
     if(send && !(await accountRequest(provider,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+    request.notificationTarget={type:'Email',provider,connectionId,folder:send?'sent':'drafts'};
     return (send?'Sent':'Saved draft')+' “'+subject+'”.';
   }
   const message=request.mailItems.get(id);
-  if(message?.provider!==provider || !['archive_email','star_email','mark_read','mark_unread'].includes(operation))throw Error('Find that email in the connected mailbox first.');
+  if(message?.provider!==provider || !['archive_email','unarchive_email','star_email','unstar_email','trash_email','mark_read','mark_unread'].includes(operation))throw Error('Find that email in the connected mailbox first.');
   const label=operation.replaceAll('_',' ');
   await confirm('Apply “'+label+'” to “'+message.subject+'” from '+message.from+' in '+provider+'?', 'Apply');
-  const action=operation==='archive_email'?'archive':operation==='star_email'?'star':'mark';
-  const data=action==='archive'?{undo:false}:action==='star'?{starred:true}:{unread:operation==='mark_unread'};
+  const action=operation.endsWith('archive_email')?'archive':operation.endsWith('star_email')?'star':operation==='trash_email'?'trash':'mark';
+  const data=action==='archive'?{undo:operation==='unarchive_email'}:action==='star'?{starred:operation==='star_email'}:action==='trash'?{}:{unread:operation==='mark_unread'};
   await accountRequest(provider,action,{id:message.id,connectionId:message.connectionId,...data});
+  request.notificationTarget={type:'Email',provider,connectionId:message.connectionId,
+    folder:({archive_email:'archive',unarchive_email:'inbox',trash_email:'trash',star_email:'starred'})[operation] || 'all',
+    messageId:operation==='mark_unread'?undefined:message.id};
   return 'Applied “'+label+'” to “'+message.subject+'”.';
 }
 

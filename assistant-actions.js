@@ -186,9 +186,17 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
     if(next.some(f=>!f.trash && f.id!==id && f.type===type && f.parent===parent && matches(f.name,name)))
       throw Error('“'+name+'” already exists in that location.');
   }
-  function keep(file,label) {
+  function keep(file,label,taskId) {
     next=next.some(f=>f.id===file.id)?next.map(f=>f.id===file.id?file:f):[...next,file];
-    permitted.add(file.id);last=lastStep=file.id;links.set(file.id,{id:file.id,name:file.name});lines.push(label);
+    permitted.add(file.id);last=lastStep=file.id;
+    // Keep the board as the destination for a new project or several different tasks.
+    const link={id:file.id,name:file.name};
+    if(taskId){
+      if(!links.has(file.id) || links.get(file.id).taskId===taskId)link.taskId=taskId;
+      else link.showTasks=true;
+    }
+    links.set(file.id,link);
+    lines.push(label);
   }
   for(const a of actions){
     if(['create_folder','create_note','create_file','write_file'].includes(a.action)){
@@ -262,7 +270,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       if(a.action==='add_task'){
         if(existing.length)throw Error('“'+a.title+'” is already on this board.');
         tasks.push({id:crypto.randomUUID(),title:a.title.trim(),status:'To do',due,assignee:(a.assignee || '').trim(),description:'',fileId:null});
-        keep({...project,tasks,updated:Date.now()},'Added “'+a.title+'” to '+project.name+'.');
+        keep({...project,tasks,updated:Date.now()},'Added “'+a.title+'” to '+project.name+'.',tasks.at(-1).id);
       }else{
         if(existing.length!==1)throw Error('Choose a single existing task named “'+a.title+'” in '+project.name+'.');
         const index=tasks.indexOf(existing[0]);
@@ -270,13 +278,13 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
           const assignee=a.assignee?.trim();
           if(!assignee && !due)throw Error('Supply an assignee or a due date.');
           tasks[index]={...tasks[index],...(assignee?{assignee}:{}),...(due?{due}:{})};
-          keep({...project,tasks,updated:Date.now()},'Updated “'+a.title+'” in '+project.name+'.');
+          keep({...project,tasks,updated:Date.now()},'Updated “'+a.title+'” in '+project.name+'.',tasks[index].id);
           continue;
         }
         const stage=projectStages.find(s=>matches(s,a.status));
         if(!stage)throw Error('Choose To do, In progress, or Done.');
         tasks[index]={...tasks[index],status:stage};
-        keep({...project,tasks,updated:Date.now()},'Marked “'+a.title+'” '+stage+' in '+project.name+'.');
+        keep({...project,tasks,updated:Date.now()},'Marked “'+a.title+'” '+stage+' in '+project.name+'.',tasks[index].id);
       }
     }else{
       const file=resolve(a.file);
@@ -320,6 +328,9 @@ function commitAssistantActions(plan, thread, webCitations) {
       throw Error('This file changed while Scout was preparing your request.');
   }
   const message={id:crypto.randomUUID(),role:'assistant',at:Date.now(),text:plan.text,links:plan.links,...(webCitations?{webCitations}:{})};
+  if(plan.cancelled?.length && !plan.links.length){
+    message.notificationTarget={type:'Calendar',provider:'local',day:plan.cancelled[0].when.slice(0,10)};
+  }
   if(plan.calendar.size || plan.records.length){
     message.undoId=scoutCalendarUndo(plan);
     const drafts=plan.records.some(r=>r.type==='draft');

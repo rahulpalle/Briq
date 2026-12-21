@@ -1,0 +1,161 @@
+# Scout in Briq
+
+Scout can edit a file you have open, build a project from a brief, and prepare follow-up work across Briq. The tools it can use depend on your model, reading scope, edit permissions, and connected accounts. This guide covers the local build.
+
+## Start with a real task
+
+1. Open **Home** for a new chat, or open the **Scout** panel beside the file you want to edit.
+2. Use the document icon by the prompt to choose what Scout can read. For a single file, choose **This page**. For this example, use **Entire workspace** in a practice workspace so Scout can find the project again.
+3. In **Settings → Chat**, check **Allow workspace actions**. With this enabled, a direct command can save changes immediately. For a preview, turn actions off and ask for a proposed change in chat.
+4. Try these prompts one at a time. Use a fresh project name if this one already exists.
+
+- `Create project "Product launch" with tasks Review budget, Prepare slides and Confirm venue`
+- `Add task "Send invitations" to "Product launch"`
+- `Create note "Meeting brief": "Review the launch plan."`
+- `Create a spreadsheet named "Forecast"`
+- `Schedule meeting "Launch review" tomorrow at 9 am to 10 am`
+- `Take meeting notes for "Launch review": "Avery will confirm the venue."`
+- `Draft an email to team@example.test about "Launch follow-up": "Please review the plan."`
+
+Open the **bell**. Choose the folder to see its task board, the checkbox to open one task, or the envelope to inspect the unsent draft. The meeting entry opens its saved details. Scheduling a local meeting alone sends no invitations.
+
+## Choose what Scout can see
+
+| Context | What it supplies | When to use it |
+| --- | --- | --- |
+| Off | Your prompt, conversation, and items you explicitly attach | General questions or a single attachment |
+| Office selection | A supported text selection or range of cells in the active editor | Replace just the highlighted text or cells |
+| This page | The active file or the current Briq page context | Edit one file, including from the side panel |
+| Open files | Files open in Briq editors across the current window | Compare a brief and a workbook, or edit a named background file |
+| This folder | The selected folder and its contents, including subfolders | Keep a project together |
+| Entire workspace | Accessible Briq workspace items, excluding trash and other Scout conversations | Find or organize items across projects |
+
+A project sets a destination for new work. Check the context chip separately to see what Scout can read. A chat can refer back to files it previously linked in some modes. Use a fresh chat and narrow context for unrelated work.
+
+Scout works with excerpts and can request more information. A large workbook, PDF, or workspace can exceed its reading budget. Name the exact file, worksheet, range, page, or date. **Open files** covers Briq editors. It cannot see arbitrary browser tabs or desktop windows.
+
+## Built-in and connected models
+
+**Built-in** handles recognized commands, limited summaries, file counts, structured creation and edits, and several specialized workflows. It works without a model key. Try `List files in this folder` or `Summarize this page`. Its summaries can be extracts of the source.
+
+**Connected models** add conversational reasoning, rewrites, multi-step plans, compatible app tools, visual review, research, and background assignments. In **Settings → Chat**, check the model list and connection state. **Auto** uses the configured choices. Availability varies by provider and deployment. A local Briq page can still send the prompt and selected context to a connected provider.
+
+Click the brain beside the microphone to choose how Scout works. **Auto** uses your personal connection first, then the first connected model in the list. Without a connection it uses **Built-in**. In Auto the slider is gray. Scout estimates effort from the prompt and attachments. Open the model name to see the list. Disconnected models are dimmed.
+
+With a connected model selected, move the slider to **Light**, **Medium** or **High**. Scout uses a native effort setting where available. Otherwise it adjusts its instructions and response budget. Changing models or levels applies to the next request. Tool follow-ups, background drafts and linked meeting summaries keep the choice they started with.
+
+**Personalization** holds saved instructions and memory. Personal skills are reusable instructions that you can attach to a chat with a connected model. They do not grant new account access.
+
+## Edit the original or create a copy
+
+For an in-place change, open the original, select **This page**, and say exactly what to change. For a second file, ask for a **new** item, name it, and say to preserve the source.
+
+- **Built-in text edit** — `Replace "Draft deadline" with "Final deadline" in this document`
+- **Built-in note edit** — `Append "Avery owns the venue." to this note`
+- **Built-in cell edit** — `Set cell B2 to "42"` in a single-sheet workbook.
+- **Office selection** — Select text, choose **Office selection**, then try `Replace selection with Ready for review`. For cells, try `Set selected cells to 42`. Keep the selection active.
+- **With a connected model** — `In Forecast, on Cash Flow, put =SUM(B2:B13) in B14. Format B14 as a number. Tell me which cells changed.`
+- **With a connected model** — `Read the open launch brief. Create a new five-slide presentation named Launch review. Keep all dates and names unchanged. Leave the brief intact.`
+
+Scout can save pending work before editing. With autosave off, it can ask you to save first. If you type during the request, change the scope, or open two copies of the target, Scout may stop. Save, close duplicate copies, and retry with one current version.
+
+## What each app supports
+
+This is the set of operations available across the built-in workflows and compatible connected tools. For free-form instructions or combinations of steps, use a connected model.
+
+| Area | Scout can do | Limits to plan for |
+| --- | --- | --- |
+| Space and folders | Find, count, create, open, rename, move, star and unstar supported items. Create folders and task boards. | Ambiguous names need a clearer target. There is no general-purpose bulk deletion tool. |
+| Docs | Create text, append, replace a unique passage, insert a table or paragraph, and format a matching paragraph. | Use a unique passage within a paragraph. Complex layout, tracked changes and every ribbon command are outside the direct editor. |
+| Sheets | Create tables, append rows, set ranges and local formulas, apply supported styles, build pivot charts and turn workbook charts into a deck. | Name the worksheet in a multi-sheet file. A direct range edit supports up to 500 rows by 64 columns. Merged cells, grouped formulas and linked form-response sheets can block writes. |
+| Slides | Build a deck, edit selected or unique text, move a slide and reposition a text-identified shape. | Give a slide number and unique text. Position and size use centimeters. Check complex visual layouts manually. |
+| Drawings | Create a drawing, replace unique text, reposition a supported shape and add rectangles or ellipses. | No arbitrary freehand drawing, complete vector editor or general image retouching. |
+| Notes and snippets | Create content, append text, replace unique text, and save meeting notes. | A snippet is stored as text. It does not run as code. |
+| Charts | Build reports from tabular data, append rows, edit a value by row and column and review supported rendered visuals. | Change the source for linked reports. Tables, KPIs and faceted charts require data-based review. |
+| Databases | Create a basic database, append compatible records and update a field by record ID. | Values must fit the existing schema. Arbitrary schema redesign is outside the direct tools. |
+| Forms | Create a form, add a text question or rename a uniquely identified question. | Advanced branching, field settings and form publication may require manual work. |
+| PDFs | Read available text, review a rendered page and add a page note. | Scout cannot rewrite the underlying PDF text. Scans may require visual review. |
+| Projects and Tasks | Add tasks, set assignees and deadlines, and move tasks between To do, In progress and Done. | A task assignment alone does not email anyone. Use a unique task title within a project. |
+| Calendar and Meetings | Create events and meeting rooms, find availability, reschedule or cancel a single event, and attach notes. | Local changes and external invitations are separate. Repeating series and guest management need manual review. |
+| Mail and Messages | Save a local draft, use connected mailbox tools, and work in supported Briq conversations. | Reading a provider account and sending require the relevant connection and permissions. |
+| Browser, plugins and other pages | Use available search tools, find plugins, manage shortcuts, and interact with eligible visible Briq controls after approval. | No unrestricted web browser, operating system control, arbitrary scripts, or dedicated tool for every manual action. |
+
+For direct Office edits use **DOCX, XLSX, PPTX or ODG**. Reading an imported file does not guarantee in-place editing for that format. View-only, stale shared versions and some shared or linked file types are protected. Where supported, Scout verifies the current role and file version before writing.
+
+## Bring in source material
+
+Attach up to four items per message. The upload picker accepts text, Markdown, CSV, TSV, JSON and logs up to 256 KB each. Supported Office uploads include DOCX, ODT, XLSX, ODS, PPTX and ODP. Office and single-file Briq exports have a 16 MB limit. Image and video uploads have a 64 MB limit and are processed as previews. For video, Scout sees a preview frame. For PDF work, open or attach the saved workspace PDF.
+
+For visual review, save the file, then ask a compatible model to inspect a specific rendered page or chart. Try `Review slide 3 for text that overlaps the chart. Describe any problems before editing.` Scout can check the rendered file without inspecting your whole desktop.
+
+**Conversions** use source material to build a new editable output. Check tables, formulas, formatting and page breaks. For a text-heavy Doc, ask for a new Note, a slide deck, or a structured Sheet. For a workbook with a clean header row, try `Build pivot charts in this workbook. Group by Period and sum High, Low and Close.` Then try `Build a PowerPoint from the charts in this workbook and export the deck.`
+
+Specialized planning workflows can build a financial project with a model, report, presentations and tasks. The board update workflow expects a compatible planning folder, its original linked model and dashboard, and at most one additional actuals table. Review the proposed changes and reconciliation checks before saving.
+
+
+## Meetings, calendar and communication
+
+**Calendar.** For a Briq event, try `Schedule event "Budget review" tomorrow at 11 am to 12 pm`. To move a single existing item, use `Reschedule meeting "Launch review" to tomorrow at 2 pm to 3 pm`. To remove one, use `Cancel meeting "Launch review"` and review the confirmation. For duplicate titles, identify the correct entry by date. Give explicit times in your local time zone.
+
+**Connected calendars.** A compatible model can inspect availability in Briq, Google Calendar and Microsoft Calendar, generally for up to 31 days at a time. Ask it to check first, then create an event with guests and an optional video link. Review the account, guests, date and time before approving. Moving or cancelling an existing provider event requires an editable, current event. Moving it keeps the guests. Provider changes may notify guests.
+
+**Meeting notes.** You can supply text directly, or ask Scout to read available meeting materials and extract decisions and owners. Live notes require an organizer-owned Briq meeting with archive access, the meeting service and explicit approval. Participants must opt in to sharing captions. Ask a connected model to start or stop notes for the named meeting. Scout can save shared captions to a linked Note and use a connected model to summarize them and suggest follow-up tasks. Gaps in shared captions remain gaps in the notes. Scout cannot silently listen, join arbitrary external meetings, or reconstruct missing audio.
+
+**Mail.** A local draft stays in Briq until you act on it. To work in Gmail or Outlook, connect the account and attach the mailbox plugin. A compatible model can search mail, prepare a provider draft, send, star or unstar, archive or unarchive, move to trash, and mark read or unread. Review the sender, recipient, subject, body and any attachment. Sending supports one saved Office attachment up to 2 MiB. If delivery is uncertain, check Sent and Drafts before asking again.
+
+**Messages.** Where hosted Briq Messages is available, Scout can ask to see conversations, read recent history and send an approved message to an identified conversation. It can list up to 40 conversations and read up to 25 recent messages in the selected one. The local preview does not provide a live hosted Messages account.
+
+**Drive and plugins.** Attach a connected Google Drive, OneDrive or Microsoft OneNote account to search it. Scout can read supported content, import an Office copy into Briq, copy OneNote text into a Note, or create a OneNote page after review. Editing an imported copy leaves the provider original alone. A catalog shortcut can be added or removed without connecting the provider. A logo in the catalog alone gives Scout no access to the service.
+
+**Sharing.** In a signed-in workspace with file roles, name a single file, recipient and role. For example, `Share this file with teammate@example.test as viewer`. Review the grant before accepting. Viewer and editor are distinct. Sharing requires adequate rights, and a previously shared version may need refreshing.
+
+## Longer assignments and review
+
+**Interactive work.** A connected model can plan, read sources, create or edit multiple items, check results and ask for corrections. It asks before continuing beyond 14 model steps. Keep the originating Briq tab open during ordinary work. You can switch to another Briq tab and check the bell.
+
+**Background work.** With a connected model, try `Background task: Read the attached meeting brief. Draft a one-page launch checklist and propose three tasks with owners. Flag missing dates.` Approve the snapshot. The worker drafts and reviews the assignment, then returns it to the chat. Use `Cancel background task` in that chat to stop the latest pending assignment.
+
+- Use saved text or files. Live selections, images and plugin attachments are excluded. The prompt limit is 4,000 characters and the background context limit is 40,000 characters.
+- The worker cannot send messages, change a provider account, or edit arbitrary live files. Review any proposed new files and tasks before saving. A proposal supports up to ten combined items. Supported files include Notes, Docs, Snippets, Sheets, Slides, Charts and Forms. Use interactive editing for formulas.
+- A proposal can go into a private project. Without a selected project, tasks can go into a new follow-up board. Meeting summaries can save a linked Note automatically when actions are enabled.
+- On the local server, the worker runs in memory. Keep the server running. Return to the same workspace and browser to receive results. The worker times out after about 150 seconds. Job records can expire after seven days. This is unsuitable for unattended recurring operations.
+
+**Visible controls.** With permission, Scout can inspect eligible visible controls in the current Briq content area, then request approval to click a button, choose an option, or fill a field. It checks the target again before acting. Settings, hidden controls, passwords, payment fields, arbitrary links, destructive actions and many dialogs are excluded. A click alone does not confirm a save. Check the resulting item.
+
+## Notifications and recovery
+
+Choose **Settings → Notifications → Scout responses**. Use **In app** for bell history, **Both** for bell history and desktop alerts when supported, or **Off** to mute Scout updates. **Desktop** alone can skip the in-app history when permission is granted. Browser notification permissions still apply. Mail, Messages, Meetings and Calendar have separate switches.
+
+| What you see | Where a click goes |
+| --- | --- |
+| Colored file, note or sheet | The saved item, reusing its open editor when available |
+| Folder | The folder, or its Tasks view when Scout created a project with tasks |
+| Checkbox | The individual task in its project |
+| Envelope | The saved local draft. Connected actions can open the affected mail or the appropriate provider folder. |
+| Calendar or video camera | The local event or meeting details. A provider calendar change opens the affected day. |
+| Taking notes or Working | The original Scout conversation |
+| Waiting for approval or Ready for review | The related request or review step. Opening the alert grants no permission. |
+| Task failed, Needs attention or Task stopped | The relevant chat entry. Check what already succeeded before retrying. |
+| Reply ready | The response in the original chat |
+
+A grouped result opens the first available linked item. The original chat keeps the other links. If every linked item is unavailable, Scout returns to the message. Renaming a file keeps its link. Creating another file with the same name cannot redirect an old alert.
+
+The bell retains up to 30 Scout history entries per account in this browser. It uses saved chat IDs to reconstruct the details. The badge tracks unseen Scout results. **Mark all read** clears the unread count. **Clear notifications** removes alert history and leaves chats, files and pending work in place.
+
+## Memory, undo and troubleshooting
+
+**Memory.** Try `Remember that I prefer short meeting summaries` or `Remember for this project: Use Friday as the reporting cutoff`. Review the confirmation. Use `Show my memories`, `Forget memory 1`, or `Forget all memories`. Memory supports up to 100 entries of 500 characters each. Up to eight are selected for a request. Turn memory off in **Settings → Personalization** to stop including it in future prompts. Delete entries separately if you want them removed.
+
+**Undo.** Look for **Undo edit**, **Undo draft changes**, or **Undo calendar changes** in the original chat. These are available for eligible local operations while their undo information remains in memory. The list holds up to 12 steps and can disappear on reload. If the item changed again, Scout may refuse to overwrite it. Sent mail, invitations, sharing and provider changes have no general rollback.
+
+**If something goes wrong**
+
+- **Scout only replies in text.** Check the chosen model, **Allow workspace actions**, context and provider connection. Try one exact built-in command before a multi-step request.
+- **The file cannot be found.** Open the correct file, close duplicate copies, choose **This page** and try again. For several files choose **Open files**, attach them, or use the relevant folder.
+- **An edit stops.** Wait for the editor to finish loading, save changes, verify permissions and reselect the text. For Sheets, include the worksheet name and use a small unmerged range.
+- **Only part of a task finished.** Open the original chat. Check each saved item and the provider’s current state. Retry only the missing steps. A later failure can leave earlier saves intact.
+- **No bell entry appears.** Check notification delivery, the signed-in account and whether the original chat still exists. A result you are already watching can be marked read immediately.
+
+## Local verification scope
+
+The local browser checks exercise saved work and navigation in an isolated workspace. The connected-model and account tests use controlled responses. They verify how Briq handles requests and confirmations without contacting real recipients. Live provider access, actual delivery, model quality and every manual control remain outside that verification.

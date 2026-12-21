@@ -11,13 +11,12 @@ const prompt='Build a complete financial planning project from scratch named “
   try{
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
     const page=await browser.newPage({viewport:{width:1500,height:950}});
-    await page.goto('http://127.0.0.1:'+server.address().port);
-    await page.getByRole('button',{name:'Scout',exact:true}).click();
+    await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new');
     async function send(){
       await page.getByRole('textbox',{name:'Message',exact:true}).fill(prompt);
       await page.getByRole('button',{name:'Send message'}).click();
       await page.waitForFunction(()=>!assistantRequests.size);
-      const log=await page.getByRole('log').innerText();
+      const log=await page.locator('#assistant-thread').innerText();
       assert(log.includes('8 editable files'),log+' '+await page.locator('#assistant-status').innerText());
     }
     await send();

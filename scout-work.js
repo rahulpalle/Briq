@@ -1,0 +1,269 @@
+// Queue receipts live with the account, so delivery also runs after a reload.
+// Only the server handles the two model passes. It never receives write access.
+const scoutPendingKey='synchronous.scoutPending';
+function scoutPending(){
+  let items;
+  try{items=JSON.parse(workspaceStorage.getItem(scoutPendingKey) || '[]');}catch{return [];}
+  return Array.isArray(items)?items.filter(job=>job?.id && job.thread && Number.isFinite(job.at)):[];
+}
+let scoutPollTimer,scoutPolling=false;
+function scoutPendingChange(id,entry){
+  const rest=scoutPending().filter(job=>job.id!==id);
+  workspaceStorage.setItem(scoutPendingKey,JSON.stringify(entry?[...rest,entry]:rest));
+  if(entry)scoutHost().scoutSchedulePoll();
+  scoutInboxUpdate();
+}
+function scoutSchedulePoll(){
+  if(!scoutPollTimer && scoutPending().length)
+    scoutPollTimer=setTimeout(()=>{scoutPollTimer=null;void scoutPollWork();},3500);
+}
+async function scoutJobCall(action,body,id){
+  const response=await fetch(scoutEndpoint(action,id?'id='+encodeURIComponent(id):''),{
+    cache:'no-store',signal:AbortSignal.timeout(15000),
+    ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  const result=await response.json();
+  if(!response.ok)throw Object.assign(Error(result.error || 'Could not check Scout task.'),{status:response.status});
+  return result;
+}
+async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId){
+  if(model==='local')throw Error('Choose a connected model for background work.');
+  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context});
+  scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now()});
+  return id;
+}
+async function scoutWorkCommand(prompt,request,scope,attached){
+  const {model}=request;
+  const id=request.thread.id;
+  if(/^cancel (?:my )?background (?:task|job)[.!]?$/i.test(prompt)){
+    const item=scoutPending().findLast(item=>item.thread===id && !item.live);
+    if(!item)throw Error('No background assignment is pending in this chat.');
+    await scoutJobCall('cancel-job',{id:item.id});
+    scoutPendingChange(item.id);
+    request.outcome='stopped';
+    return 'Cancelled the background assignment. No result will be delivered.';
+  }
+  const match=/^(?:run |work )?(?:in (?:the )?)?background(?: task)?\s*:\s*(.+)$/is.exec(prompt);
+  if(!match)return;
+  if(scope?.mode==='selection' || attached.some(a=>a.image || a.plugin))
+    throw Error('Use saved text or file sources for background work.');
+  if(model==='local')throw Error('Choose a connected model for background work.');
+  const sources=await assistantSources(match[1],scope,attached,request);
+  const context=JSON.stringify({page:scope?.label,text:scope?.text?.slice(0,6000),
+    sources:sources.map(s=>({name:s.name,text:s.text?.slice(0,12000)})),memories:scoutRecall(request.project,prompt)});
+  if(context.length>40000)throw Error('Choose fewer sources for this background task.');
+  await scoutApprove(request,'Draft and review this assignment using a snapshot of '+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
+    '? The result will return to this chat when Briq is open. No external actions will run.','Run in background');
+  if(request.scopeMode!==assistantReadingMode())throw Error('The reading scope changed. Retry the task.');
+  await scoutQueueJob(id,request,match[1],context,null,request.project,request.promptId);
+  request.background=true;
+  return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
+}
+async function scoutPollWork(){
+  if(scoutPolling)return;
+  scoutPolling=true;
+  try{
+    for(const item of scoutPending()){
+      const poll=async()=>{
+        if(!scoutPending().some(row=>row.id===item.id))return;
+        const thread=assistantConversation(item.thread);
+        if(!thread){
+          if(files.find(f=>f.id===item.thread)?.trash || Date.now()-item.at>7*86400000)scoutPendingChange(item.id);
+          return;
+        }
+        if(item.live)return scoutPollMeeting(item);
+        let result;
+        try{result=await scoutJobCall('job',null,item.id);}
+        catch(error){
+          if(error.status!==404 && Date.now()-item.at<7*86400000)throw error;
+          result={state:'failed',error:error.message};
+        }
+        if(result.state==='working')return;
+        const latest=assistantConversation(item.thread);
+        if(!latest)return;
+        if(!latest.content.some(m=>m.scoutJob===item.id)){
+          const {text,proposal,incomplete}=result.state==='done'?scoutDeliverables(result.text,item):
+            {text:result.error || 'Cancelled the background task.'};
+          const links=[];
+          if(result.state==='done' && item.meeting && assistantActionsEnabled()){
+            const existing=files.find(f=>f.scoutJob===item.id);
+            const note=existing || {...create('Note',item.meeting.title+' · Scout summary',text),
+              meetingId:item.meeting.id,scoutJob:item.id,note:{labels:['Meetings'],items:[]}};
+            if(!existing && !save([...files,note]))throw Error('Could not save the summary.');
+            links.push({id:note.id,name:note.name});
+          }
+          if(!writeAssistantMessage(latest,'assistant',text,{links,scoutJob:item.id,proposal}))throw Error('Could not deliver the task.');
+          const receipt=assistantConversation(item.thread)?.content.find(m=>m.scoutJob===item.id);
+          const state=result.state==='done'?(incomplete?'partial':proposal?'review':item.meeting?'summary':'done'):result.state==='cancelled'?'stopped':'failed';
+          scoutInboxUpdate(item.thread,state,receipt?.id,item.id,item.promptId);
+          syncAssistantConversation();
+        }
+        scoutPendingChange(item.id);
+      };
+      try{
+        if(navigator.locks)await navigator.locks.request('briq-scout-'+item.id,{ifAvailable:true},lock=>lock && poll());
+        else await poll();
+      }catch(error){
+        if(Date.now()-item.at>7*86400000)scoutPendingChange(item.id);
+        else if(item.thread===assistantThreadId && !assistantRequests.has(item.thread))$('assistant-status').textContent=error.message;
+      }
+    }
+  }finally{scoutPolling=false;scoutSchedulePoll();}
+}
+if(window===top){
+  addEventListener('load',scoutSchedulePoll);
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden && scoutPending().length)void scoutPollWork();
+  });
+  addEventListener('storage',e=>{if(e.key===scoutPendingKey)scoutSchedulePoll();});
+}
+
+// The call server only includes captions explicitly shared with this Scout session.
+async function scoutLiveMeeting(action,request){
+  const record=request.events.get(action.id),room=meetingRoomId(record?.url);
+  if(record?.type!=='meeting' || !room || !record.meetingArchiveAccess)throw Error('Select an organizer-owned Briq meeting from your calendar.');
+  const start=action.operation==='start_live_notes';
+  const {model,reasoningEffort}=request.model?request:assistantRoute('Summarize meeting notes');
+  const summarize=start && model!=='local';
+  await scoutApprove(request,(start?'Take notes from captions participants explicitly share with Scout in “':'Stop Scout notes for “')+
+    record.title+'”?'+(summarize?' The connected model will summarize shared captions and suggest action items after the session.':''),
+    start?'Start notes':'Stop notes');
+  scoutCheckRequest(request);
+  if(!workspaceRecords.some(item=>item.id===record.id && item.url===record.url && item.meetingArchiveAccess===record.meetingArchiveAccess))
+    throw Error('That meeting changed. Find it again before updating notes.');
+  request.committing=true;
+  const response=await fetch('/api/meetings/'+room+'/archive/scout/'+(start?'start':'stop'),{method:'POST',
+    headers:{'X-Meeting-Archive':record.meetingArchiveAccess,'Content-Type':'application/json'},body:'{}'});
+  const status=await response.json();
+  if(!response.ok)throw Error(status.error || 'Could not update live notes.');
+  if(start){
+    const id=status.session;
+    if(!id || !status.run)throw Error('The meeting server did not confirm Scout notes.');
+    if(scoutPending().some(item=>item.id===id))return 'Scout is already taking notes in this meeting.';
+    request.background=true;
+    scoutPendingChange(id,{id,thread:request.thread.id,live:true,room,run:status.run,event:record.id,
+      at:Date.now(),model,reasoningEffort,summary:summarize,project:request.project});
+  }else scoutHost().scoutSchedulePoll();
+  return start?'Scout notes are on for “'+record.title+'”. Participants must opt in to sharing captions.':'Stopped Scout notes for “'+record.title+'”.';
+}
+async function scoutPollMeeting(job){
+  const event=workspaceRecords.find(item=>item.id===job.event);
+  if(!event?.meetingArchiveAccess || job.room!==meetingRoomId(event.url) || !assistantActionsEnabled()){
+    scoutPendingChange(job.id);
+    return;
+  }
+  const result=await fetch('/api/meetings/'+job.room+'/archive/scout/'+job.run,{
+    headers:{'X-Meeting-Archive':event.meetingArchiveAccess},cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!result.ok)throw Error('Could not sync the meeting captions. Check your organizer access.');
+  const {entries,active}=await result.json();
+  const previous=files.find(f=>f.scoutSession===job.id);
+  if(previous?.trash){scoutPendingChange(job.id);return;}
+  const lines=entries.filter(row=>row.scoutSession===job.id && row.sequence>(previous?.scoutSequence || 0));
+  const finished=active!==job.id;
+  if(!lines.length && !finished)return;
+  if(!assistantActionsEnabled() || !scoutPending().some(item=>item.id===job.id))return;
+  let note=previous;
+  if(lines.length){
+    if(previous && (previous.sharedDocument || existingSharedId(previous)))
+      throw Error('Keep the live note private to continue syncing.');
+    const extra=lines.map(entry=>entry.name+': '+entry.text).join('\n');
+    note={...(previous || create('Note',event.title+' · Live notes')),content:[previous?.content,extra].filter(Boolean).join('\n'),
+      meetingId:event.id,scoutSession:job.id,scoutSequence:lines.at(-1).sequence,updated:Date.now(),
+      note:previous?.note || {labels:['Meetings'],items:[]}};
+    if(previous){
+      // Use the same version and unsaved-edit checks as an explicit Scout edit.
+      // If the note is busy, retry from its last saved sequence on the next poll.
+      const owner=scoutOwner(previous.id);
+      owner.scoutCommitContent(previous,note);
+      if(owner!==window)scoutSyncFiles();
+    }else if(!save([...files,note]))throw Error('Could not save the live notes.');
+  }
+  if(!finished)return;
+  const thread=assistantConversation(job.thread);
+  if(!thread)return;
+  if(note && job.summary && !scoutPending().some(j=>j.meeting?.session===job.id)){
+    const text=entries.filter(row=>row.scoutSession===job.id).map(row=>row.name+': '+row.text).join('\n');
+    if(text)await scoutQueueJob(job.thread,job,'Summarize the shared meeting captions. Separate decisions, unanswered questions and proposed tasks. Include owners and dates only when stated.',
+      JSON.stringify({captions:text.slice(-18000)}),{id:event.id,title:event.title,session:job.id},job.project);
+  }
+  const latest=assistantConversation(job.thread);
+  if(!latest)return;
+  if(!writeAssistantMessage(latest,'assistant',note?'Saved the shared captions from “'+event.title+'”.':'The meeting ended without any captions shared with Scout.',
+    {links:note?[{id:note.id,name:note.name}]:[]}))throw Error('Could not save the meeting receipt.');
+  scoutPendingChange(job.id);
+  scoutInboxUpdate(job.thread,note?'notes':'ended',assistantConversation(job.thread)?.content.at(-1)?.id,job.id);
+  syncAssistantConversation();
+}
+
+// A background review returns data only. Reconstruct a narrow set of new-file and
+// task actions locally. No provider-supplied action, recipient or file id is executed.
+function scoutDeliverables(raw,item){
+  let bundle;
+  try{bundle=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return {text:raw};}
+  if(!bundle || typeof bundle.text!=='string' || !bundle.text.trim() ||
+    !Array.isArray(bundle.files) || !Array.isArray(bundle.tasks))return {text:raw};
+  const proposal={files:item.meeting?[]:bundle.files,tasks:bundle.tasks,project:item.project || null};
+  const count=proposal.files.length+proposal.tasks.length;
+  if(!count)return {text:bundle.text};
+  try{
+    scoutProposalPlan(proposal,item.id);
+    return {text:bundle.text,proposal};
+  }catch(error){
+    return {incomplete:true,text:bundle.text+'\n\nCould not prepare these suggestions for approval. '+error.message+'\n'+
+      JSON.stringify({files:proposal.files,tasks:proposal.tasks})};
+  }
+}
+function scoutProposalPlan(proposal,id){
+  const parent=proposal.project,folder=parent && scoutStoredFile(parent);
+  if(parent && (folder?.type!=='Folder' || existingSharedId(folder) || folder.sharedDocument))
+    throw Error('Select a private project first.');
+  if(proposal.files.length+proposal.tasks.length>10)throw Error('Request up to ten files and tasks at a time.');
+  const actions=[],preview=['Save to '+(folder?.name || 'Home')+'?'];
+  for(const {type,name,content} of proposal.files){
+    if(!['Note','Doc','Snippet','Sheet','Slide','Chart','Form'].includes(type) ||
+      (type==='Note' && (typeof content!=='string' || !content.trim())))throw Error('Unsupported draft format.');
+    if(['Sheet','Chart'].includes(type) && content.flat().some(c=>typeof c==='string' && /^\s*=/.test(c)))
+      throw Error('Use an interactive edit to insert formulas.');
+    const text=type==='Note'?content:JSON.stringify(content);
+    actions.push(type==='Note'?{action:'create_note',name,text}:{action:'write_file',fileType:type,name,text});
+    preview.push(type+' “'+name+'”\n'+(typeof content==='string'?content:text));
+  }
+  if(proposal.tasks.length){
+    const target=parent || 'Scout follow-up '+id.slice(0,8);
+    if(!parent){
+      actions.push({action:'create_folder',name:target});
+      preview.push('New task board “'+target+'”');
+    }
+    for(const {title,assignee='',due=''} of proposal.tasks){
+      actions.push({action:'add_task',folder:target,title,assignee,due});
+      preview.push([title,assignee,due].filter(Boolean).join(' · '));
+    }
+  }
+  return {preview:preview.join('\n\n'),plan:prepareAssistantActions(actions,{parent},[])};
+}
+function scoutProposalButton(entry,message){
+  const threadId=assistantThreadId;
+  const review=button('Review files and tasks',async()=>{
+    review.disabled=true;
+    try{
+      if(!assistantActionsEnabled())throw Error('Enable workspace actions to save these suggestions.');
+      const {preview}=scoutProposalPlan(message.proposal,message.scoutJob);
+      if(!await workspaceConfirm(preview,'Save to workspace'))return;
+      scoutSyncFiles();
+      const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
+      if(!assistantActionsEnabled() || threadId!==assistantThreadId || !current?.proposal ||
+        JSON.stringify(current.proposal)!==JSON.stringify(message.proposal))throw Error('The proposal changed. Reopen this chat.');
+      const checked=scoutProposalPlan(current.proposal,current.scoutJob);
+      if(checked.preview!==preview)throw Error('The destination changed. Review again.');
+      const saved={...current,proposal:undefined,links:[...current.links,...checked.plan.links],
+        text:current.text+'\n\n'+checked.plan.text};
+      const updated={...thread,updated:Date.now(),content:thread.content.map(row=>row.id===message.id?saved:row)};
+      if(!save(checked.plan.files.map(f=>f.id===threadId?updated:f)))return;
+      render();syncAssistantConversation();
+      if(window.betaAccount)await betaFlush();
+      scoutInboxUpdate(threadId,'saved',saved.id,current.scoutJob);
+    }catch(error){await workspaceAlert(error.message);}
+    finally{review.disabled=false;}
+  },'assistant-file-link');
+  review.dataset.scoutReview='';
+  entry.append(review);
+}

@@ -1,0 +1,200 @@
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {chromium}=require('playwright');
+
+async function check(browser,base,mode){
+  const page=await browser.newPage({viewport:{width:1150,height:808},colorScheme:mode});
+  const errors=[];
+  page.on('pageerror',err=>{errors.push(err.message);console.error(err.message)});
+  await page.route('https://**/*',r=>r.abort());
+  page.setDefaultTimeout(5600);
+  page.setDefaultNavigationTimeout(30000);
+  const shot=async name=>{
+    await page.mouse.move(860,100);
+    if(process.env.SCREENSHOTS && ['calendar','meetings','messages','docs'].includes(name))await nav.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-'+name+'-section.png',animations:'disabled'});
+    if(process.env.SCREENSHOTS)await page.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-'+name+'.png',animations:'disabled'});
+  };
+  const rail=page.locator('.preview-rail');
+  const button=(parent,name)=>parent.getByRole('button',{name,exact:true});
+  const panel=page.locator('#rail-flyout');
+  const dialog=page.locator('dialog.sidebar-customizer');
+  const nav=page.locator('.preview-context');
+  const row=name=>button(nav,name);
+  const summary=name=>nav.locator('summary[aria-label="'+name+'"]');
+  const railOrder=()=>rail.locator('[data-group]:visible').evaluateAll(nodes=>nodes.map(node=>node.dataset.group));
+  const more=()=>button(rail,'More').click();
+  const customize=()=>button(panel,'Customize sidebar').click();
+  const checkBox=name=>dialog.getByRole('checkbox',{name,exact:true});
+  const app=name=>button(rail,name).click();
+  const current=async name=>{
+    await page.mouse.move(709,320);
+    await row(name).and(nav.locator('[aria-current=page]')).waitFor();
+    const bg=await row(name).evaluate(el=>getComputedStyle(el).backgroundColor);
+    assert.notEqual(bg,'rgba(0, 0, 0, 0)',name);
+    return bg;
+  };
+  try{
+    await page.goto(base+'/chat/new');
+    await page.evaluate(mode=>synchronousTheme.set(mode),mode);
+    const primary=['Home','Space','Mail','Messages','Calendar','Meetings'];
+    assert.deepEqual(await railOrder(),[...primary,'More']);
+    await more();
+    await shot('more');
+    await customize();
+    await dialog.waitFor();
+    await shot('customize');
+    assert.ok(await dialog.getByRole('checkbox').count()>=30);
+    await checkBox('Mail').uncheck();
+    await checkBox('CRM').check();
+    await checkBox('Docs').check();
+    await checkBox('Home').scrollIntoViewIfNeeded();
+    await button(dialog,'Reorder Meetings').dragTo(button(dialog,'Reorder Home'),{targetPosition:{x:10,y:5}});
+    await button(dialog,'Reorder CRM').press('ArrowUp');
+    await shot('reordered');
+    await button(dialog,'Close sidebar customizer').click();
+    const order=['Meetings','Home','Space','Messages','Calendar','CRM','Docs','More'];
+    assert.deepEqual(await railOrder(),order);
+    await page.reload();
+    await rail.waitFor();
+    assert.deepEqual(await railOrder(),order);
+    await more();
+    assert.ok(await button(panel,'Mail').isVisible());
+    assert.ok(!await button(panel,'CRM').isVisible());
+    await button(panel,'Mail').click();
+    await current('Inbox');
+    await app('CRM');
+    await nav.getByRole('heading',{name:'CRM',exact:true}).waitFor();
+    assert.equal(await button(rail,'CRM').getAttribute('aria-current'),'page');
+    await app('Space');
+    await row('Shared').click();
+    const selected=await current('Shared');
+    await summary('Files').click();
+    await row('Docs').click();
+    assert.equal(await current('Docs'),selected);
+    assert.equal(await button(rail,'Docs').getAttribute('aria-current'),'page');
+    await row('Sheets').click();
+    await current('Sheets');
+    await app('Docs');
+    await current('Docs');
+    await shot('docs');
+    await app('Meetings');
+    for(const name of ['Past meetings','Notes','Transcripts','Recordings','Upcoming']){
+      await row(name).click();
+      assert.equal(await current(name),selected);
+    }
+    await shot('meetings');
+    await app('Calendar');
+    for(const name of ['Scheduled','Events']){
+      await row(name).click();
+      assert.equal(await current(name),selected);
+    }
+    await shot('calendar');
+    const recipient='team@example.com';
+    await page.evaluate(email=>workspaceStorage.setItem('synchronous.importedMessageHistory',JSON.stringify([
+      {email,message:'See you at the design review.',sent:Date.now(),outgoing:false,imported:true}
+    ])),recipient);
+    await app('Messages');
+    await summary('Channels').click();
+    await shot('messages');
+    assert.equal(await summary('Channels').evaluate(el=>getComputedStyle(el).backgroundColor),selected);
+    await summary('Texts').click();
+    await page.mouse.move(860,100);
+    assert.equal(await summary('Texts').evaluate(el=>getComputedStyle(el).backgroundColor),selected);
+    assert.equal(await summary('Channels').evaluate(el=>el.parentElement.open),true);
+    const conversation=label=>button(summary(label).locator('..'),recipient);
+    await conversation('Texts').click();
+    await conversation('Texts').and(nav.locator('[aria-current=page]')).waitFor();
+    await summary('Recents').click();
+    await conversation('Recents').click();
+    await conversation('Recents').and(nav.locator('[aria-current=page]')).waitFor();
+    assert.equal(await nav.locator('[aria-current=page]').count(),1);
+    await shot('conversation');
+    await app('Home');
+    await summary('Chats').click();
+    await page.mouse.move(860,100);
+    assert.equal(await summary('Chats').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+    await page.locator('#assistant-new').click();
+    await page.waitForURL(base+'/browser');
+    await app('Meetings');
+    await row('Past meetings').click();
+    await current('Past meetings');
+    await app('Calendar');
+    await row('Scheduled').click();
+    await current('Scheduled');
+    await app('Docs');
+    await button(rail,'Docs').and(rail.locator('[aria-current=page]')).waitFor();
+    await app('Space');
+    await row('Shared').click();
+    await current('Shared');
+    await page.setViewportSize({width:710,height:780});
+    await app('Meetings');
+    await row('Notes').click();
+    await current('Notes');
+    await nav.getByRole('button',{name:'Collapse sidebar'}).click();
+    await nav.waitFor({state:'hidden'});
+    await button(page,'Open sidebar').click();
+    await current('Notes');
+    await page.setViewportSize({width:1150,height:808});
+    await more();
+    await customize();
+    const choices=dialog.getByRole('checkbox');
+    const count=await choices.count();
+    for(const input of await choices.all())await input.check();
+    await page.keyboard.press('Escape');
+    assert.equal((await railOrder()).length,count+1);
+    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Recents','Starred',
+      'Shared','Folders','Docs','Slides','Sheets','Charts','Notes','Forms','Drawings','PDFs','Databases','Snippets','Chats']){
+      await app(name);
+      await button(rail,name).and(rail.locator('[aria-current=page]')).waitFor();
+      assert.equal(await rail.locator('[aria-current=page]').count(),1);
+    }
+    await app('Scout');
+    await page.locator('#assistant[aria-expanded=true]').waitFor();
+    await app('Skills');
+    await page.locator('#assistant-attach-dialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await app('Scout');
+    await app('Notifications');
+    await page.locator('#workspace-notifications:popover-open').waitFor();
+    await page.keyboard.press('Escape');
+    await app('Shared');
+    await current('Shared');
+    await app('Scheduled');
+    await current('Scheduled');
+    await app('Drafts');
+    await current('Drafts');
+    await app('Browser');
+    await page.waitForURL(base+'/browser');
+    await app('Settings');
+    await page.locator('#settings-dialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#settings-dialog[open]').waitFor({state:'hidden'});
+    await app('Meetings');
+    await current('Upcoming');
+    await more();
+    await customize();
+    for(const input of await choices.all())await input.uncheck();
+    await button(dialog,'Close sidebar customizer').click();
+    assert.deepEqual(await railOrder(),['More']);
+    await more();
+    await button(panel,'Home').click();
+    await nav.getByRole('heading',{name:'Home',exact:true}).waitFor();
+    assert.deepEqual(errors,[]);
+    console.log(mode,'passed');
+  }catch(error){
+    console.error(page.url(),await railOrder(),errors);
+    await shot('failure');
+    throw error;
+  }finally{await page.close()}
+}
+async function main(){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const server=createServer(createWorkspaceHandler({models:[],apiKey:'',anthropicKey:'',geminiKey:''}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  try{
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
+    for(const mode of ['dark','light'])await check(browser,'http://127.0.0.1:'+server.address().port,mode);
+  }finally{await browser?.close();server.closeAllConnections();server.close()}
+}
+main().catch(error=>{console.error(error);process.exitCode=1});

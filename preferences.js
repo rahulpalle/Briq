@@ -35,11 +35,10 @@ const briqPreferences = (() => {
     input.onchange=()=>save(id,input.checked);
     return row(host,name,hint,input);
   }
-  // Reuse the workspace sidebar when expanded. Keep navigation in the
-  // dialog on phones and when the workspace sidebar is collapsed.
+  // Keep categories in the workspace sidebar even when it is collapsed.
   function placeNavigation(){
     const context=$('contextual-browser');
-    const docked=dialog.open && context?.getBoundingClientRect().width>0;
+    const docked=dialog.open && context;
     const nav=tabs.parentElement;
     if(docked && nav.parentElement!==context){
       const head=context.querySelector('.context-head');
@@ -170,7 +169,10 @@ const briqPreferences = (() => {
       fit();
       if(node.open)tabs.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     });observer.observe(document.querySelector('main'));observer.observe(document.querySelector('.sidebar'));
-    node.addEventListener('close',placeNavigation);
+    node.addEventListener('close',()=>{
+      if(!node.open)clearProfileActivity();
+      placeNavigation();
+    });
     addEventListener('resize',fit);
     document.addEventListener('keydown',e=>{
       if(e.defaultPrevented || (e.key==='Escape' && CSS.supports('selector(select:open)') && node.querySelector('select:open')))return;
@@ -189,7 +191,9 @@ const briqPreferences = (() => {
         e.stopPropagation();
         return;
       }
-      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation,.pref-nav,.context-head:has(.pref-heading)')){
+      // Both sidebar toggles and the docked section list belong to Settings while it is open.
+      if(node.open && e.target.closest('#contextual-browser,[aria-controls="contextual-browser"]'))return;
+      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation')){
         if(window.hideSettingsPage)window.hideSettingsPage(!!e.target.closest('.preview-rail [data-group]'));
         else node.close();
       }
@@ -199,7 +203,7 @@ const briqPreferences = (() => {
       if(dialog.open && !panel('appearance').hidden)appearance();
     }
     addEventListener('synchronous-theme',refreshAppearance);
-    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply();refreshAppearance()}});
+    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply();refreshAppearance();window.scoutInbox?.refresh()}});
     apply();
     if(window===top){setInterval(()=>runRules('daily'),30000);setTimeout(()=>{runRules('startup');runRules('daily')},1500)}
   }
@@ -207,7 +211,7 @@ const briqPreferences = (() => {
     const id=tab.id.replace('settings-tab-','');
     if(tab.hidden){search.value='';search.oninput()}
     $('settings-title').textContent=id==='profile'?'Profile':'Settings';
-    if(id==='profile')profile();
+    if(id==='profile')profile();else clearProfileActivity();
     if(id==='account')accountDetails();
     if(id==='appearance')appearance();
     if(id==='security' && panel('password').hidden && !panel('security').querySelector('p.local-note'))
@@ -299,9 +303,15 @@ const briqPreferences = (() => {
     const counts=get('pluginViews')||{};
     save('pluginViews',{...counts,[name]:(counts[name]||0)+1});
   }
-  async function profile(){
+  let disposeProfileActivity;
+  function clearProfileActivity(){
+    disposeProfileActivity?.();
+    disposeProfileActivity=undefined;
+  }
+  function profile(){
+    clearProfileActivity();
     const host=panel('profile'),user=identity(),avatar=el('div',user.name.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(),'pref-avatar');
-    const summary=el('div','','profile-stats'),showcase=el('div','','profile-showcase'),activity=el('div'),plugins=el('div','','profile-plugins'),insights=el('div');
+    const summary=el('div','','profile-stats'),showcase=el('div','','profile-showcase'),activity=el('div','','activity-page profile-activity'),plugins=el('div','','profile-plugins'),insights=el('div');
     host.replaceChildren(avatar,el('h3',user.name),el('p',user.handle,'pref-sub'),button('Edit profile',()=>{go('account');$('pref-editor').open=true;panel('display-name').focus()}),summary,el('h4','Showcase'),showcase,activity,el('h4','Top plugins'),plugins,el('h4','Insights'),insights);
     const library=files.filter(f=>!f.trash && !isContainer(f) && !f.assistantChat);
     const featured=library.find(f=>f.id===get('featured'));
@@ -322,35 +332,21 @@ const briqPreferences = (() => {
       const tile=button('',()=>{dialog.close();openPluginDetail(app)});tile.title=tile.ariaLabel=app.name+' · '+counts[app.name]+' opens';tile.append(pluginIcon(app));plugins.append(tile);
     }
     if(!plugins.children.length)plugins.append(el('span','Open a plugin to see it here.'));
-    const chats=files.filter(f=>f.assistantChat&&!f.trash);
-    for(const [title,value] of [['Saved chats',chats.length],['Workspace files',library.length],['Plugins added',addedPlugins.size]])row(insights,title,'',el('span',String(value)));
-    summary.textContent='Loading activity…';
-    let data;
-    try{data=await workspaceUsageSummary(90)}catch{}
-    const byDay=new Map();
-    for(const entry of data?.rows||[])byDay.set(entry.day,(byDay.get(entry.day)||0)+entry.input+entry.output);
-    const days=Array.from({length:90},(_,i)=>new Date(Date.now()-(89-i)*86400000).toISOString().slice(0,10));
-    const values=days.map(day=>byDay.get(day)||0);
-    let streak=0,longest=0;
-    for(const v of values){streak=v?streak+1:0;longest=Math.max(longest,streak)}
-    summary.replaceChildren();
-    for(const [label,n] of [['Tokens · 90 days',values.reduce((a,b)=>a+b,0)],['Peak day',Math.max(...values)],['Active days',values.filter(Boolean).length],['Longest streak',longest],['Current streak',streak]]){
-      const item=el('div',data?settingsNumbers.format(n):'—');item.append(el('small',label));summary.append(item);
-    }
-    function draw(mode){
-      const head=el('div','','profile-range'),grid=el('div','','profile-grid');head.append(el('h4','Token activity'));
-      for(const m of ['Daily','Weekly','Cumulative']){
-        const b=button(m,()=>draw(m));b.setAttribute('aria-pressed',mode===m);head.append(b);
-      }
-      const numbers=values.map((v,i)=>mode==='Daily'?v:values.slice(mode==='Weekly'?Math.max(0,i-6):0,i+1).reduce((a,b)=>a+b,0));
-      const max=Math.max(1,...numbers);
-      numbers.forEach((v,i)=>{const dot=el('i');dot.title=days[i]+' · '+v+' tokens';if(v)dot.style.background='rgba(30,151,255,'+(.25+.75*v/max)+')';grid.append(dot)});
-      activity.replaceChildren(head,grid,el('p',!data?'Usage is unavailable.':!Math.max(...numbers)?'No tokens recorded in the last 90 days.':(mode==='Weekly'?'Rolling seven-day totals':'Last 90 days')+' · UTC','settings-hint'));
-    }
-    draw('Daily');
+    const folders=files.filter(file=>file.type==='Folder'&&!file.trash);
+    const tasks=folders.flatMap(folder=>folder.tasks || []);
+    const completed=tasks.filter(task=>task.status==='Done').length;
+    const chats=files.filter(file=>file.assistantChat&&!file.trash);
+    for(const [title,value] of [
+      ['Tasks completed',completed],['Open tasks',tasks.length-completed],
+      ['Plugins added',addedPlugins.size],['Plugins used',Object.values(counts).filter(count=>count>0).length],
+      ['Saved chats',chats.length],['Workspace files',library.length],['Folders',folders.length]
+    ])row(insights,title,'',el('span',settingsNumbers.format(value)));
+    const dashboard=createActivityDashboard(summary);
+    activity.append(dashboard.analytics);
+    disposeProfileActivity=dashboard.dispose;
   }
   const categories={
-    responses:['Scout responses','When Scout finishes a reply.'],
+    responses:['Scout responses','When work finishes, needs review or fails while you’re away.'],
     messages:['Messages','New direct messages while Messages is open.'],
     mail:['Mail','Delivery confirmations for emails sent from the composer.'],
     calendar:['Calendar','When you save a local event.'],
@@ -360,9 +356,10 @@ const briqPreferences = (() => {
   };
   function channel(id){
     if(id==='reminders' && get('reminders')===false)return 'Off';
-    return get('alerts')?.[id] || (id==='reminders'||id==='sync'?'In app':'Off');
+    return get('alerts')?.[id] || (id==='reminders'||id==='sync'||id==='responses'?'In app':'Off');
   }
   function setupNotifications(){
+    if(window===top)window.scoutInbox=createScoutInbox(key+'.scoutHistory',()=>channel('responses'),notify);
     const host=panel('notifications'),note=el('p','','pref-note');
     note.setAttribute('role','status');
     host.append(el('p','Choose which notifications you get and how you get them.','pref-sub'),el('h4','Briq notifications'));
@@ -383,6 +380,7 @@ const briqPreferences = (() => {
         }
         select.value=value;
         save('alerts',{...get('alerts'),[id]:value});
+        if(id==='responses')window.scoutInbox?.refresh();
         if(id==='reminders')save('reminders',value!=='Off');
       });
       if(!select.value)select.value='In app';
@@ -405,46 +403,69 @@ const briqPreferences = (() => {
     }
   }
   const alerts=[];
+  function openAlert(target){
+    const popover=$('workspace-notifications');
+    if(popover.matches(':popover-open'))popover.hidePopover();
+    if(!window.showNotificationTarget(target)){
+      // An event may have been removed since its alert was delivered.
+      window.showNotificationTarget({type:target.type});
+    }
+  }
   function renderAlerts(){
     const popover=$('workspace-notifications');
+    document.querySelector('.scout-toast-link')?.closest('.pref-toast')?.remove();
     popover.querySelector('.pref-history')?.remove();
     const empty=popover.querySelector('p');
-    empty.hidden=!!alerts.length && !homeNotificationText();
-    if(!alerts.length)return;
     const history=el('div','','pref-history');
-    for(const {name,text,time} of alerts){
-      const entry=el('div');
-      entry.append(el('small',name+' · '+time),text);history.append(entry);
+    const saved=window.scoutInbox?.render(history);
+    for(const {name,text,at,target} of alerts){
+      history.append(noticeButton({state:'activity',title:name,detail:text,at,type:target.type,
+        hint:'Open '+(target.label || target.type),open:()=>openAlert(target)}));
     }
-    history.append(button('Clear notifications',()=>{alerts.length=0;renderAlerts()}));
+    empty.hidden=!!history.childElementCount && !homeNotificationText();
+    if(!history.childElementCount)return;
+    if(alerts.length || saved)history.append(button('Clear notifications',()=>{
+      alerts.length=0;
+      window.scoutInbox?.clear();
+      renderAlerts();
+    },'pref-clear-alerts'));
     popover.append(history);
   }
-  function notify(id,text,delivery=channel(id)){
+  function notify(id,text,delivery=channel(id),destination){
     if(delivery==='Off')return;
     if(window!==top){
       try{
         if(window.parent.briqPreferencesBridge){
-          window.parent.briqPreferencesBridge(id,text,delivery);return;
+          window.parent.briqPreferencesBridge(id,text,delivery,destination);return;
         }
       }catch{/* Cross-origin frames show their own local alerts. */}
     }
     const name=categories[id]?.[0]||'Briq';
+    const openReceipt=typeof destination==='function'?destination:null;
+    const target=destination || {type:({sync:'Sync',reminders:'Reminder',mail:'Email',meetings:'Meetings',
+      calendar:'Calendar',messages:'Messages'})[id] || 'Settings'};
+    const open=openReceipt || (()=>openAlert(target));
     if(delivery!=='In app' && window.Notification?.permission==='granted'){
       try{
         const alert=new Notification('Briq · '+name,{body:text});
-        alert.onclick=()=>{window.focus();alert.close()};
+        alert.onclick=()=>{window.focus();alert.close();open()};
         if(delivery==='Desktop'){
-          alert.onerror=()=>notify(id,text,'In app');
+          alert.onerror=()=>notify(id,text,'In app',destination);
           return;
         }
       }catch{/* Mobile browsers can require a service worker. */}
     }
-    alerts.unshift({name,text,time:new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})});
-    if(alerts.length>30)alerts.pop();
-    if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
+    if(!openReceipt){
+      alerts.unshift({name,text,at:Date.now(),target});
+      if(alerts.length>30)alerts.pop();
+      if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
+    }
     if(get('banners')===false && id!=='test')return;
     document.querySelector('.pref-toast')?.remove();
-    const toast=el('div',text,'pref-toast');toast.setAttribute('role','status');
+    if(openReceipt && document.hidden)return;
+    const clickable=openReceipt || destination || id==='reminders' || id==='sync';
+    const toast=el('div',clickable?'':text,'pref-toast');toast.setAttribute('role','status');
+    if(clickable)toast.append(button(text,()=>{toast.remove();open()},'scout-toast-link'));
     const close=button('×',()=>toast.remove());close.ariaLabel='Dismiss notification';
     toast.append(close);document.body.append(toast);setTimeout(()=>toast.remove(),10000);
   }

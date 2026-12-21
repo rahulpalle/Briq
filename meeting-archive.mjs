@@ -60,7 +60,7 @@ export function createMeetingArchive(directory) {
       await writeFile(temporary,Buffer.from(await zip.arrayBuffer()),{mode:0o600});
       await rename(temporary,join(folder,'materials.zip'));
       await writeFile(join(folder,'summary.json'),JSON.stringify({notes:contents['notes.txt'],chat:contents['chat.txt'],
-        transcript:contents['transcript.txt'],files}),{mode:0o600});
+        transcript:contents['transcript.txt'],files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
       await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings:room.savedRecordings || []}),{mode:0o600});
       await rename(temporary,join(folder,'finished.json'));
     }finally{await rm(temporary,{force:true});}
