@@ -844,7 +844,7 @@ body.workspace-shell.embedded-split-tab > main {
 #search-box.tab-launcher:not(.submitted-search) :is(.browser-brand,.browser-launcher){display:block}
 .browser-brand{text-align:center;font-size:36px;line-height:1.2;font-weight:700;letter-spacing:-1.5px}
 .browser-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;margin-top:22px}
-.browser-row h3{margin:0;font-size:17px;font-weight:600}
+.browser-row h3{color:var(--muted);margin:0;font-size:16px;line-height:22px;font-weight:600}
 .browser-row details{position:relative}
 .browser-row summary{display:grid;place-items:center;width:30px;height:28px;border-radius:8px;cursor:pointer;color:var(--muted);list-style:none}
 .browser-row summary::-webkit-details-marker{display:none}
