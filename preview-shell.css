@@ -68,6 +68,7 @@ body.workspace-shell{padding-right:0}
 .preview-account{left:0;width:var(--rail-width);padding:0 0 8px;gap:0}
 .preview-account>button,.preview-account>#sidebar-profile{display:grid;place-items:center;width:44px;height:44px;padding:0;margin:0;gap:0}
 .preview-account .rail-dial,.preview-account .sidebar-profile-avatar{display:grid;place-items:center;box-sizing:border-box;width:25px;height:25px;border-radius:50%;position:relative}
+.preview-account .sidebar-profile-avatar{font-size:9px;line-height:1;letter-spacing:normal;text-align:center;text-box:trim-both cap alphabetic}
 .rail-dial.storage{background:conic-gradient(var(--faint) var(--remaining,0%),var(--line-strong) 0);color:var(--muted)}
 .rail-dial.storage:before{content:"";position:absolute;inset:2px;border-radius:inherit;background:var(--bg)}
 .storage-bar{

@@ -474,6 +474,7 @@ function initializeWorkspaceSettings(){
     }
     dialog.querySelector('.settings-panels').scrollTop=0;
     briqPreferences.select(tab);
+    if(dialog.open)window.recordSettingsPage?.(tab.id.slice('settings-tab-'.length));
     if (tab.id==='settings-tab-general' || tab.id==='settings-tab-storage')renderSettingsMetrics();
     if(tab.id==='settings-tab-security')loadSettingsSessions();
     if(tab.id==='settings-tab-billing')loadSettingsBilling();

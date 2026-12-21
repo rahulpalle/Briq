@@ -198,9 +198,9 @@ const briqPreferences = (() => {
       }
     });
     document.addEventListener('click',e=>{
-      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.pref-nav,.context-head:has(.pref-heading)'))node.close();
+      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation,.pref-nav,.context-head:has(.pref-heading)'))node.close();
     },true);
-    addEventListener('popstate',()=>node.close());
+
     addEventListener('synchronous-theme',apply);contrast.addEventListener('change',apply);
     addEventListener('storage',e=>{if(e.key===key){prefs=read();apply()}});
     apply();

@@ -641,11 +641,23 @@ function pageNavigation(){
 }
 function refreshArrows(){
   const nav=pageNavigation();
+  if($('settings-dialog').open){
+    backTab.disabled=!history.state?.settingsPage?.from;
+    forwardTab.disabled=true;
+    return;
+  }
   backTab.disabled=!nav?.canStep(-1);
   forwardTab.disabled=!nav?.canStep(1);
 }
 function stepPage(delta){
-  pageNavigation()?.step(delta);
+  if($('settings-dialog').open){
+    if(delta<0 && history.state?.settingsPage?.from)history.back();
+    return;
+  }
+  const nav=pageNavigation();
+  const section=delta>0 && nav?.settingsForward();
+  if(section)openWorkspaceSettings(section);
+  else nav?.step(delta);
 }
 window.refreshWorkspaceArrows=refreshArrows;
 window.tabNavigationController=workspaceNavigation;
@@ -1236,7 +1248,7 @@ function tabFrameSrc(params, editorSession=null){
   return workspaceRoute.hrefFromParams(params);
 }
 function syncParentTabLocation(href, push=false, source=null){
-  if(window.parent!==window)return;
+  if(window.parent!==window || $('settings-dialog').open)return;
   const frame=activeTabFrame();
   if(!frame || (source && source!==frame))return;
   let next;
@@ -1249,7 +1261,43 @@ function syncParentTabLocation(href, push=false, source=null){
 }
 window.syncWorkspaceTabLocation=syncParentTabLocation;
 if(window.parent===window){
-  window.addEventListener('popstate',()=>{
+  const dialog=$('settings-dialog');
+  let settingsPage=null;
+  function showSettingsPage(state){
+    settingsPage=state || {from:null,section:'account'};
+    openWorkspaceSettings(settingsPage.section);
+  }
+  window.showSettingsPage=showSettingsPage;
+  window.recordSettingsPage=section=>{
+    const push=!settingsPage;
+    settingsPage={from:location.href,...settingsPage,section};
+    history[push?'pushState':'replaceState']({...history.state,settingsPage},'',workspaceRoute.hrefFromParams({settings:'1'}));
+    pageNavigation()?.settingsForward(section);
+    refreshArrows();
+  };
+  new MutationObserver(()=>{
+    if(dialog.open || !settingsPage)return;
+    if(history.state?.settingsPage)history.replaceState({...history.state,settingsPage:null},'',settingsPage.from || '/browser');
+    settingsPage=null;
+    refreshArrows();
+  }).observe(dialog,{attributes:true,attributeFilter:['open']});
+  window.restoreSettingsPage=event=>{
+    if(workspaceRoute.paramsFromLocation(location).has('settings')){
+      showSettingsPage(event.state?.settingsPage);
+    }else if(settingsPage){
+      const same=location.href===settingsPage.from;
+      // A restored Browser frame may have loaded after Settings opened.
+      if(same)pageNavigation()?.settingsForward(settingsPage.section);
+      settingsPage=null;
+      dialog.close();
+      refreshArrows();
+      if(!same)return false;
+    }else return false;
+    event.settingsHandled=true;
+    return true;
+  };
+  window.addEventListener('popstate',event=>{
+    if(event.settingsHandled)return;
     const frame=activeTabFrame();
     if(!frame)return;
     const target=location.pathname+location.search+location.hash;
@@ -1778,7 +1826,8 @@ if(window.parent===window){
   });
   const entry=performance.getEntriesByType('navigation')[0];
   const launchUrl=new URL(entry?.name || location.href);
-  const launchParams=workspaceRoute.paramsFromLocation(launchUrl);
+  const settingsLaunch=workspaceRoute.paramsFromLocation(launchUrl).has('settings');
+  const launchParams=workspaceRoute.paramsFromLocation(settingsLaunch?location:launchUrl);
   const explicitChat=launchParams.has('chat') || launchParams.get('new')==='Chat';
   const emptyLayout=layout && !layout.top.length && !layout.panes;
   const startBrowser=launchParams.has('splitSearch') || (emptyLayout && !explicitChat);
@@ -1842,6 +1891,7 @@ if(window.parent===window){
     firstTabGroup.hidden=true;
     createLauncherTab();
   }
+  if(settingsLaunch)window.showSettingsPage(workspaceNavigation.initialSettings);
 }
 if(window.parent===window){
   window.openPersistentFileTab=(file,isNew,options)=>{

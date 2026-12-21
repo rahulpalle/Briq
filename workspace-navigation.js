@@ -20,6 +20,7 @@ const workspaceRoute = (() => {
     const parts = url.pathname.split('/').filter(Boolean).map(decode);
     if (!parts.length || parts[0]==='index.html') return params;
     const [first,second,third,fourth] = parts;
+    if (first==='settings') { params.set('settings','1'); return params; }
     if (first==='browser') { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
     if (first==='space' && second==='shared') { params.set('view','Shared'); return params; }
     if (first==='home' && second) { params.set('homeFolder', second); return params; }
@@ -69,6 +70,7 @@ const workspaceRoute = (() => {
   }
 
   function pathFromParams(params) {
+    if (params.has('settings')) return '/settings';
     if (params.has('splitSearch')) return '/browser';
     if (params.has('sharedFile')) return '/share/'+encode(params.get('sharedFile'))+'/file';
     if (params.has('shared')) return '/share/'+encode(params.get('shared'));
@@ -107,7 +109,7 @@ const workspaceRoute = (() => {
       url.hash = source.size ? 'workspace?'+source : '';
       return url.href;
     }
-    const used = new Set();
+    const used = new Set(['settings']);
     const path = pathFromParams(source);
     url.pathname = path;
     url.hash = '';
@@ -244,6 +246,13 @@ const workspaceNavigation = (() => {
     }
     window.parent.refreshWorkspaceArrows?.();
   }
+  // Settings lives in the parent shell. Keep the underlying page mounted
+  // (including unsaved edits) and store its forward destination per tab.
+  function settingsForward(section){
+    const log=trail();
+    if(section)log.pages.splice(log.at+1,Infinity,{settings:section});
+    return log.pages[log.at+1]?.settings;
+  }
   function canStep(delta){
     const log=trail();
     return !restoring && !!log.pages[log.at+delta];
@@ -264,6 +273,7 @@ const workspaceNavigation = (() => {
   }
 
   function commit(replace = false) {
+    if(window===top && $('settings-dialog').open)return;
     const params = currentParams(), url = address(params);
     const prior = routeParams(new URL(entry.url));
     // The first save completes the current draft rather than opening a second file.
@@ -444,12 +454,18 @@ const workspaceNavigation = (() => {
     }catch{return null}
   }
   const reloadLayout=readReloadLayout();
+  const initialSettings=history.state?.settingsPage;
 
   function initialize() {
     const state=history.state?.[key];
     entry={url:location.href,index:state?.index || 0};
     history.scrollRestoration='manual';
     const route=routeParams(new URL(location.href));
+    if(route.has('settings') && window===top){
+      const under=history.state?.settingsPage?.from || address({splitSearch:''});
+      history.replaceState({...history.state,settingsPage:null},'',under);
+      entry.url=location.href;
+    }
     const bareHome=location.pathname==='/' || location.pathname==='/index.html';
     // The address bar belongs to the selected frame. Restore the underlying
     // workspace from its own saved route before the tab strip mounts.
@@ -458,7 +474,9 @@ const workspaceNavigation = (() => {
       restore(state,true,new URLSearchParams(native.params));
     else if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
     else restore(state,true);
-    window.addEventListener('popstate',event=>restore(event.state?.[key]));
+    window.addEventListener('popstate',event=>{
+      if(!window.restoreSettingsPage?.(event))restore(event.state?.[key]);
+    });
     window.addEventListener('pagehide',remember);
     const rememberScroll=()=>{
       clearTimeout(scrollTimer);scrollTimer=setTimeout(remember,100);
@@ -467,5 +485,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,recordPage,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,initialSettings,recordPage,settingsForward,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();
