@@ -594,6 +594,89 @@ homeSurface.setAttribute('aria-label','Scout');
 $('workspace-content').after(homeSurface);
 const homeHeading=element('h1','','scout-home-title');
 chatPanel.prepend(homeHeading);
+const starterPrompts=[
+  ['Calendar','Plan my day around my meetings','Review my calendar for today. Suggest two blocks for focused work, leave time to prepare for meetings, and flag any conflicts. Ask me before changing my calendar.'],
+  ['Email','Draft a reply to an email','Help me reply to the email I share. Lead with the answer, address each open question, and end with a clear next step. Keep it warm and brief.'],
+  ['Space','Build a roadmap for my next project','Ask me about the goal, deadline, and team for my project. Then turn my answers into a roadmap with milestones, dependencies, and a first step I can take today.'],
+  ['Note','Turn meeting notes into action items','Turn the meeting notes I share into a short recap, a list of decisions, and a table of action items. Mark missing owners and due dates as unassigned.'],
+  ['Sheet','Find trends in a spreadsheet','Analyze the spreadsheet I attach. Identify the biggest changes and any unusual values, then recommend one chart that explains the most important trend.'],
+  ['Ideas','Brainstorm three ways to solve a problem','Ask me what I am trying to solve and what constraints matter. Suggest three distinct approaches, compare their tradeoffs, and recommend one small experiment.'],
+  ['Meetings','Prepare for my next meeting','Look at my next calendar event and help me prepare a short agenda. Include the decision we need to make, three questions to ask, and any details I should confirm.'],
+  ['Doc','Polish a draft without losing my voice','Edit the draft I share for clarity. Keep my tone, remove repetition, and flag anything a reader might find confusing. Show me the revised draft first.'],
+  ['Learning','Explain a topic with a practical example','Ask me what I want to learn and how much I already know. Explain the core idea with a practical example, then give me a short exercise to check my understanding.']
+];
+function starterIcon(kind){
+  const glyph={Ideas:'brain',Learning:'message'}[kind] || connectors[kind];
+  return workspaceTabIcon(kind,glyph);
+}
+function starterPlugin(){
+  const available=pluginApps.filter(app=>addedPlugins.has(app.name) || pluginConnection(app)?.connected);
+  return available[Math.floor(Math.random()*available.length)];
+}
+const starterSets=new Map();
+const starters=element('div','','scout-starters');
+starters.setAttribute('role','group');
+starters.ariaLabel='Suggested prompts';
+homeHeading.after(starters);
+let previousSet=[];
+function renderStarters(centered){
+  const id=assistantThreadId;
+  for(const key of starterSets.keys())if(!assistantNewTabs.has(key))starterSets.delete(key);
+  if(!centered || !assistantNewTabs.has(id) || assistantConversation(id)){
+    homeHeading.textContent='';
+    starters.replaceChildren();
+    delete starters.dataset.thread;
+    return;
+  }
+  homeHeading.textContent=files.find(f=>f.id===homeChatFolderId && !f.trash)?.name || 'How can I help you today?';
+  const attached=[...assistantAttachments.values()].filter(source=>source.plugin).map(source=>source.name);
+  const source=JSON.stringify(attached);
+  if(starters.dataset.thread===id && starters.dataset.source===source)return;
+  starters.dataset.source=source;
+  starters.dataset.thread=id;
+  starters.replaceChildren();
+  if(!starterSets.has(id)){
+    const pool=starterPrompts.filter(item=>!previousSet.includes(item));
+    previousSet=Array.from({length:3},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
+    starterSets.set(id,{choices:new Set(previousSet),slot:previousSet[0],app:starterPlugin(),example:Math.floor(Math.random()*3)});
+  }
+  const {choices,slot,app,example}=starterSets.get(id);
+  const active=attached.length?pluginApps.find(a=>a.name===attached.at(-1)):app;
+  const input=$('assistant-prompt');
+  for(const item of choices){
+    const plugin=item===slot && active;
+    const prompt=plugin?pluginExamples(plugin)[example]:item[2];
+    const label=plugin?plugin.name+' · '+prompt.split('. ')[0]:item[1];
+    const row=element('div','','scout-starter');
+    const fill=buttonFor(label,null,()=>{
+      if(input.value)return;
+      if(plugin && !attached.includes(plugin.name))attachScoutPlugin(plugin);
+      choices.clear();
+      starters.replaceChildren();
+      input.value=prompt;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.focus({preventScroll:true});
+      input.setSelectionRange(prompt.length,prompt.length);
+    });
+    fill.removeAttribute('title');
+    fill.append(plugin?pluginIcon(plugin):starterIcon(item[0]),element('span',label));
+    const preview=element('span',prompt,'starter-preview');
+    preview.id='starter-preview-'+starterPrompts.indexOf(item);
+    preview.setAttribute('role','tooltip');
+    fill.setAttribute('aria-describedby',preview.id);
+    const dismiss=buttonFor('Dismiss '+label,'close',event=>{
+      const next=row.nextElementSibling || row.previousElementSibling;
+      choices.delete(item);
+      row.remove();
+      if(!event.detail)(next?.firstElementChild || input).focus();
+    });
+    dismiss.removeAttribute('title');
+    row.append(fill,dismiss,preview);
+    starters.append(row);
+  }
+}
+
+new MutationObserver(()=>renderStarters(isFullPageScout())).observe($('assistant-attachments'),{childList:true});
 const homeChats=document.createElement('div');homeChats.className='home-chat-controls';
 const backTab = buttonFor('Back','previous',()=>stepPage(-1));
 const forwardTab = buttonFor('Forward','next',()=>stepPage(1));
@@ -1661,7 +1744,7 @@ function sync(restored=false){
 const group=syncRailSelection();
 placeCreateButton();renderSpaceTabs(group);
 const centered=isFullPageScout();
-homeHeading.textContent=(centered && files.find(f=>f.id===homeChatFolderId && !f.trash)?.name) || '';
+renderStarters(centered);
 newChat.ariaLabel=newChat.title='Open new tab';
 const wasCentered=document.body.classList.contains('preview-scout');
 document.body.classList.toggle('preview-scout',centered);
@@ -1846,10 +1929,11 @@ if(window.parent===window){
   const launchParams=workspaceRoute.paramsFromLocation(settingsLaunch?location:launchUrl);
   const explicitChat=launchParams.has('chat') || launchParams.get('new')==='Chat';
   const emptyLayout=layout && !layout.top.length && !layout.panes;
-  const startBrowser=launchParams.has('splitSearch') || (emptyLayout && !explicitChat);
+  const defaultBrowser=!explicitChat && (emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor));
+  const startBrowser=launchParams.has('splitSearch') || defaultBrowser;
   // The Home shell creates a blank Chat before Browser restores its own tabs.
   // Discard only that startup placeholder, never a saved chat or a draft.
-  if(startBrowser && !layout?.panes && !layout?.top.some(record=>record.native || record.placeholder) &&
+  if((startBrowser || layout?.top.length) && !layout?.panes && !layout?.top.some(record=>record.native || record.placeholder) &&
       assistantNewTabs.has(assistantThreadId) && !$('assistant-prompt').value && !assistantAttachments.size){
     assistantOpenTabs.delete(assistantThreadId);
     renderAssistantTabs();
@@ -1903,7 +1987,7 @@ if(window.parent===window){
   }else if(!emptyLayout && launchParams.has('splitSearch')){
     firstTabGroup.hidden=true;
     showBodies(createLauncherTab(true,null,{params:launchParams.toString()}));
-  }else if(!explicitChat && (emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor))){
+  }else if(defaultBrowser){
     firstTabGroup.hidden=true;
     createLauncherTab();
   }

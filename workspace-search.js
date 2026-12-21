@@ -63,6 +63,14 @@ function parseWorkspaceQuery(raw) {
   return {filters,words,matches,scope,typeOnly,invalidFilter,providerSyntax,term:literals.join(' '),raw};
 }
 
+function searchPluginIcon(app){
+  const icon=pluginIcon(app);
+  if(Object.hasOwn(searchLogoOverrides,app.name))icon.firstElementChild.src=searchLogoOverrides[app.name];
+  if(darkSearchMarks.has(app.name))icon.classList.add('dark-mark');
+  if(lightSearchMarks.has(app.name))icon.classList.add('light-mark');
+  return icon;
+}
+
 function initializeWorkspaceSearch() {
   const dialog = $('search-box');
   const input = $('search');
@@ -285,7 +293,7 @@ function initializeWorkspaceSearch() {
       },'workspace-search-result');
       action.dataset.searchKey=searchKey;
       const file=item.file;
-      const icon=workspaceTabIcon(file?.type || 'Page',item.glyph);
+      const icon=item.app ? searchPluginIcon(item.app) : workspaceTabIcon(file?.type || 'Page',item.glyph);
       icon.classList.add('result-icon');
       const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
       sections.get(section).push(row);
@@ -307,13 +315,13 @@ function initializeWorkspaceSearch() {
       if(query && !parsed.filters.length){
         const websites=new Map();
         for(const app of pluginApps){
-          if(parsed.matches({kind:'plugin'},[app.name,app.domain]) && /^https?:\/\//i.test(app.url)) websites.set(app.url,app.name);
+          if(parsed.matches({kind:'plugin'},[app.name,app.domain]) && /^https?:\/\//i.test(app.url)) websites.set(app.url,{title:app.name,app});
         }
-        websites.set('https://www.google.com/search?'+new URLSearchParams({q:input.value.trim()}),'Search the web for “'+input.value.trim()+'”');
-        for(const [href,title] of websites){
+        websites.set('https://www.google.com/search?'+new URLSearchParams({q:input.value.trim()}),{title:'Search the web for “'+input.value.trim()+'”'});
+        for(const [href,{title,app}] of websites){
           const link=element('a','','workspace-search-result');
           link.href=href;link.target='_blank';link.rel='noopener noreferrer';
-          const icon=workspaceTabIcon('Search','globe');icon.classList.add('result-icon');
+          const icon=app ? searchPluginIcon(app) : workspaceTabIcon('Search','globe');icon.classList.add('result-icon');
           link.append(icon,element('span',title,'result-title'),element('small',href,'result-location'));
           const row=element('li');row.append(link);sections.get('Web').push(row);
         }

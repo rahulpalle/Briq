@@ -167,7 +167,7 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .scout-home-page #assistant-thread{padding-inline:clamp(4px,2cqw,18px);scrollbar-width:thin}
 .scout-home-page #assistant-thread .assistant-message{padding:9px 13px}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty){justify-content:flex-end}
-.scout-home-page #assistant-panel:has(#assistant-thread:empty) .scout-home-title:not(:empty){display:block;order:0;font-size:clamp(30px,4.5cqw,44px);font-weight:600;letter-spacing:-.065em;margin:0 0 19px}
+.scout-home-page #assistant-panel:has(#assistant-thread:empty) .scout-home-title:not(:empty){display:grid;place-items:center;flex:1;order:0;font-size:clamp(21px,4cqw,29px);font-weight:500;letter-spacing:-.035em;text-align:center;margin:0;color:var(--text-soft)}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) .assistant-chat{flex:0 0 auto;order:1;padding:0}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) .assistant-compose-area{order:2}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) #assistant-thread{padding:0}
@@ -628,6 +628,14 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .search-result-group :is(.result-title,.result-location,.result-excerpt){grid-column:2;min-width:0}
 .search-result-group .workspace-search-result .result-location{margin:0;font-size:12px;line-height:16px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-search-result .plugin-icon,.workspace-search-result .plugin-icon img{display:block;width:18px;height:18px;padding:0;object-fit:contain}
+/* Keep original logo colors. Only lift low-contrast marks off the search surface. */
+.workspace-search-result .plugin-icon:is(.dark-mark,.light-mark){border-radius:4px}
+html[data-theme=dark] .workspace-search-result .plugin-icon.dark-mark{background:#f3f4f6}
+html[data-theme=light] .workspace-search-result .plugin-icon.light-mark{background:#25272c}
+html[data-theme] .workspace-search-result .plugin-icon.light-mark img{filter:none}
+html[data-theme=dark] .workspace-search-result .plugin-icon.dark-mark img,
+html[data-theme=light] .workspace-search-result .plugin-icon.light-mark img{box-sizing:border-box;padding:1px}
+
 
 .submitted-search .result-title{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 
@@ -954,3 +962,27 @@ html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {colo
 #active-file-form:focus {outline:none}
 
 .global-tab-bar [data-page-pinned] .workspace-tab-label::before{content:"• ";color:var(--muted)}
+
+.scout-starters{display:none}
+.scout-home-page #assistant-panel:has(#assistant-thread:empty):has(#assistant-prompt:placeholder-shown) .scout-starters:not(:empty){
+  display:grid;width:min(100%,720px);order:1;margin-bottom:6px
+}
+.scout-starter{position:relative;display:flex;align-items:center;min-width:0;padding:0 6px}
+.scout-starter button{border:0;background:none;color:var(--muted);border-radius:8px;padding:0}
+.scout-starter button:first-child{display:flex;align-items:center;gap:13px;flex:1;min-width:0;height:45px;padding-inline:9px;text-align:left;font-size:var(--pref-content,15px)}
+.scout-starter :is(.workspace-tab-icon,.plugin-icon,.plugin-icon img){width:18px;height:18px;flex:none}
+.scout-starter .workspace-tab-icon[data-type="Ideas"]{color:#bd98f5}
+.scout-starter button:first-child span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scout-starter button:nth-child(2){display:grid;place-items:center;width:32px;height:32px;opacity:0}
+.scout-starter button:nth-child(2) svg{width:15px;height:15px}
+.scout-starter:is(:hover,:focus-within) button:nth-child(2){opacity:1}
+.scout-starter button:is(:hover,:focus-visible){color:var(--text)}
+.scout-starter button:nth-child(2):hover{background:var(--hover)}
+.starter-preview{display:none;position:absolute;z-index:2;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:min(460px,95%);padding:13px 16px;border-radius:14px;background:var(--selected);color:var(--text-soft);font-size:14px;line-height:1.6;box-shadow:0 6px 24px var(--shadow);pointer-events:none}
+.scout-starter button:first-child:is(:hover,:focus-visible) ~ .starter-preview{display:block}
+@media (hover:none){.scout-starter button:nth-child(2){opacity:1}}
+@media (max-height:540px){
+  .scout-home-page #assistant-panel:has(#assistant-thread:empty){overflow:auto;justify-content:safe flex-end}
+  .scout-starter button:first-child{height:36px}
+  .scout-starter .starter-preview{bottom:auto;top:100%}
+}

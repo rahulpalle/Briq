@@ -182,6 +182,13 @@ const briqPreferences = (() => {
       }
     });
     document.addEventListener('click',e=>{
+      // Settings owns the selected tab until the user leaves it. Do not
+      // activate its underlying chat or page when the same tab is clicked.
+      if(node.open && e.target.closest('.global-tab-bar [data-workspace-selected]')){
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation,.pref-nav,.context-head:has(.pref-heading)')){
         if(window.hideSettingsPage)window.hideSettingsPage(!!e.target.closest('.preview-rail [data-group]'));
         else node.close();

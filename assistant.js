@@ -362,6 +362,8 @@ function syncAssistantConversation() {
   for (const id of assistantOpenTabs) {
     if (!assistantNewTabs.has(id) && !assistantConversation(id)) assistantOpenTabs.delete(id);
   }
+  // A frame-only workspace has no native chat to restore during a background render.
+  if (!assistantOpenTabs.size && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])')) return;
   if (!assistantOpenTabs.has(assistantThreadId)) {
     openAssistantThread([...assistantOpenTabs].at(-1) || null);
     return;
