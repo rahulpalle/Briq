@@ -83,15 +83,16 @@ async function scoutPollWork(){
         if(!latest.content.some(m=>m.scoutJob===item.id)){
           const {text,proposal}=result.state==='done'?scoutDeliverables(result.text,item):
             {text:result.error || 'Cancelled the background task.'};
-          const links=[];
+          const links=[],edits=[];
           if(result.state==='done' && item.meeting && assistantActionsEnabled()){
             const existing=files.find(f=>f.scoutJob===item.id);
             const note=existing || {...create('Note',item.meeting.title+' · Scout summary',text),
               meetingId:item.meeting.id,scoutJob:item.id,note:{labels:['Meetings'],items:[]}};
             if(!existing && !save([...files,note]))throw Error('Could not save the summary.');
             links.push({id:note.id,name:note.name});
+            if(!existing)edits.push({after:note});
           }
-          if(!writeAssistantMessage(latest,'assistant',text,{links,scoutJob:item.id,proposal}))throw Error('Could not deliver the task.');
+          if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal}))throw Error('Could not deliver the task.');
           syncAssistantConversation();
         }
         scoutPendingChange(item.id);
@@ -137,7 +138,7 @@ async function scoutLiveMeeting(action,request){
     if(!id || !status.run)throw Error('The meeting server did not confirm Scout notes.');
     if(scoutPending().some(item=>item.id===id))return 'Scout is already taking notes in this meeting.';
     request.background=true;
-    scoutPendingChange(id,{id,thread:request.thread.id,live:true,room,run:status.run,event:record.id,
+    scoutPendingChange(id,{id,thread:request.thread.id,promptId:request.promptId,live:true,room,run:status.run,event:record.id,
       at:Date.now(),model,reasoningEffort,summary:summarize,project:request.project});
   }else scoutHost().scoutSchedulePoll();
   return start?'Scout notes are on for “'+record.title+'”. Participants must opt in to sharing captions.':'Stopped Scout notes for “'+record.title+'”.';
@@ -180,12 +181,12 @@ async function scoutPollMeeting(job){
   if(note && job.summary && !scoutPending().some(j=>j.meeting?.session===job.id)){
     const text=entries.filter(row=>row.scoutSession===job.id).map(row=>row.name+': '+row.text).join('\n');
     if(text)await scoutQueueJob(job.thread,job,'Summarize the shared meeting captions. Separate decisions, unanswered questions and proposed tasks. Include owners and dates only when stated.',
-      JSON.stringify({captions:text.slice(-18000)}),{id:event.id,title:event.title,session:job.id},job.project);
+      JSON.stringify({captions:text.slice(-18000)}),{id:event.id,title:event.title,session:job.id},job.project,job.promptId);
   }
   const latest=assistantConversation(job.thread);
   if(!latest)return;
   if(!writeAssistantMessage(latest,'assistant',note?'Saved the shared captions from “'+event.title+'”.':'The meeting ended without any captions shared with Scout.',
-    {links:note?[{id:note.id,name:note.name}]:[]}))throw Error('Could not save the meeting receipt.');
+    {replyTo:job.promptId,scoutJob:job.id,finalAnswer:true,links:note?[{id:note.id,name:note.name}]:[]}))throw Error('Could not save the meeting receipt.');
   scoutPendingChange(job.id);
   syncAssistantConversation();
 }
@@ -243,7 +244,7 @@ function scoutProposalButton(entry,message){
     try{
       if(!assistantActionsEnabled())throw Error('Enable workspace actions to save these suggestions.');
       const {preview}=scoutProposalPlan(message.proposal,message.scoutJob);
-      if(!await workspaceConfirm(preview,'Save to workspace'))return;
+      if(!await scoutReviewInChat(preview,'Save to workspace','Review files and tasks',{anchor:review}))return;
       scoutSyncFiles();
       const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
       if(!assistantActionsEnabled() || threadId!==assistantThreadId || !current?.proposal ||
@@ -252,6 +253,7 @@ function scoutProposalButton(entry,message){
       if(checked.preview!==preview)throw Error('The destination changed. Review again.');
       const saved={...current,proposal:undefined,links:[...current.links,...checked.plan.links],
         text:current.text+'\n\n'+checked.plan.text};
+      scoutAttachChanges(saved,scoutPlanEdits(checked.plan));
       const updated={...thread,updated:Date.now(),content:thread.content.map(row=>row.id===message.id?saved:row)};
       if(!save(checked.plan.files.map(f=>f.id===threadId?updated:f)))return;
       render();syncAssistantConversation();

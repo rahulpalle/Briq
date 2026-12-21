@@ -116,10 +116,9 @@ async function main(){
     await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
     await ask('Move our sync to 11');
     assert.equal(await page.evaluate(id=>workspaceRecords.find(r=>r.id===id).end,meeting.id),'2030-01-02T11:45');
-    await page.evaluate(async()=>{
-      const id=assistantConversation().content.at(-1).undoId;
-      await scoutUndoSteps.get(id)();
-    });
+    const receipt=page.locator('#assistant-thread .assistant-assistant').last();
+    await receipt.getByRole('button',{name:'Undo',exact:true}).click();
+    await receipt.getByText('Undone',{exact:true}).waitFor();
     assert.equal(await page.evaluate(id=>workspaceRecords.find(r=>r.id===id).when,meeting.id),'2030-01-02T09:00');
     await page.route('**/api/meetings/*/archive**',route=>{
       assert.equal(route.request().headers()['x-meeting-archive'],meeting.meetingArchiveAccess);
@@ -128,7 +127,7 @@ async function main(){
         {sessions:[{id:'old',created:'2029-12-01'},{id:'latest',created:'2030-01-02'}]}});
     });
     const notes=ask('Add action items from the saved transcript of Team sync');
-    await page.locator('.workspace-dialog button').last().click();
+    await page.locator('.scout-review button').last().click();
     await notes;
     assert.match(await page.evaluate(id=>files.find(f=>f.meetingId===id).content,meeting.id),/launch plan.*\nAction item: Send the forecast/);
     console.log('PASS approved transcript lookup and append to existing linked meeting notes');
@@ -141,10 +140,10 @@ async function main(){
     });
     const invite='Prepare a Google calendar invitation for the roadmap';
     let op=ask(invite).catch(e=>e.message);
-    await page.locator('.workspace-dialog button').first().click();
+    await page.locator('.scout-review button').first().click();
     assert.match(await op,/Cancelled/);assert.equal(invited,0);
     op=ask(invite);
-    await page.locator('.workspace-dialog button').last().click();
+    await page.locator('.scout-review button').last().click();
     await op;assert.equal(invited,1);
     console.log('PASS calendar lookup, duration, undo, rejected and accepted simulated Google invite');
     await page.evaluate(async ids=>{
@@ -257,7 +256,7 @@ async function main(){
     assert.equal(await page.evaluate(()=>scoutCurrentEditor().readFile().name),'Launch notes');
     assert.ok(await page.evaluate(()=>files.find(f=>f.name==='Launch notes').starred));
     const cancel=ask('Cancel meeting "Team sync"');
-    await page.locator('.workspace-dialog button').last().click();
+    await page.locator('.scout-review button').last().click();
     await cancel;
     assert.equal(await page.evaluate(id=>workspaceRecords.some(r=>r.id===id),meeting.id),false);
     console.log('PASS task creation and completion, rollback, rename and star in a tab, confirmed cancellation');

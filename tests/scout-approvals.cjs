@@ -10,6 +10,14 @@ async function main(){
       const input=JSON.parse(options.body).input.at(-1).content;
       const prompt=input.split('User request:\n').at(-1);
       const context=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
+      const batch=(actions,continueTask=false)=>Response.json({output:[{type:'function_call',name:'run_workspace_actions',
+        arguments:JSON.stringify({actions,continueTask})}]});
+      if(prompt==='Start the QA report'){
+        if(!context.steps.length)return batch([{action:'create_note',name:'QA report',text:'First'}],true);
+        return batch([{action:'append_note',file:'QA report',text:'Second'}]);
+      }
+      if(prompt.startsWith('Update report '))return batch([{action:'append_note',file:'QA report',text:prompt.slice(14)}]);
+      if(prompt==='Create a folder and add a deadline to the report')return batch([{action:'create_folder',name:'Temporary QA folder'},{action:'append_note',file:'QA report',text:'Send the draft by Thursday.'}]);
       if(prompt.startsWith('Propose') && !context.steps.length)
         return Response.json({output:[{type:'function_call',name:'workspace_app',
           arguments:JSON.stringify({operation:'issue',name:prompt,notes:'',inputs:[]})}]});
@@ -23,7 +31,8 @@ async function main(){
   let browser;
   try{
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
-    const page=await browser.newPage({viewport:{width:1220,height:815},reducedMotion:'reduce'});
+    const context=await browser.newContext({viewport:{width:1220,height:815},deviceScaleFactor:process.env.SCOUT_PROOF?2:1,reducedMotion:'reduce'});
+    const page=await context.newPage();
     page.setDefaultTimeout(30000);
     page.setDefaultNavigationTimeout(30000);
     const errors=[];
@@ -54,59 +63,112 @@ async function main(){
     assert.ok(await page.locator('#assistant-approval-menu input[value=ask]').isChecked());
     await shot('shield-light');
     await page.keyboard.press('Escape');
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
+    const report=()=>page.evaluate(()=>JSON.parse(workspaceStorage.getItem('synchronous.files')).find(f=>f.name==='QA report')?.content);
+    const review=owner=>owner.locator('#assistant-thread .scout-review');
+    const reviewShot=async(owner,theme)=>{
+      const card=review(owner);
+      const box=await card.boundingBox();
+      const {width,height}=page.viewportSize();
+      assert.ok(box.x>=0 && box.x+box.width<=width && box.y>=0 && box.y+box.height<=height);
+      assert.equal(await card.evaluate(el=>el.scrollWidth>el.clientWidth),false);
+      assert.ok(await card.evaluate(el=>{
+        const heading=el.querySelector('strong'),blurb=el.querySelector('.scout-review-blurb');
+        const [cancel,approve]=el.querySelectorAll('.scout-review-actions button');
+        const box=node=>node.getBoundingClientRect();
+        return heading.querySelector('svg') && heading.textContent==='Awaiting approval' &&
+          cancel.textContent==='Cancel' && approve.textContent==='Approve' &&
+          !/\bAppend\b/i.test(el.innerText) &&
+          blurb.clientHeight<=Math.ceil(parseFloat(getComputedStyle(blurb).lineHeight)) &&
+          box(heading).bottom<=box(blurb).top && box(blurb).bottom<=box(cancel).top &&
+          box(heading).left===box(blurb).left && box(blurb).left===box(cancel).left &&
+          box(cancel).right<box(approve).left && box(cancel).top===box(approve).top &&
+          [el,cancel,approve].every(node=>getComputedStyle(node).borderLeftWidth==='0px');
+      }));
+      if(process.env.SCOUT_PROOF){
+        await page.screenshot({path:join(process.env.SCOUT_PROOF,'inline-'+theme+'.png'),animations:'disabled',
+          clip:{x:box.x-8,y:box.y-8,width:box.width+16,height:box.height+16}});
+      }
+    };
+    const decide=async(owner,name)=>{
+      assert.equal(await owner.locator('.workspace-dialog[open]').count(),0);
+      await review(owner).getByRole('button',{name,exact:true}).click();
+      await owner.locator('#assistant-send').waitFor();
+    };
     await send(page,'Propose an issue');
-    const dialog=page.locator('.workspace-dialog[open]');
-    await dialog.waitFor();
-    assert.deepEqual(await issues(),[]);
-    await dialog.getByText('Apply',{exact:true}).click();
     await page.getByText('Finished Propose an issue',{exact:true}).waitFor();
     assert.deepEqual(await issues(),['Propose an issue']);
-    await choose(page,auto);
+    await send(page,'Create a blank sheet named "QA new"');
+    await page.getByText('Created sheet “QA new”.',{exact:true}).waitFor();
+    await send(page,'Start the QA report');
+    await page.locator('#assistant-send').waitFor();
+    assert.equal(await report(),'First\nSecond');
+    await send(page,'Update report Launch moved to Friday.');
+    await review(page).locator('summary').waitFor();
+    assert.equal(await report(),'First\nSecond');
+    assert.equal(await review(page).locator('.scout-review-message').innerText(),'QA report');
+    await shot('edit-light');
+    await reviewShot(page,'topic-light');
+    await page.evaluate(()=>synchronousTheme.set('dark'));
+    await reviewShot(page,'topic-dark');
+    await page.evaluate(()=>synchronousTheme.set('light'));
+    await review(page).locator('summary').click();
+    assert.ok((await review(page).innerText()).includes('Launch moved to Friday.'));
+    await review(page).locator('summary').click();
+    await decide(page,'Approve');
+    assert.equal(await report(),'First\nSecond\nLaunch moved to Friday.');
+    console.log('PASS new issue, sheet and multi-step note skip review, later edit waits for inline approval');
     await trigger.click();
     await frame.locator('#assistant-prompt').waitFor();
-    assert.equal(await frame.locator('#assistant-approval-mode').textContent(),auto);
-    await send(frame,'Propose another issue');
-    await frame.getByText('Finished Propose another issue',{exact:true}).waitFor();
-    assert.deepEqual(await issues(),['Propose an issue','Propose another issue']);
-    await send(frame,'Remember that my preferred reply format is a checklist');
-    await frame.locator('.workspace-dialog[open]').getByText('Cancel',{exact:true}).click();
-    await frame.locator('#assistant-send').waitFor();
-    assert.deepEqual(await page.evaluate(()=>scoutMemories()),[]);
-    await choose(frame,ask);
-    await page.locator('#assistant-approval-menu input[value=ask]:checked').waitFor({state:'attached'});
-    const review=frame.locator('.workspace-dialog[open]');
-    const direct='Create issue "Review sidebar"';
-    await send(frame,direct);
-    await review.filter({hasText:'Review sidebar'}).waitFor();
+    await send(frame,'Create issue "Review sidebar"');
+    await frame.getByText(/Created issue/).waitFor();
     assert.equal((await issues()).length,2);
-    await review.getByText('Cancel',{exact:true}).click();
-    await frame.locator('#assistant-send').waitFor();
+    await page.evaluate(()=>synchronousTheme.set('dark'));
+    await send(frame,'Create a folder and add a deadline to the report');
+    await review(frame).filter({hasText:'Temporary QA folder'}).waitFor();
+    await review(frame).locator('summary').waitFor();
+    await shot('edit-dark');
+    await reviewShot(frame,'topics-sidebar-dark');
+    await trigger.click();
+    await trigger.click();
+    await decide(frame,'Cancel');
     assert.match(await frame.locator('.assistant-assistant').last().innerText(),/Cancelled/);
     assert.equal(await frame.locator('#assistant-prompt').inputValue(),'');
-    assert.equal((await issues()).length,2);
-    const create=name=>'Create a blank sheet named "'+name+'"';
-    const sheets=()=>page.evaluate(()=>JSON.parse(workspaceStorage.getItem('synchronous.files')).filter(f=>f.type==='Sheet' && f.name.startsWith('QA ')).map(f=>f.name));
-    await send(frame,create('QA manual'));
-    await review.filter({hasText:'QA manual'}).waitFor();
-    assert.deepEqual(await sheets(),[]);
-    await review.getByText('Apply',{exact:true}).click();
-    await frame.getByText('Created sheet “QA manual”.',{exact:true}).waitFor();
-    assert.deepEqual(await sheets(),['QA manual']);
+    assert.equal(await report(),'First\nSecond\nLaunch moved to Friday.');
+    assert.equal(await page.evaluate(()=>JSON.parse(workspaceStorage.getItem('synchronous.files')).some(f=>f.name==='Temporary QA folder')),false);
     await choose(frame,auto);
-    await send(frame,create('QA automatic'));
-    await frame.getByText('Created sheet “QA automatic”.',{exact:true}).waitFor();
-    assert.deepEqual((await sheets()).sort(),['QA automatic','QA manual']);
-    await choose(frame,ask);
-    await send(frame,create('QA canceled'));
-    await review.filter({hasText:'QA canceled'}).waitFor();
-    await review.getByText('Cancel',{exact:true}).click();
+    await page.locator('#assistant-approval-menu input[value=auto]:checked').waitFor({state:'attached'});
+    const peer=await page.context().newPage();
+    await peer.route('https://**/*',r=>r.abort());
+    await peer.goto(base+'/chat/new');
+    assert.equal(await peer.locator('#assistant-approval-mode').textContent(),auto);
+    await send(peer,'Update report Fourth');
+    await peer.locator('#assistant-send').waitFor();
+    assert.equal(await report(),'First\nSecond\nLaunch moved to Friday.\nFourth');
+    await send(frame,'Remember that my preferred reply format is a checklist');
+    await decide(frame,'Cancel');
+    assert.deepEqual(await page.evaluate(()=>scoutMemories()),[]);
+    await choose(peer,ask);
+    await frame.locator('#assistant-approval-menu input[value=ask]:checked').waitFor({state:'attached'});
+    await peer.reload();
+    assert.equal(await peer.locator('#assistant-approval-mode').textContent(),ask);
+    await peer.close();
+    const longText='Review every launch milestone and schedule the final release meeting for next Wednesday.';
+    await send(frame,'Update report '+longText);
+    await review(frame).locator('summary').waitFor();
+    assert.equal(await review(frame).locator('.scout-review-message').innerText(),'QA report');
+    await reviewShot(frame,'topic-sidebar-dark');
+    await review(frame).locator('summary').press('Enter');
+    await review(frame).locator('.scout-review-detail').waitFor();
+    assert.ok((await review(frame).innerText()).includes(longText));
+    await decide(frame,'Cancel');
+    await send(frame,'Update report Fifth');
+    await review(frame).filter({hasText:'QA report'}).waitFor();
+    await frame.locator('#assistant-stop').click();
     await frame.locator('#assistant-send').waitFor();
-    assert.deepEqual((await sheets()).sort(),['QA automatic','QA manual']);
-    console.log('PASS direct app and file commands respect Ask, Apply, delegation and cancellation');
-    await send(frame,'Propose one more issue');
-    await frame.locator('.workspace-dialog[open]').getByText('Cancel',{exact:true}).click();
-    await frame.locator('#assistant-send').waitFor();
-    assert.deepEqual(await issues(),['Propose an issue','Propose another issue']);
+    assert.equal(await review(frame).count(),0);
+    assert.equal(await report(),'First\nSecond\nLaunch moved to Friday.\nFourth');
+    console.log('PASS mixed batch cancellation, auto and ask across tabs, sensitive access and stopping a pending review');
     await frame.locator('#assistant-add-icon').click();
     await frame.locator('#assistant-document-context').click();
     await frame.locator('#assistant-context-menu label').filter({hasText:'No workspace'}).click();
@@ -166,9 +228,11 @@ async function main(){
     await left.waitFor();
     await trigger.click();
     const input=frame.locator('#assistant-prompt');
+    await frame.locator('body.embedded-scout-drawer.assistant-open').waitFor();
     await input.fill('Narrow layout draft');
     await frame.locator('#assistant-history-toggle').click();
     await frame.locator('#assistant-library summary').filter({hasText:'Chats'}).click();
+    assert.equal(await input.inputValue(),'Narrow layout draft');
     const panel=page.locator('#scout-chat-drawer');
     const before=await panel.boundingBox();
     await page.reload();
@@ -176,7 +240,9 @@ async function main(){
     await frame.locator('#assistant-library').waitFor();
     assert.deepEqual(await panel.boundingBox(),before);
     assert.equal(await frame.locator('#assistant-library details[open]>summary').filter({hasText:'Chats'}).count(),1);
+    assert.equal(await input.inputValue(),'Narrow layout draft');
     await frame.locator('#assistant-history-toggle').click();
+    await input.waitFor();
     assert.equal(await input.inputValue(),'Narrow layout draft');
     console.log('PASS narrow drawer position, open navigation, expanded chat history and draft');
     assert.deepEqual(errors,[]);

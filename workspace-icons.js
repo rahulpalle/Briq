@@ -1,4 +1,5 @@
 const iconPaths = {
+  fileChanges: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 10h4m-2-2v4m-2 4h6',
   agents: 'M12 3v4M9 3h3M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM1 12v4m22-4v4M9 12v2m6-2v2m-5 3h4',
   workflow: 'M3 3h7v7H3zM14 14h7v7h-7zM6.5 10v4a3.5 3.5 0 0 0 3.5 3.5h4',
   simulation: 'M9 3h6m-5 0v6L4 19a1.5 1.5 0 0 0 1.4 2h13.2a1.5 1.5 0 0 0 1.4-2L14 9V3M8 13h8',

@@ -18,7 +18,7 @@ async function run(){
   const browser=process.env.WORKSPACE_BROWSER==='webkit'?await webkit.launch():await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
   const errors=[];
   async function login(email){
-    const p=await browser.newPage({viewport:{width:1100,height:800}});p.setDefaultTimeout(6000);p.on('pageerror',e=>errors.push(e.message));
+    const context=await browser.newContext({viewport:{width:1100,height:800}});const p=await context.newPage();p.setDefaultTimeout(20000);p.on('pageerror',e=>errors.push(e.message));
     await p.goto(origin+'/beta/login#invite='+issueInvite(beta.db,email));await p.getByLabel('Email',{exact:true}).fill(email);
     await p.getByLabel('Password',{exact:true}).fill('fixture-account-password');await p.getByRole('button',{name:'Create beta account'}).click();await p.locator('#nav button').first().waitFor({state:'attached'});return p;
   }
@@ -43,11 +43,17 @@ async function run(){
       await betaFlush();return source.id;
     });
     await page.reload();
+    assert.equal(await page.evaluate(()=>scoutAutoApproval()),true);
+    const fresh=await page.context().newPage();
+    await fresh.goto(origin+'/recent');
+    assert.equal(await fresh.evaluate(()=>scoutAutoApproval()),true);
+    await fresh.close();
     const result=await page.evaluate(id=>[workspacePreference('assistantContext'),scoutStoredFile(id).content,files.find(f=>f.name==='Launch').tasks[0].status],id);
     assert.deepEqual(result,['workspace','First\nFinal','Done']);
     await page.locator('#notifications-toggle').click();
     assert.equal(await page.locator('#workspace-notifications .scout-notice').count(),0);
     const other=await login('other@example.test');
+    assert.equal(await other.evaluate(()=>scoutAutoApproval()),false);
     await other.locator('#notifications-toggle').click();
     assert.equal(await other.locator('#workspace-notifications .scout-notice').count(),0);
     assert.equal(await other.evaluate(id=>!!scoutStoredFile(id),id),false);

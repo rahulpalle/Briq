@@ -72,27 +72,6 @@ async function boardSourceAfter(model,updates,before,signal){
   const blob=await convertWorkspaceOffice(pkg.blob(),'xlsx','xlsx',signal);
   return {model:next,blob,book:await chartWorkbook(next,blob)};
 }
-function boardPreview(project,model,dashboard,changes,checks,slides,source,metrics,grant,signal){
-  signal.throwIfAborted();
-  const box=element('dialog','','office-file-dialog access-dialog');
-  box.setAttribute('aria-label','Review board pack');
-  box.append(element('h2','Review board pack'),element('p',project.name),element('p','Source: '+source+' → '+model.name),
-    element('p',checks+' reconciliation checks passed. Refresh '+dashboard.name+' and save a '+slides+'-slide board snapshot.'));
-  if(grant)box.append(element('p','After saving, grant '+grant.member+' '+grant.role+' access to the new presentation.'));
-  for(const metric of metrics)box.append(element('p',metric));
-  if(changes.length){
-    const list=element('ul');
-    for(const step of changes)list.append(element('li',step.label+': '+step.before+' → '+step.after));
-    box.append(list);
-  }else box.append(element('p','The workbook inputs are current.'));
-  box.append(button('Cancel',()=>box.close()),button('Apply board pack',()=>box.close('apply'),'primary'));
-  document.body.append(box);box.showModal();
-  return new Promise(resolve=>{
-    const stop=()=>box.close();
-    signal.addEventListener('abort',stop,{once:true});
-    box.onclose=()=>{signal.removeEventListener('abort',stop);box.remove();resolve(box.returnValue==='apply');};
-  });
-}
 async function runScoutBoard({scope,attached,prompt,request,id,grant}){
   if(!assistantActionsEnabled())throw Error('Enable workspace actions in Scout settings.');
   if(/\bshare\b/i.test(prompt) && (!grant || !/^(?:the |new |latest )*(?:board )?(deck|presentation|snapshot)$/i.test(grant.target)))
@@ -142,9 +121,13 @@ async function runScoutBoard({scope,attached,prompt,request,id,grant}){
   const original=baseCase(before),predicted=baseCase(staged.book),fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:1});
   const metrics=[[1,'Base revenue'],[3,'Base EBITDA']].map(([col,label])=>label+' ($000): '+fmt(original[col])+' → '+fmt(predicted[col]));
   setAssistantProgress(request,'');
-  const approved=await boardPreview(project,model,dashboard,changes,checks,deck.length,source,metrics,grant,request.signal);
-  request.signal.throwIfAborted();
-  if(!approved){writeAssistantMessage(assistantConversation(id),'assistant','Board-pack update canceled.');return;}
+  const detail=[
+    'Update “'+project.name+'”?',source+' → '+model.name,
+    checks+' reconciliation checks passed. Refresh '+dashboard.name+' and save a '+deck.length+'-slide board snapshot.',
+    ...metrics,...changes.map(step=>step.label+': '+step.before+' → '+step.after)
+  ];
+  if(grant)detail.push('After saving, grant '+grant.member+' '+grant.role+' access to the new presentation.');
+  await scoutApprove(request,detail.join('\n'),grant?'Apply and share':'Approve',{allowAuto:!grant,label:'Review board pack'});
   setAssistantProgress(request,'Saving the board update');
   const snapshot={...create('Slide','Board snapshot · '+new Date().toLocaleString(),deck),parent:project.id,planningSnapshotOf:model.id};
   let wroteBlob=false,committed=false;
@@ -165,7 +148,12 @@ async function runScoutBoard({scope,attached,prompt,request,id,grant}){
     if([model.id,dashboard.id].includes(edited?.id))throw Error('Close the workbook or dashboard editor before applying the board pack.');
     const links=[model,dashboard,snapshot].map(({id,name})=>({id,name}));
     const receipt={id:crypto.randomUUID(),role:'assistant',text:'Updated the board pack from '+source+'. '+changes.length+' actuals cells changed. '+checks+' reconciliation checks passed.',at:Date.now(),links};
-    const next=new Map([[model.id,staged.model],[dashboard.id,{...dashboard,content:refreshed,updated:Date.now()}],[thread.id,{...thread,updated:Date.now(),content:[...thread.content,receipt]}]]);
+    const next=new Map([[model.id,staged.model],[dashboard.id,{...dashboard,content:refreshed,updated:Date.now()}]]);
+    next.set(thread.id,scoutReplyThread(thread,receipt,[
+      {before:model,after:staged.model,detail:changes.map(c=>c.label+' '+c.before+' → '+c.after).join('\n')},
+      {before:dashboard,after:next.get(dashboard.id),detail:'Refreshed dashboard'},
+      {after:snapshot,unavailable:!!grant}
+    ]));
     request.committing=true;
     committed=save([...files.map(f=>next.get(f.id) || f),snapshot]);
     if(!committed)throw Error('The board-pack update could not be saved.');

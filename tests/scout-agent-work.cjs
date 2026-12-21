@@ -86,7 +86,7 @@ async function main(){
       if($('assistant-status').textContent)throw Error($('assistant-status').textContent);
       return assistantConversation()?.content.at(-1).text;
     },prompt);
-    const approve=async(title='Apply')=>page.locator('.workspace-dialog').getByRole('button',{name:title,exact:true}).click({timeout:10000});
+    const approve=async(title='Approve')=>page.locator('.scout-review, .workspace-dialog').getByRole('button',{name:title,exact:true}).click({timeout:10000});
     const remember=ask('Remember that my team is called Pacific');
     await approve('Remember');await remember;
     await page.reload();
@@ -96,7 +96,7 @@ async function main(){
     assert.equal(await ask('check my memory'),'[]');
     console.log('PASS memory opt-in, new chat, reload and forget');
     const longPlan=ask('Check a long plan');
-    await page.locator('.workspace-dialog').getByRole('button',{name:'Continue'}).waitFor();
+    await page.locator('.scout-review').getByRole('button',{name:'Continue'}).waitFor();
     assert.equal(await page.locator('#notifications-toggle .scout-count').isVisible(),false);
     await approve('Continue');
     assert.equal(await longPlan,'Plan complete');
@@ -122,12 +122,12 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('iframe.live-tab-body[data-nav-active]')?.contentDocument?.activeElement?.matches('[data-scout-review]'));
     assert.equal(await page.locator('#assistant-prompt').inputValue(),'Unsent draft in a different chat');
     assert.equal(await target.locator('#assistant-thread').getAttribute('data-rendered-thread'),id);
-    const confirmReview=label=>target.locator('.workspace-dialog').getByRole('button',{name:label,exact:true}).click({timeout:6000});
+    const confirmReview=label=>target.locator('.scout-review').getByRole('button',{name:label,exact:true}).click({timeout:6000});
     const count=()=>page.evaluate(()=>files.filter(f=>f.name==='Reviewed proposal').length);
     assert.equal(await count(),0);
     await review.click();
     await confirmReview('Cancel');
-    await target.locator('.workspace-dialog').waitFor({state:'detached',timeout:2000});
+    await target.locator('.scout-review').waitFor({state:'detached',timeout:2000});
     assert.equal(await count(),0);
     await review.click();
     await confirmReview('Save to workspace');
@@ -140,6 +140,7 @@ async function main(){
     assert.equal(await menu.locator('[data-state=saved]').count(),0);
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'approved.png')});
     await bell.click();
+    await target.getByRole('button',{name:'View changes',exact:true}).last().click();
     await target.getByRole('button',{name:'Open Reviewed proposal',exact:true}).click();
     await page.waitForFunction(()=>scoutCurrentEditor()?.routeFile?.id===files.find(f=>f.name==='Reviewed proposal').id);
     assert.equal(await page.locator('#assistant-prompt').inputValue(),'Unsent draft in a different chat');
@@ -203,6 +204,14 @@ async function main(){
       check(scoutPatchContent(chart,{operation:'update_value',record:'1',field:'Total',text:'3'}).rows[0][1]==='3','Chart edit');
     });
     console.log('PASS corrected a rejected edit, Doc edits, Sheet formulas and styles, slide arrangement, form, chart and database updates');
+    const receipt=page.locator('#assistant-thread .assistant-assistant').last();
+    await receipt.getByText('Edited 1 file',{exact:true}).waitFor();
+    await receipt.getByRole('button',{name:'Undo',exact:true}).click();
+    await receipt.getByText('Undone',{exact:true}).waitFor();
+    const restored=await page.evaluate(()=>files.find(f=>f.name==='Brief'));
+    assert.equal(restored.content.html,'<p>Agenda</p><p>Keep this.</p>');
+    assert.ok(!restored.officeBlob);
+    console.log('PASS one Undo restores the original document after multiple Office edits');
     await page.route('**/api/accounts/status',route=>route.fulfill({json:{onenote:{connected:true}}}));
     await page.route('**/api/onenote/**',route=>route.fulfill({json:route.request().url().includes('/pages')?{pages:[{title:'Launch',id:'private'}]}:{html:'<p>Reviewed launch</p>'}}));
     await page.evaluate(()=>assistantAttachments.set('p',{name:'Microsoft OneNote',plugin:true,key:'p',text:'Connected OneNote'}));

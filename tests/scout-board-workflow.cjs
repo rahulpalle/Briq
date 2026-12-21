@@ -15,21 +15,22 @@ const fs=require('node:fs/promises');
     page.on('pageerror',e=>console.error('Browser:',e.message));
     const button=name=>page.getByRole('button',{name,exact:true});
     await page.goto(url+'/#financial-planning');await button('Update with Scout').click();
-    const review=page.getByRole('dialog',{name:'Review board pack'});
+    const review=page.getByRole('group',{name:'Review board pack'});
     async function run(data){
       await page.locator('#assistant-file').setInputFiles({name:'November actuals.csv',mimeType:'text/csv',buffer:Buffer.from(data)});
       await page.waitForFunction(()=>assistantAttachments.size>0);
       await page.locator('#assistant-prompt').fill('Update the board pack with November actuals.');
       await page.locator('#assistant-send').click();
-      await page.waitForFunction(()=>!!document.querySelector('dialog[aria-label="Review board pack"][open]') ||
+      await page.waitForFunction(()=>!!document.querySelector('.scout-review[aria-label="Review board pack"]') ||
         (!assistantSubmitting.size && !assistantRequests.size),null,{timeout:150000});
     }
     const snapshots=()=>page.evaluate(()=>files.filter(f=>f.name.startsWith('Board snapshot')).length);
     const verifyReview=async()=>assert.equal(await review.isVisible(),true,await page.locator('#assistant-status').innerText());
     const raw='Month,Subscriptions,Payroll\nNov,828,400';
-    await run(raw);await verifyReview();assert.match(await review.innerText(),/728 → 828/);assert.equal(await snapshots(),0);
+    await run(raw);await verifyReview();await review.locator('summary').click();
+    assert.match(await review.innerText(),/728 → 828/);assert.equal(await snapshots(),0);
     await review.getByText('Cancel',{exact:true}).click();await page.waitForFunction(()=>!assistantRequests.size);assert.equal(await snapshots(),0);
-    await run(raw);await verifyReview();await review.getByText('Apply board pack',{exact:true}).click();await page.waitForFunction(()=>!assistantRequests.size);
+    await run(raw);await verifyReview();await review.getByText('Approve',{exact:true}).click();await page.waitForFunction(()=>!assistantRequests.size);
     assert.equal(await snapshots(),1);
     const result=await page.evaluate(async()=>{
       const model=files.find(f=>f.planningRole==='workbook'),dash=files.find(f=>f.planningRole==='dashboard');
@@ -54,7 +55,7 @@ const fs=require('node:fs/promises');
       const model=files.find(f=>f.planningRole==='workbook');
       await commitOfficeBlob({...model,officeExtension:'xlsx'},model,excelPackage(model));
     });
-    await run('Month,Subscriptions\nNov,850');await verifyReview();await review.getByText('Apply board pack',{exact:true}).click();await page.waitForFunction(()=>!assistantRequests.size);
+    await run('Month,Subscriptions\nNov,850');await verifyReview();await review.getByText('Approve',{exact:true}).click();await page.waitForFunction(()=>!assistantRequests.size);
     assert.equal(await snapshots(),2);
     assert.equal(await page.evaluate(async()=>(await chartWorkbook(files.find(f=>f.planningRole==='workbook'))).read('Actuals')[11][1]),850);
     console.log('PASS invalid data rejected and saved native XLSX recalculated');

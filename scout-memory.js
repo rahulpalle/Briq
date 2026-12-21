@@ -27,7 +27,7 @@ async function scoutMemoryCommand(prompt,project,request){
     if(items.some(item=>item.text===text && item.project===folder))return 'This memory is already saved.';
     const enabled=workspacePreference('assistantMemory')==='true';
     await scoutApprove(request,(enabled?'':'Enable saved instructions and memory? ')+
-      'Include this in future Scout requests '+(folder?'for “'+scoutStoredFile(folder)?.name+'”':'across your chats')+'?\n\n'+text,'Remember',{allowAuto:enabled});
+      'Include this in future Scout requests '+(folder?'for “'+scoutStoredFile(folder)?.name+'”':'across your chats')+'?\n\n'+text,'Remember');
     items.push({text,project:folder,at:Date.now()});
     result='Saved this memory'+(folder?' for the selected folder':'')+'. Say “Show my memories” to review it.';
   }else{

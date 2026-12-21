@@ -22,11 +22,12 @@ async function scoutAppAction(args,request,scope){
   if((!name && !execute) || name.length>120 || typeof notes!=='string' || notes.length>2000 ||
      !Array.isArray(inputs) || inputs.some(n=>!Number.isFinite(n)) || (inputs.length && (operation!=='scenario' || inputs.length!==5)))
     throw Error('Provide a short name and valid inputs for this action.');
-  let target,reply,commit,scenarioName;
+  let target,reply,commit,created;
   const id=crypto.randomUUID();
   if(Object.hasOwn(crmKinds,operation)){
     const before=crmRead(),kind=operation;
     const item={id,kind,name,notes};
+    created=item;
     if(kind==='deal')Object.assign(item,{stage:crmStages[0],currency:'USD'});
     if(kind==='list')item.members=[];
     if(kind==='call')item.when=calendarTime(new Date(),false);
@@ -41,6 +42,7 @@ async function scoutAppAction(args,request,scope){
     const store=codeTools.store,before=store.read();
     const file=scope?.item?.type==='Snippet'?scope.item:null;
     const item={id,kind:'issue',name,notes,closed:false,fileId:file?.id || '',updated:Date.now()};
+    created=item;
     target={type:'Code',section:'issues',id};
     commit=()=>store.saveChanges(before,[...before,item]);
     reply='Created issue “'+name+'”'+(file?' for '+file.name:' in Code')+'.';
@@ -56,7 +58,6 @@ async function scoutAppAction(args,request,scope){
          fromChat.has(row.id) && workspaceStorage.getItem('synchronous.assistantContext')===null));
       if(matches.length!==1)throw Error('Open one matching scenario and choose This page, or use Entire workspace and give a unique scenario name.');
       const source=matches[0];
-      scenarioName=source.name;
       item=simulations.run(source,operation);
       const result=simulations.compute(source);
       target={type:'Simulations',section:operation==='run'?'runs':'queue',id:operation==='run'?item.id:null,scenarioId:source.id};
@@ -69,13 +70,14 @@ async function scoutAppAction(args,request,scope){
       target={type:'Simulations',section:'scenario',id};
       reply='Created scenario “'+name+'” with a starting value of '+initial+', '+inflow+' added, '+outflow+' removed and '+rate+'% growth per period for '+periods+' periods.';
     }
+    created=item;
     commit=()=>store.saveChanges(before,[...before,item]);
   }else throw Error('Unsupported workspace action.');
-  const label=execute?(operation==='run'?'Run scenario':'Queue scenario'):'Create '+operation;
-  await scoutApproveChange(request,[label+' “'+(name || scenarioName)+'”?',notes,inputs.length?'Starting value, inflow, outflow, growth (%) and periods\n'+inputs.join(', '):''].filter(Boolean).join('\n'));
   if(!await commit())throw Error('The workspace could not save this change.');
   if(operation==='scenario')(request.createdScenarios??=new Set()).add(id);
   request.applied=true;
+  const kind=created.kind[0].toUpperCase()+created.kind.slice(1);
+  (request.appEdits ||= []).push({app:target.type,after:created,detail:[target.type,kind,notes].filter(Boolean).join(' · ')});
   request.appTarget=target;
   if(window.betaAccount)await betaFlush();
   return reply;

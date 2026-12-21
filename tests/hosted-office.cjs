@@ -39,7 +39,7 @@ const {ready,dismissIntro,insert}=require('./office-session.cjs');
       await page.getByRole('radio',{name:'Use current Office selection'}).check();
       const input=page.locator('#assistant-prompt');
       await input.fill(prompt);await input.press('Enter');
-      await page.locator('.workspace-dialog').filter({hasText:'Replace the selection'}).getByText('Apply',{exact:true}).click();
+      await page.locator('.scout-review').filter({hasText:'Replace the selection'}).getByText('Approve',{exact:true}).click();
       const reply=page.locator('#assistant-thread .assistant-assistant').filter({hasText:'Updated and saved the selection'}).last();
       try{await reply.waitFor({timeout:90000});}
       catch(error){throw Error(await page.locator('#assistant-status').textContent(),{cause:error});}

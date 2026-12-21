@@ -43,7 +43,10 @@ async function main(){
       const before=await page.evaluate(id=>files.find(f=>f.id===id).officeBlob || '',id);
       await page.getByPlaceholder('Work with Scout').fill(text);
       await page.locator('#assistant-send').click();
-      await page.locator('.workspace-dialog').getByText('Apply',{exact:true}).click({timeout:90000});
+      const review=page.locator('.scout-review');
+      await review.locator('summary').waitFor({timeout:90000});
+      assert.equal(await review.locator('.scout-review-message').innerText(),id===ids.sheet?'Scout QA forecast':'Scout QA brief');
+      await review.getByText('Approve',{exact:true}).click({timeout:90000});
       await page.waitForFunction(()=>!assistantSubmitting.size && !assistantRequests.size,null,{timeout:90000});
       const result=await page.evaluate(id=>({blob:files.find(f=>f.id===id).officeBlob,reply:assistantConversation()?.content.at(-1),
         status:document.getElementById('assistant-status').textContent}),id);
@@ -55,7 +58,7 @@ async function main(){
     await ask('Extend the existing Scout QA forecast. Append these two rows to its Cash Flow worksheet: month 13 amount 130, month 14 amount 140.',ids.sheet);
     await page.getByRole('button',{name:'Open Scout QA forecast',exact:true}).last().click();
     await page.waitForFunction(id=>scoutCurrentEditor()?.readFile().id===id,ids.sheet);
-    await page.reload();
+    await page.reload({timeout:90000});
     const result=await page.evaluate(async ids=>{
       const file=files.find(f=>f.id===ids.sheet),lib=await chartLibrary('workbook');
       const book=lib.read(await (await savedOfficeBlob(file)).arrayBuffer());
@@ -76,7 +79,7 @@ async function main(){
       return activeEditor.readFile().officeExcerpt;
     }).then(s=>s.replace(/\s+/g,' ').trim()),'Keep this paragraph. Due Monday.');
     console.log('PASS open document shows the saved replacement and preserves surrounding text');
-    await page.reload();
+    await page.reload({timeout:90000});
     assert.match(await page.evaluate(id=>files.find(f=>f.id===id).officeExcerpt,ids.doc),/Due Monday/);
     await page.evaluate(()=>openPluginDetail(pluginApps.find(a=>a.name==='Krayin')));
     for(const link of await page.locator('.plugin-data-note a').all()){

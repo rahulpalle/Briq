@@ -455,6 +455,52 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .assistant-header{display:flex;align-items:center;justify-content:space-between;gap:clamp(3px,2cqw,6px);min-height:var(--workspace-header-height);padding:clamp(6px,3cqw,8px) clamp(6px,4cqw,12px)}
 .assistant-chat{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .assistant-thread{flex:1;min-width:0;min-height:0;overflow:auto;padding:10px 12px}
+.scout-review,.scout-changes{color:var(--text);font-size:13px;line-height:1.45}
+.scout-review{width:fit-content;max-width:min(100%,480px);margin:6px 0 14px;padding:10px 12px;text-align:start}
+.scout-review strong{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.scout-review .outline-icon{width:16px;height:16px;flex:none}
+.scout-review-message{margin-top:6px;color:var(--text-soft)}
+.scout-review-blurb{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scout-review summary{display:flex;align-items:center;gap:5px;cursor:pointer;list-style:none}
+.scout-review summary::-webkit-details-marker{display:none}
+.scout-review summary .outline-icon{width:13px;height:13px;color:var(--muted)}
+.scout-review details[open] .outline-icon{transform:rotate(180deg)}
+.scout-review-detail{margin-top:6px;max-height:28dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.scout-review-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:10px}
+.scout-review-actions button{padding:5px 12px;min-height:28px;border:0;border-radius:99px;color:inherit;background:var(--chrome-selected);font-size:12px;font-weight:500}
+.scout-review-actions button:hover{background:color-mix(in srgb,var(--text) 8%,var(--chrome-selected))}
+.scout-review-actions .scout-approve{background:var(--text);color:var(--chrome)}
+.scout-review-actions .scout-approve:hover{background:var(--text);opacity:.85}
+.scout-changes{max-width:620px;margin-top:12px;overflow:hidden;container:change-card / inline-size;border:1px solid var(--line-strong);border-radius:14px;background:color-mix(in srgb,var(--chrome) 65%,var(--bg))}
+.scout-changes-header,.scout-change-name,.scout-delta,.scout-changes button{display:flex;align-items:center;gap:6px}
+.scout-changes-header{padding:12px;gap:10px;flex-wrap:wrap}
+.scout-changes-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--bg);color:var(--muted)}
+.scout-changes-icon .outline-icon{width:21px;height:21px}
+.scout-changes-label{flex:1}
+.scout-changes-label strong{font-weight:550;white-space:nowrap}
+.scout-changes button{font-size:12px;color:inherit;background:transparent;border:1px solid transparent;min-height:29px;padding:4px 8px;border-radius:9px;white-space:nowrap}
+.scout-changes button:hover,.scout-changes button:focus-visible{background:var(--chrome-selected)}
+.scout-changes button .outline-icon{width:14px;height:14px}
+.scout-changes button[aria-expanded=true] .outline-icon{transform:rotate(180deg)}
+.scout-changes .scout-view-changes{border-color:var(--line-strong);background:color-mix(in srgb,var(--text) 3%,transparent)}
+.scout-changes .scout-more-changes{width:100%;padding:9px 13px;border-radius:0;border-top:1px solid var(--line-strong)}
+.scout-delta{font-variant-numeric:tabular-nums;font-size:12px;font-weight:500}
+.scout-added{color:light-dark(#087447,#4dd895)}
+.scout-removed,.scout-undo-error{color:light-dark(#b32f34,#ff7c77)}
+.scout-undo-error:not(:empty){padding:0 12px 10px}
+.scout-change-list{border-top:1px solid var(--line-strong)}
+.scout-change-row{padding:10px 13px;background:var(--bg)}
+.scout-change-name{justify-content:space-between;font-weight:500}
+.scout-change-name .assistant-file-link{margin:0;padding:0;white-space:normal;text-align:left;font-size:inherit;min-height:0;overflow-wrap:anywhere}
+.scout-change-name .assistant-file-link:hover{text-decoration:underline;background:transparent}
+.scout-change-line,.scout-change-detail{font-size:12px;white-space:pre-wrap;margin-top:3px}
+.scout-change-detail,.scout-change-name small,.scout-undone{font-size:12px;color:var(--muted)}
+@container change-card (max-width:345px){
+  .scout-changes-header{gap:6px;padding:10px}
+  .scout-changes-label{flex-basis:calc(100% - 44px)}
+  .scout-changes-icon{width:32px;height:32px}
+  .scout-changes-header>:nth-child(3){margin-left:auto}
+}
 .assistant-progress{display:flex;align-items:center;gap:12px;min-height:24px;margin:6px 0 12px;padding:0 8px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) or (-webkit-background-clip: text) {

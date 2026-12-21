@@ -75,6 +75,7 @@ async function run(){
     assert.deepEqual(await page.evaluate(()=>{const task=files.find(f=>f.name==='Launch').tasks[0];return [task.assignee,task.due,task.status];}),['Taylor','2026-12-17','Done']);
     await send('Create note "Source": "milestone evidence", then schedule "Review" tomorrow at 9:00 to 10:00, then draft an email to sam@example.com about "Review plan": "Review the draft."');
     await answer('Saved email draft “Review plan”.');
+    await b('View changes',page.locator('#assistant-thread')).last().click();
     await b('Open Review plan',page.locator('#assistant-thread')).click();
     assert.equal(await page.getByLabel('To',{exact:true}).inputValue(),'sam@example.com');
     assert.equal(await page.locator('#file-action-dialog').getByLabel('Message',{exact:true}).inputValue(),'Review the draft.');

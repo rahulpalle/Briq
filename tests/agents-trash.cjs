@@ -125,7 +125,6 @@ async function verify(browser,base,mode){
     await side('Workflows','/agents');
     await button(content,'Run').click();
     await button(page.locator('.workspace-dialog'),'Run workflow').click();
-    await button(page.locator('.workspace-dialog').filter({hasText:'Project check-in'}),'Apply').click();
     await page.locator('.assistant-assistant').filter({hasText:'Created call'}).waitFor();
     assert.equal(await page.evaluate(()=>crmRead().filter(r=>r.name==='Project check-in').length),1);
     await page.locator('.preview-rail [data-group="More"]').click();

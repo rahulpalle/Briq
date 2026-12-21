@@ -134,7 +134,6 @@ async function verify(browser, base) {
     await nav('Home');await page.locator('#assistant').click();await route('chat','new');
     await page.locator('#assistant-prompt').fill('build me a mock financial dashboard');
     await page.locator('#assistant-send').click();
-    await page.locator('.workspace-dialog').getByText('Apply',{exact:true}).click();
     await visible(button('Open Mock Financial Dashboard'));const chat=param('chat');assert.ok(chat && chat!=='new');
     await nav('Notes');await button('Team sync notes').click();await route('file','sample-6');
     const combined=page.url();await page.reload();

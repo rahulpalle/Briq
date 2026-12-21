@@ -124,6 +124,9 @@ async function main(){
     await button('Open Independent draft').waitFor();assert.equal(modelCalls,1);
     await prompt.fill('I need a project handoff. Put a brief, presentation, tracker, dashboard, and feedback form in a new Handoff folder and open it.');
     await prompt.press('Enter');
+    const handoff=page.locator('#assistant-thread .scout-changes').filter({hasText:'Handoff feedback'});
+    await button('View changes',handoff).click();
+    await handoff.locator('.scout-more-changes').click();
     await button('Open Handoff feedback',page.locator('#assistant-thread')).waitFor();
     await page.waitForFunction(()=>files.some(file=>file.id===folder && file.name==='Handoff'));
     assert.deepEqual(await page.evaluate(()=>files.filter(file=>file.parent===folder).map(file=>file.type).sort()),

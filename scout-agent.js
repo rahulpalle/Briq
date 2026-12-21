@@ -42,8 +42,7 @@ function scoutCheckVersion(editor,request){
 async function scoutCheckpoint(editor,request){
   scoutCheckRequest(request);
   if(!editor?.saveForInsertion || !editor.dirty() && !editor.isNew())return;
-  if(!autosaveEnabled() && !await workspaceConfirm('Save your current changes to “'+editor.readFile().name+'” before Scout edits it?', 'Save and continue'))
-    throw Error('Cancelled before editing.');
+  if(!autosaveEnabled())await scoutApprove(request,'Save your current changes to “'+editor.readFile().name+'” before Scout edits it?', 'Save and continue');
   scoutCheckRequest(request);
   scoutCheckVersion(editor,request);
   await editor.saveForInsertion();
@@ -169,39 +168,19 @@ async function scoutApplyHere(file,edit,request,root){
   }
   return scoutCommitContent(file,{...file,content:scoutPatchContent(file,edit),updated:Date.now()});
 }
-const scoutUndoSteps=new Map();
-function scoutUndoButton(entry,message){
-  if(!scoutUndoSteps.has(message.undoId))return;
-  const undo=button(message.undoLabel || 'Undo edit',async()=>{
-    undo.disabled=true;
-    try{
-      if(!assistantActionsEnabled())throw Error('Workspace actions are off.');
-      await scoutUndoSteps.get(message.undoId)();
-      scoutUndoSteps.delete(message.undoId);
-      undo.textContent='Undone';
-      if(window.betaAccount)await betaFlush();
-    }catch(error){undo.disabled=false;workspaceAlert(error.message);}
-  },'assistant-file-link');
-  entry.append(undo);
-}
-function scoutRememberUndo(run){
-  if(scoutUndoSteps.size>=12)scoutUndoSteps.delete(scoutUndoSteps.keys().next().value);
-  const id=crypto.randomUUID();
-  scoutUndoSteps.set(id,run);
-  return id;
-}
-async function scoutRestoreHere(current,before){
-  if(JSON.stringify(scoutStoredFile(current.id))!==JSON.stringify(current))throw Error('The file changed after this edit. Undo would overwrite newer work.');
-  if(!scoutEditableFile(current))throw Error('The file is no longer editable.');
-  if(scoutEditableOfficeFile(current)){
-    const blob=before.officeBlob?await savedOfficeBlob(before):nativeExport[before.type][3](before);
-    return commitOfficeBlob({...before,...await officeContext(blob,before.type),officeExtension:officeDefaults[before.type]},current,blob,{background:true,scoutEdit:true});
-  }
-  return scoutCommitContent(current,{...before,updated:Date.now()});
+function scoutEditPreview(file,edit){
+  const change=String(edit.operation || 'edit').replaceAll('_',' ');
+  const target=[edit.worksheet,edit.range || edit.startCell || edit.find].filter(Boolean).join(' · ');
+  let detail=change[0].toUpperCase()+change.slice(1)+(target?' · '+target:'');
+  if(edit.operation==='replace_text')detail='“'+edit.find+'” → “'+edit.text+'”';
+  else if(edit.operation==='append_text')detail='Add “'+edit.text+'”';
+  else if(edit.operation==='set_cells' && edit.rows?.length===1 && edit.rows[0].length===1)
+    detail='Set '+target+' to “'+edit.rows[0][0]+'”';
+  return 'Edit “'+file.name+'”?\n'+detail;
 }
 async function scoutApplyEdit(file,edit,request,root){
-  const change=String(edit.operation || 'edit').replaceAll('_',' ');
-  await scoutApproveChange(request,'Apply “'+change+'” to “'+file.name+'”?');
+  if(!request.createdIds?.has(file.id))await scoutApproveChange(request,scoutEditPreview(file,edit),file.name);
+  else scoutCheckRequest(request);
   const owner=scoutOwner(file.id);
   const editor=owner.scoutEditorHere();
   if(editor?.routeFile?.id===file.id && (editor.dirty() || editor.isNew())){
@@ -219,56 +198,99 @@ async function scoutApplyEdit(file,edit,request,root){
   if(!saved || saved.updated!==updated.updated || saved.officeBlob!==updated.officeBlob ||
     (!scoutEditableOfficeFile(updated) && JSON.stringify(saved.content)!==JSON.stringify(updated.content)))
     throw Error('The updated file could not be verified.');
-  const undoId=existingSharedId(updated)?undefined:scoutRememberUndo(async()=>{
-    await scoutOwner(updated.id).scoutRestoreHere(updated,file);
-    scoutSyncFiles();
-  });
   const receipt=edit.operation==='create_table' && request.tableRange?'Added a table to “'+updated.name+'” ('+request.tableRange+').':'Updated “'+updated.name+'”.';
-  if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',receipt,{undoId,links:[{id:updated.id,name:updated.name}]}))
+  const detail=edit.operation==='create_table'?receipt:scoutEditPreview(file,edit).split('\n').slice(1).join('\n');
+  if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',receipt,{edits:[{before:file,after:saved,detail}],links:[{id:updated.id,name:updated.name}]}))
     throw Error('The file was saved, but the chat receipt could not be saved.');
   if(window.betaAccount)await betaFlush();
   return updated;
 }
 
-function scoutCalendarUndo(plan){
-  const ids=new Set([...plan.calendar.keys(),...plan.records.map(r=>r.id)]);
-  const originals=workspaceRecords.filter(r=>ids.has(r.id));
-  const expected=[...plan.calendar.values(),...plan.records].filter(Boolean);
-  return scoutRememberUndo(async()=>{
-    const current=workspaceRecords.filter(r=>ids.has(r.id));
-    if(current.length!==expected.length || current.some(r=>!expected.some(saved=>JSON.stringify(saved)===JSON.stringify(r))))
-      throw Error('These items have changed. Undo would overwrite newer work.');
-    const merged=persistRecords(recordsKey,workspaceRecords,[...workspaceRecords.filter(r=>!ids.has(r.id)),...originals]);
-    if(!merged)throw Error('Could not restore these items.');
-    workspaceRecords=merged;
-    render();
-  });
-}
 function scoutEventRef(record){
   const {id,type,title,when,end,allDay,availability,location}=record;
   return {id,type,title,when,end,allDay,availability,location,repeating:Boolean(record.series || record.repeat)};
 }
-// Share the choice between Scout and Chat in this browser tab only.
-const scoutApprovalKey='briq.scout.approval.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+// Use the same account-scoped, durable store as the other Scout preferences.
+const scoutApprovalKey='synchronous.assistantApproval';
 function scoutAutoApproval(){
-  try{return sessionStorage.getItem(scoutApprovalKey)==='auto';}
+  try{return workspaceStorage.getItem(scoutApprovalKey)==='auto';}
   catch{return false;}
 }
-async function scoutApprove(request,detail,action,{allowAuto=false}={}){
+// The pending decision belongs to the live request, never to a saved message.
+// Re-rendering the thread can reattach it, but replaying history cannot run it.
+function scoutReviewInChat(detail,action,label,{request,anchor,summary}){
+  const id=request?.thread.id || assistantThreadId;
+  if(request && (assistantRequests.get(id)!==request || request.review))throw Error('This request is no longer available.');
+  const card=element('section','','scout-review');
+  card.setAttribute('role','group');
+  card.setAttribute('aria-label',label);
+  const message=element('div','','scout-review-message');
+  message.setAttribute('role','status');
+  // Keep the prompt compact, with the full proposal available by keyboard
+  // or touch when it has multiple steps or doesn't fit the current drawer.
+  const blurb=element('span',summary || detail.trim().split('\n',1)[0],'scout-review-blurb');
+  message.append(blurb);
+  const disclosure=element('details');
+  const toggle=element('summary');
+  toggle.append(outlineIcon('chevronDown'));
+  disclosure.append(toggle,element('div',detail,'scout-review-detail'));
+  const resize=new ResizeObserver(()=>{
+    if(!message.clientWidth)return;
+    const expand=detail!==blurb.textContent || blurb.scrollWidth>message.clientWidth;
+    if(expand && !disclosure.parentNode){
+      toggle.prepend(blurb);
+      message.append(disclosure);
+    }else if(!expand && disclosure.parentNode){
+      disclosure.open=false;
+      message.replaceChildren(blurb);
+    }
+  });
+  resize.observe(message);
+  const controls=element('div','','scout-review-actions');
+  const heading=element('strong','Awaiting approval');
+  heading.prepend(outlineIcon('shield'));
+  card.append(heading,message,controls);
+  return new Promise(resolve=>{
+    function finish(approved){
+      if(request){
+        if(request.review!==card)return;
+        request.signal.removeEventListener('abort',abort);
+        delete request.review;
+      }
+      resize.disconnect();
+      card.remove();
+      resolve(approved);
+    }
+    const abort=()=>finish(false);
+    controls.append(button('Cancel',()=>finish(false)),button(action,()=>{
+      if(assistantThreadId===id && (!request || assistantRequests.get(id)===request) && card.isConnected)finish(true);
+    },'scout-approve'));
+    if(anchor){
+      anchor.after(card);
+      card.scrollIntoView({block:'nearest'});
+      return;
+    }
+    request.review=card;
+    request.signal.addEventListener('abort',abort,{once:true});
+    if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
+  });
+}
+async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary}={}){
   request.signal.throwIfAborted();
   // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
   if(allowAuto && request.autoApprove && scoutAutoApproval())return;
-  if(!await workspaceConfirm(detail,action)){
+  const approved=request.thread && assistantRequests.get(request.thread.id)===request
+    ? await scoutReviewInChat(detail,action,label,{request,summary}) : await workspaceConfirm(detail,action);
+  request.signal.throwIfAborted();
+  if(!approved){
     request.cancelled=true;
     throw Error('Cancelled. No change was made for this step.');
   }
-  request.signal.throwIfAborted();
 }
-// Routine Briq writes share the shield in Chat and the drawer. Keep sensitive
-// actions on scoutApprove's explicit-only path, regardless of the shield.
-async function scoutApproveChange(request,detail){
+// Only edits to existing workspace items are eligible for delegation.
+async function scoutApproveChange(request,detail,summary){
   scoutCheckRequest(request);
-  await scoutApprove(request,detail,'Apply',{allowAuto:true});
+  await scoutApprove(request,detail,'Approve',{allowAuto:true,label:'Review changes',summary});
   scoutCheckRequest(request);
 }
 async function scoutInspect({source,start,end,id},request,scope){

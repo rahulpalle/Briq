@@ -31,12 +31,12 @@ async function main(){
   page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)});
   await page.route('https://**/*',route=>route.abort());
   const byName=(owner,name)=>owner.getByRole('button',{name,exact:true});
-  const ask=async(owner,text,expected,review=1)=>{
+  const ask=async(owner,text,expected,review=false)=>{
     const input=owner.locator('#assistant-prompt');
     const count=await owner.locator('.assistant-assistant').count();
     await input.fill(text);
     await input.press('Enter');
-    for(let i=0;i<review;i++)await byName(owner.locator('.workspace-dialog'),'Apply').click();
+    if(review)await byName(owner.locator('#assistant-thread .scout-review'),'Approve').click();
     const answer=owner.locator('.assistant-assistant').nth(count);
     await answer.waitFor();
     assert.match(await answer.innerText(),expected);
@@ -58,7 +58,7 @@ async function main(){
       await ask(owner,'Create issue "Check layout '+mode+'"',/Created issue/);
       await ask(owner,'Create scenario "Baseline '+mode+'"',/Created scenario/);
       await ask(owner,'Run scenario "Baseline '+mode+'"',/Final value 100/);
-      await ask(owner,'Model scenario '+mode,/Received Model scenario/,2);
+      await ask(owner,'Model scenario '+mode,/Received Model scenario/);
       const request=requests.at(-1);
       assert.ok(request.tools.includes('workspace_app'));
       assert.match(request.context.steps.at(-2).result,/Created scenario/);
@@ -80,11 +80,11 @@ async function main(){
     await page.waitForURL(base+'/simulations/runs/*');
     const result=page.frameLocator('iframe.live-tab-body[data-nav-active]');
     await result.locator('.tool-results').filter({hasText:'70'}).waitFor();
-    await ask(drawer,'Explain these metrics',/Received Explain/,0);
+    await ask(drawer,'Explain these metrics',/Received Explain/);
     assert.match(requests.at(-1).context.page.text,/Model scenario Drawer/);
     console.log('PASS mirrored chat and drawer replies, app actions, provider tools, exact result links and current page context');
     await page.evaluate(()=>setWorkspacePreference('assistantActions','false'));
-    await ask(drawer,'Create issue "Blocked"',/Enable workspace actions/,0);
+    await ask(drawer,'Create issue "Blocked"',/Enable workspace actions/);
     assert.equal(await page.evaluate(()=>codeTools.store.read().length),2);
     await page.evaluate(()=>setWorkspacePreference('assistantActions','true'));
     await page.close();
@@ -113,11 +113,11 @@ async function main(){
     await split.locator('.global-tab-bar #assistant').click();
     await split.locator('.assistant-slot #assistant-prompt').waitFor();
     await split.locator('#local-workspace .tool-code').click();
-    await ask(split,'Can you replace "Hello" with "Welcome" in this snippet?',/Updated/);
+    await ask(split,'Can you replace "Hello" with "Welcome" in this snippet?',/Updated/,true);
     assert.match(await split.locator('#local-workspace .tool-code').innerText(),/Welcome/);
     const crm=split.frameLocator('iframe.live-tab-body:not([hidden])');
     await crm.locator('.crm-toolbar').click();
-    await ask(split,'What is on my screen?',/CRM[\s\S]+Website redesign/,0);
+    await ask(split,'What is on my screen?',/CRM[\s\S]+Website redesign/);
     assert.ok(await split.locator('body.tab-body-split').count());
     if(process.env.SCOUT_PROOF)await split.screenshot({path:process.env.SCOUT_PROOF+'/scout-split.png'});
     assert.deepEqual(errors,[]);

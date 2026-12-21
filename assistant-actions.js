@@ -150,10 +150,17 @@ function assistantWrittenContent(type,text) {
 
 function prepareAssistantActions(actions,scope,attached,priorId,events=new Map(),request) {
   const calendar=new Map(),cancelled=[];
+  // Track only items actually created by this request. A file returned by an
+  // earlier read or edit is still an existing file, even in the same batch.
+  const createdIds=new Set(request?.createdIds),editedIds=new Set();
+  function editing(id){
+    if(!createdIds.has(id))editedIds.add(id);
+  }
   validateAssistantActions(actions);
   let next=[...files],openFile;
   const openEdits=new Map();
-  const records=[],links=new Map(),lines=[];
+  const records=[],links=new Map(),lines=[],details=new Map();
+  let summary;
   const permitted=new Set([scope?.item?.id,scope?.parent,...(scope?.items || []).map(f=>f.id),...attached.map(s=>s.file?.id)].filter(Boolean));
   const parent=scope?.parent ?? scope?.item?.parent;
   if(parent && !files.some(f=>f.id===parent && isContainer(f) && !f.trash))throw Error('The selected folder is no longer available.');
@@ -187,7 +194,13 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       throw Error('“'+name+'” already exists in that location.');
   }
   function keep(file,label,taskId) {
-    next=next.some(f=>f.id===file.id)?next.map(f=>f.id===file.id?file:f):[...next,file];
+    if(next.some(f=>f.id===file.id)){
+      editing(taskId || file.id);
+      next=next.map(f=>f.id===file.id?file:f);
+    }else{
+      createdIds.add(file.id);
+      next.push(file);
+    }
     permitted.add(file.id);last=lastStep=file.id;
     // Keep the board as the destination for a new project or several different tasks.
     const link={id:file.id,name:file.name};
@@ -233,6 +246,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       }
       if(record.series || record.repeat || records.includes(record) || calendar.has(record.id))
         throw Error('Choose a single existing non-repeating event.');
+      editing(record.id);
       if(a.action==='cancel_event'){
         calendar.set(record.id,null);cancelled.push(record);
         lines.push('Removed “'+record.title+'” from the Briq calendar.');
@@ -261,6 +275,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
         record={id:crypto.randomUUID(),type:'draft',title:a.subject.trim(),recipient:to,body:a.body || '',updated:Date.now()};
         lines.push('Saved email draft “'+record.title+'”.');
       }
+      createdIds.add(record.id);
       records.push(record);links.set(record.id,{id:record.id,record:true,name:record.title});
     } else if(['add_task','update_task','set_task_status'].includes(a.action)){
       const project=resolve(a.folder,f=>f.type==='Folder'),tasks=[...(project.tasks || [])];
@@ -270,6 +285,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       if(a.action==='add_task'){
         if(existing.length)throw Error('“'+a.title+'” is already on this board.');
         tasks.push({id:crypto.randomUUID(),title:a.title.trim(),status:'To do',due,assignee:(a.assignee || '').trim(),description:'',fileId:null});
+        createdIds.add(tasks.at(-1).id);
         keep({...project,tasks,updated:Date.now()},'Added “'+a.title+'” to '+project.name+'.',tasks.at(-1).id);
       }else{
         if(existing.length!==1)throw Error('Choose a single existing task named “'+a.title+'” in '+project.name+'.');
@@ -295,7 +311,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
         if(!editor.assistantBase || !editor.acceptAssistantFile)throw Error('Finish editing this file before making this change.');
         if(editor.dirty())scoutCheckVersion(editor,request);
         base=editor.assistantBase(file);
-        openEdits.set(file.id,{owner,editor,version:editor.scoutVersion?.()});
+        openEdits.set(file.id,{owner,editor,base,version:editor.scoutVersion?.()});
       }
       const updated={...base,updated:Date.now()};
       let label;
@@ -310,6 +326,8 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
         checkName(file.name,parent,file.type,file.id);updated.parent=parent;label='Moved “'+file.name+'” to '+(next.find(f=>f.id===parent)?.name || 'Home')+'.';
       }else if(a.action==='append_note'){
         if(file.type!=='Note' || !a.text?.trim())throw Error('Choose a note and supply the text to append.');
+        summary=file.name;
+        details.set(lines.length,'Add “'+a.text.trim()+'” to “'+file.name+'”.');
         updated.content=[base.content,a.text.trim()].filter(Boolean).join('\n');label='Updated note “'+file.name+'”.';
       }else{
         updated.starred=a.action==='star';label=(updated.starred?'Starred':'Unstarred')+' “'+file.name+'”.';
@@ -319,11 +337,25 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
   }
   const verbs={Created:'Create',Saved:'Save',Moved:'Move',Removed:'Remove',Scheduled:'Schedule',
     Added:'Add',Updated:'Update',Marked:'Mark',Renamed:'Rename',Starred:'Star',Unstarred:'Unstar',Opening:'Open'};
-  const preview=lines.map(line=>line.replace(/^\w+/,verb=>verbs[verb] || verb)).join('\n');
-  return {files:next,records,calendar,cancelled,openEdits,openFile,links:[...links.values()],preview,text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
+  const preview=lines.map((line,index)=>details.get(index) || line.replace(/^\w+/,verb=>verbs[verb] || verb)).join('\n');
+  if(summary && links.size>1){
+    const topics=[...links.values()].map(link=>link.name);
+    summary=topics.length===2?topics.join(' · '):topics[0]+' + '+(topics.length-1)+' more';
+  }else if(!summary && actions.length>1)summary='Approve '+actions.length+' workspace actions.';
+  return {files:next,records,calendar,cancelled,createdIds,editedIds,openEdits,openFile,links:[...links.values()],preview,summary,text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
 }
 
 if(typeof module!=='undefined' && module.exports) module.exports={assistantActionTool,validateAssistantActions};
+
+function scoutPlanEdits(plan){
+  const before=new Map(files.map(file=>[file.id,file]));
+  const edits=plan.files.filter(file=>before.get(file.id)!==file).map(after=>({
+    before:plan.openEdits.get(after.id)?.base || before.get(after.id),after
+  }));
+  for(const [id,after] of plan.calendar)edits.push({record:true,before:workspaceRecords.find(row=>row.id===id),after});
+  for(const after of plan.records)edits.push({record:true,after});
+  return edits;
+}
 
 function commitAssistantActions(plan, thread, webCitations) {
   for(const [id,{owner,editor,version}] of plan.openEdits){
@@ -334,34 +366,32 @@ function commitAssistantActions(plan, thread, webCitations) {
   if(plan.cancelled?.length && !plan.links.length){
     message.notificationTarget={type:'Calendar',provider:'local',day:plan.cancelled[0].when.slice(0,10)};
   }
-  if(plan.calendar.size || plan.records.length){
-    message.undoId=scoutCalendarUndo(plan);
-    const drafts=plan.records.some(r=>r.type==='draft');
-    const dates=plan.calendar.size || plan.records.some(r=>r.type!=='draft');
-    message.undoLabel=dates?(drafts?'Undo calendar and draft changes':'Undo calendar changes'):'Undo draft changes';
-  }
-  const updated={...thread,updated:Date.now(),content:[...thread.content,message]};
+  const updated=scoutReplyThread(thread,message,scoutPlanEdits(plan));
   const withReply=plan.files.map(f=>f.id===thread.id?updated:f);
+  const nextRecords=workspaceRecords.map(r=>plan.calendar.has(r.id)?plan.calendar.get(r.id):r).filter(Boolean);
+  commitScoutRecords(withReply,[...nextRecords,...plan.records],plan.calendar.size || plan.records.length);
+  for(const [id,{owner,editor}] of plan.openEdits){
+    if(owner!==window)owner.scoutSyncFiles();
+    editor.acceptAssistantFile(files.find(f=>f.id===id));
+  }
+  render();
+}
+
+function commitScoutRecords(withReply,nextRecords,recordsChanged){
   const fileKey='synchronous.files';
   const currentFiles=JSON.parse(workspaceStorage.getItem(fileKey) || 'null') || files;
   const mergedFiles=mergeChangedRecords(files,withReply,currentFiles);
   const previousRecords=workspaceStorage.getItem(recordsKey);
-  const nextRecords=workspaceRecords.map(r=>plan.calendar.has(r.id)?plan.calendar.get(r.id):r).filter(Boolean);
-  const mergedRecords=mergeChangedRecords(workspaceRecords,[...nextRecords,...plan.records],JSON.parse(previousRecords || '[]'));
+  const mergedRecords=mergeChangedRecords(workspaceRecords,nextRecords,JSON.parse(previousRecords || '[]'));
   const fileData=JSON.stringify(mergedFiles);
-  if(plan.calendar.size || plan.records.length)workspaceStorage.setItem(recordsKey,JSON.stringify(mergedRecords));
+  if(recordsChanged)workspaceStorage.setItem(recordsKey,JSON.stringify(mergedRecords));
   try { workspaceStorage.setItem(fileKey,fileData); }
   catch(error){
-    if(plan.calendar.size || plan.records.length){
+    if(recordsChanged){
       if(previousRecords===null)workspaceStorage.removeItem(recordsKey);
       else workspaceStorage.setItem(recordsKey,previousRecords);
     }
     throw error;
   }
   files=mergedFiles;workspaceRecords=mergedRecords;
-  for(const [id,{owner,editor}] of plan.openEdits){
-    if(owner!==window)owner.scoutSyncFiles();
-    editor.acceptAssistantFile(files.find(f=>f.id===id));
-  }
-  render();
 }

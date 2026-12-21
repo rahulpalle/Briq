@@ -6,7 +6,7 @@ Scout can edit a file you have open, build a project from a brief, and prepare f
 
 1. Open **Home** for a new chat, or open the **Scout** panel beside the file you want to edit.
 2. Use **Add → Reading scope** by the prompt to choose what Scout can read. For a single file, choose **This page**. For this example, use **Entire workspace** in a practice workspace so Scout can find the project again.
-3. In **Settings → Chat**, check **Allow workspace actions**. The shield beside the prompt defaults to **Ask for approval**. Review the proposed changes and choose **Apply** or **Cancel**. Choose **Approve for me** to let Scout carry out routine Briq changes automatically. Chat and the Scout sidebar share this choice across refreshes in the same browser tab. External sends, sharing, saved memories and calendar deletions still require confirmation.
+3. Turn on **Allow workspace actions** in **Settings → Chat**. Scout creates new Briq items straight away. The shield beside the prompt controls changes to existing work. With **Ask for approval** (the default), check the summary under **Awaiting approval** and choose **Cancel** or **Approve**. When a chevron appears, expand the summary to inspect the full proposal. With **Approve for me**, Scout applies routine edits automatically. Chat and the sidebar remember your choice in this workspace until you change it. Sensitive actions such as sending, sharing, saving memories or canceling calendar events still need confirmation.
 4. Try these prompts one at a time. Use a fresh project name if this one already exists.
 
 - `Create project "Product launch" with tasks Review budget, Prepare slides and Confirm venue`
@@ -146,7 +146,9 @@ The bell retains up to 30 Scout history entries per account in this browser. It 
 
 **Memory.** Try `Remember that I prefer short meeting summaries` or `Remember for this project: Use Friday as the reporting cutoff`. Review the confirmation. Use `Show my memories`, `Forget memory 1`, or `Forget all memories`. Memory supports up to 100 entries of 500 characters each. Up to eight are selected for a request. Turn memory off in **Settings → Personalization** to stop including it in future prompts. Delete entries separately if you want them removed.
 
-**Undo.** Look for **Undo edit**, **Undo draft changes**, or **Undo calendar changes** in the original chat. These are available for eligible local operations while their undo information remains in memory. The list holds up to 12 steps and can disappear on reload. If the item changed again, Scout may refuse to overwrite it. Sent mail, invitations, sharing and provider changes have no general rollback.
+**View changes.** Scout groups the work from one prompt under a single reply. Open **View changes** to see the items Scout changed, along with text previews where available. For more than three items, expand the list to see the rest.
+
+**Undo.** Choose **Undo** on the summary to reverse the eligible changes together. Newly created files go to Trash. If an item has since changed, Scout stops to protect newer work. The current tab keeps up to 12 recent undo steps in memory. Reloading clears them, but the summary stays in the chat. Sent mail, invitations, sharing and provider changes have no general rollback.
 
 **If something goes wrong**
 

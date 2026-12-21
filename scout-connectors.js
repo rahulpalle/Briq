@@ -33,8 +33,7 @@ async function scoutFileConnector(action,request){
     template.innerHTML=html;
     const text=template.content.textContent.trim().slice(0,12000);
     if(!importing)return {name,text};
-    // The user already approved this specific copy in the import dialog.
-    const plan=await request.execute([{action:'create_note',name,text,destination:''}],{approvedImport:true});
+    const plan=await request.execute([{action:'create_note',name,text,destination:''}]);
     return {message:plan.text,file:scoutStoredFile(plan.links[0].id)};
   }
   const response=await fetch(cloudEndpoint(provider,'content?id='+encodeURIComponent(item.id)),{cache:'no-store',signal:request.signal});
@@ -56,7 +55,7 @@ async function scoutFileConnector(action,request){
   const imported=await commitOfficeBlob(file,undefined,bytes,{background:true,checkBeforeSave:()=>scoutCheckRequest(request)});
   request.applied=true;
   const message='Imported a copy of “'+name+'”.';
-  if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',message,{links:[{id:imported.id,name:imported.name}]}))
+  if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',message,{links:[{id:imported.id,name:imported.name}],edits:[{after:imported}]}))
     throw Error('The copy was saved but the chat receipt could not be saved.');
   return {message,file:imported};
 }
@@ -77,7 +76,7 @@ async function scoutPluginDirectory({operation,query},request){
   const app=exact[0];
   const label=new Map([['add_shortcut','Add shortcut'],['remove_shortcut','Remove shortcut'],['details','Open details']]).get(operation);
   if(!label)throw Error('Choose a supported plugin action.');
-  await scoutApprove(request,label+' for “'+app.name+'” in Briq? This does not change access to your external account.',label,{allowAuto:true});
+  await scoutApprove(request,label+' for “'+app.name+'” in Briq? This does not change access to your external account.',label);
   scoutCheckRequest(request);
   const owner=scoutHost();
   if(operation==='details'){
