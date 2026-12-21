@@ -962,8 +962,9 @@ async function scoutDataProject(prompt,source,parent,thread,request){
   const chart={kind:'column',title:metric+' by '+group,matrix:[[group,metric],...examples.map(([k,v])=>[k,v])],colors:['#B2C8E0'],format:'Number'};
   asset(3,'Slide',title+' · Review',[[title,summary,'cover','',style],[chart.title,'','standard','',{...style,composition:[{kind:'chart',name:chart.title,x:38,y:38,w:880,h:450,chart}],speakerNotes:'Largest eight groups by '+metric}],
     ['Data quality',accepted.length+' accepted\n'+exceptions.length+' require review\nSource: '+sourceName,'standard','',style]]);
-  request.signal.throwIfAborted();
-  if(!assistantConversation(thread) || !assistantActionsEnabled())throw Error('The folder request is no longer active.');
+  await scoutApproveChange(request,(prior?'Update':'Create')+' “'+title+'” with a workbook, dashboard, findings and review deck?');
+  if(previous && previous.outputs.some(item=>files.find(f=>f.id===item.id && !f.trash && f.parent===project.id)?.updated!==item.updated))
+    throw Error('A folder output changed during review. Please check it and try again.');
   if(priorSource && files.find(v=>v.id===priorSource.id)?.updated!==priorSource.updated)throw Error('The source changed during the build. Run the request again.');
   if(prior && files.find(f=>f.id===prior.id)?.updated!==prior.updated)throw Error('The folder changed during the build. Run the request again.');
   const ids=new Set(outputs.map(f=>f.id)),updated={...project,updated:Date.now(),scoutData:{source:priorSource?.id || sourceName,tab,group,metric,fingerprint,outputs:outputs.map(({id,updated})=>({id,updated}))}};
@@ -1212,7 +1213,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         const key=JSON.stringify([args.operation,args.name,args.inputs,args.notes]);
         if(applied.has(key))throw Error('Stopped before repeating an app action.');
         applied.add(key);
-        recordStep(args,await scoutAppAction(args,request,scope,true));
+        recordStep(args,await scoutAppAction(args,request,scope));
       }else if(name==='use_briq_control' && allowActions){
         recordStep(args,await scoutControl(args,request,scope));
       }else throw Error('Unavailable Scout step.');
@@ -1545,7 +1546,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     const actionsEnabled=assistantActionsEnabled();
     const appAction=!useSelection && !attached.length && !skills.length && scoutAppCommand(prompt);
     if(appAction){
-      const reply=await scoutAppAction(appAction,request,scope,false);
+      const reply=await scoutAppAction(appAction,request,scope);
       if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{appTarget:request.appTarget}))throw Error('Could not save the reply.');
       return;
     }
@@ -1559,6 +1560,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(!actionsEnabled)throw Error('Enable workspace actions in Settings to create a spreadsheet.');
       const source=priorReport,report=source.content;
       if(!report?.columns?.length || !report?.rows?.length)throw Error('This dashboard has no saved data to put in Sheets.');
+      await scoutApproveChange(request,'Create a workbook from “'+source.name+'”?');
       setAssistantProgress(request,'Building the spreadsheet');
       request.signal.throwIfAborted();
       request.committing=true;
@@ -1601,6 +1603,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
         const worksheet=prompt.match(/(?:tab|worksheet)\s+["“]([^"”]+)["”]/i)?.[1];
         const visuals=await workbookSlideCharts(await savedOfficeBlob(source),worksheet);
         if(visuals.length){
+          await scoutApproveChange(request,'Create a slide deck from the charts in “'+source.name+'”?');
           setAssistantProgress(request,'Creating the slide deck');
           request.signal.throwIfAborted();
           if(!assistantConversation(id))return;
@@ -1622,7 +1625,8 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     if(pivotPlan){
       setAssistantProgress(request,'Building pivot charts');
       if(!actionsEnabled || !contextEditor.buildScoutPivot)throw Error('Enable workspace actions and open the workbook for editing to build pivot charts.');
-      request.signal.throwIfAborted();
+      await scoutApproveChange(request,'Build pivot charts in “'+contextEditor.readFile().name+'”?');
+      if(contextEditor!==scoutCurrentEditor())throw Error('Your active workbook changed. Try again.');
       request.committing=true;syncAssistantConversation();
       const {file,result}=await contextEditor.buildScoutPivot(pivotPlan);
       committed=true;
@@ -1673,6 +1677,8 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
             row.some(cell=>typeof cell!=='string' || cell.length>2000)) :
           typeof replacement!=='string' || !replacement.length || replacement.length>12000)
           throw Error('The replacement did not match the selected content.');
+        await scoutApproveChange(request,'Replace the selection in “'+scope.label+'”?');
+        if(contextEditor!==scoutCurrentEditor())throw Error('Your active file changed. Select the content again.');
         request.committing=true;
         syncAssistantConversation();
         await contextEditor.applyScoutSelection(target,replacement);
@@ -1686,7 +1692,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(assistantThreadId===id)$('assistant-status').textContent='';
       return;
     }
-    request.execute=async actions=>{
+    request.execute=async (actions,{approvedImport=false}={})=>{
       scoutCheckRequest(request);
       const creation=actions.length===1 && ['write_file','create_file','create_note','create_folder'].includes(actions[0].action) ? actions[0] : null;
       setAssistantProgress(request,creation?'Creating '+creation.name:'Applying workspace changes');
@@ -1702,7 +1708,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       const prepare=()=>prepareAssistantActions(actions,visible || (project ? {parent:project.id} : null),attached,last,request.events,request);
       let plan=prepare();
       if(plan.cancelled.length){
-        await scoutApprove(request,'Remove from the Briq calendar? This will not send cancellations.\n'+plan.cancelled.map(r=>r.title+' · '+r.when).join('\n'),'Remove');
+        await scoutApprove(request,plan.preview+'\nThis will not send cancellations.\n'+plan.cancelled.map(r=>r.title+' · '+r.when).join('\n'),'Remove');
         scoutCheckRequest(request);
         if(planSnapshot!==files || recordSnapshot!==workspaceRecords){
           // A background autosave can refresh files during calendar confirmation.
@@ -1710,6 +1716,18 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
           if(actions.some(action=>action.action!=='cancel_event'))throw Error('The workspace changed. Try again.');
           const fresh=prepare();
           if(JSON.stringify(plan.cancelled)!==JSON.stringify(fresh.cancelled))throw Error('The event changed. Check your calendar again.');
+          plan=fresh;
+        }
+      }else if(!approvedImport && actions.some(a=>a.action!=='open_file')){
+        await scoutApproveChange(request,'Apply these workspace changes?\n\n'+plan.preview);
+        // A review can outlast an autosave. Never commit a stale file list or
+        // silently retarget a reviewed command to a different file.
+        if(planSnapshot!==files || recordSnapshot!==workspaceRecords){
+          const fresh=prepare();
+          const existingIds=new Set([...planSnapshot,...recordSnapshot].map(row=>row.id));
+          const targets=p=>p.links.map(link=>existingIds.has(link.id)?link.id:null);
+          if(fresh.preview!==plan.preview || JSON.stringify(targets(fresh))!==JSON.stringify(targets(plan)))
+            throw Error('The items changed during review. Please check them and try again.');
           plan=fresh;
         }
       }
@@ -1774,6 +1792,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       const pkg=await editableOfficePackage(uploaded.workbook || excelPackage(record));
       const ref=await scoutSheetTable(pkg,table),blob=pkg.blob();
       const preview=await officeContext(blob,'Sheet');
+      await scoutApproveChange(request,'Create “'+name+'” with a table at '+ref+'?');
       request.artifactId=record.id;
       const saved=await commitOfficeBlob({...record,...preview},undefined,blob,{background:true,checkBeforeSave:()=>scoutCheckRequest(request)});
       committed=true;
@@ -1842,6 +1861,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       reply=scope?entries.map(({p,t})=>[p.name,t.title,t.assignee,t.due].filter(Boolean).join(' · ')).join('\n')||'No open tasks in this context.':'Choose a folder or the entire workspace in Read to see outstanding tasks.';
       taskLinks=[...new Map(entries.flatMap(({p,t})=>[{id:p.id},...(t.source?.kind==='record'?[{id:t.source.id,record:true}]:t.fileId?[{id:t.fileId}]:[])]).map(x=>[x.id,x])).values()];
     }else if(artifactType) {
+      await scoutApproveChange(request,'Create a new '+artifactType.toLowerCase()+(draft?.title?' named “'+draft.title+'”':'')+' in Briq?');
       setAssistantProgress(request,sampleFinancialDashboard?'Building the financial dashboard':
         ({Doc:'Creating the document',Slide:'Creating the slide deck',Sheet:'Building the spreadsheet',Chart:'Building the chart',Form:'Creating the form',Note:'Writing the note'})[artifactType]);
       request.committing=true;syncAssistantConversation();
@@ -1865,13 +1885,13 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     // Keep a visible answer with the original question even if its drawer or tab
     // is no longer active when the server responds.
     const conversation=assistantConversation(id);
-    if(request.promptId && conversation && request.outcome!=='stopped'){
+    if(request.promptId && conversation && (request.outcome!=='stopped' || request.cancelled)){
       const partial=request.outcome==='partial';
       const explanation=partial?'Some changes may have been saved. Check them before continuing. '+message:
         request.signal.aborted?'Scout timed out before replying. Your question is saved here.':message;
       const tableQuestion=!partial && request.tableTarget && error.tableQuestion ?
         {...error.tableQuestion,target:request.tableTarget}:undefined;
-      if(!writeAssistantMessage(conversation,'assistant',explanation,{retryable:!partial,tableQuestion}))
+      if(!writeAssistantMessage(conversation,'assistant',explanation,{retryable:!partial && !request.cancelled,tableQuestion}))
         throw Error('Scout could not save the reply. Check workspace sync.');
     }
     const savedArtifact=request.artifactId && files.find(f=>f.id===request.artifactId);
@@ -1906,12 +1926,12 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     }
     if (assistantThreadId === id) {
       $('assistant-status').textContent = error.name === 'TimeoutError' ? 'The model request timed out.' : message;
-      if(!request.nextPrompt){
+      if(!request.nextPrompt && !request.cancelled){
         if(request.awaitingReply)$('assistant-prompt').value ||= prompt;
         for (const source of attached) assistantAttachments.set(source.key,source);
       }
       refreshAssistantContext();
-    } else assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
+    } else if(!request.cancelled)assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
   } finally {
     assistantRequests.delete(id);
     scoutRequestFinished(request);

@@ -23,6 +23,7 @@ async function main(){
   try{
     for(const sidebar of [false,true]){
       await page.goto(base+'/chat/new');
+      await require('./delegate-scout.cjs')(page);
       await page.evaluate(dark=>synchronousTheme.set(dark?'dark':'light'),sidebar);
       if(sidebar)await page.locator('#assistant').click();
       const frame=sidebar?page.frameLocator('#scout-chat-drawer'):page;

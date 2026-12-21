@@ -266,6 +266,7 @@ async function buildScoutFinanceProject(prompt,parent,id,request) {
   }
   const prior=existingProject();
   if(prior)return linkExisting(prior);
+  await scoutApproveChange(request,'Create the financial project “'+p.name+'” with its files and tasks?');
   const project={...create('Folder',p.name),parent:parent||null,scoutFinancePrompt:key};
   const child=(type,name,content)=>({...create(type,name,content),parent:project.id});
   const model=scoutFinanceModel(p),story=scoutFinanceStory(p,model);

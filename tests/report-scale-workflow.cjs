@@ -14,6 +14,7 @@ const {chromium}=require('playwright');
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
     const page=await browser.newPage({viewport:{width:1500,height:980}});page.setDefaultTimeout(18000);
     await page.goto(url);
+    await require('./delegate-scout.cjs')(page);
     const button=(name,scope=page)=>scope.getByRole('button',{name,exact:true});
     const block=Array.from({length:1000},(_,i)=>'Group '+i%10+','+i+'\n').join('');
     await button('Charts',page.locator('#nav')).click();await button('New chart').click();await button('Choose data').click();

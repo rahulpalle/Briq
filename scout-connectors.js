@@ -33,7 +33,8 @@ async function scoutFileConnector(action,request){
     template.innerHTML=html;
     const text=template.content.textContent.trim().slice(0,12000);
     if(!importing)return {name,text};
-    const plan=await request.execute([{action:'create_note',name,text,destination:''}]);
+    // The user already approved this specific copy in the import dialog.
+    const plan=await request.execute([{action:'create_note',name,text,destination:''}],{approvedImport:true});
     return {message:plan.text,file:scoutStoredFile(plan.links[0].id)};
   }
   const response=await fetch(cloudEndpoint(provider,'content?id='+encodeURIComponent(item.id)),{cache:'no-store',signal:request.signal});

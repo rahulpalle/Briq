@@ -43,6 +43,7 @@ async function main(){
       const before=await page.evaluate(id=>files.find(f=>f.id===id).officeBlob || '',id);
       await page.getByPlaceholder('Work with Scout').fill(text);
       await page.locator('#assistant-send').click();
+      await page.locator('.workspace-dialog').getByText('Apply',{exact:true}).click({timeout:90000});
       await page.waitForFunction(()=>!assistantSubmitting.size && !assistantRequests.size,null,{timeout:90000});
       const result=await page.evaluate(id=>({blob:files.find(f=>f.id===id).officeBlob,reply:assistantConversation()?.content.at(-1),
         status:document.getElementById('assistant-status').textContent}),id);

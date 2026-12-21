@@ -317,7 +317,10 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       keep(updated,label);
     }
   }
-  return {files:next,records,calendar,cancelled,openEdits,openFile,links:[...links.values()],text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
+  const verbs={Created:'Create',Saved:'Save',Moved:'Move',Removed:'Remove',Scheduled:'Schedule',
+    Added:'Add',Updated:'Update',Marked:'Mark',Renamed:'Rename',Starred:'Star',Unstarred:'Unstar',Opening:'Open'};
+  const preview=lines.map(line=>line.replace(/^\w+/,verb=>verbs[verb] || verb)).join('\n');
+  return {files:next,records,calendar,cancelled,openEdits,openFile,links:[...links.values()],preview,text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
 }
 
 if(typeof module!=='undefined' && module.exports) module.exports={assistantActionTool,validateAssistantActions};

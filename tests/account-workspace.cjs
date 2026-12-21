@@ -69,6 +69,7 @@ async function main(){
       const response=await post;
       assert.equal(response.request().postDataJSON().model,model);
       assert.equal(response.status(),200);
+      await page.locator('.workspace-dialog').filter({hasText:/Stock Check|new sheet/i}).getByText('Apply',{exact:true}).click();
       const open=page.locator('#assistant-thread .assistant-file-link').last();
       await open.waitFor({timeout:60000});
       assert.equal(await page.locator('#assistant-thread .assistant-progress').count(),0);

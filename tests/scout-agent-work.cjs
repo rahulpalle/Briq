@@ -165,7 +165,9 @@ async function main(){
       const doc=create('Doc','Brief',{html:'<p>Agenda</p><p>Keep this.</p>'});
       save([...files,doc]);
     });
-    await ask('Format my brief with a heading and table');
+    const formatting=ask('Format my brief with a heading and table');
+    for(let i=0;i<3;i++)await approve();
+    await formatting;
     await page.evaluate(async()=>{
       const check=(ok,message)=>{if(!ok)throw Error(message);};
       const brief=files.find(f=>f.name==='Brief');

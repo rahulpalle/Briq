@@ -200,7 +200,8 @@ async function scoutRestoreHere(current,before){
   return scoutCommitContent(current,{...before,updated:Date.now()});
 }
 async function scoutApplyEdit(file,edit,request,root){
-  scoutCheckRequest(request);
+  const change=String(edit.operation || 'edit').replaceAll('_',' ');
+  await scoutApproveChange(request,'Apply “'+change+'” to “'+file.name+'”?');
   const owner=scoutOwner(file.id);
   const editor=owner.scoutEditorHere();
   if(editor?.routeFile?.id===file.id && (editor.dirty() || editor.isNew())){
@@ -262,6 +263,13 @@ async function scoutApprove(request,detail,action,{allowAuto=false}={}){
     throw Error('Cancelled. No change was made for this step.');
   }
   request.signal.throwIfAborted();
+}
+// Routine Briq writes share the shield in Chat and the drawer. Keep sensitive
+// actions on scoutApprove's explicit-only path, regardless of the shield.
+async function scoutApproveChange(request,detail){
+  scoutCheckRequest(request);
+  await scoutApprove(request,detail,'Apply',{allowAuto:true});
+  scoutCheckRequest(request);
 }
 async function scoutInspect({source,start,end,id},request,scope){
   const signal=request.signal;

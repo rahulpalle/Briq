@@ -84,6 +84,7 @@ async function main(){
     page.on('pageerror',e=>{console.error(e);errors.push(e.message)});
     page.setDefaultTimeout(12000);
     await page.goto(base+'/recent');
+    await require('./delegate-scout.cjs')(page);
     const ids=await page.evaluate(async()=>{
       await loadAssistantModels();
       const items=[create('Note','Brief','Original'),create('Doc','Working','Original'),create('Drawing','Draft'),create('Slide','Talk',[['Heading','Body']])];

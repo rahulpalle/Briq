@@ -5,8 +5,8 @@ Scout can edit a file you have open, build a project from a brief, and prepare f
 ## Start with a real task
 
 1. Open **Home** for a new chat, or open the **Scout** panel beside the file you want to edit.
-2. Use the document icon by the prompt to choose what Scout can read. For a single file, choose **This page**. For this example, use **Entire workspace** in a practice workspace so Scout can find the project again.
-3. In **Settings → Chat**, check **Allow workspace actions**. With this enabled, a direct command can save changes immediately. For a preview, turn actions off and ask for a proposed change in chat.
+2. Use **Add → Reading scope** by the prompt to choose what Scout can read. For a single file, choose **This page**. For this example, use **Entire workspace** in a practice workspace so Scout can find the project again.
+3. In **Settings → Chat**, check **Allow workspace actions**. The shield beside the prompt defaults to **Ask for approval**. Review the proposed changes and choose **Apply** or **Cancel**. Choose **Approve for me** to let Scout carry out routine Briq changes automatically. Chat and the Scout sidebar share this choice across refreshes in the same browser tab. External sends, sharing, saved memories and calendar deletions still require confirmation.
 4. Try these prompts one at a time. Use a fresh project name if this one already exists.
 
 - `Create project "Product launch" with tasks Review budget, Prepare slides and Confirm venue`

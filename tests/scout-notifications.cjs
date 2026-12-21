@@ -46,6 +46,7 @@ async function main(){
   const sendAway=text=>away(async()=>{await send(text);await wait()});
   try{
     await page.goto(base+'/chat/new');
+    await require('./delegate-scout.cjs')(page);
     await prompt.waitFor({state:'visible'});
     await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
     await send('Hi');

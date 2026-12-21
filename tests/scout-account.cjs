@@ -25,6 +25,7 @@ async function run(){
   try{
     const page=await login('agent@example.test');
     await page.goto(origin+'/recent');
+    await require('./delegate-scout.cjs')(page);
     const id=await page.evaluate(async()=>{
       openAssistantThread(null);
       setWorkspacePreference('assistantContext','workspace');

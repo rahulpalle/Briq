@@ -39,6 +39,7 @@ async function main(){
   const chooseModel=model=>page.evaluate(value=>setWorkspacePreference('assistantModel',value),model);
   try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/recent');
+    await require('./delegate-scout.cjs')(page);
     await page.evaluate(()=>{
       const left=create('Sheet','Daily sales',[['Region','Total'],['East','10'],['West','30'],['East','5']]);
       const right=create('Sheet','Territories',[['Region','Lead'],['East','Mina'],['West','Lee']]);

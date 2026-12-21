@@ -14,7 +14,7 @@ function scoutAppCommand(prompt){
     return {operation:text.split(' ')[0].toLowerCase(),name:'',notes:'',inputs:[]};
 }
 
-async function scoutAppAction(args,request,scope,review){
+async function scoutAppAction(args,request,scope){
   scoutCheckRequest(request);
   const {operation,notes='',inputs=[]}=args;
   const name=typeof args.name==='string'?args.name.trim():'';
@@ -71,11 +71,8 @@ async function scoutAppAction(args,request,scope,review){
     }
     commit=()=>store.saveChanges(before,[...before,item]);
   }else throw Error('Unsupported workspace action.');
-  if(review){
-    const label=execute?(operation==='run'?'Run scenario':'Queue scenario'):'Create '+operation;
-    await scoutApprove(request,[label+' “'+(name || scenarioName)+'”?',notes,inputs.length?'Starting value, inflow, outflow, growth (%) and periods\n'+inputs.join(', '):''].filter(Boolean).join('\n'),'Apply',{allowAuto:true});
-  }
-  scoutCheckRequest(request);
+  const label=execute?(operation==='run'?'Run scenario':'Queue scenario'):'Create '+operation;
+  await scoutApproveChange(request,[label+' “'+(name || scenarioName)+'”?',notes,inputs.length?'Starting value, inflow, outflow, growth (%) and periods\n'+inputs.join(', '):''].filter(Boolean).join('\n'));
   if(!await commit())throw Error('The workspace could not save this change.');
   if(operation==='scenario')(request.createdScenarios??=new Set()).add(id);
   request.applied=true;

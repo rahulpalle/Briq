@@ -18,6 +18,7 @@ async function run() {
     const page = await browser.newPage({viewport:{width:1550, height:940}});
     page.setDefaultTimeout(90000);
     await page.goto(new URL('/recent',url).href);
+    await require('./delegate-scout.cjs')(page);
     await page.evaluate(()=>openWorkspaceFile(create('Sheet'),true,{blank:true,nativeFileTab:true}));
     const editor = page.frameLocator('.office-frame');
     await editor.locator('#commands[aria-busy="false"]').waitFor();

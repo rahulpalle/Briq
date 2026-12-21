@@ -202,6 +202,7 @@ async function main(){
     createChart=true;
     await prompt.fill('Make a chart of regional sales, East 32 and West 24');
     await prompt.press('Enter');
+    await page.locator('.workspace-dialog').filter({hasText:'Regional sales'}).getByText('Apply',{exact:true}).click();
     const chartLink=page.locator('#assistant-thread').getByRole('button',{name:'Open Regional sales'});
     await chartLink.first().waitFor();
     assert.equal(calls.at(-1).body.model,models[0]);

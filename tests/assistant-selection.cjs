@@ -37,6 +37,7 @@ async function main(){
   }
   try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/recent');
+    await require('./delegate-scout.cjs')(page);
     const {before,ids:fileIds}=await page.evaluate(()=>{
       const before=files.filter(file=>['Doc','Sheet','Slide'].includes(file.type)).map(file=>file.id);
       const fixtures=[

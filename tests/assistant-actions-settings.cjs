@@ -55,6 +55,7 @@ async function run(){
     assert.equal(foreign.headers()['x-frame-options'],'DENY');
     assert.match(foreign.headers()['content-security-policy'],/frame-ancestors 'none'/);
     await page.goto(origin+'/recent');
+    await require('./delegate-scout.cjs')(page);
     await page.locator('#assistant').click();
     await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
     await send('hi');

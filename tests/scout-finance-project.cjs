@@ -12,6 +12,7 @@ const prompt='Build a complete financial planning project from scratch named “
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
     const page=await browser.newPage({viewport:{width:1500,height:950}});
     await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new');
+    await require('./delegate-scout.cjs')(page);
     async function send(){
       await page.getByRole('textbox',{name:'Message',exact:true}).fill(prompt);
       await page.getByRole('button',{name:'Send message'}).click();

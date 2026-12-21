@@ -22,6 +22,7 @@ async function main() {
       return route.fulfill({status:502,json:{error:'Simulated provider failure'}});
     });
     await page.goto(new URL('/chat/new',base).href);
+    await require('./delegate-scout.cjs')(page);
     const ask = async text => {
       await page.getByPlaceholder('Work with Scout').fill(text);
       await page.locator('#assistant-send').click();
