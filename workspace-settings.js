@@ -574,7 +574,6 @@ function initializeWorkspaceSettings(){
   $('settings-usage-range').onchange=loadSettingsUsage;
   $('settings-refresh-sessions').onclick=loadSettingsSessions;
   $('settings-storage-refresh').onclick=()=>{renderSettingsMetrics();loadSettingsStorage();};
-  $('settings-close').append(outlineIcon('close'));
   $('settings-timezone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone || 'Device default';
   $('settings-workspace-form').onsubmit=event=>{
     event.preventDefault();

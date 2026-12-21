@@ -1,6 +1,5 @@
 #settings-dialog{position:fixed;inset:auto;z-index:150;container:preferences / inline-size;overscroll-behavior:contain}
 #settings-dialog[open]{grid-template-rows:1fr}
-#settings-dialog .dialog-top{position:absolute;top:14px;right:16px;min-height:0;padding:0;background:transparent;z-index:1}
 #settings-title{position:absolute;clip-path:inset(100%)}
 #settings-dialog .settings-layout{grid-template-columns:clamp(178px,20cqw,234px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .pref-heading{display:flex;flex:1 0 auto;align-items:center;justify-content:space-between;color:var(--muted)}

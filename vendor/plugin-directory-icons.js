@@ -493,7 +493,7 @@ const darkSearchMarks = new Set([
   "plumio", "Standard Notes", "Collabora Online Development Edition", "AmuseWiki", "docmost Community Edition", "Feather Wiki", "Mediawiki",
   "Otter Wiki", "WiKiss", "XWiki", "Continuwuity", "Fluxer", "OTS", "Synapse",
   "Typebot", "Listmonk", "phpList", "SnappyMail", "Akkoma", "AsmBB", "Hubzilla",
-  "Lemmy", "Misskey", "Movim", "NodeBB", "PieFed", "remark42", "Zoom",
+  "Lemmy", "Misskey", "Movim", "NodeBB", "PieFed", "remark42",
   "Loom", "OpenSlides", "Cal.com", "Rallly", "Baïkal", "DAViCal", "Keeper.sh",
   "SabreDAV", "Dropbox", "ownCloud", "Puter", "Pydio", "Samba", "s3-orchestrator",
   "SeaweedFS", "miniserve", "Google Drawings", "Adobe Express", "Medusa", "MKVPriority", "PodFetch",

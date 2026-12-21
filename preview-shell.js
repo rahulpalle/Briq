@@ -540,20 +540,14 @@ function renderToolsNavigation(ui){
       ui.item(tab.textContent,tab.textContent==='Timeline'?'recent':'chart',()=>tab.click(),tab.getAttribute('aria-pressed')==='true');
     }
   }else if(view==='Plugins'){
-    ui.section('Library');
-    function categoryRow(target,category,label,icon){
-      const row=target.item(label,icon,()=>{
+    for(const [category,icon] of [['All apps','plug'],['Connected','link'],['Added','star']]){
+      const row=ui.item(pluginCategoryLabel(category),icon,()=>{
         pluginCategory=category;
         $('plugin-search').value='';
         showRoute('Plugins');
       },category===pluginCategory&&!selectedPlugin);
       row.dataset.category=category;
     }
-    categoryRow(ui,'All apps','All apps','plug');
-    categoryRow(ui,'Connected','Connected accounts','link');
-    categoryRow(ui,'Added','Added shortcuts','star');
-    const categories=ui.disclosure('Categories','folder');
-    for(const category of Object.keys(pluginGroups))categoryRow(categories,category,category,null);
   }else if(view==='Trash'){
     trashViews.navigation(ui);
   }

@@ -51,7 +51,9 @@ async function verify(browser, base, mode) {
     await page.goForward();
     await route('/settings');
     await settings.waitFor();
-    await page.locator('#settings-close').click();
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#settings-dialog').isVisible());
+    await back.click();
     await route(path);
   }
   await checkSettings('/browser');

@@ -1,7 +1,7 @@
 const briqPreferences = (() => {
   const key='briq.preferences.'+(window.briqIdentity?.id || window.betaAccount?.email || 'local');
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)) || {}}catch{return {}}};
-  let prefs=read(), dialog, tabs, panels, search, heading, searchButton, lastFocus;
+  let prefs=read(), dialog, tabs, panels, search, heading, searchButton;
   const get=name=>prefs[name];
   const el=(tag,text='',cls='')=>element(tag,text,cls);
   const panel=id=>$('settings-'+id);
@@ -65,7 +65,7 @@ const briqPreferences = (() => {
     else{search.value='';search.oninput()}
   }
   function open(node){
-    if(!node.open){lastFocus=document.activeElement;node.show();}
+    if(!node.open)node.show();
     setSearch(false);fit();
   }
   const groups=[
@@ -177,11 +177,10 @@ const briqPreferences = (() => {
     addEventListener('resize',fit);
     document.addEventListener('keydown',e=>{
       if(e.defaultPrevented || (e.key==='Escape' && CSS.supports('selector(select:open)') && node.querySelector('select:open')))return;
-      if(node.open && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
-        if(!search.hidden){
-          e.preventDefault();setSearch(false);searchButton.focus();return;
-        }
-        e.preventDefault();node.close();lastFocus?.focus({preventScroll:true});
+      if(node.open && !search.hidden && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
+        e.preventDefault();
+        setSearch(false);
+        searchButton.focus();
       }
     });
     document.addEventListener('click',e=>{
@@ -212,7 +211,6 @@ const briqPreferences = (() => {
     const id=tab.id.replace('settings-tab-','');
     if(tab.hidden){search.value='';search.oninput()}
     $('settings-title').textContent=id==='profile'?'Profile':'Settings';
-    $('settings-close').hidden=id==='profile';
     if(id==='profile')profile();else clearProfileActivity();
     if(id==='account')accountDetails();
     if(id==='appearance')appearance();

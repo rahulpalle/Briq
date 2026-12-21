@@ -149,7 +149,7 @@ async function verify(browser,base,mode){
     await panels.evaluate(e=>e.scrollTop=e.scrollHeight);
     await shot('insights');
     await page.locator('#settings-tab-appearance').click();
-    assert.ok(await page.locator('#settings-close').isVisible());
+    assert.equal(await page.locator('#settings-close').count(),0);
     assert.equal(await page.evaluate(()=>activityTimeUpdates.size),1);
     await toggleSettings();
     await page.setViewportSize({width:710,height:800});
@@ -160,6 +160,8 @@ async function verify(browser,base,mode){
     await shot('compact');
     assert.equal(await page.locator('#settings-close').isVisible(),false);
     await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#settings-dialog').isVisible());
+    await page.locator('#settings-dialog').evaluate(dialog=>dialog.close());
     await dialog.waitFor({state:'hidden'});
     await page.waitForFunction(()=>activityTimeUpdates.size===1);
     await page.setViewportSize({width:1310,height:914});
