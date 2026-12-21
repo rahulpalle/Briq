@@ -97,7 +97,10 @@ async function verify(browser,base,mode){
     await orgSearch.fill('Avery');
     await byName(content,'Orchard Labs').waitFor();
     await orgSearch.press('Escape');
-    await side('With contacts');
+    for(const label of ['Members','Roles','Projects','Status','Audit','Teams']){
+      await side(label);
+      await content.getByRole('heading',{name:label,exact:true}).waitFor();
+    }
     await byName(content,'Orchard Labs').click();
     await check('Organizations',orgPath);
     await more('Code');

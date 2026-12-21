@@ -10,12 +10,14 @@ const workspaceTools=(()=>{
     Agents:agentTools.tool,
     Organizations:{
       icon:'building',detail:'company',create:'New organization',add:()=>editOrganization(),
-      sections:[['','All organizations','building'],['contacts','With contacts','people'],['deals','Open deals','project']]
+      sections:[['','All organizations','building'],['teams','Teams','people'],['members','Members','profile'],
+        ['roles','Roles','shield'],['projects','Projects','project'],['status','Status','chart'],['audit','Audit','recent']]
     }
   };
   let section='',id=null;
   function restore(name,state){
     const tool=tools[name];
+    if(name==='Organizations' && ['contacts','deals','people'].includes(state?.section))state={section:{contacts:'teams',deals:'status',people:'members'}[state.section]};
     const detail=tool.detail && state?.section===tool.detail && state.id;
     section=detail?tool.detail:tool.sections.find(([key])=>key===state?.section)?.[0] || '';
     id=detail || (tool.details?.includes(section) && state?.id) || null;
@@ -81,7 +83,7 @@ const workspaceTools=(()=>{
       if(!matches.length){
         if(query)empty(list,'find','No matches','Try a different search.');
         else {
-          const emptyTitles={recent:'No recent snippets',starred:'No starred snippets',contacts:'No organizations with contacts',deals:'No open deals'};
+          const emptyTitles={recent:'No recent snippets',starred:'No starred snippets',teams:'No teams yet',members:'No members yet',roles:'No roles yet',projects:'No linked projects'};
           empty(list,tool.icon,emptyTitles[section] || (view==='Code'?'No snippets yet':'No organizations yet'),description);
         }
         return;
@@ -170,7 +172,46 @@ const workspaceTools=(()=>{
       }
     }
     if(!id){
-      const items=crmSorted([...directory.values()].filter(org=>section==='contacts'?org.people.length:section==='deals'?org.open:true));
+      const organizations=crmSorted([...directory.values()]);
+      if(section){
+        const rows=[];
+        const linked=new Map(files.filter(file=>!file.trash).map(file=>[file.id,file]));
+        for(const org of organizations){
+          const add=(name,summary,meta='')=>rows.push({id:org.id,name,summary,meta});
+          const people=crmSorted(org.people);
+          if(section==='teams' && people.length)add(org.name,people.map(p=>p.name).join(', '));
+          if(section==='members' || section==='roles'){
+            for(const person of people){
+              const role=org.deals.some(d=>d.personId===person.id)?'Deal contact':'Contact';
+              if(section==='roles')add(role,person.name,org.name);
+              else add(person.name,person.email,org.name);
+            }
+          }
+          if(section==='projects'){
+            const projects=new Set();
+            for(const record of [org,...people,...org.deals]){
+              const file=linked.get(record.fileId);
+              const project=linked.get(file?.parent);
+              if(project?.type==='Folder')projects.add(project);
+            }
+            for(const project of projects)add(project.name,org.name);
+          }
+          if(section==='status')add(org.name,org.deals.map(d=>d.name+' · '+d.stage).join(', ') || 'No deals',org.open+' open');
+          if(section==='audit'){
+            const issues=[];
+            if(!org.domain)issues.push('Missing domain');
+            if(!people.length)issues.push('No contacts');
+            if(people.some(p=>!p.email))issues.push('Missing contact email');
+            if(org.fileId && !linked.has(org.fileId))issues.push('Linked file unavailable');
+            add(org.name,issues.join(' · ') || 'No issues found');
+          }
+        }
+        listPage(page,rows,row=>[row.name,row.summary,row.meta].join(' '),
+          row=>itemRow(row,row.summary,row.meta),
+          section==='projects'?'Link a file in a project folder to an organization, contact or deal.':'Add contacts to an organization in CRM.');
+        return;
+      }
+      const items=organizations;
       const count=(n,label)=>n+' '+label+(n===1?'':'s');
       listPage(page,items,org=>[org.name,org.domain,org.notes,...org.people.map(p=>p.name)].join(' '),
         org=>itemRow(org,org.domain,count(org.people.length,'contact')+' · '+count(org.open,'open deal')),
