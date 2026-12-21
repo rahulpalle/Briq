@@ -10,6 +10,9 @@ const runtimeAssets={
 };
 let host;
 let officeThread;
+window.addEventListener('synchronous-theme',({detail})=>{
+  if(!editorReleased && documentName)officeThread?.postMessage({kind:'appearance',theme:detail.theme});
+});
 const startupDownloads=new AbortController();
 let editorReleased=false;
 let runtimeLease;
@@ -573,7 +576,7 @@ window.addEventListener('message', function connect(event) {
         const drawingType = data.extension === 'odg' && ['svg','vsdx','vsd','vdx'].includes(data.drawingType) ? data.drawingType : '';
         const input = drawingType ? 'import.' + drawingType : data.csv ? 'import.csv' : documentName;
         if (data.bytes) FS.writeFile('/tmp/' + input, new Uint8Array(data.bytes));
-        officeThread.postMessage({ kind: 'open', name: documentName, compiledArrays:data.compiledArrays, pivotCharts:data.pivotCharts, extension: data.extension, blank: !data.bytes, csv: data.csv, drawingType, lockStructure:data.lockStructure, theme:data.theme || document.documentElement.dataset.theme || 'dark' });
+        officeThread.postMessage({ kind: 'open', name: documentName, compiledArrays:data.compiledArrays, pivotCharts:data.pivotCharts, extension: data.extension, blank: !data.bytes, csv: data.csv, drawingType, lockStructure:data.lockStructure, theme:document.documentElement.dataset.theme || data.theme || 'dark' });
       }
       if (data.kind === 'save') officeThread.postMessage(data);
       if(data.kind==='query-view' && (pendingClipboardWrite || canvas.getAttribute('aria-label')?.endsWith(' dialog'))){

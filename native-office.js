@@ -15,6 +15,10 @@ function copiedOfficeDrawing(token) {
 const canRunOffice = Boolean(window.betaAccount) || window.crossOriginIsolated && typeof SharedArrayBuffer === 'function' && typeof WebAssembly === 'object';
 // The frame stays in one DOM slot for its lifetime. Its browsing context and workers survive activation on WebKit too.
 const idleOfficeEngines=new Set();
+// The Qt palette is compiled into each engine. Never reuse a prewarm from the other mode.
+window.addEventListener('synchronous-theme',()=>{
+  for(const engine of idleOfficeEngines)engine.discard();
+});
 const officePreloadLimit=(navigator.deviceMemory<=4 || matchMedia('(pointer:coarse)').matches) ? 1 : 2;
 function engineTarget(idle) {
   return idle.snapshot || idle.opening || idle.prepared?.target;
@@ -568,6 +572,14 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     };
     if(!view || !shared && !view.tab || view.modified || view.revision!==savedRevision || dirty() || disposed || leaving || source!==frame){release();return;}
     return release;
+  }
+  // Rebuild the native header palette only on untouched sheets. The worker
+  // recolors edited documents in place so pending edits and undo history survive.
+  async function refreshSheetPalette(){
+    if(file.type!=='Sheet' || isNew || revision || !previous || file.sharedDocument ||
+        existingSharedId(file) || sharedEditingSessions.has(file.id) || csv || drawingSource)return;
+    const release=await prepareQueryRefresh(previous,true);
+    if(release)release(previous);
   }
   function checkBeforeClose() {
     clearTimeout(leaving.timer);
@@ -1138,6 +1150,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   // Transfer the port only after this particular iframe has installed its listener.
   // A load event can also belong to the iframe's initial empty document.
   surface.append(notice);
+  window.addEventListener('synchronous-theme',refreshSheetPalette);
   startFrame();
   return {
     type:file.type, trigger, form, readFile, dirty, prepareQueryRefresh, isNew: () => isNew,
@@ -1180,6 +1193,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       });
     },
     dispose() {
+      window.removeEventListener('synchronous-theme',refreshSheetPalette);
       actions.remove();
       disposed = true;insertionWaiter?.(Error('The editor closed before saving.'));
       chartReads.abort(Error('The worksheet closed before the chart data was read.'));

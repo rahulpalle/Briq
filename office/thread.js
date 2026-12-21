@@ -1101,6 +1101,13 @@ Module.zetajs.then(bridge => {
   }
   port.onmessage = ({ data }) => {
     try {
+      if(data.kind==='appearance'){
+        if(extension){
+          try { applyWorkspaceColors(css,bridge,formats[extension][0],data.theme); }
+          catch(error){ console.warn('Workspace colors',error?.Message || error?.message || String(error)); }
+        }
+        return;
+      }
       if(data.kind==='workspace-handshake'){port.postMessage({kind:'started'});return;}
       if ((data.kind === 'save' || data.kind === 'convert') && data.commit && formats[extension][0] === 'scalc') {
         const dispatcher = css.frame.DispatchHelper.create(bridge.getUnoComponentContext());
