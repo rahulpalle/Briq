@@ -961,5 +961,7 @@ html[data-theme='light'] .workspace-tab-icon{
 
 .workspace-shell .preview-rail button.briq-logo svg {color:#fff}
 html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {color:#000}
-.workspace-shell #file-path>input {background:var(--hover);border-radius:7px;padding:6px 10px;font-weight:500;max-width:min(36ch,100%);field-sizing:content;flex:0 1 auto;min-width:min(12ch,100%)}
+.workspace-shell #file-path>input {background:var(--hover);border-radius:7px;padding:6px 10px;font-weight:500;width:204px;max-width:100%;box-sizing:border-box;flex:0 1 auto;min-width:min(12ch,100%)}
 #active-file-form:focus {outline:none}
+
+.global-tab-bar [data-page-pinned] .workspace-tab-label::before{content:"• ";color:var(--muted)}

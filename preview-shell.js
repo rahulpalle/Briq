@@ -613,10 +613,27 @@ function selectedIndex(tabs){
     tabs.find(tab=>tab.matches('[aria-selected=true],.empty-chat-tab'));
   return tabs.indexOf(current);
 }
+// The tab strip lives in the parent even when a document is in a live frame.
+function alignFileName(){
+  const host=window.name==='briq-split-tab' ? window.parent : window;
+  const first=host.firstWorkspaceTab?.();
+  const input=$('file-path')?.querySelector('input');
+  if(!first || !input || !input.offsetWidth)return;
+  const left=input.getBoundingClientRect().left+(host===window?0:window.frameElement.getBoundingClientRect().left);
+  const width=first.getBoundingClientRect().right-left;
+  if(width>0)input.style.width=width+'px';
+  else input.style.removeProperty('width');
+}
+window.firstWorkspaceTab=()=>orderedTabs()[0]?.parentElement;
+window.alignFileName=alignFileName;
+const nameObserver=new ResizeObserver(alignFileName);
+nameObserver.observe($('file-path'));
 function updateTabNavigation(){
   const tabs=orderedTabs(), index=selectedIndex(tabs);
   tabs.forEach((tab,i)=>tab.toggleAttribute('data-workspace-selected',i===index));
   refreshArrows();
+  alignFileName();
+  activeTabFrame()?.contentWindow?.alignFileName?.();
 }
 function pageNavigation(){
   const frame=activeTabFrame();
@@ -643,6 +660,7 @@ homeChats.addEventListener('click',event=>{
 
 const tabBar = element('nav','','global-tab-bar');
 tabBar.ariaLabel = 'Workspace tabs';
+new ResizeObserver(updateTabNavigation).observe(homeChats);
 const pageToolbar = document.querySelector('main > .topbar');
 const pageHeader = element('div','','workspace-page-header');
 pageToolbar.before(pageHeader);
@@ -668,14 +686,127 @@ for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggl
       showSplitPicker(menu,tab);
     })] : [])
   const close=()=>menu.panel.hidePopover();
-  const items=owner?.workspaceTabActions?.(drawer,close) || [];
+  const items=owner?.workspaceTabActions?.(drawer,close) ??
+    (tab && owner?.tabNavigationController ? pageTabActions(tab,owner,close) : []);
   if(!drawer && !settings){
+    const saved=readSavedPages();
+    if(saved.length)items.push(button('Saved pages',()=>{
+      close();
+      chooseTabOption('Open saved page',saved.map(row=>[
+        (row.archived?'Archived · ':'Starred · ')+row.title,()=>openPage(row.params,row)
+      ]));
+    }));
     items.push(...split);
     const dismiss=tab?.parentElement.querySelector('.tab-dismiss,.assistant-tab-close');
     if(dismiss)items.push(button('Close tab',()=>{close();dismiss.click()}));
   }
   menu.panel.replaceChildren(...items);
 });
+const savedPagesKey='briq.savedPages';
+function readSavedPages(){
+  try{
+    const rows=JSON.parse(workspaceStorage.getItem(savedPagesKey));
+    if(Array.isArray(rows))return rows.filter(row=>typeof row?.params==='string' && typeof row.title==='string');
+  }catch{}
+  return [];
+}
+function openPage(params,savedPage){
+  const next=createLauncherTab(true,null,{params});
+  if(savedPage){
+    next.dataset.savedPageId=savedPage.id;
+    next.dataset.pageAlias=savedPage.title;
+    next.dataset.aliasTitle=savedPage.originalTitle;
+  }
+  showBodies(next);
+}
+function chooseTabOption(label,choices){
+  const dialog=element('dialog','','workspace-dialog');
+  dialog.ariaLabel=label;
+  const form=element('form');
+  const select=field(label,'select','',form);
+  for(const [name] of choices)select.append(new Option(name));
+  form.append(button('Cancel',()=>dialog.close()),element('button',label));
+  form.onsubmit=event=>{
+    event.preventDefault();
+    dialog.close();
+    choices[select.selectedIndex][1]();
+  };
+  dialog.append(form);
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  dialog.showModal();
+}
+// Page tabs have no backing document. Keep their actions separate from file
+// commands, even when the same tab previously displayed a file or chat.
+function pageTabActions(tab,owner,close){
+  const params=owner.tabNavigationController.currentParams().toString();
+  const url=workspaceRoute.hrefFromParams(params);
+  const title=tab.title || owner.workspaceTabLocation().title;
+  const saved=readSavedPages();
+  const record=saved.find(row=>row.id===tab.dataset.savedPageId && row.params===params);
+  function storePage(changes){
+    const next={id:crypto.randomUUID(),title,params,originalTitle:owner.workspaceTabLocation().title,...record,...changes};
+    const rows=saved.filter(row=>row!==record);
+    if(next.starred || next.archived)rows.unshift(next);
+    try{
+      workspaceStorage.setItem(savedPagesKey,JSON.stringify(rows));
+      if(next.starred || next.archived)tab.dataset.savedPageId=next.id;
+      else delete tab.dataset.savedPageId;
+      return true;
+    }
+    catch{workspaceAlert('Could not update saved pages.');return false;}
+  }
+  const action=(label,run)=>button(label,()=>{close();run()});
+  const dismiss=()=>tab.parentElement?.querySelector('.tab-dismiss,.assistant-tab-close')?.click();
+  const copy=async()=>{
+    try{await navigator.clipboard.writeText(url)}catch{workspacePrompt('Page link',url)}
+  };
+  const tabs=orderedTabs();
+  const pinned=tab.hasAttribute('data-page-pinned');
+  const move=index=>moveWorkspaceTab(tab,orderedTabs(),index);
+  return [
+    action('Rename',async()=>{
+      const name=(await workspacePrompt('Rename tab',title))?.trim();
+      if(!name || !tab.isConnected)return;
+      tab.dataset.pageAlias=name;
+      tab.dataset.aliasTitle=owner.workspaceTabLocation().title;
+      updateLocationLabel(tab,owner.workspaceTabLocation());
+      if(record)storePage({title:name});
+    }),
+    action(pinned?'Unpin':'Pin',()=>{
+      tab.toggleAttribute('data-page-pinned',!pinned);
+      if(tabs.includes(tab))move(pinned?tabs.length-1:0);
+    }),
+    action(record?.starred?'Unstar':'Star',()=>storePage({starred:!record?.starred})),
+    action('Fork',()=>openPage(params)),
+    action('Copy page link',copy),
+    action('Share',async()=>{
+      if(!navigator.share)return workspacePrompt('Share page link',url);
+      try{await navigator.share({title,url})}catch(error){if(error.name!=='AbortError')workspacePrompt('Share page link',url)}
+    }),
+    action(record?.archived?'Unarchive':'Archive',()=>{
+      if(storePage({archived:!record?.archived}) && !record?.archived)dismiss();
+    }),
+    action('Delete',async()=>{
+      if(await workspaceConfirm('Close this tab and remove its saved page link? No workspace files will be deleted.','Delete')){
+        if(!record || storePage({starred:false,archived:false}))dismiss();
+      }
+    }),
+    action('Move',()=>chooseTabOption('Move tab',[
+      ...tabs.flatMap((item,i)=>item===tab || !tabs.includes(tab) ? [] : [[
+        (i+1)+' · '+item.title,()=>move(i)
+      ]]),
+      ['New window',()=>{
+        const next=window.open(url,'_blank','popup');
+        if(next){next.opener=null;dismiss();}
+        else workspaceAlert('Allow pop-ups to move this page to a new window.');
+      }]
+    ])),
+    action('Change location',()=>chooseTabOption('Change location',Object.values(groups).flat().map(route=>[
+      route==='Email'?'Mail':route,()=>owner.showTabRoute(route)
+    ]))),
+  ];
+}
 window.workspaceTabActions=(inDrawer,close)=>{
   const id = assistantThreadId;
   const editorFile = inDrawer || !searchPage.hidden ? null : activeEditor?.routeFile;
@@ -685,11 +816,7 @@ window.workspaceTabActions=(inDrawer,close)=>{
   if(!inDrawer && $('settings-dialog').open)return [button('Close settings',()=>{close();$('settings-dialog').close()})];
   if(!chat && !target){
     if(editorFile)return [button('Rename',()=>{close();rename()}),button('Save',()=>{close();$('active-file-form').requestSubmit()})];
-    return [button('Copy page link',async()=>{
-      close();
-      const url=workspaceRoute.hrefFromParams(workspaceNavigation.currentParams());
-      try{await navigator.clipboard.writeText(url)}catch{workspacePrompt('Page link',url)}
-    })];
+    return null;
   }
   const file=()=>target?files.find(f=>f.id===target.id && !f.trash):assistantConversation(id);
   function change(item,changes,extra=[]){
@@ -1155,7 +1282,14 @@ function workspaceTabLocation(){
   return {title:selectedPlugin?.name || railTabTitle || $('crumb').textContent || view,...workspacePageTabAppearance(view,group,!!selectedPlugin)};
 }
 window.workspaceTabLocation=workspaceTabLocation;
+function pageTitle(tab,title){
+  if(tab.dataset.aliasTitle===title)return tab.dataset.pageAlias || title;
+  delete tab.dataset.pageAlias;
+  delete tab.dataset.aliasTitle;
+  return title;
+}
 function updateLocationLabel(tab,{title,type,glyph}){
+  title=pageTitle(tab,title);
   if(tab.title===title && tab.dataset.locationGlyph===glyph && tab.querySelector('.workspace-tab-icon')?.dataset.type===type)return;
   tab.textContent=title;
   labelWorkspaceTab(tab,type,glyph);
@@ -1430,8 +1564,9 @@ function syncPageTab(group,title){
   for(const tab of tabs){
     const key=slotOf(tab),page=pageTabs.get(key);
     tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && searchPage.hidden));
-    if(page && (tab.title!==page.title || tab.dataset.pageGlyph!==page.glyph || tab.querySelector('.workspace-tab-icon')?.dataset.type!==page.type)){
-      tab.textContent=page.title;
+    const caption=page && pageTitle(tab,page.title);
+    if(page && (tab.title!==caption || tab.dataset.pageGlyph!==page.glyph || tab.querySelector('.workspace-tab-icon')?.dataset.type!==page.type)){
+      tab.textContent=caption;
       labelWorkspaceTab(tab,page.type,page.glyph);
       tab.dataset.pageGlyph=page.glyph;
     }else if(!page && tab.dataset.pageGlyph){
@@ -1626,7 +1761,7 @@ if(window.parent===window){
     const chat=tab.id.startsWith('assistant-tab-') && tab.id.slice(14);
     let params=state?.params ?? frame?.briqRestore?.params ?? (pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch='));
     if(frame?.contentDocument?.querySelector('.tab-search-page:not([hidden])'))params='splitSearch='+encodeURIComponent(frame.contentDocument.querySelector('.tab-search-page input')?.value || '');
-    return {id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
+    return {savedPageId:tab.dataset.savedPageId,alias:tab.dataset.pageAlias,aliasTitle:tab.dataset.aliasTitle,pinned:tab.hasAttribute('data-page-pinned'),id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
       native,railGroup:frame?.contentDocument?.querySelector('.preview-rail [data-group][aria-current="page"]')?.dataset.group || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,glyph:tab.querySelector('.workspace-tab-icon')?.dataset.glyph,
       params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
         (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
@@ -1665,6 +1800,9 @@ if(window.parent===window){
         (record.native && record.id?.startsWith('assistant-tab-') && !assistantConversation(record.id.slice(14)) && currentTabButton());
       const file=files.find(item=>item.id===record.fileId);
       const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
+      if(record.savedPageId)tab.dataset.savedPageId=record.savedPageId;
+      if(record.alias){tab.dataset.pageAlias=record.alias;tab.dataset.aliasTitle=record.aliasTitle;}
+      tab.toggleAttribute('data-page-pinned',!!record.pinned);
       if(Number.isFinite(record.order)){
         tab.parentElement.style.order=record.order;
         lastTabPosition=Math.max(lastTabPosition,record.order);

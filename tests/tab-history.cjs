@@ -30,6 +30,27 @@ async function verify(browser, base, mode) {
   await route('/mail');
   await page.locator('#assistant-new').click();
   await route('/browser');
+  const menu = page.getByRole('button',{name:'Selected tab actions'});
+  const action = name => page.locator(':popover-open').getByRole('button',{name,exact:true});
+  await menu.click();
+  for(const name of ['Rename','Pin','Star','Fork','Copy page link','Share','Archive','Delete','Move','Change location','Split','Close tab']){
+    assert.equal(await action(name).count(),1,name);
+  }
+  await action('Rename').click();
+  await page.locator('.workspace-dialog input').fill('Research');
+  await page.keyboard.press('Enter');
+  await page.locator('.launcher-tab[title="Research"]').waitFor();
+  await menu.click();
+  await action('Star').click();
+  await menu.click();
+  assert.equal(await action('Unstar').count(),1);
+  await action('Fork').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.launcher-tab').length===2 &&
+    document.querySelector('iframe.live-tab-body[data-nav-active]')?.contentWindow?.tabNavigationController!==undefined);
+  await menu.click();
+  assert.equal(await action('Star').count(),1,'Fork has independent state');
+  await action('Close tab').click();
+  await page.locator('.launcher-tab[title="Research"][aria-current]').waitFor();
   await rail('Meetings');
   await route('/meetings');
   await rail('Calendar');

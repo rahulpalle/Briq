@@ -14,7 +14,7 @@ function applyWorkspaceColors(css,bridge,factory,theme='dark') {
     ObjectBoundaries:0x494949,TableBoundaries:workspaceDivider,CalcGrid:0x1a1a1a,WriterTextGrid:workspaceDivider,
     CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:workspaceDivider,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
   if (factory === 'swriter') {
-    colors.DocColor = workspaceAppearance==='light'?0xffffff:0x202020;
+    colors.DocColor = workspaceAppearance==='light'?0xf3f3f4:0x202020;
     colors.DocBoundaries = colors.DocColor;
     const boundaries = scheme.getByName("DocBoundaries");
     if (boundaries.getPropertySetInfo().hasPropertyByName("IsVisible")) boundaries.setPropertyValue("IsVisible", false);
