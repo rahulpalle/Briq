@@ -578,6 +578,13 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   async function refreshSheetPalette(){
     if(file.type!=='Sheet' || isNew || revision || !previous || file.sharedDocument ||
         existingSharedId(file) || sharedEditingSessions.has(file.id) || csv || drawingSource)return;
+    // Settings occupies the workspace while open. Wait until the sheet is
+    // visible again before asking the engine for its selection.
+    const settings=document.getElementById('settings-dialog');
+    if(settings?.open){
+      settings.addEventListener('close',refreshSheetPalette,{once:true});
+      return;
+    }
     const release=await prepareQueryRefresh(previous,true);
     if(release)release(previous);
   }
@@ -1194,6 +1201,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     },
     dispose() {
       window.removeEventListener('synchronous-theme',refreshSheetPalette);
+      document.getElementById('settings-dialog')?.removeEventListener('close',refreshSheetPalette);
       actions.remove();
       disposed = true;insertionWaiter?.(Error('The editor closed before saving.'));
       chartReads.abort(Error('The worksheet closed before the chart data was read.'));
