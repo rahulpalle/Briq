@@ -905,7 +905,9 @@ html:has(>body.workspace-shell),
 :root .workspace-tab-icon[data-type="Page"][data-glyph="plug"] {color:#ed50d7}
 :root .workspace-tab-icon[data-type="Page"][data-glyph="trash"] {color:#72829d}
 :root .workspace-tab-icon[data-type="Page"][data-glyph="form"] {color:#8254ff}
+/* App colors are shared across modes. The monochrome Chat mark follows the canvas. */
 :root .workspace-tab-icon[data-type="Chat"][data-glyph="scout"] {color:var(--text)}
+html[data-theme="light"] .workspace-tab-icon[data-type="Chat"][data-glyph="scout"] {color:#000}
 
 :root .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}
 :root .workspace-tab-icon[data-type="Doc"] {color:#ffbd85}
@@ -944,20 +946,6 @@ body.workspace-shell{font-size:14px;line-height:1.45}
 .workspace-shell .preview-context .section-choices>button{font-size:14px;font-weight:400}
 .workspace-shell .preview-context>.preview-create #new,
 .workspace-shell .library-toolbar .library-button{font-size:14px;font-weight:500}
-
-/* Preserve tab hues against a white page and the pale selected tab. */
-html[data-theme='light'] .workspace-tab-icon{
-  color:#2467ba;
-  &:is([data-type=Chat],[data-type=Form],[data-type=Space],[data-type=Page][data-glyph=folder],[data-glyph=home]){color:#6952b3}
-  &:is([data-type=Sheet],[data-type=Database]){color:#187648}
-  &:is([data-type=Doc],[data-type=Note],[data-type=Folder],[data-glyph=calendar]){color:#b45309}
-  &:is([data-type=Slide],[data-type=Drawing],[data-type=PDF],[data-glyph=slide]){color:#c53648}
-  &:is([data-type=Chart],[data-type=Snippet],[data-glyph=message]){color:#007b78}
-  &[data-glyph=chart]{color:#567500}
-  &:is([data-glyph=video],[data-glyph=plug]){color:#b23480}
-  &:is([data-type=Search],[data-glyph=trash]){color:#596579}
-  &[data-glyph=scout]{color:var(--text)}
-}
 
 .workspace-shell .preview-rail button.briq-logo svg {color:#fff}
 html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {color:#000}
