@@ -84,6 +84,14 @@ async function main(){
     const view=action(card,'View changes');
     assert.equal(await view.getAttribute('aria-expanded'),'false');
     assert.equal(await card.locator('.scout-change-row:visible').count(),0);
+    assert.match(await last.locator(':scope > strong').innerText(),/^Worked for /);
+    assert.equal(await page.evaluate(()=>scoutWorkLabel(1000,156000)),'Worked for 2m 35s');
+    assert.equal(await page.evaluate(()=>scoutReplyBody({
+      text:'Created sheet “Chart data”.\n\nCreated Overview (with charts).',
+      changes:['Chart data','Overview (with charts)'].map(name=>({name,action:'Created'}))
+    })),'Created “Chart data” and “Overview (with charts)”.');
+    const results=last.locator(':scope > [data-scout-file]:visible');
+    assert.deepEqual(await results.allTextContents(),notes.map(([name])=>'Open '+name));
     await capture(last,'collapsed-dark');
     await view.click();
     assert.equal(await card.locator('.scout-change-row:visible').count(),3);
@@ -94,6 +102,7 @@ async function main(){
       await page.evaluate(theme=>synchronousTheme.set(theme),theme);
       await capture(last,'changes-'+theme);
     }
+    assert.equal(await results.count(),4);
     await action(card,'Show 1 more file').click();
     assert.equal(await card.locator('.scout-change-row:visible').count(),4);
     for(const [name,text] of notes){
@@ -185,6 +194,22 @@ async function main(){
     await action(side,'Undo').click();
     await side.getByText('Undone').waitFor();
     assert.deepEqual(await snapshot(),changed);
+    await send(frame,'Create note "Launch data": "Draft" then create note "Launch charts": "Charts"');
+    await side.getByText('Created 2 files').waitFor();
+    const response=frame.locator('.assistant-assistant').last();
+    assert.equal(await response.locator('p').innerText(),'Created “Launch data” and “Launch charts”.');
+    assert.deepEqual(await response.locator(':scope > [data-scout-file]:visible').allTextContents(),['Open Launch data','Open Launch charts']);
+    assert.ok(await side.evaluate(card=>{
+      const undo=card.querySelector('.scout-undo'), view=card.querySelector('.scout-view-changes');
+      return undo.offsetTop===view.offsetTop && getComputedStyle(view).borderWidth==='0px' && getComputedStyle(card).borderWidth==='0px';
+    }));
+    for(const theme of ['light','dark']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await frame.locator('body').evaluate((node,theme)=>node.ownerDocument.defaultView.synchronousTheme.set(theme),theme);
+      await capture(response,'created-'+theme);
+    }
+    await action(side,'Undo').click();
+    await side.getByText('Undone').waitFor();
     assert.deepEqual(errors,[]);
     console.log('PASS narrow sidebar preview and undo');
   }finally{

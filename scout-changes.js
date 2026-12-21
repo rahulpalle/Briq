@@ -236,7 +236,8 @@ function scoutChangeCard(entry,message,threadId){
   header.append(icon,label);
   const error=element('div','','scout-undo-error');
   error.setAttribute('role','status');
-  if(message.undone)header.append(element('span','Undone','scout-undone'));
+  const controls=element('div','','scout-change-actions');
+  if(message.undone)controls.append(element('span','Undone','scout-undone'));
   else if(scoutUndoSteps.get(message.undoId)?.messageId===message.id){
     const undo=button('Undo',async()=>{
       undo.disabled=true;
@@ -253,7 +254,7 @@ function scoutChangeCard(entry,message,threadId){
     },'scout-undo');
     undo.append(outlineIcon('undo'));
     undo.title='Undo these workspace changes';
-    header.append(undo);
+    controls.append(undo);
   }
   const list=element('div','','scout-change-list');
   list.hidden=true;
@@ -264,15 +265,17 @@ function scoutChangeCard(entry,message,threadId){
   },'scout-view-changes');
   toggle.setAttribute('aria-expanded','false');
   toggle.append(outlineIcon('chevronDown'));
-  header.append(toggle);
+  controls.append(toggle);
+  header.append(controls);
   for(const item of items){
     const row=element('div','','scout-change-row');
     const name=element('div','','scout-change-name');
     const link=[...entry.querySelectorAll('[data-scout-file]')].find(el=>el.dataset.scoutFile===item.id);
     if(link && items.length>1){
-      link.textContent=item.name;
-      link.ariaLabel='Open '+item.name;
-      name.append(link);
+      // Keep the original icon button visible even when the list is collapsed.
+      const shortcut=button(item.name,()=>link.click(),'assistant-file-link');
+      shortcut.ariaLabel='Open '+item.name;
+      name.append(shortcut);
     }else name.append(element('span',item.name));
     const badge=counts([item]);
     name.append(badge.childElementCount?badge:element('small',item.action));

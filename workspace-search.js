@@ -91,23 +91,106 @@ function initializeWorkspaceSearch() {
     });
     categories.append(choice);
   }
-  const shortcuts=element('div','','search-create-shortcuts');
-  shortcuts.setAttribute('role','group');
-  shortcuts.ariaLabel='Create new';
-  for(const [label,glyph,type] of [['Chat','scout'],['Docs','doc','Doc'],['Slides','slide','Slide'],['Sheets','sheet','Sheet'],['Meetings','video']]){
+  const field=dialog.querySelector('.workspace-search-field');
+  field.before(element('div','Briq','browser-brand'));
+  const launcher=element('div','','browser-launcher');
+  field.after(launcher);
+  function closeMenus(){
+    for(const menu of launcher.querySelectorAll('details[open]'))menu.open=false;
+  }
+  function shortcutRow(label,choices,makeTile){
+    const section=element('section','','browser-row');
+    const menu=element('details');
+    const summary=element('summary');
+    summary.ariaLabel='More '+label.toLowerCase()+' options';
+    summary.append(outlineIcon('more'));
+    const options=element('div','','browser-options');
+    menu.append(summary,options);
+    const key='briq.browser.shortcuts.'+label;
+    const defaults=choices.slice(0,5);
+    function selection(){
+      try{
+        const saved=JSON.parse(workspaceStorage.getItem(key));
+        if(Array.isArray(saved) && saved.length===5 && new Set(saved).size===5 &&
+           saved.every(name=>choices.includes(name)))return saved;
+      }catch{}
+      return defaults;
+    }
+    function refresh(){
+      const current=selection();
+      grid.replaceChildren(...current.map(makeTile));
+      const fields=current.map((name,index)=>{
+        const field=element('label');
+        field.append(element('span',String(index+1)));
+        const select=element('select');
+        select.ariaLabel=label+' shortcut '+(index+1);
+        for(const choice of choices)select.add(new Option(choice,choice,false,choice===name));
+        select.onchange=()=>{
+          const next=selection().slice();
+          const swap=next.indexOf(select.value);
+          if(swap>=0)next[swap]=next[index];
+          next[index]=select.value;
+          workspaceStorage.setItem(key,JSON.stringify(next));
+          refresh();
+          options.querySelectorAll('select')[index].focus();
+        };
+        field.append(select);
+        return field;
+      });
+      const reset=button('Restore defaults',()=>{
+        workspaceStorage.removeItem(key);
+        refresh();
+        summary.focus();
+      });
+      options.replaceChildren(element('strong','Edit '+label+' shortcuts'),...fields,reset);
+      if(label==='Search')for(const text of recentQueries()){
+        const recent=button(text,()=>{closeMenus();input.value=text;submitSearch();});
+        recent.prepend(outlineIcon('recent'));
+        options.append(recent);
+      }
+    }
+    menu.addEventListener('toggle',()=>{if(menu.open)refresh();});
+    const grid=element('div','','browser-tiles');
+    grid.setAttribute('role','group');
+    grid.ariaLabel=label==='Create'?'Create new':'Search';
+    section.append(element('h3',label),menu,grid);
+    launcher.append(section);
+    refresh();
+    return grid;
+  }
+  document.addEventListener('pointerdown',event=>{
+    for(const menu of launcher.querySelectorAll('details[open]'))
+      if(!menu.contains(event.target))menu.open=false;
+  });
+  function siteShortcut(name){
+    const app=pluginApps.find(item=>item.name===name);
+    if(!app)return null;
+    const tile=button(name,()=>{
+      closeMenus();
+      window.open(app.url,'_blank','noopener,noreferrer');
+    });
+    tile.prepend(searchPluginIcon(app));
+    return tile;
+  }
+  shortcutRow('Search',['Gmail','Google Drive','Notion','Slack','GitHub','Google Docs','Google Sheets','Google Slides',
+    'Figma','Zoom','Google Calendar','Dropbox','Microsoft Teams','Trello','Asana'].filter(name=>pluginApps.some(app=>app.name===name)),siteShortcut);
+  const createTypes={Chat:'Chat',Docs:'Doc',Slides:'Slide',Sheets:'Sheet',Meetings:'Page',Notes:'Note',Charts:'Chart',Forms:'Form',Drawings:'Drawing'};
+  const shortcuts=shortcutRow('Create',Object.keys(createTypes),label=>{
+    const type=createTypes[label];
     const shortcut=button(label,()=>{
       close();
-      if(type)openWorkspaceFile(create(type),true,{blank:true});
+      if(type!=='Chat' && type!=='Page')openWorkspaceFile(create(type),true,{blank:true});
       else if(label==='Chat')openScoutHome();
       else {
         navigate('Meetings');
         $('local-workspace').querySelector('.call-hub')?.navigation?.start();
       }
     });
-    shortcut.prepend(workspaceTabIcon(type || (glyph==='scout'?'Chat':'Page'),glyph));
-    shortcuts.append(shortcut);
-  }
-  dialog.querySelector('.workspace-search-field').after(shortcuts);
+    shortcut.prepend(workspaceTabIcon(type,type==='Page'?'video':types[type][0]));
+    return shortcut;
+  });
+  shortcuts.classList.add('search-create-shortcuts');
+
   sort.parentElement.before(categories);
   sort.append(outlineIcon('sort'));
   let returnFocus,returnToken,pendingSelection;
@@ -203,6 +286,7 @@ function initializeWorkspaceSearch() {
     const query = input.value.trim().toLowerCase();
     if(tabHost && !query){
       scope.hidden=true;
+      if(!dialog.classList.contains('submitted-search')){list.replaceChildren();return;}
       list.replaceChildren(...recentQueries().map(text=>{
         const row=element('li');
         const action=button('',()=>{
@@ -412,6 +496,7 @@ function initializeWorkspaceSearch() {
 
   function close() {
     if (!dialog.open) return;
+    closeMenus();
     if(listening){const session=listening;listening=null;session.abort();}
     if(tabHost)workspaceNavigation.rememberTab();
     clearTimeout(timer);request?.abort();dialog.close();
@@ -523,6 +608,8 @@ function initializeWorkspaceSearch() {
     if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      const menu=launcher.querySelector('details[open]');
+      if(menu){closeMenus();menu.querySelector('summary').focus();return;}
       dismiss();
       return;
     }

@@ -436,6 +436,40 @@ function appendScoutText(paragraph,text) {
   paragraph.append(text.slice(offset));
 }
 
+function scoutWorkLabel(start,end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end<start) return '';
+  const seconds=Math.floor((end-start)/1000);
+  if (!seconds) return 'Worked for <1s';
+  const minutes=Math.floor(seconds/60);
+  return 'Worked for '+(minutes?minutes+'m ':'')+seconds%60+'s';
+}
+
+// Combine only generated creation receipts. Keep narrative, errors and citations intact.
+function scoutReplyBody(message) {
+  const body=typeof message.text==='string'?message.text:'';
+  if (!message.changes?.length || message.webCitations?.length) return body;
+  const lines=body.split(/\n+/);
+  if (lines.length<2) return body;
+  if (!message.changes.every(item=>item.action==='Created' && item.name)) return body;
+  const names=[...new Set(message.changes.map(item=>item.name))];
+  const receipts=new Set(lines.map(line=>{
+    const quoted=line.match(/^Created (?:\w+ )?“(.+)”\.$/);
+    return quoted?.[1] ?? line.match(/^Created (.+)\.$/)?.[1];
+  }));
+  if (receipts.size!==names.length || !names.every(name=>receipts.has(name))) return body;
+  return names.length>2?'Created '+names.length+' items.':
+    'Created '+names.map(name=>'“'+name+'”').join(' and ')+'.';
+}
+
+function scoutResultLinks(message) {
+  const links=new Map((message.links || []).map(link=>[link.id,link]));
+  for(const change of message.changes || []){
+    if(change.id && !links.has(change.id) && change.action!=='Removed')
+      links.set(change.id,{id:change.id,record:['meeting','event','draft'].includes(change.type)});
+  }
+  return [...links.values()];
+}
+
 function syncAssistantConversation() {
   if ($('assistant-panel').inert) return;
   for (const id of assistantOpenTabs) {
@@ -459,7 +493,7 @@ function syncAssistantConversation() {
   // until the final text and all changes can appear together.
   const content = thread?.content || [];
   const messages = request?.promptId ? content.filter(m=>m.replyTo!==request.promptId) : content;
-  const signature = JSON.stringify([assistantThreadId,messages,messages.flatMap(m=>(m.links || []).map(l=>l.record?
+  const signature = JSON.stringify([assistantThreadId,messages,messages.flatMap(m=>scoutResultLinks(m).map(l=>l.record?
     workspaceRecords.find(r=>r.id===l.id)?.title:files.find(f=>f.id===l.id && !f.trash)?.name))]);
   if (history._signature !== signature) {
     const previous=history.dataset.renderedThread;
@@ -469,14 +503,20 @@ function syncAssistantConversation() {
     }
     history.dataset.renderedThread=assistantThreadId;
     history._signature = signature;
-    history.replaceChildren(...messages.map(message => {
+    const sentAt=new Map(messages.filter(m=>m.role==='user').map(m=>[m.id,m.at]));
+    history.replaceChildren(...messages.map((message,index) => {
       const role = message.role === 'assistant' ? 'assistant' : 'user';
       const entry = element('article','','assistant-message assistant-'+role);
       if(message.id)entry.dataset.messageId=message.id;
       if (role === 'user') entry.setAttribute('aria-label','You');
-      else entry.append(element('strong','Scout'));
+      else {
+        const prior=messages[index-1];
+        const start=message.replyTo?sentAt.get(message.replyTo):prior?.role==='user'?prior.at:null;
+        const label=scoutWorkLabel(start,message.at);
+        if(label)entry.append(element('strong',label));
+      }
       const paragraph=element('p','');
-      const body=typeof message.text==='string'?message.text:'';
+      const body=scoutReplyBody(message);
       let offset=0;
       for(const [index,cite] of (Array.isArray(message.webCitations)?message.webCitations:[]).entries()){
         if(!cite || typeof cite.url!=='string' || !/^https?:\/\//i.test(cite.url))continue;
@@ -498,7 +538,7 @@ function syncAssistantConversation() {
         const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;entry.append(link);
       }
       const detail=[message.contextLabel,...(Array.isArray(message.attachmentNames)?message.attachmentNames:[])].filter(Boolean);
-      for (const link of message.links || []) {
+      for (const link of scoutResultLinks(message)) {
         const target = link.record ? workspaceRecords.find(r=>r.id===link.id) : files.find(file => file.id === link.id && !file.trash);
         if (target) {
           const open = button('Open ' + (link.record ? target.title : target.name), () => {

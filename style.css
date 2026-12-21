@@ -471,18 +471,19 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-review-actions button:hover{background:color-mix(in srgb,var(--text) 8%,var(--chrome-selected))}
 .scout-review-actions .scout-approve{background:var(--text);color:var(--chrome)}
 .scout-review-actions .scout-approve:hover{background:var(--text);opacity:.85}
-.scout-changes{max-width:620px;margin-top:12px;overflow:hidden;container:change-card / inline-size;border:1px solid var(--line-strong);border-radius:14px;background:color-mix(in srgb,var(--chrome) 65%,var(--bg))}
+.scout-changes{max-width:620px;margin-top:12px;overflow:hidden;container:change-card / inline-size;border-radius:14px;background:color-mix(in srgb,var(--chrome) 65%,var(--bg))}
 .scout-changes-header,.scout-change-name,.scout-delta,.scout-changes button{display:flex;align-items:center;gap:6px}
 .scout-changes-header{padding:12px;gap:10px;flex-wrap:wrap}
 .scout-changes-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--bg);color:var(--muted)}
 .scout-changes-icon .outline-icon{width:21px;height:21px}
 .scout-changes-label{flex:1}
-.scout-changes-label strong{font-weight:550;white-space:nowrap}
+.scout-changes-label strong{color:var(--muted);font-weight:500;white-space:nowrap}
 .scout-changes button{font-size:12px;color:inherit;background:transparent;border:1px solid transparent;min-height:29px;padding:4px 8px;border-radius:9px;white-space:nowrap}
 .scout-changes button:hover,.scout-changes button:focus-visible{background:var(--chrome-selected)}
 .scout-changes button .outline-icon{width:14px;height:14px}
 .scout-changes button[aria-expanded=true] .outline-icon{transform:rotate(180deg)}
-.scout-changes .scout-view-changes{border-color:var(--line-strong);background:color-mix(in srgb,var(--text) 3%,transparent)}
+.scout-changes .scout-view-changes{border:0;background:var(--chrome-selected)}
+.scout-change-actions{display:flex;align-items:center;gap:5px;margin-left:auto}
 .scout-changes .scout-more-changes{width:100%;padding:9px 13px;border-radius:0;border-top:1px solid var(--line-strong)}
 .scout-delta{font-variant-numeric:tabular-nums;font-size:12px;font-weight:500}
 .scout-added{color:light-dark(#087447,#4dd895)}
@@ -499,7 +500,7 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
   .scout-changes-header{gap:6px;padding:10px}
   .scout-changes-label{flex-basis:calc(100% - 44px)}
   .scout-changes-icon{width:32px;height:32px}
-  .scout-changes-header>:nth-child(3){margin-left:auto}
+  .scout-change-actions button{padding-inline:5px;gap:4px}
 }
 .assistant-progress{display:flex;align-items:center;gap:12px;min-height:24px;margin:6px 0 12px;padding:0 8px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -520,7 +521,7 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
   }
 }
 .assistant-message{margin-bottom:13px;border-radius:9px;padding:9px 10px;overflow-wrap:anywhere}
-.assistant-message>strong{font-size:11px;color:var(--muted)}
+.assistant-message>strong{font-size:12px;font-weight:400;color:var(--muted)}
 .assistant-message p{margin:3px 0 0;white-space:pre-wrap;font-size:13px}
 .scout-web-citation{margin-inline-start:.2em;color:inherit;text-decoration:underline;font-size:.85em;white-space:nowrap}
 .assistant-user{width:fit-content;max-width:82%;margin-inline-start:auto;padding:7px 11px;border-radius:14px;background:var(--selected)}
@@ -1085,6 +1086,7 @@ html[data-theme='light'] .library-card-preview[data-type=Doc]>img{filter:graysca
 #assistant-model-trigger:hover,.assistant-model-control[open] #assistant-model-trigger{background:var(--line)}
 .assistant-composer-actions .icon-button{display:grid;width:100%}
 .assistant-composer-actions :is(#assistant-send,#assistant-stop){height:auto;aspect-ratio:1}
+.assistant-message>[data-scout-file]{display:flex;width:fit-content;border-radius:8px;white-space:normal;overflow-wrap:anywhere}
 .assistant-file-link{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:8px;padding:7px 10px;border:0;background:var(--chrome-selected);color:var(--text-soft);font-size:12px;text-align:start}
 .assistant-file-link :is(.home-app-icon,.outline-icon){width:15px;height:15px;flex:none}
 

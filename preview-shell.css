@@ -836,18 +836,39 @@ body.workspace-shell.embedded-split-tab > main {
   min-width: 0;
 }
 
-.search-create-shortcuts{display:none}
-#search-box.tab-launcher:not(.submitted-search) .search-create-shortcuts{
-  display:flex;align-items:center;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none;justify-content:safe center
+.browser-brand,.browser-launcher{display:none;flex-shrink:0}
+/* Keep the original launcher position. Share extra height equally above and below. */
+#search-box.tab-launcher:not(.submitted-search)[open]{height:100%;min-height:min-content}
+#search-box.tab-launcher:not(.submitted-search)[open]::after{content:"";flex:1 0 24px}
+#search-box.tab-launcher:not(.submitted-search)[open] .browser-brand{display:grid;place-items:center;flex:1 0 calc(1.2em + 46px)}
+#search-box.tab-launcher:not(.submitted-search) :is(.browser-brand,.browser-launcher){display:block}
+.browser-brand{text-align:center;font-size:36px;line-height:1.2;font-weight:700;letter-spacing:-1.5px}
+.browser-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;margin-top:22px}
+.browser-row h3{margin:0;font-size:17px;font-weight:600}
+.browser-row details{position:relative}
+.browser-row summary{display:grid;place-items:center;width:30px;height:28px;border-radius:8px;cursor:pointer;color:var(--muted);list-style:none}
+.browser-row summary::-webkit-details-marker{display:none}
+.browser-row summary:hover,.browser-row details[open] summary,.browser-options button:hover{background:var(--hover)}
+.browser-row summary svg{width:18px;height:18px}
+.browser-tiles{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+.browser-row button{display:flex;align-items:center;gap:8px;font:inherit;font-size:13px;color:inherit;border:0;min-width:0}
+.browser-tiles button{flex-direction:column;justify-content:center;min-height:82px;border-radius:14px;background:color-mix(in srgb,var(--hover) 75%,var(--bg))}
+.browser-tiles button:hover{background:var(--chrome-selected)}
+#search-box .browser-row button :is(svg,.plugin-icon,img){display:block;width:29px;height:29px;object-fit:contain;flex:none;padding:0}
+html[data-theme=dark] .browser-row .dark-mark{background:#fff;border-radius:6px}
+.browser-options{position:absolute;right:0;top:100%;z-index:5;padding:5px;background:var(--chrome);border-radius:12px;box-shadow:0 5px 24px #0003;width:220px;max-height:min(260px,40dvh);overflow:auto}
+.browser-options strong{display:block;font-size:13px;padding:7px}
+.browser-options label{display:flex;gap:10px;align-items:center;padding:3px 8px;font-size:12px;color:var(--muted)}
+.browser-options select{flex:1;min-width:0;background:var(--hover);color:var(--text);border:0;border-radius:7px;padding:5px;font:inherit}
+.browser-row:last-child .browser-options{top:auto;bottom:100%}
+.browser-options button{width:100%;padding:8px;border-radius:7px;text-align:left;overflow-wrap:anywhere;background:transparent}
+#search-box .browser-options button :is(svg,.plugin-icon,img){width:16px;height:16px}
+html.hide-shortcuts .browser-row:last-child{display:none}
+@media(max-width:540px){
+  .browser-tiles{gap:5px}
+  .browser-tiles button{padding:4px 1px;font-size:11px;min-height:72px;border-radius:10px}
+  #search-box .browser-tiles button :is(svg,.plugin-icon,img){width:23px;height:23px}
 }
-.search-create-shortcuts button{
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;
-  white-space:nowrap;border:0;border-radius:999px;background:var(--hover);color:inherit;
-  padding:7px 11px;font:inherit;font-size:13px
-}
-.search-create-shortcuts button:hover{background:var(--line)}
-#search-box .search-create-shortcuts svg{width:15px;height:15px;color:inherit}
-#search-box.tab-launcher:not(.submitted-search)[open]{height:96px}
 #collection-actions .drive-controls>.space-new{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;height:30px;padding:0 9px;background:var(--hover);color:var(--muted);border:0;border-radius:7px;font-size:12px;white-space:nowrap}
 .drive-controls>.space-new svg{width:16px;height:16px}
 .drive-controls>.space-new svg:last-child{width:12px;height:12px}
