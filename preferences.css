@@ -116,3 +116,55 @@ body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .wo
   font-size:0;
   &::before{content:"Settings";font-size:13px}
 }
+
+html[data-theme='light'] .profile-art svg{color:#187648}
+html[data-theme='light'] .profile-art svg:nth-child(2){color:#2467ba}
+html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
+
+/* Match the corner radius of the selected category. */
+#settings-dialog :is(#settings-appearance,#settings-notifications) :is(select,.color-chip,.pref-size input,button:not(.pref-modes button)) {
+  border-radius:8px;
+  border:0;
+  background-color:var(--hover);
+  color:var(--text);
+  font:inherit;
+}
+#settings-dialog :is(#settings-appearance,#settings-notifications) select {
+  appearance:none;
+  min-width:min(146px,100%);
+  max-width:100%;
+  cursor:pointer;
+  padding:9px 34px 9px 12px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M2 5l5 5 5-5' fill='none' stroke='%2388888d' stroke-linecap='round' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-position:right 11px center;
+  background-repeat:no-repeat;
+}
+@supports (appearance:base-select) {
+  #settings-dialog :is(#settings-appearance,#settings-notifications) select,
+  #settings-dialog :is(#settings-appearance,#settings-notifications) select::picker(select) {appearance:base-select}
+  #settings-dialog :is(#settings-appearance,#settings-notifications) select::picker-icon {display:none}
+  #settings-dialog :is(#settings-appearance,#settings-notifications) select::picker(select) {
+    color:var(--text);background:var(--hover);border:0;border-radius:8px;
+    padding:4px;box-shadow:0 6px 20px var(--shadow);margin-block:3px;max-height:40dvh;
+  }
+  #settings-dialog :is(#settings-appearance,#settings-notifications) option {padding:7px 10px;border-radius:6px}
+  #settings-dialog :is(#settings-appearance,#settings-notifications) option:is(:hover,:focus,:checked){background:var(--line-strong)}
+}
+#settings-dialog :is(#settings-appearance,#settings-notifications) :is(select,.color-chip,button:not(.pref-modes button)):hover {background-color:var(--selected)}
+#settings-appearance .pref-advanced {padding:0}
+#settings-appearance .pref-advanced summary {display:flex;align-items:center;gap:9px;padding:18px 0;font-size:16px;color:var(--muted)}
+#settings-appearance .pref-advanced summary::-webkit-details-marker {display:none}
+#settings-appearance .pref-advanced summary:after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+#settings-appearance .pref-advanced[open] summary:after {transform:rotate(45deg)}
+.pref-size {display:flex;align-items:center;gap:9px;color:var(--muted)}
+#settings-dialog .pref-size input {width:72px;padding:7px 10px}
+#settings-dialog .color-chip {min-width:146px;gap:12px}
+#settings-dialog input[type=color]{box-shadow:0 0 0 1px var(--wash-strong)}
+#settings-notifications .pref-note {color:var(--muted);font-size:13px}
+#workspace-notifications {max-height:min(400px,70dvh);overflow:auto}
+#workspace-notifications .pref-history>div {padding:10px 0;border-top:1px solid var(--divider);overflow-wrap:anywhere}
+#workspace-notifications .pref-history small{color:var(--muted);display:block}
+html.pref-ui body.workspace-shell :is(button,select,summary,.setting,.workspace-tab-label,.pref-nav input),
+html.pref-ui body.workspace-shell {font-size:var(--pref-ui)!important}
+html.pref-content :is(.assistant-message,.assistant-message p,.messages-bubble,.comm-mail-body,.comm-note-editor .note-writing-area,.assistant-composer textarea){font-size:var(--pref-content)!important}
+html.pref-code :is(pre,code,.query-code,.snippet-editor){font-size:var(--pref-code)!important}

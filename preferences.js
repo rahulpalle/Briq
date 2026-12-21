@@ -23,6 +23,12 @@ const briqPreferences = (() => {
       if(value)root.style.setProperty('--'+prop,value);
       else root.style.removeProperty('--'+prop);
     }
+    for(const id of ['ui','content','code']){
+      const size=prefs[id+'Size'];
+      root.classList.toggle('pref-'+id,!!size);
+      if(size)root.style.setProperty('--pref-'+id,size+'px');
+      else root.style.removeProperty('--pref-'+id);
+    }
     root.classList.toggle('more-contrast',prefs.contrast==='On'||(!prefs.contrast||prefs.contrast==='System')&&contrast.matches);
     for(const name of ['snippets','previews','shortcuts','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
     root.classList.toggle('custom-font',!!prefs.font && prefs.font!=='Default');
@@ -138,9 +144,8 @@ const briqPreferences = (() => {
     handle.maxLength=32;handle.pattern='[a-zA-Z0-9_]{1,32}';handle.placeholder='letters, numbers or underscores';
     panel('display-name').parentElement.after(handle.parentElement);
     panel('profile-form').addEventListener('submit',()=>{save('handle',handle.value);queueMicrotask(accountDetails)});
-    panel('notifications').append(button('SMS security alerts',()=>go('sms')));
-    toggle(panel('notifications'),'Notification bell','Show the notification center in the top bar.','bell');
-    toggle(panel('notifications'),'Automation reminders','Show in-app reminders when rules run.','reminders');
+    window.briqPreferencesBridge=notify;
+    setupNotifications();
     const voice=panel('voice');
     if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
       const list=el('select');
@@ -184,6 +189,7 @@ const briqPreferences = (() => {
     node.addEventListener('close',placeNavigation);
     addEventListener('resize',fit);
     document.addEventListener('keydown',e=>{
+      if(e.defaultPrevented || (e.key==='Escape' && CSS.supports('selector(select:open)') && node.querySelector('select:open')))return;
       if(node.open && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
         if(!search.hidden){
           e.preventDefault();setSearch(false);searchButton.focus();return;
@@ -236,8 +242,21 @@ const briqPreferences = (() => {
     }
     row(host,'Color mode','Follow your system or choose light or dark.',previews);
     row(host,'High contrast mode','Increase contrast for secondary text and controls.',selectBox(['System','On','Off'],get('contrast')||'System',v=>save('contrast',v)));
-    const presets={Briq:{},Ocean:{bg:light?'#eff7ff':'#081522',text:light?'#102c46':'#e1f2ff',accent:light?'#005ea1':'#69bdff'},Forest:{bg:light?'#f1f8f3':'#0c1914',text:light?'#102517':'#e4fff0',accent:light?'#13713d':'#69dfac'}};
-    row(host,'Theme','Start with a preset for this color mode.',selectBox([...Object.keys(presets),'Custom'],colors.preset||'Briq',v=>{
+    const presets={Default:{},Ocean:{bg:light?'#eff7ff':'#081522',text:light?'#102c46':'#e1f2ff',accent:light?'#005ea1':'#69bdff'},Forest:{bg:light?'#f1f8f3':'#0c1914',text:light?'#102517':'#e4fff0',accent:light?'#13713d':'#69dfac'}};
+    for(const [name,day,night] of [
+      ['Slate',['#f4f6f9','#1e293b','#425d81'],['#11161e','#edf2fa','#a9c9f5']],
+      ['Lavender',['#faf7ff','#302443','#703eae'],['#191324','#f5edff','#c7a4ff']],
+      ['Rose',['#fff6f8','#431c2c','#ac315d'],['#231219','#ffeef5','#ff99c0']],
+      ['Clay',['#fff6ef','#422619','#a43c10'],['#21140f','#fff1e9','#ffa67c']],
+      ['Sand',['#fffaf0','#382b16','#8e5700'],['#1d180e','#fff4da','#ffce70']],
+      ['Lagoon',['#f0fbfb','#123735','#006c72'],['#081d20','#e3ffff','#64dcdb']],
+      ['Indigo',['#f6f7ff','#222748','#414dc3'],['#10142b','#eef0ff','#a6afff']],
+      ['Graphite',['#f8f8f8','#202020','#444444'],['#181818','#eeeeee','#dddddd']]
+    ]){
+      const [bg,text,accent]=light?day:night;
+      presets[name]={bg,text,accent};
+    }
+    row(host,'Theme','Start with a preset for this color mode.',selectBox([...Object.keys(presets),'Custom'],colors.preset==='Briq'?'Default':colors.preset||'Default',v=>{
       save(mode,{...(presets[v]||colors),preset:v});appearance();
     }));
     for(const [id,label,hint] of [['accent','Accent','Highlights and selected controls'],['bg','Background','Behind app content'],['text','Foreground','Main text color']]){
@@ -250,9 +269,24 @@ const briqPreferences = (() => {
       row(host,label,hint,control);
     }
     const advanced=el('details','','pref-advanced');advanced.append(el('summary','Advanced'));
+    for(const [id,label,description,base,min,max] of [
+      ['ui','UI font size','Menus, navigation and controls in Briq.',14,12,20],
+      ['content','Content font size','Chat messages, notes and reading views.',15,12,24],
+      ['code','Code font size','Code blocks and snippet editors.',12,10,22]
+    ]){
+      const control=el('label','','pref-size'),input=el('input');
+      input.type='number';input.ariaLabel=label;input.min=min;input.max=max;
+      input.value=get(id+'Size')||base;
+      input.onchange=()=>{
+        const n=input.valueAsNumber;
+        input.value=Number.isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):base;
+        save(id+'Size',input.valueAsNumber);
+      };
+      control.append(input,'px');row(advanced,label,description,control);
+    }
     row(advanced,'Interface font','',selectBox(['Default','System','Serif','Mono'],get('font')||'Default',v=>save('font',v)));
     motion.hidden=false;advanced.append(motion);
-    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast'])save(k,null);window.synchronousTheme.set('system');appearance()}));
+    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast','uiSize','contentSize','codeSize'])save(k,null);panel('motion').value='system';panel('motion').dispatchEvent(new Event('change',{bubbles:true}));panel('theme').value='system';window.synchronousTheme.set('system');appearance()}));
   }
   function speak(text){
     const voices=speechSynthesis.getVoices().filter(v=>v.localService);
@@ -317,10 +351,104 @@ const briqPreferences = (() => {
     }
     draw('Daily');
   }
-  function notify(text){
-    if(get('reminders')===false)return;
+  const categories={
+    responses:['Scout responses','When Scout finishes a reply.'],
+    messages:['Messages','New direct messages while Messages is open.'],
+    mail:['Mail','Delivery confirmations for emails sent from the composer.'],
+    calendar:['Calendar','When you save a local event.'],
+    meetings:['Meetings','When you save a meeting on your calendar.'],
+    reminders:['Automation reminders','Daily reminders and tasks scheduled for startup.'],
+    sync:['Workspace sync','When changes cannot be synced.']
+  };
+  function channel(id){
+    if(id==='reminders' && get('reminders')===false)return 'Off';
+    return get('alerts')?.[id] || (id==='reminders'||id==='sync'?'In app':'Off');
+  }
+  function setupNotifications(){
+    const host=panel('notifications'),note=el('p','','pref-note');
+    note.setAttribute('role','status');
+    host.append(el('p','Choose which notifications you get and how you get them.','pref-sub'),el('h4','Briq notifications'));
+    const supported='Notification' in window && window.isSecureContext && typeof Notification.requestPermission==='function';
+    const choices=supported?['In app','Desktop','Both','Off']:['In app','Off'];
+    for(const [id,[name,description]] of Object.entries(categories)){
+      const select=selectBox(choices,channel(id),async value=>{
+        note.textContent='';
+        if(value==='Desktop'||value==='Both'){
+          select.disabled=true;
+          try{
+            if(Notification.permission==='default')await Notification.requestPermission();
+            if(Notification.permission!=='granted')throw Error();
+          }catch{
+            value='In app';
+            note.textContent='Desktop notifications are blocked. Allow notifications in your browser to use them.';
+          }finally{select.disabled=false}
+        }
+        select.value=value;
+        save('alerts',{...get('alerts'),[id]:value});
+        if(id==='reminders')save('reminders',value!=='Off');
+      });
+      if(!select.value)select.value='In app';
+      row(host,name,description,select);
+    }
+    host.append(note,el('h4','Delivery'));
+    toggle(host,'Notification bell','Show the notification center in the top bar.','bell');
+    toggle(host,'Show banners','Display in-app alerts as they arrive.','banners');
+    host.append(el('p',supported?'Desktop alerts use this browser while Briq is open. If unavailable, alerts appear in Briq.':'This browser supports in-app alerts only.','pref-note'));
+    host.append(button('Send test notification',()=>notify('test','This is a test notification.',Object.keys(categories).some(id=>['Desktop','Both'].includes(channel(id)))?'Both':'In app')),
+      button('SMS security alerts',()=>go('sms')));
+    const sync=$('workspace-sync-error');
+    if(sync && window===top){
+      let previous='';
+      new MutationObserver(()=>{
+        const text=sync.hidden?'':sync.textContent.trim();
+        if(text && text!==previous)notify('sync','Check your workspace sync status.');
+        previous=text;
+      }).observe(sync,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden'],characterData:true});
+    }
+  }
+  const alerts=[];
+  function renderAlerts(){
+    const popover=$('workspace-notifications');
+    popover.querySelector('.pref-history')?.remove();
+    const empty=popover.querySelector('p');
+    empty.hidden=!!alerts.length && !homeNotificationText();
+    if(!alerts.length)return;
+    const history=el('div','','pref-history');
+    for(const {name,text,time} of alerts){
+      const entry=el('div');
+      entry.append(el('small',name+' · '+time),text);history.append(entry);
+    }
+    history.append(button('Clear notifications',()=>{alerts.length=0;renderAlerts()}));
+    popover.append(history);
+  }
+  function notify(id,text,delivery=channel(id)){
+    if(delivery==='Off')return;
+    if(window!==top){
+      try{
+        if(window.parent.briqPreferencesBridge){
+          window.parent.briqPreferencesBridge(id,text,delivery);return;
+        }
+      }catch{/* Cross-origin frames show their own local alerts. */}
+    }
+    const name=categories[id]?.[0]||'Briq';
+    if(delivery!=='In app' && window.Notification?.permission==='granted'){
+      try{
+        const alert=new Notification('Briq · '+name,{body:text});
+        alert.onclick=()=>{window.focus();alert.close()};
+        if(delivery==='Desktop'){
+          alert.onerror=()=>notify(id,text,'In app');
+          return;
+        }
+      }catch{/* Mobile browsers can require a service worker. */}
+    }
+    alerts.unshift({name,text,time:new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})});
+    if(alerts.length>30)alerts.pop();
+    if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
+    if(get('banners')===false && id!=='test')return;
+    document.querySelector('.pref-toast')?.remove();
     const toast=el('div',text,'pref-toast');toast.setAttribute('role','status');
-    toast.append(button('×',()=>toast.remove()));document.body.append(toast);setTimeout(()=>toast.remove(),10000);
+    const close=button('×',()=>toast.remove());close.ariaLabel='Dismiss notification';
+    toast.append(close);document.body.append(toast);setTimeout(()=>toast.remove(),10000);
   }
   function runRules(trigger){
     const now=new Date(),today=localDayKey(now);
@@ -331,7 +459,7 @@ const briqPreferences = (() => {
         if(rule.last===today || rule.time>calendarTime(now,false).slice(11))continue;
         rule.last=today;save('rules',get('rules'));
       }
-      notify(rule.message);
+      notify('reminders',rule.message);
     }
   }
   function rulesPage(id){
@@ -366,5 +494,5 @@ const briqPreferences = (() => {
       }
     }
   }
-  return {setup,select,open,get,track,speak};
+  return {setup,select,open,get,track,speak,notify,renderAlerts};
 })();

@@ -23,19 +23,24 @@ const {chromium} = require('playwright');
         email,password:randomUUID(),invite:issueInvite(db,email)
       }});
       assert.equal(login.status(),200);
-      await page.goto(origin);
-      await page.locator('#nav').getByRole('button',{name:'Messages',exact:true}).click();
+      await page.goto(origin+'/messages');
       await page.getByRole('button',{name:'New message',exact:true}).waitFor();
       return page;
     }
     const first='one@example.test',second='two@example.test';
     const alice=await signIn(first),bob=await signIn(second);
+    await bob.locator("#sidebar-profile").click();
+    await bob.locator(":popover-open button",{hasText:"Settings"}).click();
+    await bob.locator("#settings-tab-notifications").click();
+    await bob.locator("#settings-notifications select[aria-label=Messages]").selectOption("In app");
+    await bob.keyboard.press("Escape");
     const button=(page,name)=>page.getByRole('button',{name,exact:true});
     await button(alice,'New message').click();
     await alice.getByRole('textbox',{name:'To',exact:true}).fill(second);
     await alice.getByRole('textbox',{name:'Message',exact:true}).fill('Review slide three?');
     await button(alice,'Send').click();
-    await bob.getByRole('button',{name:new RegExp(first)}).click();
+    await bob.locator('.pref-toast').waitFor();
+    await bob.locator("button:visible").filter({hasText:first}).first().click();
     await button(bob,'Reply').click();
     await button(bob,'Remove quote').click();
     assert.equal(await bob.locator('.messages-reply-preview').isHidden(),true);
@@ -48,8 +53,6 @@ const {chromium} = require('playwright');
       assert.equal(await response.locator('blockquote strong').textContent(),author);
     }
     await bob.reload();
-    await bob.locator('#nav').getByRole('button',{name:'Messages',exact:true}).click();
-    await bob.getByRole('button',{name:new RegExp(first)}).click();
     assert.equal(await bob.locator('blockquote').first().innerText(),first+'\nReview slide three?');
     console.log('Two signed-in browsers sent, received, quoted and reopened a direct message.');
   } finally {

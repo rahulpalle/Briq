@@ -35,7 +35,7 @@ const colors={White:'#fff',Red:'#fa635e',Orange:'#ff9c55',Yellow:'#ffd65a',Green
 const oldColors={Pearl:'White',Iris:'Purple',Coral:'Red',Amber:'Yellow',Mint:'Green',Sky:'Blue'};
 const plans={Free:0,Student:10,Pro:20,Max:100};
 function appTile(app,index,action,selected){
- return '<button type="button" class="app-tile" data-action="'+action+index+'" aria-pressed="'+selected+'"><img alt="" src="'+(onboardingArtwork[app] || workspaceAppIcons[providers[app]])+'"><span>'+app+'</span><small aria-hidden="true">'+(selected?'✓':'+')+'</small></button>';
+ return '<button type="button" class="app-tile" data-action="'+action+index+'" aria-pressed="'+selected+'"><img alt="" data-app-logo="'+app+'" src="'+(onboardingArtwork[app] || workspaceAppIcons[providers[app]])+'"><span>'+app+'</span><small aria-hidden="true">'+(selected?'✓':'+')+'</small></button>';
 }
 const identity=window.briqIdentity;
 const draftKey='briq.onboarding.v1.'+identity.id;

@@ -66,3 +66,9 @@ button:disabled{opacity:.55;cursor:default}
 .tile-pin svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tile-pin[aria-pressed="true"] {background:var(--line-strong)}
 #tiles:has(.tile-pin[aria-pressed="true"]) .tile:not(:has(.tile-pin[aria-pressed="true"])) {display:none}
+
+html[data-theme='light'] #record-indicator {background:#fce8e9;color:var(--danger)}
+html[data-theme='light'] .tile-indicators [data-indicator=hand] {background:#fff1cd;color:#754700}
+html[data-theme='light'] #chat-button[data-unread]::after {background:#2467ba}
+html[data-theme='light'] button.primary:hover {background:var(--accent-hover)}
+html[data-theme='light'] button.leave:hover {background:#742b2d}

@@ -38,18 +38,18 @@
 }
 html[data-theme='light']{
   color-scheme:light;
-  --bg:#f4f4f5;
-  --panel:#f4f4f5;
-  --chrome:#ececee;
-  --chrome-hover:#e2e2e5;
-  --chrome-selected:#d6d6da;
-  --surface:#ffffff;
-  --raised:#ffffff;
-  --hover:#e6e6e9;
-  --selected:#dcdce0;
-  --line:#d4d4d8;
-  --divider:initial; /* Retain each component’s light-mode separator. */
-  --line-strong:#c2c2c8;
+  --bg:#fff;
+  --panel:#fff;
+  --chrome:#fafafa;
+  --chrome-hover:#f3f3f4;
+  --chrome-selected:#e9e9eb;
+  --surface:#fafafa;
+  --raised:#f7f7f8;
+  --hover:#f1f1f2;
+  --selected:#e7e7e9;
+  --line:#e4e4e6;
+  --divider:#ededee;
+  --line-strong:#d6d6da;
   --text:#141414;
   --text-soft:#222226;
   --muted:#5c5c62;
@@ -59,7 +59,7 @@ html[data-theme='light']{
   --accent-hover:#2c2c30;
   --nav-icon:#6b6b70;
   --nav-icon-hover:#2a2a2e;
-  --overlay:#0006;
+  --overlay:rgb(20 20 24 / 22%);
   --shadow:#0002;
   --wash:#00000014;
   --wash-strong:rgba(0,0,0,.12);
@@ -67,13 +67,69 @@ html[data-theme='light']{
   --paper-text:#141414;
   --focus:#141414;
   --danger:#9b2c2c;
-  --control:#ffffff;
-  --dialog-surface:#ffffff;
-  --dialog-edge:#c2c2c8;
+  --control:#f8f8f9;
+  --dialog-surface:#f7f7f8;
+  --dialog-edge:var(--line);
   --dialog-ink:#141414;
-  --editor-tool-hover:#e6e6e9;
+  --editor-tool-hover:#eeeef0;
 }
 html{background:var(--bg);color:var(--text)}
 html[data-workspace-startup] body.workspace-shell{opacity:0;pointer-events:none}
 html[data-theme='light'] .brand img,
 html[data-theme='light'] img[src*='briq-mark']{filter:invert(1)}
+
+/* White-on-transparent marks need dark ink on light surfaces. */
+html[data-theme='light'] img:is(
+  [data-app-logo="Notion"],[data-app-logo="Intercom"],[data-app-logo="Zendesk"],
+  [data-app-logo="WeTransfer"],[data-app-logo="Framer"],[data-app-logo="Penpot"],
+  [data-app-logo="Unsplash"],[data-app-logo="Typeform"],[data-app-logo="Square"],
+  [data-app-logo="BigCommerce"],[data-app-logo="GitHub"],[data-app-logo="Vercel"]
+){filter:brightness(.16)}
+
+/* Lift floating menus off the white page without changing the controls inside. */
+html[data-theme='light'] {
+  --popup-shadow:0 2px 5px rgb(20 20 24 / 4%),0 8px 26px rgb(20 20 24 / 9%);
+}
+html[data-theme='light'] :is(#rail-detail,#rail-flyout,#workspace-notifications,
+  .library-popup[popover],.compose-colors[popover],.scout-popup,.catalog-popover,
+  .calendar-tool-menu,.worksheet-menu,.sheet-command-menu,.ribbon-color-options) {
+  border-color:var(--divider);
+  box-shadow:var(--popup-shadow);
+}
+html[data-theme='light'] #search-box::backdrop {background:var(--overlay)}
+html[data-theme='light'] :is(.menu-editor dialog,dialog.db-dialog,dialog.workspace-dialog) {
+  border-color:var(--line);
+  box-shadow:var(--popup-shadow);
+}
+html[data-theme='light'] .whiteboard-dialog canvas {background:var(--paper);border-color:var(--divider)}
+
+
+/* Floating surfaces share Mail's neutral fill. Leave editor canvases, full
+   pages, inline panels and focus indicators alone. */
+:root {--floating-fill:var(--hover);--floating-shadow:0 8px 28px var(--shadow)}
+html[data-theme='light'] {--floating-fill:var(--raised);--floating-shadow:var(--popup-shadow)}
+body.workspace-shell :is([popover],.catalog-popover,.calendar-tool-menu,.compose-send-menu,
+  .scout-popup,.assistant-add-menu,.scout-choice-menu,.menu,.drive-options-menu,
+  .mail-toolbar-menu,.profile-menu,#rail-detail,#rail-flyout),
+body.workspace-shell dialog:not(#settings-dialog,#presentation,.tab-launcher),
+body.drawing-menus :is(.worksheet-menu,.sheet-command-menu,.ribbon-color-options,dialog),
+body:not(.menu-editor) dialog.workspace-dialog {
+  border:0!important;
+  background-color:var(--floating-fill)!important;
+  box-shadow:var(--floating-shadow)!important;
+}
+body.workspace-shell .library-popup[popover] {color:var(--text-soft);border-radius:9px}
+body.workspace-shell .library-popup[popover] button:not(.danger,:disabled):hover {background:var(--line)}
+@supports (appearance:base-select){
+  body.workspace-shell select:not([multiple],[size]),
+  body.workspace-shell select:not([multiple],[size])::picker(select) {appearance:base-select}
+  body.workspace-shell select:not([multiple],[size])::picker(select){
+    border:0;background:var(--floating-fill);color:var(--text-soft);
+    box-shadow:var(--floating-shadow);border-radius:8px;padding:4px;margin-block:4px;
+    max-height:min(460px,60dvh);max-width:calc(100vw - 16px);overscroll-behavior:contain;
+  }
+  body.workspace-shell select:not([multiple],[size]) option {padding:7px 10px;border-radius:5px}
+  body.workspace-shell select:not([multiple],[size]) option:is(:checked,:hover,:focus){
+    color:var(--text);background:var(--selected);
+  }
+}

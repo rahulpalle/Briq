@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { includeCalcAddins } from './build-calc-addins.mjs';
 
-export function buildNativePalette(source) {
+export function buildNativePalette(source, light=false) {
   const wasm = brotliDecompressSync(source);
   const palette = wasm.subarray(97527715, 97527715 + 1257);
   if (createHash('sha256').update(palette).digest('hex') !== '46fd0c32539f65af87307b121ad0f43473499acd910918126b6c35e4ec4a5cf0') {
@@ -26,52 +26,59 @@ export function buildNativePalette(source) {
     if (rgba < -64n || rgba > 63n) throw Error('Color exceeds native palette slot');
     bytes[i] = Number(rgba & 127n);
   }
-  gray(palette, 23, 0x20);    // Native ribbon window and button face
-  gray(palette, 178, 0x34);   // Disabled border
-  gray(palette, 252, 0x98);   // Disabled text
-  gray(palette, 928, 0x39);   // Active highlight and title bar
-  gray(palette, 1036, 0x39);  // Inactive highlight
-  gray(palette, 1146, 0x2e);  // Disabled highlight
-  palette[362] = 4;  // Use the window face for QPalette::Base as well.
-  palette[222] = 3;  // Text, Qt::white
-  palette[346] = 3;  // Window text, Qt::white
+  if (light) {
+    // Calc uses the Qt selection brush for highlighted row and column headers.
+    gray(palette, 928, 0xd4);
+    gray(palette, 1036, 0xd8);
+    gray(palette, 1146, 0xe0);
+  } else {
+    gray(palette, 23, 0x20);    // Native ribbon window and button face
+    gray(palette, 178, 0x34);   // Disabled border
+    gray(palette, 252, 0x98);   // Disabled text
+    gray(palette, 928, 0x39);   // Active highlight and title bar
+    gray(palette, 1036, 0x39);  // Inactive highlight
+    gray(palette, 1146, 0x2e);  // Disabled highlight
+    palette[362] = 4;  // Use the window face for QPalette::Base as well.
+    palette[222] = 3;  // Text, Qt::white
+    palette[346] = 3;  // Window text, Qt::white
 
-  // The QPalette constructor sets Button to the background. Reuse Fusion's
-  // redundant second Button assignment for ButtonText, which Qt uses to draw
-  // idle top-level menu labels. Highlighted and disabled ink keep their roles.
-  const buttonInk = Buffer.from(palette.subarray(243, 273)); // adjacent QColor initializer
-  for (const store of [6, 22, 29]) buttonInk[store] -= 16; // button is one QColor earlier on the stack
-  gray(buttonInk, 9, 0xaa);
-  palette.fill(0x01, 273, 306); // pad the former QColor copy with nop
-  palette.set(buttonInk, 273);
-  palette[401] = 8; // QPalette::ButtonText
+    // The QPalette constructor sets Button to the background. Reuse Fusion's
+    // redundant second Button assignment for ButtonText, which Qt uses to draw
+    // idle top-level menu labels. Highlighted and disabled ink keep their roles.
+    const buttonInk = Buffer.from(palette.subarray(243, 273)); // adjacent QColor initializer
+    for (const store of [6, 22, 29]) buttonInk[store] -= 16; // button is one QColor earlier on the stack
+    gray(buttonInk, 9, 0xaa);
+    palette.fill(0x01, 273, 306); // pad the former QColor copy with nop
+    palette.set(buttonInk, 273);
+    palette[401] = 8; // QPalette::ButtonText
 
-  // QPalette::setColorGroup installs separate tooltip roles even when the
-  // rest of the palette is dark. Newly created windows read these defaults.
-  const group = wasm.subarray(97522354, 97522354 + 1079);
-  if (createHash('sha256').update(group).digest('hex') !== '51a5620598cc2f43daae1b44495ebd75ab88ddc01baf76eb83417e664ddc7cea')
-    throw Error('Review the native tooltip palette for this engine release.');
-  gray(group, 612, 0x24);
-  group[636] = 0x7f; // i64.const -1: white tooltip text channels
+    // QPalette::setColorGroup installs separate tooltip roles even when the
+    // rest of the palette is dark. Newly created windows read these defaults.
+    const group = wasm.subarray(97522354, 97522354 + 1079);
+    if (createHash('sha256').update(group).digest('hex') !== '51a5620598cc2f43daae1b44495ebd75ab88ddc01baf76eb83417e664ddc7cea')
+      throw Error('Review the native tooltip palette for this engine release.');
+    gray(group, 612, 0x24);
+    group[636] = 0x7f; // i64.const -1: white tooltip text channels
 
-  // QWasmCompositor fills the frame with a white painter background before
-  // drawing the title. Use its Window brush instead. Copy the title geometry
-  // first, then reuse its QRect slot (local 7) for the full frame rectangle.
-  const compositor = wasm.subarray(102740423, 102740423 + 6838);
-  if (createHash('sha256').update(compositor).digest('hex') !== 'ddb29e83b932b80d98d4d1c442807affc1fff23eb9e7f3597209c77d547eefab')
-    throw Error('Review the Qt window decoration renderer for this engine release.');
-  const frame = Buffer.from([
-    '2007200e10d5c50d', // makeTitleBarOptions
-    '2003200729021037038801', '2003200729020837038001', '20032007290200370378',
-    '2007201136020c', '20072010360208', '20074200370200', // frame bounds
-    '200a2007', '200741186a221b4104410a10d6800d', '10fb940d', // fillRect with palette.brush(Current, Window)
-    '20034190016a2207201b' // resume the title palette copy using the saved brush owner
-  ].join(''), 'hex');
-  const start = compositor.indexOf(Buffer.from('200320113602b001', 'hex'));
-  if (start !== 1009 || start + frame.length > 1106)
-    throw Error('Unexpected Qt frame layout');
-  compositor.fill(0x01, start, 1106); // nop padding to preserve instruction offsets
-  compositor.set(frame, start);
+    // QWasmCompositor fills the frame with a white painter background before
+    // drawing the title. Use its Window brush instead. Copy the title geometry
+    // first, then reuse its QRect slot (local 7) for the full frame rectangle.
+    const compositor = wasm.subarray(102740423, 102740423 + 6838);
+    if (createHash('sha256').update(compositor).digest('hex') !== 'ddb29e83b932b80d98d4d1c442807affc1fff23eb9e7f3597209c77d547eefab')
+      throw Error('Review the Qt window decoration renderer for this engine release.');
+    const frame = Buffer.from([
+      '2007200e10d5c50d', // makeTitleBarOptions
+      '2003200729021037038801', '2003200729020837038001', '20032007290200370378',
+      '2007201136020c', '20072010360208', '20074200370200', // frame bounds
+      '200a2007', '200741186a221b4104410a10d6800d', '10fb940d', // fillRect with palette.brush(Current, Window)
+      '20034190016a2207201b' // resume the title palette copy using the saved brush owner
+    ].join(''), 'hex');
+    const start = compositor.indexOf(Buffer.from('200320113602b001', 'hex'));
+    if (start !== 1009 || start + frame.length > 1106)
+      throw Error('Unexpected Qt frame layout');
+    compositor.fill(0x01, start, 1106); // nop padding to preserve instruction offsets
+    compositor.set(frame, start);
+  }
 
   // Qt WASM loads its UI fonts from a short list of resources, separate from
   // the office document font database. Register the workspace font in the
@@ -109,7 +116,7 @@ export function buildNativePalette(source) {
   // Writer (SwPostItMgr) and Draw/Impress (AnnotationManagerImpl) each keep
   // three nine-author tables: card fill, light fill and anchor/metadata ink.
   // The separate tracked-changes author table is outside these two ranges.
-  for (const offset of [111082845, 111291974]) {
+  for (const offset of light ? [] : [111082845, 111291974]) {
     const comments = wasm.subarray(offset, offset + 132);
     if (createHash('sha256').update(comments).digest('hex') !== 'd4b5c2285910fa94afce4aeb08f5a94945f6ae6548b98cc0751d3c2b3bd62a42') {
       throw Error('Review the native annotation theme for this engine release.');
@@ -135,9 +142,11 @@ export function buildNativePalette(source) {
     if (value > 63n) throw Error('PivotChart color exceeds its native palette slot.');
     fn[i] = Number(value);
   }
-  pivotColor(45102127, 79, '86865ca532dd66746daec055aea77bdbdf4194529ab19bf2e41ba22caddae486', 56, 0x29292900d0d0d0n);
-  pivotColor(44866215, 14230, '1f2dc37b79156941b9bbcd96dca3e910cbef65d93ae60cb7ee33fefcdd77bbf1', 3903, 0x262626n);
-  pivotColor(45081148, 14187, '366838cda906d348e8693551547adfb93bb67c861554fd2c1544a30500ef8ad7', 6020, 0x262626n);
-  pivotColor(45104642, 2863, '06abf0c948ee51a9784a165e0599f699c84eaf905e43771f89423b6903730056', 940, 0x454545n);
+  if (!light) {
+    pivotColor(45102127, 79, '86865ca532dd66746daec055aea77bdbdf4194529ab19bf2e41ba22caddae486', 56, 0x29292900d0d0d0n);
+    pivotColor(44866215, 14230, '1f2dc37b79156941b9bbcd96dca3e910cbef65d93ae60cb7ee33fefcdd77bbf1', 3903, 0x262626n);
+    pivotColor(45081148, 14187, '366838cda906d348e8693551547adfb93bb67c861554fd2c1544a30500ef8ad7', 6020, 0x262626n);
+    pivotColor(45104642, 2863, '06abf0c948ee51a9784a165e0599f699c84eaf905e43771f89423b6903730056', 940, 0x454545n);
+  }
   return brotliCompressSync(includeCalcAddins(wasm), {params:{[constants.BROTLI_PARAM_QUALITY]:5}});
 }

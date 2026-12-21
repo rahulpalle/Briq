@@ -39,17 +39,18 @@ for (const [name, expected] of Object.entries(hashes)) {
     await rm(temporary, { force: true });
   }
 }
-const themed = new URL('soffice.dark.wasm', dir);
-const paletteDigest = '232e5d6b00397efe916aebb4d05c214e8ac64030d2fc6b84f1b1c98f5e5fca8a';
 const decodedDigest = bytes => createHash('sha256').update(brotliDecompressSync(bytes)).digest('hex');
-if (await readFile(themed).then(decodedDigest).catch(() => '') !== paletteDigest) {
-  const built = buildNativePalette(await readFile(new URL('soffice.wasm', dir)));
-  if (decodedDigest(built) !== paletteDigest) throw Error('Unexpected native palette build.');
-  const temp = new URL('soffice.dark.' + randomUUID() + '.wasm', dir);
-  try {
-    await writeFile(temp, built);
-    await rename(temp, themed);
-  } finally { await rm(temp, { force:true }); }
+for (const [mode,digest] of [
+  ['dark','232e5d6b00397efe916aebb4d05c214e8ac64030d2fc6b84f1b1c98f5e5fca8a'],
+  ['light','f8bdcff2288b83821500e9e33f9f2b780c40fb13e42ee966f04d68b395a961e1']
+]) {
+  const target=new URL('soffice.'+mode+'.wasm',dir);
+  if(await readFile(target).then(decodedDigest).catch(()=> '')===digest)continue;
+  const built=buildNativePalette(await readFile(new URL('soffice.wasm',dir)),mode==='light');
+  if(decodedDigest(built)!==digest)throw Error('Unexpected native palette build.');
+  const temp=new URL('soffice.'+mode+'.'+randomUUID()+'.wasm',dir);
+  try {await writeFile(temp,built);await rename(temp,target);}
+  finally {await rm(temp,{force:true});}
 }
 const catalog = spawnSync('python3', [fileURLToPath(new URL('./build-ribbon.py', import.meta.url)), JSON.stringify(workspaceIcons)], {
   input: brotliDecompressSync(await readFile(new URL('soffice.data', dir))),

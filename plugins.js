@@ -241,6 +241,7 @@ function pluginIcon(app) {
   image.loading = 'lazy';
   image.decoding = 'async';
   image.width = image.height = 36;
+  image.dataset.appLogo = app.name;
   image.src = pluginLogo(app);
   icon.append(image);
   return icon;

@@ -251,6 +251,7 @@ function renderMessages(host,localOnly=false,openImport=false){
   if(workspaceStaticPreview && !localOnly)return renderPublicMessages(host);
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
+  let latestInboxId;
   let poll,refreshVersion=0,conversations=[],older=[],recent=[],cursor=null,loaded=false,sending=false;
   let inboxKey, messageRecipient='',searchAnchor=null;
   messageCleanup=()=>{clearTimeout(poll);lifetime.abort();};
@@ -527,7 +528,12 @@ function renderMessages(host,localOnly=false,openImport=false){
     try{
       const [inbox,detail]=await Promise.all([fetchMessages(),email?fetchMessages('?'+new URLSearchParams({with:email,...(searchAnchor?{before:String(Number(searchAnchor)+1)}:{})})):null]);
       if(version!==refreshVersion || lifetime.signal.aborted)return;
-      conversations=inbox.conversations;drawInbox();
+      conversations=inbox.conversations;
+      if(latestInboxId!==undefined && conversations.some(item=>item.id>latestInboxId && item.outgoing===0)){
+        briqPreferences.notify('messages','You have a new direct message.');
+      }
+      latestInboxId=Math.max(latestInboxId||0,Number(conversations[0]?.id)||0);
+      drawInbox();
       if(detail){
         const firstLoad=!loaded;
         const changed=recent.at(-1)?.id!==detail.messages.at(-1)?.id;

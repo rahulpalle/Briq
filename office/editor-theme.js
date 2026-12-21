@@ -7,9 +7,9 @@ function applyWorkspaceColors(css,bridge,factory,theme='dark') {
   const access=css.configuration.ReadWriteAccess.create(bridge.getUnoComponentContext(),'en-US');
   const scheme=access.getByHierarchicalName('/org.openoffice.Office.UI/ColorScheme/ColorSchemes').getByName('COLOR_SCHEME_LIBREOFFICE_AUTOMATIC');
   const colors=workspaceAppearance==='light'?{
-    DocColor:0xffffff,AppBackground:0xf4f4f5,FontColor:0x141414,DocBoundaries:0xd4d4d8,
-    ObjectBoundaries:0xc2c2c8,TableBoundaries:0xc2c2c8,CalcGrid:0xd4d4d8,WriterTextGrid:0xe6e6e9,
-    CalcNotesBackground:0xfff4cc,CalcComments:0x5c5c62,DrawGrid:0xc2c2c8,Shadow:0xd4d4d8,WriterFieldShadings:0xe6e6e9,CalcText:0x141414
+    DocColor:0xffffff,AppBackground:0xffffff,FontColor:0x141414,DocBoundaries:0xededee,
+    ObjectBoundaries:0xc2c2c8,TableBoundaries:0xe5e5e7,CalcGrid:0xe5e5e7,WriterTextGrid:0xe6e6e9,
+    CalcNotesBackground:0xfff4cc,CalcComments:0x5c5c62,DrawGrid:0xe5e5e7,Shadow:0xededee,WriterFieldShadings:0xe6e6e9,CalcText:0x141414
   }:{DocColor:0x000000,AppBackground:0x000000,FontColor:0xf3f3f3,DocBoundaries:0x373737,
     ObjectBoundaries:0x494949,TableBoundaries:workspaceDivider,CalcGrid:0x1a1a1a,WriterTextGrid:workspaceDivider,
     CalcNotesBackground:0x303030,CalcComments:0xcacaca,DrawGrid:workspaceDivider,Shadow:0x080808,WriterFieldShadings:0x343434,CalcText:0xf3f3f3};
@@ -76,19 +76,19 @@ function hideDesktopControls(frame,css,bridge,moduleName,onTextToolbar) {
     for(const url of new Set([menu,...hidden])) layout.showElement(url);
     const toolbars=layout.getElements().filter(ui=>ui.ResourceURL.includes('/toolbar/') && layout.isElementVisible(ui.ResourceURL))
       .map(ui=>ui.getRealInterface());
-    styleOfficeWindows(toolbars,true,workspaceAppearance==='light'?{FaceColor:0xf4f4f5,ButtonTextColor:0x5c5c62}:{FaceColor:0x000000,ButtonTextColor:0xb3b3b3});
+    styleOfficeWindows(toolbars,true,workspaceAppearance==='light'?{FaceColor:0xffffff,ButtonTextColor:0x5c5c62}:{FaceColor:0x000000,ButtonTextColor:0xb3b3b3});
   };
 }
 
 function styleOfficeWindows(windows, styleFonts=false, overrides={}) {
   const colors=workspaceAppearance==='light'?{
-    FaceColor:0xf4f4f5,LightColor:0xffffff,LightBorderColor:0xe6e6e9,ShadowColor:0xd4d4d8,DarkShadowColor:0xc2c2c8,
-    ActiveBorderColor:0xc2c2c8,DeactiveBorderColor:0xd4d4d8,WindowColor:0xffffff,FieldColor:0xffffff,
-    DialogColor:0xffffff,ActiveTabColor:0xe6e6e9,InactiveTabColor:0xf4f4f5,ButtonTextColor:0x141414,
+    FaceColor:0xf7f7f8,LightColor:0xffffff,LightBorderColor:0xe6e6e9,ShadowColor:0xededee,DarkShadowColor:0xc2c2c8,
+    ActiveBorderColor:0xc2c2c8,DeactiveBorderColor:0xededee,WindowColor:0xfafafa,FieldColor:0xf7f7f8,
+    DialogColor:0xfafafa,ActiveTabColor:0xe6e6e9,InactiveTabColor:0xfafafa,ButtonTextColor:0x141414,
     DialogTextColor:0x141414,FieldTextColor:0x141414,WindowTextColor:0x141414,LabelTextColor:0x222226,GroupTextColor:0x141414,
-    MenuColor:0xffffff,MenuBarColor:0xf4f4f5,MenuTextColor:0x141414,MenuBarTextColor:0x5c5c62,MenuBorderColor:0xd4d4d8,
+    MenuColor:0xfafafa,MenuBarColor:0xffffff,MenuTextColor:0x141414,MenuBarTextColor:0x5c5c62,MenuBorderColor:0xededee,
     HighlightColor:0xdcdce0,HighlightTextColor:0x141414,MenuHighlightColor:0xe6e6e9,MenuHighlightTextColor:0x141414,
-    HelpColor:0xffffff,HelpTextColor:0x141414,DisableColor:0x8a8a90,RadioCheckTextColor:0x141414,...overrides
+    HelpColor:0xf1f1f2,HelpTextColor:0x141414,DisableColor:0x8a8a90,RadioCheckTextColor:0x141414,...overrides
   }:{
     FaceColor:0x161616,LightColor:0x333333,LightBorderColor:0x2f2f2f,ShadowColor:0x1e1e1e,DarkShadowColor:0x333333,
     ActiveBorderColor:0x363636,DeactiveBorderColor:0x292929,WindowColor:0x101010,FieldColor:0x171717,
@@ -120,7 +120,7 @@ function styleOfficeWindows(windows, styleFonts=false, overrides={}) {
 }
 
 function styleEditorWindows(frame) {
-  styleOfficeWindows([frame.getContainerWindow(),frame.getComponentWindow()],false,workspaceAppearance==='light'?{FaceColor:0xf4f4f5}:
+  styleOfficeWindows([frame.getContainerWindow(),frame.getComponentWindow()],false,workspaceAppearance==='light'?{FaceColor:0xffffff}:
     {FaceColor:0x000000,LightColor:workspaceDivider,DarkShadowColor:workspaceDivider,ShadowColor:workspaceDivider,LightBorderColor:workspaceDivider});
 }
 

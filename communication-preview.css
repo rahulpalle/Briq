@@ -564,3 +564,27 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   .compact-event .event-timing {grid-template-columns:repeat(2,minmax(0,1fr))}
   .compact-event .event-timing label:first-child {grid-column:1/-1}
 }
+
+/* Preserve sender HTML and use neutral layers for Briq's own controls. */
+html[data-theme='light'] .mail-list-item:has(>.read-message){background:var(--raised)}
+html[data-theme='light'] .comm-connected-mail .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:var(--hover)}
+html[data-theme='light'] .messages-workspace :is(input,textarea){border-color:var(--divider)}
+html[data-theme='light'] #file-action-dialog:has(.compose-sheet,.calendar-event-form){
+  --hover:#f7f7f8;
+  --line:#f1f1f2;
+  --line-strong:#e4e4e6;
+}
+html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,textarea,select,button):focus-visible{
+  background:var(--line-strong);
+  outline:2px solid var(--nav-icon);
+  outline-offset:1px;
+}
+
+.file-bars{position:sticky;top:0;z-index:3;background:var(--bg);flex:none;border-bottom:1px solid var(--divider)}
+.file-bar-menus,.file-bar-tools,.file-bars>.app-ribbon:not(.report-ribbon){display:flex;align-items:center;gap:3px;overflow-x:auto;padding:2px 6px;min-height:32px;scrollbar-width:none}
+.file-bars .file-bar-tools{padding:0;flex:none}
+.file-bars :is(.file-bar-menus,.file-bar-tools)>button{flex:none;width:auto;border:0;padding:5px 8px;font-size:13px;font-weight:400;color:var(--text-soft);background:transparent;border-radius:6px;white-space:nowrap}
+.file-bars :is(.file-bar-menus,.file-bar-tools)>button:is(:hover,:focus-visible,:has(+ :popover-open)){background:var(--hover)}
+.file-bars .comm-note-tools{width:100%;padding:2px 6px;overflow-x:auto;scrollbar-width:none}
+.file-bars .comm-note-tools>*{flex:none}
+.editor-surface:is(.comm-note-editor,.comm-chat-editor){max-width:none;padding:0 0 36px}

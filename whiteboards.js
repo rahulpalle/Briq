@@ -33,6 +33,7 @@ function sharedWhiteboards(){
     for(const name of ['Pan','Note','Rectangle','Ellipse','Line','Arrow','Pen','Move','Erase']){const b=button(name,()=>choose(name));modes.push(b);tools.append(b);}
     choose(tool);tools.prepend(button('All boards',boards));tools.append(text,color,button('Export PNG',()=>exportBoard('png')),button('Export SVG',()=>exportBoard('svg')),button('Reset view',()=>{scale=1;ox=oy=0;draw();}));
     body.replaceChildren(element('h3',room.name),element('small',room.members.map(m=>'@'+m).join(', ')),tools,surface,status,mirror);
+    editorBars(body,tools,null,'Whiteboard');
     function draw(){
       const width=surface.clientWidth,height=surface.clientHeight,dpr=Math.min(devicePixelRatio,2);
       if(!width || !height)return;surface.width=Math.round(width*dpr);surface.height=Math.round(height*dpr);
@@ -59,11 +60,14 @@ function sharedWhiteboards(){
       lines.push(line);return lines;
     }
     function paint(ctx,s,width){
+        // Keep saved colors and exports intact. Outline pale ink on the light canvas.
+        const light=ctx.canvas===surface && document.documentElement.dataset.theme==='light';
+        if(light){ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=2*devicePixelRatio;}
         ctx.strokeStyle=s.color || '#ccc';ctx.lineWidth=width;ctx.lineJoin=ctx.lineCap='round';
         if(['pen','line','arrow'].includes(s.type))ctx.stroke(new Path2D(linePath(s)));
-        else if(s.type==='ellipse'){ctx.beginPath();ctx.ellipse(s.x+s.w/2,s.y+s.h/2,Math.abs(s.w/2),Math.abs(s.h/2),0,0,Math.PI*2);ctx.fillStyle='#303036';ctx.fill();ctx.stroke();}
-        else {ctx.fillStyle=s.type==='note'?'#423c28':'#303036';ctx.fillRect(s.x,s.y,s.w,s.h);ctx.strokeRect(s.x,s.y,s.w,s.h);
-          if(s.type==='note'){ctx.save();ctx.beginPath();ctx.rect(s.x,s.y,s.w,s.h);ctx.clip();ctx.font='15px sans-serif';ctx.fillStyle='#fff';
+        else if(s.type==='ellipse'){ctx.beginPath();ctx.ellipse(s.x+s.w/2,s.y+s.h/2,Math.abs(s.w/2),Math.abs(s.h/2),0,0,Math.PI*2);ctx.fillStyle=light?'#f1f1f2':'#303036';ctx.fill();ctx.stroke();}
+        else {ctx.fillStyle=light?(s.type==='note'?'#fff4cc':'#f1f1f2'):(s.type==='note'?'#423c28':'#303036');ctx.fillRect(s.x,s.y,s.w,s.h);ctx.strokeRect(s.x,s.y,s.w,s.h);
+          if(s.type==='note'){ctx.save();ctx.beginPath();ctx.rect(s.x,s.y,s.w,s.h);ctx.clip();ctx.font='15px sans-serif';if(light)ctx.shadowBlur=0;ctx.fillStyle=light?'#222226':'#fff';
             noteLines(s,ctx).forEach((line,i)=>ctx.fillText(line,s.x+8,s.y+21+i*19));ctx.restore();}
         }
     }

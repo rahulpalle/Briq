@@ -33,8 +33,8 @@ const chartPalettes = {
 function chartThemeTokens(){
   const light=typeof document!=='undefined' && document.documentElement?.dataset?.theme==='light';
   return light?{
-    background:'#f4f4f5',text:'#222226',muted:'#5c5c62',axis:'#8a8a90',split:'#e4e4e7',
-    tooltipBg:'#ffffff',tooltipBorder:'#c2c2c8',tooltipText:'#141414',label:'#141414',
+    background:'#ffffff',text:'#222226',muted:'#5c5c62',axis:'#8a8a90',split:'#e4e4e7',
+    tooltipBg:'#f1f1f2',tooltipBorder:'#c2c2c8',tooltipText:'#141414',label:'#141414',
     mono:['#141414','#5c5c62','#8a8a90','#3a3a40','#6e6e74','#2c2c30']
   }:{
     background:'#080808',text:'#ddd',muted:'#bbb',axis:'#565656',split:'#252525',

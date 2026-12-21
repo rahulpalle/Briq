@@ -307,7 +307,7 @@ function mountHostedOffice(file,isNew,options) {
     const launchUrl=new URL(s.url,location.href);launchUrl.searchParams.set('ui_theme',theme);launch.action=launchUrl.href;
     const settings={access_token:s.token,access_token_ttl:s.expires,ui_theme:theme,ui_defaults:'UIMode=tabbed;UITheme='+theme+';SavedUIState=false'};
     const paper=theme==='light'?'#ffffff':s.type==='Doc'?'#202020':'#000';
-    settings.css_variables = '--color-canvas='+(theme==='light'?'#f4f4f5':'#000000')+';--color-background-document='+paper+';--workspace-paper='+paper+';';
+    settings.css_variables = '--color-canvas='+(theme==='light'?'#ffffff':'#000000')+';--color-background-document='+paper+';--workspace-paper='+paper+';';
     if (s.type === 'Doc') settings.ui_defaults += ';TextSidebar=false';
     if (frame.clientWidth <= 700) settings.ui_defaults += ';SpreadsheetSidebar=false;PresentationSidebar=false;DrawingSidebar=false';
     for(const [k,v] of Object.entries(settings)){

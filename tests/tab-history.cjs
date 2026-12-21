@@ -1,0 +1,69 @@
+const assert = require('node:assert/strict');
+const {createServer} = require('node:http');
+const {chromium} = require('playwright');
+
+async function verify(browser, base, mode) {
+  const page = await browser.newPage({colorScheme:mode, viewport:{width:1280,height:840}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  await page.route('https://**/*', route => route.abort());
+  const rail = name => page.locator('.preview-rail [data-group="'+name+'"]').first().click();
+  const back = page.locator('.home-tab-navigation button:first-child');
+  const forward = page.locator('.home-tab-navigation button:last-child');
+  const route = async path => {
+    await page.waitForFunction(path=>location.pathname===path || location.pathname.startsWith(path+'/'),path);
+    await page.waitForFunction(() => !!document.querySelector('[data-workspace-selected]'));
+  };
+  await page.addInitScript(value=>window===top && localStorage.setItem('synchronous.theme',value),mode);
+  await page.goto(base+'/chat/new');
+  assert.equal(await page.locator('html').getAttribute('data-theme'),mode);
+  assert.equal(await page.locator('.briq-logo svg').first().evaluate(x=>getComputedStyle(x).color),
+    mode==='dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+  await rail('Calendar');
+  await route('/calendar');
+  await rail('Mail');
+  await route('/mail');
+  await back.click();
+  await route('/calendar');
+  await forward.click();
+  await route('/mail');
+  await page.locator('#assistant-new').click();
+  await route('/browser');
+  await rail('Meetings');
+  await route('/meetings');
+  await rail('Calendar');
+  await route('/calendar');
+  await back.click();
+  await route('/meetings');
+  await back.click();
+  await route('/browser');
+  await forward.click();
+  await route('/meetings');
+  await rail('Mail');
+  await route('/mail');
+  await page.waitForFunction(()=>document.querySelector('.home-tab-navigation button:last-child').disabled);
+  await page.goto(base+'/?file=sample-6');
+  const note = page.locator('#editor .note-writing-area');
+  await note.fill('Autosave check');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('synchronous.files')).some(f=>f.id==='sample-6' && f.content==='Autosave check'));
+  await page.reload();
+  assert.equal(await note.inputValue(),'Autosave check');
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log(mode+' tab history, forward branching and logo passed');
+}
+
+(async()=>{
+  const {createWorkspaceHandler} = await import('../server.mjs');
+  const server = createServer(createWorkspaceHandler({models:[],apiKey:'',anthropicKey:''}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
+    for(const mode of ['light','dark']) await verify(browser,'http://127.0.0.1:'+server.address().port,mode);
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1});

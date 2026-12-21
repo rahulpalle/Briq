@@ -40,7 +40,7 @@ await build({entryPoints:[join(root,'deploy/query-browser.cjs')],outfile:join(fi
 const office=join(root,'office');
 const officeFiles=(await readdir(office)).filter(name=>/\.(?:js|html|css)$/.test(name));
 officeFiles.push('vendor','runtime/workspace-icons.zip','runtime/ribbon.json','runtime/soffice.js','runtime/soffice.data',
-  'runtime/soffice.data.js.metadata','runtime/soffice.dark.wasm');
+  'runtime/soffice.data.js.metadata','runtime/soffice.dark.wasm','runtime/soffice.light.wasm');
 await mkdir(join(files,'office','runtime'),{recursive:true});
 for(const name of officeFiles)await cp(join(office,name),join(files,'office',name),{recursive:true});
 // The runtime loads itself again as a dedicated pthread worker. A conditional
@@ -50,10 +50,10 @@ const runtimeHash=createHash('sha256').update(runtime).digest('hex').slice(0,16)
 const runtimeName='soffice.'+runtimeHash+'.js';
 await writeFile(join(files,'office','runtime',runtimeName),runtime);
 // Stable, content-addressed URLs let repeat visits use the local 58 MB runtime cache.
-const binaries=await Promise.all([['wasm','soffice.dark.wasm','application/wasm'],['data','soffice.data','application/octet-stream']].map(async ([key,name,mime])=>{
+const binaries=await Promise.all([['wasm','soffice.dark.wasm','application/wasm'],['lightwasm','soffice.light.wasm','application/wasm'],['data','soffice.data','application/octet-stream']].map(async ([key,name,mime])=>{
   const bytes=await readFile(join(office,'runtime',name));
   const hash=createHash('sha256').update(bytes).digest('hex').slice(0,16);
-  return {key,name,mime,url:'soffice.'+hash+'.'+key};
+  return {key,name,mime,url:'soffice.'+hash+'.'+name.split('.').pop()};
 }));
 const binaryAttributes=binaries.map(b=>'data-'+b.key+'="'+b.url+'"').join(' ');
 const frameHtml=await readFile(join(office,'frame.html'),'utf8');
@@ -74,7 +74,7 @@ await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview =
 const storageScript='<script src="/account-storage.js" defer>';
 if(!html.includes(storageScript))throw Error('The workspace storage script is missing.');
 const openingScript='<script src="/office-opening.js"';
-const workspaceHtml=html.replace(openingScript,'<script data-wasm="/office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
+const workspaceHtml=html.replace(openingScript,'<script data-lightwasm="/office/runtime/'+binaries.find(b=>b.key==='lightwasm').url+'" data-wasm="/office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
 await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="/preview-mode.js" defer></script>\n'+storageScript));
 for (const name of ['privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
@@ -90,7 +90,7 @@ await writeFile(join(output,'config.json'),JSON.stringify({
     ...binaries.map(({name,mime,url})=>({src:'^/office/runtime/'+url.replaceAll('.','\\.')+'$',dest:'/office/runtime/'+name,
       headers:{'Cache-Control':'public, max-age=31536000, immutable','Content-Encoding':'br','Content-Type':mime,'Cross-Origin-Resource-Policy':'same-origin'}})),
     {src:'/office/transfer\\.html$',headers:{'Cross-Origin-Opener-Policy':'unsafe-none'},continue:true},
-    {src:'/office/runtime/soffice\\.dark\\.wasm$',headers:{'Content-Encoding':'br','Content-Type':'application/wasm'},continue:true},
+    {src:'/office/runtime/soffice\\.(?:dark|light)\\.wasm$',headers:{'Content-Encoding':'br','Content-Type':'application/wasm'},continue:true},
     {src:'/office/runtime/soffice\\.data$',headers:{'Content-Encoding':'br','Content-Type':'application/octet-stream'},continue:true},
     ...authRoutes,{handle:'filesystem'},
     {src:'^/((?:[^/.]+/)*[^/.]+)$',dest:'/api/workspace-entry?page=index.html'}

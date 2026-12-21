@@ -226,6 +226,35 @@ const workspaceNavigation = (() => {
         sort:pluginSort,limit:pluginPageLimit,resultsKey:pluginResultsKey} : null};
   }
 
+  // Browser history is shared by all frames. Each workspace tab needs its own cursor.
+  const trails=new Map();
+  function trail(){
+    const slot=window.workspaceHistorySlot?.() || 'main';
+    if(!trails.has(slot))trails.set(slot,{pages:[],at:-1});
+    return trails.get(slot);
+  }
+  function recordPage(replace=false){
+    if(!entry || restoring || !window.workspaceHistorySlot)return;
+    const log=trail(), current=log.pages[log.at];
+    const page={...entry,...snapshot(),url:address(currentParams())};
+    if(current && (replace || page.url===current.url))log.pages[log.at]=page;
+    else {
+      log.pages.splice(++log.at,Infinity,page);
+      if(log.pages.length>100){log.pages.shift();log.at--}
+    }
+    window.parent.refreshWorkspaceArrows?.();
+  }
+  function canStep(delta){
+    const log=trail();
+    return !restoring && !!log.pages[log.at+delta];
+  }
+  function step(delta){
+    if(!canStep(delta))return;
+    const log=trail(),next=log.at+delta;
+    log.pages[log.at]={...log.pages[log.at],...snapshot()};
+    restore(log.pages[next],false,null,()=>{log.at=next});
+  }
+
   function remember() {
     if (!entry || restoring || scheduled || location.href!==entry.url) return;
     const next={...entry,...snapshot()};
@@ -245,6 +274,7 @@ const workspaceNavigation = (() => {
     entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
     if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,[key]:entry},'',url);
     if (window.parent!==window) window.parent.syncWorkspaceTabLocation?.(url, push, window.frameElement);
+    if(!tabOwnsLocation)recordPage(savedDraft);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
     document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
@@ -308,8 +338,8 @@ const workspaceNavigation = (() => {
     return params.has('folder') && !parent || params.has('plugin') && !plugin;
   }
 
-  function restore(state, initial = false, nativeParams = null) {
-    const target = location.href, url = new URL(target);
+  function restore(state, initial = false, nativeParams = null, onStep = null) {
+    const target = location.href, url = new URL(onStep ? state.url : target);
     const params = nativeParams ?? routeParams(url);
     const legacyView = linkedLibraries.get(url.hash);
     if (url.hash && !legacyView && !url.hash.startsWith('#workspace?')) {if(initial)render();return;}
@@ -328,6 +358,7 @@ const workspaceNavigation = (() => {
 
     function stay() {
       if (location.href!==target) return;
+      if(onStep){restoring=false;window.parent.refreshWorkspaceArrows?.();return}
       const distance=previous.index-state?.index;
       if (Number.isInteger(distance) && distance) history.go(distance);
       else {
@@ -336,7 +367,11 @@ const workspaceNavigation = (() => {
       }
     }
     function apply() {
-      if (location.href!==target) return;
+      if (location.href!==target){restoring=false;return}
+      if(onStep){
+        onStep();
+        history.replaceState({...history.state,[key]:state},'',url.href);
+      }
       const base = state && (fileId || newType || edit || shared) ? new URLSearchParams(state.base) : params;
       let fallback = 'Home';
       if (!state) {
@@ -364,7 +399,7 @@ const workspaceNavigation = (() => {
         } else if (edit && window.betaAccount && /^[a-f0-9-]{36}$/i.test(edit)) {
           // The hosted service validates the current account before opening the editor.
           void betaFlush().then(()=>betaRequest('/beta/office/'+encodeURIComponent(edit)+'/info')).then(r=>r.json()).then(item=>{
-            if (location.href!==target) return;
+            if (location.href!==url.href) return;
             if (!state?.base) navigate(types[item.type][1]);
             betaOpenShared(item);
           }).catch(error=>{if(location.href===target)workspaceAlert(error.message);});
@@ -385,13 +420,15 @@ const workspaceNavigation = (() => {
         if (!$('assistant-panel').inert) toggleAssistant(false);
         if (chat) missing=true;
       }
+      if(onStep && params.has('splitSearch'))window.restoreTabSearch?.(params);
       window.dispatchEvent(new CustomEvent('workspace-route-restored'));
-      entry = {...state,index:state?.index ?? (initial?0:previous.index+1),url:target};
+      entry = {...state,index:onStep?previous.index:state?.index ?? (initial?0:previous.index+1),url:onStep?url.href:target};
       restoring=false;
       // Browser mounts in preview-shell after navigation initializes. Keep
       // its URL until the launcher can take over from the Home shell.
       if (nativeParams || params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
+      if(onStep)window.parent.refreshWorkspaceArrows?.();
       scroller().scrollTo(0,state?.scroll || 0);
       if(!missing && state?.searchReturn) workspaceSearch.restore(state.searchReturn);
     }
@@ -430,5 +467,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,recordPage,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();

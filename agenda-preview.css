@@ -247,3 +247,6 @@ body.workspace-shell:has(> main > .calendar-content:not([hidden]) .fc-timegrid) 
 .calendar-workbar .calendar-search-row>.calendar-create,
 .call-hub .call-hub-actions>button.meeting-action,
 .call-hub .call-hub-actions>.agenda-choices>button{font-size:14px;font-weight:500}
+html[data-theme='light'] .empty-message-art g[stroke] {stroke:var(--line-strong)}
+html[data-theme='light'] .empty-message-art path:first-child {fill:var(--surface)}
+html[data-theme='light'] .empty-message-art path:last-child {fill:var(--hover)}

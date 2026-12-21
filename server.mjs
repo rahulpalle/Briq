@@ -103,7 +103,7 @@ export function createWorkspaceHandler({
       response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
     } else response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-    if (/^\/office\/runtime\/soffice\.(?:dark\.wasm|wasm|data|js|data\.js\.metadata)$/.test(pathname) &&
+    if (/^\/office\/runtime\/soffice\.(?:dark\.wasm|light\.wasm|wasm|data|js|data\.js\.metadata)$/.test(pathname) &&
         ['GET', 'HEAD'].includes(request.method)) {
       const path = new URL('.' + pathname, import.meta.url);
       try {

@@ -612,15 +612,12 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
   .global-tab-bar :is(.assistant-tab,.closable-tab)>:is(.assistant-tab-close,.tab-dismiss){
     position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);
     display:grid;place-items:center;width:20px;height:20px;margin:0;padding:0;
-    opacity:0;pointer-events:none
+    opacity:0;pointer-events:none;visibility:hidden;transition:none
   }
   .global-tab-bar :is(.assistant-tab,.closable-tab):has(>[data-workspace-selected]):is(:hover,:has(>:focus-visible:last-child))>:is(.assistant-tab-close,.tab-dismiss){
-    opacity:1;pointer-events:auto
+    opacity:1;pointer-events:auto;visibility:visible;color:var(--text);z-index:1
   }
-  .global-tab-bar .first-workspace-tab.closable-tab>.tab-dismiss{
-    inset:0;width:100%;height:100%;transform:none;z-index:1
-  }
-  .global-tab-bar :is(.assistant-tab,.closable-tab):has(>[data-workspace-selected]):is(:hover,:has(>:focus-visible:last-child)) .workspace-tab-icon{visibility:hidden}
+  .global-tab-bar :is(.assistant-tab,.closable-tab):has(>[data-workspace-selected]):is(:hover,:has(>:focus-visible:last-child)) > [data-workspace-selected]{opacity:0;transition:none}
 }
 
 .search-result-group h3{font-size:15px;color:var(--text-soft);margin:20px 0 4px}
@@ -811,9 +808,9 @@ body.embedded-split-tab .workspace-page-header>.global-tab-bar{display:flex;posi
 @container (max-width:75px){
   .split-pane-nav .workspace-tab-label{display:none}
   .split-pane-nav .pane-tab-group>button:first-child{justify-content:center;padding-inline:0;gap:0}
-  .split-pane-nav .pane-tab-group>.pane-dismiss{right:50%;transform:translateX(50%);pointer-events:none}
-  .split-pane-nav .pane-tab-group:is(:hover,:focus-within)>.pane-dismiss{pointer-events:auto}
-  .split-pane-nav .pane-tab-group:is(:hover,:focus-within) .workspace-tab-icon{visibility:hidden}
+  .split-pane-nav .pane-tab-group>.pane-dismiss{right:50%;transform:translateX(50%);pointer-events:none;visibility:hidden;transition:none}
+  .split-pane-nav .pane-tab-group:hover>button[aria-pressed=true]+.pane-dismiss{pointer-events:auto;visibility:visible}
+  .split-pane-nav .pane-tab-group:hover>button[aria-pressed=true] .workspace-tab-icon{visibility:hidden}
 }
 
 .new-tab-loading-cover{display:none}
@@ -947,3 +944,22 @@ body.workspace-shell{font-size:14px;line-height:1.45}
 .workspace-shell .preview-context .section-choices>button{font-size:14px;font-weight:400}
 .workspace-shell .preview-context>.preview-create #new,
 .workspace-shell .library-toolbar .library-button{font-size:14px;font-weight:500}
+
+/* Preserve tab hues against a white page and the pale selected tab. */
+html[data-theme='light'] .workspace-tab-icon{
+  color:#2467ba;
+  &:is([data-type=Chat],[data-type=Form],[data-type=Space],[data-type=Page][data-glyph=folder],[data-glyph=home]){color:#6952b3}
+  &:is([data-type=Sheet],[data-type=Database]){color:#187648}
+  &:is([data-type=Doc],[data-type=Note],[data-type=Folder],[data-glyph=calendar]){color:#b45309}
+  &:is([data-type=Slide],[data-type=Drawing],[data-type=PDF],[data-glyph=slide]){color:#c53648}
+  &:is([data-type=Chart],[data-type=Snippet],[data-glyph=message]){color:#007b78}
+  &[data-glyph=chart]{color:#567500}
+  &:is([data-glyph=video],[data-glyph=plug]){color:#b23480}
+  &:is([data-type=Search],[data-glyph=trash]){color:#596579}
+  &[data-glyph=scout]{color:var(--text)}
+}
+
+.workspace-shell .preview-rail button.briq-logo svg {color:#fff}
+html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {color:#000}
+.workspace-shell #file-path>input {background:var(--hover);border-radius:7px;padding:6px 10px;font-weight:500;max-width:min(36ch,100%);field-sizing:content;flex:0 1 auto;min-width:min(12ch,100%)}
+#active-file-form:focus {outline:none}

@@ -384,6 +384,8 @@ function powerpointPackage(file) {
 }
 
 function drawingPackage(file) {
+  // Existing strokes can rely on the original black canvas, including white ink.
+  const blankLight = !file.content?.length && typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
   const ns = 'urn:oasis:names:tc:opendocument:xmlns:';
   const mime = 'application/vnd.oasis.opendocument.graphics';
   const namespaces = ' xmlns:office="' + ns + 'office:1.0" xmlns:draw="' + ns + 'drawing:1.0" xmlns:style="' + ns + 'style:1.0" xmlns:svg="' + ns + 'svg-compatible:1.0" xmlns:fo="' + ns + 'xsl-fo-compatible:1.0" office:version="1.3"';
@@ -409,7 +411,7 @@ function drawingPackage(file) {
     mimetype: encoder.encode(mime),
     'META-INF/manifest.xml': '<manifest:manifest xmlns:manifest="' + ns + 'manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="' + mime + '"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>',
     'styles.xml': '<office:document-styles' + namespaces + '><office:styles/><office:automatic-styles><style:page-layout style:name="layout"><style:page-layout-properties fo:page-width="' + cm(720) + '" fo:page-height="' + cm(420) + '" style:print-orientation="landscape"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Canvas" style:page-layout-name="layout"/></office:master-styles></office:document-styles>',
-    'content.xml': '<office:document-content' + namespaces + '><office:automatic-styles><style:style style:name="background" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#000000"/></style:style>' + styles.join('') + '</office:automatic-styles><office:body><office:drawing><draw:page draw:name="Page 1" draw:master-page-name="Canvas" draw:style-name="background">' + paths.join('') + '</draw:page></office:drawing></office:body></office:document-content>'
+    'content.xml': '<office:document-content' + namespaces + '><office:automatic-styles><style:style style:name="background" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="' + (blankLight ? '#ffffff' : '#000000') + '"/></style:style>' + styles.join('') + '</office:automatic-styles><office:body><office:drawing><draw:page draw:name="Page 1" draw:master-page-name="Canvas" draw:style-name="background">' + paths.join('') + '</draw:page></office:drawing></office:body></office:document-content>'
   });
 }
 

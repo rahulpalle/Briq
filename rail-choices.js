@@ -135,6 +135,7 @@ function showAppConfirmation(title, name, src, onContinue, onBack) {
   const provider = element('img');
   provider.src = src;
   provider.alt = name;
+  provider.dataset.appLogo = name;
   logos.append(brand,dots,provider);
   const proceed = button('Continue', () => {
     dialog.close();

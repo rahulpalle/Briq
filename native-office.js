@@ -656,7 +656,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     if(insertChart)insertChart.disabled=busy;
   }
   function focusCanvas() {
-    if (!disposed && ready && document.activeElement===$('file-path')?.querySelector('button'))
+    if (!disposed && ready && document.activeElement===form)
       frame.contentDocument?.querySelector('#qtcanvas')?.focus({preventScroll:true});
   }
   let changingLabel=false;
@@ -917,7 +917,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }catch(error){workspaceAlert(error.message);}finally{if(!disposed && frame===sourceFrame)sourceFrame.inert=false;}
   }
   function fileAction(action) {
-    if(action==='file-details')return workspaceAlert([name.value,extension.toUpperCase()+(file.type==='Doc'?' document':' spreadsheet'),status.textContent].join(' · '));
+    if(action==='file-details')return workspaceAlert([name.value,extension.toUpperCase()+(file.type==='Slide'?' presentation':file.type==='Drawing'?' drawing':file.type==='Doc'?' document':' spreadsheet'),status.textContent].join(' · '));
     if(action==='trash-file'){
       return workspaceConfirm('Move '+name.value+' to Trash?', 'Move to Trash').then(async confirmed=>{
         if(!confirmed)return;
@@ -928,12 +928,14 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }
     if(action==='import')return importOfficeFile();
     if(action==='rename-file'){
-      return workspacePrompt(file.type==='Doc'?'Rename document':'Rename spreadsheet',name.value).then(value=>{
+      return workspacePrompt(file.type==='Slide'?'Rename presentation':file.type==='Drawing'?'Rename drawing':file.type==='Doc'?'Rename document':'Rename spreadsheet',name.value).then(value=>{
         if(value?.trim()){name.value=value.trim();request('save');}
       });
     }
-    if(['new-doc','new-sheet','copy-file','history','share-file'].includes(action)){
+    if(['new-slide','new-drawing','new-doc','new-sheet','copy-file','history','share-file'].includes(action)){
       return saveForInsertion().then(current=>{
+        if(action==='new-slide')return openWorkspaceFile(create('Slide','Untitled presentation'),true);
+        if(action==='new-drawing')return openWorkspaceFile(create('Drawing','Untitled drawing'),true);
         if(action==='new-doc')return openWorkspaceFile(create('Doc','Untitled doc'),true);
         if(action==='new-sheet')return openWorkspaceFile(create('Sheet','Untitled spreadsheet'),true);
         if(action==='copy-file')return duplicateFile(current);

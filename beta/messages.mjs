@@ -41,13 +41,13 @@ export async function handleMessages(db,req,res,uri,viewer,countAttempt){
         UNION ALL
         SELECT sender AS peer,MAX(id) AS latest FROM direct_messages WHERE recipient=? GROUP BY sender
       ), recent AS (SELECT peer,MAX(latest) AS latest FROM peers GROUP BY peer)
-      SELECT accounts.email,m.id,m.message,m.sent,
+      SELECT accounts.email,m.id,m.message,m.sent,m.sender=? AS outgoing,
         EXISTS(SELECT 1 FROM direct_messages d WHERE d.sender=? AND d.recipient=recent.peer) AS hasSent,
         EXISTS(SELECT 1 FROM direct_messages d WHERE ((d.sender=? AND d.recipient=recent.peer) OR (d.sender=recent.peer AND d.recipient=?))
           AND (instr(lower(d.message),'https://') OR instr(lower(d.message),'http://'))) AS hasShared FROM recent
       JOIN direct_messages m ON m.id=recent.latest JOIN accounts ON accounts.id=recent.peer
       ORDER BY m.id DESC
-    `).all(viewer,viewer,viewer,viewer,viewer);
+    `).all(viewer,viewer,viewer,viewer,viewer,viewer);
     return send(res,200,{conversations});
   }
   requireValue(req.method==='POST',405,'Method unavailable.');

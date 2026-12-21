@@ -3,7 +3,9 @@ const canvas = document.getElementById('qtcanvas');
 const asset = name => new URL(name, location.href).href;
 const runtimeScript = document.currentScript.dataset.runtime || 'runtime/soffice.js';
 const runtimeAssets={
-  'soffice.wasm':document.currentScript.dataset.wasm || 'soffice.dark.wasm?v=232e5d6b0039',
+  'soffice.wasm':document.documentElement.dataset.theme==='light'
+    ? document.currentScript.dataset.lightwasm || 'soffice.light.wasm?v=f8bdcff2288b'
+    : document.currentScript.dataset.wasm || 'soffice.dark.wasm?v=232e5d6b0039',
   'soffice.data':document.currentScript.dataset.data || 'soffice.data'
 };
 let host;

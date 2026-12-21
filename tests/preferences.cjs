@@ -21,7 +21,7 @@ const {createServer}=require('node:http');
       await page.getByRole('button',{name,exact:true}).first().click();
       await dialog.waitFor();
     }
-    const show=name=>dialog.getByRole('tab',{name,exact:true}).click();
+    const show=name=>page.locator('.settings-tabs').getByRole('tab',{name,exact:true}).click();
     const click=name=>dialog.getByRole('button',{name,exact:true}).click();
     await page.locator('#assistant').click();
     await open('Settings');
@@ -37,7 +37,17 @@ const {createServer}=require('node:http');
     await show('Appearance');
     await click('Light');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
     await click('Dark');
+    assert.equal(await dialog.getByLabel('Theme',{exact:true}).inputValue(),'Default');
     await dialog.getByLabel('Theme',{exact:true}).selectOption('Ocean');
+    await dialog.locator('#settings-appearance .pref-advanced summary').click();
+    for(const [label,size] of [['UI',16],['Content',17],['Code',13]]){
+      const input=dialog.getByLabel(label+' font size',{exact:true});
+      await input.fill(String(size));await input.blur();
+    }
+    await show('Notifications');
+    await dialog.getByLabel('Scout responses',{exact:true}).selectOption('In app');
+    await page.evaluate(()=>briqPreferences.notify('responses','Local reply ready'));
+    await page.locator('.pref-toast').getByRole('button').click();
     await show('Browser');await dialog.getByLabel('New tab shortcuts').uncheck();
     await show('Automations');await click('New reminder');
     await dialog.getByLabel('Reminder',{exact:true}).fill('Test reminder');
@@ -50,6 +60,8 @@ const {createServer}=require('node:http');
     await dialog.getByRole('heading',{name:'Local tester'}).waitFor();
     await page.reload();
     await page.locator('.pref-toast').waitFor();
+    assert.equal(await page.evaluate(()=>briqPreferences.get('alerts').responses),'In app');
+    assert.deepEqual(await page.evaluate(()=>['ui','content','code'].map(k=>briqPreferences.get(k+'Size'))),[16,17,13]);
     assert.ok(await page.locator('html').evaluate(n=>n.classList.contains('hide-shortcuts')&&n.style.getPropertyValue('--bg')==='#081522'));
     await open('Settings');await show('Triggers');await click('Remove');
     assert.equal(await dialog.getByText('Test reminder').count(),0);

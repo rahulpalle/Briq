@@ -36,7 +36,7 @@ function fileTree(file) {
   return tree;
 }
 
-function manageFile(file, action) {
+function manageFile(file, action, applyChange) {
   const dialog = $('file-action-dialog');
   $('file-action-title').textContent = action + ' ' + file.name;
   const form = element('form');
@@ -75,7 +75,9 @@ function manageFile(file, action) {
       keys.forEach(key => removeUnusedOfficeBlob(key).catch(console.error));
     } else {
       const change = update();
-      if (!change || !save(files.map(item => item.id === file.id ? { ...item, ...change } : item))) return;
+      if(!change)return;
+      if(applyChange)applyChange(files.find(item=>item.id===file.id),change);
+      else if(!save(files.map(item => item.id === file.id ? { ...item, ...change } : item)))return;
     }
     dialog.close();
   };
@@ -1072,7 +1074,10 @@ async function editRecord(record, occurrence = null) {
       if(!dialog.open || !form.isConnected)return;
     }
     const changed = occurrence ? occurrenceChange(occurrence.record, occurrence.key, saved) : saved;
-    persist(record.id ? workspaceRecords.map(item => item.id === record.id ? changed : item) : [...workspaceRecords, changed]);
+    if(persist(record.id ? workspaceRecords.map(item => item.id === record.id ? changed : item) : [...workspaceRecords, changed]) && !email){
+      const meeting=saved.type==='meeting';
+      briqPreferences.notify(meeting?'meetings':'calendar',meeting?'Meeting saved.':'Event saved.');
+    }
   };
   if (!dialog.open) dialog.showModal();
 }

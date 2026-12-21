@@ -530,7 +530,9 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
 function writeAssistantMessage(thread, role, text, details = {}) {
   const message = {id:crypto.randomUUID(),role,text,links:[],at:Date.now(),...details};
   const updated = {...thread,updated:Date.now(),content:[...thread.content,message]};
-  return save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
+  const saved=save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
+  if(saved && role==='assistant')briqPreferences.notify('responses','Your Scout response is ready.');
+  return saved;
 }
 
 function localAssistantReply(prompt, scope, attachments) {

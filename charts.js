@@ -877,21 +877,23 @@ function chartEditor(file,surface,options={}) {
     const {trigger:more,panel:commands}=libraryPopup('Report options','more');
     commands.classList.add('report-options');
     tools.append(more,commands);
-    let target=commands;
+    let target=commands,group='Edit';
     function commandGroup(label) {
+      group=({'Visuals':'Insert','Data tools':'Data','Export visual':'Export'})[label];
       commands.append(element('small',label,'report-option-group'));
       return commands;
     }
     const addTool=(label,glyph,fn,show=true)=>{
       const menu=target===tools?null:target;
       const tool=ribbonTool(label,glyph,()=>{if(menu?.matches(':popover-open'))menu.hidePopover();fn()},show||Boolean(menu));
+      tool.dataset.reportMenu=group;
       if(target===tools)more.before(tool);else target.append(tool);
       return tool;
     };
     addTool('Undo report change','undo',()=>travel(undo,redo),false).disabled=!undo.length;
     addTool('Redo report change','redo',()=>travel(redo,undo),false).disabled=!redo.length;
     if(report.columns.length){
-      target=tools;
+      target=tools;group='View';
       for(const tab of ['Report','Data'])addTool(tab,tab==='Report'?'layout':'grid',()=>{mode=tab;host.scrollTop=0;draw();}).setAttribute('aria-pressed',String(mode===tab));
       target=commandGroup('Visuals');
       addTool('Chart gallery','chart',chartGallery);

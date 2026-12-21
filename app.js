@@ -1446,10 +1446,11 @@ function libraryPopup(label, glyph, align = 'end') {
   trigger.popoverTargetElement = panel;
   panel.addEventListener('beforetoggle', event => {
     if (event.newState !== 'open') return;
-    const rect = trigger.getBoundingClientRect();
+    const anchor=event.source || trigger;
+    const rect = anchor.getBoundingClientRect();
     const width = Math.min(214, window.innerWidth - 16);
     panel.style.width = width + 'px';
-    panel.style.left = Math.max(8, Math.min(align === 'start' ? rect.left : rect.right - width, window.innerWidth - width - 8)) + 'px';
+    panel.style.left = Math.max(8, Math.min(align === 'start' || anchor!==trigger ? rect.left : rect.right - width, window.innerWidth - width - 8)) + 'px';
     const below = window.innerHeight - rect.bottom;
     const above = below < 260 && rect.top > below;
     panel.style.top = above ? 'auto' : rect.bottom + 5 + 'px';
@@ -1756,6 +1757,140 @@ function closeEditor(resume, onStay) {
   return true;
 }
 
+// Reuse the file actions and editor commands so both rows stay in sync.
+function editorBars(surface, toolbar, actions, type) {
+  const header=element('header','','file-bars');
+  const menus=element('div','','file-bar-menus');
+  menus.setAttribute('role','group');
+  menus.ariaLabel=type+' menus';
+  const fileButton=element('button','File');
+  fileButton.type='button';
+  if(actions){
+    fileButton.popoverTargetElement=actions.querySelector('.editor-command-menu');
+    menus.append(fileButton);
+  }
+  toolbar.before(header);
+  header.append(menus,toolbar);
+  function menu(label,items){
+    const {trigger,panel}=libraryPopup(label,'more','start');
+    trigger.className='';
+    trigger.textContent=label;
+    for(const [title,run] of items){
+      const item=button(title,()=>{panel.hidePopover();run()});
+      panel.append(item);
+    }
+    menus.append(trigger,panel);
+    return trigger;
+  }
+  const commands=buttons=>Array.from(buttons,b=>[b.ariaLabel||b.textContent,()=>b.click()]);
+  if(type==='Whiteboard'){
+    const buttons=[...toolbar.querySelectorAll('button')];
+    const names=(...labels)=>commands(buttons.filter(b=>labels.includes(b.textContent)));
+    menu('File',names('All boards','Export PNG','Export SVG'));
+    menu('Edit',names('Move','Erase'));
+    menu('View',names('Pan','Reset view'));
+    menu('Insert',names('Note','Rectangle','Ellipse','Line','Arrow','Pen'));
+    return;
+  }
+  if(type==='Database'){
+    const search=toolbar.querySelector('input');
+    menu('Edit',[['Find a record',()=>search.focus()],['Clear search',()=>{search.value='';search.dispatchEvent(new Event('input'))}]]);
+    menu('View',[...toolbar.querySelectorAll('.db-tabs button')].map((b,i)=>[b.textContent,()=>toolbar.querySelectorAll('.db-tabs button')[i].click()]));
+    menu('Insert',commands(toolbar.querySelectorAll('.db-actions button')));
+    return;
+  }
+  if(type==='PDF'){
+    const items=commands(toolbar.querySelectorAll('button'));
+    menu('Edit',items.filter(([label])=>/Find|Copy/.test(label)));
+    menu('View',items.filter(([label])=>/Previous|Next|Annotations/.test(label)));
+    menu('Insert',items.filter(([label])=>/Highlight|Add page/.test(label)));
+    return;
+  }
+  if(type==='Form'){
+    const modes=commands(toolbar.querySelectorAll('[data-form-mode]'));
+    menu('Edit',modes.slice(0,1));
+    menu('View',modes.slice(1));
+    menu('Insert',commands(toolbar.querySelectorAll('.ribbon-tool')));
+    return;
+  }
+  if(type==='Snippet'){
+    const input=surface.querySelector('.snippet-editor');
+    const edit=cmd=>()=>{input.focus();document.execCommand(cmd)};
+    const wrap=()=>{input.wrap=input.wrap==='off'?'soft':'off';toggle.ariaPressed=String(input.wrap==='soft')};
+    const toggle=button('Wrap lines',wrap);
+    toggle.ariaPressed='true';
+    const select=()=>{input.focus();input.select()};
+    const tools=element('div','','file-bar-tools');
+    tools.append(ribbonTool('Undo','undo',edit('undo')),ribbonTool('Redo','redo',edit('redo')),toggle,button('Select all',select));
+    toolbar.append(tools);
+    menu('Edit',[['Undo',edit('undo')],['Redo',edit('redo')],['Select all',select]]);
+    menu('View',[['Toggle line wrapping',wrap]]);
+    return;
+  }
+  if(type==='Chart'){
+    // A report rebuilds its available commands whenever the data or selection changes.
+    function update(){
+      menus.replaceChildren(fileButton);
+      for(const group of ['Edit','View','Insert','Data','Export']){
+        const items=[...toolbar.querySelectorAll('[data-report-menu="'+group+'"]')];
+        if(!items.length)continue;
+        const trigger=menu(group,items.map(item=>[item.ariaLabel,()=>item.click()]));
+        [...trigger.popoverTargetElement.children].forEach((button,i)=>button.disabled=items[i].disabled);
+      }
+    }
+    update();
+    new MutationObserver(update).observe(toolbar.querySelector('.report-tools'),{childList:true});
+    return;
+  }
+  const note=type==='Note';
+  const text=surface.querySelector(note?'.note-writing-area':'.comm-chat-box textarea');
+  const focus=()=>{
+    if(note && text.hidden)surface.querySelector('.comm-note-modes button').click();
+    text.focus();
+  };
+  const edit=command=>()=>{focus();document.execCommand(command)};
+  const insert=value=>()=>{
+    focus();
+    const content=typeof value==='function'?value():value;
+    if(!document.execCommand('insertText',false,content))insertText(text,content);
+  };
+  const date=insert(()=>new Date().toLocaleDateString());
+  const attach=()=>surface.querySelector('.comm-chat-controls button').click();
+  const undo=edit('undo'),redo=edit('redo');
+  menu('Edit',[['Undo',undo],['Redo',redo],['Select all',()=>{focus();text.select()}]]);
+  const tools=element('div','','file-bar-tools');
+  toolbar.prepend(tools);
+  tools.append(ribbonTool('Undo','undo',undo),ribbonTool('Redo','redo',redo));
+  if(note){
+    const modes=surface.querySelector('.comm-note-modes');
+    const sketch=surface.querySelector('.note-sketch');
+    const props=surface.querySelector('.comm-note-properties');
+    const reveal=block=>()=>{block.open=true;block.scrollIntoView({block:'center'})};
+    menu('View',[['Write',focus],['Read',()=>modes.lastElementChild.click()],['Properties',reveal(props)]]);
+    const original=surface.querySelector('.comm-note-tools .library-popup');
+    menu('Insert',[...[...original.children].map(item=>[item.textContent,()=>item.click()]),['Sketch',reveal(sketch)]]);
+    const prefix=value=>()=>{
+      focus();
+      const start=text.value.slice(0,text.selectionStart).lastIndexOf('\n')+1;
+      const marker=text.value.slice(start).match(/^(?:#{1,4}|[-*•]|\d+[.)])\s+/)?.[0]||'';
+      text.setSelectionRange(start,start+marker.length);
+      insert(marker===value?'':value)();
+    };
+    const formats=[['Heading',prefix('# ')],['Subheading',prefix('## ')],['Bullet list',prefix('• ')],['Numbered list',prefix('1. ')]];
+    menu('Format',formats);
+    for(const [i,[title,action]] of formats.entries()){
+      const tool=button(['H1','H2','• List','1. List'][i],action);
+      tool.title=tool.ariaLabel=title;tools.append(tool);
+    }
+  }else{
+    const history=surface.querySelector('.comm-chat-history');
+    const latest=()=>text.scrollIntoView({block:'center'});
+    menu('View',[['First message',()=>history.firstElementChild?.scrollIntoView({block:'center'})],['Latest message',latest],['Message draft',focus]]);
+    menu('Insert',[['Attach workspace file',attach],['Date',date],['Bullet',insert('• ')]]);
+    tools.append(ribbonTool('Attach file','link',attach),ribbonTool('Insert date','calendar',date),button('• List',insert('• ')),button('Latest',latest));
+  }
+}
+
 function openWorkspaceFile(file, isNew = false, options = {}) {
   if (file.type === 'Chat' && isNew && options.blank) return openScoutHome();
   if(file.type==='PDF' && !file.officeBlob) return choosePdfImport();
@@ -1787,9 +1922,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
   const body = $('editor-body');
   const form = element('form', '', 'editor-form');
   form.id = 'active-file-form';
-  const back = ribbonTool('Back to files', 'back', () => {
-    if (!workspaceNavigation.backToList()) closeEditor();
-  });
+  form.tabIndex=-1;
   const name = element('input');
   name.value = file.name;
   name.required = true;
@@ -1797,8 +1930,16 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
   name.title = 'Rename file';
   name.setAttribute('aria-label', 'File name');
   name.setAttribute('form', form.id);
+  name.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.isComposing)return;
+    event.preventDefault();
+    if(name.reportValidity()){
+      form.requestSubmit();
+      name.blur();
+    }
+  });
   const path = $('file-path');
-  path.replaceChildren(back, element('span',types[file.type][1]), element('span','/'), name);
+  path.replaceChildren(name);
   const sharedSession=sharedEditingSessions.get(file.id);
   if(sharedSession)showSharedBadge(file,sharedSession);
   path.hidden = false;
@@ -1857,12 +1998,12 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     name.readOnly=true;
     activeEditor={type:file.type,trigger,form,readFile:()=>file,isNew:()=>false,dirty:()=>false,
       dispose:linkedResponseSheet(file,surface,actions)};
-    showFileEditor(back,file);
+    showFileEditor(form,file);
     return;
   }
   if (useOffice) {
     activeEditor = (window.betaAccount ? mountHostedOffice : mountOfficeFile)(file, isNew, { form, surface, name, actions, submit, download, insertChart, trigger, status, blank: options.blank, csv: options.csv, drawingSource: options.drawingSource });
-    showFileEditor(window.betaAccount && isNew ? name : back,file);
+    showFileEditor(window.betaAccount && isNew ? name : form,file);
     return;
   }
   let content = () => file.content;
@@ -1899,6 +2040,8 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     surface.prepend(toolbar);
   }
   document.querySelector('.top-actions').before(actions);
+  const localTools={Note:'.comm-note-tools',Database:'.db-tools'};
+  if(!isContainer(file)) editorBars(surface,localTools[file.type]?surface.querySelector(localTools[file.type]):toolbar,actions,file.type);
   if(!toolbar.childElementCount)toolbar.hidden=true;
   readFile = () => ({ ...file, name: name.value.trim(), content: content(), ...metadata() });
   const snapshot = () => JSON.stringify([name.value, content(), metadata()]);
@@ -2011,7 +2154,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
       saved=snapshot();showStatus(savedMessage);
     },saveForInsertion:async()=>{if(!persist())throw Error('Could not save the current file.');return file;}, isNew:()=>isNew, dirty, scheduleSave, saveBeforeLeave,
     dispose() { clearTimeout(autosaveTimer);actions.remove();dispose?.(); }};
-  showFileEditor(isNew ? name : back,file);
+  showFileEditor(isNew ? name : form,file);
 }
 function showFileEditor(focusTarget,file) {
   activeEditor.routeFile={id:file.id,type:file.type,sharedDocument:file.sharedDocument};
@@ -2230,10 +2373,11 @@ const workspaceSearch = initializeWorkspaceSearch();
 $('workspace-notifications').addEventListener('beforetoggle',event=>{
   if(event.newState!=='open')return;
   event.currentTarget.querySelector('p').textContent=homeNotificationText() || 'No notifications yet.';
+  briqPreferences.renderAlerts();
   const source=event.source?.closest('.preview-rail [data-group]') || document.querySelector('.preview-rail [data-group="More"]');
   const bounds=source.getBoundingClientRect();
   const width=Math.min(260,innerWidth-16);
-  event.currentTarget.style.top=Math.max(8,Math.min(bounds.top,innerHeight-110))+'px';
+  event.currentTarget.style.top=Math.max(8,Math.min(bounds.top,innerHeight-Math.min(400,innerHeight*.7)-8))+'px';
   event.currentTarget.style.left=Math.max(8,Math.min(bounds.right+8,innerWidth-width-8))+'px';
 });
 $('file-menu').addEventListener('toggle', event => {

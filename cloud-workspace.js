@@ -1772,6 +1772,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       if (deliver) {
         const result=await accountRequest(key,'send',{id:draft.id,connectionId});
         if(result.ok!==true) throw Error('The provider did not confirm delivery.');
+        briqPreferences.notify('mail','Message sent.');
       }
       if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
       if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
@@ -1795,6 +1796,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
             const result=await accountRequest(key,'send',{id:draft.id,connectionId});
             if(!result.ok)throw Error();
             info.textContent='Message sent.';
+            briqPreferences.notify('mail','Scheduled message sent.');
           } catch {
             info.textContent='Delivery unconfirmed. Check Drafts and Sent.';
             if(!info.isConnected)window.alert(info.textContent);
