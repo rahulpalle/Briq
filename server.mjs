@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
 
-const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
+const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
   'shared-edit-merge.js','file-access.js','scout-board.js','scout-finance.js','scout-file-edit.js','scout-agent.js','scout-editors.js','scout-review.js','scout-work.js','scout-notifications.js','scout-memory.js','scout-connectors.js','financial-planning.js',
   'messages.js', 'public-collab.js', 'whiteboards.js', 'office-connections.js', 'query-data.js', 'vendor/query/worker.js', 'slide-media.js', 'vendor/mail/postal-mime-4.2.1.js', 'vendor/mail/LICENSE.txt', 'vendor/mail/icloud.jpeg', 'vendor/mail/yahoo.jpeg', 'vendor/mail/proton.jpeg',
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',

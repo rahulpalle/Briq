@@ -27,7 +27,7 @@ async function scoutMemoryCommand(prompt,project,request){
     if(items.some(item=>item.text===text && item.project===folder))return 'This memory is already saved.';
     const enabled=workspacePreference('assistantMemory')==='true';
     await scoutApprove(request,(enabled?'':'Enable saved instructions and memory? ')+
-      'Include this in future Scout requests '+(folder?'for “'+scoutStoredFile(folder)?.name+'”':'across your chats')+'?\n\n'+text,'Remember');
+      'Include this in future Scout requests '+(folder?'for “'+scoutStoredFile(folder)?.name+'”':'across your chats')+'?\n\n'+text,'Remember',{allowAuto:enabled});
     items.push({text,project:folder,at:Date.now()});
     result='Saved this memory'+(folder?' for the selected folder':'')+'. Say “Show my memories” to review it.';
   }else{
@@ -40,5 +40,6 @@ async function scoutMemoryCommand(prompt,project,request){
   if(before!==workspaceStorage.getItem(scoutMemoryKey))throw Error('The memory list changed. Check it and retry.');
   workspaceStorage.setItem(scoutMemoryKey,JSON.stringify(items));
   if(save && workspacePreference('assistantMemory')!=='true')setWorkspacePreference('assistantMemory','true');
+  window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutMemoryKey}));
   return result;
 }

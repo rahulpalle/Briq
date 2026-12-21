@@ -58,7 +58,7 @@ async function main(){
     };
     await open(fileIds[0]);
     await page.locator('#assistant').click();
-    await page.locator('#assistant-document-context').click();
+    await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();
     await page.getByRole('radio',{name:'Use current Office selection'}).check();
     const selectLastParagraph=()=>frame.locator('#qtcanvas').evaluate(canvas=>{
       canvas.focus();

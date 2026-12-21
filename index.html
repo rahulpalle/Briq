@@ -90,7 +90,13 @@
 <script src="/snippets.js" defer></script>
 <script src="/database.js" defer></script>
 <script src="/crm.js" defer></script>
+<script src="/tool-controls.js" defer></script>
+<script src="/code-tools.js" defer></script>
+<script src="/simulations.js" defer></script>
+<script src="/agents.js" defer></script>
+<script src="/trash-views.js" defer></script>
 <script src="/workspace-tools.js" defer></script>
+<script src="/scout-apps.js" defer></script>
 <script src="/app.js" defer></script>
 <link rel="stylesheet" href="/preview-shell.css"><link rel="stylesheet" href="/inbox-views.css">
 <link rel="stylesheet" href="/library-preview.css">
@@ -340,6 +346,16 @@
           <button id="assistant-add-folder" type="button">Folder</button>
           <button id="assistant-add-skill" type="button">Skill</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
+          <button id="assistant-document-context" type="button" aria-describedby="assistant-context" aria-controls="assistant-context-menu">Reading scope</button>
+        </div>
+        <div hidden id="assistant-context-menu" class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-read-heading">
+          <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
+          <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
+          <label><input type="radio" name="assistant-reading-scope" value="selection" aria-label="Use current Office selection">Selection only</label>
+          <label><input type="radio" name="assistant-reading-scope" value="tabs">Open files</label>
+          <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
+          <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
+          <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>
         </div>
       </details>
       <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.pdf,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
@@ -351,18 +367,15 @@
           <div id="assistant-workspace"></div>
         </div>
       </details>
-      <details id="assistant-context-menu" class="catalog-options" name="scout-menu">
-        <summary class="icon-button" id="assistant-document-context" aria-label="Scout reading scope" aria-describedby="assistant-context"></summary>
-        <div class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-read-heading">
-          <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
-          <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
-          <label><input type="radio" name="assistant-reading-scope" value="selection" aria-label="Use current Office selection">Selection only</label>
-          <label><input type="radio" name="assistant-reading-scope" value="tabs">Open files</label>
-          <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
-          <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
-          <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>
+      <details id="assistant-approval-menu" class="catalog-options" name="scout-menu">
+        <summary class="icon-button" id="assistant-approval" aria-label="Scout approvals" aria-describedby="assistant-approval-mode"></summary>
+        <div class="assistant-add-menu scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-approval-heading">
+          <h3 class="scout-menu-heading" id="assistant-approval-heading">Approvals</h3>
+          <label><input type="radio" name="assistant-approval" value="ask" checked>Ask for approval</label>
+          <label title="Auto-approve routine actions in this tab. Sensitive actions still require your approval."><input type="radio" name="assistant-approval" value="auto">Approve for me</label>
         </div>
       </details>
+      <span class="sr-only" id="assistant-approval-mode"></span>
       <span class="sr-only" id="assistant-context"></span>
       <details class="assistant-model-control" id="assistant-model-menu" name="scout-menu">
         <summary id="assistant-model-trigger" class="icon-button" title="Scout model options"><span class="sr-only">Scout model options, <span id="assistant-model-label">Auto</span></span></summary>

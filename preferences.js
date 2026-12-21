@@ -11,6 +11,7 @@ const briqPreferences = (() => {
     localStorage.setItem(key,JSON.stringify(next));
     prefs=next;
     apply();
+    if(name==='rules')window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:key}));
   }
   function apply(){
     const root=document.documentElement;
@@ -211,6 +212,7 @@ const briqPreferences = (() => {
     const id=tab.id.replace('settings-tab-','');
     if(tab.hidden){search.value='';search.oninput()}
     $('settings-title').textContent=id==='profile'?'Profile':'Settings';
+    $('settings-close').hidden=id==='profile';
     if(id==='profile')profile();else clearProfileActivity();
     if(id==='account')accountDetails();
     if(id==='appearance')appearance();
@@ -492,6 +494,19 @@ const briqPreferences = (() => {
       notify('reminders',rule.message);
     }
   }
+  function saveRule(rule,message,trigger,time){
+    if(!message || (trigger==='daily' && !time))throw Error('Enter a reminder and choose when to show it.');
+    const rules=read().rules || [];
+    if(rule && !rules.some(r=>r.id===rule.id))throw Error('This reminder has been removed.');
+    const now=new Date();
+    const next={id:rule?.id || crypto.randomUUID(),message,time,trigger,enabled:rule?.enabled??true,
+      last:time>calendarTime(now,false).slice(11)?'':localDayKey(now)};
+    save('rules',rule?rules.map(r=>r.id===rule.id?next:r):[...rules,next]);
+  }
+  function changeRule(id,remove=false){
+    const rules=read().rules || [];
+    save('rules',remove?rules.filter(r=>r.id!==id):rules.map(r=>r.id===id?{...r,enabled:!r.enabled}:r));
+  }
   function rulesPage(id){
     const host=panel(id),rules=get('rules')||[];
     host.replaceChildren(el('h3',id==='automations'?'Automations':'Triggers'),el('p','In-app reminders run on this device while Briq is open.','pref-sub'));
@@ -505,9 +520,9 @@ const briqPreferences = (() => {
       form.append(el('button','Save reminder'),button('Cancel',()=>rulesPage(id)));
       form.onsubmit=e=>{
         e.preventDefault();if(!text.value.trim()||(!time.value && when.value==='Daily'))return;
-        const next={id:rule?.id||crypto.randomUUID(),message:text.value.trim(),time:time.value,trigger:when.value==='Daily'?'daily':'startup',enabled:rule?.enabled??true,last:localDayKey(new Date())};
-        if(next.time>calendarTime(new Date(),false).slice(11))next.last='';
-        save('rules',rule?rules.map(r=>r.id===rule.id?next:r):[...rules,next]);rulesPage(id);
+        try{saveRule(rule,text.value.trim(),when.value==='Daily'?'daily':'startup',time.value);}
+        catch(error){workspaceAlert(error.message);return;}
+        rulesPage(id);
       };
       host.replaceChildren(el('h3',rule?'Edit reminder':'New reminder'),form);
     }
@@ -519,10 +534,10 @@ const briqPreferences = (() => {
       if(id==='triggers'&&!list.length)host.append(el('p','No reminders assigned.','settings-hint'));
       for(const r of list){
         const controls=el('div','','rule-buttons');
-        controls.append(button(r.enabled?'Pause':'Resume',()=>{r.enabled=!r.enabled;save('rules',rules);rulesPage(id)}),button('Edit',()=>edit(r)),button('Remove',()=>{save('rules',rules.filter(x=>x!==r));rulesPage(id)}));
+        controls.append(button(r.enabled?'Pause':'Resume',()=>{changeRule(r.id);rulesPage(id)}),button('Edit',()=>edit(r)),button('Remove',()=>{changeRule(r.id,true);rulesPage(id)}));
         row(host,r.message,r.trigger==='daily'?r.time:'On startup',controls);
       }
     }
   }
-  return {setup,select,open,get,track,speak,notify,renderAlerts};
+  return {setup,select,open,get,track,speak,notify,renderAlerts,saveRule,changeRule};
 })();

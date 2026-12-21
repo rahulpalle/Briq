@@ -23,7 +23,7 @@ async function verify(page, base) {
   await page.locator('#new-menu').getByRole('button',{name:'New Scout chat',exact:true}).click();
   const composer = page.locator('main #assistant-prompt');
   await composer.waitFor();
-  await page.locator('#assistant-document-context').click();
+  await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();
   await page.getByLabel('Entire workspace',{exact:true}).check();
   await composer.fill('Show my open tasks');
   await composer.press('Enter');

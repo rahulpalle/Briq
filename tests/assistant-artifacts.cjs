@@ -72,9 +72,9 @@ async function main(){
     await prompt.fill('Unsent Scout draft');
     for(const viewport of [{width:320,height:480},{width:1280,height:850}]){
       await page.setViewportSize(viewport);
-      for(const trigger of ['assistant-add-icon','assistant-projects','assistant-document-context','assistant-model-trigger']){
+      for(const trigger of ['assistant-add-icon','assistant-projects','assistant-approval','assistant-model-trigger']){
         await page.locator('#'+trigger).click();
-        const popup=page.locator('#assistant-form details[open] :is(.scout-popup,.scout-model-stack)');
+        const popup=page.locator('#assistant-form details[open] :is(.scout-popup,.scout-model-stack):visible');
         const menu=await popup.boundingBox(),composer=await page.locator('#assistant-form').boundingBox();
         assert.ok(menu && menu.y>=0 && menu.y+menu.height<=composer.y,trigger+' must open above the composer');
         if(trigger==='assistant-model-trigger'){
@@ -118,7 +118,7 @@ async function main(){
     }),true);
     await page.evaluate(()=>openWorkspaceFile(files.find(f=>f.name==='Mock Financial Dashboard'),false,{nativeFileTab:true}));
     await page.getByText('Monthly revenue',{exact:true}).first().waitFor();
-    await page.evaluate(()=>openAssistantThread(null));await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'No workspace'}).check();
+    await page.evaluate(()=>openAssistantThread(null));await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'No workspace'}).check();
     await chooseModel('test-author');await page.locator('#assistant-prompt').fill('Draft a memo about milestones');await page.locator('#assistant-send').click();
     await button('Open Independent draft').waitFor();assert.equal(modelCalls,1);
     await prompt.fill('I need a project handoff. Put a brief, presentation, tracker, dashboard, and feedback form in a new Handoff folder and open it.');

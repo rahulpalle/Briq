@@ -286,6 +286,7 @@ function navigate(next, parent = null, plugin = null, sectionTitle = null, selec
   const changed = view !== next || folder !== parent;
   library = libraryDefaults();
   view = next;
+  if(view==='Trash')library.trashSection=trashViews.section(selection?.section);
   if(view==='CRM')restoreCrmSelection(selection || {});
   if(workspaceTools.has(view))workspaceTools.restore(view,selection);
   selectedPlugin = plugin;
@@ -946,7 +947,7 @@ function buildWorkspaceNav(){
     [['Recent', 'recent'], ['Shared','link'], ['Scheduled', 'calendar'], ['Starred', 'star'], ['Drafts', 'draft']],
     [...providerLinks, ['Messages', 'message']],
     sidebarTypes.map(type => [types[type][1], types[type][0]]),
-    [['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Trash', 'trash']]
+    [['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Simulations','simulation'],['Agents','agents'],['Trash', 'trash']]
   ];
   for (const [index, links] of groups.entries()) {
     if (index) $('nav').append(element('hr', '', 'nav-divider'));
@@ -975,7 +976,8 @@ function render() {
   const current = files.find(file => file.id === folder);
   $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name : view;
   syncSidebarSelection();
-  const connector = connectors[view] || view==='Tasks' || view==='CRM' || workspaceTools.has(view);
+  const archived=view==='Trash' && library.trashSection==='archived';
+  const connector = archived || connectors[view] || view==='Tasks' || view==='CRM' || workspaceTools.has(view);
   const messages = view === 'Messages';
   const activity = view === 'Activity';
   const shared = view === 'Shared';
@@ -1001,6 +1003,7 @@ function render() {
     else renderPluginCatalog();
     return;
   }
+  if(archived)return trashViews.renderArchive($('local-workspace'));
   if(view==='CRM'){renderCrm($('local-workspace'));return;}
   if(workspaceTools.has(view)){workspaceTools.render($('local-workspace'));return;}
   if(view==='Tasks'){renderAllTasks($('local-workspace'));return}
@@ -1021,7 +1024,7 @@ function render() {
   if (officeDefaults[kind]) prepareOfficeEngine();
   if (kind==='Chart') chartLibrary('plot').catch(()=>{});
   const matches = files.filter(file => {
-    if (view === 'Trash') return file.trash?.root === file.id;
+    if (view === 'Trash') return trashViews.matches(file);
     if (file.trash) return false;
     if (view === 'Starred') return file.starred;
     if (view === 'Recent') return file.type !== 'Folder';
@@ -1063,9 +1066,9 @@ function render() {
     const restricted = library.search.trim() || library.starred || library.days || library.type || library.tag;
     if (!shown.length) {
       const empty = $('empty');
-      const title = restricted ? 'No matching files' : current ? 'Empty '+current.type.toLowerCase() : view==='Starred' ? 'No starred files' : view==='Trash' ? 'Trash is empty' : 'No '+(view==='Recent'?'recent files':view.toLowerCase())+' yet';
+      const title = restricted ? 'No matching files' : current ? 'Empty '+current.type.toLowerCase() : view==='Starred' ? 'No starred files' : view==='Trash' ? (library.trashSection==='recent'?'No recently deleted items':'Trash is empty') : 'No '+(view==='Recent'?'recent files':view.toLowerCase())+' yet';
       empty.replaceChildren(driveEmptyState(restricted?'find':(types[current?.type||kind]?.[0] || (view==='Trash'?'trash':view==='Starred'?'star':'doc')),title,
-        restricted ? 'Try a different search or clear the filters.' : view==='Starred' ? 'Star an item in Space to keep it here.' : view==='Trash' ? 'Deleted items appear here until you restore or permanently delete them.' : ''));
+        restricted ? 'Try a different search or clear the filters.' : view==='Starred' ? 'Star an item in Space to keep it here.' : view==='Trash' ? (library.trashSection==='recent'?'Items deleted in the last 30 days appear here.':'Deleted items appear here until you restore or permanently delete them.') : ''));
       if (restricted) empty.firstChild.append(button('Clear filters',()=>{Object.assign(library,libraryDefaults());render()}));
     }
     $('empty').hidden = shown.length > 0;

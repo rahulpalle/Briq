@@ -113,16 +113,39 @@ function currentAssistantPage(item,includeText=true) {
       (e.allDay?'All day':e.start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}))+' · '+e.title);
     return {label,text:[period,...(agenda.length?agenda:['No events shown in this view.'])].join('\n').slice(0,14000)};
   }
-  if(connectors[view] || ['Messages','Calendar','Meetings','Email','Tasks','CRM','Organizations','Code','Activity'].includes(view)){
+  // Personal instructions, prompt history and scoped memories stay out of automatic page context.
+  if(view==='Agents')return {label,text:$('local-workspace').querySelector('.tool-header h2')?.textContent || ''};
+  if(view==='Trash' && library.trashSection==='archived')
+    return {label:'Archived',text:includeText?$('local-workspace').innerText.slice(0,14000):''};
+  if(view==='Code'){
+    const {section,id}=workspaceTools.selection(view);
+    const snippet=id && ['snippet','review','preview'].includes(section) && scoutStoredFile(id);
+    if(snippet?.type==='Snippet')return {label:snippet.name,item:snippet,text:includeText?assistantFileText(snippet):''};
+  }
+  if(connectors[view] || workspaceTools.has(view) || ['Messages','Calendar','Meetings','Email','Tasks','CRM','Activity'].includes(view)){
     // Use the rendered Briq view, never input values, the sidebar or hidden mailbox records.
     const content=$('workspace-content');
-    return {label,text:includeText && content.getClientRects().length?content.innerText.trim().slice(0,14000):''};
+    const visible=includeText && content.getClientRects().length>0;
+    const page={label,text:visible?content.innerText.trim().slice(0,14000):''};
+    if(visible && view==='CRM'){
+      const collection=content.querySelector('[aria-label="CRM collection"]')?.selectedOptions[0];
+      if(collection){
+        const records=['.crm-detail','.crm-list'].map(selector=>content.querySelector(selector))
+          .filter(node=>node?.getClientRects().length).map(node=>node.innerText);
+        page.text=[collection.text,...records].join('\n').slice(0,14000);
+      }
+    }
+    if(visible && view==='Simulations'){
+      page.scenarioId=content.querySelector('.tool-page')?.dataset.scenarioId;
+      page.scenarioIds=Array.from(content.querySelectorAll('[data-scenario-id]'),node=>node.dataset.scenarioId);
+    }
+    return page;
   }
   if (view === 'Plugins') {
     return { label, text: pluginApps.filter(app => addedPlugins.has(app.name)).map(app => app.name + ' · ' + app.description).join('\n') };
   }
   const items = files.filter(file => {
-    if (view === 'Trash') return file.trash?.root === file.id;
+    if (view === 'Trash') return trashViews.matches(file);
     if (file.trash || (file.assistantChat && view!=='Chats')) return false;
     if (view === 'Starred') return file.starred;
     if (view === 'Recent' || (view === 'Home' && !current)) return true;
@@ -500,6 +523,14 @@ function syncAssistantConversation() {
             },'assistant-file-link'));
           }
         }
+      }
+      if(role==='assistant' && ['Code','CRM','Simulations'].includes(message.appTarget?.type)){
+        const target=message.appTarget;
+        const open=button('Open in '+target.type,()=>{
+          if(!scoutHost().showNotificationTarget?.(target))$('assistant-status').textContent='Unable to open this result.';
+        },'assistant-file-link');
+        open.prepend(outlineIcon({CRM:'people',Code:'code',Simulations:'simulation'}[target.type]));
+        entry.append(open);
       }
       if(message.undoId)scoutUndoButton(entry,message);
       if(role==='assistant' && message.scoutJob && message.proposal)scoutProposalButton(entry,message);
@@ -1177,6 +1208,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         recordStep('Rendered page (first attached image)',preview.info);
       }else if(name==='plugin_directory' && allowActions){
         recordStep(args,await scoutPluginDirectory(args,request));
+      }else if(name==='workspace_app' && allowActions){
+        const key=JSON.stringify([args.operation,args.name,args.inputs,args.notes]);
+        if(applied.has(key))throw Error('Stopped before repeating an app action.');
+        applied.add(key);
+        recordStep(args,await scoutAppAction(args,request,scope,true));
       }else if(name==='use_briq_control' && allowActions){
         recordStep(args,await scoutControl(args,request,scope));
       }else throw Error('Unavailable Scout step.');
@@ -1352,7 +1388,7 @@ async function sendAssistantMessage(value) {
     }
     return;
   }
-  const submission={prompt:value.trim()};
+  const submission={prompt:value.trim(),autoApprove:scoutAutoApproval()};
   const readingMode=assistantReadingMode(),editor=scoutCurrentEditor();
   assistantSubmitting.set(thread,submission);
   $('assistant-send').disabled=true;
@@ -1381,7 +1417,7 @@ async function sendAssistantMessage(value) {
     if(assistantReadingMode()!==readingMode || (readingMode==='page' && editor!==scoutCurrentEditor()))
       inputError='The page or reading scope changed before I could start. Which file should I use?';
     assistantSubmitting.delete(thread);
-    await runAssistantMessage(value,submission.nextPrompt,inputError);
+    await runAssistantMessage(value,submission.nextPrompt,inputError,submission.autoApprove);
   }
   catch(error){
     if(assistantThreadId===thread)$('assistant-status').textContent=scoutErrorMessage(error);
@@ -1391,7 +1427,7 @@ async function sendAssistantMessage(value) {
   }
 }
 
-async function runAssistantMessage(value,nextPrompt,inputError) {
+async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false) {
   if(assistantUploadQueues.has(assistantAttachments))return;
   const submittedPrompt = value.trim();
   const conversation=assistantConversation();
@@ -1472,6 +1508,7 @@ async function runAssistantMessage(value,nextPrompt,inputError) {
   const request=new AbortController();
   request.thread=thread;
   request.prompt=submittedPrompt;
+  request.autoApprove=autoApprove;
   request.nextPrompt=nextPrompt;
   request.model=model;
   request.reasoningEffort=reasoningEffort;
@@ -1506,6 +1543,12 @@ async function runAssistantMessage(value,nextPrompt,inputError) {
     $('assistant-status').textContent = '';
     if(inputError)throw Error(inputError);
     const actionsEnabled=assistantActionsEnabled();
+    const appAction=!useSelection && !attached.length && !skills.length && scoutAppCommand(prompt);
+    if(appAction){
+      const reply=await scoutAppAction(appAction,request,scope,false);
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{appTarget:request.appTarget}))throw Error('Could not save the reply.');
+      return;
+    }
     const memoryReply=await scoutMemoryCommand(prompt,request.project,request) ||
       await scoutWorkCommand(prompt,request,scope,attached);
     if(memoryReply){
@@ -1812,7 +1855,7 @@ async function runAssistantMessage(value,nextPrompt,inputError) {
       request.awaitingReply=false;
     }
     const latest = assistantConversation(id);
-    if (latest && !writeAssistantMessage(latest,'assistant',reply,{links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,notificationTarget:request.notificationTarget,...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
+    if (latest && !writeAssistantMessage(latest,'assistant',reply,{links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,appTarget:request.appTarget,notificationTarget:request.notificationTarget,...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
     if (assistantThreadId === id) $('assistant-status').textContent = '';
   } catch (error) {
     request.outcome=request.applied || request.externalAttempt || committed || request.artifactId && scoutStoredFile(request.artifactId)
@@ -1937,8 +1980,9 @@ function isFullPageScout(){
   return view==='Home'&&!folder&&!activeEditor;
 }
 function toggleAssistant(open) {
-  if(open && !isFullPageScout() && (document.body.classList.contains('tab-body-split') ||
-    (window.name==='briq-split-tab' && window.frameElement?.ownerDocument.body.classList.contains('tab-body-split'))))return;
+  // The host drawer serves the active pane. Don't mount a second drawer inside it.
+  if(open && !isFullPageScout() && window.name==='briq-split-tab' &&
+    window.frameElement?.ownerDocument.body.classList.contains('tab-body-split'))return;
   $('assistant-panel').inert = !open;
   document.body.classList.add('assistant-motion');
   document.body.classList.toggle('assistant-open', open);
@@ -1994,6 +2038,35 @@ function startAssistantDictation() {
     recognition.onend();
     $('assistant-status').textContent = 'Could not start dictation.';
   }
+}
+
+function initializeScoutApprovals(){
+  const menu=$('assistant-approval-menu');
+  const trigger=$('assistant-approval');
+  trigger.prepend(outlineIcon('shield'));
+  function refresh(){
+    const mode=scoutAutoApproval()?'auto':'ask';
+    const radio=menu.querySelector('input[value="'+mode+'"]');
+    radio.checked=true;
+    const label=radio.parentElement.textContent;
+    $('assistant-approval-mode').textContent=label;
+    trigger.title='Scout approvals · '+label;
+    trigger.dataset.scoped=String(mode==='auto');
+  }
+  menu.addEventListener('change',event=>{
+    try{sessionStorage.setItem(scoutApprovalKey,event.target.value);}
+    catch{$('assistant-status').textContent='Could not save the approval setting for this tab.';}
+    refresh();
+  });
+  menu.addEventListener('click',event=>{
+    if(event.target.name!=='assistant-approval')return;
+    menu.open=false;
+    trigger.focus({preventScroll:true});
+  });
+  window.addEventListener('storage',event=>{
+    if(event.storageArea===sessionStorage && (!event.key || event.key===scoutApprovalKey))refresh();
+  });
+  refresh();
 }
 
 function initializeAssistant() {
@@ -2065,7 +2138,21 @@ function initializeAssistant() {
   $('assistant-model-trigger').prepend(outlineIcon('brain'));
   $('assistant-add-icon').append(outlineIcon('plus'));
   $('assistant-projects').prepend(outlineIcon('folder'));
+  initializeScoutApprovals();
+  const add=$('assistant-add'),choices=add.querySelector('.assistant-add-menu');
+  const reading=$('assistant-context-menu');
   $('assistant-document-context').prepend(outlineIcon('documentSearch'));
+  $('assistant-document-context').onclick=()=>{
+    choices.hidden=true;
+    reading.hidden=false;
+    reading.querySelector(':checked')?.focus({preventScroll:true});
+  };
+  add.addEventListener('toggle',()=>{
+    if(!add.open){
+      reading.hidden=true;
+      choices.hidden=false;
+    }
+  });
   $('assistant-mic').append(outlineIcon('microphone'));
   $('assistant-send').append(outlineIcon('send'));
   $('assistant-stop').append(outlineIcon('stop'));
@@ -2077,8 +2164,8 @@ function initializeAssistant() {
   };
   $('assistant-context-menu').onclick = event => {
     if(event.target.name!=='assistant-reading-scope' || !event.detail)return;
-    $('assistant-context-menu').open=false;
-    $('assistant-document-context').focus();
+    add.open=false;
+    $('assistant-add-icon').focus({preventScroll:true});
   };
   document.addEventListener('click',event=>{
     const openMenu=$('assistant-form').querySelector('details[open]');
@@ -2296,6 +2383,20 @@ function selectChatSkill(thread, id, attach) {
   refreshAssistantContext();
 }
 
+function saveScoutSkill(existing,label,text){
+  if(!label || !text)throw Error('Enter a name and instructions.');
+  const latest=scoutSkills();
+  if(existing && !latest.some(skill=>skill.id===existing.id && skill.name===existing.name && skill.instructions===existing.instructions)){
+    throw Error('This skill changed. Reopen it to edit the latest version.');
+  }
+  if(latest.some(skill=>skill.id!==existing?.id && skill.name.toLowerCase()===label.toLowerCase())){
+    throw Error('A skill with this name already exists.');
+  }
+  const value={id:existing?.id || crypto.randomUUID(),name:label,instructions:text};
+  workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(existing?latest.map(s=>s.id===existing.id?value:s):[...latest,value]));
+  refreshAssistantContext();
+  window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
+}
 function openScoutSkills(thread=assistantThreadId) {
   const dialog=$('assistant-attach-dialog');
   let rows;
@@ -2340,6 +2441,7 @@ function openScoutSkills(thread=assistantThreadId) {
           const latest=scoutSkills();
           workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(latest.filter(s=>s.id!==existing.id)));
           refreshAssistantContext();
+          window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
         }catch(error){openScoutSkills(thread);$('assistant-files').querySelector('[role=status]').textContent=error.message;return;}
       }
       openScoutSkills(thread);
@@ -2350,16 +2452,7 @@ function openScoutSkills(thread=assistantThreadId) {
       const label=name.value.trim(),text=instructions.value.trim();
       if(!label || !text){status.textContent='Enter a name and instructions.';return;}
       try{
-        const latest=scoutSkills();
-        if(existing && !latest.some(skill=>skill.id===existing.id && skill.name===existing.name && skill.instructions===existing.instructions)){
-          status.textContent='This skill changed. Reopen it to edit the latest version.';return;
-        }
-        if(latest.some(skill=>skill.id!==existing?.id && skill.name.toLowerCase()===label.toLowerCase())){
-          status.textContent='A skill with this name already exists.';return;
-        }
-        const value={id:existing?.id || crypto.randomUUID(),name:label,instructions:text};
-        workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(existing?latest.map(s=>s.id===existing.id?value:s):[...latest,value]));
-        refreshAssistantContext();openScoutSkills(thread);
+        saveScoutSkill(existing,label,text);openScoutSkills(thread);
       }catch(error){status.textContent=error.message;}
     };
     openScoutPicker(existing?'Edit skill':'New skill',[form]);name.focus();

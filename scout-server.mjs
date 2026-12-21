@@ -232,6 +232,9 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
         if(allowActions){
           tool('plugin_directory','Search the Briq catalog by name or keyword. Use an exact app name for opening its details in Briq or managing shortcuts. Adding a shortcut does not grant account access.',{
             operation:{type:'string',enum:['search','details','add_shortcut','remove_shortcut']},query:str});
+          tool('workspace_app','Create a CRM company (organization), person, lead deal, call log or empty contact list, create a Code issue, or create, run or queue a simulation scenario. Use the exact name. For an existing scenario on screen use its name or an empty name for the current detail page. Use notes for CRM or issues, otherwise an empty string. For scenario creation supply inputs in order [starting value, added per period, removed per period, growth percent, number of periods]. Use [] for other operations. Each action is reviewed.',{
+            operation:{type:'string',enum:['company','person','deal','call','list','issue','scenario','run','queue']},
+            name:str,notes:str,inputs:{type:'array',items:{type:'number'}}});
           tool('use_briq_control','Use when no typed edit covers an operation. List visible controls of the current page first. Use only a returned id and its indicated action. Choose by exact option text. Each use is reviewed. Use empty strings for unused values. Never use to bypass permissions or for account, sharing, credentials, payments, destructive or external actions.',{
             operation:{type:'string',enum:['list','choose','fill','click']},id:str,value:str});
           actionTool.parameters.properties.continueTask=step;
@@ -407,7 +410,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
             return reply(502,{error:'Scout could not prepare the app search.'});
           return reply(200,{appSearch:{app:lookup.app,query:lookup.query}});
         }
-        if(['work_plan','review_page','use_briq_control','plugin_directory'].includes(call?.name)){
+        if(['work_plan','review_page','use_briq_control','plugin_directory','workspace_app'].includes(call?.name)){
           try{
             const args=JSON.parse(call.arguments);
             if(args && typeof args==='object' && !Array.isArray(args) && call.arguments.length<=4000)

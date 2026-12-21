@@ -76,7 +76,7 @@ async function scoutPluginDirectory({operation,query},request){
   const app=exact[0];
   const label=new Map([['add_shortcut','Add shortcut'],['remove_shortcut','Remove shortcut'],['details','Open details']]).get(operation);
   if(!label)throw Error('Choose a supported plugin action.');
-  await scoutApprove(request,label+' for “'+app.name+'” in Briq? This does not change access to your external account.',label);
+  await scoutApprove(request,label+' for “'+app.name+'” in Briq? This does not change access to your external account.',label,{allowAuto:true});
   scoutCheckRequest(request);
   const owner=scoutHost();
   if(operation==='details'){

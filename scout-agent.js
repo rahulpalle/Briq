@@ -247,8 +247,16 @@ function scoutEventRef(record){
   const {id,type,title,when,end,allDay,availability,location}=record;
   return {id,type,title,when,end,allDay,availability,location,repeating:Boolean(record.series || record.repeat)};
 }
-async function scoutApprove(request,detail,action){
+// Share the choice between Scout and Chat in this browser tab only.
+const scoutApprovalKey='briq.scout.approval.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+function scoutAutoApproval(){
+  try{return sessionStorage.getItem(scoutApprovalKey)==='auto';}
+  catch{return false;}
+}
+async function scoutApprove(request,detail,action,{allowAuto=false}={}){
   request.signal.throwIfAborted();
+  // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
+  if(allowAuto && request.autoApprove && scoutAutoApproval())return;
   if(!await workspaceConfirm(detail,action)){
     request.cancelled=true;
     throw Error('Cancelled. No change was made for this step.');
@@ -419,13 +427,13 @@ async function scoutExternal(a,request,included){
 
 // Quoted commands also work without a model connection.
 function scoutLiteralEdit(prompt,file){
-  const text=prompt.trim().replace(/^please\s+/i,'');
+  const text=prompt.trim().replace(/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)+/i,'');
   const table=/^(?:(?:can|could|would) (?:you|u) )?(?:please )?(?:edit (?:this|the|my|the attached) (?:sheet|spreadsheet|file|workbook) and )?(?:add|insert|create|make) (?:a |an? excel )?table(?: (?:to|in|on|from|using) (?:this|the|my|the attached|the current) (?:sheet|spreadsheet|file|workbook|data))?(?: (?:in |on )?(?:worksheet |tab )?["“]([^"”]+)["”])?(?: (?:for |from |at |using |in )?([a-z]{1,3}\d+:[a-z]{1,3}\d+))?[.!?]*$/i.exec(text);
   if(file.type==='Sheet' && table)return {operation:'create_table',worksheet:table[1] || '',range:table[2] || ''};
-  const replace=/^replace ["“]([^"”]+)["”] with ["“]([^"”]*)["”](?: in (?:this|the current) (?:doc(?:ument)?|file|presentation|note|drawing))?[.!]?$/i.exec(text);
+  const replace=/^replace ["“]([^"”]+)["”] with ["“]([^"”]*)["”](?: in (?:this|the current) (?:doc(?:ument)?|file|presentation|note|drawing|snippet|code))?[.!?]?$/i.exec(text);
   if(replace)return {operation:'replace_text',find:replace[1],text:replace[2]};
-  const append=/^append ["“]([^"”]+)["”](?: to (?:this|the current) (?:doc(?:ument)?|file|note))?[.!]?$/i.exec(text);
+  const append=/^append ["“]([^"”]+)["”](?: to (?:this|the current) (?:doc(?:ument)?|file|note|snippet|code))?[.!?]?$/i.exec(text);
   if(append)return {operation:'append_text',text:append[1]};
-  const cell=/^set (?:cell )?([a-z]{1,3}\d+) to ["“]([^"”]*)["”][.!]?$/i.exec(text);
+  const cell=/^set (?:cell )?([a-z]{1,3}\d+) to ["“]([^"”]*)["”][.!?]?$/i.exec(text);
   if(cell && file.type==='Sheet')return {operation:'set_cells',startCell:cell[1],worksheet:'',rows:[[cell[2]]]};
 }

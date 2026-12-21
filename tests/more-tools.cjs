@@ -47,11 +47,12 @@ async function verify(browser,base,mode){
     await rail('More');
     await byName(panel,'CRM').waitFor();
     assert.equal(await byName(panel,'Drawings').count(),0);
-    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Skills'])assert.ok(await byName(panel,name).isVisible());
+    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Simulations','Agents','Skills'])assert.ok(await byName(panel,name).isVisible());
     await shot('more');
     await byName(panel,'Organizations').click();
     await check('Organizations','/organizations');
-    await side('New organization');
+    await sidebar.locator('summary[aria-label="New"]').click();
+    await side('Organization');
     await submit(page,'Create organization',{Name:'Orchard Studio','Company domain':'orchard.example',Notes:'Design and research partner'});
     await page.waitForURL(base+'/organizations/company/*');
     const orgPath=new URL(page.url()).pathname;
@@ -100,7 +101,8 @@ async function verify(browser,base,mode){
     await byName(content,'Orchard Labs').click();
     await check('Organizations',orgPath);
     await more('Code');
-    await side('New snippet');
+    await sidebar.locator('summary[aria-label="New"]').click();
+    await side('Snippet');
     const frame=page.frameLocator('iframe.live-tab-body[data-nav-active]');
     await frame.getByLabel('File name',{exact:true}).fill('format.js');
     await frame.getByLabel('Snippet text').fill('const format = value => value.trim();');

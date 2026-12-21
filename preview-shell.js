@@ -1,5 +1,5 @@
 (()=>{
-const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Activity','Plugins','Trash']};
+const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Activity','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
 const context=document.createElement('section');context.className='preview-context';sidebar.insertBefore(context,$('nav'));
@@ -72,7 +72,7 @@ function filterSidebar(){
   searchSidebarButton.ariaExpanded="true";
   contextFilter.focus();
 }
-const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form',CRM:'people',Code:'code',Organizations:'building'};
+const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form',CRM:'people',Code:'code',Organizations:'building',Simulations:'simulation',Agents:'agents'};
 const sidebarApps=[];
 const appTriggers=new Map();
 function registerApp(id,label,icon,run,{primary=false,inMore=false}={}){
@@ -555,16 +555,7 @@ function renderToolsNavigation(ui){
     const categories=ui.disclosure('Categories','folder');
     for(const category of Object.keys(pluginGroups))categoryRow(categories,category,category,null);
   }else if(view==='Trash'){
-    const deleted=files.filter(file=>file.trash?.root===file.id);
-    const selectType=type=>{library.type=type;render()};
-    ui.item('All deleted items','trash',()=>selectType(''),!library.type);
-    if(deleted.length){
-      ui.section('File types');
-      for(const type of new Set(deleted.map(file=>file.type))){
-        const [icon,label]=types[type] || ['doc',type];
-        ui.item(label,icon,()=>selectType(type),library.type===type);
-      }
-    }else ui.empty('Trash is empty');
+    trashViews.navigation(ui);
   }
 }
 window.renderToolsNavigation = renderToolsNavigation;
@@ -616,26 +607,31 @@ function updateScoutTrigger(open){
   trigger.setAttribute('aria-expanded',String(open));
   trigger.title=trigger.ariaLabel=open?'Close Scout sidebar':'Open Scout sidebar';
 }
-function toggleChatDrawer(){
+function refreshScoutPane(){
+  if(sideChatFrame && !sideChatFrame.hidden)sideChatFrame.contentWindow.refreshAssistantContext?.();
+  else if(!isFullPageScout() && !$('assistant-panel').inert)refreshAssistantContext();
+}
+function toggleChatDrawer(restore=null){
   if(!sideChatFrame){
     sideChatFrame=document.createElement('iframe');
     sideChatFrame.name='briq-scout-drawer';
     sideChatFrame.id='scout-chat-drawer';
     sideChatFrame.title='Scout sidebar chat';
     sideChatFrame.hidden=true;
+    sideChatFrame.briqScoutRestore=restore;
     sideChatFrame.src=workspaceRoute.hrefFromParams({view:'Recent'});
     document.body.append(sideChatFrame);
   }
   sideChatFrame.hidden=!sideChatFrame.hidden;
   updateScoutTrigger(!sideChatFrame.hidden);
+  $('assistant').setAttribute('aria-controls',sideChatFrame.id);
   if(sideChatFrame.hidden)$('assistant').focus();
-  else sideChatFrame.contentDocument?.getElementById('assistant-prompt')?.focus();
+  else {
+    refreshScoutPane();
+    sideChatFrame.contentDocument?.getElementById('assistant-prompt')?.focus();
+  }
 }
 $('assistant').addEventListener('click',event=>{
-  if(document.body.classList.contains('tab-body-split')){
-    event.stopImmediatePropagation();
-    return;
-  }
   if(!isFullPageScout() || embeddedScout)return;
   event.stopImmediatePropagation();
   toggleChatDrawer();
@@ -849,14 +845,8 @@ for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggl
   }
   menu.panel.replaceChildren(...items);
 });
-const savedPagesKey='briq.savedPages';
-function readSavedPages(){
-  try{
-    const rows=JSON.parse(workspaceStorage.getItem(savedPagesKey));
-    if(Array.isArray(rows))return rows.filter(row=>typeof row?.params==='string' && typeof row.title==='string');
-  }catch{}
-  return [];
-}
+const {savedPagesKey,readSavedPages}=trashViews;
+window.openSavedWorkspacePage=row=>openPage(row.params,row);
 function openPage(params,savedPage){
   const next=createLauncherTab(true,null,{params});
   if(savedPage){
@@ -897,6 +887,7 @@ function pageTabActions(tab,owner,close){
     if(next.starred || next.archived)rows.unshift(next);
     try{
       workspaceStorage.setItem(savedPagesKey,JSON.stringify(rows));
+      trashViews.refresh();
       if(next.starred || next.archived)tab.dataset.savedPageId=next.id;
       else delete tab.dataset.savedPageId;
       return true;
@@ -1004,7 +995,8 @@ window.workspaceTabActions=(inDrawer,close)=>{
     action('Archive',item=>{
       const existing=files.find(f=>f.archiveFolder&&!f.trash);
       const archive=existing || {...create('Folder','Archive'),archiveFolder:true,parent:null};
-      change(item,{parent:archive.id},existing?[]:[archive]);
+      if(item.id===archive.id || item.parent===archive.id)return;
+      change(item,{parent:archive.id,archiveParent:item.parent},existing?[]:[archive]);
     }),
     action('Delete',item=>{
       const remove=()=>{trashFile(item);if(chat && files.find(f=>f.id===item.id)?.trash){if(inDrawer)openAssistantThread(null);else openScoutHome()}};
@@ -1168,6 +1160,9 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
   newChat.before(launcherTabs);
   const group=closableTab(tab,'new',()=>{
     const frame=liveBodies.get(tab);
+    // The last tab would reopen as Browser. Keep its live page and history intact.
+    if(frame?.hasAttribute('data-browser-view') && !$('settings-dialog').open &&
+       !document.body.classList.contains('tab-body-split') && orderedTabs().length===1)return;
     if(frame?.contentWindow?.closeEditor && !frame.contentWindow.closeEditor(()=>group.querySelector('.tab-dismiss').click()))return;
     const finish=afterTabClose(tab);
     if(tab.hasAttribute('aria-current') && !liveBodies.has(tab))workspaceSearch.close();
@@ -1350,14 +1345,6 @@ function showBodies(primary, secondary = null) {
     for(const group of homeChats.querySelectorAll('[data-in-split]'))group.removeAttribute('data-in-split');
     for(const header of splitHeaders)header.replaceChildren();
   }
-  if(split){
-    if(sideChatFrame && !sideChatFrame.hidden){
-      sideChatFrame.hidden=true;
-      updateScoutTrigger(false);
-    }
-    if(!isFullPageScout() && !chatPanel.inert)toggleAssistant(false);
-  }
-  $('assistant').disabled=split;
   document.body.classList.toggle('tab-body-split', split);
   document.body.classList.toggle('native-body-right', split && !secondary);
   for (const [tab,frame] of liveBodies) {
@@ -1369,6 +1356,7 @@ function showBodies(primary, secondary = null) {
   }
   updateTabNavigation();
   renderContext(syncRailSelection());
+  refreshScoutPane();
   if(primary)syncParentTabLocation();
   // Wait for the selected native slot, but restore its Settings page
   // before the underlying app can commit a new history entry.
@@ -1521,6 +1509,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   if(draftId)frame.dataset.draftId=draftId;
   if(editorSession)frame.briqEditorSession=editorSession;
   frame.src = tabFrameSrc(params, editorSession);
+  frame.toggleAttribute('data-browser-view',!editorSession && (params==null || new URLSearchParams(params).has('splitSearch')));
   frame.addEventListener('load',()=>{
     const doc=frame.contentDocument;
     if(!doc)return;
@@ -1532,6 +1521,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
       if(frame===activeTabFrame())return;
       for(const other of liveBodies.values())other.toggleAttribute('data-nav-active',other===frame);
       refreshArrows();
+      refreshScoutPane();
       const selectedGroup=syncRailSelection();
       renderContext(selectedGroup);
     };
@@ -1564,6 +1554,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
       syncTitle();
       if(frame===activeTabFrame()){
         renderContext(syncRailSelection());
+        refreshScoutPane();
         syncParentTabLocation(frame.contentWindow.location.href);
       }
     });
@@ -1752,6 +1743,8 @@ document.addEventListener('pointerdown',event=>{
   if(document.body.classList.contains('tab-body-split') && event.target.closest('main') && !event.target.closest('.global-tab-bar')){
     for(const frame of liveBodies.values())frame.removeAttribute('data-nav-active');
     refreshArrows();
+    refreshScoutPane();
+    renderContext(syncRailSelection());
   }
 },true);
 function syncPageTab(group,title){
@@ -1995,6 +1988,58 @@ if(window.frameElement?.briqRestore){
     if(Number.isFinite(state.pageScroll))workspaceNavigation.restoreScroll(state.pageScroll);
   });
 }
+// The drawer belongs to the shell, independently of the page in the selected tab.
+// Home hosts it in a separate frame so the two composers never share a draft.
+function captureScoutDrawer(){
+  if(sideChatFrame && !sideChatFrame.hidden)
+    return sideChatFrame.contentWindow?.captureScoutDrawer?.() || sideChatFrame.briqScoutRestore || {};
+  if(isFullPageScout() || chatPanel.inert)return null;
+  const prompt=$('assistant-prompt'),library=$('assistant-library'),search=$('assistant-history-search');
+  return {
+    thread:assistantConversation()?.id,project:assistantProjects.get(assistantThreadId),
+    readFolder:assistantFolderReads.get(assistantThreadId),parent:assistantDraftParents.get(assistantThreadId),
+    prompt:prompt.value,selection:[prompt.selectionStart,prompt.selectionEnd],scroll:prompt.scrollTop,
+    threadTop:$('assistant-thread').scrollTop,
+    library:library.hidden?null:{
+      query:search.hidden?null:search.value,top:library.scrollTop,
+      sections:[...expandedAssistantHistorySections],
+      folders:Array.from(library.querySelectorAll('details[data-container][open]'),item=>item.dataset.container)
+    }
+  };
+}
+if(embeddedScout)window.captureScoutDrawer=captureScoutDrawer;
+
+function restoreScoutDrawer(state){
+  if(isFullPageScout()){toggleChatDrawer(state);return;}
+  if(state.thread && !assistantConversation(state.thread)){toggleAssistant(true);return;}
+  if(state.thread && state.thread!==assistantThreadId)openAssistantThread(state.thread);
+  else if(chatPanel.inert)toggleAssistant(true);
+  if(state.project==='current' || assistantProject(state.project))assistantProjects.set(assistantThreadId,state.project);
+  if(state.readFolder && state.readFolder===state.project)assistantFolderReads.set(assistantThreadId,state.readFolder);
+  if(assistantProject(state.parent))assistantDraftParents.set(assistantThreadId,state.parent);
+  const prompt=$('assistant-prompt');
+  prompt.value=state.prompt || '';
+  if(state.selection)prompt.setSelectionRange(...state.selection);
+  prompt.dispatchEvent(new Event('input',{bubbles:true}));
+  refreshAssistantContext();
+  if(state.library){
+    const search=$('assistant-history-search');
+    search.hidden=state.library.query==null;
+    search.value=state.library.query || '';
+    $('assistant-history-find').setAttribute('aria-expanded',String(!search.hidden));
+    showAssistantHistory(true,false);
+    for(const title of state.library.sections)expandedAssistantHistorySections.add(title);
+    renderAssistantLinks();
+    for(const folder of $('assistant-library').querySelectorAll('details[data-container]'))
+      folder.open=state.library.folders.includes(folder.dataset.container);
+  }
+  requestAnimationFrame(()=>{
+    workspaceNavigation.restoreScroll(state.threadTop,$('assistant-thread'));
+    prompt.scrollTop=state.scroll || 0;
+    if(state.library)workspaceNavigation.restoreScroll(state.library.top,$('assistant-library'));
+  });
+}
+
 if(window.parent===window){
   const {layoutKey,reloadLayout:layout}=workspaceNavigation;
   function snapshot(tab){
@@ -2014,7 +2059,12 @@ if(window.parent===window){
     try{
       const tabs=orderedTabs();
       const split=document.body.classList.contains('tab-body-split');
-      const layout={href:location.href,top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
+      const scoutDrawer=captureScoutDrawer();
+      if(scoutDrawer){
+        scoutDrawer.overlay=contextOverlaysPage();
+        scoutDrawer.sidebarOpen=scoutDrawer.overlay?sidebar.classList.contains('peek'):!document.body.classList.contains('context-closed');
+      }
+      const layout={href:location.href,scoutDrawer,top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       try{
@@ -2097,6 +2147,16 @@ if(window.parent===window){
     createLauncherTab();
   }
   if(settingsLaunch)window.showSettingsPage(workspaceNavigation.initialSettings);
+  if(layout?.scoutDrawer){
+    const {overlay,sidebarOpen}=layout.scoutDrawer;
+    // On narrow screens the open sidebar positions Scout below the toolbar.
+    if(overlay===contextOverlaysPage()){
+      if(overlay)sidebar.classList.toggle('peek',sidebarOpen);
+      else document.body.classList.toggle('context-closed',!sidebarOpen);
+      mobile.setAttribute('aria-expanded',String(sidebarOpen));
+    }
+    restoreScoutDrawer(layout.scoutDrawer);
+  }
 }
 if(window.parent===window){
   // Only accept known Briq destinations. Never follow URLs in a model response.
@@ -2131,6 +2191,15 @@ if(window.parent===window){
         return true;
       }
       params.set(container?'folder':'file',fileId);
+    }else if(type==='CRM' && Object.hasOwn(crmKinds,target.section)){
+      params.set('view','CRM');
+      params.set('crmKind',target.section);
+      params.set('crmRecord',target.id);
+    }else if((type==='Simulations' && ['scenario','runs','queue'].includes(target.section)) ||
+             (type==='Code' && target.section==='issues')){
+      params.set('view',type);
+      params.set('toolSection',target.section);
+      if(target.id)params.set('toolItem',target.id);
     }else if(type==='Email'){
       params.set('view','Email');
       params.set('mailFolder',Object.hasOwn(mailFolders,target.folder)?target.folder:'inbox');
@@ -2213,7 +2282,8 @@ if(window.parent===window){
 }
 if(embeddedScout){
   document.body.classList.add('embedded-scout-drawer');
-  toggleAssistant(true);
+  if(window.frameElement.briqScoutRestore)restoreScoutDrawer(window.frameElement.briqScoutRestore);
+  else toggleAssistant(true);
   const closeEmbeddedDrawer=()=>{
     if(window.frameElement && !window.frameElement.hidden)window.parent.document.getElementById('assistant').click();
   };

@@ -1,11 +1,13 @@
-// Code reads Space snippets. Organizations groups existing CRM records by company.
 // Only the selected section and record are specific to a tab.
 const workspaceTools=(()=>{
   const tools={
     Code:{
       icon:'code',detail:'snippet',create:'New snippet',add:()=>openWorkspaceFile(create('Snippet'),true),
-      sections:[['','All snippets','code'],['recent','Recents','recent'],['starred','Starred','star']]
+      sections:[['','All snippets','code'],['recent','Recents','recent'],['starred','Starred','star'],...codeTools.sections],
+      details:['deployments','review','preview','issues'],store:codeTools.store
     },
+    Simulations:simulations.tool,
+    Agents:agentTools.tool,
     Organizations:{
       icon:'building',detail:'company',create:'New organization',add:()=>editOrganization(),
       sections:[['','All organizations','building'],['contacts','With contacts','people'],['deals','Open deals','project']]
@@ -14,8 +16,9 @@ const workspaceTools=(()=>{
   let section='',id=null;
   function restore(name,state){
     const tool=tools[name];
-    id=state?.section===tool.detail && state.id ? state.id : null;
-    section=id?tool.detail:tool.sections.find(([key])=>key===state?.section)?.[0] || '';
+    const detail=tool.detail && state?.section===tool.detail && state.id;
+    section=detail?tool.detail:tool.sections.find(([key])=>key===state?.section)?.[0] || '';
+    id=detail || (tool.details?.includes(section) && state?.id) || null;
   }
   function go(section='',id=null){
     navigate(view,null,null,null,{section,id});
@@ -25,8 +28,16 @@ const workspaceTools=(()=>{
   }
   function navigation(ui){
     const tool=tools[view];
-    ui.item(tool.create,'plus',tool.add).classList.add('sidebar-create-action');
-    for(const [key,label,icon] of tool.sections)ui.item(label,icon,()=>go(key),section===key);
+    const menu=ui.disclosure('New','plus');
+    const options=tool.createMenu?tool.createMenu():
+      view==='Code'?[['Snippet','code',tool.add],['Issue','issue',()=>codeTools.editIssue()]]:
+      [['Organization','building',tool.add]];
+    for(const option of options)menu.item(...option).closest('details').classList.add('sidebar-create-menu');
+    for(const [key,label,icon,group] of tool.sections){
+      const row=ui.item(label,icon,()=>go(key),section===key || (view==='Simulations' && !key && section===tool.detail));
+      if(group)row.classList.add('tool-group-start');
+    }
+    if(tool.createMenu)return;
     const code=view==='Code';
     let items;
     try{
@@ -34,7 +45,7 @@ const workspaceTools=(()=>{
     }catch{return;} // The page displays the storage error.
     if(items.length){
       ui.section(code?'Snippets':'Directory');
-      for(const item of items)ui.item(item.name,tool.icon,()=>go(tool.detail,item.id),item.id===id);
+      for(const item of items)ui.item(item.name,tool.icon,()=>go(tool.detail,item.id),section===tool.detail && item.id===id);
     }
   }
   function action(title,run,icon){
@@ -92,8 +103,21 @@ const workspaceTools=(()=>{
     row.append(open,...controls);
     return row;
   }
+  function toolRow(host,icon,label,description,open,...controls){
+    const row=element('div','','tool-row');
+    const main=open?button('',open,'tool-open'):element('div','','tool-open');
+    const text=element('span');
+    text.append(element('strong',label));
+    if(description)text.append(element('small',description));
+    main.append(outlineIcon(icon),text);
+    if(open)main.ariaLabel=label;
+    row.append(main,...controls);
+    host.append(row);
+    return row;
+  }
   function renderCode(page){
     const all=snippets();
+    if(codeTools.sections.some(([key])=>key===section))return codeTools.render(page,section,id,all);
     if(!id){
       const recent=recentNavFiles(all);
       const items=section==='starred'?recent.filter(f=>f.starred):section==='recent'?recent.slice(0,10):all.sort((a,b)=>libraryCollator.compare(a.name,b.name));
@@ -119,6 +143,12 @@ const workspaceTools=(()=>{
     pre.tabIndex=0;
     pre.append(element('code',file.content));
     page.append(pre);
+    const controls=element('div','','tool-controls');
+    for(const [key,title,icon] of codeTools.sections.filter(([key])=>['review','preview'].includes(key))){
+      controls.append(action(title,()=>go(key,file.id),icon));
+    }
+    controls.append(action('New issue',()=>codeTools.editIssue(file),'issue'),action('Create local deployment',()=>codeTools.deploy(file),'deploy'));
+    page.append(controls);
   }
 
   function editOrganization(company){
@@ -181,19 +211,22 @@ const workspaceTools=(()=>{
     const page=element('section','','tool-page');
     page.ariaLabel=view;
     host.replaceChildren(page);
-    if(view==='Code')renderCode(page);
-    else {
-      try{renderOrganizations(page);}
-      catch(error){page.replaceChildren(element('p','Unable to open organizations. '+error.message));}
-    }
+    try{
+      if(view==='Code')renderCode(page);
+      else if(view==='Simulations')simulations.render(page,section,id);
+      else if(view==='Agents')agentTools.render(page,section);
+      else renderOrganizations(page);
+    }catch(error){page.replaceChildren(element('p','Unable to open '+view+'. '+error.message));}
     window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:view}));
   }
-  window.addEventListener('storage',event=>{
-    // Another tab can write to storage before app.js has initialized this tab.
-    if(typeof view!=='undefined' && view==='Organizations' && event.storageArea===localStorage && (event.key===null || event.key===crmStorageKey())){
-      render($('local-workspace'));
-    }
-  });
+  function refresh(key){
+    if(typeof view==='undefined' || !has(view) || activeEditor || folder)return;
+    if(view==='Agents' && agentTools.observes(key))return render($('local-workspace'));
+    const source=view==='Organizations'?crmStorageKey():tools[view].store.key;
+    if(key===null || key===source)render($('local-workspace'));
+  }
+  window.addEventListener('storage',event=>refresh(event.key));
+  window.addEventListener('workspace-tool-updated',event=>refresh(event.detail));
   const has=name=>Object.hasOwn(tools,name);
-  return {has,selection:name=>has(name)?{section,id}:null,restore,navigation,render};
+  return {has,action,heading,empty,toolRow,go,selection:name=>has(name)?{section,id}:null,restore,navigation,render};
 })();

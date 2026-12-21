@@ -133,6 +133,7 @@ async function verify(browser,base,mode){
     }
     assert.equal(await page.evaluate(()=>activityTimeUpdates.size),2);
     const panels=dialog.locator('.settings-panels');
+    assert.equal(await page.locator('#settings-close').isVisible(),false);
     await shot('profile-top');
     await panels.evaluate(e=>e.scrollTop=e.querySelector('.profile-activity').getBoundingClientRect().top-e.getBoundingClientRect().top-12);
     await profile.locator('.activity-model-donut strong').waitFor();
@@ -148,6 +149,7 @@ async function verify(browser,base,mode){
     await panels.evaluate(e=>e.scrollTop=e.scrollHeight);
     await shot('insights');
     await page.locator('#settings-tab-appearance').click();
+    assert.ok(await page.locator('#settings-close').isVisible());
     assert.equal(await page.evaluate(()=>activityTimeUpdates.size),1);
     await toggleSettings();
     await page.setViewportSize({width:710,height:800});
@@ -156,7 +158,9 @@ async function verify(browser,base,mode){
     await toggleSettings();
     assert.ok(await profile.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await shot('compact');
-    await page.locator('#settings-close').click();
+    assert.equal(await page.locator('#settings-close').isVisible(),false);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
     await page.waitForFunction(()=>activityTimeUpdates.size===1);
     await page.setViewportSize({width:1310,height:914});
     await page.goto(base+'/calendar');

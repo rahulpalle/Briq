@@ -104,7 +104,7 @@ async function scoutControl(action,request,scope){
   scoutCheckRequest(request);
   if(action.operation==='list'){
     if(request.approvedRoot!==target.root || request.approvedEditor!==target.editor || request.approvedUrl!==target.url){
-      await scoutApprove(request,'Let Scout see visible control labels in the current Briq page for this request? Each change will be shown for review.', 'Show controls');
+      await scoutApprove(request,'Let Scout see visible control labels in the current Briq page for this request?', 'Show controls',{allowAuto:true});
       scoutCheckRequest(request);
       request.approvedRoot=target.root;request.approvedEditor=target.editor;request.approvedUrl=target.url;
     }
@@ -120,7 +120,7 @@ async function scoutControl(action,request,scope){
     const previous=node.value;
     if(info.type==='choose' && !info.options.includes(action.value))throw Error('Choose one of the listed options.');
     await scoutApprove(request,'In '+(scope?.item?.name || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
-      (info.type==='click'?'?':' with the following value?\n\n'+action.value),'Apply');
+      (info.type==='click'?'?':' with the following value?\n\n'+action.value),'Apply',{allowAuto:info.type!=='click'});
     scoutCheckRequest(request);
     if(!sameTarget() || node.value!==previous || JSON.stringify(scoutControlInfo(node))!==JSON.stringify(info))
       throw Error('The page changed before Scout could use this control.');

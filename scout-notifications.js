@@ -4,8 +4,10 @@ function scoutRequestStarted(thread,id){
   const request=assistantRequests.get(thread);
   if(!request)return;
   request.promptId=id;
+  agentTools.runsChanged();
 }
 function scoutRequestFinished(request){
+  agentTools.runsChanged();
   const thread=assistantConversation(request.thread.id);
   if(!thread || !request.promptId || request.background)return;
   if(request.outcome || !request.changedEvents?.size)return;

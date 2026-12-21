@@ -261,7 +261,7 @@ function initializeWorkspaceSearch() {
       }
     }
     if(!tabHost && query && !parsed.filters.length){
-      const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
+      const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Simulations','simulation'],['Agents','agents'],['Trash','trash'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
       const term=query.replace(/^open\s+/, '').trim();
       for(const [name,glyph] of destinations){
         if(name.toLowerCase().includes(term)) results.push({key:'page:'+name,name:'Open '+name,type:'Page',glyph,open:()=>navigate(name)});

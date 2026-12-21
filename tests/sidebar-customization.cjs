@@ -40,7 +40,7 @@ async function check(browser,base,mode){
     assert.deepEqual(await railOrder(),[...primary,'More']);
     await page.locator('#assistant-add-icon').click();
     const add=page.locator('#assistant-add .assistant-add-menu');
-    assert.deepEqual(await add.locator('button').allTextContents(),['Upload','Image','Video','File','Folder','Skill','Plugins']);
+    assert.deepEqual(await add.locator('button').allTextContents(),['Upload','Image','Video','File','Folder','Skill','Plugins','Reading scope']);
     const skillPath=await button(add,'Skill').locator('svg path').getAttribute('d');
     assert.ok(skillPath);
     await shot('chat-add');
@@ -152,7 +152,7 @@ async function check(browser,base,mode){
     for(const input of await choices.all())await input.check();
     await page.keyboard.press('Escape');
     assert.equal((await railOrder()).length,count+1);
-    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Recents','Starred',
+    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Simulations','Agents','Recents','Starred',
       'Shared','Folders','Docs','Slides','Sheets','Charts','Notes','Forms','Drawings','PDFs','Databases','Snippets','Chats']){
       await app(name);
       await button(rail,name).and(rail.locator('[aria-current=page]')).waitFor();

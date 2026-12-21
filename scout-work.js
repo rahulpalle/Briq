@@ -10,6 +10,7 @@ let scoutPollTimer,scoutPolling=false;
 function scoutPendingChange(id,entry){
   const rest=scoutPending().filter(job=>job.id!==id);
   workspaceStorage.setItem(scoutPendingKey,JSON.stringify(entry?[...rest,entry]:rest));
+  agentTools.runsChanged();
   if(entry)scoutHost().scoutSchedulePoll();
 }
 function scoutSchedulePoll(){
