@@ -143,11 +143,6 @@ function initializeWorkspaceSearch() {
         summary.focus();
       });
       options.replaceChildren(element('strong','Edit '+label+' shortcuts'),...fields,reset);
-      if(label==='Search')for(const text of recentQueries()){
-        const recent=button(text,()=>{closeMenus();input.value=text;submitSearch();});
-        recent.prepend(outlineIcon('recent'));
-        options.append(recent);
-      }
     }
     menu.addEventListener('toggle',()=>{if(menu.open)refresh();});
     const grid=element('div','','browser-tiles');
