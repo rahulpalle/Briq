@@ -1,0 +1,61 @@
+(function (root) {
+  const decisionPattern = /\b(decide|decided|decision|agreed|we'll go with|we will go with|ship|approved)\b/i;
+  const actionPattern = /\b(action|todo|to-do|follow up|follow-up|i'll|i will|we'll|we will|assign|owner|need to|please)\b/i;
+
+  function meetingTranscriptText(entries) {
+    return (entries || []).map(entry => '[' + new Date(entry.at).toISOString() + '] ' + entry.name + ': ' + entry.text).join('\n');
+  }
+
+  function parseMeetingTranscript(text) {
+    return String(text || '').split('\n').map(line => {
+      const match = line.match(/^\[([^\]]+)\]\s+([^:]+):\s*(.*)$/);
+      if (!match) return null;
+      const at = Date.parse(match[1]);
+      return Number.isFinite(at) ? {at, name: match[2], text: match[3]} : null;
+    }).filter(Boolean);
+  }
+
+  function summarizeMeetingTranscript(entries, notes) {
+    const lines = (entries || []).map(entry => entry.name + ': ' + entry.text);
+    const decisions = lines.filter(line => decisionPattern.test(line));
+    const actions = lines.filter(line => actionPattern.test(line));
+    const questions = lines.filter(line => /\?\s*$/.test(line));
+    const speakers = [...new Set((entries || []).map(entry => entry.name).filter(Boolean))];
+    const parts = ['Meeting summary'];
+    if (speakers.length) parts.push('Speakers: ' + speakers.join(', '));
+    if (notes && notes.trim()) parts.push('', 'Notes', notes.trim());
+    parts.push('', 'Decisions', decisions.length ? decisions.map(line => '- ' + line).join('\n') : '- None marked');
+    parts.push('', 'Action items', actions.length ? actions.map(line => '- ' + line).join('\n') : '- None marked');
+    if (questions.length) parts.push('', 'Questions', questions.map(line => '- ' + line).join('\n'));
+    if (lines.length) parts.push('', 'Recent points', lines.slice(-8).map(line => '- ' + line).join('\n'));
+    return parts.join('\n');
+  }
+
+  function meetingNoteBody({notes, transcript, entries} = {}) {
+    const lines = entries && entries.length ? entries : parseMeetingTranscript(transcript);
+    const spoken = transcript || meetingTranscriptText(lines);
+    return [
+      summarizeMeetingTranscript(lines, notes || ''),
+      '',
+      'Transcript',
+      spoken || 'No transcript',
+      '',
+      'Notes',
+      notes && notes.trim() ? notes.trim() : 'No notes'
+    ].join('\n');
+  }
+
+  function recordingOffsetMs(at, recording) {
+    if (!recording || !Number.isFinite(at) || !Number.isFinite(recording.startedAt)) return null;
+    const offset = at - recording.startedAt;
+    if (offset < 0) return null;
+    if (Number.isFinite(recording.endedAt) && at > recording.endedAt + 1500) return null;
+    return offset;
+  }
+
+  root.meetingTranscriptText = meetingTranscriptText;
+  root.parseMeetingTranscript = parseMeetingTranscript;
+  root.summarizeMeetingTranscript = summarizeMeetingTranscript;
+  root.meetingNoteBody = meetingNoteBody;
+  root.recordingOffsetMs = recordingOffsetMs;
+})(typeof window !== 'undefined' ? window : globalThis);

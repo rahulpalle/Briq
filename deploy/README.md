@@ -101,12 +101,13 @@ For account-specific rows, set `accountColumn` to the view column containing bet
 
 ## Connected accounts and AI
 
-Set the optional Google and Microsoft client variables in the deployment environment before offering cloud mail, files, events or OneNote. Use the HTTPS workspace host as the base for these redirect paths.
+Set the optional Google, Microsoft and Notion client variables in the deployment environment before offering cloud mail, files, events, OneNote or Notion. Use the HTTPS workspace host as the base for these redirect paths.
 
 | Provider | Redirect paths |
 | --- | --- |
 | Google | `/api/accounts/gmail/callback`, `/api/accounts/drive/callback`, `/api/calendars/google/callback` |
 | Microsoft | `/api/accounts/outlook/callback`, `/api/accounts/onedrive/callback`, `/api/calendars/microsoft/callback`, `/api/onenote/callback` |
+| Notion | `/api/notion/callback` |
 
 Enable the requested Google APIs and obtain provider consent for the intended testers. Set a separate 32-byte hex key in `SYNCHRONOUS_PROVIDER_KEY` to store each account’s provider grants encrypted and renew them after restarts. Generate it with `openssl rand -hex 32` and retain it in your secret store for recovery. Without this key, users reconnect after the service restarts. Disconnecting removes the stored grant. Users can also revoke consent at their provider.
 

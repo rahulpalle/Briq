@@ -70,8 +70,8 @@ async function modelAccount(key,container,connected,knownState,libraryTitle) {
       ? 'Connect '+cloudApps[key]+(through ? through+'.' : ' to use your account here.')
       : 'Set up '+cloudApps[key]+' on this server'+(through || ' to connect an account')+'.';
     if (state.configured) area.append(button('Connect '+cloudApps[key],()=>{
-      sessionStorage.setItem('synchronous.cloudReturn',JSON.stringify({view,provider:key,kind:container.dataset.cloudKind || '',title:libraryTitle || ''}));
-      location.assign(cloudEndpoint(key,'connect'));
+      rememberCloudReturn({view,provider:key,kind:container.dataset.cloudKind || '',title:libraryTitle || ''});
+      assignWorkspaceLocation(cloudEndpoint(key,'connect'));
     },'primary'));
     else {
       const details=element('details');

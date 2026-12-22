@@ -130,7 +130,7 @@ const settingsProviders=[
   ['drive','Google Drive','accounts/drive'],['onedrive','OneDrive','accounts/onedrive'],
   ['gmail','Gmail','accounts/gmail'],['outlook','Outlook Mail','accounts/outlook'],
   ['google','Google Calendar','calendars/google'],['microsoft','Outlook Calendar','calendars/microsoft'],
-  ['onenote','OneNote','onenote']
+  ['onenote','OneNote','onenote'],['notion','Notion','notion']
 ];
 async function loadSettingsConnections() {
   const target=$('settings-providers'),refresh=$('settings-connections-refresh');
@@ -146,7 +146,7 @@ async function loadSettingsConnections() {
       const state=states[key];
       const boxes=key==='gmail' && state?.connected && Array.isArray(state.mailboxes) && state.mailboxes.length ? state.mailboxes : state?.connected ? [{email:state.email,connectionId:state.connectionId}] : [];
       const connect=()=>{
-        const start=()=>location.assign('/api/'+path+'/connect?return=settings');
+        const start=()=>assignWorkspaceLocation('/api/'+path+'/connect?return=settings');
         if(closeEditor(start))start();
       };
       if(!boxes.length){
@@ -511,7 +511,7 @@ function initializeWorkspaceSettings(){
       try{
         await betaFlush();
         const {url}=await (await betaRequest('/beta/billing',{method:'POST',signal:AbortSignal.timeout(12000)})).json();
-        location.assign(url);
+        assignWorkspaceLocation(url);
       }catch(error){status.textContent=error.message;}
       finally{portal.disabled=false;}
     }

@@ -16,7 +16,7 @@ const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',
   'vendor/briq-tab.svg', 'vendor/briq-mark.svg', 'workspace-icons.js', 'office/runtime/workspace-icons.zip', 'office/vendor/images_sifr_dark.zip', 'office/vendor/SIFR-LICENSE.txt',
   'account-storage.js', 'assistant-actions.js', 'workspace-settings.js', 'preferences.js', 'preferences.css', 'office-package.js', 'vendor/math/load-renderer.js', 'vendor/math/tex-svg-3.2.2.js', 'vendor/math/LICENSE', 'vendor/plugin-icons.js', 'vendor/plugin-directory.js', 'vendor/plugin-directory-icons.js', 'vendor/PLUGIN-ICONS.txt', 'vendor/fonts/inter.woff2', 'vendor/fonts/inter.ttf', 'vendor/fonts/Inter-OFL.txt', 'vendor/fonts/instrument-sans.ttf', 'vendor/fonts/OFL.txt', 'vendor/calendar/fullcalendar-6.1.19.js', 'vendor/calendar/ical-2.2.1.js',
-  'workspace-dialog.js', 'workspace-dialog.css', 'zip-store.js', 'call.html', 'call-recorder.js', 'call.js', 'call.css', 'index.html', 'sign-in.html', 'sign-in.css', 'sign-in.js', 'privacy.html', 'terms.html', 'legal.css', 'style.css', 'theme.css', 'theme.js', 'csv.js', 'workspace.js', 'notes.js', 'meetings.js', 'forms.js', 'office-editors.js',
+  'workspace-dialog.js', 'workspace-dialog.css', 'zip-store.js', 'call.html', 'call-recorder.js', 'call.js', 'call.css', 'meeting-transcript.js', 'index.html', 'sign-in.html', 'sign-in.css', 'sign-in.js', 'privacy.html', 'terms.html', 'legal.css', 'style.css', 'theme.css', 'theme.js', 'csv.js', 'workspace.js', 'notes.js', 'meetings.js', 'forms.js', 'office-editors.js',
   'chart-visual-options.js', 'chart-data.js', 'charts.js', 'charts.css', 'vendor/charts/echarts-6.0.0.min.js', 'vendor/charts/xlsx-0.20.3.min.js',
   'chats.js', 'share-activity.js', 'recovery.js', 'projects.js', 'sharing.js', 'form-questions.js', 'office-export.js', 'document-merge.js', 'office-opening.js', 'native-office.js', 'office/frame.html', 'office/frame.js', 'office/player.js', 'office/animation-program.js', 'office/ribbon.js', 'office/validation.js', 'office/choice-dialog.js', 'office/choice-controls.js', 'office/editor-navigation.js', 'office/frame.css', 'office/runtime/ribbon.json', 'office/transfer.html', 'office/transfer.js', 'office/thread.js', 'office/editor-theme.js', 'office/vendor/zeta.js', 'plugins.js', 'connected-calendars.js', 'cloud-workspace.js', 'calendar.js', 'assistant.js', 'workspace-navigation.js', 'workspace-search.js', 'library-previews.js', 'app.js'
 ]);
@@ -65,7 +65,7 @@ export function createWorkspaceHandler({
     }
     if(pathname==='/api/report-sources' || pathname.startsWith('/api/report-sources/'))return reportSources.handle(request,pathname,reply,scheduledReportSource);
     if (pathname.startsWith('/shared/') || pathname.startsWith('/api/shares/')) return shareService(request,response,pathname);
-    if ((pathname.startsWith('/api/calendars/') || pathname.startsWith('/api/onenote/') || pathname.startsWith('/api/accounts/'))) return calendars(request,response,pathname);
+    if ((pathname.startsWith('/api/calendars/') || pathname.startsWith('/api/onenote/') || pathname.startsWith('/api/notion/') || pathname.startsWith('/api/accounts/'))) return calendars(request,response,pathname);
     if (pathname === '/api/meeting-settings' && request.method === 'GET') {
       return reply(200,{origin:remoteMeetings?.origin || null});
     }
@@ -133,7 +133,7 @@ export function createWorkspaceHandler({
     if (request.method !== 'GET' || !(assets.has(asset) || pdfResource)) return reply(404, { error: 'Page not found.' });
     try {
       const content = await readFile(new URL(asset, import.meta.url));
-      response.writeHead(200, { 'Content-Type': types[asset.split('.').at(-1)] || 'application/octet-stream', 'Cache-Control': asset === 'office/vendor/images_sifr_dark.zip' ? 'private, max-age=86400' : 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      response.writeHead(200, { 'Content-Type': types[asset.split('.').at(-1)] || 'application/octet-stream', 'Cache-Control': asset === 'office/vendor/images_sifr_dark.zip' ? 'private, max-age=86400' : 'no-store', 'X-Content-Type-Options': 'nosniff', ...(asset === 'call.html' ? { 'Content-Security-Policy': "frame-ancestors 'self'", 'Cross-Origin-Resource-Policy': 'same-origin' } : {}) });
       response.end(content);
     } catch (error) {
       if (error.code === 'ENOENT') return reply(404, { error: 'Page not found.' });

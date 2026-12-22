@@ -1,4 +1,5 @@
 import { oneNotePages } from './onenote-pages.mjs';
+import { notionPages } from './notion-pages.mjs';
 import { handleConnectedApp } from './cloud-apps.mjs';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 
@@ -9,6 +10,7 @@ const catalogs = {
     token:'https://login.microsoftonline.com/common/oauth2/v2.0/token',scope:'https://graph.microsoft.com/Calendars.ReadWrite',events:'https://graph.microsoft.com/v1.0/me/events'}
 };
 catalogs.onenote = {...catalogs.microsoft,name:'OneNote',scope:'https://graph.microsoft.com/Notes.ReadWrite'};
+catalogs.notion = {name:'Notion',auth:'https://api.notion.com/v1/oauth/authorize',token:'https://api.notion.com/v1/oauth/token',scope:''};
 const connectedApps = {
   drive: ['google','Google Drive','https://www.googleapis.com/auth/drive.readonly'],
   onedrive: ['microsoft','OneDrive','https://graph.microsoft.com/Files.Read'],
@@ -84,10 +86,11 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       await session?.persist?.();
       res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));
     };
-    const notePath = pathname.startsWith('/api/onenote/');
+    const pageProvider = /^\/api\/(onenote|notion)\//.exec(pathname)?.[1];
+    const notePath = Boolean(pageProvider);
     const appPath = pathname.startsWith('/api/accounts/');
     const [, , , segment, subaction] = pathname.split('/');
-    const provider = notePath ? 'onenote' : segment, action = notePath ? segment : subaction;
+    const provider = notePath ? pageProvider : segment, action = notePath ? segment : subaction;
     const listAccounts=pathname==='/api/accounts/status' && req.method==='GET';
     if (appPath ? !listAccounts && !Object.hasOwn(connectedApps,provider) : !notePath && !['google','microsoft','status'].includes(provider))
       return json(404,{error:'Unknown account.'});
@@ -146,13 +149,17 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       return json(200,{ok:true});
     }
     if (!config.client_id || !config.client_secret) return json(503,{error:service.name + ' credentials are not configured on this server.'});
-    const redirect_uri = origin + (notePath ? '/api/onenote' : (appPath ? '/api/accounts/' : '/api/calendars/') + provider) + '/callback';
+    const redirect_uri = origin + (notePath ? '/api/' + provider : (appPath ? '/api/accounts/' : '/api/calendars/') + provider) + '/callback';
     const returnPath = appPath ? '/#account-' + provider : notePath ? '/#notes-account' : '/#calendar-connected';
     const redirect = async url => {await session?.persist?.();res.writeHead(302,{Location:url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();};
     if (action === 'connect' && req.method === 'GET') {
       const state = nonce(), verifier = nonce();
       session.pending[provider] = {state,verifier,expires:clock + 600000,settings:input.searchParams.get('return')==='settings'};
       const target = new URL(service.auth);
+      if (provider === 'notion') {
+        target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',owner:'user',redirect_uri,state});
+        return redirect(target.href);
+      }
       target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',scope:service.scope,redirect_uri,state,
         code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
       if(service.auth===catalogs.google.auth && (durable || provider==='google')){
@@ -168,11 +175,21 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         if (!pending || pending.expires < clock || input.searchParams.get('state') !== pending.state) return json(400,{error:'Authorization expired. Reconnect from the workspace.'});
         delete session.pending[provider];
         if (!input.searchParams.get('code')) return redirect(pending.settings?'/#settings-connections':appPath || notePath ? returnPath : '/#calendar-auth-cancelled');
-        const result = await upstream(service.token,{method:'POST',body:new URLSearchParams({...config,grant_type:'authorization_code',
+        const notion = provider === 'notion';
+        const result = await upstream(service.token, notion ? {method:'POST',headers:{
+          Authorization:'Basic ' + Buffer.from(config.client_id + ':' + config.client_secret).toString('base64'),
+          'Content-Type':'application/json','Notion-Version':'2026-12-01'
+        },body:JSON.stringify({grant_type:'authorization_code',code:input.searchParams.get('code'),redirect_uri}),signal:AbortSignal.timeout(15000)}
+          : {method:'POST',body:new URLSearchParams({...config,grant_type:'authorization_code',
           redirect_uri,code:input.searchParams.get('code'),code_verifier:pending.verifier}),signal:AbortSignal.timeout(15000)});
         const auth = await result.json();
         if (!result.ok || !auth.access_token) return json(401,{error:'Authorization failed. Check the OAuth registration and callback address.'});
-        const grant={token:auth.access_token,refresh:durable?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || 3600)*1000};
+        const grant={token:auth.access_token,refresh:durable?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || (notion ? 30*86400 : 3600))*1000};
+        if (notion) {
+          const email = auth.owner?.user?.person?.email;
+          if (typeof auth.workspace_name === 'string' && auth.workspace_name.trim()) grant.email = auth.workspace_name.trim().slice(0,120);
+          else if (typeof email === 'string' && email.includes('@') && email.length <= 320) grant.email = email;
+        }
         if (appPath && ['gmail','outlook'].includes(provider)) {
           // A verified mailbox identity lets the same account recover device drafts after signing in again.
           // An unavailable profile still allows mail access, with recovery confined to this grant.
@@ -230,7 +247,11 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         const starting=account;
         if(!refreshing.has(key)){
           const renew=(async()=>{
-            const response=await upstream(service.token,{method:'POST',body:new URLSearchParams({...config,grant_type:'refresh_token',refresh_token:starting.refresh}),redirect:'error',signal:AbortSignal.timeout(15000)});
+            const response=await upstream(service.token, provider==='notion' ? {method:'POST',headers:{
+              Authorization:'Basic ' + Buffer.from(config.client_id + ':' + config.client_secret).toString('base64'),
+              'Content-Type':'application/json','Notion-Version':'2026-12-01'
+            },body:JSON.stringify({grant_type:'refresh_token',refresh_token:starting.refresh}),redirect:'error',signal:AbortSignal.timeout(15000)}
+              : {method:'POST',body:new URLSearchParams({...config,grant_type:'refresh_token',refresh_token:starting.refresh}),redirect:'error',signal:AbortSignal.timeout(15000)});
             const data=await response.json();
             const current=load(provider);
             const boxes=isMailbox ? mailboxGrants(current) : null;
@@ -276,7 +297,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
           return json(error.status || 502,{error:error.status ? error.message : service.name + ' could not complete the request.'});
         }
       }
-      if (notePath) return await oneNotePages(action,req,input,account.token,upstream,json);
+      if (notePath) return provider === 'notion' ? await notionPages(action,req,input,account.token,upstream,json) : await oneNotePages(action,req,input,account.token,upstream,json);
       const headers = {Authorization:'Bearer ' + account.token,'Content-Type':'application/json',Prefer:'outlook.timezone="UTC"'};
       const read = (url,options={}) => upstream(url,{headers,...options,redirect:'error',signal:AbortSignal.timeout(20000)});
       const google = provider === 'google';

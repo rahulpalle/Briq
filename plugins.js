@@ -137,7 +137,7 @@ let pluginResultsKey = '';
 const pluginAccountKeys = new Map([
   ['Google Drive', 'drive'], ['Microsoft OneDrive', 'onedrive'],
   ['Gmail', 'gmail'], ['Microsoft Outlook', 'outlook'],
-  ['Google Calendar', 'google'], ['Microsoft OneNote', 'onenote']
+  ['Google Calendar', 'google'], ['Microsoft OneNote', 'onenote'], ['Notion', 'notion']
 ]);
 // These read and import files through the Drive or OneDrive account already used by the workspace.
 const fileConnectors = new Map([
@@ -187,11 +187,11 @@ function confirmPluginAdd(app) {
     if (!account?.configured || account.connected) return pluginAccountAction(app);
     const connect = () => {
       if (driveService(key)) {
-        sessionStorage.setItem('synchronous.cloudReturn', JSON.stringify({view,provider:key,kind:file?.kind || '',title:file ? app.name : ''}));
+        rememberCloudReturn({view,provider:key,kind:file?.kind || '',title:file ? app.name : ''});
       }
       const url = key === 'google' ? '/api/calendars/google/connect' :
-        key === 'onenote' ? '/api/onenote/connect' : cloudEndpoint(key,'connect');
-      location.assign(url);
+        key === 'onenote' ? '/api/onenote/connect' : key === 'notion' ? '/api/notion/connect' : cloudEndpoint(key,'connect');
+      assignWorkspaceLocation(url);
     };
     if (closeEditor(connect)) connect();
   });
@@ -289,7 +289,11 @@ const pluginScoutExamples = {
   Slack: ['Turn the Slack notes I paste below into a handoff with decisions, owners, and follow-ups.'],
   GitHub: ['Turn the pull request summaries I paste below into release notes grouped by features, fixes, and breaking changes.'],
   Figma: ['Turn the Figma review notes I paste below into an implementation checklist with states and acceptance criteria.'],
-  Notion: ['Turn the Notion project notes I paste below into a brief with decisions, owners, and next steps.']
+  Notion: [
+    'Turn the Notion project notes I paste below into a brief with decisions, owners, and next steps.',
+    'Import the shared Notion pages for this project and list decisions, owners, and open questions.',
+    'Turn this Notion database into a status table with the owner and next action for each row.'
+  ]
 };
 
 const pluginCategoryPrompts = {
@@ -346,6 +350,7 @@ function pluginProfile(app) {
     appDescription: gmail ? 'Read, organize, and reply to email in your inbox.' : app.description,
     overview: gmail ? 'Use Scout to summarize email threads, draft replies, and track follow-ups from the Gmail messages you share.'
       : krayin ? 'Use Scout to review sales opportunities, draft follow-ups, and hand accounts over using the Krayin records you share.'
+      : app.name === 'Notion' ? 'Connect Notion to import shared pages into Notes and databases into Sheets, then draft from those copies in Scout.'
       : 'Bring material from ' + app.name + ' into Scout and use one of the workflows above to start a draft.'
   };
 }
@@ -356,7 +361,8 @@ function managePluginAccount(app) {
     'Gmail': () => {activeMailbox='gmail';navigate('Email');},
     'Microsoft Outlook': () => {activeMailbox='outlook';navigate('Email');},
     'Google Calendar': () => {navigate('Calendar');calendarAccounts();},
-    'Microsoft OneNote': () => {navigate('Notes');oneNoteDialog();}
+    'Microsoft OneNote': () => {navigate('Notes');oneNoteDialog();},
+    Notion: () => {navigate('Notes');notionDialog();}
   };
   if (!workspaceHasProviderAPI || !routes[app.name]) return;
   routes[app.name]();
@@ -453,7 +459,7 @@ function pluginInformation(app, profile, heading) {
     fields.append(element('dt', label), entry);
   }
   field('Connection',pluginStatus(app));
-  field('Capabilities', fileConnectors.has(app.name) ? 'Browse files, import a copy, draft in Scout' : mailConnector(app) ? 'Connect an account, read mail, reply from Briq' : 'Open app, draft in Scout');
+  field('Capabilities', fileConnectors.has(app.name) ? 'Browse files, import a copy, draft in Scout' : mailConnector(app) ? 'Connect an account, read mail, reply from Briq' : app.name === 'Notion' ? 'Connect an account, import pages and databases, draft in Scout' : app.name === 'Microsoft OneNote' ? 'Connect an account, copy pages, draft in Scout' : 'Open app, draft in Scout');
   field('Provider', profile.provider);
   field('Category', app.group);
   field('Version', pluginIntegrationVersion);
@@ -473,6 +479,8 @@ function pluginInformation(app, profile, heading) {
     ? app.name+' uses your '+(connector.account==='drive'?'Google Drive':'OneDrive')+' connection. You can browse files and import an editable copy. Workflow examples open as drafts in Scout, and you choose what to send.'
     : mailConnector(app)
     ? app.name+' reads the mailbox you connect. Briq lists those messages, and replies are sent from the account you choose.'
+    : app.name === 'Notion'
+    ? 'Notion uses the pages and databases you share with the connection. Notes can import a page copy, Sheets can import a database copy, and workflow examples open as drafts in Scout.'
     : 'Adding ' + app.name + ' saves a shortcut in your workspace. Workflow examples open as editable drafts in Scout. You choose what to share before sending a message.');
   if (profile.terms && profile.privacy) {
     note.append(' For details about using ' + app.name + ', see the provider’s ',

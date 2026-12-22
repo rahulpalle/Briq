@@ -84,7 +84,7 @@ await writeFile(join(output,'config.json'),JSON.stringify({
       {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
       {src:'^/api/meetings/([a-f0-9-]{36}/(?:reserve|archive(?:/[a-zA-Z0-9_.-]+){0,2}))$',dest:'/api/meeting-organizer?route=$1'}
     ] : []),
-    {src:'^/api/((?:accounts|calendars|onenote)/[a-z/]+)$',dest:'/api/collab?space=providers&route=$1'},
+    {src:'^/api/((?:accounts|calendars|onenote|notion)/[a-z/]+)$',dest:'/api/collab?space=providers&route=$1'},
     {src:'/(.*)',headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'},continue:true},
     {src:'^/office/runtime/soffice\\.'+runtimeHash+'\\.js$',headers:{'Cache-Control':'public, max-age=31536000, immutable','Cross-Origin-Resource-Policy':'same-origin'},continue:true},
     ...binaries.map(({name,mime,url})=>({src:'^/office/runtime/'+url.replaceAll('.','\\.')+'$',dest:'/office/runtime/'+name,

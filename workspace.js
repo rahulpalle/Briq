@@ -1,3 +1,16 @@
+function workspaceTopWindow() {
+  try { if (window.top && window.top !== window) return window.top; } catch {}
+  return window;
+}
+function assignWorkspaceLocation(url) {
+  workspaceTopWindow().location.assign(url);
+}
+function rememberCloudReturn(value) {
+  const encoded = JSON.stringify(value);
+  try { sessionStorage.setItem('synchronous.cloudReturn', encoded); } catch {}
+  try { workspaceTopWindow().sessionStorage.setItem('synchronous.cloudReturn', encoded); } catch {}
+}
+
 function trashFile(file) {
   const removed = new Set(fileTree(file).map(item => item.id));
   const trash = { root: file.id, at: Date.now() };
@@ -976,11 +989,12 @@ async function editRecord(record, occurrence = null) {
   if(linkedNote) actions.append(button('Open linked note',()=>{dialog.close();openWorkspaceFile(linkedNote);}));
   if (record.id && !email) actions.append(button('Download calendar invite', () => exportCalendarEvent(occurrence?.record || record)));
   if (record.url && safeMeetingUrl(record.url)) {
-    const join = element('a', record.meetingArchiveAccess?'Start as host':'Join meeting', 'join-meeting');
-    join.href = organizerMeetingLink(record);
-    join.target = '_blank';
-    join.rel = 'noopener noreferrer';
-    actions.append(join);
+    actions.append(meetingAnchor(record.meetingArchiveAccess?'Start as host':'Join meeting', organizerMeetingLink(record)));
+  } else if (record.type === 'meeting' && record.id && !record.provider) {
+    actions.append(button('Join here', async () => {
+      try { openNativeMeeting(await ensureBriqMeetingLink(record)); }
+      catch (error) { workspaceAlert(error.message || 'Could not start the meeting.'); }
+    }));
   }
   if (occurrence) actions.append(button('Delete this occurrence', async () => {
     if (await workspaceConfirm('Delete this occurrence?', 'Delete occurrence')) persist(workspaceRecords.map(r => r.id === record.id ? occurrenceChange(occurrence.record, occurrence.key, null) : r));

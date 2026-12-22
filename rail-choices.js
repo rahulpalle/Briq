@@ -118,7 +118,7 @@ function renderMailNavigation(ui) {
 
 function confirmMailboxConnection(id, name, src, additional) {
   showAppConfirmation('Connect ' + name, name, src, () => {
-    const connect = () => location.assign(cloudEndpoint(id, additional ? 'connect?add=1' : 'connect'));
+    const connect = () => assignWorkspaceLocation(cloudEndpoint(id, additional ? 'connect?add=1' : 'connect'));
     if (closeEditor(connect)) connect();
   }, openMailConnections);
 }
