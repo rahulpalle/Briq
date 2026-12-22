@@ -33,7 +33,6 @@ function showJoinRole(){
   byId('join-submit').textContent=organizer?'Start meeting':'Join now';
   byId('meeting-access-option').hidden=!organizer;
   byId('meeting-access-help').hidden=!organizer;
-  byId('presence').textContent=organizer?'No one else is here':'Enter your name in the preview';
   for(const id of ['public','private'])byId(id).setAttribute('aria-pressed',String(byId('meeting-access').value===id));
   byId('meeting-access-help').textContent=byId('meeting-access').value==='private'
     ? 'Guests wait for you to admit them.' : 'Anyone with the invite link can join once you start.';
@@ -50,7 +49,6 @@ const glyphs = {
   audio:'M9 7a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3m-4 0h8',
   video:'M3 6h12v12H3zM15 9l6-3v12l-6-3',screen:'M2 4h20v14H2zM8 21h8m-4-3v3m0-7V7m-3 3 3-3 3 3',
   hand:'M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-12 5l-5-6a1.6 1.6 0 0 1 2-2l3 2',
-  people:'M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM4 20v-2a6 6 0 0 1 12 0v2zm13-8a5 5 0 0 1 4 5',
   chat:'M21 11.5a9 9 0 0 1-13 8L3 21l1.3-5A9 9 0 1 1 21 11.5Z M8 11.5h.1m3.8 0h.1m3.8 0h.1',
   transcript:'M3 5h18v14H3zM10 10H6v4h4m8-4h-4v4h4',
   notes:'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5',
@@ -1324,10 +1322,23 @@ if (!validRoom || location.protocol==='file:') {
   byId('join-submit').disabled=byId('invite').disabled=true;
   byId('open-local-meetings').hidden=location.protocol!=='file:';
   say('Open Meetings from the running Synchronous workspace, then use Start meeting or an invite link.');
-} else if(!organizer) {
-  request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)}).then(info=>{
-    if(info.host && !session){organizer=true;showJoinRole();}
-  }).catch(()=>{});
+} else {
+  async function refreshLobby(){
+    try {
+      if(session || waitingTicket || document.hidden)return;
+      const info=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)});
+      if(session || waitingTicket)return;
+      if(info.host && !organizer){organizer=true;showJoinRole();}
+      const count=info.participants;
+      byId('presence').textContent=Number.isInteger(count)
+        ? count+' participant'+(count===1?'':'s')+' in the call' : '';
+    } catch {
+      byId('presence').textContent='';
+    } finally {
+      setTimeout(refreshLobby,4000);
+    }
+  }
+  refreshLobby();
 }
 syncState();
 
@@ -1395,7 +1406,10 @@ function setupMeetingUI(){
     }
     location.href='mailto:?subject=Briq%20meeting&body='+encodeURIComponent('Join my meeting: '+url.href);
   };
-  byId('mirror').onchange=()=>preview.classList.toggle('mirrored',byId('mirror').checked);
+  const mirror=byId('mirror');
+  const syncMirror=()=>preview.classList.toggle('mirrored',mirror.checked);
+  mirror.onchange=syncMirror;
+  syncMirror();
   byId('test-sound').onclick=async()=>{
     const ctx=new AudioContext();
     try{
@@ -1454,7 +1468,7 @@ function setupMeetingUI(){
   for(const [id,label,items] of [
     ['record','Recording options',()=>[[recording?'Stop recording':'Start recording',()=>byId('record').click()],['Download meeting archive',()=>byId('export-meeting').click()]]],
     ['audio','Audio options',()=>[['Test speaker',()=>byId('test-sound').click()],...choices('mics').map(([k,a])=>['Mic · '+k,a]),...choices('speakers').map(([k,a])=>['Speaker · '+k,a])]],
-    ['video','Camera options',()=>[...choices('cameras'),['Backgrounds',()=>menu(byId('video-options'),choices('background'))],['Mirror my camera',()=>byId('mirror').click()]]],
+    ['video','Camera options',()=>[...choices('cameras'),['Backgrounds',()=>menu(byId('video-options'),choices('background'))],[(mirror.checked?'✓ ':'')+'Mirror my camera',()=>mirror.click()]]],
     ['screen','Sharing options',()=>sharing?[['Stop sharing',()=>toggleScreen()]]:['browser','window','monitor'].map((surface,i)=>[['Share tab','Share window','Share screen'][i],()=>toggleScreen(surface)])]
   ]){
     const pair=document.createElement('div');pair.className='pair';

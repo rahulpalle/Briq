@@ -60,7 +60,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       else rooms.delete(peer.key);
     }
     else if (peer.room.host === peer.id) {
-      peer.room.host = peer.room.archiveRun ? null : peer.room.keys().next().value;
+      peer.room.host = peer.room.keys().next().value;
       if (peer.room.recording && peer.room.recordingStartedAt) {
         peer.room.recordingWindows ||= [];
         peer.room.recordingWindows.push({startedAt:peer.room.recordingStartedAt,endedAt:Date.now()});
@@ -94,17 +94,14 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     const host=room.get(room.host);
     if(host)deliver(host,{type:'lobby',guests:[...(room.waiting?.values() || [])].filter(g=>g.decision==='pending').map(({id,name})=>({id,name}))});
   }
-  function enter(key,members,name,res,returningHost=false) {
+  function enter(key,members,name,res,organizer=false) {
     const peer={key,room:members,id:randomUUID(),token:randomBytes(32).toString('hex'),name,seen:performance.now(),queue:[],state:{audio:false,video:false,screen:false,hand:false}};
     const others=[...members.values()].map(publicInfo);
-    if(!members.size || returningHost)members.host=peer.id;
+    if(!members.size)members.host=peer.id;
+    if(organizer)members.organizerId=peer.id;
     members.waiting ||= new Map();
     rooms.set(key,members);members.set(peer.id,peer);
     broadcast(members,peer,{type:'joined',peer:publicInfo(peer)});
-    if(returningHost){
-      broadcast(members,peer,roomState(members));
-      notifyHost(members);
-    }
     return reply(res,201,{id:peer.id,token:peer.token,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun)});
@@ -163,7 +160,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     let room = rooms.get(key);
     if(action==='role' && req.method==='GET'){
       const reservation=req.workspaceAccount && await archive?.reservation(key);
-      return reply(res,200,{host:Boolean(reservation && reservation.account===req.workspaceAccount)});
+      return reply(res,200,{participants:rooms.get(key)?.size || 0,host:Boolean(reservation && reservation.account===req.workspaceAccount)});
     }
     if(action==='archive' && assetId==='scout' && req.method==='POST'){
       if(!archive || !archive.owns(await archive.reservation(key),req.headers['x-meeting-archive'],req.workspaceAccount))
@@ -254,27 +251,23 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if(!room && archive && !reservation){
         return reply(res,404,{error:'This server does not have that meeting. Open the exact invite link copied by the host.'});
       }
-      if (room && wantsHost && organizer && room.host) return reply(res,409,{error:'You already have a host session in this meeting.'});
-      if (room && organizer && !room.host) {
-        return enter(key,room,name,res,true);
-      }
-      if(room?.archiveRun && !room.host)return reply(res,409,{error:'The host stepped away. Try again when they return.'});
-      if (room?.locked) return reply(res,403,{error:'The host has locked this meeting.'});
+      if (organizer && room?.has(room.organizerId)) return reply(res,409,{error:'You already have a host session in this meeting.'});
+      if (room?.locked && !organizer) return reply(res,403,{error:'The host has locked this meeting.'});
       if (room?.size >= 8 || (!room && rooms.size >= 128)) return reply(res,429,{error:'This meeting service is at capacity.'});
-      if (room?.waitingRoom) {
+      if (room?.waitingRoom && !organizer) {
         if(room.waiting.size>=64)return reply(res,429,{error:'The waiting room is full.'});
         const guest={id:randomUUID(),token:randomBytes(32).toString('hex'),seen:performance.now(),name,decision:'pending'};
         room.waiting.set(guest.id,guest);notifyHost(room);
         return reply(res,202,{id:guest.id,token:guest.token,waiting:true});
       }
-      if(room)return enter(key,room,name,res);
+      if(room)return enter(key,room,name,res,organizer);
       const members=new Map();
       members.waitingRoom=organizer && data.access==='private';
       if(reservation){
         members.archiveRun=randomUUID();
         archiveSweep ||= setInterval(reapRooms,15000).unref();
       }
-      return enter(key,members,name,res);
+      return enter(key,members,name,res,organizer);
     }
     if((action==='admission' && req.method==='GET') || (action==='cancel-admission' && req.method==='POST')) {
       const guest=room?.waiting.get(req.headers['x-participant']);

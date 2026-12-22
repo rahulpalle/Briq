@@ -195,14 +195,27 @@ async function main(){
     await guest.getByText('Host · Host',{exact:true}).waitFor();
     await guest.getByText('Guest (you) · Participant',{exact:true}).waitFor();
     await button(host,'Leave meeting').click();
-    await guest.waitForFunction(()=>!document.getElementById('people').textContent.includes('Host'));
-    assert.equal(await button(guest,'End meeting for everyone').isVisible(),false);
+    await guest.getByText('Guest (you) · Host',{exact:true}).waitFor();
+    assert.equal(await button(guest,'End meeting for everyone').isVisible(),true);
+    const visitor=await participant();
+    await visitor.goto(link);
+    await visitor.getByText('1 participant in the call',{exact:true}).waitFor();
+    if(process.env.PROOF)await visitor.screenshot({path:process.env.PROOF+'/meeting-count.png'});
+    await host.goto(link);
+    await host.getByLabel('Your name').fill('Host');
     await button(host,'Start meeting').click();
-    await guest.getByText('Host · Host',{exact:true}).waitFor();
-    await button(host,'Participants').click();
-    await button(host,'End meeting for everyone').click();
-    await button(host,'End meeting').click();
-    console.log('Private access requires admission, and the organizer retains the host role.');
+    await guest.getByText('Host · Participant',{exact:true}).waitFor();
+    await visitor.getByText('2 participants in the call',{exact:true}).waitFor();
+    await visitor.getByLabel('Your name').fill('Visitor');
+    await button(visitor,'Join now').click();
+    await button(guest,'Admit Visitor').click();
+    await button(visitor,'Meeting chat').waitFor();
+    await guest.getByText('Visitor · Participant',{exact:true}).waitFor();
+    if(process.env.PROOF)await guest.screenshot({path:process.env.PROOF+'/meeting-handoff.png'});
+    await button(guest,'End meeting for everyone').click();
+    await button(guest,'End meeting').click();
+    await button(visitor,'Join now').waitFor();
+    console.log('PASS host handoff, organizer rejoin, live lobby count and private admission');
   }finally{
     await browser?.close();
     if(server){

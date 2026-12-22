@@ -39,6 +39,8 @@ const assert=require('node:assert/strict');
  assert.equal(await page.inputValue('#name'),'Rahul Palle');
  assert.equal(await page.textContent('#preview .initial'),'RP');
  await click('public');await click('private');
+ const mirrored=()=>page.locator('#local-video').evaluate(v=>new DOMMatrix(getComputedStyle(v).transform==='none'?undefined:getComputedStyle(v).transform).a===-1);
+ assert(await mirrored());
  await shot('lobby');
  for(const width of [1152,810,390]){
    await page.setViewportSize({width,height:800});
@@ -76,6 +78,13 @@ const assert=require('node:assert/strict');
  }
  await click('video');
  await page.waitForFunction(()=>document.querySelector('#local-video').videoWidth>0);
+ assert(await mirrored());
+ for(const expected of [false,true]){
+   await click('video-options');
+   await page.locator('#popup').getByText('Mirror my camera').click();
+   assert.equal(await mirrored(),expected);
+ }
+ assert(await page.evaluate(()=>document.querySelector('#people-button path').getAttribute('d')===iconPaths.people));
  for(const width of [666,680,801,810,1250]){
    await page.setViewportSize({width,height:750});
    assert(await page.evaluate(()=>{

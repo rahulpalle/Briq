@@ -76,6 +76,8 @@ const {join} = require('node:path');
       return video?.readyState>=2 && Math.abs(video.videoWidth/video.videoHeight-expected)<.04;
     },ratio);
     await btn(alice,'Share screen').click();
+    await alice.waitForSelector('#preview.presenting');
+    assert.equal(await alice.locator('#local-video').evaluate(v=>getComputedStyle(v).transform),'none');
     await remoteAspect(320/180);
     await bob.locator('.tile:not(#preview) .badge').getByText(/Presenting/).waitFor();
     await btn(alice,'Share screen').click();

@@ -12,12 +12,12 @@
 <label><select aria-label="Camera device" id="cameras"><option value="">Camera</option></select></label>
 <label><select aria-label="Backgrounds" id="background"><option value="">Backgrounds</option><option value="slate">Slate</option><option value="forest">Forest</option><option value="dusk">Dusk</option></select></label>
 </div></div>
-<form id="join"><h1 id="join-title">Join meeting</h1><p id="presence">No one else is here</p>
+<form id="join"><h1 id="join-title">Join meeting</h1><p id="presence" aria-live="polite"></p>
 <div id="meeting-access-option" role="group" aria-label="Meeting access" aria-describedby="meeting-access-help" hidden>
 <button type="button" id="private">Private</button><button type="button" id="public">Public</button>
 <select hidden id="meeting-access"><option value="public">Public link</option><option value="private">Private · Host approval</option></select></div>
 <p id="meeting-access-help" class="meeting-hint" hidden></p><button id="join-submit" class="primary">Join now</button><div id="links"><button type="button" id="invite-team">Invite teammates</button><button type="button" id="invite">Copy link</button></div>
-<div hidden><button type="button" id="test-sound">Test speaker</button><label class="meeting-check"><input type="checkbox" id="mirror">Mirror my camera</label></div>
+<div hidden><button type="button" id="test-sound">Test speaker</button><label class="meeting-check"><input type="checkbox" id="mirror" checked>Mirror my camera</label></div>
 <button type="button" id="cancel-wait" hidden>Cancel request</button><p id="join-status" role="status" hidden></p>
 <a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form></section>
 <section id="stage" hidden>
