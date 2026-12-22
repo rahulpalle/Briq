@@ -55,7 +55,7 @@ async function verify(browser,base,colorScheme){
   await page.goto(base+'/mail');
   await row.click();
   await choose('Add tag');
-  await dialog.locator('input').fill('Planning');
+  await dialog.getByPlaceholder('Tag name').fill('Planning');
   await dialog.getByRole('button',{name:'Add tag'}).click();
   const chip=page.getByRole('button',{name:'Remove tag Planning'});
   await chip.waitFor();

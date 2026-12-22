@@ -272,8 +272,9 @@
 
 
 .mail-library-start{margin-block-start:var(--sidebar-group-gap)}
-.mail-tags-action svg:last-child{margin-inline-start:auto}
-.mail-tag-name{padding:4px 12px 4px 32px;color:var(--muted);overflow-wrap:anywhere;font-size:12px}
+.mail-tags-list{min-height:0;overflow:auto;padding:6px 10px}
+.mail-tags-list .mail-tag-name{padding:12px 10px;color:var(--text);overflow-wrap:anywhere;font-size:13px;border-bottom:1px solid var(--line)}
+.mail-toolbar h2{font-size:16px;margin:0}
 
 #collection-actions .comm-context-actions>button.mail-new-button{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 9px;background:var(--hover);color:var(--muted);font-size:13px}
 #collection-actions .comm-context-actions>button.mail-new-button:hover{background:var(--selected);color:var(--text-soft)}
@@ -349,7 +350,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   .comm-mail-list .mail-list-item > time > span { left: 0; }
 }
 
-#file-action-dialog:has(.compose-sheet,.calendar-event-form) {border:0;outline:0;background:var(--hover);color:var(--text-soft);border-radius:14px}
+#file-action-dialog:has(.compose-sheet,.calendar-event-form,.mail-tag-sheet) {border:0;outline:0;background:var(--hover);color:var(--text-soft);border-radius:14px}
 #file-action-dialog .calendar-event-form :is(input:not([type=checkbox],[type=radio]),textarea,select,button) {
   background:var(--line-strong);
   color:inherit;
@@ -361,7 +362,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 #file-action-dialog .calendar-event-form button:hover {background:var(--line)}
 #file-action-dialog .calendar-event-form :is(input,textarea,select,button):focus-visible {outline:none;background:color-mix(in srgb,var(--line-strong),var(--text-soft) 15%)}
 #file-action-dialog.compose-wide:has(.compose-sheet){width:min(960px,96vw)}
-#file-action-dialog:has(.compose-sheet,.calendar-event-form) .dialog-top {background:var(--line);border:0;padding:10px 16px;display:flex;align-items:center}
+#file-action-dialog:has(.compose-sheet,.calendar-event-form,.mail-tag-sheet) .dialog-top {background:var(--line);border:0;padding:10px 16px;display:flex;align-items:center}
 #file-action-dialog:has(.compose-sheet) button {border:0;background:transparent;color:inherit;box-shadow:none}
 #file-action-dialog:has(.compose-sheet) button:hover {background:var(--line-strong)}
 #file-action-dialog:has(.compose-sheet) .dialog-content {padding:0 16px}
@@ -576,7 +577,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 html[data-theme='light'] .mail-list-item:has(>.read-message){background:var(--raised)}
 html[data-theme='light'] .comm-connected-mail .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:var(--hover)}
 html[data-theme='light'] .messages-workspace :is(input,textarea){border-color:var(--divider)}
-html[data-theme='light']:not(.custom-palette) #file-action-dialog:has(.compose-sheet,.calendar-event-form){
+html[data-theme='light']:not(.custom-palette) #file-action-dialog:has(.compose-sheet,.calendar-event-form,.mail-tag-sheet){
   --hover:#f7f7f8;
   --line:#f1f1f2;
   --line-strong:#e4e4e6;
@@ -595,3 +596,19 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 .file-bars .comm-note-tools{width:100%;padding:2px 6px;overflow-x:auto;scrollbar-width:none}
 .file-bars .comm-note-tools>*{flex:none}
 .editor-surface:is(.comm-note-editor,.comm-chat-editor){max-width:none;padding:0 0 36px}
+
+#file-action-dialog:has(.mail-tag-sheet){width:min(424px,94vw)}
+#file-action-dialog:has(.mail-tag-sheet) .dialog-content{padding:0 16px 16px}
+#file-action-dialog:has(.mail-tag-sheet) .dialog-top button{border:0;background:transparent;color:inherit}
+.mail-tag-sheet form{display:grid;gap:14px}
+.mail-tag-line,.mail-tag-custom,.mail-tag-name,.mail-message-tags button{display:flex;align-items:center;gap:9px}
+.mail-tag-dot{display:inline-block;flex:none;width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 1px #8885}
+.mail-tag-line{border-bottom:1px solid var(--line-strong);padding:8px 0}
+#file-action-dialog .mail-tag-line input{border:0;background:transparent;outline:none;box-shadow:none;padding:8px 0;min-width:0;flex:1}
+.mail-tag-line:focus-within{border-color:var(--muted)}
+#file-action-dialog .mail-tag-sheet .mail-tag-custom{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#file-action-dialog .mail-tag-custom input{width:46px;height:30px;padding:1px;cursor:pointer}
+#file-action-dialog .mail-tag-sheet .actions{display:flex;justify-content:flex-end;gap:8px;border:0;margin:0;padding:0}
+#file-action-dialog .mail-tag-sheet .actions button{border:0;background:transparent;color:inherit;border-radius:8px;padding:9px 15px}
+#file-action-dialog .mail-tag-sheet .actions .primary{background:var(--line-strong);font-weight:600}
+#file-action-dialog .mail-tag-sheet button:disabled{opacity:.5}

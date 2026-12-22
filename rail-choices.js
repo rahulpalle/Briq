@@ -59,7 +59,7 @@ function renderMailNavigation(ui) {
   const provider = insideMail ? selection.provider : null;
   const compose=ui.disclosure('New','plus');
   for(const [label,action] of mailCreateActions()){
-    const row=compose.item(label,{Email:'mail',Schedule:'calendar',Draft:'draft'}[label],action);
+    const row=compose.item(label,{Email:'mail',Schedule:'calendar',Draft:'draft',Tag:'tag'}[label],action);
     row.closest('details').classList.add('sidebar-create-menu','mail-new-menu');
   }
   const inboxes = ui.disclosure('All inboxes', 'mail');
@@ -85,7 +85,7 @@ function renderMailNavigation(ui) {
     ['inbox','Inbox','mail'], ['pinned','Pinned','pin'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
     ['sent','Sent','sentMail'], ['scheduled','Scheduled','scheduledMail'],
     ['spam','Spam','spamMail'], ['trash','Trash','trash'], ['all','All mail','mail'],
-    ['shared','Shared','link'], ['archive','Archived','archive']
+    ['shared','Shared','link'], ['archive','Archived','archive'], ['tags','Tags','tag']
   ];
   for (const [key, label, icon] of folders) {
     const selected = insideMail && selection.folder === key || key === 'drafts' && view === 'Drafts' && !activeEditor && !folder;
@@ -93,25 +93,6 @@ function renderMailNavigation(ui) {
     if (key === 'inbox') row.classList.add('mail-inbox-folder');
     if (key === 'spam') row.classList.add('mail-library-start');
   }
-
-  const tagKey = 'briq.mail.tags';
-  const readTags = () => JSON.parse(workspaceStorage.getItem(tagKey) || '[]');
-  const tags = ui.item('Tags', 'tag', async () => {
-    const name = (await workspacePrompt('New mail tag'))?.trim();
-    if (!name) return;
-    const names = readTags();
-    if (!names.some(tag => tag.toLowerCase() === name.toLowerCase())) {
-      workspaceStorage.setItem(tagKey, JSON.stringify([...names, name]));
-      window.dispatchEvent(new CustomEvent('section-navigation-changed', {detail:'Mail'}));
-    }
-  });
-  tags.ariaLabel = tags.title = 'Add mail tag';
-  tags.classList.add('mail-tags-action');
-  for (const tag of readTags()) {
-    const item = element('div', tag, 'mail-tag-name');
-    tags.parentElement.append(item);
-  }
-
 
 }
 

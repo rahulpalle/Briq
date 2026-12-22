@@ -176,7 +176,7 @@ function browseCloudFiles(key='drive', options={}) {
   },undefined,libraryTitle);
 }
 const mailProviders = ['gmail', 'outlook'];
-const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam'};
+const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam',tags:'Tags'};
 let selectedMailFolder = 'inbox';
 let selectedMailMessage = null;
 let pendingMailAccounts;
@@ -306,7 +306,8 @@ function mailCreateActions(refresh=render) {
   return [
     ['Email',()=>composeMail({},refresh)],
     ['Schedule',()=>composeMail({schedule:true},refresh)],
-    ['Draft',()=>editRecord({type:'draft'})]
+    ['Draft',()=>editRecord({type:'draft'})],
+    ['Tag',()=>openMailTagDialog()]
   ];
 }
 
@@ -500,41 +501,104 @@ function mailTagEditor(account,id,header){
         workspaceStorage.setItem(key,JSON.stringify(read().filter(name=>name!==tag)));
         draw();
       });
+      showMailTagColor(chip,tag);
       chip.ariaLabel='Remove tag '+tag;
       return chip;
     }));
   }
   draw();
-  return ()=>{
-    const dialog=$('file-action-dialog'),form=element('form');
-    $('file-action-title').textContent='Add tag';
-    $('file-action-body').replaceChildren(form);
-    const input=field('Tag','input','',form),choices=element('datalist');
-    input.required=true;
-    input.maxLength=80;
+  return ()=>openMailTagDialog(name=>{
+    workspaceStorage.setItem(key,JSON.stringify([...new Set([...read(),name])]));
+    draw();
+  });
+}
+
+function readMailTags(){
+  return JSON.parse(workspaceStorage.getItem('briq.mail.tags') || '[]');
+}
+function mailTagColor(name){
+  return workspaceStorage.getItem('briq.mail.tagColor.'+name) || '#808080';
+}
+function showMailTagColor(item,name){
+  const dot=element('span','','mail-tag-dot');
+  dot.style.backgroundColor=mailTagColor(name);
+  item.prepend(dot);
+}
+function composePalette(swatch){
+  for(let column=0;column<12;column++)swatch('hsl(0 0% '+Math.round(column*100/11)+'%)');
+  for(const shade of [92,80,68,55,42,30,18]){
+    for(let hue=0;hue<360;hue+=30)swatch('hsl('+hue+' 82% '+shade+'%)');
+  }
+}
+function openMailTagDialog(attach){
+  const {body,dialog}=mailDialog(attach?'Add tag':'New mail tag');
+  body.classList.add('mail-tag-sheet');
+  const form=element('form'),input=element('input'),choices=element('datalist');
+  input.placeholder='Tag name';
+  input.ariaLabel='Tag name';
+  input.maxLength=80;
+  input.required=true;
+  const tags=readMailTags();
+  if(attach){
     choices.id='mail-tag-options';
     input.setAttribute('list',choices.id);
-    const tags=JSON.parse(workspaceStorage.getItem('briq.mail.tags') || '[]');
     for(const name of tags)choices.append(new Option(name,name));
-    const actions=element('div','','actions');
-    actions.append(element('button','Add tag','primary'),button('Cancel',()=>dialog.close()));
-    form.append(choices,actions);
-    form.onsubmit=event=>{
-      event.preventDefault();
-      const name=input.value.trim();
-      if(!name)return;
-      const existing=tags.find(tag=>tag.toLowerCase()===name.toLowerCase());
-      if(!existing){
-        workspaceStorage.setItem('briq.mail.tags',JSON.stringify([...tags,name]));
-        window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Mail'}));
-      }
-      workspaceStorage.setItem(key,JSON.stringify([...new Set([...read(),existing || name])]));
-      draw();
-      dialog.close();
-    };
-    dialog.showModal();
-    input.focus();
+  }
+  const grid=element('div','','compose-color-grid');
+  const custom=element('input');
+  custom.type='color';
+  const picker=element('label','Custom color','mail-tag-custom');
+  picker.append(custom);
+  const preview=element('span','','mail-tag-dot');
+  const line=element('div','','mail-tag-line');
+  line.append(preview,input);
+  const save=element('button',attach?'Add tag':'Create tag','primary');
+  const actions=element('div','','actions');
+  actions.append(button('Cancel',()=>dialog.close()),save);
+  let selected='#2e8bea';
+  const context=document.createElement('canvas').getContext('2d');
+  composePalette(color=>{
+    context.fillStyle=color;
+    const hex=context.fillStyle;
+    const swatch=button('',()=>{selected=hex;update()});
+    swatch.type='button';
+    swatch.style.backgroundColor=hex;
+    swatch.title=swatch.ariaLabel=hex;
+    grid.append(swatch);
+  });
+  function update(){
+    const name=input.value.trim();
+    const existing=tags.find(tag=>tag.toLowerCase()===name.toLowerCase());
+    input.setCustomValidity(existing && !attach?'This tag already exists.':'');
+    save.disabled=!name;
+    custom.disabled=!!existing;
+    custom.value=existing?mailTagColor(existing):selected;
+    preview.style.backgroundColor=custom.value;
+    for(const swatch of grid.children){
+      swatch.disabled=!!existing;
+      swatch.setAttribute('aria-pressed',String(swatch.title===custom.value));
+    }
+    return existing;
+  }
+  input.oninput=update;
+  custom.oninput=()=>{selected=custom.value;update()};
+  form.append(line,choices,element('strong','Color'),grid,picker,actions);
+  body.append(form);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const existing=update(),name=existing || input.value.trim();
+    if(!name || (existing && !attach))return;
+    if(!existing){
+      workspaceStorage.setItem('briq.mail.tagColor.'+name,custom.value);
+      workspaceStorage.setItem('briq.mail.tags',JSON.stringify([...tags,name]));
+      document.querySelectorAll('.mail-tags-list').forEach(list=>list.dispatchEvent(new Event('mail-tags-changed')));
+      window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Mail'}));
+    }
+    attach?.(name);
+    dialog.close();
   };
+  update();
+  input.focus();
 }
 
 // Keep the original From header for details, search and replies.
@@ -557,6 +621,52 @@ function mailSenderLabel(item,message={}) {
     .replace(/\.com(?![\p{L}\p{N}_])/giu,'').trim() || 'Unknown';
 }
 
+function mailNewMenu(refresh){
+  const create = libraryPopup('New email options','plus');
+  create.trigger.classList.add('messages-new');
+  create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
+  create.trigger.classList.add('mail-toolbar-menu-trigger');
+  create.panel.classList.add('mail-toolbar-menu');
+  for (const [label, action] of mailCreateActions(refresh)) {
+    const item=button(label,()=>{
+      create.panel.hidePopover();
+      action();
+    });
+    item.prepend(outlineIcon({Email:'mail',Schedule:'calendar',Draft:'draft',Tag:'tag'}[label]));
+    create.panel.append(item);
+  }
+  return create;
+}
+
+function renderMailTags(root){
+  const header=element('header','','comm-header messages-toolbar mail-toolbar');
+  const tools=element('div','','comm-tools');
+  const create=mailNewMenu();
+  const list=element('div','','mail-tags-list');
+  const search=accountSearch('Search tags',draw);
+  function draw(){
+    const query=search.querySelector('input').value.trim().toLowerCase();
+    const tags=readMailTags().filter(name=>name.toLowerCase().includes(query));
+    list.replaceChildren();
+    if(!tags.length){
+      list.append(communicationEmpty('tag',query?'No matching tags':'No tags yet',
+        query?'Try another name.':'Choose New → Tag to create your first tag.'));
+      return;
+    }
+    for(const name of tags){
+      const row=element('div',name,'mail-tag-name');
+      showMailTagColor(row,name);
+      list.append(row);
+    }
+  }
+  list.addEventListener('mail-tags-changed',draw);
+  search.addEventListener('input',draw);
+  tools.append(create.trigger,create.panel,pageSearchToggle(search));
+  header.append(element('h2','Tags'),tools);
+  root.append(header,search,list);
+  draw();
+}
+
 async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
@@ -567,6 +677,11 @@ async function renderMailbox(provider, host) {
   }
   const known = mailSession.accounts;
   host.append(root);
+  if(folder==='tags'){
+    renderMailTags(root);
+    mailboxReady();
+    return;
+  }
   const accounts = known || await getMailAccounts();
   if (!root.isConnected) return;
   if (!known) root.replaceChildren();
@@ -759,7 +874,8 @@ async function renderMailbox(provider, host) {
         if(measure.measureText(words.slice(0,count).join(' ')+'…').width<=width)low=count;
         else high=count-1;
       }
-      fitted=words.slice(0,low).join(' ')+'…';
+      // Let CSS clip long single-word senders instead of rendering a lone ellipsis.
+      if(low || !label.classList.contains('mail-sender-name'))fitted=words.slice(0,low).join(' ')+'…';
       used=measure.measureText(fitted).width;
     }
     if(label.firstChild.data!==fitted)label.firstChild.data=fitted;
@@ -1110,19 +1226,7 @@ async function renderMailbox(provider, host) {
     menu.append(action);
   }
   menu.prepend(display);
-  const create = libraryPopup('New email options','plus');
-  create.trigger.classList.add('messages-new');
-  create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
-  create.trigger.classList.add('mail-toolbar-menu-trigger');
-  create.panel.classList.add('mail-toolbar-menu');
-  for (const [label, action] of mailCreateActions(load)) {
-    const item=button(label,()=>{
-      create.panel.hidePopover();
-      action();
-    });
-    item.prepend(outlineIcon({Email:'mail',Schedule:'calendar',Draft:'draft'}[label]));
-    create.panel.append(item);
-  }
+  const create = mailNewMenu(load);
   imported.addEventListener('click', () => menu.hidePopover());
   if (sources.length) menu.append(imported);
   const header=element('header','','comm-header messages-toolbar mail-toolbar');
@@ -1694,10 +1798,7 @@ function composeFields(form,to,subject,message,initial,copies,persistRecovery,be
       control.style.backgroundColor=value;
       swatches.append(control);
     }
-    for(let column=0;column<12;column++)swatch('hsl(0 0% '+Math.round(column*100/11)+'%)');
-    for(const shade of [92,80,68,55,42,30,18]){
-      for(let hue=0;hue<360;hue+=30)swatch('hsl('+hue+' 82% '+shade+'%)');
-    }
+    composePalette(swatch);
     const customLabel=element('label','Custom color');
     const custom=element('input');
     custom.type='color';

@@ -4,7 +4,7 @@ const workspaceRoute = (() => {
   const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date','docTab','splitSearch'];
   const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Code:'code',Organizations:'organizations',Simulations:'simulations',Agents:'agents',Activity:'activity',Plugins:'plugins',Trash:'trash'};
   const slugViews = Object.fromEntries(Object.entries(viewSlugs).map(([view,slug])=>[slug,view]));
-  const mailFolders = new Set(['inbox','pinned','sent','drafts','trash','starred','scheduled','important','shared','archive','all','spam']);
+  const mailFolders = new Set(['inbox','pinned','sent','drafts','trash','starred','scheduled','important','shared','archive','all','spam','tags']);
   const mailProviders = new Set(['gmail','outlook']);
   const decode = value => { try { return decodeURIComponent(value); } catch { return value; } };
   const encode = value => encodeURIComponent(value);
