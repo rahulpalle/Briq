@@ -88,7 +88,7 @@ async function check(browser,base,mode){
     await current('Docs');
     await shot('docs');
     await app('Meetings');
-    for(const name of ['Past meetings','Notes','Transcripts','Recordings','Upcoming']){
+    for(const name of ['Directory','Past','Notes','Transcripts','Recordings','Upcoming']){
       await row(name).click();
       assert.equal(await current(name),selected);
     }
@@ -126,8 +126,8 @@ async function check(browser,base,mode){
     await page.locator('#assistant-new').click();
     await page.waitForURL(base+'/browser');
     await app('Meetings');
-    await row('Past meetings').click();
-    await current('Past meetings');
+    await row('Past').click();
+    await current('Past');
     await app('Calendar');
     await row('Scheduled').click();
     await current('Scheduled');
@@ -180,8 +180,9 @@ async function check(browser,base,mode){
     await page.locator('#settings-dialog[open]').waitFor();
     await page.locator('#settings-profile').waitFor();
     await page.keyboard.press('Escape');
-    await page.locator('#settings-dialog[open]').waitFor({state:'hidden'});
+    assert(await page.locator('#settings-dialog[open]').isVisible());
     await app('Meetings');
+    await page.locator('#settings-dialog[open]').waitFor({state:'hidden'});
     await current('Upcoming');
     await more();
     await customize();

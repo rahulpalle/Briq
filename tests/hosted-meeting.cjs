@@ -66,7 +66,11 @@ async function main(){
     assert.equal(login.status(),200);
     await host.goto('/#meetings');
     if(!deployedOrigin)await host.evaluate(()=>workspaceStorage.setItem('synchronous.displayName','Rahul Palle'));
-    await host.getByRole('button',{name:'Host meeting',exact:true}).click();
+    const toolbar=host.locator('.call-hub-actions');
+    await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
+    await toolbar.getByRole('button',{name:'All accounts'}).click();
+    await toolbar.getByRole('button',{name:'New meeting options'}).click();
+    await toolbar.getByRole('button',{name:'New meeting',exact:true}).click();
     let organizer=host.frameLocator('#meeting-call-frame');
     await organizer.getByRole('heading',{name:'Ready to start?',exact:true}).waitFor();
     const frame=host.locator('#meeting-call-frame');

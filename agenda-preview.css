@@ -252,3 +252,8 @@ body.workspace-shell:has(> main > .calendar-content:not([hidden]) .fc-timegrid) 
 html[data-theme='light'] .empty-message-art g[stroke] {stroke:var(--line-strong)}
 html[data-theme='light'] .empty-message-art path:first-child {fill:var(--surface)}
 html[data-theme='light'] .empty-message-art path:last-child {fill:var(--hover)}
+
+.call-hub-actions>.meeting-accounts{margin-right:auto}
+.meeting-accounts>span{max-width:16ch;overflow:hidden;text-overflow:ellipsis}
+.call-hub-actions>.meeting-action svg:last-child{width:13px;height:13px}
+.call-hub-actions>.library-popup[aria-label="Accounts"] button{overflow-wrap:anywhere;white-space:normal}

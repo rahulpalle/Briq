@@ -26,7 +26,7 @@ async function verify(browser, base, mode) {
     await check('/browser?submitted=1&q='+value);
   }
   await rail('Meetings');
-  for(const name of ['Past meetings','Recordings'])await page.getByRole('button',{name,exact:true}).click();
+  for(const name of ['Past','Recordings'])await page.getByRole('button',{name,exact:true}).click();
   await rail('Messages');
   await check('/messages');
   for(const label of ['No saved recordings.','No past meetings','No upcoming meetings']){

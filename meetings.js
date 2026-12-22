@@ -449,7 +449,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
     if(canHost)saveRoom(true);
     else workspaceAlert(location.protocol==='file:'?'Open Meetings from the running workspace to start a video call.':'The meeting service is unavailable.');
   });
-  trigger.classList.add('meeting-launch-trigger','page-create');
+  trigger.classList.add('meeting-launch-trigger');
   const invite = element('div','','meeting-invite'); invite.hidden = true;
   const later = ribbonTool('Create invite link','link',() => saveRoom(false),true);
   async function saveRoom(startNow) {
@@ -603,19 +603,6 @@ async function connectedMeetingRecords(provider, period) {
   }));
 }
 
-let meetingNavigationRequest;
-function otherPageMeetings() {
-  if (!workspaceHasServer) return Promise.resolve([]);
-  if (!meetingNavigationRequest) {
-    meetingNavigationRequest = cloudCalendarRequest('status').then(async accounts => {
-      const providers = Object.keys(calendarNames).filter(key => accounts[key]?.connected);
-      const lists = await Promise.allSettled(providers.map(key => connectedMeetingRecords(key, 'all')));
-      return lists.filter(result => result.status === 'fulfilled').flatMap(result => result.value);
-    }).finally(() => {meetingNavigationRequest = null;});
-  }
-  return meetingNavigationRequest;
-}
-
 const meetingServices=[
   ['Zoom','zoom.us',['zoom.us','zoom.com','zoomgov.com']],
   ['Google Meet','meet.google.com',['meet.google.com']],
@@ -655,58 +642,60 @@ function renderMeetingsNavigation(ui) {
     });
     input.dataset.meetingService=name;
   }
-  const first=ui.item('Upcoming', 'calendar', () => period('upcoming'), !!state && state.period === 'upcoming' && !state.selected);
-  ui.item('Past meetings', 'recent', () => period('past'), !!state && state.period === 'past' && !state.selected);
-
-  for(const [id,label,icon] of [['recordings','Recordings','video'],['transcripts','Transcripts','doc'],['notes','Notes','note']]){
-    ui.item(label,icon,()=>period(id),state?.period===id);
+  for(const [id,label,icon] of [
+    ['all','Directory','directory'],
+    ['upcoming','Upcoming','calendar'],
+    ['past','Past','recent'],
+    ['recordings','Recordings','video'],
+    ['transcripts','Transcripts','doc'],
+    ['notes','Notes','note']
+  ]){
+    const row=ui.item(label,icon,()=>period(id),state?.period===id);
+    if(id==='past')row.style.marginBottom='12px';
   }
-  const meetings = localMeetingPeriods();
-  for (const record of state?.remote || []) {
-    const bucket = calendarDate(record.end || record.when) < new Date() ? meetings.past : meetings.upcoming;
-    bucket.push(record);
-  }
-  for (const [key,title] of [['upcoming','Upcoming meetings'], ['past','Recent meetings']]) {
-    meetings[key]=meetings[key].filter(matchesMeetingServices);
-    meetings[key].sort((a,b) => (key === 'past' ? -1 : 1) * (calendarDate(a.when) - calendarDate(b.when)));
-    if (meetings[key].length) ui.section(title);
-    for (const record of meetings[key].slice(0,5)) {
-      ui.item(record.title || 'Untitled meeting', 'video', () => invoke(current => current.inspect(record,key)), state?.selected === meetingRecordId(record));
-    }
-  }
-  const archives = files.filter(file => !file.trash && file.meetingArchiveKey && file.meetingId).sort((a,b) => b.updated - a.updated);
-  if (archives.length) ui.section('Saved archives');
-  for (const file of archives.slice(0,5)) ui.item(file.name, 'folder', () => openWorkspaceFile(file));
-  if (controller) return;
-  otherPageMeetings().then(records => {
-    if (!first.isConnected) return;
-    if (!records.length) return;
-    ui.section('Connected calendars');
-    records.sort((a,b) => Math.abs(calendarDate(a.when)-Date.now()) - Math.abs(calendarDate(b.when)-Date.now()));
-    for (const record of records.filter(matchesMeetingServices).slice(0,10)) {
-      const target = calendarDate(record.end || record.when) < new Date() ? 'past' : 'upcoming';
-      ui.item(record.title || 'Untitled meeting', 'video', () => invoke(current => current.inspect(record,target)));
-    }
-  }).catch(() => {});
 }
 
 function renderMeetings(host) {
   const sources = new Map();
   let requestNumber = 0;
   const status = element('div','','calendar-warning');status.setAttribute('role','status');
-  const periodTabs=element('div','','agenda-choices');
-  const upcoming = button('Upcoming', () => showPeriod('upcoming'));
-  const past = button('Past', () => showPeriod('past'));
-  upcoming.prepend(outlineIcon('calendar'));
-  past.prepend(outlineIcon('recent'));
-  periodTabs.append(upcoming,past);
+  let account='all';
+  const accountsMenu=libraryPopup('Accounts','profile','start');
+  const accountLabel=element('span','Accounts');
+  accountsMenu.trigger.classList.add('meeting-action','meeting-accounts');
+  accountsMenu.trigger.append(accountLabel,outlineIcon('chevronDown'));
+  function fillAccounts(connected={}){
+    const options=[['all','All accounts'],['local',window.briqIdentity?.email || window.betaAccount?.email || 'Briq']];
+    for(const [id,label] of Object.entries(calendarNames)){
+      if(connected[id]?.connected)options.push([id,connected[id].email || label]);
+    }
+    if(!options.some(([id])=>id===account))account='all';
+    accountsMenu.panel.replaceChildren(...options.map(([id,label])=>{
+      const option=button(label,()=>{
+        accountsMenu.panel.hidePopover();
+        account=id;
+        accountLabel.textContent=id==='all'?'Accounts':label;
+        fillAccounts(connected);
+        selected=key='';
+        draw();
+      });
+      option.setAttribute('aria-pressed',String(id===account));
+      if(id===account)accountLabel.textContent=id==='all'?'Accounts':label;
+      if(calendarNames[id])option.title=calendarNames[id];
+      return option;
+    }));
+    if(workspaceHasProviderAPI)accountsMenu.panel.append(button('Manage accounts',()=>{
+      accountsMenu.panel.hidePopover();calendarAccounts();
+    }));
+  }
+  fillAccounts();
   const search = element('input');
   search.type = 'search';search.placeholder = 'Search meetings';search.setAttribute('aria-label',search.placeholder);
   const saved=workspaceNavigation.restoringPosition?.meeting;
   let period = saved?.period || 'upcoming', sort=saved?.sort || 0;
   search.value=saved?.query || '';
   const actions=element('header','','call-hub-actions');
-  actions.append(periodTabs);
+  actions.append(accountsMenu.trigger,accountsMenu.panel);
   const schedule = ribbonTool('Schedule meeting','calendar',() => editRecord({type:'meeting'}),true);
   const page=element('section','','call-hub');host.append(page);
   const [find,searchField]=agendaSearch(search);
@@ -714,7 +703,16 @@ function renderMeetings(host) {
   const list = element('div','','meeting-list');
   const {providers,hostOptions,openJoinPopup}=renderMeetingLobby(page,actions,draw);
   const launch=actions.querySelector('.meeting-launch-trigger');
-  launch.append(element('span','Host'));
+  const create=libraryPopup('New meeting options','plus');
+  create.trigger.classList.add('meeting-action','page-create');
+  create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
+  launch.replaceWith(create.trigger,create.panel);
+  launch.classList.remove('page-create');
+  launch.setAttribute('aria-label','New meeting');
+  launch.title='New meeting';
+  launch.append(element('span','New meeting'));
+  create.panel.append(launch,schedule);
+  create.panel.addEventListener('click',()=>create.panel.hidePopover(),true);
   const join=actions.querySelector('[aria-label="Join a meeting"]');
   join.append(element('span','Join'));
   const [more,menu]=toolbarMore('More meeting actions', [
@@ -728,46 +726,17 @@ function renderMeetings(host) {
   sorting[0].append(element('span','Sort meetings'));
   const layouts=recordViewButtons('Meetings',list);
   for(const control of layouts)control.append(element('span',control.title));
-  schedule.querySelector('span').textContent='Schedule';
-  for(const control of [launch,join,schedule])control.classList.add('meeting-action');
+  join.classList.add('meeting-action');
   menu.prepend(...sorting,...layouts);
-  const overflowItems = [];
-  for (const [label, control] of [['Schedule meeting', schedule], ['Past', past], ['Upcoming', upcoming]]) {
-    const entry = button(label, () => {
-      menu.hidePopover();
-      control.click();
-    }, 'meeting-overflow-action');
-    menu.prepend(entry);
-    overflowItems.push({control, entry});
-  }
   menu.append(...hostOptions);
   for(const option of hostOptions)option.addEventListener('click',()=>menu.hidePopover());
-  actions.append(schedule,find,more,menu);
-  function fitToolbar() {
-    periodTabs.hidden = false;
+  actions.append(find,more,menu);
+  const toolbarObserver=new ResizeObserver(()=>{
     actions.classList.remove('icon-only-actions');
-    for (const {control, entry} of overflowItems) {
-      control.hidden = false;
-      entry.hidden = true;
-    }
-    const fits = () => {
-      const first = [upcoming, past, launch].find(control => !control.hidden);
-      return first.getBoundingClientRect().left >= actions.getBoundingClientRect().left - 0.25
-        && more.getBoundingClientRect().right <= actions.getBoundingClientRect().right + 0.25;
-    };
-    for (const {control, entry} of overflowItems) {
-      if (fits()) break;
-      control.hidden = true;
-      entry.hidden = false;
-      periodTabs.hidden = upcoming.hidden && past.hidden;
-    }
-    actions.classList.toggle('icon-only-actions', !fits());
-  }
-  const toolbarObserver = new ResizeObserver(fitToolbar);
+    actions.classList.toggle('icon-only-actions',actions.scrollWidth>actions.clientWidth ||
+      accountsMenu.trigger.getBoundingClientRect().left<actions.getBoundingClientRect().left-0.5);
+  });
   toolbarObserver.observe(actions);
-  document.fonts.ready.then(() => { if (actions.isConnected) fitToolbar(); });
-  periodTabs.setAttribute('aria-label','Show meetings');
-  periodTabs.setAttribute('role','group');
   const inspector=element('section','','call-inspector');
   const body=element('div','','call-index');body.append(list,inspector);page.append(status,body);
   let key='', selected=saved?.selected || '', navigationVersion='';
@@ -832,6 +801,7 @@ function renderMeetings(host) {
     try {
       const accounts = await cloudCalendarRequest('status');
       if (!list.isConnected || requestNumber !== generation) return;
+      fillAccounts(accounts);
       providers.querySelectorAll('[data-schedule-provider]').forEach(node => node.remove());
       await Promise.all(Object.keys(calendarNames).filter(p => accounts[p]?.connected).map(async provider => {
         const scheduleCloud = button(provider === 'google' ? 'Schedule Google Meet' : 'Schedule Teams meeting',() => {
@@ -852,7 +822,7 @@ function renderMeetings(host) {
     const periods = localMeetingPeriods();
     const records = period === 'all' ? [...periods.upcoming, ...periods.past] : periods[period];
     const query = search.value.trim().toLowerCase();
-    return [...records,...[...sources.values()].flat()].filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
+    return [...records,...[...sources.values()].flat()].filter(record=>account==='all' || (record.provider || 'local')===account).filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
   }
   function isMaterialView(){return ['recordings','transcripts','notes'].includes(period);}
   let releasePreview;
@@ -861,7 +831,7 @@ function renderMeetings(host) {
     releasePreview=null;
     list.replaceChildren();
     navigationChanged();
-    upcoming.setAttribute('aria-pressed',String(period === 'upcoming'));past.setAttribute('aria-pressed',String(period === 'past'));
+    accountsMenu.trigger.hidden=isMaterialView();
     if(isMaterialView()){
       inspector.hidden=true;
       const query=search.value.trim().toLowerCase();

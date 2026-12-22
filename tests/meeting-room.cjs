@@ -42,7 +42,8 @@ async function main() {
     await workspace.goto(origin);
     await workspace.getByRole('button',{name:'Meetings',exact:true}).click();
     const hub=workspace.frameLocator('iframe.live-tab-body:not([hidden])');
-    await hub.locator('.meeting-action[aria-label="Schedule meeting"]').click();
+    await button(hub,'New meeting options').click();
+    await hub.locator('.call-hub-actions .library-popup').getByRole('button',{name:'Schedule meeting',exact:true}).click();
     const schedule=hub.locator('#file-action-dialog');
     await schedule.getByLabel('Title',{exact:true}).fill('Archive pilot');
     await schedule.getByLabel('Start',{exact:true}).fill('2099-06-01T09:30');
@@ -176,7 +177,8 @@ async function main() {
       await button(guest,'Download '+label).click();
       assert.ok((await readFile(await (await pending).path(),'utf8')).includes(content));
     }
-    await button(hub,'Host meeting').click();
+    await button(hub,'New meeting options').click();
+    await button(hub,'New meeting').click();
     const call=hub.frameLocator('#meeting-call-frame');
     await call.getByRole('button',{name:'Start meeting',exact:true}).waitFor();
     await hub.getByRole('button',{name:'Back to meetings',exact:true}).click();
