@@ -5,6 +5,10 @@ const [room,linkHostKey] = location.pathname==='/call.html' ? location.hash.slic
 const hostKey=linkHostKey || (history.state?.room===room ? history.state.hostKey : undefined);
 if(linkHostKey)history.replaceState({room,hostKey:linkHostKey},'','#'+room);
 const validRoom = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(room);
+// Resolve the recipient's workspace session only on the workspace origin.
+if(window.top===window && location.hostname==='meet.briq.sh' && validRoom && !hostKey){
+  location.replace('https://www.briq.sh/join/'+meetingLinks.encode(room));
+}
 let session, sharing, polling, generation = 0, hand = false, selectedPanel = '';
 const peers = new Map();
 const blockedPlayback = new Set();
@@ -1390,7 +1394,7 @@ if (!validRoom || location.protocol==='file:') {
 syncState();
 
 function initials(name){
-  return name.trim().split(/\s+/).slice(0,2).map(part=>part.charAt(0)).join('').toUpperCase() || '?';
+  return name.trim().split(/\s+/).slice(0,2).map(part=>part.charAt(0)).join('').toUpperCase();
 }
 function renderDuration(){
   const elapsed=Math.floor((performance.now()-meetingStart)/1000);
@@ -1435,7 +1439,17 @@ async function applySpeaker(video){
 }
 function setupMeetingUI(){
   const name=byId('name'),popup=byId('popup'),extras=byId('extras');
-  try { name.value=localStorage.getItem('synchronous.displayName') || ''; } catch {}
+  const account=window.briqMeetingProfile;
+  if(account){
+    name.value=account.name || '';
+    try {
+      const saved=localStorage.getItem('briq.user.'+account.id+'.synchronous.displayName');
+      if(saved?.trim())name.value=saved.trim();
+    } catch {}
+    name.value=name.value.slice(0,80);
+  }else if(!document.querySelector('meta[name="briq-meeting-origin"]') && location.hostname!=='meet.briq.sh'){
+    try { name.value=localStorage.getItem('synchronous.displayName') || ''; } catch {}
+  }
   const identity=()=>preview.querySelector('.initial').textContent=initials(name.value);
   name.oninput=()=>{name.dataset.edited='true';identity();};
   identity();

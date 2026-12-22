@@ -1,9 +1,25 @@
 const {readFile} = require('node:fs/promises');
 const path = require('node:path');
 const {user} = require('./auth-server.cjs');
+function profileName(account){
+  const metadata=account.user_metadata || {};
+  return [metadata.full_name,metadata.name,...(account.identities || []).map(identity=>identity.identity_data?.full_name || identity.identity_data?.name)].find(value=>typeof value==='string' && value.trim())?.trim();
+}
 module.exports = async function(req,res){
   const url = new URL(req.url,'https://briq.sh');
   const page = url.searchParams.get('page') || 'index.html';
+  if(page==='call.html'){
+    res.setHeader('Cache-Control','private, no-store');
+    const lobby=await readFile(path.join(__dirname,'pages/call.html'),'utf8').catch(error=>{
+      if(error.code!=='ENOENT')throw error;
+    });
+    if(!lobby){res.statusCode=404;return res.end();}
+    const account=await user(req,res).catch(()=>null);
+    res.setHeader('Content-Type','text/html; charset=utf-8');
+    if(!account)return res.end(lobby);
+    const profile=JSON.stringify({id:account.id,name:profileName(account)}).replace(/</g,'\\u003c');
+    return res.end(lobby.replace('<head>',()=>'<head><script>window.briqMeetingProfile='+profile+'</script>'));
+  }
   const pages = require('./protected-pages.json');
   if (!pages.includes(page)) {res.statusCode=404;return res.end();}
   const account = await user(req,res);
@@ -24,8 +40,7 @@ module.exports = async function(req,res){
   }
   let html = await readFile(path.join(__dirname,'pages',onboarding?'onboarding.html':page),'utf8');
   if(page==='index.html'){
-    const metadata=account.user_metadata || {};
-    const name=[metadata.full_name,metadata.name,...(account.identities || []).map(identity=>identity.identity_data?.full_name || identity.identity_data?.name)].find(value=>typeof value==='string' && value.trim())?.trim();
+    const name=profileName(account);
     const accountData=JSON.stringify({id:account.id,email:account.email,name}).replace(/</g,'\\u003c');
     html=html.replace('<head>',()=>'<head><script>window.briqIdentity='+accountData+'</script>'+(onboarding?'':'<script type="module" src="/workspace-session.js"></script>'));
   }

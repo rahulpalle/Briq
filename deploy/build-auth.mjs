@@ -12,6 +12,7 @@ export async function buildAuth(root,output,files){
     await mkdir(dirname(destination),{recursive:true});
     await rename(join(files,page),destination);
   }
+  await copyFile(join(files,'call.html'),join(entry,'pages/call.html')).catch(error=>{if(error.code!=='ENOENT')throw error;});
   await copyFile(join(root,'onboarding.html'),join(entry,'pages/onboarding.html'));
   await copyFile(join(root,'onboarding.css'),join(files,'onboarding.css'));
   await copyFile(join(root,'theme.css'),join(files,'theme.css'));
