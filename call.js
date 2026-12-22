@@ -1439,15 +1439,7 @@ async function applySpeaker(video){
 }
 function setupMeetingUI(){
   const name=byId('name'),popup=byId('popup'),extras=byId('extras');
-  const account=window.briqMeetingProfile;
-  if(account){
-    name.value=account.name || '';
-    try {
-      const saved=localStorage.getItem('briq.user.'+account.id+'.synchronous.displayName');
-      if(saved?.trim())name.value=saved.trim();
-    } catch {}
-    name.value=name.value.slice(0,80);
-  }else if(!document.querySelector('meta[name="briq-meeting-origin"]') && location.hostname!=='meet.briq.sh'){
+  if(!document.querySelector('meta[name="briq-meeting-origin"]') && location.hostname!=='meet.briq.sh'){
     try { name.value=localStorage.getItem('synchronous.displayName') || ''; } catch {}
   }
   const identity=()=>preview.querySelector('.initial').textContent=initials(name.value);

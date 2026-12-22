@@ -10,15 +10,19 @@ module.exports = async function(req,res){
   const page = url.searchParams.get('page') || 'index.html';
   if(page==='call.html'){
     res.setHeader('Cache-Control','private, no-store');
+    const meeting=url.searchParams.get('meeting');
+    if(!/^[A-Za-z0-9_-]{22}$/.test(meeting || '')){res.statusCode=404;return res.end();}
+    const account=await user(req,res).catch(()=>null);
+    if(account){
+      res.writeHead(302,{Location:'/meetings/'+meeting});
+      return res.end();
+    }
     const lobby=await readFile(path.join(__dirname,'pages/call.html'),'utf8').catch(error=>{
       if(error.code!=='ENOENT')throw error;
     });
     if(!lobby){res.statusCode=404;return res.end();}
-    const account=await user(req,res).catch(()=>null);
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    if(!account)return res.end(lobby);
-    const profile=JSON.stringify({id:account.id,name:profileName(account)}).replace(/</g,'\\u003c');
-    return res.end(lobby.replace('<head>',()=>'<head><script>window.briqMeetingProfile='+profile+'</script>'));
+    return res.end(lobby);
   }
   const pages = require('./protected-pages.json');
   if (!pages.includes(page)) {res.statusCode=404;return res.end();}

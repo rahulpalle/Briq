@@ -77,6 +77,8 @@ const {join}=require('node:path');
     await lobby.getByText('Ready to join?').waitFor();
     await lobby.getByText('2 participants in the call').waitFor();
     assert.equal(workspace.url(),path);
+    await workspace.locator(".sidebar").waitFor();
+    await workspace.locator(".global-tab-bar").waitFor();
     await lobby.locator('#name').fill('Taylor Chen');
     await lobby.locator('#name').blur();
     if(process.env.PROOF)for(const theme of ['light','dark']){

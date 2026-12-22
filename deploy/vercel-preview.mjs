@@ -94,7 +94,7 @@ const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'}],routes:[
     ...(meetingsEnabled ? [
-      {src:'^/join/[A-Za-z0-9_-]{22}$',dest:'/api/workspace-entry?page=call.html'},
+      {src:'^/join/([A-Za-z0-9_-]{22})$',dest:'/api/workspace-entry?page=call.html&meeting=$1'},
       {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
       {src:'^/api/meetings/([a-f0-9-]{36}/[a-z-]+(?:/[a-zA-Z0-9_.-]+){0,2})$',dest:'/api/meeting-organizer?route=$1'}
     ] : []),
