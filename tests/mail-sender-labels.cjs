@@ -37,7 +37,7 @@ async function verify(browser,base,colorScheme){
   ];
   const itemsFor=provider=>examples.map(([name],i)=>{
     const address='sender'+i+'@example.com';
-    return {...message,id:'sample'+i,subject:'Test message '+(i+1),body:'',unread:i%2===0,
+    return {...message,id:'sample'+i,subject:'Test message '+(i+1),body:'',preview:'Updates and reminders for the week ahead',unread:i%2===0,
       from:/^[^@\s]+@[^@\s]+$/.test(name)?name:provider==='gmail'?'"'+name+'" <'+address+'>':address,
       fromName:provider==='outlook'?name:''};
   });
@@ -113,6 +113,36 @@ async function verify(browser,base,colorScheme){
     await page.mouse.move(900,400);
     if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-'+name+'.png'});
   };
+  await go('Inbox');
+  const mailRow=page.locator('.mail-list-item').filter({has:page.locator('[data-provider="gmail"][data-id="sample0"]')});
+  const rowMenu=mailRow.locator('.library-popup:popover-open');
+  const openTags=async()=>{
+    await mailRow.getByRole('button',{name:'More email actions'}).click();
+    await rowMenu.getByRole('button',{name:'Tag',exact:true}).click();
+  };
+  await openTags();
+  assert.deepEqual((await rowMenu.locator('button').allTextContents()).slice(0,5),['Tag','Travel','Planning','New tag','Pin']);
+  await rowMenu.getByText('Travel',{exact:true}).click();
+  const dots=mailRow.locator('.mail-inbox-tags .mail-tag-dot');
+  assert.equal(await dots.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(18, 58, 188)');
+  await page.mouse.move(100,100);
+  if(process.env.SHOTS){
+    const bounds=await mailRow.boundingBox();
+    await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-inbox.png',clip:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height*3+8}});
+  }
+  await openTags();
+  assert.equal(await rowMenu.getByRole('button',{name:'Travel'}).getAttribute('aria-pressed'),'true');
+  if(process.env.SHOTS)await rowMenu.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-row-tags.png'});
+  await rowMenu.getByText('Travel',{exact:true}).click();
+  assert.equal(await dots.count(),0);
+  await openTags();
+  assert.equal(await rowMenu.getByRole('button',{name:'Travel'}).getAttribute('aria-pressed'),'false');
+  await rowMenu.getByText('New tag',{exact:true}).click();
+  await dialog.getByPlaceholder('Tag name').fill('Expenses');
+  await dialog.getByRole('button',{name:'Create tag'}).click();
+  await openTags();
+  assert.equal(await rowMenu.getByRole('button',{name:'Expenses'}).getAttribute('aria-pressed'),'true');
+  await page.keyboard.press('Escape');
   for(const provider of providers){
     await go('Inbox');
     await page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="sample0"]').click();
@@ -124,6 +154,18 @@ async function verify(browser,base,colorScheme){
   }
   await go('Tags');
   await page.getByText('2 emails',{exact:true}).waitFor();
+  assert.equal(await page.locator('.mail-tag-row time').count(),0);
+  for(const width of [716,1500]){
+    await page.setViewportSize({width,height:800});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const bounds=await page.getByRole('button',{name:'New email options'}).boundingBox();
+    for(const count of await page.locator('.mail-tag-count').all()){
+      const rect=await count.boundingBox();
+      assert.ok(Math.abs(rect.x-bounds.x)<1,JSON.stringify({width,rect,bounds}));
+    }
+    if(process.env.SHOTS && width===1500)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-counts.png',clip:{x:270,y:55,width:1230,height:160}});
+  }
+  await page.setViewportSize({width:1140,height:800});
   await shot('page');
   await click('Actions for Travel');
   await shot('actions');
@@ -136,7 +178,17 @@ async function verify(browser,base,colorScheme){
   await click('View emails tagged Trips');
   await rows.nth(1).waitFor();
   assert.equal(await rows.count(),2);
+  const activeColor=await page.locator('.comm-tabs .mail-tag-dot').evaluate(e=>getComputedStyle(e).backgroundColor);
+  for(const row of await page.locator('.mail-list-item').all()){
+    const marker=row.locator('.mail-inbox-tags .mail-tag-dot');
+    assert.equal(await marker.count(),1);
+    assert.equal(await marker.evaluate(e=>getComputedStyle(e).backgroundColor),activeColor);
+    const stamp=await row.locator('time > span').boundingBox();
+    const dotBox=await marker.boundingBox();
+    assert.ok(Math.abs(stamp.x-dotBox.x-dotBox.width-18)<1);
+  }
   await shot('messages');
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-tagged.png',clip:{x:263,y:55,width:877,height:202}});
   await rows.first().click();
   await page.getByRole('button',{name:'Remove tag Trips'}).waitFor();
   await click('Back to messages');

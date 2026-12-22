@@ -490,15 +490,23 @@ function snoozeMail(choose){
   };
   dialog.showModal();
 }
-function mailTagEditor(account,id,header){
+function messageTags(account,id){
   const key='briq.mail.messageTags.'+JSON.stringify([mailBoxKey(account),id]);
   const read=()=>JSON.parse(workspaceStorage.getItem(key) || '[]');
+  function set(name,enabled){
+    const other=read().filter(tag=>tag!==name);
+    workspaceStorage.setItem(key,JSON.stringify(enabled?[...other,name]:other));
+  }
+  return {read,set};
+}
+function mailTagEditor(account,id,header){
+  const {read,set}=messageTags(account,id);
   const chips=element('div','','mail-message-tags');
   header.append(chips);
   function draw(){
     chips.replaceChildren(...read().map(tag=>{
       const chip=button(tag+' ×',()=>{
-        workspaceStorage.setItem(key,JSON.stringify(read().filter(name=>name!==tag)));
+        set(tag,false);
         header.dispatchEvent(new CustomEvent('mail-tag-removed',{bubbles:true,detail:tag}));
         draw();
       });
@@ -509,7 +517,7 @@ function mailTagEditor(account,id,header){
   }
   draw();
   return ()=>openMailTagDialog(name=>{
-    workspaceStorage.setItem(key,JSON.stringify([...new Set([...read(),name])]));
+    set(name,true);
     draw();
   });
 }
@@ -531,7 +539,8 @@ function composePalette(swatch){
     for(let hue=0;hue<360;hue+=30)swatch('hsl('+hue+' 82% '+shade+'%)');
   }
 }
-function openMailTagDialog(attach,original){
+function openMailTagDialog(onSave,original,createOnly=false){
+  const attach=onSave && !createOnly;
   const {body,dialog}=mailDialog(original?'Edit tag':attach?'Add tag':'New mail tag');
   body.classList.add('mail-tag-sheet');
   const form=element('form'),input=element('input'),choices=element('datalist');
@@ -593,7 +602,7 @@ function openMailTagDialog(attach,original){
     if(!existing){
       saveMailTag(original,name,custom.value);
     }
-    attach?.(name);
+    onSave?.(name);
     dialog.close();
   };
   update();
@@ -672,10 +681,17 @@ function saveMailTag(original,name,color){
   document.querySelectorAll('.mail-tags-list').forEach(list=>list.dispatchEvent(new Event('mail-tags-changed')));
 }
 
-function renderMailTags(root,search,sources,open){
+function renderMailTags(root,search,sources,newButton,open){
   const list=element('div','','mail-tags-list');
   const boxes=new Set(sources.map(mailBoxKey));
+  const columns=new ResizeObserver(()=>{
+    const link=list.querySelector('.mail-tag-name');
+    if(!link || !link.offsetWidth)return;
+    const width=link.getBoundingClientRect().right-newButton.getBoundingClientRect().left;
+    list.style.setProperty('--tag-count-width',Math.max(0,width)+'px');
+  });
   function draw(){
+    columns.disconnect();
     const query=search.querySelector('input').value.trim().toLowerCase();
     const tags=readMailTags().filter(name=>name.toLowerCase().includes(query));
     list.replaceChildren();
@@ -694,16 +710,7 @@ function renderMailTags(root,search,sources,open){
       link.ariaLabel='View emails tagged '+name;
       showMailTagColor(link,name);
       const count=counts.get(name)||0;
-      const time=element('time','—');
-      const updated=workspaceStorage.getItem('briq.mail.tagUpdated.'+name);
-      if(updated){
-        const date=new Date(updated);
-        time.dateTime=updated;
-        time.title='Updated '+date.toLocaleString();
-        time.textContent=date.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-        if(date.toDateString()!==new Date().toDateString())time.prepend(date.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · ');
-      }else time.title='Update time unavailable';
-      link.append(element('span',name,'mail-tag-label'),element('span',count+(count===1?' email':' emails')),time);
+      link.append(element('span',name,'mail-tag-label'),element('span',count+(count===1?' email':' emails'),'mail-tag-count'));
       const [more,menu]=toolbarMore('Actions for '+name,[
         ['View emails',()=>open(name)],
         ['Edit tag',()=>openMailTagDialog(null,name)],
@@ -714,6 +721,8 @@ function renderMailTags(root,search,sources,open){
       row.append(link,more,menu);
       list.append(row);
     }
+    columns.observe(list.querySelector('.mail-tag-name'));
+    columns.observe(newButton.parentElement);
   }
   list.addEventListener('mail-tags-changed',draw);
   search.addEventListener('input',draw);
@@ -1071,6 +1080,14 @@ async function renderMailbox(provider, host, tag=null) {
     row.append(sender,summary);
     const wrap=element('div','','mail-list-item');
     wrap.append(row);
+    const time = element('time');
+    if (item.date && Number.isFinite(Date.parse(item.date))) {
+      const date = new Date(item.date);
+      time.dateTime = date.toISOString();
+      time.title = date.toLocaleString();
+      time.append(element('span', date.toDateString() === new Date().toDateString()
+        ? timeText.format(date) : dateText.format(date)));
+    }
     if (folder !== 'drafts') {
       const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
       const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
@@ -1101,20 +1118,63 @@ async function renderMailbox(provider, host, tag=null) {
           await load();
         } catch(error) {listErrors.set(item.provider,error.message);draw();}
       }]);
+      const {read,set}=messageTags(account,item.id);
+      function updateDots(){
+        if(folder!=='inbox' && !tag)return;
+        const anchor=time.firstElementChild || time;
+        anchor.querySelector('.mail-inbox-tags')?.remove();
+        const names=tag?[tag]:read();
+        if(!names.length)return;
+        const dots=element('span','','mail-inbox-tags');
+        dots.title=names.join(', ');
+        dots.setAttribute('role','img');
+        dots.ariaLabel='Tags: '+dots.title;
+        for(const name of names.slice(0,3).reverse())showMailTagColor(dots,name);
+        anchor.prepend(dots);
+      }
+      updateDots();
       const {trigger:more,panel:menu}=libraryPopup('More email actions','more');
-      menu.addEventListener('beforetoggle',()=>{
+      menu.addEventListener('beforetoggle',event=>{
+        if(event.newState!=='open')return;
+
+        const choices=element('div','','mail-row-tags');
+        choices.hidden=true;
+        const toggle=button('Tag',()=>{
+          choices.hidden=!choices.hidden;
+          toggle.ariaExpanded=String(!choices.hidden);
+          if(choices.hidden)return;
+          const applied=new Set(read());
+          choices.replaceChildren();
+          for(const name of readMailTags()){
+            const assigned=applied.has(name);
+            const choice=button('',()=>{
+              set(name,!assigned);
+              updateDots();
+              menu.hidePopover();
+              if(assigned && tag===name){
+                messages.delete(item.provider+'/'+(item.connectionId || '')+'/'+item.id);
+                draw();
+              }
+            });
+            choice.append(element('span',name));
+            showMailTagColor(choice,name);
+            choice.setAttribute('aria-pressed',String(assigned));
+            choices.append(choice);
+          }
+          const add=button('New tag',()=>{
+            menu.hidePopover();
+            openMailTagDialog(name=>{set(name,true);updateDots()},null,true);
+          });
+          add.prepend(outlineIcon('plus'));
+          choices.append(add);
+        },'mail-tag-toggle');
+        toggle.ariaExpanded='false';
+        toggle.append(outlineIcon('chevronDown'));
+        menu.replaceChildren(toggle,choices);
         for(const [title,run] of options)menu.append(button(title,()=>{menu.hidePopover();run();}));
-      },{once:true});
+      });
       quick.append(more);
       wrap.append(quick,menu);
-    }
-    const time = element('time');
-    if (item.date && Number.isFinite(Date.parse(item.date))) {
-      const date = new Date(item.date);
-      time.dateTime = date.toISOString();
-      time.title = date.toLocaleString();
-      time.append(element('span', date.toDateString() === new Date().toDateString()
-        ? timeText.format(date) : dateText.format(date)));
     }
     row.after(time);
     return wrap;
@@ -1332,7 +1392,7 @@ async function renderMailbox(provider, host, tag=null) {
   header.append(locations,accountMenu.panel,tools);
   root.append(header,search);
   if(directory){
-    renderMailTags(root,search,sources,name=>{
+    renderMailTags(root,search,sources,create.trigger,name=>{
       root.remove();
       renderMailbox(provider,host,name);
     });

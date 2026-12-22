@@ -278,11 +278,10 @@
 .mail-tags-list .mail-tag-name,.comm-tabs .mail-tag-back{background:transparent;color:var(--muted);border:0;box-shadow:none}
 .mail-tags-list .mail-tag-name{padding:12px 0;min-width:0;flex:1;font:inherit;gap:12px;text-align:left;white-space:nowrap}
 .mail-tag-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500}
-.mail-tag-name time{min-width:8em;text-align:right;font-variant-numeric:tabular-nums}
+.mail-tag-count{flex:0 0 var(--tag-count-width,7em);min-width:max-content;text-align:left;font-variant-numeric:tabular-nums}
 .comm-tabs .mail-tag-label .mail-tag-dot{margin-right:8px}
 .comm-tabs .mail-tag-back{display:grid;place-items:center;padding:6px}
 .comm-tabs .mail-tag-back svg{width:16px;height:16px}
-@media(max-width:700px){.mail-tag-name time{min-width:0}.mail-tag-name span:nth-child(3){display:none}}
 .mail-toolbar h2{font-size:16px;margin:0}
 
 #collection-actions .comm-context-actions>button.mail-new-button{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 9px;background:var(--hover);color:var(--muted);font-size:13px}
@@ -621,3 +620,18 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 #file-action-dialog .mail-tag-sheet .actions button{border:0;background:transparent;color:inherit;border-radius:8px;padding:9px 15px}
 #file-action-dialog .mail-tag-sheet .actions .primary{background:var(--line-strong);font-weight:600}
 #file-action-dialog .mail-tag-sheet button:disabled{opacity:.5}
+
+.mail-list-item .mail-tag-toggle svg{margin-left:auto;width:14px;height:14px}
+.mail-list-item .mail-tag-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.mail-row-tags{padding:2px 0 5px 8px;border-bottom:1px solid var(--line-strong);margin-bottom:3px}
+.mail-row-tags button span{overflow-wrap:anywhere;white-space:normal}
+.mail-row-tags button svg{width:14px;height:14px}
+.mail-row-tags button[aria-pressed=true]::after{flex:none}
+
+.mail-list-item>time:has(.mail-inbox-tags),.mail-list-item>time>span:has(.mail-inbox-tags){position:relative}
+.mail-inbox-tags{position:absolute;inset-inline-end:calc(100% + 18px);top:50%;transform:translateY(-50%);display:flex;gap:3px}
+.mail-inbox-tags .mail-tag-dot{width:9px;height:9px}
+@container (max-width:360px){
+  .mail-list-item>time:has(.mail-inbox-tags){margin-inline-start:38px}
+  .mail-inbox-tags{inset-inline-end:calc(100% + 10px)}
+}
