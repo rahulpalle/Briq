@@ -605,6 +605,8 @@ function mailSenderLabel(item,message={}) {
   const raw=(item.from || message.details?.from || message.from || '').trim();
   const display=raw.replace(/\s*<[^>]+>.*$/, '').trim();
   let name=(item.fromName?.trim() || display || message.fromName?.trim() || raw).replace(/^"|"$/g,'').trim();
+  // A spaced @ separates a sender's name from their organization.
+  name=name.replace(/\s+@\s+[^@]+$/u,'');
   const short=name.replace(/\s+[-–—|]\s*(?:careers|recruiting|recruitment|talent acquisition|jobs)(?: team)?$/i,'');
   name=short || name;
   const mailbox=name.match(/^<?([^@\s<>]+)@([^@\s<>]+)>?$/);
@@ -918,15 +920,17 @@ async function renderMailbox(provider, host, tag=null) {
     const full=label.dataset.fullText;
     let fitted=full,used=measure.measureText(full).width;
     if(used>width){
+      const suffix=label.classList.contains('mail-sender-name')?'':'…';
       const words=full.split(/\s+/u);
       let low=0,high=words.length-1;
       while(low<high){
         const count=Math.ceil((low+high)/2);
-        if(measure.measureText(words.slice(0,count).join(' ')+'…').width<=width)low=count;
+        if(measure.measureText(words.slice(0,count).join(' ')+suffix).width<=width)low=count;
         else high=count-1;
       }
       // Let CSS clip long single-word senders instead of rendering a lone ellipsis.
-      if(low || !label.classList.contains('mail-sender-name'))fitted=words.slice(0,low).join(' ')+'…';
+      if(low || suffix)fitted=words.slice(0,low).join(' ')+suffix;
+      if(low && !suffix)fitted=fitted.replace(/(?:\s+[&|–—-]|,)+$/u,'') || fitted;
       used=measure.measureText(fitted).width;
     }
     if(label.firstChild.data!==fitted)label.firstChild.data=fitted;

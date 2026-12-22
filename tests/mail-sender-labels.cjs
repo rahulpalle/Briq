@@ -16,11 +16,17 @@ async function verify(browser,base,colorScheme){
     ['Zacks.com','Zacks'],
     ['StockNews.COM','StockNews'],
     ['PersonalizationMall.com','PersonalizationMall'],
+    ['Best Buy Last-Minute Specials','Best Buy'],
+    ['The New York Times','The New York'],
+    ['Charles Schwab & Co., Inc.','Charles Schwab'],
+    ['Wall Street Oasis via Newsletter','Wall Street Oasis'],
     ['www.ExampleShop.com Weekly','ExampleShop'],
     ['Steve Jobs','Steve Jobs'],
     ['José.com Updates','José'],
     ['léa.müller@example.com','Léa Müller'],
     ['Jane Doe','Jane Doe'],
+    ['Eric @ Jobright','Eric'],
+    ['Jane Doe @ Example Inc.','Jane Doe'],
     ['Shop.computer','Shop.computer'],
     ['Example - Recruiting','Example'],
     ['Zoë García','Zoë García'],
@@ -32,7 +38,7 @@ async function verify(browser,base,colorScheme){
   const itemsFor=provider=>examples.map(([name],i)=>{
     const address='sender'+i+'@example.com';
     return {...message,id:'sample'+i,subject:'Test message '+(i+1),body:'',unread:i%2===0,
-      from:name.includes('@')?name:provider==='gmail'?'"'+name+'" <'+address+'>':address,
+      from:/^[^@\s]+@[^@\s]+$/.test(name)?name:provider==='gmail'?'"'+name+'" <'+address+'>':address,
       fromName:provider==='outlook'?name:''};
   });
   await page.route('https://**/*',r=>r.abort());
@@ -49,7 +55,8 @@ async function verify(browser,base,colorScheme){
   await rows.first().waitFor();
   for(const provider of providers)for(const [i,item] of itemsFor(provider).entries()){
     const label=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-sender-name');
-    assert.equal(await label.innerText(),examples[i][1]);
+    if(i>=4 && i<=7)assert.equal(await label.getAttribute('data-full-text'),examples[i][0]);
+    else assert.equal(await label.innerText(),examples[i][1]);
     assert.ok((await label.getAttribute('title')).includes(item.from));
   }
   await page.setViewportSize({width:716,height:850});
@@ -57,6 +64,16 @@ async function verify(browser,base,colorScheme){
   await long.scrollIntoViewIfNeeded();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   assert.match(await long.innerText(),/^Personal/);
+  const sample=page.locator('.mailbox-row[data-provider="gmail"][data-id="sample4"] .mail-sender-name');
+  for(let i=4;i<=7;i++){
+    const sender=page.locator('.mailbox-row[data-provider="gmail"][data-id="sample'+i+'"] .mail-sender-name');
+    const shown=await sender.innerText();
+    assert.equal(shown,examples[i][1]);
+  }
+  if(process.env.SHOTS){
+    const box=await sample.boundingBox();
+    await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-names.png',clip:{x:box.x-6,y:box.y-7,width:box.width+12,height:220}});
+  }
   if(process.env.SHOTS)await long.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-sender.png'});
   await page.setViewportSize({width:1140,height:800});
   await page.getByRole('button',{name:'New email options'}).click();
