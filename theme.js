@@ -61,23 +61,56 @@
   }
   contrast.addEventListener('change',renderVisual);
   const resolved=preference=>preference==='system'?(media.matches?'light':'dark'):preference;
-  const apply=preference=>{
+  const fadeMs=320;
+  let fadeTimer=0;
+  const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canCrossfade=()=>window===top && typeof document.startViewTransition==='function' && !reduceMotion();
+  const fade=()=>{
+    if(reduceMotion())return;
+    const root=document.documentElement;
+    root.classList.add('theme-fade');
+    void root.offsetWidth;
+    clearTimeout(fadeTimer);
+    fadeTimer=setTimeout(()=>root.classList.remove('theme-fade'),fadeMs+40);
+  };
+  const syncFrames=(preference,instant)=>{
+    for(const frame of document.querySelectorAll('iframe')){
+      try{
+        const peer=frame.contentWindow?.synchronousTheme;
+        if(peer && peer.preference!==preference)peer.follow(preference,instant);
+      }catch{}
+    }
+  };
+  const apply=(preference,instant)=>{
     const theme=resolved(preference);
     const root=document.documentElement;
+    if(!instant && root.dataset.theme && root.dataset.theme!==theme)fade();
     root.dataset.theme=theme;
     root.dataset.themePreference=preference;
     root.style.colorScheme=theme;
     const meta=document.querySelector('meta[name="color-scheme"]');
     if(meta)meta.setAttribute('content',theme);
-    window.synchronousTheme={preference,theme,set,fonts,setAppearance};
+    window.synchronousTheme={preference,theme,set,follow,fade,fonts,setAppearance};
     renderVisual();
     window.dispatchEvent(new CustomEvent('synchronous-theme',{detail:{preference,theme}}));
     return theme;
   };
+  const follow=(preference,instant)=>apply(allowed.has(preference)?preference:'dark',instant);
+  const commit=(preference,instant)=>{
+    try{localStorage.setItem(key,preference);}catch{}
+    const theme=apply(preference,instant);
+    syncFrames(preference,instant);
+    return theme;
+  };
   const set=preference=>{
     const next=allowed.has(preference)?preference:'dark';
-    try{localStorage.setItem(key,next);}catch{}
-    return apply(next);
+    if(canCrossfade() && document.documentElement.dataset.theme!==resolved(next)){
+      const theme=resolved(next);
+      window.synchronousTheme={preference:next,theme,set,follow,fade,fonts,setAppearance};
+      document.startViewTransition(()=>commit(next,true));
+      return theme;
+    }
+    return commit(next,false);
   };
   apply(read());
   // Hide static Home markup until navigation and the saved tabs have restored.
@@ -110,9 +143,18 @@
       requestAnimationFrame(check);
     },{once:true});
   }
-  media.addEventListener('change',()=>{if(read()==='system')apply('system');});
+  media.addEventListener('change',()=>{
+    if(read()!=='system')return;
+    if(canCrossfade() && document.documentElement.dataset.theme!==resolved('system')){
+      document.startViewTransition(()=>{apply('system',true);syncFrames('system',true);});
+    }else{apply('system');syncFrames('system');}
+  });
   window.addEventListener('storage',event=>{
     if(!hasAccountPreferences && (event.key===visualKey || event.key===null)){visual=readVisual();renderVisual()}
-    if(event.key===key || event.key===null)apply(read());
+    if(event.key===key || event.key===null){
+      const instant=window!==top;
+      apply(read(),instant);
+      syncFrames(read(),instant);
+    }
   });
 })();

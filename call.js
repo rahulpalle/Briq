@@ -1350,8 +1350,14 @@ if (window.parent !== window) {
       preview.querySelector('.initial').textContent=initials(name.value);
     }
     if(theme==='dark'||theme==='light'){
-      document.documentElement.dataset.theme=theme;
-      document.documentElement.style.colorScheme=theme;
+      const root=document.documentElement;
+      const paint=()=>{root.dataset.theme=theme;root.style.colorScheme=theme};
+      if(root.dataset.theme && root.dataset.theme!==theme && window===top && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+        document.startViewTransition(paint);
+      }else{
+        if(root.dataset.theme && root.dataset.theme!==theme)window.synchronousTheme?.fade();
+        paint();
+      }
     }
     if(typeof title==='string' && title)byId('meeting-code').textContent=title;
   });
