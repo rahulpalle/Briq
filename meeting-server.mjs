@@ -9,7 +9,7 @@ if(!proxySecret || proxySecret.length<32)throw Error('Configure SYNCHRONOUS_MEET
 const hash=value=>createHash('sha256').update(value).digest();
 const proxyDigest=hash(proxySecret);
 const handle = createMeetingService({...meetingNetwork(),archiveDirectory:process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives'});
-const assets = new Map([['/theme.js','text/javascript'],['/theme.css','text/css'],['/vendor/briq-mark.svg','image/svg+xml'],['/workspace-icons.js','text/javascript'],['/workspace-dialog.js','text/javascript'],['/workspace-dialog.css','text/css'],['/vendor/fonts/instrument-sans.ttf','font/ttf'],['/vendor/fonts/inter.woff2','font/woff2'],['/call.html','text/html'],['/call.css','text/css'],['/call.js','text/javascript'],['/meeting-transcript.js','text/javascript'],['/call-recorder.js','text/javascript'],['/zip-store.js','text/javascript']]);
+const assets = new Map([['/theme.js','text/javascript'],['/theme.css','text/css'],['/vendor/briq-mark.svg','image/svg+xml'],['/workspace-icons.js','text/javascript'],['/workspace-dialog.js','text/javascript'],['/workspace-dialog.css','text/css'],['/vendor/fonts/instrument-sans.ttf','font/ttf'],['/vendor/fonts/inter.woff2','font/woff2'],['/call.html','text/html'],['/call.css','text/css'],['/call.js','text/javascript'],['/camera-background.js', 'text/javascript'],['/vendor/meeting/vision_wasm_nosimd_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_nosimd_internal.js', 'text/javascript'],['/vendor/meeting/selfie.tflite', 'application/octet-stream'],['/vendor/meeting/vision_wasm_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_internal.js', 'text/javascript'],['/vendor/meeting/vision_bundle.mjs', 'text/javascript'],['/meeting-transcript.js','text/javascript'],['/call-recorder.js','text/javascript'],['/zip-store.js','text/javascript']]);
 createServer(async (req,res) => {
   const pathname = req.url.split('?')[0];
   if (pathname.startsWith('/api/meetings/')) {
@@ -25,7 +25,7 @@ createServer(async (req,res) => {
   try {
     const content = await readFile(new URL('.' + pathname,import.meta.url));
     res.writeHead(200,{'Content-Type':assets.get(pathname) + '; charset=utf-8','X-Content-Type-Options':'nosniff',
-      'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Cross-Origin-Resource-Policy':'cross-origin','Cross-Origin-Embedder-Policy':'require-corp','Content-Security-Policy':"default-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'none'"});
+      'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Cross-Origin-Resource-Policy':'cross-origin','Cross-Origin-Embedder-Policy':'require-corp','Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'none'"});
     res.end(req.method==='HEAD'?undefined:content);
   } catch {res.writeHead(500);res.end();}
 }).listen(Number(process.env.SYNCHRONOUS_MEETING_PORT || 8081),'127.0.0.1',function () {

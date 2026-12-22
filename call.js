@@ -98,6 +98,7 @@ function localTrack(kind) { return local.getTracks().find(track => track.kind ==
 function state() { return {audio:!!localTrack('audio'),video:!!localTrack('video'),screen:!!sharing,hand}; }
 function appearance(tile,name,flags) {
   tile.querySelector('.initial').textContent=initials(name.replace(/ \(you\)$/,''));
+  tile.classList.toggle('presenting',!!flags.screen);
   tile.querySelector('video').classList.toggle('on',flags.video || flags.screen);
   tile.querySelector('.badge').textContent = name+(flags.screen ? ' · Presenting' : '');
   let indicators=tile.querySelector('.tile-indicators');
@@ -176,12 +177,11 @@ async function syncState() {
   if (!flags.audio) stopSharingCaptions();
   else maybeStartCaptions();
   renderTranscriptControls();
-  appearance(preview,session ? byId('name').value + ' (you)' : 'You',flags);
+  appearance(preview,session ? byId('name').value + ' (you)' : byId('name').value,flags);
   for (const key of Object.keys(flags)) byId(key).setAttribute('aria-pressed',String(flags[key]));
   byId('audio').title=flags.audio?'Mute microphone':'Unmute microphone';
   byId('video').title=flags.video?'Turn camera off':'Turn camera on';
   byId('hand').title=flags.hand?'Lower hand':'Raise hand';
-  preview.classList.toggle('presenting',!!sharing);
   localVideo.srcObject = sharing ? new MediaStream([sharing]) : local.getTracks().length ? local : null;
   people();
   if (session) await request('state',flags);
@@ -201,7 +201,53 @@ async function broadcastTrack(kind) {
   const track = kind === 'video' && sharing ? sharing : localTrack(kind) || null;
   await Promise.all([...peers.values()].map(p => p.senders[kind]?.replaceTrack(track)));
 }
+let rawCamera,effect,cameraVersion=0;
+function clearCameraOutput(){
+  cameraVersion++;
+  const output=localTrack('video');
+  if(output)local.removeTrack(output);
+  effect?.stop();effect=null;
+}
+function stopCamera(){
+  clearCameraOutput();
+  rawCamera?.stop();rawCamera=null;
+}
+async function updateCamera(){
+  clearCameraOutput();
+  const source=rawCamera,version=cameraVersion,style=byId('background').value;
+  const fail=()=>{
+    if(version!==cameraVersion)return;
+    stopCamera();
+    say('Camera paused. Choose no background or try again.');
+    broadcastTrack('video').then(syncState).catch(e=>say(e.message));
+  };
+  if(source && style){
+    await broadcastTrack('video');
+    try{
+      const {replaceBackground}=await import('./camera-background.js');
+      if(version!==cameraVersion)return;
+      const processed=await replaceBackground(source,style,fail);
+      if(version!==cameraVersion){processed.stop();return;}
+      effect=processed;
+    }catch{fail();return;}
+  }
+  if(source)local.addTrack(effect?.track || source);
+  await broadcastTrack('video');await syncState();
+}
+async function toggleCamera(change){
+  if(rawCamera && !change)stopCamera();
+  else{
+    const id=byId('cameras').value,version=cameraVersion;
+    const stream=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id}}:true});
+    const track=stream.getVideoTracks()[0];
+    if(version!==cameraVersion){track.stop();return;}
+    stopCamera();rawCamera=track;
+    track.onended=()=>{if(rawCamera===track)toggleCamera(false).catch(e=>say(e.message));};
+  }
+  await updateCamera();await refreshDevices();
+}
 async function toggleDevice(kind,change=false) {
+  if(kind==='video')return toggleCamera(change);
   const old = localTrack(kind);
   if (!old || change) {
     const media = navigator.mediaDevices;
@@ -232,6 +278,8 @@ function panel(which) {
   byId('waiting-list').hidden=selectedPanel!=='people' || !waitingGuests.length;
   byId('end-meeting').hidden=selectedPanel!=='people' || !session || roomInfo.host!==session.id;
   byId('side').hidden = !selectedPanel;
+  byId('side').dataset.panel=selectedPanel;
+  byId('people-button').setAttribute('aria-expanded',String(selectedPanel==='people'));
   byId('side-title').textContent = {chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
   for (const name of ['chat','people','transcript','notes','assets']) {
     byId(name).hidden = selectedPanel !== name;
@@ -923,10 +971,11 @@ function leave() {
   const previous = session; session = null; polling?.abort();
   if (previous) request('leave',{},previous,{keepalive:true}).catch(() => {});
   for (const id of [...peers.keys()]) removePeer(id);
+  stopCamera();
   for (const track of local.getTracks()) { track.stop(); local.removeTrack(track); }
   sharing?.stop(); sharing = null; hand = false;
   byId('stage').hidden = true; byId('lobby').hidden = false; byId('room-controls').hidden = true;
-  byId('setup').prepend(preview);setCallView(false); byId('side').hidden = true; selectedPanel = '';
+  byId('setup').prepend(preview);setCallView(false); panel('');
   roomControls({});
   byId('message').value = '';
   byId('export-meeting').hidden=true;
@@ -1035,6 +1084,13 @@ byId('write').onsubmit = async event => {
   catch(error){say(error.message);}
   finally{submit.disabled=false;}
 };
+byId('people-button').setAttribute('aria-controls','side');
+document.addEventListener('pointerdown',event=>{
+  if(selectedPanel==='people' && !event.target.closest('#side,#people-button,dialog'))panel('');
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && selectedPanel==='people' && !document.querySelector('dialog[open]'))byId('close-panel').click();
+});
 byId('close-panel').onclick=()=>{
   const trigger=byId(selectedPanel+'-button');
   panel('');
@@ -1231,13 +1287,19 @@ if (window.parent !== window) {
   let parentHasBack = true;
   try { parentHasBack = Boolean(window.parent.document.getElementById('meeting-call-back')); } catch {}
   back.hidden = parentHasBack;
+  if(!parentHasBack)document.querySelector('header').hidden=false;
   back.onclick = () => {
     if (session) leave();
     window.parent.postMessage({type:'briq-meeting-closed'}, '*');
   };
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-display')return;
-    const {theme,title}=event.data;
+    const {theme,title,displayName}=event.data;
+    const name=byId('name');
+    if(!session && !name.dataset.edited && typeof displayName==='string' && displayName.trim()){
+      name.value=displayName.trim().slice(0,80);
+      preview.querySelector('.initial').textContent=initials(name.value);
+    }
     if(theme==='dark'||theme==='light'){
       document.documentElement.dataset.theme=theme;
       document.documentElement.style.colorScheme=theme;
@@ -1283,8 +1345,7 @@ function setCallView(active){
   byId('popup').hidePopover();
   byId('extras').hidePopover();
   document.querySelector('footer').hidden=!active;
-  document.querySelector('.call-brand').hidden=active;
-  byId('avatar').hidden=active;
+  document.querySelector('header').hidden=!active && byId('leave-workspace').hidden;
   byId('call-info').hidden=!active;
   clearInterval(durationTimer);
   if(active){
@@ -1295,7 +1356,10 @@ function setCallView(active){
   byId('name').hidden=active;
   if(active)document.querySelector('footer').prepend(byId('invite'));
   else byId('invite-team').after(byId('invite'));
-  byId('invite').lastChild.textContent=active?'Copy invite link':'Copy link';
+  const invite=byId('invite');
+  invite.lastChild.textContent=active?'':'Copy link';
+  invite.title=active?'Copy invite link':'Copy link';
+  invite.setAttribute('aria-label',invite.title);
   if(!active){
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
     document.body.classList.remove('expanded');
@@ -1314,8 +1378,8 @@ async function applySpeaker(video){
 function setupMeetingUI(){
   const name=byId('name'),popup=byId('popup'),extras=byId('extras');
   try { name.value=localStorage.getItem('synchronous.displayName') || ''; } catch {}
-  const identity=()=>byId('avatar').textContent=initials(name.value);
-  name.oninput=identity;
+  const identity=()=>preview.querySelector('.initial').textContent=initials(name.value);
+  name.oninput=()=>{name.dataset.edited='true';identity();};
   identity();
   byId('clock').prepend(meetingIcon('recent'));
   for(const [id,key] of Object.entries({private:'lock',public:'globe','invite-team':'invite',invite:'link'}))byId(id).prepend(meetingIcon(key));
@@ -1331,7 +1395,6 @@ function setupMeetingUI(){
     }
     location.href='mailto:?subject=Briq%20meeting&body='+encodeURIComponent('Join my meeting: '+url.href);
   };
-  byId('options').ontoggle=()=>byId('options').querySelector('summary').textContent=byId('options').open?'Show fewer options':'Show more options';
   byId('mirror').onchange=()=>preview.classList.toggle('mirrored',byId('mirror').checked);
   byId('test-sound').onclick=async()=>{
     const ctx=new AudioContext();
@@ -1349,6 +1412,7 @@ function setupMeetingUI(){
   byId('speakers').onchange=()=>peers.forEach(p=>applySpeaker(p.tile.querySelector('video')));
   byId('background').onchange=()=>{
     preview.dataset.background=byId('background').value;
+    if(rawCamera)updateCamera().catch(e=>say(e.message));
     peers.forEach(member=>sendVisual(member,'background:'+preview.dataset.background));
   };
   if(!HTMLMediaElement.prototype.setSinkId){

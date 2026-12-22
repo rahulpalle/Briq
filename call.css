@@ -14,7 +14,7 @@ button,summary {cursor:pointer}button:hover {background:var(--hover)}button:focu
 #open-local-meetings {color:inherit}
 #tiles {flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;align-content:center}
 .tile {isolation:isolate;position:relative;aspect-ratio:16/9;max-height:76vh;overflow:hidden;display:grid;place-items:center;background:var(--surface);border-radius:13px}
-.tile video {width:100%;height:100%;position:absolute;inset:0;object-fit:contain;z-index:1}.tile video:not(.on){opacity:0}
+.tile video {width:100%;height:100%;position:absolute;inset:0;object-fit:cover;z-index:1}.tile video:not(.on){opacity:0}
 .initial {display:grid;place-items:center;border-radius:50%;background:var(--line);font-size:clamp(18px,3vw,40px);width:2.6em;height:2.6em}
 .badge {position:absolute;z-index:2;bottom:8px;left:8px;background:color-mix(in srgb,var(--bg) 86%,transparent);color:var(--text);border-radius:6px;padding:3px 8px}
 .tile-indicators{position:absolute;z-index:2;inset:8px 8px auto auto;display:flex;align-items:center;gap:5px}
@@ -90,28 +90,25 @@ html[data-theme='light'] button.leave:hover {background:#742b2d}
 /* Meeting shell */
 main{max-width:none;padding:20px 3vw;gap:18px}
 header{padding:0;border:0;min-height:40px}
-.call-brand,#links,#toolbar,#social,.pair,#device-row label,button,#clock{display:flex;align-items:center;justify-content:center;gap:9px}
-.call-brand{font-size:23px;letter-spacing:-.7px}
-.call-brand img{width:29px}
-#avatar,.initial{background:#91a099;color:white;display:grid;place-items:center;border-radius:50%;font-weight:600}
-#avatar{width:40px;height:40px}
+#links,#toolbar,#social,.pair,#device-row label,button,#clock{display:flex;align-items:center;justify-content:center;gap:9px}
+.initial{background:#91a099;color:white;display:grid;place-items:center;border-radius:50%;font-weight:600}
 #call-info{order:3;display:flex;align-items:center;gap:16px;font-variant-numeric:tabular-nums;font-weight:450}
 #clock{gap:7px}
 #clock svg{width:18px;height:18px}
-#people-button{padding:7px 10px;gap:7px;background:var(--raised)}
-#people-button:is(:hover,[aria-pressed=true]){background:var(--selected)}
+#people-button{padding:7px 10px;gap:7px}
+#people-button,#chat-button{background:transparent;box-shadow:none}
+#people-button[aria-pressed=true],#chat-button[aria-pressed=true]{background:var(--selected)}
 .room-indicators{font-weight:450}
 #meeting-access-status,main:has(#stage[hidden]) .room-indicators,#status:empty{display:none}
 button{border:none}
 #lobby{grid-template-columns:minmax(0,1.8fr) minmax(335px,1fr);gap:4vw;width:min(100%,1510px);margin:auto;padding:24px 0 6vh;flex:1}
 #setup{min-width:0}
 .tile{box-shadow:inset 0 0 0 1px var(--line)}
-#setup .tile{width:100%;margin:auto}
-#setup .initial,#setup .badge,#setup .tile-indicators,.tile:has(video.on) .initial{display:none}
-#setup .tile:not(:has(video.on)):after{content:'Camera is off';font-size:clamp(20px,2.3vw,40px);letter-spacing:-.6px;transform:translateY(-40%)}
+#setup .tile{width:100%;margin:auto;box-shadow:none}
+#setup .badge,#setup .tile-indicators,.tile:has(video.on) .initial{display:none}
 #name,#preview-tools{position:absolute;z-index:3;background:none;border:0}
 #name{left:2%;top:4%;font-weight:600;font-size:clamp(15px,1.55vw,25px);width:85%}
-#name:hover,#name:focus,.tile:has(video.on) #name,.tile:has(video.on) #preview-tools{background:color-mix(in srgb,var(--bg) 74%,transparent)}
+.tile:has(video.on) #name,.tile:has(video.on) #preview-tools{background:color-mix(in srgb,var(--bg) 74%,transparent)}
 #preview-tools{bottom:7%;display:flex;gap:clamp(5px,1.6vw,30px);border-radius:10px}
 #preview-tools button,#links button,footer #invite{background:transparent;padding:10px}
 #preview-tools button:hover,#links button:hover,footer #invite:hover{background:var(--hover)}
@@ -122,32 +119,28 @@ button{border:none}
 .tile[data-background=forest]{background:linear-gradient(140deg,#163332,#628172)}
 .tile[data-background=dusk]{background:linear-gradient(140deg,#372147,#a36165)}
 .tile:not([data-background=""])[data-background]{color:white}
-.tile[data-background]:not([data-background=""]) video{padding:4%}
+.tile.presenting video{object-fit:contain}
 #device-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:20px}
 #device-row label{position:relative;min-width:0}
 #device-row svg{position:absolute;left:12px;pointer-events:none}
 #device-row svg:last-child{left:auto;right:10px;width:16px}
-#device-row select{appearance:none;width:100%;cursor:pointer;padding:12px 30px 12px 41px;background:var(--surface);font-size:clamp(12px,1.1vw,17px);text-overflow:ellipsis}
+#device-row select{border:0;appearance:none;width:100%;cursor:pointer;padding:12px 30px 12px 41px;background:var(--surface);font-size:clamp(12px,1.1vw,17px);text-overflow:ellipsis}
 #join{max-width:490px;width:100%;justify-self:center;text-align:center;gap:clamp(14px,2.2vw,34px);font-size:clamp(15px,1.3vw,20px)}
 #join-title{font-weight:450;font-size:clamp(30px,3.1vw,52px);letter-spacing:-1.3px;margin:0}
 #presence{margin:-.7em 0 .35em;color:var(--muted);font-size:1.14em}
-#meeting-access-option{display:flex;background:var(--surface);padding:3px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line-strong)}
+#meeting-access-option{display:flex;background:var(--surface);padding:3px;border-radius:10px}
 #meeting-access-option button{flex:1;background:none;padding:12px}
 #meeting-access-option button[aria-pressed=true]{background:var(--line-strong)}
 #meeting-access-help{font-size:.85em;margin-top:-10px}
 #join-submit{font-size:1.25em;font-weight:650;padding:15px}
 #join-submit:hover{background:var(--accent-hover)}
 #links{justify-content:space-around}
-#options summary{list-style:none;color:var(--muted)}
-#options summary:after{content:'⌄';margin-left:12px}
-#options[open]>*{margin:10px auto}
-#options label{justify-content:center}
 #join-status{font-size:14px}
 /* Active room */
 main:has(#stage:not([hidden])){padding:14px 1.5vw;height:100dvh}
 .meeting-video{position:relative}
 #tiles{align-content:stretch;grid-auto-rows:minmax(145px,1fr);overflow:auto;padding:1px}
-#tiles .tile{aspect-ratio:auto;max-height:none}
+#tiles .tile{aspect-ratio:auto;max-height:none;box-shadow:none}
 #tiles .initial{font-size:clamp(24px,min(6vw,8vh),86px)}
 #tiles:has(.tile:nth-child(2)) .initial{font-size:34px}
 #tiles .tile-indicators{inset:auto auto 8px 10px}
@@ -162,7 +155,7 @@ footer button{padding:0 11px;border-radius:9px;background:var(--hover);display:f
 #invite{justify-self:start}
 #social{justify-self:end}
 #people-button:after{content:attr(data-count)}
-#toolbar{padding:8px;border:1px solid var(--line);background:var(--chrome);border-radius:14px}
+#toolbar{width:fit-content;max-width:100%;justify-self:center;padding:6px;background:var(--chrome);border-radius:14px}
 .pair{gap:0;border-radius:9px;background:var(--hover)}
 .pair:has(#record[hidden]){display:none}
 .pair button{background:none}
@@ -185,8 +178,10 @@ footer button:hover{filter:brightness(1.2);box-shadow:inset 0 0 0 1px var(--mute
 .expanded header{display:none}
 @media(max-width:1150px){
  #device-row{grid-template-columns:repeat(2,1fr)}
- footer{display:flex;justify-content:space-between}
- #toolbar{order:3;width:100%;flex-wrap:wrap}
+}
+@media(max-width:665px){
+ footer{grid-template-columns:1fr 1fr}
+ #toolbar{grid-column:1/-1;grid-row:2;flex-wrap:wrap}
  #extras{bottom:150px}
 }
 @media(max-width:800px){
@@ -210,7 +205,7 @@ footer button:hover{filter:brightness(1.2);box-shadow:inset 0 0 0 1px var(--mute
 #tiles .initial{width:2.45em;height:2.45em}
 #meeting-code{max-width:40vw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #preview:has(video.on),.tile[data-background]:not([data-background=""]) #name{color:var(--text)}
-.tile[data-background]:not([data-background=""]) :is(#name,#preview-tools,.badge){background:var(--surface);color:var(--text)}
+.tile[data-background]:not([data-background=""]) :is(#preview-tools,.badge){background:var(--surface);color:var(--text)}
 #record svg{stroke-width:0}
 #more svg{stroke-width:3}
 #meeting-access-help{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -218,3 +213,27 @@ footer button:hover{filter:brightness(1.2);box-shadow:inset 0 0 0 1px var(--mute
 .room-indicators{flex:1;min-width:0}
 @media(max-width:899px){#stage{flex-direction:column;overflow:hidden}#stage:has(#transcript-dock:not([hidden]):not(.collapsed)) .meeting-video{flex:1 1 58%;min-height:0}#stage:has(#side:not([hidden])) .meeting-video{flex:0 1 32%;min-height:0}#side{width:100%;flex:1 1 auto;border:0}#transcript-dock{width:100%;flex:0 1 36%;max-height:36%;border-left:0;border-top:1px solid var(--divider,var(--line));overflow:hidden}#transcript-dock.collapsed{flex:0 0 auto;max-height:none;padding:8px 12px}#transcript-dock.collapsed .meeting-panel-heading{margin:0}#transcript-dock .meeting-log{max-height:none}}
 @media(min-width:900px){#stage:has(#transcript-dock:not([hidden])) #transcript-dock{display:flex;flex-direction:column}#transcript-dock.collapsed{width:auto;min-width:0;padding:12px 10px}#transcript-dock.collapsed h2{writing-mode:vertical-rl;transform:rotate(180deg);margin:0}#transcript-dock.collapsed .meeting-panel-heading{flex-direction:column;align-items:center;margin:0}#transcript-dock.collapsed .meeting-panel-actions{flex-direction:column}}
+
+/* Reserve space beside the video for chat and the participant dropdown. */
+#stage:has(#side:is([data-panel=chat],[data-panel=people]):not([hidden])) {
+  flex-direction:row;
+}
+#stage:has(#side:is([data-panel=chat],[data-panel=people]):not([hidden])) .meeting-video {
+  flex:1 1 0;
+}
+#stage:has(#side:is([data-panel=chat],[data-panel=people]):not([hidden])) #transcript-dock {display:none}
+#side:is([data-panel=chat],[data-panel=people]) {
+  position:static;flex:0 0 min(310px,43%);min-width:0;max-height:100%;
+  background:var(--surface);border:0;border-radius:12px;padding:clamp(6px,1.5vw,14px);
+}
+#side[data-panel=people] {
+  align-self:flex-start;background:var(--raised);max-height:min(100%,420px);
+}
+#side[data-panel=people] #people {list-style:none;padding:0;margin:0}
+#people li {padding:8px 0}
+#people li span {display:block;margin-bottom:6px}
+#side[data-panel=chat]:not([hidden]),#chat:not([hidden]) {display:flex;flex-direction:column}
+#chat {flex:1;min-height:0}
+#chat #messages {flex:1;max-height:none;overflow:auto}
+#write,#write label,#write input {min-width:0;width:100%}
+#side:is([data-panel=chat],[data-panel=people]) button {max-width:100%;white-space:normal}

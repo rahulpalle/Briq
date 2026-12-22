@@ -21,6 +21,7 @@ const assert=require('node:assert/strict');
  assert(reserve.ok(),await reserve.text());
  const url=origin+'/call.html#'+room;
  await page.addInitScript(url=>{
+   localStorage.setItem('synchronous.displayName','Rahul Palle');
    localStorage.setItem('synchronous.records',JSON.stringify([{type:'meeting',title:'Weekly sync',url}]));
    Object.defineProperty(navigator,'share',{value:async data=>{window.shared=data;}});
  },url);
@@ -31,11 +32,12 @@ const assert=require('node:assert/strict');
  await page.evaluate(t=>window.synchronousTheme.set(t),theme);
  await page.evaluate(()=>document.fonts.ready);
  assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
- assert(await page.locator('.call-brand img').evaluate(e=>e.naturalWidth>0));
+ assert.equal(await page.locator('.call-brand,#avatar,#options').count(),0);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/'+view+'-'+theme+'.png'});
  }};
- await page.fill('#name','Rahul Palle');
+ assert.equal(await page.inputValue('#name'),'Rahul Palle');
+ assert.equal(await page.textContent('#preview .initial'),'RP');
  await click('public');await click('private');
  await shot('lobby');
  for(const width of [1152,810,390]){
@@ -46,7 +48,7 @@ const assert=require('node:assert/strict');
  await click('invite-team');
  assert.equal(await page.evaluate(()=>window.shared.url),url);
  await click('invite');assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),url);
- await page.click('#options summary');await click('test-sound');await click('mirror');
+
  await click('picture');await page.locator('#popup').getByText('Forest',{exact:true}).click();
  await page.selectOption('#background','');
  for(const id of ['audio','video']){
@@ -63,6 +65,27 @@ const assert=require('node:assert/strict');
  await click('join-submit');await page.waitForSelector('#stage');
  assert.equal(await page.textContent('#preview .initial'),'RP');
  await page.waitForFunction(()=>document.querySelector('#duration').textContent>='00:02');
+ assert.equal(await page.innerText('#invite'),'');
+ await page.getByRole('button',{name:'Copy invite link'}).click();
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),url);
+ for(const id of ['people-button','chat-button']){
+   const bg=()=>page.locator('#'+id).evaluate(el=>getComputedStyle(el).backgroundColor);
+   assert.equal(await bg(),'rgba(0, 0, 0, 0)');
+   await click(id);assert.notEqual(await bg(),'rgba(0, 0, 0, 0)');
+   await click(id);assert.equal(await bg(),'rgba(0, 0, 0, 0)');
+ }
+ await click('video');
+ await page.waitForFunction(()=>document.querySelector('#local-video').videoWidth>0);
+ for(const width of [666,680,801,810,1250]){
+   await page.setViewportSize({width,height:750});
+   assert(await page.evaluate(()=>{
+     const v=document.querySelector('#local-video'),t=document.querySelector('#toolbar');
+     return getComputedStyle(v).objectFit==='cover' && getComputedStyle(v).padding==='0px' &&
+       t.clientWidth-t.firstElementChild.offsetWidth-t.lastElementChild.offsetWidth<30 && document.documentElement.scrollWidth<=innerWidth;
+   }));
+   if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/camera-'+width+'.png'});
+ }
+ await click('video');await page.setViewportSize({width:1440,height:850});
  const guest=await browser.newPage();
  guest.setDefaultTimeout(6000);
  await guest.goto(url);
@@ -89,6 +112,33 @@ const assert=require('node:assert/strict');
  await click('video-options');await page.locator('#popup').getByText('Backgrounds').click();
  await page.locator('#popup').getByText('Forest').click();
  await guest.waitForSelector('#tiles .tile:not(#preview)[data-background=forest]');
+ await click('video');
+ // The synthetic camera is green. Check the actual decoded remote frame, not the tile style.
+ const pixelMatches=style=>{
+   const video=document.querySelector('#tiles .tile:not(#preview) video');
+   if(!video?.videoWidth)return false;
+   const ctx=document.createElement('canvas').getContext('2d');
+   ctx.drawImage(video,0,0,1,1);
+   const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+   return style==='forest'?r>30 && g>r && b>r && g<150:r>b && b>g && g>30;
+ };
+ await guest.waitForFunction(pixelMatches,'forest',{timeout:15000});
+ await click('video-options');await page.locator('#popup').getByText('Backgrounds').click();
+ await page.locator('#popup').getByText('Dusk').click();
+ await guest.waitForFunction(pixelMatches,'dusk',{timeout:10000});
+ if(process.env.PROOF)await guest.screenshot({path:process.env.PROOF+'/remote-dusk.png'});
+ await click('video');
+ for(const width of [390,680,1200]){
+   await page.setViewportSize({width,height:800});
+   for(const id of ['chat','people']){
+     await click(id+'-button');
+     const side=await page.locator('#side').boundingBox(),tiles=await page.locator('#tiles').boundingBox();
+     assert(tiles.width>120 && tiles.x+tiles.width<=side.x && side.x+side.width<=width);
+     if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/'+id+width+'.png'});
+     if(id==='people')await page.keyboard.press('Escape');else await click('close-panel');
+     assert(!await page.isVisible('#side'));
+   }
+ }
  await guest.click('#leave');await guest.close();
  await page.waitForSelector('#people-button[data-count="1"]');
  for(const width of [1280,1152,1024,760,390]){

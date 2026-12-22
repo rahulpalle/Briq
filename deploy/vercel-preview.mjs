@@ -65,7 +65,7 @@ const meetingsEnabled=Boolean(meetingOrigin && process.env.SYNCHRONOUS_MEETING_P
 if (meetingsEnabled) {
   const url=new URL(meetingOrigin);
   if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
-  for(const name of ['call.css','call.js','call-recorder.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
+  for(const name of ['call.css','call.js','call-recorder.js','camera-background.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
     await cp(join(root,name),join(files,name));
   const lobby=await readFile(join(root,'call.html'),'utf8');
   await writeFile(join(files,'call.html'),lobby.replace('<head>','<head><meta name="briq-meeting-origin" content="'+url.origin+'">'));

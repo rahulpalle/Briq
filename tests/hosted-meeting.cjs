@@ -65,6 +65,7 @@ async function main(){
     }});
     assert.equal(login.status(),200);
     await host.goto('/#meetings');
+    if(!deployedOrigin)await host.evaluate(()=>workspaceStorage.setItem('synchronous.displayName','Rahul Palle'));
     await host.getByRole('button',{name:'Host meeting',exact:true}).click();
     let organizer=host.frameLocator('#meeting-call-frame');
     await organizer.getByRole('heading',{name:'Ready to start?',exact:true}).waitFor();
@@ -76,6 +77,15 @@ async function main(){
       assert(bounds.x>=sidebar.x+sidebar.width && bounds.y>=tabs.y+tabs.height);
     };
     await assertChrome();
+    if(!deployedOrigin){
+      await organizer.getByText('RP',{exact:true}).waitFor({timeout:4000});
+      assert.equal(await organizer.locator('#name').inputValue(),'Rahul Palle');
+      if(process.env.PROOF)for(const theme of ['light','dark']){
+        await host.evaluate(t=>window.synchronousTheme.set(t),theme);
+        await organizer.locator('html[data-theme="'+theme+'"]').waitFor();
+        await host.screenshot({path:process.env.PROOF+'/profile-lobby-'+theme+'.png'});
+      }
+    }
     const link=await frame.evaluate(node=>{
       const url=new URL(node.src);
       url.hash=url.hash.split('~')[0];

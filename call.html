@@ -2,9 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Meeting · Briq</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="call.css"><link rel="stylesheet" href="workspace-dialog.css"><script src="workspace-dialog.js" defer></script>
 <script src="zip-store.js" defer></script><script src="meeting-transcript.js" defer></script><script src="call-recorder.js" defer></script><script src="workspace-icons.js" defer></script><script src="call.js" defer></script></head>
 <body><main>
-<header><strong class="call-brand"><img src="vendor/briq-mark.svg" alt="">Briq</strong><span id="avatar"></span><div id="call-info" hidden><time id="clock" aria-label="Meeting duration" title="Meeting duration"><span id="duration"></span></time></div><div class="room-indicators"><span id="meeting-code" hidden></span><span id="meeting-access-status" hidden></span><span id="record-indicator" hidden role="status">Recording</span><span id="transcript-indicator" hidden role="status">Transcription enabled</span></div><button type="button" id="leave-workspace" hidden>Back to meetings</button></header>
+<header><div id="call-info" hidden><time id="clock" aria-label="Meeting duration" title="Meeting duration"><span id="duration"></span></time></div><div class="room-indicators"><span id="meeting-code" hidden></span><span id="meeting-access-status" hidden></span><span id="record-indicator" hidden role="status">Recording</span><span id="transcript-indicator" hidden role="status">Transcription enabled</span></div><button type="button" id="leave-workspace" hidden>Back to meetings</button></header>
 <section id="lobby"><div id="setup"><div id="preview" class="tile"><video id="local-video" muted autoplay playsinline></video><span class="initial">You</span>
-<input id="name" form="join" placeholder="Your name" aria-label="Your name" maxlength="80" autocomplete="given-name" required>
+<input id="name" form="join" placeholder="Your name" aria-label="Your name" maxlength="80" autocomplete="name" required>
 <div id="preview-tools"></div></div>
 <div id="device-row">
 <label><select aria-label="Microphone device" id="mics"><option value="">Mic</option></select></label>
@@ -17,7 +17,7 @@
 <button type="button" id="private">Private</button><button type="button" id="public">Public</button>
 <select hidden id="meeting-access"><option value="public">Public link</option><option value="private">Private · Host approval</option></select></div>
 <p id="meeting-access-help" class="meeting-hint" hidden></p><button id="join-submit" class="primary">Join now</button><div id="links"><button type="button" id="invite-team">Invite teammates</button><button type="button" id="invite">Copy link</button></div>
-<details id="options"><summary>Show more options</summary><button type="button" id="test-sound">Test speaker</button><label class="meeting-check"><input type="checkbox" id="mirror">Mirror my camera</label></details>
+<div hidden><button type="button" id="test-sound">Test speaker</button><label class="meeting-check"><input type="checkbox" id="mirror">Mirror my camera</label></div>
 <button type="button" id="cancel-wait" hidden>Cancel request</button><p id="join-status" role="status" hidden></p>
 <a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form></section>
 <section id="stage" hidden>

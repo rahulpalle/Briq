@@ -362,7 +362,8 @@ function ensureMeetingCallStage() {
     if(!target || ![location.origin,meetingOrigin].includes(target.origin))return;
     const room=target.hash.slice(1).split('~')[0];
     const title=workspaceRecords.find(item=>item.type==='meeting' && item.url===(frame.dataset.meetingOrigin || target.origin)+'/call.html#'+room)?.title;
-    frame.contentWindow.postMessage({type:'briq-meeting-display',theme:document.documentElement.dataset.theme,title},target.origin);
+    const displayName=workspaceStorage.getItem('synchronous.displayName') || window.briqIdentity?.name || '';
+    frame.contentWindow.postMessage({type:'briq-meeting-display',displayName,theme:document.documentElement.dataset.theme,title},target.origin);
   }
   frame.addEventListener('load',syncDisplay);
   addEventListener('synchronous-theme',syncDisplay);
