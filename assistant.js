@@ -2094,9 +2094,10 @@ function toggleAssistant(open) {
   $('assistant-panel').inert = !open;
   document.body.classList.add('assistant-motion');
   document.body.classList.toggle('assistant-open', open);
-  $('assistant').setAttribute('aria-expanded', String(open));
-  $('assistant').setAttribute('aria-label',open ? 'Close Scout' : 'Scout');
-  $('assistant').title=open ? 'Close Scout' : 'Scout';
+  const drawerOpen=isFullPageScout()?!!document.querySelector('body > #scout-chat-drawer:not([hidden])'):open;
+  $('assistant').setAttribute('aria-expanded', String(drawerOpen));
+  $('assistant').setAttribute('aria-label',drawerOpen ? 'Close Scout' : 'Scout');
+  $('assistant').title=drawerOpen ? 'Close Scout' : 'Scout';
   if (open) {
     syncAssistantConversation();
     refreshAssistantContext();

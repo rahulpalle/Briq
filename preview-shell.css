@@ -947,20 +947,24 @@ html:has(>body.workspace-shell),
 :root .workspace-tab-icon[data-type="Page"][data-glyph="plug"] {color:#ed50d7}
 :root .workspace-tab-icon[data-type="Page"][data-glyph="trash"] {color:#72829d}
 :root .workspace-tab-icon[data-type="Page"][data-glyph="form"] {color:#8254ff}
-/* Keep Scout distinct from muted toolbar controls, including on custom canvases. */
+/* Keep active Scout controls legible on custom canvases. */
 @supports (color:contrast-color(black)){
   :root{--scout-ink:contrast-color(var(--bg))}
 }
 :root .workspace-tab-icon[data-glyph="scout"],use[href="#home-icon-scout"],#assistant{
   color:var(--scout-ink,var(--text))
 }
-.global-tab-bar>#assistant{
-  border-radius:26%;
-  background:transparent
-}
 .workspace-shell .global-tab-bar>#assistant>svg{width:13px;height:13px}
-.global-tab-bar>#assistant:not([aria-expanded=true]):hover{background:transparent}
-.global-tab-bar>#assistant[aria-expanded=true]{background:color-mix(in srgb,currentColor 18%,var(--bg))}
+.workspace-shell .global-tab-bar>#assistant{
+  border-radius:26%;
+  background:transparent;
+  border:0;
+  box-shadow:none
+}
+.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]),
+.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]) :is(svg,use){color:var(--nav-icon)}
+.workspace-shell .global-tab-bar>#assistant:not(:focus-visible){outline:none}
+body:is(.assistant-open:not(.preview-scout,.embedded-scout-drawer),:has(>#scout-chat-drawer:not([hidden]))) .global-tab-bar>#assistant[aria-expanded=true]{background:color-mix(in srgb,currentColor 18%,var(--bg))}
 
 :root .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}
 :root .workspace-tab-icon[data-type="Doc"] {color:#ffbd85}
