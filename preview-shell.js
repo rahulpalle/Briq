@@ -1,5 +1,5 @@
 (()=>{
-const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Activity','Plugins','Trash']};
+const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
 const context=document.createElement('section');context.className='preview-context';sidebar.insertBefore(context,$('nav'));
@@ -72,7 +72,7 @@ function filterSidebar(){
   searchSidebarButton.ariaExpanded="true";
   contextFilter.focus();
 }
-const morePageIcons = {Tasks:'form',Code:'code',Organizations:'building',CRM:'people',Activity:'activity',Plugins:'plug',Skills:'skill',Simulations:'simulation',Agents:'agents',Trash:'trash'};
+const morePageIcons = {Tasks:'form',Code:'code',Organizations:'building',CRM:'people',Plugins:'plug',Skills:'skill',Simulations:'simulation',Agents:'agents',Trash:'trash'};
 const sidebarApps=[];
 const appTriggers=new Map();
 function registerApp(id,label,icon,run,{primary=false}={}){
@@ -114,7 +114,7 @@ for(const [page,icon] of Object.entries(morePageIcons)){
     }
     showRoute(page,null);
     if(!contextOverlaysPage())openContextSidebar();
-  });
+  },{primary:page==='Tasks'});
 }
 installSidebarCustomizer(rail,sidebarApps,moreContent,syncRailSelection);
 

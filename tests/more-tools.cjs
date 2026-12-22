@@ -47,7 +47,9 @@ async function verify(browser,base,mode){
     await rail('More');
     await byName(panel,'CRM').waitFor();
     assert.equal(await byName(panel,'Drawings').count(),0);
-    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Simulations','Agents','Skills'])assert.ok(await byName(panel,name).isVisible());
+    assert.equal(await byName(panel,'Activity').count(),0);
+    assert.ok(!await byName(panel,'Tasks').isVisible());
+    for(const name of ['Plugins','Trash','CRM','Code','Organizations','Simulations','Agents','Skills'])assert.ok(await byName(panel,name).isVisible());
     await shot('more');
     await byName(panel,'Organizations').click();
     await check('Organizations','/organizations');
@@ -63,8 +65,8 @@ async function verify(browser,base,mode){
     await content.getByText('Website redesign',{exact:true}).waitFor();
     await page.mouse.move(915,650);
     await shot('organizations');
-    await side('Open deals');
-    await check('Organizations','/organizations/deals');
+    await side('Status');
+    await check('Organizations','/organizations/status');
     await byName(content,'Orchard Studio').click();
     await content.getByText('Avery Lee',{exact:true}).click();
     await page.waitForURL(base+'/crm/person/*');

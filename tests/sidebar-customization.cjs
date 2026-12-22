@@ -36,7 +36,7 @@ async function check(browser,base,mode){
   try{
     await page.goto(base+'/chat/new');
     await page.evaluate(mode=>synchronousTheme.set(mode),mode);
-    const primary=['Home','Space','Mail','Messages','Calendar','Meetings'];
+    const primary=['Home','Space','Mail','Messages','Calendar','Meetings','Tasks'];
     assert.deepEqual(await railOrder(),[...primary,'More']);
     await page.locator('#assistant-add-icon').click();
     const add=page.locator('#assistant-add .assistant-add-menu');
@@ -49,12 +49,14 @@ async function check(browser,base,mode){
     await page.keyboard.press('Escape');
     await more();
     assert.equal(await button(panel,'Skills').locator('svg path').getAttribute('d'),skillPath);
+    assert.equal(await button(panel,'Activity').count(),0);
     await shot('more');
     await customize();
     await dialog.waitFor();
     await shot('customize');
-    const pages=[...primary,'Tasks','Code','Organizations','CRM','Activity','Plugins','Skills','Simulations','Agents','Trash'];
+    const pages=[...primary,'Code','Organizations','CRM','Plugins','Skills','Simulations','Agents','Trash'];
     assert.deepEqual(await dialog.locator('.sidebar-app-option label').allTextContents(),pages);
+    assert.deepEqual(await dialog.locator('.sidebar-app-option:has(input:checked) label').allTextContents(),primary);
     await checkBox('Mail').uncheck();
     await checkBox('CRM').check();
     await checkBox('Organizations').check();
@@ -63,7 +65,7 @@ async function check(browser,base,mode){
     await button(dialog,'Reorder CRM').press('ArrowUp');
     await shot('reordered');
     await button(dialog,'Close sidebar customizer').click();
-    const order=['Meetings','Home','Space','Messages','Calendar','CRM','Organizations','More'];
+    const order=['Meetings','Home','Space','Messages','Calendar','Tasks','CRM','Organizations','More'];
     assert.deepEqual(await railOrder(),order);
     await page.reload();
     await rail.waitFor();
@@ -170,7 +172,7 @@ async function check(browser,base,mode){
       assert.deepEqual(style,reference,name);
       if(process.env.SCREENSHOTS)await panel.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-hover-'+name+'.png'});
     }
-    for(const [name,label] of [['CRM','Companies'],['Simulations','Runs'],['Tasks','Today'],['Code','Starred'],['Organizations','Members'],['Activity','Analytics'],['Plugins','Connected'],['Trash','Recently deleted'],['Agents','Logs']]){
+    for(const [name,label] of [['CRM','Companies'],['Simulations','Runs'],['Tasks','Today'],['Code','Starred'],['Organizations','Members'],['Plugins','Connected'],['Trash','Recently deleted'],['Agents','Logs']]){
       await button(rail,name).hover();
       await button(panel,label).click();
       await current(label);
