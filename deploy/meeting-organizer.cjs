@@ -1,5 +1,3 @@
-// Guest call traffic goes directly to the meeting host. Only organizer requests
-// pass through Briq so the proxy credential stays on the server.
 const https = require('node:https');
 const {pipeline} = require('node:stream/promises');
 
@@ -18,21 +16,25 @@ module.exports = async function meetingOrganizer(req, res) {
     return res.end(JSON.stringify({origin}));
   }
   const roomRoute = /^([a-f0-9-]{36})\/(reserve|archive(?:\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)?)?)$/.exec(route || '');
-  if (!roomRoute || route.includes('..')) return reject(404,'Unknown meeting request.');
-  const reserve = ['reserve','archive/scout/start','archive/scout/stop'].includes(roomRoute[2]);
-  if (req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');
-  if (reserve && req.headers.origin !== 'https://' + req.headers.host) return reject(403,'Open the meeting from Briq.');
-  const headers = {'X-Synchronous-Meeting-Proxy':secret};
-  for (const key of ['content-type','x-meeting-archive','range']) {
+  // Participant requests must never receive organizer privileges or workspace cookies.
+  const participant=/^[a-f0-9-]{36}\/(role|join|events|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/.test(route);
+  if ((!roomRoute && !participant) || route.includes('..')) return reject(404,'Unknown meeting request.');
+  const reserve = roomRoute && ['reserve','archive/scout/start','archive/scout/stop'].includes(roomRoute[2]);
+  if (participant ? !['GET','POST'].includes(req.method) : req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');
+  if (req.method === 'POST' && req.headers.origin !== 'https://' + req.headers.host) return reject(403,'Open the meeting from Briq.');
+  const headers = participant ? {} : {'X-Synchronous-Meeting-Proxy':secret};
+  const allowed = participant ? ['content-type','content-length','x-participant','authorization','x-asset-name'] : ['content-type','x-meeting-archive','range'];
+  for (const key of allowed) {
     if (req.headers[key]) headers[key] = req.headers[key];
   }
-  const upstream = https.request(origin + '/api/meetings/' + route,{method:req.method,headers,timeout:15000});
+  const upstream = https.request(origin + '/api/meetings/' + route,{method:req.method,headers,timeout:participant ? 50000 : 15000});
   upstream.on('timeout',()=>upstream.destroy());
   upstream.on('error',()=>res.headersSent ? res.destroy() : reject(502,'Could not reach the meeting server.'));
   upstream.on('response',remote=>{
     for (const key of ['content-type','content-length','content-range','accept-ranges','content-disposition']) {
       if (remote.headers[key]) res.setHeader(key,remote.headers[key]);
     }
+    res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
     res.writeHead(remote.statusCode);
     pipeline(remote,res).catch(()=>res.destroy());

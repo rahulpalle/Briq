@@ -361,7 +361,7 @@ function ensureMeetingCallStage() {
     const target=nativeCallUrl(frame.src);
     if(!target || ![location.origin,meetingOrigin].includes(target.origin))return;
     const room=target.hash.slice(1).split('~')[0];
-    const title=workspaceRecords.find(item=>item.type==='meeting' && item.url===target.origin+'/call.html#'+room)?.title;
+    const title=workspaceRecords.find(item=>item.type==='meeting' && item.url===(frame.dataset.meetingOrigin || target.origin)+'/call.html#'+room)?.title;
     frame.contentWindow.postMessage({type:'briq-meeting-display',theme:document.documentElement.dataset.theme,title},target.origin);
   }
   frame.addEventListener('load',syncDisplay);
@@ -400,7 +400,9 @@ function openNativeMeeting(href) {
   if (!target) return false;
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
-  frame.src = target.href;
+  frame.dataset.meetingOrigin = target.origin;
+  frame.src = target.origin === window.briqMeetingOrigin
+    ? new URL('/call.html' + target.hash, location.origin).href : target.href;
   stage.hidden = false;
   document.body.classList.add('meeting-call-open');
   $('file-action-dialog')?.close();

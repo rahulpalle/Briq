@@ -1,5 +1,6 @@
 'use strict';
 const byId = id => document.getElementById(id);
+const inviteOrigin=document.querySelector('meta[name="briq-meeting-origin"]')?.content || location.origin;
 const [room,linkHostKey] = location.hash.slice(1).split('~');
 const hostKey=linkHostKey || (history.state?.room===room ? history.state.hostKey : undefined);
 if(linkHostKey)history.replaceState({room,hostKey:linkHostKey},'','#'+room);
@@ -94,9 +95,8 @@ async function request(action,data,owner=session,options={}) {
   return response.json();
 }
 function localTrack(kind) { return local.getTracks().find(track => track.kind === kind); }
-function state() { return {audio:!!localTrack('audio'),video:!!localTrack('video'),screen:!!sharing,hand,background:byId('background').value}; }
+function state() { return {audio:!!localTrack('audio'),video:!!localTrack('video'),screen:!!sharing,hand}; }
 function appearance(tile,name,flags) {
-  tile.dataset.background=flags.background || '';
   tile.querySelector('.initial').textContent=initials(name.replace(/ \(you\)$/,''));
   tile.querySelector('video').classList.toggle('on',flags.video || flags.screen);
   tile.querySelector('.badge').textContent = name+(flags.screen ? ' · Presenting' : '');
@@ -676,6 +676,37 @@ byId('enable-meeting-audio').onclick=()=>{
     if(member)playRemoteMedia(member);
   }
 };
+// Transient visuals stay out of meeting state, chat, and the archive.
+const reactionChoices=['👍','❤️','👏','😂','🎉','👋'];
+function showReaction(tile,emoji){
+  tile.querySelector('.reaction')?.remove();
+  const mark=document.createElement('span');
+  mark.className='reaction';
+  mark.textContent=emoji;
+  tile.append(mark);
+  setTimeout(()=>mark.remove(),3000);
+}
+function sendVisual(member,message){
+  const channel=member.visual;
+  if(channel?.readyState==='open' && channel.bufferedAmount<4096)channel.send(message);
+}
+function bindVisuals(member,channel){
+  if(channel.label!=='briq-display' || member.visual)return;
+  member.visual=channel;
+  channel.onopen=()=>{
+    sendVisual(member,'background:'+byId('background').value);
+    if(session && roomInfo.host===session.id)sendVisual(member,'elapsed:'+Math.floor(performance.now()-meetingStart));
+  };
+  channel.onmessage=({data})=>{
+    if(!session || peers.get(member.id)!==member || typeof data!=='string' || data.length>40)return;
+    if(reactionChoices.includes(data))showReaction(member.tile,data);
+    else if(/^background:(slate|forest|dusk)?$/.test(data))member.tile.dataset.background=data.slice(11);
+    else if(member.id===roomInfo.host && /^elapsed:[0-9]{1,10}$/.test(data)){
+      meetingStart=Math.min(meetingStart,performance.now()-Number(data.slice(8)));
+      renderDuration();
+    }
+  };
+}
 function addPeer(info,offering=false) {
   if (peers.has(info.id)) return peers.get(info.id);
   const pc = new RTCPeerConnection({iceServers:session.iceServers});
@@ -685,6 +716,8 @@ function addPeer(info,offering=false) {
   const caption = document.createElement('span'); caption.className = 'badge'; tile.append(video,initial,caption); byId('tiles').append(tile);
   applySpeaker(video);
   const member = {...info, pc, tile,offering,senders:{},pending:[],restartCount:0};
+  if(offering && pc.createDataChannel)bindVisuals(member,pc.createDataChannel('briq-display'));
+  else pc.ondatachannel=event=>bindVisuals(member,event.channel);
   for (const kind of offering ? ['audio','video'] : []) {
     const track = kind === 'video' && sharing ? sharing : localTrack(kind);
     const transceiver = pc.addTransceiver(track || kind,{direction:'sendrecv'});
@@ -797,15 +830,6 @@ async function saveStoppedRecording() {
   return savingRecording;
 }
 async function handleEvent(event) {
-  if(event.type==='reaction'){
-    const tile=event.id===session?.id?preview:peers.get(event.id)?.tile;
-    if(tile){
-      tile.querySelector('.reaction')?.remove();
-      const mark=document.createElement('span');mark.className='reaction';mark.textContent=event.emoji;
-      tile.append(mark);setTimeout(()=>mark.remove(),3000);
-    }
-    return;
-  }
   if(event.type==='lobby') {
     waitingGuests=event.guests;
     const list=byId('waiting-list');
@@ -1187,7 +1211,7 @@ byId('export-meeting').onclick=async event=>{
   finally{control.disabled=false;}
 };
 byId('invite').onclick = async () => {
-  const invite=new URL(location.href);invite.hash=room;
+  const invite=new URL('/call.html',inviteOrigin);invite.hash=room;
   const localInvite=['localhost','127.0.0.1'].includes(invite.hostname);
   const message=localInvite?'Local invite copied. It opens on this device only.':'Invite link copied.';
   try { await navigator.clipboard.writeText(invite.href); say(message); } catch {
@@ -1197,12 +1221,20 @@ byId('invite').onclick = async () => {
 for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchange = () => {
   if (localTrack(kind)) toggleDevice(kind,true).catch(e => say(e.message));
 };
-let durationTimer;
+let durationTimer,meetingStart;
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',leave);
 if (window.parent !== window) {
   document.body.classList.add('embedded-meeting');
+  const back = byId('leave-workspace');
+  let parentHasBack = true;
+  try { parentHasBack = Boolean(window.parent.document.getElementById('meeting-call-back')); } catch {}
+  back.hidden = parentHasBack;
+  back.onclick = () => {
+    if (session) leave();
+    window.parent.postMessage({type:'briq-meeting-closed'}, '*');
+  };
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-display')return;
     const {theme,title}=event.data;
@@ -1220,7 +1252,7 @@ if(validRoom){
   code.textContent='Meeting '+room.slice(-8).toUpperCase();
   try {
     const records=JSON.parse(localStorage.getItem('synchronous.records') || '[]');
-    const scheduled=records.find(item=>item.type==='meeting' && item.url===location.origin+'/call.html#'+room);
+    const scheduled=records.find(item=>item.type==='meeting' && item.url===inviteOrigin+'/call.html#'+room);
     if(scheduled?.title)code.textContent=scheduled.title;
   } catch {}
   code.title=location.host;
@@ -1240,6 +1272,13 @@ syncState();
 function initials(name){
   return name.trim().split(/\s+/).slice(0,2).map(part=>part.charAt(0)).join('').toUpperCase() || '?';
 }
+function renderDuration(){
+  const elapsed=Math.floor((performance.now()-meetingStart)/1000);
+  const parts=[Math.floor(elapsed/60)%60,elapsed%60];
+  if(elapsed>=3600)parts.unshift(Math.floor(elapsed/3600));
+  byId('duration').textContent=parts.map(n=>String(n).padStart(2,'0')).join(':');
+  byId('clock').dateTime='PT'+elapsed+'S';
+}
 function setCallView(active){
   byId('popup').hidePopover();
   byId('extras').hidePopover();
@@ -1249,16 +1288,9 @@ function setCallView(active){
   byId('call-info').hidden=!active;
   clearInterval(durationTimer);
   if(active){
-    const start=performance.now()-(session.elapsedMs || 0);
-    const tick=()=>{
-      const elapsed=Math.floor((performance.now()-start)/1000);
-      const parts=[Math.floor(elapsed/60)%60,elapsed%60];
-      if(elapsed>=3600)parts.unshift(Math.floor(elapsed/3600));
-      byId('duration').textContent=parts.map(n=>String(n).padStart(2,'0')).join(':');
-      byId('clock').dateTime='PT'+elapsed+'S';
-    };
-    tick();
-    durationTimer=setInterval(tick,1000);
+    meetingStart=performance.now();
+    renderDuration();
+    durationTimer=setInterval(renderDuration,1000);
   }
   byId('name').hidden=active;
   if(active)document.querySelector('footer').prepend(byId('invite'));
@@ -1292,7 +1324,7 @@ function setupMeetingUI(){
   };
   byId('invite-team').disabled=!validRoom || location.protocol==='file:';
   byId('invite-team').onclick=async()=>{
-    const url=new URL(location.href);url.hash=room;
+    const url=new URL('/call.html',inviteOrigin);url.hash=room;
     if(navigator.share){
       try{await navigator.share({title:'Briq meeting',url:url.href});return;}
       catch(error){if(error.name==='AbortError')return;}
@@ -1315,7 +1347,10 @@ function setupMeetingUI(){
     select.before(meetingIcon(key));select.after(meetingIcon('chevronDown'));
   }
   byId('speakers').onchange=()=>peers.forEach(p=>applySpeaker(p.tile.querySelector('video')));
-  byId('background').onchange=()=>syncState().catch(e=>say(e.message));
+  byId('background').onchange=()=>{
+    preview.dataset.background=byId('background').value;
+    peers.forEach(member=>sendVisual(member,'background:'+preview.dataset.background));
+  };
   if(!HTMLMediaElement.prototype.setSinkId){
     byId('speakers').disabled=true;
     byId('speakers').title='Select the output device in system settings';
@@ -1363,7 +1398,10 @@ function setupMeetingUI(){
     arrow.setAttribute('aria-label',label);arrow.append(meetingIcon('chevronDown'));
     arrow.onclick=()=>menu(arrow,items());pair.append(byId(id),arrow);bar.append(pair);
   }
-  const reactions=control('smile','Reactions',()=>menu(reactions,['👍','❤️','👏','😂','🎉','👋'].map(emoji=>[emoji,()=>request('reaction',{emoji})])),'room-controls');
+  const reactions=control('smile','Reactions',()=>menu(reactions,reactionChoices.map(emoji=>[emoji,()=>{
+    showReaction(preview,emoji);
+    peers.forEach(member=>sendVisual(member,emoji));
+  }])),'room-controls');
   const more=control('more','More options',()=>{},'room-controls');
   more.onclick=null;
   extras.setAttribute('popover','auto');more.popoverTargetElement=extras;

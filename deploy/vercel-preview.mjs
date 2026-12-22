@@ -65,12 +65,16 @@ const meetingsEnabled=Boolean(meetingOrigin && process.env.SYNCHRONOUS_MEETING_P
 if (meetingsEnabled) {
   const url=new URL(meetingOrigin);
   if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
+  for(const name of ['call.css','call.js','call-recorder.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
+    await cp(join(root,name),join(files,name));
+  const lobby=await readFile(join(root,'call.html'),'utf8');
+  await writeFile(join(files,'call.html'),lobby.replace('<head>','<head><meta name="briq-meeting-origin" content="'+url.origin+'">'));
   const organizer=join(output,'functions','api','meeting-organizer.func');
   await mkdir(organizer,{recursive:true});
   await cp(join(root,'deploy','meeting-organizer.cjs'),join(organizer,'index.cjs'));
   await writeFile(join(organizer,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:60}));
 }
-await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\n');
+await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\nwindow.briqMeetingOrigin = '+JSON.stringify(meetingsEnabled ? meetingOrigin : null)+';\n');
 const storageScript='<script src="/account-storage.js" defer>';
 if(!html.includes(storageScript))throw Error('The workspace storage script is missing.');
 const openingScript='<script src="/office-opening.js"';
@@ -82,7 +86,7 @@ await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'}],routes:[
     ...(meetingsEnabled ? [
       {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
-      {src:'^/api/meetings/([a-f0-9-]{36}/(?:reserve|archive(?:/[a-zA-Z0-9_.-]+){0,2}))$',dest:'/api/meeting-organizer?route=$1'}
+      {src:'^/api/meetings/([a-f0-9-]{36}/[a-z-]+(?:/[a-zA-Z0-9_.-]+){0,2})$',dest:'/api/meeting-organizer?route=$1'}
     ] : []),
     {src:'^/api/((?:accounts|calendars|onenote|notion)/[a-z/]+)$',dest:'/api/collab?space=providers&route=$1'},
     {src:'/(.*)',headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'},continue:true},
