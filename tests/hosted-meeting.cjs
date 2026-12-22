@@ -69,6 +69,13 @@ async function main(){
     let organizer=host.frameLocator('#meeting-call-frame');
     await organizer.getByRole('heading',{name:'Ready to start?',exact:true}).waitFor();
     const frame=host.locator('#meeting-call-frame');
+    const assertChrome=async()=>{
+      const bounds=await frame.boundingBox();
+      const tabs=await button(host,'Open new tab').boundingBox();
+      const sidebar=await button(host,'Collapse sidebar').boundingBox();
+      assert(bounds.x>=sidebar.x+sidebar.width && bounds.y>=tabs.y+tabs.height);
+    };
+    await assertChrome();
     const link=await frame.evaluate(node=>{
       const url=new URL(node.src);
       url.hash=url.hash.split('~')[0];
@@ -89,6 +96,11 @@ async function main(){
     await hostCall.getByRole('button',{name:'Start meeting',exact:true}).click();
     await hostCall.getByRole('button',{name:'Meeting chat',exact:true}).waitFor();
     assert.equal(new URL(await hostCall.evaluate(()=>location.href)).hash.slice(1),room,'The organizer can share the visible URL without the host key.');
+    await hostCall.locator('#fullscreen').click();
+    await host.waitForFunction(()=>document.fullscreenElement?.id==='meeting-call-frame');
+    await hostCall.locator('#fullscreen').click();
+    await host.waitForFunction(()=>!document.fullscreenElement);
+    await assertChrome();
     await button(guest,'Join now').click();
     await button(guest,'Meeting chat').waitFor();
     await hostCall.getByRole('button',{name:'Microphone',exact:true}).click();

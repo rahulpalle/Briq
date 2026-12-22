@@ -371,6 +371,21 @@ function ensureMeetingCallStage() {
   frame.setAttribute('allowfullscreen', '');
   stage.append(bar, frame);
   document.body.append(stage);
+  // Direct meeting routes share the window with the workspace navigation.
+  // Split tabs already have their own viewport below the tab strip.
+  const fit=()=>{
+    if(stage.hidden)return;
+    const bounds=$('workspace-content').getBoundingClientRect();
+    if(!bounds.width)return;
+    stage.style.left=Math.max(0,bounds.left)+'px';
+    stage.style.right=Math.max(0,innerWidth-bounds.right)+'px';
+    stage.style.top=Math.max(0,bounds.top)+'px';
+  };
+  const observer=new ResizeObserver(fit);
+  observer.observe($('workspace-content'));
+  observer.observe(document.body);
+  new MutationObserver(fit).observe(stage,{attributeFilter:['hidden']});
+  addEventListener('resize',fit);
   addEventListener('message', event => {
     if (event.data?.type !== 'briq-meeting-closed') return;
     const current = document.getElementById('meeting-call-frame');
