@@ -163,10 +163,9 @@
 .mail-thread-history:not(:empty){margin-block:5px 12px}
 .mail-thread-history details {border-block-end:1px solid var(--divider,var(--hover));padding:7px 0}
 .mail-thread-history summary{color:var(--muted);font:12px/1.5 var(--briq-font,Inter,sans-serif);cursor:pointer;overflow-wrap:anywhere}
-.mail-undo,.mail-recoveries>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:6px}
-.mail-recoveries button,.mail-undo button {display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px}
-.mail-recoveries>h2,.mail-inline-reply h3{font-size:14px}
-.mail-recoveries svg{width:14px}
+.mail-undo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:6px}
+.mail-undo button {display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px}
+.mail-inline-reply h3{font-size:14px}
 .mail-inline-reply:not(:empty){padding-block:12px;border-block-start:1px solid var(--divider,var(--hover));margin-block-start:14px}
 .comm-page .mail-detail {min-width:0}
 .comm-page .mail-detail :is(input,select,textarea,button){min-width:0;max-width:100%;box-sizing:border-box}
@@ -628,10 +627,20 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 .mail-row-tags button svg{width:14px;height:14px}
 .mail-row-tags button[aria-pressed=true]::after{flex:none}
 
-.mail-list-item>time:has(.mail-inbox-tags),.mail-list-item>time>span:has(.mail-inbox-tags){position:relative}
-.mail-inbox-tags{position:absolute;inset-inline-end:calc(100% + 18px);top:50%;transform:translateY(-50%);display:flex;gap:3px}
-.mail-inbox-tags .mail-tag-dot{width:9px;height:9px}
-@container (max-width:360px){
-  .mail-list-item>time:has(.mail-inbox-tags){margin-inline-start:38px}
-  .mail-inbox-tags{inset-inline-end:calc(100% + 10px)}
+.mail-list-item>time:has(.mail-inbox-tags){
+  --tag-gap:20px;
+  --dot-size:9px;
+  position:relative;
+  margin-inline-start:calc(3 * (var(--dot-size) + var(--tag-gap)));
 }
+.mail-list-item>time>span:has(.mail-inbox-tags){position:relative}
+.mail-inbox-tags{
+  position:absolute;
+  inset-inline-end:calc(100% + var(--tag-gap));
+  top:50%;
+  transform:translateY(-50%);
+  display:flex;
+  align-items:center;
+  gap:var(--tag-gap);
+}
+.mail-inbox-tags .mail-tag-dot{width:var(--dot-size);height:var(--dot-size)}

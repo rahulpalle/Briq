@@ -726,81 +726,12 @@ function mountCommunicationActions(owner,tools) {
   $('collection-actions').replaceChildren(tools);
 }
 
-async function renderLocalMail(page,host) {
-  const root=element('section','','comm-page'), actions=element('div','','comm-tools');
-  const count=element('small','','comm-list-count');
-  host.append(root);
-  const accounts = await getMailAccounts();
-  if (!root.isConnected) return;
-  if (!accounts.some(account => account.connected)) {
-    mountCommunicationActions(root,actions);
-    root.append(disconnectedInbox(accounts));
-    return;
-  }
-  const compose=()=>editRecord({type:'draft'});
-  const create=pageCreate('New draft','draft',compose);
-  const imported=emailImportButton(mail=>editRecord({type:'draft',title:mail.subject,recipient:mail.to,body:mail.body}));
-  imported.className='';imported.textContent='Import email';
-  const menu=libraryPopup('More email actions','more');
-  const folderSetting=element('label','Folder','mail-location-setting');
-  folderSetting.append(accountSelect('Mail folders',{inbox:'Inbox',drafts:'Drafts'},'drafts',choice=>openMailFolder(choice)));
-  menu.panel.append(folderSetting);
-  getMailAccounts().then(accounts=>{
-    const choices=accounts.filter(account=>account.connected);
-    if (!root.isConnected || !choices.length) return;
-    const setting=element('label','Draft mailbox');
-    setting.append(accountSelect('Draft mailbox',{local:'On this device',...Object.fromEntries(choices.map(account=>[account.provider,cloudApps[account.provider]]))},'local',value=>{if(value!=='local')openMailFolder('drafts',value);}));
-    menu.panel.prepend(setting);
-  });
-  imported.addEventListener('click',()=>menu.panel.hidePopover());
-  const list=element('div','','comm-mail-list'), surface=element('div','','comm-mail-surface'), reader=element('article','','comm-reader');
-  const records=localRecordsFor('Drafts');
-  const search=element('input');search.type='search';search.placeholder='Search drafts';search.setAttribute('aria-label','Search drafts');
-  const searchRow=toolbarSearch(search), searchToggle=pageSearchToggle(searchRow);
-  let recipientFilter=0,order=0,selected;
-  function visible(){
-    const term=search.value.trim().toLowerCase();
-    return records.filter(r=>(!recipientFilter||Boolean(r.recipient?.trim())===(recipientFilter===1))&&
-      [r.recipient,r.body,r.title].some(text=>String(text||'').toLowerCase().includes(term)))
-      .sort((a,b)=>(order?-1:1)*libraryCollator.compare(a.title||'',b.title||''));
-  }
-  function show(r,drill){
-    selected=r.id;
-    for(const b of list.querySelectorAll('button[data-id]'))b.setAttribute('aria-pressed',String(b.dataset.id===r.id));
-    reader.replaceChildren();
-    const back=button('All drafts',()=>{surface.classList.remove('drill');list.querySelector('[aria-pressed=true]')?.focus()},'comm-back');
-    const meta=element('header','','comm-reader-actions'),secondary=libraryPopup('Draft actions','more');
-    secondary.panel.append(button('Create linked task',()=>{secondary.panel.hidePopover();sourceTaskDialog({kind:'record',id:r.id,name:r.title||'Untitled draft'})}));
-    meta.append(back,button('Edit draft',()=>editRecord(r)),secondary.trigger,secondary.panel);
-    reader.append(meta,element('h1',r.title||'Untitled draft'),element('small',r.recipient?'To '+r.recipient:'No recipient'),element('p',r.body||'Empty draft','comm-mail-body'));
-    if(drill)surface.classList.add('drill');
-  }
-  function draw(){
-    const matches=visible(),grid=surface.classList.contains('record-grid');
-    surface.replaceChildren();surface.classList.remove('drill');
-    count.textContent=matches.length+' '+(matches.length===1?'draft':'drafts');
-    if(!matches.length){const searching=search.value.trim()||recipientFilter;
-      surface.append(communicationEmpty(searching?'find':'draft',searching?'No matching drafts':'No drafts yet',searching?'Try another search or clear the filters.':'Write a draft and pick it up later on this device.',searching?[button('Clear filters',()=>{search.value='';recipientFilter=0;filter.value='0';draw()})]:[button('Write a draft',compose),button('Back to inbox',()=>openMailFolder('inbox'))]));return;}
-    list.replaceChildren();
-    for(const r of matches){const row=button('',()=>grid?editRecord(r):show(r,true),'comm-mail-row');row.dataset.id=r.id;
-      const text=element('div');text.append(element('strong',r.title||'Untitled draft'),element('span',r.recipient||'No recipient'),element('small',r.body||'Empty draft'));row.append(outlineIcon('draft'),text);list.append(row)}
-    surface.append(list);if(!grid){surface.append(reader);show(matches.find(r=>r.id===selected)||matches[0],false)}
-  }
-  const filter=accountSelect('Filter drafts',{'0':'All recipients','1':'With recipients','2':'Without recipients'},'0',value=>{recipientFilter=Number(value);draw()});
-  const sort=accountSelect('Sort drafts',{'0':'Subject A–Z','1':'Subject Z–A'},'0',value=>{order=Number(value);draw()});
-  for(const [name,field] of [['Filter',filter],['Sort',sort]]){const wrap=element('label',name);wrap.append(field);menu.panel.append(wrap)}
-  const layouts=element('div','','comm-layouts');for(const control of recordViewButtons(page,surface)){control.append(element('span',control.title.split(' ')[0]));layouts.append(control)}menu.panel.append(layouts);
-  menu.panel.classList.add('comm-display');menu.panel.append(imported,button('Export drafts',()=>{menu.panel.hidePopover();chartExportCsv('Email drafts',[['Subject','To','Body'],...visible().map(r=>[r.title,r.recipient,r.body])])}));
-  actions.append(count,searchToggle,create,menu.trigger,menu.panel);mountCommunicationActions(root,actions);
-  root.append(searchRow,surface);surface.addEventListener('record-layout',draw);search.oninput=draw;draw();
-}
-
 function renderLocalWorkspace(page, host) {
   if (page === 'Scheduled') return renderScheduledAgenda(host);
   const email = isDraftView(page);
   if (page === 'Meetings') { renderMeetings(host); return; }
   if (page === 'Email') {renderMailbox(activeMailbox,host);return;}
-  if(email){renderLocalMail(page,host);return;}
+  if(email){renderMailbox(null,host,null,'drafts');return;}
 
 }
 
@@ -969,6 +900,7 @@ async function editRecord(record, occurrence = null) {
       clearTimeout(timer);
       const next = draft();
       if (JSON.stringify(next) === baseline) return true;
+      next.draftUpdatedAt = new Date().toISOString();
       const records = record.id ? workspaceRecords.map(item => item.id === id ? next : item) : [...workspaceRecords,next];
       if (!persist(records,false)) { feedback.textContent='Could not save draft'; return false; }
       record = next;

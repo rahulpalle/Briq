@@ -730,9 +730,8 @@ function renderMailTags(root,search,sources,newButton,open){
   draw();
 }
 
-async function renderMailbox(provider, host, tag=null) {
-  const directory=selectedMailFolder==='tags' && !tag;
-  const folder = selectedMailFolder;
+async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder) {
+  const directory=folder==='tags' && !tag;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
   function mailboxReady(){
     if(!root.isConnected || root.hasAttribute('data-mail-ready'))return;
@@ -791,6 +790,7 @@ async function renderMailbox(provider, host, tag=null) {
   const split = element('section', '', 'comm-mail-surface');
   const reader = element('article', '', 'comm-reader');
   let term = '', readFilter = 0, sortOrder = 0, selected = null, request = 0, loading = false;
+  const deviceDrafts=[];
   let messages = new Map(), cursors = new Map(), listErrors = new Map();
   let visibleThreads = [], wakeTimer;
   reader.tabIndex = -1;
@@ -824,6 +824,8 @@ async function renderMailbox(provider, host, tag=null) {
   });
   let inboxScrollTop = 0;
   function openMessage(item) {
+    if (item.record) return editRecord(item.record);
+    if (item.recovery) return composeCloudMail(item.provider,item.recovery,render,null,item.connectionId);
     if (!split.classList.contains('drill')) inboxScrollTop = split.scrollTop;
     selected = item;
     selectedMailMessage = {provider:item.provider,id:item.id,connectionId:item.connectionId};
@@ -912,7 +914,9 @@ async function renderMailbox(provider, host, tag=null) {
     const notice=root.querySelector('.mail-undo[data-snoozed-until]');
     if(notice && Number(notice.dataset.snoozedUntil)<=now)notice.remove();
     let wake=Infinity;
-    const visible=[...messages.values()].filter(item=>{
+    const visible=[...messages.values(),...deviceDrafts].filter(item=>{
+      if((item.recovery || item.record) && term && ![item.to,item.subject,item.body].some(value=>
+        (value || '').toLowerCase().includes(term.toLowerCase()))) return false;
       const until=snoozed.get(mailBoxKey({provider:item.provider,connectionId:item.connectionId,email:item.accountEmail}))?.[item.id];
       if(until>now){wake=Math.min(wake,until);return false;}
       return !readFilter || Boolean(item.unread)===(readFilter===1);
@@ -1056,12 +1060,12 @@ async function renderMailbox(provider, host, tag=null) {
     row.dataset.connection = item.connectionId || '';
     row.setAttribute('aria-pressed', String(selected?.id === item.id && selected.provider === item.provider && (selected.connectionId || '') === (item.connectionId || '')));
     row.classList.toggle('unread-message', !!item.unread);
-    row.classList.toggle('read-message',item.unread===false && folder!=='drafts' && folder!=='sent');
+    row.classList.toggle('read-message',(item.unread===false || folder==='drafts') && folder!=='sent');
     const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
     const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
     const sender = element('span', '', 'mail-sender');
     const labelName = folder === 'sent' || folder === 'drafts'
-      ? displayAddress || address || 'Unknown'
+      ? displayAddress || address || (folder==='drafts' ? 'No recipient' : 'Unknown')
       : mailSenderLabel(item);
     sender.append(element('span', labelName, 'mail-sender-name'));
     if (sources.length > 1 && item.accountEmail) sender.append(element('small', item.accountEmail, 'mail-account'));
@@ -1088,7 +1092,19 @@ async function renderMailbox(provider, host, tag=null) {
       time.append(element('span', date.toDateString() === new Date().toDateString()
         ? timeText.format(date) : dateText.format(date)));
     }
-    if (folder !== 'drafts') {
+    if (folder === 'drafts') {
+      const options=[['Open',()=>openMessage(item)]];
+      if(item.record) options.push(['Create linked task',()=>sourceTaskDialog({kind:'record',id:item.record.id,name:item.subject||'Untitled draft'})]);
+      if(item.recovery) options.push(['Discard',async()=>{
+        if (!await workspaceConfirm('Discard this recovery copy?', 'Discard')) return;
+        try {await clearMailRecovery(item.recovery.id);render();}
+        catch {listErrors.set(item.provider,'Could not discard this draft.');draw();}
+      }]);
+      const quick=element('div','','mail-row-actions');
+      const [more,menu]=toolbarMore('More email actions',options);
+      quick.append(more);
+      wrap.append(quick,menu);
+    } else {
       const quick=element('div','','mail-row-actions'), connectionId=item.connectionId || sources.find(a=>a.provider===item.provider)?.connectionId;
       const account=sources.find(a=>item.connectionId ? a.connectionId===item.connectionId : a.provider===item.provider);
       if(!pinsByAccount.has(account))pinsByAccount.set(account,new Set(pinnedMail(account).map(pin=>pin.id)));
@@ -1341,7 +1357,7 @@ async function renderMailbox(provider, host, tag=null) {
     }
   }
 
-  const search = accountSearch(directory?'Search tags':'Search ' + (provider ? cloudApps[provider] : 'mail'), value => {
+  const search = accountSearch(directory?'Search tags':folder==='drafts'?'Search drafts':'Search ' + (provider ? cloudApps[provider] : 'mail'), value => {
     if(directory){search.dispatchEvent(new Event('input'));return;}
     term=value;
     if(sources.length)load();
@@ -1415,25 +1431,25 @@ async function renderMailbox(provider, host, tag=null) {
   });
   split.classList.toggle('grid-mail', list.classList.contains('record-grid'));
   if (folder === 'drafts') {
-    const recoveries = element('section','','mail-recoveries');
-    root.append(recoveries);
+    if (!provider) for (const record of localRecordsFor('Drafts')) {
+      deviceDrafts.push({
+        id:'record:'+record.id, record, provider:'local', to:record.recipient,
+        subject:record.title, body:record.body, date:record.draftUpdatedAt, unread:false
+      });
+    }
     for (const account of sources.filter(source => source.connectionId)) {
       try {
         const drafts = await loadMailRecoveries(account.connectionId);
         if (!root.isConnected) return;
-        for (const draft of drafts.sort((a,b)=>b.updated-a.updated)) {
-          const resume=button((draft.subject || 'Untitled draft') + ' · ' + cloudApps[account.provider], () =>
-            composeCloudMail(account.provider,draft,render,null,account.connectionId));
-          resume.prepend(outlineIcon('draft'));
-          const discard=button('Discard',async()=>{
-            if (!await workspaceConfirm('Discard this recovery copy?', 'Discard')) return;
-            try {await clearMailRecovery(draft.id);render();}
-            catch {discard.textContent='Could not discard';}
+        for (const draft of drafts) {
+          deviceDrafts.push({
+            id:'device:'+draft.id, recovery:draft, provider:account.provider,
+            connectionId:account.connectionId, accountEmail:account.email,
+            to:draft.to, subject:draft.subject, body:draft.body,
+            date:new Date(draft.updated).toISOString(), unread:false
           });
-          if (!recoveries.childElementCount) recoveries.append(element('h2','Drafts on this device'));
-          const row=element('div');row.append(resume,discard);recoveries.append(row);
         }
-      } catch {recoveries.append(element('p','Device drafts could not be loaded.'));}
+      } catch {root.append(element('p','Device drafts could not be loaded.'));}
     }
   }
   split.append(list, reader);

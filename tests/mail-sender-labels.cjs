@@ -143,6 +143,37 @@ async function verify(browser,base,colorScheme){
   await openTags();
   assert.equal(await rowMenu.getByRole('button',{name:'Expenses'}).getAttribute('aria-pressed'),'true');
   await page.keyboard.press('Escape');
+  const topRows=page.locator('.mail-list-item');
+  const changes=[[0,'Travel'],[0,'Planning'],[1,'Travel'],[1,'Planning'],[2,'Travel']];
+  async function toggleTag([index,name]){
+    const row=topRows.nth(index);
+    await row.getByRole('button',{name:'More email actions'}).click();
+    const popup=row.locator(':popover-open');
+    await popup.getByRole('button',{name:'Tag',exact:true}).click();
+    await popup.getByText(name,{exact:true}).click();
+  }
+  for(const change of changes)await toggleTag(change);
+  await page.mouse.move(100,100);
+  let rightEdge;
+  for(let i=0;i<3;i++){
+    const markers=await topRows.nth(i).locator('.mail-inbox-tags .mail-tag-dot').evaluateAll(nodes=>
+      nodes.map(node=>node.getBoundingClientRect().toJSON()));
+    assert.equal(markers.length,3-i);
+    rightEdge ??=markers.at(-1).right;
+    assert.equal(markers.at(-1).right,rightEdge);
+    const timestamp=await topRows.nth(i).locator('time > span').boundingBox();
+    assert.equal(timestamp.x-rightEdge,20);
+    for(let j=1;j<markers.length;j++){
+      assert.equal(markers[j].left-markers[j-1].right,20);
+      assert.equal(markers[j].top,markers[0].top);
+    }
+  }
+  if(process.env.SHOTS){
+    const bounds=await topRows.first().boundingBox();
+    await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-spacing.png',
+      clip:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height*3+8}});
+  }
+  for(const change of changes)await toggleTag(change);
   for(const provider of providers){
     await go('Inbox');
     await page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="sample0"]').click();
@@ -185,7 +216,7 @@ async function verify(browser,base,colorScheme){
     assert.equal(await marker.evaluate(e=>getComputedStyle(e).backgroundColor),activeColor);
     const stamp=await row.locator('time > span').boundingBox();
     const dotBox=await marker.boundingBox();
-    assert.ok(Math.abs(stamp.x-dotBox.x-dotBox.width-18)<1);
+    assert.ok(Math.abs(stamp.x-dotBox.x-dotBox.width-20)<1);
   }
   await shot('messages');
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-tagged.png',clip:{x:263,y:55,width:877,height:202}});
