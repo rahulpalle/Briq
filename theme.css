@@ -1,4 +1,39 @@
 /* Shared appearance tokens. Dark is the default; light remaps the same roles. */
+@property --bg{syntax:"<color>";inherits:true;initial-value:#000}
+@property --panel{syntax:"<color>";inherits:true;initial-value:#000}
+@property --chrome{syntax:"<color>";inherits:true;initial-value:#0e0e0f}
+@property --chrome-hover{syntax:"<color>";inherits:true;initial-value:#1c1c1e}
+@property --chrome-selected{syntax:"<color>";inherits:true;initial-value:#262628}
+@property --surface{syntax:"<color>";inherits:true;initial-value:#101010}
+@property --raised{syntax:"<color>";inherits:true;initial-value:#171717}
+@property --hover{syntax:"<color>";inherits:true;initial-value:#202020}
+@property --selected{syntax:"<color>";inherits:true;initial-value:#262626}
+@property --line{syntax:"<color>";inherits:true;initial-value:#292929}
+@property --divider{syntax:"<color>";inherits:true;initial-value:#141414}
+@property --line-strong{syntax:"<color>";inherits:true;initial-value:#383838}
+@property --text{syntax:"<color>";inherits:true;initial-value:#fff}
+@property --text-soft{syntax:"<color>";inherits:true;initial-value:#eee}
+@property --muted{syntax:"<color>";inherits:true;initial-value:#aaa}
+@property --faint{syntax:"<color>";inherits:true;initial-value:#888}
+@property --accent{syntax:"<color>";inherits:true;initial-value:#fff}
+@property --accent-ink{syntax:"<color>";inherits:true;initial-value:#000}
+@property --accent-hover{syntax:"<color>";inherits:true;initial-value:#ddd}
+@property --nav-icon{syntax:"<color>";inherits:true;initial-value:#99999d}
+@property --nav-icon-hover{syntax:"<color>";inherits:true;initial-value:#d7d7da}
+@property --overlay{syntax:"<color>";inherits:true;initial-value:#000a}
+@property --shadow{syntax:"<color>";inherits:true;initial-value:#0008}
+@property --wash{syntax:"<color>";inherits:true;initial-value:#ffffff18}
+@property --wash-strong{syntax:"<color>";inherits:true;initial-value:rgba(255,255,255,.22)}
+@property --paper{syntax:"<color>";inherits:true;initial-value:#000}
+@property --paper-text{syntax:"<color>";inherits:true;initial-value:#f3f3f3}
+@property --focus{syntax:"<color>";inherits:true;initial-value:#fff}
+@property --danger{syntax:"<color>";inherits:true;initial-value:#ffc2bd}
+@property --control{syntax:"<color>";inherits:true;initial-value:#141414}
+@property --dialog-surface{syntax:"<color>";inherits:true;initial-value:#151515}
+@property --dialog-edge{syntax:"<color>";inherits:true;initial-value:#444}
+@property --dialog-ink{syntax:"<color>";inherits:true;initial-value:#f3f3f3}
+@property --editor-tool-hover{syntax:"<color>";inherits:true;initial-value:#252525}
+@property --floating-fill{syntax:"<color>";inherits:true;initial-value:#202020}
 :root,html[data-theme='dark']{
   color-scheme:dark;
   --bg:#000;
@@ -74,6 +109,26 @@ html[data-theme='light']{
   --editor-tool-hover:#eeeef0;
 }
 html{background:var(--bg);color:var(--text)}
+@media (prefers-reduced-motion:no-preference){
+  html.theme-fade{
+    transition:
+      --bg 320ms ease-in-out,--panel 320ms ease-in-out,--chrome 320ms ease-in-out,--chrome-hover 320ms ease-in-out,
+      --chrome-selected 320ms ease-in-out,--surface 320ms ease-in-out,--raised 320ms ease-in-out,--hover 320ms ease-in-out,
+      --selected 320ms ease-in-out,--line 320ms ease-in-out,--divider 320ms ease-in-out,--line-strong 320ms ease-in-out,
+      --text 320ms ease-in-out,--text-soft 320ms ease-in-out,--muted 320ms ease-in-out,--faint 320ms ease-in-out,
+      --accent 320ms ease-in-out,--accent-ink 320ms ease-in-out,--accent-hover 320ms ease-in-out,
+      --nav-icon 320ms ease-in-out,--nav-icon-hover 320ms ease-in-out,--overlay 320ms ease-in-out,--shadow 320ms ease-in-out,
+      --wash 320ms ease-in-out,--wash-strong 320ms ease-in-out,--paper 320ms ease-in-out,--paper-text 320ms ease-in-out,
+      --focus 320ms ease-in-out,--danger 320ms ease-in-out,--control 320ms ease-in-out,--dialog-surface 320ms ease-in-out,
+      --dialog-edge 320ms ease-in-out,--dialog-ink 320ms ease-in-out,--editor-tool-hover 320ms ease-in-out,
+      --floating-fill 320ms ease-in-out;
+  }
+  html.theme-fade :is(img,svg){transition:filter 320ms ease-in-out}
+  ::view-transition-group(root){animation-duration:320ms;animation-timing-function:ease-in-out}
+  ::view-transition-old(root),::view-transition-new(root){
+    animation-duration:320ms;animation-timing-function:ease-in-out;mix-blend-mode:normal;
+  }
+}
 html[data-workspace-startup] body.workspace-shell{opacity:0;pointer-events:none}
 html[data-theme='light'] .brand img,
 html[data-theme='light'] img[src*='briq-mark']{filter:invert(1)}
