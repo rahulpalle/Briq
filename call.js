@@ -10,9 +10,11 @@ const blockedPlayback = new Set();
 const assets = new Map();
 let roomInfo = {}, recording, waitingTicket, waitingGuests=[];
 let recordingStopped, pendingRecording, savingRecording;
-let recognition, captionTimer, latestCaption;
+let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
 let savedNotes={text:'',revision:0}, notesConflict=false;
+let transcriptEntries=[], speechLocal=false, captionTranslator, captionTranslateKey='', interimCaptionTimer, speakingTimers=new Map(), transcriptAutoOpened=false;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
 const local = new MediaStream();
 const preview = byId('preview');
 const localVideo = byId('local-video');
@@ -109,6 +111,27 @@ function appearance(tile,name,flags) {
   indicators.querySelector('[data-indicator=video]').hidden=flags.video;
   indicators.querySelector('[data-indicator=hand]').hidden=!flags.hand;
 }
+function captionLanguage() {
+  return byId('caption-language')?.value || localStorage.getItem('briq.captionLanguage') || navigator.language || 'en-US';
+}
+function markSpeaking(id) {
+  const tile=id===session?.id ? preview : peers.get(id)?.tile;
+  if(!tile)return;
+  tile.classList.add('speaking');
+  clearTimeout(speakingTimers.get(id));
+  speakingTimers.set(id,setTimeout(()=>tile.classList.remove('speaking'),2200));
+}
+function fillCaptionLanguages() {
+  const spoken=byId('caption-language'), translate=byId('caption-translate');
+  if(!spoken || spoken.options.length)return;
+  const preferred=localStorage.getItem('briq.captionLanguage') || navigator.language || 'en-US';
+  for(const [value,label] of captionLanguages){
+    spoken.append(new Option(label,value));
+    if(value!=='en-US')translate.append(new Option(label,value));
+  }
+  spoken.value=[...spoken.options].some(option=>option.value===preferred)?preferred:'en-US';
+  translate.value=localStorage.getItem('briq.captionTranslate') || '';
+}
 function people() {
   const names = session ? [[session.id,byId('name').value + ' (you)',state()], ...[...peers.values()].map(p => [p.id,p.name,p.state])] : [];
   byId('people').replaceChildren(...names.map(([id,name,flags]) => {
@@ -129,6 +152,7 @@ function people() {
 async function syncState() {
   const flags = state();
   if (!flags.audio) stopSharingCaptions();
+  else maybeStartCaptions();
   renderTranscriptControls();
   appearance(preview,session ? byId('name').value + ' (you)' : 'You',flags);
   for (const key of Object.keys(flags)) byId(key).setAttribute('aria-pressed',String(flags[key]));
@@ -194,28 +218,157 @@ function panel(which) {
     const messages=byId('messages');
     messages.scrollTop=messages.scrollHeight;
   }
+  renderTranscriptDock();
 }
 
 const logTime = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'});
-function appendMeetingEntry(entry, live=false) {
-  const chat=entry.type==='chat', log=byId(chat?'messages':'transcript-lines');
+function transcriptLineVisible(entry) {
+  const query=byId('transcript-search')?.value.trim().toLowerCase() || '';
+  const speaker=byId('transcript-speaker')?.value || '';
+  const haystack=(entry.name+' '+entry.text+' '+(entry.translated || '')).toLowerCase();
+  return (!speaker || entry.name===speaker) && (!query || haystack.includes(query));
+}
+function transcriptLineNode(entry, interim=false) {
   const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
-  const at=new Date(entry.at);
+  const at=new Date(entry.at || Date.now());
   time.dateTime=at.toISOString();
   time.textContent=logTime.format(at);
   speaker.textContent=entry.name;
   const text=document.createElement('div');
-  text.textContent=entry.text;
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='transcript-line';
+  button.textContent=entry.text;
+  button.title=roomInfo.recordingStartedAt && entry.at ? 'Copy line · '+Math.max(0,Math.round((entry.at-roomInfo.recordingStartedAt)/1000))+'s into the recording' : 'Copy line';
+  button.onclick=()=>copyTranscriptText(entry.name+': '+entry.text);
+  text.append(button);
+  if(entry.translated){
+    const translated=document.createElement('small');
+    translated.className='transcript-translation';
+    translated.textContent=entry.translated;
+    text.append(translated);
+  }
   line.append(speaker,time,text);
-  const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
-  log.append(line);
-  if(log.childElementCount>(chat?100:500))log.firstElementChild.remove();
-  if(atBottom)log.scrollTop=log.scrollHeight;
-  byId(chat?'export-chat':'export-transcript').hidden=false;
+  if(interim)line.className='transcript-interim';
+  if(!interim && byId('transcript-search')?.value.trim() && transcriptLineVisible(entry))line.classList.add('transcript-match');
+  line.hidden=!interim && !transcriptLineVisible(entry);
+  line.dataset.speaker=entry.name;
+  return line;
+}
+function visibleTranscriptText() {
+  return transcriptEntries.filter(transcriptLineVisible).map(entry=>{
+    const translated=entry.translated ? ' ('+entry.translated+')' : '';
+    return '['+new Date(entry.at).toISOString()+'] '+entry.name+': '+entry.text+translated;
+  }).join('\n');
+}
+async function copyTranscriptText(text) {
+  try{await navigator.clipboard.writeText(text);say('Transcript copied.');}
+  catch{workspacePrompt('Copy transcript',text);}
+}
+function refreshSpeakerFilter() {
+  const select=byId('transcript-speaker');
+  if(!select)return;
+  const current=select.value;
+  const names=[...new Set(transcriptEntries.map(entry=>entry.name))];
+  select.replaceChildren(new Option('Everyone',''),...names.map(name=>new Option(name,name)));
+  select.value=names.includes(current)?current:'';
+}
+function renderTranscriptLists() {
+  const lines=byId('transcript-lines'), dock=byId('transcript-dock-lines');
+  const interim=lines.querySelector('.transcript-interim');
+  const interimText=interim?.dataset.text || '';
+  const interimName=interim?.dataset.speaker || '';
+  lines.replaceChildren(...transcriptEntries.map(entry=>transcriptLineNode(entry)));
+  if(interimText){
+    const line=transcriptLineNode({name:interimName,text:interimText,at:Date.now()},true);
+    line.dataset.text=interimText;
+    lines.append(line);
+  }
+  if(dock){
+    dock.replaceChildren(...transcriptEntries.filter(transcriptLineVisible).map(entry=>transcriptLineNode(entry)));
+    if(interimText)dock.append(transcriptLineNode({name:interimName,text:interimText,at:Date.now()},true));
+  }
+  refreshSpeakerFilter();
+  renderTranscriptEmpty();
+  updateTranscriptJump();
+  renderTranscriptDock();
+}
+function transcriptDockCollapsed() {
+  return localStorage.getItem('briq.transcriptDockCollapsed')==='1';
+}
+function renderTranscriptDock() {
+  const dock=byId('transcript-dock');
+  if(!dock)return;
+  const collapsed=transcriptDockCollapsed();
+  dock.hidden=!(session && roomInfo.transcribing && selectedPanel!=='transcript');
+  dock.classList.toggle('collapsed',collapsed);
+  const toggle=byId('transcript-dock-toggle');
+  if(toggle){
+    toggle.setAttribute('aria-expanded',String(!collapsed));
+    toggle.textContent=collapsed?'Show':'Hide';
+  }
+  const empty=byId('transcript-dock-empty');
+  if(empty)empty.hidden=byId('transcript-dock-lines').childElementCount>0;
+}
+function updateTranscriptJump() {
+  const log=byId('transcript-lines');
+  const away=log && log.scrollHeight-log.scrollTop-log.clientHeight>44;
+  byId('transcript-latest').hidden=!away;
+}
+function jumpTranscriptLatest() {
+  for(const id of ['transcript-lines','transcript-dock-lines']){
+    const log=byId(id);
+    if(log)log.scrollTop=log.scrollHeight;
+  }
+  byId('transcript-latest').hidden=true;
+}
+async function translateEntry(entry) {
+  const target=byId('caption-translate')?.value;
+  if(!target || !entry?.text)return;
+  const source=(captionLanguage() || 'en').split('-')[0];
+  const dest=target.split('-')[0];
+  if(source===dest)return;
+  try{
+    if(window.Translator?.create){
+      const key=source+'>'+dest;
+      if(!captionTranslator || captionTranslateKey!==key){
+        captionTranslator=await Translator.create({sourceLanguage:source,targetLanguage:dest});
+        captionTranslateKey=key;
+      }
+      entry.translated=await captionTranslator.translate(entry.text);
+      renderTranscriptLists();
+    }
+  }catch{}
+}
+function appendMeetingEntry(entry, live=false) {
+  const chat=entry.type==='chat', log=byId(chat?'messages':'transcript-lines');
+  if(chat){
+    const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
+    const at=new Date(entry.at);
+    time.dateTime=at.toISOString();
+    time.textContent=logTime.format(at);
+    speaker.textContent=entry.name;
+    const text=document.createElement('div');
+    text.textContent=entry.text;
+    line.append(speaker,time,text);
+    const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
+    log.append(line);
+    if(log.childElementCount>100)log.firstElementChild.remove();
+    if(atBottom)log.scrollTop=log.scrollHeight;
+    byId('export-chat').hidden=false;
+  } else {
+    transcriptEntries.push(entry);
+    if(transcriptEntries.length>5000)transcriptEntries.shift();
+    if(entry.id===session?.id)renderTranscriptInterim('');
+    renderTranscriptLists();
+    byId('export-transcript').hidden=false;
+    translateEntry(entry);
+    markSpeaking(entry.id);
+  }
   if(!live)return;
   if(chat && selectedPanel!=='chat' && entry.id!==session?.id)byId('chat-button').dataset.unread='';
   if(!chat){
-    latestCaption=entry.name+': '+entry.text;
+    latestCaption=entry.name+': '+(entry.translated || entry.text);
     renderLiveCaption();
     clearTimeout(captionTimer);
     captionTimer=setTimeout(()=>{latestCaption='';renderLiveCaption();},6500);
@@ -227,63 +380,207 @@ function renderLiveCaption() {
   byId('live-caption').hidden=!latestCaption || !byId('show-live-captions').checked || !roomInfo.transcribing;
 }
 
+function renderTranscriptEmpty() {
+  const empty=byId('transcript-empty');
+  if(empty)empty.hidden=byId('transcript-lines').childElementCount>0;
+  const dockEmpty=byId('transcript-dock-empty');
+  if(dockEmpty)dockEmpty.hidden=byId('transcript-dock-lines')?.childElementCount>0;
+}
+
+function renderTranscriptInterim(text, name=session?.name || 'You') {
+  const log=byId('transcript-lines');
+  let line=log.querySelector('.transcript-interim');
+  if(!text){
+    line?.remove();
+    byId('transcript-dock-lines')?.querySelector('.transcript-interim')?.remove();
+    renderTranscriptEmpty();
+    renderTranscriptDock();
+    return;
+  }
+  if(!line){
+    line=document.createElement('li');
+    line.className='transcript-interim';
+    log.append(line);
+  }
+  line.dataset.text=text;
+  line.dataset.speaker=name;
+  line.textContent=name+': '+text;
+  log.scrollTop=log.scrollHeight;
+  renderTranscriptLists();
+}
+
 function renderTranscriptControls() {
   const hostControl=byId('transcription-host'), share=byId('transcription-share');
+  const sharingCaptions=Boolean(recognition || captionWanted);
   hostControl.hidden=!session || roomInfo.host!==session.id;
   hostControl.textContent=roomInfo.transcribing?'Stop transcription':'Enable transcription';
   share.disabled=!roomInfo.transcribing || !SpeechRecognition || !localTrack('audio');
-  share.setAttribute('aria-pressed',String(Boolean(recognition)));
-  share.textContent=recognition?'Stop sharing my captions':'Share my captions';
+  share.setAttribute('aria-pressed',String(sharingCaptions));
+  share.textContent=sharingCaptions?'Stop sharing my captions':'Share my captions';
   byId('transcript-indicator').hidden=!roomInfo.transcribing;
+  byId('typed-caption').hidden=!roomInfo.transcribing || !localTrack('audio');
   byId('transcript-indicator').textContent=roomInfo.scoutNotes?'Scout notes · Transcription enabled':'Transcription enabled';
   if(roomInfo.scoutNotes && !recognition)share.textContent='Share captions with meeting and Scout';
   byId('transcription-feedback').textContent=!roomInfo.transcribing?'The host can enable transcription.':
-    !SpeechRecognition?'This browser can display shared captions. Speech recognition is unavailable here.':
-    !localTrack('audio')?'Turn on your microphone to share your captions.':
-    recognition?'You are sharing captions.':'Ready to share your captions.';
+    !SpeechRecognition?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
+    !localTrack('audio')?'Turn on your microphone to see your speech in the transcript.':
+    sharingCaptions?(speechLocal?'Listening on this device…':'Listening for speech…'):
+    captionNotice || 'Click Share my captions to start live transcription.';
+  if(!roomInfo.transcribing)transcriptAutoOpened=false;
+  else if(!transcriptAutoOpened && matchMedia('(min-width:900px)').matches && session && !selectedPanel){
+    transcriptAutoOpened=true;
+    panel('transcript');
+  }
   renderLiveCaption();
+  renderTranscriptEmpty();
+  renderTranscriptDock();
+}
+
+function captionErrorMessage(error) {
+  if(error==='not-allowed' || error==='service-not-allowed')return 'Microphone access is needed for live transcription.';
+  if(error==='audio-capture')return 'The microphone could not be used for live transcription.';
+  if(error==='network')return 'Speech recognition could not reach the browser speech service. Check your connection and try again.';
+  return 'Speech recognition stopped. Check microphone permissions and try again.';
 }
 
 function stopSharingCaptions() {
+  captionWanted=false;
+  clearTimeout(captionRestartTimer);
+  captionRestartTimer=null;
   const active=recognition;
   recognition=null;
+  renderTranscriptInterim('');
   active?.abort();
 }
 
-function toggleCaptionSharing() {
-  if(recognition){
-    stopSharingCaptions();
-    renderTranscriptControls();
+function noteCaptionProblem(message) {
+  captionPaused=true;
+  captionNotice=message;
+  stopSharingCaptions();
+  renderTranscriptControls();
+}
+
+function startCaptionSharing() {
+  if(recognition || !captionWanted)return;
+  if(!session || !roomInfo.transcribing || !localTrack('audio') || !SpeechRecognition){
+    captionWanted=false;
     return;
   }
-  if(!session || !roomInfo.transcribing || !localTrack('audio') || !SpeechRecognition)return;
   const owner=session, recognizer=new SpeechRecognition(),scoutSession=roomInfo.scoutNotes;
   recognizer.continuous=true;
-  recognizer.lang=navigator.language;
+  recognizer.interimResults=true;
+  recognizer.lang=captionLanguage();
+  if(speechLocal)recognizer.processLocally=true;
   recognizer.onresult=event=>{
     if(session!==owner || recognition!==recognizer || !roomInfo.transcribing || !localTrack('audio'))return;
+    let interim='';
     for(let index=event.resultIndex;index<event.results.length;index++){
       const result=event.results[index];
       const text=result[0]?.transcript.trim().slice(0,1000);
-      if(result.isFinal && text)request('caption',{text,scoutSession},owner).catch(error=>{
-        if(session===owner && recognition===recognizer)say(error.message);
-      });
+      if(!text)continue;
+      if(result.isFinal){
+        renderTranscriptInterim('');
+        latestCaption=(session?.name || 'You')+': '+text;
+        renderLiveCaption();
+        markSpeaking(session.id);
+        request('caption',{text,scoutSession},owner).catch(error=>{
+          if(session===owner && recognition===recognizer)say(error.message);
+        });
+      } else interim=text;
+    }
+    if(interim){
+      latestCaption=(session?.name || 'You')+': '+interim;
+      renderLiveCaption();
+      renderTranscriptInterim(interim);
+      markSpeaking(session.id);
+      clearTimeout(captionTimer);
+      clearTimeout(interimCaptionTimer);
+      interimCaptionTimer=setTimeout(()=>{
+        if(session===owner && recognition===recognizer)request('caption',{text:interim,final:false},owner).catch(()=>{});
+      },280);
     }
   };
-  recognizer.onerror=()=>{
+  recognizer.onerror=event=>{
     if(recognition!==recognizer)return;
-    stopSharingCaptions();
-    renderTranscriptControls();
-    byId('transcription-feedback').textContent='Speech recognition stopped. Check microphone permissions and try again.';
+    if(event.error==='no-speech' || event.error==='aborted')return;
+    noteCaptionProblem(captionErrorMessage(event.error));
   };
   recognizer.onend=()=>{
     if(recognition!==recognizer)return;
     recognition=null;
+    if(captionWanted && session===owner && roomInfo.transcribing && localTrack('audio')){
+      clearTimeout(captionRestartTimer);
+      captionRestartTimer=setTimeout(()=>{
+        try{startCaptionSharing();}
+        catch(error){
+          noteCaptionProblem(error.message || 'Click Share my captions to start live transcription.');
+        }
+      },250);
+      return;
+    }
     renderTranscriptControls();
   };
   recognizer.start();
   recognition=recognizer;
+  captionNotice='';
   renderTranscriptControls();
+}
+
+async function probeLocalSpeech() {
+  speechLocal=false;
+  try{
+    if(SpeechRecognition?.available)speechLocal=await SpeechRecognition.available({langs:[captionLanguage()],processLocally:true})==='available';
+  }catch{speechLocal=false;}
+  renderTranscriptControls();
+}
+async function addSummaryToNotes() {
+  const button=byId('transcript-summary');
+  if(!session || button.disabled)return;
+  button.disabled=true;
+  try{
+    let summary=summarizeMeetingTranscript(transcriptEntries,savedNotes.text);
+    try{
+      const models=await (await fetch('/api/assistant/models',{cache:'no-store'})).json();
+      const model=models.models?.[0];
+      if(model && transcriptEntries.length){
+        const response=await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          model,context:'',messages:[{role:'user',content:('Summarize this meeting transcript with Decisions and Action items.\n'+meetingTranscriptText(transcriptEntries)).slice(0,11000)}]
+        })});
+        const result=await response.json().catch(()=>({}));
+        if(response.ok && (result.reply || result.text || result.message))summary=String(result.reply || result.text || result.message).slice(0,4000);
+      }
+    }catch{}
+    const next=(savedNotes.text?savedNotes.text.trim()+'\n\n':'')+summary;
+    byId('notes-text').value=next.slice(0,12000);
+    updateNotesActions();
+    await saveMeetingNotes(session);
+    if(selectedPanel!=='notes')panel('notes');
+    say('Meeting summary added to notes.');
+  }catch(error){say(error.message);}
+  finally{button.disabled=false;}
+}
+function maybeStartCaptions() {
+  if(captionPaused || captionWanted || recognition)return;
+  if(!session || !roomInfo.transcribing || !localTrack('audio') || !SpeechRecognition)return;
+  captionWanted=true;
+  try{startCaptionSharing();}
+  catch(error){
+    captionWanted=false;
+    captionNotice=error.message || 'Click Share my captions to start live transcription.';
+    renderTranscriptControls();
+  }
+}
+
+function toggleCaptionSharing() {
+  if(recognition || captionWanted){
+    captionPaused=true;
+    stopSharingCaptions();
+    renderTranscriptControls();
+    return;
+  }
+  captionPaused=false;
+  captionNotice='';
+  maybeStartCaptions();
 }
 
 function receiveNotes(next) {
@@ -439,9 +736,11 @@ function roomControls(info) {
   byId('record').setAttribute('aria-pressed',String(!!info.recording));
   byId('record-indicator').hidden = !info.recording;
   if(!info.transcribing){
+    captionPaused=false;
+    captionNotice='';
     stopSharingCaptions();
     latestCaption='';
-  }
+  } else maybeStartCaptions();
   renderTranscriptControls();
   people();
 }
@@ -519,6 +818,15 @@ async function handleEvent(event) {
   if (event.type === 'joined') { addPeer(event.peer); return; }
   if (event.type === 'left') { removePeer(event.id); return; }
   if (event.type === 'chat' || event.type === 'caption') {appendMeetingEntry(event,true);return;}
+  if (event.type === 'caption-interim') {
+    latestCaption=event.name+': '+event.text;
+    renderLiveCaption();
+    renderTranscriptInterim(event.text,event.name);
+    markSpeaking(event.id);
+    clearTimeout(captionTimer);
+    captionTimer=setTimeout(()=>{latestCaption='';renderLiveCaption();renderTranscriptInterim('');},6500);
+    return;
+  }
   if (event.type === 'notes') {receiveNotes(event);return;}
   if (event.type === 'asset') {showAsset(event.asset);return;}
   const member = peers.get(event.id); if (!member) return;
@@ -577,6 +885,7 @@ function leave() {
   roomControls({});
   byId('message').value = '';
   byId('export-meeting').hidden=true;
+  byId('transcript-catchup').hidden=true;
   byId('asset-upload').reset();
   byId('chat-button').removeAttribute('data-unread');
   updateNotesActions();
@@ -649,8 +958,17 @@ byId('join').onsubmit = async event => {
     byId('notes-text').value='';
     savedNotes={text:'',revision:0};
     for(const entry of joined.chat || [])appendMeetingEntry(entry);
+    transcriptEntries=[];
+    byId('transcript-lines').replaceChildren();
     for(const entry of joined.transcript || [])appendMeetingEntry(entry);
+    if(joined.transcript?.length){
+      byId('transcript-catchup').hidden=false;
+      byId('transcript-catchup').textContent=joined.transcript.length+' earlier line'+(joined.transcript.length===1?' is':'s are')+' in the transcript.';
+      byId('transcript-latest').hidden=false;
+    } else byId('transcript-catchup').hidden=true;
     receiveNotes(joined.notes || savedNotes);
+    fillCaptionLanguages();
+    probeLocalSpeech();
     byId('tiles').prepend(preview); byId('stage').hidden = false; byId('room-controls').hidden = false; byId('lobby').hidden = true;
     roomControls(session.room); say(''); await syncState();
     for (const info of session.peers) {
@@ -694,6 +1012,43 @@ byId('side').onkeydown=event=>{
   if(event.key==='Escape'){event.preventDefault();byId('close-panel').click();}
 };
 byId('show-live-captions').onchange=renderLiveCaption;
+fillCaptionLanguages();
+byId('caption-language').onchange=()=>{
+  localStorage.setItem('briq.captionLanguage',byId('caption-language').value);
+  captionTranslator=null;
+  probeLocalSpeech();
+  if(recognition || captionWanted){
+    stopSharingCaptions();
+    captionPaused=false;
+    maybeStartCaptions();
+  }
+};
+byId('caption-translate').onchange=()=>{
+  localStorage.setItem('briq.captionTranslate',byId('caption-translate').value);
+  captionTranslator=null;
+  for(const entry of transcriptEntries)translateEntry(entry);
+};
+byId('transcript-search').oninput=renderTranscriptLists;
+byId('transcript-speaker').onchange=renderTranscriptLists;
+byId('transcript-copy').onclick=()=>copyTranscriptText(visibleTranscriptText() || 'No transcript');
+byId('transcript-latest').onclick=jumpTranscriptLatest;
+byId('transcript-summary').onclick=()=>addSummaryToNotes();
+byId('transcript-dock-open').onclick=()=>panel('transcript');
+byId('transcript-dock-toggle').onclick=()=>{
+  localStorage.setItem('briq.transcriptDockCollapsed',transcriptDockCollapsed()?'0':'1');
+  renderTranscriptDock();
+};
+byId('transcript-lines').onscroll=updateTranscriptJump;
+byId('typed-caption').onsubmit=async event=>{
+  event.preventDefault();
+  const input=byId('typed-caption-text'), text=input.value.trim();
+  if(!session || !text || !roomInfo.transcribing || !localTrack('audio'))return;
+  try{
+    await request('caption',{text,scoutSession:roomInfo.scoutNotes});
+    if(input.value.trim()===text)input.value='';
+  }catch(error){say(error.message);}
+};
+addEventListener('resize',renderTranscriptDock);
 byId('asset-upload').onsubmit=async event=>{
   event.preventDefault();
   const form=event.currentTarget, submit=event.submitter, owner=session;
@@ -719,7 +1074,15 @@ byId('asset-upload').onsubmit=async event=>{
 byId('transcription-host').onclick=async event=>{
   const button=event.currentTarget;
   button.disabled=true;
-  try{await request('transcribing',{enabled:!roomInfo.transcribing});}
+  try{
+    const enabled=!roomInfo.transcribing;
+    await request('transcribing',{enabled});
+    if(enabled){
+      captionPaused=false;
+      captionNotice='';
+      maybeStartCaptions();
+    }
+  }
   catch(error){say(error.message);}
   finally{button.disabled=false;}
 };
@@ -769,7 +1132,7 @@ byId('notes-form').onsubmit=async event=>{
   catch(error){if(session===owner)byId('notes-status').textContent=error.message;}
 };
 for(const [action,log] of [['chat','messages'],['transcript','transcript-lines']]){
-  byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,[...byId(log).children].map(line=>{
+  byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].map(line=>{
     const [speaker,time,text]=line.children;
     return '['+time.dateTime+'] '+speaker.textContent+': '+text.textContent;
   }).join('\n'));
@@ -814,6 +1177,17 @@ for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchang
 byId('devices').ontoggle = () => { if (byId('devices').open) refreshDevices().catch(e => say(e.message)); };
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',leave);
+if (window.parent !== window) {
+  document.body.classList.add('embedded-meeting');
+  const back = byId('leave-workspace');
+  let parentHasBack = true;
+  try { parentHasBack = Boolean(window.parent.document.getElementById('meeting-call-back')); } catch {}
+  back.hidden = parentHasBack;
+  back.onclick = () => {
+    if (session) leave();
+    window.parent.postMessage({type:'briq-meeting-closed'}, '*');
+  };
+}
 showJoinRole();
 if(validRoom){
   const code=byId('meeting-code');

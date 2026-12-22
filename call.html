@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Meeting · Synchronous</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="call.css"><link rel="stylesheet" href="workspace-dialog.css"><script src="workspace-dialog.js" defer></script>
-<script src="zip-store.js" defer></script><script src="call-recorder.js" defer></script><script src="call.js" defer></script></head>
+<script src="zip-store.js" defer></script><script src="call-recorder.js" defer></script><script src="meeting-transcript.js" defer></script><script src="call.js" defer></script></head>
 <body><main>
-<header><span>Synchronous</span><div class="room-indicators"><span id="meeting-code" hidden></span><span id="meeting-access-status" hidden></span><span id="record-indicator" hidden role="status">Recording</span><span id="transcript-indicator" hidden role="status">Transcription enabled</span></div><button id="invite">Copy invite link</button></header>
+<header><span>Synchronous</span><div class="room-indicators"><span id="meeting-code" hidden></span><span id="meeting-access-status" hidden></span><span id="record-indicator" hidden role="status">Recording</span><span id="transcript-indicator" hidden role="status">Transcription enabled</span></div><button id="invite">Copy invite link</button><button type="button" id="leave-workspace" hidden>Back to meetings</button></header>
 <section id="lobby"><div id="preview" class="tile"><video id="local-video" muted autoplay playsinline></video><span class="initial">You</span></div>
 <form id="join"><h1 id="join-title">Join meeting</h1><label>Your name<input id="name" maxlength="80" autocomplete="given-name" required></label>
 <label id="meeting-access-option" hidden>Meeting access<select id="meeting-access" aria-describedby="meeting-access-help"><option value="public">Public link</option><option value="private">Private · Host approval</option></select></label>
@@ -10,6 +10,19 @@
 <a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form></section>
 <section id="stage" hidden>
   <div class="meeting-video"><div id="tiles"></div><p id="live-caption" role="status" hidden></p></div>
+  <aside id="transcript-dock" hidden aria-label="Live transcript">
+    <div class="meeting-panel-heading">
+      <h2>Live transcript</h2>
+      <div class="meeting-panel-actions">
+        <button id="transcript-dock-open" type="button">Open tools</button>
+        <button id="transcript-dock-toggle" type="button" aria-expanded="true" aria-controls="transcript-dock-body">Hide</button>
+      </div>
+    </div>
+    <div id="transcript-dock-body">
+      <p id="transcript-dock-empty" class="meeting-hint">Spoken lines appear here as people talk.</p>
+      <ol id="transcript-dock-lines" class="meeting-log" aria-label="Live meeting transcript"></ol>
+    </div>
+  </aside>
   <aside id="side" aria-labelledby="side-title" hidden>
     <div class="meeting-panel-heading"><h2 id="side-title"></h2><button id="close-panel" type="button" aria-label="Close meeting sidebar">×</button></div>
     <div id="waiting-list" hidden></div><ul id="people"></ul>
@@ -24,8 +37,25 @@
         <button id="transcription-share" type="button" aria-pressed="false">Share my captions</button>
         <label class="meeting-check"><input id="show-live-captions" type="checkbox" checked> Show live captions</label>
       </div>
-      <p id="transcription-hint" class="meeting-hint">Share your own captions using your browser’s speech recognition. Your browser may send audio to its speech service. Everyone in the room can see and download shared captions.</p>
+      <div class="transcript-tools">
+        <label>Spoken language<select id="caption-language"></select></label>
+        <label>Translate to<select id="caption-translate"><option value="">Original language</option></select></label>
+        <label>Search transcript<input id="transcript-search" type="search" maxlength="120" autocomplete="off"></label>
+        <label>Speaker<select id="transcript-speaker"><option value="">Everyone</option></select></label>
+      </div>
+      <div class="meeting-panel-actions">
+        <button id="transcript-copy" type="button">Copy transcript</button>
+        <button id="transcript-latest" type="button" hidden>Jump to latest</button>
+        <button id="transcript-summary" type="button">Add summary to notes</button>
+      </div>
+      <p id="transcription-hint" class="meeting-hint">When transcription is on, unmute to add your speech to the live transcript. Your browser may send audio to its speech service. Everyone in the room can see and download shared captions.</p>
       <p id="transcription-feedback" class="meeting-hint" role="status"></p>
+      <p id="transcript-catchup" class="meeting-hint" hidden></p>
+      <form id="typed-caption" hidden>
+        <label>Type a caption<input id="typed-caption-text" maxlength="1000" autocomplete="off"></label>
+        <button>Add caption</button>
+      </form>
+      <p id="transcript-empty" class="meeting-hint">Spoken lines appear here as people talk.</p>
       <ol id="transcript-lines" class="meeting-log" aria-label="Meeting transcript"></ol>
     </div>
     <div id="notes" hidden>

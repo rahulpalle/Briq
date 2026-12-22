@@ -130,9 +130,11 @@ function showAutomaticMeetingArchives(record,area,material) {
           view.disabled=true;
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
-            if(material)notes.replaceChildren(element('pre',material==='notes' ? saved.notes || 'No notes' : saved.transcript || 'No transcript'));
-            else notes.replaceChildren(element('h4','Notes'),element('pre',saved.notes || 'No notes'),
-              element('h4','Transcript'),element('pre',saved.transcript || 'No transcript'),
+            const transcriptView=meetingTranscriptReview(saved,videoPane);
+            if(material)notes.replaceChildren(material==='notes' ? element('pre',saved.notes || 'No notes') : transcriptView);
+            else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '')),
+              element('h4','Notes'),element('pre',saved.notes || 'No notes'),
+              element('h4','Transcript'),transcriptView,
               element('h4','Chat'),element('pre',saved.chat || 'No messages'));
             if(!material && saved.files?.length){
               const list=element('div','','meeting-preview-actions'),viewer=element('div');
@@ -168,6 +170,95 @@ function showAutomaticMeetingArchives(record,area,material) {
   }
   load();
   return clearPreviews;
+}
+function meetingTranscriptReview(saved,videoPane){
+  const lines=saved.transcriptLines?.length ? saved.transcriptLines : parseMeetingTranscript(saved.transcript);
+  if(!lines.length)return element('pre',saved.transcript || 'No transcript');
+  const list=element('ol','','meeting-transcript-review');
+  const recordings=saved.recordings || [];
+  for(const line of lines){
+    const item=element('li');
+    const seek=recordings.map(recording=>({recording,offset:recordingOffsetMs(line.at,recording)})).find(item=>item.offset!=null);
+    const label=element(seek?'button':'span',(line.name || 'Speaker')+': '+line.text);
+    if(seek){
+      label.type='button';
+      label.className='transcript-line';
+      label.title='Play from this line';
+      label.onclick=async()=>{
+        let video=videoPane.querySelector('video');
+        if(!video){
+          const play=[...videoPane.querySelectorAll('button')].find(button=>/^Play recording/.test(button.textContent));
+          play?.click();
+          await new Promise(resolve=>{
+            const start=Date.now();
+            const timer=setInterval(()=>{
+              video=videoPane.querySelector('video');
+              if(video || Date.now()-start>8000){clearInterval(timer);resolve();}
+            },100);
+          });
+        }
+        video=videoPane.querySelector('video');
+        if(!video)return;
+        const jump=()=>{video.currentTime=seek.offset/1000;video.play().catch(()=>{});};
+        if(video.readyState>=1)jump();
+        else video.addEventListener('loadedmetadata',jump,{once:true});
+      };
+    }
+    item.append(label);
+    list.append(item);
+  }
+  return list;
+}
+let meetingArchiveImporting;
+async function importFinishedMeetingArchives(){
+  if(!workspaceHasServer)return;
+  if(meetingArchiveImporting)return meetingArchiveImporting;
+  meetingArchiveImporting=(async()=>{
+    const snapshot=()=>files.map(file=>file.id+':'+file.updated).join('|');
+    const before=snapshot();
+    const records=(typeof workspaceRecords==='undefined'?[]:workspaceRecords).filter(record=>record.type==='meeting' && record.meetingArchiveAccess && meetingRoomId(record.url));
+    for(const record of records){
+      try{
+        const room=meetingRoomId(record.url);
+        const response=await fetch('/api/meetings/'+room+'/archive',{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(!response.ok)continue;
+        const {sessions}=await response.json();
+        for(const session of sessions || []){
+          const zip=await fetch('/api/meetings/'+room+'/archive/'+session.id,{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},cache:'no-store',signal:AbortSignal.timeout(30000)});
+          if(!zip.ok)continue;
+          await saveMeetingArchive(record,await zip.blob(),{background:true});
+          const summary=await fetch('/api/meetings/'+room+'/archive/'+session.id+'/summary',{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},cache:'no-store',signal:AbortSignal.timeout(8000)});
+          if(summary.ok)await saveMeetingRecapNote(record,await summary.json(),session.created,{background:true});
+        }
+      }catch{}
+    }
+    if(snapshot()!==before && view==='Meetings' && !$('file-action-dialog')?.open)render();
+  })().finally(()=>{meetingArchiveImporting=null;});
+  return meetingArchiveImporting;
+}
+async function saveMeetingRecapNote(record,saved,created,{background=false}={}){
+  const transcript=(saved.transcript || '').trim();
+  const notes=(saved.notes || '').trim();
+  if(!transcript && !notes)return null;
+  const body=meetingNoteBody({notes:saved.notes,transcript:saved.transcript,entries:saved.transcriptLines});
+  const stamp=created ? new Date(created).toLocaleString() : new Date().toLocaleString();
+  const previous=files.find(file=>file.meetingId===record.id && !file.trash && file.type==='Note' && !file.meetingArchiveKey);
+  if(previous){
+    const current=previous.content || '';
+    if(current.includes(body) || (transcript && current.includes(transcript)))return previous;
+    if(!transcript && notes && current.includes(notes) && !/No transcript/.test(current))return previous;
+    const content=!current.trim() || /No transcript/.test(current) && /No notes/.test(current)
+      ? body
+      : current.trim()+'\n\n'+stamp+'\n'+body;
+    const next={...previous,content,updated:Date.now()};
+    save(files.map(file=>file.id===previous.id?next:file),{background});
+    return next;
+  }
+  const note=create('Note',record.title+' · Meeting notes',body);
+  note.meetingId=record.id;
+  note.note={labels:['Meetings'],items:[]};
+  save([...files,note],{background});
+  return note;
 }
 function meetingPreviewSlot(host,cleanups){
   let current, selected;
@@ -233,22 +324,107 @@ function meetingDestination(value) {
     return safeMeetingUrl(url.href) && !url.username && !url.password ? url.href : '';
   } catch { return ''; }
 }
+function nativeCallUrl(link) {
+  try {
+    const target = new URL(link, location.href);
+    const [room] = target.hash.slice(1).split('~');
+    if (target.pathname !== '/call.html' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(room)) return null;
+    if (target.username || target.password) return null;
+    if (!(target.protocol === 'https:' || isLocalRoom(new URL('/call.html#' + room, target.origin)))) return null;
+    return target;
+  } catch { return null; }
+}
+function closeNativeMeeting() {
+  const stage = document.getElementById('meeting-call-stage');
+  if (!stage) return;
+  const frame = stage.querySelector('iframe');
+  frame.src = 'about:blank';
+  stage.hidden = true;
+  document.body.classList.remove('meeting-call-open');
+  importFinishedMeetingArchives().catch(()=>{});
+}
+function ensureMeetingCallStage() {
+  let stage = document.getElementById('meeting-call-stage');
+  if (stage) return stage;
+  stage = element('section', '', 'meeting-call-stage');
+  stage.id = 'meeting-call-stage';
+  stage.hidden = true;
+  stage.setAttribute('aria-label', 'Video meeting');
+  const bar = element('div', '', 'meeting-call-bar');
+  const back = button('Back to meetings', closeNativeMeeting);
+  back.id = 'meeting-call-back';
+  bar.append(back);
+  const frame = element('iframe');
+  frame.id = 'meeting-call-frame';
+  frame.title = 'Video meeting';
+  frame.allow = 'camera; microphone; display-capture; autoplay; fullscreen';
+  frame.setAttribute('allowfullscreen', '');
+  stage.append(bar, frame);
+  document.body.append(stage);
+  addEventListener('message', event => {
+    if (event.data?.type !== 'briq-meeting-closed') return;
+    const current = document.getElementById('meeting-call-frame');
+    if (!current || event.source !== current.contentWindow) return;
+    try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
+    closeNativeMeeting();
+  });
+  return stage;
+}
+function openNativeMeeting(href) {
+  const target = nativeCallUrl(href);
+  if (!target) return false;
+  const stage = ensureMeetingCallStage();
+  const frame = stage.querySelector('iframe');
+  frame.src = target.href;
+  stage.hidden = false;
+  document.body.classList.add('meeting-call-open');
+  $('file-action-dialog')?.close();
+  return true;
+}
+async function ensureBriqMeetingLink(record) {
+  if (nativeCallUrl(record.url) || nativeCallUrl(organizerMeetingLink(record))) {
+    if (meetingRoomId(record.url) && !record.meetingArchiveAccess) {
+      await reserveScheduledRoom(record);
+      const saved = persistRecords(recordsKey, workspaceRecords, workspaceRecords.map(item => item.id === record.id ? record : item));
+      if (saved) workspaceRecords = saved;
+    }
+    return organizerMeetingLink(record);
+  }
+  const next = {...record, url: await createSynchronousRoom()};
+  delete next.meetingArchiveAccess;
+  await reserveScheduledRoom(next);
+  if (record.id) {
+    const saved = persistRecords(recordsKey, workspaceRecords, workspaceRecords.map(item => item.id === record.id ? next : item));
+    if (!saved) throw Error('Could not save the meeting room.');
+    workspaceRecords = saved;
+    Object.assign(record, next);
+  }
+  return organizerMeetingLink(record);
+}
 function meetingAnchor(name,url) {
-  const link = element('a',name,'join-meeting'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  const link = element('a',name,'join-meeting'); link.href = url;
+  if (nativeCallUrl(url)) {
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;
+      event.preventDefault();
+      openNativeMeeting(url);
+    });
+  } else {
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
   return link;
 }
 function renderMeetingLobby(host, toolbar, meetingSaved) {
   const canHost = workspaceHasServer || window.briqNativeMeetings;
   const trigger = ribbonTool('Host meeting','video',()=>{
     if(canHost)saveRoom(true);
-    else window.open(location.protocol==='file:'?'http://127.0.0.1:8080/#meetings':'https://meet.new/','_blank','noopener');
+    else workspaceAlert(location.protocol==='file:'?'Open Meetings from the running workspace to start a video call.':'The meeting service is unavailable.');
   });
   trigger.classList.add('meeting-launch-trigger','page-create');
   const invite = element('div','','meeting-invite'); invite.hidden = true;
   const later = ribbonTool('Create invite link','link',() => saveRoom(false),true);
   async function saveRoom(startNow) {
-    const tab=startNow?window.open('','_blank'):null;
-    if(tab)tab.opener=null;
     trigger.disabled=later.disabled=true;
     try{
       const now=new Date(), end=new Date(now.getTime()+(parseInt(briqPreferences.get('duration'),10)||60)*60000);
@@ -256,41 +432,64 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
         when:calendarTime(now,false),end:calendarTime(end,false),allDay:false,url:await createSynchronousRoom()};
       await reserveScheduledRoom(record);
       const saved=persistRecords(recordsKey,workspaceRecords,[...workspaceRecords,record]);
-      if(!saved){tab?.close();return;}
+      if(!saved)return;
       workspaceRecords=saved;
       meetingSaved();
       trigger.focus({preventScroll:true});
       const organizer=organizerMeetingLink(record);
-      if(tab && !tab.closed){tab.location.replace(organizer);return;}
+      if(startNow){openNativeMeeting(organizer);return;}
       invite.hidden=false;invite.replaceChildren();
       const address=field('Meeting link','input',record.url,invite);address.readOnly=true;
       invite.append(button('Copy link',async()=>{
         try{await navigator.clipboard.writeText(record.url);}catch{address.select();}
       }),meetingAnchor('Start as host',organizer));
       if(isLocalRoom(new URL(record.url)))invite.append(element('p','This room is accessible on this computer.'));
-    }catch(error){tab?.close();workspaceAlert(error.message || 'Could not create the meeting.');}
+    }catch(error){workspaceAlert(error.message || 'Could not create the meeting.');}
     finally{trigger.disabled=later.disabled=false;}
   }
-  const google=meetingAnchor('Start in Google Meet','https://meet.new/');
-  const providers = element('details','','meeting-providers');
-  providers.append(element('summary','Other providers'),meetingAnchor('Google Meet','https://meet.google.com/'),meetingAnchor('Microsoft Teams','https://teams.microsoft.com/'),meetingAnchor('Zoom','https://zoom.us/join'));
+  const providers = element('div','','meeting-providers');
 
   const join = element('form','','meeting-join');
   const address = element('input'); address.required = true; address.placeholder = 'Meeting link or Google Meet code'; address.setAttribute('aria-label',address.placeholder);
   address.oninput = () => address.setCustomValidity('');
   const submit = element('button','Join'); submit.type = 'submit';
   const joinMenu=libraryPopup('Join a meeting','link');
+  joinMenu.panel.classList.add('meeting-join-popup');
   join.append(address,submit);
-  joinMenu.panel.addEventListener('toggle',()=>{if(joinMenu.panel.matches(':popover-open'))address.focus();});
+  let joinPopupAnchor=joinMenu.trigger;
+  function placeJoinPopup(){
+    const row=joinPopupAnchor.closest('.empty-meeting-actions') || joinPopupAnchor.closest('.call-hub-actions') || joinPopupAnchor;
+    const rect=row.getBoundingClientRect();
+    const width=Math.min(360,window.innerWidth-16);
+    const centered=Boolean(joinPopupAnchor.closest('.empty-meeting-actions'));
+    const left=centered
+      ? Math.max(8,Math.min(rect.left+(rect.width-width)/2,window.innerWidth-width-8))
+      : Math.max(8,Math.min(rect.right-width,window.innerWidth-width-8));
+    joinMenu.panel.style.width=width+'px';
+    joinMenu.panel.style.left=left+'px';
+    joinMenu.panel.style.top=rect.bottom+8+'px';
+    joinMenu.panel.style.bottom='auto';
+    joinMenu.panel.style.maxHeight=Math.max(64,window.innerHeight-rect.bottom-16)+'px';
+  }
+  function openJoinPopup(anchor=joinMenu.trigger){
+    joinPopupAnchor=anchor;
+    if(joinMenu.panel.matches(':popover-open'))placeJoinPopup();
+    else joinMenu.trigger.click();
+  }
+  joinMenu.trigger.addEventListener('click',event=>{if(event.isTrusted)joinPopupAnchor=joinMenu.trigger;});
+  joinMenu.panel.addEventListener('beforetoggle',event=>{if(event.newState==='open')placeJoinPopup();});
+  joinMenu.panel.addEventListener('toggle',()=>{if(joinMenu.panel.matches(':popover-open')){placeJoinPopup();address.focus();}});
   join.onsubmit = e => { e.preventDefault(); const link = meetingDestination(address.value); if (link) {
-      meetingAnchor('Join meeting',link).click();joinMenu.panel.hidePopover();
+      if (nativeCallUrl(link)) openNativeMeeting(link);
+      else meetingAnchor('Join meeting',link).click();
+      joinMenu.panel.hidePopover();
     }
     else {address.setCustomValidity('Enter a valid meeting link or Google Meet code.');address.reportValidity();} };
   if (workspaceHasProviderAPI) providers.append(button('Calendar accounts',calendarAccounts));
   joinMenu.panel.append(join,providers);
   toolbar.append(trigger,joinMenu.trigger,joinMenu.panel);
   host.append(invite);
-  return {providers,hostOptions:canHost?[later,google]:[google]};
+  return {providers,hostOptions:canHost?[later]:[],openJoinPopup};
 }
 function openMeetingNote(record, title, body) {
   const previous = files.find(file => file.meetingId === record.id && !file.trash && file.type === 'Note' && !file.meetingArchiveKey);
@@ -301,7 +500,7 @@ function openMeetingNote(record, title, body) {
   if (save([...files,note])) { $('file-action-dialog').close(); openWorkspaceFile(note); }
 }
 
-async function saveMeetingArchive(record,blob) {
+async function saveMeetingArchive(record,blob,{background=false}={}) {
   if(blob.size>30*1024*1024)throw Error('Choose a Synchronous meeting archive up to 30 MB.');
   const archive=await readOfficeArchive(blob);
   const metadata=await archive.read('meeting.json',4096);
@@ -322,7 +521,10 @@ async function saveMeetingArchive(record,blob) {
   const existing=()=>files.find(file=>!file.trash && file.meetingId===record.id && file.meetingArchiveDigest===digest);
   const saved=existing();
   if(saved)return saved;
-  const note=create('Note',record.title+' · Archive · '+new Date(created).toLocaleString(),await notes.text());
+  const transcript=await archive.read('transcript.txt',200000);
+  const note=create('Note',record.title+' · Archive · '+new Date(created).toLocaleString(),meetingNoteBody({
+    notes:await notes.text(),transcript:transcript?await transcript.text():''
+  }));
   const key=crypto.randomUUID();
   Object.assign(note,{meetingId:record.id,meetingArchiveKey:key,meetingArchiveDigest:digest,
     note:{labels:['Meetings'],items:[]}});
@@ -332,7 +534,7 @@ async function saveMeetingArchive(record,blob) {
     const duplicate=existing();
     if(duplicate)return duplicate;
     if(!workspaceRecords.some(item=>item.id===record.id))throw Error('This meeting was removed.');
-    if(!save([...files,note]))throw Error('The meeting archive could not be saved.');
+    if(!save([...files,note],{background}))throw Error('The meeting archive could not be saved.');
     committed=true;
     if(window.betaAccount)await betaFlush();
     return note;
@@ -482,7 +684,7 @@ function renderMeetings(host) {
   const [find,searchField]=agendaSearch(search);
   page.append(actions,searchField);
   const list = element('div','','meeting-list');
-  const {providers,hostOptions}=renderMeetingLobby(page,actions,draw);
+  const {providers,hostOptions,openJoinPopup}=renderMeetingLobby(page,actions,draw);
   const launch=actions.querySelector('.meeting-launch-trigger');
   launch.append(element('span','Host'));
   const join=actions.querySelector('[aria-label="Join a meeting"]');
@@ -575,7 +777,20 @@ function renderMeetings(host) {
     inspector.append(metadata);
     const edit=button(record.provider && !record.remote.editable?'View event':'Edit meeting',()=>record.provider?editCloudEvent(record.provider,record.remote):editRecord(record));
     inspector.append(edit);
-    if(safeMeetingUrl(record.url))inspector.append(meetingAnchor(record.meetingArchiveAccess?'Start as host':'Join',organizerMeetingLink(record)));
+    if(!record.provider){
+      if(nativeCallUrl(record.url) || record.meetingArchiveAccess){
+        inspector.append(meetingAnchor(record.meetingArchiveAccess?'Start as host':'Join',organizerMeetingLink(record)));
+      }else{
+        const join=button('Join here',async()=>{
+          join.disabled=true;
+          try{openNativeMeeting(await ensureBriqMeetingLink(record));}
+          catch(error){workspaceAlert(error.message || 'Could not start the meeting.');}
+          finally{join.disabled=false;}
+        });
+        join.classList.add('join-meeting');
+        inspector.append(join);
+      }
+    } else if(safeMeetingUrl(record.url)) inspector.append(meetingAnchor('Join',record.url));
     if(!record.provider){
       const materials=files.filter(f=>!f.trash&&f.meetingId===record.id);
       if(materials.length){inspector.append(element('h3','Meeting materials'));for(const f of materials)inspector.append(button(f.name,()=>openWorkspaceFile(f)))}
@@ -665,7 +880,7 @@ function renderMeetings(host) {
         const controls = element('div','','empty-meeting-actions');
         const create = button('Schedule meeting', () => schedule.click());
         create.prepend(outlineIcon('plus'));
-        const enter = button('Join with a link', () => join.click());
+        const enter = button('Join with a link', () => openJoinPopup(enter));
         const arrow = element('span','↗');
         arrow.setAttribute('aria-hidden','true');
         enter.append(arrow);
@@ -689,4 +904,5 @@ function renderMeetings(host) {
     }
   };
   search.oninput = draw;refresh();
+  importFinishedMeetingArchives().catch(()=>{});
 }

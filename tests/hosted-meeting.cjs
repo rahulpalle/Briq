@@ -65,13 +65,16 @@ async function main(){
     }});
     assert.equal(login.status(),200);
     await host.goto('/#meetings');
-    const [organizer]=await Promise.all([
-      host.waitForEvent('popup'),button(host,'Host meeting').click()
-    ]);
+    await host.getByRole('button',{name:'Host meeting',exact:true}).click();
+    let organizer=host.frameLocator('#meeting-call-frame');
     await organizer.getByRole('heading',{name:'Start as host',exact:true}).waitFor();
-    await host.close();
-    host=organizer;
-    const link=host.url(),room=new URL(link).hash.slice(1);
+    const frame=host.locator('#meeting-call-frame');
+    const link=await frame.evaluate(node=>{
+      const url=new URL(node.src);
+      url.hash=url.hash.split('~')[0];
+      return url.href;
+    });
+    const room=new URL(link).hash.slice(1);
     assert.match(room,/^[a-f0-9-]{36}$/i,'The public meeting URL must omit the host key.');
     const api='/api/meetings/'+room;
     assert.equal((await guest.request.post(api+'/reserve',{headers,data:{secret:randomUUID()}})).status(),401);
@@ -81,20 +84,20 @@ async function main(){
     await guest.getByLabel('Your name').fill('Guest');
     await button(guest,'Join now').click();
     await guest.getByText('The host hasn’t started this meeting yet.',{exact:false}).waitFor();
-    await host.reload();
-    await host.getByLabel('Your name').fill('Host');
-    await button(host,'Start meeting').click();
-    await button(host,'Meeting chat').waitFor();
-    assert.equal(host.url(),link,'The organizer can share the visible URL without the host key.');
+    const hostCall=await (await frame.elementHandle()).contentFrame();
+    await hostCall.getByLabel('Your name').fill('Host');
+    await hostCall.getByRole('button',{name:'Start meeting',exact:true}).click();
+    await hostCall.getByRole('button',{name:'Meeting chat',exact:true}).waitFor();
+    assert.equal(new URL(await hostCall.evaluate(()=>location.href)).hash.slice(1),room,'The organizer can share the visible URL without the host key.');
     await button(guest,'Join now').click();
     await button(guest,'Meeting chat').waitFor();
-    for(const page of [host,guest]){
-      await button(page,'Microphone').click();
-      await button(page,'Camera').click();
-    }
+    await hostCall.getByRole('button',{name:'Microphone',exact:true}).click();
+    await hostCall.getByRole('button',{name:'Camera',exact:true}).click();
+    await button(guest,'Microphone').click();
+    await button(guest,'Camera').click();
     await button(guest,'Enable meeting audio').click();
     await button(guest,'Enable meeting audio').waitFor({state:'hidden'});
-    for(const [index,page] of [host,guest].entries()){
+    for(const [index,page] of [hostCall,guest].entries()){
       await page.waitForFunction(async requireRelay=>{
         const tile=document.querySelector('#tiles .tile:not(#preview)'),video=tile?.querySelector('video');
         if(tile?.dataset.connection!=='connected' || !video?.videoWidth || video.paused ||
@@ -122,7 +125,7 @@ async function main(){
         const pc=[...peers.values()][0].pc;
         return pc.signalingState==='stable' && pc.connectionState==='connected' && !pc.currentLocalDescription.sdp.includes('a=ice-ufrag:'+old+'\r\n');
       },before,{timeout:20000});
-      for(const page of [host,guest]){
+      for(const page of [hostCall,guest]){
         const received=async()=>{
           const stats=await [...peers.values()][0].pc.getStats(),records=[...stats.values()].filter(r=>r.type==='inbound-rtp');
           return Object.fromEntries(records.map(r=>[r.kind,r.packetsReceived]));
@@ -136,9 +139,9 @@ async function main(){
       console.log('PASS browser network reconnect renegotiated ICE and audio/video packets advanced in both directions');
     }
     assert.equal((await guest.request.get(api+'/archive')).status(),401);
-    await button(host,'Participants').click();
-    await button(host,'End meeting for everyone').click();
-    await button(host,'End meeting').click();
+    await hostCall.getByRole('button',{name:'Participants',exact:true}).click();
+    await hostCall.getByRole('button',{name:'End meeting for everyone',exact:true}).click();
+    await hostCall.getByRole('button',{name:'End meeting',exact:true}).click();
     await button(guest,'Join now').waitFor();
     console.log('Both participants joined the same hosted invite link; guests cannot start or access archived meetings.');
     if(db){

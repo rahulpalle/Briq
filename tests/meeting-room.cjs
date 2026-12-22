@@ -40,15 +40,17 @@ async function main() {
     assert.equal((await post('join',{name:'Guest'})).status,404,'An unknown invite must not start a separate room.');
     const workspace=await browser.newPage();
     await workspace.goto(origin);
-    await workspace.locator('#nav [data-view="Meetings"]').click();
-    await button(workspace,'Schedule meeting').click();
-    const schedule=workspace.locator('#file-action-dialog');
+    await workspace.getByRole('button',{name:'Meetings',exact:true}).click();
+    const hub=workspace.frameLocator('iframe.live-tab-body:not([hidden])');
+    await hub.locator('.meeting-action[aria-label="Schedule meeting"]').click();
+    const schedule=hub.locator('#file-action-dialog');
     await schedule.getByLabel('Title',{exact:true}).fill('Archive pilot');
     await schedule.getByLabel('Start',{exact:true}).fill('2099-06-01T09:30');
     await schedule.getByLabel('Video meeting URL',{exact:true}).fill(url);
     await schedule.getByRole('button',{name:'Save',exact:true}).click();
     await schedule.waitFor({state:'hidden'});
-    const organizer=await workspace.locator('.meeting-entry').filter({hasText:'Archive pilot'}).getByRole('link',{name:'Start as host',exact:true}).getAttribute('href');
+    await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    const organizer=await hub.getByRole('link',{name:'Start as host',exact:true}).getAttribute('href');
     assert.match(organizer,/~[a-f0-9-]{36}$/);
     assert.equal((await post('join',{name:'Guest'})).status,403,'Only the organizer can start a reserved room.');
     const host=await join('Host',1100,organizer);
@@ -136,7 +138,14 @@ async function main() {
     await guest.getByText('Transcription enabled',{exact:true}).waitFor();
     assert.ok(await button(guest,'Share my captions').isDisabled());
     await button(guest,'Microphone').click();
-    await button(guest,'Share my captions').click();
+    await guest.waitForFunction(()=>window.testSpeech);
+    await guest.getByText('Listening for speech…',{exact:true}).waitFor();
+    await guest.evaluate(()=>{
+      const interim=[{transcript:'Friday is'}];
+      interim.isFinal=false;
+      window.testSpeech.onresult({resultIndex:0,results:[interim]});
+    });
+    await guest.locator('#transcript-lines .transcript-interim').filter({hasText:'Friday is'}).waitFor();
     await guest.evaluate(()=>{
       const result=[{transcript:'Friday is confirmed.'}];
       result.isFinal=true;
@@ -149,7 +158,7 @@ async function main() {
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
     await button(guest,'Microphone').click();
-    await button(guest,'Share my captions').click();
+    await guest.waitForFunction(()=>window.testSpeech);
     await button(host,'Stop transcription').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
 
@@ -166,19 +175,21 @@ async function main() {
       await button(guest,'Download '+label).click();
       assert.ok((await readFile(await (await pending).path(),'utf8')).includes(content));
     }
-    const instant=workspace.waitForEvent('popup');
-    await button(workspace,'Host meeting').click();
-    const call=await instant;
-    await call.waitForURL(url=>url.pathname==='/call.html');
-    await button(call,'Start meeting').waitFor();
-    await call.close();
-    await workspace.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    await button(hub,'Host meeting').click();
+    const call=hub.frameLocator('#meeting-call-frame');
+    await call.getByRole('button',{name:'Start meeting',exact:true}).waitFor();
+    await hub.getByRole('button',{name:'Back to meetings',exact:true}).click();
+    await hub.locator('#meeting-call-stage').waitFor({state:'hidden'});
+    await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    await hub.getByRole('button',{name:'Edit meeting',exact:true}).click();
     const picker=workspace.waitForEvent('filechooser');
-    await button(workspace,'Import meeting archive').click();
+    await button(hub,'Import meeting archive').click();
     await (await picker).setFiles({name:'meeting.zip',mimeType:'application/zip',buffer:archiveBytes});
-    await button(workspace,'Download meeting archive').waitFor();
-    assert.equal(await workspace.getByLabel('Content',{exact:true}).inputValue(),'Decision: ship Friday.');
-    const retained=await workspace.evaluate(async()=>{
+    await button(hub,'Download meeting archive').waitFor();
+    const imported=await hub.getByLabel('Content',{exact:true}).inputValue();
+    assert.match(imported,/Decision: ship Friday\./);
+    assert.match(imported,/Friday is confirmed\./);
+    const retained=await hub.locator('body').evaluate(async()=>{
       const note=files.find(item=>item.meetingArchiveKey);
       const stored=await readOfficeArchive(await readOfficeRevision(note.meetingArchiveKey));
       const {manifest}=await inspectArchive(await makeWorkspaceBackup());
@@ -205,7 +216,7 @@ async function main() {
     });
     await button(replacement,'Upload document').click();
     await button(replacement,'Download Followup.txt').waitFor();
-    const minutes=await workspace.evaluate(async()=>{
+    const minutes=await hub.locator('body').evaluate(async()=>{
       const doc=create('Doc','Minutes','Inline Word preview');
       return Array.from(new Uint8Array(await nativeExport.Doc[3](doc).arrayBuffer()));
     });
@@ -217,7 +228,7 @@ async function main() {
     await button(replacement,'Transcript and captions').click();
     await button(replacement,'Enable transcription').click();
     await button(replacement,'Microphone').click();
-    await button(replacement,'Share my captions').click();
+    await replacement.waitForFunction(()=>window.testSpeech);
     await replacement.evaluate(()=>{
       const result=[{transcript:'Saved transcript line.'}];result.isFinal=true;
       window.testSpeech.onresult({resultIndex:0,results:[result]});
@@ -234,29 +245,30 @@ async function main() {
     await button(replacement,'End meeting for everyone').click();
     await button(replacement,'End meeting').click();
     await replacement.getByText(/Materials were saved|Materials saved/i).waitFor({timeout:20000});
-    await button(workspace,'Back to files').click();
-    await workspace.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    await workspace.getByRole('button',{name:'Meetings',exact:true}).click();
+    await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    await hub.getByRole('button',{name:'Edit meeting',exact:true}).click();
     await schedule.locator('.meeting-archives details summary').first().click();
-    await workspace.getByText('Saved automatically.',{exact:true}).waitFor();
-    await workspace.getByText(/Saved transcript line/).waitFor();
-    await button(workspace,'Followup.txt').click();
-    await workspace.getByText('One more item.',{exact:true}).waitFor();
-    await button(workspace,'Play recording 1').click();
-    const player=workspace.locator('video[aria-label="Recording 1"]');
+    await hub.getByText('Saved automatically.',{exact:true}).waitFor();
+    await hub.locator('.meeting-transcript-review').getByText(/Saved transcript line/).waitFor();
+    await button(hub,'Followup.txt').click();
+    await hub.getByText('One more item.',{exact:true}).waitFor();
+    await button(hub,'Play recording 1').click();
+    const player=hub.locator('video[aria-label="Recording 1"]');
     await player.waitFor();
     await player.evaluate(async video=>{
       await video.play();
       if(!video.videoWidth)throw Error('The recording has no playable video.');
     });
     const recordingDownload=workspace.waitForEvent('download');
-    await button(workspace,'Download recording 1').click();
+    await button(hub,'Download recording 1').click();
     assert.ok((await readFile(await (await recordingDownload).path())).length>0);
-    await button(workspace,'Minutes.docx').click();
-    const preview=workspace.locator('iframe[title="Minutes.docx preview"]');
+    await button(hub,'Minutes.docx').click();
+    const preview=hub.locator('iframe[title="Minutes.docx preview"]');
     await preview.waitFor({timeout:90000});
     assert.equal(await preview.evaluate(async frame=>(await (await fetch(frame.src)).blob()).slice(0,5).text()),'%PDF-');
-    await button(workspace,'Followup.txt').click();
-    await workspace.getByText('One more item.',{exact:true}).waitFor();
+    await button(hub,'Followup.txt').click();
+    await hub.getByText('One more item.',{exact:true}).waitFor();
     assert.equal(await preview.count(),0);
     assert.equal(await player.count(),1);
     const archivePath=url.replace('/call.html#','/api/meetings/')+'/archive';

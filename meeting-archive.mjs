@@ -46,6 +46,12 @@ export function createMeetingArchive(directory) {
       'chat.txt':textLog(room.chat),
       'transcript.txt':textLog(room.transcript)
     };
+    const transcriptLines=room.transcript || [];
+    const recordings=(room.savedRecordings || []).map((item,index)=>({
+      ...item,
+      startedAt:room.recordingWindows?.[index]?.startedAt || item.startedAt || null,
+      endedAt:room.recordingWindows?.[index]?.endedAt || item.endedAt || null
+    }));
     const files=[];
     for(const asset of room.assets?.values() || []){
       const name=asset.info.name.replace(/[<>:"/\\|?*]/g,'_');
@@ -60,8 +66,8 @@ export function createMeetingArchive(directory) {
       await writeFile(temporary,Buffer.from(await zip.arrayBuffer()),{mode:0o600});
       await rename(temporary,join(folder,'materials.zip'));
       await writeFile(join(folder,'summary.json'),JSON.stringify({notes:contents['notes.txt'],chat:contents['chat.txt'],
-        transcript:contents['transcript.txt'],files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
-      await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings:room.savedRecordings || []}),{mode:0o600});
+        transcript:contents['transcript.txt'],transcriptLines,recordings,files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
+      await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings}),{mode:0o600});
       await rename(temporary,join(folder,'finished.json'));
     }finally{await rm(temporary,{force:true});}
     return true;
@@ -94,7 +100,8 @@ export function createMeetingArchive(directory) {
       await mkdir(folder,{recursive:true,mode:0o700});
       const file='recording-'+recordingId+'.'+extension;
       await writeFile(join(folder,file),Buffer.concat(chunks,size),{mode:0o600});
-      const item={id:recordingId,file,size,extension};
+      const window=room.recordingWindows?.[saved.length] || {};
+      const item={id:recordingId,file,size,extension,startedAt:window.startedAt || room.recordingStartedAt || null,endedAt:window.endedAt || null};
       saved.push(item);
       return {status:201,recording:item};
     })();

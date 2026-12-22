@@ -312,10 +312,10 @@ export default async function handler(req,res){
   try{
     const url=new URL(req.url,'https://local.invalid'),action=url.searchParams.get('action'),id=url.searchParams.get('room') || '';
     const workspace=url.searchParams.get('space')==='files';
-    const providerPath=url.pathname.match(/^\/api\/((?:accounts|calendars|onenote)\/.+)$/)?.[1] ||
+    const providerPath=url.pathname.match(/^\/api\/((?:accounts|calendars|onenote|notion)\/.+)$/)?.[1] ||
       (url.searchParams.get('space')==='providers' && url.searchParams.get('route'));
     if(providerPath){
-      check(/^(?:(?:accounts|calendars)\/(?:status|[a-z]+\/[a-z]+)|onenote\/[a-z]+)$/.test(providerPath),404,'Unknown app action.');
+      check(/^(?:(?:accounts|calendars)\/(?:status|[a-z]+\/[a-z]+)|(?:onenote|notion)\/[a-z]+)$/.test(providerPath),404,'Unknown app action.');
       const origin='https://'+req.headers.host;
       const store=workspaceFileStore();
       const key=process.env.SYNCHRONOUS_PROVIDER_KEY;
