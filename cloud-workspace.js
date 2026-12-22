@@ -537,6 +537,26 @@ function mailTagEditor(account,id,header){
   };
 }
 
+// Keep the original From header for details, search and replies.
+function mailSenderLabel(item,message={}) {
+  const raw=(item.from || message.details?.from || message.from || '').trim();
+  const display=raw.replace(/\s*<[^>]+>.*$/, '').trim();
+  let name=(item.fromName?.trim() || display || message.fromName?.trim() || raw).replace(/^"|"$/g,'').trim();
+  const short=name.replace(/\s+[-–—|]\s*(?:careers|recruiting|recruitment|talent acquisition|jobs)(?: team)?$/i,'');
+  name=short || name;
+  const mailbox=name.match(/^<?([^@\s<>]+)@([^@\s<>]+)>?$/);
+  if(mailbox){
+    const [,local,domain]=mailbox;
+    name=/^(?:no[._-]?reply|notifications?|news(?:letter)?|info|support|hello|marketing|updates?|alerts?|sales|contact|mail|team)$/i.test(local)
+      ? domain.replace(/^(?:mail|news|email|alerts)\./i,'').split('.')[0]
+      : local.split('+')[0].replace(/[._-]+/g,' ');
+    name=name.replace(/(^|\s)\p{Ll}/gu,c=>c.toUpperCase());
+  }
+  // A leading domain can be followed by a newsletter tagline.
+  return name.replace(/^(?:https?:\/\/)?(?:www\.)?([\p{L}\p{M}\p{N}_.-]+)\.com(?![\p{L}\p{N}_]).*/iu,'$1')
+    .replace(/\.com(?![\p{L}\p{N}_])/giu,'').trim() || 'Unknown';
+}
+
 async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
@@ -860,7 +880,10 @@ async function renderMailbox(provider, host) {
     const address = folder === 'sent' || folder === 'drafts' ? item.to : item.from;
     const displayAddress = (address || '').replace(/\s*<[^>]+>.*$/, '').replace(/^"|"$/g, '').trim();
     const sender = element('span', '', 'mail-sender');
-    sender.append(element('span', (folder !== 'sent' && folder !== 'drafts' && item.fromName) || displayAddress || address || 'Unknown', 'mail-sender-name'));
+    const labelName = folder === 'sent' || folder === 'drafts'
+      ? displayAddress || address || 'Unknown'
+      : mailSenderLabel(item);
+    sender.append(element('span', labelName, 'mail-sender-name'));
     if (sources.length > 1 && item.accountEmail) sender.append(element('small', item.accountEmail, 'mail-account'));
     sender.title = [address, item.accountEmail].filter(Boolean).join(' · ');
     const summary = element('span','','mail-summary');
@@ -870,7 +893,7 @@ async function renderMailbox(provider, host) {
     for (const label of [sender.firstElementChild,...summary.children]) {
       if (!label.textContent) continue;
       label.dataset.fullText = label.textContent;
-      label.title = label.textContent;
+      label.title = label === sender.firstElementChild && address ? sender.title : label.textContent;
       if (label === sender.firstElementChild) labelObserver.observe(label);
     }
     labelObserver.observe(summary);
@@ -1354,9 +1377,7 @@ function mailAddressHeader(message,account,item) {
   }
   const header=element('div','','mail-address-header');
   const sender=element('div');
-  const inboxName=item.fromName || names(item.from || from,message.fromName);
-  const senderName=inboxName.replace(/\s+(?:[-–—|]\s*)?(?:careers|recruiting|recruitment|talent acquisition|jobs)(?: team)?$/i,'');
-  sender.append('From: ',element('strong',senderName || inboxName));
+  sender.append('From: ',element('strong',mailSenderLabel(item,message)));
   const {trigger,panel}=libraryPopup('Message details','chevronDown','start');
   trigger.className='mail-address-trigger';
   trigger.prepend(element('span','To: '+names(to)));
