@@ -79,7 +79,10 @@
 #file-action-dialog:has(.mailbox-confirm) > .dialog-top{border-bottom:0}
 .mailbox-confirm{display:grid;justify-items:center;gap:14px;padding:20px}
 .mailbox-brand-pair{display:flex;align-items:center;gap:16px;margin-bottom:16px}
-.mailbox-brand-pair img{width:56px;height:56px;object-fit:contain;padding:10px;background:var(--raised);border-radius:12px}
+.mailbox-brand-pair img{width:56px;height:56px;object-fit:contain;padding:10px;display:block}
+.mailbox-logo-tile{background:var(--raised);border-radius:12px}
+html[data-theme=light] .mailbox-logo-tile{background:#eaeaec}
+.mailbox-confirm:focus{outline:none}
 .mailbox-brand-pair span{color:var(--faint);letter-spacing:3px}
 .mailbox-confirm .mailbox-back{border:0;background:transparent;color:var(--muted)}
 .library-popup .mail-account-choice{display:flex;align-items:center;gap:8px}
@@ -107,3 +110,4 @@
 
 #plugin-catalog .plugin-section h2,#plugin-catalog .plugin-identity strong{font-weight:500}
 #plugin-catalog .plugin-identity span{font-size:13px}
+html[data-theme='light'] .mailbox-brand-pair img{background:transparent}

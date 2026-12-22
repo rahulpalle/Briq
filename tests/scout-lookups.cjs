@@ -52,15 +52,15 @@ async function main() {
     page.on('request',request=>{
       if(request.method()==='POST' && /(?:action=scout|\/api\/assistant)$/.test(request.url()))posts++;
     });
-    await page.goto(base);
-    await page.locator('#assistant').click();
+    await page.goto(new URL('/chat/new',base).href);
+    await page.evaluate(()=>toggleAssistant(true));
     await page.evaluate(()=>loadAssistantModels());
     if(process.env.SCOUT_LIVE_LOOKUP_URL){
       const session=await page.evaluate(()=>({signedIn:Boolean(window.briqIdentity?.id),model:resolvedAssistantModel()}));
       assert.ok(session.signedIn && session.model!=='local',JSON.stringify(session));
       console.log('Live signed-in model:',session.model);
     }
-    await page.getByRole('button',{name:'New Scout conversation'}).click();
+    await page.evaluate(()=>openAssistantThread(null));
     const ask = async prompt => {
       await page.getByPlaceholder('Work with Scout').fill(prompt);
       await page.locator('#assistant-send').click();

@@ -136,7 +136,7 @@ async function attachConnectedCalendars(calendar,host,destination,search,warning
       if (!account.connected || !Object.hasOwn(calendarNames,provider)) continue;
       destination.add(new Option(calendarNames[provider],provider));
       if (hiddenCalendarProviders.has(provider) || (calendarState.source !== 'all' && calendarState.source !== provider)) continue;
-      calendar.addEventSource({id:provider,editable:false,color:provider === 'google' ? '#375991' : '#593f7e',
+      calendar.addEventSource({id:provider,editable:false,
         async events(range,done) {
           try {
             const params = new URLSearchParams({start:range.start.toISOString(),end:range.end.toISOString()});
@@ -164,13 +164,13 @@ async function attachConnectedCalendars(calendar,host,destination,search,warning
     if (host.isConnected) warning.textContent = error.message;
   }
 }
-function editCloudEvent(provider,record,start,end,allDay=false,video=false) {
+function editCloudEvent(provider,record,start,end,allDay=false,video=false,initialTitle='') {
   const dialog = $('file-action-dialog'), form = element('form');
   form.classList.add('calendar-event-form');
   const existing = Boolean(record), readonly = existing && !record.editable;
   $('file-action-title').textContent = calendarNames[provider] + (existing ? ' event' : ' · New event');
   $('file-action-body').replaceChildren(form);
-  const title = field('Title','input',record?.title || '',form); title.required = true;
+  const title = field('Title','input',record?.title || initialTitle,form); title.required = true;
   title.autofocus = !readonly;
   const whole = field('All day','input','',form); whole.type = 'checkbox'; whole.checked = record?.allDay ?? allDay;
   const begin = field('Start','input','',form), finish = field('End (exclusive for all-day events)','input','',form);

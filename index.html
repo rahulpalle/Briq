@@ -47,10 +47,18 @@
 <script src="/cloud-workspace.js" defer></script>
 <script src="/calendar.js" defer></script>
 <script src="/assistant-actions.js" defer></script>
+<script src="/scout-work.js" defer></script>
+<script src="/scout-memory.js" defer></script>
+<script src="/scout-connectors.js" defer></script>
+<script src="/scout-review.js" defer></script>
+<script src="/scout-editors.js" defer></script>
+<script src="/scout-agent.js" defer></script>
+<script src="/scout-changes.js" defer></script>
 <script src="/scout-file-edit.js" defer></script>
 <script defer src="/preferences.js"></script>
 <script src="/workspace-settings.js" defer></script>
 <script src="/assistant.js" defer></script>
+<script src="/scout-notifications.js" defer></script>
 <script src="/native-office.js" defer></script>
 <script src="/brand-kits.js" defer></script>
 <script src="/slide-templates.js" defer></script>
@@ -84,6 +92,13 @@
 <script src="/snippets.js" defer></script>
 <script src="/database.js" defer></script>
 <script src="/crm.js" defer></script>
+<script src="/tool-controls.js" defer></script>
+<script src="/code-tools.js" defer></script>
+<script src="/simulations.js" defer></script>
+<script src="/agents.js" defer></script>
+<script src="/trash-views.js" defer></script>
+<script src="/workspace-tools.js" defer></script>
+<script src="/scout-apps.js" defer></script>
 <script src="/app.js" defer></script>
 <link rel="stylesheet" href="/preview-shell.css"><link rel="stylesheet" href="/inbox-views.css">
 <link rel="stylesheet" href="/library-preview.css">
@@ -91,6 +106,7 @@
 <link rel="stylesheet" href="/agenda-preview.css">
 <link rel="stylesheet" href="/database.css">
 <link rel="stylesheet" href="/crm.css">
+<link rel="stylesheet" href="/workspace-tools.css">
 <script defer src="/rail-choices.js"></script>
 <script defer src="/rail-flyout.js"></script>
 <script defer src="/preview-shell.js"></script><link rel="stylesheet" href="/preferences.css"></head>
@@ -205,7 +221,13 @@
           <path d="M2 9h20l-.8 9.1a2.5 2.5 0 0 1-2.5 2.2H5.2a2.5 2.5 0 0 1-2.5-2.2Z" fill="#ffca54"/>
         </symbol>
         <symbol id="home-icon-scout" viewBox="0 0 24 24">
-          <path fill="currentColor" stroke="none" d="M12.8 2.4c.9-1.2 2.8-.4 2.5 1.1l-1 5h5.1c1.3 0 2 .9 1.2 2.1l-9.5 11c-.9 1.1-2.8.3-2.5-1.2l1.1-5.3H4.5c-1.2 0-1.9-1.1-1.2-2.1Z"/>
+          <path fill="currentColor" stroke="none" d="M12 1
+            C13.2 1 14.2 1.7 14.8 2.95 C16.4 6.3 17.7 7.6 21.05 9.2
+            C22.3 9.8 23 10.8 23 12 C23 13.2 22.3 14.2 21.05 14.8
+            C17.7 16.4 16.4 17.7 14.8 21.05 C14.2 22.3 13.2 23 12 23
+            C10.8 23 9.8 22.3 9.2 21.05 C7.6 17.7 6.3 16.4 2.95 14.8
+            C1.7 14.2 1 13.2 1 12 C1 10.8 1.7 9.8 2.95 9.2
+            C6.3 7.6 7.6 6.3 9.2 2.95 C9.8 1.7 10.8 1 12 1Z"/>
         </symbol>
         <symbol id="home-icon-doc" viewBox="0 0 24 24">
           <path d="M6 2h8l5.5 5.5V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#5589f7"/>
@@ -291,7 +313,11 @@
       </div>
       <div id="assistant-library" hidden>
         <input type="search" id="assistant-history-search" aria-label="Search chats and folders" placeholder="Search" hidden>
-        <button type="button" id="assistant-library-new" class="scout-library-new">New chat</button>
+        <details class="scout-library-create">
+          <summary id="assistant-library-new" class="scout-library-new">New</summary>
+          <button type="button" id="assistant-library-chat">Chat</button>
+          <button type="button" id="assistant-library-folder">Folder</button>
+        </details>
         <div id="assistant-history-list" class="assistant-history"></div>
       </div>
     </aside>
@@ -299,8 +325,8 @@
     <button class="icon-button" id="assistant-new" aria-label="New Scout conversation" title="New Scout conversation"></button>
   </header>
   <div id="assistant-chat" class="assistant-chat" role="tabpanel">
-    <div id="assistant-thread" class="assistant-thread" role="log" aria-label="Conversation"></div>
     <p id="assistant-status" role="status"></p>
+    <div id="assistant-thread" class="assistant-thread" role="log" aria-label="Conversation"></div>
   </div>
   <div class="assistant-compose-area">
   <dialog id="assistant-attach-dialog" class="scout-popup" aria-labelledby="assistant-attach-title">
@@ -322,9 +348,19 @@
           <button id="assistant-add-folder" type="button">Folder</button>
           <button id="assistant-add-skill" type="button">Skill</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
+          <button id="assistant-document-context" type="button" aria-describedby="assistant-context" aria-controls="assistant-context-menu">Reading scope</button>
+        </div>
+        <div hidden id="assistant-context-menu" class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-read-heading">
+          <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
+          <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
+          <label><input type="radio" name="assistant-reading-scope" value="selection" aria-label="Use current Office selection">Selection only</label>
+          <label><input type="radio" name="assistant-reading-scope" value="tabs">Open files</label>
+          <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
+          <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
+          <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>
         </div>
       </details>
-      <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
+      <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.pdf,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
       <input id="assistant-media" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*" multiple hidden>
       <details id="assistant-project-menu" class="catalog-options" name="scout-menu">
         <summary class="icon-button" id="assistant-projects" aria-label="Scout space"></summary>
@@ -333,22 +369,35 @@
           <div id="assistant-workspace"></div>
         </div>
       </details>
-      <details id="assistant-context-menu" class="catalog-options" name="scout-menu">
-        <summary class="icon-button" id="assistant-document-context" aria-label="Scout reading scope" aria-describedby="assistant-context"></summary>
-        <div class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-read-heading">
-          <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
-          <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
-          <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
-          <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
-          <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>
+      <details id="assistant-approval-menu" class="catalog-options" name="scout-menu">
+        <summary class="icon-button" id="assistant-approval" aria-label="Scout approvals" aria-describedby="assistant-approval-mode"></summary>
+        <div class="assistant-add-menu scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-approval-heading">
+          <h3 class="scout-menu-heading" id="assistant-approval-heading">Approvals</h3>
+          <label title="Review edits to existing items in chat. New items are created immediately."><input type="radio" name="assistant-approval" value="ask" checked>Ask for approval</label>
+          <label title="Approve edits to existing items until you change this setting. Sensitive actions still require confirmation."><input type="radio" name="assistant-approval" value="auto">Approve for me</label>
         </div>
       </details>
+      <span class="sr-only" id="assistant-approval-mode"></span>
       <span class="sr-only" id="assistant-context"></span>
       <details class="assistant-model-control" id="assistant-model-menu" name="scout-menu">
         <summary id="assistant-model-trigger" class="icon-button" title="Scout model options"><span class="sr-only">Scout model options, <span id="assistant-model-label">Auto</span></span></summary>
-        <div class="assistant-add-menu scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-model-options-heading">
-          <h3 class="scout-menu-heading" id="assistant-model-options-heading">Model</h3>
-          <div id="assistant-model-options"></div>
+        <div class="scout-model-stack">
+          <div hidden id="assistant-provider-menu" class="assistant-add-menu scout-choice-menu" role="group" aria-labelledby="assistant-model-options-heading">
+            <h3 class="scout-menu-heading" id="assistant-model-options-heading">Model</h3>
+            <div id="assistant-model-options"></div>
+          </div>
+          <div class="scout-model-panel">
+            <div class="scout-model-row">
+              <button type="button" id="assistant-model-choice" aria-expanded="false" aria-controls="assistant-provider-menu">
+                <span id="assistant-model-name">Auto</span>
+                <span id="assistant-effort-label" hidden></span>
+              </button>
+            </div>
+            <div class="scout-effort-track" hidden>
+              <input type="range" id="assistant-effort" min="0" max="2" step="1" value="1" aria-label="Reasoning effort" aria-describedby="assistant-effort-help" disabled>
+            </div>
+            <span class="sr-only" id="assistant-effort-help"></span>
+          </div>
         </div>
       </details>
       <button id="assistant-mic" type="button" class="icon-button" aria-label="Start dictation" title="Start dictation"></button>
@@ -362,7 +411,7 @@
 <dialog id="file-action-dialog" aria-labelledby="file-action-title"><form class="dialog-top" method="dialog"><strong id="file-action-title"></strong><button aria-label="Close">×</button></form><div id="file-action-body" class="dialog-content"></div></dialog>
 <div id="file-menu" class="menu file-menu" popover aria-label="File actions"></div>
 <dialog id="settings-dialog" aria-labelledby="settings-title">
-  <form method="dialog" class="dialog-top"><strong id="settings-title">Workspace settings</strong><button id="settings-close" class="icon-button" aria-label="Close settings" title="Close settings"></button></form>
+  <strong id="settings-title">Workspace settings</strong>
   <div class="settings-layout">
     <div class="settings-tabs" role="tablist" aria-label="Settings sections">
       <button type="button" id="settings-tab-general" role="tab" aria-selected="true" aria-controls="settings-general">General</button>
@@ -494,7 +543,7 @@
       <section id="settings-assistant" role="tabpanel" aria-labelledby="settings-tab-assistant" hidden>
         <div class="settings-section-heading"><h3>Scout</h3><button type="button" id="settings-open-assistant">Open Scout</button></div>
         <label class="setting"><span>Scout model</span><select id="settings-model"><option value=":auto">Auto</option><option value="local">Built-in</option></select></label>
-        <label class="setting"><span>Reasoning effort</span><select id="settings-effort"><option value="auto">Auto</option><option value="0">Light</option><option value="1">Medium</option><option value="2">High</option><option value="3">Extra high</option></select></label>
+        <label class="setting"><span>Reasoning effort</span><select id="settings-effort"><option value="auto">Auto</option><option value="0">Light</option><option value="1">Medium</option><option value="2">High</option></select></label>
         <p id="settings-model-state" class="settings-hint" role="status"></p>
         <button type="button" id="settings-model-refresh">Refresh models</button>
         <details id="settings-personal-model" class="settings-disclosure"><summary>Personal OpenAI connection</summary>

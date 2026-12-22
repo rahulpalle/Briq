@@ -1,0 +1,142 @@
+// Render the file itself, not the surrounding workspace or another tab.
+async function scoutRenderPage(file,page,signal){
+  signal.throwIfAborted();
+  if(!Number.isInteger(page) || page<1)throw Error('Choose a page starting at 1.');
+  if(scoutEditors().some(({editor})=>editor.routeFile?.id===file.id && (editor.dirty() || editor.busy?.())))
+    throw Error('Save the latest edits before reviewing the rendered page.');
+  const canvas=document.createElement('canvas');
+  let pages=1;
+  if(file.type==='Chart'){
+    // The report editor uses SVG. Render the same saved data, filters and measures as its image export.
+    const report=file.content;
+    const plots=report.pages.flatMap(tab=>tab.visuals.map(visual=>({tab,visual})));
+    pages=plots.length;
+    if(!plots[page-1])throw Error('This report has '+pages+' visuals.');
+    const {tab,visual}=plots[page-1],rows=chartFilteredRows(report,tab);
+    if(['table','kpi'].includes(visual.kind) || chartFacets(report,visual,rows))
+      throw Error('For tables, KPIs and faceted plots, read the report data directly.');
+    const measure=report.measures?.find(m=>m.id===visual.measure);
+    const shape={...visual,title:chartTitle(visual,report),y:measure?.name || visual.y};
+    const rendered=await renderOfficeChartImage({shape,points:chartGroups(report,visual,rows)});
+    const image=await createImageBitmap(new Blob([rendered.bytes],{type:'image/png'}));
+    try{
+      canvas.width=image.width;canvas.height=image.height;
+      canvas.getContext('2d').drawImage(image,0,0);
+    }finally{image.close();}
+  }else{
+    if(!['PDF','Doc','Sheet','Slide','Drawing'].includes(file.type))throw Error('Choose a PDF, Office file or open chart.');
+    const blob=file.officeBlob?await savedOfficeBlob(file):nativeExport[file.type][3](file);
+    const pdf=file.type==='PDF'?blob:await officePreviewPdf(blob,file.officeExtension || officeDefaults[file.type],signal);
+    const engine=await pdfEngine();
+    const loader=engine.getDocument({data:await pdf.arrayBuffer(),isEvalSupported:false});
+    try{
+      const doc=await loader.promise;
+      pages=doc.numPages;
+      if(page>pages)throw Error('This file has '+pages+' pages.');
+      const sheet=await doc.getPage(page),bounds=sheet.getViewport({scale:1});
+      const viewport=sheet.getViewport({scale:1400/Math.max(bounds.width,bounds.height)});
+      canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+      await sheet.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+    }finally{await loader.destroy();}
+  }
+  signal.throwIfAborted();
+  const target=document.createElement('canvas');
+  for(let size=1280;size>=320;size=Math.floor(size*.75)){
+    const scale=Math.min(1,size/Math.max(canvas.width,canvas.height));
+    target.width=Math.max(1,Math.round(canvas.width*scale));
+    target.height=Math.max(1,Math.round(canvas.height*scale));
+    const ctx=target.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,target.width,target.height);ctx.drawImage(canvas,0,0,target.width,target.height);
+    const image=target.toDataURL('image/jpeg',.8);
+    if(image.length<=65000 && image.startsWith('data:image/jpeg;base64,'))
+      return {image,info:{file:file.name,page,pages,width:target.width,height:target.height}};
+  }
+  throw Error('Could not prepare a readable page preview.');
+}
+
+// Controls must be visible in the current Briq page or first-party editor.
+// Never accept selectors, scripts, URLs or arbitrary key sequences from a model.
+function scoutControlTarget(scope){
+  const host=scoutHost(),frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
+  const owner=frame?frame.contentDocument?.defaultView:host;
+  const editor=scoutCurrentEditor(),id=editor?.routeFile?.id;
+  if(!owner || host.document.querySelector('#settings-dialog[open]') ||
+    (editor ? (!id || id!==scope?.item?.id) : !['page','workspace'].includes(scope?.mode)))
+    throw Error('Choose This page and open the target in Briq.');
+  const root=owner.document.querySelector(editor?'#editor':'#local-workspace');
+  if(!root?.getClientRects().length)throw Error('Open a workspace app or file first.');
+  return {root,editor,id,url:owner.location.href,owner};
+}
+function scoutControlInfo(node){
+  if(!node.isConnected || node.disabled || node.matches(':disabled,[aria-disabled=true]') ||
+    node.closest('[hidden],[inert],[aria-hidden=true],[contenteditable],dialog,form:has(input[type=password])') ||
+    !node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return;
+  const rect=node.getBoundingClientRect();
+  const hit=node.ownerDocument.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+  if(!hit || !node.contains(hit))return;
+  const label=(node.getAttribute('aria-label') || node.title || node.labels?.[0]?.innerText ||
+    node.placeholder || (node.matches('button,summary')?node.innerText:'') || '').trim().replace(/\s+/g,' ').slice(0,100);
+  if(!label || /password|token|secret|api key|credential|sign in|payment|billing|disconnect|send\b|share\b|publish|delete|trash|remove access|invite|upload|download|export|open link|authorize|run script/i.test(label))return;
+  const type=node.matches('select')?'choose':node.matches('textarea,input:not([type=checkbox])')?'fill':'click';
+  return {label,type,...(type==='choose'?{options:Array.from(node.options,o=>o.text).slice(0,50)}:{}),
+    ...(node.hasAttribute('aria-pressed')?{pressed:node.getAttribute('aria-pressed')}:{}),
+    ...(node.matches('input[type=checkbox]')?{checked:node.checked}:{})};
+}
+function scoutListControls(request,scope){
+  const target=scoutControlTarget(scope);
+  const office=target.root.querySelector('iframe.office-frame')?.contentDocument;
+  const roots=office?[target.root,office]:[target.root];
+  request.controls=new Map();
+  scan:for(const root of roots){
+    for(const node of root.querySelectorAll('button,summary,select,textarea,input:is([type=text],[type=search],[type=number],[type=date],[type=checkbox])')){
+      if(node.matches('button[type=submit],button:not([type])') && node.form)continue;
+      const info=scoutControlInfo(node);
+      if(!info)continue;
+      const id=crypto.randomUUID();
+      request.controls.set(id,{node,info,target});
+      if(request.controls.size>=90)break scan;
+    }
+  }
+  return [...request.controls].map(([id,{info}])=>({id,...info}));
+}
+async function scoutControl(action,request,scope){
+  const target=scoutControlTarget(scope);
+  scoutCheckRequest(request);
+  if(action.operation==='list'){
+    if(request.approvedRoot!==target.root || request.approvedEditor!==target.editor || request.approvedUrl!==target.url){
+      await scoutApprove(request,'Let Scout see visible control labels in the current Briq page for this request?', 'Show controls');
+      scoutCheckRequest(request);
+      request.approvedRoot=target.root;request.approvedEditor=target.editor;request.approvedUrl=target.url;
+    }
+  }else{
+    const item=request.controls?.get(action.id);
+    const sameTarget=()=>{
+      const current=scoutControlTarget(scope);
+      return item && item.target.root===current.root && item.target.url===current.url && item.target.editor===current.editor;
+    };
+    if(!sameTarget() || item.info.type!==action.operation || typeof action.value!=='string' || action.value.length>2000)
+      throw Error('Select a current control and use its listed action.');
+    const {node,info}=item;
+    const previous=node.value;
+    if(info.type==='choose' && !info.options.includes(action.value))throw Error('Choose one of the listed options.');
+    await scoutApprove(request,'In '+(scope?.item?.name || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
+      (info.type==='click'?'?':' with the following value?\n\n'+action.value),'Apply',{allowAuto:info.type!=='click'});
+    scoutCheckRequest(request);
+    if(!sameTarget() || node.value!==previous || JSON.stringify(scoutControlInfo(node))!==JSON.stringify(info))
+      throw Error('The page changed before Scout could use this control.');
+    request.controls.clear();
+    if(info.type==='click')node.click();
+    else{
+      if(info.type==='choose')node.selectedIndex=info.options.indexOf(action.value);
+      else node.value=action.value;
+      const EventType=node.ownerDocument.defaultView.Event;
+      for(const kind of ['input','change'])node.dispatchEvent(new EventType(kind,{bubbles:true}));
+    }
+    request.applied=true;
+    await new Promise(resolve=>setTimeout(resolve,200));
+    if(!sameTarget())return {dispatched:info.label,pageChanged:true};
+  }
+  const current=scoutControlTarget(scope);
+  if(current.root!==target.root || current.url!==target.url || current.editor!==target.editor)throw Error('The active page changed.');
+  return {controls:scoutListControls(request,scope),notice:'Verify the actual result. Dispatch alone does not prove the change was saved.'};
+}

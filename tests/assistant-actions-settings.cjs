@@ -28,7 +28,7 @@ async function run(){
         lookups++;return call('read_workspace_files',{ids:[sourceId]});
       }
       assert.match(message,/milestone evidence/);sawPrivate=message.includes('private outside scope');
-      return call('run_workspace_actions',{actions:[{action:'add_task',project:'Launch',title:'Verify milestone',due:'',assignee:'Sam'}]});
+      return call('run_workspace_actions',{actions:[{action:'add_task',folder:'Launch',title:'Verify milestone',due:'',assignee:'Sam'}]});
     }});
   handler=beta.handler;
   const browser=process.env.WORKSPACE_BROWSER==='webkit'?await webkit.launch():await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
@@ -36,23 +36,37 @@ async function run(){
   async function login(email){
     const p=await browser.newPage({viewport:{width:1100,height:800}});p.setDefaultTimeout(6000);p.on('pageerror',e=>errors.push(e.message));
     await p.goto(origin+'/beta/login#invite='+issueInvite(beta.db,email));await p.getByLabel('Email',{exact:true}).fill(email);
-    await p.getByLabel('Password',{exact:true}).fill('fixture-account-password');await p.getByRole('button',{name:'Create beta account'}).click();await p.locator('#nav button').first().waitFor();return p;
+    await p.getByLabel('Password',{exact:true}).fill('fixture-account-password');await p.getByRole('button',{name:'Create beta account'}).click();await p.locator('.preview-rail').waitFor();return p;
   }
   try{
     const page=await login('agent@example.test'),settings=page.locator('#settings-dialog');
     const b=(name,root=page)=>root.getByRole('button',{name,exact:true});
+    const openSettings=async (target=page)=>{
+      await target.locator('#sidebar-profile').click();
+      await target.getByRole('button',{name:'Settings',exact:true}).first().click();
+    };
+    const section=id=>page.locator('#settings-tab-'+id).click();
     const send=async text=>{await page.locator('#assistant-prompt').fill(text);await page.locator('#assistant-prompt').press('Enter');};
     const answer=async text=>{
       try{await page.locator('#assistant-thread .assistant-assistant').filter({hasText:text}).last().waitFor();}
       catch(error){throw Error(text+' — '+await page.locator('#assistant-status').innerText()+' — '+await page.locator('#assistant-thread article').last().innerText(),{cause:error});}
     };
-    await b('Scout').click();
+    const foreign=await page.request.get(origin+'/recent',{headers:{'sec-fetch-dest':'iframe','sec-fetch-site':'cross-site'}});
+    assert.equal(foreign.headers()['x-frame-options'],'DENY');
+    assert.match(foreign.headers()['content-security-policy'],/frame-ancestors 'none'/);
+    await page.goto(origin+'/recent');
+    await require('./delegate-scout.cjs')(page);
+    await page.locator('#assistant').click();
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
     await send('hi');
+    await answer('How can I help you today?');
+    await send('Explain how ocean currents work');
     await page.locator('#assistant-status').filter({hasText:'needs a connected model'}).waitFor();
-    assert.equal(await page.locator('#assistant-thread .assistant-assistant').count(),0);
+    assert.equal(await page.locator('#assistant-prompt').inputValue(),'Explain how ocean currents work');
     await send('Create project "Launch", then add task "Review budget" to "Launch" assigned to "Mina" due 2026-12-15, then mark "Review budget" done in "Launch"');
     await answer('Marked “Review budget” Done in Launch.');
     await send('Open project Launch');
+    await page.locator('.project-navigation [data-mode="Tasks"]').click();
     await page.locator('.project-lane').filter({hasText:'Done'}).getByRole('button',{name:'Review budget'}).click();
     assert.equal(await page.getByLabel('Assignee',{exact:true}).inputValue(),'Mina');
     assert.equal(await page.getByLabel('Due date',{exact:true}).inputValue(),'2026-12-15');
@@ -61,6 +75,7 @@ async function run(){
     assert.deepEqual(await page.evaluate(()=>{const task=files.find(f=>f.name==='Launch').tasks[0];return [task.assignee,task.due,task.status];}),['Taylor','2026-12-17','Done']);
     await send('Create note "Source": "milestone evidence", then schedule "Review" tomorrow at 9:00 to 10:00, then draft an email to sam@example.com about "Review plan": "Review the draft."');
     await answer('Saved email draft “Review plan”.');
+    await b('View changes',page.locator('#assistant-thread')).last().click();
     await b('Open Review plan',page.locator('#assistant-thread')).click();
     assert.equal(await page.getByLabel('To',{exact:true}).inputValue(),'sam@example.com');
     assert.equal(await page.locator('#file-action-dialog').getByLabel('Message',{exact:true}).inputValue(),'Review the draft.');
@@ -70,7 +85,7 @@ async function run(){
     await send('Create folder "Never committed", then move "missing" to "Never committed"');
     await page.locator('#assistant-status').filter({hasText:'Could not find'}).waitFor();
     assert.equal(await page.evaluate(()=>files.some(f=>f.name==='Never committed')),false);
-    await page.locator('#nav').getByRole('button',{name:'Home',exact:true}).click();
+    await page.locator('.preview-rail [data-group="Home"]').click();
     await send('Create a project named Beta with tasks Contacts, Invitations and Review, then schedule a meeting "Beta review" tomorrow at 1 pm to 2 pm');
     await answer('Scheduled “Beta review”');
     assert.deepEqual(await page.evaluate(()=>files.find(f=>f.name==='Beta').tasks.map(t=>t.title)),['Contacts','Invitations','Review']);
@@ -80,23 +95,32 @@ async function run(){
     assert.equal(await page.evaluate(()=>files.find(f=>f.name==='Checklist').parent===files.find(f=>f.name==='Archive').id),true);
     await send('Create a drawing named "Flow", then move "Flow" into "Archive"');await answer('Moved “Flow”');
     assert.equal(await page.evaluate(()=>files.find(f=>f.name==='Flow').type),'Drawing');
+    await send('Move "Source" into "Launch"');await answer('Moved “Source”');
     await send('Rename "Source" to "Launch notes", then star "Launch notes"');await answer('Starred “Launch notes”');
     await b('Open Launch notes',page.locator('#assistant-thread')).last().click();
-    await send('Append "Ready for review" to this note');await answer('Updated note “Launch notes”');
-    assert.match(await page.locator('.note-writing-area').inputValue(),/Ready for review/);
-    await b('Back to files').click();await page.evaluate(()=>betaFlush());await page.reload();
-    await b('Workspace settings').click();await settings.getByRole('tab',{name:'Preferences'}).click();await settings.getByLabel('Compact file rows').check();
+    const note=page.frameLocator('iframe.live-tab-body[data-nav-active]').locator('.note-writing-area');
+    await note.waitFor();
+    await page.locator('#assistant').click();
+    const drawer=page.frameLocator('#scout-chat-drawer');
+    await drawer.locator('#assistant-prompt').fill('Append "Ready for review" to this note');
+    await drawer.locator('#assistant-prompt').press('Enter');
+    try{await drawer.locator('.assistant-assistant').filter({hasText:'Updated “Launch notes”'}).waitFor();}
+    catch(error){throw Error('Note edit failed: '+await drawer.locator('#assistant-status').innerText()+' '+(await drawer.locator('#assistant-thread').innerText()).slice(-240)+' '+errors.join(' '),{cause:error});}
+    assert.match(await note.inputValue(),/Ready for review/);
+    await page.evaluate(()=>betaFlush());await page.goto(origin+'/recent');
+    assert.match(await page.evaluate(()=>files.find(f=>f.name==='Launch notes').content),/Ready for review/);
+    await openSettings();await section('preferences');await settings.getByLabel('Compact file rows').check();
     await page.locator('#settings-view').selectOption('grid');await page.locator('#settings-sidebar').selectOption('true');
-    await page.locator('#settings-motion').selectOption('off');
-    await settings.getByRole('tab',{name:'Scout'}).click();await page.locator('#settings-context').uncheck();
+    await page.evaluate(()=>setWorkspacePreference('sidebarMotion','off'));
+    await section('assistant');await page.locator('#settings-context').uncheck();
     await page.locator('#settings-actions').uncheck();await b('Close settings').click();
-    if(!await page.locator('#assistant-prompt').isVisible())await b('Scout').click();
+    if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
     assert.equal(await page.locator('#assistant-context-menu [value=off]').isChecked(),true);
     await send('Create project "Denied"');await page.locator('#assistant-status').filter({hasText:'Enable workspace actions'}).waitFor();
-    await b('Workspace settings').click();await settings.getByRole('tab',{name:'Connections'}).click();
+    await openSettings();await section('connections');
     await b('Connect Google Drive',settings).waitFor();assert.match(await page.locator('#settings-providers').innerText(),/Server setup required/);
     await b('Refresh',settings).click();await b('Connect Gmail',settings).waitFor();
-    await settings.getByRole('tab',{name:'Scout'}).click();await page.locator('#settings-actions').check();await page.locator('#settings-context').check();
+    await section('assistant');await page.locator('#settings-actions').check();await page.locator('#settings-context').check();
     await page.locator('#settings-personal-model summary').click();await page.getByLabel('Model ID',{exact:true}).fill(model);
     await page.getByLabel('API key',{exact:true}).fill('wrong-password');await b('Connect model').click();await page.locator('#settings-connection-status').filter({hasText:'could not verify'}).waitFor();
     await page.getByLabel('API key',{exact:true}).fill(fakeKey);await b('Connect model').click();await b('Disconnect model').waitFor();
@@ -105,18 +129,19 @@ async function run(){
     const info=await page.evaluate(async()=>{await betaFlush();const p=files.find(f=>f.name==='Launch'),note=files.find(f=>f.name==='Launch notes');save([...files,create('Note','Top secret','private outside scope')]);await betaFlush();return {id:note.id,project:p.id,inside:note.parent===p.id};});
     sourceId=info.id;assert.equal(info.inside,true);
     await page.locator('#assistant-projects').click();await b('Launch',page.locator('#assistant-workspace')).click();
-    await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'Read the entire folder'}).check();
+    await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'This folder'}).check();
     await send('Create tasks from the notes in this project');await answer('Added “Verify milestone” to Launch.');
     assert.equal(lookups,1);assert.equal(sawPrivate,false);
     const keyLeak=await page.evaluate(async key=>JSON.stringify(await(await betaRequest('/beta/state')).json()).includes(key),fakeKey);assert.equal(keyLeak,false);
-    await page.evaluate(()=>betaFlush());await page.reload();await b('Workspace settings').click();await settings.getByRole('tab',{name:'Preferences'}).click();
+    await page.evaluate(()=>betaFlush());await page.reload();await openSettings();await section('preferences');
     assert.equal(await settings.getByLabel('Compact file rows').isChecked(),true);
     assert.equal(await page.locator('#settings-motion').inputValue(),'off');assert.equal(await page.locator('#settings-view').inputValue(),'grid');
-    await settings.getByRole('tab',{name:'Usage'}).click();
+    await section('usage');
     await settings.getByText('Daily activity',{exact:true}).click();
     const dailyUsage=settings.getByRole('table',{name:'Daily AI usage'});
     assert.ok(Number(await dailyUsage.locator('tbody td').nth(1).innerText())>=2);
-    await settings.getByRole('tab',{name:'Account'}).click();
+    await section('account');
+    await page.locator('#pref-editor summary').click();
     await settings.getByRole('textbox',{name:'Display name'}).fill('Sam Reviewer');
     await b('Save profile',settings).click();
     await settings.getByText('Profile saved.',{exact:true}).waitFor();
@@ -129,24 +154,24 @@ async function run(){
     assert.equal(Number(await meter.getAttribute('max')),10_000_000_000);
     assert.equal(Number(await meter.getAttribute('value')),stored.used);
     assert.match(await meter.getAttribute('aria-valuetext'),/of 10 GB used/);
-    await settings.getByRole('tab',{name:'Scout'}).click();await page.waitForFunction(()=>document.querySelector('#settings-model').value.startsWith('personal:'));
+    await section('assistant');await page.waitForFunction(()=>document.querySelector('#settings-model').value.startsWith('personal:'));
     await b('Close settings').click();
-    if(!await page.locator('#assistant-prompt').isVisible())await b('Scout').click();
+    if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
     delay=true;await send('Tell me about the current workspace');await b('Stop response').waitFor();await waiting.promise;await b('Stop response').click();await page.locator('#assistant-status').filter({hasText:'Stopped.'}).waitFor();
     await Promise.race([interrupted.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Provider request continued after Stop')),5000).unref())]);
     const other=await login('another@example.test');
     assert.equal(await other.evaluate(async()=>(await(await fetch('/api/assistant/models')).json()).personalModel),null);
     assert.equal(await other.evaluate(()=>files.some(f=>f.name==='Launch')),false);
-    await b('Workspace settings').click();await settings.getByRole('tab',{name:'Scout'}).click();await page.locator('#settings-personal-model summary').click();
+    await openSettings();await section('assistant');await page.locator('#settings-personal-model summary').click();
     await b('Disconnect model').click();await page.locator('#settings-connection-status').filter({hasText:'Disconnected.'}).waitFor();
     assert.equal(await page.evaluate(()=>resolvedAssistantModel()),'local');
     const signedIn=async pass=>{
       const peer=await browser.newPage();
       await peer.goto(origin+'/beta/login');await peer.getByLabel('Email',{exact:true}).fill('agent@example.test');
-      await peer.getByLabel('Password',{exact:true}).fill(pass);await b('Sign in',peer).click();await peer.locator('#settings').waitFor();return peer;
+      await peer.getByLabel('Password',{exact:true}).fill(pass);await b('Sign in',peer).click();await peer.locator('.preview-rail').waitFor();return peer;
     };
     const peer=await signedIn('fixture-account-password');
-    await settings.getByRole('tab',{name:'Account'}).click();
+    await section('security');
     await b('Refresh sessions',settings).click();
     await settings.getByText('1 other active session.',{exact:true}).waitFor();
     await page.locator('#settings-password summary').click();
@@ -155,10 +180,10 @@ async function run(){
     await settings.getByLabel('Current password').fill('fixture-account-password');await b('Update password').click();
     await settings.getByText('Password updated. Other sessions have been signed out.').waitFor();
     await peer.reload();await b('Sign in',peer).waitFor();await peer.close();
-    const fresh=await signedIn('updated-fixture-password');await b('Workspace settings',fresh).click();
-    await fresh.getByRole('tab',{name:'Account'}).click();
+    const fresh=await signedIn('updated-fixture-password');await openSettings(fresh);
+    await fresh.locator('#settings-profile').getByRole('button',{name:'Edit profile',exact:true}).click();
     assert.equal(await fresh.getByRole('textbox',{name:'Display name'}).inputValue(),'Sam Reviewer');
-    await fresh.getByRole('tab',{name:'Preferences'}).click();
+    await fresh.locator('#settings-tab-preferences').click();
     assert.equal(await fresh.getByLabel('Compact file rows').isChecked(),true);await fresh.close();assert.deepEqual(errors,[]);
     console.log('Passed project tasks, file organization, notes, calendar and draft receipts, rollback, Settings persistence, model lookup and actions, cancellation, disconnection, password rotation and account isolation.');
   }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));beta.db.close();await rm(dir,{recursive:true,force:true});}

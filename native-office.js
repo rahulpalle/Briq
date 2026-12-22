@@ -1160,7 +1160,8 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   window.addEventListener('synchronous-theme',refreshSheetPalette);
   startFrame();
   return {
-    type:file.type, trigger, form, readFile, dirty, prepareQueryRefresh, isNew: () => isNew,
+    type:file.type, trigger, form, readFile, dirty, prepareQueryRefresh,
+    scoutVersion:()=>JSON.stringify([file.officeBlob,name.value,revision,formulaRevision,cellEditing,formulaEditing]), isNew: () => isNew,
     updateTags(current,write){
       if(pending || leaving || disposed)throw Error('Finish saving the file before changing its tags.');
       if(JSON.stringify(previous)!==JSON.stringify(current))throw Error('The file changed. Reopen its latest version before editing tags.');

@@ -1,8 +1,8 @@
 // Keep the workspace location in the URL. Per-entry list settings and scroll
 // belong to browser history, so copying a file link doesn't copy private searches.
 const workspaceRoute = (() => {
-  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','pdfPage','calendar','date','docTab','splitSearch'];
-  const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Activity:'activity',Plugins:'plugins',Trash:'trash'};
+  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date','docTab','splitSearch'];
+  const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Code:'code',Organizations:'organizations',Simulations:'simulations',Agents:'agents',Activity:'activity',Plugins:'plugins',Trash:'trash'};
   const slugViews = Object.fromEntries(Object.entries(viewSlugs).map(([view,slug])=>[slug,view]));
   const mailFolders = new Set(['inbox','pinned','sent','drafts','trash','starred','scheduled','important','shared','archive','all','spam']);
   const mailProviders = new Set(['gmail','outlook']);
@@ -46,6 +46,12 @@ const workspaceRoute = (() => {
       params.set('view','Calendar');
       if (second) params.set('calendar', second);
       if (third) params.set('date', third);
+      return params;
+    }
+    if (['code','organizations','simulations','agents','trash'].includes(first)) {
+      params.set('view',slugViews[first]);
+      if(second)params.set('toolSection',second);
+      if(third)params.set('toolItem',third);
       return params;
     }
     if (first==='crm') {
@@ -94,6 +100,9 @@ const workspaceRoute = (() => {
       const mode = params.get('calendar'), day = params.get('date');
       return '/calendar'+(mode ? '/'+encode(mode) : '')+(mode && day ? '/'+encode(day) : '');
     }
+    if (params.get('toolSection') && (view==='Trash' || workspaceTools.has(view))) {
+      return '/'+viewSlugs[view]+'/'+encode(params.get('toolSection'))+(params.get('toolItem')?'/'+encode(params.get('toolItem')):'');
+    }
     if (view==='CRM' && (params.has('crmKind') || params.has('crmRecord'))) return '/crm/'+encode(params.get('crmKind') || 'deal')+(params.get('crmRecord') ? '/'+encode(params.get('crmRecord')) : '');
     if (view==='Shared') return '/space/shared';
     if (view==='Plugins' && params.has('plugin')) return '/plugins/'+encode(params.get('plugin'));
@@ -117,7 +126,7 @@ const workspaceRoute = (() => {
       used.add('splitSearch');
       used.add('q');
     }
-    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','pdfPage','calendar','date']) used.add(name);
+    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date']) used.add(name);
     if (path.startsWith('/chat/')) used.add('chat');
     if (path.startsWith('/mail/') && source.get('mailMessage')) used.add('mailMessageProvider');
     const next = leftover(source, used);
@@ -168,6 +177,12 @@ const workspaceNavigation = (() => {
     if (folder) params.set('folder',folder);
     else if (selectedPlugin) params.set('plugin',selectedPlugin.name);
     else if (view !== 'Home') params.set('view',view);
+    if(view==='Trash' && library.trashSection)params.set('toolSection',library.trashSection);
+    if(workspaceTools.has(view) && !folder){
+      const {section,id}=workspaceTools.selection(view);
+      if(section)params.set('toolSection',section);
+      if(id)params.set('toolItem',id);
+    }
     if(view==='CRM' && !folder){
       const {kind,id}=crmSelection();
       if(kind!=='deal')params.set('crmKind',kind);
@@ -196,7 +211,8 @@ const workspaceNavigation = (() => {
 
   function currentParams() {
     if (document.querySelector('.tab-search-page:not([hidden])')) {
-      return new URLSearchParams({splitSearch:routeParams(new URL(location.href)).get('splitSearch') || ''});
+      const query=workspaceSearch.tabQuery();
+      return new URLSearchParams(query ? {splitSearch:query,submitted:'1'} : {splitSearch:''});
     }
     let params = baseParams();
     const shared = document.querySelector('dialog[open][data-route-shared]')?.dataset;
@@ -208,6 +224,10 @@ const workspaceNavigation = (() => {
       else if (sharedEditingSessions.has(file.id)) params.set('shared',sharedEditingSessions.get(file.id).id);
       else if (files.some(item=>item.id===file.id)) params.set('file',file.id);
       else params.set('new',file.type);
+      if(file?.type==='PDF' && params.has('file')){
+        const page=document.querySelector('.pdf-reader')?.dataset.page;
+        if(Number(page)>1)params.set('pdfPage',page);
+      }
     }
     if (!$('assistant-panel').inert && (!isFullPageScout() || assistantConversation())) params.set('chat',assistantConversation() ? assistantThreadId : 'new');
     return params;
@@ -235,23 +255,86 @@ const workspaceNavigation = (() => {
     if(!trails.has(slot))trails.set(slot,{pages:[],at:-1});
     return trails.get(slot);
   }
+  // Save each cursor with its tab record. Slot IDs can change when tabs remount.
+  function savedTrail(slot=window.workspaceHistorySlot()){
+    const log=trails.get(slot);
+    if(!log?.pages.length)return;
+    return {at:log.at,pages:log.pages.map(page=>{
+      if(!page.detail?.messages)return page;
+      // Keep message drafts out of historical navigation records.
+      return {...page,detail:{...page.detail,messages:{...page.detail.messages,body:''}}};
+    })};
+  }
+  function restoreTrail(log,slot=window.workspaceHistorySlot()){
+    if(!Array.isArray(log?.pages) || !Number.isInteger(log.at) || !log.pages[log.at] ||
+        log.pages.length>100 || !log.pages.every(page=>typeof page?.url==='string' &&
+          URL.canParse(page.url) && new URL(page.url).origin===location.origin))return;
+    trails.set(slot,log);
+    window.parent.refreshWorkspaceArrows?.();
+  }
+  // Keep in-tab details out of shared links.
+  let restoringPosition;
+  function position(){
+    const search=workspaceSearch.tabPosition();
+    if(search)return {search,key:search.category};
+    if(activeEditor)return {};
+    if(view==='Meetings'){
+      const meeting=document.querySelector('.call-hub')?.navigation?.position();
+      if(meeting)return {meeting,key:JSON.stringify([meeting.period,meeting.selected])};
+    }
+    if(view==='Messages'){
+      const messages=captureMessagePosition?.();
+      if(messages)return {messages,key:JSON.stringify([messages.category,messages.thread,messages.email,messages.anchor])};
+    }
+    if(view==='Calendar')return {calendarTop:calendarScrollArea()?.scrollTop};
+    if(isFullPageScout())return {threadTop:$('assistant-thread').scrollTop};
+    return {};
+  }
+  function rememberTab(){
+    if(restoring || !window.workspaceHistorySlot)return;
+    const log=trail(),page=log.pages[log.at];
+    if(!page || page.settings || page.url!==address(currentParams()))return;
+    const detail=position();
+    if(detail.key===page.detail?.key)Object.assign(page,snapshot(),{detail});
+  }
   function recordPage(replace=false){
     if(!entry || restoring || !window.workspaceHistorySlot)return;
     const log=trail(), current=log.pages[log.at];
-    const page={...entry,...snapshot(),url:address(currentParams())};
-    if(current && (replace || page.url===current.url))log.pages[log.at]=page;
-    else {
-      log.pages.splice(++log.at,Infinity,page);
-      if(log.pages.length>100){log.pages.shift();log.at--}
-    }
+    const params=currentParams();
+    const page={...entry,...snapshot(),detail:position(),url:address(params),draftId:params.has('new')?activeEditor?.routeFile?.id:null};
+    if(current?.settings && window.parent.settingsVisibleFor?.(window))return;
+    if(current && !current.settings && (replace || (page.url===current.url && page.detail.key===current.detail?.key)))log.pages[log.at]=page;
+    else appendPage(log,page);
     window.parent.refreshWorkspaceArrows?.();
   }
-  // Settings lives in the parent shell. Keep the underlying page mounted
-  // (including unsaved edits) and store its forward destination per tab.
-  function settingsForward(section){
+  function appendPage(log,page){
+    log.pages.splice(++log.at,Infinity,page);
+    if(log.pages.length>100){log.pages.shift();log.at--}
+  }
+  // The shell renders Settings over the mounted page. Its cursor still
+  // belongs to this tab, even when another tab takes over the shell.
+  function currentSettings(){
     const log=trail();
-    if(section)log.pages.splice(log.at+1,Infinity,{settings:section});
-    return log.pages[log.at+1]?.settings;
+    return log.pages[log.at]?.settings;
+  }
+  function recordSettings(section,restore=false){
+    const log=trail();
+    if(restore && !currentSettings()){
+      const adjacent=[log.at+1,log.at-1].find(i=>log.pages[i]?.settings===section);
+      if(adjacent!==undefined)log.at=adjacent;
+    }
+    if(!currentSettings())rememberTab();
+    if(currentSettings())log.pages[log.at].settings=section;
+    else appendPage(log,{settings:section,url:address({settings:'1'})});
+  }
+  function leaveSettings(url,restore=false){
+    const log=trail();
+    if(!currentSettings())return false;
+    const adjacent=[log.at-1,log.at+1].find(i=>log.pages[i]?.url===url);
+    if(adjacent===undefined)return false;
+    if(restore)step(adjacent-log.at);
+    else log.at=adjacent;
+    return true;
   }
   function canStep(delta){
     const log=trail();
@@ -259,12 +342,26 @@ const workspaceNavigation = (() => {
   }
   function step(delta){
     if(!canStep(delta))return;
-    const log=trail(),next=log.at+delta;
-    log.pages[log.at]={...log.pages[log.at],...snapshot()};
-    restore(log.pages[next],false,null,()=>{log.at=next});
+    const log=trail(),next=log.at+delta,page=log.pages[next];
+    rememberTab();
+    if(page.settings){
+      log.at=next;
+      window.parent.showSettingsPage({from:window.parent.location.href,section:page.settings},delta>0);
+      return;
+    }
+    if(currentSettings()){
+      const mounted=window.parent.hideSettingsPage();
+      if(page.url===mounted && page.detail?.key===position().key){
+        log.at=next;
+        window.parent.refreshWorkspaceArrows();
+        return;
+      }
+    }
+    restore(page,false,null,()=>{log.at=next});
   }
 
   function remember() {
+    rememberTab();
     if (!entry || restoring || scheduled || location.href!==entry.url) return;
     const next={...entry,...snapshot()};
     if (JSON.stringify(next)===JSON.stringify(entry)) return;
@@ -279,12 +376,15 @@ const workspaceNavigation = (() => {
     // The first save completes the current draft rather than opening a second file.
     const savedDraft = (prior.has('new') && (params.has('file') || params.has('folder'))) ||
       (entry.draftChat && params.get('chat')===entry.draftChat && (prior.get('chat')==='new' || (isFullPageScout()&&!prior.has('chat'))));
-    const push = !replace && !savedDraft && url!==entry.url;
+    // A frame and its parent share Chrome's session history. Only the
+    // parent should push the destination when navigating out of Settings.
+    const push = !replace && !savedDraft && (url!==entry.url || !!history.state?.settingsPage) &&
+      !(window!==top && currentSettings());
     const tabOwnsLocation = window.parent===window && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
     entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
-    if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,[key]:entry},'',url);
+    if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,settingsPage:null,[key]:entry},'',url);
     if (window.parent!==window) window.parent.syncWorkspaceTabLocation?.(url, push, window.frameElement);
-    if(!tabOwnsLocation)recordPage(savedDraft);
+    if(!tabOwnsLocation)recordPage(replace || savedDraft);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
     document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
@@ -327,6 +427,7 @@ const workspaceNavigation = (() => {
     folder = parent?.id || null;
     homeChatFolderId=view==='Home' && !parent ? files.find(f=>f.id===params.get('homeFolder')&&isContainer(f)&&!f.trash)?.id || null:null;
     selectedPlugin = plugin;
+    if(workspaceTools.has(view))workspaceTools.restore(view,{section:params.get('toolSection'),id:params.get('toolItem')});
     if(view==='CRM')restoreCrmSelection({kind:params.get('crmKind'),id:params.get('crmRecord')});
     if (view === 'Calendar' || view === 'Scheduled') {
       const source = params.get('calendarSource');
@@ -380,7 +481,7 @@ const workspaceNavigation = (() => {
       if (location.href!==target){restoring=false;return}
       if(onStep){
         onStep();
-        history.replaceState({...history.state,[key]:state},'',url.href);
+        history.replaceState({...history.state,[key]:{...state,detail:undefined}},'',url.href);
       }
       const base = state && (fileId || newType || edit || shared) ? new URLSearchParams(state.base) : params;
       let fallback = 'Home';
@@ -393,6 +494,7 @@ const workspaceNavigation = (() => {
       if (restoreCalendarLink()) fallback='Calendar';
       let missing = baseView(base,legacyView || fallback);
       library = {...libraryDefaults(),...state?.library};
+      if(view==='Trash')library.trashSection=trashViews.section(base.get('toolSection'));
       if(library.type==='Project')library.type='Folder';
       if (state?.catalog) {
         $('plugin-search').value=state.catalog.query;
@@ -402,7 +504,9 @@ const workspaceNavigation = (() => {
       for (const dialog of document.querySelectorAll('dialog[open][data-route-shared]')) {
         if (dialog.dataset.routeShared!==shared || (dialog.dataset.routeMode==='sharedFile')!==manage) dialog.close();
       }
-      render();
+      restoringPosition=onStep ? state.detail : undefined;
+      try{render();}finally{restoringPosition=undefined;}
+      if(sameEditor && current.type==='PDF')document.querySelector('.pdf-reader')?.goToPage(Number(params.get('pdfPage')) || 1);
       if (!sameEditor) {
         if (shared && /^[a-f0-9-]{36}$/i.test(shared)) {
           if (!document.querySelector('dialog[open][data-route-shared]')) void showFileAccess(null,shared,!manage,true);
@@ -413,9 +517,13 @@ const workspaceNavigation = (() => {
             if (!state?.base) navigate(types[item.type][1]);
             betaOpenShared(item);
           }).catch(error=>{if(location.href===target)workspaceAlert(error.message);});
-        } else if (file) openWorkspaceFile(file);
+        } else if (file) openWorkspaceFile(file,false,{nativeFileTab:true});
         else if (fileId || shared || edit) missing=true;
-        else if (Object.hasOwn(types,newType)) openWorkspaceFile(create(newType),true,{blank:true});
+        else if (Object.hasOwn(types,newType)) {
+          const draft=create(newType);
+          if(onStep && state.draftId)draft.id=state.draftId;
+          openWorkspaceFile(draft,true,{blank:true,nativeFileTab:true});
+        }
       }
       if (chat==='new') {
         const draft=assistantNewTabs.has(state?.draftChat) ? state.draftChat : null;
@@ -430,27 +538,35 @@ const workspaceNavigation = (() => {
         if (!$('assistant-panel').inert) toggleAssistant(false);
         if (chat) missing=true;
       }
-      if(onStep && params.has('splitSearch'))window.restoreTabSearch?.(params);
+      if(onStep && params.has('splitSearch'))window.restoreTabSearch?.(params,state.detail?.search);
       window.dispatchEvent(new CustomEvent('workspace-route-restored'));
-      entry = {...state,index:onStep?previous.index:state?.index ?? (initial?0:previous.index+1),url:onStep?url.href:target};
+      const savedState={...state};
+      delete savedState.detail;
+      entry = {...savedState,index:onStep?previous.index:state?.index ?? (initial?0:previous.index+1),url:onStep?url.href:target};
       restoring=false;
       // Browser mounts in preview-shell after navigation initializes. Keep
       // its URL until the launcher can take over from the Home shell.
       if (nativeParams || params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
       if(onStep)window.parent.refreshWorkspaceArrows?.();
-      scroller().scrollTo(0,state?.scroll || 0);
+      restoreScroll(state?.scroll || 0);
+      if(onStep){
+        if(view==='Calendar')restoreCalendarScroll(state.detail?.calendarTop);
+        if(isFullPageScout())restoreScroll(state.detail?.threadTop,$('assistant-thread'));
+      }
       if(!missing && state?.searchReturn) workspaceSearch.restore(state.searchReturn);
     }
     if (sameEditor || closeEditor(apply,stay)) apply();
   }
 
-  const layoutKey=()=>'briq.split.reload.'+location.pathname+'.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+  // sessionStorage is browser-tab scoped. Keep one snapshot per account, not
+  // a copy of every tab's history for each URL that has ever been refreshed.
+  const layoutKey=()=>'briq.tabs.reload.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
   function readReloadLayout(){
     if(window.parent!==window || performance.getEntriesByType('navigation')[0]?.type!=='reload')return null;
     try{
       const layout=JSON.parse(sessionStorage.getItem(layoutKey()));
-      return Array.isArray(layout?.top) ? layout : null;
+      return layout?.href===location.href && Array.isArray(layout.top) ? layout : null;
     }catch{return null}
   }
   const reloadLayout=readReloadLayout();
@@ -485,5 +601,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,initialSettings,recordPage,settingsForward,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,savedTrail,restoreTrail,rememberTab,get restoringPosition(){return restoringPosition},initialSettings,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();

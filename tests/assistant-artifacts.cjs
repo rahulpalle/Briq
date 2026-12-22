@@ -32,56 +32,55 @@ async function main(){
   const page=await browser.newPage({viewport:{width:1280,height:850}});page.setDefaultTimeout(12000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const button=(name,root=page)=>root.getByRole('button',{name,exact:true});
-  const chooseModel=async model=>{
-    if(model==='local'){
-      await button('Workspace settings').click();
-      await page.locator('#settings-dialog').getByRole('tab',{name:'Scout'}).click();
-      await page.locator('#settings-model').selectOption(model);
-      await button('Close settings').click();
-    }else{
-      await page.locator('#assistant-model-trigger').click();
-      await button(model,page.locator('#assistant-model-options')).click();
-    }
+  const report=async(group,name)=>{
+    await button(group,page.locator('.file-bar-menus')).click();
+    await button(name,page.locator('.file-bar-menus')).click();
   };
+  const chooseModel=model=>page.evaluate(value=>setWorkspacePreference('assistantModel',value),model);
   try{
-    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.goto('http://127.0.0.1:'+server.address().port+'/recent');
+    await require('./delegate-scout.cjs')(page);
     await page.evaluate(()=>{
       const left=create('Sheet','Daily sales',[['Region','Total'],['East','10'],['West','30'],['East','5']]);
       const right=create('Sheet','Territories',[['Region','Lead'],['East','Mina'],['West','Lee']]);
       save([...files,left,right]);
     });
-    await button('Charts',page.locator('#nav')).click();await button('New chart').click();
+    await page.evaluate(()=>{navigate('Charts');openWorkspaceFile(create('Chart'),true,{nativeFileTab:true});});
     await button('Choose data').click();await page.getByLabel('Workspace sheet',{exact:true}).selectOption({label:'Daily sales'});
     await button('Use worksheet').click();
-    await button('Join worksheet').click();await page.getByLabel('Join source',{exact:true}).selectOption({label:'Territories'});
+    await report('Data','Join worksheet');await page.getByLabel('Join source',{exact:true}).selectOption({label:'Territories'});
     await button('Apply join').click();
+    await page.locator('.report-card-name').first().click();
     await page.getByLabel('Category',{exact:true}).selectOption('Lead');
+    await page.getByText('Page filters',{exact:true}).click();
     await page.getByLabel('Page filter').selectOption('Region');await page.getByLabel('Filter value').selectOption({label:'East'});
-    await button('Refresh worksheet').click();await page.getByText('3 fields',{exact:false}).first().waitFor();
+    await report('Data','Refresh worksheet');await page.getByText('3 fields',{exact:false}).first().waitFor();
     for(const [type,name] of [['Doc','Market brief'],['Slide','Market review']]) {
-      await button('Insert into Office').click();
+      await report('Export','Insert into Office');
       const box=page.getByRole('dialog',{name:'Insert into Office'});await box.getByLabel('Destination').selectOption(type);
       await box.getByLabel('File name').fill(name);await button('Insert',box).click();
       await button('Open '+name,box).waitFor();await button('Close dialog',box).click();
     }
     await page.getByLabel('Visual type').selectOption('table');
-    await button('Insert into Office').click();
+    await report('Export','Insert into Office');
     const box=page.getByRole('dialog',{name:'Insert into Office'});
     await box.getByLabel('Destination').selectOption({label:'Market brief · Document'});await button('Insert',box).click();
     await button('Open Market brief',box).waitFor();await button('Close dialog',box).click();
     await page.getByLabel('Visual type').selectOption('column');
-    await button('Save',page.locator('#editor')).click();
+    await page.evaluate(()=>activeEditor.saveForInsertion());
     await page.locator('#assistant').click();
     const prompt=page.locator('#assistant-prompt');
     await prompt.fill('Unsent Scout draft');
     for(const viewport of [{width:320,height:480},{width:1280,height:850}]){
       await page.setViewportSize(viewport);
-      for(const trigger of ['assistant-add-icon','assistant-projects','assistant-document-context','assistant-model-trigger']){
+      for(const trigger of ['assistant-add-icon','assistant-projects','assistant-approval','assistant-model-trigger']){
         await page.locator('#'+trigger).click();
-        const popup=page.locator('#assistant-form details[open] .scout-popup');
+        const popup=page.locator('#assistant-form details[open] :is(.scout-popup,.scout-model-stack):visible');
         const menu=await popup.boundingBox(),composer=await page.locator('#assistant-form').boundingBox();
         assert.ok(menu && menu.y>=0 && menu.y+menu.height<=composer.y,trigger+' must open above the composer');
-        assert.ok(Math.abs(menu.x-composer.x)<2 && Math.abs(menu.width-composer.width)<2,trigger+' must align with the composer');
+        if(trigger==='assistant-model-trigger'){
+          assert.ok(menu.width<=composer.width && Math.abs(menu.x+menu.width-composer.x-composer.width)<2,'Model panel aligns with the composer’s right edge');
+        }else assert.ok(Math.abs(menu.x-composer.x)<2 && Math.abs(menu.width-composer.width)<2,trigger+' must align with the composer');
       }
       await page.keyboard.press('Escape');
       assert.equal(await prompt.inputValue(),'Unsent Scout draft');
@@ -118,18 +117,21 @@ async function main(){
       return validChartReport(report) && report.source.name==='Synthetic monthly financial data' &&
         report.rows.length===12 && report.pages[0].visuals.filter(visual=>visual.kind==='kpi').length===3;
     }),true);
-    await dashboardLink.click();
+    await page.evaluate(()=>openWorkspaceFile(files.find(f=>f.name==='Mock Financial Dashboard'),false,{nativeFileTab:true}));
     await page.getByText('Monthly revenue',{exact:true}).first().waitFor();
-    await page.locator('#assistant-new').click();await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'No workspace context'}).check();
+    await page.evaluate(()=>openAssistantThread(null));await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'No workspace'}).check();
     await chooseModel('test-author');await page.locator('#assistant-prompt').fill('Draft a memo about milestones');await page.locator('#assistant-send').click();
     await button('Open Independent draft').waitFor();assert.equal(modelCalls,1);
     await prompt.fill('I need a project handoff. Put a brief, presentation, tracker, dashboard, and feedback form in a new Handoff folder and open it.');
     await prompt.press('Enter');
+    const handoff=page.locator('#assistant-thread .scout-changes').filter({hasText:'Handoff feedback'});
+    await button('View changes',handoff).click();
+    await handoff.locator('.scout-more-changes').click();
     await button('Open Handoff feedback',page.locator('#assistant-thread')).waitFor();
     await page.waitForFunction(()=>files.some(file=>file.id===folder && file.name==='Handoff'));
     assert.deepEqual(await page.evaluate(()=>files.filter(file=>file.parent===folder).map(file=>file.type).sort()),
       ['Chart','Doc','Form','Sheet','Slide']);
-    await page.locator('#assistant-new').click();await chooseModel('local');
+    await page.evaluate(()=>openAssistantThread(null));await chooseModel('local');
     await page.locator('#assistant-file').setInputFiles([
       {name:'Revenue.csv',mimeType:'text/csv',buffer:Buffer.from('Region,Amount\nEast,0')},
       {name:'Memos.csv',mimeType:'text/csv',buffer:Buffer.from('Owner,Memo\nMina,=2+3')}
@@ -167,18 +169,20 @@ async function main(){
       else assert.match(result.main,/id="257"/);
       if(process.env.OFFICE_QA_ARTIFACTS)await writeFile(join(process.env.OFFICE_QA_ARTIFACTS,result.name+(result.name==='Market brief'?'.docx':'.pptx')),Buffer.from(result.bytes));
     }
-    const home=page.frameLocator('.office-frame').getByRole('tab',{name:'Home',exact:true});
+    const home=page.locator('.office-frame:not([data-opening])');
     for(const [library,name] of [['Docs','Market brief'],['Slides','Market review']]){
-      await button(library,page.locator('#nav')).click();await button(name).click();await home.waitFor({timeout:90000});
+      await page.evaluate(name=>openWorkspaceFile(files.find(f=>f.name===name),false,{nativeFileTab:true}),name);
+      await home.waitFor({timeout:90000});
       if(library==='Docs'){
-        await button('Insert workspace chart').click();
+        await page.evaluate(()=>chooseChartForEditor(activeEditor));
         const picker=page.locator('#file-action-dialog');
         await picker.getByLabel('Visual',{exact:true}).waitFor();
         await button('Insert',picker).click();await picker.waitFor({state:'hidden',timeout:90000});
         await home.waitFor({timeout:90000});
       }
+      await page.evaluate(()=>document.querySelector('.editor-file-actions [aria-label="Export"]').click());
       await page.getByLabel('Export format',{exact:true}).selectOption('pdf');
-      const downloaded=page.waitForEvent('download',{timeout:60000});await button('Export').click();
+      const downloaded=page.waitForEvent('download',{timeout:60000});await button('Download',page.locator('.office-file-dialog')).click();
       const file=await downloaded;assert.equal(await file.failure(),null);
       const stream=await file.createReadStream(),chunks=[];for await(const chunk of stream)chunks.push(chunk);
       const pdf=Buffer.concat(chunks);assert.equal(pdf.subarray(0,4).toString(),'%PDF');

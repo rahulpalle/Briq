@@ -66,6 +66,8 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         peer.room.recordingWindows.push({startedAt:peer.room.recordingStartedAt,endedAt:Date.now()});
       }
       peer.room.recording = false;
+      peer.room.transcribing = false;
+      peer.room.scoutNotes=null;
       broadcast(peer.room,null,roomState(peer.room));notifyHost(peer.room);
     }
   }
@@ -81,7 +83,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     })().catch(error=>{room.finishing=null;throw error;});
     return room.finishing;
   }
-  function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing};}
+  function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,scoutNotes:room.scoutNotes || undefined};}
   function shareEntry(room, key, limit, entry) {
     const history = room[key] ||= [];
     history.push(entry);
@@ -163,9 +165,26 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       const reservation=req.workspaceAccount && await archive?.reservation(key);
       return reply(res,200,{host:Boolean(reservation && reservation.account===req.workspaceAccount)});
     }
+    if(action==='archive' && assetId==='scout' && req.method==='POST'){
+      if(!archive || !archive.owns(await archive.reservation(key),req.headers['x-meeting-archive'],req.workspaceAccount))
+        return reply(res,403,{error:'Only the meeting organizer can manage Scout notes.'});
+      if(!room?.archiveRun || !room.host || room.finishing)return reply(res,409,{error:'Start the scheduled meeting first.'});
+      if(downloadFile==='start'){
+        if(!room.transcribing)return reply(res,409,{error:'Enable transcription in the meeting first.'});
+        if(!room.scoutNotes)room.scoutNotes=randomUUID();
+      }else if(downloadFile==='stop')room.scoutNotes=null;
+      else return reply(res,400,{error:'Unknown notes action.'});
+      broadcast(room,null,roomState(room));
+      return reply(res,200,{run:room.archiveRun,session:room.scoutNotes});
+    }
     if(action==='archive' && req.method==='GET'){
       if(!archive || !archive.owns(await archive.reservation(key),req.headers['x-meeting-archive'],req.workspaceAccount)){
         return reply(res,404,{error:'Meeting archive unavailable.'});
+      }
+      if(assetId==='scout' && downloadFile){
+        if(room?.archiveRun===downloadFile)return reply(res,200,{active:room.scoutNotes || null,entries:(room.transcript || []).filter(t=>t.scoutSession)});
+        const summary=await archive.summary(key,downloadFile);
+        return summary?reply(res,200,{active:null,entries:summary.scoutEntries || []}):reply(res,404,{error:'No notes for this meeting session.'});
       }
       if(!assetId)return reply(res,200,{sessions:await archive.list(key)});
       if(downloadFile==='summary'){
@@ -326,7 +345,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       } else {
         if (action === 'lock') room.locked = data.enabled === true;
         else if(action==='waiting-room')room.waitingRoom=data.enabled===true;
-        else if(action==='transcribing')room.transcribing=data.enabled===true;
+        else if(action==='transcribing'){
+          room.transcribing=data.enabled===true;
+          if(!room.transcribing)room.scoutNotes=null;
+        }
         else {
           room.recording = data.enabled === true;
           if (room.recording) room.recordingStartedAt = Date.now();
@@ -349,7 +371,9 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         broadcast(room,null,{type:'caption-interim',id:peer.id,name:peer.name,text,at:Date.now()});
         return reply(res,200,{ok:true});
       }
-      shareEntry(room,'transcript',5000,{type:'caption',id:peer.id,name:peer.name,text,at:Date.now()});
+      const consent=room.scoutNotes && data.scoutSession===room.scoutNotes;
+      shareEntry(room,'transcript',5000,{type:'caption',id:peer.id,name:peer.name,text,at:Date.now(),
+        ...(consent?{scoutSession:room.scoutNotes,sequence:room.scoutSequence=(room.scoutSequence || 0)+1}:{})});
     } else if (action === 'notes' && typeof data.text === 'string' && data.text.length <= 12000) {
       const revision=room.notes?.revision || 0;
       if(data.revision!==revision)return reply(res,409,{error:'Meeting notes changed. Review the latest version before saving.'});

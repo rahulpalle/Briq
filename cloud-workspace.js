@@ -325,9 +325,9 @@ async function composeMail(initial = {}, refresh = render) {
 
 function disconnectedInbox(accounts) {
   if (accounts.some(account => account.error)) {
-    return communicationEmpty('mail','Mail is offline','Check your connection or open Accounts.',[button('Accounts',openMailConnections)]);
+    return communicationEmpty('mail','Mail is offline','Check your connection or open Accounts.',[button('Accounts',()=>openMailConnections())]);
   }
-  const state = communicationEmpty('mail','Connect your inbox','Connect your emails to Briq to get started.',[button('Connect mailbox',openMailConnections)]);
+  const state = communicationEmpty('mail','Connect your inbox','Connect your emails to Briq to get started.',[button('Connect mailbox',()=>openMailConnections())]);
   state.classList.add('mail-connect-empty');
   const art = state.querySelector('.comm-empty-mark');
   art.setAttribute('aria-hidden','true');
@@ -439,6 +439,104 @@ window.addEventListener('load',async()=>{
     } catch { /* Opening Mail will try again. */ }
   }
 });
+function pinStore(account){
+  return 'briq.mail.pins.'+account.provider+'.'+(account.email || account.connectionId);
+}
+function pinnedMail(account){
+  return JSON.parse(workspaceStorage.getItem(pinStore(account)) || '[]');
+}
+function setMailPin(account,item,pinned){
+  const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
+  if(pinned){
+    const {id,subject,from,fromName,preview,to,date,threadId,unread,starred}=item;
+    pins.push({id,subject,from,fromName,preview,to,date,provider:account.provider,threadId,unread,starred});
+  }
+  workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+}
+async function trashMail(account,id){
+  await accountRequest(account.provider,'trash',{id,connectionId:account.connectionId});
+  setMailPin(account,{id},false);
+  setMailSnooze(account,id,0);
+}
+function mailSnoozes(account){
+  return JSON.parse(workspaceStorage.getItem('briq.mail.snooze.'+mailBoxKey(account)) || '{}');
+}
+function setMailSnooze(account,id,until){
+  const entries=mailSnoozes(account);
+  for(const key of Object.keys(entries))if(entries[key]<=Date.now())delete entries[key];
+  if(until)entries[id]=until;else delete entries[id];
+  workspaceStorage.setItem('briq.mail.snooze.'+mailBoxKey(account),JSON.stringify(entries));
+}
+function snoozeMail(choose){
+  const dialog=$('file-action-dialog'),form=element('form');
+  $('file-action-title').textContent='Snooze email';
+  $('file-action-body').replaceChildren(form);
+  const when=field('Show in inbox again','input','',form);
+  when.type='datetime-local';
+  when.required=true;
+  when.min=calendarTime(new Date(Date.now()+60000));
+  when.value=calendarTime(new Date(Date.now()+3600000));
+  when.oninput=()=>when.setCustomValidity('');
+  const actions=element('div','','actions');
+  actions.append(element('button','Snooze','primary'),button('Cancel',()=>dialog.close()));
+  form.append(actions);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const until=Date.parse(when.value);
+    if(!(until>Date.now())){when.setCustomValidity('Choose a future time.');when.reportValidity();return;}
+    dialog.close();
+    choose(until);
+  };
+  dialog.showModal();
+}
+function mailTagEditor(account,id,header){
+  const key='briq.mail.messageTags.'+JSON.stringify([mailBoxKey(account),id]);
+  const read=()=>JSON.parse(workspaceStorage.getItem(key) || '[]');
+  const chips=element('div','','mail-message-tags');
+  header.append(chips);
+  function draw(){
+    chips.replaceChildren(...read().map(tag=>{
+      const chip=button(tag+' ×',()=>{
+        workspaceStorage.setItem(key,JSON.stringify(read().filter(name=>name!==tag)));
+        draw();
+      });
+      chip.ariaLabel='Remove tag '+tag;
+      return chip;
+    }));
+  }
+  draw();
+  return ()=>{
+    const dialog=$('file-action-dialog'),form=element('form');
+    $('file-action-title').textContent='Add tag';
+    $('file-action-body').replaceChildren(form);
+    const input=field('Tag','input','',form),choices=element('datalist');
+    input.required=true;
+    input.maxLength=80;
+    choices.id='mail-tag-options';
+    input.setAttribute('list',choices.id);
+    const tags=JSON.parse(workspaceStorage.getItem('briq.mail.tags') || '[]');
+    for(const name of tags)choices.append(new Option(name,name));
+    const actions=element('div','','actions');
+    actions.append(element('button','Add tag','primary'),button('Cancel',()=>dialog.close()));
+    form.append(choices,actions);
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const name=input.value.trim();
+      if(!name)return;
+      const existing=tags.find(tag=>tag.toLowerCase()===name.toLowerCase());
+      if(!existing){
+        workspaceStorage.setItem('briq.mail.tags',JSON.stringify([...tags,name]));
+        window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Mail'}));
+      }
+      workspaceStorage.setItem(key,JSON.stringify([...new Set([...read(),existing || name])]));
+      draw();
+      dialog.close();
+    };
+    dialog.showModal();
+    input.focus();
+  };
+}
+
 async function renderMailbox(provider, host) {
   const folder = selectedMailFolder;
   const root = element('section', '', 'comm-page account-workspace comm-connected-mail');
@@ -500,7 +598,7 @@ async function renderMailbox(provider, host) {
   const reader = element('article', '', 'comm-reader');
   let term = '', readFilter = 0, sortOrder = 0, selected = null, request = 0, loading = false;
   let messages = new Map(), cursors = new Map(), listErrors = new Map();
-  let visibleThreads = [], refreshReaderNavigation;
+  let visibleThreads = [], wakeTimer;
   reader.tabIndex = -1;
   function currentThreadIndex() {
     return visibleThreads.findIndex(item => selected && item.provider === selected.provider && (item.connectionId || '') === (selected.connectionId || '') &&
@@ -524,7 +622,6 @@ async function renderMailbox(provider, host) {
 
   function resetReader() {
     selected = null;
-    refreshReaderNavigation = null;
     split.classList.remove('drill');
     reader.replaceChildren(communicationEmpty('mail', 'Select an email', 'Choose a message to read it here.'));
   }
@@ -546,21 +643,8 @@ async function renderMailbox(provider, host) {
     });
     back.classList.add('comm-back');
     const head = element('header', '', 'comm-reader-actions');
-    const previous = ribbonTool('Previous conversation', 'previous', () => stepThread(-1));
-    const next = ribbonTool('Next conversation', 'next', () => stepThread(1));
-    previous.setAttribute('aria-keyshortcuts','k');
-    next.setAttribute('aria-keyshortcuts','j');
-    previous.title = 'Previous conversation (K)';
-    next.title = 'Next conversation (J)';
-    const position = element('small', '', 'mail-reader-position');
-    refreshReaderNavigation = () => {
-      const index = currentThreadIndex();
-      previous.disabled = index <= 0;
-      next.disabled = index < 0 || index >= visibleThreads.length - 1;
-      position.textContent = index < 0 ? '' : (index + 1) + ' of ' + visibleThreads.length;
-    };
     head.append(back);
-    refreshReaderNavigation();
+    const account=sources.find(a=>a.provider===item.provider && (!item.connectionId || a.connectionId===item.connectionId));
     const content = element('section', '', 'mail-detail');
     reader.replaceChildren(head, element('h1', item.subject || 'No subject'), content);
     workspaceNavigation.scroller().scrollTop = 0;
@@ -569,8 +653,32 @@ async function renderMailbox(provider, host) {
     reader.focus({preventScroll:true});
     readCloudMail(item.provider, item, () => load(), content, {
       connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
-      toolbar:head, navigation:[position,previous,next],
-      fromSearch:!messages.has(item.provider+'/'+(item.connectionId || '')+'/'+item.id), heading:reader.querySelector('h1'),
+      toolbar:head,account,
+      onPin(pinned){
+        if(folder==='pinned' && !pinned)back.click();
+        if(folder==='pinned')load();else draw();
+      },
+      onDelete(){
+        selectedMailMessage=null;
+        workspaceNavigation.changed();
+        load();
+      },
+      onSnooze(until){
+        if(until && folder==='inbox'){
+          back.click();
+          const feedback=element('div','','mail-undo');
+          feedback.setAttribute('role','status');
+          feedback.dataset.snoozedUntil=String(until);
+          feedback.append(element('span','Snoozed until '+new Date(until).toLocaleString()),button('Undo',()=>{
+            setMailSnooze(account,item.id,0);
+            feedback.remove();
+            draw();
+          }));
+          root.querySelector('.mail-undo')?.remove();
+          root.prepend(feedback);
+        }else draw();
+      },
+      heading:reader.querySelector('h1'),
       onReadState(id,unread) {
         const account=sources.find(a=>a.provider===item.provider && (!item.connectionId || a.connectionId===item.connectionId));
         if (!account) return;
@@ -597,14 +705,22 @@ async function renderMailbox(provider, host) {
     }));
     root.querySelector('.mail-undo')?.remove();root.prepend(feedback);load();
   }
-  function pinStore(account){
-    return 'briq.mail.pins.'+account.provider+'.'+(account.email || account.connectionId);
-  }
-  function pinnedMail(account){
-    return JSON.parse(workspaceStorage.getItem(pinStore(account)) || '[]');
-  }
   function visibleMail() {
-    const visible = [...messages.values()].filter(item => !readFilter || Boolean(item.unread) === (readFilter === 1));
+    clearTimeout(wakeTimer);
+    const snoozed=new Map();
+    if(folder==='inbox' && !term)for(const account of sources){
+      snoozed.set(mailBoxKey(account),mailSnoozes(account));
+    }
+    const now=Date.now();
+    const notice=root.querySelector('.mail-undo[data-snoozed-until]');
+    if(notice && Number(notice.dataset.snoozedUntil)<=now)notice.remove();
+    let wake=Infinity;
+    const visible=[...messages.values()].filter(item=>{
+      const until=snoozed.get(mailBoxKey({provider:item.provider,connectionId:item.connectionId,email:item.accountEmail}))?.[item.id];
+      if(until>now){wake=Math.min(wake,until);return false;}
+      return !readFilter || Boolean(item.unread)===(readFilter===1);
+    });
+    if(Number.isFinite(wake))wakeTimer=setTimeout(()=>{if(root.isConnected)draw()},Math.min(wake-now,2147483647));
     if (sortOrder) return visible.sort((a,b) => (sortOrder === 1 ? 1 : -1) * libraryCollator.compare(a.subject || '', b.subject || ''));
     return visible.sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
   }
@@ -768,9 +884,7 @@ async function renderMailbox(provider, host) {
       const pinned=pinsByAccount.get(account).has(item.id);
       const options = [];
       options.push([pinned?'Unpin':'Pin',()=>{
-        const pins=pinnedMail(account).filter(pin=>pin.id!==item.id);
-        if(!pinned)pins.push({id:item.id,subject:item.subject,from:item.from,fromName:item.fromName,preview:item.preview,to:item.to,date:item.date,provider:item.provider,threadId:item.threadId,unread:item.unread,starred:item.starred});
-        workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+        setMailPin(account,item,!pinned);
         if(folder==='pinned')load();else draw();
       }]);
       options.push([item.starred?'Unstar':'Star',async()=>{
@@ -789,8 +903,7 @@ async function renderMailbox(provider, host) {
       }]);
       if(folder!=='trash') options.push(['Delete',async()=>{
         try {
-          await accountRequest(item.provider,'trash',{id:item.id,connectionId});
-          workspaceStorage.setItem(pinStore(account),JSON.stringify(pinnedMail(account).filter(pin=>pin.id!==item.id)));
+          await trashMail(account,item.id);
           await load();
         } catch(error) {listErrors.set(item.provider,error.message);draw();}
       }]);
@@ -835,7 +948,6 @@ async function renderMailbox(provider, host) {
     labelObserver.observe(list);
     labelObserver.observe(create.trigger);
 
-    refreshReaderNavigation?.();
     if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
     accountMenu.panel.querySelectorAll('.mail-sync-note').forEach(node=>node.remove());
     for (const [source, message] of listErrors) {
@@ -1319,7 +1431,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
           const content=element('section','','mail-detail');
           detail.append(title,content);
           detail.addEventListener('toggle',()=>{
-            if (detail.open && !content.childNodes.length) readCloudMail(key,relative,refresh,content,{...options,toolbar:null,navigation:null,heading:null,child:true});
+            if (detail.open && !content.childNodes.length) readCloudMail(key,relative,refresh,content,{...options,toolbar:null,heading:null,child:true});
           });
           history.append(detail);
         }
@@ -1342,7 +1454,8 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     }
     const actions=element('div','','actions mail-message-actions');
     const extra=libraryPopup('More message actions','more');
-    extra.panel.append(button('Create linked task',()=>sourceTaskDialog({kind:'mail',provider:key,id:item.id,name:message.subject||item.subject||'Email'})));
+    const subject=message.subject || item.subject || 'Email';
+    const task=button('Add to tasks',()=>sourceTaskDialog({kind:'mail',provider:key,id:item.id,name:subject}));
     if (item.draftId) {
       const send=button('Send saved draft',async()=>{
         if (!await workspaceConfirm('Send this saved draft to '+(message.to || 'its recipients')+'?', 'Send')) return;
@@ -1397,12 +1510,19 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     if (message.unread && !item.draftId && options.onReadState && options.folder!=='drafts') {
       void changeReadState(false,true);
     }
-    extra.panel.append(mark);
-    const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
     extra.panel.addEventListener('click',()=>extra.panel.hidePopover());
     extra.trigger.classList.add('mail-reader-more');
     actions.append(extra.trigger,extra.panel);
     if (!item.draftId) {
+      const mailbox=options.account || account;
+      const pin=button('',()=>{
+        const pinned=!pinnedMail(mailbox).some(entry=>entry.id===item.id);
+        setMailPin(mailbox,{...message,...item,subject,starred:message.starred},pinned);
+        pin.textContent=pinned?'Unpin':'Pin';
+        if(!options.child)options.onPin?.(pinned);
+      });
+      pin.textContent=pinnedMail(mailbox).some(entry=>entry.id===item.id)?'Unpin':'Pin';
+      extra.panel.append(pin);
       const star=button(message.starred?'Unstar':'Star',async()=>{
         star.disabled=true;
         try {await accountRequest(key,'star',{id:item.id,starred:!message.starred,connectionId:options.connectionId});message.starred=!message.starred;star.textContent=message.starred?'Unstar':'Star';if(!options.child) options.onStar?.(message.starred);}
@@ -1410,7 +1530,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       });
       star.classList.add('mail-star');
       extra.panel.append(star);
-      if (options.folder==='inbox' && options.onArchive && !options.child && !options.fromSearch) {
+      if (options.folder==='inbox' && options.onArchive && !options.child) {
         const archive=button('Archive',async()=>{
           archive.disabled=true;
           try {const moved=await accountRequest(key,'archive',{id:item.id,undo:false,connectionId:options.connectionId});
@@ -1419,8 +1539,36 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         });
         extra.panel.append(archive);
       }
-    }
-    if (options.navigation) extra.panel.append(...options.navigation);
+      const addTag=mailTagEditor(mailbox,item.id,body.querySelector('.mail-address-header'));
+      const snooze=button('Snooze',()=>{
+        const apply=until=>{
+          setMailSnooze(mailbox,item.id,until);
+          if(!options.child)options.onSnooze?.(until);
+        };
+        if(mailSnoozes(mailbox)[item.id]>Date.now())apply(0);
+        else snoozeMail(apply);
+      });
+      extra.panel.addEventListener('beforetoggle',()=>{
+        snooze.textContent=mailSnoozes(mailbox)[item.id]>Date.now()?'Unsnooze':'Snooze';
+      });
+      extra.panel.append(button('Create event',()=>calendarNewEvent(new Date(),null,false,subject)),task);
+      if(!['trash','spam'].includes(options.folder))extra.panel.append(snooze);
+      extra.panel.append(button('Add tag',addTag));
+      if(options.folder!=='trash'){
+        const remove=button('Delete',async()=>{
+          remove.disabled=true;
+          try{
+            await trashMail(mailbox,item.id);
+            if(options.child)body.closest('details')?.remove();
+            else if(options.onDelete)options.onDelete();
+            else {dialog?.close();refresh();}
+          }catch(error){status.textContent=error.message;remove.disabled=false;}
+        });
+        extra.panel.append(remove);
+      }
+    }else extra.panel.append(task);
+    extra.panel.append(mark);
+    const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
     if (options.toolbar) options.toolbar.append(actions);
     else body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
   } catch(error) {
@@ -1772,7 +1920,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       if (deliver) {
         const result=await accountRequest(key,'send',{id:draft.id,connectionId});
         if(result.ok!==true) throw Error('The provider did not confirm delivery.');
-        briqPreferences.notify('mail','Message sent.');
+        briqPreferences.notify('mail','Message sent.',undefined,{type:'Email',provider:key,connectionId,folder:'sent'});
       }
       if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
       if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
@@ -1796,7 +1944,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
             const result=await accountRequest(key,'send',{id:draft.id,connectionId});
             if(!result.ok)throw Error();
             info.textContent='Message sent.';
-            briqPreferences.notify('mail','Scheduled message sent.');
+            briqPreferences.notify('mail','Scheduled message sent.',undefined,{type:'Email',provider:key,connectionId,folder:'sent'});
           } catch {
             info.textContent='Delivery unconfirmed. Check Drafts and Sent.';
             if(!info.isConnected)window.alert(info.textContent);

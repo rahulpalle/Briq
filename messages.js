@@ -130,6 +130,7 @@ function openMessageSearchResult(row) {
   else deferredMessageAction=visit;
 }
 
+let selectedMessageGroup='Recents';
 function renderMessagesNavigation(ui) {
   const current = view === 'Messages' && !activeEditor ? messageNavigation : null;
   const state = current?.state();
@@ -176,9 +177,16 @@ function renderMessagesNavigation(ui) {
       ['Sent', 'sentMail', rows.filter(r => r.room?.hasSent || r.hasSent), 'sent conversations'],
       ['Shared', 'link', rows.filter(r => r.room?.hasShared || r.hasShared), 'shared links or files']
     ];
+    // A conversation can appear under several headings. Select just the copy the user opened.
+    const selected=groups.some(([name,,list])=>name===selectedMessageGroup && list.some(row=>row.id===state?.current))
+      ? selectedMessageGroup : 'Recents';
     for (const [label, icon, list, description] of groups) {
       const group = ui.disclosure(label, icon, false);
-      for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => invoke(controller => controller.thread(r)));
+      for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => {
+        selectedMessageGroup=label;
+        if(state?.current===r.id)window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
+        invoke(controller => controller.thread(r));
+      }, selected===label && state?.current===r.id);
       if (!list.length) group.item('No '+description+' yet', icon, ()=>{}).disabled = true;
       if(state?.current && ['Pinned','Starred'].includes(label))group.item(saved[state.current]?.[label]?'Remove current conversation':'Add current conversation','plus',()=>{
         const next=JSON.parse(workspaceStorage.getItem(key)||'{}');next[state.current]||={};next[state.current][label]=!next[state.current][label];workspaceStorage.setItem(key,JSON.stringify(next));window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
@@ -493,6 +501,7 @@ function renderMessages(host,localOnly=false,openImport=false){
     const wasOpen=!thread.hidden;
     thread.hidden=true;sidebar.hidden=false;layout.classList.remove('thread-open');
     messageRecipient='';
+    if(captureMessagePosition)workspaceNavigation.changed();
     sidebar.append(status);status.textContent='';
     drawInbox(true);
     if(hosted && wasOpen)refresh();
@@ -506,6 +515,7 @@ function renderMessages(host,localOnly=false,openImport=false){
     latest.hidden=!hosted || !anchor;
     sidebar.hidden=false;thread.hidden=false;selection.hidden=true;layout.classList.add('thread-open');actions.prepend(status);
     messageRecipient=email;
+    if(captureMessagePosition)workspaceNavigation.changed();
     older=[];recent=[];cursor=null;loaded=false;
     heading.textContent=email || 'New message';
     recipient.value=email;recipient.readOnly=Boolean(email);
@@ -529,8 +539,10 @@ function renderMessages(host,localOnly=false,openImport=false){
       const [inbox,detail]=await Promise.all([fetchMessages(),email?fetchMessages('?'+new URLSearchParams({with:email,...(searchAnchor?{before:String(Number(searchAnchor)+1)}:{})})):null]);
       if(version!==refreshVersion || lifetime.signal.aborted)return;
       conversations=inbox.conversations;
-      if(latestInboxId!==undefined && conversations.some(item=>item.id>latestInboxId && item.outgoing===0)){
-        briqPreferences.notify('messages','You have a new direct message.');
+      const incoming=latestInboxId!==undefined && conversations.find(item=>item.id>latestInboxId && item.outgoing===0);
+      if(incoming){
+        briqPreferences.notify('messages','You have a new direct message.',undefined,
+          {type:'Messages',email:incoming.email,messageId:incoming.id});
       }
       latestInboxId=Math.max(latestInboxId||0,Number(conversations[0]?.id)||0);
       drawInbox();
@@ -630,16 +642,16 @@ function renderMessages(host,localOnly=false,openImport=false){
     state:()=>({current:messageRecipient, composing:!thread.hidden && !messageRecipient, rows:localConversationRows([...conversations,...imported])})
   });
   captureMessagePosition=()=>({category,query:search.value,searchOpen:!searchRow.hidden,days,sort,
-    thread:!thread.hidden,email:messageRecipient,to:recipient.value,body:content.value,
+    thread:!thread.hidden,email:messageRecipient,anchor:searchAnchor,to:recipient.value,body:content.value,
     pageTop:workspaceNavigation.scroller().scrollTop,historyTop:history.scrollTop,inboxTop:sidebar.scrollTop});
-  const saved=pendingMessagePosition;
+  const saved=workspaceNavigation.restoringPosition?.messages || pendingMessagePosition;
   pendingMessagePosition=null;
   if(saved){
     tabs.querySelector('[data-name="'+(saved.category==='Channels'?'Channels':'Texts')+'"]').click();
     sorting.value=String(sort=saved.sort);filtering.value=String(days=saved.days);
     if(saved.searchOpen)tools.querySelector('[aria-controls="'+searchRow.id+'"]').click();
     search.value=saved.query;showInbox();
-    if(saved.thread){open(saved.email);recipient.value=saved.to;content.value=saved.body;}
+    if(saved.thread){open(saved.email,false,saved.anchor);recipient.value=saved.to;content.value=saved.body;}
     requestAnimationFrame(()=>{
       workspaceNavigation.restoreScroll(saved.historyTop,history);
       workspaceNavigation.restoreScroll(saved.inboxTop,sidebar);

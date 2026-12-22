@@ -165,6 +165,7 @@ async function verifyPendingReply(browser,url) {
     await page.goto(url);
     await page.locator('#assistant').click();
     await page.locator('#assistant-model-trigger').click();
+    await page.locator('#assistant-model-choice').click();
     await page.locator('#assistant-model-options').getByRole('button',{name:'test-model',exact:true}).click();
     await page.locator('#assistant-prompt').fill('Delayed first reply');
     await page.locator('#assistant-send').click();await received;

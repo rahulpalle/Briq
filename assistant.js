@@ -1,5 +1,6 @@
 let assistantAttachments = new Map();
 const assistantUploadQueues = new WeakMap();
+const assistantSubmitting=new Map();
 const scoutWorkspaceDragType = 'application/x-synchronous-workspace-file';
 let scoutDraggedFile;
 let assistantThreadId = crypto.randomUUID();
@@ -38,7 +39,10 @@ function assistantReadingMode() {
   const folderRead = assistantFolderReads.get(assistantThreadId);
   if (folderRead && assistantProjects.get(assistantThreadId) === folderRead && assistantProject(folderRead)) return 'folder';
   const value = workspacePreference('assistantContext');
-  return value==='true' ? 'page' : value==='project' ? 'folder' : ['page','folder','workspace'].includes(value) ? value : 'off';
+  if(workspaceStorage.getItem('synchronous.assistantContext')===null &&
+     (scoutCurrentEditor() || !isFullPageScout()))return 'page';
+  if(value==='selection' && !scoutCurrentEditor()?.readScoutSelection)return 'off';
+  return value==='true' ? 'page' : value==='project' ? 'folder' : ['page','selection','tabs','folder','workspace'].includes(value) ? value : 'off';
 }
 
 const isScoutWorkspace=file=>!file.trash && file.type==='Folder';
@@ -61,13 +65,22 @@ function assistantReadingContainer(selected, item) {
 function assistantScope(selection = assistantProjects.get(assistantThreadId), mode = assistantReadingMode(), includeText=true) {
   if (mode==='off') return null;
   const project = assistantProject(selection);
-  const item = activeEditor?.readFile();
+  const item = scoutCurrentEditor()?.readFile();
+  if(mode==='tabs'){
+    const items=scoutEditors().map(({editor})=>editor.readFile()).filter(f=>f && !f.trash);
+    return {mode,item,items,label:'Open files',text:includeText && item ? assistantFileText(item) : ''};
+  }
   if(mode==='selection')return {mode,item,label:item?.name || 'Office selection',text:''};
   const scopedContainer = mode==='folder';
   const container = scopedContainer ? assistantReadingContainer(project,item) : null;
   if(scopedContainer && !container)return null;
   if (mode==='page') {
-    const page = item && !includeText ? {label:item.name || 'Untitled file',item} : currentAssistantPage(item);
+    const host=scoutHost();
+    if(host.document.querySelector('#settings-dialog[open]'))return {...host.currentAssistantPage(null,includeText),mode};
+    const frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
+    const owner=frame?.contentDocument?.defaultView || host;
+    const page = item && !includeText ? {label:item.name || 'Untitled file',item} :
+      owner.currentAssistantPage?.(item,includeText) || {label:'Current page',text:''};
     return {...page,mode:'page',parent:project?.id || page.parent};
   }
   const items = (container ? fileTree(container) : files).filter(file=>file.id!==container?.id && !file.trash && !file.assistantChat);
@@ -78,19 +91,61 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
       ...items.map(file=>file.name+' · '+file.type),active ? assistantFileText(active) : ''].filter(Boolean).join('\n'):''};
 }
 
-function currentAssistantPage(item) {
+function currentAssistantPage(item,includeText=true) {
+  const settings=$('settings-dialog');
+  if(settings.open){
+    const section=settings.querySelector('[role=tab][aria-selected=true]')?.textContent || '';
+    return {label:'Settings',text:section};
+  }
   if (item) return { label: item.name || 'Untitled file', text: assistantFileText(item), item };
   const current = files.find(file => file.id === folder && !file.trash);
   const label = current?.name ?? view;
-  if (connectors[view]) {
-    return { label, text: localRecordsFor(view).map(({ title, when, body }) =>
-      [title, when, body].filter(Boolean).join(' · ')).join('\n') };
+  if(isFullPageScout()){
+    return {label:'Chat',text:includeText?$('assistant-thread').innerText.slice(-10000):''};
+  }
+  if(view==='Calendar' && includeText && calendarState.instance && $('workspace-content').querySelector('.calendar-grid')?.getClientRects().length){
+    const calendar=calendarState.instance;
+    const {activeStart,activeEnd,type,title}=calendar.view;
+    const events=calendar.getEvents().filter(e=>e.start<activeEnd && (e.end || e.start)>=activeStart)
+      .sort((a,b)=>a.start-b.start);
+    const period=calendarViews[type]+' view · '+title;
+    const agenda=events.map(e=>e.start.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+' · '+
+      (e.allDay?'All day':e.start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}))+' · '+e.title);
+    return {label,text:[period,...(agenda.length?agenda:['No events shown in this view.'])].join('\n').slice(0,14000)};
+  }
+  // Personal instructions, prompt history and scoped memories stay out of automatic page context.
+  if(view==='Agents')return {label,text:$('local-workspace').querySelector('.tool-header h2')?.textContent || ''};
+  if(view==='Trash' && library.trashSection==='archived')
+    return {label:'Archived',text:includeText?$('local-workspace').innerText.slice(0,14000):''};
+  if(view==='Code'){
+    const {section,id}=workspaceTools.selection(view);
+    const snippet=id && ['snippet','review','preview'].includes(section) && scoutStoredFile(id);
+    if(snippet?.type==='Snippet')return {label:snippet.name,item:snippet,text:includeText?assistantFileText(snippet):''};
+  }
+  if(connectors[view] || workspaceTools.has(view) || ['Messages','Calendar','Meetings','Email','Tasks','CRM','Activity'].includes(view)){
+    // Use the rendered Briq view, never input values, the sidebar or hidden mailbox records.
+    const content=$('workspace-content');
+    const visible=includeText && content.getClientRects().length>0;
+    const page={label,text:visible?content.innerText.trim().slice(0,14000):''};
+    if(visible && view==='CRM'){
+      const collection=content.querySelector('[aria-label="CRM collection"]')?.selectedOptions[0];
+      if(collection){
+        const records=['.crm-detail','.crm-list'].map(selector=>content.querySelector(selector))
+          .filter(node=>node?.getClientRects().length).map(node=>node.innerText);
+        page.text=[collection.text,...records].join('\n').slice(0,14000);
+      }
+    }
+    if(visible && view==='Simulations'){
+      page.scenarioId=content.querySelector('.tool-page')?.dataset.scenarioId;
+      page.scenarioIds=Array.from(content.querySelectorAll('[data-scenario-id]'),node=>node.dataset.scenarioId);
+    }
+    return page;
   }
   if (view === 'Plugins') {
     return { label, text: pluginApps.filter(app => addedPlugins.has(app.name)).map(app => app.name + ' · ' + app.description).join('\n') };
   }
   const items = files.filter(file => {
-    if (view === 'Trash') return file.trash?.root === file.id;
+    if (view === 'Trash') return trashViews.matches(file);
     if (file.trash || (file.assistantChat && view!=='Chats')) return false;
     if (view === 'Starred') return file.starred;
     if (view === 'Recent' || (view === 'Home' && !current)) return true;
@@ -131,7 +186,7 @@ function refreshAssistantContext() {
   $('assistant-projects').title = project?.name || 'No space selected';
   const mode = scope?.mode || 'off';
   const contextMenu = $('assistant-context-menu');
-  const containingFolder=assistantReadingContainer(project,item || activeEditor?.readFile());
+  const containingFolder=assistantReadingContainer(project,item || scoutCurrentEditor()?.readFile());
   const folderOption=contextMenu.querySelector('[value=folder]');
   folderOption.disabled=!containingFolder;
   folderOption.parentElement.title=containingFolder?.name || 'Open or select a folder to use this scope';
@@ -147,7 +202,20 @@ function assistantConversation(id = assistantThreadId) {
   return files.find(file => file.id === id && file.assistantChat && !file.trash);
 }
 
-const collapsedAssistantHistorySections = new Set();
+const expandedAssistantHistorySections = new Set();
+
+function revealScoutFolder(id) {
+  const search=$('assistant-history-search');
+  search.value='';
+  expandedAssistantHistorySections.add('Folders');
+  renderAssistantLinks();
+  const item=Array.from($('assistant-history-list').querySelectorAll('details[data-container]'))
+    .find(node=>node.dataset.container===id);
+  if(!item)return;
+  item.open=true;
+  item.querySelector('summary').focus({preventScroll:true});
+  item.scrollIntoView({block:'nearest'});
+}
 
 function renderAssistantLinks() {
   if ($('assistant-library').hidden) return;
@@ -177,14 +245,15 @@ function renderAssistantLinks() {
   const priorOpen = new Map([...list.querySelectorAll('details[data-container]')].map(node=>[node.dataset.container,node.open]));
   const sections = [];
   function section(title, glyph) {
-    const disclosure = element('details','','scout-history-section');
-    disclosure.open = Boolean(query) || !collapsedAssistantHistorySections.has(title);
-    const summary = element('summary',title);
-    summary.prepend(outlineIcon(glyph));
+    const disclosure = element('details','','scout-history-section history-disclosure');
+    disclosure.open = Boolean(query) || expandedAssistantHistorySections.has(title);
+    const summary = element('summary');
+    summary.append(outlineIcon(glyph),element('span',title),outlineIcon('next'));
     const group = element('div');
     if (!query) disclosure.addEventListener('toggle', () => {
-      if (disclosure.open) collapsedAssistantHistorySections.delete(title);
-      else collapsedAssistantHistorySections.add(title);
+      if(!disclosure.isConnected)return;
+      if (disclosure.open) expandedAssistantHistorySections.add(title);
+      else expandedAssistantHistorySections.delete(title);
     });
     disclosure.append(summary,group);
     sections.push(disclosure);
@@ -192,23 +261,27 @@ function renderAssistantLinks() {
   }
   let allChatsSection;
   function addChats(group, chats, empty) {
-    if (!chats.length) group.append(element('p',empty));
+    if (!chats.length && empty) group.append(element('p',empty));
     for (const chat of chats) {
-      const row = element('div','','scout-history-row');
       const link = button(chat.name,()=>openAssistantThread(chat.id),'scout-history-link');
       link.dataset.thread = chat.id;
       link.title = chat.name;
       link.setAttribute('aria-label','Resume '+chat.name);
       if (chat.id===assistantThreadId) link.setAttribute('aria-current','true');
-      row.append(link,actionTrigger(chat));
-      group.append(row);
+      group.append(historyItemRow(chat,link));
     }
   }
+  function favorites(title,icon,key){
+    const group=section(title,icon);
+    const folders=containers.filter(item=>item[key]);
+    addChats(group,threads.filter(item=>item[key]),folders.length ? null : 'No '+title.toLowerCase()+' chats');
+    for(const file of folders)group.append(historyItemRow(file,button(file.name,()=>revealScoutFolder(file.id),'scout-history-link')));
+  }
   if (query) {
-    if (searchMatches.length) addChats(section('Chats','chat'),searchMatches);
+    if (searchMatches.length) addChats(section('Chats','draft'),searchMatches);
   } else {
-    addChats(section('Pinned','pin'),threads.filter(chat=>chat.tabPinned),'No pinned chats');
-    addChats(section('Starred','star'),threads.filter(chat=>chat.starred),'No starred chats');
+    favorites('Pinned','pin','tabPinned');
+    favorites('Starred','star','starred');
     const recent = section('Recents','recent');
     addChats(recent,threads.slice(0,5),'No recent chats');
     if (threads.length>5) recent.append(button('Show all chats',()=>{
@@ -219,23 +292,25 @@ function renderAssistantLinks() {
   const members = containers.filter(file=>file.name.toLowerCase().includes(query));
   if (!query || members.length) {
     const group = section('Folders','folder');
+    group.parentElement.classList.add('scout-history-folders');
     if (!members.length) group.append(element('p','No folders yet'));
     for (const file of members) {
       const chats = grouped.get(file.id);
       const details = element('details');
       details.dataset.container = file.id;
-      details.open = query ? true : (priorOpen.get(file.id) ?? Boolean(chats.length));
+      details.open = query ? true : (priorOpen.get(file.id) ?? false);
       const summary = element('summary');
       summary.title = file.name;
-      summary.append(outlineIcon('folder'),element('span',file.name));
+      summary.append(element('span',file.name));
       const children = element('div','','scout-history-children');
-      if (chats.length) addChats(children,chats);
+      children.append(button('New chat',()=>openAssistantThread(null,false,file),'scout-history-link'));
+      addChats(children,chats);
       details.append(summary,children);
-      group.append(details);
+      group.append(historyItemRow(file,details));
     }
   }
   if (!query) {
-    const chats = section('Chats','chat');
+    const chats = section('Chats','draft');
     allChatsSection = chats.parentElement;
     addChats(chats,threads,'No chats yet');
   }
@@ -243,9 +318,12 @@ function renderAssistantLinks() {
   list.replaceChildren(...sections);
 }
 function showAssistantHistory(open, focusNewChat = true) {
+  $('assistant-library-new').parentElement.open=false;
   $('assistant-library').hidden = !open;
   $('assistant-history-toggle').setAttribute('aria-expanded', String(open));
   if (open) {
+    expandedAssistantHistorySections.clear();
+    $('assistant-history-list').replaceChildren();
     renderAssistantLinks();
     if (focusNewChat) $('assistant-library-new').focus({preventScroll:true});
   }
@@ -324,6 +402,7 @@ async function closeAssistantTab(id) {
   const tabs = [...assistantOpenTabs];
   const replacement = tabs[tabs.indexOf(id)+1] || tabs[tabs.indexOf(id)-1];
   assistantOpenTabs.delete(id);
+  assistantSubmitting.get(id)?.resume?.resolve();
   assistantHomeTabs.delete(id);
   assistantScrollPositions.delete(id);
   assistantFolderReads.delete(id);
@@ -357,11 +436,50 @@ function appendScoutText(paragraph,text) {
   paragraph.append(text.slice(offset));
 }
 
+function scoutWorkLabel(start,end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end<start) return '';
+  const seconds=Math.floor((end-start)/1000);
+  if (!seconds) return 'Worked for <1s';
+  const minutes=Math.floor(seconds/60);
+  return 'Worked for '+(minutes?minutes+'m ':'')+seconds%60+'s';
+}
+
+// Combine only generated creation receipts. Keep narrative, errors and citations intact.
+function scoutReplyBody(message) {
+  const body=typeof message.text==='string'?message.text:'';
+  if (!message.changes?.length || message.webCitations?.length) return body;
+  const lines=body.split(/\n+/);
+  if (lines.length<2) return body;
+  if (!message.changes.every(item=>item.action==='Created' && item.name)) return body;
+  const names=[...new Set(message.changes.map(item=>item.name))];
+  const receipts=new Set(lines.map(line=>{
+    const quoted=line.match(/^Created (?:\w+ )?“(.+)”\.$/);
+    return quoted?.[1] ?? line.match(/^Created (.+)\.$/)?.[1];
+  }));
+  if (receipts.size!==names.length || !names.every(name=>receipts.has(name))) return body;
+  return names.length>2?'Created '+names.length+' items.':
+    'Created '+names.map(name=>'“'+name+'”').join(' and ')+'.';
+}
+
+function scoutResultLinks(message) {
+  const links=new Map((message.links || []).map(link=>[link.id,link]));
+  for(const change of message.changes || []){
+    if(change.id && !links.has(change.id) && change.action!=='Removed')
+      links.set(change.id,{id:change.id,record:['meeting','event','draft'].includes(change.type)});
+  }
+  return [...links.values()];
+}
+
 function syncAssistantConversation() {
   if ($('assistant-panel').inert) return;
   for (const id of assistantOpenTabs) {
-    if (!assistantNewTabs.has(id) && !assistantConversation(id)) assistantOpenTabs.delete(id);
+    if (!assistantNewTabs.has(id) && !assistantConversation(id)) {
+      assistantOpenTabs.delete(id);
+      assistantSubmitting.get(id)?.resume?.resolve();
+    }
   }
+  // A frame-only workspace has no native chat to restore during a background render.
+  if (!assistantOpenTabs.size && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])')) return;
   if (!assistantOpenTabs.has(assistantThreadId)) {
     openAssistantThread([...assistantOpenTabs].at(-1) || null);
     return;
@@ -370,8 +488,12 @@ function syncAssistantConversation() {
   const thread = assistantConversation();
   renderAssistantTabs();
   const history = $('assistant-thread');
-  const messages = thread?.content || [];
-  const signature = JSON.stringify([assistantThreadId,messages,messages.flatMap(m=>(m.links || []).map(l=>l.record?
+  const request = assistantRequests.get(assistantThreadId);
+  // Each saved tool step updates the same reply. Show progress and approvals
+  // until the final text and all changes can appear together.
+  const content = thread?.content || [];
+  const messages = request?.promptId ? content.filter(m=>m.replyTo!==request.promptId) : content;
+  const signature = JSON.stringify([assistantThreadId,messages,messages.flatMap(m=>scoutResultLinks(m).map(l=>l.record?
     workspaceRecords.find(r=>r.id===l.id)?.title:files.find(f=>f.id===l.id && !f.trash)?.name))]);
   if (history._signature !== signature) {
     const previous=history.dataset.renderedThread;
@@ -381,13 +503,20 @@ function syncAssistantConversation() {
     }
     history.dataset.renderedThread=assistantThreadId;
     history._signature = signature;
-    history.replaceChildren(...messages.map(message => {
+    const sentAt=new Map(messages.filter(m=>m.role==='user').map(m=>[m.id,m.at]));
+    history.replaceChildren(...messages.map((message,index) => {
       const role = message.role === 'assistant' ? 'assistant' : 'user';
       const entry = element('article','','assistant-message assistant-'+role);
+      if(message.id)entry.dataset.messageId=message.id;
       if (role === 'user') entry.setAttribute('aria-label','You');
-      else entry.append(element('strong','Scout'));
+      else {
+        const prior=messages[index-1];
+        const start=message.replyTo?sentAt.get(message.replyTo):prior?.role==='user'?prior.at:null;
+        const label=scoutWorkLabel(start,message.at);
+        if(label)entry.append(element('strong',label));
+      }
       const paragraph=element('p','');
-      const body=typeof message.text==='string'?message.text:'';
+      const body=scoutReplyBody(message);
       let offset=0;
       for(const [index,cite] of (Array.isArray(message.webCitations)?message.webCitations:[]).entries()){
         if(!cite || typeof cite.url!=='string' || !/^https?:\/\//i.test(cite.url))continue;
@@ -409,10 +538,17 @@ function syncAssistantConversation() {
         const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;entry.append(link);
       }
       const detail=[message.contextLabel,...(Array.isArray(message.attachmentNames)?message.attachmentNames:[])].filter(Boolean);
-      for (const link of message.links || []) {
+      for (const link of scoutResultLinks(message)) {
         const target = link.record ? workspaceRecords.find(r=>r.id===link.id) : files.find(file => file.id === link.id && !file.trash);
         if (target) {
           const open = button('Open ' + (link.record ? target.title : target.name), () => {
+            // The embedded drawer has no workspace canvas. Reveal its results in the host tab strip.
+            if(window.frameElement?.id==='scout-chat-drawer'){
+              const destination=link.record?{recordId:link.id}:{fileId:link.id};
+              if(!scoutHost().showNotificationTarget?.(destination))
+                $('assistant-status').textContent='I couldn’t open this item. Check that it’s still available.';
+              return;
+            }
             if (link.record) {
               const current = workspaceRecords.find(record => record.id === link.id);
               if (current) editRecord(current);
@@ -422,6 +558,7 @@ function syncAssistantConversation() {
             if (!current) return;
             openWorkspaceFile(current);
           },'assistant-file-link');
+          open.dataset.scoutFile=link.id;
           const icon=link.record ? (target.type==='meeting'?'video':target.type==='event'?'calendar':'draft') : types[target.type]?.[0];
           if(icon)open.prepend(workspaceAppIcon(icon));
           entry.append(open);
@@ -432,6 +569,17 @@ function syncAssistantConversation() {
           }
         }
       }
+      if(role==='assistant' && ['Code','CRM','Simulations'].includes(message.appTarget?.type)){
+        const target=message.appTarget;
+        const open=button('Open in '+target.type,()=>{
+          if(!scoutHost().showNotificationTarget?.(target))$('assistant-status').textContent='Unable to open this result.';
+        },'assistant-file-link');
+        open.prepend(outlineIcon({CRM:'people',Code:'code',Simulations:'simulation'}[target.type]));
+        entry.append(open);
+      }
+      if(role==='assistant' && Array.isArray(message.changes) && message.changes.length)
+        scoutChangeCard(entry,message,thread.id);
+      if(role==='assistant' && message.scoutJob && message.proposal)scoutProposalButton(entry,message);
       if(detail.length) entry.append(element('small',detail.join(' · '),'assistant-message-source'));
       if(role==='assistant' && body && 'speechSynthesis' in window){
         const play=button('Read aloud',()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(body),'scout-read');
@@ -442,12 +590,17 @@ function syncAssistantConversation() {
     }));
     history.scrollTop = assistantScrollPositions.get(assistantThreadId) ?? history.scrollHeight;
   }
-  const busy=assistantRequests.has(assistantThreadId);
-  renderAssistantProgress(history,assistantRequests.get(assistantThreadId));
-  $('assistant-send').disabled=busy || assistantUploadQueues.has(assistantAttachments);
+  const busy=!!request;
+  renderAssistantProgress(history,request);
+  updateAssistantSend();
   $('assistant-send').hidden=busy;
   $('assistant-stop').hidden=!busy;
-  $('assistant-stop').disabled=busy && assistantRequests.get(assistantThreadId).committing===true;
+  $('assistant-stop').disabled=busy && request.committing===true;
+}
+
+function updateAssistantSend(){
+  $('assistant-send').disabled=assistantRequests.has(assistantThreadId) || assistantSubmitting.has(assistantThreadId) ||
+    (assistantUploadQueues.has(assistantAttachments) && !$('assistant-prompt').value.trim());
 }
 
 function isScoutResumePrompt(text) {
@@ -458,12 +611,23 @@ function isScoutResumePrompt(text) {
 }
 
 function unfinishedScoutMessage(messages) {
-  return messages.slice(messages.findLastIndex(message=>message.role==='assistant')+1)
+  return messages.slice(messages.findLastIndex(message=>message.role==='assistant' && !message.retryable)+1)
     .findLast(message=>message.role==='user' && !isScoutResumePrompt(message.text));
 }
 
 function renderAssistantProgress(history,request) {
   let line=history.querySelector('.assistant-progress');
+  const review=request?.review;
+  const previous=history.querySelector(':scope > .scout-review');
+  if(previous!==review)previous?.remove();
+  if(review){
+    line?.remove();
+    if(previous!==review){
+      history.append(review);
+      history.scrollTop=history.scrollHeight;
+    }
+    return;
+  }
   const text=request?.progress;
   if(!text){
     line?.remove();
@@ -524,19 +688,27 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
   }
   showAssistantHistory(false);
   toggleAssistant(true);
+  assistantSubmitting.get(id)?.resume?.resolve();
   if (focusTab) $('assistant-tab-'+id)?.focus({preventScroll:true});
 }
 
-function writeAssistantMessage(thread, role, text, details = {}) {
+function writeAssistantMessage(thread, role, text, {edits,finalAnswer,...details} = {}) {
   const message = {id:crypto.randomUUID(),role,text,links:[],at:Date.now(),...details};
-  const updated = {...thread,updated:Date.now(),content:[...thread.content,message]};
+  const updated = role==='assistant'?scoutReplyThread(thread,message,edits,finalAnswer):
+    {...thread,updated:Date.now(),content:[...thread.content,message]};
   const saved=save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
-  if(saved && role==='assistant')briqPreferences.notify('responses','Your Scout response is ready.');
+  if(saved && role==='user')scoutRequestStarted(thread.id,message.id);
   return saved;
 }
 
 function localAssistantReply(prompt, scope, attachments) {
   const message = prompt.toLowerCase().replace(/[.!?,'’…\s]+$/u,'');
+  if(/^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?:[ ,]+scout)?$/.test(message))
+    return 'Hi! How can I help you today?';
+  if(/^(?:help|what can you do|how can you help(?: me)?|who are you)$/.test(message))
+    return 'I’m Scout. In built-in mode I can summarize a file, organize tasks, and schedule meetings. Try “Create a note named Meeting prep” or attach a file and ask for a summary. For open-ended questions, choose a connected model in Settings → Chat.';
+  if(/^(?:what(?:’s|'s| is) (?:the )?(?:current )?(?:time|date)(?: today| now)?|what (?:time|day) is it(?: today| now)?)$/.test(message))
+    return new Date().toLocaleString(undefined,{dateStyle:'full',timeStyle:'short'});
   const fileQuery = /^(?:please )?(?:(list|show)(?: me)? (?:the |my |all )?files|(count) (?:the |my |all )?files|(how many) files(?: are there| do i have)?)(?: (?:here|in this folder|in this workspace))?$/.exec(message);
   if (fileQuery) {
     if (!scope?.items) return 'Select a folder or workspace under Context so I can see its files.';
@@ -546,19 +718,26 @@ function localAssistantReply(prompt, scope, attachments) {
     return fileQuery[1] ? count+' in '+scope.label+'\n'+available.map(file=>'• '+file.name).join('\n') :
       'I found '+count+' in '+scope.label+'.';
   }
-  if (!/^(?:(?:please|can you|could you|would you)\s+)*(?:summari[sz]e\b|(?:give me )?(?:an? )?(?:summary|overview)\b)/i.test(prompt)) {
-    throw Error('Scout needs a connected model to answer. Check Settings → Assistant.');
+  if(/^(?:how are you|how are you doing|how's it going)$/.test(message))return 'I’m here and ready to help. What are you working on?';
+  const read=/^(?:(?:please|can (?:you|u)|could you|would you)\s+)*(?:summari[sz]e\b|(?:give me )?(?:an? )?(?:summary|overview)\b|(?:read|describe|show me)\b.*\b(?:this|file|sheet|document|page|attachment|screen)\b|what(?: is|['’]s| do you see| can you see| does)\b.*\b(?:this|file|page|sheet|screen|attachment|document)\b)/i.test(prompt);
+  if (!read) {
+    throw Error('Scout needs a connected model for this question. '+(workspaceStaticPreview
+      ? 'Check the available models in Settings → Chat, then retry.'
+      : 'Connect a model in Settings → Chat, then retry.'));
   }
   const sections = [];
-  if (scope?.item?.type === 'Sheet' && (!scope.item.officeExtension || scope.item.officeSheetPreview)) {
+  if(!attachments.length && scope?.mode==='page' && !scope.text?.trim() && !scope.item)
+    return 'You’re viewing '+scope.label+'. There’s no other readable content on this page.';
+  if(!scope && !attachments.length)return 'I can’t see the page with the current reading scope. Choose “This page” or attach the file you want me to read.';
+  if (!attachments.length && scope?.item?.type === 'Sheet' && (!scope.item.officeExtension || scope.item.officeSheetPreview)) {
     const summary = analyze(scope.item);
     sections.push(scope.label + '\n' + summary.shape + '\n' + summary.body);
-  } else if (scope) {
+  } else if (!attachments.length && scope) {
     const lines = scope.text.trim().split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
     if (lines.length) sections.push(scope.label + '\n' + lines.slice(0, 6).map(line => '• ' + line.slice(0, 380)).join('\n'));
   }
   for (const [label, content] of attachments) {
-    if (content.trim()) sections.push(label + '\n' + content.trim().slice(0, 650));
+    if (content?.trim()) sections.push(label + '\n' + content.trim().slice(0, 650));
   }
   return sections.join('\n\n') || 'There is no content in the selected context yet.';
 }
@@ -639,10 +818,37 @@ async function assistantSources(prompt,scope,attached,request) {
     const matching=(scope.items || []).filter(f=>f.id!==scope.item?.id && !f.trash && !f.assistantChat && !isContainer(f) && prompt.toLowerCase().includes(f.name.toLowerCase()));
     for (const file of matching.slice(0,4)) include(file);
   }
-  if (scope?.item && !sources.length) {include(scope.item);sources[0].liveEdits=Boolean(activeEditor?.dirty());}
+  if(scope?.item && !isContainer(scope.item)){
+    include(scope.item);
+    const current=sources.find(s=>s.file?.id===scope.item.id);
+    current.file=scope.item;
+    current.liveEdits=Boolean(scoutCurrentEditor()?.dirty());
+    current.text=assistantFileText(scope.item);
+  }
   if(sources.length)setAssistantProgress(request,assistantSourceActivity(sources));
   for (const source of sources) {
+    if(source.file && source.key && source.file.id!==scope?.item?.id){
+      const latest=scoutStoredFile(source.file.id);
+      if(!latest)throw Error('I can’t access “'+source.name+'” anymore. Choose an available file.');
+      source.file=latest;
+      source.text=assistantFileText(latest);
+    }
+    if(source.file && request.versions){
+      const editor=scoutEditors().find(({editor})=>editor.routeFile?.id===source.file.id)?.editor;
+      if(editor && source.file.id!==scope?.item?.id){
+        await editor.requestContext?.();
+        if(editor.routeFile?.id!==source.file.id)throw Error('The open file changed. Try again.');
+        if(editor.scoutVersion)request.versions.set(source.file.id,{editor,version:editor.scoutVersion()});
+        source.file=editor.readFile();
+        source.text=assistantFileText(source.file);
+        source.liveEdits=editor.dirty();
+      }
+    }
     if(source.file && source.text==null)source.text=assistantFileText(source.file);
+    if(source.file?.type==='PDF' && source.file.officeBlob){
+      source.text=(await scoutPdf(source.file,request.signal)).text;
+      continue;
+    }
     if (!source.text && source.file?.officeBlob) {
       setAssistantProgress(request,'Reading '+source.name);
       const preview=await officeContext(await savedOfficeBlob(source.file),source.file.type);
@@ -775,9 +981,9 @@ async function scoutDataProject(prompt,source,parent,thread,request){
   const project=prior || {...create('Folder',title),parent:parentId};
   const fingerprint=await queryRowsHash([columns,...rows,...[[group,metric]]]);
   const previous=prior?.scoutData,outputs=[];
-  const linkReply=message=>{
+  const linkReply=(message,edits)=>{
     const links=[project,...outputs].map(({id,name})=>({id,name}));
-    if(!writeAssistantMessage(assistantConversation(thread),'assistant',message,{links}))throw Error('The folder was saved. Reopen it from Folders.');
+    if(!writeAssistantMessage(assistantConversation(thread),'assistant',message,{links,edits}))throw Error('The folder was saved. Reopen it from Folders.');
   };
   if(previous){
     for(const item of previous.outputs){
@@ -814,14 +1020,17 @@ async function scoutDataProject(prompt,source,parent,thread,request){
   const chart={kind:'column',title:metric+' by '+group,matrix:[[group,metric],...examples.map(([k,v])=>[k,v])],colors:['#B2C8E0'],format:'Number'};
   asset(3,'Slide',title+' · Review',[[title,summary,'cover','',style],[chart.title,'','standard','',{...style,composition:[{kind:'chart',name:chart.title,x:38,y:38,w:880,h:450,chart}],speakerNotes:'Largest eight groups by '+metric}],
     ['Data quality',accepted.length+' accepted\n'+exceptions.length+' require review\nSource: '+sourceName,'standard','',style]]);
-  request.signal.throwIfAborted();
-  if(!assistantConversation(thread) || !assistantActionsEnabled())throw Error('The folder request is no longer active.');
+  if(prior)await scoutApproveChange(request,'Update the workbook, dashboard, findings and review deck in “'+title+'”?');
+  else scoutCheckRequest(request);
+  if(previous && previous.outputs.some(item=>files.find(f=>f.id===item.id && !f.trash && f.parent===project.id)?.updated!==item.updated))
+    throw Error('A folder output changed during review. Please check it and try again.');
   if(priorSource && files.find(v=>v.id===priorSource.id)?.updated!==priorSource.updated)throw Error('The source changed during the build. Run the request again.');
   if(prior && files.find(f=>f.id===prior.id)?.updated!==prior.updated)throw Error('The folder changed during the build. Run the request again.');
   const ids=new Set(outputs.map(f=>f.id)),updated={...project,updated:Date.now(),scoutData:{source:priorSource?.id || sourceName,tab,group,metric,fingerprint,outputs:outputs.map(({id,updated})=>({id,updated}))}};
+  const edits=[updated,...outputs].map(after=>({before:scoutStoredFile(after.id),after}));
   request.committing=true;
   if(!save([...files.filter(f=>f.id!==project.id && !ids.has(f.id)),updated,...outputs]))throw Error('The workspace could not save the folder.');
-  linkReply((prior?'Updated':'Built')+' the workbook, dashboard, findings and review deck. '+summary);
+  linkReply((prior?'Updated':'Built')+' the workbook, dashboard, findings and review deck. '+summary,edits);
 }
 async function assistantBuildArtifact(type, prompt, sources, parent, draft, id, sampleFinancialDashboard) {
   const charts=[],reports=[],tables=new Map();
@@ -919,68 +1128,101 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const included=new Map();
   let manifestLength=0;
   // A chat can refer back to its own file links even after its current page changes.
-  const receipts=scope?.mode==='page' && !scope.parent && !selection
+  const receipts=((!scope && workspaceStorage.getItem('synchronous.assistantContext')===null) || (scope?.mode==='page' && !scope.parent)) && !selection
     ? (request.thread?.content || []).filter(m=>m.role==='assistant').flatMap(m=>(m.links || []).filter(l=>!l.record).map(l=>l.id)).reverse() : [];
+  const editors=scoutEditors();
+  const openIds=new Set(editors.map(({editor})=>editor.routeFile?.id));
   const records=new Map(files.filter(f=>!f.trash).map(f=>[f.id,f]));
   for (const f of [...sources.map(s=>s.file),!selection && scope?.item,...receipts.map(id=>records.get(id)),...visible]) {
-    if(!f || included.has(f.id) || !records.has(f.id))continue;
-    const row={id:f.id,type:f.type,name:f.name};
+    if(!f || included.has(f.id))continue;
+    const editor=editors.find(({editor})=>editor.routeFile?.id===f.id)?.editor;
+    if(editor?.isNew() && !records.has(f.id))records.set(f.id,editor.readFile());
+    if(!records.has(f.id))continue;
+    const row={id:f.id,type:f.type,name:f.name,current:scope?.item?.id===f.id,open:openIds.has(f.id)};
     manifestLength+=JSON.stringify(row).length+1;
     if(manifestLength>12000)break;
     included.set(f.id,row);
-    if(scoutEditableOfficeFile(records.get(f.id)))fileTargets.set(f.id,records.get(f.id));
+    if(scoutEditableFile(records.get(f.id)))fileTargets.set(f.id,records.get(f.id));
   }
   const allowActions=assistantActionsEnabled();
   const savedInstructions = savedAssistantInstructions();
-  const manualEffort = currentAssistantEffort();
-  const reasoningEffort = workspacePreference('assistantEffortAuto')==='true' ? undefined : manualEffort;
+  const {reasoningEffort}=request;
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   let clockZones;
   let webResearch='';
-  const appSources=new Map();
+  const appSources=new Map(),searches=new Map();
   for(const source of sources){
-    const key=source.plugin && pluginAccountKeys.get(source.name);
-    if(key && Object.hasOwn(cloudApps,key))appSources.set(key,source);
+    const key=source.plugin && (pluginAccountKeys.get(source.name) || fileConnectors.get(source.name)?.account);
+    if(key && (Object.hasOwn(cloudApps,key) || key==='onenote'))appSources.set(key,source);
   }
   if(appSources.size){
     await refreshPluginAccounts();
     request.signal.throwIfAborted();
     for(const key of appSources.keys())if(!pluginAccounts[key]?.connected)appSources.delete(key);
   }
+  for(const key of appSources.keys())if(['gmail','outlook'].includes(key))request.mailProviders.add(key);
+  request.fileProviders=new Set([...appSources.keys()].filter(app=>driveService(app) || app==='onenote'));
+  request.cloudFiles=new Map();
+  const memories=selection?[]:scoutRecall(request.project,history.at(-1).content);
+  const steps=[],applied=new Set();
+  let reviewImage,plan;
+  const recordStep=(action,value)=>{
+    const result=JSON.stringify(value);
+    steps.push({action,result:result.length>12000?result.slice(0,12000)+' [truncated]':result});
+    while(steps.length>1 && JSON.stringify(steps).length>27000)steps.shift();
+  };
   async function query(allowRead,webQuery){
     const usedSources=[];
     const context={page:scope && {name:scope.label.slice(0,300),text:scope.text.slice(0,14000)},files:[...included.values()],
       ...(selection ? {selection:selection.kind==='text'?{text:selection.text}:{rows:selection.rows}} : {}),
-      localDate:calendarTime(new Date(),true),attachments:[],
+      localDate:calendarTime(new Date(),true),attachments:[],steps,mailboxes:[...request.mailProviders],
+      ...(memories.length?{memories}:{}),...(plan?{plan}:{}),
       ...(savedInstructions ? {savedInstructions} : {})};
     while(context.page?.text && JSON.stringify(context).length>60000)context.page.text=context.page.text.slice(0,Math.floor(context.page.text.length*.8));
     for(const source of sources){
       let text=source.text || '';
       const max=Math.min(12000,Math.max(0,64000-JSON.stringify(context).length-source.name.length-100));
       text=text.slice(0,max);
-      const item={name:source.name,text};
+      const item={name:source.name,text,...(source.file?{id:source.file.id}:{})};
       while(item.text && JSON.stringify({...context,attachments:[...context.attachments,item]}).length>65000)item.text=item.text.slice(0,Math.floor(item.text.length*.8));
       if(item.text)context.attachments.push(item);
       if(item.text || source.image)usedSources.push(source);
     }
     const activity=(webQuery?'Searching the web':clockZones?'Checking the time':'') || assistantSourceActivity(usedSources) ||
       (selection ? 'Reviewing the selection' : '');
-    setAssistantProgress(request,activity);
+    setAssistantProgress(request,activity || plan?.remaining[0]);
     const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort ? 95000 : 45000);
-    const thinking=activity ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
+    const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
       const payload={timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
-        {model,reasoningEffort,artifactType,allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
-          images:sources.filter(source=>source.image).map(source=>source.image)})};
+        {model,reasoningEffort,artifactType,suiteAgent:!selection,allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
+          images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean).slice(0,4)})};
       let bytes=new Blob([JSON.stringify(payload)]).size;
       while(bytes>512000 && payload.messages.length>1){
         bytes-=new Blob([JSON.stringify(payload.messages.shift())]).size+1;
       }
-      const response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(payload),
-        signal:request.signal});
-      const result=await response.json();
+      // Retry only the model inference, never a tool, file write, or whole turn.
+      const body=JSON.stringify(payload);
+      let response;
+      for(let attempt=0;attempt<2;attempt++){
+        try{
+          response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal:request.signal});
+          if(attempt || ![408,502,503,504].includes(response.status))break;
+          await response.body?.cancel();
+        }catch(error){
+          request.signal.throwIfAborted();
+          if(attempt || !(error instanceof TypeError))throw error;
+        }
+        setAssistantProgress(request,'Reconnecting');
+        await new Promise(resolve=>setTimeout(resolve,450));
+        request.signal.throwIfAborted();
+      }
+      if(response.status===401)throw Error('Sign in to Briq again to continue this chat.');
+      const result=await response.json().catch(()=>{
+        request.signal.throwIfAborted();
+        throw Error('Scout couldn’t read the server response. Please retry.');
+      });
       if(!response.ok)throw Object.assign(Error(result.error || 'The model request failed.'),{status:response.status});
       if((result.actions || result.draft) && !allowActions && !artifactType)throw Error('Ask Scout directly to make this change.');
       return result;
@@ -992,20 +1234,121 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   }
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
   let result;
-  for(let remaining=3;;){
+  let rounds=0,corrections=0;
+  for(let remaining=5;;){
+    request.signal.throwIfAborted();
+    if(++rounds>14){
+      await scoutApprove(request,'Scout has used 14 steps. Continue this assignment for up to 14 more steps?'+(plan?'\n'+plan.remaining.join('\n'):''),'Continue');
+      rounds=1;remaining=5;
+    }
+    if(steps.length && request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
     const canRead=remaining>0 && [...included.keys()].some(id=>!readIds.has(id));
+    request.awaitingReply=true;
     result=await query(canRead);
+    request.awaitingReply=false;
+    request.signal.throwIfAborted();
+    if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+    reviewImage=undefined;
+    if(result.agentStep){
+      const {name,args}=result.agentStep;
+      if(selection)throw Error('Choose a wider reading scope first.');
+      if(name==='work_plan'){
+        if(!Array.isArray(args.remaining) || args.remaining.length>20 || !args.remaining.every(v=>typeof v==='string' && v.length<200) || typeof args.check!=='string')
+          throw Error('Invalid work plan.');
+        plan={remaining:args.remaining,check:args.check.slice(0,300)};
+        recordStep('Plan',plan);
+      }else if(name==='review_page'){
+        const file=included.has(args.fileId) && scoutStoredFile(args.fileId);
+        if(!file || scope?.readRoot && !sources.some(s=>s.key && s.file?.id===file.id) &&
+            !request.outputs?.some(f=>f.id===file.id) && !fileTree(scoutStoredFile(scope.readRoot)).some(f=>f.id===file.id))
+          throw Error('Choose a saved file in the current reading scope.');
+        setAssistantProgress(request,'Reviewing page '+args.page+' of '+file.name);
+        const preview=await scoutRenderPage(file,args.page,request.signal);
+        if(scoutStoredFile(file.id)?.updated!==file.updated)throw Error('This file changed during the review.');
+        reviewImage=preview.image;
+        recordStep('Rendered page (first attached image)',preview.info);
+      }else if(name==='plugin_directory' && allowActions){
+        recordStep(args,await scoutPluginDirectory(args,request));
+      }else if(name==='workspace_app' && allowActions){
+        const key=JSON.stringify([args.operation,args.name,args.inputs,args.notes]);
+        if(applied.has(key))throw Error('Stopped before repeating an app action.');
+        applied.add(key);
+        recordStep(args,await scoutAppAction(args,request,scope));
+      }else if(name==='use_briq_control' && allowActions){
+        recordStep(args,await scoutControl(args,request,scope));
+      }else throw Error('Unavailable Scout step.');
+      continue;
+    }
+    if(result.inspect){
+      const value=await scoutInspect(result.inspect,request,scope);
+      recordStep(result.inspect,value);
+      continue;
+    }
+    if(result.external || result.actions || result.fileEdit){
+      if(!allowActions || selection)throw Error('Workspace actions are disabled.');
+      const key=JSON.stringify(result.external || result.actions || result.fileEdit,(key,value)=>key==='continueTask'?undefined:value);
+      if(applied.has(key))throw Error('Stopped before repeating an action.');
+      applied.add(key);
+    }
+    if(result.external){
+      if(['read_cloud_file','import_cloud_file','create_onenote'].includes(result.external.operation)){
+        const {file,...summary}=await scoutFileConnector(result.external,request);
+        request.committing=false;
+        if(file){
+          const row={id:file.id,name:file.name,type:file.type};
+          included.set(file.id,row);summary.file=row;
+          if(scoutEditableFile(file))fileTargets.set(file.id,file);
+          (request.outputs ||= []).push(row);
+        }
+        if(summary.message)request.applied=true;
+        recordStep(result.external.operation,summary);
+        if(summary.message && !result.external.continueTask)return file?{completed:true}:{text:summary.message};
+        continue;
+      }
+      const text=await scoutExternal(result.external,request,included);
+      request.committing=false;
+      request.applied=true;
+      if(!result.external.continueTask)return {text};
+      if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',text,{notificationTarget:request.notificationTarget}))throw Error('The action completed but the receipt was not saved.');
+      delete request.notificationTarget;
+      recordStep(result.external.operation,text);
+      continue;
+    }
+    if(result.actions && result.continueTask){
+      const plan=await request.execute(result.actions);
+      const outputs=[];
+      for(const link of plan.links){
+        const file=!link.record && scoutStoredFile(link.id);
+        if(file){
+          const row={id:file.id,name:file.name,type:file.type};
+          included.set(file.id,row);outputs.push(row);
+          if(scoutEditableFile(file))fileTargets.set(file.id,file);
+        }
+      }
+      for(const event of plan.records.filter(r=>r.type!=='draft')){
+        request.events.set(event.id,event);outputs.push(scoutEventRef(event));
+      }
+      request.outputs=[...(request.outputs || []),...outputs.filter(x=>x.name)];
+      recordStep('Completed workspace actions',{text:plan.text,outputs});
+      continue;
+    }
     if(result.appSearch){
       const {app,query:term}=result.appSearch;
       const source=appSources.get(app);
       if(!source || typeof term!=='string')throw Error('That app is outside the selected context.');
+      const previous=searches.get(app) || new Set();
+      const search=term.trim().toLowerCase();
+      if(previous.has(search))throw Error('Scout already searched this app for the same term.');
       setAssistantProgress(request,'Searching '+source.name);
       const boxes=app==='gmail' && Array.isArray(pluginAccounts.gmail?.mailboxes) ? pluginAccounts.gmail.mailboxes.filter(box=>mailConnectionId(box?.connectionId)) : [];
       const targets=boxes.length ? boxes : [null];
       let matches;
       if(driveService(app)){
         const {items}=await accountRequest(app,'list?'+new URLSearchParams({q:term}),undefined,request.signal);
-        matches=items.slice(0,15).map(({name,folder,updated,web})=>({name,folder,updated,web}));
+        matches=scoutCloudResults(app,items,request);
+      }else if(app==='onenote'){
+        const {pages}=await oneNoteRequest('pages');
+        matches=scoutCloudResults(app,pages.filter(p=>p.title.toLowerCase().includes(term.toLowerCase())),request);
       } else {
         matches=[];
         for(const box of targets){
@@ -1017,14 +1360,19 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
             const query=new URLSearchParams({id:item.id});
             if(box?.connectionId) query.set('connection', box.connectionId);
             const mail=await accountRequest(app,'message?'+query,undefined,request.signal);
-            return {account:box?.email,subject:mail.subject,from:mail.from,date:mail.date,body:plainMail(mail).slice(0,1800)};
+            const id=crypto.randomUUID();
+            request.mailItems.set(id,{provider:app,id:item.id,connectionId:box?.connectionId || pluginAccounts[app].connectionId,subject:mail.subject,from:mail.from});
+            return {id,account:box?.email,subject:mail.subject,from:mail.from,date:mail.date,body:plainMail(mail).slice(0,1800)};
           }));
           matches.push(...page);
         }
       }
       request.signal.throwIfAborted();
       source.text=JSON.stringify({provider:source.name,query:term,matches});
-      appSources.delete(app);
+      previous.add(search);
+      searches.set(app,previous);
+      // Keep normal lookups single-use. Planned workflows can refine a search.
+      if(!plan?.remaining.length || previous.size>=5)appSources.delete(app);
       continue;
     }
     if(result.clockZones && !clockZones){
@@ -1041,17 +1389,36 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
     if(result.fileEdit){
       const file=fileTargets.get(result.fileEdit.fileId);
-      if(!allowActions || selection || !file || !result.fileEdit.edit)throw Error('Select an editable document or sheet in this conversation.');
-      return {...result,fileEdit:{file,edit:result.fileEdit.edit}};
+      if(!allowActions || selection || !file || !result.fileEdit.edit)throw Error('Select an editable file in this conversation.');
+      const root=sources.some(s=>s.file?.id===file.id && s.key)?null:scope?.readRoot;
+      let updated;
+      try{
+        const edit=result.fileEdit.edit;
+        if(file.type==='Sheet' && edit.operation==='insert_table')
+          throw Error('For a spreadsheet use create_table with worksheet and range, not a document table.');
+        updated=await scoutApplyEdit(file,edit,request,root);
+      }catch(error){
+        if(++corrections>2 || !/passage|occurs more than once|not found|column order|occurs exactly once|unique top-level paragraph|unique shape|unique question|choose a worksheet by name|inside the slide|match the database schema|use create_table|supply worksheet rows/i.test(error.message))throw error;
+        recordStep('Rejected edit',{reason:error.message,fileId:file.id});
+        continue;
+      }
+      if(!result.fileEdit.continueTask)return {completed:true};
+      fileTargets.set(file.id,updated);
+      const text=(await assistantSources('',null,[{name:updated.name,file:updated}],request))[0].text;
+      sources=sources.filter(s=>s.file?.id!==file.id);
+      sources.unshift({file:updated,name:updated.name,text});
+      if(scope?.item?.id===file.id)scope={...scope,item:updated,text};
+      recordStep('Completed edit',{id:file.id,name:file.name});
+      continue;
     }
     if(!result.readFiles)break;
     if(!canRead || result.readFiles.every(id=>readIds.has(id)))throw Error('Scout could not find more files to read in the selected context.');
     remaining--;
     for(const id of new Set(result.readFiles)){
       if(!included.has(id))throw Error('That file is outside the selected context.');
-      const file=files.find(f=>f.id===id && !f.trash);
+      const file=scoutStoredFile(id) || (request.versions.get(id)?.editor.isNew()?request.versions.get(id).editor.readFile():null);
       if(!file)throw Error('A requested file is no longer available.');
-      if(scope?.readRoot){
+      if(scope?.readRoot && !request.outputs?.some(f=>f.id===id)){
         const parent=files.find(f=>f.id===scope.readRoot && !f.trash);
         if(!parent || !fileTree(parent).some(f=>f.id===id))throw Error('A requested file moved outside the selected folder.');
       }
@@ -1071,20 +1438,57 @@ const internalScoutError=error=>error instanceof ReferenceError || error instanc
 const scoutErrorMessage=error=>internalScoutError(error)?'Something went wrong. Try again.':error.message;
 
 async function sendAssistantMessage(value) {
+  $('assistant-model-menu').open=false;
   const thread=assistantThreadId;
-  try {
-    if(value.trim() && workspaceStaticPreview && workspacePreference('assistantModel')===':auto' && resolvedAssistantModel()==='local'){
-      await loadAssistantModels();
-      if(assistantThreadId!==thread || $('assistant-panel').inert) return;
+  if(!value.trim())return;
+  const pending=assistantRequests.get(thread) || assistantSubmitting.get(thread);
+  if(pending){
+    if($('assistant-prompt').value.trim()===value.trim() && pending.prompt!==value.trim()){
+      pending.nextPrompt=value.trim();
+      $('assistant-status').textContent='Queued after the current response.';
     }
-    await runAssistantMessage(value);
+    return;
+  }
+  const submission={prompt:value.trim(),autoApprove:scoutAutoApproval()};
+  const readingMode=assistantReadingMode(),editor=scoutCurrentEditor();
+  assistantSubmitting.set(thread,submission);
+  $('assistant-send').disabled=true;
+  try {
+    let inputError;
+    const upload=assistantUploadQueues.get(assistantAttachments);
+    if(upload){
+      $('assistant-status').textContent='Reading your attachments before sending…';
+      inputError=await upload.done.promise;
+      if(!assistantOpenTabs.has(thread))return;
+    }
+    // Another window can connect a model after this drawer loaded. Resolve Auto
+    // before saving the turn and keep the submission if only the drawer closed.
+    const discover=(workspaceHasServer || workspaceStaticPreview) &&
+      $('settings-model').value===':auto' && resolvedAssistantModel()==='local';
+    if(value.trim() && (pendingAssistantModels || discover)){
+      await (pendingAssistantModels || loadAssistantModels());
+    }
+    // A different chat owns the composer after a tab switch. Keep this send
+    // with its own draft until we can read that chat's attachments again.
+    while(assistantThreadId!==thread && assistantOpenTabs.has(thread)){
+      submission.resume=Promise.withResolvers();
+      await submission.resume.promise;
+    }
+    if(!assistantOpenTabs.has(thread))return;
+    if(assistantReadingMode()!==readingMode || (readingMode==='page' && editor!==scoutCurrentEditor()))
+      inputError='The page or reading scope changed before I could start. Which file should I use?';
+    assistantSubmitting.delete(thread);
+    await runAssistantMessage(value,submission.nextPrompt,inputError,submission.autoApprove);
   }
   catch(error){
     if(assistantThreadId===thread)$('assistant-status').textContent=scoutErrorMessage(error);
+  }finally{
+    if(assistantSubmitting.get(thread)===submission)assistantSubmitting.delete(thread);
+    if(assistantThreadId===thread)updateAssistantSend();
   }
 }
 
-async function runAssistantMessage(value) {
+async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false) {
   if(assistantUploadQueues.has(assistantAttachments))return;
   const submittedPrompt = value.trim();
   const conversation=assistantConversation();
@@ -1092,16 +1496,11 @@ async function runAssistantMessage(value) {
   const unfinished=isScoutResumePrompt(submittedPrompt) ? unfinishedScoutMessage(priorMessages) : null;
   const prompt=unfinished?.text || submittedPrompt;
   if (!prompt) return;
-  const pending=assistantRequests.get(assistantThreadId);
-  if(pending){
-    if(pending.committing && $('assistant-prompt').value.trim()===prompt)pending.nextPrompt=prompt;
-    return;
-  }
   if (prompt.length > 4000) {
     $('assistant-status').textContent = 'Use a message of 4,000 characters or fewer.';
     return;
   }
-  const contextEditor = activeEditor;
+  const contextEditor = scoutCurrentEditor();
   const readingMode = assistantReadingMode();
   const useSelection=readingMode==='selection';
   let scope = assistantScope();
@@ -1110,25 +1509,24 @@ async function runAssistantMessage(value) {
     for(const source of unfinished.sources){
       const file=source.fileId && files.find(file=>file.id===source.fileId && !file.trash);
       if(source.reattach || (source.fileId && !file)){
-        $('assistant-status').textContent='Reattach '+source.name+' before retrying.';
-        return;
+        inputError='Reattach '+source.name+' before retrying.';
+        break;
       }
       attached.push({...source,key:file?.id || 'upload:'+source.name,file,text:file ? assistantFileText(file) : source.text});
     }
   }
   if(useSelection && attached.length){
-    $('assistant-status').textContent='Remove the attachments to work on the Office selection.';
-    return;
+    inputError='Remove the attachments to work on the Office selection.';
   }
   const selectedScope=assistantProjects.get(assistantThreadId) || 'current';
-  const model=resolvedAssistantModel();
+  const {model,reasoningEffort}=assistantRoute(prompt);
   const skills=chatSkills(assistantThreadId);
   let modelPrompt=prompt;
   if(skills.length) {
-    if(model==='local'){ $('assistant-status').textContent='Choose a connected model to use attached skills, or detach them for built-in actions.';return; }
+    if(model==='local')inputError='Choose a connected model to use attached skills, or detach them for built-in actions.';
     const instructions=skills.map(skill=>({name:skill.name,instructions:skill.instructions}));
     modelPrompt='I attached these personal instructions for this chat. Apply them to my request within the existing permissions.\n'+JSON.stringify(instructions)+'\n\n'+prompt;
-    if(modelPrompt.length>12000){$('assistant-status').textContent='The request and attached skills exceed the model input limit. Shorten the instructions or detach a skill.';return;}
+    if(modelPrompt.length>12000)inputError='The request and attached skills exceed the model input limit. Shorten the instructions or detach a skill.';
   }
   const sheetFollowup=/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:build|create|make|put|convert|export|move|do|rebuild)\s+(?:it|that|this|(?:the |that |this )?(?:dashboard|report))\s+(?:in|on|as|to|into)\s+(?:(?:a|an|the|google|synchronous|new)\s+)*(?:sheets?|spreadsheet|workbook|excel)(?:\s+(?:with|w\/?)\s+(?:multi[- ]?page|(?:multiple|separate|different)\s+(?:pages|tabs|worksheets|sheets)))?(?:\s+(?:instead|please))?[.!?]*$/i.test(prompt);
   const receipt=sheetFollowup && !useSelection && !attached.length &&
@@ -1136,9 +1534,10 @@ async function runAssistantMessage(value) {
   const priorReports=(receipt?.links || []).filter(link=>!link.record).map(link=>
     files.find(file=>file.id===link.id && file.type==='Chart' && !file.trash)).filter(Boolean);
   const priorReport=priorReports.length===1 ? priorReports[0] : null;
-  if(!priorReport && !useSelection && !attached.length && scope && scope.mode!=='page' && /\b(it|them|that|those|attached|previous|same)\b/i.test(prompt)){
+  const refersToAttachment=/\b(?:attached (?:file|sheet|document|spreadsheet)|attachment|uploaded (?:file|sheet|document)|same file)\b/i.test(prompt);
+  if(!priorReport && !useSelection && !attached.length && (refersToAttachment || (scope && scope.mode!=='page' && /\b(it|them|that|those|attached|previous|same)\b/i.test(prompt)))){
     const receipt=conversation?.content.at(-1);
-    if(model==='local' && !scope.item && receipt?.role==='assistant' && !/\b(attached|previous|same)\b/i.test(prompt)){
+    if(model==='local' && scope && !scope.item && receipt?.role==='assistant' && !/\b(attached|previous|same)\b/i.test(prompt)){
       for(const link of (receipt.links || []).filter(l=>!l.record).slice(-4)){
         const file=scope?.items?.find(f=>f.id===link.id && !f.trash);
         if(file)attached.push({key:file.id,name:file.name,file,text:assistantFileText(file)});
@@ -1147,20 +1546,18 @@ async function runAssistantMessage(value) {
     const previous=conversation?.content.findLast(m=>m.role==='user' && m.scopeId===selectedScope && m.sources?.length);
     for(const source of attached.length?[]:(previous?.sources || [])) {
       if(source.fileId) {
-        const file=scope.items?.find(f=>f.id===source.fileId && !f.trash);
-        if(file && model==='local')attached.push({key:file.id,name:file.name,file,text:assistantFileText(file)});
+        const file=refersToAttachment?scoutStoredFile(source.fileId):scope?.items?.find(f=>f.id===source.fileId && !f.trash);
+        if(file && (refersToAttachment || model==='local'))attached.push({key:file.id,name:file.name,file,text:assistantFileText(file)});
       } else if(!source.reattach) attached.push({key:'upload:'+source.name,name:source.name,text:source.text,matrix:source.matrix,fileType:source.fileType,plugin:source.plugin});
-      else if(model==='local'){ $('assistant-status').textContent='Reattach '+source.name+' to use its full dataset again.';return; }
+      else if(model==='local')inputError='Reattach '+source.name+' to use its full dataset again.';
     }
   }
-  const attachments = attached.map(source=>[source.name,source.text]);
   let artifactType = assistantArtifactType(prompt);
   const sampleFinancialDashboard = model==='local' && !useSelection && !attached.length &&
     /^(?:(?:please|(?:can|could|would) (?:you|u)|help me)\s+)*(?:build|create|make|generate)(?: me)? (?:an? )?(?:(?:entire|full|complete) )?(?:mock|sample|demo) (?:financial|finance) dash?b(?:oa|ao)rd\b/i.test(prompt.replace(/\s+/g,' '));
   if(sampleFinancialDashboard)artifactType='Chart';
   if (model==='local' && attached.some(source=>source.image)) {
-    $('assistant-status').textContent = 'Choose a connected model to read image or video attachments.';
-    return;
+    inputError='Choose a connected model to read image or video attachments.';
   }
   const project=assistantProject(selectedScope);
   const parent=scope?.parent ?? project?.id ?? scope?.item?.parent ?? null;
@@ -1171,33 +1568,72 @@ async function runAssistantMessage(value) {
   assistantThreadId = id;
   const request=new AbortController();
   request.thread=thread;
-  assistantRequests.set(id,request);
-  if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.label || '',attachmentNames:attachments.map(([name])=>name),
-    sources:attached.map(s=>s.file?{name:s.name,fileId:s.file.id}:s.image || s.matrix && JSON.stringify(s.matrix).length>24000?{name:s.name,reattach:true}:{name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin})})) {
-    assistantRequests.delete(id);
-    syncAssistantConversation();
-    return;
-  }
-  assistantNewTabs.delete(id);
-  assistantHomeTabs.delete(id);
-  assistantDraftParents.delete(id);
-  const history=assistantConversation(id).content.slice(-80).map((message,index,messages)=>{
-    let text=messageText(message);
-    if(index<messages.length-1 && message.attachmentNames?.length)text+='\nAttached: '+message.attachmentNames.join(', ');
-    return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,12000)};
-  });
-  if(unfinished || skills.length) history.at(-1).content=modelPrompt;
-  $('assistant-prompt').value = '';
-  assistantAttachments.clear();
-  refreshAssistantContext();
-  $('assistant-status').textContent = '';
+  request.prompt=submittedPrompt;
+  request.autoApprove=autoApprove;
+  request.nextPrompt=nextPrompt;
+  request.model=model;
+  request.reasoningEffort=reasoningEffort;
+  request.scopeMode=readingMode;
+  request.project=project?.id || scope?.readRoot || null;
+  request.destination=parent;
+  request.versions=new Map();
+  request.events=new Map();
+  request.rooms=new Map();
+  request.cloudEvents=new Map();
+  request.mailItems=new Map();
+  request.mailProviders=new Set();
   let committed=false;
+  assistantRequests.set(id,request);
   try {
+    if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.label || '',attachmentNames:attached.map(s=>s.name),
+      sources:attached.map(s=>s.file?{name:s.name,fileId:s.file.id}:s.image || s.matrix && JSON.stringify(s.matrix).length>24000?{name:s.name,reattach:true}:{name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin})})) {
+      throw Error('Scout couldn’t save your message. Check workspace sync and try again.');
+    }
+    assistantNewTabs.delete(id);
+    assistantHomeTabs.delete(id);
+    assistantDraftParents.delete(id);
+    const history=assistantConversation(id).content.filter(m=>!m.retryable).slice(-80).map((message,index,messages)=>{
+      let text=messageText(message);
+      if(index<messages.length-1 && message.attachmentNames?.length)text+='\nAttached: '+message.attachmentNames.join(', ');
+      return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,12000)};
+    });
+    if(unfinished || skills.length) history.at(-1).content=modelPrompt;
+    if($('assistant-prompt').value.trim()===submittedPrompt)$('assistant-prompt').value = '';
+    assistantAttachments.clear();
+    refreshAssistantContext();
+    $('assistant-status').textContent = '';
+    if(inputError)throw Error(inputError);
     const actionsEnabled=assistantActionsEnabled();
+    const invite=!useSelection && !skills.length && scoutCalendarInvite(prompt);
+    if(invite){
+      scoutCheckRequest(request);
+      const accounts=await getCalendarAccounts();
+      const providers=Object.keys(calendarNames).filter(key=>accounts[key]?.connected);
+      const provider=providers.includes(cloudCalendars.destination)?cloudCalendars.destination:providers.length===1?providers[0]:null;
+      if(!provider)throw Error(providers.length?'Select a calendar in Create events in before inviting guests.':'Connect Google Calendar or Outlook to invite guests.');
+      const reply=await scoutExternal({...invite,provider},request);
+      request.committing=false;
+      request.applied=true;
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))throw Error('The event was created but the receipt was not saved.');
+      return;
+    }
+    const appAction=!useSelection && !attached.length && !skills.length && scoutAppCommand(prompt);
+    if(appAction){
+      const reply=await scoutAppAction(appAction,request,scope);
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{appTarget:request.appTarget}))throw Error('Could not save the reply.');
+      return;
+    }
+    const memoryReply=await scoutMemoryCommand(prompt,request.project,request) ||
+      await scoutWorkCommand(prompt,request,scope,attached);
+    if(memoryReply){
+      writeAssistantMessage(assistantConversation(id),'assistant',memoryReply);
+      return;
+    }
     if(priorReport){
       if(!actionsEnabled)throw Error('Enable workspace actions in Settings to create a spreadsheet.');
       const source=priorReport,report=source.content;
       if(!report?.columns?.length || !report?.rows?.length)throw Error('This dashboard has no saved data to put in Sheets.');
+      scoutCheckRequest(request);
       setAssistantProgress(request,'Building the spreadsheet');
       request.signal.throwIfAborted();
       request.committing=true;
@@ -1209,7 +1645,7 @@ async function runAssistantMessage(value) {
       committed=true;
       if(!writeAssistantMessage(assistantConversation(id),'assistant',
         'Created '+file.name+' with the source data and a worksheet for each dashboard page.',
-        {links:[{id:file.id,name:file.name}]}))throw Error('The spreadsheet was saved. Open it from Sheets.');
+        {links:[{id:file.id,name:file.name}],edits:[{after:file}]}))throw Error('The spreadsheet was saved. Open it from Sheets.');
       if(window.betaAccount)await betaFlush();
       return;
     }
@@ -1240,9 +1676,11 @@ async function runAssistantMessage(value) {
         const worksheet=prompt.match(/(?:tab|worksheet)\s+["“]([^"”]+)["”]/i)?.[1];
         const visuals=await workbookSlideCharts(await savedOfficeBlob(source),worksheet);
         if(visuals.length){
+          scoutCheckRequest(request);
           setAssistantProgress(request,'Creating the slide deck');
           request.signal.throwIfAborted();
-          if(!assistantConversation(id) || !assistantActionsEnabled())return;
+          if(!assistantConversation(id))return;
+          if(!assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
           request.committing=true;request.artifactId=crypto.randomUUID();syncAssistantConversation();
           const name=source.name+' chart review', subtitle=visuals.length+' editable '+(visuals.length===1?'chart':'charts')+' from '+(worksheet || source.name);
           const record={...create('Slide',name,[[name,subtitle,'cover','',{background:'#000000',color:'#F3F3F3'}]]),id:request.artifactId,parent};
@@ -1250,7 +1688,7 @@ async function runAssistantMessage(value) {
           committed=true;
           if(/\b(export|download)\b/i.test(prompt))downloadFile(deck.name+'.pptx',officeMime+nativeExport.Slide[2],await savedOfficeBlob(deck));
           const reply='Created “'+name+'” with a cover and '+visuals.length+' editable chart '+(visuals.length===1?'slide':'slides')+'.';
-          if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{links:[{id:deck.id,name:deck.name}]}))throw Error('Could not save the reply.');
+          if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{links:[{id:deck.id,name:deck.name}],edits:[{after:deck,detail:subtitle}]}))throw Error('Could not save the reply.');
           if(assistantThreadId===id)$('assistant-status').textContent='';
           return;
         }
@@ -1260,14 +1698,16 @@ async function runAssistantMessage(value) {
     if(pivotPlan){
       setAssistantProgress(request,'Building pivot charts');
       if(!actionsEnabled || !contextEditor.buildScoutPivot)throw Error('Enable workspace actions and open the workbook for editing to build pivot charts.');
-      request.signal.throwIfAborted();
+      await scoutApproveChange(request,'Build pivot charts in “'+contextEditor.readFile().name+'”?');
+      if(contextEditor!==scoutCurrentEditor())throw Error('Your active workbook changed. Try again.');
       request.committing=true;syncAssistantConversation();
+      const before=scoutStoredFile(contextEditor.routeFile.id),unavailable=contextEditor.dirty() || !before;
       const {file,result}=await contextEditor.buildScoutPivot(pivotPlan);
       committed=true;
       const change=pivotPlan.change;
       const totals=change?' The '+pivotPlan.headers[change.column]+' total changed from '+result.before+' to '+result.after+'.':'';
       const reply='Built '+result.count+' pivot '+(result.count===1?'chart':'charts')+' in “'+file.name+'” and refreshed the PivotTable.'+totals+(pivotPlan.download?' Exported the XLSX workbook.':'');
-      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{links:[{id:file.id,name:file.name}]}))throw Error('Could not save the reply.');
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{links:[{id:file.id,name:file.name}],edits:[{before,after:file,detail:reply,unavailable}]}))throw Error('Could not save the reply.');
       if(assistantThreadId===id)$('assistant-status').textContent='';
       return;
     }
@@ -1300,10 +1740,10 @@ async function runAssistantMessage(value) {
       request.signal.throwIfAborted();
       const latest=assistantConversation(id);
       if(!latest)return;
-      let reply=result.text;
+      let reply=result.text,selectionChange;
       if(result.selectionEdit){
         if(!assistantActionsEnabled())throw Error('Enable workspace actions in Settings to edit the selection.');
-        if(activeEditor!==contextEditor || assistantReadingMode()!=='selection')
+        if(scoutCurrentEditor()!==contextEditor || assistantReadingMode()!=='selection')
           throw Error('The editor or context changed. Select the content again and retry.');
         const {replacement}=result.selectionEdit;
         if(target.kind==='cells' ? !Array.isArray(replacement) || replacement.length!==target.rows.length ||
@@ -1311,78 +1751,66 @@ async function runAssistantMessage(value) {
             row.some(cell=>typeof cell!=='string' || cell.length>2000)) :
           typeof replacement!=='string' || !replacement.length || replacement.length>12000)
           throw Error('The replacement did not match the selected content.');
+        await scoutApproveChange(request,'Replace the selection in “'+scope.label+'”?');
+        if(contextEditor!==scoutCurrentEditor())throw Error('Your active file changed. Select the content again.');
         request.committing=true;
         syncAssistantConversation();
+        const before=scoutStoredFile(contextEditor.routeFile.id),unavailable=contextEditor.dirty() || !before;
         await contextEditor.applyScoutSelection(target,replacement);
-        committed=true;
+        if(scoutOwner(contextEditor.routeFile.id)!==window)scoutSyncFiles();
+        const after=scoutStoredFile(contextEditor.routeFile.id);
+        if(after)selectionChange={before,after,unavailable,detail:target.kind==='cells'?'Updated selected cells':'Replaced selected text'};
+        committed=request.applied=true;
         reply='Updated and saved the selection in “'+scope.label+'”.';
       }
-      if(!writeAssistantMessage(assistantConversation(id) || latest,'assistant',reply,request.webCitations?{webCitations:request.webCitations}:{}))throw Error('Could not save the reply.');
+      const details=request.webCitations?{webCitations:request.webCitations}:{};
+      const edited=result.selectionEdit && contextEditor.routeFile;
+      if(edited?.id)details.links=[{id:edited.id,name:scope.label}];
+      if(selectionChange)details.edits=[selectionChange];
+      if(!writeAssistantMessage(assistantConversation(id) || latest,'assistant',reply,details))throw Error('Could not save the reply.');
       if(assistantThreadId===id)$('assistant-status').textContent='';
       return;
     }
-    let localActions;
-    try{
-      if(model==='local' || !artifactType || /^\s*(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:create|make|add)\s+(?:(?:me|a|an|new)\s+)*(?:blank|empty)\b/i.test(prompt)){
-        localActions=assistantLocalActions(prompt);
-        if(model!=='local' && localActions?.some(a=>a.action==='append_note') && !/\bto (?:the |a )?note\b/i.test(prompt))localActions=null;
-      }
-    }catch(error){if(model==='local')throw error;}
-    if(localActions)artifactType=null;
-    if(!actionsEnabled && (localActions || artifactType))throw Error('Enable workspace actions in Settings to make this change.');
-    let chartSource;
-    if (!sampleFinancialDashboard && ['Slide','Chart'].includes(artifactType) && !attached.length &&
-        scope?.item?.type==='Sheet' && contextEditor?.readChartWorksheet) {
-      setAssistantProgress(request,'Reading '+scope.item.name);
-      const worksheet=prompt.match(/(?:tab|worksheet)\s+["“]([^"”]+)["”]/i)?.[1];
-      const {matrix,tab}=await contextEditor.readChartWorksheet(request.signal,worksheet);
-      const text=tab+'\n'+matrix.map(row=>row.join('\t')).join('\n').slice(0,12000);
-      chartSource={file:scope.item,name:scope.item.name,text,matrix,tab};
-      scope={...scope,text:[scope.parent ? scope.text : '',text].filter(Boolean).join('\n')};
-    } else if (!sampleFinancialDashboard && scope?.item && contextEditor?.requestContext) {
-      setAssistantProgress(request,'Reading '+scope.item.name);
-      await contextEditor.requestContext();
-      if (contextEditor === activeEditor) scope = assistantScope(selectedScope,readingMode);
-    }
-    let sources=attached;
-    if(chartSource)sources=[chartSource];
-    else if(!sampleFinancialDashboard && (artifactType || model!=='local')){
-      sources=await assistantSources(prompt,scope,attached,request);
-    }
-    request.signal.throwIfAborted();
-    let reply, draft, artifact, actions=localActions;
-    if (model !== 'local' && !localActions && !sampleFinancialDashboard) {
-      const result=await assistantModelReply({model,artifactType,history,scope,sources,request});
-      if(result.fileEdit){
-        const {file,edit}=result.fileEdit;
-        request.signal.throwIfAborted();
-        setAssistantProgress(request,'Editing '+file.name);
-        const readRoot=attached.some(source=>source.file?.id===file.id)?null:scope?.readRoot;
-        const updated=await scoutEditOfficeFile(file,edit,request,readRoot);
-        committed=true;
-        const latest=assistantConversation(id);
-        if(!latest || !writeAssistantMessage(latest,'assistant','Updated “'+updated.name+'”.',{links:[{id:updated.id,name:updated.name}]}))
-          throw Error('The file was saved, but the chat receipt could not be saved.');
-        if(window.betaAccount)await betaFlush();
-        return;
-      }
-      if(result.webCitations)request.webCitations=result.webCitations;
-      reply=result.text;draft=result.draft;actions=result.actions;artifactType=draft?(result.artifactType || artifactType):null;
-    }
-    request.signal.throwIfAborted();
-    if(!assistantConversation(id))return;
-    if((actions || artifactType) && !assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
-    if(actions) {
+    request.execute=async actions=>{
+      scoutCheckRequest(request);
       const creation=actions.length===1 && ['write_file','create_file','create_note','create_folder'].includes(actions[0].action) ? actions[0] : null;
       setAssistantProgress(request,creation?'Creating '+creation.name:'Applying workspace changes');
-      const attachMeetingRooms=workspaceHasServer && actions.some(action=>action.action==='schedule_meeting');
+      const attachMeetingRooms=(workspaceHasServer || window.briqNativeMeetings) && actions.some(action=>action.action==='schedule_meeting');
       if(attachMeetingRooms)await loadSynchronousMeetingOrigin(request.signal);
       request.signal.throwIfAborted();
       if(!assistantConversation(id))return;
       if(!assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
       const previous=conversation?.content.findLast(m=>m.role==='assistant' && m.links?.some(l=>!l.record));
       const last=previous?.links.filter(l=>!l.record).at(-1)?.id;
-      const plan=prepareAssistantActions(actions,scope || (project ? {parent:project.id} : null),attached,last);
+      const planSnapshot=files,recordSnapshot=workspaceRecords;
+      const visible=request.outputs?{...scope,items:[...(scope?.items || []),...request.outputs]}:scope;
+      const prepare=()=>prepareAssistantActions(actions,visible || (project ? {parent:project.id} : null),attached,last,request.events,request);
+      let plan=prepare();
+      if(plan.cancelled.length){
+        await scoutApprove(request,plan.preview+'\nThis will not send cancellations.\n'+plan.cancelled.map(r=>r.title+' · '+r.when).join('\n'),'Remove');
+        scoutCheckRequest(request);
+        if(planSnapshot!==files || recordSnapshot!==workspaceRecords){
+          // A background autosave can refresh files during calendar confirmation.
+          // Only rebase pure cancellations, and only for exactly the reviewed events.
+          if(actions.some(action=>action.action!=='cancel_event'))throw Error('The workspace changed. Try again.');
+          const fresh=prepare();
+          if(JSON.stringify(plan.cancelled)!==JSON.stringify(fresh.cancelled))throw Error('The event changed. Check your calendar again.');
+          plan=fresh;
+        }
+      }else if(plan.editedIds.size){
+        await scoutApproveChange(request,plan.preview,plan.summary);
+        // A review can outlast an autosave. Never commit a stale file list or
+        // silently retarget a reviewed command to a different file.
+        if(planSnapshot!==files || recordSnapshot!==workspaceRecords){
+          const fresh=prepare();
+          const existingIds=new Set([...planSnapshot,...recordSnapshot].map(row=>row.id));
+          const targets=p=>p.links.map(link=>existingIds.has(link.id)?link.id:null);
+          if(fresh.preview!==plan.preview || JSON.stringify(targets(fresh))!==JSON.stringify(targets(plan)) ||
+             fresh.editedIds.size!==plan.editedIds.size || [...fresh.editedIds].some(id=>!plan.editedIds.has(id)))
+            throw Error('The items changed during review. Please check them and try again.');
+          plan=fresh;
+        }
+      }
       const mailboxes=attached.filter(source=>source.plugin).map(source=>pluginAccountKeys.get(source.name))
         .filter(key=>['gmail','outlook'].includes(key) && pluginAccounts[key]?.connected);
       if(mailboxes.length===1){
@@ -1402,14 +1830,109 @@ async function runAssistantMessage(value) {
       }
       request.committing=true;
       commitAssistantActions(plan,assistantConversation(id),request.webCitations);
-      committed=true;
+      request.createdIds=plan.createdIds;
+      for(const event of [...plan.records,...plan.calendar.values()]){
+        if(event?.type==='meeting' || event?.type==='event')(request.changedEvents ||= new Set()).add(event.id);
+      }
+      request.applied=true;
+      request.committing=false;
       if(window.betaAccount)await betaFlush();
       if(assistantThreadId===id){
         $('assistant-status').textContent='';
         const target=files.find(file=>file.id===plan.openFile && !file.trash);
-        if(target)openWorkspaceFile(target);
+        if(target && window.frameElement?.id==='scout-chat-drawer')scoutHost().showNotificationTarget({fileId:target.id});
+        else if(target)openWorkspaceFile(target);
         else if(plan.openFile===null)navigate('Home');
       }
+      return plan;
+    };
+    for(const {editor} of scoutEditors()){
+      const key=editor.routeFile?.id;
+      if(key && editor.scoutVersion && (scope?.item?.id===key || scope?.items?.some(f=>f.id===key) || attached.some(a=>a.file?.id===key)))
+        request.versions.set(key,{editor,version:editor.scoutVersion()});
+    }
+    const explicit=attached.filter(s=>s.file || s.matrix);
+    const target=explicit.length===1?explicit[0].file:attached.length?null:scope?.item;
+    const uploaded=explicit.length===1 && !target && explicit[0].matrix?explicit[0]:null;
+    request.tableTarget=target?.id || uploaded?.uploadId;
+    const clarification=scoutTableAnswer(prompt,request.tableTarget,priorMessages.at(-1)?.tableQuestion);
+    const literal=target && (clarification || scoutLiteralEdit(prompt,target));
+    if(literal){
+      const file=scoutStoredFile(target.id) || (contextEditor?.isNew() && contextEditor.routeFile.id===target.id?target:null);
+      if(!file)throw Error('Save the current file before editing.');
+      setAssistantProgress(request,'Editing '+file.name);
+      await scoutApplyEdit(file,literal,request,explicit.length?null:scope?.readRoot);
+      committed=true;
+      return;
+    }
+    const table=uploaded && (clarification || scoutLiteralEdit(prompt,{type:'Sheet'}));
+    if(table?.operation==='create_table'){
+      scoutCheckRequest(request);
+      const name=uploaded.name.replace(/\.[^.]+$/,'')+' table';
+      const record={...create('Sheet',name,uploaded.matrix),parent,officeExtension:'xlsx'};
+      const pkg=await editableOfficePackage(uploaded.workbook || excelPackage(record));
+      const ref=await scoutSheetTable(pkg,table),blob=pkg.blob();
+      const preview=await officeContext(blob,'Sheet');
+      scoutCheckRequest(request);
+      request.artifactId=record.id;
+      const saved=await commitOfficeBlob({...record,...preview},undefined,blob,{background:true,checkBeforeSave:()=>scoutCheckRequest(request)});
+      committed=true;
+      if(!writeAssistantMessage(assistantConversation(id),'assistant','Created “'+name+'” with a table at '+ref+'. Your uploaded file is unchanged.',{links:[{id:saved.id,name}],edits:[{after:saved,detail:'Added table at '+ref}]}))
+        throw Error('Open the new table from Sheets.');
+      if(window.betaAccount)await betaFlush();
+      return;
+    }
+    request.tableTarget=null;
+    let localActions;
+    try{
+      if(model==='local' || /^\s*(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:create|make|add)\s+(?:(?:me|a|an|new)\s+)*(?:blank|empty)\b/i.test(prompt)){
+        localActions=assistantLocalActions(prompt);
+        if(model!=='local' && localActions?.some(a=>a.action==='append_note') && !/\bto (?:the |a )?note\b/i.test(prompt))localActions=null;
+      }
+    }catch(error){if(model==='local')throw error;}
+    if(localActions?.some(a=>['reschedule_event','cancel_event','meeting_notes'].includes(a.action))){
+      for(const a of localActions.filter(a=>a.event)){
+        for(const r of workspaceRecords)if(['event','meeting'].includes(r.type) && r.title.toLowerCase()===a.event.toLowerCase())request.events.set(r.id,r);
+      }
+    }
+    if(localActions)artifactType=null;
+    if(!actionsEnabled && (localActions || artifactType))throw Error('Enable workspace actions in Settings to make this change.');
+    let chartSource;
+    if (!sampleFinancialDashboard && ['Slide','Chart'].includes(artifactType) && !attached.length &&
+        scope?.item?.type==='Sheet' && contextEditor?.readChartWorksheet) {
+      setAssistantProgress(request,'Reading '+scope.item.name);
+      const worksheet=prompt.match(/(?:tab|worksheet)\s+["“]([^"”]+)["”]/i)?.[1];
+      const {matrix,tab}=await contextEditor.readChartWorksheet(request.signal,worksheet);
+      const text=tab+'\n'+matrix.map(row=>row.join('\t')).join('\n').slice(0,12000);
+      chartSource={file:scope.item,name:scope.item.name,text,matrix,tab};
+      scope={...scope,text:[scope.parent ? scope.text : '',text].filter(Boolean).join('\n')};
+    } else if (!sampleFinancialDashboard && scope?.item && contextEditor?.requestContext) {
+      setAssistantProgress(request,'Reading '+scope.item.name);
+      await contextEditor.requestContext();
+      if(contextEditor!==scoutCurrentEditor())throw Error('Your active file changed. Try again.');
+      scope=assistantScope(selectedScope,readingMode);
+      // Office may deliver the last keystrokes while serving the context request.
+      if(contextEditor.scoutVersion && scope?.item)request.versions.set(scope.item.id,{editor:contextEditor,version:contextEditor.scoutVersion()});
+    }
+    let sources=attached;
+    if(chartSource)sources=[chartSource];
+    else if(!sampleFinancialDashboard && (artifactType || model!=='local' || attached.length || scope?.item)){
+      sources=await assistantSources(prompt,scope,attached,request);
+    }
+    request.signal.throwIfAborted();
+    let reply, draft, artifact, actions=localActions;
+    if (model !== 'local' && !localActions && !sampleFinancialDashboard) {
+      const result=await assistantModelReply({model,artifactType,history,scope,sources,request});
+      if(result.completed){committed=true;return;}
+      if(result.webCitations)request.webCitations=result.webCitations;
+      reply=result.text;draft=result.draft;actions=result.actions;artifactType=draft?(result.artifactType || artifactType):null;
+    }
+    request.signal.throwIfAborted();
+    if(!assistantConversation(id))return;
+    if((actions || artifactType) && !assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
+    if(actions){
+      await request.execute(actions);
+      committed=true;
       return;
     }
     let taskLinks=[];
@@ -1419,37 +1942,66 @@ async function runAssistantMessage(value) {
       reply=scope?entries.map(({p,t})=>[p.name,t.title,t.assignee,t.due].filter(Boolean).join(' · ')).join('\n')||'No open tasks in this context.':'Choose a folder or the entire workspace in Read to see outstanding tasks.';
       taskLinks=[...new Map(entries.flatMap(({p,t})=>[{id:p.id},...(t.source?.kind==='record'?[{id:t.source.id,record:true}]:t.fileId?[{id:t.fileId}]:[])]).map(x=>[x.id,x])).values()];
     }else if(artifactType) {
+      scoutCheckRequest(request);
       setAssistantProgress(request,sampleFinancialDashboard?'Building the financial dashboard':
         ({Doc:'Creating the document',Slide:'Creating the slide deck',Sheet:'Building the spreadsheet',Chart:'Building the chart',Form:'Creating the form',Note:'Writing the note'})[artifactType]);
       request.committing=true;syncAssistantConversation();
       request.artifactId=crypto.randomUUID();
       artifact=await assistantBuildArtifact(artifactType,prompt,sources,parent,draft,request.artifactId,sampleFinancialDashboard);
       reply='Created '+artifact.name+(sampleFinancialDashboard ? ' with 12 months of sample financial data and editable charts.' : '.');
-    } else if(model==='local') reply=localAssistantReply(prompt,scope,attachments);
+    } else if(model==='local'){
+      request.awaitingReply=true;
+      const reads=sources.filter(source=>source.key || source.file?.id===scope?.item?.id && !attached.length);
+      reply=localAssistantReply(prompt,scope,reads.map(s=>[s.name,s.text]));
+      request.awaitingReply=false;
+    }
     const latest = assistantConversation(id);
-    if (latest && !writeAssistantMessage(latest,'assistant',reply,{links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
+    if (latest && !writeAssistantMessage(latest,'assistant',reply,{links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,
+      edits:artifact?[{after:scoutStoredFile(artifact.id) || artifact}]:[],finalAnswer:!artifact,appTarget:request.appTarget,notificationTarget:request.notificationTarget,
+      ...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
     if (assistantThreadId === id) $('assistant-status').textContent = '';
   } catch (error) {
-    delete request.nextPrompt;
+    request.outcome=request.applied || request.externalAttempt || committed || request.artifactId && scoutStoredFile(request.artifactId)
+      ? 'partial' : request.cancelled || (request.signal.aborted && request.signal.reason?.name!=='TimeoutError') ? 'stopped' : 'failed';
     const internal=internalScoutError(error);
     const message=scoutErrorMessage(error);
+    // Keep a visible answer with the original question even if its drawer or tab
+    // is no longer active when the server responds.
+    const conversation=assistantConversation(id);
+    const inChat=request.promptId && conversation && (request.outcome!=='stopped' || request.cancelled);
+    if(inChat){
+      if(assistantThreadId===id)$('assistant-status').textContent='';
+      const partial=request.outcome==='partial';
+      const explanation=partial?(request.externalAttempt?'Check the connected account before retrying. ':
+        committed?'Changes are pending account sync. ':'Some changes may have been saved. Check them before continuing. ')+message:
+        request.signal.aborted?'Scout timed out before replying. Your question is saved here.':message;
+      const tableQuestion=!partial && request.tableTarget && error.tableQuestion ?
+        {...error.tableQuestion,target:request.tableTarget}:undefined;
+      if(!writeAssistantMessage(conversation,'assistant',explanation,{retryable:!partial && !request.cancelled,tableQuestion}))
+        throw Error('Scout could not save the reply. Check workspace sync.');
+    }
     const savedArtifact=request.artifactId && files.find(f=>f.id===request.artifactId);
     if(savedArtifact){
       const latest=assistantConversation(id);
       if(latest && !latest.content.some(m=>m.links?.some(l=>l.id===savedArtifact.id))){
-        writeAssistantMessage(latest,'assistant','Created '+savedArtifact.name+'.',{links:[{id:savedArtifact.id,name:savedArtifact.name}]});
+        writeAssistantMessage(latest,'assistant','Created '+savedArtifact.name+'.',{links:[{id:savedArtifact.id,name:savedArtifact.name}],edits:[{after:savedArtifact}]});
       }
-      if(assistantThreadId===id)$('assistant-status').textContent=internal?'The file was created.':'The file was created. '+message;
+      if(!inChat && assistantThreadId===id)$('assistant-status').textContent=internal?'The file was created.':'The file was created. '+message;
       return;
     }
     if(committed){
-      if(assistantThreadId===id)$('assistant-status').textContent=internal?'Changes are pending account sync.':'Changes are pending account sync. '+message;
+      if(!inChat && assistantThreadId===id)$('assistant-status').textContent=internal?'Changes are pending account sync.':'Changes are pending account sync. '+message;
+      return;
+    }
+    if(request.applied || request.externalAttempt){
+      const detail=request.externalAttempt?'Check the connected account before retrying.':'Review the completed steps before continuing.';
+      if(!inChat && assistantThreadId===id)$('assistant-status').textContent=message+' '+detail;
       return;
     }
     if(request.signal.aborted){
       if(assistantThreadId===id){
         const timedOut=request.signal.reason?.name==='TimeoutError';
-        $('assistant-status').textContent=timedOut?'Scout timed out before replying.':'Stopped.';
+        $('assistant-status').textContent=inChat?'':timedOut?'Scout timed out before replying.':'Stopped.';
         if(timedOut){
           $('assistant-prompt').value ||= prompt;
           for(const source of attached)assistantAttachments.set(source.key,source);
@@ -1459,15 +2011,18 @@ async function runAssistantMessage(value) {
       return;
     }
     if (assistantThreadId === id) {
-      $('assistant-status').textContent = error.name === 'TimeoutError' ? 'The model request timed out.' : message;
-      $('assistant-prompt').value ||= prompt;
-      for (const source of attached) assistantAttachments.set(source.key,source);
+      $('assistant-status').textContent = inChat || request.cancelled ? '' : error.name === 'TimeoutError' ? 'The model request timed out.' : message;
+      if(!request.nextPrompt && !request.cancelled){
+        if(request.awaitingReply)$('assistant-prompt').value ||= prompt;
+        for (const source of attached) assistantAttachments.set(source.key,source);
+      }
       refreshAssistantContext();
-    } else assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
+    } else if(!request.cancelled)assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
   } finally {
     assistantRequests.delete(id);
+    scoutRequestFinished(request);
     syncAssistantConversation();
-    if(request.nextPrompt && assistantThreadId===id && $('assistant-prompt').value.trim()===request.nextPrompt)
+    if(request.nextPrompt && !request.signal.aborted && assistantThreadId===id && $('assistant-prompt').value.trim()===request.nextPrompt)
       sendAssistantMessage(request.nextPrompt);
   }
 }
@@ -1477,9 +2032,9 @@ function renderAssistantContextTabs(project,mode,detail) {
   const tabs=[...assistantAttachments.values()].map(({key,name,file,fileType,matrix,image,plugin})=>({
     key,name,icon:types[file?.type || fileType]?.[0] || (plugin?'plug':image?'picture':matrix?'sheet':'doc')
   }));
-  for(const skill of chatSkills(assistantThreadId)) tabs.push({key:skill.id,name:skill.name,icon:'note',detail:'Personal skill · '+skill.name,kind:'skill'});
+  for(const skill of chatSkills(assistantThreadId)) tabs.push({key:skill.id,name:skill.name,icon:'skill',detail:'Personal skill · '+skill.name,kind:'skill'});
   if(mode!=='off'){
-    const name={selection:'Office selection',page:'This page',folder:'This folder',workspace:'Entire workspace'}[mode];
+    const name={selection:'Office selection',tabs:'Open files',page:'This page',folder:'This folder',workspace:'Entire workspace'}[mode];
     tabs.unshift({key:mode,name,icon:'documentSearch',detail,kind:'scope'});
   }
   if(project)tabs.unshift({key:project.id,name:project.name,icon:'folder',kind:'project'});
@@ -1513,13 +2068,13 @@ function renderAssistantContextTabs(project,mode,detail) {
     return tab;
   }));
 }
-function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType}={}, target=assistantAttachments) {
+function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,workbook}={}, target=assistantAttachments) {
   const key=file?.id || 'upload:'+name;
   let notice='';
   if(target.size>=4 && !target.has(key)){
     notice='Attach up to four files per message.';
   }else{
-    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType});
+    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,uploadId:matrix?crypto.randomUUID():undefined});
     if(text.length>12000)notice='Attached the first 12,000 characters of '+name+'.';
     if(target===assistantAttachments)refreshAssistantContext();
   }
@@ -1531,24 +2086,24 @@ function isFullPageScout(){
   return view==='Home'&&!folder&&!activeEditor;
 }
 function toggleAssistant(open) {
-  if(open && !isFullPageScout() && (document.body.classList.contains('tab-body-split') ||
-    (window.name==='briq-split-tab' && window.frameElement?.ownerDocument.body.classList.contains('tab-body-split'))))return;
+  // The host drawer serves the active pane. Don't mount a second drawer inside it.
+  if(open && !isFullPageScout() && window.name==='briq-split-tab' &&
+    window.frameElement?.ownerDocument.body.classList.contains('tab-body-split'))return;
+  // Restoring a non-chat tab can discard the startup chat placeholder.
+  if(open)assistantOpenTabs.add(assistantThreadId);
   $('assistant-panel').inert = !open;
   document.body.classList.add('assistant-motion');
   document.body.classList.toggle('assistant-open', open);
-  $('assistant').setAttribute('aria-expanded', String(open));
-  $('assistant').setAttribute('aria-label',open ? 'Close Scout' : 'Scout');
-  $('assistant').title=open ? 'Close Scout' : 'Scout';
-  if (compactScoutLayout.matches && !isFullPageScout()) {
-    if (open) setSidebarCollapsed(true);
-    else restoreSidebar();
-  }
+  const drawerOpen=isFullPageScout()?!!document.querySelector('body > #scout-chat-drawer:not([hidden])'):open;
+  $('assistant').setAttribute('aria-expanded', String(drawerOpen));
+  $('assistant').setAttribute('aria-label',drawerOpen ? 'Close Scout' : 'Scout');
+  $('assistant').title=drawerOpen ? 'Close Scout' : 'Scout';
   if (open) {
     syncAssistantConversation();
     refreshAssistantContext();
     if(workspaceStaticPreview) void loadAssistantModels();
     if(assistantReadingMode()!=='selection' && assistantScope(undefined,undefined,false)?.item)
-      activeEditor?.requestContext?.()?.catch(e=>{$('assistant-status').textContent=scoutErrorMessage(e);});
+      scoutCurrentEditor()?.requestContext?.()?.catch(e=>{$('assistant-status').textContent=scoutErrorMessage(e);});
     const focusTarget=matchMedia('(max-width:680px)').matches && !isFullPageScout() ? $('assistant-history-toggle') : $('assistant-prompt');
     focusTarget.focus({preventScroll:true});
   } else {
@@ -1594,6 +2149,39 @@ function startAssistantDictation() {
   }
 }
 
+function initializeScoutApprovals(){
+  const menu=$('assistant-approval-menu');
+  const trigger=$('assistant-approval');
+  trigger.prepend(outlineIcon('shield'));
+  function refresh(){
+    const mode=scoutAutoApproval()?'auto':'ask';
+    const radio=menu.querySelector('input[value="'+mode+'"]');
+    radio.checked=true;
+    const label=radio.parentElement.textContent;
+    $('assistant-approval-mode').textContent=label;
+    trigger.title='Scout approvals · '+label;
+    trigger.dataset.scoped=String(mode==='auto');
+  }
+  menu.addEventListener('change',event=>{
+    try{
+      workspaceStorage.setItem(scoutApprovalKey,event.target.value);
+      if(window.betaAccount)betaFlush().catch(()=>{$('assistant-status').textContent='Could not sync the approval setting.';});
+    }
+    catch{$('assistant-status').textContent='Could not save the approval setting.';}
+    refresh();
+  });
+  menu.addEventListener('click',event=>{
+    if(event.target.name!=='assistant-approval')return;
+    menu.open=false;
+    trigger.focus({preventScroll:true});
+  });
+  window.addEventListener('storage',event=>{
+    if(!event.key || event.key===scoutApprovalKey)refresh();
+  });
+  window.addEventListener('pageshow',refresh);
+  refresh();
+}
+
 function initializeAssistant() {
   $('assistant-panel').addEventListener('keydown',event=>{
     if(event.key!=='Escape' || event.defaultPrevented)return;
@@ -1609,8 +2197,22 @@ function initializeAssistant() {
   });
   $('assistant-history-toggle').append(outlineIcon('sidebar'));
   $('assistant-history-toggle').onclick = () => showAssistantHistory($('assistant-library').hidden);
-  $('assistant-library-new').prepend(creationIcon('scout'));
-  $('assistant-library-new').onclick = () => openScoutHome();
+  const createToggle=$('assistant-library-new');
+  const createMenu=createToggle.parentElement;
+  createToggle.prepend(outlineIcon('plus'));
+  createToggle.append(outlineIcon('next'));
+  const newChat=$('assistant-library-chat'),newFolder=$('assistant-library-folder');
+  newChat.prepend(outlineIcon('draft'));
+  newFolder.prepend(outlineIcon('folder'));
+  newChat.onclick=()=>openAssistantThread(null);
+  newFolder.onclick=async()=>{
+    createMenu.open=false;
+    const name=(await workspacePrompt('New folder name'))?.trim();
+    if(!name){createToggle.focus();return;}
+    const container={...create('Folder',name),parent:null};
+    // Update Scout without rerendering the editor or navigating the current tab.
+    if(save([...files,container],{background:true,userInitiated:true}))revealScoutFolder(container.id);
+  };
   $('assistant-history-find').append(outlineIcon('find'));
   $('assistant-history-find').onclick = () => {
     const search=$('assistant-history-search');
@@ -1624,6 +2226,11 @@ function initializeAssistant() {
   $('assistant-library').closest('.scout-sidebar').onkeydown = event => {
     if (event.key === 'Escape' && !$('assistant-library').hidden) {
       event.preventDefault();
+      if(createMenu.open){
+        createMenu.open=false;
+        createToggle.focus();
+        return;
+      }
       showAssistantHistory(false);
       $('assistant-history-toggle').focus();
     }
@@ -1644,7 +2251,21 @@ function initializeAssistant() {
   $('assistant-model-trigger').prepend(outlineIcon('brain'));
   $('assistant-add-icon').append(outlineIcon('plus'));
   $('assistant-projects').prepend(outlineIcon('folder'));
+  initializeScoutApprovals();
+  const add=$('assistant-add'),choices=add.querySelector('.assistant-add-menu');
+  const reading=$('assistant-context-menu');
   $('assistant-document-context').prepend(outlineIcon('documentSearch'));
+  $('assistant-document-context').onclick=()=>{
+    choices.hidden=true;
+    reading.hidden=false;
+    reading.querySelector(':checked')?.focus({preventScroll:true});
+  };
+  add.addEventListener('toggle',()=>{
+    if(!add.open){
+      reading.hidden=true;
+      choices.hidden=false;
+    }
+  });
   $('assistant-mic').append(outlineIcon('microphone'));
   $('assistant-send').append(outlineIcon('send'));
   $('assistant-stop').append(outlineIcon('stop'));
@@ -1656,12 +2277,12 @@ function initializeAssistant() {
   };
   $('assistant-context-menu').onclick = event => {
     if(event.target.name!=='assistant-reading-scope' || !event.detail)return;
-    $('assistant-context-menu').open=false;
-    $('assistant-document-context').focus();
+    add.open=false;
+    $('assistant-add-icon').focus({preventScroll:true});
   };
   document.addEventListener('click',event=>{
     const openMenu=$('assistant-form').querySelector('details[open]');
-    if(openMenu && !openMenu.contains(event.target))openMenu.open=false;
+    if(openMenu && !event.composedPath().includes(openMenu))openMenu.open=false;
   });
   document.addEventListener('pointerdown',event=>{
     const picker=$('assistant-attach-dialog');
@@ -1671,6 +2292,7 @@ function initializeAssistant() {
     event.preventDefault();
     sendAssistantMessage($('assistant-prompt').value);
   };
+  $('assistant-prompt').addEventListener('input',updateAssistantSend);
   $('assistant-prompt').onkeydown = event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -1765,6 +2387,11 @@ async function readScoutUpload(file) {
     return {image,text};
   }
   const ext=file.name.split('.').pop().toLowerCase();
+  if(ext==='pdf'){
+    if(file.size>16*1024*1024)throw Error('Choose a PDF under 16 MB.');
+    const {text}=await scoutPdf({content:{annotations:[]}},AbortSignal.timeout(30000),true,file);
+    return {text,fileType:'PDF'};
+  }
   const type=Object.hasOwn(scoutOfficeUploads,ext)?scoutOfficeUploads[ext]:undefined;
   const portable=ext==='sync' || ext==='syncfile';
   if(!type && !portable && !['txt','md','csv','tsv','json','log'].includes(ext))
@@ -1782,8 +2409,7 @@ async function readScoutUpload(file) {
   if(fileType==='Sheet' && blob) {
     const lib=await chartLibrary('workbook'),book=lib.read(await blob.arrayBuffer(),{type:'array',sheetRows:10002});
     matrix=lib.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,defval:'',blankrows:false});
-    chartDataset(matrix);
-    text=matrix.map(row=>row.join('\t')).join('\n');
+    text=await scoutWorkbookExcerpt(blob);
   } else if(record?.type==='Sheet'){
     matrix=workbookSheets(record.content)[0].rows;
     text=matrix.map(row=>row.join('\t')).join('\n');
@@ -1792,7 +2418,7 @@ async function readScoutUpload(file) {
   else text=await file.text();
   if(!matrix && ext==='csv')matrix=parseCSV(text);
   if(!matrix && ext==='tsv')matrix=text.trim().split(/\r?\n/).map(row=>row.split('\t'));
-  return {text,matrix,fileType};
+  return {text,matrix,fileType,workbook:ext==='xlsx'?blob:undefined};
 }
 
 async function attachScoutUploads(selection) {
@@ -1801,12 +2427,15 @@ async function attachScoutUploads(selection) {
   const pending=assistantUploadQueues.get(target);
   if(pending){pending.push(...selection);return;}
   const queue=Array.from(selection);
+  queue.done=Promise.withResolvers();
+  let failed=false;
   assistantUploadQueues.set(target,queue);
   const notices=new Set();
   syncAssistantConversation();
   try{
     for(const file of queue){
       if(target.size>=4 && !target.has('upload:'+file.name)){
+        failed=true;
         notices.add('Attach up to four files per message.');
         continue;
       }
@@ -1816,11 +2445,13 @@ async function attachScoutUploads(selection) {
         const notice=addAssistantAttachment(file.name,source.text,source,target);
         if(notice)notices.add(notice);
       }catch(error){
+        failed=true;
         notices.add(error instanceof Error && !internalScoutError(error)?error.message:'Could not read '+file.name+'.');
       }
     }
   }finally{
     assistantUploadQueues.delete(target);
+    queue.done.resolve(failed?[...notices].join(' '):undefined);
     if(target===assistantAttachments){
       $('assistant-status').textContent=[...notices].join(' ');
       syncAssistantConversation();
@@ -1865,6 +2496,20 @@ function selectChatSkill(thread, id, attach) {
   refreshAssistantContext();
 }
 
+function saveScoutSkill(existing,label,text){
+  if(!label || !text)throw Error('Enter a name and instructions.');
+  const latest=scoutSkills();
+  if(existing && !latest.some(skill=>skill.id===existing.id && skill.name===existing.name && skill.instructions===existing.instructions)){
+    throw Error('This skill changed. Reopen it to edit the latest version.');
+  }
+  if(latest.some(skill=>skill.id!==existing?.id && skill.name.toLowerCase()===label.toLowerCase())){
+    throw Error('A skill with this name already exists.');
+  }
+  const value={id:existing?.id || crypto.randomUUID(),name:label,instructions:text};
+  workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(existing?latest.map(s=>s.id===existing.id?value:s):[...latest,value]));
+  refreshAssistantContext();
+  window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
+}
 function openScoutSkills(thread=assistantThreadId) {
   const dialog=$('assistant-attach-dialog');
   let rows;
@@ -1884,7 +2529,7 @@ function openScoutSkills(thread=assistantThreadId) {
     },'record-row scout-file-picker-row');
     attach.setAttribute('aria-pressed',String(chosen));
     attach.title=(chosen?'Detach ':'Attach ')+skill.name;
-    attach.prepend(outlineIcon(chosen?'check':'doc'));
+    attach.prepend(outlineIcon(chosen?'check':'skill'));
     const row=element('div','','scout-skill-row');
     row.append(attach,ribbonTool('Edit '+skill.name,'edit',()=>editSkill(skill)));
     contents.push(row);
@@ -1909,6 +2554,7 @@ function openScoutSkills(thread=assistantThreadId) {
           const latest=scoutSkills();
           workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(latest.filter(s=>s.id!==existing.id)));
           refreshAssistantContext();
+          window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
         }catch(error){openScoutSkills(thread);$('assistant-files').querySelector('[role=status]').textContent=error.message;return;}
       }
       openScoutSkills(thread);
@@ -1919,16 +2565,7 @@ function openScoutSkills(thread=assistantThreadId) {
       const label=name.value.trim(),text=instructions.value.trim();
       if(!label || !text){status.textContent='Enter a name and instructions.';return;}
       try{
-        const latest=scoutSkills();
-        if(existing && !latest.some(skill=>skill.id===existing.id && skill.name===existing.name && skill.instructions===existing.instructions)){
-          status.textContent='This skill changed. Reopen it to edit the latest version.';return;
-        }
-        if(latest.some(skill=>skill.id!==existing?.id && skill.name.toLowerCase()===label.toLowerCase())){
-          status.textContent='A skill with this name already exists.';return;
-        }
-        const value={id:existing?.id || crypto.randomUUID(),name:label,instructions:text};
-        workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(existing?latest.map(s=>s.id===existing.id?value:s):[...latest,value]));
-        refreshAssistantContext();openScoutSkills(thread);
+        saveScoutSkill(existing,label,text);openScoutSkills(thread);
       }catch(error){status.textContent=error.message;}
     };
     openScoutPicker(existing?'Edit skill':'New skill',[form]);name.focus();
@@ -1968,7 +2605,7 @@ function initializeAssistantAttachments() {
     ['assistant-add-video','video',()=>pickMedia('video/*')],
     ['assistant-attach','doc',()=>pickWorkspaceItem('File')],
     ['assistant-add-folder','folder',()=>pickWorkspaceItem('Folder')],
-    ['assistant-add-skill','note',()=>openScoutSkills()],
+    ['assistant-add-skill','skill',()=>openScoutSkills()],
     ['assistant-add-plugin','plug',()=>{
       const installed=pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>{
         const row=button('',()=>{attachScoutPlugin(app);finish();},'record-row scout-file-picker-row');

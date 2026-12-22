@@ -88,12 +88,15 @@ function drawHomeInbox(target) {
   draw();
 }
 
+// Beta only syncs synchronous.* keys. An unsupported key rejects the whole
+// batch, including Scout's file edit and its conversation receipt.
+const workspaceActivityKey=window.betaAccount?'synchronous.activity':'briq.preview.activity';
 const activityScopes=['Timeline','Analytics'];
 let activeActivityScope='Timeline';
 
 function recordWorkspaceChanges(changes, previous, userInitiated) {
   try {
-    const key='briq.preview.activity';
+    const key=workspaceActivityKey;
     const history=JSON.parse(workspaceStorage.getItem(key) || '[]');
     const actor=userInitiated ? (window.betaAccount?.email || workspaceStorage.getItem(displayNameKey) || 'You') : '';
     const time=Date.now();
@@ -120,7 +123,7 @@ function drawWorkspaceActivity(page,analytics) {
   const heading=inboxSection(activeActivityScope);
   const feed=element('section','','inbox-feed activity-feed');
   let logs=[];
-  try {const saved=JSON.parse(workspaceStorage.getItem('briq.preview.activity') || '[]'); if(Array.isArray(saved))logs=saved;} catch {}
+  try {const saved=JSON.parse(workspaceStorage.getItem(workspaceActivityKey) || '[]'); if(Array.isArray(saved))logs=saved;} catch {}
   const byId=new Map(files.map(f=>[f.id,f]));
   let last;
   for(const event of logs) {

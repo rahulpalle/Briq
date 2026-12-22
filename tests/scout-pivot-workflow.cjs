@@ -17,9 +17,9 @@ async function run() {
     browser = await chromium.launch({executablePath:process.env.CHROME_PATH});
     const page = await browser.newPage({viewport:{width:1550, height:940}});
     page.setDefaultTimeout(90000);
-    await page.goto(url);
-    await page.locator('#new').click();
-    await page.getByRole('button', {name:'New Sheet',exact:true}).click();
+    await page.goto(new URL('/recent',url).href);
+    await require('./delegate-scout.cjs')(page);
+    await page.evaluate(()=>openWorkspaceFile(create('Sheet'),true,{blank:true,nativeFileTab:true}));
     const editor = page.frameLocator('.office-frame');
     await editor.locator('#commands[aria-busy="false"]').waitFor();
     await page.getByLabel('File name', {exact:true}).fill('Scout pivot check');
@@ -38,12 +38,8 @@ async function run() {
     await address.press('Enter');
     await page.waitForFunction(() => document.querySelector('.office-frame').contentDocument.querySelector('#cell-expression').value === '590');
     assert.match(file.suggestedFilename(),/\.xlsx$/);
-    await editor.getByRole('tab',{name:'Data',exact:true}).click();
-    await editor.getByRole('button',{name:'Refresh Pivot Table',exact:true}).click();
-    const refreshed=page.waitForEvent('download');
-    await page.getByLabel('Export format',{exact:true}).selectOption('xlsx');
-    await page.getByRole('button',{name:'Export',exact:true}).click();
-    const bytes=await fs.readFile(await (await refreshed).path());
+    // Inspect Scout's own download. A manual refresh before export can mask stale chart data.
+    const bytes=await fs.readFile(await file.path());
     const charts = await page.evaluate(async data => {
       const {CFB} = await chartLibrary('workbook');
       const zip = CFB.read(Uint8Array.from(data), {type:'array'});

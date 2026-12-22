@@ -490,7 +490,7 @@ async function runScoutGrant(grant,scope,attached,request,id){
   if(!matches.length && ['this file','this'].includes(target))matches=attached.some(a=>a.file)?attached.filter(a=>a.file).map(a=>a.file):[scope?.item].filter(Boolean);
   if(matches.length!==1)throw Error('Name one file in the reading scope, or attach it and say “Share this file with name@example.com as viewer”.');
   const file=matches[0];
-  if(!await workspaceConfirm('Grant '+grant.member+' '+grant.role+' access to the shared version of '+file.name+'?', 'Grant access'))return;
+  await scoutApprove(request,'Grant '+grant.member+' '+grant.role+' access to the shared version of '+file.name+'?', 'Grant access');
   request.signal.throwIfAborted();
   if(!assistantActionsEnabled())throw Error('Workspace actions were turned off.');
   request.committing=true;syncAssistantConversation();

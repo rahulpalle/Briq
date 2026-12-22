@@ -266,6 +266,7 @@ async function buildScoutFinanceProject(prompt,parent,id,request) {
   }
   const prior=existingProject();
   if(prior)return linkExisting(prior);
+  scoutCheckRequest(request);
   const project={...create('Folder',p.name),parent:parent||null,scoutFinancePrompt:key};
   const child=(type,name,content)=>({...create(type,name,content),parent:project.id});
   const model=scoutFinanceModel(p),story=scoutFinanceStory(p,model);
@@ -307,7 +308,8 @@ async function buildScoutFinanceProject(prompt,parent,id,request) {
     const text='Created '+p.name+' with 8 editable files and 8 assigned tasks. The workbook contains 9 worksheets, a regional PivotTable and 8 passing reconciliations. Both dashboards link to the workbook. The decks have '+p.board+' and '+p.treasury+' slides, the documents have '+p.memo+' and '+p.playbook+' pages, and the drawing has '+p.drawing+' pages. '+story.decision+'. '+story.action;
     const receipt={id:crypto.randomUUID(),role:'assistant',text,links,at:Date.now()};
     request.committing=true;
-    committed=save([...files.map(f=>f.id===id?{...thread,updated:receipt.at,content:[...thread.content,receipt]}:f),project,...children]);
+    const updated=scoutReplyThread(thread,receipt,[project,...children].map(after=>({after})));
+    committed=save([...files.map(f=>f.id===id?updated:f),project,...children]);
     if(!committed)throw Error('Could not save the financial folder to this workspace.');
     if(window.betaAccount)await betaFlush();
   }finally{

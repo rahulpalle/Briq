@@ -1,7 +1,7 @@
 const briqPreferences = (() => {
   const key='briq.preferences.'+(window.briqIdentity?.id || window.betaAccount?.email || 'local');
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)) || {}}catch{return {}}};
-  let prefs=read(), dialog, tabs, panels, search, heading, searchButton, lastFocus;
+  let prefs=read(), dialog, tabs, panels, search, heading, searchButton;
   const get=name=>prefs[name];
   const el=(tag,text='',cls='')=>element(tag,text,cls);
   const panel=id=>$('settings-'+id);
@@ -11,27 +11,12 @@ const briqPreferences = (() => {
     localStorage.setItem(key,JSON.stringify(next));
     prefs=next;
     apply();
+    if(name==='rules')window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:key}));
   }
-  const contrast=matchMedia('(prefers-contrast: more)');
   function apply(){
     const root=document.documentElement;
-    const light=root.dataset.theme==='light';
-    const mode=light?'light':'dark';
-    const colors=prefs[mode] || {};
-    for(const [prop,value] of Object.entries({bg:colors.bg,panel:colors.bg,text:colors.text,'text-soft':colors.text,accent:colors.accent,
-      'briq-font':{Serif:'Georgia, serif',Mono:'monospace',System:'system-ui'}[prefs.font]})){
-      if(value)root.style.setProperty('--'+prop,value);
-      else root.style.removeProperty('--'+prop);
-    }
-    for(const id of ['ui','content','code']){
-      const size=prefs[id+'Size'];
-      root.classList.toggle('pref-'+id,!!size);
-      if(size)root.style.setProperty('--pref-'+id,size+'px');
-      else root.style.removeProperty('--pref-'+id);
-    }
-    root.classList.toggle('more-contrast',prefs.contrast==='On'||(!prefs.contrast||prefs.contrast==='System')&&contrast.matches);
+    window.synchronousTheme.setAppearance(prefs);
     for(const name of ['snippets','previews','shortcuts','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
-    root.classList.toggle('custom-font',!!prefs.font && prefs.font!=='Default');
     root.classList.toggle('scout-playback',!!get('playback'));
     root.classList.toggle('large-chat',prefs.largeChat===true);
   }
@@ -51,11 +36,10 @@ const briqPreferences = (() => {
     input.onchange=()=>save(id,input.checked);
     return row(host,name,hint,input);
   }
-  // Reuse the workspace sidebar when expanded. Keep navigation in the
-  // dialog on phones and when the workspace sidebar is collapsed.
+  // Keep categories in the workspace sidebar even when it is collapsed.
   function placeNavigation(){
     const context=$('contextual-browser');
-    const docked=dialog.open && context?.getBoundingClientRect().width>0;
+    const docked=dialog.open && context;
     const nav=tabs.parentElement;
     if(docked && nav.parentElement!==context){
       const head=context.querySelector('.context-head');
@@ -81,7 +65,7 @@ const briqPreferences = (() => {
     else{search.value='';search.oninput()}
   }
   function open(node){
-    if(!node.open){lastFocus=document.activeElement;node.show();}
+    if(!node.open)node.show();
     setSearch(false);fit();
   }
   const groups=[
@@ -186,23 +170,40 @@ const briqPreferences = (() => {
       fit();
       if(node.open)tabs.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     });observer.observe(document.querySelector('main'));observer.observe(document.querySelector('.sidebar'));
-    node.addEventListener('close',placeNavigation);
+    node.addEventListener('close',()=>{
+      if(!node.open)clearProfileActivity();
+      placeNavigation();
+    });
     addEventListener('resize',fit);
     document.addEventListener('keydown',e=>{
       if(e.defaultPrevented || (e.key==='Escape' && CSS.supports('selector(select:open)') && node.querySelector('select:open')))return;
-      if(node.open && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
-        if(!search.hidden){
-          e.preventDefault();setSearch(false);searchButton.focus();return;
-        }
-        e.preventDefault();node.close();lastFocus?.focus({preventScroll:true});
+      if(node.open && !search.hidden && e.key==='Escape' && !document.querySelector('dialog:modal, :popover-open')){
+        e.preventDefault();
+        setSearch(false);
+        searchButton.focus();
       }
     });
     document.addEventListener('click',e=>{
-      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation,.pref-nav,.context-head:has(.pref-heading)'))node.close();
+      // Settings owns the selected tab until the user leaves it. Do not
+      // activate its underlying chat or page when the same tab is clicked.
+      if(node.open && e.target.closest('.global-tab-bar [data-workspace-selected]')){
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      // Toggling a panel or menu keeps Settings on the current section.
+      if(node.open && e.target.closest('#contextual-browser,[aria-controls="contextual-browser"],#assistant,.preview-rail :is([data-group="More"],[data-group="Scout"])'))return;
+      if(node.open && e.target.closest('.global-tab-bar,.sidebar,.preview-account') && !e.target.closest('#sidebar-profile,.home-tab-navigation')){
+        if(window.hideSettingsPage)window.hideSettingsPage(!!e.target.closest('.preview-rail [data-group]'));
+        else node.close();
+      }
     },true);
 
-    addEventListener('synchronous-theme',apply);contrast.addEventListener('change',apply);
-    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply()}});
+    function refreshAppearance(){
+      if(dialog.open && !panel('appearance').hidden)appearance();
+    }
+    addEventListener('synchronous-theme',refreshAppearance);
+    addEventListener('storage',e=>{if(e.key===key){prefs=read();apply();refreshAppearance();window.scoutInbox?.refresh()}});
     apply();
     if(window===top){setInterval(()=>runRules('daily'),30000);setTimeout(()=>{runRules('startup');runRules('daily')},1500)}
   }
@@ -210,7 +211,7 @@ const briqPreferences = (() => {
     const id=tab.id.replace('settings-tab-','');
     if(tab.hidden){search.value='';search.oninput()}
     $('settings-title').textContent=id==='profile'?'Profile':'Settings';
-    if(id==='profile')profile();
+    if(id==='profile')profile();else clearProfileActivity();
     if(id==='account')accountDetails();
     if(id==='appearance')appearance();
     if(id==='security' && panel('password').hidden && !panel('security').querySelector('p.local-note'))
@@ -232,10 +233,11 @@ const briqPreferences = (() => {
   function appearance(){
     const host=panel('appearance'),mode=window.synchronousTheme.theme,light=mode==='light';
     const colors=get(mode)||{},motion=panel('motion').parentElement;
+    const expanded=host.querySelector('.pref-advanced')?.open;
     host.replaceChildren(el('h3','Appearance'),el('p','Choose the colors and fonts you see in Briq.','pref-sub'),el('h4','Visual style'));
     const previews=el('div','','pref-modes');
     for(const m of ['system','light','dark']){
-      const b=button('',()=>{panel('theme').value=m;window.synchronousTheme.set(m);appearance()},'mode-'+m);
+      const b=button('',()=>{panel('theme').value=m;window.synchronousTheme.set(m)},'mode-'+m);
       b.ariaLabel=b.title=m[0].toUpperCase()+m.slice(1);
       b.setAttribute('aria-pressed',window.synchronousTheme.preference===m);
       b.append(el('i'));previews.append(b);
@@ -268,7 +270,7 @@ const briqPreferences = (() => {
       picker.onchange=()=>appearance();
       row(host,label,hint,control);
     }
-    const advanced=el('details','','pref-advanced');advanced.append(el('summary','Advanced'));
+    const advanced=el('details','','pref-advanced');advanced.open=!!expanded;advanced.append(el('summary','Advanced'));
     for(const [id,label,description,base,min,max] of [
       ['ui','UI font size','Menus, navigation and controls in Briq.',14,12,20],
       ['content','Content font size','Chat messages, notes and reading views.',15,12,24],
@@ -284,9 +286,9 @@ const briqPreferences = (() => {
       };
       control.append(input,'px');row(advanced,label,description,control);
     }
-    row(advanced,'Interface font','',selectBox(['Default','System','Serif','Mono'],get('font')||'Default',v=>save('font',v)));
+    row(advanced,'Interface font','',selectBox(Object.keys(window.synchronousTheme.fonts),get('font')||'Default',v=>save('font',v)));
     motion.hidden=false;advanced.append(motion);
-    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast','uiSize','contentSize','codeSize'])save(k,null);panel('motion').value='system';panel('motion').dispatchEvent(new Event('change',{bubbles:true}));panel('theme').value='system';window.synchronousTheme.set('system');appearance()}));
+    host.append(advanced,button('Reset appearance',()=>{for(const k of ['light','dark','font','contrast','uiSize','contentSize','codeSize'])save(k,null);panel('motion').value='system';panel('motion').dispatchEvent(new Event('change',{bubbles:true}));panel('theme').value='system';window.synchronousTheme.set('system')}));
   }
   function speak(text){
     const voices=speechSynthesis.getVoices().filter(v=>v.localService);
@@ -301,9 +303,15 @@ const briqPreferences = (() => {
     const counts=get('pluginViews')||{};
     save('pluginViews',{...counts,[name]:(counts[name]||0)+1});
   }
-  async function profile(){
+  let disposeProfileActivity;
+  function clearProfileActivity(){
+    disposeProfileActivity?.();
+    disposeProfileActivity=undefined;
+  }
+  function profile(){
+    clearProfileActivity();
     const host=panel('profile'),user=identity(),avatar=el('div',user.name.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(),'pref-avatar');
-    const summary=el('div','','profile-stats'),showcase=el('div','','profile-showcase'),activity=el('div'),plugins=el('div','','profile-plugins'),insights=el('div');
+    const summary=el('div','','profile-stats'),showcase=el('div','','profile-showcase'),activity=el('div','','activity-page profile-activity'),plugins=el('div','','profile-plugins'),insights=el('div');
     host.replaceChildren(avatar,el('h3',user.name),el('p',user.handle,'pref-sub'),button('Edit profile',()=>{go('account');$('pref-editor').open=true;panel('display-name').focus()}),summary,el('h4','Showcase'),showcase,activity,el('h4','Top plugins'),plugins,el('h4','Insights'),insights);
     const library=files.filter(f=>!f.trash && !isContainer(f) && !f.assistantChat);
     const featured=library.find(f=>f.id===get('featured'));
@@ -324,47 +332,32 @@ const briqPreferences = (() => {
       const tile=button('',()=>{dialog.close();openPluginDetail(app)});tile.title=tile.ariaLabel=app.name+' · '+counts[app.name]+' opens';tile.append(pluginIcon(app));plugins.append(tile);
     }
     if(!plugins.children.length)plugins.append(el('span','Open a plugin to see it here.'));
-    const chats=files.filter(f=>f.assistantChat&&!f.trash);
-    for(const [title,value] of [['Saved chats',chats.length],['Workspace files',library.length],['Plugins added',addedPlugins.size]])row(insights,title,'',el('span',String(value)));
-    summary.textContent='Loading activity…';
-    let data;
-    try{data=await workspaceUsageSummary(90)}catch{}
-    const byDay=new Map();
-    for(const entry of data?.rows||[])byDay.set(entry.day,(byDay.get(entry.day)||0)+entry.input+entry.output);
-    const days=Array.from({length:90},(_,i)=>new Date(Date.now()-(89-i)*86400000).toISOString().slice(0,10));
-    const values=days.map(day=>byDay.get(day)||0);
-    let streak=0,longest=0;
-    for(const v of values){streak=v?streak+1:0;longest=Math.max(longest,streak)}
-    summary.replaceChildren();
-    for(const [label,n] of [['Tokens · 90 days',values.reduce((a,b)=>a+b,0)],['Peak day',Math.max(...values)],['Active days',values.filter(Boolean).length],['Longest streak',longest],['Current streak',streak]]){
-      const item=el('div',data?settingsNumbers.format(n):'—');item.append(el('small',label));summary.append(item);
-    }
-    function draw(mode){
-      const head=el('div','','profile-range'),grid=el('div','','profile-grid');head.append(el('h4','Token activity'));
-      for(const m of ['Daily','Weekly','Cumulative']){
-        const b=button(m,()=>draw(m));b.setAttribute('aria-pressed',mode===m);head.append(b);
-      }
-      const numbers=values.map((v,i)=>mode==='Daily'?v:values.slice(mode==='Weekly'?Math.max(0,i-6):0,i+1).reduce((a,b)=>a+b,0));
-      const max=Math.max(1,...numbers);
-      numbers.forEach((v,i)=>{const dot=el('i');dot.title=days[i]+' · '+v+' tokens';if(v)dot.style.background='rgba(30,151,255,'+(.25+.75*v/max)+')';grid.append(dot)});
-      activity.replaceChildren(head,grid,el('p',!data?'Usage is unavailable.':!Math.max(...numbers)?'No tokens recorded in the last 90 days.':(mode==='Weekly'?'Rolling seven-day totals':'Last 90 days')+' · UTC','settings-hint'));
-    }
-    draw('Daily');
+    const folders=files.filter(file=>file.type==='Folder'&&!file.trash);
+    const tasks=folders.flatMap(folder=>folder.tasks || []);
+    const completed=tasks.filter(task=>task.status==='Done').length;
+    const chats=files.filter(file=>file.assistantChat&&!file.trash);
+    for(const [title,value] of [
+      ['Tasks completed',completed],['Open tasks',tasks.length-completed],
+      ['Plugins added',addedPlugins.size],['Plugins used',Object.values(counts).filter(count=>count>0).length],
+      ['Saved chats',chats.length],['Workspace files',library.length],['Folders',folders.length]
+    ])row(insights,title,'',el('span',settingsNumbers.format(value)));
+    const dashboard=createActivityDashboard(summary);
+    activity.append(dashboard.analytics);
+    disposeProfileActivity=dashboard.dispose;
   }
   const categories={
-    responses:['Scout responses','When Scout finishes a reply.'],
-    messages:['Messages','New direct messages while Messages is open.'],
-    mail:['Mail','Delivery confirmations for emails sent from the composer.'],
-    calendar:['Calendar','When you save a local event.'],
-    meetings:['Meetings','When you save a meeting on your calendar.'],
+    responses:['Upcoming events from Scout','While away, alert me when Scout schedules or changes an event starting within 15 minutes.'],
+    calendar:['Calendar','Changes while away to events starting within 15 minutes.'],
+    meetings:['Meetings','Changes while away to meetings starting within 15 minutes.'],
     reminders:['Automation reminders','Daily reminders and tasks scheduled for startup.'],
     sync:['Workspace sync','When changes cannot be synced.']
   };
   function channel(id){
     if(id==='reminders' && get('reminders')===false)return 'Off';
-    return get('alerts')?.[id] || (id==='reminders'||id==='sync'?'In app':'Off');
+    return get('alerts')?.[id] || (id==='reminders'||id==='sync'||id==='responses'?'In app':'Off');
   }
   function setupNotifications(){
+    if(window===top)window.scoutInbox=createScoutInbox(key+'.scoutHistory',()=>channel('responses'),notify);
     const host=panel('notifications'),note=el('p','','pref-note');
     note.setAttribute('role','status');
     host.append(el('p','Choose which notifications you get and how you get them.','pref-sub'),el('h4','Briq notifications'));
@@ -385,6 +378,7 @@ const briqPreferences = (() => {
         }
         select.value=value;
         save('alerts',{...get('alerts'),[id]:value});
+        if(id==='responses')window.scoutInbox?.refresh();
         if(id==='reminders')save('reminders',value!=='Off');
       });
       if(!select.value)select.value='In app';
@@ -407,46 +401,82 @@ const briqPreferences = (() => {
     }
   }
   const alerts=[];
+  function openAlert(target){
+    const popover=$('workspace-notifications');
+    if(popover.matches(':popover-open'))popover.hidePopover();
+    if(!window.showNotificationTarget(target)){
+      // An event may have been removed since its alert was delivered.
+      window.showNotificationTarget({type:target.type});
+    }
+  }
   function renderAlerts(){
     const popover=$('workspace-notifications');
+    document.querySelector('.scout-toast-link')?.closest('.pref-toast')?.remove();
     popover.querySelector('.pref-history')?.remove();
     const empty=popover.querySelector('p');
-    empty.hidden=!!alerts.length && !homeNotificationText();
-    if(!alerts.length)return;
     const history=el('div','','pref-history');
-    for(const {name,text,time} of alerts){
-      const entry=el('div');
-      entry.append(el('small',name+' · '+time),text);history.append(entry);
+    const saved=window.scoutInbox?.render(history);
+    for(const {name,text,at,target,deadline} of alerts){
+      if(deadline && upcomingBriqEvent(target.recordId)!==deadline)continue;
+      history.append(noticeButton({state:'activity',title:name,detail:text,at,type:target.type,
+        hint:'Open '+(target.label || target.type),open:()=>openAlert(target)}));
     }
-    history.append(button('Clear notifications',()=>{alerts.length=0;renderAlerts()}));
+    empty.hidden=!!history.childElementCount && !homeNotificationText();
+    if(!history.childElementCount)return;
+    if(alerts.length || saved)history.append(button('Clear notifications',()=>{
+      alerts.length=0;
+      window.scoutInbox?.clear();
+      renderAlerts();
+    },'pref-clear-alerts'));
     popover.append(history);
   }
-  function notify(id,text,delivery=channel(id)){
+  function notify(id,text,delivery=channel(id),destination){
     if(delivery==='Off')return;
     if(window!==top){
       try{
         if(window.parent.briqPreferencesBridge){
-          window.parent.briqPreferencesBridge(id,text,delivery);return;
+          window.parent.briqPreferencesBridge(id,text,delivery,destination);return;
         }
       }catch{/* Cross-origin frames show their own local alerts. */}
     }
     const name=categories[id]?.[0]||'Briq';
+    const openReceipt=typeof destination==='function'?destination:null;
+    // Scout notifications must come through the inbox's away and event checks.
+    if((!Object.hasOwn(categories,id) && id!=='test') || (id==='responses' && !openReceipt))return;
+    const away=document.hidden || !document.hasFocus();
+    let deadline;
+    if(id==='calendar' || id==='meetings'){
+      deadline=upcomingBriqEvent(destination?.recordId);
+      if(!away || !deadline)return;
+      text=(destination.label || name)+' starts within 15 minutes.';
+    }
+    const target=destination || {type:({sync:'Sync',reminders:'Reminder',meetings:'Meetings',calendar:'Calendar'})[id] || 'Settings'};
+    const open=openReceipt || (()=>openAlert(target));
     if(delivery!=='In app' && window.Notification?.permission==='granted'){
       try{
         const alert=new Notification('Briq · '+name,{body:text});
-        alert.onclick=()=>{window.focus();alert.close()};
+        alert.onclick=()=>{window.focus();alert.close();open()};
         if(delivery==='Desktop'){
-          alert.onerror=()=>notify(id,text,'In app');
+          alert.onerror=()=>notify(id,text,'In app',destination);
           return;
         }
       }catch{/* Mobile browsers can require a service worker. */}
     }
-    alerts.unshift({name,text,time:new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})});
-    if(alerts.length>30)alerts.pop();
-    if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
+    if(!openReceipt && (away || id==='test')){
+      if(deadline){
+        const old=alerts.findIndex(alert=>alert.target.recordId===target.recordId);
+        if(old>=0)alerts.splice(old,1);
+      }
+      alerts.unshift({name,text,at:Date.now(),target,deadline});
+      if(alerts.length>30)alerts.pop();
+      if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
+    }
     if(get('banners')===false && id!=='test')return;
     document.querySelector('.pref-toast')?.remove();
-    const toast=el('div',text,'pref-toast');toast.setAttribute('role','status');
+    if(openReceipt && document.hidden)return;
+    const clickable=openReceipt || destination || id==='reminders' || id==='sync';
+    const toast=el('div',clickable?'':text,'pref-toast');toast.setAttribute('role','status');
+    if(clickable)toast.append(button(text,()=>{toast.remove();open()},'scout-toast-link'));
     const close=button('×',()=>toast.remove());close.ariaLabel='Dismiss notification';
     toast.append(close);document.body.append(toast);setTimeout(()=>toast.remove(),10000);
   }
@@ -462,6 +492,19 @@ const briqPreferences = (() => {
       notify('reminders',rule.message);
     }
   }
+  function saveRule(rule,message,trigger,time){
+    if(!message || (trigger==='daily' && !time))throw Error('Enter a reminder and choose when to show it.');
+    const rules=read().rules || [];
+    if(rule && !rules.some(r=>r.id===rule.id))throw Error('This reminder has been removed.');
+    const now=new Date();
+    const next={id:rule?.id || crypto.randomUUID(),message,time,trigger,enabled:rule?.enabled??true,
+      last:time>calendarTime(now,false).slice(11)?'':localDayKey(now)};
+    save('rules',rule?rules.map(r=>r.id===rule.id?next:r):[...rules,next]);
+  }
+  function changeRule(id,remove=false){
+    const rules=read().rules || [];
+    save('rules',remove?rules.filter(r=>r.id!==id):rules.map(r=>r.id===id?{...r,enabled:!r.enabled}:r));
+  }
   function rulesPage(id){
     const host=panel(id),rules=get('rules')||[];
     host.replaceChildren(el('h3',id==='automations'?'Automations':'Triggers'),el('p','In-app reminders run on this device while Briq is open.','pref-sub'));
@@ -475,9 +518,9 @@ const briqPreferences = (() => {
       form.append(el('button','Save reminder'),button('Cancel',()=>rulesPage(id)));
       form.onsubmit=e=>{
         e.preventDefault();if(!text.value.trim()||(!time.value && when.value==='Daily'))return;
-        const next={id:rule?.id||crypto.randomUUID(),message:text.value.trim(),time:time.value,trigger:when.value==='Daily'?'daily':'startup',enabled:rule?.enabled??true,last:localDayKey(new Date())};
-        if(next.time>calendarTime(new Date(),false).slice(11))next.last='';
-        save('rules',rule?rules.map(r=>r.id===rule.id?next:r):[...rules,next]);rulesPage(id);
+        try{saveRule(rule,text.value.trim(),when.value==='Daily'?'daily':'startup',time.value);}
+        catch(error){workspaceAlert(error.message);return;}
+        rulesPage(id);
       };
       host.replaceChildren(el('h3',rule?'Edit reminder':'New reminder'),form);
     }
@@ -489,10 +532,10 @@ const briqPreferences = (() => {
       if(id==='triggers'&&!list.length)host.append(el('p','No reminders assigned.','settings-hint'));
       for(const r of list){
         const controls=el('div','','rule-buttons');
-        controls.append(button(r.enabled?'Pause':'Resume',()=>{r.enabled=!r.enabled;save('rules',rules);rulesPage(id)}),button('Edit',()=>edit(r)),button('Remove',()=>{save('rules',rules.filter(x=>x!==r));rulesPage(id)}));
+        controls.append(button(r.enabled?'Pause':'Resume',()=>{changeRule(r.id);rulesPage(id)}),button('Edit',()=>edit(r)),button('Remove',()=>{changeRule(r.id,true);rulesPage(id)}));
         row(host,r.message,r.trigger==='daily'?r.time:'On startup',controls);
       }
     }
   }
-  return {setup,select,open,get,track,speak,notify,renderAlerts};
+  return {setup,select,open,get,track,speak,notify,renderAlerts,saveRule,changeRule};
 })();

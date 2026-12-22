@@ -216,8 +216,8 @@ async function verifyWorkspace(browser, url, width, signIn) {
     await button('Download responses as CSV').click();
     assert.match((await csv).suggestedFilename(),/responses\.csv$/);
     await button('Scout').click();
-    await page.locator('#assistant-document-context').click();
-    await page.getByRole('radio',{name:'Read this page only',exact:true}).check();
+    await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();
+    await page.getByRole('radio',{name:'This page',exact:true}).check();
     const prompt=page.locator('#assistant-prompt');
     await prompt.fill('Summarize this file');
     await prompt.press('Enter');

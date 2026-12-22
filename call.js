@@ -419,6 +419,8 @@ function renderTranscriptControls() {
   share.textContent=sharingCaptions?'Stop sharing my captions':'Share my captions';
   byId('transcript-indicator').hidden=!roomInfo.transcribing;
   byId('typed-caption').hidden=!roomInfo.transcribing || !localTrack('audio');
+  byId('transcript-indicator').textContent=roomInfo.scoutNotes?'Scout notes · Transcription enabled':'Transcription enabled';
+  if(roomInfo.scoutNotes && !recognition)share.textContent='Share captions with meeting and Scout';
   byId('transcription-feedback').textContent=!roomInfo.transcribing?'The host can enable transcription.':
     !SpeechRecognition?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
     !localTrack('audio')?'Turn on your microphone to see your speech in the transcript.':
@@ -464,7 +466,7 @@ function startCaptionSharing() {
     captionWanted=false;
     return;
   }
-  const owner=session, recognizer=new SpeechRecognition();
+  const owner=session, recognizer=new SpeechRecognition(),scoutSession=roomInfo.scoutNotes;
   recognizer.continuous=true;
   recognizer.interimResults=true;
   recognizer.lang=captionLanguage();
@@ -481,7 +483,7 @@ function startCaptionSharing() {
         latestCaption=(session?.name || 'You')+': '+text;
         renderLiveCaption();
         markSpeaking(session.id);
-        request('caption',{text},owner).catch(error=>{
+        request('caption',{text,scoutSession},owner).catch(error=>{
           if(session===owner && recognition===recognizer)say(error.message);
         });
       } else interim=text;
@@ -715,6 +717,10 @@ function removePeer(id) {
   if (member) { clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); people(); }
 }
 function roomControls(info) {
+  if(info.scoutNotes && roomInfo.scoutNotes!==info.scoutNotes){
+    stopSharingCaptions();
+    say('Scout is taking notes. Turn caption sharing on to include your speech in AI notes.');
+  }
   roomInfo = info;
   const host = Boolean(session && info.host === session.id);
   const access=byId('meeting-access-status');
@@ -1038,7 +1044,7 @@ byId('typed-caption').onsubmit=async event=>{
   const input=byId('typed-caption-text'), text=input.value.trim();
   if(!session || !text || !roomInfo.transcribing || !localTrack('audio'))return;
   try{
-    await request('caption',{text});
+    await request('caption',{text,scoutSession:roomInfo.scoutNotes});
     if(input.value.trim()===text)input.value='';
   }catch(error){say(error.message);}
 };

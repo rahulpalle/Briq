@@ -674,7 +674,9 @@ function renderMeetings(host) {
   periodTabs.append(upcoming,past);
   const search = element('input');
   search.type = 'search';search.placeholder = 'Search meetings';search.setAttribute('aria-label',search.placeholder);
-  let period = 'upcoming', sort=0;
+  const saved=workspaceNavigation.restoringPosition?.meeting;
+  let period = saved?.period || 'upcoming', sort=saved?.sort || 0;
+  search.value=saved?.query || '';
   const actions=element('header','','call-hub-actions');
   actions.append(periodTabs);
   const schedule = ribbonTool('Schedule meeting','calendar',() => editRecord({type:'meeting'}),true);
@@ -740,7 +742,7 @@ function renderMeetings(host) {
   periodTabs.setAttribute('role','group');
   const inspector=element('section','','call-inspector');
   const body=element('div','','call-index');body.append(list,inspector);page.append(status,body);
-  let key='', selected='', navigationVersion='';
+  let key='', selected=saved?.selected || '', navigationVersion='';
   const keyOf=meetingRecordId;
   function navigationChanged(){
     const version=JSON.stringify([period,selected,...[...sources.values()].flat().map(r=>[keyOf(r),r.title,r.when]), ...workspaceRecords.filter(r=>r.type==='meeting').map(r=>[r.id,r.title,r.when])]);
@@ -750,13 +752,14 @@ function renderMeetings(host) {
   }
   function showPeriod(next) {
     period=next;
+    workspaceNavigation.changed();
     selected=key='';
     search.value='';
     refresh();
   }
   function inspect(record, explicit=false){
     key=keyOf(record);
-    if(explicit)selected=key;
+    if(explicit){selected=key;workspaceNavigation.changed();}
     navigationChanged();
     for(const row of list.querySelectorAll('.meeting-entry-title'))row.setAttribute('aria-pressed',String(row.dataset.key===key));
     const start=calendarDate(record.when);
@@ -891,6 +894,7 @@ function renderMeetings(host) {
     }
   }
   page.navigation={
+    position:()=>({period,selected,sort,query:search.value}),
     state:()=>({period,selected,remote:[...sources.values()].flat()}),
     updateFilters:draw, period:showPeriod, start:()=>launch.click(), join:()=>join.click(), schedule:()=>schedule.click(),
     inspect(record,targetPeriod){

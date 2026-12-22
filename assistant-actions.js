@@ -5,8 +5,10 @@ const assistantActionFields = {
   write_file:['fileType','name','destination','text'], open_file:['file'],
   rename:['file','name'], move:['file','destination'], star:['file'], unstar:['file'],
   add_task:['folder','title','assignee','due'], update_task:['folder','title','assignee','due'], set_task_status:['folder','title','status'],
+  reschedule_event:['event','start','end'], cancel_event:['event'], meeting_notes:['event','text'],
   schedule_event:['title','start','end'], schedule_meeting:['title','start','end'], draft_email:['to','subject','body']
 };
+const assistantFileTypes=['Doc','Slide','Sheet','Chart','Form','Drawing','Database','Snippet'];
 const optionalActionFields = new Set(['assignee','due','destination','end','to','body','text']);
 
 function validateAssistantActions(actions) {
@@ -27,10 +29,10 @@ function validateAssistantActions(actions) {
 function assistantActionTool() {
   const choices=Object.entries(assistantActionFields).map(([action,fields])=>({
     type:'object',additionalProperties:false,required:['action',...fields],
-    properties:{action:{type:'string',enum:[action]},...Object.fromEntries(fields.map(field=>[field,field==='fileType'?{type:'string',enum:['Doc','Slide','Sheet','Chart','Form','Drawing']}:{type:'string'}]))}
+    properties:{action:{type:'string',enum:[action]},...Object.fromEntries(fields.map(field=>[field,field==='fileType'?{type:'string',enum:assistantFileTypes}:{type:'string'}]))}
   }));
   return {type:'function',name:'run_workspace_actions',strict:true,
-    description:'Execute requested workspace work in order, including mixed deliverables. Use write_file to create populated files. Its text field is JSON: a string for Doc, an array of [title, body] pairs for Slide, an array of rows of strings or numbers for Sheet and Chart (include headers for Chart), or an array of question strings for Form. Use create_file for blank files. Use open_file to open a file or folder, including one created earlier in the plan, or use workspace root to open Workspace Home. Refer to exact visible file names or IDs, or names created by earlier actions. Empty destination uses the selected workspace location. Use local ISO dates, To do, In progress or Done for task status, and empty strings for optional fields. Email is saved as a draft.',
+    description:'Execute requested workspace work in order, including mixed deliverables. Use write_file to create populated files. Its text field is JSON: a string for Doc or Snippet, an array of [title, body] pairs for Slide, an array of rows of strings or numbers for Sheet and Chart (include headers for Chart), rows without headers for Database (name, To do/In progress/Done, YYYY-MM-DD or empty strings), or an array of question strings for Form. Use create_file for blank files. Use open_file to open a file or folder, including one created earlier in the plan, or use workspace root to open Workspace Home. Refer to exact visible file names or IDs, or names created by earlier actions. Empty destination uses the selected workspace location. Use local ISO dates, To do, In progress or Done for task status, and empty strings for optional fields. Email is saved as a draft. For existing Briq meetings or events, inspect the calendar first, use the event ID for reschedule_event, cancel_event or meeting_notes. For a meeting just scheduled in the same plan use its exact title.',
     parameters:{type:'object',additionalProperties:false,required:['actions'],properties:{actions:{type:'array',items:{anyOf:choices}}}}};
 }
 
@@ -39,7 +41,7 @@ function assistantLocalActions(prompt) {
   const strings=[];
   const encoded=prompt.trim().replace(/"([^"\n]*)"|“([^”\n]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);
-  const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|draft)';
+  const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|reschedule|cancel|draft)';
   const steps=encoded.split(new RegExp('(?:[;\\n]+\\s*(?:then\\s+)?|,?\\s+(?:and\\s+then|then)\\s+)(?='+verb+'\\b)','i'));
   const parts=steps.flatMap(step=>/^(?:(?:please|can you|could you|would you)\s+)*(?:create|make) (?:a |new )*(?:folder|project)\s+.+?\s+with (?:these |the )?tasks\b/i.test(step.trim())
     ? [step] : step.split(new RegExp(',?\\s+and\\s+(?='+verb+'\\b)','i')));
@@ -78,6 +80,12 @@ function assistantLocalActions(prompt) {
       action={action:'update_task',title:read(m[1]),assignee:read(m[2]),folder:read(m[3]) || 'this folder'};
     else if ((m=/^set (?:the )?(?:deadline|due date) for (.+?) to (\S+)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
       action={action:'update_task',title:read(m[1]),due:read(m[2]),folder:read(m[3]) || 'this folder'};
+    else if ((m=/^reschedule (?:the )?(?:meeting|event) (.+?) to (today|tomorrow|\d{4}-\d\d-\d\d)[T ](?:at )?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)(?: (?:to|until) (\d{1,2}(?::\d{2})?\s*(?:am|pm)?))?$/i.exec(line)))
+      action={action:'reschedule_event',event:read(m[1]),start:m[2]+'T'+assistantClockTime(m[3]),end:m[4]?m[2]+'T'+assistantClockTime(m[4]):''};
+    else if ((m=/^cancel (?:the )?(?:meeting|event) (.+)$/i.exec(line)))
+      action={action:'cancel_event',event:read(m[1])};
+    else if ((m=/^(?:take |add |save )?(?:meeting )?notes? (?:for|on) (.+?):\s*(.+)$/is.exec(line)))
+      action={action:'meeting_notes',event:read(m[1]),text:read(m[2])};
     else if ((m=/^(rename|move) (?:the file )?(.+?) (?:to|into) (?:the folder |the project )?(.+)$/i.exec(line)))
       action={action:m[1].toLowerCase(),file:read(m[2]),[m[1].toLowerCase()==='rename'?'name':'destination']:read(m[3])};
     else if ((m=/^(?:open|enter) (?:the )?(?:(?:file|folder|project|document) )?(.+)$/i.exec(line)))
@@ -104,7 +112,29 @@ function assistantClockTime(text) {
   return String(hour).padStart(2,'0')+':'+(minutes || '00');
 }
 
+// Resolve relative dates in the requested zone, including daylight saving time.
+function scoutCalendarInvite(prompt){
+  const match=/^(?:please\s+)?(?:add|schedule|create)\s+(?:an?\s+)?(event|meeting)\s+(?:for\s+)?(today|tomorrow)\s+at\s+(\d{1,2}(?::\d\d)?\s*[ap]m)(?:\s+(central|eastern|mountain|pacific)(?: time)?)?[.,;]?\s+(?:and\s+)?invite\s+([^\s@]+@[^\s@]+\.[a-z]{2,})\.?$/i.exec(prompt.trim());
+  if(!match)return null;
+  const [,kind,day,clock,zone,to]=match;
+  const timeZone={central:'America/Chicago',eastern:'America/New_York',mountain:'America/Denver',pacific:'America/Los_Angeles'}[zone?.toLowerCase()];
+  const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone,dateStyle:'short',timeStyle:'short',hourCycle:'h23'});
+  const wallTime=date=>Date.parse(formatter.format(date).replace(' ','T')+'Z');
+  const date=formatter.format(new Date()).slice(0,10);
+  const target=Date.parse(date+'T'+assistantClockTime(clock)+'Z')+(/tomorrow/i.test(day)?86400000:0);
+  if(!Number.isFinite(target))throw Error('Check the event time.');
+  let start=target;
+  for(let i=0;i<2;i++)start+=target-wallTime(start);
+  if(wallTime(start)!==target)throw Error('That time does not exist in the selected time zone.');
+  return {operation:'create_event',subject:/meeting/i.test(kind)?'Meeting':'Event',body:'',to,
+    start:calendarTime(new Date(start)),end:calendarTime(new Date(start+3600000))};
+}
+
 function assistantCalendarValue(input) {
+  const iso=input.trim();
+  if(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::00(?:\.0+)?)?(?:Z|[+-]\d\d:\d\d)$/i.test(iso) && Number.isFinite(Date.parse(iso)))
+    return calendarTime(new Date(iso));
+  input=iso.replace(/(T\d\d:\d\d):00(?:\.0+)?$/, '$1');
   let value=input.trim().replace(/^(today|tomorrow)(?=T|$)/i,day=>{
     const d=new Date();if(day.toLowerCase()==='tomorrow')d.setDate(d.getDate()+1);
     return calendarTime(d,true);
@@ -119,13 +149,14 @@ function assistantCalendarValue(input) {
 function assistantWrittenContent(type,text) {
   let content;
   try { content=JSON.parse(text); } catch { throw Error('Scout returned invalid file content.'); }
-  if(type==='Doc' && typeof content==='string' && content.trim())return content;
+  if(['Doc','Snippet'].includes(type) && typeof content==='string' && content.trim())return content;
   if(type==='Form' && Array.isArray(content) && content.length && content.length<=80 &&
       content.every(question=>typeof question==='string' && question.trim())){
     return {description:'',questions:content,fields:content.map(label=>({id:crypto.randomUUID(),label,type:'text',required:false,options:[]})),responses:[]};
   }
   if(Array.isArray(content) && content.length && content.length<=500 && content.every(row=>Array.isArray(row) && row.length &&
       row.length<=64 && row.every(cell=>typeof cell==='string' || (type!=='Slide' && Number.isFinite(cell))))){
+    if(type==='Database')return scoutPatchContent({type,content:newBriqDatabase()},{operation:'append_rows',rows:content});
     if(type==='Slide' && content.every(row=>row.length===2))return content;
     if(type==='Sheet')return content.map(row=>row.map(String));
     if(type==='Chart'){
@@ -139,10 +170,19 @@ function assistantWrittenContent(type,text) {
   throw Error('Scout returned content that does not fit the requested file type.');
 }
 
-function prepareAssistantActions(actions,scope,attached,priorId) {
+function prepareAssistantActions(actions,scope,attached,priorId,events=new Map(),request) {
+  const calendar=new Map(),cancelled=[];
+  // Track only items actually created by this request. A file returned by an
+  // earlier read or edit is still an existing file, even in the same batch.
+  const createdIds=new Set(request?.createdIds),editedIds=new Set();
+  function editing(id){
+    if(!createdIds.has(id))editedIds.add(id);
+  }
   validateAssistantActions(actions);
-  let next=[...files],openEdit,openFile;
-  const records=[],links=new Map(),lines=[];
+  let next=[...files],openFile;
+  const openEdits=new Map();
+  const records=[],links=new Map(),lines=[],details=new Map();
+  let summary;
   const permitted=new Set([scope?.item?.id,scope?.parent,...(scope?.items || []).map(f=>f.id),...attached.map(s=>s.file?.id)].filter(Boolean));
   const parent=scope?.parent ?? scope?.item?.parent;
   if(parent && !files.some(f=>f.id===parent && isContainer(f) && !f.trash))throw Error('The selected folder is no longer available.');
@@ -158,7 +198,7 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
   function resolve(name,filter=()=>true) {
     let candidates=next.filter(f=>permitted.has(f.id) && !f.trash && !f.assistantChat && filter(f));
     if (/^(it|this|this file|this project|that project|this folder|that folder|this note)$/i.test(name)){
-      const focused=/^this\b/i.test(name) && (scope?.item?.id || activeEditor?.readFile()?.id || scope?.parent);
+      const focused=/^this\b/i.test(name) && (scope?.item?.id || scoutCurrentEditor()?.readFile()?.id || scope?.parent);
       const id=lastStep && candidates.some(f=>f.id===lastStep)?lastStep:focused && candidates.some(f=>f.id===focused)?focused:last;
       candidates=candidates.filter(f=>f.id===id);
     }
@@ -175,13 +215,27 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
     if(next.some(f=>!f.trash && f.id!==id && f.type===type && f.parent===parent && matches(f.name,name)))
       throw Error('“'+name+'” already exists in that location.');
   }
-  function keep(file,label) {
-    next=next.some(f=>f.id===file.id)?next.map(f=>f.id===file.id?file:f):[...next,file];
-    permitted.add(file.id);last=lastStep=file.id;links.set(file.id,{id:file.id,name:file.name});lines.push(label);
+  function keep(file,label,taskId) {
+    if(next.some(f=>f.id===file.id)){
+      editing(taskId || file.id);
+      next=next.map(f=>f.id===file.id?file:f);
+    }else{
+      createdIds.add(file.id);
+      next.push(file);
+    }
+    permitted.add(file.id);last=lastStep=file.id;
+    // Keep the board as the destination for a new project or several different tasks.
+    const link={id:file.id,name:file.name};
+    if(taskId){
+      if(!links.has(file.id) || links.get(file.id).taskId===taskId)link.taskId=taskId;
+      else link.showTasks=true;
+    }
+    links.set(file.id,link);
+    lines.push(label);
   }
   for(const a of actions){
     if(['create_folder','create_note','create_file','write_file'].includes(a.action)){
-      if(['create_file','write_file'].includes(a.action) && !['Doc','Slide','Sheet','Chart','Form','Drawing'].includes(a.fileType))throw Error('Choose a supported workspace file type.');
+      if(['create_file','write_file'].includes(a.action) && !assistantFileTypes.includes(a.fileType))throw Error('Choose a supported workspace file type.');
       const type=a.fileType || {create_folder:'Folder',create_note:'Note'}[a.action];
       const parent=destination(a.destination),name=a.name.trim();
       checkName(name,parent,type);
@@ -196,6 +250,37 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
       const file=resolve(a.file);
       openFile=last=lastStep=file.id;
       links.set(file.id,{id:file.id,name:file.name});
+    } else if(['reschedule_event','cancel_event','meeting_notes'].includes(a.action)){
+      const choices=[...events.values(),...records].filter(r=>['meeting','event'].includes(r.type) && (r.id===a.event || matches(r.title,a.event)));
+      if(choices.length!==1)throw Error('Choose one Briq event by date and title from your calendar.');
+      const record=choices[0];
+      if(calendar.has(record.id) && !calendar.get(record.id))throw Error('That event is already cancelled.');
+      if(!records.includes(record) && JSON.stringify(workspaceRecords.find(r=>r.id===record.id))!==JSON.stringify(record))
+        throw Error('The event changed. Check your calendar again.');
+      if(a.action==='meeting_notes'){
+        if(!a.text?.trim())throw Error('Supply the notes or select a transcript.');
+        const previous=next.find(f=>!f.trash && f.type==='Note' && f.meetingId===record.id && !f.meetingArchiveKey);
+        if(previous && (scoutEditors().some(({editor})=>editor.routeFile?.id===previous.id) || existingSharedId(previous)))
+          throw Error('Edit the open or shared meeting note directly.');
+        const note=previous || {...create('Note',record.title+' · Meeting notes',''),parent:destination(),meetingId:record.id,note:{labels:['Meetings'],items:[]}};
+        keep({...note,content:[note.content,a.text.trim()].filter(Boolean).join('\n'),updated:Date.now()},'Saved notes for “'+record.title+'”.');
+        continue;
+      }
+      if(record.series || record.repeat || records.includes(record) || calendar.has(record.id))
+        throw Error('Choose a single existing non-repeating event.');
+      editing(record.id);
+      if(a.action==='cancel_event'){
+        calendar.set(record.id,null);cancelled.push(record);
+        lines.push('Removed “'+record.title+'” from the Briq calendar.');
+      }else{
+        const when=assistantCalendarValue(a.start),allDay=when.length===10;
+        const duration=+calendarDate(record.end)-calendarDate(record.when);
+        const end=a.end?assistantCalendarValue(a.end):calendarTime(new Date(+calendarDate(when)+(duration>0 && !!record.allDay===allDay ? duration : allDay?86400000:3600000)),allDay);
+        if(end.length!==when.length || end<=when)throw Error('Choose an end after the start.');
+        calendar.set(record.id,{...record,when,end,allDay,updated:Date.now()});
+        links.set(record.id,{id:record.id,record:true,name:record.title});
+        lines.push('Moved “'+record.title+'” to '+when.replace('T',' ')+' on the Briq calendar.');
+      }
     } else if(['schedule_event','schedule_meeting','draft_email'].includes(a.action)){
       let record;
       if(a.action!=='draft_email'){
@@ -212,6 +297,7 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
         record={id:crypto.randomUUID(),type:'draft',title:a.subject.trim(),recipient:to,body:a.body || '',updated:Date.now()};
         lines.push('Saved email draft “'+record.title+'”.');
       }
+      createdIds.add(record.id);
       records.push(record);links.set(record.id,{id:record.id,record:true,name:record.title});
     } else if(['add_task','update_task','set_task_status'].includes(a.action)){
       const project=resolve(a.folder,f=>f.type==='Folder'),tasks=[...(project.tasks || [])];
@@ -221,7 +307,8 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
       if(a.action==='add_task'){
         if(existing.length)throw Error('“'+a.title+'” is already on this board.');
         tasks.push({id:crypto.randomUUID(),title:a.title.trim(),status:'To do',due,assignee:(a.assignee || '').trim(),description:'',fileId:null});
-        keep({...project,tasks,updated:Date.now()},'Added “'+a.title+'” to '+project.name+'.');
+        createdIds.add(tasks.at(-1).id);
+        keep({...project,tasks,updated:Date.now()},'Added “'+a.title+'” to '+project.name+'.',tasks.at(-1).id);
       }else{
         if(existing.length!==1)throw Error('Choose a single existing task named “'+a.title+'” in '+project.name+'.');
         const index=tasks.indexOf(existing[0]);
@@ -229,22 +316,24 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
           const assignee=a.assignee?.trim();
           if(!assignee && !due)throw Error('Supply an assignee or a due date.');
           tasks[index]={...tasks[index],...(assignee?{assignee}:{}),...(due?{due}:{})};
-          keep({...project,tasks,updated:Date.now()},'Updated “'+a.title+'” in '+project.name+'.');
+          keep({...project,tasks,updated:Date.now()},'Updated “'+a.title+'” in '+project.name+'.',tasks[index].id);
           continue;
         }
         const stage=projectStages.find(s=>matches(s,a.status));
         if(!stage)throw Error('Choose To do, In progress, or Done.');
         tasks[index]={...tasks[index],status:stage};
-        keep({...project,tasks,updated:Date.now()},'Marked “'+a.title+'” '+stage+' in '+project.name+'.');
+        keep({...project,tasks,updated:Date.now()},'Marked “'+a.title+'” '+stage+' in '+project.name+'.',tasks[index].id);
       }
     }else{
       const file=resolve(a.file);
       let base=file;
-      if(activeEditor?.readFile()?.id===file.id) {
-        if(!openEdit){
-          base=activeEditor.assistantBase(file);
-          openEdit=file.id;
-        }
+      if(file.sharedDocument || existingSharedId(file))throw Error('Use the shared editor to change this file.');
+      const owner=scoutOwner(file.id),editor=owner.scoutEditorHere();
+      if(editor?.routeFile?.id===file.id && !openEdits.has(file.id)){
+        if(!editor.assistantBase || !editor.acceptAssistantFile)throw Error('Finish editing this file before making this change.');
+        if(editor.dirty())scoutCheckVersion(editor,request);
+        base=editor.assistantBase(file);
+        openEdits.set(file.id,{owner,editor,base,version:editor.scoutVersion?.()});
       }
       const updated={...base,updated:Date.now()};
       let label;
@@ -259,6 +348,8 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
         checkName(file.name,parent,file.type,file.id);updated.parent=parent;label='Moved “'+file.name+'” to '+(next.find(f=>f.id===parent)?.name || 'Home')+'.';
       }else if(a.action==='append_note'){
         if(file.type!=='Note' || !a.text?.trim())throw Error('Choose a note and supply the text to append.');
+        summary=file.name;
+        details.set(lines.length,'Add “'+a.text.trim()+'” to “'+file.name+'”.');
         updated.content=[base.content,a.text.trim()].filter(Boolean).join('\n');label='Updated note “'+file.name+'”.';
       }else{
         updated.starred=a.action==='star';label=(updated.starred?'Starred':'Unstarred')+' “'+file.name+'”.';
@@ -266,31 +357,63 @@ function prepareAssistantActions(actions,scope,attached,priorId) {
       keep(updated,label);
     }
   }
-  return {files:next,records,openEdit,openFile,links:[...links.values()],text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
+  const verbs={Created:'Create',Saved:'Save',Moved:'Move',Removed:'Remove',Scheduled:'Schedule',
+    Added:'Add',Updated:'Update',Marked:'Mark',Renamed:'Rename',Starred:'Star',Unstarred:'Unstar',Opening:'Open'};
+  const preview=lines.map((line,index)=>details.get(index) || line.replace(/^\w+/,verb=>verbs[verb] || verb)).join('\n');
+  if(summary && links.size>1){
+    const topics=[...links.values()].map(link=>link.name);
+    summary=topics.length===2?topics.join(' · '):topics[0]+' + '+(topics.length-1)+' more';
+  }else if(!summary && actions.length>1)summary='Approve '+actions.length+' workspace actions.';
+  return {files:next,records,calendar,cancelled,createdIds,editedIds,openEdits,openFile,links:[...links.values()],preview,summary,text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
 }
 
 if(typeof module!=='undefined' && module.exports) module.exports={assistantActionTool,validateAssistantActions};
 
+function scoutPlanEdits(plan){
+  const before=new Map(files.map(file=>[file.id,file]));
+  const edits=plan.files.filter(file=>before.get(file.id)!==file).map(after=>({
+    before:plan.openEdits.get(after.id)?.base || before.get(after.id),after
+  }));
+  for(const [id,after] of plan.calendar)edits.push({record:true,before:workspaceRecords.find(row=>row.id===id),after});
+  for(const after of plan.records)edits.push({record:true,after});
+  return edits;
+}
+
 function commitAssistantActions(plan, thread, webCitations) {
+  for(const [id,{owner,editor,version}] of plan.openEdits){
+    if(owner.scoutEditorHere()!==editor || scoutOwner(id)!==owner || editor.scoutVersion?.()!==version)
+      throw Error('This file changed while Scout was preparing your request.');
+  }
   const message={id:crypto.randomUUID(),role:'assistant',at:Date.now(),text:plan.text,links:plan.links,...(webCitations?{webCitations}:{})};
-  const updated={...thread,updated:Date.now(),content:[...thread.content,message]};
+  if(plan.cancelled?.length && !plan.links.length){
+    message.notificationTarget={type:'Calendar',provider:'local',day:plan.cancelled[0].when.slice(0,10)};
+  }
+  const updated=scoutReplyThread(thread,message,scoutPlanEdits(plan));
   const withReply=plan.files.map(f=>f.id===thread.id?updated:f);
+  const nextRecords=workspaceRecords.map(r=>plan.calendar.has(r.id)?plan.calendar.get(r.id):r).filter(Boolean);
+  commitScoutRecords(withReply,[...nextRecords,...plan.records],plan.calendar.size || plan.records.length);
+  for(const [id,{owner,editor}] of plan.openEdits){
+    if(owner!==window)owner.scoutSyncFiles();
+    editor.acceptAssistantFile(files.find(f=>f.id===id));
+  }
+  render();
+}
+
+function commitScoutRecords(withReply,nextRecords,recordsChanged){
   const fileKey='synchronous.files';
   const currentFiles=JSON.parse(workspaceStorage.getItem(fileKey) || 'null') || files;
   const mergedFiles=mergeChangedRecords(files,withReply,currentFiles);
   const previousRecords=workspaceStorage.getItem(recordsKey);
-  const mergedRecords=mergeChangedRecords(workspaceRecords,[...workspaceRecords,...plan.records],JSON.parse(previousRecords || '[]'));
+  const mergedRecords=mergeChangedRecords(workspaceRecords,nextRecords,JSON.parse(previousRecords || '[]'));
   const fileData=JSON.stringify(mergedFiles);
-  if(plan.records.length)workspaceStorage.setItem(recordsKey,JSON.stringify(mergedRecords));
+  if(recordsChanged)workspaceStorage.setItem(recordsKey,JSON.stringify(mergedRecords));
   try { workspaceStorage.setItem(fileKey,fileData); }
   catch(error){
-    if(plan.records.length){
+    if(recordsChanged){
       if(previousRecords===null)workspaceStorage.removeItem(recordsKey);
       else workspaceStorage.setItem(recordsKey,previousRecords);
     }
     throw error;
   }
   files=mergedFiles;workspaceRecords=mergedRecords;
-  if(plan.openEdit)activeEditor?.acceptAssistantFile?.(files.find(f=>f.id===plan.openEdit));
-  render();
 }

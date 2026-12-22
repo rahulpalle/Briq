@@ -21,31 +21,109 @@ const workspaceTitle=()=>workspaceStorage.getItem(workspaceTitleKey) || 'Workspa
 const savedAssistantInstructions=()=>workspacePreference('assistantMemory')==='true' ? workspaceStorage.getItem(assistantMemoryKey) || '' : '';
 let modelRequest=0,connectionsRequest=0;
 let reasoningLevelsByModel = {};
-const assistantEffortLevels = [['low','Light'],['medium','Medium'],['high','High'],['xhigh','Extra high']];
+const assistantEffortLevels = [['low','Light'],['medium','Medium'],['high','High']];
 
-function currentAssistantEffort() {
-  const model = resolvedAssistantModel().replace(/^personal:/,'');
-  const allowed = Object.hasOwn(reasoningLevelsByModel,model) ? reasoningLevelsByModel[model] : [];
-  const preferred = assistantEffortLevels[Number(workspacePreference('assistantEffort'))]?.[0];
-  return allowed.includes(preferred) ? preferred : allowed.at(-1);
+function resolvedAssistantModel() {
+  const select=$('settings-model');
+  if(select.value && select.value!==':auto')return select.value;
+  // Prefer the personal connection, then the first available model in the picker.
+  const connected=[...select.options].filter(option=>!option.disabled && ![':auto','local'].includes(option.value));
+  return (connected.find(option=>option.value.startsWith('personal:')) || connected[0])?.value || 'local';
+}
+
+function assistantRoute(prompt) {
+  const select=$('settings-model');
+  const model=resolvedAssistantModel();
+  const auto=select.value===':auto';
+  const automatic=auto || workspacePreference('assistantEffortAuto')==='true';
+  const id=model.replace(/^personal:/,'');
+  const supported=Object.hasOwn(reasoningLevelsByModel,id)?reasoningLevelsByModel[id]:[];
+  const levels=model==='local'?[]:assistantEffortLevels;
+  // Auto sizes a turn locally, without a second model call or changing providers mid-task.
+  const preferred=Number(workspacePreference('assistantEffort'));
+  let index=Number.isInteger(preferred)?Math.max(0,Math.min(2,preferred)):1;
+  if(automatic){
+    if(prompt.length>1800 || /\b(deep research|in depth|thoroughly|comprehensive|multi-step)\b/i.test(prompt))index=2;
+    else if(!prompt.trim() || prompt.length>200 || assistantAttachments.size || /\b(analy[sz]e|compare|research|plan|review|create|schedule|build|edit|convert|summari[sz]e)\b/i.test(prompt))index=1;
+    else index=0;
+  }
+  index=Math.min(index,Math.max(0,levels.length-1));
+  const reasoningEffort=levels[index]?.[0];
+  return {model,auto,automatic,levels,index,reasoningEffort,native:supported.includes(reasoningEffort)};
 }
 
 function renderAssistantModelControls() {
-  const effort=workspacePreference('assistantEffort');
-  $('settings-effort').value=workspacePreference('assistantEffortAuto')==='true' ? 'auto' : /^[0-3]$/.test(effort) ? effort : '1';
-  const model=resolvedAssistantModel();
-  const modelOption=[...$('settings-model').options].find(option=>option.value===model);
-  const modelLabel=model==='local' ? 'Scout' : modelOption?.text || 'Scout';
-  const selectionLabel=$('settings-model').value===':auto' ? 'Auto' : modelLabel;
-  $('assistant-model-label').textContent=selectionLabel;
-  $('assistant-model-trigger').title='Model options · '+selectionLabel;
+  const {auto,automatic,levels,index,native}=assistantRoute($('assistant-prompt').value);
+  const choice=$('settings-model').selectedOptions[0];
+  const name=auto?'Auto':choice?.text || 'Built-in';
+  const label=levels[index]?.[1] || 'Auto';
+  const slider=$('assistant-effort');
+  const settings=$('settings-effort');
+  const help=!levels.length?'Connect a model to adjust reasoning effort.':
+    auto?'Auto selects the model and effort. Choose a model to adjust effort.':
+    native?'Choose Light, Medium or High reasoning effort.':
+    'Scout adjusts its instructions and response budget for this model.';
+  settings.disabled=auto || !levels.length;
+  settings.value=settings.disabled || automatic?'auto':String(index);
+  settings.title=help;
+  slider.parentElement.hidden=auto;
+  slider.disabled=auto || levels.length<2;
+  slider.max=String(levels.length>1?levels.length-1:2);
+  slider.value=String(levels.length?index:1);
+  slider.setAttribute('aria-valuetext',label);
+  slider.parentElement.style.setProperty('--effort-progress',(Number(slider.value)/Number(slider.max)*100)+'%');
+  slider.parentElement.title=help;
+  $('assistant-effort-help').textContent=auto?'':help;
+  $('assistant-model-name').textContent=name;
+  $('assistant-effort-label').hidden=auto;
+  $('assistant-effort-label').textContent=auto?'':label;
+  $('assistant-model-label').textContent=auto?name:name+', '+label;
+  $('assistant-model-trigger').title='Model options · '+name+(auto?'':' · '+label);
 }
 
-function resolvedAssistantModel() {
-  const preferred=$('settings-model').value;
-  if (preferred && preferred!==':auto') return preferred;
-  const connected=[...$('settings-model').options].filter(option=>!option.disabled && ![':auto','local'].includes(option.value));
-  return (connected.find(option=>option.value.startsWith('personal:')) || connected[0])?.value || 'local';
+function showAssistantProviders(open){
+  const panel=$('assistant-provider-menu'),choice=$('assistant-model-choice');
+  panel.hidden=!open;
+  choice.setAttribute('aria-expanded',String(open));
+  if(open){
+    const selected=panel.querySelector('[aria-pressed=true]') || panel.querySelector('button:enabled');
+    selected?.focus({preventScroll:true});
+    selected?.scrollIntoView({block:'nearest'});
+  }
+}
+
+function initializeAssistantModelMenu(){
+  const menu=$('assistant-model-menu'),choice=$('assistant-model-choice');
+  const slider=$('assistant-effort');
+  const row=choice.parentElement;
+  row.prepend(outlineIcon('brain'));
+  choice.append(outlineIcon('next'));
+  choice.onclick=()=>showAssistantProviders($('assistant-provider-menu').hidden);
+  menu.addEventListener('toggle',()=>{
+    showAssistantProviders(false);
+    if(menu.open)renderAssistantModelControls();
+  });
+  menu.addEventListener('keydown',event=>{
+    const panel=$('assistant-provider-menu');
+    if(panel.hidden)return;
+    if(event.key==='Escape'){
+      event.preventDefault();
+      showAssistantProviders(false);
+      choice.focus();
+    }else if(panel.contains(event.target) && ['ArrowUp','ArrowDown','Home','End'].includes(event.key)){
+      event.preventDefault();
+      const rows=[...panel.querySelectorAll('button:enabled')];
+      const index=rows.indexOf(document.activeElement);
+      const next=event.key==='Home'?0:event.key==='End'?rows.length-1:(index+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length;
+      rows[next]?.focus();
+    }
+  });
+  slider.oninput=()=>{
+    showAssistantProviders(false);
+    const value=slider.value;
+    setWorkspacePreference('assistantEffort',value);
+    if(workspacePreference('assistantEffortAuto')==='true')setWorkspacePreference('assistantEffortAuto','false');
+  };
 }
 
 function applyWorkspacePreference(name) {
@@ -56,9 +134,10 @@ function applyWorkspacePreference(name) {
     control.value=[...control.options].some(option=>!option.disabled && option.value===value)?value:':auto';
     $('assistant-model-options').replaceChildren(...[...control.options].filter(option=>option.value!=='local').map(option=>{
       const row=button(option.text,()=>{
+        if(option.value!==':auto' && workspacePreference('assistantEffortAuto')==='true')setWorkspacePreference('assistantEffortAuto','false');
         setWorkspacePreference('assistantModel',option.value);
-        $('assistant-model-menu').open=false;
-        $('assistant-model-trigger').focus();
+        showAssistantProviders(false);
+        $('assistant-model-choice').focus();
       });
       row.disabled=option.disabled;
       if(option.disabled)row.title='Provider not connected for this model';
@@ -183,7 +262,7 @@ async function loadSettingsConnections() {
   finally{if(generation===connectionsRequest)refresh.disabled=false;}
 }
 
-function openWorkspaceSettings(section='general'){
+function openWorkspaceSettings(section='profile'){
   const dialog=$('settings-dialog'),tab=$('settings-tab-'+section);
   $('settings-sidebar').value=workspacePreference('sidebarCollapsed');
   if($('settings-theme'))$('settings-theme').value=window.synchronousTheme?.preference || 'dark';
@@ -495,7 +574,6 @@ function initializeWorkspaceSettings(){
   $('settings-usage-range').onchange=loadSettingsUsage;
   $('settings-refresh-sessions').onclick=loadSettingsSessions;
   $('settings-storage-refresh').onclick=()=>{renderSettingsMetrics();loadSettingsStorage();};
-  $('settings-close').append(outlineIcon('close'));
   $('settings-timezone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone || 'Device default';
   $('settings-workspace-form').onsubmit=event=>{
     event.preventDefault();
@@ -545,6 +623,7 @@ function initializeWorkspaceSettings(){
     input.onchange=()=>setWorkspacePreference(name,input.type==='checkbox'?String(input.checked):input.value);
     if(name!=='defaultFileView')applyWorkspacePreference(name);
   }
+  initializeAssistantModelMenu();
   $('settings-effort').onchange=event=>{
     const value=event.target.value;
     if(value!=='auto')setWorkspacePreference('assistantEffort',value);
@@ -698,7 +777,7 @@ function initializeWorkspaceSettings(){
     }
     accountPanel.replaceChildren(heading,element('hr','','sidebar-account-divider'),
       settingsOption('Profile','profile'),usage.option,storage.option,element('hr','','sidebar-account-divider'),
-      settingsOption('Settings','general'),...profileHelpLinks());
+      settingsOption('Settings'),...profileHelpLinks());
     accountPanel.hidden=false;
     profileTrigger.setAttribute('aria-expanded','true');
     profileTrigger.setAttribute('aria-label','Account menu');

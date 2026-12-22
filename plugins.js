@@ -527,6 +527,10 @@ function renderPluginDetail(app) {
     apps, pluginInformation(app, profile, infoHeading));
 }
 
+function pluginCategoryLabel(category) {
+  return category==='All apps'?'All plugins':category==='Added'?'Accounts':category;
+}
+
 function renderPluginCatalog() {
   const catalog=$('plugin-catalog');
   const toolbar=catalog.querySelector('.catalog-toolbar');
@@ -538,7 +542,7 @@ function renderPluginCatalog() {
     const filters=element('div','','directory-filters');
     for(const [name,options] of [['Category',['All apps','Connected','Added',...Object.keys(pluginGroups)]],['Sort',['By category','Name A–Z','Name Z–A']]]){
       const control=field(name,'select','',filters);
-      for(const option of options)control.add(new Option(option==='Added'?'Added shortcuts':option==='Connected'?'Connected accounts':option,option));
+      for(const option of options)control.add(new Option(pluginCategoryLabel(option),option));
       control.onchange=()=>{
         if(name==='Category')pluginCategory=control.value;
         else pluginSort=control.value;
@@ -551,7 +555,7 @@ function renderPluginCatalog() {
   }
   toolbar.querySelector('[aria-label="Category"]').value=pluginCategory;
   toolbar.querySelector('[aria-label="Sort"]').value=pluginSort;
-  toolbar.querySelector('h1').textContent=pluginCategory==='All apps'?'App directory':pluginCategory==='Added'?'Added shortcuts':pluginCategory==='Connected'?'Connected accounts':pluginCategory;
+  toolbar.querySelector('h1').textContent=pluginCategoryLabel(pluginCategory);
   catalog.dispatchEvent(new CustomEvent('plugin-category-change',{detail:pluginCategory}));
   const results = $('plugin-results');
   const query = $('plugin-search').value.trim().toLowerCase();

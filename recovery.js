@@ -167,6 +167,7 @@ async function restoreArchive({manifest:m,blocks}) {
   const crmIds=new Map((m.crmRecords || []).map((record,index)=>[record.id,prefix+'crm-'+index]));
   const recoveredCrm=(m.crmRecords || []).map(record=>({
     ...record,id:crmIds.get(record.id),
+    ...(record.kind==='list'?{members:record.members.map(id=>crmIds.get(id))}:{}),
     ...(record.companyId?{companyId:crmIds.get(record.companyId)}:{}),
     ...(record.personId?{personId:crmIds.get(record.personId)}:{}),
     ...(record.fileId?{fileId:ids.get(record.fileId) || ''}:{})

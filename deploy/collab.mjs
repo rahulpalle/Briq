@@ -1,3 +1,4 @@
+import {waitUntil} from '@vercel/functions';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
 import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
@@ -292,6 +293,9 @@ async function append(user,id,data){
   return {ok:true};
 }
 const scoutRoutes=new Map([
+  ['scout-jobs',['POST','/api/assistant/jobs']],
+  ['scout-job',['GET','/api/assistant/job']],
+  ['scout-cancel-job',['POST','/api/assistant/cancel-job']],
   ['scout-models',['GET','/api/assistant/models']],
   ['scout-usage',['GET','/api/assistant/usage']],
   ['scout',['POST','/api/assistant']]
@@ -356,6 +360,8 @@ export default async function handler(req,res){
         await auth.meter('scout-global',400);
       }
       req.workspaceAccount=user;
+      req.scoutJobStore=auth;
+      req.scoutWaitUntil=waitUntil;
       return await scout(req,res,path,(status,value)=>{res.statusCode=status;json(res,value);});
     }
     if(req.method==='POST'){
