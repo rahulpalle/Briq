@@ -31,6 +31,8 @@ const assert=require('node:assert/strict');
    await route.fulfill({response,body:(await response.text()).replace('<head>','<head><meta name="briq-meeting-origin" content="https://meet.example.test">')});
  });
  await page.goto(url+'~'+secret);
+ const code=Buffer.from(room.replaceAll('-',''),'hex').toString('base64url');
+ const invite=origin+'/join/'+code;
  const click=id=>page.locator('#'+id).click();
  const shot=async view=>{
  for(const theme of ['light','dark']){
@@ -53,8 +55,8 @@ const assert=require('node:assert/strict');
  }
  await page.setViewportSize({width:1440,height:850});
  await click('invite-team');
- assert.equal(await page.evaluate(()=>window.shared.url),url);
- await click('invite');assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),url);
+ assert.equal(await page.evaluate(()=>window.shared.url),invite);
+ await click('invite');assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),invite);
 
  await click('picture');await page.locator('#popup').getByText('Forest',{exact:true}).click();
  await page.selectOption('#background','');
@@ -74,7 +76,7 @@ const assert=require('node:assert/strict');
  await page.waitForFunction(()=>document.querySelector('#duration').textContent>='00:02');
  assert.equal(await page.innerText('#invite'),'');
  await page.getByRole('button',{name:'Copy invite link'}).click();
- assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),url);
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),invite);
  for(const id of ['people-button','chat-button']){
    const bg=()=>page.locator('#'+id).evaluate(el=>getComputedStyle(el).backgroundColor);
    assert.equal(await bg(),'rgba(0, 0, 0, 0)');
@@ -105,7 +107,7 @@ const assert=require('node:assert/strict');
  await page.bringToFront();
  await click('invite');
  const copied=await page.evaluate(()=>navigator.clipboard.readText());
- assert.equal(copied,url);
+ assert.equal(copied,invite);
  await guest.goto(copied);
  await guest.getByText('Ready to join?',{exact:true}).waitFor();
  await guest.fill('#name','Alex Morgan');
@@ -120,6 +122,15 @@ const assert=require('node:assert/strict');
  await page.getByRole('button',{name:'Admit Alex Morgan'}).click();
  await guest.waitForSelector('#stage');
  await page.waitForSelector('#call-info #people-button[data-count="2"]');
+ if(process.env.PROOF){
+   for(const theme of ['dark','light']){
+     for(const [role,client] of [['host',page],['guest',guest]]){
+       await client.evaluate(t=>window.synchronousTheme.set(t),theme);
+       await client.waitForSelector('#people-button[data-count="2"]');
+       await client.screenshot({path:process.env.PROOF+'/'+role+'-live-'+theme+'.png'});
+     }
+   }
+ }
  if(await page.isVisible('#side'))await click('close-panel');
  await guest.waitForFunction(()=>document.querySelector('#duration').textContent>='00:02');
  assert((await guest.textContent('#duration'))>='00:02','Guest should see elapsed room time');

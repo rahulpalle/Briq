@@ -1,7 +1,7 @@
 'use strict';
 const byId = id => document.getElementById(id);
 const meetingServiceOrigin=document.querySelector('meta[name="briq-meeting-origin"]')?.content || location.origin;
-const [room,linkHostKey] = location.hash.slice(1).split('~');
+const [room,linkHostKey] = location.pathname==='/call.html' ? location.hash.slice(1).split('~') : [meetingLinks.fromPath(location)];
 const hostKey=linkHostKey || (history.state?.room===room ? history.state.hostKey : undefined);
 if(linkHostKey)history.replaceState({room,hostKey:linkHostKey},'','#'+room);
 const validRoom = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(room);
@@ -1265,7 +1265,7 @@ byId('export-meeting').onclick=async event=>{
   finally{control.disabled=false;}
 };
 byId('invite').onclick = async () => {
-  const invite=new URL('/call.html#'+room,location.origin);
+  const invite=new URL(meetingLinks.invite(room));
   const localInvite=['localhost','127.0.0.1'].includes(invite.hostname);
   const message=localInvite?'Local invite copied. It opens on this device only.':'Invite link copied.';
   try { await navigator.clipboard.writeText(invite.href); say(message); } catch {
@@ -1312,7 +1312,7 @@ if(validRoom){
   code.textContent='Meeting '+room.slice(-8).toUpperCase();
   try {
     const records=JSON.parse(localStorage.getItem('synchronous.records') || '[]');
-    const scheduled=records.find(item=>item.type==='meeting' && [location.origin,meetingServiceOrigin].some(origin=>item.url===origin+'/call.html#'+room));
+    const scheduled=records.find(item=>item.type==='meeting' && (item.url===meetingLinks.invite(room) || [location.origin,meetingServiceOrigin].some(origin=>item.url===origin+'/call.html#'+room)));
     if(scheduled?.title)code.textContent=scheduled.title;
   } catch {}
   code.title=location.host;
@@ -1399,7 +1399,7 @@ function setupMeetingUI(){
   };
   byId('invite-team').disabled=!validRoom || location.protocol==='file:';
   byId('invite-team').onclick=async()=>{
-    const url=new URL('/call.html#'+room,location.origin);
+    const url=new URL(meetingLinks.invite(room));
     if(navigator.share){
       try{await navigator.share({title:'Briq meeting',url:url.href});return;}
       catch(error){if(error.name==='AbortError')return;}

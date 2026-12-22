@@ -20,6 +20,7 @@ const workspaceRoute = (() => {
     const parts = url.pathname.split('/').filter(Boolean).map(decode);
     if (!parts.length || parts[0]==='index.html') return params;
     const [first,second,third,fourth] = parts;
+    if(first==='meetings' && !third && meetingLinks.decode(second))params.set('meetingCode',second);
     if (first==='settings') { params.set('settings','1'); return params; }
     if (first==='browser') { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
     if (first==='space' && second==='shared') { params.set('view','Shared'); return params; }
@@ -104,6 +105,7 @@ const workspaceRoute = (() => {
       return '/'+viewSlugs[view]+'/'+encode(params.get('toolSection'))+(params.get('toolItem')?'/'+encode(params.get('toolItem')):'');
     }
     if (view==='CRM' && (params.has('crmKind') || params.has('crmRecord'))) return '/crm/'+encode(params.get('crmKind') || 'deal')+(params.get('crmRecord') ? '/'+encode(params.get('crmRecord')) : '');
+    if(view==='Meetings' && meetingLinks.decode(params.get('meetingCode')))return '/meetings/'+params.get('meetingCode');
     if (view==='Shared') return '/space/shared';
     if (view==='Plugins' && params.has('plugin')) return '/plugins/'+encode(params.get('plugin'));
     if (view!=='Home' && viewSlugs[view]) return '/'+viewSlugs[view];
@@ -118,7 +120,7 @@ const workspaceRoute = (() => {
       url.hash = source.size ? 'workspace?'+source : '';
       return url.href;
     }
-    const used = new Set(['settings']);
+    const used = new Set(['settings','meetingCode']);
     const path = pathFromParams(source);
     url.pathname = path;
     url.hash = '';
@@ -177,6 +179,8 @@ const workspaceNavigation = (() => {
     if (folder) params.set('folder',folder);
     else if (selectedPlugin) params.set('plugin',selectedPlugin.name);
     else if (view !== 'Home') params.set('view',view);
+    const code=document.getElementById('meeting-call-stage')?.dataset.code;
+    if(view==='Meetings' && code)params.set('meetingCode',code);
     if(view==='Trash' && library.trashSection)params.set('toolSection',library.trashSection);
     if(workspaceTools.has(view) && !folder){
       const {section,id}=workspaceTools.selection(view);
@@ -506,6 +510,13 @@ const workspaceNavigation = (() => {
       }
       restoringPosition=onStep ? state.detail : undefined;
       try{render();}finally{restoringPosition=undefined;}
+      if(view==='Meetings'){
+        const code=params.get('meetingCode');
+        const room=meetingLinks.decode(code);
+        const stage=document.getElementById('meeting-call-stage');
+        if(room && stage?.dataset.code!==code)openNativeMeeting('/call.html#'+room);
+        else if(!room && stage?.dataset.code)closeNativeMeeting();
+      }
       if(sameEditor && current.type==='PDF')document.querySelector('.pdf-reader')?.goToPage(Number(params.get('pdfPage')) || 1);
       if (!sameEditor) {
         if (shared && /^[a-f0-9-]{36}$/i.test(shared)) {

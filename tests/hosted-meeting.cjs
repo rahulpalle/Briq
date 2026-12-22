@@ -90,12 +90,13 @@ async function main(){
         await host.screenshot({path:process.env.PROOF+'/profile-lobby-'+theme+'.png'});
       }
     }
-    const link=await frame.evaluate(node=>{
+    const legacyLink=await frame.evaluate(node=>{
       const url=new URL(node.src);
       url.hash=url.hash.split('~')[0];
       return url.href;
     });
-    const room=new URL(link).hash.slice(1);
+    const room=new URL(legacyLink).hash.slice(1);
+    const link=await host.evaluate(id=>meetingLinks.invite(id),room);
     assert.match(room,/^[a-f0-9-]{36}$/i,'The public meeting URL must omit the host key.');
     const api='/api/meetings/'+room;
     assert.equal((await guest.request.post(api+'/reserve',{headers,data:{secret:randomUUID()}})).status(),401);

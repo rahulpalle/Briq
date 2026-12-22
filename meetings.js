@@ -1,14 +1,15 @@
 let meetingOrigin = null;
 function isLocalRoom(url) {
-  return url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname) && url.pathname === '/call.html' &&
-    /^#[a-f0-9-]{36}$/i.test(url.hash);
+  return url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname) && (Boolean(meetingLinks.fromPath(url)) || (url.pathname === '/call.html' && /^#[a-f0-9-]{36}$/i.test(url.hash)));
 }
 // The workspace serves the current lobby and proxies calls to the configured service.
 function meetingPageOrigin(origin) {
   return origin === window.briqMeetingOrigin ? location.origin : origin;
 }
 function newMeetingLink() {
-  return new URL('/call.html#' + crypto.randomUUID(),meetingPageOrigin(meetingOrigin || location.origin)).href;
+  const room=crypto.randomUUID();
+  const origin=meetingPageOrigin(meetingOrigin || location.origin);
+  return origin===location.origin ? meetingLinks.invite(room) : new URL('/call.html#'+room,origin).href;
 }
 async function loadSynchronousMeetingOrigin(cancel) {
   const timeout=AbortSignal.timeout(8000);
@@ -26,6 +27,8 @@ async function createSynchronousRoom() {
 function meetingRoomId(link) {
   try{
     const target=new URL(link);
+    const room=meetingLinks.fromPath(target);
+    if(room)return room;
     if(target.pathname==='/call.html' &&
       /^#[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(target.hash))return target.hash.slice(1);
   }catch{}
@@ -49,8 +52,9 @@ async function reserveScheduledRoom(record, signal) {
   record.meetingArchiveAccess=secret;
 }
 function organizerMeetingLink(record) {
-  return meetingRoomId(record.url) && record.meetingArchiveAccess
-    ? record.url+'~'+record.meetingArchiveAccess
+  const room=meetingRoomId(record.url);
+  return room && record.meetingArchiveAccess
+    ? new URL('/call.html#'+room+'~'+record.meetingArchiveAccess, new URL(record.url).origin).href
     : record.url;
 }
 function showAutomaticMeetingArchives(record,area,material) {
@@ -322,6 +326,7 @@ function meetingCsvPreview(text){
 }
 function meetingDestination(value) {
   const raw = value.trim();
+  if(meetingLinks.decode(raw))return meetingLinks.invite(meetingLinks.decode(raw));
   if (/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/i.test(raw)) return 'https://meet.google.com/' + raw.toLowerCase();
   try {
     const url = new URL(raw);
@@ -331,6 +336,8 @@ function meetingDestination(value) {
 function nativeCallUrl(link) {
   try {
     const target = new URL(link, location.href);
+    const codeRoom=meetingLinks.fromPath(target);
+    if(codeRoom)return new URL('/call.html#'+codeRoom,location.origin);
     const [room] = target.hash.slice(1).split('~');
     if (target.pathname !== '/call.html' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(room)) return null;
     if (target.username || target.password) return null;
@@ -344,6 +351,8 @@ function closeNativeMeeting() {
   const frame = stage.querySelector('iframe');
   frame.src = 'about:blank';
   stage.hidden = true;
+  delete stage.dataset.code;
+  workspaceNavigation.changed();
   document.body.classList.remove('meeting-call-open');
   importFinishedMeetingArchives().catch(()=>{});
 }
@@ -365,7 +374,7 @@ function ensureMeetingCallStage() {
     const target=nativeCallUrl(frame.src);
     if(!target || ![location.origin,meetingOrigin].includes(target.origin))return;
     const room=target.hash.slice(1).split('~')[0];
-    const title=workspaceRecords.find(item=>item.type==='meeting' && item.url===(frame.dataset.meetingOrigin || target.origin)+'/call.html#'+room)?.title;
+    const title=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===room)?.title;
     const displayName=workspaceStorage.getItem('synchronous.displayName') || window.briqIdentity?.name || '';
     frame.contentWindow.postMessage({type:'briq-meeting-display',displayName,theme:document.documentElement.dataset.theme,title},target.origin);
   }
@@ -408,7 +417,11 @@ function openNativeMeeting(href) {
   frame.dataset.meetingOrigin = target.origin;
   frame.src = meetingPageOrigin(target.origin) === target.origin
     ? target.href : new URL('/call.html' + target.hash, location.origin).href;
+  if(target.origin===location.origin || target.origin===window.briqMeetingOrigin){
+    stage.dataset.code=meetingLinks.encode(target.hash.slice(1).split('~')[0]);
+  }else delete stage.dataset.code;
   stage.hidden = false;
+  workspaceNavigation.changed();
   document.body.classList.add('meeting-call-open');
   $('file-action-dialog')?.close();
   return true;
@@ -549,7 +562,7 @@ async function saveMeetingArchive(record,blob,{background=false}={}) {
   }
   if(record.url){
     const link=new URL(record.url);
-    if(link.pathname!=='/call.html' || link.hash.slice(1)!==room)throw Error('This archive belongs to a different meeting room.');
+    if(meetingRoomId(link.href)!==room)throw Error('This archive belongs to a different meeting room.');
   }
   const digest=archiveHex(await archiveHash(blob));
   const existing=()=>files.find(file=>!file.trash && file.meetingId===record.id && file.meetingArchiveDigest===digest);

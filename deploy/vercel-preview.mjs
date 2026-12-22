@@ -62,19 +62,28 @@ if(!frameHtml.includes(frameScript))throw Error('The editor bootstrap script is 
 await writeFile(join(files,'office','frame.html'),frameHtml.replace(frameScript,'<script data-runtime="runtime/'+runtimeName+'" '+binaryAttributes+' src="frame.js"'));
 const meetingOrigin=process.env.SYNCHRONOUS_MEETING_ORIGIN;
 const meetingsEnabled=Boolean(meetingOrigin && process.env.SYNCHRONOUS_MEETING_PROXY_SECRET?.length >= 32);
+let inviteOrigin=null;
 if (meetingsEnabled) {
   const url=new URL(meetingOrigin);
   if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
   for(const name of ['call.css','call.js','call-recorder.js','camera-background.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
     await cp(join(root,name),join(files,name));
+  // Only advertise the short host after it serves the new lobby at a code path.
+  if(url.origin==='https://meet.briq.sh'){
+    try {
+      const probe=await fetch(url.origin+'/AAAAAAAAQACAAAAAAAAAAA',{redirect:'error',signal:AbortSignal.timeout(4000)});
+      if(probe.ok && (await probe.text()).includes('src="/meeting-links.js"'))inviteOrigin=url.origin;
+    } catch { /* Keep workspace invitations available during host outages. */ }
+  }
+  const inviteMeta=inviteOrigin?'<meta name="briq-invite-origin" content="'+inviteOrigin+'">':'';
   const lobby=await readFile(join(root,'call.html'),'utf8');
-  await writeFile(join(files,'call.html'),lobby.replace('<head>','<head><meta name="briq-meeting-origin" content="'+url.origin+'">'));
+  await writeFile(join(files,'call.html'),lobby.replace('<head>','<head>'+inviteMeta+'<meta name="briq-meeting-origin" content="'+url.origin+'">'));
   const organizer=join(output,'functions','api','meeting-organizer.func');
   await mkdir(organizer,{recursive:true});
   await cp(join(root,'deploy','meeting-organizer.cjs'),join(organizer,'index.cjs'));
   await writeFile(join(organizer,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:60}));
 }
-await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\nwindow.briqMeetingOrigin = '+JSON.stringify(meetingsEnabled ? meetingOrigin : null)+';\n');
+await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\nwindow.briqInviteOrigin = '+JSON.stringify(inviteOrigin)+';\nwindow.briqMeetingOrigin = '+JSON.stringify(meetingsEnabled ? meetingOrigin : null)+';\n');
 const storageScript='<script src="/account-storage.js" defer>';
 if(!html.includes(storageScript))throw Error('The workspace storage script is missing.');
 const openingScript='<script src="/office-opening.js"';
@@ -85,6 +94,7 @@ const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'}],routes:[
     ...(meetingsEnabled ? [
+      {src:'^/join/[A-Za-z0-9_-]{22}$',dest:'/call.html'},
       {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
       {src:'^/api/meetings/([a-f0-9-]{36}/[a-z-]+(?:/[a-zA-Z0-9_.-]+){0,2})$',dest:'/api/meeting-organizer?route=$1'}
     ] : []),
