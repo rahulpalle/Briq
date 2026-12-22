@@ -41,7 +41,14 @@
     <button type="button" id="end-meeting" hidden>End meeting for everyone</button>
     <div id="chat" hidden>
       <ol id="messages" class="meeting-log" aria-label="Chat messages" role="log"></ol>
-      <form id="write"><label>Message<input id="message" maxlength="4000" autocomplete="off" required></label><button>Send</button></form>
+      <form id="write">
+        <textarea id="message" aria-label="Message" maxlength="4000" autocomplete="off" rows="2"></textarea>
+        <div class="chat-tools">
+          <button type="button" id="chat-add" aria-label="Add meeting document" title="Add meeting document"></button>
+          <button type="button" id="chat-mic" aria-label="Dictate message" title="Dictate message" aria-pressed="false"></button>
+          <button type="submit" id="chat-send" aria-label="Send" title="Send"></button>
+        </div>
+      </form>
     </div>
     <div id="transcript" hidden>
       <div class="meeting-panel-actions">

@@ -283,6 +283,7 @@ function panel(which) {
     byId(name).hidden = selectedPanel !== name;
     byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
   }
+  if(selectedPanel!=='chat')stopChatDictation();
   if(selectedPanel==='chat'){
     byId('chat-button').removeAttribute('data-unread');
     const messages=byId('messages');
@@ -291,6 +292,7 @@ function panel(which) {
   renderTranscriptDock();
 }
 
+const chatTime = new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
 const logTime = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'});
 function transcriptLineVisible(entry) {
   const query=byId('transcript-search')?.value.trim().toLowerCase() || '';
@@ -416,7 +418,7 @@ function appendMeetingEntry(entry, live=false) {
     const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
     const at=new Date(entry.at);
     time.dateTime=at.toISOString();
-    time.textContent=logTime.format(at);
+    time.textContent=chatTime.format(at);
     speaker.textContent=entry.name;
     const text=document.createElement('div');
     text.textContent=entry.text;
@@ -1073,10 +1075,55 @@ byId('join').onsubmit = async event => {
   } catch (error) { if (session) leave(); say(error.message); } finally { waitingTicket=null;byId('cancel-wait').hidden=true;button.disabled=false; }
 };
 byId('cancel-wait').onclick=()=>{leave();say('Join request cancelled.');};
+for(const [id,key] of [['chat-add','plus'],['chat-mic','microphone'],['chat-send','send']]){
+  byId(id).append(meetingIcon(key));
+}
+byId('chat-add').onclick=()=>{
+  panel('assets');
+  byId('asset-file').click();
+};
+const chatMic=byId('chat-mic');
+let chatDictation;
+function stopChatDictation(){
+  const active=chatDictation;
+  chatDictation=null;
+  chatMic.setAttribute('aria-pressed','false');
+  active?.abort();
+}
+chatMic.onclick=()=>{
+  if(chatDictation){stopChatDictation();return;}
+  if(!SpeechRecognition){say('Voice typing is unavailable in this browser.');return;}
+  if(recognition || captionWanted){say('Stop sharing captions before dictating a message.');return;}
+  const speech=new SpeechRecognition();
+  speech.lang=navigator.language;
+  speech.onresult=event=>{
+    if(chatDictation!==speech)return;
+    const input=byId('message');
+    const text=event.results[0][0].transcript;
+    input.value=[input.value.trimEnd(),text].filter(Boolean).join(' ').slice(0,input.maxLength);
+    input.focus();
+  };
+  speech.onerror=event=>{
+    if(chatDictation===speech)say(event.error==='no-speech'?'No speech detected. Try again.':'Voice typing failed. Check microphone access.');
+  };
+  speech.onend=()=>{if(chatDictation===speech){chatDictation=null;chatMic.setAttribute('aria-pressed','false');}};
+  try{
+    speech.start();
+    chatDictation=speech;
+    chatMic.setAttribute('aria-pressed','true');
+  }catch{say('Could not start voice typing.');}
+};
+byId('message').onkeydown=event=>{
+  if(event.key==='Enter' && !event.shiftKey && !event.isComposing){
+    event.preventDefault();
+    byId('write').requestSubmit(byId('chat-send'));
+  }
+};
 byId('write').onsubmit = async event => {
   event.preventDefault();
   const input=byId('message'), submit=event.submitter, message=input.value;
   if (!message.trim() || submit.disabled)return;
+  stopChatDictation();
   submit.disabled=true;
   try {await request('chat',{text:message});if(input.value===message)input.value='';}
   catch(error){say(error.message);}

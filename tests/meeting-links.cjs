@@ -39,11 +39,35 @@ const {join}=require('node:path');
     const path=origin+'/meetings/'+code;
     assert.equal(host.url(),path);
     const guest=await client();
+    await guest.addInitScript(()=>{
+      window.SpeechRecognition=class {
+        start(){window.testSpeech=this;}
+        abort(){window.testSpeech=null;}
+      };
+    });
     await guest.goto(link);
     await guest.getByText('1 participant in the call').waitFor();
     await guest.fill('#name','Alex Morgan');
     await guest.click('#join-submit');
     for(const client of [frame,guest])await client.locator('#people-button[data-count="2"]').waitFor();
+    await frame.locator('#chat-button').click();
+    await guest.locator('#chat-button').click();
+    const composer=frame.locator('#message');
+    await composer.fill('Can you see the updated agenda?');
+    await composer.press('Enter');
+    await guest.getByText('Can you see the updated agenda?').waitFor();
+    await guest.locator('#chat-mic').click();
+    await guest.locator('#message').evaluate(()=>{
+      window.testSpeech.onresult({results:[[{transcript:'Yes, I have it open.'}]]});
+      window.testSpeech.onend();
+    });
+    assert.equal(await guest.inputValue('#message'),'Yes, I have it open.');
+
+    await guest.click('#chat-send');
+    await frame.getByText('Yes, I have it open.').waitFor();
+    await composer.focus();
+    assert.equal(await composer.evaluate(e=>getComputedStyle(e).outlineStyle),'none');
+    assert.equal(await frame.locator('#side').evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0)');
     const workspace=await client();
     await workspace.goto(path);
     const lobby=workspace.frameLocator('#meeting-call-frame');
@@ -58,9 +82,13 @@ const {join}=require('node:path');
         const target=role==='guest'?page:page.frameLocator('#meeting-call-frame');
         await target.locator('html[data-theme="'+theme+'"]').waitFor();
         await page.mouse.move(0,0);
+        await page.waitForTimeout(400);
         await page.screenshot({path:process.env.PROOF+'/'+role+'-'+theme+'.png'});
       }
     }
+    const picker=host.waitForEvent('filechooser');
+    await frame.locator('#chat-add').click();
+    assert.equal(await (await picker).element().getAttribute('id'),'asset-file');
     await workspace.locator('#meeting-call-back').click();
     await workspace.waitForURL(origin+'/meetings');
     console.log('Host, public guest, workspace deep link and dashboard return passed');
