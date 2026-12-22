@@ -233,8 +233,39 @@ function meetingDestination(value) {
     return safeMeetingUrl(url.href) && !url.username && !url.password ? url.href : '';
   } catch { return ''; }
 }
+function openWorkspaceMeeting(url) {
+  const hub=document.querySelector('#local-workspace .call-hub');
+  if(!hub || hub.hidden || view!=='Meetings' || new URL(url).origin!==location.origin ||
+      !meetingRoomId(url.split('~')[0]))return false;
+  const panel=element('section','','workspace-call');
+  const frame=element('iframe');
+  frame.title='Briq meeting';
+  frame.allow='camera; microphone; display-capture; fullscreen; clipboard-write';
+  frame.src=url;
+  const back=button('Back to meetings',async()=>{
+    if(frame.contentDocument?.querySelector('#stage:not([hidden])')){
+      if(!await workspaceConfirm('Leave this meeting?', 'Leave'))return;
+      back.disabled=true;
+      try{
+        if(!await frame.contentWindow.leaveMeeting())return;
+      }catch(error){workspaceAlert(error.message);return;}
+      finally{back.disabled=false;}
+    }
+    panel.remove();
+    hub.hidden=false;
+    hub.querySelector('.meeting-launch-trigger')?.focus();
+  });
+  panel.append(back,frame);
+  hub.hidden=true;
+  hub.after(panel);
+  return true;
+}
 function meetingAnchor(name,url) {
   const link = element('a',name,'join-meeting'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  link.addEventListener('click',event=>{
+    if(!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
+       openWorkspaceMeeting(link.href))event.preventDefault();
+  });
   return link;
 }
 function renderMeetingLobby(host, toolbar, meetingSaved) {
@@ -247,7 +278,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   const invite = element('div','','meeting-invite'); invite.hidden = true;
   const later = ribbonTool('Create invite link','link',() => saveRoom(false),true);
   async function saveRoom(startNow) {
-    const tab=startNow?window.open('','_blank'):null;
+    const tab=startNow && meetingOrigin && meetingOrigin!==location.origin?window.open('','_blank'):null;
     if(tab)tab.opener=null;
     trigger.disabled=later.disabled=true;
     try{
@@ -261,6 +292,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
       meetingSaved();
       trigger.focus({preventScroll:true});
       const organizer=organizerMeetingLink(record);
+      if(startNow && host.isConnected && openWorkspaceMeeting(organizer))return;
       if(tab && !tab.closed){tab.location.replace(organizer);return;}
       invite.hidden=false;invite.replaceChildren();
       const address=field('Meeting link','input',record.url,invite);address.readOnly=true;

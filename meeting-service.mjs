@@ -101,7 +101,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       broadcast(members,peer,roomState(members));
       notifyHost(members);
     }
-    return reply(res,201,{id:peer.id,token:peer.token,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
+    return reply(res,201,{id:peer.id,token:peer.token,peers:others,elapsedMs:Math.floor(performance.now()-members.startedAt),room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun)});
   }
@@ -265,6 +265,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }
       if(room)return enter(key,room,name,res);
       const members=new Map();
+      members.startedAt=performance.now();
       members.waitingRoom=organizer && data.access==='private';
       if(reservation){
         members.archiveRun=randomUUID();
@@ -348,8 +349,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         else room.recording = data.enabled === true;
         broadcast(room,null,roomState(room));
       }
+    } else if (action === 'reaction' && ['👍','❤️','👏','😂','🎉','👋'].includes(data.emoji)) {
+      broadcast(room,null,{type:'reaction',id:peer.id,emoji:data.emoji});
     } else if (action === 'state') {
       peer.state = Object.fromEntries(['audio','video','screen','hand'].map(key => [key,data[key] === true]));
+      if(['slate','forest','dusk'].includes(data.background))peer.state.background=data.background;
       broadcast(room,peer,{type:'state',id:peer.id,state:peer.state});
     } else if (action === 'chat' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000) {
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:data.text.trim(),at:Date.now()});

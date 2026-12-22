@@ -65,12 +65,11 @@ async function main(){
     }});
     assert.equal(login.status(),200);
     await host.goto('/#meetings');
-    const [organizer]=await Promise.all([
-      host.waitForEvent('popup'),button(host,'Host meeting').click()
-    ]);
-    await organizer.getByRole('heading',{name:'Start as host',exact:true}).waitFor();
-    await host.close();
-    host=organizer;
+    const workspace=host;
+    await button(workspace,'Host meeting').click();
+    const embedded=await workspace.waitForSelector('.workspace-call iframe',{timeout:8000});
+    host=await embedded.contentFrame();
+    await host.getByRole('heading',{name:'Ready to start?',exact:true}).waitFor();
     const link=host.url(),room=new URL(link).hash.slice(1);
     assert.match(room,/^[a-f0-9-]{36}$/i,'The public meeting URL must omit the host key.');
     const api='/api/meetings/'+room;
@@ -81,7 +80,7 @@ async function main(){
     await guest.getByLabel('Your name').fill('Guest');
     await button(guest,'Join now').click();
     await guest.getByText('The host hasn’t started this meeting yet.',{exact:false}).waitFor();
-    await host.reload();
+    await Promise.all([host.waitForNavigation(),host.evaluate(()=>location.reload())]);
     await host.getByLabel('Your name').fill('Host');
     await button(host,'Start meeting').click();
     await button(host,'Meeting chat').waitFor();
@@ -149,11 +148,11 @@ async function main(){
       assert.equal(otherLogin.status(),200);
       assert.equal((await stranger.request.post(api+'/join',{headers,data:{name:'Someone else',start:true}})).status(),403);
     }
-    const newHostTab=await host.context().newPage();
-    await host.close();
+    const newHostTab=await workspace.context().newPage();
+    await workspace.close();
     host=newHostTab;
     await host.goto(link);
-    await host.getByLabel('Meeting access').selectOption('private');
+    await button(host,'Private').click();
     await host.getByLabel('Your name').fill('Host');
     await button(host,'Start meeting').click();
     await button(host,'Meeting chat').waitFor();

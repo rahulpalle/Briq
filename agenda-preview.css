@@ -250,3 +250,9 @@ body.workspace-shell:has(> main > .calendar-content:not([hidden]) .fc-timegrid) 
 html[data-theme='light'] .empty-message-art g[stroke] {stroke:var(--line-strong)}
 html[data-theme='light'] .empty-message-art path:first-child {fill:var(--surface)}
 html[data-theme='light'] .empty-message-art path:last-child {fill:var(--hover)}
+
+.workspace-call{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:8px 12px;height:calc(100dvh - 64px);box-sizing:border-box}
+.workspace-call>button{border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;padding:8px 12px}
+.workspace-call>button:hover{background:var(--hover)}
+.workspace-call>iframe{flex:1;width:100%;min-height:0;border:0}
+.call-hub[hidden]{display:none}

@@ -39,16 +39,16 @@ async function main() {
     const post=(action,data)=>fetch(api+'/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     assert.equal((await post('join',{name:'Guest'})).status,404,'An unknown invite must not start a separate room.');
     const workspace=await browser.newPage();
-    await workspace.goto(origin);
-    await workspace.locator('#nav [data-view="Meetings"]').click();
-    await button(workspace,'Schedule meeting').click();
+    await workspace.goto(origin+'/#meetings');
+    await button(workspace,'Schedule meeting').first().click();
     const schedule=workspace.locator('#file-action-dialog');
     await schedule.getByLabel('Title',{exact:true}).fill('Archive pilot');
     await schedule.getByLabel('Start',{exact:true}).fill('2099-06-01T09:30');
     await schedule.getByLabel('Video meeting URL',{exact:true}).fill(url);
     await schedule.getByRole('button',{name:'Save',exact:true}).click();
     await schedule.waitFor({state:'hidden'});
-    const organizer=await workspace.locator('.meeting-entry').filter({hasText:'Archive pilot'}).getByRole('link',{name:'Start as host',exact:true}).getAttribute('href');
+    await workspace.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    const organizer=await workspace.getByRole('link',{name:'Start as host',exact:true}).getAttribute('href');
     assert.match(organizer,/~[a-f0-9-]{36}$/);
     assert.equal((await post('join',{name:'Guest'})).status,403,'Only the organizer can start a reserved room.');
     const host=await join('Host',1100,organizer);
@@ -56,7 +56,7 @@ async function main() {
     await hostTile.getByRole('img',{name:'Microphone off'}).waitFor();
     await hostTile.getByRole('img',{name:'Camera off'}).waitFor();
     assert.equal(await hostTile.locator('.badge').textContent(),'Host (you)');
-    await button(host,'Assets').click();
+    await button(host,'More options').click();await button(host,'Assets').click();
     await host.getByLabel('Meeting document').setInputFiles({
       name:'Agenda.txt',mimeType:'text/plain',buffer:Buffer.from('Review the launch plan.')
     });
@@ -91,13 +91,14 @@ async function main() {
       await button(participant,'Microphone').click();
       await button(participant,'Camera').click();
     }
+    await button(guest,"Participants").click();
     const pin=guest.getByRole('button',{name:/^Pin .* in your view$/});
     await pin.click();
     await guest.locator('#preview').waitFor({state:'hidden'});
     assert.ok(await host.locator('#preview').isVisible());
     await pin.click();
     await guest.locator('#preview').waitFor();
-    await button(guest,'Assets').click();
+    await button(guest,'More options').click();await button(guest,'Assets').click();
     const pendingAsset=guest.waitForEvent('download');
     await button(guest,'Download Agenda.txt').click();
     const asset=await pendingAsset;
@@ -117,8 +118,8 @@ async function main() {
     await button(host,'Meeting chat').click();
     await host.getByText('Ready.',{exact:true}).waitFor();
 
-    await button(host,'Meeting notes').click();
-    await button(guest,'Meeting notes').click();
+    await button(host,'More options').click();await button(host,'Meeting notes').click();
+    await button(guest,'More options').click();await button(guest,'Meeting notes').click();
     const notes=page=>page.getByLabel('Shared meeting notes');
     await notes(guest).fill('Guest draft');
     await notes(host).fill('Decision: ship Friday.');
@@ -154,7 +155,7 @@ async function main() {
     await guest.waitForFunction(()=>window.testSpeech===null);
 
     const archiveDownload=host.waitForEvent('download');
-    await button(host,'Download meeting archive').click();
+    await button(host,'More options').click();await button(host,'Download meeting archive').click();
     const archiveBytes=await readFile(await (await archiveDownload).path());
     assert.equal(archiveBytes.subarray(0,2).toString(),'PK');
     await button(host,'Participants').click();
@@ -166,18 +167,35 @@ async function main() {
       await button(guest,'Download '+label).click();
       assert.ok((await readFile(await (await pending).path(),'utf8')).includes(content));
     }
-    const instant=workspace.waitForEvent('popup');
+    await workspace.setViewportSize({width:1680,height:960});
     await button(workspace,'Host meeting').click();
-    const call=await instant;
-    await call.waitForURL(url=>url.pathname==='/call.html');
-    await button(call,'Start meeting').waitFor();
-    await call.close();
+    const call=workspace.frameLocator('.workspace-call iframe');
+    await button(call,'Start meeting').waitFor({timeout:7000});
+    await call.locator('#name').fill('Local tester');
+    await button(call,'Start meeting').click();
+    await call.locator('#stage').waitFor();
+    await call.locator('#fullscreen').click();
+    await workspace.waitForFunction(()=>document.fullscreenElement?.matches('.workspace-call iframe'));
+    await call.locator('#fullscreen').click();
+    await workspace.waitForFunction(()=>!document.fullscreenElement);
+    for(const theme of ['dark','light']){
+      await workspace.evaluate(t=>window.synchronousTheme.set(t),theme);
+      await call.locator('html[data-theme='+theme+']').waitFor({timeout:4000});
+      await workspace.locator('#assistant').waitFor();
+      await button(workspace,'Open new tab').waitFor();
+      await workspace.locator('nav:visible').first().waitFor();
+      if(process.env.PROOF)await workspace.screenshot({path:process.env.PROOF+'/workspace-'+theme+'.png'});
+    }
+    await button(workspace,'Back to meetings').click();
+    await button(workspace,'Leave').click({timeout:5000});
     await workspace.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    await button(workspace,'Edit meeting').click();
     const picker=workspace.waitForEvent('filechooser');
     await button(workspace,'Import meeting archive').click();
     await (await picker).setFiles({name:'meeting.zip',mimeType:'application/zip',buffer:archiveBytes});
-    await button(workspace,'Download meeting archive').waitFor();
-    assert.equal(await workspace.getByLabel('Content',{exact:true}).inputValue(),'Decision: ship Friday.');
+    const archiveEditor=workspace.frameLocator('iframe.live-tab-body:visible');
+    await button(archiveEditor,'Download meeting archive').waitFor({timeout:8000});
+    assert.equal(await archiveEditor.getByLabel('Content',{exact:true}).inputValue(),'Decision: ship Friday.');
     const retained=await workspace.evaluate(async()=>{
       const note=files.find(item=>item.meetingArchiveKey);
       const stored=await readOfficeArchive(await readOfficeRevision(note.meetingArchiveKey));
@@ -193,13 +211,13 @@ async function main() {
     assert.ok(retained.backedUp);
     const replacement=await join('New host',1100,organizer);
     assert.equal(replacement.url(),url);
-    await button(replacement,'Assets').click();
+    await button(replacement,'More options').click();await button(replacement,'Assets').click();
     assert.equal(await replacement.locator('#asset-list li').count(),0);
     await button(replacement,'Meeting chat').click();
     assert.equal(await replacement.locator('#messages li').count(),0);
-    await button(replacement,'Meeting notes').click();
+    await button(replacement,'More options').click();await button(replacement,'Meeting notes').click();
     await replacement.getByLabel('Shared meeting notes').fill('Saved automatically.');
-    await button(replacement,'Assets').click();
+    await button(replacement,'More options').click();await button(replacement,'Assets').click();
     await replacement.getByLabel('Meeting document').setInputFiles({
       name:'Followup.txt',mimeType:'text/plain',buffer:Buffer.from('One more item.')
     });
@@ -234,8 +252,9 @@ async function main() {
     await button(replacement,'End meeting for everyone').click();
     await button(replacement,'End meeting').click();
     await replacement.getByText(/Materials were saved|Materials saved/i).waitFor({timeout:20000});
-    await button(workspace,'Back to files').click();
+    await workspace.goto(origin+'/#meetings');await workspace.reload();
     await workspace.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
+    await button(workspace,'Edit meeting').click();
     await schedule.locator('.meeting-archives details summary').first().click();
     await workspace.getByText('Saved automatically.',{exact:true}).waitFor();
     await workspace.getByText(/Saved transcript line/).waitFor();

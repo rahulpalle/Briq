@@ -318,9 +318,9 @@ function buildNoteEditor(file, surface) {
   properties.append(color,convert,visibility);canvas.append(properties);
   const findAction=ribbonTool('Find in note','find',find.open);
   noteActions.append(modes,findAction,insert.trigger,insert.panel);
-  if(file.meetingArchiveKey)tools.append(ribbonGroup('Meeting',ribbonTool('Download meeting archive','export',async()=>{
+  if(file.meetingArchiveKey)noteActions.append(ribbonTool('Download meeting archive','export',async()=>{
     try{await downloadMeetingArchive(file);}catch(error){workspaceAlert(error.message);}
-  },true)));
+  },true));
   surface.append(tools,noteActions, find.bar, canvas);
   return { content: () => input.value, metadata: () => ({ ...file.note, hideCompleted,color: color.value, sketch:readSketch(),fileIds:[...links],
     labels: [...new Set(label.value.split(',').map(s => s.trim()).filter(Boolean))],
