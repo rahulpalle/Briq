@@ -804,6 +804,33 @@ function renderLocalWorkspace(page, host) {
 
 }
 
+// Restore only formatting emitted by the draft toolbar. Records may be imported.
+function restoreDraftFormatting(editor,html){
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  function copy(node){
+    if(node.nodeType===3)return document.createTextNode(node.data);
+    const tag=node.localName;
+    const out=/^(b|strong|i|em|u|s|strike|div|p|br|ol|ul|li|blockquote|font|span)$/.test(tag)
+      ? document.createElement(tag) : document.createDocumentFragment();
+    if(tag==='a' && /^https?:\/\//i.test(node.getAttribute('href') || '')){
+      const link=document.createElement('a');
+      link.href=node.getAttribute('href');
+      for(const child of node.childNodes)link.append(copy(child));
+      return link;
+    }
+    if(tag==='font')for(const attr of ['face','size','color']){
+      if(node.hasAttribute(attr))out.setAttribute(attr,node.getAttribute(attr));
+    }
+    if(out.style)for(const prop of ['textAlign','marginLeft','fontFamily','fontSize','color','textDecoration','fontWeight','fontStyle']){
+      if(node.style[prop])out.style[prop]=node.style[prop];
+    }
+    for(const child of node.childNodes)out.append(copy(child));
+    return out;
+  }
+  editor.replaceChildren(copy(template.content));
+}
+
 async function editRecord(record, occurrence = null) {
   if (record.type === 'draft' && !workspaceRecords.some(r=>r.type==='draft' && r.id===record.id) &&
       !(await getMailAccounts()).some(account => account.connected)) return openMailConnections();
@@ -920,9 +947,21 @@ async function editRecord(record, occurrence = null) {
   const actions = element('div', '', 'actions');
   const dismiss = button('Cancel', () => dialog.close());
   actions.append(element('button', 'Save', 'primary'), dismiss);
+  let draft, draftEditor;
+  const copies={};
   if (email) {
+    const sheet=element('div','','mail-detail compose-sheet draft-sheet');
+    form.replaceWith(sheet);sheet.append(form);
+    form.prepend(extra.parentElement);
+    extra.autofocus=true;
+    draftEditor=composeFields(form,extra,title,body,record,copies,()=>scheduleDraft());
+    const {rich}=draftEditor;
+    body.removeAttribute('aria-label');
+    if(record.draftHtml && record.draftText===body.value)restoreDraftFormatting(rich,record.draftHtml);
     const id = record.id || crypto.randomUUID();
-    const draft = () => ({...record, id, title:title.value.trim(), recipient:extra.value, body:body.value});
+    const attachments=[...(record.draftAttachments || [])];
+    draft = () => ({...record,draftAttachments:attachments,id,title:title.value.trim(),recipient:extra.value,body:body.value,
+      cc:copies.cc.value,bcc:copies.bcc.value,draftHtml:rich.innerHTML,draftText:body.value});
     let baseline = !record.id && (record.title || record.recipient || record.body) ? '' : JSON.stringify(draft()), timer;
     const feedback = element('span','','draft-save-status');
     feedback.setAttribute('role','status');
@@ -978,13 +1017,46 @@ async function editRecord(record, occurrence = null) {
       dialog.removeEventListener('cancel',beforeDismiss);
     },{once:true});
     actions.prepend(autosaveSwitch());
-    actions.append(feedback);
+    const upload=element('input');
+    upload.type='file';upload.multiple=true;upload.hidden=true;upload.ariaLabel='Attachment files';
+    const list=element('div','','mail-attachments');
+    const save=actions.querySelector('.primary');
+    const status=element('small');
+    status.setAttribute('role','alert');
+    function drawFiles(){
+      list.replaceChildren(...attachments.map((file,index)=>button(file.name+' ×',()=>{
+        attachments.splice(index,1);drawFiles();scheduleDraft();
+      })));
+    }
+    async function addFiles(files){
+      if(!files.length)return;
+      const size=items=>items.reduce((sum,file)=>sum+file.size,0);
+      if(files.length+attachments.length>8 || size(files)+size(attachments)>2*1024*1024){
+        status.textContent='Choose up to eight files, 2 MiB total.';return;
+      }
+      save.disabled=true;
+      try{
+        const items=await Promise.all(files.map(async file=>({
+          name:file.name,type:file.type,size:file.size,base64:await fileBase64(file)
+        })));
+        attachments.push(...items);status.textContent='';drawFiles();scheduleDraft();
+      }catch(error){status.textContent=error.message;}
+      finally{save.disabled=false;}
+    }
+    upload.onchange=()=>{addFiles([...upload.files]);upload.value='';};
+    drawFiles();
+    const picker=composeSpacePicker(addFiles,status,busy=>{save.disabled=busy;});
+    form.append(upload,list,status,feedback);
+    draftEditor.upload=upload;
+    draftEditor.picker=picker;
     scheduleDraft();
   }
   if (email) actions.append(button('Open in mail app', () => {
     if (!extra.reportValidity()) return;
     const recipient = encodeURIComponent(extra.value.trim()).replace(/%40/g,'@');
-    window.location.href = 'mailto:' + recipient + '?subject=' + encodeURIComponent(title.value) + '&body=' + encodeURIComponent(body.value);
+    const params=new URLSearchParams({subject:title.value,body:body.value});
+    for(const key of ['cc','bcc'])if(copies[key].value)params.set(key,copies[key].value);
+    window.location.href='mailto:'+recipient+'?'+params.toString().replaceAll('+','%20');
   }));
   const linkedNote = record.noteId && files.find(f=>f.id===record.noteId && !f.trash);
   if(linkedNote) actions.append(button('Open linked note',()=>{dialog.close();openWorkspaceFile(linkedNote);}));
@@ -1030,6 +1102,13 @@ async function editRecord(record, occurrence = null) {
     }));
   }
   form.append(actions);
+  if(email){
+    const group=element('div','','compose-send-group');
+    group.append(actions.querySelector('.primary'));
+    const more=[...actions.children];
+    actions.replaceChildren(group);
+    composeTools(form,actions,draftEditor,draftEditor.upload,draftEditor.picker,'draft',more);
+  }
   let creatingRoom=false;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -1062,9 +1141,8 @@ async function editRecord(record, occurrence = null) {
       }
       if(!form.reportValidity() || !safeMeetingUrl(meetingLink.value))return;
     }
-    const saved = { ...record, id: record.id ?? crypto.randomUUID(), title: title.value.trim(), body: body.value };
-    if (email) saved.recipient = extra.value;
-    else {
+    const saved = email ? draft() : { ...record, id: record.id ?? crypto.randomUUID(), title: title.value.trim(), body: body.value };
+    if (!email) {
       saved.when = extra.value;
       saved.end = end.value;
       saved.allDay = allDay.checked;
@@ -1096,6 +1174,7 @@ async function editRecord(record, occurrence = null) {
     }
   };
   if (!dialog.open) dialog.showModal();
+  if(email)extra.focus();
 }
 
 function safeMeetingUrl(value) {

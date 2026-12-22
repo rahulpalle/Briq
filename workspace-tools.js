@@ -28,26 +28,26 @@ const workspaceTools=(()=>{
   function snippets(){
     return files.filter(file=>file.type==='Snippet' && !file.trash);
   }
-  function navigation(ui){
-    const tool=tools[view];
+  function navigation(ui,page=view){
+    const tool=tools[page];
     const menu=ui.disclosure('New','plus');
     const options=tool.createMenu?tool.createMenu():
-      view==='Code'?[['Snippet','code',tool.add],['Issue','issue',()=>codeTools.editIssue()]]:
+      page==='Code'?[['Snippet','code',tool.add],['Issue','issue',()=>codeTools.editIssue()]]:
       [['Organization','building',tool.add]];
     for(const option of options)menu.item(...option).closest('details').classList.add('sidebar-create-menu');
     for(const [key,label,icon,group] of tool.sections){
-      const row=ui.item(label,icon,()=>go(key),section===key || (view==='Simulations' && !key && section===tool.detail));
+      const row=ui.item(label,icon,()=>go(key),page===view && (section===key || (page==='Simulations' && !key && section===tool.detail)));
       if(group)row.classList.add('tool-group-start');
     }
     if(tool.createMenu)return;
-    const code=view==='Code';
+    const code=page==='Code';
     let items;
     try{
       items=code?recentNavFiles(snippets()):crmSorted(crmRead().filter(item=>item.kind==='company'));
     }catch{return;} // The page displays the storage error.
     if(items.length){
       ui.section(code?'Snippets':'Directory');
-      for(const item of items)ui.item(item.name,tool.icon,()=>go(tool.detail,item.id),section===tool.detail && item.id===id);
+      for(const item of items)ui.item(item.name,tool.icon,()=>go(tool.detail,item.id),page===view && section===tool.detail && item.id===id);
     }
   }
   function action(title,run,icon){

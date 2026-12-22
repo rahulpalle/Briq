@@ -1577,71 +1577,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   }
   finally {body.removeAttribute('aria-busy');}
 }
-async function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {
-  const accounts = await getMailAccounts();
-  if (!accounts.some(account => account.connected && account.provider === key)) return openMailConnections();
-  if (container && !container.isConnected) return;
-  const body=container || mailDialog('New email').body;
-  if (container) container.replaceChildren();
-  const recoveryId=initial.id || crypto.randomUUID();
-  let uncertain=!!initial.uncertain;
-  const form=element('form');body.append(form);
-  const to=field('To','input',initial.to || '',form);to.type='email';to.multiple=true;
-  const subject=field('Subject','input',initial.subject || '',form);
-  const message=field('Message','textarea',initial.body || '',form);
-  if (container) {
-    form.classList.add('mail-reply-form');
-    const details=element('details','','mail-reply-details');
-    details.append(element('summary','Reply to '+(initial.to || 'sender')),to.parentElement,subject.parentElement);
-    form.prepend(details);
-    message.placeholder='Write a reply…';
-    message.parentElement.classList.add('mail-reply-content');
-  }
-  const attachments=[];
-  let trackChanges=false;
-  const attachmentsUI=element('div','','mail-attachments');
-  const upload=element('input');upload.type='file';upload.multiple=true;upload.hidden=true;upload.setAttribute('aria-label','Attachment files');
-  const attach=button('Attach files',()=>upload.click());
-  const list=element('div');
-  function drawAttachments() {
-    list.replaceChildren(...attachments.map((file,index)=>button(file.name+' ×',()=>{
-      attachments.splice(index,1);drawAttachments();persistRecovery();
-    })));
-  }
-  function add(files) {
-    if(files.some(f=>!f.name || f.name.length>200 || /[\x00-\x1f\x7f/\\]/.test(f.name)) ||
-      attachments.length+files.length>8 || [...attachments,...files].reduce((n,f)=>n+f.size,0)>2*1024*1024) {
-      status.textContent='Choose up to eight files, 2 MiB total, with filenames under 201 characters.';return;
-    }
-    attachments.push(...files);status.textContent='';drawAttachments();if(trackChanges)persistRecovery();
-  }
-  upload.onchange=()=>{add([...upload.files]);upload.value='';};
-  const workspace=element('select');workspace.setAttribute('aria-label','Attach workspace file');
-  workspace.add(new Option('Attach workspace file…',''));
-  for(const f of files.filter(f=>!f.trash && !isContainer(f)))workspace.add(new Option(f.name+' · '+f.type,f.id));
-  workspace.onchange=async()=>{
-    const f=files.find(f=>f.id===workspace.value);workspace.value='';if(!f)return;
-    workspace.disabled=save.disabled=send.disabled=true;
-    try {
-      let blob,ext;
-      if(f.officeBlob){blob=await savedOfficeBlob(f);ext=f.officeExtension;}
-      else if(nativeExport[f.type]){const format=nativeExport[f.type];blob=format[3](f);ext=format[1];}
-      else {const format=exportFormat(f);blob=new Blob([format[3]],{type:format[2]});ext=format[1];}
-      add([new File([blob],f.name.replace(/[/\\]/g,'_')+'.'+ext)]);
-    } catch(e){status.textContent=e.message;} finally{workspace.disabled=save.disabled=send.disabled=false;}
-  };
-  attachmentsUI.append(attach,upload,workspace,list);form.append(attachmentsUI);
-  const status=element('p');status.setAttribute('role','status');
-  const actions=element('div','','actions');
-  const save=button('Save to drafts',()=>submit(false));
-  const send=button('Send message',()=>submit(true),'primary');
-  form.onsubmit=e=>e.preventDefault();
-  actions.append(save,send);form.append(actions,status);
-  let rich;
-  const copies={};
-  if (!container) {
-    const dialog=body.closest('dialog');
-    body.classList.add('compose-sheet');
+function composeFields(form,to,subject,message,initial,copies,persistRecovery,before=null) {
     for(const input of [to,subject]){input.placeholder=input.getAttribute('aria-label');input.parentNode.firstChild.remove();}
     const row=element('div','','compose-to');
     form.insertBefore(row,to.parentElement);row.append(to.parentElement);
@@ -1669,7 +1605,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       row.append(show);
     }
     message.parentElement.hidden=true;
-    rich=element('div','','compose-editor');rich.contentEditable='true';rich.setAttribute('role','textbox');rich.setAttribute('aria-label','Message');rich.setAttribute('aria-multiline','true');rich.textContent=message.value;
+    const rich=element('div','','compose-editor');rich.contentEditable='true';rich.setAttribute('role','textbox');rich.setAttribute('aria-label','Message');rich.setAttribute('aria-multiline','true');rich.textContent=message.value;
     rich.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));};
     rich.ondrop=e=>e.preventDefault();
     rich.oninput=()=>{message.value=rich.innerText;};
@@ -1762,7 +1698,133 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     alignment.append(outlineIcon('left'));
     bar.append(alignment);
     for(const [name,glyph,cmd,value] of [['Numbered list','≣¹','insertOrderedList'],['Bulleted list','☷','insertUnorderedList'],['Decrease indent','⇤','outdent'],['Increase indent','⇥','indent'],['Quote','❞','formatBlock','blockquote'],['Strikethrough','S̶','strikeThrough'],['Clear formatting','T̸','removeFormat'],['Undo','↶','undo']])tool(name,glyph,()=>format(cmd,value));
-    form.insertBefore(rich,attachmentsUI);form.insertBefore(bar,attachmentsUI);
+    form.insertBefore(rich,before);form.insertBefore(bar,before);
+    return {rich,format,hasSelection:()=>selection && !selection.collapsed};
+}
+
+function composeSpacePicker(add,status,setBusy){
+  const workspace=element('select');workspace.setAttribute('aria-label','Attach workspace file');
+  workspace.add(new Option('Attach workspace file…',''));
+  for(const f of files.filter(f=>!f.trash && !isContainer(f)))workspace.add(new Option(f.name+' · '+f.type,f.id));
+  workspace.onchange=async()=>{
+    const f=files.find(f=>f.id===workspace.value);workspace.value='';if(!f)return;
+    workspace.disabled=true;setBusy(true);
+    try {
+      let blob,ext;
+      if(f.officeBlob){blob=await savedOfficeBlob(f);ext=f.officeExtension;}
+      else if(nativeExport[f.type]){const format=nativeExport[f.type];blob=format[3](f);ext=format[1];}
+      else {const format=exportFormat(f);blob=new Blob([format[3]],{type:format[2]});ext=format[1];}
+      await add([new File([blob],f.name.replace(/[/\\]/g,'_')+'.'+ext)]);
+    } catch(e){status.textContent=e.message;} finally{workspace.disabled=false;setBusy(false);}
+  };
+  return workspace;
+}
+
+function composeTools(form,actions,editor,attach,workspace,signatureKey,more){
+    const {format}=editor;
+    const panel=element('div','','compose-tools-panel');
+    panel.hidden=true;form.insertBefore(panel,actions);
+    function showPanel(name,...children){
+      const closing=!panel.hidden && panel.dataset.tool===name;
+      panel.replaceChildren(...children);panel.dataset.tool=name;panel.hidden=closing;
+      if(!closing) panel.querySelector('input,textarea,select,button')?.focus();
+    }
+    function actionIcon(label,icon,run){
+      const control=button('',run);control.title=label;control.setAttribute('aria-label',label);
+      control.append(outlineIcon(icon));actions.append(control);return control;
+    }
+    attach.hidden=true;workspace.hidden=true;
+    actionIcon('Attach files','paperclip',()=>attach.click());
+    actionIcon('Insert link','link',()=>{
+      const url=element('input');url.type='url';url.placeholder='https://';url.setAttribute('aria-label','Link URL');
+      const insert=button('Insert link',()=>{
+        if(!/^https?:\/\//i.test(url.value) || !url.reportValidity()){url.focus();return;}
+        panel.hidden=true;
+        if(editor.hasSelection())format('createLink',url.value);
+        else {const anchor=element('a',url.value);anchor.href=url.value;format('insertHTML',anchor.outerHTML);}
+      });
+      showPanel('link',url,insert);
+    });
+    actionIcon('Insert from Space','folder',()=>{workspace.hidden=false;showPanel('space',workspace);});
+    actionIcon('Insert signature','signaturePen',()=>{
+      const input=element('textarea');input.placeholder='Signature';input.setAttribute('aria-label','Signature');
+      input.value=workspaceStorage.getItem('mail-signature-'+signatureKey) || '';
+      showPanel('signature',input,button('Insert signature',()=>{
+        if(!input.value.trim())return;
+        workspaceStorage.setItem('mail-signature-'+signatureKey,input.value);
+        panel.hidden=true;format('insertText','\n'+input.value);
+      }));
+    });
+    if(form.closest('.draft-sheet')){
+      const menu=element('div','','draft-options');
+      menu.popover='auto';
+      menu.append(...more);
+      form.append(menu);
+      const trigger=actionIcon('More options','more',()=>{
+        panel.hidden=true;
+        const rect=trigger.getBoundingClientRect();
+        menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-204))+'px';
+        menu.style.bottom=(innerHeight-rect.top+5)+'px';
+        menu.style.maxHeight=Math.max(80,rect.top-14)+'px';
+      });
+      trigger.popoverTargetElement=menu;
+    }else actionIcon('More options','more',()=>showPanel('more',...more));
+}
+
+async function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {
+  const accounts = await getMailAccounts();
+  if (!accounts.some(account => account.connected && account.provider === key)) return openMailConnections();
+  if (container && !container.isConnected) return;
+  const body=container || mailDialog('New email').body;
+  if (container) container.replaceChildren();
+  const recoveryId=initial.id || crypto.randomUUID();
+  let uncertain=!!initial.uncertain;
+  const form=element('form');body.append(form);
+  const to=field('To','input',initial.to || '',form);to.type='email';to.multiple=true;
+  const subject=field('Subject','input',initial.subject || '',form);
+  const message=field('Message','textarea',initial.body || '',form);
+  if (container) {
+    form.classList.add('mail-reply-form');
+    const details=element('details','','mail-reply-details');
+    details.append(element('summary','Reply to '+(initial.to || 'sender')),to.parentElement,subject.parentElement);
+    form.prepend(details);
+    message.placeholder='Write a reply…';
+    message.parentElement.classList.add('mail-reply-content');
+  }
+  const attachments=[];
+  let trackChanges=false;
+  const attachmentsUI=element('div','','mail-attachments');
+  const upload=element('input');upload.type='file';upload.multiple=true;upload.hidden=true;upload.setAttribute('aria-label','Attachment files');
+  const attach=button('Attach files',()=>upload.click());
+  const list=element('div');
+  function drawAttachments() {
+    list.replaceChildren(...attachments.map((file,index)=>button(file.name+' ×',()=>{
+      attachments.splice(index,1);drawAttachments();persistRecovery();
+    })));
+  }
+  function add(files) {
+    if(files.some(f=>!f.name || f.name.length>200 || /[\x00-\x1f\x7f/\\]/.test(f.name)) ||
+      attachments.length+files.length>8 || [...attachments,...files].reduce((n,f)=>n+f.size,0)>2*1024*1024) {
+      status.textContent='Choose up to eight files, 2 MiB total, with filenames under 201 characters.';return;
+    }
+    attachments.push(...files);status.textContent='';drawAttachments();if(trackChanges)persistRecovery();
+  }
+  upload.onchange=()=>{add([...upload.files]);upload.value='';};
+  const status=element('p');status.setAttribute('role','status');
+  const workspace=composeSpacePicker(add,status,busy=>{save.disabled=send.disabled=busy;});
+  attachmentsUI.append(attach,upload,workspace,list);form.append(attachmentsUI);
+  const actions=element('div','','actions');
+  const save=button('Save to drafts',()=>submit(false));
+  const send=button('Send message',()=>submit(true),'primary');
+  form.onsubmit=e=>e.preventDefault();
+  actions.append(save,send);form.append(actions,status);
+  let rich;
+  const copies={};
+  if (!container) {
+    const dialog=body.closest('dialog');
+    body.classList.add('compose-sheet');
+    const editor=composeFields(form,to,subject,message,initial,copies,persistRecovery,attachmentsUI);
+    rich=editor.rich;
     send.textContent='Send';
     const split=element('div','','compose-send-group');
     const menu=element('div','','compose-send-menu');menu.hidden=true;
@@ -1836,41 +1898,8 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
       if(!menu.hidden) menu.scrollIntoView({block:'nearest'});
     });
     split.append(send,toggle,menu);actions.prepend(split);
-    const panel=element('div','','compose-tools-panel');
-    panel.hidden=true;form.insertBefore(panel,actions);
-    function showPanel(name,...children){
-      const closing=!panel.hidden && panel.dataset.tool===name;
-      panel.replaceChildren(...children);panel.dataset.tool=name;panel.hidden=closing;
-      if(!closing) panel.querySelector('input,textarea,select,button')?.focus();
-    }
-    function actionIcon(label,icon,run){
-      const control=button('',run);control.title=label;control.setAttribute('aria-label',label);
-      control.append(outlineIcon(icon));actions.append(control);return control;
-    }
-    attach.hidden=true;workspace.hidden=true;
-    actionIcon('Attach files','paperclip',()=>attach.click());
-    actionIcon('Insert link','link',()=>{
-      const url=element('input');url.type='url';url.placeholder='https://';url.setAttribute('aria-label','Link URL');
-      const insert=button('Insert link',()=>{
-        if(!/^https?:\/\//i.test(url.value) || !url.reportValidity()){url.focus();return;}
-        panel.hidden=true;
-        if(selection && !selection.collapsed)format('createLink',url.value);
-        else {const anchor=element('a',url.value);anchor.href=url.value;format('insertHTML',anchor.outerHTML);}
-      });
-      showPanel('link',url,insert);
-    });
-    actionIcon('Insert from Space','folder',()=>{workspace.hidden=false;showPanel('space',workspace);});
-    actionIcon('Insert signature','signaturePen',()=>{
-      const input=element('textarea');input.placeholder='Signature';input.setAttribute('aria-label','Signature');
-      input.value=workspaceStorage.getItem('mail-signature-'+(connectionId || key)) || '';
-      showPanel('signature',input,button('Insert signature',()=>{
-        if(!input.value.trim())return;
-        workspaceStorage.setItem('mail-signature-'+(connectionId || key),input.value);
-        panel.hidden=true;format('insertText','\n'+input.value);
-      }));
-    });
     save.remove();
-    actionIcon('More options','more',()=>showPanel('more',save));
+    composeTools(form,actions,editor,attach,workspace,connectionId || key,[save]);
     to.focus();
     if(initial.schedule){toggle.click();scheduleChoice.click();}
   }

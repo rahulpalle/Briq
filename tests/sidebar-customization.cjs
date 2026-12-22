@@ -53,16 +53,17 @@ async function check(browser,base,mode){
     await customize();
     await dialog.waitFor();
     await shot('customize');
-    assert.ok(await dialog.getByRole('checkbox').count()>=30);
+    const pages=[...primary,'Tasks','Code','Organizations','CRM','Activity','Plugins','Skills','Simulations','Agents','Trash'];
+    assert.deepEqual(await dialog.locator('.sidebar-app-option label').allTextContents(),pages);
     await checkBox('Mail').uncheck();
     await checkBox('CRM').check();
-    await checkBox('Docs').check();
+    await checkBox('Organizations').check();
     await checkBox('Home').scrollIntoViewIfNeeded();
     await button(dialog,'Reorder Meetings').dragTo(button(dialog,'Reorder Home'),{targetPosition:{x:10,y:5}});
     await button(dialog,'Reorder CRM').press('ArrowUp');
     await shot('reordered');
     await button(dialog,'Close sidebar customizer').click();
-    const order=['Meetings','Home','Space','Messages','Calendar','CRM','Docs','More'];
+    const order=['Meetings','Home','Space','Messages','Calendar','CRM','Organizations','More'];
     assert.deepEqual(await railOrder(),order);
     await page.reload();
     await rail.waitFor();
@@ -81,10 +82,12 @@ async function check(browser,base,mode){
     await summary('Files').click();
     await row('Docs').click();
     assert.equal(await current('Docs'),selected);
-    assert.equal(await button(rail,'Docs').getAttribute('aria-current'),'page');
+    assert.equal(await button(rail,'Space').getAttribute('aria-current'),'page');
     await row('Sheets').click();
     await current('Sheets');
-    await app('Docs');
+    await row('Charts').click();
+    await current('Charts');
+    await row('Docs').click();
     await current('Docs');
     await shot('docs');
     await app('Meetings');
@@ -131,8 +134,8 @@ async function check(browser,base,mode){
     await app('Calendar');
     await row('Scheduled').click();
     await current('Scheduled');
-    await app('Docs');
-    await button(rail,'Docs').and(rail.locator('[aria-current=page]')).waitFor();
+    await app('Space');
+    await button(rail,'Space').and(rail.locator('[aria-current=page]')).waitFor();
     await app('Space');
     await row('Shared').click();
     await current('Shared');
@@ -152,33 +155,47 @@ async function check(browser,base,mode){
     for(const input of await choices.all())await input.check();
     await page.keyboard.press('Escape');
     assert.equal((await railOrder()).length,count+1);
-    for(const name of ['Activity','Plugins','Trash','Tasks','CRM','Code','Organizations','Simulations','Agents','Recents','Starred',
-      'Shared','Folders','Docs','Slides','Sheets','Charts','Notes','Forms','Drawings','PDFs','Databases','Snippets','Chats']){
+    let reference;
+    for(const name of pages){
+      const trigger=button(rail,name);
+      await trigger.hover();
+      await panel.getByRole('heading',{name,exact:true}).waitFor();
+      const rows=panel.locator('.rail-flyout-body:visible').locator('button:visible,summary:visible');
+      assert.ok(await rows.count(),name);
+      const style=await panel.evaluate(el=>{
+        const panel=getComputedStyle(el),title=getComputedStyle(el.querySelector('h2'));
+        return [panel.backgroundColor,panel.borderRadius,title.color,title.fontSize];
+      });
+      reference ||= style;
+      assert.deepEqual(style,reference,name);
+      if(process.env.SCREENSHOTS)await panel.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-hover-'+name+'.png'});
+    }
+    for(const [name,label] of [['CRM','Companies'],['Simulations','Runs'],['Tasks','Today'],['Code','Starred'],['Organizations','Members'],['Activity','Analytics'],['Plugins','Connected'],['Trash','Recently deleted'],['Agents','Logs']]){
+      await button(rail,name).hover();
+      await button(panel,label).click();
+      await current(label);
+    }
+    await button(rail,'Skills').hover();
+    await button(panel,'New skill').click();
+    await page.locator('.scout-skill-editor').waitFor();
+    await page.keyboard.press('Escape');
+    for(const name of pages.slice(primary.length).filter(name=>name!=='Skills')){
       await app(name);
       await button(rail,name).and(rail.locator('[aria-current=page]')).waitFor();
       assert.equal(await rail.locator('[aria-current=page]').count(),1);
     }
-    await app('Scout');
-    await page.locator('#assistant[aria-expanded=true]').waitFor();
+
     assert.equal(await button(rail,'Skills').locator('svg path').getAttribute('d'),skillPath);
     await app('Skills');
     await page.locator('#assistant-attach-dialog[open]').waitFor();
     await page.keyboard.press('Escape');
-    await app('Scout');
-    await app('Notifications');
+    await page.locator('#notifications-toggle').click();
     await page.locator('#workspace-notifications:popover-open').waitFor();
     await page.keyboard.press('Escape');
-    await app('Shared');
-    await current('Shared');
-    await app('Scheduled');
-    await current('Scheduled');
-    await app('Drafts');
-    await current('Drafts');
-    await app('Browser');
-    await page.waitForURL(base+'/browser');
-    await app('Settings');
+    await page.locator('#sidebar-profile').click();
+    await button(page.locator('#rail-detail'),'Settings').click();
     await page.locator('#settings-dialog[open]').waitFor();
-    await page.locator('#settings-profile').waitFor();
+
     await page.keyboard.press('Escape');
     assert(await page.locator('#settings-dialog[open]').isVisible());
     await app('Meetings');
@@ -190,6 +207,7 @@ async function check(browser,base,mode){
     await button(dialog,'Close sidebar customizer').click();
     assert.deepEqual(await railOrder(),['More']);
     await more();
+    assert.deepEqual(await panel.locator('button:visible').allTextContents().then(labels=>labels.filter(label=>pages.includes(label)).sort()),[...pages].sort());
     await button(panel,'Home').click();
     await nav.getByRole('heading',{name:'Home',exact:true}).waitFor();
     assert.deepEqual(errors,[]);

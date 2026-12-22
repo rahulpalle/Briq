@@ -72,18 +72,14 @@ function filterSidebar(){
   searchSidebarButton.ariaExpanded="true";
   contextFilter.focus();
 }
-const morePageIcons = {Activity:'activity',Plugins:'plug',Trash:'trash',Tasks:'form',CRM:'people',Code:'code',Organizations:'building',Simulations:'simulation',Agents:'agents'};
+const morePageIcons = {Tasks:'form',Code:'code',Organizations:'building',CRM:'people',Activity:'activity',Plugins:'plug',Skills:'skill',Simulations:'simulation',Agents:'agents',Trash:'trash'};
 const sidebarApps=[];
 const appTriggers=new Map();
-function registerApp(id,label,icon,run,{primary=false,inMore=false}={}){
+function registerApp(id,label,icon,run,{primary=false}={}){
   const trigger=buttonFor(label,icon,run);
   trigger.dataset.group=id;
-  if(!primary)trigger.dataset.shortcut='';
-  let entry;
-  if(primary || inMore){
-    entry=buttonFor(label,icon,()=>{closeFlyout(true);run()});
-    entry.append(label);
-  }
+  const entry=buttonFor(label,icon,()=>{closeFlyout(true);run()});
+  entry.append(label);
   sidebarApps.push({id,label,icon,trigger,entry,primary});
   appTriggers.set(id,trigger);
   return trigger;
@@ -109,27 +105,17 @@ for(const group of Object.keys(groups)){
   button.dataset.group=group;
   rail.append(button);
 }
-function pageShortcut(route,icon,label=route,inMore=false){
-  registerApp(route,label,icon,()=>{
-    showRoute(route,route==='Recent'?'Recents':null);
+for(const [page,icon] of Object.entries(morePageIcons)){
+  registerApp(page,page,icon,()=>{
+    if(page==='Skills'){
+      if(!isFullPageScout())toggleAssistant(true);
+      openScoutSkills();
+      return;
+    }
+    showRoute(page,null);
     if(!contextOverlaysPage())openContextSidebar();
-  },{inMore});
+  });
 }
-for(const [label,icon] of Object.entries(morePageIcons))pageShortcut(label,icon,label,true);
-registerApp('Skills','Skills','skill',()=>{if(!isFullPageScout())toggleAssistant(true);openScoutSkills()},{inMore:true});
-registerApp('Notifications','Notifications','bell',()=>showRailNotifications('Notifications'));
-registerApp('Scout','Scout','scout',()=>$('assistant').click());
-registerApp('Browser','Browser','globe',()=>newChat.click());
-registerApp('Settings','Settings','settings',()=>openWorkspaceSettings());
-pageShortcut('Recent','recent','Recents');
-pageShortcut('Starred','star');
-pageShortcut('Shared','link');
-for(const type of sidebarTypes){
-  const [icon,label]=types[type];
-  pageShortcut(label,icon);
-}
-pageShortcut('Drafts','draft');
-pageShortcut('Scheduled','calendar');
 installSidebarCustomizer(rail,sidebarApps,moreContent,syncRailSelection);
 
 function sectionControls(group, body, actions, activate) {
@@ -211,11 +197,21 @@ const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
   openNew(){newChat.click();},
   render(group,content,actions,close,trigger){
+    const tools=Object.hasOwn(morePageIcons,group) && group!=='Skills';
     const ui=sectionControls(group,content,actions,run=>{
       close(true);
+      if(tools){
+        if(rail.dataset.page!==group || rail.hasAttribute('data-launcher'))showRoute(group);
+        if(!contextOverlaysPage())openContextSidebar();
+      }
       run();
     });
-    (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
+    const target=activeTabFrame()?.contentWindow || window;
+    if(group==='Skills'){
+      ui.item('Personal skills','skill',()=>trigger.click());
+      ui.item('New skill','plus',()=>openScoutSkills(undefined,true));
+    }else if(tools)(target.renderToolsNavigation || renderToolsNavigation)(ui,group);
+    else (target.renderRailChoices || renderRailChoices)(group,ui);
     groupSidebarChoices(content);
   }
 });
@@ -534,34 +530,37 @@ function placeCreateButton(){
 }
 new ResizeObserver(placeCreateButton).observe(context);
 
-function renderToolsNavigation(ui){
-  if(view==='CRM'){renderCrmNavigation(ui);return;}
-  if(workspaceTools.has(view)){workspaceTools.navigation(ui);return;}
-  if(view==='Tasks'){
-    const filter=$('local-workspace').querySelector('select[aria-label="Show tasks"]');
+function renderToolsNavigation(ui,page=view){
+  if(page==='CRM'){renderCrmNavigation(ui);return;}
+  if(workspaceTools.has(page)){workspaceTools.navigation(ui,page);return;}
+  if(page==='Tasks'){
+    const taskFilter=()=>$('local-workspace').querySelector('select[aria-label="Show tasks"]');
     ui.section('Views');
     for(const name of taskListViews){
       ui.item(name==='All'?'All tasks':name,'form',()=>{
+        const filter=taskFilter();
         filter.value=name;
         filter.dispatchEvent(new Event('change'));
-      },name===filter?.value);
+      },page===view && name===taskFilter()?.value);
     }
-  }else if(view==='Activity'){
-    const tabs=Array.from($('local-workspace').querySelectorAll('.inbox-scopes button'));
+  }else if(page==='Activity'){
     ui.section('Views');
-    for(const tab of tabs){
-      ui.item(tab.textContent,tab.textContent==='Timeline'?'recent':'chart',()=>tab.click(),tab.getAttribute('aria-pressed')==='true');
+    for(const name of activityScopes){
+      ui.item(name,name==='Timeline'?'recent':'chart',()=>{
+        const tabs=$('local-workspace').querySelectorAll('.activity-local-scopes button');
+        Array.from(tabs).find(tab=>tab.textContent===name)?.click();
+      },page===view && activeActivityScope===name);
     }
-  }else if(view==='Plugins'){
+  }else if(page==='Plugins'){
     for(const [category,icon] of [['All apps','plug'],['Connected','link'],['Added','star']]){
       const row=ui.item(pluginCategoryLabel(category),icon,()=>{
         pluginCategory=category;
         $('plugin-search').value='';
         showRoute('Plugins');
-      },category===pluginCategory&&!selectedPlugin);
+      },page===view && category===pluginCategory&&!selectedPlugin);
       row.dataset.category=category;
     }
-  }else if(view==='Trash'){
+  }else if(page==='Trash'){
     trashViews.navigation(ui);
   }
 }
@@ -1814,9 +1813,9 @@ function syncRailSelection(){
     return trigger && !trigger.hidden ? trigger : null;
   };
   let current=visible(shortcut) || visible(destination) || more;
-  if(newTab)current=visible('Browser') || $('new');
+  if(newTab)current=$('new');
   if(searching)current=search;
-  if($('settings-dialog').open)current=visible('Settings') || profile;
+  if($('settings-dialog').open)current=profile;
   if(more.hasAttribute('data-flyout-pinned'))current=more;
   for(const button of [profile,search,$('new'),...rail.querySelectorAll('[data-group]')]){
     button.classList.toggle('active',button===current);

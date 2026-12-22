@@ -15,7 +15,7 @@ const trashViews=(()=>{
     const active=library.trashSection || '';
     const kinds=new Set(files.filter(matches).map(file=>file.type));
     for(const [key,label,icon] of [['','All deleted items','trash'],['recent','Recently deleted','recent'],['archived','Archived','archive']]){
-      ui.item(label,icon,()=>navigate('Trash',null,null,null,{section:key}),active===key && !library.type);
+      ui.item(label,icon,()=>navigate('Trash',null,null,null,{section:key}),view==='Trash' && active===key && !library.type);
     }
     if(active==='archived')return;
     if(kinds.size)ui.section('File types');
@@ -25,7 +25,7 @@ const trashViews=(()=>{
         library.type=type;
         render();
         window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Trash'}));
-      },library.type===type);
+      },view==='Trash' && library.type===type);
     }
   }
   function refresh(){

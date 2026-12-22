@@ -2510,7 +2510,7 @@ function saveScoutSkill(existing,label,text){
   refreshAssistantContext();
   window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
 }
-function openScoutSkills(thread=assistantThreadId) {
+function openScoutSkills(thread=assistantThreadId,createNew=false) {
   const dialog=$('assistant-attach-dialog');
   let rows;
   try {rows=scoutSkills().sort((a,b)=>a.name.localeCompare(b.name));}
@@ -2536,6 +2536,7 @@ function openScoutSkills(thread=assistantThreadId) {
   }
   contents.push(element('p',rows.length?'Attached skills apply to model replies in this chat.':'Save instructions to reuse in your chats.'));
   openScoutPicker('Personal skills',[...contents,feedback]);
+  if(createNew)editSkill();
   function editSkill(existing){
     const form=element('form','','scout-skill-editor');
     const name=field('Name','input',existing?.name || '',form);

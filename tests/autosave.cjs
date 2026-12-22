@@ -72,6 +72,9 @@ async function verify(browser,url) {
   await modal.getByLabel('Message',{exact:true}).fill('Unfinished email');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('synchronous.records')||'[]').some(r=>r.body==='Unfinished email'));
   await modal.getByLabel('Subject',{exact:true}).fill('One draft');
+  assert.deepEqual(await modal.locator('.actions > button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))),
+    ['Attach files','Insert link','Insert from Space','Insert signature','More options']);
+  await modal.getByRole('button',{name:'More options'}).click();
   await modal.getByRole('button',{name:'Close draft'}).click();
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('synchronous.records')).filter(r=>r.type==='draft').map(r=>r.title)),['One draft']);
   console.log('Forms, reports, chat drafts, email drafts, cross-tab preferences, manual save, discard and reopening passed.');

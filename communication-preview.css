@@ -388,6 +388,11 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-sheet .compose-format select{width:auto}
 .compose-sheet .compose-format option{background:var(--selected)}
 
+.draft-sheet{padding-bottom:14px}
+.draft-sheet :is(.draft-save-status,small[role=alert]):empty{display:none}
+.draft-sheet .draft-options{position:fixed;inset:auto;margin:0;width:184px;padding:6px;border-radius:10px;color:var(--text-soft);overflow:auto}
+.draft-sheet .draft-options button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;text-align:left;border-radius:6px}
+.draft-sheet .autosave-switch::after{flex:none}
 .compose-sheet .actions{display:flex;gap:4px;flex-wrap:wrap}
 .compose-sheet .actions>button[aria-label]{display:grid;place-items:center;padding:5px;width:32px;height:32px}
 .compose-sheet .actions svg{width:17px;height:17px}

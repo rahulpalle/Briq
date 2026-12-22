@@ -134,7 +134,8 @@ async function verifyWorkspace(browser, url, width, signIn) {
       await navigate(view);
       await page.getByRole('searchbox',{name:'Search drafts'}).fill('Pilot review');
       await page.getByRole('button',{name:/Follow-up · Pilot review/}).click();
-      assert.match(await record.getByLabel('Message',{exact:true}).inputValue(),/Review the export/);
+      assert.match(await record.getByLabel('Message',{exact:true}).innerText(),/Review the export/);
+      await button('More options',record).click();
       await button('Close draft',record).click();
     }
 

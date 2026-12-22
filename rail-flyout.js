@@ -22,7 +22,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
   document.body.append(panel);
 
   const triggers = new Map([[logo, 'Briq'], [newButton, 'New'], [searchButton, 'Search']]);
-  for (const button of rail.querySelectorAll('[data-group]:not([data-shortcut])')) triggers.set(button, button.dataset.group);
+  for (const button of rail.querySelectorAll('[data-group]')) triggers.set(button, button.dataset.group);
   let anchor = null;
   let timer;
   let pinned = false;
@@ -226,11 +226,9 @@ function installSidebarCustomizer(rail, apps, moreContent, changed) {
       const {trigger,entry}=byId.get(id);
       trigger.hidden=!visible;
       rail.insertBefore(trigger,more);
-      if(entry){
-        entry.hidden=visible;
-        moreContent.insertBefore(entry,divider);
-        if(!visible)count++;
-      }
+      entry.hidden=visible;
+      moreContent.insertBefore(entry,divider);
+      if(!visible)count++;
     }
     divider.hidden=!count;
   }
@@ -245,7 +243,7 @@ function installSidebarCustomizer(rail, apps, moreContent, changed) {
   close.ariaLabel='Close sidebar customizer';
   close.append(outlineIcon('close'));
   header.append(title,close);
-  const description=element('p','Choose which apps appear in the sidebar. Drag to reorder them.');
+  const description=element('p','Choose which pages appear in the sidebar. Drag to reorder them.');
   const status=element('span','','sr-only');
   status.setAttribute('role','status');
   const list=element('div','','sidebar-app-list');
