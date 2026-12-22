@@ -1,6 +1,6 @@
 'use strict';
 const byId = id => document.getElementById(id);
-const inviteOrigin=document.querySelector('meta[name="briq-meeting-origin"]')?.content || location.origin;
+const meetingServiceOrigin=document.querySelector('meta[name="briq-meeting-origin"]')?.content || location.origin;
 const [room,linkHostKey] = location.hash.slice(1).split('~');
 const hostKey=linkHostKey || (history.state?.room===room ? history.state.hostKey : undefined);
 if(linkHostKey)history.replaceState({room,hostKey:linkHostKey},'','#'+room);
@@ -1265,7 +1265,7 @@ byId('export-meeting').onclick=async event=>{
   finally{control.disabled=false;}
 };
 byId('invite').onclick = async () => {
-  const invite=new URL('/call.html',inviteOrigin);invite.hash=room;
+  const invite=new URL('/call.html#'+room,location.origin);
   const localInvite=['localhost','127.0.0.1'].includes(invite.hostname);
   const message=localInvite?'Local invite copied. It opens on this device only.':'Invite link copied.';
   try { await navigator.clipboard.writeText(invite.href); say(message); } catch {
@@ -1312,7 +1312,7 @@ if(validRoom){
   code.textContent='Meeting '+room.slice(-8).toUpperCase();
   try {
     const records=JSON.parse(localStorage.getItem('synchronous.records') || '[]');
-    const scheduled=records.find(item=>item.type==='meeting' && item.url===inviteOrigin+'/call.html#'+room);
+    const scheduled=records.find(item=>item.type==='meeting' && [location.origin,meetingServiceOrigin].some(origin=>item.url===origin+'/call.html#'+room));
     if(scheduled?.title)code.textContent=scheduled.title;
   } catch {}
   code.title=location.host;
@@ -1399,7 +1399,7 @@ function setupMeetingUI(){
   };
   byId('invite-team').disabled=!validRoom || location.protocol==='file:';
   byId('invite-team').onclick=async()=>{
-    const url=new URL('/call.html',inviteOrigin);url.hash=room;
+    const url=new URL('/call.html#'+room,location.origin);
     if(navigator.share){
       try{await navigator.share({title:'Briq meeting',url:url.href});return;}
       catch(error){if(error.name==='AbortError')return;}

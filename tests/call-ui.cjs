@@ -25,6 +25,11 @@ const assert=require('node:assert/strict');
    localStorage.setItem('synchronous.records',JSON.stringify([{type:'meeting',title:'Weekly sync',url}]));
    Object.defineProperty(navigator,'share',{value:async data=>{window.shared=data;}});
  },url);
+ // Simulate the separate meeting service configured in the hosted workspace.
+ await page.route('**/call.html',async route=>{
+   const response=await route.fetch();
+   await route.fulfill({response,body:(await response.text()).replace('<head>','<head><meta name="briq-meeting-origin" content="https://meet.example.test">')});
+ });
  await page.goto(url+'~'+secret);
  const click=id=>page.locator('#'+id).click();
  const shot=async view=>{
@@ -97,8 +102,20 @@ const assert=require('node:assert/strict');
  await click('video');await page.setViewportSize({width:1440,height:850});
  const guest=await browser.newPage();
  guest.setDefaultTimeout(6000);
- await guest.goto(url);
+ await page.bringToFront();
+ await click('invite');
+ const copied=await page.evaluate(()=>navigator.clipboard.readText());
+ assert.equal(copied,url);
+ await guest.goto(copied);
+ await guest.getByText('Ready to join?',{exact:true}).waitFor();
  await guest.fill('#name','Alex Morgan');
+ await guest.getByText('1 participant in the call',{exact:true}).waitFor();
+ for(const theme of ['dark','light']){
+   await guest.evaluate(t=>window.synchronousTheme.set(t),theme);
+   await guest.mouse.move(0,0);
+   await guest.locator('#name').blur();
+   if(process.env.PROOF)await guest.screenshot({path:process.env.PROOF+'/guest-'+theme+'.png'});
+ }
  await guest.click('#join-submit');
  await page.getByRole('button',{name:'Admit Alex Morgan'}).click();
  await guest.waitForSelector('#stage');

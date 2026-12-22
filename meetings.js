@@ -3,8 +3,12 @@ function isLocalRoom(url) {
   return url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname) && url.pathname === '/call.html' &&
     /^#[a-f0-9-]{36}$/i.test(url.hash);
 }
+// The workspace serves the current lobby and proxies calls to the configured service.
+function meetingPageOrigin(origin) {
+  return origin === window.briqMeetingOrigin ? location.origin : origin;
+}
 function newMeetingLink() {
-  return new URL('/call.html#' + crypto.randomUUID(),meetingOrigin || location.origin).href;
+  return new URL('/call.html#' + crypto.randomUUID(),meetingPageOrigin(meetingOrigin || location.origin)).href;
 }
 async function loadSynchronousMeetingOrigin(cancel) {
   const timeout=AbortSignal.timeout(8000);
@@ -31,10 +35,10 @@ async function reserveScheduledRoom(record, signal) {
   if(!room || record.meetingArchiveAccess)return;
   const target=new URL(record.url);
   if(!meetingOrigin)await loadSynchronousMeetingOrigin(signal);
-  if(target.origin===location.origin && target.origin!==meetingOrigin){
+  if(target.origin===location.origin && target.origin!==meetingPageOrigin(meetingOrigin)){
     throw Error('This invite points to the workspace. Create a new Synchronous meeting link to use the configured meeting server.');
   }
-  if(target.origin!==(meetingOrigin || location.origin))return;
+  if(target.origin!==meetingOrigin && target.origin!==meetingPageOrigin(meetingOrigin))return;
   const secret=crypto.randomUUID();
   const response=await fetch('/api/meetings/'+room+'/reserve',{
     method:'POST',headers:{'Content-Type':'application/json'},
@@ -402,8 +406,8 @@ function openNativeMeeting(href) {
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
   frame.dataset.meetingOrigin = target.origin;
-  frame.src = target.origin === window.briqMeetingOrigin
-    ? new URL('/call.html' + target.hash, location.origin).href : target.href;
+  frame.src = meetingPageOrigin(target.origin) === target.origin
+    ? target.href : new URL('/call.html' + target.hash, location.origin).href;
   stage.hidden = false;
   document.body.classList.add('meeting-call-open');
   $('file-action-dialog')?.close();
@@ -431,7 +435,9 @@ async function ensureBriqMeetingLink(record) {
 }
 function meetingAnchor(name,url) {
   const link = element('a',name,'join-meeting'); link.href = url;
-  if (nativeCallUrl(url)) {
+  const target=nativeCallUrl(url);
+  if (target) {
+    if (meetingPageOrigin(target.origin)!==target.origin) link.href=new URL('/call.html'+target.hash,location.origin).href;
     link.addEventListener('click', event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;
       event.preventDefault();
