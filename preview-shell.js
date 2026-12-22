@@ -1498,6 +1498,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   frame.briqRestore = restored;
   frame.name = 'briq-split-tab';
   frame.className = 'live-tab-body';
+  frame.allow = 'camera; microphone; display-capture; autoplay; fullscreen';
   frame.hidden = background;
   frame.title = tab.title;
   if(draftId)frame.dataset.draftId=draftId;

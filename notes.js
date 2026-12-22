@@ -17,7 +17,10 @@ function renderNotes(host) {
   archive.setAttribute('aria-pressed', String(noteBoard.archive));
   const imports = libraryPopup('Import', 'import');
   imports.panel.append(button('Google Keep JSON', importKeepNotes));
-  if (workspaceHasProviderAPI) imports.panel.append(button('OneNote pages', () => oneNoteDialog()));
+  if (workspaceHasProviderAPI) {
+    imports.panel.append(button('OneNote pages', () => oneNoteDialog()));
+    imports.panel.append(button('Notion pages', () => notionDialog()));
+  }
   imports.panel.addEventListener('click', event => {
     if (event.target.closest('button')) imports.panel.hidePopover();
   }, {capture: true});
@@ -369,7 +372,7 @@ function oneNoteDialog(file) {
     if (!account.configured) {info.textContent = 'This server needs Microsoft OAuth credentials to connect a notebook.';return;}
     if (!account.connected) {
       info.textContent = 'Connect your Microsoft account to copy notes between this workspace and OneNote.';
-      body.append(button('Connect OneNote',() => location.assign('/api/onenote/connect')));return;
+      body.append(button('Connect OneNote',() => assignWorkspaceLocation('/api/onenote/connect')));return;
     }
     if (file) {
       info.textContent = 'Create a copy of “' + file.name + '” in your default OneNote notebook?';
@@ -434,6 +437,71 @@ function noteFileActions(file) {
     closeFileMenu();const drawing=create('Drawing',file.name+' · Sketch',structuredClone(file.note.sketch));drawing.parent=file.parent;
     if(save([...files,drawing])) openWorkspaceFile(drawing);
   }));
-  if (workspaceHasProviderAPI) tools.push(button('Copy to OneNote',() => {closeFileMenu();oneNoteDialog(file);}));
+  if (workspaceHasProviderAPI) {
+    tools.push(button('Copy to OneNote',() => {closeFileMenu();oneNoteDialog(file);}));
+    tools.push(button('Copy to Notion',() => {closeFileMenu();notionDialog(file);}));
+  }
   return tools;
+}
+async function notionRequest(path,note) {
+  const response = await fetch('/api/notion/' + path,{method:note ? 'POST' : 'GET',cache:'no-store',
+    headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:note ? JSON.stringify(note) : undefined});
+  const body = await response.json(); if (!response.ok) throw Error(body.error || 'Notion request failed.'); return body;
+}
+function notionDialog(file) {
+  const dialog = $('file-action-dialog'), body = $('file-action-body');
+  $('file-action-title').textContent = 'Notion'; const info = element('p','Checking account…');
+  body.replaceChildren(info); dialog.showModal();
+  notionRequest('status').then(async account => {
+    if (!info.isConnected || !dialog.open) return;
+    if (!account.configured) {info.textContent = 'This server needs Notion OAuth credentials to connect a workspace.';return;}
+    if (!account.connected) {
+      info.textContent = 'Connect Notion and share the pages this workspace should read.';
+      body.append(button('Connect Notion',() => assignWorkspaceLocation('/api/notion/connect')));return;
+    }
+    info.textContent = file
+      ? 'Choose a parent page for a copy of “' + file.name + '”.'
+      : 'Choose a page to copy into Notes, or a database to copy into Sheets.';
+    const list = element('div','','onenote-pages');
+    const more = button('Load more pages',load);
+    const disconnect = button('Disconnect Notion',async () => {
+      try {await notionRequest('disconnect',{});dialog.close();} catch(e){info.textContent=e.message;}
+    });
+    body.append(list,more,disconnect);
+    let cursor = '';
+    async function load() {
+      more.disabled = true;
+      try {
+        const result = await notionRequest('pages' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
+        for (const page of result.pages) {
+          if (file && page.kind !== 'page') continue;
+          list.append(button(page.kind === 'database' ? page.title + ' · Database' : page.title, async () => {
+            try {
+              if (file) {
+                const created = await notionRequest('pages',{name:file.name,content:file.content || '',items:file.note?.items || [],parent:page.id});
+                info.textContent = 'Page created in Notion.';
+                if (created.web && safeMeetingUrl(created.web)) body.append(meetingAnchor('Open Notion page',created.web));
+                return;
+              }
+              if (page.kind === 'database') {
+                const table = await notionRequest('table?id=' + encodeURIComponent(page.id));
+                const saved = await saveImportedWorksheet(page.title, table.rows);
+                if (saved) {dialog.close();openWorkspaceFile(saved);}
+                return;
+              }
+              const imported = await notionRequest('content?id=' + encodeURIComponent(page.id));
+              const note = create('Note',imported.title || page.title,imported.content || '');
+              note.note = {labels:['Notion'],items:(imported.items || []).map(item => ({id:crypto.randomUUID(),text:item.text,done:Boolean(item.done)}))};
+              if (save([...files,note])) {dialog.close();openWorkspaceFile(note);}
+            } catch(e) {info.textContent=e.message;}
+          }));
+        }
+        cursor = result.cursor || ''; more.hidden = !result.more;
+        if (!list.children.length) info.textContent = file
+          ? 'Share a parent page with the Notion connection, then try again.'
+          : 'No shared pages or databases in this Notion workspace.';
+      } catch(e) {info.textContent=e.message;} finally {more.disabled=false;}
+    }
+    await load();
+  }).catch(e => {info.textContent=e.message;});
 }

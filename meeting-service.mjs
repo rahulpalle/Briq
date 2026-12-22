@@ -61,6 +61,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     }
     else if (peer.room.host === peer.id) {
       peer.room.host = peer.room.archiveRun ? null : peer.room.keys().next().value;
+      if (peer.room.recording && peer.room.recordingStartedAt) {
+        peer.room.recordingWindows ||= [];
+        peer.room.recordingWindows.push({startedAt:peer.room.recordingStartedAt,endedAt:Date.now()});
+      }
       peer.room.recording = false;
       peer.room.transcribing = false;
       peer.room.scoutNotes=null;
@@ -79,7 +83,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     })().catch(error=>{room.finishing=null;throw error;});
     return room.finishing;
   }
-  function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,transcribing:!!room.transcribing,scoutNotes:room.scoutNotes || undefined};}
+  function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,scoutNotes:room.scoutNotes || undefined};}
   function shareEntry(room, key, limit, entry) {
     const history = room[key] ||= [];
     history.push(entry);
@@ -346,7 +350,14 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
           room.transcribing=data.enabled===true;
           if(!room.transcribing)room.scoutNotes=null;
         }
-        else room.recording = data.enabled === true;
+        else {
+          room.recording = data.enabled === true;
+          if (room.recording) room.recordingStartedAt = Date.now();
+          else if (room.recordingStartedAt) {
+            room.recordingWindows ||= [];
+            room.recordingWindows.push({startedAt:room.recordingStartedAt,endedAt:Date.now()});
+          }
+        }
         broadcast(room,null,roomState(room));
       }
     } else if (action === 'reaction' && ['👍','❤️','👏','😂','🎉','👋'].includes(data.emoji)) {
@@ -359,8 +370,13 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:data.text.trim(),at:Date.now()});
     } else if (action === 'caption' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 1000) {
       if(!room.transcribing || !peer.state.audio)return reply(res,409,{error:'Enable transcription and unmute before sharing captions.'});
+      const text=data.text.trim();
+      if(data.final===false){
+        broadcast(room,null,{type:'caption-interim',id:peer.id,name:peer.name,text,at:Date.now()});
+        return reply(res,200,{ok:true});
+      }
       const consent=room.scoutNotes && data.scoutSession===room.scoutNotes;
-      shareEntry(room,'transcript',500,{type:'caption',id:peer.id,name:peer.name,text:data.text.trim(),at:Date.now(),
+      shareEntry(room,'transcript',5000,{type:'caption',id:peer.id,name:peer.name,text,at:Date.now(),
         ...(consent?{scoutSession:room.scoutNotes,sequence:room.scoutSequence=(room.scoutSequence || 0)+1}:{})});
     } else if (action === 'notes' && typeof data.text === 'string' && data.text.length <= 12000) {
       const revision=room.notes?.revision || 0;

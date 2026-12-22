@@ -115,7 +115,7 @@ async function calendarAccounts() {
       group.append(bar,details);
     }else{
       const connect=()=>showAppConfirmation('Connect '+name,name,src,
-        ()=>location.assign('/api/calendars/'+provider+'/connect'),calendarAccounts);
+        ()=>assignWorkspaceLocation('/api/calendars/'+provider+'/connect'),calendarAccounts);
       providerRow(name,'Events from your '+(provider==='google'?'Google':'Microsoft')+' account',src,'Connect '+name,()=>{
         if(account?.configured)connect();
         else status.textContent=name+' connection is unavailable in this workspace.';

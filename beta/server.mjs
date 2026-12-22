@@ -17,7 +17,7 @@ import {handleMessages} from './messages.mjs';
 import {accountFileSizes,accountFileStorage,assistantUsageSince,authenticate,body,changeAccountPassword,checkAccountFileQuota,filesOf,hash,issueInvite,issueRecovery,openBetaDatabase,putBlob,readState,recordAssistantUsage,requireValue,send,token,transaction,writeState} from './database.mjs';
 
 const publicFile=new Map([['/vendor/briq-tab.svg',['../vendor/briq-tab.svg','image/svg+xml']],['/vendor/fonts/inter.woff2',['../vendor/fonts/inter.woff2','font/woff2']],['/vendor/fonts/instrument-sans.ttf',['../vendor/fonts/instrument-sans.ttf','font/ttf']],['/theme.css',['../theme.css','text/css']],['/theme.js',['../theme.js','text/javascript']],['/beta/login',['login.html','text/html']],['/beta/login.js',['login.js','text/javascript']],['/beta/login.css',['login.css','text/css']],['/beta/client.js',['client.js','text/javascript']],['/beta/merge.js',['merge.js','text/javascript']],['/beta/sheet-equation.js',['sheet-equation.js','text/javascript']]]);
-const guestMeetingAssets=new Set(['/vendor/briq-mark.svg','/workspace-icons.js','/call.html','/call.css','/call.js','/call-recorder.js','/workspace-dialog.js','/workspace-dialog.css','/zip-store.js','/theme.css','/theme.js']);
+const guestMeetingAssets=new Set(['/vendor/briq-mark.svg','/workspace-icons.js','/call.html','/call.css','/call.js','/call-recorder.js','/meeting-transcript.js','/workspace-dialog.js','/workspace-dialog.css','/zip-store.js','/theme.css','/theme.js']);
 const guestMeetingAction=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|admission|cancel-admission|leave|state|signal|reaction|chat|caption|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file(?:\/[a-f0-9-]{36})?)$/i;
 function snapshot(db,user) {return Object.fromEntries(db.prepare('SELECT key,value FROM state WHERE account=?').all(user).map(row=>[row.key,row.value]));}
 function stateTag(db,user) {return '"'+user+'-'+(db.prepare('SELECT revision FROM state_versions WHERE account=?').get(user)?.revision || 0)+'"';}
@@ -109,7 +109,7 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
       }
       const browserApi=path.startsWith('/api/') || path.startsWith('/beta/');
       if(browserApi && req.headers['x-workspace-account']!==person.id) {
-        const redirect=/^\/api\/(calendars|accounts|onenote)\/(?:[a-z]+\/)?(connect|callback)$/.test(path);
+        const redirect=/^\/api\/(calendars|accounts|onenote|notion)\/(?:[a-z]+\/)?(connect|callback)$/.test(path);
         const call=path.startsWith('/api/meetings/');
         requireValue(redirect && method==='GET' || call || path==='/beta/session.js' && method==='GET',409,'This tab belongs to a different account. Reload to continue.');
       }

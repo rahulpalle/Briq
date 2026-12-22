@@ -49,7 +49,14 @@ function scheduleDetails(record, edit) {
   field('Notes',record.body || record.description);
   const actions = element('div','','dialog-actions');
   const join = record.join || record.url;
-  if (safeMeetingUrl(join)) actions.append(meetingAnchor('Join meeting',join));
+  if (safeMeetingUrl(join)) {
+    if (!record.provider && typeof ensureBriqMeetingLink === 'function') {
+      actions.append(button('Join meeting', async () => {
+        try { openNativeMeeting(await ensureBriqMeetingLink(record)); }
+        catch (error) { workspaceAlert(error.message || 'Could not start the meeting.'); }
+      }));
+    } else actions.append(meetingAnchor('Join meeting',join));
+  }
   if (!provider || record.editable) actions.append(button('Edit '+(record.type==='meeting'?'meeting':'event'),()=>{dialog.close();edit();}));
   actions.append(button('Done',()=>dialog.close()));
   body.replaceChildren(details,actions);
