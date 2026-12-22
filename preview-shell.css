@@ -68,7 +68,7 @@ body.workspace-shell{padding-right:0}
 .preview-account{left:0;width:var(--rail-width);padding:0 0 8px;gap:0}
 .preview-account>button,.preview-account>#sidebar-profile{display:grid;place-items:center;width:44px;height:44px;padding:0;margin:0;gap:0}
 .preview-account>#sidebar-profile[aria-current="page"]{position:relative;background:transparent}
-.preview-account>#sidebar-profile[aria-current="page"]::before{content:"";position:absolute;inset:0;margin:auto;width:var(--rail-button-size);height:var(--rail-button-size);background:var(--chrome-selected);border-radius:7px;pointer-events:none}
+.preview-account>#sidebar-profile[aria-current="page"]::before{content:"";position:absolute;inset:0;margin:auto;width:var(--rail-button-size);height:var(--rail-button-size);background:var(--raised);border-radius:7px;pointer-events:none}
 .preview-account .rail-dial,.preview-account .sidebar-profile-avatar{display:grid;place-items:center;box-sizing:border-box;width:25px;height:25px;border-radius:50%;position:relative}
 .preview-account .sidebar-profile-avatar{font-size:9px;line-height:1;letter-spacing:normal;text-align:center;text-box:trim-both cap alphabetic}
 .rail-dial.storage{background:conic-gradient(var(--faint) var(--remaining,0%),var(--line-strong) 0);color:var(--muted)}
@@ -951,6 +951,7 @@ html:has(>body.workspace-shell),
 @supports (color:contrast-color(black)){
   :root{--scout-ink:contrast-color(var(--bg))}
 }
+#settings-tab-assistant :is(svg,use){color:inherit}
 :root .workspace-tab-icon[data-glyph="scout"],use[href="#home-icon-scout"],#assistant{
   color:var(--scout-ink,var(--text))
 }
