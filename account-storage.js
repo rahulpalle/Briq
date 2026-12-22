@@ -14,6 +14,7 @@ function accountStorage(id){
     getItem:key=>localStorage.getItem(prefix+key),
     setItem:(key,value)=>localStorage.setItem(prefix+key,value),
     removeItem:key=>localStorage.removeItem(prefix+key),
+    keys:()=>keys().map(key=>key.slice(prefix.length)),
     key:index=>keys()[index]?.slice(prefix.length) ?? null,
     get length(){return keys().length;}
   };

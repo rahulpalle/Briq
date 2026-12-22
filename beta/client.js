@@ -62,7 +62,7 @@ function betaSet(key,after,source=window) {
   clearTimeout(betaTimer);
   betaTimer=setTimeout(()=>betaFlush().catch(()=>{}),150);
 }
-window.betaStore={getItem:key=>betaHost===window?betaValues.get(key) ?? null:betaHost.betaStore.getItem(key),setItem:(key,v)=>betaSet(key,String(v)),removeItem:key=>betaSet(key,null)};
+window.betaStore={keys:()=>betaHost===window?Array.from(betaValues.keys()):betaHost.betaStore.keys(),getItem:key=>betaHost===window?betaValues.get(key) ?? null:betaHost.betaStore.getItem(key),setItem:(key,v)=>betaSet(key,String(v)),removeItem:key=>betaSet(key,null)};
 function betaFlush() {
   if(betaHost!==window)return betaHost.betaFlush();
   if(betaTask)return betaTask;

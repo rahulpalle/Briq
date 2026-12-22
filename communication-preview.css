@@ -273,7 +273,16 @@
 
 .mail-library-start{margin-block-start:var(--sidebar-group-gap)}
 .mail-tags-list{min-height:0;overflow:auto;padding:6px 10px}
-.mail-tags-list .mail-tag-name{padding:12px 10px;color:var(--text);overflow-wrap:anywhere;font-size:13px;border-bottom:1px solid var(--line)}
+.mail-tag-row{display:flex;align-items:center;gap:12px;padding-inline:10px 4px;border-radius:8px;font-size:13px}
+.mail-tag-row:hover{background:var(--hover)}
+.mail-tags-list .mail-tag-name,.comm-tabs .mail-tag-back{background:transparent;color:var(--muted);border:0;box-shadow:none}
+.mail-tags-list .mail-tag-name{padding:12px 0;min-width:0;flex:1;font:inherit;gap:12px;text-align:left;white-space:nowrap}
+.mail-tag-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500}
+.mail-tag-name time{min-width:8em;text-align:right;font-variant-numeric:tabular-nums}
+.comm-tabs .mail-tag-label .mail-tag-dot{margin-right:8px}
+.comm-tabs .mail-tag-back{display:grid;place-items:center;padding:6px}
+.comm-tabs .mail-tag-back svg{width:16px;height:16px}
+@media(max-width:700px){.mail-tag-name time{min-width:0}.mail-tag-name span:nth-child(3){display:none}}
 .mail-toolbar h2{font-size:16px;margin:0}
 
 #collection-actions .comm-context-actions>button.mail-new-button{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 9px;background:var(--hover);color:var(--muted);font-size:13px}

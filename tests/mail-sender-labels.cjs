@@ -91,8 +91,43 @@ async function verify(browser,base,colorScheme){
   await palette.nth(40).click();
   await dialog.getByRole('button',{name:'Create tag'}).click();
   await page.locator('.mail-tags-list').getByText('Planning').waitFor();
-  await page.mouse.move(900,400);
-  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-page.png'});
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const shot=async name=>{
+    await page.mouse.move(900,400);
+    if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-'+name+'.png'});
+  };
+  for(const provider of providers){
+    await go('Inbox');
+    await page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="sample0"]').click();
+    await page.locator('.comm-reader-actions .mail-reader-more').click();
+    await click('Add tag');
+    await page.getByPlaceholder('Tag name').fill('Travel');
+    await click('Add tag');
+    await page.getByRole('button',{name:'Remove tag Travel'}).waitFor();
+  }
+  await go('Tags');
+  await page.getByText('2 emails',{exact:true}).waitFor();
+  await shot('page');
+  await click('Actions for Travel');
+  await shot('actions');
+  await click('Edit tag');
+  await page.getByPlaceholder('Tag name').fill('Trips');
+  await page.locator('.compose-color-grid button').nth(59).click();
+  await shot('edit');
+  await click('Save changes');
+  await page.reload();
+  await click('View emails tagged Trips');
+  await rows.nth(1).waitFor();
+  assert.equal(await rows.count(),2);
+  await shot('messages');
+  await rows.first().click();
+  await page.getByRole('button',{name:'Remove tag Trips'}).waitFor();
+  await click('Back to messages');
+  await click('Back to tags');
+  await click('Actions for Trips');
+  await click('Delete tag');
+  await click('Delete tag');
+  await page.getByRole('button',{name:'View emails tagged Trips'}).waitFor({state:'detached'});
   await go('Inbox');
   await page.locator('.mailbox-row[data-provider="'+providers[Number(colorScheme==='light')]+'"][data-id="sample0"]').click();
   const sender=page.locator('.mail-address-header strong').first();
