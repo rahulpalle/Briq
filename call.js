@@ -35,7 +35,6 @@ let organizer=Boolean(hostKey);
 function showJoinRole(){
   byId('join-title').textContent=organizer?'Ready to start?':'Ready to join?';
   byId('join-submit').textContent=organizer?'Start meeting':'Join now';
-  byId('links').hidden=!organizer;
   byId('meeting-access-option').hidden=!organizer;
   byId('meeting-access-help').hidden=!organizer;
   for(const id of ['public','private'])byId(id).setAttribute('aria-pressed',String(byId('meeting-access').value===id));
