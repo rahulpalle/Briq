@@ -328,6 +328,10 @@ detail.addEventListener('keydown',event=>{
 });
 function detailButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;detail.append(b);return b}
 function heading(title){detail.append(element('strong',title,'detail-heading'))}
+function syncAppearanceSwitch(){
+  detail.querySelector('.appearance-switch')?.setAttribute('aria-checked',String(window.synchronousTheme.theme==='dark'));
+}
+window.addEventListener('synchronous-theme',syncAppearanceSwitch);
 function accountMenu(){
   const user=window.briqIdentity || window.betaAccount;
   detail.replaceChildren();
@@ -343,6 +347,15 @@ function accountMenu(){
   detailButton('Personalization',()=>settings('memory'));
   detailButton('Profile',()=>settings('profile'));
   detailButton('Settings',()=>settings());
+  const appearance=detailButton('Appearance',()=>{
+    const theme=window.synchronousTheme;
+    theme.set(theme.theme==='dark'?'light':'dark');
+  });
+  appearance.className='appearance-switch';
+  appearance.setAttribute('role','switch');
+  appearance.setAttribute('aria-label','Appearance: dark mode');
+  appearance.append(element('span','','appearance-track'));
+  syncAppearanceSwitch();
   divider();
   for(const [name,url] of [['Help','#readme'],['Support','/issues']]){
     const link=element('a',name);
