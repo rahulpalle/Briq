@@ -38,14 +38,16 @@ const assert=require('node:assert/strict');
  for(const theme of ['light','dark']){
  await page.evaluate(t=>window.synchronousTheme.set(t),theme);
  await page.evaluate(()=>document.fonts.ready);
- assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+ await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
  assert.equal(await page.locator('.call-brand,#avatar,#options').count(),0);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/'+view+'-'+theme+'.png'});
  }};
- assert.equal(await page.inputValue('#name'),'Rahul Palle');
+ // Hosted lobbies ignore standalone display names. Enter the host name explicitly.
+ assert.equal(await page.inputValue('#name'),'');
+ await page.fill('#name','Rahul Palle');
  assert.equal(await page.textContent('#preview .initial'),'RP');
- await click('public');await click('private');
+ assert(await page.isVisible('#meeting-access-help'));
  const mirrored=()=>page.locator('#local-video').evaluate(v=>new DOMMatrix(getComputedStyle(v).transform==='none'?undefined:getComputedStyle(v).transform).a===-1);
  assert(await mirrored());
  await shot('lobby');
@@ -75,13 +77,15 @@ const assert=require('node:assert/strict');
  assert.equal(await page.textContent('#preview .initial'),'RP');
  await page.waitForFunction(()=>document.querySelector('#duration').textContent>='00:02');
  assert.equal(await page.innerText('#invite'),'');
- await page.getByRole('button',{name:'Copy invite link'}).click();
+ await click('invite');
+ assert.equal(await page.textContent('#invite-url'),invite);
+ await click('copy-link');
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),invite);
  for(const id of ['people-button','chat-button']){
    const bg=()=>page.locator('#'+id).evaluate(el=>getComputedStyle(el).backgroundColor);
    assert.equal(await bg(),'rgba(0, 0, 0, 0)');
-   await click(id);assert.notEqual(await bg(),'rgba(0, 0, 0, 0)');
-   await click(id);assert.equal(await bg(),'rgba(0, 0, 0, 0)');
+   await click(id);await page.mouse.move(0,0);assert.notEqual(await bg(),'rgba(0, 0, 0, 0)');
+   await click(id);await page.mouse.move(0,0);assert.equal(await bg(),'rgba(0, 0, 0, 0)');
  }
  await click('video');
  await page.waitForFunction(()=>document.querySelector('#local-video').videoWidth>0);
@@ -105,7 +109,7 @@ const assert=require('node:assert/strict');
  const guest=await browser.newPage();
  guest.setDefaultTimeout(6000);
  await page.bringToFront();
- await click('invite');
+ await click('invite');await click('copy-link');
  const copied=await page.evaluate(()=>navigator.clipboard.readText());
  assert.equal(copied,invite);
  await guest.goto(copied);
@@ -119,7 +123,12 @@ const assert=require('node:assert/strict');
    if(process.env.PROOF)await guest.screenshot({path:process.env.PROOF+'/guest-'+theme+'.png'});
  }
  await guest.click('#join-submit');
+ await guest.getByText('Waiting for the host to admit you…').waitFor();
+ assert(!await guest.isVisible('#stage'));
+ await click('lobby-mode');
  await page.getByRole('button',{name:'Admit Alex Morgan'}).click();
+ await page.getByText('No one is waiting').waitFor();
+ await page.keyboard.press('Escape');
  await guest.waitForSelector('#stage');
  await page.waitForSelector('#call-info #people-button[data-count="2"]');
  if(process.env.PROOF){
@@ -139,7 +148,10 @@ const assert=require('node:assert/strict');
  const elapsed=await page.textContent('#duration');
  assert.match(elapsed,/^\d{2}:\d{2}$/);
  await page.waitForFunction(prev=>document.querySelector('#duration').textContent!==prev,elapsed);
- await page.waitForSelector('#room-controls #hand + #fullscreen + #more');
+ await page.waitForSelector('#room-controls #hand + #fullscreen + #leave');
+ await page.waitForSelector('#call-info #people-button + #clock + #lobby-mode + #invite + #chat-button + #more');
+ assert(await page.isVisible('#lobby-mode'));
+ assert(!await guest.isVisible('#lobby-mode'));
  assert(!await page.isVisible('.call-brand'));
  assert.equal(await page.locator('#tiles .tile-pin').count(),0);
  assert.equal((await page.locator('#meeting-code').boundingBox()).x,(await page.locator('header').boundingBox()).x);
@@ -195,10 +207,17 @@ const assert=require('node:assert/strict');
  if(['notes-button','assets-button'].includes(id))await click('more');
  await click(id);await page.waitForSelector('#side');await click('close-panel');
  }
- for(const id of ['lock','lobby-mode']){
+ for(const [button,target] of [['settings-button','settings #mics'],['open-transcript','transcript']]){
+   await click('more');await click(button);
+   await page.waitForSelector('#'+target);
+   await click('close-panel');
+ }
+ {
+   const id='lock';
    const prior=await page.getAttribute('#'+id,'aria-pressed');
    for(const value of [String(prior!=='true'),prior]){
-     await click('more');await click(id);
+     await click('more');
+     await click(id);
      await page.waitForSelector('#'+id+'[aria-pressed='+value+']',{state:'attached'});
    }
  }

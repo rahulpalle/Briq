@@ -31,6 +31,11 @@ async function main() {
       await page.goto(address);
       await page.getByLabel('Your name').fill(name);
       await button(page,address.includes('~')?'Start meeting':'Join now').click();
+      if(!address.includes('~')){
+        await host.click('#lobby-mode');
+        await button(host,'Admit '+name).click();
+        await host.keyboard.press('Escape');
+      }
       await button(page,'Meeting chat').waitFor();
       return page;
     }

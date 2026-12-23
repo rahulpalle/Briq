@@ -34,12 +34,13 @@ const {join} = require('node:path');
     const bob = await bobContext.newPage();
     for (const [person,name] of [[alice,'Alice'],[bob,'Bob']]) {
       watch(person); await person.goto(name==='Alice'?organizer:invite); await person.getByLabel('Your name').fill(name);
-      if(name==='Alice')await person.click('#private');
       await btn(person,'Camera').click(); await btn(person,'Microphone').click(); await btn(person,name==='Alice'?'Start meeting':'Join now').click();
       if (name==='Bob') {
         await person.getByText('Waiting for the host to admit you…').waitFor();
         assert.equal(await person.locator('#stage').isVisible(),false);
+        await alice.click('#lobby-mode');
         await btn(alice,'Admit Bob').click();
+        await alice.keyboard.press('Escape');
       }
       await person.locator('#tiles #preview').waitFor();
     }

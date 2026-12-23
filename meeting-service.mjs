@@ -262,7 +262,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }
       if(room)return enter(key,room,name,res,organizer);
       const members=new Map();
-      members.waitingRoom=organizer && data.access==='private';
+      members.waitingRoom=organizer;
       if(reservation){
         members.archiveRun=randomUUID();
         archiveSweep ||= setInterval(reapRooms,15000).unref();
@@ -337,7 +337,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         deliver(other,{type:'removed'}); remove(other);
       } else {
         if (action === 'lock') room.locked = data.enabled === true;
-        else if(action==='waiting-room')room.waitingRoom=data.enabled===true;
+        else if(action==='waiting-room'){
+          if(room.organizerId && data.enabled!==true)return reply(res,400,{error:'Hosted meetings require host approval.'});
+          room.waitingRoom=data.enabled===true;
+        }
         else if(action==='transcribing'){
           room.transcribing=data.enabled===true;
           if(!room.transcribing)room.scoutNotes=null;

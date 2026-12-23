@@ -13,7 +13,7 @@ let session, sharing, polling, generation = 0, hand = false, selectedPanel = '';
 const peers = new Map();
 const blockedPlayback = new Set();
 const assets = new Map();
-let roomInfo = {}, recording, waitingTicket, waitingGuests=[];
+let roomInfo = {}, recording, waitingTicket;
 let recordingStopped, pendingRecording, savingRecording;
 let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
 let savedNotes={text:'',revision:0}, notesConflict=false;
@@ -35,13 +35,8 @@ let organizer=Boolean(hostKey);
 function showJoinRole(){
   byId('join-title').textContent=organizer?'Ready to start?':'Ready to join?';
   byId('join-submit').textContent=organizer?'Start meeting':'Join now';
-  byId('meeting-access-option').hidden=!organizer;
   byId('meeting-access-help').hidden=!organizer;
-  for(const id of ['public','private'])byId(id).setAttribute('aria-pressed',String(byId('meeting-access').value===id));
-  byId('meeting-access-help').textContent=byId('meeting-access').value==='private'
-    ? 'Guests wait for you to admit them.' : 'Anyone with the invite link can join once you start.';
 }
-byId('meeting-access').onchange=showJoinRole;
 const glyphs = {
   ...iconPaths,
   speaker:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14',
@@ -277,16 +272,16 @@ async function toggleScreen(surface) {
 }
 function panel(which) {
   selectedPanel = selectedPanel === which ? '' : which;
-  byId('waiting-list').hidden=selectedPanel!=='people' || !waitingGuests.length;
   byId('end-meeting').hidden=selectedPanel!=='people' || !session || roomInfo.host!==session.id;
   byId('side').hidden = !selectedPanel;
   byId('side').dataset.panel=selectedPanel;
   byId('people-button').setAttribute('aria-expanded',String(selectedPanel==='people'));
-  byId('side-title').textContent = {chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
-  for (const name of ['chat','people','transcript','notes','assets']) {
+  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
+  for (const name of ['chat','people','transcript','notes','assets','settings']) {
     byId(name).hidden = selectedPanel !== name;
     byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
   }
+  byId('open-transcript').setAttribute('aria-pressed',String(selectedPanel==='transcript'));
   if(selectedPanel!=='chat')stopChatDictation();
   if(selectedPanel==='chat'){
     byId('chat-button').removeAttribute('data-unread');
@@ -856,10 +851,9 @@ function roomControls(info) {
   const access=byId('meeting-access-status');
   access.hidden=!session;
   access.textContent=info.waitingRoom?'Private · Host approval':'Public link';
-  if(host){byId('meeting-access').value=info.waitingRoom?'private':'public';showJoinRole();}
   byId('end-meeting').hidden=!host || selectedPanel!=='people';
   byId('lobby-mode').hidden=!host;
-  byId('lobby-mode').setAttribute('aria-pressed',String(!!info.waitingRoom));
+  if(!host)byId('waiting-menu').hidePopover();
   byId('lock').hidden = !host;
   byId('lock').setAttribute('aria-pressed',String(!!info.locked));
   byId('record').hidden = !host || !window.MediaRecorder || !window.AudioContext;
@@ -916,21 +910,8 @@ async function saveStoppedRecording() {
 }
 async function handleEvent(event) {
   if(event.type==='lobby') {
-    waitingGuests=event.guests;
-    const list=byId('waiting-list');
-    list.replaceChildren();list.hidden=selectedPanel!=='people' || !waitingGuests.length;
-    if(waitingGuests.length) {
-      const title=document.createElement('h3');title.textContent='Waiting room';list.append(title);
-      say(waitingGuests.length+' waiting to join');if(selectedPanel!=='people')panel('people');
-    } else say('');
-    for(const guest of waitingGuests) {
-      const line=document.createElement('div');line.textContent=guest.name;
-      for(const action of ['Admit','Decline']) {
-        const b=document.createElement('button');b.type='button';b.textContent=action;b.setAttribute('aria-label',action+' '+guest.name);
-        b.onclick=()=>request(action.toLowerCase(),{id:guest.id}).catch(e=>say(e.message));line.append(b);
-      }
-      list.append(line);
-    }
+    renderWaitingRoom(event.guests);
+    say(event.guests.length?event.guests.length+' waiting to join':'');
     return;
   }
   if(event.type==='mute') {
@@ -1003,7 +984,7 @@ function leave() {
   generation++;
   if(waitingTicket)request('cancel-admission',{},waitingTicket,{keepalive:true}).catch(()=>{});
   waitingTicket=null;byId('cancel-wait').hidden=true;
-  waitingGuests=[];byId('waiting-list').hidden=true;byId('waiting-list').replaceChildren();
+  renderWaitingRoom([]);
   if (recording && recording.state !== 'inactive') recording.stop();
   const previous = session; session = null; polling?.abort();
   if (previous) request('leave',{},previous,{keepalive:true}).catch(() => {});
@@ -1032,7 +1013,36 @@ control('chat','Meeting chat',() => panel('chat'),'room-controls').id = 'chat-bu
 control('transcript','Transcript and captions',() => panel('transcript'),'room-controls').id = 'transcript-button';
 control('notes','Meeting notes',() => panel('notes'),'room-controls').id = 'notes-button';
 control('assets','Assets',() => panel('assets'),'room-controls').id = 'assets-button';
-control('lobby','Waiting room',()=>request('waiting-room',{enabled:!roomInfo.waitingRoom}),'room-controls').id='lobby-mode';
+function renderWaitingRoom(guests){
+  const list=byId('waiting-list'),door=byId('lobby-mode');
+  list.replaceChildren();
+  if(guests.length)door.dataset.waiting=guests.length;
+  else {
+    delete door.dataset.waiting;
+    list.textContent='No one is waiting';
+  }
+  for(const guest of guests){
+    const row=document.createElement('div'),name=document.createElement('span');
+    name.textContent=guest.name;
+    row.append(name);
+    for(const action of ['Admit','Decline']){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=action;
+      button.setAttribute('aria-label',action+' '+guest.name);
+      button.onclick=async()=>{
+        const buttons=row.querySelectorAll('button');
+        buttons.forEach(b=>b.disabled=true);
+        try{await request(action.toLowerCase(),{id:guest.id});}
+        catch(error){buttons.forEach(b=>b.disabled=false);say(error.message);}
+      };
+      row.append(button);
+    }
+    list.append(row);
+  }
+}
+control('lobby','Waiting room',null,'room-controls').onclick=null;
+renderWaitingRoom([]);
 control('lock','Lock meeting',() => request('lock',{enabled:!roomInfo.locked}),'room-controls');
 control('record','Record meeting',toggleRecording,'room-controls');
 async function leaveMeeting(){
@@ -1051,7 +1061,7 @@ byId('join').onsubmit = async event => {
     if (!validRoom || !window.RTCPeerConnection) throw Error('Use a valid meeting link and a browser with WebRTC.');
     const epoch=generation;
     say(organizer?'Starting meeting…':'Joining meeting…');
-    let joined=await request('join',{name:byId('name').value,hostKey,start:organizer,access:byId('meeting-access').value},undefined,{signal:AbortSignal.timeout(15000)});
+    let joined=await request('join',{name:byId('name').value,hostKey,start:organizer,access:'private'},undefined,{signal:AbortSignal.timeout(15000)});
     if(generation!==epoch && joined.waiting){
       await request('cancel-admission',{},joined);
       return;
@@ -1348,7 +1358,7 @@ byId('export-meeting').onclick=async event=>{
   }catch(error){say(error.message);}
   finally{control.disabled=false;}
 };
-byId('invite').onclick = async () => {
+async function copyInvite(){
   const invite=new URL(meetingLinks.invite(room));
   const localInvite=['localhost','127.0.0.1'].includes(invite.hostname);
   const message=localInvite?'Local invite copied. It opens on this device only.':'Invite link copied.';
@@ -1397,6 +1407,7 @@ if (window.parent !== window) {
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-compact')return;
     document.body.classList.toggle('meeting-compact', Boolean(event.data.compact));
+    if(session)positionCallActions();
   });
 
 }
@@ -1446,9 +1457,19 @@ function renderDuration(){
   byId('duration').textContent=parts.map(n=>String(n).padStart(2,'0')).join(':');
   byId('clock').dateTime='PT'+elapsed+'S';
 }
+function positionCallActions(){
+  const actions=['lobby-mode','invite','chat-button','more'].map(byId);
+  // Compact calls have no header.
+  if(document.body.classList.contains('meeting-compact')){
+    byId('social').append(...actions);
+  }else{
+    byId('clock').after(...actions);
+  }
+}
 function setCallView(active){
   byId('popup').hidePopover();
-  byId('extras').hidePopover();
+  for(const id of ['extras','waiting-menu','link-menu'])byId(id).hidePopover();
+  byId(active?'settings':'setup').append(byId('device-row'));
   document.querySelector('footer').hidden=!active;
   document.querySelector('header').hidden=!active && byId('leave-workspace').hidden;
   byId('call-info').hidden=!active;
@@ -1459,11 +1480,14 @@ function setCallView(active){
     durationTimer=setInterval(renderDuration,1000);
   }
   byId('name').hidden=active;
-  if(active)document.querySelector('footer').prepend(byId('invite'));
+  if(active)positionCallActions();
   else byId('invite-team').after(byId('invite'));
   const invite=byId('invite');
+  invite.onclick=active?null:copyInvite;
+  invite.popoverTargetElement=active?byId('link-menu'):null;
+  if(!active)invite.removeAttribute('aria-expanded');
   invite.lastChild.textContent=active?'':'Copy link';
-  invite.title=active?'Copy invite link':'Copy link';
+  invite.title=active?'Invite link':'Copy link';
   invite.setAttribute('aria-label',invite.title);
   if(!active){
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
@@ -1490,10 +1514,7 @@ function setupMeetingUI(){
   identity();
   byId('clock').prepend(meetingIcon('recent'));
   byId('close-panel').replaceChildren(meetingIcon('close'));
-  for(const [id,key] of Object.entries({private:'lock',public:'globe','invite-team':'invite',invite:'link'}))byId(id).prepend(meetingIcon(key));
-  for(const id of ['private','public'])byId(id).onclick=()=>{
-    byId('meeting-access').value=id;showJoinRole();
-  };
+  for(const [id,key] of Object.entries({'invite-team':'invite',invite:'link'}))byId(id).prepend(meetingIcon(key));
   byId('invite-team').disabled=!validRoom || location.protocol==='file:';
   byId('invite-team').onclick=async()=>{
     const url=new URL(meetingLinks.invite(room));
@@ -1532,6 +1553,10 @@ function setupMeetingUI(){
   }
   const update=()=>refreshDevices().catch(e=>say(e.message));
   update();navigator.mediaDevices?.addEventListener('devicechange',update);
+  let menuTrigger;
+  popup.addEventListener('beforetoggle',event=>{
+    if(event.newState==='closed')menuTrigger?.setAttribute('aria-expanded','false');
+  });
   function menu(anchor,items){
     if(popup.matches(':popover-open'))popup.hidePopover();
     popup.replaceChildren();
@@ -1540,6 +1565,8 @@ function setupMeetingUI(){
       button.onclick=async()=>{popup.hidePopover();try{await action();}catch(error){say(error.message);}};
       popup.append(button);
     }
+    menuTrigger=anchor;
+    anchor.setAttribute('aria-expanded','true');
     popup.showPopover();
     const r=anchor.getBoundingClientRect();
     popup.style.left=Math.max(6,Math.min(r.left,innerWidth-popup.offsetWidth-6))+'px';
@@ -1555,9 +1582,10 @@ function setupMeetingUI(){
   const full=control('fullscreen','Fullscreen',async()=>{
     if(document.fullscreenElement)return document.exitFullscreen();
     if(document.fullscreenEnabled)return document.documentElement.requestFullscreen();
-    document.body.classList.toggle('expanded');
+    full.setAttribute('aria-pressed',String(document.body.classList.toggle('expanded')));
   },'room-controls');
   document.onfullscreenchange=()=>{
+    full.setAttribute('aria-pressed',String(Boolean(document.fullscreenElement)));
     full.title=document.fullscreenElement?'Exit fullscreen':'Fullscreen';
     full.setAttribute('aria-label',full.title);
   };
@@ -1579,13 +1607,39 @@ function setupMeetingUI(){
   }])),'room-controls');
   const more=control('more','More options',()=>{},'room-controls');
   more.onclick=null;
-  extras.setAttribute('popover','auto');more.popoverTargetElement=extras;
-  for(const id of ['notes-button','assets-button','lobby-mode','lock']){
+  function anchorMenu(trigger,menu){
+    trigger.popoverTargetElement=menu;
+    function position(){
+      const rect=trigger.getBoundingClientRect(),above=rect.top>innerHeight/2;
+      menu.style.right=Math.max(6,Math.min(innerWidth-rect.right,innerWidth-menu.offsetWidth-6))+'px';
+      menu.style.top=above?'auto':rect.bottom+6+'px';
+      menu.style.bottom=above?innerHeight-rect.top+6+'px':'auto';
+      menu.style.maxHeight=Math.max(0,(above?rect.top:innerHeight-rect.bottom)-12)+'px';
+    }
+    menu.addEventListener('beforetoggle',event=>{
+      trigger.setAttribute('aria-expanded',String(event.newState==='open'));
+      if(event.newState==='open')requestAnimationFrame(position);
+    });
+    addEventListener('resize',()=>{if(menu.matches(':popover-open'))position();});
+  }
+  anchorMenu(more,extras);
+  anchorMenu(byId('lobby-mode'),byId('waiting-menu'));
+  anchorMenu(byId('invite'),byId('link-menu'));
+  byId('link-menu').addEventListener('beforetoggle',e=>{
+    if(e.newState==='open')byId('invite-url').value=new URL(meetingLinks.invite(room)).href;
+  });
+  byId('copy-link').onclick=()=>{
+    byId('link-menu').hidePopover();
+    return copyInvite();
+  };
+  control('settings','Settings',()=>panel('settings'),'room-controls').id='settings-button';
+  control('transcript','Transcript',()=>panel('transcript'),'room-controls').id='open-transcript';
+  for(const id of ['settings-button','notes-button','open-transcript','assets-button','lock']){
     const button=byId(id);button.append(button.title);extras.append(button);
   }
   extras.addEventListener('click',e=>{if(e.target.closest('button,a'))extras.hidePopover();});
   byId('clock').before(byId('people-button'));
-  byId('social').append(byId('chat-button'));
-  byId('room-controls').append(reactions,byId('transcript-button'),byId('hand'),full,more,byId('leave'));
+  byId('clock').after(byId('lobby-mode'),byId('chat-button'),more);
+  byId('room-controls').append(reactions,byId('transcript-button'),byId('hand'),full,byId('leave'));
   setCallView(false);
 }
