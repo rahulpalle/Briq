@@ -176,7 +176,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
-  let readFilter='Read',showSection;
+  let readFilter='Read',showSection,disconnected=false;
   const drafts=new Map();
   const saved=workspaceNavigation.restoringPosition?.messages;
   let resume=saved?.publicRoom ? saved : null;
@@ -206,11 +206,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       collabLogin(panel,enter);
     }catch(error){
       if(error.status===401 && window.synchronousStaticPreview)showGate('Sign in to Briq to use channels and direct messages.',{label:'Sign in',run:()=>location.href='/sign-in.html'});
-      else{
-        surface.replaceChildren();
-        const empty=communicationEmpty('message','Messages unavailable',error.status===404?'Restart the local workspace server, then reload this page.':'Unable to load conversations.',[button('Reload',()=>location.reload())]);
-        surface.append(empty,status);
-        errorText(error);
+      else if(!signal.aborted){
+        disconnected=true;
+        enter(window.briqIdentity?.id);
       }
     }
   }
@@ -262,9 +260,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       state:()=>({section:mode==='section'?pane:null,current:room?.id, composing:mode==='compose', rows:rooms.map(item=>({id:item.id,name:item.name,room:item}))})
     });
     if(initialKind){compose(initialKind==='group'?'channel':initialKind);initialKind=null;}
-    else if(resume?.thread && resume.email)open({id:resume.email,name:resume.name || resume.email,kind:resume.kind || 'channel',members:[]});
+    else if(!disconnected && resume?.thread && resume.email)open({id:resume.email,name:resume.name || resume.email,kind:resume.kind || 'channel',members:[]});
     else inbox();
     resume=null;
+    if(disconnected)return;
     void sync();
     const beat=()=>request('presence',{}, {state:document.hidden?'away':'active'}).catch(()=>{});
     beat();const presenceTimer=setInterval(beat,20000);
@@ -312,6 +311,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       submit.disabled=true;
       try{
         const names=members.value.split(/[\s,;]+/).filter(Boolean);
+        if(disconnected && (!contact || !user))throw Error('Reconnect to Messages and try again.');
         if(contact){
           const email=members.value.trim().toLowerCase();
           const saved=savedContacts();
@@ -378,7 +378,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     sectionKey=key;
     if(!rows.length){
       const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true));
-      if(pane!=='All'||readFilter==='Unread'){
+      if(disconnected){
+        empty.querySelector('h2').textContent='Start a conversation';
+        empty.querySelector('p').textContent='Write a message or import a conversation.';
+        const notice=element('p','Conversations couldn’t load. ');
+        notice.setAttribute('role','status');
+        notice.append(button('Retry',()=>location.reload()));
+        empty.append(notice);
+      }else if(pane!=='All'||readFilter==='Unread'){
         empty.querySelector('h2').textContent='No '+(readFilter==='Unread'?'unread ':'')+section[2]+' yet';
         empty.querySelector('p').remove();
       }
