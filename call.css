@@ -140,7 +140,11 @@ button{border:none}
 #join{max-width:490px;width:100%;justify-self:center;text-align:center;gap:clamp(14px,2.2vw,34px);font-size:clamp(15px,1.3vw,20px)}
 #join-title{font-weight:450;font-size:clamp(30px,3.1vw,52px);letter-spacing:-1.3px;margin:0}
 #presence{margin:-.7em 0 .35em;color:var(--muted);font-size:1.14em}
-#meeting-access-help{font-size:.85em;margin:0 0 14px;color:var(--muted)}
+#join:has(#presence:empty):has(#meeting-access:not([hidden])) #join-title{line-height:1.05}
+#presence:empty{display:none}
+#join:has(#meeting-access:not([hidden])) #presence{margin-bottom:0}
+#meeting-access:not([hidden]){display:grid;gap:inherit;align-content:center}
+#meeting-access-help{font-size:.85em;margin:0;text-align:center;color:var(--muted)}
 #meeting-access [role=group]{display:flex;gap:4px;background:var(--surface);padding:4px;border-radius:12px}
 #meeting-access button{flex:1;background:transparent;color:var(--muted);font-size:14px;min-height:36px}
 #meeting-access button:is(:hover,[aria-pressed=true]){color:var(--text);background:var(--hover)}
@@ -363,3 +367,21 @@ body.meeting-compact #stage #side{position:absolute;inset:0;width:100%;height:10
 .meeting-compact:has(#transcript-indicator:not([hidden])) #compact-title::after{content:' · CC';font-size:11px;color:var(--muted)}
 .meeting-compact:has(#record-indicator:not([hidden])) #compact-title::before{content:'● ';color:#e34237}
 .meeting-compact:has(#lobby-mode[data-waiting],#chat-button[data-unread]) #compact-more::after{content:'';width:5px;height:5px;border-radius:50%;background:var(--text)}
+
+body.meeting-compact:not(.embedded-meeting) main:has(#stage){
+  position:fixed;right:12px;bottom:12px;width:min(360px,100vw - 24px);height:min(228px,100dvh - 24px);
+  border:1px solid var(--line);border-radius:12px;background:var(--bg)
+}
+body.meeting-compact:not(.embedded-meeting) main:has(#side:not([hidden])){height:min(520px,100dvh - 24px)}
+
+#live-title{min-width:0;flex:1 1 0;max-width:320px;padding:7px 11px;font:400 14px/20px Inter,sans-serif;background:var(--hover);color:var(--text);border:0}
+#live-title::placeholder{color:var(--muted)}
+#live-title:focus{background:var(--selected);outline:none}
+#live-title:focus::placeholder{color:transparent}
+#leave-workspace{background:transparent;color:var(--muted);padding:7px;border:0}
+#leave-workspace:hover{background:var(--hover);color:var(--text)}
+#leave-workspace svg{display:block;width:18px;height:18px}
+header:has(#live-title:not([hidden])) .room-indicators{flex:0 1 auto}
+@media(max-width:510px){
+  header:has(#live-title:not([hidden])) #call-info{width:100%;justify-content:flex-end}
+}

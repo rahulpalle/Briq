@@ -18,7 +18,9 @@ async function captureMeeting(tiles,audioTracks,onStop) {
     const destination = ac.createMediaStreamDestination();
     function paint() {
       const cells = tiles(), columns = Math.ceil(Math.sqrt(cells.length)), rows = Math.ceil(cells.length/columns);
-      ctx.fillStyle = '#171a1e';ctx.fillRect(0,0,canvas.width,canvas.height);
+      // The blank parts of a recording are encoded along with the video tiles.
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--hover').trim() || '#202020';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
       const width = canvas.width / columns, height = canvas.height / rows;
       cells.forEach((tile,index) => {
         const x = width*(index%columns), y = height*Math.floor(index/columns);

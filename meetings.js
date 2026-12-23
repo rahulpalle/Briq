@@ -57,13 +57,22 @@ function organizerMeetingLink(record) {
     ? new URL('/call.html#'+room+'~'+record.meetingArchiveAccess, new URL(record.url).origin).href
     : record.url;
 }
-function meetingSections(record,inspector,quick=false){
+function meetingSections(record,inspector,openSection,activeSection){
+  const showTasks=Boolean(openSection) || activeSection==='tasks';
+  const tasks=[];
+  if(showTasks && record.id && !record.provider){
+    for(const folder of files.filter(file=>!file.trash && isContainer(file))){
+      for(const task of folder.tasks || []){
+        if(task.source?.kind==='record' && task.source.id===record.id)tasks.push({folder,task});
+      }
+    }
+  }
   const counts={};
   const local=record.provider?[]:files.filter(file=>!file.trash && file.meetingId===record.id);
   const notes=local.filter(file=>file.type==='Note' && !file.meetingArchiveKey);
   function updateCounts(saved={},session=meetingRun(record)){
     const values={
-      participants:session?.participantCount ?? saved.participants?.length ?? 0,
+      ...(showTasks ? {tasks:tasks.length} : {participants:session?.participantCount ?? saved.participants?.length ?? 0}),
       artifacts:local.length-notes.length+(saved.files?.length || 0),
       chat:saved.chatCount ?? (saved.chat?.match(/^\[\d{4}-\d\d-\d\dT/gm)?.length || 0),
       recording:session?.recordings?.length || 0,
@@ -75,15 +84,17 @@ function meetingSections(record,inspector,quick=false){
   const grid=element('div','','meeting-sections');
   const slots={};
   for(const group of [
-    [['participants','Participants','people'],['artifacts','Artifacts','folder'],['chat','Chat','chat']],
+    [showTasks?['tasks','Tasks','checkboxField']:['participants','Participants','people'],['artifacts','Artifacts','folder'],['chat','Chat','chat']],
     [['recording','Recording','video'],['transcript','Transcript','doc'],['notes','Notes','note']]
   ]){
     const column=element('div');
     for(const [key,title,icon] of group){
-      const details=element('details');
-      const summary=element('summary');
+      const summary=openSection?button('',()=>openSection(key),'meeting-shortcut'):element('summary');
       counts[key]=element('span','','section-count');
       summary.append(outlineIcon(icon),element('span',title),counts[key]);
+      if(openSection){column.append(summary);continue;}
+      const details=element('details');
+      details.open=key===activeSection;
       const body=element('div','','meeting-section-body');
       const slot=element('div');
       slots[key]=slot;
@@ -93,9 +104,18 @@ function meetingSections(record,inspector,quick=false){
     }
     grid.append(column);
   }
+  slots.updateCounts=updateCounts;
+  slots.quick=Boolean(openSection);
+  updateCounts();
+  inspector.append(grid);
+  if(openSection)return slots;
   const run=meetingRun(record);
   const guests=record.guests || [];
-  slots.participants.textContent=run?.participantCount ? run.participantCount+' joined' :
+  if(showTasks){
+    if(!tasks.length)slots.tasks.textContent='No linked tasks.';
+    for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
+    if(record.id && !record.provider)slots.tasks.parentElement.append(button('Create linked task',()=>sourceTaskDialog({kind:'record',id:record.id,name:record.title})));
+  }else slots.participants.textContent=run?.participantCount ? run.participantCount+' joined' :
     guests.length?'Invited · '+guests.join(', '):'No participant list available.';
   slots.chat.textContent='No saved messages.';
   slots.recording.textContent='No recording.';
@@ -109,11 +129,18 @@ function meetingSections(record,inspector,quick=false){
     if(!slots.notes.nextElementSibling)slots.notes.parentElement.append(button('Create meeting notes',()=>openMeetingNote(record,record.title,record.body || '')));
     if(slots.artifacts.nextElementSibling)slots.artifacts.textContent='';
   }else slots.notes.textContent=record.remote?.description || 'No notes.';
-  slots.updateCounts=updateCounts;
-  slots.quick=quick;
-  updateCounts();
-  inspector.append(grid);
   return slots;
+}
+
+function emptyMeetingPlayer(message){
+  const player=meetingPlayer(element('video'),{});
+  const screen=element('div','','meeting-video-empty');
+  screen.setAttribute('role','status');
+  screen.append(outlineIcon('video'),element('span',message));
+  player.querySelector('video').replaceWith(screen);
+  for(const control of player.querySelectorAll('button,input'))control.disabled=true;
+  player.querySelector('details').inert=true;
+  return player;
 }
 
 function meetingPlayer(video,recording){
@@ -263,7 +290,11 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
       for(const session of sessions){
         if(material==='recordings' && !session.recordings.length)continue;
         const current=slots && session===sessions[0];
-        if(slots?.quick && !current)continue;
+        if(slots?.quick){
+          const saved=await (await read('/'+session.id+'/summary')).json();
+          slots.updateCounts(saved,session);
+          break;
+        }
         const entry=current ? slots.recording.closest('details') : element('details');
         const date=new Date(session.created);
         if(!current)entry.append(element('summary',inline?'Session details · '+date.toLocaleString():date.toLocaleString()));
@@ -274,7 +305,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
         if((!material || material==='recordings') && session.recordings.length){
           const controls=element('div','','meeting-preview-actions');
           const player=element('div');
-          const show=meetingPreviewSlot(player,previews);
+          const show=meetingPreviewSlot(player,previews,current?emptyMeetingPlayer:null);
           const playButtons=[];
           videoPane.playButtons=playButtons;
           if(!current)controls.append(element('h4','Recordings'));
@@ -287,7 +318,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
               video.controls=!current;video.playsInline=true;video.preload='metadata';
               video.setAttribute('aria-label',name);
               video.addEventListener('error',()=>{
-                if(!signal.aborted)region.replaceChildren(element('p','This recording could not be played in this browser.'));
+                if(!signal.aborted)region.replaceChildren(current?emptyMeetingPlayer('Recording unavailable'):element('p','This recording could not be played in this browser.'));
               },{once:true});
               setSource(video,content.slice(0,content.size,recording.extension==='mp4'?'video/mp4':'video/webm'));
               if(current){
@@ -304,12 +335,8 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
           if(current){
             slots.recording.replaceChildren(controls);
             videoPane.append(player);
-            if(slots.quick){
-              for(const play of playButtons)play.remove();
-            }else{
-              area.prepend(videoPane);
-              playButtons[0].click();
-            }
+            slots.placeholder.replaceWith(videoPane);
+            playButtons[0].click();
           }else videoPane.append(controls,player);
         }
         const notes=element('div'), attachments=element('div','','meeting-attachment-pane');
@@ -321,12 +348,12 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
           view.disabled=true;status.textContent='';
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
-            const transcriptView=meetingTranscriptReview(slots?.quick?{...saved,recordings:[]}:saved,videoPane);
+            const transcriptView=meetingTranscriptReview(saved,videoPane);
             if(current)slots.updateCounts(saved,session);
             if(current){
               captions=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript || '');
               videoPane.querySelector('.meeting-player')?.setCaptions(captions);
-              if(saved.participants?.length)slots.participants.replaceChildren(...saved.participants.map(name=>element('div',name)));
+              if(slots.participants && saved.participants?.length)slots.participants.replaceChildren(...saved.participants.map(name=>element('div',name)));
               slots.chat.replaceChildren(element('pre',saved.chat || 'No saved messages.'));
               slots.transcript.replaceChildren(transcriptView);
               if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
@@ -503,7 +530,7 @@ async function saveMeetingRecapNote(record,saved,created,{background=false}={}){
   save([...files,note],{background});
   return note;
 }
-function meetingPreviewSlot(host,cleanups){
+function meetingPreviewSlot(host,cleanups,placeholder){
   let current, selected;
   function clear(){
     host.querySelector('video')?.pause();
@@ -521,7 +548,7 @@ function meetingPreviewSlot(host,cleanups){
     current=new AbortController();
     const signal=current.signal;
     const status=element('p',message);status.setAttribute('role','status');
-    host.replaceChildren(status);
+    host.replaceChildren(placeholder?placeholder(message):status);
     function setSource(view,blob,fragment=''){
       signal.throwIfAborted();
       const url=URL.createObjectURL(blob);
@@ -531,7 +558,7 @@ function meetingPreviewSlot(host,cleanups){
     }
     try{await render(host,signal,setSource);}
     catch(error){
-      if(!signal.aborted)host.replaceChildren(element('p',error.message || 'Preview unavailable.'));
+      if(!signal.aborted)host.replaceChildren(placeholder?placeholder('Recording unavailable'):element('p',error.message || 'Preview unavailable.'));
     }
   };
 }
@@ -596,7 +623,7 @@ function postMeetingCallState(stage=meetingCallStage()) {
   const title = workspaceRecords.find(item => item.type === 'meeting' && meetingRoomId(item.url) === room)?.title;
   const displayName = workspaceStorage.getItem('synchronous.displayName') || window.briqIdentity?.name || '';
   const compact = stage.classList.contains('meeting-call-compact');
-  frame.contentWindow.postMessage({type:'briq-meeting-display', displayName, theme:document.documentElement.dataset.theme, title}, target.origin);
+  frame.contentWindow.postMessage({type:'briq-meeting-display', displayName, theme:document.documentElement.dataset.theme, title,editable:Boolean(stage.querySelector('#meeting-call-title').dataset.record)}, target.origin);
   frame.contentWindow.postMessage({type:'briq-meeting-compact', compact}, target.origin);
 }
 function fitMeetingCallStage(stage=meetingCallStage()) {
@@ -627,7 +654,7 @@ function syncMeetingCallStage() {
     document.body.classList.remove('meeting-call-open', 'meeting-call-compact-open');
     return;
   }
-  const compact = view !== 'Meetings';
+  const compact = view !== 'Meetings' || stage.hasAttribute('data-minimized');
   stage.classList.toggle('meeting-call-compact', compact);
   document.body.classList.toggle('meeting-call-open', !compact);
   document.body.classList.toggle('meeting-call-compact-open', compact);
@@ -639,6 +666,7 @@ function syncMeetingCallStage() {
 }
 function expandMeetingCall() {
   if (!meetingCallOpen()) return;
+  meetingCallStage().removeAttribute('data-minimized');
   if (view !== 'Meetings') navigate('Meetings');
   else syncMeetingCallStage();
 }
@@ -648,6 +676,7 @@ function closeNativeMeeting() {
   const frame = stage.querySelector('iframe');
   frame.src = 'about:blank';
   stage.hidden = true;
+  stage.querySelector('.meeting-call-bar').hidden=false;
   stage.classList.remove('meeting-call-compact');
   delete stage.dataset.panel;
   delete stage.dataset.code;
@@ -710,11 +739,27 @@ function ensureMeetingCallStage() {
   new MutationObserver(fit).observe(stage,{attributeFilter:['hidden']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-closed','briq-meeting-expand','briq-meeting-panel'].includes(event.data?.type)) return;
+    if (!['briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
+    if(event.data.type==='briq-meeting-active'){
+      bar.hidden=event.data.active===true;
+      return;
+    }
+    if(event.data.type==='briq-meeting-title'){
+      if(!title.readOnly && typeof event.data.title==='string'){
+        title.value=event.data.title.slice(0,title.maxLength);
+        title.onblur();
+        syncDisplay();
+      }
+      return;
+    }
     if(event.data.type==='briq-meeting-expand')return expandMeetingCall();
+    if(event.data.type==='briq-meeting-minimize'){
+      stage.setAttribute('data-minimized','');
+      return syncMeetingCallStage();
+    }
     if(event.data.type==='briq-meeting-panel'){
       if(!stage.classList.contains('meeting-call-compact'))return;
       stage.dataset.panel=event.data.open?'open':'closed';
@@ -742,6 +787,7 @@ function openNativeMeeting(href) {
   if(target.origin===location.origin || target.origin===window.briqMeetingOrigin){
     stage.dataset.code=meetingLinks.encode(target.hash.slice(1).split('~')[0]);
   }else delete stage.dataset.code;
+  stage.removeAttribute('data-minimized');
   stage.hidden = false;
   workspaceNavigation.changed();
   syncMeetingCallStage();
@@ -1177,7 +1223,7 @@ function renderMeetings(host) {
     trigger.after(inspector);
     renderDetails(record,true);
   }
-  function inspect(record, explicit=false){
+  function inspect(record, explicit=false,activeSection){
     const id=keyOf(record), row=rows.get(id);
     if(!row)return;
     releasePreview?.();releasePreview=null;
@@ -1199,9 +1245,9 @@ function renderMeetings(host) {
       scrollContainer().scrollTop=0;
       back.focus({preventScroll:true});
     }
-    renderDetails(record,false);
+    renderDetails(record,false,activeSection);
   }
-  function renderDetails(record,quick){
+  function renderDetails(record,quick,activeSection){
     const run=meetingRun(record);
     inspector.hidden=false;
     inspector.replaceChildren();
@@ -1212,7 +1258,12 @@ function renderMeetings(host) {
 
     field('Description',record.body || record.remote?.description);
     if(metadata.childElementCount)inspector.append(metadata);
-    const slots=meetingSections(record,inspector,quick);
+    const slots=meetingSections(record,inspector,quick?key=>inspect(record,true,key):null,activeSection);
+    if(!quick){
+      const placeholder=emptyMeetingPlayer('No recording available');
+      inspector.prepend(placeholder);
+      slots.placeholder=placeholder;
+    }
     const buttons=element('div','','meeting-detail-actions');
     inspector.append(buttons);
     if(!record.provider){
@@ -1229,8 +1280,10 @@ function renderMeetings(host) {
         buttons.prepend(join);
       }
     } else if(safeMeetingUrl(record.url)) buttons.prepend(meetingAnchor('Call again',record.url));
+    buttons.querySelector('.join-meeting')?.prepend(outlineIcon('phone'));
     if(!record.provider || safeMeetingUrl(record.url)){
-      const share=button('Share meeting',async()=>{
+      const shareLabel=element('span','Share meeting');
+      const share=button('',async()=>{
         try{
           if(!record.provider && !meetingRoomId(record.url))await ensureBriqMeetingLink(record);
           const room=meetingRoomId(record.url);
@@ -1238,11 +1291,12 @@ function renderMeetings(host) {
           if(!safeMeetingUrl(link))throw Error('Meeting link unavailable.');
           try{
             await navigator.clipboard.writeText(link);
-            share.textContent='Link copied';
-            setTimeout(()=>share.textContent='Share meeting',1800);
+            shareLabel.textContent='Link copied';
+            setTimeout(()=>shareLabel.textContent='Share meeting',1800);
           }catch{await workspacePrompt('Copy meeting link',link);}
         }catch(error){workspaceAlert(error.message);}
       });
+      share.append(outlineIcon('link'),shareLabel);
       buttons.append(share);
     }
     if(!record.provider){
@@ -1254,8 +1308,16 @@ function renderMeetings(host) {
         const saved=persistRecords(recordsKey,workspaceRecords,next);
         if(saved){workspaceRecords=saved;draw();}
       });
+      tags.prepend(outlineIcon('tag'));
       buttons.append(tags);
       if(run)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
+    }
+    if(quick){
+      const open=button('',()=>inspect(record,true),'meeting-open-full');
+      open.title='Open full meeting';
+      open.setAttribute('aria-label',open.title);
+      open.append(outlineIcon('externalLink'));
+      buttons.append(open);
     }
   }
   async function refresh() {

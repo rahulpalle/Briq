@@ -64,6 +64,25 @@ const {chromium}=require('playwright');
     assert.equal(await row.locator('.meeting-length').innerText(),'12 min');
     assert.equal(await row.locator('.meeting-count').innerText(),'2');
     assert.match(await row.locator('.meeting-snippet').innerText(),/checkout|payment/i);
+    for(const theme of ['light','dark']){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      for(const label of ['Tasks','Artifacts','Chat','Recording','Transcript','Notes']){
+        await page.locator('.meeting-disclosure').click();
+        await page.locator('.meeting-shortcut').filter({hasText:label}).click();
+        await page.locator('.meeting-reader-header').waitFor();
+        await page.locator('.meeting-video-empty').waitFor();
+        await page.locator('.meeting-sections details[open] summary').filter({hasText:label}).waitFor();
+        if(label==='Tasks')await page.getByRole('button',{name:'Create linked task'}).waitFor();
+        await page.locator('.meeting-reader-header > button').click();
+      }
+      await row.click();
+      await page.locator('.meeting-video-empty').waitFor();
+      await page.locator('.playback-bar').waitFor();
+      assert(await page.locator('.playback-bar button').first().isDisabled());
+      await page.mouse.move(0,0);
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/empty-'+theme+'.png',animations:'disabled',fullPage:true});
+      await page.locator('.meeting-reader-header > button').click();
+    }
     // A second visit with a legacy archive must not invent facts from the schedule.
     await page.route('**/archive',route=>route.fulfill({json:{sessions:[{id:run.id,created:run.created}]}}));
     await page.route('**/summary',route=>route.fulfill({json:{notes:'',transcript:'',chat:''}}));

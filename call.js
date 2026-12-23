@@ -1393,6 +1393,24 @@ if (window.parent !== window) {
   let parentHasBack = true;
   try { parentHasBack = Boolean(window.parent.document.getElementById('meeting-call-back')); } catch {}
   back.hidden = parentHasBack;
+  const header=document.querySelector('header');
+  const titleField=document.createElement('input');
+  titleField.id='live-title';
+  titleField.maxLength=160;
+  titleField.placeholder='Untitled meeting';
+  titleField.setAttribute('aria-label','Meeting name');
+  titleField.hidden=true;
+  titleField.onkeydown=event=>{
+    if(event.key==='Escape')titleField.value=titleField.defaultValue;
+    if(['Enter','Escape'].includes(event.key))titleField.blur();
+  };
+  titleField.onblur=()=>{
+    if(titleField.value!==titleField.defaultValue)window.parent.postMessage({type:'briq-meeting-title',title:titleField.value},'*');
+  };
+  back.replaceChildren(meetingIcon('back'));
+  back.title='Back to meetings';
+  back.setAttribute('aria-label',back.title);
+  header.prepend(back,titleField);
   if(!parentHasBack)document.querySelector('header').hidden=false;
   back.onclick = () => {
     if (session) leave();
@@ -1417,7 +1435,11 @@ if (window.parent !== window) {
       }
     }
     byId('compact-title').textContent=title || 'Untitled meeting';
-    document.body.classList.toggle('has-title-field',Boolean(title));
+    titleField.hidden=!event.data.editable;
+    if(document.activeElement!==titleField){
+      titleField.defaultValue=titleField.value=title && !['Instant meeting','Untitled meeting'].includes(title)?title:'';
+    }
+    document.body.classList.toggle('has-title-field',!titleField.hidden);
     if(typeof title==='string' && title)byId('meeting-code').textContent=title;
   });
   addEventListener('message',event=>{
@@ -1488,6 +1510,10 @@ function setCallView(active){
   for(const id of ['extras','waiting-menu','link-menu'])byId(id).hidePopover();
   byId(active?'settings':'setup').append(byId('device-row'));
   document.querySelector('footer').hidden=!active;
+  if(window.parent!==window){
+    byId('leave-workspace').hidden=!active;
+    window.parent.postMessage({type:'briq-meeting-active',active},'*');
+  }
   document.querySelector('header').hidden=!active && byId('leave-workspace').hidden;
   byId('call-info').hidden=!active;
   clearInterval(durationTimer);
@@ -1619,6 +1645,13 @@ function setupMeetingUI(){
     full.title=document.fullscreenElement?'Exit fullscreen':'Fullscreen';
     full.setAttribute('aria-label',full.title);
   };
+  async function minimize(){
+    if(document.fullscreenElement)await document.exitFullscreen();
+    document.body.classList.remove('expanded');
+    full.setAttribute('aria-pressed','false');
+    if(window.parent!==window)window.parent.postMessage({type:'briq-meeting-minimize'},'*');
+    else {compactRequested=true;syncCompactView();}
+  }
   const reactionItems=()=>reactionChoices.map(emoji=>[emoji,()=>{
     showReaction(preview,emoji);
     peers.forEach(member=>sendVisual(member,emoji));
@@ -1630,7 +1663,7 @@ function setupMeetingUI(){
     ['audio','Audio options',()=>[['Test speaker',()=>byId('test-sound').click()],...choices('mics').map(([k,a])=>['Mic · '+k,a]),...choices('speakers').map(([k,a])=>['Speaker · '+k,a])]],
     ['video','Camera options',()=>[...choices('cameras'),['Backgrounds',()=>menu(byId('video-options'),choices('background'))],[(mirror.checked?'✓ ':'')+'Mirror my camera',()=>mirror.click()]]],
     ['screen','Sharing options',()=>sharing?[['Stop sharing',()=>toggleScreen()]]:['browser','window','monitor'].map((surface,i)=>[['Share tab','Share window','Share screen'][i],()=>toggleScreen(surface)])],
-    ['fullscreen','Fullscreen options',()=>[[full.getAttribute('aria-pressed')==='true'?'Exit fullscreen':'Fullscreen',()=>full.click()]]],
+    ['fullscreen','Fullscreen options',()=>[[full.getAttribute('aria-pressed')==='true'?'Exit fullscreen':'Fullscreen',()=>full.click()],['Minimize',minimize]]],
     ['smile','Reaction options',reactionItems]
   ]){
     const pair=document.createElement('div');pair.className='pair';
@@ -1657,7 +1690,10 @@ function setupMeetingUI(){
     addEventListener('resize',()=>{if(menu.matches(':popover-open'))position();});
   }
   const mini=byId('compact-menu'),miniMore=byId('compact-more');
-  const restore=()=>window.parent.postMessage({type:'briq-meeting-expand'},'*');
+  const restore=()=>{
+    if(window.parent!==window)window.parent.postMessage({type:'briq-meeting-expand'},'*');
+    else {compactRequested=false;syncCompactView();}
+  };
   const fullscreen=()=>document.fullscreenEnabled ? full.click() : restore();
   const displayOptions=()=>menu(byId('compact-options'),[['Fullscreen',fullscreen],['Open meeting',restore]]);
   byId('compact-title').onclick=restore;
