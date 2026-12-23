@@ -24,7 +24,7 @@ let recordingStopped, pendingRecording, savingRecording;
 let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
 let pendingCaption='', captionCommitTimer, lastCommittedCaption='', lastCommittedAt=0;
 let savedNotes={text:'',revision:0}, notesConflict=false;
-let transcriptEntries=[], speechLocal=false, captionTranslator, captionTranslateKey='', interimCaptionTimer, speakingTimers=new Map(), transcriptAutoOpened=false;
+let transcriptEntries=[], speechLocal=false, captionLocal=false, captionTranslator, captionTranslateKey='', interimCaptionTimer, speakingTimers=new Map(), transcriptAutoOpened=false;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
 const local = new MediaStream();
@@ -560,7 +560,7 @@ function renderTranscriptControls() {
   byId('transcription-feedback').textContent=!roomInfo.transcribing?(session && roomInfo.host===session.id?'Enable transcription to add speech to the transcript.':'The host can enable transcription.'):
     !SpeechRecognition?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
     !localTrack('audio')?'Turn on your microphone to see your speech in the transcript.':
-    sharingCaptions?(speechLocal?'Listening on this device…':'Listening for speech…'):
+    sharingCaptions?(captionLocal?'Listening on this device…':'Listening for speech…'):
     captionNotice || 'Click Share my captions to start live transcription.';
   if(!roomInfo.transcribing)transcriptAutoOpened=false;
   else if(!transcriptAutoOpened && matchMedia('(min-width:900px)').matches && session && !selectedPanel){
@@ -643,10 +643,14 @@ function startCaptionSharing() {
     return;
   }
   const owner=session, recognizer=new SpeechRecognition(),scoutSession=roomInfo.scoutNotes;
+  const track=localTrack('audio');
   recognizer.continuous=true;
   recognizer.interimResults=true;
   recognizer.lang=captionLanguage();
-  if(speechLocal)recognizer.processLocally=true;
+  // Bind captions to the meeting mic track. On-device recognition can start on that
+  // track and then produce no words, so keep local processing for default-mic fallback.
+  captionLocal=Boolean(speechLocal && !track);
+  if(captionLocal)recognizer.processLocally=true;
   recognizer.onresult=event=>{
     if(session!==owner || recognition!==recognizer || !roomInfo.transcribing || !localTrack('audio'))return;
     let finals='', live='';
@@ -668,6 +672,16 @@ function startCaptionSharing() {
   recognizer.onerror=event=>{
     if(recognition!==recognizer)return;
     if(event.error==='no-speech' || event.error==='aborted')return;
+    if(recognizer.processLocally && (event.error==='language-not-supported' || event.error==='service-not-allowed')){
+      speechLocal=false;
+      captionLocal=false;
+      recognition=null;
+      captionWanted=true;
+      captionPaused=false;
+      try{startCaptionSharing();}
+      catch(error){noteCaptionProblem(error.message || captionErrorMessage(event.error));}
+      return;
+    }
     noteCaptionProblem(captionErrorMessage(event.error));
   };
   recognizer.onend=()=>{
@@ -686,13 +700,13 @@ function startCaptionSharing() {
     }
     renderTranscriptControls();
   };
-  const track=localTrack('audio');
   try{
     if(track)recognizer.start(track);
     else recognizer.start();
   }catch(error){
     if(!track)throw error;
     try{recognizer.abort();}catch{}
+    captionLocal=false;
     recognizer.start();
   }
   recognition=recognizer;
