@@ -114,7 +114,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun),
       archiveRun:organizer?members.archiveRun:undefined,
-      attendanceToken:members.attendanceToken,startedAt:members.startedAt});
+      attendanceToken:members.attendanceToken,startedAt:members.startedAt,serverNow:Date.now()});
   }
   function publicInfo(peer) { return {id:peer.id,name:peer.name,state:peer.state}; }
   async function meetingAsset(req,res,room,peer,assetId) {
@@ -407,13 +407,29 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:data.text.trim(),at:Date.now()});
     } else if (action === 'caption' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 1000) {
       if(!room.transcribing || !peer.state.audio)return reply(res,409,{error:'Enable transcription and unmute before sharing captions.'});
-      const text=data.text.trim();
+      const text=data.text.trim(),at=Date.now();
+      const caption={id:peer.id,name:peer.name,text,at};
+      if(Array.isArray(data.timing) && data.timing.length>0 && data.timing.length<=text.length){
+        let lastOffset=-1,lastAt=room.startedAt;
+        const timing=[];
+        for(const segment of data.timing){
+          if(!Array.isArray(segment))break;
+          const [offset,reportedAt]=segment;
+          if(!Number.isSafeInteger(offset) || offset<=lastOffset || offset>=text.length ||
+            (lastOffset<0 && offset!==0) || !Number.isSafeInteger(reportedAt))break;
+          const segmentAt=Math.min(at,Math.max(lastAt,reportedAt));
+          timing.push([offset,segmentAt]);
+          lastOffset=offset;
+          lastAt=segmentAt;
+        }
+        if(timing.length===data.timing.length)caption.timing=timing;
+      }
       if(data.final===false){
-        broadcast(room,null,{type:'caption-interim',id:peer.id,name:peer.name,text,at:Date.now()});
+        broadcast(room,null,{type:'caption-interim',...caption});
         return reply(res,200,{ok:true});
       }
       const consent=room.scoutNotes && data.scoutSession===room.scoutNotes;
-      shareEntry(room,'transcript',5000,{type:'caption',id:peer.id,name:peer.name,text,at:Date.now(),
+      shareEntry(room,'transcript',5000,{type:'caption',...caption,
         ...(consent?{scoutSession:room.scoutNotes,sequence:room.scoutSequence=(room.scoutSequence || 0)+1}:{})});
     } else if (action === 'notes' && typeof data.text === 'string' && data.text.length <= 12000) {
       const revision=room.notes?.revision || 0;

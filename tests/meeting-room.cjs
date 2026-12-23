@@ -179,8 +179,8 @@ async function main() {
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.kind),'audio');
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.readyState),'live');
     await guest.getByText('Listening for speech…',{exact:true}).waitFor();
-    await button(host,'Transcript').click();
-    await button(guest,'Transcript').click();
+    await host.locator('#transcript-button').click();
+    await guest.locator('#transcript-button').click();
     assert.equal(await host.locator('#transcript input,#transcript select').count(),0);
     await guest.evaluate(()=>{
       const interim=[{transcript:'Friday is'}];
@@ -193,12 +193,32 @@ async function main() {
       result.isFinal=true;
       window.testSpeech.onresult({resultIndex:0,results:[result]});
     });
-    await host.locator('#transcript-lines li').filter({hasText:'Friday is confirmed.'}).waitFor();
+    await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'confirmed.'}).waitFor();
     await host.locator('#live-caption').filter({hasText:'Guest: Friday is confirmed.'}).waitFor();
+    await guest.waitForFunction(()=>Date.now()-session.startedAt>3000);
+    const stampRows=host.locator('#transcript-lines li').filter({hasText:/Open the|agenda and|review it/});
+    await guest.evaluate(()=>{
+      const serverNow=session.serverNow;
+      const report=(text,elapsed,isFinal=false)=>{
+        session.serverNow=session.startedAt+elapsed-Math.floor(performance.now()-session.joinedAt);
+        const result=Object.assign([{transcript:text}],{isFinal});
+        window.testSpeech.onresult({resultIndex:0,results:[result]});
+      };
+      report('Open the',100);
+      report('Open the agenda and',1100);
+      report('Open the agenda and review it.',2100,true);
+      session.serverNow=serverNow;
+    });
+    await stampRows.last().waitFor();
+    assert.deepEqual(await stampRows.locator('time.transcript-time').allTextContents(),['0:00','0:01','0:02']);
+    assert.deepEqual(await stampRows.locator('button.transcript-line').allTextContents(),['Open the','agenda and','review it.']);
+    assert.equal(await stampRows.locator('.transcript-speaker').count(),1);
+    await host.locator('#live-caption').filter({hasText:'Guest: Open the agenda and review it.'}).waitFor();
     await guest.evaluate(()=>{
       const interim=[{transcript:'Ship the notes today.'}];
       interim.isFinal=false;
       window.testSpeech.onresult({resultIndex:0,results:[interim]});
+      window.testSpeech.onspeechend();
     });
     await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).waitFor();
     await button(host,'Microphone').click();
@@ -238,7 +258,7 @@ async function main() {
     await button(host,'Captions').click();
     await host.locator('#live-caption').waitFor();
     assert.ok(await host.locator('#chat').isVisible());
-    await button(host,'Transcript').click();
+    await host.locator('#transcript-button').click();
     assert.ok(await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).isVisible());
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
