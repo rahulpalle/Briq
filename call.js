@@ -29,6 +29,8 @@ let pendingCaption, captionCommitTimer;
 let savedNotes={text:'',revision:0}, notesConflict=false;
 let transcriptEntries=[], captionTranslator, captionTranslateKey='', speakingTimers=new Map();
 const transcriptIndices=new Map();
+const speakingMeters=new Map();
+let speakingContext, speakingInterval;
 let changingTranscription=false, addingTranscriptSummary=false;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
@@ -147,12 +149,55 @@ function microphoneConstraints() {
   if(id)audio.deviceId={exact:id};
   return audio;
 }
+function clearSpeaking(id,tile) {
+  clearTimeout(speakingTimers.get(id));
+  speakingTimers.delete(id);
+  tile?.classList.remove('speaking');
+}
 function markSpeaking(id) {
-  const tile=id===session?.id ? preview : peers.get(id)?.tile;
-  if(!tile)return;
+  const member=peers.get(id);
+  const self=id===session?.id;
+  const tile=self ? preview : member?.tile;
+  if(!tile || (self ? !localTrack('audio') : !member.state.audio))return;
   tile.classList.add('speaking');
   clearTimeout(speakingTimers.get(id));
-  speakingTimers.set(id,setTimeout(()=>tile.classList.remove('speaking'),2200));
+  speakingTimers.set(id,setTimeout(()=>clearSpeaking(id,tile),650));
+}
+function clearSpeakingMeter(id) {
+  const meter=speakingMeters.get(id);
+  if(!meter)return;
+  meter.source.disconnect();
+  meter.analyser.disconnect();
+  speakingMeters.delete(id);
+  if(!speakingMeters.size){
+    clearInterval(speakingInterval);
+    speakingInterval=null;
+  }
+}
+function monitorSpeaking(id,track) {
+  if(speakingMeters.get(id)?.track===track)return;
+  clearSpeakingMeter(id);
+  if(track?.readyState!=='live' || !speakingContext)return;
+  const source=speakingContext.createMediaStreamSource(new MediaStream([track]));
+  const analyser=speakingContext.createAnalyser();
+  analyser.fftSize=512;
+  source.connect(analyser);
+  speakingMeters.set(id,{track,source,analyser,samples:new Float32Array(analyser.fftSize)});
+  if(!speakingInterval)speakingInterval=setInterval(()=>{
+    if(speakingContext?.state!=='running')return;
+    for(const [speaker,meter] of speakingMeters){
+      if(meter.track.muted || meter.track.readyState!=='live')continue;
+      meter.analyser.getFloatTimeDomainData(meter.samples);
+      const energy=meter.samples.reduce((sum,sample)=>sum+sample*sample,0);
+      if(energy>meter.samples.length*0.000225)markSpeaking(speaker);
+    }
+  },100);
+}
+function resumeSpeakingContext() {
+  if(!window.AudioContext)return;
+  try{speakingContext ||= new AudioContext();}
+  catch{return;}
+  if(speakingContext.state==='suspended')speakingContext.resume().catch(()=>{});
 }
 function fillCaptionLanguages() {
   const spoken=byId('caption-language'), translate=byId('caption-translate');
@@ -199,7 +244,11 @@ function people() {
 async function syncState() {
   const owner=session;
   const flags = state();
-  if (!flags.audio) stopSharingCaptions();
+  if (!flags.audio) {
+    stopSharingCaptions();
+    clearSpeaking(owner?.id,preview);
+  }
+  if(owner)monitorSpeaking(owner.id,localTrack('audio'));
   renderTranscriptControls();
   appearance(preview,session ? byId('name').value + ' (you)' : byId('name').value,flags);
   for (const key of Object.keys(flags)) byId(key).setAttribute('aria-pressed',String(flags[key]));
@@ -537,17 +586,22 @@ function appendMeetingEntry(entry, live=false) {
       byId('export-transcript').hidden=false;
       if(entry.type==='caption')translateEntry(entry);
     }
-    if(live)markSpeaking(entry.id);
   }
   if(!live)return;
-  if(chat && selectedPanel!=='chat' && entry.id!==session?.id)byId('chat-button').dataset.unread='';
-  if(!chat)showLiveCaption(entry,entry.translated || entry.text);
+  if(chat){
+    if(selectedPanel!=='chat' && entry.id!==session?.id)byId('chat-button').dataset.unread='';
+    return;
+  }
+  if(entry.transcriptOnly || (entry.id===session?.id && (entry.utterance || entry.type==='caption-interim')))return;
+  if(!entry.correction)markSpeaking(entry.id);
+  showLiveCaption(entry,entry.translated || entry.text);
 }
 
 function showLiveCaption(entry,text=entry.text){
-  const at=entry.timing?.at(-1)?.[1] ?? entry.at;
-  if(latestCaption && entry.id!==latestCaption.id && at<latestCaption.at)return;
-  latestCaption={name:entry.name,id:entry.id,text,at};
+  const sameUtterance=entry.utterance && latestCaption?.id===entry.id && latestCaption.utterance===entry.utterance;
+  if(entry.correction && !sameUtterance)return;
+  if(sameUtterance && entry.revision<latestCaption.revision)return;
+  latestCaption={id:entry.id,utterance:entry.utterance,revision:entry.revision,name:entry.name,text};
   renderLiveCaption();
   clearTimeout(captionTimer);
   captionTimer=setTimeout(()=>{
@@ -576,10 +630,16 @@ function renderTranscriptControls() {
   share.disabled=!meetingNeedsSpeech() || !SpeechRecognition || !localTrack('audio');
   share.setAttribute('aria-pressed',String(sharingCaptions));
   share.textContent=sharingCaptions?'Stop sharing my captions':'Share my captions';
-  byId('transcript-indicator').hidden=!roomInfo.transcribing && !roomInfo.transcriptRequested;
-  byId('typed-caption').hidden=!meetingNeedsSpeech() || !localTrack('audio');
-  byId('transcript-indicator').textContent=roomInfo.scoutNotes?'Scout notes · Transcription enabled':
+  const transcribing=Boolean(roomInfo.transcribing || roomInfo.transcriptRequested);
+  const indicator=byId('transcript-indicator');
+  const status=roomInfo.scoutNotes?'Scout notes · Transcription enabled':
     roomInfo.transcribing?'Transcription enabled':'Live transcript enabled';
+  if(indicator.textContent!==status)indicator.textContent=status;
+  indicator.hidden=!transcribing;
+  transcriptButton.toggleAttribute('data-transcribing',transcribing);
+  if(transcribing)transcriptButton.setAttribute('aria-describedby',indicator.id);
+  else transcriptButton.removeAttribute('aria-describedby');
+  byId('typed-caption').hidden=!meetingNeedsSpeech() || !localTrack('audio');
   if(roomInfo.scoutNotes && !recognition)share.textContent='Share captions with meeting and Scout';
   byId('transcription-feedback').textContent=!meetingNeedsSpeech()?'Turn on captions or open the live transcript to start listening.':
 
@@ -619,14 +679,15 @@ function timedCaption(text, previous, at, segmenter, startedAt) {
   return {text,wordTimes,timing,at:timing[0][1]};
 }
 function commitMeetingCaption(caption, owner=session, scoutSession=roomInfo.scoutNotes) {
+  const correction=Boolean(caption?.correction || (caption?.utterance && pendingCaption?.utterance===caption.utterance));
   pendingCaption=null;
   clearTimeout(captionCommitTimer);
   captionCommitTimer=null;
   if(!caption || !owner || !meetingNeedsSpeech())return;
   const {text,timing,utterance,revision}=caption;
-  showLiveCaption({...caption,id:owner.id,name:owner.name || localCaptionSpeaker()});
-  markSpeaking(owner.id);
-  request('caption',{text,timing,utterance,revision,scoutSession},owner).catch(error=>{
+  showLiveCaption({...caption,id:owner.id,name:owner.name || localCaptionSpeaker(),correction});
+  if(!correction)markSpeaking(owner.id);
+  request('caption',{text,timing,utterance,revision,correction,scoutSession},owner).catch(error=>{
     if(session===owner && error.status!==409)say(error.message);
   });
 }
@@ -705,7 +766,8 @@ function startCaptionSharing() {
       const caption={
         ...timedCaption(text,earlier,at,segmenter,owner.startedAt),
         utterance:earlier?.utterance || crypto.randomUUID(),
-        revision:(earlier?.revision || 0)+1
+        revision:(earlier?.revision || 0)+1,
+        correction:result.isFinal && Boolean(earlier)
       };
       if(result.isFinal){
         if(index===fallbackIndex)fallback=undefined;
@@ -715,7 +777,7 @@ function startCaptionSharing() {
         partial=caption;
         partialIndex=index;
         previewMeetingCaption(caption,owner);
-        if(at-lastInterim>=150){
+        if(!earlier || at-lastInterim>=150){
           lastInterim=at;
           request('caption',{text,timing:caption.timing,utterance:caption.utterance,revision:caption.revision,final:false},owner).catch(()=>{});
         }
@@ -887,6 +949,7 @@ async function playRemoteMedia(member) {
   byId('enable-meeting-audio').hidden=!blockedPlayback.size;
 }
 byId('enable-meeting-audio').onclick=()=>{
+  resumeSpeakingContext();
   for(const id of blockedPlayback){
     const member=peers.get(id);
     if(member)playRemoteMedia(member);
@@ -952,7 +1015,11 @@ function addPeer(info,offering=false) {
     const transceiver = pc.addTransceiver(track || kind,{direction:'sendrecv'});
     member.senders[kind] = transceiver.sender;
   }
-  pc.ontrack = e => { remote.addTrack(e.track); playRemoteMedia(member); };
+  pc.ontrack=e=>{
+    remote.addTrack(e.track);
+    if(e.track.kind==='audio')monitorSpeaking(member.id,e.track);
+    playRemoteMedia(member);
+  };
   pc.onicecandidate = e => { if (e.candidate && session) request('signal',{to:info.id,kind:'ice',value:e.candidate.toJSON()}).catch(e => say(e.message)); };
   pc.onconnectionstatechange = () => {
     tile.dataset.connection = pc.connectionState;
@@ -988,7 +1055,7 @@ function removePeer(id) {
   const member = peers.get(id);
   blockedPlayback.delete(id);
   byId('enable-meeting-audio').hidden=!blockedPlayback.size;
-  if (member) { clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); people();reportLiveParticipants(); }
+  if (member) { clearSpeakingMeter(id);clearSpeaking(id,member.tile);clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); people();reportLiveParticipants(); }
 }
 function roomControls(info) {
   if(info.scoutNotes && roomInfo.scoutNotes!==info.scoutNotes){
@@ -1090,7 +1157,13 @@ async function handleEvent(event) {
   if (event.type === 'notes') {receiveNotes(event);return;}
   if (event.type === 'asset') {showAsset(event.asset);return;}
   const member = peers.get(event.id); if (!member) return;
-  if (event.type === 'state') { member.state = event.state; appearance(member.tile,member.name,member.state); people(); return; }
+  if (event.type === 'state') {
+    member.state=event.state;
+    if(!member.state.audio)clearSpeaking(member.id,member.tile);
+    appearance(member.tile,member.name,member.state);
+    people();
+    return;
+  }
   if (event.type !== 'signal') return;
   const pc = member.pc;
   if (event.kind === 'ice') {
@@ -1182,6 +1255,10 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
     else meetingExit.forget(room);
   }
   session=null;
+  if(previous)clearSpeakingMeter(previous.id);
+  clearSpeaking(previous?.id,preview);
+  speakingContext?.close().catch(()=>{});
+  speakingContext=null;
   captionsVisible=false;
   speechPreferences=Promise.resolve();
   polling?.abort();
@@ -1225,7 +1302,10 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   syncState().catch(e => say(e.message));
   say('');
 }
-control('audio','Microphone',() => toggleDevice('audio'),'media-controls');
+control('audio','Microphone',() => {
+  resumeSpeakingContext();
+  return toggleDevice('audio');
+},'media-controls');
 control('video','Camera',() => toggleDevice('video'),'media-controls');
 control('screen','Share screen',toggleScreen,'room-controls');
 control('hand','Raise hand',async () => { hand = !hand; await syncState(); },'room-controls');
@@ -1312,6 +1392,7 @@ async function leaveMeeting(){
 control('leave','Leave meeting',leaveMeeting,'room-controls').className = 'leave';
 byId('join').onsubmit = async event => {
   event.preventDefault();
+  resumeSpeakingContext();
   const button = byId('join-submit'); button.disabled = true;
   const epoch=generation;
   try {

@@ -98,7 +98,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
   function finalizeTranscriptDrafts(peer) {
     for(const entry of peer.transcriptDrafts || []){
       entry.type='caption';
-      broadcast(peer.room,null,{...entry});
+      broadcast(peer.room,null,{...entry,transcriptOnly:true});
     }
     peer.transcriptDrafts?.clear();
   }
@@ -467,6 +467,15 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       const utterance=hasUtterance ? data.utterance : peer.legacyUtterance || randomUUID();
       const revision=hasUtterance && Number.isSafeInteger(data.revision) && data.revision>0 ? data.revision : 0;
       const previous=peer.transcriptEntries?.get(utterance);
+      if(previous && ((revision>0 && revision<previous.revision) ||
+        (interim && previous.type==='caption')))return reply(res,200,{ok:true});
+      if(hasUtterance){
+        caption.utterance=utterance;
+        caption.revision=revision;
+        caption.correction=!interim && data.correction===true &&
+          Boolean(previous || peer.previewedUtterance===utterance);
+        if(interim)peer.previewedUtterance=utterance;
+      }
       if(!previous && !room.transcribing && !transcriptRequested(room)){
         const event={type:interim?'caption-interim':'caption',...caption,liveOnly:true};
         for(const viewer of room.values()){
@@ -474,8 +483,6 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         }
         return reply(res,200,{ok:true});
       }
-      if(previous && ((revision>0 && revision<previous.revision) ||
-        (interim && previous.type==='caption')))return reply(res,200,{ok:true});
       if(!hasUtterance)peer.legacyUtterance=interim ? utterance : null;
       const entry=previous || {transcriptId:randomUUID()};
       Object.assign(entry,caption,{revision,type:interim?'caption-interim':'caption'});
