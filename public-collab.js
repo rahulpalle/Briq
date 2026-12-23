@@ -482,7 +482,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const menu=accountsMenu?.panel;
     if(menu && menu.dataset.options!==menuKey){
       menu.dataset.options=menuKey;
-      const choices=workspaces.map(workspace=>{
+      const choices=workspaces.filter(workspace=>
+        workspace.id!=='default' && !['personal','work'].includes(workspace.kind)
+      ).map(workspace=>{
         const option=button(workspace.name,()=>{
           menu.hidePopover();
           if(workspace.id!==workspaceId)openMessagesOrganization(workspace.id);
@@ -493,7 +495,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       });
       const account=button(accountLabel,()=>{menu.hidePopover();inbox();},'mail-account-choice');
       account.prepend(outlineIcon('profile'));
-      const add=button('New organization',()=>{menu.hidePopover();createMessagesOrganization();});
+      const add=button('Add account',()=>{menu.hidePopover();openWorkspaceSettings('connections');});
       add.prepend(outlineIcon('plus'));
       menu.replaceChildren(menu.firstElementChild,account,...choices,add);
     }

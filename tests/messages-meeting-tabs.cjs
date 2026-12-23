@@ -49,7 +49,7 @@ const { chromium } = require('playwright');
         inbox: { rooms: [conversation, channel, group] },
         directory: { members: [{id:'aadi',name:'Aadi Katyal'}, {id:'rahul',name:'Rahul Palle'}] },
         channels: { channels: [] },
-        workspaces: { workspaces: [] },
+        workspaces: { workspace:'default',workspaces:[{id:'default',kind:'work',name:'Work'},{id:'personal-rahul',kind:'personal',name:'Personal'}] },
         history: { room: conversation, items, since: now }
       };
       await page.route('**/api/collab?*', route => {
@@ -89,9 +89,18 @@ const { chromium } = require('playwright');
       assert.deepEqual(lastLabels.slice(-3).map(label=>label.trim()),['Invites','Contacts','Tags']);
       assert(!lastLabels.includes('Sent') && !lastLabels.includes('Shared'));
       await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
-      await toolbar.getByRole('button',{name:'rahul@example.test',exact:true}).waitFor();
+      const accountOptions=toolbar.getByRole('group',{name:'Accounts',exact:true});
+      await accountOptions.getByRole('button',{name:'rahul@example.test',exact:true}).waitFor();
+      for(const name of ['Personal','Work','New organization']){
+        assert.equal(await accountOptions.getByRole('button',{name,exact:true}).count(),0);
+      }
+      const addAccount=accountOptions.getByRole('button',{name:'Add account',exact:true});
+      await addAccount.locator('svg').waitFor();
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'accounts-'+theme+'.png')});
-      await page.keyboard.press('Escape');
+      await addAccount.click();
+      await page.locator('#settings-dialog').waitFor();
+      await page.locator('#settings-providers').waitFor();
+      await page.goto(origin + '/messages');
       await sidebar.getByRole('button',{name:'Invites',exact:true}).click();
       await page.getByRole('button',{name:'Invite teammate',exact:true}).waitFor();
       await sidebar.getByRole('button',{name:'Tags',exact:true}).click();
