@@ -1424,13 +1424,7 @@ function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigg
   name.title=name.ariaLabel=label;
   name.setAttribute('aria-description',kind);
   const glyph=file.type==='Chat' && !file.assistantChat?'message':types[file.type]?.[0] || 'doc';
-  const icon=outlineIcon(glyph);
-  icon.classList.add('workspace-tab-icon');
-  icon.dataset.type=file.type;
-  icon.dataset.glyph=glyph;
-  const iconLabel=document.createElementNS(icon.namespaceURI,'title');
-  iconLabel.textContent=kind;
-  icon.prepend(iconLabel);
+  const icon=workspaceTabIcon(file.type,glyph);
   const type=element('span','','space-file-kind');
   const typeLabel=file.type || kind;
   type.title=typeLabel;
@@ -1464,7 +1458,9 @@ function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigg
     when.dateTime=new Date(stamp).toISOString();
   }
   const metadata=element('div','','space-file-meta');
-  metadata.append(flags,tags,when,actions);
+  if(flags.childElementCount)metadata.append(flags);
+  if(labels.length)metadata.append(tags);
+  metadata.append(when,actions);
   row.append(name,type,metadata);
   return {row,name};
 }

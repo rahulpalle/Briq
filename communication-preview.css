@@ -198,7 +198,8 @@
 .comm-connected-mail .mailbox-row :is(.mail-sender,.mail-summary,.mail-summary>*){font-size:13px}
 .mailbox-row .mail-sender{display:flex;flex-direction:column;min-width:0}
 .mail-account{color:var(--faint);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mailbox-row .mail-sender-name{max-inline-size:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mailbox-row .mail-sender-name,
+.space-file-row>.space-file-name>span{max-inline-size:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mailbox-row .mail-summary{display:flex;align-items:baseline;column-gap:4px;min-width:0;white-space:nowrap;overflow:hidden;text-align:start}
 .mail-summary strong{flex:none;max-width:100%;color:var(--text);font-weight:400}
 .mail-summary>*{min-width:0;overflow:hidden;text-overflow:ellipsis}
