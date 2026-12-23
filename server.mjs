@@ -75,15 +75,18 @@ export function createWorkspaceHandler({
       return reply(200,{origin:remoteMeetings?.origin || null});
     }
     if (pathname.startsWith('/api/meetings/')) {
-      if(remoteMeetings && /^\/api\/meetings\/[a-f0-9-]{36}\/(reserve$|archive(?:\/|$))/i.test(pathname)){
+      if(remoteMeetings){
+        const organizer=/^\/api\/meetings\/[a-f0-9-]{36}\/(reserve$|archive(?:\/|$))/i.test(pathname);
+        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
+        if(!organizer && !participant)return reply(404,{error:'Unknown meeting request.'});
         const address=new URL(remoteMeetings.origin+pathname);
         if(address.pathname!==pathname)return reply(400,{error:'Invalid meeting request.'});
         const connect=remoteMeetings.protocol==='https:'?requestHttps:requestHttp;
-        const headers={'X-Synchronous-Meeting-Proxy':meetingProxySecret};
-        for(const name of ['content-type','content-length','x-meeting-archive','range']){
+        const headers=organizer?{'X-Synchronous-Meeting-Proxy':meetingProxySecret}:{};
+        for(const name of organizer?['content-type','content-length','x-meeting-archive','range']:['content-type','content-length','x-participant','authorization','x-asset-name']){
           if(request.headers[name])headers[name]=request.headers[name];
         }
-        const remote=connect(address,{method:request.method,headers,timeout:15000},upstream=>{
+        const remote=connect(address,{method:request.method,headers,timeout:participant?50000:15000},upstream=>{
           for(const name of ['content-type','content-length','content-disposition','content-range','accept-ranges','cache-control','x-content-type-options']){
             if(upstream.headers[name])response.setHeader(name,upstream.headers[name]);
           }

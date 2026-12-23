@@ -18,6 +18,7 @@ async function loadSynchronousMeetingOrigin(cancel) {
   if(!response.ok)throw Error('Meeting service unavailable. Try again or enter a meeting URL.');
   const config=await response.json();
   meetingOrigin=config.origin || location.origin;
+  if(config.origin)window.briqMeetingOrigin=config.origin;
   if(!safeMeetingUrl(newMeetingLink()))throw Error('The meeting service needs a secure address.');
 }
 async function createSynchronousRoom() {
@@ -1006,6 +1007,12 @@ function openNativeMeeting(href) {
   frame.dataset.meetingOrigin = target.origin;
   frame.src = meetingPageOrigin(target.origin) === target.origin
     ? target.href : new URL('/call.html' + target.hash, location.origin).href;
+  if(!window.briqMeetingOrigin)loadSynchronousMeetingOrigin().then(()=>{
+    if(stage.hidden || frame.dataset.meetingOrigin!==target.origin)return;
+    const next=meetingPageOrigin(target.origin) === target.origin
+      ? target.href : new URL('/call.html' + target.hash, location.origin).href;
+    if(frame.src!==next)frame.src=next;
+  }).catch(()=>{});
   if(target.origin===location.origin || target.origin===window.briqMeetingOrigin){
     stage.dataset.code=meetingLinks.encode(target.hash.slice(1).split('~')[0]);
   }else delete stage.dataset.code;
@@ -1319,6 +1326,7 @@ function renderMeetings(host) {
     }));
   }
   fillAccounts();
+  loadSynchronousMeetingOrigin().catch(()=>{});
   const search = element('input');
   search.type = 'search';search.placeholder = 'Search meetings';search.setAttribute('aria-label',search.placeholder);
   const saved=workspaceNavigation.restoringPosition?.meeting;

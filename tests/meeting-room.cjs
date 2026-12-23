@@ -181,6 +181,12 @@ async function main() {
     });
     await host.locator('#transcript-lines li').filter({hasText:'Friday is confirmed.'}).waitFor();
     await host.locator('#live-caption').filter({hasText:'Guest: Friday is confirmed.'}).waitFor();
+    await guest.evaluate(()=>{
+      const interim=[{transcript:'Ship the notes today.'}];
+      interim.isFinal=false;
+      window.testSpeech.onresult({resultIndex:0,results:[interim]});
+    });
+    await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).waitFor();
     await host.getByLabel('Show live captions').uncheck();
     assert.ok(await host.locator('#live-caption').isHidden());
     await button(guest,'Microphone').click();
