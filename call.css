@@ -386,3 +386,11 @@ header:has(#live-title:not([hidden])) .room-indicators{flex:0 1 auto}
 @media(max-width:510px){
   header:has(#live-title:not([hidden])) #call-info{width:100%;justify-content:flex-end}
 }
+
+/* Keep the call mounted and the title bar anchored while its menus open above it. */
+body.meeting-bar-only #compact-bar{order:1;margin-top:auto;height:38px}
+body.meeting-bar-only :is(.meeting-video,#lobby,#live-caption,#status){display:none!important}
+body.meeting-bar-only #stage:not(:has(#side:not([hidden]))){display:none}
+body.meeting-bar-only #popup{top:auto!important;bottom:42px;right:6px;left:auto!important;max-height:calc(100dvh - 48px)}
+body.meeting-bar-only:not(.embedded-meeting) main:has(#stage):has(#side[hidden]){height:40px}
+body.meeting-bar-only:not(.embedded-meeting) #popup{right:18px;bottom:56px;max-height:calc(100dvh - 64px)}

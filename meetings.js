@@ -765,7 +765,7 @@ function postMeetingCallState(stage=meetingCallStage()) {
   const displayName = workspaceStorage.getItem('synchronous.displayName') || window.briqIdentity?.name || '';
   const compact = stage.classList.contains('meeting-call-compact');
   frame.contentWindow.postMessage({type:'briq-meeting-display', displayName, theme:document.documentElement.dataset.theme, title,editable:Boolean(stage.querySelector('#meeting-call-title').dataset.record)}, target.origin);
-  frame.contentWindow.postMessage({type:'briq-meeting-compact', compact}, target.origin);
+  frame.contentWindow.postMessage({type:'briq-meeting-compact', compact,barOnly:stage.dataset.minimized==='bar'}, target.origin);
 }
 function fitMeetingCallStage(stage=meetingCallStage()) {
   if (!stage || stage.hidden) return;
@@ -777,7 +777,9 @@ function fitMeetingCallStage(stage=meetingCallStage()) {
     stage.style.top = 'auto';
     stage.style.bottom = inset + 'px';
     stage.style.width = narrow ? 'min(280px, calc(100vw - 20px))' : 'min(360px, calc(100vw - 32px))';
-    stage.style.height = stage.dataset.panel==='open' ? 'min(480px, 100dvh - 32px)' : narrow ? '188px' : '228px';
+    const height=stage.dataset.panel==='open' ? Number(stage.dataset.panelHeight) || 480
+      : stage.dataset.minimized==='bar' ? 40 : narrow ? 188 : 228;
+    stage.style.height = 'min('+height+'px, 100dvh - 32px)';
     return;
   }
   const bounds = $('workspace-content').getBoundingClientRect();
@@ -939,12 +941,14 @@ function ensureMeetingCallStage() {
     }
     if(event.data.type==='briq-meeting-expand')return expandMeetingCall();
     if(event.data.type==='briq-meeting-minimize'){
-      stage.setAttribute('data-minimized','');
+      stage.dataset.minimized=event.data.barOnly?'bar':'player';
+      delete stage.dataset.panel;
       return syncMeetingCallStage();
     }
     if(event.data.type==='briq-meeting-panel'){
       if(!stage.classList.contains('meeting-call-compact'))return;
       stage.dataset.panel=event.data.open?'open':'closed';
+      stage.dataset.panelHeight=String(Math.max(40,Math.min(480,Number(event.data.height)||480)));
       return fitMeetingCallStage(stage);
     }
     closeNativeMeeting();
@@ -1459,7 +1463,7 @@ function renderMeetings(host) {
     time.title=record.allDay ? start.toLocaleDateString() : start.toLocaleString();
     time.dateTime=run?.startedAt ? start.toISOString() : record.when;
     const description=element('span','','meeting-description');
-    description.append(label);
+    description.append(label,element('span','LIVE','meeting-live-badge'));
     if(record.meetingTags?.length){
       const dots=element('span','','meeting-tag-dots');
       dots.title=record.meetingTags.join(', ');

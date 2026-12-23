@@ -283,6 +283,8 @@ const {chromium}=require('playwright');
     await visitor.evaluate(()=>closeNativeMeeting());
     const liveRow=visitor.locator('.meeting-entry-title').first();
     await liveRow.locator('.meeting-count').filter({hasText:'1'}).waitFor();
+    const badge=liveRow.locator('.meeting-live-badge');
+    await badge.waitFor();
     const firstTick=await liveRow.locator('.meeting-length').innerText();
     assert.match(firstTick,/^05:[0-9]{2}$/);
     await visitor.waitForFunction(previous=>document.querySelector('.meeting-entry-title .meeting-length').textContent!==previous,firstTick,{timeout:3000});
@@ -290,6 +292,24 @@ const {chromium}=require('playwright');
     await liveRow.locator('.meeting-length').filter({hasText:/^05:/}).waitFor();
     console.log('PASS live clock ticks from room start and count drops when guest leaves');
     assert.equal((await timing(randomUUID())).status,404);
+    for(const tagged of [false,true]){
+      if(tagged)await visitor.evaluate(()=>{
+        workspaceRecords.find(r=>r.meetingStats?.attendanceToken).meetingTags=['Planning'];
+        document.querySelector('.call-hub').navigation.updateFilters();
+      });
+      for(const theme of ['dark','light']){
+        await visitor.evaluate(t=>window.synchronousTheme.set(t),theme);
+        for(const width of [1280,390]){
+          await visitor.setViewportSize({width,height:720});
+          await badge.waitFor();
+          const next=liveRow.locator(tagged?'.meeting-tag-dots:visible':'.meeting-count');
+          const [a,b]=await Promise.all([badge.boundingBox(),next.boundingBox()]);
+          assert(a.x+a.width<=b.x && Math.abs(a.y+a.height/2-b.y-b.height/2)<2,JSON.stringify({width,theme,tagged,a,b}));
+          assert.deepEqual(await badge.evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).borderWidth,getComputedStyle(el,'::before').backgroundColor]),['rgb(255, 255, 255)','0px','rgb(255, 65, 65)']);
+          if(process.env.PROOF)await liveRow.screenshot({path:process.env.PROOF+'/live-'+theme+'-'+width+'-'+tagged+'.png',animations:'disabled'});
+        }
+      }
+    }
     await visitor.goto('about:blank');
     Date.now=()=>now()+7*60000;
     await api('end',{},nextHost);
@@ -302,6 +322,7 @@ const {chromium}=require('playwright');
     await visitor.locator('.meeting-entry-title .meeting-length').filter({hasText:'12 min'}).waitFor();
     await visitor.reload();
     await visitor.locator('.meeting-entry-title .meeting-length').filter({hasText:'12 min'}).waitFor();
+    assert.equal(await visitor.locator('.meeting-live-badge:visible').count(),0);
     console.log('PASS early guest sees all 12 minutes after reopening Meetings');
     console.log('PASS actual time, admissions, guest reconnect, waiting room exclusion, recap and Past list');
   }finally{

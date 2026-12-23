@@ -386,6 +386,14 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 
 .meeting-description{display:flex;align-items:center;gap:calc(clamp(12px,2cqi,24px) + clamp(0px,6cqi - 30px,40px));min-width:0}
 .meeting-description .meeting-name{flex:1}
+/* Tie visibility to the same live clock that updates without rebuilding the row. */
+.meeting-live-badge{display:none}
+.meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-description{gap:12px}
+.meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-live-badge{
+  display:inline-flex;flex:none;align-items:center;gap:5px;padding:0 8px;height:19px;
+  border-radius:999px;background:#202022;color:#fff;font-size:10px;font-weight:700;letter-spacing:.05em
+}
+.meeting-live-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#ff4141}
 .meeting-chips{display:flex;gap:5px;max-width:48%;overflow:auto;scrollbar-width:none}
 .meeting-reader-header .meeting-chips button{display:flex;align-items:center;gap:6px;flex:none;border-radius:6px;padding:3px 8px;background:var(--hover);color:var(--text);font-size:12px;white-space:nowrap}
 .meeting-chips>*>span:last-of-type{max-width:14ch;overflow:hidden;text-overflow:ellipsis}
@@ -420,6 +428,10 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
   html:not(.hide-previews) .meeting-agenda .meeting-list:not(.record-grid) .meeting-name:has(.meeting-snippet),
   .meeting-list:not(.record-grid) .meeting-name{display:contents}
   .meeting-list:not(.record-grid) .meeting-subject{grid-area:1/1;white-space:nowrap;font-size:13px;font-weight:600}
+  .meeting-list:not(.record-grid) .meeting-live-badge{grid-area:2/1;justify-self:end}
+  .meeting-list:not(.record-grid) .meeting-live-badge:has(+.meeting-tag-dots){grid-row:1}
+  .meeting-list:not(.record-grid) .meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-description:not(:has(.meeting-tag-dots)) .meeting-snippet,
+  .meeting-list:not(.record-grid) .meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-description:has(.meeting-tag-dots) .meeting-subject{margin-inline-end:62px}
   .meeting-list:not(.record-grid) .meeting-description .meeting-tag-dots{display:none}
   .meeting-list:not(.record-grid) time>.meeting-tag-dots{display:flex;gap:7px;margin:0}
   .meeting-list:not(.record-grid) .meeting-entry-title time{display:flex;align-items:center;gap:8px;grid-area:1/2/2/-1;justify-self:end}

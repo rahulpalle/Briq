@@ -1421,7 +1421,7 @@ async function copyInvite(){
 for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchange = () => {
   if (localTrack(kind)) toggleDevice(kind,true).catch(e => say(e.message));
 };
-let durationTimer,meetingStart,compactRequested=false;
+let durationTimer,meetingStart,compactRequested=false,barOnlyRequested=false;
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',leave);
@@ -1480,6 +1480,7 @@ if (window.parent !== window) {
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-compact')return;
     compactRequested=Boolean(event.data.compact);
+    barOnlyRequested=Boolean(event.data.barOnly);
     syncCompactView();
   });
 
@@ -1532,11 +1533,19 @@ function renderDuration(){
   byId('clock').dateTime='PT'+elapsed+'S';
 }
 function notifyCompactPanel(){
-  window.parent.postMessage({type:'briq-meeting-panel',open:Boolean(selectedPanel || byId('compact-menu').matches(':popover-open'))},'*');
+  if(window.parent===window || !document.body.classList.contains('meeting-compact'))return;
+  const barOnly=document.body.classList.contains('meeting-bar-only');
+  const menu=barOnly ? document.querySelector(':popover-open') : byId('compact-menu').matches(':popover-open');
+  const height=barOnly && menu && !selectedPanel ? menu.scrollHeight+52 : 480;
+  window.parent.postMessage({type:'briq-meeting-panel',open:Boolean(selectedPanel || menu),height},'*');
 }
 function syncCompactView(){
-  const compact=compactRequested && !document.fullscreenElement;
-  if(compact===document.body.classList.contains('meeting-compact'))return;
+  const compact=compactRequested && !document.fullscreenElement && !document.body.classList.contains('expanded');
+  const barOnly=compact && barOnlyRequested;
+  if(compact===document.body.classList.contains('meeting-compact') &&
+     barOnly===document.body.classList.contains('meeting-bar-only'))return;
+  document.body.classList.toggle('meeting-bar-only',barOnly);
+  if(barOnly && selectedPanel)panel('');
   document.body.classList.toggle('meeting-compact',compact);
   for(const id of ['popup','extras','waiting-menu','link-menu','compact-menu'])byId(id).hidePopover();
   if(compact)notifyCompactPanel();
@@ -1686,6 +1695,7 @@ function setupMeetingUI(){
     if(document.fullscreenElement)return document.exitFullscreen();
     if(document.fullscreenEnabled)return document.documentElement.requestFullscreen();
     full.setAttribute('aria-pressed',String(document.body.classList.toggle('expanded')));
+    syncCompactView();
   },'room-controls');
   document.onfullscreenchange=()=>{
     syncCompactView();
@@ -1701,18 +1711,20 @@ function setupMeetingUI(){
     if(document.fullscreenElement)await document.exitFullscreen();
     document.body.classList.remove('expanded');
     full.setAttribute('aria-pressed','false');
-    const minimize=mode==='Minimize';
+    const barOnly=mode==='Minimize';
+    const minimize=barOnly || mode==='Miniplayer';
     if(window.parent!==window){
-      window.parent.postMessage({type:minimize?'briq-meeting-minimize':'briq-meeting-expand'},'*');
+      window.parent.postMessage({type:minimize?'briq-meeting-minimize':'briq-meeting-expand',barOnly},'*');
     }else{
       compactRequested=minimize;
+      barOnlyRequested=barOnly;
       syncCompactView();
     }
   }
-  const viewItems=()=>['Fullscreen','Window','Minimize'].map(mode=>[mode,()=>setView(mode)]);
+  const viewItems=()=>['Fullscreen','Window','Miniplayer','Minimize'].map(mode=>[mode,()=>setView(mode)]);
   const back=byId('leave-workspace');
   back.onclick=()=>{
-    if(session)return setView('Minimize');
+    if(session)return setView('Miniplayer');
     window.parent.postMessage({type:'briq-meeting-closed'},'*');
   };
   const reactionItems=()=>reactionChoices.map(emoji=>[emoji,()=>{
@@ -1765,6 +1777,11 @@ function setupMeetingUI(){
   miniMore.append(meetingIcon('more'));
   anchorMenu(miniMore,mini);
   mini.addEventListener('toggle',notifyCompactPanel);
+  for(const id of ['popup','waiting-menu','link-menu','extras']){
+    byId(id).addEventListener('toggle',()=>{
+      if(document.body.classList.contains('meeting-bar-only'))notifyCompactPanel();
+    });
+  }
   // Keep device selection, host permissions and session state in the main controls.
   mini.addEventListener('beforetoggle',event=>{
     if(event.newState!=='open')return;
