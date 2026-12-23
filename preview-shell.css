@@ -162,7 +162,7 @@ main:has(.space-accounts-path) .space-file-list{
 }
 main:has(.space-accounts-path) .space-file-row{
   grid-column:1/-1;grid-template-columns:subgrid;
-  column-gap:0;
+  column-gap:0;cursor:pointer;
 }
 .space-file-blurb{
   min-width:0;max-inline-size:min(calc(100% - 36px),62ch);
@@ -176,6 +176,7 @@ main:has(.space-accounts-path) .space-file-row{
   text-align:start;font-size:13px;font-weight:600;
 }
 .space-file-row>.space-file-name>span{display:block}
+.space-file-row:has(>.space-file-blurb)>.space-file-name:is(:hover,[aria-pressed=true]){background:transparent}
 .space-file-kind{display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);font-size:13px}
 .space-file-kind>.workspace-tab-icon{width:17px;height:17px;flex:none}
 .space-file-kind>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -210,6 +211,8 @@ main:has(.space-accounts-path) .space-file-time{grid-column:2}
 main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-options){
   grid-column:3;width:var(--space-tool-width);
 }
+main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-options):is(:hover,:focus-visible),
+.space-grid-card .file-actions:is(:hover,:focus-visible){background:var(--selected);color:var(--text)}
 .space-file-markers,.space-file-markers>:is(.space-file-flags,.space-file-tags){
   display:flex;align-items:center;gap:var(--space-marker-gap);color:var(--muted);
 }
@@ -264,9 +267,13 @@ main:has(.space-accounts-path) #file-grid:has(.space-grid-card){
 .space-grid-card .grid-chat-page{
   align-self:start;gap:4px;padding:7px 9px;font-size:clamp(8px,4.2cqw,10px);
 }
-.space-grid-card .grid-chat-page>span{
+.space-grid-card .grid-chat-page>span{min-width:0;padding-block:0;line-height:1.2}
+.space-grid-card .grid-chat-body{
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
-  padding-block:0;line-height:1.2;
+  white-space:pre-line;overflow-wrap:anywhere;
+}
+.grid-chat-attachment{
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);
 }
 /* Home uses the workspace navigation for saved chats. */
 .preview-scout #assistant-history-toggle,.preview-scout #assistant-history-find{display:none}

@@ -1430,11 +1430,16 @@ function spaceFilePreview(file){
   let excerpts=[file.officeExcerpt];
   switch(file.type){
     case 'Chat':
-      excerpts.push(...(Array.isArray(content) ? content.slice(-6).reverse().filter(Boolean).map(messageText) : []));
+      excerpts.push(...libraryPreviews.chatPreviewMessages(file).reverse().map(({text,assistant,attachments})=>{
+        if(!text.trim())return attachments.join(' · ');
+        if(!assistant || !file.assistantChat)return text;
+        const body=element('span');
+        appendScoutText(body,text);
+        return body.textContent;
+      }));
       break;
     case 'Sheet': {
-      const sheets=content && !file.officeBlob ? workbookSheets(content) : null;
-      const rows=file.officeSheetPreview || sheets?.find(sheet=>!sheet.hidden)?.rows;
+      const rows=libraryPreviews.sheetPreviewValues(file);
       excerpts=[...(rows || []).slice(0,8).filter(Array.isArray)
         .map(row=>row.slice(0,5).filter(cell=>cell!=null && String(cell).trim()).join(' · ')),...excerpts];
       break;
@@ -1510,6 +1515,11 @@ function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigg
     const blurb=element('span',preview,'space-file-blurb');
     blurb.title=preview;
     row.append(name,blurb,type,metadata);
+    row.addEventListener('click',event=>{
+      if(event.defaultPrevented || event.target.closest('button,[popover]'))return;
+      name.focus({preventScroll:true});
+      open(event);
+    });
   }else row.append(name,type,metadata);
   metadata.append(when,actions);
   return {row,name};

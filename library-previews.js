@@ -89,6 +89,39 @@ const libraryPreviews = (() => {
   const sheetPreviewRows = 12;
   const sheetPreviewColumns = 8;
 
+  function sheetPreviewValues(file) {
+    if (file.officeBlob) return file.officeSheetPreview || [];
+    const sheets=(file.content ? workbookSheets(file.content) : null) || [];
+    const first=sheets.find(sheet=>!sheet.hidden);
+    if (!first?.rows?.length) return [];
+    const hasFormula=first.rows.slice(0,sheetPreviewRows).some(row=>
+      row.slice(0,sheetPreviewColumns).some(value=>typeof value==='string' && value.startsWith('=')));
+    const rows=hasFormula ? evaluateSheet(first.rows,sheets,first.name) : first.rows;
+    return rows.slice(0,sheetPreviewRows).map((row,r)=>row.slice(0,sheetPreviewColumns)
+      .map((value,c)=>formattedCell(String(value ?? ''),first.styles?.[columnName(c)+(r+1)]?.format)));
+  }
+
+  function chatPreviewMessages(file) {
+    const content=Array.isArray(file.content)?file.content:[];
+    const turns=[];
+    for (let i=content.length-1;i>=0 && turns.length<4;i--) {
+      const message=content[i];
+      if (!message) continue;
+      const assistant=message.role==='assistant';
+      const text=typeof message==='string'?message:assistant && file.assistantChat?scoutReplyBody(message):
+        typeof message.text==='string'?message.text:'';
+      const links=file.assistantChat ? scoutResultLinks(message) : message.links || [];
+      const attachments=new Set(Array.isArray(message.attachmentNames)?message.attachmentNames.filter(Boolean):[]);
+      for (const link of links) {
+        const target=link.record ? workspaceRecords.find(record=>record.id===link.id) : files.find(record=>record.id===link.id && !record.trash);
+        if (target) attachments.add(link.record?target.title:target.name);
+        else if (!file.assistantChat && link.name) attachments.add(link.name+' · unavailable');
+      }
+      if (text.trim() || attachments.size) turns.unshift({text,assistant,attachments:[...attachments]});
+    }
+    return turns;
+  }
+
   function sheetPage(rows) {
     if (!rows?.some(row=>row?.some(value=>String(value ?? '').trim()))) return;
     const page=element('span','','grid-sheet-page');
@@ -199,12 +232,7 @@ const libraryPreviews = (() => {
       }
       case 'Sheet': {
         if (file.responseSourceForm) return linkedFormRows(file).then(sheetPage);
-        if (!file.content) return;
-        const sheets=workbookSheets(file.content) || [];
-        const first=sheets.find(sheet=>!sheet.hidden);
-        if (!first?.rows?.length) return;
-        const hasFormula=first.rows.slice(0,sheetPreviewRows).some(row=>row.slice(0,sheetPreviewColumns).some(v=>typeof v==='string' && v.startsWith('=')));
-        return sheetPage(hasFormula ? evaluateSheet(first.rows,sheets,first.name) : first.rows);
+        return sheetPage(sheetPreviewValues(file));
       }
       case 'Doc': return docPage(file);
       case 'Drawing': if (Array.isArray(file.content) && file.content.length) return drawingSvg(file.content); break;
@@ -217,9 +245,16 @@ const libraryPreviews = (() => {
       }
       case 'Chat': {
         const messages=element('span','','grid-chat-page');
-        for (const message of (Array.isArray(file.content)?file.content:[]).slice(-4)) {
-          const text=messageText(message);
-          if (text) messages.append(element('span',text.slice(0,240),message.role==='assistant'?'grid-chat-reply':'grid-chat-message'));
+        for (const {text,assistant,attachments} of chatPreviewMessages(file)) {
+          const turn=element('span','',assistant?'grid-chat-reply':'grid-chat-message');
+          if (text.trim()) {
+            const body=element('span','','grid-chat-body');
+            if (assistant && file.assistantChat) appendScoutText(body,text);
+            else body.textContent=text;
+            turn.append(body);
+          }
+          for (const name of attachments) turn.append(element('small',name,'grid-chat-attachment'));
+          messages.append(turn);
         }
         return messages.childElementCount ? messages : null;
       }
@@ -513,7 +548,7 @@ const libraryPreviews = (() => {
     return localPage(file);
   }
 
-  return {card,reset,footer,recordOpen,openedTime,refreshPeople};
+  return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues};
 })();
 
 
