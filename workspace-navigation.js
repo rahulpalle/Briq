@@ -514,7 +514,12 @@ const workspaceNavigation = (() => {
       if(view==='Meetings'){
         const code=params.get('meetingCode') || stage?.dataset.code;
         const room=meetingLinks.decode(code);
-        if(room && stage?.dataset.code!==code)openNativeMeeting('/call.html#'+room);
+        if(room && stage?.dataset.code!==code){
+          const record=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===room);
+          const href=record?.meetingArchiveAccess?organizerMeetingLink(record):'/call.html#'+room;
+          loadSynchronousMeetingOrigin().catch(()=>{}).then(()=>openNativeMeeting(href));
+        }
+        else if(!room && stage?.dataset.code)closeNativeMeeting();
       }
       window.syncMeetingCallStage?.();
       if(sameEditor && current.type==='PDF')document.querySelector('.pdf-reader')?.goToPage(Number(params.get('pdfPage')) || 1);
