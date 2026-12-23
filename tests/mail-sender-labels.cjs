@@ -13,7 +13,7 @@ async function verify(browser,base,colorScheme){
     body:'Can we review the updated roadmap on Friday?',date:new Date().toISOString(),unread:false,starred:false};
   const examples=[
     ['Zacks.com Profit from the Pros','Zacks'],
-    ['Zacks.com','Zacks'],
+    ['ASOS Sale','ASOS'],
     ['StockNews.COM','StockNews'],
     ['PersonalizationMall.com','PersonalizationMall'],
     ['Best Buy Last-Minute Specials','Best Buy'],
@@ -37,7 +37,7 @@ async function verify(browser,base,colorScheme){
   ];
   const itemsFor=provider=>examples.map(([name],i)=>{
     const address='sender'+i+'@example.com';
-    return {...message,id:'sample'+i,subject:i===0?'OUR BEST OFFER EVER: Earn up to 50K bonus miles — make the holidays count':'Test message '+(i+1),body:'',preview:'Updates and reminders for the week ahead',unread:i%2===0,
+    return {...message,id:'sample'+i,subject:i===0?'OUR BEST OFFER EVER: Earn up to 50K bonus miles — make the holidays count':i===1?'Sale is here: up to 50% off':'Test message '+(i+1),body:'',preview:i===1?"Save on the styles you've been watching":'Updates and reminders for the week ahead',unread:i%2===0,
       from:/^[^@\s]+@[^@\s]+$/.test(name)?name:provider==='gmail'?'"'+name+'" <'+address+'>':address,
       fromName:provider==='outlook'?name:''};
   });
@@ -216,10 +216,11 @@ async function verify(browser,base,colorScheme){
     assert.equal(new Set(starts).size,1,JSON.stringify({width,starts}));
     for(const summary of (await topRows.locator('.mail-summary').all()).slice(0,2)){
       const subject=summary.locator('strong'), preview=summary.locator('.mail-snippet');
-      assert.match(await preview.innerText(),/^Updates/);
+      assert.match(await preview.innerText(),/^(Updates|Save(…| on))/);
       assert((await preview.boundingBox()).width>30);
       assert.equal(await subject.evaluate(el=>getComputedStyle(el).color),colorScheme==='dark'?'rgb(255, 255, 255)':'rgb(20, 20, 20)');
     }
+    assert.equal(await mailRow.locator('.mail-account:visible').count(),0);
     const icons=mailRow.locator('.mail-inbox-tags svg');
     const pin=await icons.first().boundingBox(),star=await icons.last().boundingBox();
     const subject=await mailRow.locator('.mail-summary').boundingBox();
@@ -227,10 +228,17 @@ async function verify(browser,base,colorScheme){
     const center=b=>b.y+b.height/2;
     const sender=await mailRow.locator('.mail-sender-name').boundingBox();
     const stamp=await mailRow.locator('time').boundingBox();
+    for(const marker of [pin,star,...await Promise.all((await dots.all()).map(dot=>dot.boundingBox()))]){
+      assert(Math.abs(center(marker)-center(stamp))<1,JSON.stringify({width,marker,stamp}));
+    }
     const actions=await mailRow.locator('.mail-row-actions').boundingBox();
     if(width<=480){
       assert(Math.abs(center(sender)-center(pin))<2 && Math.abs(center(sender)-center(stamp))<2,JSON.stringify({sender,pin,stamp}));
       assert(Math.abs(center(subject)-center(actions))<2,JSON.stringify({subject,actions}));
+      for(const snippet of (await topRows.locator('.mail-snippet').all()).slice(0,2)){
+        const box=await snippet.boundingBox();
+        assert(box.x+box.width<=Math.max(star.x+star.width+5,box.x+66),JSON.stringify({width,box,star}));
+      }
       assert(sender.x+sender.width<=pin.x && subject.x+subject.width<=actions.x);
     }else assert(subject.x+subject.width<=pin.x,JSON.stringify({width,subject,pin}));
     assert(await mailRow.locator('.mail-inbox-tags').evaluate(node=>node.scrollWidth<=node.clientWidth+1));

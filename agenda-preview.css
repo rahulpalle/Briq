@@ -354,6 +354,8 @@ time>.meeting-tag-dots{display:none}
 
 .meeting-agenda .meeting-entry{position:relative}
 .meeting-agenda .meeting-entry-title{padding-right:46px}
+.meeting-agenda .meeting-list:not(.record-grid) .meeting-entry-title{padding-block:11px;min-height:48px}
+.meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:calc(50% - 16px)}
 .meeting-agenda .meeting-entry:is(:hover,:focus-within,:has(.meeting-row-menu:popover-open)){background:var(--raised)}
 .meeting-agenda .meeting-disclosure{position:absolute;top:6px;right:0;display:grid;place-items:center;width:var(--meeting-menu-size);height:32px;border:0;background:transparent;color:var(--muted);padding:0;border-radius:7px}
 .meeting-disclosure svg{width:16px;height:16px}
@@ -397,7 +399,7 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
     grid-template-columns:minmax(0,1fr) auto auto 20px;
     grid-template-rows:19px 19px;
     gap:2px 12px;
-    padding:9px;
+    padding:11px 9px;
   }
   .meeting-list:not(.record-grid) .meeting-description,
   html:not(.hide-previews) .meeting-agenda .meeting-list:not(.record-grid) .meeting-name:has(.meeting-snippet),
@@ -409,5 +411,5 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
   .meeting-list:not(.record-grid) .meeting-snippet{grid-area:2/1;white-space:nowrap;font-size:13px;color:var(--faint)}
   .meeting-list:not(.record-grid) .meeting-count{grid-area:2/2;justify-self:end}
   .meeting-list:not(.record-grid) .meeting-length{grid-area:2/3;min-width:60px}
-  .meeting-list:not(.record-grid) .meeting-disclosure{top:auto;bottom:2.5px;right:3px}
+  .meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:auto;bottom:4.5px;right:3px}
 }

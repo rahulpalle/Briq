@@ -637,6 +637,7 @@ function mailSenderLabel(item,message={}) {
   let name=(item.fromName?.trim() || display || message.fromName?.trim() || raw).replace(/^"|"$/g,'').trim();
   // A spaced @ separates a sender's name from their organization.
   name=name.replace(/\s+@\s+[^@]+$/u,'');
+  if(/^ASOS\s+Sale$/i.test(name))return 'ASOS';
   const short=name.replace(/\s+[-–—|]\s*(?:careers|recruiting|recruitment|talent acquisition|jobs)(?: team)?$/i,'');
   name=short || name;
   const mailbox=name.match(/^<?([^@\s<>]+)@([^@\s<>]+)>?$/);

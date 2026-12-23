@@ -653,7 +653,10 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 @container(max-width:540px){
   .mail-list-item:has(.mail-inbox-tags){--marker-spacing:7px}
 }
-.mail-list-item>time>span:has(.mail-inbox-tags){position:relative}
+.comm-mail-list:not(.record-grid) .mail-list-item .mail-sender>.mail-account{display:none}
+.comm-mail-list:not(.record-grid) .mail-list-item{--mail-row-pad:11px}
+.comm-mail-list:not(.record-grid) .mail-list-item .mailbox-row{padding-block:var(--mail-row-pad)}
+.mail-list-item>time>span:has(.mail-inbox-tags){position:relative;display:inline-block;vertical-align:top}
 .mail-inbox-tags{
   position:absolute;
   inset-inline-end:calc(100% + var(--tag-gap));
@@ -670,15 +673,14 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 @container(max-width:520px){
   .comm-mail-list:not(.record-grid) .mail-list-item{--marker-limit:48cqi}
   .comm-mail-list:not(.record-grid) .mail-list-item>time{
-    position:absolute;inset:9px 9px auto auto;margin:0;line-height:19px;
+    position:absolute;inset:var(--mail-row-pad) 9px auto auto;margin:0;line-height:19px;
   }
   .comm-mail-list:not(.record-grid) .mail-list-item>time>span{left:0}
   .comm-mail-list:not(.record-grid) .mail-list-item .mail-sender{margin-inline-end:calc(8ch + var(--marker-width,0px));line-height:19px}
-  .comm-mail-list:not(.record-grid) .mail-list-item .mail-sender>.mail-account{display:none}
   .comm-mail-list:not(.record-grid) .mail-list-item .mail-summary{margin-inline-end:0;line-height:19px}
-  .comm-mail-list:not(.record-grid) .mail-list-item .mail-snippet{margin-inline-end:32px}
+  .comm-mail-list:not(.record-grid) .mail-list-item .mail-snippet{margin-inline-end:clamp(0px,40% - 60px,86px)}
   .comm-connected-mail>.comm-mail-surface:not(.drill) .comm-mail-list:not(.record-grid) .mail-row-actions{
-    position:absolute;inset:auto 5px 5.5px auto;
+    position:absolute;inset:auto 5px calc(var(--mail-row-pad) - 3.5px) auto;
   }
   .comm-connected-mail .comm-mail-list:not(.record-grid) .mail-list-item .mailbox-row{padding-inline-end:36px}
 }
