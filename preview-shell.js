@@ -49,7 +49,7 @@ function showRoute(route, sectionTitle = null){
   sync();
 }
 window.showTabRoute=showRoute;
-const logo=buttonFor('Briq menu','home',null);
+const logo=buttonFor('Briq Browser','home',null);
 logo.classList.add('briq-logo');
 logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" style="fill:currentColor;stroke:none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <g fill="currentColor" transform="translate(16 16) scale(1.2) translate(-16 -15.75)">
@@ -169,7 +169,7 @@ function sectionControls(group, body, actions, activate) {
     section:label=>body.append(element('h3',label)),
     empty:text=>body.append(element('p',text,'section-nav-empty')),
     go:showRoute, search:()=>$('search-toggle').click(), notifications:()=>showRailNotifications(group),
-    newTab:()=>newChat.click(), newChat:()=>openScoutHome()
+    newTab:()=>createLauncherTab(), newChat:()=>openScoutHome()
   };
 }
 function groupSidebarChoices(body){
@@ -195,7 +195,12 @@ function groupSidebarChoices(body){
 }
 const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
-  openNew(){newChat.click();},
+  openNew(){createLauncherTab();},
+  openBrowser(){
+    const browser=orderedTabs().find(tab=>liveBodies.get(tab)?.hasAttribute('data-browser-view'));
+    if(browser)showBodies(browser);
+    else createLauncherTab();
+  },
   render(group,content,actions,close,trigger){
     const tools=Object.hasOwn(morePageIcons,group) && group!=='Skills';
     const ui=sectionControls(group,content,actions,run=>{
@@ -1155,9 +1160,239 @@ function selectSearchTab(tab){
   workspaceSearch.openTab(tab,searchPage);
   tab.setAttribute('aria-current','page');
 }
+// Build actions in the window that owns the destination, so dialogs use its
+// calendar, mailbox and editor state even when another tab is already open.
+function creationGroups(){
+  const message=key=>()=>{
+    const run=controller=>controller[key]();
+    if(messageNavigation)run(messageNavigation);
+    else deferredMessageAction=run;
+  };
+  const contact=['New contact','people',message('contact')];
+  const task=['New task','form',()=>sourceTaskDialog()];
+  const meeting=key=>()=>$('local-workspace').querySelector('.call-hub').navigation[key]();
+  const tool=name=>workspaceTools.createOptions(name).map(([label,icon,run])=>['New '+label.toLowerCase(),icon,run]);
+  const fileKinds=['Doc','Sheet','Slide','Drawing','Chart','Note','Form','Database','Snippet','Chat'];
+  const names={Doc:'document',Sheet:'spreadsheet',Slide:'presentation',Chat:'workspace chat'};
+  const workspaceFiles=fileKinds.map(type=>['New '+(names[type] || type.toLowerCase()),types[type][0],
+    ()=>openWorkspaceFile(create(type),true,{blank:type!=='Chat'})]);
+  return [
+    ['Browser','globe','Search files or enter a URL.',[['New tab','globe',()=>createLauncherTab()]]],
+    ['Chat','scout','Start a conversation with Scout.',[['New chat','scout',()=>openPage('chat=new')]]],
+    ['Mail','mail','Compose, schedule, or organize your email.',mailCreateActions().map(([label,run])=>[
+      label==='Schedule'?'Schedule email':'New '+label.toLowerCase(),
+      {Email:'mail',Schedule:'calendar',Draft:'draft',Tag:'tag'}[label],run]),'Email'],
+    ['Messages','message','Start a conversation with a person or group.',[
+      ['New message','message',message('compose')],['New channel','channelHash',message('channel')],contact],'Messages'],
+    ['Calendar','calendar','Plan an event or share your availability.',[
+      ['New event','calendar',()=>calendarNewEvent()],['All-day event','calendar',()=>calendarNewEvent(new Date(),null,true)],
+      task,['Appointment schedule','scheduledMail',calendarNewAppointment]],'Calendar'],
+    ['Meetings','video','Start a meeting now or schedule one for later.',[
+      ['New meeting','video',meeting('start')],['Schedule meeting','calendar',meeting('schedule')]],'Meetings'],
+    ['Tasks','form','Add a task to track your work.',[task],'Tasks'],
+    ['Space','folder','Create a file or folder in Space.',[
+      ['New folder','folder',async()=>{
+        const name=(await workspacePrompt('New folder name'))?.trim();
+        if(name)save([...files,create('Folder',name)]);
+      }],
+      ...workspaceFiles]],
+    ['Contacts','profile','Add someone to your contacts.',[contact],'Messages'],
+    ['CRM','people','Manage people, companies, and deals.',Object.entries(crmKinds).map(([key,item])=>
+      ['New '+item.label.toLowerCase(),item.icon,()=>crmEditor(key)]),'CRM'],
+    ['Organizations','building','Create an organization for your team.',tool('Organizations'),'Organizations'],
+    ['Skills','skill','Give Scout instructions for a recurring task.',[['New skill','skill',()=>openScoutSkills(undefined,true)]]],
+    ['Code','code','Save a code snippet or track an issue.',tool('Code'),'Code'],
+    ['Simulations','simulation','Create a scenario or group scenarios into a suite.',tool('Simulations'),'Simulations'],
+    ['Agents','agents','Build a workflow or configure how an agent runs.',tool('Agents'),'Agents'],
+    ['Plugins','plug','Connect the apps you use to Briq.',[['Browse plugins','plug',()=>openPage('view=Plugins')]]]
+  ].map(([name,icon,description,actions,route])=>({name,icon,description,actions,route}));
+}
+window.runCreationAction=(name,label)=>{
+  const group=creationGroups().find(item=>item.name===name);
+  const action=group.actions.find(item=>item[0]===label);
+  action[2]();
+};
+// Dither the final RGB values so a faint tint doesn't quantize into visible
+// contours. Keep the dots in CSS so they stay sharp at every display scale.
+function paintPickerFade(canvas,art,dialog){
+  const ctx=canvas.getContext('2d');
+  const size=canvas.width;
+  ctx.fillStyle=getComputedStyle(dialog).backgroundColor;
+  ctx.fillRect(0,0,1,1);
+  ctx.fillStyle=getComputedStyle(art).color;
+  ctx.fillRect(1,0,1,1);
+  const colors=ctx.getImageData(0,0,2,1).data;
+  const image=ctx.createImageData(size,size);
+  const fade=Array.from({length:size},(_,i)=>{
+    const t=Math.min(1,Math.min(i,size-1-i)/(size*.4));
+    // Follow the reference’s near-linear taper without a broad bright center.
+    return t*(.75+.25*t*t);
+  });
+  // Pale accents need more tint to remain distinct from the light surface.
+  const brightness=(colors[4]+2*colors[5]+colors[6])/1020;
+  const strength=document.documentElement.dataset.theme==='light' ? .085+.16*brightness : .078;
+  let seed=12345;
+  for(let y=0,i=0;y<size;y++){
+    for(let x=0;x<size;x++){
+      const amount=strength*fade[x]*fade[y];
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const threshold=seed/4294967296;
+      for(let c=0;c<3;c++){
+        image.data[i++]=Math.floor(colors[c]+(colors[c+4]-colors[c])*amount+threshold);
+      }
+      image.data[i++]=255;
+    }
+  }
+  ctx.putImageData(image,0,0);
+}
+function openCreationPicker(){
+  const groups=creationGroups();
+  const dialog=element('dialog');
+  dialog.id='creation-picker';
+  dialog.ariaLabel='New';
+  const header=element('div','','workspace-search-field');
+  const search=element('input');
+  search.type='search';
+  search.placeholder='Search workspace…';
+  search.ariaLabel='Search creation options';
+  search.autofocus=true;
+  header.append(outlineIcon('find'),search,buttonFor('Close','close',()=>dialog.close()));
+  const list=element('div','','creation-categories');
+  list.setAttribute('role','group');
+  list.ariaLabel='Categories';
+  const preview=element('section','','creation-preview');
+  const card=element('div','','creation-card');
+  const art=element('div','','creation-art workspace-tab-icon');
+  const fade=element('canvas');
+  fade.width=fade.height=312;
+  fade.setAttribute('aria-hidden','true');
+  const repaint=()=>paintPickerFade(fade,art,dialog);
+  window.addEventListener('synchronous-theme',repaint);
+  const title=element('h2'),description=element('p');
+  const split=element('div','','creation-split');
+  const toggle=button('',()=>expand(menu.hidden),'creation-primary');
+  toggle.append(outlineIcon('plus'),element('span','New'),outlineIcon('chevronDown'));
+  const menu=element('div','','creation-options');
+  menu.id='creation-options';
+  toggle.setAttribute('aria-controls',menu.id);
+  split.append(toggle,menu);
+  card.append(art,title,description,split);
+  const empty=element('p','No matching actions');
+  empty.setAttribute('role','status');
+  preview.append(card,empty);
+  dialog.append(header,list,preview);
+  document.body.append(dialog);
+  let current,results;
+  function launch(action){
+    const {name,route}=current.group;
+    dialog.close();
+    if(!route)return action[2]();
+    const tab=createLauncherTab(true,null,{params:new URLSearchParams({view:route}).toString()});
+    const frame=liveBodies.get(tab);
+    frame.addEventListener('load',()=>frame.contentWindow.runCreationAction(name,action[0]),{once:true});
+    showBodies(tab);
+  }
+  function expand(open){
+    menu.hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+    if(open){
+      sizeMenu();
+      menu.scrollTop=0;
+      menu.children[current.group.actions.indexOf(current.action)]?.scrollIntoView({block:'nearest'});
+    }
+  }
+  function sizeMenu(){
+    if(menu.hidden)return;
+    const available=dialog.getBoundingClientRect().bottom-toggle.getBoundingClientRect().bottom-16;
+    menu.style.maxHeight=Math.max(96,available)+'px';
+  }
+  const resize=new ResizeObserver(sizeMenu);
+  resize.observe(dialog);
+  function select(result){
+    current=result;
+    for(const row of results)row.button.setAttribute('aria-pressed',String(row===current));
+    current.button.scrollIntoView({block:'nearest'});
+    const {group}=current;
+    title.textContent=group.name;
+    description.textContent=group.description;
+    // The outline and both background layers inherit the workspace tab palette.
+    art.dataset.type=group.name==='Browser'?'Search':group.name==='Chat'?'Chat':'Page';
+    art.dataset.glyph=group.icon;
+    art.replaceChildren(fade,outlineIcon(group.icon));
+    repaint();
+    expand(false);
+    menu.replaceChildren();
+    for(const option of group.actions){
+      const label=option[0].replace(/^New (.)/,(_,letter)=>letter.toUpperCase());
+      const row=button(label,()=>launch(option));
+      row.prepend(outlineIcon(option[1]));
+      row.title=label;
+      menu.append(row);
+    }
+  }
+  function filter(){
+    const query=search.value.trim().toLowerCase();
+    results=[];
+    list.replaceChildren();
+    for(const group of groups){
+      const match=group.name.toLowerCase().includes(query);
+      for(const action of group.actions){
+        if(!match && !query.split(/\s+/).every(word=>(group.name+' '+action[0]).toLowerCase().includes(word)))continue;
+        const result={group,action};
+        const row=button('',()=>select(result));
+        row.append(outlineIcon(match?group.icon:action[1]),element('span',match?group.name:action[0]));
+        if(!match)row.append(element('small',group.name));
+        list.append(row);
+        result.button=row;
+        results.push(result);
+        if(match)break;
+      }
+    }
+    card.hidden=!results.length;
+    empty.hidden=!!results.length;
+    if(results.length){
+      const preferred=query.replace(/^new /,'');
+      select(results.find(r=>[preferred,preferred+'s'].includes(r.group.name.toLowerCase())) || results[0]);
+    }
+    else current=null;
+  }
+  search.oninput=filter;
+  dialog.addEventListener('keydown',event=>{
+    event.stopPropagation();
+    if(event.key==='Escape' && !menu.hidden){
+      event.preventDefault();expand(false);toggle.focus();return;
+    }
+    if(!current)return;
+    if(event.key==='Enter' && event.target===search){event.preventDefault();launch(current.action);return;}
+    if(!['ArrowUp','ArrowDown'].includes(event.key))return;
+    event.preventDefault();
+    const step=event.key==='ArrowDown'?1:-1;
+    if(!menu.hidden){
+      const rows=Array.from(menu.children);
+      const index=rows.indexOf(document.activeElement);
+      rows[index<0?(step===1?0:rows.length-1):(index+step+rows.length)%rows.length].focus();
+    }else{
+      select(results[(results.indexOf(current)+step+results.length)%results.length]);
+      if(event.target!==search)current.button.focus();
+    }
+  });
+  dialog.addEventListener('click',event=>{
+    if(event.target===dialog)dialog.close();
+    else if(!split.contains(event.target))expand(false);
+  });
+  dialog.onclose=()=>{
+    window.removeEventListener('synchronous-theme',repaint);
+    resize.disconnect();
+    dialog.remove();
+  };
+  dialog.showModal();
+  filter();
+}
+newChat.setAttribute('aria-haspopup','dialog');
 newChat.addEventListener('click',event=>{
   event.stopImmediatePropagation();
-  createLauncherTab();
+  if(event.shiftKey)createLauncherTab();
+  else openCreationPicker();
 },true);
 function createLauncherTab(background=false, editorSession=null, restored=null){
   const standalone=window.parent===window;
@@ -1902,7 +2137,7 @@ sync();
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
 window.restoreTabSearch=(params,position)=>{
   const tab=launcherTabs.querySelector('.launcher-tab');
-  if(!tab){newChat.click();return}
+  if(!tab){createLauncherTab();return}
   launcherDestinations.delete(tab);
   tab.dataset.query=params.get('splitSearch')||'';
   if(params.has('submitted'))tab.dataset.submitted='true';
@@ -1931,7 +2166,7 @@ if (window.parent !== window && window.name === 'briq-split-tab') {
   if(session)openWorkspaceFile(session.file,session.isNew,session.options);
   const params = window.workspaceRoute?.paramsFromLocation(location) || new URLSearchParams(location.search);
   if (params.has('splitSearch')) {
-    newChat.click();
+    createLauncherTab();
     workspaceNavigation.recordPage(true);
     const tab = launcherTabs.querySelector('[aria-current]');
     if (tab && (params.get('splitSearch') || params.has('submitted'))) {

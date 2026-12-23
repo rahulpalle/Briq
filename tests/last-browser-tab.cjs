@@ -96,7 +96,7 @@ async function verify(browser,base,mode,width){
     assert.deepEqual(loads,[]);
     if(process.env.SCREENSHOTS && i===0)await page.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'.png'});
   }
-  await page.locator('#assistant-new').click();
+  await page.locator('#assistant-new').click({modifiers:['Shift']});
   await page.frameLocator('iframe.live-tab-body').nth(1).locator('#search').waitFor();
   await close();
   assert.equal(await page.locator('.launcher-tabs .closable-tab').count(),1);

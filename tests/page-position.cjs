@@ -39,7 +39,7 @@ async function verify(browser, base, mode) {
   }
   await next('/browser?submitted=1&q=weekly');
   assert.equal(await input.inputValue(),'weekly');
-  await page.locator('#assistant-new').click();
+  await page.locator('#assistant-new').click({modifiers:['Shift']});
   await check('/browser');
   await rail('Mail');
   await check('/mail');

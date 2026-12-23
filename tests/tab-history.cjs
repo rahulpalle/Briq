@@ -29,7 +29,7 @@ async function verify(browser, base, mode) {
   await route('/calendar');
   await forward.click();
   await route('/mail');
-  await page.locator('#assistant-new').click();
+  await page.locator('#assistant-new').click({modifiers:['Shift']});
   await route('/browser');
   const settings=page.locator('#settings-dialog');
   async function checkSettings(path){
@@ -137,7 +137,7 @@ async function verify(browser, base, mode) {
   await page.waitForURL(calendarURL);
   await forward.click();
   await route('/mail');
-  await page.locator('#assistant-new').click();
+  await page.locator('#assistant-new').click({modifiers:['Shift']});
   await route('/browser');
   await rail('Meetings');
   await route('/meetings');

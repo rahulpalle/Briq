@@ -4,7 +4,7 @@ function railPopupWidth(left, constrainToSidebar) {
   return Math.max(1,Math.floor(right-left-6))+'px';
 }
 // The same panel serves pointer previews and keyboard navigation in the app rail.
-function installRailFlyout(rail, { render, moreContent, newButton, searchButton, logo, openNew }) {
+function installRailFlyout(rail, { render, moreContent, newButton, searchButton, logo, openNew, openBrowser }) {
   const panel = document.createElement('section');
   panel.id = 'rail-flyout';
   panel.popover = 'manual';
@@ -133,7 +133,9 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
     });
     if (trigger === newButton) {
       trigger.onclick = () => { close(); openNew(); };
-    } else if (trigger === logo || name === 'More' || name === 'New') {
+    } else if (trigger === logo) {
+      trigger.onclick = () => { close(); openBrowser(); };
+    } else if (name === 'More' || name === 'New') {
       trigger.onclick = () => anchor === trigger && pinned ? close(true) : open(trigger, true);
     } else {
       trigger.addEventListener('click', () => close(), { capture: true });

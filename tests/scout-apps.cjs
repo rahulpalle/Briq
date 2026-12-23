@@ -101,7 +101,7 @@ async function main(){
       save([...files,create('Snippet','intro.js','const intro = "Hello"')]);
     });
     await byName(split.locator('#local-workspace'),'intro.js').click();
-    await split.locator('#assistant-new').click();
+    await split.locator('#assistant-new').click({modifiers:['Shift']});
     await split.waitForURL(base+'/browser');
     await split.locator('.preview-rail [data-group="More"]').click();
     await byName(split.locator('#rail-flyout'),'CRM').click();

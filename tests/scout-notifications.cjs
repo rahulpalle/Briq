@@ -79,7 +79,7 @@ async function main(){
     // Deliver the result while the new tab is still initializing its app state.
     const appScript=Promise.withResolvers();
     await page.route('**/app.js',route=>{appScript.resolve(route)});
-    await page.locator('#assistant-new').click();
+    await page.locator('#assistant-new').click({modifiers:['Shift']});
     await page.locator('iframe.live-tab-body[data-nav-active]').waitFor();
     await page.waitForFunction(()=>!!document.querySelector('iframe.live-tab-body[data-nav-active]').contentWindow.scoutChatVisible);
     await bell.click();

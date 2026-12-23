@@ -128,7 +128,7 @@ async function check(browser,base,mode){
     await summary('Chats').click();
     await page.mouse.move(860,100);
     assert.equal(await summary('Chats').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
-    await page.locator('#assistant-new').click();
+    await page.locator('#assistant-new').click({modifiers:['Shift']});
     await page.waitForURL(base+'/browser');
     await app('Meetings');
     await row('Past').click();

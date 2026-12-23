@@ -88,6 +88,15 @@ const hiddenCalendarProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.
 function visibleCalendarRecord(record) {
   return !hiddenCalendarProviders.has('apple') || !/^PRODID:[^\r\n]*\bApple(?: Inc\.)?\/\//im.test(record.icalSource || record.series || '');
 }
+function calendarNewAppointment(){
+  const start = new Date(calendarState.date || Date.now());
+  start.setHours(9, 0, 0, 0);
+  const end = new Date(start);
+  end.setHours(17);
+  editRecord({type:'event', appointmentSchedule:true, availability:'free',
+    when:calendarTime(start, false), end:calendarTime(end, false)});
+}
+
 function renderCalendarNavigation(ui) {
   const current = !folder && !activeEditor && (view === 'Calendar' || view === 'Scheduled');
   const source = calendarState.source;
@@ -99,14 +108,7 @@ function renderCalendarNavigation(ui) {
   const create = ui.disclosure('New', 'plus');
   const event = create.item('Event', 'calendar', () => calendarNewEvent(calendarState.date || new Date()));
   create.item('Tasks', 'form', () => sourceTaskDialog());
-  create.item('Appointment schedule', 'scheduledMail', () => {
-    const start = new Date(calendarState.date || Date.now());
-    start.setHours(9, 0, 0, 0);
-    const end = new Date(start);
-    end.setHours(17);
-    editRecord({type:'event', appointmentSchedule:true, availability:'free',
-      when:calendarTime(start, false), end:calendarTime(end, false)});
-  });
+  create.item('Appointment schedule', 'scheduledMail', calendarNewAppointment);
   const menu = event.parentElement;
   menu.classList.add('sidebar-create-menu');
   const sources=ui.disclosure('All calendars','calendar');

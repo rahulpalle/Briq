@@ -169,7 +169,7 @@ async function verifyPendingReply(browser,url) {
     await page.locator('#assistant-model-options').getByRole('button',{name:'test-model',exact:true}).click();
     await page.locator('#assistant-prompt').fill('Delayed first reply');
     await page.locator('#assistant-send').click();await received;
-    await page.locator('#assistant-new').click();
+    await page.locator('#assistant-new').click({modifiers:['Shift']});
     await page.getByRole('button',{name:'Workspace settings',exact:true}).click();
     await page.locator('#settings-dialog').getByRole('tab',{name:'Scout'}).click();
     await page.locator('#settings-model').selectOption('local');

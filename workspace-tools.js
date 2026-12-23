@@ -28,12 +28,16 @@ const workspaceTools=(()=>{
   function snippets(){
     return files.filter(file=>file.type==='Snippet' && !file.trash);
   }
+  function createOptions(page){
+    const tool=tools[page];
+    if(tool.createMenu)return tool.createMenu();
+    return page==='Code'?[['Snippet','code',tool.add],['Issue','issue',()=>codeTools.editIssue()]]:
+      [['Organization','building',tool.add]];
+  }
   function navigation(ui,page=view){
     const tool=tools[page];
     const menu=ui.disclosure('New','plus');
-    const options=tool.createMenu?tool.createMenu():
-      page==='Code'?[['Snippet','code',tool.add],['Issue','issue',()=>codeTools.editIssue()]]:
-      [['Organization','building',tool.add]];
+    const options=createOptions(page);
     for(const option of options)menu.item(...option).closest('details').classList.add('sidebar-create-menu');
     for(const [key,label,icon,group] of tool.sections){
       const row=ui.item(label,icon,()=>go(key),page===view && (section===key || (page==='Simulations' && !key && section===tool.detail)));
@@ -271,5 +275,5 @@ const workspaceTools=(()=>{
   window.addEventListener('storage',event=>refresh(event.key));
   window.addEventListener('workspace-tool-updated',event=>refresh(event.detail));
   const has=name=>Object.hasOwn(tools,name);
-  return {has,action,heading,empty,toolRow,go,selection:name=>has(name)?{section,id}:null,restore,navigation,render};
+  return {has,createOptions,action,heading,empty,toolRow,go,selection:name=>has(name)?{section,id}:null,restore,navigation,render};
 })();

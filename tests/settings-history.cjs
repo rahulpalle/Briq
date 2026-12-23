@@ -44,7 +44,7 @@ async function verify(browser, base, mode) {
   await step(forward,'/settings');
   await step(forward,'/mail');
   await step(back,'/settings');
-  await page.locator('#assistant-new').click();
+  await page.locator('#assistant-new').click({modifiers:['Shift']});
   await check('/browser');
   await rail('Meetings');
   await check('/meetings');
@@ -106,7 +106,7 @@ async function verify(browser, base, mode) {
   await rail('Mail');
   await check('/mail');
   await openSettings();
-  await page.locator('#assistant-new').click();
+  await page.locator('#assistant-new').click({modifiers:['Shift']});
   await check('/browser');
   await rail('Calendar');
   await check('/calendar');
