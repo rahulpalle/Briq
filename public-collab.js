@@ -105,6 +105,24 @@ async function ensureLocalMessagesSession(request=collabRequest){
   }
   throw lastError;
 }
+async function loadMessagesBootstrap(request=collabRequest,room=''){
+  let lastError;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      try{return await request('bootstrap',room?{room}:{});}
+      catch(error){
+        if(error.status!==400 && error.status!==403)throw error;
+        setMessagesWorkspace('default');
+        return await request('bootstrap',room?{room}:{});
+      }
+    }catch(error){
+      lastError=error;
+      if(error.status===401 || error.name==='AbortError' || attempt===2)throw error;
+      await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+    }
+  }
+  throw lastError;
+}
 function collabUrl(action,query={}) {
   const params=new URLSearchParams({action,workspace:query.workspace || currentMessagesWorkspace()});
   for(const [key,value] of Object.entries(query))if(key!=='workspace' && value!=null)params.set(key,value);
@@ -187,7 +205,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
-  let readFilter='Read',showSection,disconnected=false,bootError=null,listsReady=false;
+  let readFilter='Read',showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false;
   const drafts=new Map();
   const saved=workspaceNavigation.restoringPosition?.messages;
   let resume=saved?.publicRoom ? saved : null;
@@ -202,12 +220,50 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const empty=communicationEmpty('message','Sign in to Messages',message,action?[button(action.label,action.run)]:[]);
     surface.append(empty,status);
   }
+  function applyBootstrap(data){
+    if(!data?.user)return;
+    disconnected=false;bootError=null;
+    user=data.user;profile={name:data.name || data.user,email:data.email || ''};
+    workspaces=data.workspaces || workspaces;
+    workspaceId=data.workspace || workspaceId;
+    rooms=(data.rooms || []).filter(r=>r.kind!=='board');
+    listsReady=true;
+    saveInboxCache();
+    updateMessageNavigation();paintSidebar();
+    if(mode==='thread' && room && data.history){
+      threadPaint?.(data.history);
+      saveHistoryCache(room.id,data.history);
+    }else if(mode==='thread' && room){
+      void request('history',{room:room.id}).then(page=>{if(room?.id===page.room?.id || room)threadPaint?.(page);}).catch(errorText);
+    }else if(mode==='section')paintSection();
+    else if(mode==='inbox')inbox();
+    void refreshExtras();
+  }
+  function startLiveUpdates(){
+    void sync();
+    const beat=()=>request('presence',{}, {state:document.hidden?'away':'active'}).catch(()=>{});
+    beat();const presenceTimer=setInterval(beat,20000);
+    const previous=messageCleanup;
+    messageCleanup=()=>{clearInterval(presenceTimer);previous();};
+  }
   async function boot(){
+    const pendingRoom=resume?.thread ? resume.email : '';
     try{
+      if(window.synchronousStaticPreview && window.briqIdentity?.id){
+        deferNetwork=true;
+        enter(window.briqIdentity.id,{name:window.briqIdentity.name,email:window.briqIdentity.email});
+        deferNetwork=false;
+        const data=await loadMessagesBootstrap(request,pendingRoom);
+        applyBootstrap(data);
+        startLiveUpdates();
+        return;
+      }
       const session=await ensureLocalMessagesSession(request);
       if(session.user){
         disconnected=false;bootError=null;
-        return enter(session.user,session);
+        enter(session.user,session);
+        try{applyBootstrap(await loadMessagesBootstrap(request,pendingRoom));}catch{}
+        return;
       }
       if(window.synchronousStaticPreview && window.briqIdentity){
         disconnected=true;
@@ -229,7 +285,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       else if(!signal.aborted){
         disconnected=true;
         bootError=error;
-        enter(window.briqIdentity?.id);
+        if(!user)enter(window.briqIdentity?.id);
         status.textContent=error.message;
       }
     }
@@ -297,12 +353,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     else if(!disconnected && resume?.thread && resume.email)open({id:resume.email,name:resume.name || resume.email,kind:resume.kind || 'channel',members:[]});
     else inbox();
     resume=null;
-    if(disconnected)return;
-    void sync();
-    const beat=()=>request('presence',{}, {state:document.hidden?'away':'active'}).catch(()=>{});
-    beat();const presenceTimer=setInterval(beat,20000);
-    const previous=messageCleanup;
-    messageCleanup=()=>{clearInterval(presenceTimer);previous();};
+    if(disconnected || deferNetwork)return;
+    startLiveUpdates();
   }
   function inboxCacheKey(){
     return 'briq.messages.inbox.'+JSON.stringify([user || '',workspaceId || 'default']);
@@ -315,6 +367,15 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const cached=JSON.parse(sessionStorage.getItem(inboxCacheKey()) || 'null');
       if(Array.isArray(cached?.rooms)){rooms=cached.rooms;listsReady=true;}
     }catch{}
+  }
+  function historyCacheKey(id){
+    return 'briq.messages.history.'+id;
+  }
+  function saveHistoryCache(id,page){
+    try{sessionStorage.setItem(historyCacheKey(id),JSON.stringify(page));}catch{}
+  }
+  function restoreHistoryCache(id){
+    try{return JSON.parse(sessionStorage.getItem(historyCacheKey(id)) || 'null');}catch{return null;}
   }
   function contactsKey(){
     return 'briq.messageContacts.'+JSON.stringify([workspaceId,user]);
@@ -606,10 +667,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(key!==painted){painted=key;paint(log,[...rows.values()],false);if(threadRoot)paintThread?.();}
       typing.hidden=!page.typing?.filter(name=>name!==user).length;
       typing.textContent=typing.hidden?'':page.typing.filter(name=>name!==user).map(displayName).join(', ')+' is typing';
+      saveHistoryCache(item.id,page);
       request('read',{room:item.id},{at:Date.now(),thread:threadRoot || undefined}).catch(()=>{});
     };
+    const cached=restoreHistoryCache(item.id);
+    if(cached?.items)threadPaint(cached);
+    else if(item.last)paint(log,[{id:item.id+'-preview',author:item.members?.find(member=>member!==user) || user,message:item.last,sent:item.updated || Date.now()}],false);
     paintSidebar();
-    sync();
+    if(!deferNetwork){
+      void request('history',{room:item.id}).then(page=>{if(room?.id===item.id)threadPaint?.(page);}).catch(errorText);
+      void sync();
+    }
   }
   function composer(item,draft,after,replyTo=null){
     const form=element('form','','messages-compose slack-composer');
@@ -704,9 +772,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     clearTimeout(timer);if(!user)return;
     const version=generation,ticket=++syncIndex;
     try{
+      const historyRequest=mode==='thread' && room?request('history',{room:room.id,...(historySince?{since:historySince}:{})}):null;
       await refreshLists();
-      if(mode==='thread' && room){
-        const page=await request('history',{room:room.id,...(historySince?{since:historySince}:{})});
+      if(historyRequest){
+        const page=await historyRequest;
         if(version===generation && ticket===syncIndex)threadPaint?.(page);
       }
       const unread=rooms.reduce((sum,item)=>sum+(item.unread || 0),0);

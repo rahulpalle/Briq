@@ -66,6 +66,11 @@ const {join}=require('node:path');
     const listed=await channels.json();
     assert.equal(channels.status,200,listed.error || 'channels failed');
     assert.equal(listed.channels.some(channel=>channel.name==='general'),true);
+    const bootstrap=await fetch(origin+'/api/collab?action=bootstrap&workspace=default');
+    const packed=await bootstrap.json();
+    assert.equal(bootstrap.status,200,packed.error || 'bootstrap failed');
+    assert.equal(packed.user,user);
+    assert.equal(packed.rooms.some(room=>room.name==='general'),true);
 
     const other='7c9e6679-7425-40de-944b-e07fc1f90ae7';
     const emailServer=createServer((req,res)=>{
