@@ -969,8 +969,8 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
         if(measure.measureText(words.slice(0,count).join(' ')+suffix).width<=width)low=count;
         else high=count-1;
       }
-      // Let CSS clip long single-word senders instead of rendering a lone ellipsis.
-      if(low || suffix)fitted=words.slice(0,low).join(' ')+suffix;
+      // Leave an oversized first word intact for CSS to truncate within its column.
+      if(low)fitted=words.slice(0,low).join(' ')+suffix;
       if(low && !suffix)fitted=fitted.replace(/(?:\s+[&|–—-]|,)+$/u,'') || fitted;
       used=measure.measureText(fitted).width;
     }
@@ -990,8 +990,9 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
         snippetFont:snippet && getComputedStyle(snippet).font,gap:snippet && parseFloat(getComputedStyle(target).columnGap)});
     }
     for(const {label,width,font,snippet,snippetFont,gap} of work){
-      const used=fitMailWords(label,width,font);
-      if(snippet)fitMailWords(snippet,width-used-gap,snippetFont);
+      const subjectWidth=snippet && !document.documentElement.classList.contains('hide-snippets') ? width*0.6 : width;
+      const used=fitMailWords(label,subjectWidth,font);
+      if(snippet)fitMailWords(snippet,width-Math.min(used,subjectWidth)-gap,snippetFont);
     }
   }
   const labelObserver=new ResizeObserver(entries=>{
@@ -1164,16 +1165,22 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       }]);
       const {read,set}=messageTags(account,item.id);
       function updateDots(){
-        if(folder!=='inbox' && !tag)return;
         const anchor=time.firstElementChild || time;
         anchor.querySelector('.mail-inbox-tags')?.remove();
-        const names=tag?[tag]:read();
-        if(!names.length)return;
+        const names=tag?[tag]:folder==='inbox'?read():[];
+        const states=[];
+        if(pinned)states.push('Pin');
+        if(item.starred)states.push('Star');
+        if(!names.length && !states.length)return;
         const dots=element('span','','mail-inbox-tags');
-        dots.title=names.join(', ');
+        dots.title=[...states,...names].join(', ');
         dots.setAttribute('role','img');
-        dots.ariaLabel='Tags: '+dots.title;
-        for(const name of names.slice(0,3).reverse())showMailTagColor(dots,name);
+        dots.ariaLabel=[...states,names.length?'Tags: '+names.join(', '):''].filter(Boolean).join(', ');
+        const visible=names.slice(0,3);
+        wrap.style.setProperty('--mail-dots',visible.length);
+        wrap.style.setProperty('--mail-icons',states.length);
+        for(const name of visible.reverse())showMailTagColor(dots,name);
+        dots.prepend(...states.map(state=>outlineIcon(state.toLowerCase())));
         anchor.prepend(dots);
       }
       updateDots();

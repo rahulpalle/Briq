@@ -37,7 +37,7 @@ async function verify(browser,base,colorScheme){
   ];
   const itemsFor=provider=>examples.map(([name],i)=>{
     const address='sender'+i+'@example.com';
-    return {...message,id:'sample'+i,subject:'Test message '+(i+1),body:'',preview:'Updates and reminders for the week ahead',unread:i%2===0,
+    return {...message,id:'sample'+i,subject:i===0?'OUR BEST OFFER EVER: Earn up to 50K bonus miles — make the holidays count':'Test message '+(i+1),body:'',preview:'Updates and reminders for the week ahead',unread:i%2===0,
       from:/^[^@\s]+@[^@\s]+$/.test(name)?name:provider==='gmail'?'"'+name+'" <'+address+'>':address,
       fromName:provider==='outlook'?name:''};
   });
@@ -173,6 +173,41 @@ async function verify(browser,base,colorScheme){
     await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-spacing.png',
       clip:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height*3+8}});
   }
+  async function rowAction(name){
+    await mailRow.getByRole('button',{name:'More email actions'}).click();
+    await rowMenu.getByRole('button',{name,exact:true}).click();
+  }
+  await rowAction('Pin');
+  await rowAction('Star');
+  await mailRow.locator('.mail-inbox-tags svg').nth(1).waitFor();
+  assert(await mailRow.locator('.mail-inbox-tags svg').evaluateAll(icons=>
+    icons.length===2 && icons.every(icon=>getComputedStyle(icon.firstElementChild).fill===getComputedStyle(icon).color)));
+  assert.equal(await dots.count(),3);
+  for(const width of [1280,1140,900,716]){
+    await page.setViewportSize({width,height:800});
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const starts=await page.locator('.mail-summary strong').evaluateAll(nodes=>nodes.slice(0,4).map(n=>n.getBoundingClientRect().left));
+    assert.equal(new Set(starts).size,1,JSON.stringify({width,starts}));
+    for(const summary of (await topRows.locator('.mail-summary').all()).slice(0,2)){
+      const subject=summary.locator('strong'), preview=summary.locator('.mail-snippet');
+      assert.match(await preview.innerText(),/^Updates/);
+      assert((await preview.boundingBox()).width>30);
+      assert.equal(await subject.evaluate(el=>getComputedStyle(el).color),colorScheme==='dark'?'rgb(255, 255, 255)':'rgb(20, 20, 20)');
+    }
+    const icons=mailRow.locator('.mail-inbox-tags svg');
+    const pin=await icons.first().boundingBox(),star=await icons.last().boundingBox();
+    const subject=await mailRow.locator('.mail-summary').boundingBox();
+    assert(subject.x+subject.width<=pin.x && pin.x<star.x && star.x<(await dots.first().boundingBox()).x,JSON.stringify({width,subject,pin}));
+    if(process.env.SHOTS){
+      const bounds=await mailRow.boundingBox();
+      await page.mouse.move(20,400);
+      await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-states-'+width+'.png',clip:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height*4}});
+    }
+  }
+  await page.setViewportSize({width:1140,height:800});
+  await rowAction('Unpin');
+  await rowAction('Unstar');
+  await mailRow.locator('.mail-inbox-tags svg').waitFor({state:'detached'});
   for(const change of changes)await toggleTag(change);
   for(const provider of providers){
     await go('Inbox');

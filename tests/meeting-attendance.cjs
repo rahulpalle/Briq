@@ -79,10 +79,8 @@ const {chromium}=require('playwright');
       const menu=await box('[aria-label="More meeting actions"]'),arrow=await box('.meeting-disclosure');
       assert(Math.abs(menu.x+menu.width/2-arrow.x-arrow.width/2)<=1,JSON.stringify({menu,arrow}));
       await page.locator('.meeting-disclosure').click();
-      for(const selector of ['.meeting-open-full','.meeting-sections > :last-child .section-count']){
-        const bounds=await box(selector);
-        assert(Math.abs(menu.x+menu.width/2-bounds.x-bounds.width/2)<=1,JSON.stringify({selector,bounds,menu}));
-      }
+      await page.locator('.meeting-row-menu:popover-open').waitFor();
+      assert.equal(await page.locator('.meeting-entry .meeting-sections').count(),0);
       await page.mouse.move(0,0);
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/quick-'+theme+'.png'});
       await page.getByRole('button',{name:'Add tag',exact:true}).click();
@@ -91,17 +89,25 @@ const {chromium}=require('playwright');
       await page.locator('.compose-color-grid button').nth(57).click();
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/tag-'+theme+'.png'});
       await input.press('Enter');
+      await row.locator('.meeting-tag-dots[title="Planning"] .mail-tag-dot').waitFor();
+      await row.hover();
+      const chip=await box('.meeting-entry-title .meeting-tag-dots'), people=await box('.meeting-entry-title .meeting-count');
+      assert(chip.x+chip.width<=people.x && Math.abs(chip.y+chip.height/2-people.y-people.height/2)<2);
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/inline-'+theme+'.png'});
+      await row.click();
+      await page.locator('.meeting-roster').getByText('Guest',{exact:true}).waitFor({state:'attached'});
+      await page.setViewportSize({width:1280,height:1120});
+      await page.locator('.meeting-roster-toggle').click();
+      await page.locator('.meeting-roster').getByText('Host',{exact:true}).waitFor();
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/reader-'+theme+'.png',animations:'disabled'});
+      await page.keyboard.press('Escape');
+      await page.setViewportSize({width:1280,height:720});
       await page.getByRole('button',{name:'Remove tag Planning'}).click();
+      await page.locator('.meeting-reader-header > button').click();
       await page.locator('.meeting-disclosure').click();
-      for(const label of ['Tasks','Artifacts','Chat','Recording','Transcript','Notes']){
-        await page.locator('.meeting-disclosure').click();
-        await page.locator('.meeting-shortcut').filter({hasText:label}).click();
-        await page.locator('.meeting-reader-header').waitFor();
-        await page.locator('.meeting-video-empty').waitFor();
-        await page.locator('.meeting-sections .meeting-section-heading').filter({hasText:label}).waitFor();
-        if(label==='Tasks')await page.getByRole('button',{name:'Create linked task'}).waitFor();
-        await page.locator('.meeting-reader-header > button').click();
-      }
+      await page.getByRole('button',{name:'Open meeting',exact:true}).click();
+      assert.deepEqual(await page.locator('.meeting-section-heading span:first-child, .meeting-section-heading span:first-of-type').allTextContents(),['Tasks','Artifacts','Chat','Recording','Transcript','Notes']);
+      await page.locator('.meeting-reader-header > button').click();
       await row.click();
       await page.locator('.meeting-video-empty').waitFor();
       await page.locator('.playback-bar').waitFor();
@@ -164,12 +170,14 @@ const {chromium}=require('playwright');
     },{room,startedAt:run.startedAt,endedAt:run.endedAt});
     await row.evaluate(el=>el.click());
     const sections=page.locator('.meeting-sections');
-    await sections.getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
-    await sections.getByText('No saved messages.').waitFor();
+    await sections.getByText('Tasks',{exact:true}).waitFor();
+    await page.locator('.meeting-roster-toggle').click();
+    await page.locator('.meeting-roster').getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
+    assert.equal(await sections.locator('.meeting-section-body:visible').count(),0);
     assert.equal(await sections.getByText(/Download notes|1 joined/).count(),0);
     for(const theme of ['light','dark']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
-      if(process.env.PROOF)await sections.screenshot({path:process.env.PROOF+'/participants-'+theme+'.png',animations:'disabled'});
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/participants-'+theme+'.png',animations:'disabled'});
     }
     console.log('PASS actual time, admissions, guest reconnect, waiting room exclusion, recap and Past list');
   }finally{

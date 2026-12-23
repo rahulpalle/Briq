@@ -185,7 +185,7 @@
 .mail-reply-form .mail-attachments:empty,.mail-reply-form p:empty,.mail-reply-form small:empty{display:none}
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
 .mail-list-item:has(>.read-message){background:color-mix(in srgb,var(--text) 7%,transparent)}
-.mailbox-row.read-message :is(.mail-sender-name,.mail-summary strong){color:var(--muted);font-weight:400}
+.mailbox-row.read-message .mail-sender-name{color:var(--muted);font-weight:400}
 .mailbox-row.unread-message :is(.mail-sender-name,.mail-summary strong){color:var(--text);font-weight:600}
 .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:var(--raised)}
 .comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:clamp(96px,18cqi,215px) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:clamp(0px,calc(6cqi - 30px),40px);text-align:left}
@@ -194,8 +194,9 @@
 .mail-account{color:var(--faint);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mailbox-row .mail-sender-name{max-inline-size:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mailbox-row .mail-summary{display:flex;align-items:baseline;column-gap:4px;min-width:0;white-space:nowrap;overflow:hidden;text-align:start}
-.mail-summary strong{flex:none;max-width:100%;color:var(--text-soft);font-weight:400}
-.mail-summary>*{min-width:0;overflow:hidden;text-overflow:clip}
+.mail-summary strong{flex:none;max-width:100%;color:var(--text);font-weight:400}
+.mail-summary>*{min-width:0;overflow:hidden;text-overflow:ellipsis}
+html:not(.hide-snippets) .mail-summary:has(.mail-snippet) strong{max-width:60%}
 .mailbox-row>.mail-sender,.mailbox-row.unread-message>.mail-sender{font-weight:400}
 .mail-summary .mail-snippet{flex:1;min-width:0;color:var(--faint);font-weight:400}
 .mail-row-actions{display:flex;align-items:center;gap:4px;flex:none;margin-inline-end:0}
@@ -635,11 +636,21 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 .mail-row-tags button svg{width:14px;height:14px}
 .mail-row-tags button[aria-pressed=true]::after{flex:none}
 
-.mail-list-item>time:has(.mail-inbox-tags){
+/* Reserve marker space inside the preview so the sender column stays fixed. */
+.mail-list-item:has(.mail-inbox-tags){
   --tag-gap:20px;
   --dot-size:9px;
-  position:relative;
-  margin-inline-start:calc(3 * (var(--dot-size) + var(--tag-gap)));
+  --state-size:15px;
+  --marker-width:calc(var(--mail-dots) * (var(--dot-size) + var(--tag-gap)) + var(--mail-icons) * (var(--state-size) + var(--tag-gap)));
+}
+.mail-list-item:has(.mail-inbox-tags) .mail-summary{margin-inline-end:max(0px,calc(var(--marker-width) - 56px))}
+.mail-list-item>time:has(.mail-inbox-tags){position:relative}
+.mail-inbox-tags svg{fill:currentColor;width:var(--state-size);height:var(--state-size);color:var(--muted);flex:none}
+@container(max-width:540px){
+  .mail-list-item:has(.mail-inbox-tags){--tag-gap:7px}
+}
+@container(max-width:360px){
+  .mail-list-item:has(.mail-inbox-tags) .mail-summary{margin-inline-end:var(--marker-width)}
 }
 .mail-list-item>time>span:has(.mail-inbox-tags){position:relative}
 .mail-inbox-tags{
