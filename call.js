@@ -35,7 +35,7 @@ let organizer=Boolean(hostKey);
 function showJoinRole(){
   byId('join-title').textContent=organizer?'Ready to start?':'Ready to join?';
   byId('join-submit').textContent=organizer?'Start meeting':'Join now';
-  byId('meeting-access-help').hidden=!organizer;
+  byId('meeting-access').hidden=!organizer;
 }
 const glyphs = {
   ...iconPaths,
@@ -43,6 +43,7 @@ const glyphs = {
   fullscreen:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   invite:'M14 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 8v8m-4-4h8',
   lobby:'M3 21h15M6 21V3l10 2v16m-4-8h1m5-6 3 3-3 3m-2-3h5',
+  unlock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0m-4 7v3',
   lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
   record:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   audio:'M9 7a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3m-4 0h8',
@@ -178,7 +179,10 @@ async function syncState() {
   for (const key of Object.keys(flags)) byId(key).setAttribute('aria-pressed',String(flags[key]));
   byId('audio').title=flags.audio?'Mute microphone':'Unmute microphone';
   byId('video').title=flags.video?'Turn camera off':'Turn camera on';
-  byId('hand').title=flags.hand?'Lower hand':'Raise hand';
+  const raise=byId('hand');
+  raise.title=flags.hand?'Lower hand':'Raise hand';
+  raise.setAttribute('aria-label',raise.title);
+  raise.textContent=raise.title;
   localVideo.srcObject = sharing ? new MediaStream([sharing]) : local.getTracks().length ? local : null;
   people();
   if (session) await request('state',flags);
@@ -272,6 +276,7 @@ async function toggleScreen(surface) {
 }
 function panel(which) {
   selectedPanel = selectedPanel === which ? '' : which;
+  if(document.body.classList.contains('meeting-compact'))notifyCompactPanel();
   byId('end-meeting').hidden=selectedPanel!=='people' || !session || roomInfo.host!==session.id;
   byId('side').hidden = !selectedPanel;
   byId('side').dataset.panel=selectedPanel;
@@ -1045,6 +1050,15 @@ control('lobby','Waiting room',null,'room-controls').onclick=null;
 renderWaitingRoom([]);
 control('lock','Lock meeting',() => request('lock',{enabled:!roomInfo.locked}),'room-controls');
 control('record','Record meeting',toggleRecording,'room-controls');
+// Stable across reconnects in this tab, scoped to one meeting room.
+function meetingAttendanceId(){
+  const key='briq.attendance.'+room;
+  try{
+    const id=sessionStorage.getItem(key) || crypto.randomUUID();
+    sessionStorage.setItem(key,id);
+    return id;
+  }catch{return crypto.randomUUID();}
+}
 async function leaveMeeting(){
   const owner=session;
   if(!owner || !await saveNotesBeforeExit(owner) || session!==owner)return;
@@ -1061,7 +1075,7 @@ byId('join').onsubmit = async event => {
     if (!validRoom || !window.RTCPeerConnection) throw Error('Use a valid meeting link and a browser with WebRTC.');
     const epoch=generation;
     say(organizer?'Starting meeting…':'Joining meeting…');
-    let joined=await request('join',{name:byId('name').value,hostKey,start:organizer,access:'private'},undefined,{signal:AbortSignal.timeout(15000)});
+    let joined=await request('join',{attendanceId:meetingAttendanceId(),name:byId('name').value,hostKey,start:organizer,access:byId('access-public').getAttribute('aria-pressed')==='true'?'public':'private'},undefined,{signal:AbortSignal.timeout(15000)});
     if(generation!==epoch && joined.waiting){
       await request('cancel-admission',{},joined);
       return;
@@ -1369,7 +1383,7 @@ async function copyInvite(){
 for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchange = () => {
   if (localTrack(kind)) toggleDevice(kind,true).catch(e => say(e.message));
 };
-let durationTimer,meetingStart;
+let durationTimer,meetingStart,compactRequested=false;
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',leave);
@@ -1402,12 +1416,14 @@ if (window.parent !== window) {
         paint();
       }
     }
+    byId('compact-title').textContent=title || 'Untitled meeting';
+    document.body.classList.toggle('has-title-field',Boolean(title));
     if(typeof title==='string' && title)byId('meeting-code').textContent=title;
   });
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-compact')return;
-    document.body.classList.toggle('meeting-compact', Boolean(event.data.compact));
-    if(session)positionCallActions();
+    compactRequested=Boolean(event.data.compact);
+    syncCompactView();
   });
 
 }
@@ -1457,14 +1473,15 @@ function renderDuration(){
   byId('duration').textContent=parts.map(n=>String(n).padStart(2,'0')).join(':');
   byId('clock').dateTime='PT'+elapsed+'S';
 }
-function positionCallActions(){
-  const actions=['lobby-mode','invite','chat-button','more'].map(byId);
-  // Compact calls have no header.
-  if(document.body.classList.contains('meeting-compact')){
-    byId('social').append(...actions);
-  }else{
-    byId('clock').after(...actions);
-  }
+function notifyCompactPanel(){
+  window.parent.postMessage({type:'briq-meeting-panel',open:Boolean(selectedPanel || byId('compact-menu').matches(':popover-open'))},'*');
+}
+function syncCompactView(){
+  const compact=compactRequested && !document.fullscreenElement;
+  if(compact===document.body.classList.contains('meeting-compact'))return;
+  document.body.classList.toggle('meeting-compact',compact);
+  for(const id of ['popup','extras','waiting-menu','link-menu','compact-menu'])byId(id).hidePopover();
+  if(compact)notifyCompactPanel();
 }
 function setCallView(active){
   byId('popup').hidePopover();
@@ -1480,7 +1497,8 @@ function setCallView(active){
     durationTimer=setInterval(renderDuration,1000);
   }
   byId('name').hidden=active;
-  if(active)positionCallActions();
+  byId('compact-menu').hidePopover();
+  if(active)byId('clock').after(byId('lobby-mode'),byId('invite'),byId('chat-button'),byId('more'));
   else byId('invite-team').after(byId('invite'));
   const invite=byId('invite');
   invite.onclick=active?null:copyInvite;
@@ -1553,12 +1571,23 @@ function setupMeetingUI(){
   }
   const update=()=>refreshDevices().catch(e=>say(e.message));
   update();navigator.mediaDevices?.addEventListener('devicechange',update);
+  const privateMode=byId('access-private'),publicMode=byId('access-public');
+  privateMode.prepend(meetingIcon('lock'));
+  publicMode.prepend(meetingIcon('unlock'));
+  function setAccess(locked){
+    privateMode.setAttribute('aria-pressed',String(locked));
+    publicMode.setAttribute('aria-pressed',String(!locked));
+    byId('meeting-access-help').textContent=locked?'Guests will join the waiting room.':'Guests will join the meeting.';
+  }
+  privateMode.onclick=()=>setAccess(true);
+  publicMode.onclick=()=>setAccess(false);
   let menuTrigger;
   popup.addEventListener('beforetoggle',event=>{
     if(event.newState==='closed')menuTrigger?.setAttribute('aria-expanded','false');
   });
   function menu(anchor,items){
     if(popup.matches(':popover-open'))popup.hidePopover();
+    popup.classList.toggle('reaction-picker',anchor.id==='smile' || anchor.id==='smile-options');
     popup.replaceChildren();
     for(const [label,action] of items){
       const button=document.createElement('button');button.textContent=label;
@@ -1568,7 +1597,7 @@ function setupMeetingUI(){
     menuTrigger=anchor;
     anchor.setAttribute('aria-expanded','true');
     popup.showPopover();
-    const r=anchor.getBoundingClientRect();
+    const r=(document.body.classList.contains('meeting-compact') ? byId('compact-more') : anchor).getBoundingClientRect();
     popup.style.left=Math.max(6,Math.min(r.left,innerWidth-popup.offsetWidth-6))+'px';
     popup.style.top=(r.top>popup.offsetHeight+10?r.top-popup.offsetHeight-6:Math.max(4,Math.min(innerHeight-popup.offsetHeight-4,r.bottom+6)))+'px';
   }
@@ -1585,32 +1614,37 @@ function setupMeetingUI(){
     full.setAttribute('aria-pressed',String(document.body.classList.toggle('expanded')));
   },'room-controls');
   document.onfullscreenchange=()=>{
+    syncCompactView();
     full.setAttribute('aria-pressed',String(Boolean(document.fullscreenElement)));
     full.title=document.fullscreenElement?'Exit fullscreen':'Fullscreen';
     full.setAttribute('aria-label',full.title);
   };
+  const reactionItems=()=>reactionChoices.map(emoji=>[emoji,()=>{
+    showReaction(preview,emoji);
+    peers.forEach(member=>sendVisual(member,emoji));
+  }]);
+  const reactions=control('smile','Reactions',()=>menu(reactions,reactionItems()),'room-controls');
   const bar=byId('media-controls');
   for(const [id,label,items] of [
     ['record','Recording options',()=>[[recording?'Stop recording':'Start recording',()=>byId('record').click()],['Download meeting archive',()=>byId('export-meeting').click()]]],
     ['audio','Audio options',()=>[['Test speaker',()=>byId('test-sound').click()],...choices('mics').map(([k,a])=>['Mic · '+k,a]),...choices('speakers').map(([k,a])=>['Speaker · '+k,a])]],
     ['video','Camera options',()=>[...choices('cameras'),['Backgrounds',()=>menu(byId('video-options'),choices('background'))],[(mirror.checked?'✓ ':'')+'Mirror my camera',()=>mirror.click()]]],
-    ['screen','Sharing options',()=>sharing?[['Stop sharing',()=>toggleScreen()]]:['browser','window','monitor'].map((surface,i)=>[['Share tab','Share window','Share screen'][i],()=>toggleScreen(surface)])]
+    ['screen','Sharing options',()=>sharing?[['Stop sharing',()=>toggleScreen()]]:['browser','window','monitor'].map((surface,i)=>[['Share tab','Share window','Share screen'][i],()=>toggleScreen(surface)])],
+    ['fullscreen','Fullscreen options',()=>[[full.getAttribute('aria-pressed')==='true'?'Exit fullscreen':'Fullscreen',()=>full.click()]]],
+    ['smile','Reaction options',reactionItems]
   ]){
     const pair=document.createElement('div');pair.className='pair';
     const arrow=document.createElement('button');arrow.id=id+'-options';arrow.title=label;
     arrow.setAttribute('aria-label',label);arrow.append(meetingIcon('chevronDown'));
     arrow.onclick=()=>menu(arrow,items());pair.append(byId(id),arrow);bar.append(pair);
   }
-  const reactions=control('smile','Reactions',()=>menu(reactions,reactionChoices.map(emoji=>[emoji,()=>{
-    showReaction(preview,emoji);
-    peers.forEach(member=>sendVisual(member,emoji));
-  }])),'room-controls');
+
   const more=control('more','More options',()=>{},'room-controls');
   more.onclick=null;
   function anchorMenu(trigger,menu){
     trigger.popoverTargetElement=menu;
     function position(){
-      const rect=trigger.getBoundingClientRect(),above=rect.top>innerHeight/2;
+      const rect=(document.body.classList.contains('meeting-compact')?byId('compact-more'):trigger).getBoundingClientRect(),above=rect.top>innerHeight/2;
       menu.style.right=Math.max(6,Math.min(innerWidth-rect.right,innerWidth-menu.offsetWidth-6))+'px';
       menu.style.top=above?'auto':rect.bottom+6+'px';
       menu.style.bottom=above?innerHeight-rect.top+6+'px':'auto';
@@ -1622,6 +1656,72 @@ function setupMeetingUI(){
     });
     addEventListener('resize',()=>{if(menu.matches(':popover-open'))position();});
   }
+  const mini=byId('compact-menu'),miniMore=byId('compact-more');
+  const restore=()=>window.parent.postMessage({type:'briq-meeting-expand'},'*');
+  const fullscreen=()=>document.fullscreenEnabled ? full.click() : restore();
+  const displayOptions=()=>menu(byId('compact-options'),[['Fullscreen',fullscreen],['Open meeting',restore]]);
+  byId('compact-title').onclick=restore;
+  byId('compact-full').append(meetingIcon('fullscreen'));
+  byId('compact-full').onclick=fullscreen;
+  byId('compact-options').append(meetingIcon('chevronDown'));
+  byId('compact-options').onclick=displayOptions;
+  miniMore.append(meetingIcon('more'));
+  anchorMenu(miniMore,mini);
+  mini.addEventListener('toggle',notifyCompactPanel);
+  // Keep device selection, host permissions and session state in the main controls.
+  mini.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='open')return;
+    mini.replaceChildren();
+    function item(icon,label,action,options){
+      const row=document.createElement('div');
+      function add(name,run){
+        const button=document.createElement('button');
+        button.type='button';
+        button.setAttribute('aria-label',name);
+        button.onclick=()=>{mini.hidePopover();run();};
+        row.append(button);
+        return button;
+      }
+      add(label,action).append(meetingIcon(icon),label);
+      if(options)add(label+' options',options).append(meetingIcon('chevronDown'));
+      if(icon==='leave')row.className='compact-exit';
+      mini.append(row);
+    }
+    const click=id=>()=>byId(id).click();
+    const media=(id,label)=>item(id,label,click(id),click(id+'-options'));
+    if(session){
+      media('audio',byId('audio').title);
+      media('video',byId('video').title);
+      media('screen',sharing?'Stop sharing':'Share screen');
+      if(!byId('record').hidden)media('record',recording?'Stop recording':'Record meeting');
+      item('chat','Meeting chat',click('chat-button'));
+      item('people','Participants · '+(peers.size+1),click('people-button'));
+      if(!byId('lobby-mode').hidden)item('lobby','Waiting room',click('lobby-mode'));
+      item('link','Invite link',click('invite'));
+      item('smile','Reactions',click('smile-options'));
+      item('transcript','Transcript and captions',click('transcript-button'));
+      item('notes','Meeting notes',click('notes-button'));
+      item('assets','Assets',click('assets-button'));
+      item('settings','Settings',click('settings-button'));
+      item('hand',raise.title,click('hand'));
+      if(!byId('lock').hidden)item('lock',roomInfo.locked?'Unlock meeting':'Lock meeting',click('lock'));
+      const downloads=[...byId('downloads').querySelectorAll('button:not([hidden])')];
+      if(downloads.length)item('assets','Downloads',()=>menu(miniMore,downloads.map(b=>[b.textContent,click(b.id)])));
+    }else{
+      item('audio',byId('audio').title,click('audio'),click('audio-options'));
+      item('video',byId('video').title,click('video'),click('video-options'));
+      item('invite','Invite teammates',click('invite-team'));
+    }
+    item('link','Copy link',copyInvite);
+    item('picture','Backgrounds',click('picture'));
+    item('fullscreen','Fullscreen',fullscreen,displayOptions);
+    item('back','Open meeting',restore);
+    if(session){
+      if(roomInfo.host===session.id)item('leave','End meeting for everyone',click('end-meeting'));
+      item('leave','Leave meeting',click('leave'));
+    }
+    requestAnimationFrame(()=>mini.scrollTop=0);
+  });
   anchorMenu(more,extras);
   anchorMenu(byId('lobby-mode'),byId('waiting-menu'));
   anchorMenu(byId('invite'),byId('link-menu'));
@@ -1640,6 +1740,9 @@ function setupMeetingUI(){
   extras.addEventListener('click',e=>{if(e.target.closest('button,a'))extras.hidePopover();});
   byId('clock').before(byId('people-button'));
   byId('clock').after(byId('lobby-mode'),byId('chat-button'),more);
-  byId('room-controls').append(reactions,byId('transcript-button'),byId('hand'),full,byId('leave'));
+  byId('room-controls').append(byId('transcript-button'),byId('leave'));
+  const raise=byId('hand');
+  raise.replaceChildren(raise.title);
+  extras.append(raise);
   setCallView(false);
 }

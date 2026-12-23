@@ -56,7 +56,7 @@ async function main() {
     await schedule.getByRole('button',{name:'Save',exact:true}).click();
     await schedule.waitFor({state:'hidden'});
     await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
-    const organizer=await hub.getByRole('link',{name:'Start as host',exact:true}).getAttribute('href');
+    const organizer=await hub.getByRole('link',{name:'Call again',exact:true}).getAttribute('href');
     assert.match(organizer,/~[a-f0-9-]{36}$/);
     assert.equal((await post('join',{name:'Guest'})).status,403,'Only the organizer can start a reserved room.');
     const host=await join('Host',1100,organizer);
@@ -113,9 +113,9 @@ async function main() {
     assert.equal(asset.suggestedFilename(),'Agenda.txt');
     assert.equal(await readFile(await asset.path(),'utf8'),'Review the launch plan.');
     const remoteTile=guest.locator('#tiles .tile:not(#preview)');
-    await button(host,'Raise hand').click();
+    await button(host,'More options').click();await button(host,'Raise hand').click();
     await remoteTile.getByRole('img',{name:'Hand raised'}).waitFor();
-    await button(host,'Raise hand').click();
+    await button(host,'More options').click();await button(host,'Lower hand').click();
     await remoteTile.getByRole('img',{name:'Hand raised'}).waitFor({state:'hidden'});
     await button(guest,'Meeting chat').click();
     await guest.getByText('Bring the figures.',{exact:true}).waitFor();

@@ -40,8 +40,9 @@ export function createMeetingArchive(directory) {
   async function finalize(key,room) {
     if(!room.archiveRun)return false;
     const created=new Date().toISOString(), folder=runHome(key,room.archiveRun);
+    const stats={startedAt:room.startedAt,endedAt:room.endedAt,participantCount:room.attendees?.size};
     const contents={
-      'meeting.json':JSON.stringify({version:1,room:key,created}),
+      'meeting.json':JSON.stringify({version:1,room:key,created,...stats}),
       'notes.txt':room.notes?.text || '',
       'chat.txt':textLog(room.chat),
       'transcript.txt':textLog(room.transcript)
@@ -65,9 +66,9 @@ export function createMeetingArchive(directory) {
     try{
       await writeFile(temporary,Buffer.from(await zip.arrayBuffer()),{mode:0o600});
       await rename(temporary,join(folder,'materials.zip'));
-      await writeFile(join(folder,'summary.json'),JSON.stringify({notes:contents['notes.txt'],chat:contents['chat.txt'],
+      await writeFile(join(folder,'summary.json'),JSON.stringify({...stats,participants:Array.from(room.attendees?.values() || []),notes:contents['notes.txt'],chat:contents['chat.txt'],chatCount:room.chat?.length || 0,
         transcript:contents['transcript.txt'],transcriptLines,recordings,files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
-      await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings}),{mode:0o600});
+      await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings,...stats,hasDiscussion:Boolean(transcriptLines.length || contents['notes.txt'].trim() || contents['chat.txt'].trim())}),{mode:0o600});
       await rename(temporary,join(folder,'finished.json'));
     }finally{await rm(temporary,{force:true});}
     return true;

@@ -148,7 +148,9 @@ const assert=require('node:assert/strict');
  const elapsed=await page.textContent('#duration');
  assert.match(elapsed,/^\d{2}:\d{2}$/);
  await page.waitForFunction(prev=>document.querySelector('#duration').textContent!==prev,elapsed);
- await page.waitForSelector('#room-controls #hand + #fullscreen + #leave');
+ await page.waitForSelector('#room-controls #transcript-button + #leave');
+ assert.equal(await page.locator('footer #hand').count(),0);
+ assert.deepEqual(await page.locator('#media-controls .pair button:first-child').evaluateAll(list=>list.map(b=>b.id)),['record','audio','video','screen','fullscreen','smile']);
  await page.waitForSelector('#call-info #people-button + #clock + #lobby-mode + #invite + #chat-button + #more');
  assert(await page.isVisible('#lobby-mode'));
  assert(!await guest.isVisible('#lobby-mode'));
@@ -221,7 +223,7 @@ const assert=require('node:assert/strict');
      await page.waitForSelector('#'+id+'[aria-pressed='+value+']',{state:'attached'});
    }
  }
- await click('hand');await page.waitForSelector('[data-indicator=hand]');
+ await click('more');await click('hand');await page.waitForSelector('[data-indicator=hand]');
  await click('leave');await page.waitForSelector('#setup #audio');
  assert.deepEqual(errors,[]);console.log('meeting UI passed');
  }finally{await browser?.close();server.close();await rm(dir,{recursive:true,force:true});}

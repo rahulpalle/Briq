@@ -31,6 +31,34 @@
     return parts.join('\n');
   }
 
+  // Keep meeting content on this device. Use the browser's installed model
+  // when available, with a source-only extract for browsers without one.
+  async function meetingDiscussionPreview(saved) {
+    const lines=(saved.transcriptLines?.length ? saved.transcriptLines : parseMeetingTranscript(saved.transcript))
+      .map(line=>line.text);
+    const chat=parseMeetingTranscript(saved.chat).map(line=>line.text);
+    const points=[...new Set([...(saved.notes || '').split('\n'),...lines,...chat]
+      .map(text=>text.trim()).filter(text=>text && !/^(hi|hey|hello|thanks|ok|okay|yes|no|bye|test)[.!? ]*$/i.test(text)))];
+    if(!points.length)return '';
+    const source=points.join('\n');
+    if(root.Summarizer){
+      let model;
+      try{
+        const options={type:'tldr',format:'plain-text',length:'short'};
+        if(await root.Summarizer.availability(options)==='available'){
+          model=await root.Summarizer.create(options);
+          const input=source.length>6000 ? source.slice(0,3000)+'\n…\n'+source.slice(-3000) : source;
+          const result=await model.summarize(input,{signal:AbortSignal.timeout(15000)});
+          if(result.trim())return result.replace(/\s+/g,' ').trim().slice(0,240);
+        }
+      }catch{}finally{model?.destroy();}
+    }
+    const decision=points.find(text=>decisionPattern.test(text));
+    const action=points.find(text=>actionPattern.test(text) && text!==decision);
+    const topic=points.find(text=>text.length>=18) || points[0];
+    return [...new Set([topic,decision,action].filter(Boolean))].join(' · ').slice(0,240);
+  }
+
   function meetingNoteBody({notes, transcript, entries} = {}) {
     const lines = entries && entries.length ? entries : parseMeetingTranscript(transcript);
     const spoken = transcript || meetingTranscriptText(lines);
@@ -53,6 +81,7 @@
     return offset;
   }
 
+  root.meetingDiscussionPreview = meetingDiscussionPreview;
   root.meetingTranscriptText = meetingTranscriptText;
   root.parseMeetingTranscript = parseMeetingTranscript;
   root.summarizeMeetingTranscript = summarizeMeetingTranscript;
