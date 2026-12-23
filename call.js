@@ -986,7 +986,7 @@ async function handleEvent(event) {
   }
   if (event.type === 'room') {roomControls(event);return;}
   if (event.type === 'ended') {
-    leave();
+    leave(event.meeting);
     say(event.archived?'Meeting ended. Materials were saved to the organizer’s meeting.':'The host ended the meeting.');
     return;
   }
@@ -1056,7 +1056,7 @@ function reportAttendance(departing=false){
     endedAt:startedAt+elapsed,participantCount:people.size,participants:[...people.values()]
   },location.origin);
 }
-function leave() {
+function leave(finalAttendance) {
   generation++;
   if(waitingTicket)request('cancel-admission',{},waitingTicket,{keepalive:true}).catch(()=>{});
   waitingTicket=null;byId('cancel-wait').hidden=true;
@@ -1069,7 +1069,10 @@ function leave() {
   const previous = session, occurrence=callOccurrence, remainingPeers=peers.size;
   session = null;
   polling?.abort();
-  if(previous){
+  if(previous && finalAttendance && window.parent!==window){
+    window.parent.postMessage({type:'briq-meeting-departed',room,occurrence,participants:0,meeting:finalAttendance},location.origin);
+  }
+  if(previous && !finalAttendance){
     request('leave',{},previous,{keepalive:true}).then(async result=>{
       if(window.parent===window)return;
       let participants=result.participants;
@@ -1137,14 +1140,23 @@ control('lobby','Waiting room',null,'room-controls').onclick=null;
 renderWaitingRoom([]);
 control('lock','Lock meeting',() => request('lock',{enabled:!roomInfo.locked}),'room-controls');
 control('record','Record meeting',toggleRecording,'room-controls');
-// Stable across reconnects in this tab, scoped to one meeting room.
+// Keep the same attendee identity when an invite is reopened in this browser.
 function meetingAttendanceId(){
   const key='briq.attendance.'+room;
+  let account;
+  try{account=window.parent.briqIdentity?.id;}catch{}
+  const browserKey=account ? key+'.'+account : key;
   try{
-    const id=sessionStorage.getItem(key) || crypto.randomUUID();
-    sessionStorage.setItem(key,id);
+    const id=localStorage.getItem(browserKey) || sessionStorage.getItem(key) || crypto.randomUUID();
+    localStorage.setItem(browserKey,id);
     return id;
-  }catch{return crypto.randomUUID();}
+  }catch{
+    try{
+      const id=sessionStorage.getItem(key) || crypto.randomUUID();
+      sessionStorage.setItem(key,id);
+      return id;
+    }catch{return crypto.randomUUID();}
+  }
 }
 async function leaveMeeting(){
   const owner=session;
@@ -1300,7 +1312,7 @@ byId('end-meeting').onclick=async event=>{
       if(!await workspaceConfirm(error.message+' End with the recording available as a download?', 'End without saving recording'))return;
     }
     const result=await request('end',{},owner);
-    if(session===owner){leave();say(result.archived?'Meeting ended. Materials saved.':'Meeting ended.');}
+    if(session===owner){leave(result.meeting);say(result.archived?'Meeting ended. Materials saved.':'Meeting ended.');}
   }catch(error){if(session===owner)say(error.message);}
   finally{control.disabled=false;}
 };
@@ -1473,7 +1485,7 @@ for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchang
 let durationTimer,meetingStart,callOccurrence,compactRequested=false,barOnlyRequested=false;
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
-addEventListener('pagehide',leave);
+addEventListener('pagehide',()=>leave());
 if (window.parent !== window) {
   document.body.classList.add('embedded-meeting');
   const back = byId('leave-workspace');

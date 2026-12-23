@@ -43,6 +43,21 @@ export function createMeetingArchive(directory) {
     try{return await readJson(attendancePath(key,token));}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
+  const latestAttendancePath=key=>join(home(key),'latest-attendance.json');
+  async function latestAttendance(key){
+    try{return await readJson(latestAttendancePath(key));}
+    catch(error){if(error.code==='ENOENT')return null;throw error;}
+  }
+  async function saveAttendance(key,token,stats){
+    const temporary=join(home(key),randomUUID()+'.tmp');
+    try{
+      const json=JSON.stringify(stats);
+      await writeFile(temporary,json,{mode:0o600});
+      await rename(temporary,attendancePath(key,token));
+      await writeFile(temporary,json,{mode:0o600});
+      await rename(temporary,latestAttendancePath(key));
+    }finally{await rm(temporary,{force:true});}
+  }
   async function finalize(key,room) {
     if(!room.archiveRun)return false;
     const created=new Date().toISOString(), folder=runHome(key,room.archiveRun);
@@ -76,10 +91,6 @@ export function createMeetingArchive(directory) {
         transcript:contents['transcript.txt'],transcriptLines,recordings,files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
       await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings,...stats,hasDiscussion:Boolean(transcriptLines.length || contents['notes.txt'].trim() || contents['chat.txt'].trim())}),{mode:0o600});
       await rename(temporary,join(folder,'finished.json'));
-      if(room.attendanceToken){
-        await writeFile(temporary,JSON.stringify(stats),{mode:0o600});
-        await rename(temporary,attendancePath(key,room.attendanceToken));
-      }
     }finally{await rm(temporary,{force:true});}
     return true;
   }
@@ -151,5 +162,5 @@ export function createMeetingArchive(directory) {
     try{await stat(join(folder,'finished.json'));return await readJson(join(folder,'summary.json'));}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
-  return {reservation,owns,reserve,attendance,finalize,recording,list,download,summary};
+  return {reservation,owns,reserve,attendance,latestAttendance,saveAttendance,finalize,recording,list,download,summary};
 }

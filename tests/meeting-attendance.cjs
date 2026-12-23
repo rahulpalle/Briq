@@ -325,7 +325,6 @@ const {chromium}=require('playwright');
     assert.equal(await visitor.locator('.meeting-live-badge:visible').count(),0);
     console.log('PASS early guest sees all 12 minutes after reopening Meetings');
     for(const legacy of [false,true]){
-      const host=await api('join',{name:'Host',hostKey:secret,start:true,access:'public'});
       const lastGuest=await browser.newPage();
       lastGuest.setDefaultTimeout(10000);
       const previousRecord={type:'meeting',id:randomUUID(),title:'Existing meeting',url:origin+'/call.html#'+room,
@@ -356,6 +355,7 @@ const {chromium}=require('playwright');
       });
       await lastGuest.goto(origin+'/meetings');
       await lastGuest.getByText('Archived session',{exact:true}).waitFor();
+      const host=await api('join',{name:'Host',hostKey:secret,start:true,access:'public'});
       await lastGuest.evaluate(room=>openNativeMeeting('/call.html#'+room),room);
       const guestCall=lastGuest.frameLocator('#meeting-call-frame');
       await guestCall.getByText('Ready to join?',{exact:true}).waitFor();

@@ -56,6 +56,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     peer.flush?.();
     broadcast(peer.room, peer, {type:'left',id:peer.id});
     if (!peer.room.size) {
+      peer.room.endedAt ??= Date.now();
       if(peer.room.archiveRun)finishRoom(peer.key,peer.room).catch(()=>{});
       else rooms.delete(peer.key);
     }
@@ -75,10 +76,12 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(room.finishing)return room.finishing;
     room.endedAt ??= Date.now();
     room.finishing=(async()=>{
+      const meeting=completedAttendance(room);
+      if(room.attendanceToken)await archive.saveAttendance(key,room.attendanceToken,meeting);
       if(room.recordingUpload)await room.recordingUpload.catch(()=>{});
       const archived=Boolean(room.archiveRun && await archive.finalize(key,room));
       rooms.delete(key);
-      broadcast(room,null,{type:'ended',archived});
+      broadcast(room,null,{type:'ended',archived,meeting});
       room.clear();
       return archived;
     })().catch(error=>{room.finishing=null;throw error;});
@@ -96,11 +99,9 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(host)deliver(host,{type:'lobby',guests:[...(room.waiting?.values() || [])].filter(g=>g.decision==='pending').map(({id,name})=>({id,name}))});
   }
   function enter(key,members,name,res,organizer=false,attendanceId) {
-    if(members.archiveRun){
-      members.startedAt ??= Date.now();
-      members.attendees ||= new Map();
-      members.attendees.set(organizer?'host':attendanceId,name);
-    }
+    members.startedAt ??= Date.now();
+    members.attendees ||= new Map();
+    members.attendees.set(organizer?'host':attendanceId,name);
     const peer={key,room:members,id:randomUUID(),token:randomBytes(32).toString('hex'),name,seen:performance.now(),queue:[],state:{audio:false,video:false,screen:false,hand:false}};
     const others=[...members.values()].map(publicInfo);
     if(!members.size)members.host=peer.id;
@@ -165,6 +166,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(!room?.archiveRun || room.finishing || !room.size)return null;
     return {startedAt:room.startedAt,participantCount:room.size};
   }
+  function completedAttendance(room){
+    if(!room?.endedAt)return;
+    return {startedAt:room.startedAt,endedAt:room.endedAt,participantCount:room.attendees.size};
+  }
   async function handleMeeting(req,res,pathname) {
     const [, , , key, action, assetId, downloadFile] = pathname.split('/');
     if (!roomKey.test(key)) return reply(res,404,{error:'Invalid meeting link.'});
@@ -181,7 +186,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     }
     if(action==='role' && req.method==='GET'){
       const reservation=req.workspaceAccount && await archive?.reservation(key);
-      return reply(res,200,{participants:rooms.get(key)?.size || 0,host:Boolean(reservation && reservation.account===req.workspaceAccount)});
+      const active=rooms.get(key);
+      const participants=active?.endedAt ? 0 : active?.size || 0;
+      const completed=participants ? undefined : completedAttendance(active) || await archive?.latestAttendance(key);
+      return reply(res,200,{participants,startedAt:participants ? active.startedAt : undefined,completed,
+        host:Boolean(reservation && reservation.account===req.workspaceAccount)});
     }
     if(action==='archive' && assetId==='scout' && req.method==='POST'){
       if(!archive || !archive.owns(await archive.reservation(key),req.headers['x-meeting-archive'],req.workspaceAccount))
@@ -350,13 +359,13 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       remove(peer);
       if(room.finishing)await room.finishing;
       return reply(res,200,{ok:true,participants:room.size,
-        ...(room.endedAt && room.startedAt ? {meeting:{startedAt:room.startedAt,endedAt:room.endedAt,participantCount:room.attendees?.size}} : {})});
+        meeting:completedAttendance(room)});
     }
     else if (['lock','remove','recording','transcribing','waiting-room','admit','decline','mute','end'].includes(action)) {
       if (room.host !== peer.id) return reply(res,403,{error:'Only the host can use this control.'});
       if(action==='end'){
         const archived=await finishRoom(key,room);
-        return reply(res,200,{ok:true,archived});
+        return reply(res,200,{ok:true,archived,meeting:completedAttendance(room)});
       } else if (action==='admit' || action==='decline') {
         const guest=room.waiting.get(data.id);
         if(guest?.decision!=='pending')return reply(res,404,{error:'This guest is no longer waiting.'});

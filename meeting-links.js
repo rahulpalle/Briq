@@ -14,7 +14,8 @@ const meetingLinks = (() => {
     return encode(room)===code ? room : '';
   }
   function fromPath(url) {
-    const local=url.origin===location.origin;
+    const local=url.origin===location.origin ||
+      (['https://briq.sh','https://www.briq.sh'].includes(location.origin) && ['https://briq.sh','https://www.briq.sh'].includes(url.origin));
     const service=url.origin===window.briqMeetingOrigin || url.origin==='https://meet.briq.sh';
     if (url.username || url.password || (!local && !service)) return '';
     const match=url.pathname.match(/^\/(?:(join|meetings)\/)?([\w-]{22})$/);

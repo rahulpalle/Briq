@@ -454,10 +454,21 @@ function meetingTranscriptReview(saved,videoPane){
 // Read just the latest completed run for each room, including legacy archives.
 const meetingRuns=new Map();
 const liveMeetings=new Map();
+const directoryPresence=new Map();
+function directoryMeetingRoom(record){
+  if(record.scheduleOccurrence || !record.url)return;
+  try{
+    const url=new URL(record.url);
+    const room=meetingLinks.fromPath(url);
+    if(room)return room;
+    if([location.origin,window.briqMeetingOrigin,'https://meet.briq.sh'].includes(url.origin) &&
+      !url.username && !url.password)return meetingRoomId(record.url);
+  }catch{}
+}
 function updateLiveMeeting(record,live){
   if(!record?.meetingStats?.pending || !Number.isFinite(live?.startedAt) || !live.participantCount)return;
   const previous=liveMeetings.get(record.id);
-  const snapshot={...live,live:true,occurrence:record.meetingStats.startedAt,created:new Date(live.startedAt).toISOString()};
+  const snapshot={...live,live:true,occurrence:record.meetingStats.startedAt,created:new Date(live.startedAt).toISOString(),sampledAt:Date.now()};
   snapshot.peakCount=Math.max(live.participantCount,previous?.occurrence===snapshot.occurrence?previous.peakCount || 0:0);
   if(previous?.occurrence===snapshot.occurrence && previous.participantCount===live.participantCount){
     if(!live.participants)snapshot.participants=previous.participants;
@@ -486,8 +497,11 @@ function meetingRun(record){
       (Number.isFinite(run.startedAt) && run.startedAt!==local.startedAt))run=local;
     else if(Math.abs(finished-(local.endedAt ?? local.sampledAt))<30000)run={...local,...run};
   }
+  const presence=directoryPresence.get(directoryMeetingRoom(record));
   const live=liveMeetings.get(record.id);
-  if(local?.pending && live?.occurrence===local.startedAt && local.room===meetingRoomId(record.url))run=live;
+  if(local?.pending && live?.occurrence===local.startedAt && local.room===meetingRoomId(record.url) &&
+    (live.sampledAt>=presence?.sampledAt || !presence))return live;
+  if(presence?.live && Date.now()-presence.sampledAt<20000)return presence;
   if(!run)return;
   // A completed occurrence must not hide the next meeting in a series.
   if(!run.live && (record.repeat || record.series || record.scheduleOccurrence) && calendarDate(record.when)>new Date(run.created))return;
@@ -534,7 +548,8 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   const existing=workspaceRecords.find(r=>r.type==='meeting' && meetingRoomId(r.url)===room &&
     (r.meetingArchiveAccess || r.meetingStats?.startedAt===startedAt || !r.meetingStats));
   const current=existing?.meetingStats;
-  if(current?.pending && current.room===room && (current.startedAt===startedAt || !token)){
+  if(current?.pending && current.room===room &&
+    (!token || current.startedAt===startedAt && (current.attendanceToken===token || current.archiveRun))){
     if(Array.isArray(participants) && participants.length<=8 && participants.every(name=>typeof name==='string')){
       updateLiveMeeting(existing,{startedAt:Math.min(startedAt,current.startedAt),participants,participantCount:participants.length});
     }
@@ -556,18 +571,21 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   return record.id;
 }
 function saveMeetingCompletion(record,session,summary={}){
-  const stats=record.meetingStats;
+  const stats=record.meetingStats || {room:meetingRoomId(record.url)};
   const startedAt=session.startedAt ?? summary.startedAt;
   const endedAt=session.endedAt ?? summary.endedAt;
-  const participants=summary.participants ?? (session.participantCount===stats.participantCount?stats.participants:undefined);
+  const previous=stats.startedAt===startedAt ? stats : {};
+  const participants=summary.participants ?? (session.participantCount===previous.participantCount?previous.participants:undefined);
   const participantCount=session.participantCount || summary.participantCount || participants?.length;
-  if(!Number.isFinite(startedAt) || !Number.isFinite(endedAt) || endedAt<startedAt || !participantCount)return false;
-  const meetingStats={room:stats.room,archiveRun:session.id || stats.archiveRun,startedAt,endedAt,participantCount,
-    participants,created:session.created || new Date(endedAt).toISOString(),organizerId:stats.organizerId};
+  if(!Number.isSafeInteger(startedAt) || startedAt<=0 || !Number.isSafeInteger(endedAt) || endedAt<startedAt ||
+    !Number.isSafeInteger(participantCount) || participantCount<1)return false;
+  const meetingStats={room:stats.room,archiveRun:session.id || previous.archiveRun,startedAt,endedAt,participantCount,
+    participants,created:session.created || new Date(endedAt).toISOString(),organizerId:previous.organizerId};
   const saved=persistRecords(recordsKey,workspaceRecords,workspaceRecords.map(r=>r===record?{...r,meetingStats}:r));
   if(!saved)return false;
   workspaceRecords=saved;
   liveMeetings.delete(record.id);
+  if(directoryPresence.get(stats.room)?.startedAt===startedAt)directoryPresence.delete(stats.room);
   if(record.meetingArchiveAccess && session.id)meetingRuns.set(record.meetingArchiveAccess,{...session,...meetingStats});
   document.querySelector('.call-hub')?.navigation?.updateFilters();
   return true;
@@ -592,7 +610,8 @@ async function meetingCompletion(record){
   if(stats.legacyAttendance){
     const response=await fetch('/api/meetings/'+stats.room+'/role',{cache:'no-store',signal:AbortSignal.timeout(8000)});
     if(!response.ok)throw Error('Meeting presence unavailable');
-    const {participants}=await response.json();
+    const {participants,completed}=await response.json();
+    if(completed?.startedAt===stats.startedAt)return {session:completed};
     if(!Number.isSafeInteger(participants) || participants<0)throw Error('Meeting presence unavailable');
     const timing=observedMeetingEnd(record);
     if(participants)return {active:true,live:{startedAt:timing.startedAt,participantCount:participants}};
@@ -941,7 +960,10 @@ function ensureMeetingCallStage() {
           updateLiveMeeting(record,{startedAt:Math.min(startedAt,record.meetingStats.startedAt),participants,participantCount:participants.length});
         }
       }else if(participants===0){
-        saveMeetingCompletion(record,meeting || observedMeetingEnd(record));
+        if(meeting)saveMeetingCompletion(record,meeting);
+        else if(!record.meetingStats.attendanceToken && !record.meetingStats.archiveRun){
+          saveMeetingCompletion(record,observedMeetingEnd(record));
+        }else checkMeetingCompletion(record);
       }else if(Number.isSafeInteger(participants) && participants>0 && participants<=8){
         updateLiveMeeting(record,{startedAt:observedMeetingEnd(record).startedAt,participantCount:participants});
         checkMeetingCompletion(record);
@@ -1867,6 +1889,67 @@ function renderMeetings(host) {
 
     }
   };
+  async function refreshDirectoryPresence(){
+    if(!page.isConnected)return;
+    if(!document.hidden && !isMaterialView()){
+      const rooms=new Map();
+      for(const record of visibleMeetings()){
+        const room=directoryMeetingRoom(record);
+        const row=rows.get(keyOf(record));
+        if(!room || !row)continue;
+        const {top,bottom}=row.getBoundingClientRect();
+        if(!key && (bottom<0 || top>innerHeight))continue;
+        if(key && keyOf(record)!==key)continue;
+        if(!rooms.has(room))rooms.set(room,[]);
+        rooms.get(room).push(record);
+      }
+      const checkedAt=Date.now();
+      let redraw=false;
+      const changes=new Set();
+      const queue=rooms.entries();
+      async function checkRooms(){
+        for(const [room,records] of queue){
+          try{
+            const response=await fetch('/api/meetings/'+room+'/role',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+            if(!response.ok || !page.isConnected)continue;
+            const {participants,startedAt,completed}=await response.json();
+            if(!Number.isSafeInteger(participants) || participants<0 || participants>8 ||
+              (participants && (!Number.isSafeInteger(startedAt) || startedAt<=0 || startedAt>checkedAt+60000)))continue;
+            const lastPresence=directoryPresence.get(room);
+            if(lastPresence?.sampledAt>checkedAt)continue;
+            const previous=records.map(record=>rows.get(keyOf(record))?.querySelector('.meeting-length[data-live-start]'));
+            const counts=records.map(record=>rows.get(keyOf(record))?.querySelector('.meeting-count')?.textContent);
+            const presence={sampledAt:checkedAt,live:participants>0,startedAt,participantCount:participants};
+            if(participants)presence.created=new Date(startedAt).toISOString();
+            directoryPresence.set(room,presence);
+            for(const [index,entry] of records.entries()){
+              const record=entry.provider ? entry : workspaceRecords.find(item=>item.id===entry.id) || entry;
+              const stats=record.meetingStats;
+              if(!participants && !record.provider && completed &&
+                (stats?.pending && !stats.archiveRun && stats.startedAt===completed.startedAt ||
+                  !stats?.pending && lastPresence?.live && lastPresence.startedAt===completed.startedAt &&
+                  (stats?.startedAt ?? 0)<completed.startedAt)){
+                if(saveMeetingCompletion(record,completed))continue;
+              }
+              const next=meetingRun(record);
+              if(Boolean(previous[index])!==Boolean(next?.live))redraw=true;
+              else if(next?.live && (Number(counts[index])!==next.participantCount ||
+                Number(previous[index]?.dataset.liveStart)!==next.startedAt))changes.add(room);
+            }
+          }catch{/* Keep the last reading until another check can confirm the room state. */}
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(6,rooms.size)},checkRooms));
+      if(page.isConnected){
+        if(redraw)draw();
+        else if(changes.size)for(const record of visibleMeetings()){
+          if(changes.has(directoryMeetingRoom(record)))updateDuration(record,record.meetingStats);
+        }
+      }
+    }
+    if(page.isConnected)setTimeout(refreshDirectoryPresence,5000);
+  }
   search.oninput = draw;refresh();
+  if(workspaceHasServer || window.briqNativeMeetings)setTimeout(refreshDirectoryPresence,0);
   importFinishedMeetingArchives().catch(()=>{});
 }
