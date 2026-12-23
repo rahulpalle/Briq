@@ -762,7 +762,7 @@ html[data-theme=light] .calendar-grid{--fc-event-bg-color:#e7e7e7}
 .calendar-options input {max-width:12rem;min-width:0}
 @media(max-width:700px){.calendar-toolbar {flex-wrap:wrap}.calendar-options[open]{max-width:100%}}
 .meeting-call-stage{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg)}
-.meeting-call-stage:is([hidden],.meeting-call-inactive){display:none!important}
+.meeting-call-stage[hidden]{display:none!important}
 .meeting-call-bar[hidden]{display:none}
 .meeting-call-bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--divider,var(--line))}
 #meeting-call-back{display:grid;place-items:center;width:32px;height:32px;border:none;background:transparent;color:var(--muted);padding:0}
@@ -775,7 +775,7 @@ html[data-theme=light] .calendar-grid{--fc-event-bg-color:#e7e7e7}
 :is(#meeting-call-title,.meeting-reader-title):focus::placeholder{color:transparent}
 .meeting-call-stage iframe{flex:1;width:100%;border:0;background:var(--bg)}
 body.meeting-call-open{overflow:hidden}
-.meeting-call-stage.meeting-call-compact{inset:auto;right:16px;bottom:16px;width:min(360px,calc(100vw - 32px));height:228px;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 16px 40px var(--shadow,rgba(0,0,0,.35))}
+.meeting-call-stage.meeting-call-compact{inset:auto;right:16px;bottom:16px;z-index:160;width:min(360px,calc(100vw - 32px));height:228px;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 16px 40px var(--shadow,rgba(0,0,0,.35))}
 .meeting-call-stage.meeting-call-compact .meeting-call-bar{display:none}
 .meeting-call-stage.meeting-call-compact iframe{min-height:0}
 @media(max-width:700px){.meeting-call-stage.meeting-call-compact{right:10px;bottom:10px;width:min(280px,calc(100vw - 20px));height:188px}}

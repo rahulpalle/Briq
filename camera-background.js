@@ -18,8 +18,16 @@ export async function replaceBackground(source,style,failed){
   canvas.width=Math.min(1280,camera.videoWidth);
   canvas.height=Math.round(camera.videoHeight*canvas.width/camera.videoWidth);
   const ctx=canvas.getContext('2d'),alpha=mask.getContext('2d');
-  const gradient=ctx.createLinearGradient(0,0,canvas.width,canvas.height);
-  palettes[style].forEach((color,i)=>gradient.addColorStop(i,color));
+  let gradient,blur;
+  if(style==='blur'){
+    const reduced=document.createElement('canvas');
+    reduced.width=Math.max(1,Math.round(canvas.width/20));
+    reduced.height=Math.max(1,Math.round(canvas.height/20));
+    blur=reduced.getContext('2d');
+  }else{
+    gradient=ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+    palettes[style].forEach((color,i)=>gradient.addColorStop(i,color));
+  }
   let timer,track,pixels;
   function stop(){
     clearTimeout(timer);camera.srcObject=null;track?.stop();
@@ -39,7 +47,13 @@ export async function replaceBackground(source,style,failed){
         ctx.globalCompositeOperation='destination-in';
         ctx.drawImage(mask,0,0,canvas.width,canvas.height);
         ctx.globalCompositeOperation='destination-over';
-        ctx.fillStyle=gradient;ctx.fillRect(0,0,canvas.width,canvas.height);
+        if(blur){
+          blur.drawImage(camera,0,0,blur.canvas.width,blur.canvas.height);
+          ctx.drawImage(blur.canvas,0,0,canvas.width,canvas.height);
+        }else{
+          ctx.fillStyle=gradient;
+          ctx.fillRect(0,0,canvas.width,canvas.height);
+        }
       });
       timer=setTimeout(draw,50);
     }catch(error){stop();if(!track)throw error;failed();}

@@ -523,12 +523,12 @@ const workspaceNavigation = (() => {
       if(view==='Meetings'){
         const code=params.get('meetingCode') || stage?.dataset.code;
         const room=meetingLinks.decode(code);
-        if(room && stage?.dataset.code!==code && !(initial && reloadedMeeting?.room===room)){
+        if(room && stage?.dataset.code!==code && !stage?.hasAttribute('data-active') && !(initial && reloadedMeeting?.room===room)){
           const record=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===room);
           const href=record?.meetingArchiveAccess?organizerMeetingLink(record):'/call.html#'+room;
           loadSynchronousMeetingOrigin().catch(()=>{}).then(()=>openNativeMeeting(href));
         }
-        else if(!room && stage?.dataset.code)closeNativeMeeting();
+        else if(!room && stage?.dataset.code && !stage.hasAttribute('data-active'))closeNativeMeeting();
       }
       window.syncMeetingCallStage?.();
       if(sameEditor && current.type==='PDF')document.querySelector('.pdf-reader')?.goToPage(Number(params.get('pdfPage')) || 1);

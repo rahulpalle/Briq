@@ -1784,6 +1784,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
       if(frame===activeTabFrame())return;
       for(const other of liveBodies.values())other.toggleAttribute('data-nav-active',other===frame);
       refreshArrows();
+      window.syncMeetingCallStage?.();
       refreshScoutPane();
       const selectedGroup=syncRailSelection();
       renderContext(selectedGroup);
@@ -2160,7 +2161,16 @@ sync();
 window.activeMeetingWorkspaceTab=()=>{
   if(window!==top)return window.frameElement;
   const tabs=orderedTabs();
-  return primaryBody || tabs[selectedIndex(tabs)] || currentTabButton();
+  return activeTabFrame() || tabs[selectedIndex(tabs)] || currentTabButton();
+};
+window.restoreMeetingWorkspaceTab=owner=>{
+  const match=[...liveBodies].find(([,frame])=>frame===owner);
+  if(match){
+    if(activeTabFrame()!==owner)showBodies(match[0]);
+    return owner.contentWindow;
+  }
+  if(primaryBody || secondaryBody)showBodies(null);
+  return window;
 };
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
 window.restoreTabSearch=(params,position)=>{
