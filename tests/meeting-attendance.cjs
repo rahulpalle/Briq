@@ -305,7 +305,12 @@ const {chromium}=require('playwright');
           const next=liveRow.locator(tagged?'.meeting-tag-dots:visible':'.meeting-count');
           const [a,b]=await Promise.all([badge.boundingBox(),next.boundingBox()]);
           assert(a.x+a.width<=b.x && Math.abs(a.y+a.height/2-b.y-b.height/2)<2,JSON.stringify({width,theme,tagged,a,b}));
-          assert.deepEqual(await badge.evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).borderWidth,getComputedStyle(el,'::before').backgroundColor]),['rgb(255, 255, 255)','0px','rgb(255, 65, 65)']);
+          const [color,background]=theme==='light' ? ['rgb(0, 0, 0)','rgb(230, 230, 232)'] :
+            ['rgb(255, 255, 255)','rgb(32, 32, 34)'];
+          assert.deepEqual(await badge.evaluate(el=>{
+            const style=getComputedStyle(el);
+            return [style.color,style.backgroundColor,style.borderWidth,getComputedStyle(el,'::before').backgroundColor];
+          }),[color,background,'0px','rgb(255, 65, 65)']);
           if(process.env.PROOF)await liveRow.screenshot({path:process.env.PROOF+'/live-'+theme+'-'+width+'-'+tagged+'.png',animations:'disabled'});
         }
       }

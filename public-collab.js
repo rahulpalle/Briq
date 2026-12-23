@@ -766,7 +766,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       meta.append(element('strong',displayName(m.author)),stamp);
       if(chatLayout)li.tabIndex=0;
       if(m.edited)meta.append(element('small','edited'));
-      body.append(meta);
       const bubble=element('div','','slack-message-content');
       if(m.quote)bubble.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
@@ -838,6 +837,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       body.append(bubble);
       if(reactions.childElementCount)body.append(reactions);
       if(actions.childElementCount)body.append(actions);
+      if(conversation.kind==='direct' && !own)li.append(meta);
+      else body.prepend(meta);
       li.append(avatar,body);
       return li;
     }

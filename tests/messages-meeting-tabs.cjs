@@ -165,8 +165,10 @@ const { chromium } = require('playwright');
         incoming.locator('.comm-avatar').boundingBox(),incoming.locator('.messages-bubble-meta strong').boundingBox(),
         incoming.locator('.slack-message-content').boundingBox()
       ]);
-      assert(Math.abs(avatar.y+avatar.height/2-sender.y-sender.height/2)<1);
-      assert(bubble.y>=sender.y+sender.height);
+      assert(Math.abs(avatar.y+avatar.height/2-bubble.y-bubble.height/2)<1);
+      assert.equal(sender.x,avatar.x);
+      assert(sender.y+sender.height<=Math.min(avatar.y,bubble.y));
+      assert(bubble.x>avatar.x+avatar.width);
       const messageDots=incoming.locator('.message-options-trigger');
       await page.mouse.move(1,1);
       assert.equal(await messageDots.evaluate(el=>getComputedStyle(el).visibility),'hidden');

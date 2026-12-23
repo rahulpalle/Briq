@@ -393,6 +393,9 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
   display:inline-flex;flex:none;align-items:center;gap:5px;padding:0 8px;height:19px;
   border-radius:999px;background:#202022;color:#fff;font-size:10px;font-weight:700;letter-spacing:.05em
 }
+html[data-theme='light'] .meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-live-badge{
+  background:#e6e6e8;color:#000
+}
 .meeting-live-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#ff4141}
 .meeting-chips{display:flex;gap:5px;max-width:48%;overflow:auto;scrollbar-width:none}
 .meeting-reader-header .meeting-chips button{display:flex;align-items:center;gap:6px;flex:none;border-radius:6px;padding:3px 8px;background:var(--hover);color:var(--text);font-size:12px;white-space:nowrap}

@@ -1016,6 +1016,13 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
   flex-wrap:nowrap;justify-content:flex-start;min-height:26px;gap:7px;
   white-space:nowrap;visibility:hidden
 }
+/* Direct-message bylines sit above both the avatar and the first line of the bubble. */
+.chat-conversation .slack-message:has(>.messages-bubble-meta){row-gap:0}
+.chat-conversation .slack-message>.messages-bubble-meta{grid-column:1/-1;justify-self:start;max-width:100%;min-width:0}
+.chat-conversation .slack-message>.messages-bubble-meta strong{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600}
+.chat-conversation .slack-message>.messages-bubble-meta :is(time,small){flex:none;font-size:12px;color:var(--faint)}
+.chat-conversation .slack-message>.messages-bubble-meta>.message-options-trigger{flex:none}
+.chat-conversation .slack-message:has(>.messages-bubble-meta)>.comm-avatar{margin-block-start:7px}
 .chat-conversation .messages-bubble-meta strong{color:var(--muted)}
 .chat-conversation .slack-message:is(:hover,:focus-within,:has(:popover-open)) .messages-bubble-meta{visibility:visible}
 .chat-conversation .slack-message-content{margin-block-start:3px}
