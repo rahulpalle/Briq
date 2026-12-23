@@ -168,17 +168,42 @@ async function main() {
     const guestOptions=await transcriptMenu(guest);
     assert.equal(await button(guest,'Enable transcription').count(),0);
     await button(guestOptions,'Transcript options').click();
-    assert.equal(await button(host,'Captions').getAttribute('aria-pressed'),'false');
-    await button(host,'Captions').click();
-    await guest.getByText('Transcription enabled',{exact:true}).waitFor();
-    await host.locator('#captions[aria-pressed=true]').waitFor();
-    assert.equal(await host.locator('#side').getAttribute('data-panel'),'notes');
+    assert.equal(await host.locator('#captions').getAttribute('aria-pressed'),'false');
     assert.ok(await button(guest,'Share my captions').isDisabled());
+    await button(host,'Microphone').click();
+    await guest.locator('#captions').click();
+    await host.waitForFunction(()=>window.testSpeech);
+    await host.evaluate(()=>{
+      const result=Object.assign([{transcript:'Host speaking to guest captions'}],{isFinal:false});
+      window.testSpeech.onresult({resultIndex:0,results:[result]});
+    });
+    await guest.locator('#live-caption').filter({hasText:'Host: Host speaking to guest captions'}).waitFor();
+    assert.ok(await host.locator('#live-caption').isHidden());
+    assert.ok(await guest.locator('#transcript-indicator').isHidden());
+    await guest.locator('#captions').click();
+    await host.waitForFunction(()=>window.testSpeech===null);
+    await guest.locator('#transcript-button').click();
+    await host.waitForFunction(()=>window.testSpeech);
+    await host.evaluate(()=>{
+      const result=Object.assign([{transcript:'Host speaking to guest transcript'}],{isFinal:true});
+      window.testSpeech.onresult({resultIndex:0,results:[result]});
+    });
+    const liveOnlyLine=guest.locator('#transcript-lines').getByText('Host speaking to guest transcript',{exact:true});
+    await liveOnlyLine.waitFor();
+    assert.ok(await guest.locator('#live-caption').isHidden());
+    assert.equal(await guest.evaluate(()=>transcriptEntries.length),0);
+    await guest.locator('#transcript-button').click();
+    await host.waitForFunction(()=>window.testSpeech===null);
+    await button(host,'Microphone').click();
+    await button(await transcriptMenu(host),'Enable transcription').click();
+    await guest.getByText('Transcription enabled',{exact:true}).waitFor();
+    await host.locator('#captions').click();
+    await host.locator('#captions[aria-pressed=true]').waitFor();
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech);
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.kind),'audio');
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.readyState),'live');
-    await guest.getByText('Listening for speech…',{exact:true}).waitFor();
+    assert.equal(await guest.locator('#transcription-feedback').textContent(),'Listening for speech…');
     await host.locator('#transcript-button').click();
     await guest.locator('#transcript-button').click();
     assert.equal(await host.locator('#transcript input,#transcript select').count(),0);
@@ -240,7 +265,7 @@ async function main() {
     await guestInterim;
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'Guest is talking over'}).waitFor();
-    assert.match(await host.locator('#caption-words').textContent(),/My name is Host/);
+    await host.locator('#live-caption').filter({hasText:'Guest: Guest is talking over'}).waitFor();
     await host.evaluate(()=>{
       const result=[{transcript:'My name is Host.'}];
       result.isFinal=true;
@@ -248,14 +273,14 @@ async function main() {
     });
     await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).waitFor();
     assert.match(await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).textContent(),/Host/);
-    await button(host,'Captions').click();
-    assert.equal(await button(host,'Captions').getAttribute('aria-pressed'),'false');
+    await host.locator('#captions').click();
+    assert.equal(await host.locator('#captions').getAttribute('aria-pressed'),'false');
     assert.ok(await host.locator('#live-caption').isHidden());
     assert.ok(await host.locator('#transcript-lines').isVisible());
     await button(host,'Meeting chat').click();
     assert.ok(await host.locator('#chat').isVisible());
     assert.ok(await host.locator('#transcript').isHidden());
-    await button(host,'Captions').click();
+    await host.locator('#captions').click();
     await host.locator('#live-caption').waitFor();
     assert.ok(await host.locator('#chat').isVisible());
     await host.locator('#transcript-button').click();
@@ -265,6 +290,9 @@ async function main() {
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech);
     await button(await transcriptMenu(host),'Stop transcription').click();
+    await guest.waitForFunction(()=>!roomInfo.transcribing && window.testSpeech);
+    await guest.locator('#transcript-button').click();
+    await host.locator('#captions').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
 
     await button(host,'More options').click();const archiveDownload=host.waitForEvent('download');

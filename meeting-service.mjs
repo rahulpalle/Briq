@@ -52,6 +52,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     for (const peer of room.values()) if (peer !== except) deliver(peer,item);
   }
   function remove(peer) {
+    const hadSpeech=speechRequested(peer.room);
     if (!peer.room.delete(peer.id)) return;
     peer.flush?.();
     broadcast(peer.room, peer, {type:'left',id:peer.id});
@@ -70,6 +71,8 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       peer.room.transcribing = false;
       peer.room.scoutNotes=null;
       broadcast(peer.room,null,roomState(peer.room));notifyHost(peer.room);
+    }else if(hadSpeech!==speechRequested(peer.room)){
+      broadcast(peer.room,null,roomState(peer.room));
     }
   }
   function finishRoom(key,room) {
@@ -87,7 +90,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     })().catch(error=>{room.finishing=null;throw error;});
     return room.finishing;
   }
-  function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,scoutNotes:room.scoutNotes || undefined};}
+  function speechRequested(room) {
+    return [...room.values()].some(peer=>peer.wantsCaptions || peer.wantsTranscript);
+  }
+  function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,speechRequested:speechRequested(room),scoutNotes:room.scoutNotes || undefined};}
   function shareEntry(room, key, limit, entry) {
     const history = room[key] ||= [];
     history.push(entry);
@@ -110,7 +116,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     members.waiting ||= new Map();
     rooms.set(key,members);members.set(peer.id,peer);
     broadcast(members,peer,{type:'joined',peer:publicInfo(peer)});
-    return reply(res,201,{id:peer.id,token:peer.token,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
+    return reply(res,201,{id:peer.id,token:peer.token,name:peer.name,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun),
       archiveRun:organizer?members.archiveRun:undefined,
@@ -405,8 +411,15 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       broadcast(room,peer,{type:'state',id:peer.id,state:peer.state});
     } else if (action === 'chat' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000) {
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:data.text.trim(),at:Date.now()});
+    } else if (action === 'speech') {
+      const before=speechRequested(room);
+      peer.wantsCaptions=data.captions===true;
+      peer.wantsTranscript=data.transcript===true;
+      if(before!==speechRequested(room))broadcast(room,null,roomState(room));
     } else if (action === 'caption' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 1000) {
-      if(!room.transcribing || !peer.state.audio)return reply(res,409,{error:'Enable transcription and unmute before sharing captions.'});
+      if(!peer.state.audio || (!room.transcribing && !speechRequested(room))){
+        return reply(res,409,{error:'Unmute to share speech when captions or transcript are active.'});
+      }
       const text=data.text.trim(),at=Date.now();
       const caption={id:peer.id,name:peer.name,text,at};
       if(Array.isArray(data.timing) && data.timing.length>0 && data.timing.length<=text.length){
@@ -423,6 +436,13 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
           lastAt=segmentAt;
         }
         if(timing.length===data.timing.length)caption.timing=timing;
+      }
+      if(!room.transcribing){
+        const event={type:data.final===false?'caption-interim':'caption',...caption,liveOnly:true};
+        for(const viewer of room.values()){
+          if(viewer.wantsCaptions || viewer.wantsTranscript)deliver(viewer,event);
+        }
+        return reply(res,200,{ok:true});
       }
       if(data.final===false){
         broadcast(room,null,{type:'caption-interim',...caption});
