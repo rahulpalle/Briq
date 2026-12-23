@@ -20,7 +20,7 @@
     "beta:start": "node beta/server.mjs",
     "beta:invite": "node beta/server.mjs invite",
     "test:hosted": "node --test tests/hosted-beta.mjs",
-    "test:messages": "node tests/message-replies.cjs && node tests/local-messages.cjs",
+    "test:messages": "node tests/message-replies.cjs && node tests/local-messages.cjs && node tests/collab-session.cjs",
     "test:hosted-office": "node tests/hosted-office.cjs",
     "test:hosted-scout": "node tests/hosted-scout-bridge.cjs",
     "test:hosted-meeting": "node tests/hosted-meeting.cjs",
