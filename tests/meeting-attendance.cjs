@@ -174,10 +174,10 @@ const {chromium}=require('playwright');
     await row.waitFor();
     assert.equal(await row.locator('.meeting-length').innerText(),'—');
     assert.equal(await row.locator('.meeting-count').innerText(),'—');
-    assert.match(await row.locator('.meeting-snippet').innerText(),/^Session on .+ at /);
+    await row.locator('.meeting-snippet').filter({hasText:/^Archived session$/}).waitFor();
     await page.route('**/archive',route=>route.fulfill({json:{sessions:[{...run,participantCount:1,hasDiscussion:false}]}}));
     await page.reload();
-    await row.locator('.meeting-snippet').filter({hasText:'One person joined for 12 minutes'}).waitFor();
+    await row.locator('.meeting-snippet').filter({hasText:/^Solo meeting$/}).waitFor();
     if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/solo.png'});
     await page.evaluate(({room,startedAt,endedAt})=>{
       window.briqIdentity={id:'host',name:'Taylor',email:'taylor@example.com'};

@@ -1007,8 +1007,9 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       const label=summary?target.firstElementChild:target;
       if(!label.dataset.fullText)continue;
       const snippet=summary && target.children[1];
+      const snippetStyle=snippet && getComputedStyle(snippet);
       work.push({label,width:contentRect.width,font:getComputedStyle(label).font,snippet,
-        snippetFont:snippet && getComputedStyle(snippet).font,gap:snippet && parseFloat(getComputedStyle(target).columnGap)});
+        snippetFont:snippetStyle?.font,gap:snippet && (parseFloat(getComputedStyle(target).columnGap)+parseFloat(snippetStyle.marginInlineEnd))});
     }
     for(const {label,width,font,snippet,snippetFont,gap} of work){
       const subjectWidth=snippet && !document.documentElement.classList.contains('hide-snippets') ? width*0.6 : width;

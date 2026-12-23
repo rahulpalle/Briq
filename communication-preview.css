@@ -674,7 +674,9 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
   }
   .comm-mail-list:not(.record-grid) .mail-list-item>time>span{left:0}
   .comm-mail-list:not(.record-grid) .mail-list-item .mail-sender{margin-inline-end:calc(8ch + var(--marker-width,0px));line-height:19px}
+  .comm-mail-list:not(.record-grid) .mail-list-item .mail-sender>.mail-account{display:none}
   .comm-mail-list:not(.record-grid) .mail-list-item .mail-summary{margin-inline-end:0;line-height:19px}
+  .comm-mail-list:not(.record-grid) .mail-list-item .mail-snippet{margin-inline-end:32px}
   .comm-connected-mail>.comm-mail-surface:not(.drill) .comm-mail-list:not(.record-grid) .mail-row-actions{
     position:absolute;inset:auto 5px 5.5px auto;
   }

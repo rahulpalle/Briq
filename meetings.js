@@ -1208,22 +1208,13 @@ function renderMeetings(host) {
     const text=(preview || record.body || record.remote?.description || '').replace(/\s+/g,' ').trim().replace(/^[-•] /,'');
     return text===record.title?'':text.slice(0,240);
   }
-  function meetingContext(record,run,date,scheduled){
-
-    const count=run?.participantCount;
-    const seconds=Math.round((run?.endedAt-run?.startedAt)/1000);
-    if(count){
-      const who=count===1?'One person joined':count+' people joined';
-      if(!(seconds>0))return who;
-      const duration=seconds<60 ? seconds+(seconds===1?' second':' seconds') :
-        Math.round(seconds/60)+(Math.round(seconds/60)===1?' minute':' minutes');
-      return who+' for '+duration;
-    }
+  function meetingContext(record,run,scheduled){
     if(run?.recordings?.length)return 'Recording available';
+    const count=run?.participantCount;
+    if(count)return count===1?'Solo meeting':count+' people joined';
     if(record.guests?.length)return 'Invited '+record.guests.join(', ');
-    const day=date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
-    const when=day+(record.allDay?'':' at '+agendaClock(date));
-    return (scheduled?'Scheduled for ':run?'Session on ':'Meeting on ')+when;
+    if(scheduled)return 'Scheduled meeting';
+    return run?'Archived session':'No summary available';
   }
   const tagColor=name=>workspaceStorage.getItem('briq.meeting.tagColor.'+name) || '#808080';
   function meetingChips(record,remove){
@@ -1251,7 +1242,7 @@ function renderMeetings(host) {
     const run=meetingRun(record);
     const scheduled=!run && date>new Date();
     const snippet=run?.preview || meetingSnippet(record,notes) ||
-        meetingContext(record,run,date,scheduled);
+        meetingContext(record,run,scheduled);
     const heading=element('span',snippet,'meeting-snippet');
     heading.title=snippet;
     label.append(heading);
