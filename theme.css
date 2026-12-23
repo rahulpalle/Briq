@@ -271,3 +271,9 @@ html .briq-empty-panel strong, .upcoming-empty .briq-empty-art + h2 {
 .upcoming-empty .briq-empty-art ~ p {font-size:13px; line-height:1.5; color:var(--muted); margin:0}
 #workspace-notifications .briq-empty-panel,#assistant-attach-dialog .briq-empty-panel {min-height:0}
 html .briq-empty-panel>button {margin-top:16px}
+
+/* Match the page only while these popups show their empty state. */
+#workspace-notifications:has(p:not([hidden]) > .briq-empty-panel),
+#assistant-attach-dialog:has(#assistant-files > .briq-empty-panel) {
+  --floating-fill:var(--bg);
+}
