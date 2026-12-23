@@ -123,16 +123,19 @@ function openMessageSearchResult(row) {
   else deferredMessageAction=visit;
 }
 
+const messageBookmarksKey='briq.messageBookmarks';
 const messageSections=[
   ['Feed','conversationStack','conversations'],
   ['Pinned','pin','pinned conversations'],['Starred','star','starred conversations'],
   ['Recents','recent','recent conversations'],['Channels','channelHash','channels'],
   ['Groups','people','groups'],['Texts','chat','texts'],['Invites','people','invites'],
-  ['Contacts','people','contacts'],['Tags','tag','tagged conversations']
+  ['Contacts','people','contacts'],['Archived','archive','archived conversations'],
+  ['Trash','trash','conversations in Trash'],['Tags','tag','tagged conversations']
 ];
 function messageSectionRows(label,rows){
-  const saved=JSON.parse(workspaceStorage.getItem('briq.messageBookmarks') || '{}');
-
+  const saved=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
+  const folder=label==='Archived' || label==='Trash' ? label : undefined;
+  rows=rows.filter(row=>saved[row.id]?.folder===folder);
   switch(label){
     case 'Pinned': case 'Starred': return rows.filter(r=>saved[r.id]?.[label]);
     case 'Channels': return rows.filter(r=>r.kind==='channel');
@@ -144,24 +147,38 @@ function messageSectionRows(label,rows){
   }
 }
 function messageBookmarks(id,onChange){
-  const key='briq.messageBookmarks';
   return ['Pinned','Starred'].map((label,i)=>{
     const action=button('',()=>{
-      const saved=JSON.parse(workspaceStorage.getItem(key)||'{}');
+      const saved=JSON.parse(workspaceStorage.getItem(messageBookmarksKey)||'{}');
       saved[id]||={};
       saved[id][label]=!saved[id][label];
-      workspaceStorage.setItem(key,JSON.stringify(saved));
+      workspaceStorage.setItem(messageBookmarksKey,JSON.stringify(saved));
       paint();
       onChange?.();
     });
     function paint(){
-      const active=!!JSON.parse(workspaceStorage.getItem(key)||'{}')[id]?.[label];
+      const active=!!JSON.parse(workspaceStorage.getItem(messageBookmarksKey)||'{}')[id]?.[label];
       action.textContent=active?(i?'Unstar':'Unpin'):(i?'Star':'Pin');
       action.setAttribute('aria-pressed',String(active));
     }
     paint();
     return action;
   });
+}
+function messageFolderActions(id,onChange){
+  const saved=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
+  const folder=saved[id]?.folder;
+  function move(next){
+    const current=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
+    current[id]={...current[id],folder:next};
+    workspaceStorage.setItem(messageBookmarksKey,JSON.stringify(current));
+    onChange();
+  }
+  if(folder==='Trash')return [button('Restore',()=>move())];
+  return [
+    folder==='Archived'?button('Unarchive',()=>move()):button('Archive',()=>move('Archived')),
+    button('Move to Trash',()=>move('Trash'))
+  ];
 }
 function renderMessagesNavigation(ui) {
   const current = view === 'Messages' && !activeEditor ? messageNavigation : null;
@@ -199,6 +216,7 @@ function renderMessagesNavigation(ui) {
     if(current && (state.current || state.composing || state.section))invoke(controller=>controller.all());
   });
   for(const [label,icon] of messageSections){
+    if(label==='Tags')continue;
     const item=ui.item(label,icon,()=>invoke(controller=>controller.section(label)),state?.section===label);
     if(label==='Feed')item?.setAttribute('data-message-feed','');
   }
@@ -548,7 +566,7 @@ function renderMessages(host,localOnly=false,openImport=false){
     threadHeader.querySelector('.message-bookmarks')?.remove();
     if(email){
       const controls=element('div','','message-bookmarks');
-      controls.append(...messageBookmarks(email));threadHeader.append(controls);
+      controls.append(...messageBookmarks(email),...messageFolderActions(email,()=>showInbox()));threadHeader.append(controls);
     }
     recipient.value=email;recipient.readOnly=Boolean(email);
     recipient.parentElement.hidden=Boolean(email);

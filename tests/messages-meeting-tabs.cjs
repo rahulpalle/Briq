@@ -86,7 +86,16 @@ const { chromium } = require('playwright');
       await channelMeta.getByRole('img',{name:'Design',exact:true}).waitFor();
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png')});
       const lastLabels=await sidebar.locator('[data-nav-group=Messages] > button').allTextContents();
-      assert.deepEqual(lastLabels.slice(-3).map(label=>label.trim()),['Invites','Contacts','Tags']);
+      assert.deepEqual(lastLabels.slice(-4).map(label=>label.trim()),['Invites','Contacts','Archived','Trash']);
+      const sidebarBox=name=>sidebar.getByRole('button',{name,exact:true}).boundingBox();
+      const [recents,channels,textsRow,invites,trash]=await Promise.all(
+        ['Recents','Channels','Texts','Invites','Trash'].map(sidebarBox));
+      assert.equal(channels.y-recents.y-recents.height,invites.y-textsRow.y-textsRow.height);
+      if(process.env.PROOF){
+        const box=await sidebar.boundingBox();
+        await page.screenshot({path:join(process.env.PROOF,'sidebar-'+theme+'.png'),animations:'disabled',
+          clip:{x:Math.round(box.x),y:Math.round(box.y),width:Math.round(box.width),height:Math.ceil(trash.y+trash.height-box.y+13)}});
+      }
       assert(!lastLabels.includes('Sent') && !lastLabels.includes('Shared'));
       await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
       const accountOptions=toolbar.getByRole('group',{name:'Accounts',exact:true});
@@ -103,12 +112,23 @@ const { chromium } = require('playwright');
       await page.goto(origin + '/messages');
       await sidebar.getByRole('button',{name:'Invites',exact:true}).click();
       await page.getByRole('button',{name:'Invite teammate',exact:true}).waitFor();
-      await sidebar.getByRole('button',{name:'Tags',exact:true}).click();
-      await page.getByRole('button',{name:'Design',exact:true}).click();
-      await page.locator('.message-list-entry').getByRole('button',{name:'design',exact:true}).waitFor();
       await feed.click();
       assert.equal(await entries.count(),3);
       const rowOptions=page.getByRole('button',{name:'Actions for Aadi Katyal'});
+      const move=async label=>{
+        await rowOptions.click();
+        await page.getByRole('group',{name:'Actions for Aadi Katyal'}).getByRole('button',{name:label,exact:true}).click();
+      };
+      await move('Archive');
+      await rowOptions.waitFor({state:'detached'});
+      await sidebar.getByRole('button',{name:'Archived',exact:true}).click();
+      await move('Move to Trash');
+      await rowOptions.waitFor({state:'detached'});
+      await sidebar.getByRole('button',{name:'Trash',exact:true}).click();
+      await move('Restore');
+      await rowOptions.waitFor({state:'detached'});
+      await feed.click();
+      await rowOptions.waitFor();
       for(const action of ['Pin','Star']){
         await rowOptions.click();
         await page.getByRole('group',{name:'Actions for Aadi Katyal'}).getByRole('button',{name:action,exact:true}).click();

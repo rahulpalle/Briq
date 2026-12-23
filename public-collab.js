@@ -522,10 +522,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const tags=pane==='Tags'?[...new Set(rows.flatMap(tagNames))].sort():[];
     if(pane==='Tags')rows=rows.filter(item=>activeTag?tagNames(item).includes(activeTag):tagNames(item).length);
     const feed=pane==='Feed';
-    const useConversationRows=['Feed','Pinned','Starred','Recents','Channels','Groups','Texts','Tags'].includes(pane);
+    const useConversationRows=['Feed','Pinned','Starred','Recents','Channels','Groups','Texts','Archived','Trash','Tags'].includes(pane);
     const hasConversations=rows.length>0;
     const now=new Date();
-    const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem('briq.messageBookmarks') || '{}'):{};
+    const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
     const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,useConversationRows?now.toDateString():null]);
     if(key===sectionKey)return;
     sectionKey=key;
@@ -611,7 +611,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         }
         row.append(meta);
         const menu=libraryPopup('Actions for '+(item.name || item.id),'more');
-        menu.panel.append(button('Open conversation',()=>open(item)),...messageBookmarks(item.id,()=>queueMicrotask(paintSection)));
+        const repaint=()=>queueMicrotask(paintSection);
+        menu.panel.append(button('Open conversation',()=>open(item)),...messageBookmarks(item.id,repaint),
+          ...messageFolderActions(item.id,repaint));
         menu.panel.addEventListener('click',event=>{
           if(event.target.closest('button'))menu.panel.hidePopover();
         });
