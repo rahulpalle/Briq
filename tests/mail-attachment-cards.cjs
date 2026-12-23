@@ -19,6 +19,7 @@ async function check(browser,base){
   const images=message.attachments.slice(0,2);
   const page=await browser.newPage({viewport:{width:1030,height:620}});
   page.setDefaultTimeout(25000);
+  let singleHistory=false;
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://**/*',r=>r.abort());
@@ -27,7 +28,7 @@ async function check(browser,base){
     const older={...message,id:'older',preview:'Here are the logo and the latest cover design.',body:'Here are the logo and the latest cover design.',attachments:images};
     const previous=[{...older,id:'one',preview:'Here’s the first draft of my portfolio.',attachments:[]},
       {...older,id:'two',from:'Rahul Palle <rahul@example.test>',preview:'Could you include the new cover?',attachments:[]},older];
-    if(action==='thread')return r.fulfill({json:{items:[...previous,message]}});
+    if(action==='thread')return r.fulfill({json:{items:singleHistory?[older,message]:[...previous,message]}});
     if(action==='message')return r.fulfill({json:previous.find(m=>m.id===url.searchParams.get('id'))||message});
     if(action==='attachment')return r.fulfill({body:assets[Number(url.searchParams.get('id'))],contentType:'application/octet-stream'});
     return r.fulfill({json:{status:{gmail:{connected:true,configured:true,email:message.to,connectionId:'test_mail_account_123'}},list:{items:[message]},message}[action]||{}});
@@ -183,6 +184,23 @@ async function check(browser,base){
   assert.equal(await editor.isVisible(),false);
   await group.click();
   assert.equal(await editor.innerText(),'Draft preserved');
+  singleHistory=true;
+  await page.reload();
+  await group.waitFor();
+  assert.equal(await group.locator('strong').innerText(),'1 earlier message');
+  await group.hover();
+  const arrow=group.locator('.mail-thread-arrow');
+  assert.equal(await arrow.evaluate(el=>getComputedStyle(el).transform),'none');
+  await shot('one-closed');
+  await group.click();
+  await earlier.locator('img').nth(1).waitFor();
+  assert.equal(await page.locator('.mail-thread-history summary:visible').count(),0);
+  assert.ok(await earlier.locator('.mail-address-header').isVisible());
+  await shot('one-open');
+  await group.click();
+  assert.equal(await earlier.isVisible(),false);
+  await group.press('Enter');
+  assert.ok(await earlier.isVisible());
   assert.deepEqual(errors,[]);
   console.log('Attachment checks passed');
 }

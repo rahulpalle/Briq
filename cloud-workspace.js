@@ -2137,7 +2137,11 @@ function showMailThread(history,thread,message,key,refresh,options,extra){
   function setVisible(visible){
     history.hidden=!visible;
     group.setAttribute('aria-expanded',String(visible));
-    if(visible)pump();
+    if(visible){
+      const rows=entries();
+      if(rows.length===1)rows[0].open=true;
+      pump();
+    }
   }
   setVisible(false);
   const expand=button('Expand all',()=>{
@@ -2154,6 +2158,15 @@ function showMailThread(history,thread,message,key,refresh,options,extra){
     if(!rows.length){
       count.remove();group.remove();expand.remove();collapse.remove();
       return;
+    }
+    if(rows.length===1){
+      // The group button is the only disclosure for a single previous message.
+      const row=rows[0];
+      const title=row.querySelector('summary');
+      title.hidden=true;
+      const address=title.querySelector('.mail-address-header');
+      if(address)row.querySelector('.mail-detail').prepend(address);
+      if(!history.hidden)row.open=true;
     }
     const items=rows.map(row=>sources.get(row));
     const last=items.at(-1);
@@ -2409,7 +2422,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       options.onThreadLoad(message);
       const title=options.threadTitle;
       const address=body.querySelector(':scope > .mail-address-header');
-      title.querySelector('.mail-thread-name').after(address);
+      if(!title.hidden)title.querySelector('.mail-thread-name').after(address);
       const n=cards?.querySelectorAll('.mail-file-card').length;
       title.querySelector('.mail-thread-files')?.remove();
       if(n)title.querySelector('time').before(mailThreadFiles(n));
