@@ -438,8 +438,27 @@ function appendMeetingEntry(entry, live=false) {
     text.type='button';
     text.textContent=entry.text;
     text.setAttribute('aria-label',entry.name+', '+time.textContent+': '+entry.text);
-    text.onclick=()=>line.classList.toggle('show-time');
-    text.onblur=()=>line.classList.remove('show-time');
+    // Consecutive messages share the first row's header. Keep each export timestamp intact.
+    function revealTime(show){
+      let first=line;
+      while(first.previousElementSibling && first.classList.contains('chat-continuation')){
+        first=first.previousElementSibling;
+      }
+      const stamp=first.querySelector('time');
+      stamp.textContent=show ? line.dataset.time : first.dataset.time;
+      stamp.classList.toggle('show-time',show);
+    }
+    let tapped=false;
+    line.onpointerenter=e=>{if(e.pointerType==='mouse')revealTime(true);};
+    line.onpointerleave=e=>{if(e.pointerType==='mouse')revealTime(false);};
+    text.onfocus=()=>{if(text.matches(':focus-visible'))revealTime(true);};
+    text.onclick=e=>{
+      if(e.pointerType!=='mouse'){
+        tapped=!tapped;
+        revealTime(tapped);
+      }
+    };
+    text.onblur=()=>{tapped=false;revealTime(false);};
     line.append(speaker,time,text);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
     log.append(line);

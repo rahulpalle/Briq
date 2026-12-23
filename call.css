@@ -254,33 +254,35 @@ footer button:hover{filter:brightness(1.2);box-shadow:inset 0 0 0 1px var(--mute
 #people li {padding:8px 0}
 #people li span {display:block;margin-bottom:6px}
 #side[data-panel=chat]:not([hidden]),#chat:not([hidden]) {display:flex;flex-direction:column}
-#chat {flex:1;min-height:0}
+#chat {flex:1;min-height:0;container-type:inline-size}
 #chat #messages {flex:1;max-height:none;overflow:auto;padding-inline:1.2em}
 #messages li {
-  display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:8px;
+  line-height:1.4;
   text-align:left;padding:0;font-size:13px;
 }
 #messages li+li {margin-top:16px}
 #messages li+li.chat-continuation {margin-top:5px}
 #messages li:first-child::before,#messages li.chat-break::before {
-  content:attr(data-time);grid-column:1/-1;text-align:center;
+  content:attr(data-time);display:block;text-align:center;
   color:var(--muted);font-size:12px;margin-bottom:12px;
 }
-#messages strong {grid-column:1/-1;font-weight:500;margin:0 0 4px}
-#messages .own-message strong,#messages li+li.chat-continuation strong {display:none}
+#messages strong {font-weight:500;margin:0 8px 0 0;white-space:normal}
+#messages time {visibility:hidden;white-space:nowrap;margin:0;font-size:12px;font-variant-numeric:tabular-nums}
+@container (max-width:210px) {
+  #chat #messages {padding-inline:4px}
+  #messages strong {margin-inline-end:5px}
+  #messages time {font-size:11px}
+}
+#messages time.show-time {visibility:visible}
+#messages .own-message strong,#messages li+li.chat-continuation :is(strong,time) {display:none}
 #messages li button {
-  grid-column:1;min-width:0;border:0;background:transparent;color:inherit;
-  padding:0;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;
+  display:block;width:fit-content;min-width:0;border:0;background:transparent;color:inherit;
+  padding:0;margin-top:4px;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;
 }
-#messages li.own-message {text-align:right;grid-template-columns:1fr auto}
+#messages li+li.chat-continuation button {margin-top:0}
+#messages li.own-message {text-align:right}
 #messages .own-message button {
-  grid-column:2;padding:9px 13px;border-radius:14px;background:var(--selected);
-}
-#messages time {order:1;display:none;grid-column:2;margin:0;font-size:12px;white-space:nowrap}
-#messages .own-message time {order:0;grid-column:1}
-#messages li.show-time time,#messages li:has(button:focus-visible) time {display:block}
-@media (hover:hover) {
-  #messages li:hover time {display:block}
+  margin-inline-start:auto;padding:9px 13px;border-radius:14px;background:var(--selected);
 }
 #side[data-panel=chat] {
   background:transparent;border-radius:0;border-inline-start:1px solid var(--divider);
