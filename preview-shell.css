@@ -1270,6 +1270,10 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .creation-card p,.creation-preview>p{margin:0;color:var(--muted);line-height:1.5}
 .creation-split{position:relative;display:flex;max-width:100%;margin-top:22px;background:var(--hover);border-radius:11px;width:220px}
 #creation-picker .creation-primary{display:grid;grid-template-columns:1fr auto 1fr;flex:1;gap:6px;font-weight:600;color:var(--text);min-height:41px}
+@media (forced-colors:none){
+  #creation-picker .creation-primary:focus-visible{outline:none}
+  #creation-picker .creation-primary:focus-visible svg{stroke-width:2.4}
+}
 #creation-picker .creation-primary[aria-expanded=false]:is(:hover,:focus-visible){background:var(--selected)}
 #creation-picker .creation-primary[aria-expanded=true]{background:transparent;border-radius:11px 11px 0 0}
 #creation-picker .creation-primary svg{justify-self:end}

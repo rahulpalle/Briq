@@ -4,7 +4,7 @@ function renderRailChoices(group, ui) {
     ui.item(label, icon, () => ui.go(destination));
   switch (group) {
     case 'Briq':
-      ui.item('New','draft',ui.newTab);
+      ui.item('New','draft',ui.openNew);
       ui.item('Search','find',ui.search);
       route('Home', 'home');
       route('Space', 'folder', 'Recent');

@@ -27,6 +27,15 @@ const assert=require('node:assert/strict');
       await page.waitForTimeout(450);
       await dialog.screenshot({path:process.env.PROOF+'/briq-new-'+name+'.png'});
     };
+    const sidebarPlus=page.locator('.preview-rail #new');
+    await sidebarPlus.click();
+    await search.waitFor();
+    await options.press('Space');
+    await menu.waitFor();
+    assert.equal(await options.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'detached'});
     await plus.click();
     await search.waitFor();
     const checkSpacing=async()=>{

@@ -9,6 +9,7 @@ const createWrap=$('new').parentElement;
 createWrap.className='new-wrap preview-create';
 rail.append(createWrap,$('search-toggle'));
 $('new').ariaLabel='New';
+$('new').setAttribute('aria-haspopup','dialog');
 $('new').replaceChildren(outlineIcon('plus'),element('span','New','create-label'));
 // Solid rail glyphs retain the doorway, envelope fold and calendar marks as cutouts.
 const railIcons = {
@@ -169,7 +170,7 @@ function sectionControls(group, body, actions, activate) {
     section:label=>body.append(element('h3',label)),
     empty:text=>body.append(element('p',text,'section-nav-empty')),
     go:showRoute, search:()=>$('search-toggle').click(), notifications:()=>showRailNotifications(group),
-    newTab:()=>createLauncherTab(), newChat:()=>openScoutHome()
+    openNew:openCreationPicker, newTab:()=>createLauncherTab(), newChat:()=>openScoutHome()
   };
 }
 function groupSidebarChoices(body){
@@ -195,7 +196,7 @@ function groupSidebarChoices(body){
 }
 const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
-  openNew(){createLauncherTab();},
+  openNew:openCreationPicker,
   openBrowser(){
     const browser=orderedTabs().find(tab=>liveBodies.get(tab)?.hasAttribute('data-browser-view'));
     if(browser)showBodies(browser);
@@ -2048,11 +2049,11 @@ function syncRailSelection(){
     return trigger && !trigger.hidden ? trigger : null;
   };
   let current=visible(shortcut) || visible(destination) || more;
-  if(newTab)current=$('new');
+  if(newTab)current=logo;
   if(searching)current=search;
   if($('settings-dialog').open)current=profile;
   if(more.hasAttribute('data-flyout-pinned'))current=more;
-  for(const button of [profile,search,$('new'),...rail.querySelectorAll('[data-group]')]){
+  for(const button of [profile,search,logo,...rail.querySelectorAll('[data-group]')]){
     button.classList.toggle('active',button===current);
     if(button===current)button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
