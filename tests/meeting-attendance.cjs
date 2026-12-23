@@ -75,7 +75,7 @@ const {chromium}=require('playwright');
     const period=()=>page.locator('.call-hub').evaluate(hub=>hub.navigation.state().period);
     assert.equal(await period(),'all');
     assert.deepEqual((await page.getByRole('navigation',{name:'Meetings navigation'}).locator('button').allTextContents()).slice(-9),
-      ['Directory','Live','Upcoming','Past','Pinned','Starred','Archived','Deleted','Tags']);
+      ['Directory','Live','Pinned','Starred','Upcoming','Past','Archived','Deleted','Tags']);
     await page.getByRole('button',{name:'Upcoming',exact:true}).click();
     assert.equal(await period(),'upcoming');
     // A short call without an archive must leave Upcoming before its reserved slot ends.

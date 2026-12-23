@@ -1352,10 +1352,10 @@ function renderMeetingsNavigation(ui) {
   for(const [id,label,icon] of [
     ['all','Directory','directory'],
     ['live','Live','video'],
-    ['upcoming','Upcoming','calendar'],
-    ['past','Past','recent'],
     ['pinned','Pinned','pin'],
     ['starred','Starred','star'],
+    ['upcoming','Upcoming','calendar'],
+    ['past','Past','recent'],
     ['archived','Archived','archive'],
     ['deleted','Deleted','trash'],
     ['tags','Tags','tag']
