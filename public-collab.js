@@ -229,7 +229,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     messagesToolbar(tabs,tools,searchRow,more,label=>{
       readFilter=label;
       showSection(mode==='section' && pane!=='Contacts'?pane:'All');
-    },()=>compose('direct'),()=>compose('channel'),()=>localMessages(true));
+    },()=>compose('direct'),()=>compose('channel'));
     showSection=label=>{
       query=search.value='';
       room=null;threadRoot=null;thread.hidden=true;thread.replaceChildren();

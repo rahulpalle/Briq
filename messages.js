@@ -215,7 +215,7 @@ function disposeMessages(){
   messageCleanup=null;
 }
 
-function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel,importHistory){
+function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel){
   tabs.setAttribute('aria-label','Conversation views');
   const views=['Read','Unread'];
   function selectView(name){
@@ -230,8 +230,15 @@ function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel,import
   const menu=libraryPopup('New','plus');
   menu.trigger.classList.add('messages-new');
   menu.trigger.append(element('span','New'),outlineIcon('chevronDown'));
-  for(const [label,action] of [['New channel',channel],['New message',compose],['New contact',()=>messageNavigation.contact()],['Import conversation',importHistory]]){
-    menu.panel.append(button(label,()=>{menu.panel.hidePopover();action();}));
+  menu.panel.classList.add('mail-toolbar-menu');
+  for(const [label,icon,action] of [
+    ['Channel','channelHash',channel],
+    ['Messages','chat',compose],
+    ['Contact','people',()=>messageNavigation.contact()]
+  ]){
+    const item=button(label,()=>{menu.panel.hidePopover();action();});
+    item.prepend(outlineIcon(icon));
+    menu.panel.append(item);
   }
   tools.append(menu.trigger,menu.panel,pageSearchToggle(searchRow),more.trigger,more.panel);
 }
@@ -404,7 +411,7 @@ function renderMessages(host,localOnly=false,openImport=false){
   contacts.trigger.append('Contacts');more.panel.prepend(contacts.trigger,contacts.panel);
   messagesToolbar(tabs,tools,searchRow,more,name=>{
     readFilter=name;showInbox();
-  },()=>open('',true),newChannel,importHistory);
+  },()=>open('',true),newChannel);
   const selection=communicationEmpty('message','Select a conversation','Choose a conversation to read its messages or write a reply.');
   layout.append(sidebar,selection,thread);page.append(searchRow,layout);host.append(page);
   search.oninput=()=>showInbox();
