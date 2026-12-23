@@ -19,7 +19,7 @@
 <label><select aria-label="Microphone device" id="mics"><option value="">Mic</option></select></label>
 <label><select aria-label="Speaker device" id="speakers"><option value="">Speaker</option></select></label>
 <label><select aria-label="Camera device" id="cameras"><option value="">Camera</option></select></label>
-<label><select aria-label="Backgrounds" id="background"><option value="">Backgrounds</option><option value="blur">Blur</option><option value="slate">Slate</option><option value="forest">Forest</option><option value="dusk">Dusk</option></select></label>
+<label><select aria-label="Backgrounds" id="background"><option value="">Backgrounds</option><option value="slate">Slate</option><option value="forest">Forest</option><option value="dusk">Dusk</option></select></label>
 </div></div>
 <form id="join"><h1 id="join-title">Join meeting</h1>
 <div id="meeting-access" hidden>
@@ -33,31 +33,22 @@
 <a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form></section>
 <section id="stage" hidden>
   <div class="meeting-video"><div id="tiles"></div><p id="live-caption" role="status" hidden></p></div>
+  <aside id="transcript-dock" hidden aria-label="Live transcript">
+    <div class="meeting-panel-heading">
+      <h2>Live transcript</h2>
+      <div class="meeting-panel-actions">
+        <button id="transcript-dock-open" type="button">Open tools</button>
+        <button id="transcript-dock-toggle" type="button" aria-expanded="true" aria-controls="transcript-dock-body">Hide</button>
+      </div>
+    </div>
+    <div id="transcript-dock-body">
+      <p id="transcript-dock-empty" class="meeting-hint">Spoken lines appear here as people talk.</p>
+      <ol id="transcript-dock-lines" class="meeting-log" aria-label="Live meeting transcript"></ol>
+    </div>
+  </aside>
   <aside id="side" aria-labelledby="side-title" hidden>
     <div class="meeting-panel-heading"><h2 id="side-title"></h2><button id="close-panel" type="button" aria-label="Close meeting sidebar">×</button></div>
-    <div id="settings" hidden>
-      <div class="meeting-settings-actions">
-        <button id="settings-transcript" type="button" aria-expanded="false" aria-controls="popup">Transcript</button>
-        <button id="settings-captions" type="button" aria-expanded="false" aria-controls="popup">Captions <span aria-hidden="true">On</span></button>
-      </div>
-      <div id="transcript-options" hidden>
-        <div class="meeting-panel-actions">
-          <button id="transcription-share" type="button" aria-pressed="false">Share my captions</button>
-        </div>
-        <div class="transcript-tools">
-          <label>Spoken language<select id="caption-language"></select></label>
-          <label>Translate to<select id="caption-translate"><option value="">Original language</option></select></label>
-          <label>Search transcript<input id="transcript-search" type="search" maxlength="120" autocomplete="off"></label>
-          <label>Speaker<select id="transcript-speaker"><option value="">Everyone</option></select></label>
-        </div>
-        <p id="transcription-hint" class="meeting-hint">When transcription is on, unmute to add your speech to the live transcript. Your browser may send audio to its speech service. Everyone in the room can see and download shared captions.</p>
-        <p id="transcription-feedback" class="meeting-hint" role="status"></p>
-        <form id="typed-caption" hidden>
-          <label>Type a caption<input id="typed-caption-text" maxlength="1000" autocomplete="off"></label>
-          <button>Add caption</button>
-        </form>
-      </div>
-    </div><ul id="people"></ul>
+    <div id="settings" hidden></div><ul id="people"></ul>
     <button type="button" id="end-meeting" hidden>End meeting for everyone</button>
     <div id="chat" hidden>
       <ol id="messages" class="meeting-log" aria-label="Chat messages" role="log"></ol>
@@ -71,8 +62,31 @@
       </form>
     </div>
     <div id="transcript" hidden>
+      <div class="meeting-panel-actions">
+        <button id="transcription-host" class="primary" type="button" hidden>Enable transcription</button>
+        <button id="transcription-share" type="button" aria-pressed="false">Share my captions</button>
+        <label class="meeting-check"><input id="show-live-captions" type="checkbox" checked> Show live captions</label>
+      </div>
+      <div class="transcript-tools">
+        <label>Spoken language<select id="caption-language"></select></label>
+        <label>Translate to<select id="caption-translate"><option value="">Original language</option></select></label>
+        <label>Search transcript<input id="transcript-search" type="search" maxlength="120" autocomplete="off"></label>
+        <label>Speaker<select id="transcript-speaker"><option value="">Everyone</option></select></label>
+      </div>
+      <div class="meeting-panel-actions">
+        <button id="transcript-copy" type="button">Copy transcript</button>
+        <button id="transcript-latest" type="button" hidden>Jump to latest</button>
+        <button id="transcript-summary" type="button">Add summary to notes</button>
+      </div>
+      <p id="transcription-hint" class="meeting-hint">When transcription is on, unmute to add your speech to the live transcript. Your browser may send audio to its speech service. Everyone in the room can see and download shared captions.</p>
+      <p id="transcription-feedback" class="meeting-hint" role="status"></p>
+      <p id="transcript-catchup" class="meeting-hint" hidden></p>
+      <form id="typed-caption" hidden>
+        <label>Type a caption<input id="typed-caption-text" maxlength="1000" autocomplete="off"></label>
+        <button>Add caption</button>
+      </form>
       <p id="transcript-empty" class="meeting-hint">Spoken lines appear here as people talk.</p>
-      <ol id="transcript-lines" class="meeting-log" aria-label="Live meeting transcript"></ol>
+      <ol id="transcript-lines" class="meeting-log" aria-label="Meeting transcript"></ol>
     </div>
     <div id="notes" hidden>
       <p class="meeting-hint">Everyone in the meeting can edit these notes. Download a copy before leaving.</p>

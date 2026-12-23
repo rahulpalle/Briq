@@ -22,12 +22,9 @@ const assets = new Map();
 let roomInfo = {}, recording, waitingTicket;
 let recordingStopped, pendingRecording, savingRecording;
 let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
-let captionsVisible=true;
 let pendingCaption='', captionCommitTimer, lastCommittedCaption='', lastCommittedAt=0;
 let savedNotes={text:'',revision:0}, notesConflict=false;
 let transcriptEntries=[], speechLocal=false, captionLocal=false, captionTranslator, captionTranslateKey='', interimCaptionTimer, speakingTimers=new Map(), transcriptAutoOpened=false;
-let transcriptInterim;
-let changingTranscription=false, addingTranscriptSummary=false;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
 const local = new MediaStream();
@@ -60,9 +57,7 @@ const glyphs = {
   video:'M3 6h12v12H3zM15 9l6-3v12l-6-3',screen:'M2 4h20v14H2zM8 21h8m-4-3v3m0-7V7m-3 3 3-3 3 3',
   hand:'M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-12 5l-5-6a1.6 1.6 0 0 1 2-2l3 2',
   chat:'M21 11.5a9 9 0 0 1-13 8L3 21l1.3-5A9 9 0 1 1 21 11.5Z M8 11.5h.1m3.8 0h.1m3.8 0h.1',
-  captions:'M3 5h18v14H3zM10 10H6v4h4m8-4h-4v4h4',
-  check:'m5 12 4 4L19 6',
-  transcript:'M3 5h18v14H3zM7 9h10M7 12h10M7 15h6',
+  transcript:'M3 5h18v14H3zM10 10H6v4h4m8-4h-4v4h4',
   notes:'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5',
   assets:'M3 7V5h7l2 2h9v12H3zM3 10h18',
   leave:'M2 15c4-9 16-9 20 0l-4 3-3-4H9l-3 4z'
@@ -312,7 +307,7 @@ function panel(which) {
   byId('side').hidden = !selectedPanel;
   byId('side').dataset.panel=selectedPanel;
   byId('people-button').setAttribute('aria-expanded',String(selectedPanel==='people'));
-  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Live transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
+  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
   for (const name of ['chat','people','transcript','notes','assets','settings']) {
     byId(name).hidden = selectedPanel !== name;
     byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
@@ -324,53 +319,31 @@ function panel(which) {
     const messages=byId('messages');
     messages.scrollTop=messages.scrollHeight;
   }
-  if(selectedPanel==='transcript'){
-    const log=byId('transcript-lines');
-    log.scrollTop=log.scrollHeight;
-    renderTranscriptControls();
-  }
+  renderTranscriptDock();
+  if(selectedPanel==='transcript')renderTranscriptControls();
 }
 
 const chatTime = new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
 const logTime = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'});
-const meetingLogPause=5*60*1000;
 function transcriptLineVisible(entry) {
   const query=byId('transcript-search')?.value.trim().toLowerCase() || '';
   const speaker=byId('transcript-speaker')?.value || '';
   const haystack=(entry.name+' '+entry.text+' '+(entry.translated || '')).toLowerCase();
   return (!speaker || entry.name===speaker) && (!query || haystack.includes(query));
 }
-function transcriptLineNode(entry, group, interim=false) {
-  const line=document.createElement('li');
+function transcriptLineNode(entry, interim=false) {
+  const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
   const at=new Date(entry.at || Date.now());
-  const timestamp=logTime.format(at);
-  if(!group.time){
-    const heading=document.createElement('div'),speaker=document.createElement('strong');
-    group.time=document.createElement('time');
-    heading.className='transcript-speaker';
-    speaker.textContent=entry.name;
-    heading.append(speaker,group.time);
-    line.append(heading);
-  }else line.classList.add('transcript-continuation');
-  line.classList.toggle('transcript-own',Boolean(session && entry.id===session.id));
+  time.dateTime=at.toISOString();
+  time.textContent=logTime.format(at);
+  speaker.textContent=entry.name;
   const text=document.createElement('div');
   const button=document.createElement('button');
   button.type='button';
   button.className='transcript-line';
   button.textContent=entry.text;
-  button.setAttribute('aria-label',entry.name+', '+timestamp+': '+entry.text);
   button.title=roomInfo.recordingStartedAt && entry.at ? 'Copy line · '+Math.max(0,Math.round((entry.at-roomInfo.recordingStartedAt)/1000))+'s into the recording' : 'Copy line';
   button.onclick=()=>copyTranscriptText(entry.name+': '+entry.text);
-  function revealTime(){
-    group.time.dateTime=at.toISOString();
-    group.time.textContent=timestamp;
-    group.time.classList.add('show-time');
-  }
-  const hideTime=()=>group.time.classList.remove('show-time');
-  line.onpointerenter=e=>{if(e.pointerType==='mouse')revealTime();};
-  line.onpointerleave=e=>{if(e.pointerType==='mouse' && !button.matches(':focus-visible'))hideTime();};
-  button.onfocus=()=>{if(button.matches(':focus-visible'))revealTime();};
-  button.onblur=()=>{if(!line.matches(':hover'))hideTime();};
   text.append(button);
   if(entry.translated){
     const translated=document.createElement('small');
@@ -378,9 +351,10 @@ function transcriptLineNode(entry, group, interim=false) {
     translated.textContent=entry.translated;
     text.append(translated);
   }
-  line.append(text);
-  if(interim)line.classList.add('transcript-interim');
-  if(!interim && byId('transcript-search')?.value.trim())line.classList.add('transcript-match');
+  line.append(speaker,time,text);
+  if(interim)line.className='transcript-interim';
+  if(!interim && byId('transcript-search')?.value.trim() && transcriptLineVisible(entry))line.classList.add('transcript-match');
+  line.hidden=!interim && !transcriptLineVisible(entry);
   line.dataset.speaker=entry.name;
   return line;
 }
@@ -403,33 +377,53 @@ function refreshSpeakerFilter() {
   select.value=names.includes(current)?current:'';
 }
 function renderTranscriptLists() {
-  const lines=byId('transcript-lines');
-  const scroll=lines.scrollTop;
-  const follow=lines.scrollHeight-scroll-lines.clientHeight<=44;
-  let group,previousAt;
-  function addLine(entry,interim=false){
-    const gap=entry.at-previousAt>=meetingLogPause;
-    previousAt=entry.at;
-    if(!interim && !transcriptLineVisible(entry))return;
-    const speaker=entry.id || entry.name;
-    if(!group || group.speaker!==speaker)group={speaker};
-    const line=transcriptLineNode(entry,group,interim);
-    if(gap){
-      const marker=document.createElement('time');
-      const at=new Date(entry.at);
-      marker.className='transcript-gap';
-      marker.dateTime=at.toISOString();
-      marker.textContent=chatTime.format(at);
-      line.prepend(marker);
-    }
-    return line;
+  const lines=byId('transcript-lines'), dock=byId('transcript-dock-lines');
+  const interim=lines.querySelector('.transcript-interim');
+  const interimText=interim?.dataset.text || '';
+  const interimName=interim?.dataset.speaker || '';
+  lines.replaceChildren(...transcriptEntries.map(entry=>transcriptLineNode(entry)));
+  if(interimText){
+    const line=transcriptLineNode({name:interimName,text:interimText,at:Date.now()},true);
+    line.dataset.text=interimText;
+    lines.append(line);
   }
-  const rows=transcriptEntries.map(entry=>addLine(entry)).filter(Boolean);
-  if(transcriptInterim)rows.push(addLine(transcriptInterim,true));
-  lines.replaceChildren(...rows);
+  if(dock){
+    dock.replaceChildren(...transcriptEntries.filter(transcriptLineVisible).map(entry=>transcriptLineNode(entry)));
+    if(interimText)dock.append(transcriptLineNode({name:interimName,text:interimText,at:Date.now()},true));
+  }
   refreshSpeakerFilter();
   renderTranscriptEmpty();
-  lines.scrollTop=follow ? lines.scrollHeight : scroll;
+  updateTranscriptJump();
+  renderTranscriptDock();
+}
+function transcriptDockCollapsed() {
+  return localStorage.getItem('briq.transcriptDockCollapsed')==='1';
+}
+function renderTranscriptDock() {
+  const dock=byId('transcript-dock');
+  if(!dock)return;
+  const collapsed=transcriptDockCollapsed();
+  dock.hidden=!(session && roomInfo.transcribing && selectedPanel!=='transcript');
+  dock.classList.toggle('collapsed',collapsed);
+  const toggle=byId('transcript-dock-toggle');
+  if(toggle){
+    toggle.setAttribute('aria-expanded',String(!collapsed));
+    toggle.textContent=collapsed?'Show':'Hide';
+  }
+  const empty=byId('transcript-dock-empty');
+  if(empty)empty.hidden=byId('transcript-dock-lines').childElementCount>0;
+}
+function updateTranscriptJump() {
+  const log=byId('transcript-lines');
+  const away=log && log.scrollHeight-log.scrollTop-log.clientHeight>44;
+  byId('transcript-latest').hidden=!away;
+}
+function jumpTranscriptLatest() {
+  for(const id of ['transcript-lines','transcript-dock-lines']){
+    const log=byId(id);
+    if(log)log.scrollTop=log.scrollHeight;
+  }
+  byId('transcript-latest').hidden=true;
 }
 async function translateEntry(entry) {
   const target=byId('caption-translate')?.value;
@@ -458,7 +452,7 @@ function appendMeetingEntry(entry, live=false) {
     const previous=log.lastElementChild;
     line.dataset.sender=entry.id;
     line.dataset.at=String(at.getTime());
-    if(previous && at.getTime()-Number(previous.dataset.at)>=meetingLogPause){
+    if(previous && at.getTime()-Number(previous.dataset.at)>=5*60*1000){
       line.classList.add('chat-break');
     }else if(previous && previous.dataset.sender===entry.id){
       line.classList.add('chat-continuation');
@@ -501,7 +495,7 @@ function appendMeetingEntry(entry, live=false) {
   } else {
     transcriptEntries.push(entry);
     if(transcriptEntries.length>5000)transcriptEntries.shift();
-    if(transcriptInterim?.id===entry.id)transcriptInterim=undefined;
+    if(entry.id===session?.id)renderTranscriptInterim('');
     renderTranscriptLists();
     byId('export-transcript').hidden=false;
     translateEntry(entry);
@@ -519,23 +513,43 @@ function appendMeetingEntry(entry, live=false) {
 
 function renderLiveCaption() {
   byId('live-caption').textContent=latestCaption || '';
-  byId('live-caption').hidden=!latestCaption || !captionsVisible || !roomInfo.transcribing;
+  byId('live-caption').hidden=!latestCaption || !byId('show-live-captions').checked || !roomInfo.transcribing;
 }
 
 function renderTranscriptEmpty() {
   const empty=byId('transcript-empty');
   if(empty)empty.hidden=byId('transcript-lines').childElementCount>0;
+  const dockEmpty=byId('transcript-dock-empty');
+  if(dockEmpty)dockEmpty.hidden=byId('transcript-dock-lines')?.childElementCount>0;
 }
 
-function renderTranscriptInterim(text,speaker=session) {
-  if(!text && (!transcriptInterim || (speaker && transcriptInterim.id!==speaker.id)))return;
-  transcriptInterim=text ? {id:speaker?.id,name:speaker?.name || localCaptionSpeaker(),text,at:speaker?.at || Date.now()} : undefined;
+function renderTranscriptInterim(text, name=localCaptionSpeaker()) {
+  const log=byId('transcript-lines');
+  let line=log.querySelector('.transcript-interim');
+  if(!text){
+    line?.remove();
+    byId('transcript-dock-lines')?.querySelector('.transcript-interim')?.remove();
+    renderTranscriptEmpty();
+    renderTranscriptDock();
+    return;
+  }
+  if(!line){
+    line=document.createElement('li');
+    line.className='transcript-interim';
+    log.append(line);
+  }
+  line.dataset.text=text;
+  line.dataset.speaker=name;
+  line.textContent=name+': '+text;
+  log.scrollTop=log.scrollHeight;
   renderTranscriptLists();
 }
 
 function renderTranscriptControls() {
-  const share=byId('transcription-share');
+  const hostControl=byId('transcription-host'), share=byId('transcription-share');
   const sharingCaptions=Boolean(recognition || captionWanted);
+  hostControl.hidden=!session || roomInfo.host!==session.id;
+  hostControl.textContent=roomInfo.transcribing?'Stop transcription':'Enable transcription';
   share.disabled=!roomInfo.transcribing || !SpeechRecognition || !localTrack('audio');
   share.setAttribute('aria-pressed',String(sharingCaptions));
   share.textContent=sharingCaptions?'Stop sharing my captions':'Share my captions';
@@ -549,12 +563,13 @@ function renderTranscriptControls() {
     sharingCaptions?(captionLocal?'Listening on this device…':'Listening for speech…'):
     captionNotice || 'Click Share my captions to start live transcription.';
   if(!roomInfo.transcribing)transcriptAutoOpened=false;
-  else if(!transcriptAutoOpened && session){
+  else if(!transcriptAutoOpened && matchMedia('(min-width:900px)').matches && session && !selectedPanel){
     transcriptAutoOpened=true;
-    if(!selectedPanel && !compactRequested && matchMedia('(min-width:900px)').matches)panel('transcript');
+    panel('transcript');
   }
   renderLiveCaption();
   renderTranscriptEmpty();
+  renderTranscriptDock();
 }
 
 function captionErrorMessage(error) {
@@ -707,8 +722,9 @@ async function probeLocalSpeech() {
   renderTranscriptControls();
 }
 async function addSummaryToNotes() {
-  if(!session || addingTranscriptSummary)return;
-  addingTranscriptSummary=true;
+  const button=byId('transcript-summary');
+  if(!session || button.disabled)return;
+  button.disabled=true;
   try{
     let summary=summarizeMeetingTranscript(transcriptEntries,savedNotes.text);
     try{
@@ -729,7 +745,7 @@ async function addSummaryToNotes() {
     if(selectedPanel!=='notes')panel('notes');
     say('Meeting summary added to notes.');
   }catch(error){say(error.message);}
-  finally{addingTranscriptSummary=false;}
+  finally{button.disabled=false;}
 }
 function maybeStartCaptions() {
   if(captionPaused || captionWanted || recognition)return;
@@ -851,7 +867,7 @@ function bindVisuals(member,channel){
     if(!session || peers.get(member.id)!==member || typeof data!=='string' || data.length>40)return;
     if(data==='reaction:clear')showReaction(member.tile,'');
     else if(reactionChoices.includes(data))showReaction(member.tile,data);
-    else if(/^background:(blur|slate|forest|dusk)?$/.test(data))member.tile.dataset.background=data.slice(11);
+    else if(/^background:(slate|forest|dusk)?$/.test(data))member.tile.dataset.background=data.slice(11);
     else if(member.id===roomInfo.host && /^elapsed:[0-9]{1,10}$/.test(data)){
       meetingStart=Math.min(meetingStart,performance.now()-Number(data.slice(8)));
       renderDuration();
@@ -1020,9 +1036,9 @@ async function handleEvent(event) {
     if(event.id===session?.id || pendingCaption)return;
     latestCaption=event.name+': '+event.text;
     renderLiveCaption();
-    renderTranscriptInterim(event.text,event);
+    renderTranscriptInterim(event.text,event.name);
     clearTimeout(captionTimer);
-    captionTimer=setTimeout(()=>{latestCaption='';renderLiveCaption();renderTranscriptInterim('',event);},6500);
+    captionTimer=setTimeout(()=>{latestCaption='';renderLiveCaption();renderTranscriptInterim('');},6500);
     return;
   }
   if (event.type === 'notes') {receiveNotes(event);return;}
@@ -1140,7 +1156,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   roomControls({});
   byId('message').value = '';
   byId('export-meeting').hidden=true;
-  byId('transcript-options').hidden=true;
+  byId('transcript-catchup').hidden=true;
   byId('asset-upload').reset();
   byId('chat-button').removeAttribute('data-unread');
   updateNotesActions();
@@ -1153,19 +1169,7 @@ control('screen','Share screen',toggleScreen,'room-controls');
 control('hand','Raise hand',async () => { hand = !hand; await syncState(); },'room-controls');
 control('people','Participants',() => panel('people'),'room-controls').id = 'people-button';
 control('chat','Meeting chat',() => panel('chat'),'room-controls').id = 'chat-button';
-function setCaptionVisibility(visible){
-  captionsVisible=visible;
-  captionsButton.setAttribute('aria-pressed',String(captionsVisible));
-  byId('settings-captions').querySelector('span').textContent=captionsVisible?'On':'Off';
-  renderLiveCaption();
-}
-const captionsButton=control('captions','Captions',() => setCaptionVisibility(!captionsVisible),'room-controls');
-captionsButton.setAttribute('aria-pressed','true');
-captionsButton.setAttribute('aria-controls','live-caption');
-const transcriptButton=control('transcript','Transcript',() => panel('transcript'),'room-controls');
-transcriptButton.id='transcript-button';
-transcriptButton.setAttribute('aria-pressed','false');
-transcriptButton.setAttribute('aria-controls','side');
+control('transcript','Transcript and captions',() => panel('transcript'),'room-controls').id = 'transcript-button';
 control('notes','Meeting notes',() => panel('notes'),'room-controls').id = 'notes-button';
 control('assets','Assets',() => panel('assets'),'room-controls').id = 'assets-button';
 function renderWaitingRoom(guests){
@@ -1277,6 +1281,11 @@ byId('join').onsubmit = async event => {
     transcriptEntries=[];
     byId('transcript-lines').replaceChildren();
     for(const entry of joined.transcript || [])appendMeetingEntry(entry);
+    if(joined.transcript?.length){
+      byId('transcript-catchup').hidden=false;
+      byId('transcript-catchup').textContent=joined.transcript.length+' earlier line'+(joined.transcript.length===1?' is':'s are')+' in the transcript.';
+      byId('transcript-latest').hidden=false;
+    } else byId('transcript-catchup').hidden=true;
     receiveNotes(joined.notes || savedNotes);
     fillCaptionLanguages();
     probeLocalSpeech();
@@ -1383,6 +1392,7 @@ byId('end-meeting').onclick=async event=>{
 byId('side').onkeydown=event=>{
   if(event.key==='Escape'){event.preventDefault();byId('close-panel').click();}
 };
+byId('show-live-captions').onchange=renderLiveCaption;
 fillCaptionLanguages();
 byId('caption-language').onchange=()=>{
   localStorage.setItem('briq.captionLanguage',byId('caption-language').value);
@@ -1401,6 +1411,15 @@ byId('caption-translate').onchange=()=>{
 };
 byId('transcript-search').oninput=renderTranscriptLists;
 byId('transcript-speaker').onchange=renderTranscriptLists;
+byId('transcript-copy').onclick=()=>copyTranscriptText(visibleTranscriptText() || 'No transcript');
+byId('transcript-latest').onclick=jumpTranscriptLatest;
+byId('transcript-summary').onclick=()=>addSummaryToNotes();
+byId('transcript-dock-open').onclick=()=>panel('transcript');
+byId('transcript-dock-toggle').onclick=()=>{
+  localStorage.setItem('briq.transcriptDockCollapsed',transcriptDockCollapsed()?'0':'1');
+  renderTranscriptDock();
+};
+byId('transcript-lines').onscroll=updateTranscriptJump;
 byId('typed-caption').onsubmit=async event=>{
   event.preventDefault();
   const input=byId('typed-caption-text'), text=input.value.trim();
@@ -1410,6 +1429,7 @@ byId('typed-caption').onsubmit=async event=>{
     if(input.value.trim()===text)input.value='';
   }catch(error){say(error.message);}
 };
+addEventListener('resize',renderTranscriptDock);
 byId('asset-upload').onsubmit=async event=>{
   event.preventDefault();
   const form=event.currentTarget, submit=event.submitter, owner=session;
@@ -1432,9 +1452,9 @@ byId('asset-upload').onsubmit=async event=>{
   }catch(error){if(session===owner)status.textContent=error.message;}
   finally{submit.disabled=false;}
 };
-async function toggleMeetingTranscription(){
-  if(!session || roomInfo.host!==session.id || changingTranscription)return;
-  changingTranscription=true;
+byId('transcription-host').onclick=async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
   try{
     const enabled=!roomInfo.transcribing;
     await request('transcribing',{enabled});
@@ -1445,8 +1465,8 @@ async function toggleMeetingTranscription(){
     }
   }
   catch(error){say(error.message);}
-  finally{changingTranscription=false;}
-}
+  finally{button.disabled=false;}
+};
 byId('transcription-share').onclick=()=>{
   try{toggleCaptionSharing();}
   catch(error){byId('transcription-feedback').textContent=error.message;}
@@ -1663,7 +1683,7 @@ function syncCompactView(){
   if(compact===document.body.classList.contains('meeting-compact') &&
      barOnly===document.body.classList.contains('meeting-bar-only'))return;
   document.body.classList.toggle('meeting-bar-only',barOnly);
-  if(compact && selectedPanel)panel('');
+  if(barOnly && selectedPanel)panel('');
   document.body.classList.toggle('meeting-compact',compact);
   for(const id of ['popup','extras','waiting-menu','link-menu','compact-menu'])byId(id).hidePopover();
   if(compact)notifyCompactPanel();
@@ -1671,8 +1691,7 @@ function syncCompactView(){
 function setCallView(active){
   byId('popup').hidePopover();
   for(const id of ['extras','waiting-menu','link-menu'])byId(id).hidePopover();
-  if(active)byId('settings').prepend(byId('device-row'));
-  else byId('setup').append(byId('device-row'));
+  byId(active?'settings':'setup').append(byId('device-row'));
   document.querySelector('footer').hidden=!active;
   if(window.parent!==window){
     byId('leave-workspace').hidden=!active;
@@ -1701,7 +1720,7 @@ function setCallView(active){
   }
   byId('name').hidden=active;
   byId('compact-menu').hidePopover();
-  if(active)byId('clock').after(byId('lobby-mode'),byId('invite'),byId('chat-button'),transcriptButton,byId('more'));
+  if(active)byId('clock').after(byId('lobby-mode'),byId('invite'),byId('chat-button'),byId('more'));
   else byId('invite-team').after(byId('invite'));
   const invite=byId('invite');
   invite.onclick=active?null:copyInvite;
@@ -1735,11 +1754,6 @@ function setupMeetingUI(){
   identity();
   byId('clock').prepend(meetingIcon('recent'));
   byId('close-panel').replaceChildren(meetingIcon('close'));
-  const settingsTranscript=byId('settings-transcript'), settingsCaptions=byId('settings-captions');
-  settingsTranscript.prepend(meetingIcon('transcript'));
-  settingsTranscript.append(meetingIcon('chevronDown'));
-  settingsCaptions.prepend(meetingIcon('captions'));
-  settingsCaptions.append(meetingIcon('chevronDown'));
   for(const [id,key] of Object.entries({'invite-team':'invite',invite:'link'}))byId(id).prepend(meetingIcon(key));
   byId('invite-team').disabled=!validRoom || location.protocol==='file:';
   byId('invite-team').onclick=async()=>{
@@ -1795,47 +1809,21 @@ function setupMeetingUI(){
   });
   function menu(anchor,items){
     if(popup.matches(':popover-open'))popup.hidePopover();
-    const settingsPicker=byId('settings').contains(anchor);
-    popup.classList.toggle('settings-picker',settingsPicker);
-    popup.style.minWidth=settingsPicker?anchor.offsetWidth+'px':'';
     popup.classList.toggle('reaction-picker',anchor.id==='smile' || anchor.id==='smile-options');
     popup.replaceChildren();
     for(const [label,action,selected] of items){
       const button=document.createElement('button');button.textContent=label;
       if(selected!==undefined)button.setAttribute('aria-pressed',String(selected));
-      if(settingsPicker && selected)button.append(meetingIcon('check'));
       button.onclick=async()=>{popup.hidePopover();try{await action();}catch(error){say(error.message);}};
       popup.append(button);
     }
     menuTrigger=anchor;
     anchor.setAttribute('aria-expanded','true');
     popup.showPopover();
-    const r=(document.body.classList.contains('meeting-compact') && !settingsPicker ? byId('compact-more') : anchor).getBoundingClientRect();
+    const r=(document.body.classList.contains('meeting-compact') ? byId('compact-more') : anchor).getBoundingClientRect();
     popup.style.left=Math.max(6,Math.min(r.left,innerWidth-popup.offsetWidth-6))+'px';
-    const below=r.bottom+6;
-    const placeAbove=r.top>popup.offsetHeight+10 && (!settingsPicker || below+popup.offsetHeight>innerHeight-4);
-    popup.style.top=(placeAbove?r.top-popup.offsetHeight-6:Math.max(4,Math.min(innerHeight-popup.offsetHeight-4,below)))+'px';
+    popup.style.top=(r.top>popup.offsetHeight+10?r.top-popup.offsetHeight-6:Math.max(4,Math.min(innerHeight-popup.offsetHeight-4,r.bottom+6)))+'px';
   }
-  settingsTranscript.onclick=()=>{
-    const items=[['Open transcript',()=>panel('transcript')]];
-    if(session && session.id===roomInfo.host)items.push([
-      roomInfo.transcribing?'Stop transcription':'Enable transcription',toggleMeetingTranscription
-    ]);
-    if(transcriptEntries.length)items.push(
-      ['Copy transcript',()=>copyTranscriptText(visibleTranscriptText() || 'No transcript')],
-      ['Add summary to notes',addSummaryToNotes]
-    );
-    const options=byId('transcript-options');
-    items.push(['Transcript options',()=>{
-      options.hidden=false;
-      options.scrollIntoView({block:'nearest'});
-    }]);
-    menu(settingsTranscript,items);
-  };
-  settingsCaptions.onclick=()=>menu(settingsCaptions,[
-    ['On',()=>setCaptionVisibility(true),captionsVisible],
-    ['Off',()=>setCaptionVisibility(false),!captionsVisible]
-  ]);
   function choices(id){
     const select=byId(id);
     return [...select.options].map(o=>[(o.selected?'✓ ':'')+(o.value?o.text:id==='background'?'None':'System default'),()=>{
@@ -1843,8 +1831,6 @@ function setupMeetingUI(){
     }]);
   }
   const picture=control('picture','Choose background',()=>menu(picture,choices('background')),'preview-tools');
-  const backgrounds=control('picture','Backgrounds',()=>menu(backgrounds,choices('background')),'media-controls');
-  backgrounds.id='backgrounds';
   const full=control('fullscreen','Fullscreen',async()=>{
     if(document.fullscreenElement)return document.exitFullscreen();
     if(document.fullscreenEnabled)return document.documentElement.requestFullscreen();
@@ -1892,7 +1878,6 @@ function setupMeetingUI(){
     ['record','Recording options',()=>[[recording?'Stop recording':'Start recording',()=>byId('record').click()],['Download meeting archive',()=>byId('export-meeting').click()]]],
     ['audio','Audio options',()=>[['Test speaker',()=>byId('test-sound').click()],...choices('mics').map(([k,a])=>['Mic · '+k,a]),...choices('speakers').map(([k,a])=>['Speaker · '+k,a])]],
     ['video','Camera options',()=>[...choices('cameras'),['Backgrounds',()=>menu(byId('video-options'),choices('background'))],[(mirror.checked?'✓ ':'')+'Mirror my camera',()=>mirror.click()]]],
-    ['backgrounds','Background options',()=>choices('background')],
     ['screen','Sharing options',()=>sharing?[['Stop sharing',()=>toggleScreen()]]:['browser','window','monitor'].map((surface,i)=>[['Share tab','Share window','Share screen'][i],()=>toggleScreen(surface)])],
     ['fullscreen','Fullscreen options',viewItems],
     ['smile','Reaction options',reactionItems]
@@ -1955,12 +1940,10 @@ function setupMeetingUI(){
         row.append(button);
         return button;
       }
-      const button=add(label,action);
-      button.append(meetingIcon(icon),label);
+      add(label,action).append(meetingIcon(icon),label);
       if(options)add(label+' options',options).append(meetingIcon('chevronDown'));
       if(icon==='leave')row.className='compact-exit';
       mini.append(row);
-      return button;
     }
     const click=id=>()=>byId(id).click();
     const media=(id,label)=>item(id,label,click(id),click(id+'-options'));
@@ -1974,8 +1957,7 @@ function setupMeetingUI(){
       if(!byId('lobby-mode').hidden)item('lobby','Waiting room',click('lobby-mode'));
       item('link','Invite link',click('invite'));
       item('smile','Reactions',click('smile-options'));
-      item('captions','Captions',click('captions')).setAttribute('aria-pressed',String(captionsVisible));
-      item('transcript','Transcript',click('transcript-button'));
+      item('transcript','Transcript and captions',click('transcript-button'));
       item('notes','Meeting notes',click('notes-button'));
       item('assets','Assets',click('assets-button'));
       item('settings','Settings',click('settings-button'));
@@ -1989,8 +1971,7 @@ function setupMeetingUI(){
       item('invite','Invite teammates',click('invite-team'));
     }
     item('link','Copy link',copyInvite);
-    if(session)item('picture','Backgrounds',click('backgrounds'),click('backgrounds-options'));
-    else item('picture','Backgrounds',click('picture'));
+    item('picture','Backgrounds',click('picture'));
     item('fullscreen','Fullscreen',fullscreen,displayOptions);
     item('back','Open meeting',restore);
     if(session){
@@ -2016,8 +1997,8 @@ function setupMeetingUI(){
   }
   extras.addEventListener('click',e=>{if(e.target.closest('button,a'))extras.hidePopover();});
   byId('clock').before(byId('people-button'));
-  byId('clock').after(byId('lobby-mode'),byId('chat-button'),transcriptButton,more);
-  byId('room-controls').append(captionsButton,byId('leave'));
+  byId('clock').after(byId('lobby-mode'),byId('chat-button'),more);
+  byId('room-controls').append(byId('transcript-button'),byId('leave'));
   const raise=byId('hand');
   raise.replaceChildren(raise.title);
   extras.append(raise);

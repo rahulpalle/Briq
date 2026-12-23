@@ -40,12 +40,6 @@ async function main() {
       return page;
     }
     const button=(page,name)=>page.getByRole('button',{name,exact:true});
-    async function transcriptMenu(page){
-      await button(page,'More options').click();
-      await button(page,'Settings').click();
-      await page.locator('#settings-transcript').click();
-      return page.locator('#popup');
-    }
     const api=origin+'/api/meetings/'+room;
     const post=(action,data)=>fetch(api+'/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     assert.equal((await post('join',{name:'Guest'})).status,404,'An unknown invite must not start a separate room.');
@@ -165,11 +159,10 @@ async function main() {
     await button(guest,'Replace my draft with latest notes').click();
     assert.equal(await notes(guest).inputValue(),'Decision: ship Friday.');
 
-    const guestOptions=await transcriptMenu(guest);
+    await button(host,'Transcript and captions').click();
+    await button(guest,'Transcript and captions').click();
     assert.equal(await button(guest,'Enable transcription').count(),0);
-    await button(guestOptions,'Transcript options').click();
-    const hostOptions=await transcriptMenu(host);
-    await button(hostOptions,'Enable transcription').click();
+    await button(host,'Enable transcription').click();
     await guest.getByText('Transcription enabled',{exact:true}).waitFor();
     assert.ok(await button(guest,'Share my captions').isDisabled());
     await button(guest,'Microphone').click();
@@ -177,9 +170,6 @@ async function main() {
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.kind),'audio');
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.readyState),'live');
     await guest.getByText('Listening for speech…',{exact:true}).waitFor();
-    await button(host,'Transcript').click();
-    await button(guest,'Transcript').click();
-    assert.equal(await host.locator('#transcript input,#transcript select').count(),0);
     await guest.evaluate(()=>{
       const interim=[{transcript:'Friday is'}];
       interim.isFinal=false;
@@ -223,23 +213,13 @@ async function main() {
     });
     await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).waitFor();
     assert.match(await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).textContent(),/Host/);
-    await button(host,'Captions').click();
-    assert.equal(await button(host,'Captions').getAttribute('aria-pressed'),'false');
+    await host.getByLabel('Show live captions').uncheck();
     assert.ok(await host.locator('#live-caption').isHidden());
-    assert.ok(await host.locator('#transcript-lines').isVisible());
-    await button(host,'Meeting chat').click();
-    assert.ok(await host.locator('#chat').isVisible());
-    assert.ok(await host.locator('#transcript').isHidden());
-    await button(host,'Captions').click();
-    await host.locator('#live-caption').waitFor();
-    assert.ok(await host.locator('#chat').isVisible());
-    await button(host,'Transcript').click();
-    assert.ok(await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).isVisible());
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech);
-    await button(await transcriptMenu(host),'Stop transcription').click();
+    await button(host,'Stop transcription').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
 
     await button(host,'More options').click();const archiveDownload=host.waitForEvent('download');
@@ -310,8 +290,8 @@ async function main() {
     });
     await button(replacement,'Upload document').click();
     await button(replacement,'Download Minutes.docx').waitFor();
-    await button(await transcriptMenu(replacement),'Enable transcription').click();
-    await button(replacement,'Transcript').click();
+    await button(replacement,'Transcript and captions').click();
+    await button(replacement,'Enable transcription').click();
     await button(replacement,'Microphone').click();
     await replacement.waitForFunction(()=>window.testSpeech);
     await replacement.evaluate(()=>{

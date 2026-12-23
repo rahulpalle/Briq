@@ -42,30 +42,19 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 #close-panel svg{width:14px;height:14px;flex:none}
 .meeting-log{list-style:none;max-height:46dvh;overflow:auto;padding:0;scrollbar-width:thin}
 .meeting-log li{padding:7px 0;white-space:pre-wrap}
-.meeting-log:not(#messages,#transcript-lines) li{border-bottom:1px solid var(--divider,var(--selected))}
+.meeting-log:not(#messages) li{border-bottom:1px solid var(--divider,var(--selected))}
 .meeting-log li.transcript-interim{color:var(--muted);font-style:italic}
 .meeting-log li.transcript-match{background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .meeting-log li button.transcript-line{display:block;width:100%;padding:0;border:0;background:transparent;text-align:start;color:inherit}
-#transcript-empty{margin:8px 0 0}
-#side[data-panel=transcript],#transcript{display:flex;flex-direction:column;min-height:0}
-#transcript{flex:1}
-#transcript-lines{flex:1;max-height:none;margin:12px 0 0}
-#transcript-lines li{padding:8px 2px}
-#transcript-lines li.transcript-continuation{padding-block:2px}
-#transcript-lines li.transcript-own{text-align:end}
-#transcript-lines .transcript-own .transcript-line{text-align:end}
-#transcript-lines .transcript-speaker{display:flex;align-items:baseline;gap:8px;margin-bottom:2px}
-#transcript-lines .transcript-own .transcript-speaker{justify-content:flex-end}
-#transcript-lines .transcript-speaker :is(strong,time){margin:0}
-#transcript-lines .transcript-speaker time{visibility:hidden}
-#transcript-lines .transcript-speaker time.show-time{visibility:visible}
-#transcript-lines .transcript-own .transcript-speaker time{order:-1}
-#transcript-lines .transcript-gap{display:block;margin:8px 0 12px;text-align:center;font-variant-numeric:tabular-nums}
-#transcript-options{margin-top:12px}
+#transcript-empty,#transcript-dock-empty{margin:8px 0 0}
 .transcript-tools{display:grid;gap:8px;margin:10px 0}
 .transcript-tools label{display:grid;gap:4px;font-size:.82rem;color:var(--muted)}
 #typed-caption{display:grid;gap:8px;margin:8px 0}
 #typed-caption button{justify-self:start}
+#transcript-dock{display:flex;flex-direction:column;width:min(320px,34%);border-left:1px solid var(--divider,var(--line));padding:12px;overflow-wrap:anywhere;min-height:0;overflow:hidden}
+#transcript-dock-body{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto}
+#transcript-dock.collapsed #transcript-dock-body,#transcript-dock.collapsed #transcript-dock-open{display:none}
+#transcript-dock .meeting-log{flex:1;max-height:none}
 .tile.speaking{outline:2px solid var(--accent);outline-offset:2px}
 .meeting-log small.transcript-translation{display:block;color:var(--muted);margin-top:2px}
 .meeting-log strong,.meeting-log time{display:inline-block;margin-inline-end:8px;font-size:.8rem}
@@ -84,7 +73,7 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 #asset-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:9px 0;border-bottom:1px solid var(--divider,var(--selected))}
 #asset-list small{grid-area:2/1;color:var(--muted)}
 #asset-list button{grid-area:1/2/span 2;align-self:center}
-#live-caption{align-self:center;max-width:min(85%,720px);padding:8px 14px;margin:8px 0 0;border-radius:8px;background:var(--raised);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#live-caption{align-self:center;max-width:min(85%,720px);padding:8px 14px;margin:8px 0 0;border-radius:8px;background:var(--raised);text-align:center}
 #transcript-indicator{color:var(--text-soft);background:var(--selected);border-radius:14px;padding:3px 10px;font-size:.8rem}
 #chat-button[data-unread]::after{content:"";position:absolute;inset:5px 5px auto auto;width:7px;height:7px;border-radius:50%;background:#a5caff}
 #chat-button{position:relative}
@@ -127,7 +116,6 @@ button{border:none}
 #setup{min-width:0}
 .tile{box-shadow:inset 0 0 0 1px var(--line)}
 #setup .tile{width:100%;margin:auto;box-shadow:none}
-#setup #preview .initial{position:absolute;inset:0;margin:auto}
 #preview .initial:empty{display:none}
 #setup .badge,#setup .tile-indicators,.tile:has(video.on) .initial{display:none}
 #name,#preview-tools{position:absolute;z-index:3;background:none;border:0}
@@ -148,16 +136,7 @@ button{border:none}
 #device-row label{position:relative;min-width:0}
 #device-row svg{position:absolute;left:12px;pointer-events:none}
 #device-row svg:last-child{left:auto;right:10px;width:16px}
-#device-row select,.meeting-settings-actions button{border:0;width:100%;background:var(--surface);font-size:clamp(12px,1.1vw,17px)}
-#device-row select{appearance:none;cursor:pointer;padding:12px 30px 12px 41px;text-overflow:ellipsis}
-.meeting-settings-actions{display:grid;gap:12px;margin-top:12px}
-.meeting-settings-actions button{justify-content:flex-start;padding:12px;min-height:42px}
-.meeting-settings-actions button:hover{background:var(--hover)}
-.meeting-settings-actions button > svg:first-child{width:20px;height:20px}
-.meeting-settings-actions button > :last-child{margin-inline-start:auto;color:var(--muted)}
-.meeting-settings-actions button > svg:last-child{width:16px;height:16px}
-.meeting-settings-actions button > span + svg{margin-inline-start:0}
-#popup.settings-picker button > svg{margin-inline-start:auto;width:16px;height:16px}
+#device-row select{border:0;appearance:none;width:100%;cursor:pointer;padding:12px 30px 12px 41px;background:var(--surface);font-size:clamp(12px,1.1vw,17px);text-overflow:ellipsis}
 #join{max-width:490px;width:100%;justify-self:center;text-align:center;gap:clamp(14px,2.2vw,34px);font-size:clamp(15px,1.3vw,20px)}
 #join-title{font-weight:450;font-size:clamp(30px,3.1vw,52px);letter-spacing:-1.3px;margin:0}
 #join:has(#meeting-access:not([hidden])) #join-title{line-height:1.05}
@@ -195,7 +174,7 @@ footer button{padding:0 11px;border-radius:9px;display:flex}
   background:var(--raised);color:var(--text);
 }
 :is(#people-button,#chat-button,#hand)[aria-pressed=true] svg{fill:currentColor}
-#captions[aria-pressed=true] svg{background:var(--text);color:var(--raised);border-radius:3px}
+#transcript-button[aria-pressed=true] svg{background:var(--text);color:var(--raised);border-radius:3px}
 #social:empty{display:none}
 #people-button:after{content:attr(data-count)}
 #toolbar{width:fit-content;max-width:100%;justify-self:center;padding:6px;border-radius:14px}
@@ -250,7 +229,6 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
  #join{gap:16px;max-width:390px}
  #join-submit{padding:11px}
  #device-row{margin-top:12px;gap:8px}
- .meeting-settings-actions{margin-top:8px;gap:8px}
  #preview-tools{bottom:3%}
  #media-controls,#room-controls{justify-content:center;gap:4px}
  #stage{min-height:210px;position:relative}
@@ -271,16 +249,18 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 #more svg{stroke-width:3}
 #tiles:has(.tile.pinned) .tile:not(.pinned){display:none}
 .room-indicators{flex:1;min-width:0}
-@media(max-width:899px){#stage{flex-direction:column;overflow:hidden}#stage:has(#side:not([hidden])) .meeting-video{flex:0 1 32%;min-height:0}#side{width:100%;flex:1 1 auto;border:0}}
+@media(max-width:899px){#stage{flex-direction:column;overflow:hidden}#stage:has(#transcript-dock:not([hidden]):not(.collapsed)) .meeting-video{flex:1 1 58%;min-height:0}#stage:has(#side:not([hidden])) .meeting-video{flex:0 1 32%;min-height:0}#side{width:100%;flex:1 1 auto;border:0}#transcript-dock{width:100%;flex:0 1 36%;max-height:36%;border-left:0;border-top:1px solid var(--divider,var(--line));overflow:hidden}#transcript-dock.collapsed{flex:0 0 auto;max-height:none;padding:8px 12px}#transcript-dock.collapsed .meeting-panel-heading{margin:0}#transcript-dock .meeting-log{max-height:none}}
+@media(min-width:900px){#stage:has(#transcript-dock:not([hidden])) #transcript-dock{display:flex;flex-direction:column}#transcript-dock.collapsed{width:auto;min-width:0;padding:12px 10px}#transcript-dock.collapsed h2{writing-mode:vertical-rl;transform:rotate(180deg);margin:0}#transcript-dock.collapsed .meeting-panel-heading{flex-direction:column;align-items:center;margin:0}#transcript-dock.collapsed .meeting-panel-actions{flex-direction:column}}
 
 /* Reserve space beside the video for chat and the participant dropdown. */
-#stage:has(#side:is([data-panel=chat],[data-panel=settings],[data-panel=transcript],[data-panel=people]):not([hidden])) {
+#stage:has(#side:is([data-panel=chat],[data-panel=people]):not([hidden])) {
   flex-direction:row;
 }
-#stage:has(#side:is([data-panel=chat],[data-panel=settings],[data-panel=transcript],[data-panel=people]):not([hidden])) .meeting-video {
+#stage:has(#side:is([data-panel=chat],[data-panel=people]):not([hidden])) .meeting-video {
   flex:1 1 0;
 }
-#side:is([data-panel=chat],[data-panel=settings],[data-panel=transcript],[data-panel=people]) {
+#stage:has(#side:is([data-panel=chat],[data-panel=people]):not([hidden])) #transcript-dock {display:none}
+#side:is([data-panel=chat],[data-panel=people]) {
   position:static;flex:0 0 min(310px,43%);min-width:0;max-height:100%;
   background:var(--surface);border:0;border-radius:12px;padding:clamp(6px,1.5vw,14px);
 }
@@ -321,7 +301,7 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 #messages .own-message button {
   margin-inline-start:auto;padding:9px 13px;border-radius:14px;background:var(--selected);
 }
-#side:is([data-panel=chat],[data-panel=settings],[data-panel=transcript]) {
+#side[data-panel=chat] {
   background:transparent;border-radius:0;border-inline-start:1px solid var(--divider);
   padding-block:0;padding-inline-end:0;
 }
@@ -345,7 +325,7 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 /* Keep the meeting stream mounted when switching workspace sections. */
 #compact-bar{display:none}
 body.meeting-compact main:has(#stage){height:100dvh;min-height:0;padding:0;gap:0;overflow:hidden}
-body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-title,#meeting-access,#links,#setup #device-row){display:none!important}
+body.meeting-compact :is(header,footer,#downloads,#transcript-dock,#preview-tools,#name,#join-title,#meeting-access,#links,#setup #device-row){display:none!important}
 .meeting-compact #compact-bar{display:flex;align-items:center;flex:none;padding:4px 7px;gap:2px;background:var(--bg)}
 #compact-bar button,#compact-menu button{min-height:30px;padding:5px 7px;color:var(--nav-icon);background:transparent;font-size:13px}
 #compact-bar button:is(:hover,:focus-visible,[aria-expanded=true]),#compact-menu button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
@@ -379,8 +359,7 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 .meeting-compact #tiles .tile-indicators span{height:20px;width:20px}
 .meeting-compact #tiles .tile-indicators svg{width:13px;height:13px}
 body.meeting-compact #stage #side{position:absolute;inset:0;width:100%;height:100%;max-height:none;border:0;background:var(--bg);padding:8px;overflow:auto}
-.meeting-compact #status,.meeting-compact #live-caption{font-size:12px;max-height:38px;padding:3px 8px;margin:0}
-.meeting-compact #status{overflow:auto}
+.meeting-compact #status,.meeting-compact #live-caption{font-size:12px;max-height:38px;overflow:auto;padding:3px 8px;margin:0}
 .meeting-compact #lobby{min-height:0;overflow:auto;grid-template-rows:minmax(50px,1fr) auto}
 .meeting-compact #setup .tile{aspect-ratio:auto}
 .meeting-compact #join-status{margin:0}
