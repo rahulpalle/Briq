@@ -42,12 +42,20 @@ async function verify(browser,base,colorScheme){
       fromName:provider==='outlook'?name:''};
   });
   await page.route('https://**/*',r=>r.abort());
-  await page.route('**/api/accounts/**',r=>{
+  const stars=new Set();
+  await page.route('**/api/accounts/**',async r=>{
     const action=new URL(r.request().url()).pathname.split('/').pop();
     const provider=new URL(r.request().url()).pathname.split('/').at(-2);
-    const items=itemsFor(provider);
+    if(action==='star'){
+      const {id,starred}=r.request().postDataJSON();
+      await new Promise(resolve=>setTimeout(resolve,250));
+      if(starred)stars.add(provider+id);else stars.delete(provider+id);
+    }
+    const params=new URL(r.request().url()).searchParams;
+    const items=itemsFor(provider).map(item=>({...item,starred:stars.has(provider+item.id)}))
+      .filter(item=>params.get('folder')!=='starred' || item.starred);
     const status=Object.fromEntries(providers.map(key=>[key,{connected:true,configured:true,email:key+'@example.test',connectionId:connectionId+key}]));
-    return r.fulfill({json:{status,list:{items},message:items[0]}[action]||{}});
+    return r.fulfill({json:{status,list:{items},message:items.find(item=>item.id===params.get('id')) || items[0]}[action]||{}});
   });
   await page.goto(base+'/mail');
   await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
@@ -179,11 +187,29 @@ async function verify(browser,base,colorScheme){
   }
   await rowAction('Pin');
   await rowAction('Star');
+  await go('Starred');
+  await mailRow.waitFor();
+  assert.equal(await rows.count(),1);
+  for(const folder of ['Pinned','Starred','Tags','Inbox']){
+    await go(folder);
+    await page.waitForURL(base+'/mail'+(folder==='Inbox'?'':'/'+folder.toLowerCase()));
+    await page.reload();
+    if(folder==='Tags')await click('View emails tagged Expenses');
+    await mailRow.waitFor();
+    assert.equal(await mailRow.locator('.mail-inbox-tags svg').count(),2,folder);
+    assert.equal(await dots.count(),folder==='Tags'?1:3,folder);
+  }
   await mailRow.locator('.mail-inbox-tags svg').nth(1).waitFor();
   assert(await mailRow.locator('.mail-inbox-tags svg').evaluateAll(icons=>
     icons.length===2 && icons.every(icon=>getComputedStyle(icon.firstElementChild).fill===getComputedStyle(icon).color)));
   assert.equal(await dots.count(),3);
-  for(const width of [1280,1140,900,716]){
+  await openTags();
+  await rowMenu.getByText('New tag',{exact:true}).click();
+  await dialog.getByPlaceholder('Tag name').fill('Review');
+  await palette.nth(45).click();
+  await dialog.getByRole('button',{name:'Create tag'}).click();
+  await dots.nth(3).waitFor();
+  for(const width of [1280,1140,900,716,480,390]){
     await page.setViewportSize({width,height:800});
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const starts=await page.locator('.mail-summary strong').evaluateAll(nodes=>nodes.slice(0,4).map(n=>n.getBoundingClientRect().left));
@@ -197,16 +223,35 @@ async function verify(browser,base,colorScheme){
     const icons=mailRow.locator('.mail-inbox-tags svg');
     const pin=await icons.first().boundingBox(),star=await icons.last().boundingBox();
     const subject=await mailRow.locator('.mail-summary').boundingBox();
-    assert(subject.x+subject.width<=pin.x && pin.x<star.x && star.x<(await dots.first().boundingBox()).x,JSON.stringify({width,subject,pin}));
+    assert(pin.x<star.x && star.x<(await dots.first().boundingBox()).x);
+    const center=b=>b.y+b.height/2;
+    const sender=await mailRow.locator('.mail-sender-name').boundingBox();
+    const stamp=await mailRow.locator('time').boundingBox();
+    const actions=await mailRow.locator('.mail-row-actions').boundingBox();
+    if(width<=480){
+      assert(Math.abs(center(sender)-center(pin))<2 && Math.abs(center(sender)-center(stamp))<2,JSON.stringify({sender,pin,stamp}));
+      assert(Math.abs(center(subject)-center(actions))<2,JSON.stringify({subject,actions}));
+      assert(sender.x+sender.width<=pin.x && subject.x+subject.width<=actions.x);
+    }else assert(subject.x+subject.width<=pin.x,JSON.stringify({width,subject,pin}));
+    assert(await mailRow.locator('.mail-inbox-tags').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
     if(process.env.SHOTS){
       const bounds=await mailRow.boundingBox();
-      await page.mouse.move(20,400);
+      await page.mouse.move(width-12,12);
       await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-states-'+width+'.png',clip:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height*4}});
     }
   }
   await page.setViewportSize({width:1140,height:800});
-  await rowAction('Unpin');
+  await toggleTag([0,'Review']);
+  await go('Starred');
   await rowAction('Unstar');
+  await mailRow.waitFor({state:'detached'});
+  await go('Pinned');
+  await mailRow.waitFor();
+  assert.equal(await mailRow.locator('.mail-inbox-tags svg').count(),1);
+  await rowAction('Unpin');
+  await mailRow.waitFor({state:'detached'});
+  await go('Inbox');
+  await mailRow.waitFor();
   await mailRow.locator('.mail-inbox-tags svg').waitFor({state:'detached'});
   for(const change of changes)await toggleTag(change);
   for(const provider of providers){

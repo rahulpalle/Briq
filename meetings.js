@@ -1283,6 +1283,7 @@ function renderMeetings(host) {
         dots.append(dot);
       }
       description.append(dots);
+      time.prepend(dots.cloneNode(true));
     }
     open.append(description,people,duration,time);
     rows.set(open.dataset.key,open);

@@ -73,6 +73,8 @@ const {chromium}=require('playwright');
     await row.locator('.meeting-snippet').filter({hasText:/checkout|payment/i}).waitFor();
     for(const theme of ['light','dark']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await page.mouse.move(0,0);
+      assert.equal(await page.locator('.meeting-disclosure').evaluate(el=>getComputedStyle(el).opacity),'1');
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/heading-'+theme+'.png',animations:'disabled'});
       await row.hover();
       const box=selector=>page.locator(selector).first().boundingBox();
@@ -89,11 +91,24 @@ const {chromium}=require('playwright');
       await page.locator('.compose-color-grid button').nth(57).click();
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/tag-'+theme+'.png'});
       await input.press('Enter');
-      await row.locator('.meeting-tag-dots[title="Planning"] .mail-tag-dot').waitFor();
+      await row.locator('.meeting-description .meeting-tag-dots[title="Planning"] .mail-tag-dot').waitFor();
       await row.hover();
       const chip=await box('.meeting-entry-title .meeting-tag-dots'), people=await box('.meeting-entry-title .meeting-count');
       assert(chip.x+chip.width<=people.x && Math.abs(chip.y+chip.height/2-people.y-people.height/2)<2);
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/inline-'+theme+'.png'});
+      for(const width of [480,390]){
+        await page.setViewportSize({width,height:720});
+        await page.mouse.move(0,0);
+        for(const line of [['.meeting-subject','.meeting-entry-title time'],['.meeting-snippet','.meeting-entry-title .meeting-count','.meeting-entry-title .meeting-length','.meeting-disclosure']]){
+          const bounds=await Promise.all(line.map(box));
+          if(line[0]==='.meeting-subject')assert.equal(await row.locator('time').evaluate(el=>getComputedStyle(el).gap),'8px');
+          const centers=bounds.map(b=>b.y+b.height/2);
+          assert(Math.max(...centers)-Math.min(...centers)<2,JSON.stringify({width,line,bounds}));
+          assert(bounds.every((b,i)=>!i || b.x>=bounds[i-1].x+bounds[i-1].width));
+        }
+        if(process.env.PROOF)await page.locator('.meeting-entry').first().screenshot({path:process.env.PROOF+'/compact-'+theme+'-'+width+'.png'});
+      }
+      await page.setViewportSize({width:1280,height:720});
       await row.click();
       await page.locator('.meeting-roster').getByText('Guest',{exact:true}).waitFor({state:'attached'});
       await page.setViewportSize({width:1280,height:1120});

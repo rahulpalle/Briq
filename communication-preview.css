@@ -638,24 +638,28 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 
 /* Reserve marker space inside the preview so the sender column stays fixed. */
 .mail-list-item:has(.mail-inbox-tags){
-  --tag-gap:20px;
+  --marker-limit:32cqi;
+  --marker-spacing:20px;
   --dot-size:9px;
   --state-size:15px;
-  --marker-width:calc(var(--mail-dots) * (var(--dot-size) + var(--tag-gap)) + var(--mail-icons) * (var(--state-size) + var(--tag-gap)));
+  --marker-count:calc(var(--mail-dots) + var(--mail-icons));
+  --marker-content:calc(var(--mail-icons) * var(--state-size) + var(--mail-dots) * var(--dot-size));
+  --tag-gap:clamp(3px,(var(--marker-limit) - var(--marker-content)) / var(--marker-count),var(--marker-spacing));
+  --marker-width:min(var(--marker-limit),var(--marker-content) + var(--marker-count) * var(--tag-gap));
 }
 .mail-list-item:has(.mail-inbox-tags) .mail-summary{margin-inline-end:max(0px,calc(var(--marker-width) - 56px))}
 .mail-list-item>time:has(.mail-inbox-tags){position:relative}
 .mail-inbox-tags svg{fill:currentColor;width:var(--state-size);height:var(--state-size);color:var(--muted);flex:none}
 @container(max-width:540px){
-  .mail-list-item:has(.mail-inbox-tags){--tag-gap:7px}
-}
-@container(max-width:360px){
-  .mail-list-item:has(.mail-inbox-tags) .mail-summary{margin-inline-end:var(--marker-width)}
+  .mail-list-item:has(.mail-inbox-tags){--marker-spacing:7px}
 }
 .mail-list-item>time>span:has(.mail-inbox-tags){position:relative}
 .mail-inbox-tags{
   position:absolute;
   inset-inline-end:calc(100% + var(--tag-gap));
+  max-width:calc(var(--marker-width) - var(--tag-gap));
+  overflow-x:auto;
+  scrollbar-width:none;
   top:50%;
   transform:translateY(-50%);
   display:flex;
@@ -663,6 +667,19 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
   gap:var(--tag-gap);
 }
 .mail-inbox-tags .mail-tag-dot{width:var(--dot-size);height:var(--dot-size)}
+@container(max-width:520px){
+  .comm-mail-list:not(.record-grid) .mail-list-item{--marker-limit:48cqi}
+  .comm-mail-list:not(.record-grid) .mail-list-item>time{
+    position:absolute;inset:9px 9px auto auto;margin:0;line-height:19px;
+  }
+  .comm-mail-list:not(.record-grid) .mail-list-item>time>span{left:0}
+  .comm-mail-list:not(.record-grid) .mail-list-item .mail-sender{margin-inline-end:calc(8ch + var(--marker-width,0px));line-height:19px}
+  .comm-mail-list:not(.record-grid) .mail-list-item .mail-summary{margin-inline-end:0;line-height:19px}
+  .comm-connected-mail>.comm-mail-surface:not(.drill) .comm-mail-list:not(.record-grid) .mail-row-actions{
+    position:absolute;inset:auto 5px 5.5px auto;
+  }
+  .comm-connected-mail .comm-mail-list:not(.record-grid) .mail-list-item .mailbox-row{padding-inline-end:36px}
+}
 main:has(>#workspace-content:not([hidden]) .slack-messages){
   display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:clip;box-sizing:border-box;
 }

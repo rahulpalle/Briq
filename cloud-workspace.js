@@ -454,6 +454,22 @@ function setMailPin(account,item,pinned){
   }
   workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
 }
+// Wait for provider confirmation before another folder reads this mailbox.
+async function setMailStar(account,id,starred){
+  const box=mailBoxCache(account);
+  const pending=box.starWrites ??= new Set();
+  const write=accountRequest(account.provider,'star',{id,starred,connectionId:account.connectionId});
+  pending.add(write);
+  try{
+    await write;
+    const pins=pinnedMail(account);
+    const pin=pins.find(entry=>entry.id===id);
+    if(pin){
+      pin.starred=starred;
+      workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+    }
+  }finally{pending.delete(write);}
+}
 async function trashMail(account,id){
   await accountRequest(account.provider,'trash',{id,connectionId:account.connectionId});
   setMailPin(account,{id},false);
@@ -919,7 +935,11 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
         }
         if (!selected && root.isConnected) draw();
       },
-      onArchive:showArchiveUndo, onStar:value=>{item.starred=value;draw();}
+      onArchive:showArchiveUndo, onStar:value=>{
+        item.starred=value;
+        if(folder==='starred' && !value)back.click();
+        else draw();
+      }
     });
   }
   function showArchiveUndo(undo) {
@@ -945,6 +965,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     const visible=[...messages.values(),...deviceDrafts].filter(item=>{
       if((item.recovery || item.record) && term && ![item.to,item.subject,item.body].some(value=>
         (value || '').toLowerCase().includes(term.toLowerCase()))) return false;
+      if(folder==='starred' && item.starred===false)return false;
       const until=snoozed.get(mailBoxKey({provider:item.provider,connectionId:item.connectionId,email:item.accountEmail}))?.[item.id];
       if(until>now){wake=Math.min(wake,until);return false;}
       return !readFilter || Boolean(item.unread)===(readFilter===1);
@@ -1145,7 +1166,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       }]);
       options.push([item.starred?'Unstar':'Star',async()=>{
         try {
-        await accountRequest(item.provider,'star',{id:item.id,starred:!item.starred,connectionId});
+        await setMailStar(account,item.id,!item.starred);
         item.starred=!item.starred;draw();
         if (selected?.id===item.id && selected.provider===item.provider) openMessage(item);
         } catch(error) {listErrors.set(item.provider,error.message);draw();}
@@ -1167,7 +1188,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       function updateDots(){
         const anchor=time.firstElementChild || time;
         anchor.querySelector('.mail-inbox-tags')?.remove();
-        const names=tag?[tag]:folder==='inbox'?read():[];
+        const names=tag?[tag]:read();
         const states=[];
         if(pinned)states.push('Pin');
         if(item.starred)states.push('Star');
@@ -1176,10 +1197,9 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
         dots.title=[...states,...names].join(', ');
         dots.setAttribute('role','img');
         dots.ariaLabel=[...states,names.length?'Tags: '+names.join(', '):''].filter(Boolean).join(', ');
-        const visible=names.slice(0,3);
-        wrap.style.setProperty('--mail-dots',visible.length);
+        wrap.style.setProperty('--mail-dots',names.length);
         wrap.style.setProperty('--mail-icons',states.length);
-        for(const name of visible.reverse())showMailTagColor(dots,name);
+        for(const name of names.slice().reverse())showMailTagColor(dots,name);
         dots.prepend(...states.map(state=>outlineIcon(state.toLowerCase())));
         anchor.prepend(dots);
       }
@@ -1235,7 +1255,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     pageObserver?.disconnect();
     const threadKeys=new Set();
     const visible=visibleMail().filter(item=>{
-      if (tag || folder==='drafts' || !item.threadId) return true;
+      if (tag || folder==='drafts' || folder==='pinned' || folder==='starred' || !item.threadId) return true;
       const key=item.provider+'/'+(item.connectionId || '')+'/'+item.threadId;
       if (threadKeys.has(key)) return false;
       threadKeys.add(key);
@@ -1298,6 +1318,11 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     if (more && (loading || !cursors.size)) return;
     if (!automatic) clearTimeout(refreshTimer);
     const generation = ++request;
+    const writes=sources.flatMap(account=>Array.from(mailBoxCache(account).starWrites || []));
+    if(writes.length){
+      await Promise.allSettled(writes);
+      if(!root.isConnected || generation!==request)return;
+    }
     if (!more) {
       messages.clear(); listErrors.clear(); resetReader();
       if (!term && folder!=='pinned') for (const account of sources) {
@@ -1870,7 +1895,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       extra.panel.append(pin);
       const star=button(message.starred?'Unstar':'Star',async()=>{
         star.disabled=true;
-        try {await accountRequest(key,'star',{id:item.id,starred:!message.starred,connectionId:options.connectionId});message.starred=!message.starred;star.textContent=message.starred?'Unstar':'Star';if(!options.child) options.onStar?.(message.starred);}
+        try {await setMailStar(mailbox,item.id,!message.starred);message.starred=!message.starred;star.textContent=message.starred?'Unstar':'Star';if(!options.child) options.onStar?.(message.starred);}
         catch(error){status.textContent=error.message;} finally {star.disabled=false;}
       });
       star.classList.add('mail-star');
