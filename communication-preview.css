@@ -382,32 +382,28 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:var(--bg)}
 .comm-connected-mail>.comm-mail-surface:not(.drill){flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none}
 
-/* Fade only the portion passing under a fixed edge. Inactive scroll
-   timelines leave short messages and short inboxes fully opaque. */
-@property --mail-fade-top {syntax:"<length>";inherits:false;initial-value:0px}
-@property --mail-fade-bottom {syntax:"<length>";inherits:false;initial-value:0px}
-@keyframes mail-fade-in {from{--mail-fade-top:0px}to{--mail-fade-top:var(--mail-edge)}}
-@keyframes mail-fade-out {from{--mail-fade-bottom:var(--mail-edge)}to{--mail-fade-bottom:0px}}
-@supports (animation-timeline:scroll(self)) and (animation-range:0px 16px){
-  .comm-connected-mail>.comm-mail-surface:not(.drill){--mail-edge:16px}
-  .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{--mail-edge:20px}
+/* Keep the edge 16px deep and gradually change its strength over 80px
+   of travel. A stationary edge stays clear when there is nothing to scroll. */
+@property --mail-fade-top {syntax:"<number>";inherits:false;initial-value:0}
+@property --mail-fade-bottom {syntax:"<number>";inherits:false;initial-value:0}
+@keyframes mail-fade-in {from{--mail-fade-top:0}to{--mail-fade-top:1}}
+@keyframes mail-fade-out {from{--mail-fade-bottom:1}to{--mail-fade-bottom:0}}
+@supports (animation-timeline:scroll(self)) and (animation-range:0px 80px){
   .comm-connected-mail>.comm-mail-surface:not(.drill),
   .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
-    /* Ease into full opacity early so text stays clear near the edge. */
     mask-image:linear-gradient(to bottom,
-      transparent,
-      rgb(0 0 0 / 45%) calc(var(--mail-fade-top) * .2),
-      rgb(0 0 0 / 78%) calc(var(--mail-fade-top) * .4),
-      rgb(0 0 0 / 94%) calc(var(--mail-fade-top) * .6),
-      #000 var(--mail-fade-top),
-      #000 calc(100% - var(--mail-fade-bottom)),
-      rgb(0 0 0 / 94%) calc(100% - var(--mail-fade-bottom) * .6),
-      rgb(0 0 0 / 78%) calc(100% - var(--mail-fade-bottom) * .4),
-      rgb(0 0 0 / 45%) calc(100% - var(--mail-fade-bottom) * .2),
-      transparent);
-    animation:mail-fade-in linear both,mail-fade-out linear both;
+      rgb(0 0 0 / calc(1 - .32 * var(--mail-fade-top))),
+      rgb(0 0 0 / calc(1 - .18 * var(--mail-fade-top))) 4px,
+      rgb(0 0 0 / calc(1 - .06 * var(--mail-fade-top))) 8px,
+      rgb(0 0 0 / calc(1 - .01 * var(--mail-fade-top))) 12px,
+      #000 16px, #000 calc(100% - 16px),
+      rgb(0 0 0 / calc(1 - .01 * var(--mail-fade-bottom))) calc(100% - 12px),
+      rgb(0 0 0 / calc(1 - .06 * var(--mail-fade-bottom))) calc(100% - 8px),
+      rgb(0 0 0 / calc(1 - .18 * var(--mail-fade-bottom))) calc(100% - 4px),
+      rgb(0 0 0 / calc(1 - .32 * var(--mail-fade-bottom))));
+    animation:mail-fade-in ease-in-out both,mail-fade-out ease-in-out both;
     animation-timeline:scroll(self block);
-    animation-range:0px var(--mail-edge),calc(100% - var(--mail-edge)) 100%;
+    animation-range:0px 80px,calc(100% - 80px) 100%;
   }
 }
 
