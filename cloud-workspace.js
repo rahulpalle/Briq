@@ -887,10 +887,10 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     });
     back.classList.add('comm-back');
     const head = element('header', '', 'comm-reader-actions');
-    head.append(back);
+    head.append(back,element('h1',item.subject || 'No subject'));
     const account=sources.find(a=>a.provider===item.provider && (!item.connectionId || a.connectionId===item.connectionId));
     const content = element('section', '', 'mail-detail');
-    reader.replaceChildren(head, element('h1', item.subject || 'No subject'), content);
+    reader.replaceChildren(head,content);
     workspaceNavigation.scroller().scrollTop = 0;
     split.scrollTop = 0;
     reader.scrollTop = 0;
@@ -1660,7 +1660,7 @@ function emailBody(message,text,account) {
     if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || !tags.has(node.localName)){
       node.remove();continue;
     }
-    const source=node.getAttribute('src') || '';
+    const source=(node.getAttribute('src') || '').trim().replace(/^(?:http:)?\/\//i,'https://');
     for(const attr of [...node.attributes]){
       if(attrs.has(attr.name))continue;
       if(node.localName==='a' && attr.name==='href' && /^https?:\/\//i.test(attr.value))continue;
@@ -1671,7 +1671,7 @@ function emailBody(message,text,account) {
       if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(source)) node.src=source;
       else if (/^(https:\/\/|cid:)/i.test(source) && node.width!==1 && node.height!==1) {
         node.dataset.image=String(sources.push(source)-1);
-      } else node.replaceWith(node.alt);
+      } else if(!node.alt.trim() || node.width===1 || node.height===1)node.remove();
     }
   }
   const frame=element('iframe','','mail-html-body');
@@ -1691,11 +1691,23 @@ function emailBody(message,text,account) {
     frame.contentWindow.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
     try { styleMailDocument(doc); }
     finally { frame.style.visibility='visible'; }
+    // Some templates set the logo cell's font size to zero, hiding native alt text.
+    function showAlt(image){
+      if(!image.alt.trim()){image.remove();return;}
+      const label=doc.createElement('span');
+      label.textContent=image.alt;
+      label.style.cssText='display:block;text-align:center;font:600 16px/1.4 sans-serif;color:inherit';
+      image.replaceWith(label);
+    }
+    for(const image of doc.querySelectorAll('img:not([data-image])')){
+      if(image.complete && !image.naturalWidth)showAlt(image);
+      else image.onerror=()=>showAlt(image);
+    }
     const images=Array.from(doc.querySelectorAll('img[data-image]'));
     async function fillImages() {
       while (frame.isConnected && images.length) {
         const image=images.shift();
-        const fallback=()=>image.replaceWith(image.alt);
+        const fallback=()=>showAlt(image);
         image.onerror=fallback;
         try {
           const url=await mailImageSource(sources[image.dataset.image],message,account);
@@ -1925,6 +1937,11 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       });
       extra.panel.append(button('Create event',()=>calendarNewEvent(new Date(),null,false,subject)),task);
       if(!['trash','spam'].includes(options.folder))extra.panel.append(snooze);
+      if(options.toolbar){
+        const tag=button('Add tag',addTag,'mail-reader-tag');
+        tag.prepend(outlineIcon('tag'));
+        actions.prepend(tag);
+      }
       extra.panel.append(button('Add tag',addTag));
       if(options.folder!=='trash'){
         const remove=button('Delete',async()=>{
@@ -1941,7 +1958,13 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     }else extra.panel.append(task);
     extra.panel.append(mark);
     const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
-    if (options.toolbar) options.toolbar.append(actions);
+    if (options.toolbar) {
+      if (!item.draftId) {
+        for (const action of actions.querySelectorAll(':scope > button:not(.mail-reader-more)')) action.title=action.textContent;
+        options.toolbar.append(body.querySelector(':scope > .mail-address-header'));
+      }
+      options.toolbar.append(actions);
+    }
     else body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
   } catch(error) {
     status.textContent=[401,403].includes(error.status) ? 'Check your mail connection in Accounts.' : 'This message is currently unavailable.';

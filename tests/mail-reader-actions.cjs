@@ -54,7 +54,26 @@ async function verify(browser,base,colorScheme){
   assert.ok(await page.evaluate(()=>workspaceRecords.some(r=>r.type==='event' && r.title==='Product roadmap review')));
   await page.goto(base+'/mail');
   await row.click();
-  await choose('Add tag');
+  const toolbar=page.locator('.comm-reader-actions .mail-message-actions');
+  await toolbar.waitFor();
+  for(const width of [1140,450,320]){
+    await page.setViewportSize({width,height:760});
+    await page.mouse.move(0,0);
+    const header=page.locator('.comm-reader-actions');
+    if(process.env.SHOTS)await header.screenshot({path:process.env.SHOTS+'/'+colorScheme+width+'.png'});
+    if(width>620)continue;
+    const to=await header.locator('.mail-address-trigger').boundingBox();
+    for(const action of await toolbar.locator(':scope > button').all()){
+      const rect=await action.boundingBox();
+      assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
+      assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      assert.ok(rect.x+rect.width<=width);
+      assert.ok(to.x+to.width<=rect.x);
+    }
+  }
+  await page.setViewportSize({width:1140,height:760});
+  assert.deepEqual((await toolbar.locator(':scope > button').allTextContents()).slice(0,3),['Add tag','Reply','Forward']);
+  await toolbar.getByRole('button',{name:'Add tag',exact:true}).click();
   await dialog.getByPlaceholder('Tag name').fill('Planning');
   await dialog.getByRole('button',{name:'Add tag'}).click();
   const chip=page.getByRole('button',{name:'Remove tag Planning'});
