@@ -63,6 +63,28 @@ const {chromium}=require('playwright');
     assert.equal(await period(),'all');
     await page.getByRole('button',{name:'Upcoming',exact:true}).click();
     assert.equal(await period(),'upcoming');
+    // A short call without an archive must leave Upcoming before its reserved slot ends.
+    await page.evaluate(()=>{
+      const now=Date.now();
+      for(const minutes of [-23,-18,30]){
+        const start=now+minutes*60000;
+        workspaceRecords.push({type:'meeting',id:crypto.randomUUID(),title:'Slot '+minutes,
+          when:new Date(start).toISOString(),end:new Date(start+3600000).toISOString()});
+      }
+      document.querySelector('.call-hub').navigation.updateFilters();
+    });
+    const slots=page.locator('.meeting-entry-title .meeting-subject').filter({hasText:'Slot '});
+    assert.deepEqual(await slots.allTextContents(),['Slot 30']);
+    await page.evaluate(()=>{
+      workspaceRecords.find(r=>r.title==='Slot 30').when=new Date(Date.now()+500).toISOString();
+      document.querySelector('.call-hub').navigation.updateFilters();
+    });
+    await slots.waitFor({state:'detached'});
+    await page.getByText('No upcoming meetings',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Past',exact:true}).click();
+    assert.deepEqual(await slots.allTextContents(),['Slot 30','Slot -18','Slot -23']);
+    await page.evaluate(()=>{workspaceRecords=workspaceRecords.filter(r=>!r.title.startsWith('Slot '));});
+    await page.getByRole('button',{name:'Upcoming',exact:true}).click();
     await page.locator('.preview-rail [data-group="Meetings"]').click();
     assert.equal(await period(),'all');
     await page.getByRole('button',{name:'Past',exact:true}).click();
@@ -166,6 +188,12 @@ const {chromium}=require('playwright');
       await page.setViewportSize({width:1280,height:720});
       await page.locator('.meeting-reader-header > button').click();
     }
+    // A silent call may only expose attendance in its summary.
+    await page.route('**/archive',route=>route.fulfill({json:{sessions:[{id:run.id,created:run.created,hasDiscussion:false}]}}));
+    await page.route('**/summary',route=>route.fulfill({json:{participantCount:2,startedAt:run.startedAt,endedAt:run.endedAt}}));
+    await page.reload();
+    await row.locator('.meeting-count').filter({hasText:'2'}).waitFor();
+    assert.equal(await row.locator('.meeting-length').innerText(),'12 min');
     // A second visit with a legacy archive must not invent facts from the schedule.
     await page.route('**/archive',route=>route.fulfill({json:{sessions:[{id:run.id,created:run.created}]}}));
     await page.route('**/summary',route=>route.fulfill({json:{notes:'',transcript:'',chat:''}}));

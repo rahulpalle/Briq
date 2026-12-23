@@ -111,6 +111,14 @@ async function main(){
     await hostCall.getByRole('button',{name:'Start meeting',exact:true}).click();
     await hostCall.getByRole('button',{name:'Meeting chat',exact:true}).waitFor();
     assert.equal(new URL(await hostCall.evaluate(()=>location.href)).hash.slice(1),room,'The organizer can share the visible URL without the host key.');
+    const checkAttendance=async count=>{
+      await host.waitForFunction(count=>{
+        const row=document.querySelector('.meeting-entry-title');
+        return row?.querySelector('.meeting-count')?.textContent===String(count) &&
+          row.querySelector('.meeting-length')?.textContent==='<1 min';
+      },count,{timeout:5000});
+    };
+    await checkAttendance(1);
     await hostCall.locator('#fullscreen').click();
     await host.waitForFunction(()=>document.fullscreenElement?.id==='meeting-call-frame');
     await hostCall.locator('#fullscreen').click();
@@ -118,10 +126,12 @@ async function main(){
     await assertChrome();
     await button(guest,'Join now').click();
     await guest.getByText('Waiting for the host to admit you…').waitFor();
+    await checkAttendance(1);
     await hostCall.click('#lobby-mode');
     await button(hostCall,'Admit Guest').click();
     await host.keyboard.press('Escape');
     await button(guest,'Meeting chat').waitFor();
+    await checkAttendance(2);
     await hostCall.getByRole('button',{name:'Microphone',exact:true}).click();
     await hostCall.getByRole('button',{name:'Camera',exact:true}).click();
     await button(guest,'Microphone').click();
