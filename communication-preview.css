@@ -379,7 +379,12 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   :is(#workspace-content,#connector,#local-workspace,.comm-connected-mail):not([hidden]){
   display:flex;flex-direction:column;flex:1;min-height:0;
 }
-.comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:var(--bg)}
+.comm-connected-mail{--mail-toolbar-gap:16px}
+.comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:var(--bg);padding-bottom:var(--mail-toolbar-gap)}
+.comm-connected-mail>.comm-mail-surface:not(.drill)>.comm-mail-list{padding-top:0}
+/* The reader's 36px action row already leaves 4px below its 28px buttons.
+   Allow for the 12px scroll mask extending into the margin. */
+.comm-connected-mail .comm-reader>.comm-reader-actions{margin-bottom:calc(var(--mail-toolbar-gap) + 12px - 4px)}
 .comm-connected-mail>.comm-mail-surface:not(.drill){flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none}
 
 /* Keep the first and last items clear of the mirrored 12px fades.
@@ -388,7 +393,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .comm-connected-mail>.comm-mail-surface:not(.drill),
 .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
   margin-top:-12px;
-  padding-top:12px;
+  padding-top:var(--mail-toolbar-gap);
   /* Limit background bleed on high-contrast artwork at the scroll edges. */
   mask-image:linear-gradient(to bottom,
     rgb(0 0 0 / 86%), rgb(0 0 0 / 94%) 4px, rgb(0 0 0 / 98%) 8px, #000 12px,
