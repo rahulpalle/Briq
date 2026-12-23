@@ -70,9 +70,10 @@ const {chromium}=require('playwright');
     await row.waitFor();
     assert.equal(await row.locator('.meeting-length').innerText(),'12 min');
     assert.equal(await row.locator('.meeting-count').innerText(),'2');
-    assert.match(await row.locator('.meeting-snippet').innerText(),/checkout|payment/i);
+    await row.locator('.meeting-snippet').filter({hasText:/checkout|payment/i}).waitFor();
     for(const theme of ['light','dark']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/heading-'+theme+'.png',animations:'disabled'});
       await row.hover();
       const box=selector=>page.locator(selector).first().boundingBox();
       const menu=await box('[aria-label="More meeting actions"]'),arrow=await box('.meeting-disclosure');
@@ -132,6 +133,16 @@ const {chromium}=require('playwright');
         scroller.scrollTop=0;
         return ok;
       }));
+      for(const [width,height] of [[1280,720],[860,630],[480,620]]){
+        await page.setViewportSize({width,height});
+        const gap=await page.locator('.meeting-detail-actions').evaluate(row=>{
+          row.scrollIntoView({block:'start',behavior:'instant'});
+          return innerHeight-row.getBoundingClientRect().bottom;
+        });
+        assert(gap>=0 && gap<=16,JSON.stringify({width,height,gap}));
+        if(process.env.PROOF && width===860)await page.screenshot({path:process.env.PROOF+'/bottom-'+theme+'.png'});
+      }
+      await page.setViewportSize({width:1280,height:720});
       await page.locator('.meeting-reader-header > button').click();
     }
     // A second visit with a legacy archive must not invent facts from the schedule.
@@ -142,7 +153,24 @@ const {chromium}=require('playwright');
     await row.waitFor();
     assert.equal(await row.locator('.meeting-length').innerText(),'—');
     assert.equal(await row.locator('.meeting-count').innerText(),'—');
-    assert.equal(await row.locator('.meeting-snippet').count(),0);
+    assert.match(await row.locator('.meeting-snippet').innerText(),/^Session on .+ at /);
+    await page.route('**/archive',route=>route.fulfill({json:{sessions:[{...run,participantCount:1,hasDiscussion:false}]}}));
+    await page.reload();
+    await row.locator('.meeting-snippet').filter({hasText:'One person joined for 12 minutes'}).waitFor();
+    if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/solo.png'});
+    await page.evaluate(({room,startedAt,endedAt})=>{
+      window.briqIdentity={id:'host',name:'Taylor',email:'taylor@example.com'};
+      workspaceRecords.find(item=>item.type==='meeting').meetingStats={room,startedAt,endedAt,participantCount:1,created:new Date(endedAt).toISOString()};
+    },{room,startedAt:run.startedAt,endedAt:run.endedAt});
+    await row.evaluate(el=>el.click());
+    const sections=page.locator('.meeting-sections');
+    await sections.getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
+    await sections.getByText('No saved messages.').waitFor();
+    assert.equal(await sections.getByText(/Download notes|1 joined/).count(),0);
+    for(const theme of ['light','dark']){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      if(process.env.PROOF)await sections.screenshot({path:process.env.PROOF+'/participants-'+theme+'.png',animations:'disabled'});
+    }
     console.log('PASS actual time, admissions, guest reconnect, waiting room exclusion, recap and Past list');
   }finally{
     Date.now=now;

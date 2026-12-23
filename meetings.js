@@ -57,6 +57,31 @@ function organizerMeetingLink(record) {
     ? new URL('/call.html#'+room+'~'+record.meetingArchiveAccess, new URL(record.url).origin).href
     : record.url;
 }
+function renderMeetingParticipants(slot,record,archived){
+  const run=meetingRun(record);
+  const account=window.briqIdentity || window.betaAccount;
+  // Only the organizer's embedded call writes meetingStats. Never assign the
+  // viewer's email to a guest or to another occurrence of the same room.
+  const local=record.meetingStats;
+  const ownRun=local && run && local.room===meetingRoomId(record.url) &&
+    (run===local || Math.abs(Date.parse(run.created)-local.endedAt)<30000) && (!local.organizerId || local.organizerId===account?.id);
+  const people=archived?.length ? archived : run?.participants || [];
+  const labels=people.map((person,index)=>{
+    const name=typeof person==='string'?person:person?.name;
+    const email=person?.email || (ownRun && index===0 ? account?.email : '');
+    return meetingParticipantLabel(name,email);
+  });
+  if(!labels.length && ownRun && run.participantCount===1){
+    labels.push(meetingParticipantLabel(workspaceStorage.getItem('synchronous.displayName') || account?.name,account?.email));
+  }
+  slot.replaceChildren(...labels.filter(Boolean).map(label=>element('div',label)));
+  if(!slot.childElementCount)slot.textContent=!run && record.guests?.length ?
+    'Invited · '+record.guests.join(', '):'No participant list available.';
+}
+function meetingParticipantLabel(name,email){
+  if(!email)return name || '';
+  return (name && name!==email ? name : email.split('@')[0])+' ('+email+')';
+}
 function meetingSections(record,inspector,openSection,activeSection){
   const showTasks=Boolean(openSection) || activeSection==='tasks';
   const tasks=[];
@@ -108,14 +133,11 @@ function meetingSections(record,inspector,openSection,activeSection){
   updateCounts();
   inspector.append(grid);
   if(openSection)return slots;
-  const run=meetingRun(record);
-  const guests=record.guests || [];
   if(showTasks){
     if(!tasks.length)slots.tasks.textContent='No linked tasks.';
     for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
     if(record.id && !record.provider)slots.tasks.parentElement.append(button('Create linked task',()=>sourceTaskDialog({kind:'record',id:record.id,name:record.title})));
-  }else slots.participants.textContent=run?.participantCount ? run.participantCount+' joined' :
-    guests.length?'Invited · '+guests.join(', '):'No participant list available.';
+  }else renderMeetingParticipants(slots.participants,record);
   slots.chat.textContent='No saved messages.';
   slots.recording.textContent='No recording.';
   slots.transcript.textContent='No transcript.';
@@ -298,7 +320,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
         const entry=current ? null : element('details');
         const date=new Date(session.created);
         if(!current)entry.append(element('summary',date.toLocaleString()));
-        if(!material)(current?slots.artifacts.parentElement:entry).append(button('Download notes, transcript, chat and files',()=>download('/'+session.id,record.title+' '+date.toISOString().slice(0,10)+'.zip')));
+        if(!material && !current)entry.append(button('Download notes, transcript, chat and files',()=>download('/'+session.id,record.title+' '+date.toISOString().slice(0,10)+'.zip')));
         const sessionPath='/'+session.id;
         const videoPane=element('div','','meeting-recording-preview');
         let captions=[];
@@ -353,7 +375,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
             if(current){
               captions=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript || '');
               videoPane.querySelector('.meeting-player')?.setCaptions(captions);
-              if(slots.participants && saved.participants?.length)slots.participants.replaceChildren(...saved.participants.map(name=>element('div',name)));
+              if(slots.participants && saved.participants?.length)renderMeetingParticipants(slots.participants,record,saved.participants);
               slots.chat.replaceChildren(element('pre',saved.chat || 'No saved messages.'));
               slots.transcript.replaceChildren(transcriptView);
               if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
@@ -770,6 +792,11 @@ function ensureMeetingCallStage() {
         startedAt<=0 || startedAt>endedAt || endedAt>Date.now()+60000 ||
         record.meetingStats?.endedAt>=endedAt)return;
       const meetingStats={room,startedAt,endedAt,participantCount,created:new Date(endedAt).toISOString()};
+      const {participants}=event.data;
+      if(Array.isArray(participants) && participants.length===participantCount && participants.every(name=>typeof name==='string')){
+        meetingStats.participants=participants;
+      }
+      meetingStats.organizerId=(window.briqIdentity || window.betaAccount)?.id;
       const next=workspaceRecords.map(item=>item===record?{...item,meetingStats}:item);
       const saved=persistRecords(recordsKey,workspaceRecords,next);
       if(saved)workspaceRecords=saved;
@@ -1194,8 +1221,26 @@ function renderMeetings(host) {
       preview=content.split('\nTranscript\n',1)[0].split('\n').map(line=>line.trim())
         .find(line=>line && !/^(Meeting summary|Notes|Decisions|Action items|Questions|Recent points|- None marked)$|^Speakers:/.test(line)) || '';
     }
-    const text=(preview || (calendarDate(record.when)>new Date() ? record.body || record.remote?.description : '') || '').replace(/\s+/g,' ').trim().replace(/^[-•] /,'');
+    const text=(preview || record.body || record.remote?.description || '').replace(/\s+/g,' ').trim().replace(/^[-•] /,'');
     return text===record.title?'':text.slice(0,240);
+  }
+  function meetingContext(record,run,date,scheduled){
+    const tags=record.meetingTags?.filter(Boolean);
+    if(tags?.length)return tags.join(' · ');
+    const count=run?.participantCount;
+    const seconds=Math.round((run?.endedAt-run?.startedAt)/1000);
+    if(count){
+      const who=count===1?'One person joined':count+' people joined';
+      if(!(seconds>0))return who;
+      const duration=seconds<60 ? seconds+(seconds===1?' second':' seconds') :
+        Math.round(seconds/60)+(Math.round(seconds/60)===1?' minute':' minutes');
+      return who+' for '+duration;
+    }
+    if(run?.recordings?.length)return 'Recording available';
+    if(record.guests?.length)return 'Invited '+record.guests.join(', ');
+    const day=date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+    const when=day+(record.allDay?'':' at '+agendaClock(date));
+    return (scheduled?'Scheduled for ':run?'Session on ':'Meeting on ')+when;
   }
   function meetingSummary(record,date,today,notes){
     const open=button('',()=>inspect(record,true),'meeting-entry-title');
@@ -1207,8 +1252,12 @@ function renderMeetings(host) {
     label.append(subject);
     const run=meetingRun(record);
     const scheduled=!run && date>new Date();
-    const snippet=period==='tags'?record.meetingTags.join(', '):run?.preview || meetingSnippet(record,notes);
-    if(snippet)label.append(element('span',snippet,'meeting-snippet'));
+    const snippet=period==='tags' ? record.meetingTags.join(', ')
+      : run?.preview || meetingSnippet(record,notes) ||
+        meetingContext(record,run,date,scheduled);
+    const heading=element('span',snippet,'meeting-snippet');
+    heading.title=snippet;
+    label.append(heading);
     const people=element('span','','meeting-count');
     const count=run?.participantCount ?? (scheduled && record.guests?.length ? record.guests.length+(record.provider?0:1) : null);
     people.append(outlineIcon('people'),String(count || '—'));
@@ -1348,7 +1397,6 @@ function renderMeetings(host) {
       slots.placeholder=placeholder;
     }
     const buttons=element('div','','meeting-detail-actions');
-    inspector.append(buttons);
     if(!record.provider){
       if(nativeCallUrl(record.url) || record.meetingArchiveAccess){
         buttons.prepend(meetingAnchor('Call again',organizerMeetingLink(record)));
@@ -1405,6 +1453,7 @@ function renderMeetings(host) {
       open.append(outlineIcon('externalLink'));
       buttons.append(open);
     }
+    inspector.append(buttons);
   }
   async function refresh() {
     const generation = ++requestNumber;

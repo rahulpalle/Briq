@@ -44,7 +44,7 @@
     if(root.Summarizer){
       let model;
       try{
-        const options={type:'tldr',format:'plain-text',length:'short'};
+        const options={type:'headline',format:'plain-text',length:'short'};
         if(await root.Summarizer.availability(options)==='available'){
           model=await root.Summarizer.create(options);
           const input=source.length>6000 ? source.slice(0,3000)+'\n…\n'+source.slice(-3000) : source;
@@ -56,7 +56,10 @@
     const decision=points.find(text=>decisionPattern.test(text));
     const action=points.find(text=>actionPattern.test(text) && text!==decision);
     const topic=points.find(text=>text.length>=18) || points[0];
-    return [...new Set([topic,decision,action].filter(Boolean))].join(' · ').slice(0,240);
+    const point=(decision || action || topic).replace(/\s+/g,' ').trim();
+    const headline=point.replace(/^we (reviewed|discussed|approved|agreed|decided|planned|confirmed|finalized)\b/i,
+      (_,verb)=>verb[0].toUpperCase()+verb.slice(1)).replace(/\.$/,'');
+    return headline.length>64 ? headline.split(/ and (?=agreed|decided|confirmed|approved|planned)\b/i)[0].slice(0,240) : headline;
   }
 
   function meetingNoteBody({notes, transcript, entries} = {}) {

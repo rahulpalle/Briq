@@ -368,6 +368,9 @@ html:not(.hide-previews) .meeting-agenda .meeting-list:not(.record-grid) .meetin
 .meeting-agenda .meeting-disclosure:hover{background:var(--hover);color:var(--text)}
 @media(hover:hover){.meeting-entry:not(:hover,:focus-within) .meeting-disclosure[aria-expanded=false]{opacity:0}}
 .meeting-reader-header h2 button{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;padding:4px 6px}
+html:has(#workspace-content:not([hidden]) .reading-meeting),
+main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior-y:none}
+#workspace-content:has(.reading-meeting),.call-hub.reading-meeting{padding-bottom:0}
 .reading-meeting .call-inspector{max-width:none}
 .reading-meeting .meeting-player{max-width:none}
 

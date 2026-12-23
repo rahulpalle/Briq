@@ -795,7 +795,7 @@ function bindVisuals(member,channel){
   };
 }
 function addPeer(info,offering=false) {
-  hostAttendance?.ids.add(info.id);
+  hostAttendance?.people.set(info.id,info.name);
   if (peers.has(info.id)) return peers.get(info.id);
   const pc = new RTCPeerConnection({iceServers:session.iceServers});
   const remote = new MediaStream(), tile = document.createElement('div'); tile.className = 'tile';
@@ -995,10 +995,10 @@ function leave() {
   renderWaitingRoom([]);
   if (recording && recording.state !== 'inactive') recording.stop();
   if(hostAttendance){
-    const {startedAt,ids}=hostAttendance;
+    const {startedAt,people}=hostAttendance;
     hostAttendance=null;
     window.parent.postMessage({type:'briq-meeting-finished',room,startedAt,
-      endedAt:startedAt+Math.round(performance.now()-meetingStart),participantCount:ids.size},location.origin);
+      endedAt:startedAt+Math.round(performance.now()-meetingStart),participantCount:people.size,participants:[...people.values()]},location.origin);
   }
   const previous = session; session = null; polling?.abort();
   if (previous) request('leave',{},previous,{keepalive:true}).catch(() => {});
@@ -1529,7 +1529,9 @@ function setCallView(active){
   if(active){
     meetingStart=performance.now();
     if(hostKey && window.parent!==window){
-      hostAttendance={startedAt:Date.now(),ids:new Set([session.id,...session.peers.map(peer=>peer.id)])};
+      hostAttendance={startedAt:Date.now(),people:new Map([
+        [session.id,byId('name').value],...session.peers.map(peer=>[peer.id,peer.name])
+      ])};
     }
     renderDuration();
     durationTimer=setInterval(renderDuration,1000);
