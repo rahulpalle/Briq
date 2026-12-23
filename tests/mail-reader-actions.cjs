@@ -11,12 +11,10 @@ async function verify(browser,base,colorScheme){
   const connectionId='test_mail_account_123';
   const message={id:'sample1',subject:'Product roadmap review',from:'Alex <alex@example.test>',to:'me@example.test',
     html:true,body:'<img alt="Logo" src="https://images.example.test/missing" srcset="//images.example.test/logo 2x"><img src="https://images.example.test/pixel" width="1" height="1"><table width="100%" bgcolor="#eeeeee"><tr><td background="https://images.example.test/background"><div style="background:#0044aa url(https://images.example.test/hero);color:white">Product roadmap</div>Can we review the updated roadmap on Friday?</td></tr></table>',date:new Date().toISOString(),unread:false,starred:false};
-  message.unread=colorScheme==='light';
   // A banner must not wait for slow product images lower in the email.
   message.body+=Array.from({length:6},(_,i)=>'<img src="https://images.example.test/slow'+i+'">').join('');
   message.body+='<p style="height:1600px">Meeting agenda</p><p>End of message</p>';
   const imageRequests=[];
-  let bodyReads=0;
   let releaseImages;
   const slowImages=new Promise(resolve=>{releaseImages=resolve});
   let archived=false,deleted=false;
@@ -25,7 +23,6 @@ async function verify(browser,base,colorScheme){
     const req=r.request(),url=new URL(req.url()),action=url.pathname.split('/').pop();
     const status={gmail:{connected:false,configured:false},outlook:{connected:false,configured:false},
       [provider]:{connected:true,configured:true,email:message.to,connectionId}};
-    if(action==='message')bodyReads++;
     if(action==='image'){
       const {url}=req.postDataJSON();
       imageRequests.push(url);
@@ -44,8 +41,6 @@ async function verify(browser,base,colorScheme){
     }
     return r.fulfill({json:{status,list:{items:archived||deleted?[]:[message]},message,archive:{id:message.id}}[action]||{}});
   });
-  const preloaded=message.unread ? null : page.waitForRequest(req=>
-    new URL(req.url()).pathname.endsWith('/image') && req.postDataJSON().url.endsWith('/hero'));
   await page.goto(base+'/mail');
   await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
   const row=page.locator('.mailbox-row[data-id=sample1]');
@@ -57,21 +52,11 @@ async function verify(browser,base,colorScheme){
     await menu.getByRole('button',{name,exact:true}).click();
   };
   await row.waitFor();
-  if(preloaded){
-    await preloaded;
-    assert.ok(!imageRequests.includes('https://images.example.test/pixel'));
-  }else{
-    await page.waitForTimeout(250);
-    assert.equal(imageRequests.length,0,'displaying unread mail must not load remote images');
-  }
-  assert.equal(bodyReads,1,'message text should already be requested');
+  assert.equal(imageRequests.length,0);
   await row.click();
   try{
-    await page.frameLocator('.mail-html-body').getByText('Product roadmap',{exact:true}).waitFor();
-    assert.equal(bodyReads,1,'opening prepared mail should reuse its text while images load');
     await page.waitForFunction(()=>document.querySelector('.mail-html-body')?.contentDocument?.querySelector('div')?.style.backgroundImage.includes('data:image/png'),null,{timeout:2000});
   }finally{releaseImages()}
-  assert.equal(imageRequests.filter(url=>url.endsWith('/hero')).length,1);
   await more.click();
   assert.deepEqual(await menu.locator('button').allTextContents(),['Pin','Star','Archive','Create event','Add to tasks','Snooze','Add tag','Delete','Mark as unread']);
   assert.equal(await menu.locator('small').count(),0);
@@ -208,7 +193,7 @@ async function verify(browser,base,colorScheme){
   await page.waitForFunction(()=>!document.querySelector('.mailbox-row') && !document.querySelector('.comm-reader-actions'));
   assert.equal(deleted,true);
   assert.equal(archived,false);
-  assert.deepEqual(requests.map(([action])=>action),[...(colorScheme==='light'?['mark']:[]),'star','star','archive','archive','mark','mark','trash']);
+  assert.deepEqual(requests.map(([action])=>action),['star','star','archive','archive','mark','mark','trash']);
   for(const [,data] of requests){assert.equal(data.id,message.id);assert.equal(data.connectionId,connectionId);}
   assert.deepEqual(errors,[]);
   console.log(colorScheme,provider,'reader menu passed');

@@ -7,10 +7,10 @@ function mailConnectionId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value) ? value : null;
 }
 
-async function accountRequest(key,action,data,signal,priority='auto') {
+async function accountRequest(key,action,data,signal) {
   if (data && typeof data.connectionId === 'string' && data.connectionId && !/[?&]connection=/.test(action))
     action += (action.includes('?') ? '&' : '?') + 'connection=' + encodeURIComponent(data.connectionId);
-  const response = await fetch(cloudEndpoint(key,action),{method:data ? 'POST' : 'GET',cache:'no-store',signal,priority,
+  const response = await fetch(cloudEndpoint(key,action),{method:data ? 'POST' : 'GET',cache:'no-store',signal,
     ...(data ? {headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:JSON.stringify(data)} : {})});
   let result;
   try {result=await response.json();} catch {throw Error('The provider returned an unreadable response.');}
@@ -33,7 +33,7 @@ async function accountRequest(key,action,data,signal,priority='auto') {
       box.pages.clear();
       if (data.id) box.bodies.delete(data.id);
       if (action.startsWith('disconnect')) {
-        forgetMailBox(mailBoxKey(account));
+        mailSession.boxes.delete(mailBoxKey(account));
         mailSession.accounts=null;
       }
     }
@@ -223,7 +223,7 @@ function getMailAccounts() {
       })
       .then(accounts => {
         const connected=new Set(accounts.filter(a=>a.connected).map(mailBoxKey));
-        for (const key of mailSession.boxes.keys()) if (!connected.has(key)) forgetMailBox(key);
+        for (const key of mailSession.boxes.keys()) if (!connected.has(key)) mailSession.boxes.delete(key);
         mailSession.accounts=accounts;
         return accounts;
       })
@@ -384,7 +384,7 @@ async function mailBodyRead(account,id,draft=false) {
   if (account.connectionId) params.set('connection',account.connectionId);
   const message=await mailRead(box,account.provider,'message?'+params);
   if (message.id !== id || typeof message.from !== 'string') throw Error('Incomplete message');
-  if (!draft && message.body?.length < 1000000) rememberMail(box.bodies,id,message,40);
+  if (!draft && message.body?.length < 1000000) rememberMail(box.bodies,id,message,20);
   return {...message};
 }
 async function mailPage(account,folder,term,cursor) {
@@ -1057,71 +1057,6 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     }
   });
   viewportObserver.observe(split);
-  // Keep visible text ahead of images, with five more rows ready for scrolling.
-  const imageItems=new WeakMap();
-  const visibleRows=new Set();
-  const warming=new Set(), warmed=new WeakSet();
-  const imageQueue=new Map();
-  let wanted=new Set(), loadingImages=0;
-  const imageObserver=new IntersectionObserver(entries=>{
-    for(const {target,isIntersecting,intersectionRatio} of entries){
-      if(isIntersecting && intersectionRatio>0)visibleRows.add(target);
-      else visibleRows.delete(target);
-    }
-    wanted=new Set(visibleRows);
-    let next;
-    for(const row of visibleRows){
-      if(!next || next.compareDocumentPosition(row)&Node.DOCUMENT_POSITION_FOLLOWING)next=row;
-    }
-    for(let i=0;i<5 && next;i++){
-      next=next.parentElement?.nextElementSibling?.querySelector('.mailbox-row');
-      if(next && imageItems.has(next))wanted.add(next);
-    }
-    for(const row of imageQueue.keys())if(!wanted.has(row))imageQueue.delete(row);
-    warmVisibleRows();
-  },{root:split,threshold:0.001});
-  async function warmRow(row){
-    const item=imageItems.get(row);
-    const account={provider:item.provider,connectionId:item.connectionId,email:item.accountEmail};
-    const message=await mailBodyRead(account,item.id);
-    if(!wanted.has(row) || !row.isConnected || selected)return;
-    if(message.html){
-      // Prepare the text independently of the image queue.
-      preparedMailBody(message,account,true);
-      imageQueue.set(row,{message,account,item});
-    }
-    else warmed.add(row);
-  }
-  async function warmImages({message,account,item}){
-    // Remote images can report opens to senders. Only embedded attachments
-    // may be prefetched before the user opens an unread message.
-    const embeddedOnly=item.unread!==false || message.unread===true;
-    const {initial}=prepareMailImages(message,account,true,true,embeddedOnly);
-    await Promise.all(initial.map(async request=>{
-      const url=await request;
-      if(!url || selected)return;
-      const image=new Image();
-      image.src=url;
-      await image.decode().catch(()=>{});
-    }));
-  }
-  function warmVisibleRows(){
-    if(selected || !root.isConnected)return;
-    for(const row of wanted){
-      if(!row.isConnected || warmed.has(row))continue;
-      if(imageQueue.has(row)){
-        if(loadingImages>=2)continue;
-        const job=imageQueue.get(row);
-        imageQueue.delete(row);
-        warmed.add(row);
-        loadingImages++;
-        warmImages(job).catch(()=>{}).finally(()=>{loadingImages--;warmVisibleRows()});
-      }else if(warming.size<4 && !warming.has(row)){
-        warming.add(row);
-        warmRow(row).catch(()=>warmed.add(row)).finally(()=>{warming.delete(row);warmVisibleRows()});
-      }
-    }
-  }
   function renderRows(scrollTop){
     const total=visibleThreads.length;
     const windowed=!list.classList.contains('record-grid') && total>60;
@@ -1134,8 +1069,6 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     for(const [item,wrap] of mounted){
       if(keep.has(item))continue;
       for(const label of wrap.querySelectorAll('.mail-summary,.mail-sender-name,time'))labelObserver.unobserve(label);
-      const row=wrap.querySelector('.mailbox-row');
-      if(row){imageObserver.unobserve(row);visibleRows.delete(row);wanted.delete(row);imageQueue.delete(row)}
       wrap.remove();
       mounted.delete(item);
     }
@@ -1174,10 +1107,6 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   },{passive:true});
   function makeRow(item,pinsByAccount){
     const row = button('', () => openMessage(item), 'mailbox-row');
-    if(folder==='inbox' && !item.record && !item.recovery && !item.draftId && !navigator.connection?.saveData){
-      imageItems.set(row,item);
-      imageObserver.observe(row);
-    }
     row.dataset.id = item.id;
     row.dataset.provider = item.provider;
     row.dataset.connection = item.connectionId || '';
@@ -1339,10 +1268,6 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     list.querySelector('.mail-page-end')?.remove();
     if(!appendOnly || !mounted.size || !visible.length){
       labelObserver.disconnect();
-      imageObserver.disconnect();
-      visibleRows.clear();
-      wanted.clear();
-      imageQueue.clear();
       mounted.clear();
       list.replaceChildren();
     }
@@ -1612,43 +1537,7 @@ function plainMail(message) {
   template.content.querySelectorAll('br,p,div,tr,li').forEach(node=>node.append(document.createTextNode('\n')));
   return template.content.textContent.trim();
 }
-// Only proxied remote images are eligible for disk reuse. Keep message text
-// and attachments in memory and never put sender URLs in browser cache keys.
-async function mailCacheId(value){
-  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
-}
-async function mailCacheName(key){
-  const user=window.briqIdentity?.id || window.betaAccount?.id || window.betaAccount?.email;
-  return 'briq-mail-images-v1-'+await mailCacheId(JSON.stringify([user,key]));
-}
-function forgetMailBox(key){
-  mailSession.boxes.delete(key);
-  if(window.caches)void mailCacheName(key).then(name=>caches.delete(name)).catch(()=>{});
-}
-async function storeMailImage(cache,key,url){
-  await cache.put(key,new Response(url,{headers:{'X-Mail-Saved':String(Date.now())}}));
-  const keys=await cache.keys();
-  await Promise.all(keys.slice(0,Math.max(0,keys.length-48)).map(entry=>cache.delete(entry)));
-}
-async function loadMailImage(source,message,account,box,background){
-  let cache,key;
-  if(!source.startsWith('cid:') && account.connectionId && window.caches){
-    try{
-      box.diskImages??=mailCacheName(mailBoxKey(account)).then(name=>caches.open(name));
-      [cache,key]=await Promise.all([box.diskImages,mailCacheId(source)]);
-      key=location.origin+'/.mail-image/'+key;
-      const hit=await cache.match(key);
-      if(hit && Date.now()-Number(hit.headers.get('X-Mail-Saved'))<86400000)return await hit.text();
-    }catch{cache=null} // Storage can be disabled or unavailable.
-  }
-  const url=await fetchMailImage(source,message,account,background);
-  if(cache && url && url.length<=1000000 && mailSession.boxes.get(mailBoxKey(account))===box){
-    void storeMailImage(cache,key,url).catch(()=>{});
-  }
-  return url;
-}
-async function mailImageSource(source,message,account,background) {
+async function mailImageSource(source,message,account) {
   const box=mailBoxCache(account);
   const inline=source.startsWith('cid:');
   const key=inline ? message.id+'/'+source : source;
@@ -1660,7 +1549,7 @@ async function mailImageSource(source,message,account,background) {
   }
   const pendingKey='image:'+key;
   if(box.pending.has(pendingKey))return box.pending.get(pendingKey);
-  const request=loadMailImage(source,message,account,box,background).then(url=>{
+  const request=fetchMailImage(source,message,account).then(url=>{
     // Bound the per-mailbox data URL cache by total size, including large banners.
     if(url && url.length<=5_000_000){
       rememberMail(box.images,key,url,80);
@@ -1677,7 +1566,7 @@ async function mailImageSource(source,message,account,background) {
   box.pending.set(pendingKey,request);
   return request;
 }
-async function fetchMailImage(source,message,account,background) {
+async function fetchMailImage(source,message,account) {
   const inline=source.startsWith('cid:');
   const {provider,connectionId}=account;
   let url;
@@ -1687,7 +1576,7 @@ async function fetchMailImage(source,message,account,background) {
     if (!file || !/^image\/(png|gif|jpeg|webp|avif)$/i.test(file.type)) return;
     const params=new URLSearchParams({message:message.id,...(file.id?{id:file.id}:{part:file.part})});
     if (connectionId) params.set('connection',connectionId);
-    const response=await fetch(cloudEndpoint(provider,'attachment?'+params),{priority:background?'low':'high',signal:AbortSignal.timeout(12000)});
+    const response=await fetch(cloudEndpoint(provider,'attachment?'+params),{signal:AbortSignal.timeout(12000)});
     if (!response.ok) return;
     const blob=await response.blob();
     url=await new Promise((resolve,reject)=>{
@@ -1697,7 +1586,7 @@ async function fetchMailImage(source,message,account,background) {
       reader.readAsDataURL(blob.slice(0,blob.size,file.type));
     });
   } else {
-    const image=await accountRequest(provider,'image',{url:source,connectionId},AbortSignal.timeout(12000),background?'low':'high');
+    const image=await accountRequest(provider,'image',{url:source,connectionId},AbortSignal.timeout(12000));
     url='data:'+image.type+';base64,'+image.data;
   }
   return url;
@@ -1804,7 +1693,8 @@ function styleMailDocument(doc,reader) {
 function mailImageURL(value){
   return (value || '').trim().replace(/^(?:http:)?\/\//i,'https://').replace(/^cid:/i,'cid:');
 }
-function sanitizeMailBody(message,reader) {
+function emailBody(message,text,account,reader=false) {
+  if (!message.html) return element('p',text,'mail-text');
   const template=document.createElement('template');
   template.innerHTML=message.body;
   const tags=new Set('style div p span a img table thead tbody tfoot tr td th col colgroup center h1 h2 h3 h4 h5 h6 br hr ul ol li b strong i em u s small blockquote pre code font sub sup section header footer article main'.split(' '));
@@ -1839,50 +1729,21 @@ function sanitizeMailBody(message,reader) {
       }
     }
   }
-  const banners=new Set(),images=[];
+  const pending=new Map();
+  function resolveImage(source){
+    if(!pending.has(source))pending.set(source,mailImageSource(source,message,account).catch(()=>null));
+    return pending.get(source);
+  }
+  // Only start remote loads after the user opens a message. Start the first
+  // banner before the sandbox loads, then share the request with its renderer.
   if(reader){
     for(const node of template.content.querySelectorAll('[data-mail-background],[style]')){
       const match=node.style.backgroundImage.match(/^url\("(.+)"\)$/);
       const source=match?mailImageURL(match[1]):sources[node.dataset.mailBackground];
-      if(source && /^(https:\/\/|cid:)/i.test(source))banners.add(source);
-      if(banners.size===2)break;
-    }
-    for(const image of template.content.querySelectorAll('img[data-image]')){
-      images.push(sources[image.dataset.image][0]);
+      if(source && /^(https:\/\/|cid:)/i.test(source))void resolveImage(source);
+      if(pending.size>=2)break;
     }
   }
-  return {sources,html:template.innerHTML,early:[...banners,...images]};
-}
-const preparedMail=new WeakMap();
-function preparedMailBody(message,account,reader) {
-  const cached=reader && mailBoxCache(account).bodies.get(message.id);
-  const reusable=cached && cached.body===message.body;
-  let prepared=reusable && preparedMail.get(cached);
-  if(!prepared){
-    prepared=sanitizeMailBody(message,reader);
-    if(reusable)preparedMail.set(cached,prepared);
-  }
-  return prepared;
-}
-function prepareMailImages(message,account,reader,background=false,embeddedOnly=false) {
-  const {early,sources,html}=preparedMailBody(message,account,reader);
-  const pending=new Map();
-  function resolveImage(source){
-    if(!pending.has(source))pending.set(source,mailImageSource(source,message,account,background).catch(()=>null));
-    return pending.get(source);
-  }
-  // Start above-the-fold assets before the frame loads. The mailbox cache
-  // shares pending and completed requests between the inbox and reader.
-  for(const source of early){
-    if(embeddedOnly && !source.startsWith('cid:'))continue;
-    void resolveImage(source);
-    if(pending.size>=(background?2:4))break;
-  }
-  return {html,sources,resolveImage,initial:[...pending.values()]};
-}
-function emailBody(message,text,account,reader=false) {
-  if (!message.html) return element('p',text,'mail-text');
-  const {html,sources,resolveImage}=prepareMailImages(message,account,reader);
   const frame=element('iframe','','mail-html-body');
   frame.style.visibility='hidden';
   frame.title=message.subject || 'Email body';
@@ -1950,7 +1811,7 @@ function emailBody(message,text,account,reader=false) {
     for(let i=0;i<2;i++)void fillImages(backgrounds);
     for(let i=0;i<4;i++)void fillImages(jobs);
   },{once:true});
-  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html,body{scrollbar-width:none!important}html{background:white;color:#222}body{display:flow-root;margin:0;overflow-wrap:anywhere}img,table{max-width:100%!important}img{height:auto}a{color:#508fea}</style><body>`+html;
+  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html,body{scrollbar-width:none!important}html{background:white;color:#222}body{display:flow-root;margin:0;overflow-wrap:anywhere}img,table{max-width:100%!important}img{height:auto}a{color:#508fea}</style><body>`+template.innerHTML;
   return frame;
 }
 function mailAddressHeader(message,account,item) {
@@ -2026,16 +1887,13 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   body.setAttribute('aria-busy','true');
   try {
     const account={provider:key,connectionId:options.connectionId,email:item.accountEmail};
-    if(options.toolbar && item.preview && !mailBoxCache(account).bodies.has(item.id)){
-      status.before(element('p',item.preview,'mail-text'));
-    }
     const message=await mailBodyRead(account,item.id,!!item.draftId);
     if (typeof item.starred==='boolean') message.starred=item.starred;
     if (typeof item.unread==='boolean') message.unread=item.unread;
     if (!body.isConnected || (dialog && !dialog.open)) return;
     if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
     if (options.heading) options.heading.textContent=message.subject || 'No subject';
-    const text=message.html ? null : message.body || '';
+    const text=plainMail(message);
     body.replaceChildren(mailAddressHeader(message,account,item),emailBody(message,text,account,!!options.toolbar || !!options.child),status);
     status.textContent='';
     if (!options.child && message.threadId && !item.draftId) {
@@ -2083,7 +1941,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         try {await accountRequest(key,'send',{id:item.draftId,connectionId:options.connectionId});dialog?.close();refresh();}
         catch(error) {status.textContent=error.message+' Check Sent and Drafts before trying again.';}
       });
-      actions.append(send,button('Use as new draft',()=>composeCloudMail(key,{to:message.to,subject:message.subject,body:text ?? plainMail(message)},refresh,null,options.connectionId)));
+      actions.append(send,button('Use as new draft',()=>composeCloudMail(key,{to:message.to,subject:message.subject,body:text},refresh,null,options.connectionId)));
     } else {
       const replyTo=message.from.match(/<([^<>]+)>\s*$/)?.[1] || message.from;
       const reply=element('section','','mail-inline-reply');
@@ -2095,7 +1953,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       });
       const forward=button('Forward',()=>composeCloudMail(key,{
         subject:/^fwd:/i.test(message.subject)?message.subject:'Fwd: '+message.subject,
-        body:'\n\n---------- Forwarded message ----------\nFrom: '+message.from+'\nSubject: '+message.subject+'\nTo: '+message.to+'\n\n'+(text ?? plainMail(message))
+        body:'\n\n---------- Forwarded message ----------\nFrom: '+message.from+'\nSubject: '+message.subject+'\nTo: '+message.to+'\n\n'+text
       },refresh,null,options.connectionId));
       trigger.prepend(outlineIcon('reply'));
       forward.prepend(outlineIcon('forward'));
@@ -2209,7 +2067,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     else body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
   } catch(error) {
     status.textContent=[401,403].includes(error.status) ? 'Check your mail connection in Accounts.' : 'This message is currently unavailable.';
-    if (item.preview && !status.previousElementSibling) status.before(element('p',item.preview,'mail-text'));
+    if (item.preview) status.before(element('p',item.preview,'mail-text'));
   }
   finally {body.removeAttribute('aria-busy');}
 }
