@@ -321,6 +321,10 @@ function buildNoteEditor(file, surface) {
   properties.append(color,convert,visibility);canvas.append(properties);
   const findAction=ribbonTool('Find in note','find',find.open);
   noteActions.append(modes,findAction,insert.trigger,insert.panel);
+  if(file.mailAttachmentKey)noteActions.append(ribbonTool('Download attachment','export',async()=>{
+    try{downloadFile(file.mailAttachmentName,'application/octet-stream',await readOfficeRevision(file.mailAttachmentKey))}
+    catch(error){workspaceAlert(error.message)}
+  },true));
   if(file.meetingArchiveKey)noteActions.append(ribbonTool('Download meeting archive','export',async()=>{
     try{await downloadMeetingArchive(file);}catch(error){workspaceAlert(error.message);}
   },true));

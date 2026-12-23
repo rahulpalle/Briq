@@ -226,7 +226,7 @@ function firstOfficeVersion(file) {
   return file.officeOriginal || file.officeVersions?.at(-1) || { key: file.officeBlob, at: file.officeSavedAt || file.updated };
 }
 function officeBlobKeys(file) {
-  return [...(file.docLabels || []).flatMap(t=>t.saved?officeBlobKeys(t.saved):[]),file.officeBlob, file.officeOriginal?.key, ...(file.officeVersions || []).map(version => version.key),file.meetingArchiveKey].filter(Boolean);
+  return [...(file.docLabels || []).flatMap(t=>t.saved?officeBlobKeys(t.saved):[]),file.officeBlob, file.officeOriginal?.key, ...(file.officeVersions || []).map(version => version.key),file.meetingArchiveKey,file.mailAttachmentKey].filter(Boolean);
 }
 function previousOfficeVersions(file, nextKey) {
   if (!file?.officeBlob) return [];

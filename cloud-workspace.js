@@ -1881,6 +1881,226 @@ function mailAddressHeader(message,account,item) {
   header.append(line,panel);
   return header;
 }
+async function saveMailAttachment(file) {
+  const ext=file.name.split('.').pop().toLowerCase();
+  const type=ext==='pdf'?'PDF':Object.hasOwn(officeExtensions,ext)?officeExtensions[ext]:null;
+  if(type){
+    if(type==='PDF' && !(await file.slice(0,1024).text()).includes('%PDF-'))throw Error('Invalid PDF.');
+    const record=create(type,file.name.replace(/\.[^.]+$/,'') || file.name);
+    if(type==='PDF')record.content={annotations:[]};
+    await commitOfficeBlob({...record,officeExtension:ext,parent:null},undefined,file,{background:true});
+  }else{
+    // Space notes can carry the original bytes of formats without an editor.
+    const note=create('Note',file.name,'Saved from Mail');
+    note.parent=null;
+    note.mailAttachmentKey=crypto.randomUUID();
+    note.mailAttachmentName=file.name;
+    await writeOfficeRevision(note.mailAttachmentKey,file);
+    if(!save([...files,note],{background:true})){
+      await removeUnusedOfficeBlob(note.mailAttachmentKey);
+      throw Error('Could not save the attachment.');
+    }
+  }
+  if(window.betaAccount)await betaFlush();
+}
+
+async function mailAttachmentPreview(item,target,full=false) {
+  const file=await item.load();
+  if(!target.isConnected)return;
+  if(item.kind==='picture'){
+    const image=element('img');
+    image.alt=file.name;
+    const url=URL.createObjectURL(file);
+    try{
+      image.src=url;
+      await image.decode();
+      target.replaceChildren(image);
+    }finally{URL.revokeObjectURL(url)}
+    return;
+  }
+  if(item.kind==='text'){
+    target.replaceChildren(element('pre',await file.slice(0,full?file.size:2048).text()));
+    return;
+  }
+  if(item.kind==='office' && !full){
+    const archive=await readOfficeArchive(file);
+    const thumb=await archive.read('docProps/thumbnail.jpeg',1000000) || await archive.read('Thumbnails/thumbnail.png',1000000);
+    if(thumb)return mailAttachmentPreview({kind:'picture',load:()=>thumb},target);
+    const path=['word/document.xml','ppt/slides/slide1.xml','xl/sharedStrings.xml','content.xml'].find(p=>archive.names.includes(p));
+    const xml=path && await archive.read(path,2000000);
+    if(!xml)return;
+    const doc=new DOMParser().parseFromString(await xml.text(),'application/xml');
+    const text=Array.from(doc.getElementsByTagNameNS('*','t')).slice(0,80).map(n=>n.textContent).join(' ');
+    if(text)target.replaceChildren(element('pre',text));
+    return;
+  }
+  const pdf=item.kind==='office'?await officePreviewPdf(file,item.ext,AbortSignal.timeout(60000)):file;
+  const engine=await pdfEngine();
+  const task=engine.getDocument({data:await pdf.arrayBuffer(),isEvalSupported:false});
+  try{
+    const doc=await task.promise;
+    if(!target.isConnected)return;
+    const n=Math.min(full?item.page:1,doc.numPages);
+    const page=await doc.getPage(n);
+    const size=page.getViewport({scale:1});
+    const viewport=page.getViewport({scale:Math.min((full?1560:480)/size.width,3200/size.height)});
+    const canvas=element('canvas');
+    canvas.width=viewport.width;canvas.height=viewport.height;
+    await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+    target.replaceChildren(canvas);
+    if(full && doc.numPages>1){
+      const pages=element('div','','mail-file-pages');
+      for(const step of [-1,1]){
+        const control=button(step===1?'Next page':'Previous page',()=>{
+          item.page=n+step;
+          pages.remove();
+          mailAttachmentPreview({...item,kind:'pdf',load:()=>pdf},target,true).catch(()=>{target.textContent='Page unavailable.'});
+        });
+        control.disabled=n+step<1 || n+step>doc.numPages;
+        pages.append(control);
+        if(step<0)pages.append(element('span',n+' / '+doc.numPages));
+      }
+      target.append(pages);
+    }
+  }finally{await task.destroy()}
+}
+
+function mailAttachmentCards(message,account) {
+  const parts=(message.attachments || []).filter(p=>!(p.cid && message.html && message.body.includes('cid:'+p.cid)));
+  if(!parts.length)return;
+  const section=element('section','','mail-files');
+  const head=element('div','','mail-files-head');
+  const grid=element('div','','mail-files-grid');
+  const status=element('div','','mail-files-status');
+  status.setAttribute('role','status');
+  section.append(head,grid,status);
+  const items=parts.map(part=>{
+    const name=(part.name || 'Attachment').replace(/[\\/\x00-\x1f]/g,'_').replace(/^\.+$/,'Attachment');
+    const ext=name.split('.').pop().toLowerCase();
+    const kind=/^(png|jpe?g|webp|gif|avif|bmp)$/i.test(ext) || /^image\/(png|jpeg|webp|gif|avif|bmp)$/i.test(part.type)?'picture':
+      ext==='pdf'||part.type==='application/pdf'?'pdf':Object.hasOwn(officeExtensions,ext)?'office':/^(txt|md|csv)$/.test(ext)?'text':'file';
+    let pending;
+    async function fetchFile(){
+      const params=new URLSearchParams({message:message.id,...(part.id?{id:part.id}:{part:part.part})});
+      if(account.connectionId)params.set('connection',account.connectionId);
+      const response=await fetch(cloudEndpoint(account.provider,'attachment?'+params),{cache:'no-store'});
+      if(!response.ok)throw Error((await response.json().catch(()=>null))?.error || 'Download failed.');
+      return new File([await response.blob()],name,{type:part.type || 'application/octet-stream'});
+    }
+    return {name,ext,kind,page:1,size:part.size,load:()=>pending??=fetchFile().catch(error=>{pending=null;throw error})};
+  });
+  function action(label,glyph,run,show=false,output=status){
+    const control=button('',async()=>{
+      control.disabled=true;
+      output.textContent='';
+      try{await run()}catch(error){output.textContent=error.message}finally{control.disabled=false}
+    },'mail-file-action');
+    control.title=label;
+    control.setAttribute('aria-label',label);
+    control.append(glyph==='folder'?creationIcon('folder'):outlineIcon(glyph));
+    if(show)control.append(label);
+    return control;
+  }
+  async function download(item){
+    downloadFile(item.name,'application/octet-stream',await item.load());
+  }
+  async function saveItems(selection,output=status){
+    for(const item of selection){
+      if(!item.saving)item.saving=item.load().then(saveMailAttachment).catch(error=>{item.saving=null;throw error});
+      await item.saving;
+    }
+    output.textContent='Saved to Space';
+  }
+  async function downloadAll(){
+    const entries=Object.create(null);
+    let total=0;
+    for(const item of items){
+      const file=await item.load();
+      total+=file.size;
+      if(total>100*1024*1024)throw Error('Download files individually above 100 MB.');
+      let name=item.name;
+      for(let n=2;Object.hasOwn(entries,name);n++)name=n+'-'+item.name;
+      entries[name]=new Uint8Array(await file.arrayBuffer());
+    }
+    downloadFile('Attachments.zip','application/zip',writeStoredZip(entries,'application/zip'));
+  }
+  function openPreview(index){
+    const dialog=element('dialog','','mail-file-viewer');
+    dialog.setAttribute('aria-label','Attachment preview');
+    document.body.append(dialog);
+    function render(next){
+      index=(next+items.length)%items.length;
+      const item=items[index];
+      const bar=element('div','','mail-files-head');
+      const notice=element('div','','mail-files-status');
+      notice.setAttribute('role','status');
+      const target=element('div','Loading preview…','mail-file-stage');
+      bar.append(element('strong',item.name),element('span',(index+1)+' / '+items.length),
+        action('Download','export',()=>download(item),false,notice),
+        action('Save to Space','folder',()=>saveItems([item],notice),false,notice),
+        action('Close preview','close',()=>dialog.close(),false,notice));
+      dialog.replaceChildren(bar,notice,target);
+      if(items.length>1)dialog.append(action('Previous attachment','back',()=>render(index-1)),action('Next attachment','arrowLine',()=>render(index+1)));
+      target.tabIndex=0;
+      target.focus();
+      if(item.kind==='file')target.textContent='Download this file to open it.';
+      else mailAttachmentPreview(item,target,true).catch(()=>{target.textContent='Preview unavailable. Download the original to open it.'});
+    }
+    dialog.onkeydown=e=>{
+      if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();render(index+(e.key==='ArrowRight'?1:-1))}
+    };
+    dialog.onclose=()=>dialog.remove();
+    dialog.showModal();
+    render(index);
+  }
+  head.append(element('strong',items.length+(items.length===1?' attachment':' attachments')));
+  if(items.length>1)head.append(action('Download all','export',downloadAll,true));
+  head.append(action('Save to Space','folder',()=>saveItems(items),true));
+  const queue=[];
+  let active=0;
+  function pump(){
+    while(active<3 && queue.length){
+      const target=queue.shift();
+      if(!target.isConnected)continue;
+      active++;
+      mailAttachmentPreview(items[target.dataset.index],target).catch(()=>{}).finally(()=>{active--;pump()});
+    }
+  }
+  const observer=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries)if(isIntersecting){
+      observer.unobserve(target);
+      queue.push(target);
+    }
+    pump();
+  });
+  items.forEach((item,index)=>{
+    const card=element('div','','mail-file-card');
+    const open=button('',()=>openPreview(index),'mail-file-open');
+    open.title=item.name;
+    open.setAttribute('aria-label','Preview '+item.name);
+    const preview=element('span','','mail-file-thumb');
+    preview.dataset.index=index;
+    preview.append(outlineIcon(item.kind==='picture'?'picture':'doc'));
+    const footer=element('span','','mail-file-footer');
+    const badge=item.kind==='picture'?outlineIcon('picture'):item.kind==='pdf'?element('span','PDF','mail-file-pdf'):outlineIcon('doc');
+    const size=item.size;
+    const label=size==null?'':size<1024?size+' B':size<1048576?Math.round(size/1024)+' KB':(size/1048576).toFixed(1)+' MB';
+    footer.append(badge,element('span',item.name),element('small',label));
+    open.append(preview,footer);
+    const tools=element('div','','mail-file-tools');
+    const more=libraryPopup('More actions for '+item.name,'more');
+    more.panel.append(button('Preview',()=>openPreview(index)),button('Copy filename',async()=>{
+      try{await navigator.clipboard.writeText(item.name)}catch{status.textContent='Could not copy filename.'}
+    }));
+    more.panel.addEventListener('click',()=>more.panel.hidePopover());
+    tools.append(action('Download '+item.name,'export',()=>download(item)),action('Save '+item.name+' to Space','folder',()=>saveItems([item])),more.trigger,more.panel);
+    card.append(open,tools);
+    grid.append(card);
+    if(item.kind!=='file')observer.observe(preview);
+  });
+  return section;
+}
+
 async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   const {dialog,body}=inlineBody?{dialog:null,body:inlineBody}:mailDialog(item.subject);
   const status=element('p');status.setAttribute('role','status');body.append(status);
@@ -1916,20 +2136,8 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         if (thread.partial) history.append(element('small','Showing up to 100 messages. Open the original for the full conversation.'));
       }).catch(()=>{if(history.isConnected)history.append(element('small','Earlier messages could not be loaded.'));});
     }
-    for(const part of message.attachments || []) {
-      if (part.cid && message.html && message.body.includes('cid:'+part.cid)) continue;
-      const download=ribbonTool('Download '+part.name,'export',async()=>{
-        download.disabled=true;
-        try {
-          const params=new URLSearchParams({message:message.id,...(part.id?{id:part.id}:{part:part.part})});
-          if (options.connectionId) params.set('connection', options.connectionId);
-          const response=await fetch(cloudEndpoint(key,'attachment?'+params));
-          if(!response.ok) throw Error((await response.json()).error || 'Download failed.');
-          downloadFile(part.name,'application/octet-stream',await response.blob());
-        } catch(e) {status.textContent=e.message;}finally{download.disabled=false;}
-      },true);
-      body.append(download);
-    }
+    const cards=mailAttachmentCards(message,account);
+    if(cards)body.append(cards);
     const actions=element('div','','actions mail-message-actions');
     const extra=libraryPopup('More message actions','more');
     const subject=message.subject || item.subject || 'Email';
@@ -1974,6 +2182,21 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       trigger.prepend(outlineIcon('reply'));
       forward.prepend(outlineIcon('forward'));
       actions.append(trigger,forward);
+      if(cards && options.toolbar){
+        const bottom=element('div','','actions mail-message-actions mail-file-replies');
+        for(const [label,glyph,source] of [['Reply','reply',trigger],['Forward','forward',forward]]){
+          const control=button(label,()=>source.click());
+          control.prepend(outlineIcon(glyph));
+          bottom.append(control);
+        }
+        const more=element('button');
+        more.type='button';
+        more.setAttribute('aria-label','More message actions');
+        more.append(outlineIcon('more'));
+        more.popoverTargetElement=extra.panel;
+        bottom.append(more);
+        body.append(bottom);
+      }
       body.append(reply);
     }
     function showReadState(unread) {

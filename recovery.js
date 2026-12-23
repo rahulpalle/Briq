@@ -44,6 +44,7 @@ function validateArchive(manifest) {
     const v=f.content;
     if(f.tags!==undefined && (!Array.isArray(f.tags) || f.tags.length>40 || !f.tags.every(t=>str(t) && t.trim().length>0 && t.length<=100)))return false;
     if(f.officeBlob && (!id(f.officeBlob) || (f.type==='PDF'?f.officeExtension!=='pdf':officeExtensions[f.officeExtension]!==f.type))) return false;
+    if(f.mailAttachmentKey && (f.type!=='Note' || !id(f.mailAttachmentKey) || !str(f.mailAttachmentName)))return false;
     if(f.meetingArchiveKey && (f.type!=='Note' || !id(f.meetingArchiveKey) || !/^[a-f0-9]{64}$/.test(f.meetingArchiveDigest))) return false;
     if(f.officeOriginal && !id(f.officeOriginal.key)) return false;
     if(f.officeVersions && (!Array.isArray(f.officeVersions) || f.officeVersions.some(x=>!x || !id(x.key)))) return false;
@@ -115,7 +116,7 @@ async function inspectArchive(upload) {
 // connections belong to the workspace where the user chose to share the original.
 function nativeFileRecord(file) {
   const record={id:file.id,name:file.name,type:file.type,content:file.content,updated:file.updated,parent:null};
-  for(const key of ['tags','officeBlob','officeExtension','documentBrand','documentPageColor','workbookBrand','slideBrand','officeTemplate','officeExcerpt','officeSheetPreview','meetingArchiveKey','meetingArchiveDigest']){
+  for(const key of ['tags','officeBlob','officeExtension','documentBrand','documentPageColor','workbookBrand','slideBrand','officeTemplate','officeExcerpt','officeSheetPreview','meetingArchiveKey','meetingArchiveDigest','mailAttachmentKey','mailAttachmentName']){
     if(file[key]!==undefined)record[key]=file[key];
   }
   if(file.type==='Chart')record.content={...file.content,source:{name:file.content.source?.name || 'Imported data'},refreshSeconds:0};
@@ -145,7 +146,7 @@ async function openSynchronousFile(upload,{parent=folder,open=true}={}) {
   const source=nativeFileRecord(manifest.files[0]);
   const file={...source,id:crypto.randomUUID(),parent:parent || null,updated:Date.now(),starred:false};
   if(file.type==='Database') file.content=remapBriqDatabase(source.content,new Map([[source.id,file.id]]));
-  for(const key of ['officeBlob','meetingArchiveKey']){
+  for(const key of ['officeBlob','meetingArchiveKey','mailAttachmentKey']){
     if(!source[key])continue;
     const block=blocks.get(source[key]);
     await writeOfficeRevision(block.key,block.blob);file[key]=block.key;
@@ -197,6 +198,7 @@ async function restoreArchive({manifest:m,blocks}) {
     });
     if(f.trash) out.trash={...f.trash,root:ids.get(f.trash.root) || out.id};
     if(f.officeBlob) out.officeBlob=blocks.get(f.officeBlob).key;
+    if(f.mailAttachmentKey)out.mailAttachmentKey=blocks.get(f.mailAttachmentKey).key;
     if(f.meetingArchiveKey) out.meetingArchiveKey=blocks.get(f.meetingArchiveKey).key;
     if(f.officeOriginal) out.officeOriginal=version(f.officeOriginal);
     if(f.officeVersions) out.officeVersions=f.officeVersions.map(version);

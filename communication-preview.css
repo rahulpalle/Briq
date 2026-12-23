@@ -841,3 +841,57 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .message-sheet p:empty{display:none}
 #file-action-dialog .message-sheet form>button{align-self:flex-start;background:var(--line-strong);padding:9px 20px;border-radius:8px;font-weight:600;margin-top:14px}
 #file-action-dialog .message-sheet form>button:hover{background:var(--faint)}
+
+/* Attachment cards belong to their message, including expanded thread items. */
+.mail-files,.mail-file-viewer{font:13px/1.4 var(--briq-font,Inter,sans-serif);color:var(--text-soft);--file-surface:color-mix(in srgb,var(--bg) 92%,currentColor 8%)}
+.mail-files{container-type:inline-size;margin:18px 0 14px;max-width:100%;text-align:left}
+.mail-files-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.mail-files-head strong{font-size:14px;font-weight:600;margin-right:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mail-files-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(164px,100%),1fr));max-width:624px}
+.mail-file-card{position:relative;min-width:0;max-width:232px}
+.mail-files button.mail-file-open,.mail-files .mail-file-action,.mail-file-viewer button,.mail-file-tools>button.library-button{
+  display:flex;align-items:center;justify-content:center;gap:6px;background:transparent;color:inherit;font:inherit;
+  border:0;box-shadow:none;margin:0;padding:6px 8px;border-radius:7px;cursor:pointer;min-height:0;width:auto;height:auto
+}
+.mail-files button.mail-file-open{display:block;padding:0;width:100%;text-align:left;background:var(--file-surface);border-radius:10px;overflow:hidden}
+.mail-files button.mail-file-open:hover,.mail-files .mail-file-action:hover,.mail-file-tools>button.library-button:hover,.mail-file-viewer button:hover{background:var(--selected)}
+.mail-files button:focus-visible,.mail-file-viewer button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mail-file-thumb{display:grid;place-items:center;width:100%;aspect-ratio:1.72;overflow:hidden;background:var(--hover);color:var(--muted)}
+.mail-file-thumb :is(canvas,img){display:block;width:100%;height:100%;min-height:0;object-fit:cover}
+.mail-file-thumb canvas{object-position:top}
+.mail-file-thumb pre{width:100%;height:100%;overflow:hidden;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;background:white;color:#333;padding:10px;font:8px/1.45 sans-serif}
+.mail-file-thumb>svg{width:32px;height:32px}
+.mail-file-footer{display:grid;align-items:center;grid-template-columns:22px minmax(0,1fr);column-gap:8px;padding:9px 10px}
+.mail-file-footer>:first-child{grid-row:1/3;justify-self:center}
+.mail-file-footer>svg{color:#528cf3;width:19px;height:19px}
+.mail-file-pdf{font:bold 8px/18px sans-serif;padding:0 3px;border-radius:4px;background:#e4413b;color:white}
+.mail-file-footer>:nth-child(2){white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12.5px;font-weight:550}
+.mail-file-footer small{font-size:11px;color:var(--muted)}
+.mail-file-tools{position:absolute;right:7px;top:7px;display:flex;border-radius:8px;background:color-mix(in srgb,var(--bg) 95%,var(--muted));padding:2px;box-shadow:0 2px 9px #0002}
+.mail-file-tools>.mail-file-action,.mail-file-tools>button.library-button{width:30px;height:30px;padding:6px}
+.mail-file-action svg,.mail-file-tools>button.library-button svg{width:16px;height:16px;flex:none}
+.mail-files-status:not(:empty){margin:8px 0;color:var(--muted)}
+@media(hover:hover) and (pointer:fine){
+  .mail-file-card:not(:hover,:focus-within,:has(:popover-open)) .mail-file-tools{opacity:0;pointer-events:none}
+}
+@container (max-width:410px){
+  .mail-files-head strong{flex-basis:100%}
+  .mail-files-head{gap:3px}
+  .mail-files-head .mail-file-action{padding:5px 5px 5px 0;font-size:12px}
+  .mail-files-grid{grid-template-columns:repeat(auto-fill,minmax(min(136px,100%),1fr));gap:9px}
+}
+dialog.mail-file-viewer[open]{display:flex;flex-direction:column;position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;height:100%;max-width:none;max-height:none;padding:12px;background:var(--bg);border:0;border-radius:0}
+.mail-file-viewer .mail-files-head{flex-wrap:nowrap}
+.mail-file-viewer .mail-files-head>span{white-space:nowrap;color:var(--muted)}
+.mail-file-stage{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;outline:none;padding:0 34px}
+.mail-file-stage img,.mail-file-stage canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;flex:none}
+.mail-file-stage pre{white-space:pre-wrap;overflow-wrap:anywhere;width:min(100%,760px)}
+.mail-file-pages{position:sticky;bottom:0;display:flex;align-items:center;white-space:nowrap;background:var(--file-surface);gap:6px;padding:3px;border-radius:9px;font-size:12px}
+.mail-file-viewer>button{position:absolute;top:50%;left:6px;background:var(--file-surface)}
+.mail-file-viewer>button:last-child{left:auto;right:6px}
+.mail-files .creation-icon,.mail-file-viewer .creation-icon{--create-badge-bg:var(--bg)}
+.mail-file-footer>*{line-height:1.4}
+.mail-file-footer>.mail-file-pdf{line-height:18px}
+html[data-theme="light"] .mail-files button.mail-file-open{box-shadow:0 2px 12px #10182810;--file-surface:#f6f6f7}
+.comm-page .mail-detail .mail-file-replies>button{background:var(--hover);color:var(--muted)}
+.comm-page .mail-detail .mail-file-replies>button:hover{background:var(--selected);color:var(--text-soft)}
