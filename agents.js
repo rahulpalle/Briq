@@ -183,7 +183,9 @@ const agentTools=(()=>{
         });
       }
     }
-    if(!list.childElementCount)empty(list,icon,section==='memory'?'No saved memories':'No '+title.toLowerCase(),description);
+    if(!list.childElementCount && !section)list.append(emptyPanel('agents','No agents yet','Create an agent to help with your work.'));
+    else if(!list.childElementCount && section==='skills')list.append(emptyPanel('skill','No skills yet','Add a skill to use it in your workspace.'));
+    else if(!list.childElementCount)empty(list,icon,section==='memory'?'No saved memories':'No '+title.toLowerCase(),description);
     page.append(list);
   }
   return {tool,render,observes,runsChanged};

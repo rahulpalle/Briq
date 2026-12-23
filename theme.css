@@ -248,3 +248,26 @@ html.pref-ui body :is(button,select,summary,.setting,.workspace-tab-label,.pref-
 html.pref-ui body {font-size:var(--pref-ui)!important}
 html.pref-content :is(.assistant-message,.assistant-message p,.messages-bubble,.comm-mail-body,.comm-note-editor .note-writing-area,.assistant-composer textarea){font-size:var(--pref-content)!important}
 html.pref-code :is(pre,code,.query-code,.snippet-editor){font-size:var(--pref-code)!important}
+
+/* Shared empty-state illustrations */
+html svg.briq-empty-art {
+  --empty-top:#404040; --empty-bottom:#252525; --empty-accentGray:#999;
+  --empty-rear:#2e2e2e; --empty-side:#191919;
+  display:block; width:74px; height:74px; flex:none; margin:0 auto 14px;
+  overflow:visible; filter:drop-shadow(0 3px 4px #0000000a);
+}
+html[data-theme="light"] svg.briq-empty-art {
+  --empty-top:#e9e9e9; --empty-bottom:#d4d4d4; --empty-accentGray:#888;
+  --empty-rear:#c4c4c4; --empty-side:#bdbdbd;
+}
+html .briq-empty-panel {
+  display:flex; box-sizing:border-box; flex-direction:column; align-items:center;
+  justify-content:center; text-align:center; padding:24px 8px; grid-column:1/-1;
+  width:100%; min-height:min(52dvh,460px); color:var(--muted); font-size:13px; line-height:1.5;
+}
+html .briq-empty-panel strong, .upcoming-empty .briq-empty-art + h2 {
+  font-size:17px; font-weight:600; line-height:1.5; letter-spacing:-.03em; color:var(--text); margin:0 0 8px;
+}
+.upcoming-empty .briq-empty-art ~ p {font-size:13px; line-height:1.5; color:var(--muted); margin:0}
+#workspace-notifications .briq-empty-panel,#assistant-attach-dialog .briq-empty-panel {min-height:0}
+html .briq-empty-panel>button {margin-top:16px}

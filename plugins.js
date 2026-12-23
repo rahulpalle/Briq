@@ -631,7 +631,8 @@ function renderPluginCatalog() {
     }
     results.append(section);
   }
-  if (!results.children.length) results.append(element('p', !query && pluginCategory === 'Added' ? 'No added shortcuts.' : !query && pluginCategory==='Connected' ? 'No connected accounts.' : 'No apps match your search.', 'catalog-empty'));
+  if(!results.children.length && !query && pluginCategory==='Added')results.append(emptyPanel('plug','No plugins yet','Browse plugins to connect your tools.'));
+  else if (!results.children.length) results.append(element('p', !query && pluginCategory==='Connected' ? 'No connected accounts.' : 'No apps match your search.', 'catalog-empty'));
   if (!previewCategories && visible.length < matches.length) {
     const next = button('Show more apps (' + visible.length + ' of ' + matches.length + ')', () => {
       pluginPageLimit += pluginPageSize;

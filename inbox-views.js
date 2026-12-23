@@ -81,7 +81,8 @@ function drawHomeInbox(target) {
       if(item.file){warmOfficeOnIntent(row,item.file);enableScoutFileDrag(row,item.file)}
       list.append(row);
     }
-    if (!list.childElementCount) list.append(element('p',term?'No matching items.':'No items in this view yet.','inbox-empty'));
+    if (!items.length && !term && selected==='All') list.append(emptyPanel('home','No recent items yet','Files you open will appear here.'));
+    else if (!list.childElementCount) list.append(element('p',term?'No matching items.':'No items in this view yet.','inbox-empty'));
   }
   search.oninput=draw;
   target.replaceChildren(head,searchRow,scopeButtons(['All','Files','Chats','Mail','Calendar','Tasks'],selected,label=>{selected=label;draw()}),list);

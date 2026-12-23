@@ -1218,7 +1218,12 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     labelObserver.observe(list);
     labelObserver.observe(create.trigger);
 
-    if (!visible.length && !loading && !listErrors.size) list.append(element('p', cursors.size ? 'No matches in loaded messages.' : 'No messages found.'));
+    if (!visible.length && !loading && !listErrors.size) {
+      const plain=!messages.size && !deviceDrafts.length && !term && !tag && !readFilter && !cursors.size;
+      if(plain && folder==='inbox')list.append(emptyPanel('mail','No emails yet','New mail will appear in your inbox.'));
+      else if(plain && folder==='drafts')list.append(emptyPanel('draft','No drafts yet','Emails you save as drafts will appear here.'));
+      else list.append(element('p',cursors.size?'No matches in loaded messages.':'No messages found.'));
+    }
     accountMenu.panel.querySelectorAll('.mail-sync-note').forEach(node=>node.remove());
     for (const [source, message] of listErrors) {
       const account = sources.find(item => item.provider+'/'+(item.connectionId || '') === source);

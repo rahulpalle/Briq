@@ -84,7 +84,9 @@ const workspaceTools=(()=>{
         if(query)empty(list,'find','No matches','Try a different search.');
         else {
           const emptyTitles={recent:'No recent snippets',starred:'No starred snippets',teams:'No teams yet',members:'No members yet',roles:'No roles yet',projects:'No linked projects'};
-          empty(list,tool.icon,emptyTitles[section] || (view==='Code'?'No snippets yet':'No organizations yet'),description);
+          if(!section && view==='Code')list.append(emptyPanel('code','No snippets yet','Create a snippet to start coding.'));
+          else if(!section && view==='Organizations')list.append(emptyPanel('building','No organizations yet','Create an organization to get started.'));
+          else empty(list,tool.icon,emptyTitles[section] || (view==='Code'?'No snippets yet':'No organizations yet'),description);
         }
         return;
       }

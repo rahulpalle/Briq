@@ -889,11 +889,7 @@ function renderMeetings(host) {
       const empty = element('div','','meeting-empty');
       if (!query && period === 'upcoming') {
         empty.classList.add('upcoming-empty');
-        const art = element('div','','empty-calendar-art');
-        art.setAttribute('aria-hidden','true');
-        const sheet = element('div','','empty-calendar-sheet');
-        for (let day = 0; day < 12; day++) sheet.append(element('i'));
-        art.append(sheet);
+        const art=emptyArt('video');
         const controls = element('div','','empty-meeting-actions');
         const create = button('Schedule meeting', () => schedule.click());
         create.prepend(outlineIcon('plus'));
@@ -904,7 +900,7 @@ function renderMeetings(host) {
         controls.append(create,enter);
         empty.append(art,element('h2','No upcoming meetings'),element('p','Schedule a meeting or join one with a link.'),controls);
       } else {
-        empty.append(outlineIcon(query ? 'find' : 'calendar'),element('p',query ? 'No matching meetings.' : period === 'past' ? 'No past meetings' : 'No meetings yet'));
+        empty.append(query ? outlineIcon('find') : emptyArt('video'),element('p',query ? 'No matching meetings.' : period === 'past' ? 'No past meetings' : 'No meetings yet'));
         if (!query && period !== 'past') empty.append(button('Schedule meeting',() => schedule.click()));
       }
       list.append(empty);

@@ -259,7 +259,12 @@ function crmOverview(page,kind,records){
       if(!(item.name+' '+description).toLowerCase().includes(search.value.trim().toLowerCase()))continue;
       toolRow(list,crmKinds[item.kind].icon,item.name,description,()=>crmNavigate(item.kind,item.id));
     }
-    if(!list.childElementCount)empty(list,'directory',contacts.length?'No matches':'No contacts yet',contacts.length?'Try another search.':'Add a person or company to the directory.',action('New person',()=>crmEditor('person'),'plus'));
+    if(!list.childElementCount && !contacts.length && !search.value.trim()){
+      const panel=emptyPanel('people','No contacts yet','Add your first contact to CRM.');
+      panel.append(action('New person',()=>crmEditor('person'),'plus'));
+      list.append(panel);
+    }
+    else if(!list.childElementCount)empty(list,'directory',contacts.length?'No matches':'No contacts yet',contacts.length?'Try another search.':'Add a person or company to the directory.',action('New person',()=>crmEditor('person'),'plus'));
   }
   search.oninput=draw;
   draw();
@@ -331,6 +336,12 @@ function renderCrm(host){
     const found=crmSorted(records.filter(r=>r.kind===kind && [r.name,r.email,r.domain,r.stage,byId.get(r.companyId)?.name,byId.get(r.personId)?.name].some(value=>value?.toLowerCase().includes(term))));
     if(kind==='call')found.sort((a,b)=>(b.when || '').localeCompare(a.when || ''));
     if(!found.length){
+      if(!term && kind==='person'){
+        const panel=emptyPanel('people','No contacts yet','Add your first contact to CRM.');
+        panel.append(button('Import records',crmImport));
+        list.append(panel);
+        return;
+      }
       const empty=element('div','','crm-empty');
       empty.append(outlineIcon(definition.icon),element('h2',term?'No matching '+definition.plural.toLowerCase():'No '+definition.plural.toLowerCase()+' yet'));
       if(term)empty.append(button('Clear search',()=>{crmState.query=search.value='';draw();search.focus()}));

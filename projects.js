@@ -412,7 +412,10 @@ function renderAllTasks(host){
     });
     list.replaceChildren();
     if(!entries.length){
-      const empty=driveEmptyState('form',search.value.trim()?'No matching tasks':filter.value==='Today'?'No tasks due today':filter.value==='My tasks'?'No tasks assigned to you':filter.value==='Upcoming'?'No upcoming tasks':filter.value==='Completed'?'No completed tasks':filter.value==='Open'?'No open tasks':'No tasks yet');
+      const noTasks=!files.some(file=>!file.trash && file.type==='Folder' && file.tasks?.length);
+      const empty=noTasks && !search.value.trim() && ['Open','All'].includes(filter.value)
+        ? emptyPanel('form','No tasks yet','Add a task to keep track of your work.')
+        : driveEmptyState('form',search.value.trim()?'No matching tasks':filter.value==='Today'?'No tasks due today':filter.value==='My tasks'?'No tasks assigned to you':filter.value==='Upcoming'?'No upcoming tasks':filter.value==='Completed'?'No completed tasks':filter.value==='Open'?'No open tasks':'No tasks yet');
       if(search.value.trim())empty.append(button('Clear search',()=>{search.value='';draw();search.focus()}));
       list.append(empty);return;
     }

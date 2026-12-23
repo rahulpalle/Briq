@@ -423,7 +423,10 @@ const briqPreferences = (() => {
         hint:'Open '+(target.label || target.type),open:()=>openAlert(target)}));
     }
     empty.hidden=!!history.childElementCount && !homeNotificationText();
-    if(!history.childElementCount)return;
+    if(!history.childElementCount){
+      if(!homeNotificationText())empty.replaceChildren(emptyPanel('bell','No notifications yet','You’ll see updates and mentions here.'));
+      return;
+    }
     if(alerts.length || saved)history.append(button('Clear notifications',()=>{
       alerts.length=0;
       window.scoutInbox?.clear();

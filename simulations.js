@@ -215,7 +215,10 @@ const simulations=(()=>{
     const selected=scenarios.filter(s=>!['starred','pinned'].includes(key) || s[key]);
     if(!selected.length){
       if(key==='starred' || key==='pinned')return empty(page,section[2],'No '+key+' scenarios','Open a scenario to pin or star it.',action('Scenarios',()=>go()));
-      return empty(page,'simulation','No scenarios yet','Explore how a starting value changes over time.',action('Browse templates',()=>go('templates'),'layout'));
+      const panel=emptyPanel('simulation','No simulations yet','Create a simulation to test a scenario.');
+      panel.append(action('Browse templates',()=>go('templates'),'layout'));
+      page.append(panel);
+      return;
     }
     for(const item of selected){
       const description=fields?fields.map(([key,label])=>label+' '+fmt(item[key])).join(' · '):item.periods+' periods · Starting value '+fmt(item.initial);

@@ -372,12 +372,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const contacts=pane==='Contacts';
     let rows=contacts?[...new Map([...people,...savedContacts()].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
     if(pane==='All')rows=rows.filter(item=>item.last || item.unread);
+    const hasConversations=rows.length>0;
     if(readFilter && !contacts)rows=rows.filter(item=>Boolean(item.unread)===(readFilter==='Unread'));
-    const key=JSON.stringify([pane,readFilter,rows]);
+    const key=JSON.stringify([pane,readFilter,rows,hasConversations,disconnected]);
     if(key===sectionKey)return;
     sectionKey=key;
     if(!rows.length){
-      const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true));
+      const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),!disconnected && !hasConversations && pane==='All' && readFilter!=='Unread');
       if(disconnected){
         empty.querySelector('h2').textContent='Start a conversation';
         empty.querySelector('p').textContent='Write a message or import a conversation.';

@@ -58,6 +58,58 @@ function element(tag, value, className) {
   if (className) node.className = className;
   return node;
 }
+// Only fixed SVG primitives are used here. Keep user content out of the artwork.
+let emptyArtId=0;
+function emptyArt(key){
+  // A page and a popover can each have an illustration at the same time.
+  const k=++emptyArtId;
+  const face='url(#emptyFace'+k+')', ink='var(--empty-accentGray)';
+  const r=(x,y,w,h,b)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+b+'"/>';
+  const c=(x,y,b)=>'<circle cx="'+x+'" cy="'+y+'" r="'+b+'"/>';
+  const path=d=>'<path d="'+d+'"/>';
+  const mark=shape=>'<g fill="'+ink+'">'+shape+'</g>';
+  const line=(d,w=1.25)=>'<path d="'+d+'" fill="none" stroke="'+ink+'" stroke-width="'+w+'"/>';
+  const icons={
+    mail:r(1,4,22,16,5)+line('M4 8L10 12Q12 13.4 14 12L20 8'),
+    message:path(previewIconShapes.message[0][1].d)+mark(c(8,12,1)+c(12,12,1)+c(16,12,1)),
+    bell:line('M10 21Q12 22 14 21',1.6)+path('M5 9a7 7 0 0 1 14 0c0 5 2 5 2 7q0 2-3 2H6q-3 0-3-2c0-2 2-2 2-7'),
+    video:r(1,5,15,14,4)+path('M17.3 10Q17.3 9 18 8.5L21 6.7Q23 5.5 23 8V16Q23 18.5 21 17.3L18 15.5Q17.3 15 17.3 14Z'),
+    form:r(2.5,2,19,20,5)+line('M6 8l1.5 1.5L10 6.5M13 8h5M6 15l1.5 1.5L10 13.5M13 15h5'),
+    folder:path('M1 8Q1 3 6 3H8Q10 3 11 4.5L12 5.5Q12.5 6 14 6H18Q23 6 23 11V16Q23 21 18 21H6Q1 21 1 16Z')+line('M4 10H20'),
+    home:path('M2.5 11Q2.5 9 4 7.8L9.4 3.2Q12 1 14.6 3.2L20 7.8Q21.5 9 21.5 11V17Q21.5 21.5 17 21.5H15V16A3 3 0 0 0 9 16V21.5H7Q2.5 21.5 2.5 17Z'),
+    code:'<g fill="none" stroke="'+face+'" stroke-width="2.8">'+path('M6 7L2.7 10.6Q1.3 12 2.7 13.4L6 17M18 7L21.3 10.6Q22.7 12 21.3 13.4L18 17M14 4L10 20')+'</g>',
+    building:'<g fill="var(--empty-rear)">'+r(11,7.5,11.5,14.5,3)+'</g>'+mark([11.5,15.2,18.9].map(y=>r(17.25,y-.7,2.4,1.4,.7)).join(''))+r(1.5,2,13.5,20,3.1)+mark([6.5,10.3,14.1].map(y=>r(4.6,y-.8,2.4,1.6,.7)+r(9.5,y-.8,2.4,1.6,.7)).join('')+r(6.55,17.4,3.4,4.6,1)),
+    people:'<g fill="var(--empty-rear)">'+c(17,8.5,3.65)+r(11,13.5,12.5,7,3.5)+'</g>'+c(8.6,7.6,4.6)+path('M.8 18.8C.8 12.2 16.4 12.2 16.4 18.8Q16.4 21 14 21H3.2Q.8 21 .8 18.8Z'),
+    plug:r(8,2,2,8,1)+r(14,2,2,8,1)+r(11,15,2,7,1)+path('M5 10Q5 8 7 8H17Q19 8 19 10V12A7 7 0 0 1 5 12Z'),
+    skill:path('M2 8Q0 9 2 10L10 13.5Q12 14.5 14 13.5L22 10Q24 9 22 8L14 4.5Q12 3.5 10 4.5ZM5 13L10 15Q12 16 14 15L19 13V16Q19 20 12 20T5 16Z')+line('M22 10V15'),
+    simulation:path('M9 3H15V9L20 17Q22.5 22 17 22H7Q1.5 22 4 17L9 9Z')+r(7.5,2,9,2.4,1.2)+line('M8 14Q10 13 12 14T16 14'),
+    agents:r(2,6,20,15,5)+r(11,2,2,6,1)+line('M8.5 12V15M15.5 12V15',2),
+    trash:r(4.5,7.5,15,14.5,4)+r(2.5,4,19,2.3,1.15)+r(9,2,6,3,1.5)+line('M10 11V18M14 11V18'),
+    draft:r(2,3,18,19,4.5)+mark(path(previewIconShapes.draft[1][1].d))
+  };
+  const template=document.createElement('template');
+  template.innerHTML=`<svg class="briq-empty-art" viewBox="-3 -3 30 30" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="emptyFace${k}" x2="0" y2="1">
+        <stop stop-color="var(--empty-top)"/><stop offset="1" stop-color="var(--empty-bottom)"/>
+      </linearGradient>
+      <g id="emptyPiece${k}" fill="${face}">${icons[key]}</g>
+      <mask maskUnits="userSpaceOnUse" x="-3" y="-3" width="30" height="30" id="emptyDepth${k}" style="mask-type:alpha">
+        <use href="#emptyPiece${k}" y=".35"/><use href="#emptyPiece${k}" y=".7"/>
+      </mask>
+    </defs>
+    <rect x="-3" y="-3" width="30" height="30" fill="var(--empty-side)" mask="url(#emptyDepth${k})"/>
+    <use href="#emptyPiece${k}"/>
+  </svg>`;
+  return template.content.firstElementChild;
+}
+
+function emptyPanel(icon,title,help){
+  const panel=element('span','','briq-empty-panel');
+  panel.append(emptyArt(icon),element('strong',title),element('span',help));
+  return panel;
+}
+
 function button(value, click, className) {
   const node = element('button', value, className);
   node.type = 'button';
@@ -1067,7 +1119,9 @@ function render() {
     if (!shown.length) {
       const empty = $('empty');
       const title = restricted ? 'No matching files' : current ? 'Empty '+current.type.toLowerCase() : view==='Starred' ? 'No starred files' : view==='Trash' ? (library.trashSection==='recent'?'No recently deleted items':'Trash is empty') : 'No '+(view==='Recent'?'recent files':view.toLowerCase())+' yet';
-      empty.replaceChildren(driveEmptyState(restricted?'find':(types[current?.type||kind]?.[0] || (view==='Trash'?'trash':view==='Starred'?'star':'doc')),title,
+      if(!restricted && !current && view==='Recent')empty.replaceChildren(emptyPanel('folder','No files yet','Create a file or upload one to Space.'));
+      else if(!restricted && !current && view==='Trash' && library.trashSection!=='recent')empty.replaceChildren(emptyPanel('trash','No items in Trash yet','Deleted items will appear here.'));
+      else empty.replaceChildren(driveEmptyState(restricted?'find':(types[current?.type||kind]?.[0] || (view==='Trash'?'trash':view==='Starred'?'star':'doc')),title,
         restricted ? 'Try a different search or clear the filters.' : view==='Starred' ? 'Star an item in Space to keep it here.' : view==='Trash' ? (library.trashSection==='recent'?'Items deleted in the last 30 days appear here.':'Deleted items appear here until you restore or permanently delete them.') : ''));
       if (restricted) empty.firstChild.append(button('Clear filters',()=>{Object.assign(library,libraryDefaults());render()}));
     }

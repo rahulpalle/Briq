@@ -2534,7 +2534,7 @@ function openScoutSkills(thread=assistantThreadId,createNew=false) {
     row.append(attach,ribbonTool('Edit '+skill.name,'edit',()=>editSkill(skill)));
     contents.push(row);
   }
-  contents.push(element('p',rows.length?'Attached skills apply to model replies in this chat.':'Save instructions to reuse in your chats.'));
+  contents.push(rows.length?element('p','Attached skills apply to model replies in this chat.'):emptyPanel('skill','No skills yet','Add a skill to your workspace.'));
   openScoutPicker('Personal skills',[...contents,feedback]);
   if(createNew)editSkill();
   function editSkill(existing){
