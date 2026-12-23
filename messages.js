@@ -243,19 +243,18 @@ function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel){
   tools.append(menu.trigger,menu.panel,pageSearchToggle(searchRow),more.trigger,more.panel);
 }
 
-function messagesStartEmpty(compose,importConversation,illustrated=true){
+function messagesStartEmpty(compose,importConversation,emptyInbox=true){
   const wrap=element('div','','upcoming-empty messages-start-empty');
   const actions=element('div','','empty-meeting-actions');
   for(const [label,icon,run] of [['New message','plus',compose],['Import conversation','import',importConversation]]){
     const action=button(label,run);action.prepend(outlineIcon(icon));actions.append(action);
   }
-  if(illustrated)wrap.append(emptyArt('message'),element('h2','No messages yet'),element('p','Send a message to start a conversation.'),actions);
-  else {
-    const art=element('div','','empty-message-art');
-    art.setAttribute('aria-hidden','true');
-    art.innerHTML='<svg viewBox="0 0 93 84" width="93" height="84"><g stroke="#414145" stroke-linejoin="round"><path transform="rotate(-12 38 36)" fill="#101011" d="M13 9h49q8 0 8 8v33q0 8-8 8H32L18 69V58h-5q-8 0-8-8V17q0-8 8-8Z"/><path transform="rotate(5 55 48)" fill="#202022" d="M30 25h50q8 0 8 8v28q0 8-8 8h-4v10L62 69H30q-8 0-8-8V33q0-8 8-8Z"/></g><g fill="#666" transform="rotate(5 55 48)"><circle cx="41" cy="47" r="3.6"/><circle cx="54" cy="47" r="3.6"/><circle cx="67" cy="47" r="3.6" fill="#e05c62"/></g></svg>';
-    wrap.append(art,element('h2','No conversations yet'),element('p','Write your first message or import a conversation.'),actions);
-  }
+  wrap.append(
+    emptyArt('message'),
+    element('h2',emptyInbox?'No messages yet':'No conversations yet'),
+    element('p',emptyInbox?'Send a message to start a conversation.':'Write your first message or import a conversation.'),
+    actions
+  );
   return wrap;
 }
 function renderMessages(host,localOnly=false,openImport=false){

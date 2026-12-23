@@ -277,3 +277,4 @@ html .briq-empty-panel>button {margin-top:16px}
 #assistant-attach-dialog:has(#assistant-files > .briq-empty-panel) {
   --floating-fill:var(--bg);
 }
+.messages-start-empty .briq-empty-art ~ p[role="status"] {margin-top:12px}
