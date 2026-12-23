@@ -345,6 +345,7 @@ function navigate(next, parent = null, plugin = null, sectionTitle = null, selec
   folder = parent;
   render();
   workspaceNavigation.changed();
+  window.syncMeetingCallStage?.();
   document.dispatchEvent(new Event('workspace-page-navigated'));
   if(changed || plugin) workspaceNavigation.scroller().scrollTo(0,0);
   if(changed && !matchMedia('(prefers-reduced-motion: reduce)').matches && workspacePreference('sidebarMotion')!=='off')
