@@ -9,7 +9,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {waitUntil} from '@vercel/functions';
 import {list,del} from '@vercel/blob';
-import {check,session,body,read,write,json,meter} from './collab.mjs';
+import {check,session,body,read,write,json,meter,withMessagesBlob} from './collab.mjs';
 
 const prefix='sheet-schedules/',root='collab-v1/',idPattern=/^[a-f0-9-]{36}$/;
 function publicAddress(address){
@@ -95,7 +95,7 @@ async function runBatch(cursor,trigger){
   const started=Date.now(),date=new Date().toISOString().slice(0,10);
   let updated=0,failed=0,more=false;
   do{
-    const page=await storageOperation('List schedules',()=>list({prefix:root+prefix,cursor,limit:4}));
+    const page=await storageOperation('List schedules',()=>withMessagesBlob(auth=>list({prefix:root+prefix,cursor,limit:4,...auth})));
     await Promise.all(page.blobs.map(async blob=>{
       const [owner,id,...rest]=blob.pathname.slice((root+prefix).length).split('/');
       if(rest.length || !/^[a-z][a-z0-9_-]{2,31}$/.test(owner) || !idPattern.test(id))return;
@@ -127,7 +127,7 @@ export default async function handler(req,res){
     }
     const user=await session(req);check(user,401,'Sign in on the Messages page to use cloud refresh.');
     if(req.method==='GET' && action==='list'){
-      const page=await list({prefix:root+prefix+user+'/',limit:20});
+      const page=await withMessagesBlob(auth=>list({prefix:root+prefix+user+'/',limit:20,...auth}));
       const jobs=await Promise.all(page.blobs.map(async blob=>{
         const row=(await read(blob.pathname.slice(root.length)))?.value;
         return row && row.query.purpose!=='report' && {id:blob.pathname.split('/').at(-1),name:row.query.title,completedAt:row.completedAt,error:row.error};
@@ -144,13 +144,13 @@ export default async function handler(req,res){
     }
     check(req.method==='POST' && req.headers.origin && new URL(req.headers.origin).host===req.headers.host && req.headers['sec-fetch-site']!=='cross-site',403,'Open this action in the workspace.');
     const data=await body(req);
-    if(action==='stop'){await del(root+path);return json(res,{ok:true});}
+    if(action==='stop'){await withMessagesBlob(auth=>del(root+path,auth));return json(res,{ok:true});}
     check(action==='schedule',404,'Action unavailable.');
     const q=data.query;check(q && ['inline','web'].includes(q.connector) && Array.isArray(q.columns) && (!q.m || typeof q.m==='string') && JSON.stringify(q).length<=65536,400,'Invalid cloud query.');
     if(q.purpose==='report')check(q.connector==='web' && !q.m && ['csv','json'].includes(q.format),400,'Invalid report feed.');
     await meter('sheet-refresh-'+user,60);
     const old=await read(path);
-    const entries=await list({prefix:root+prefix+user+'/',limit:21});
+    const entries=await withMessagesBlob(auth=>list({prefix:root+prefix+user+'/',limit:21,...auth}));
     check(old || entries.blobs.length<20,429,'Up to 20 cloud queries per account.');
     let rows;
     try{rows=await execute(q);}catch(error){throw Object.assign(error,{status:422});}

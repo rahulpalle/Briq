@@ -8,6 +8,8 @@ const {join}=require('node:path');
   const source=await readFile(join(__dirname,'../deploy/collab.mjs'),'utf8');
   assert.match(source,/async function blobWrite[\s\S]*allowOverwrite:true/);
   assert.match(source,/async function blobInsert[\s\S]*allowOverwrite:false/);
+  assert.match(source,/BLOB_READ_WRITE_TOKEN/);
+  assert.match(source,/withMessagesBlob/);
   const {createCollabApi}=await import('../deploy/collab.mjs');
   const {createFsCollabStore}=await import('../deploy/collab-fs.mjs');
   const directory=await mkdtemp(join(tmpdir(),'collab-session-'));
@@ -60,6 +62,68 @@ const {join}=require('node:path');
     const rooms=await inbox.json();
     assert.equal(inbox.status,200,rooms.error || 'inbox failed');
     assert.equal(rooms.rooms.some(room=>room.name==='general'),true);
+
+    const other='7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const emailServer=createServer((req,res)=>{
+      req.briqAccountId=user;
+      req.briqAccountEmail='alex@example.com';
+      req.briqAccountName='Alex';
+      req.resolveBriqEmail=async email=>{
+        assert.equal(email,'sam@example.com');
+        return other;
+      };
+      return api.handler(req,res);
+    });
+    await new Promise(resolve=>emailServer.listen(0,'127.0.0.1',resolve));
+    const emailOrigin='http://127.0.0.1:'+emailServer.address().port;
+    const created=await fetch(emailOrigin+'/api/collab?action=create&workspace=default',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',Origin:emailOrigin},
+      body:JSON.stringify({id:'11111111-1111-4111-8111-111111111111',kind:'direct',members:['sam@example.com']})
+    });
+    const room=await created.json();
+    assert.equal(created.status,200,room.error || 'email conversation failed');
+    assert.equal(room.members.includes(user) && room.members.includes(other),true);
+    await new Promise(resolve=>emailServer.close(resolve));
+
+    const legacy=new Map();
+    const generalId=require('node:crypto').createHash('sha256').update('channel:general').digest('hex');
+    legacy.set('rooms/'+generalId+'/head',{id:generalId,kind:'channel',visibility:'public',name:'general',topic:'Announcements and conversation',owner:'legacy',createdBy:'legacy',created:Date.now(),items:[],archive:null});
+    const legacyStore={
+      clientUpload:false,
+      async read(path){return legacy.has(path)?{value:structuredClone(legacy.get(path)),etag:'1'}:null;},
+      async write(path,value){legacy.set(path,structuredClone(value));},
+      async insert(path,value){
+        if(legacy.has(path))return structuredClone(legacy.get(path));
+        legacy.set(path,structuredClone(value));
+        return value;
+      },
+      async meter(){},
+      async list(prefix){
+        const start=prefix.replace(/\/$/,'');
+        const blobs=[...legacy.keys()].filter(key=>key===start || key.startsWith(start+'/')).map(pathname=>({pathname:'collab-v1/'+pathname}));
+        return {blobs,hasMore:false};
+      },
+      async del(path){legacy.delete(path);},
+      async head(){return null;},
+      async putBytes(){},
+      async getBytes(){return null;},
+      async setTtl(){}
+    };
+    const legacyApi=createCollabApi(legacyStore,{local:false,cookie:'chat',secure:false});
+    const legacyServer=createServer((req,res)=>{
+      req.briqAccountId=user;
+      req.briqAccountEmail='alex@example.com';
+      req.briqAccountName='Alex';
+      return legacyApi.handler(req,res);
+    });
+    await new Promise(resolve=>legacyServer.listen(0,'127.0.0.1',resolve));
+    const legacyOrigin='http://127.0.0.1:'+legacyServer.address().port;
+    const legacySession=await fetch(legacyOrigin+'/api/collab?action=session&workspace=default');
+    const legacyBody=await legacySession.json();
+    assert.equal(legacySession.status,200,legacyBody.error || 'legacy general session failed');
+    assert.equal(legacyBody.user,user);
+    await new Promise(resolve=>legacyServer.close(resolve));
 
     const fsApi=createCollabApi(createFsCollabStore(directory),{local:false,cookie:'chat',secure:false});
     const fsServer=createServer((req,res)=>{

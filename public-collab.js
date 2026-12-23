@@ -72,27 +72,38 @@ function localMessagesIdentity(){
   const store=typeof workspaceStorage!=='undefined'?workspaceStorage:localStorage;
   const display=String(store.getItem('synchronous.displayName') || '').trim();
   const handle=messagesHandleFrom(prefs.handle || display || 'localuser');
-  return {user:handle,name:display || prefs.handle || 'Local user'};
+  const email=String(window.briqIdentity?.email || window.betaAccount?.email || prefs.email || '').trim().toLowerCase();
+  return {user:handle,name:display || prefs.handle || 'Local user',...(email?{email}:{})};
 }
 async function ensureLocalMessagesSession(request=collabRequest){
-  let session;
-  try{session=await request('session');}
-  catch(error){
-    if(error.status!==400 && error.status!==403)throw error;
-    setMessagesWorkspace('default');
-    session=await request('session');
-  }
-  if(session.user){
-    if(session.workspaces?.length && !session.workspaces.some(item=>item.id===currentMessagesWorkspace())){
-      setMessagesWorkspace(session.workspaces.find(item=>item.id==='default')?.id || session.workspaces[0].id);
-      session=await request('session');
+  let lastError;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      let session;
+      try{session=await request('session');}
+      catch(error){
+        if(error.status!==400 && error.status!==403)throw error;
+        setMessagesWorkspace('default');
+        session=await request('session');
+      }
+      if(session.user){
+        if(session.workspaces?.length && !session.workspaces.some(item=>item.id===currentMessagesWorkspace())){
+          setMessagesWorkspace(session.workspaces.find(item=>item.id==='default')?.id || session.workspaces[0].id);
+          session=await request('session');
+        }
+        return session;
+      }
+      const identity=localMessagesIdentity();
+      if(!identity)return session;
+      await request('enter',{},identity);
+      return request('session');
+    }catch(error){
+      lastError=error;
+      if(error.status===401 || error.name==='AbortError' || attempt===2)throw error;
+      await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
     }
-    return session;
   }
-  const identity=localMessagesIdentity();
-  if(!identity)return session;
-  await request('enter',{},identity);
-  return request('session');
+  throw lastError;
 }
 function collabUrl(action,query={}) {
   const params=new URLSearchParams({action,workspace:query.workspace || currentMessagesWorkspace()});
@@ -176,7 +187,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
-  let readFilter='Read',showSection,disconnected=false;
+  let readFilter='Read',showSection,disconnected=false,bootError=null;
   const drafts=new Map();
   const saved=workspaceNavigation.restoringPosition?.messages;
   let resume=saved?.publicRoom ? saved : null;
@@ -194,8 +205,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function boot(){
     try{
       const session=await ensureLocalMessagesSession(request);
-      if(session.user)return enter(session.user,session);
-      if(window.synchronousStaticPreview && window.briqIdentity)return enter(window.briqIdentity.id,{name:window.briqIdentity.name,email:window.briqIdentity.email});
+      if(session.user){
+        disconnected=false;bootError=null;
+        return enter(session.user,session);
+      }
+      if(window.synchronousStaticPreview && window.briqIdentity){
+        disconnected=true;
+        bootError=Error('Unable to connect. Please try again.');
+        enter(window.briqIdentity.id,{name:window.briqIdentity.name,email:window.briqIdentity.email});
+        status.textContent=bootError.message;
+        return;
+      }
       if(window.synchronousStaticPreview){
         showGate('Sign in to Briq to use channels and direct messages.',{label:'Sign in',run:()=>location.href='/sign-in.html'});
         return;
@@ -208,9 +228,21 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(error.status===401 && window.synchronousStaticPreview)showGate('Sign in to Briq to use channels and direct messages.',{label:'Sign in',run:()=>location.href='/sign-in.html'});
       else if(!signal.aborted){
         disconnected=true;
+        bootError=error;
         enter(window.briqIdentity?.id);
+        status.textContent=error.message;
       }
     }
+  }
+  async function reconnect(){
+    const session=await ensureLocalMessagesSession(request);
+    if(!session.user)throw bootError || Error('Unable to connect. Please try again.');
+    disconnected=false;bootError=null;
+    user=session.user;profile={name:session.name || session.user,email:session.email || ''};
+    workspaces=session.workspaces || [];
+    workspaceId=session.workspace || currentMessagesWorkspace();
+    void sync();
+    return session;
   }
   function enter(handle,session={}){
     user=handle;profile={name:session.name || handle,email:session.email || ''};
@@ -292,7 +324,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const name=channel || contact ? input(channel?'Channel name':'Name',channel?'Channel name':'Name'):null;
     if(name){name.required=true;name.maxLength=100;name.pattern='.*\\S.*';}
     const members=input(contact?'Email':channel?'People':'Recipient',
-      contact?'Email':channel?'Add people (optional)':'To (separate usernames with commas)');
+      contact?'Email':channel?'Add people (optional)':'To (username or email)');
     if(contact)members.type='email';
     members.value=recipient;
     members.required=!channel;
@@ -311,7 +343,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       submit.disabled=true;
       try{
         const names=members.value.split(/[\s,;]+/).filter(Boolean);
-        if(disconnected && (!contact || !user))throw Error('Reconnect to Messages and try again.');
+        if(disconnected && !contact)await reconnect();
         if(contact){
           const email=members.value.trim().toLowerCase();
           const saved=savedContacts();
@@ -384,7 +416,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         empty.querySelector('p').textContent='Write a message or import a conversation.';
         const notice=element('p','Conversations couldn’t load. ');
         notice.setAttribute('role','status');
-        notice.append(button('Retry',()=>location.reload()));
+        notice.append(button('Retry',()=>boot()));
         empty.append(notice);
       }else if(pane!=='All'||readFilter==='Unread'){
         empty.querySelector('h2').textContent='No '+(readFilter==='Unread'?'unread ':'')+section[2]+' yet';
