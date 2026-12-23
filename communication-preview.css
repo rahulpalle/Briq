@@ -166,7 +166,7 @@
 .mail-undo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:6px}
 .mail-undo button {display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12px}
 .mail-inline-reply h3{font-size:14px}
-.mail-inline-reply:not(:empty){padding-block:12px;border-block-start:1px solid var(--divider,var(--hover));margin-block-start:14px}
+.mail-inline-reply:has(> :not([hidden])){padding-block:12px;border-block-start:1px solid var(--divider,var(--hover));margin-block-start:14px}
 .comm-page .mail-detail {min-width:0}
 .comm-page .mail-detail :is(input,select,textarea,button){min-width:0;max-width:100%;box-sizing:border-box}
 .comm-page .mail-detail .actions {display:flex;gap:5px;flex-wrap:wrap}
@@ -176,13 +176,19 @@
 .comm-page .mail-message-actions>button {gap:5px;width:auto;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:4px 8px;background:transparent;border:0;color:var(--muted);font:500 12px/1.3 var(--briq-font,Inter,sans-serif);border-radius:6px}
 .comm-page .mail-message-actions>button:first-child,.comm-page .mail-message-actions>button:hover {color:var(--text-soft);background:var(--hover)}
 .comm-page .mail-message-actions>button svg {width:15px;height:15px}
-.mail-reply-form{padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:grid;gap:8px}
-.mail-reply-details summary{font:500 12px var(--briq-font,Inter,sans-serif);color:var(--text-soft);overflow-wrap:anywhere;cursor:pointer}
-.mail-reply-form label.mail-reply-content{font-size:0}
-.mail-reply-form .mail-reply-content textarea{width:100%;min-height:75px;background:transparent;border:0;color:var(--text-soft);font:14px/1.5 var(--briq-font,Inter,sans-serif);padding:8px 0}
-.mail-reply-form .mail-attachments button,.mail-reply-form .mail-attachments select,.mail-reply-form .actions button {font:12px/1.4 var(--briq-font,Inter,sans-serif)}
-.mail-reply-form .mail-attachments{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
-.mail-reply-form .mail-attachments:empty,.mail-reply-form p:empty,.mail-reply-form small:empty{display:none}
+.mail-inline-reply:not(:has(> :not([hidden]))){display:none}
+.mail-inline-compose{background:var(--hover);color:var(--text-soft);border-radius:14px;scroll-margin-top:12px;font-size:14px}
+.mail-inline-compose h3{display:flex;align-items:center;justify-content:space-between;background:var(--line);border-radius:14px 14px 0 0;margin:0;padding:10px 16px}
+.mail-inline-compose form{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px 16px 16px}
+.mail-inline-compose button{background:transparent;color:inherit;border:0;box-shadow:none;font:inherit;padding:6px 10px;border-radius:6px}
+.mail-inline-compose button:hover{background:var(--line-strong)}
+.mail-inline-compose input:not([type=color]),.mail-inline-compose textarea{width:100%;font:inherit;color:inherit;background:transparent}
+.mail-inline-compose .compose-editor{min-height:clamp(88px,16vh,220px);max-height:32vh;overflow:auto;line-height:1.5}
+.mail-inline-compose .compose-editor:empty::before{content:'Write a message…';color:var(--muted);pointer-events:none}
+.mail-inline-compose :is(p,small):empty{display:none}
+.mail-inline-compose .compose-send-group{background:var(--line-strong)}
+.mail-inline-compose .compose-send-group>button:first-child{font-weight:600}
+.mail-inline-compose .mail-attachments button{overflow-wrap:anywhere}
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
 .mail-list-item:has(>.read-message){background:color-mix(in srgb,var(--text) 7%,transparent)}
 .mailbox-row.read-message .mail-sender-name{color:var(--muted);font-weight:400}
@@ -449,9 +455,9 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 
 .compose-to{display:flex;align-items:center;border-bottom:1px solid var(--line-strong)}
 .compose-to label{flex:1;min-width:0}
-#file-action-dialog .compose-sheet .compose-to input{width:100%;border:0;background:transparent;padding:10px 0}
-#file-action-dialog .compose-sheet input:focus{outline:none!important;box-shadow:none!important}
-#file-action-dialog .compose-sheet label:focus-within{outline:none!important}
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet .compose-to input{width:100%;border:0;background:transparent;padding:10px 0}
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet input:focus{outline:none!important;box-shadow:none!important}
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet label:focus-within{outline:none!important}
 #file-action-dialog:has(.compose-sheet){width:min(790px,94vw)}
 .compose-sheet .compose-format{width:100%;box-sizing:border-box;background:transparent;padding:0;flex-wrap:wrap;gap:2px}
 .compose-sheet .compose-format select,.compose-sheet .compose-format button{font:inherit;color:inherit;background:transparent;border:0;min-width:26px;padding:4px}
@@ -482,8 +488,8 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-sheet .compose-send-menu>button {width:100%;white-space:nowrap}
 .compose-sheet .compose-send-menu:has(.mini-month) {padding:8px;width:246px;max-width:100%;box-sizing:border-box}
 .compose-sheet .compose-send-menu input[type=time] {display:block;width:100%;box-sizing:border-box;margin:6px 0;color-scheme:inherit}
-#file-action-dialog .compose-sheet .mini-month button {padding:2px;min-width:0;height:26px}
-#file-action-dialog .compose-sheet .mini-month button[aria-pressed=true] {background:var(--faint)}
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet .mini-month button {padding:2px;min-width:0;height:26px}
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet .mini-month button[aria-pressed=true] {background:var(--faint)}
 .compose-sheet .compose-send-menu small {display:block;font-size:12px}
 
 .library-popup[popover].mail-toolbar-menu {
@@ -529,14 +535,14 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-sheet .compose-format select[aria-label="Font"] {max-width:min(158px,100%)}
 .compose-sheet .compose-format select[aria-label="Text size"] {min-width:54px}
 .compose-sheet .compose-schedule-field {display:block;margin-bottom:8px}
-#file-action-dialog .compose-sheet .compose-schedule-field input {
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet .compose-schedule-field input {
   display:block;width:100%;min-width:0;margin:3px 0 0;padding:7px 8px;
   background:var(--line-strong);border:1px solid var(--line-strong);border-radius:6px;color-scheme:inherit;
 }
-#file-action-dialog .compose-sheet .compose-confirm-schedule {
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet .compose-confirm-schedule {
   background:var(--line-strong);border-radius:7px;font-weight:650;margin-top:8px;
 }
-#file-action-dialog .compose-sheet .compose-confirm-schedule:hover {background:var(--line)}
+:is(#file-action-dialog,.mail-inline-reply) .compose-sheet .compose-confirm-schedule:hover {background:var(--line)}
 
 .compose-sheet .compose-format {column-gap:7px;row-gap:5px}
 .compose-sheet .compose-format > button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:28px;min-height:28px}
@@ -547,13 +553,13 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   background:var(--line);color:var(--text-soft);border:0;border-radius:10px;box-shadow:0 5px 18px var(--shadow);
 }
 .compose-color-grid {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px}
-#file-action-dialog .compose-color-grid button {width:100%;aspect-ratio:1;min-width:0;min-height:0;padding:0;border-radius:50%;border:1px solid var(--wash-strong)}
-#file-action-dialog .compose-color-grid button[aria-pressed=true] {outline:2px solid var(--accent);outline-offset:1px}
+:is(#file-action-dialog,.mail-inline-reply) .compose-color-grid button {width:100%;aspect-ratio:1;min-width:0;min-height:0;padding:0;border-radius:50%;border:1px solid var(--wash-strong)}
+:is(#file-action-dialog,.mail-inline-reply) .compose-color-grid button[aria-pressed=true] {outline:2px solid var(--accent);outline-offset:1px}
 .compose-colors label {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
 
 #file-action-dialog:has(.compose-sheet) .dialog-top > button {margin-inline-start:auto}
 #file-action-dialog:has(.compose-sheet) .dialog-top > button,
-#file-action-dialog .compose-copy-row > button {width:32px;height:32px;padding:0;flex:none}
+:is(#file-action-dialog,.mail-inline-reply) .compose-copy-row > button {width:32px;height:32px;padding:0;flex:none}
 
 :is(.preview-context,#rail-flyout) [data-nav-group="Mail"] .mail-new-menu > summary {
   padding-inline:10px;
@@ -572,6 +578,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
   scrollbar-width:thin;
 }
 .compose-sheet .compose-format > :is(select,button) {flex:none}
+.mail-inline-compose.compose-sheet .compose-format{flex-wrap:wrap;overflow:visible}
 .compose-sheet .compose-format select:is([aria-label="Font"],[aria-label="Text size"]) {
   appearance:none;
   padding-inline:8px 25px;

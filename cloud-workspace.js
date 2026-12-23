@@ -1945,16 +1945,32 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     } else {
       const replyTo=message.from.match(/<([^<>]+)>\s*$/)?.[1] || message.from;
       const reply=element('section','','mail-inline-reply');
-      const trigger=button('Reply',async()=>{
-        if(reply.childElementCount){reply.querySelector('textarea')?.focus();return;}
-        const connection=options.connectionId || (await getMailAccounts()).find(account=>account.provider===key && account.connected)?.connectionId;
-        if (!reply.isConnected) return;
-        composeCloudMail(key,{to:replyTo,subject:/^re:/i.test(message.subject)?message.subject:'Re: '+message.subject,replyTo:item.id},refresh,reply,connection);
-      });
-      const forward=button('Forward',()=>composeCloudMail(key,{
-        subject:/^fwd:/i.test(message.subject)?message.subject:'Fwd: '+message.subject,
+      // Keep each draft mounted so switching actions preserves recipients, files and formatting.
+      function inlineAction(label,initial){
+        const sheet=element('section','','mail-inline-compose');
+        sheet.hidden=true;
+        sheet.setAttribute('aria-label',label);
+        reply.append(sheet);
+        let pending;
+        const action=button(label,async()=>{
+          for(const sibling of reply.children)sibling.hidden=sibling!==sheet;
+          if(!sheet.querySelector('form') && !pending){
+            pending=composeCloudMail(key,initial,refresh,sheet,options.connectionId)
+              .finally(()=>{pending=null;});
+          }
+          await pending;
+          if(sheet.hidden || !sheet.isConnected)return;
+          const target=sheet.querySelector(initial.replyTo?'.compose-editor':'input[aria-label="To"]');
+          target?.focus({preventScroll:true});
+          sheet.scrollIntoView({block:'start'});
+        });
+        return action;
+      }
+      const trigger=inlineAction('Reply',{to:replyTo,subject:/^re:/i.test(subject)?subject:'Re: '+subject,replyTo:item.id});
+      const forward=inlineAction('Forward',{
+        subject:/^fwd:/i.test(subject)?subject:'Fwd: '+subject,
         body:'\n\n---------- Forwarded message ----------\nFrom: '+message.from+'\nSubject: '+message.subject+'\nTo: '+message.to+'\n\n'+text
-      },refresh,null,options.connectionId));
+      });
       trigger.prepend(outlineIcon('reply'));
       forward.prepend(outlineIcon('forward'));
       actions.append(trigger,forward);
@@ -2267,21 +2283,20 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   if (!accounts.some(account => account.connected && account.provider === key)) return openMailConnections();
   if (container && !container.isConnected) return;
   const body=container || mailDialog('New email').body;
-  if (container) container.replaceChildren();
+  if (container) {
+    connectionId ||= accounts.find(account=>account.connected && account.provider===key).connectionId;
+    const title=element('h3',initial.replyTo?'Reply':'Forward');
+    const close=button('×',()=>{container.hidden=true;});
+    close.setAttribute('aria-label','Close '+title.textContent.toLowerCase());
+    title.append(close);
+    container.replaceChildren(title);
+  }
   const recoveryId=initial.id || crypto.randomUUID();
   let uncertain=!!initial.uncertain;
   const form=element('form');body.append(form);
   const to=field('To','input',initial.to || '',form);to.type='email';to.multiple=true;
   const subject=field('Subject','input',initial.subject || '',form);
   const message=field('Message','textarea',initial.body || '',form);
-  if (container) {
-    form.classList.add('mail-reply-form');
-    const details=element('details','','mail-reply-details');
-    details.append(element('summary','Reply to '+(initial.to || 'sender')),to.parentElement,subject.parentElement);
-    form.prepend(details);
-    message.placeholder='Write a reply…';
-    message.parentElement.classList.add('mail-reply-content');
-  }
   const attachments=[];
   let trackChanges=false;
   const attachmentsUI=element('div','','mail-attachments');
@@ -2311,11 +2326,12 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   actions.append(save,send);form.append(actions,status);
   let rich;
   const copies={};
-  if (!container) {
-    const dialog=body.closest('dialog');
+  {
     body.classList.add('compose-sheet');
     const editor=composeFields(form,to,subject,message,initial,copies,persistRecovery,attachmentsUI);
     rich=editor.rich;
+    // Preserve plain-text line breaks when the inline forward is delivered as HTML.
+    if(container && initial.body)rich.innerText=initial.body;
     send.textContent='Send';
     const split=element('div','','compose-send-group');
     const menu=element('div','','compose-send-menu');menu.hidden=true;
@@ -2391,7 +2407,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     split.append(send,toggle,menu);actions.prepend(split);
     save.remove();
     composeTools(form,actions,editor,attach,workspace,connectionId || key,[save]);
-    to.focus();
+    if(!container)to.focus();
     if(initial.schedule){toggle.click();scheduleChoice.click();}
   }
   if (initial.attachments?.length) add(initial.attachments);
@@ -2424,11 +2440,9 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     status.textContent='A previous submission could have reached the mailbox. Check Drafts and Sent before starting another.';
     reviewPreviousAttempt();
   }
-  if (container) message.focus();
   async function submit(deliver,schedule=false) {
     if (save.disabled || send.disabled) return;
     to.required=!!(deliver || schedule) && !Object.values(copies).some(input=>input.value.trim());
-    if (!form.checkValidity()) {const details=form.querySelector('.mail-reply-details');if(details)details.open=true;}
     if (!form.reportValidity()) return;
     save.disabled=send.disabled=true;to.readOnly=subject.readOnly=message.readOnly=true;
     frozen=true; attach.disabled=workspace.disabled=true;

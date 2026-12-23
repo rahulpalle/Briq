@@ -5,6 +5,7 @@ const {createServer}=require('node:http');
 async function verify(browser,base,colorScheme){
   const page=await browser.newPage({colorScheme,viewport:{width:1140,height:760}});
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(20000);
   const errors=[],requests=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
   const provider=colorScheme==='dark'?'gmail':'outlook';
@@ -152,15 +153,53 @@ async function verify(browser,base,colorScheme){
   await dialog.getByRole('button',{name:'Add tag'}).click();
   const chip=page.getByRole('button',{name:'Remove tag Planning'});
   await chip.waitFor();
-  await toolbar.getByRole('button',{name:'Forward',exact:true}).click();
-  await dialog.waitFor();
-  assert.equal(await dialog.locator('input[aria-label="Subject"]').inputValue(),'Fwd: '+message.subject);
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({state:'hidden'});
-  await toolbar.getByRole('button',{name:'Reply',exact:true}).click();
-  const reply=page.locator('.mail-inline-reply form');
-  await reply.waitFor();
-  assert.equal(await reply.locator('input[aria-label="To"]').inputValue(),'alex@example.test');
+  const inline=page.locator('.mail-inline-compose:visible');
+  const action=name=>toolbar.getByRole('button',{name,exact:true}).click();
+  const tool=name=>inline.getByRole('button',{name,exact:true});
+  const shot=async name=>{
+    if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/'+name+'-'+colorScheme+'.png',animations:'disabled'});
+  };
+  for(const mode of ['Forward','Reply']){
+    await action(mode);
+    await inline.locator('.compose-editor').waitFor();
+    assert.equal(await dialog.isVisible(),false);
+    assert.equal(await inline.locator('input[aria-label="Subject"]').inputValue(),(mode==='Reply'?'Re: ':'Fwd: ')+message.subject);
+    assert.equal(await inline.locator('input[aria-label="To"]').inputValue(),mode==='Reply'?'alex@example.test':'');
+    if(mode==='Forward'){
+      assert.match(await inline.locator('.compose-editor').innerText(),/Forwarded message/);
+      assert(await inline.locator('.compose-editor br').count()>1);
+    }
+    for(const name of ['Bold','Text color','Attach files','Insert from Space','Insert link','Insert signature','More options','Send','Send options','Cc','Bcc'])await tool(name).waitFor();
+    await shot(mode);
+    for(const name of ['Cc','Bcc']){
+      await tool(name).click();
+      await inline.getByPlaceholder(name,{exact:true}).fill(name.toLowerCase()+'@example.test');
+    }
+    await shot(mode+'-copies');
+    await tool('Text color').click();
+    await inline.locator('.compose-color-grid button').first().click();
+    await tool('Send options').click();
+    await tool('Schedule send').click();
+    await inline.getByLabel('Send date').waitFor();
+    await tool('Send options').click();
+    await tool('More options').click();
+    await tool('Save to drafts').waitFor();
+    await tool('More options').click();
+  }
+  await inline.locator('.compose-editor').fill('Friday works for me.');
+  await action('Forward');
+  assert.equal(await inline.getByPlaceholder('Bcc',{exact:true}).inputValue(),'bcc@example.test');
+  await action('Reply');
+  assert.equal(await inline.locator('.compose-editor').innerText(),'Friday works for me.');
+  await page.setViewportSize({width:390,height:800});
+  await action('Reply');
+  await shot('narrow');
+  assert(await inline.locator('.compose-format').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await tool('Close reply').click();
+  await inline.waitFor({state:'hidden'});
+  await action('Reply');
+  assert.equal(await inline.locator('.compose-editor').innerText(),'Friday works for me.');
+  await page.setViewportSize({width:1140,height:760});
   await page.reload();
   await chip.click();
   await page.clock.install();
