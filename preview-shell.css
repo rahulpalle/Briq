@@ -165,7 +165,8 @@ main:has(.space-accounts-path) .space-file-row{
   column-gap:0;
 }
 .space-file-blurb{
-  min-width:0;padding-inline-end:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  min-width:0;max-inline-size:min(calc(100% - 36px),62ch);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   color:var(--muted);font-size:13px;
 }
 .space-file-row:is(:hover,:focus-within,:has(.space-file-name[aria-pressed=true])){background:var(--hover)}
@@ -219,7 +220,7 @@ main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-op
 .space-file-markers .mail-tag-dot{flex:none}
 @container workspace-page (max-width:536px){
   main:has(.space-accounts-path) .space-file-row{position:relative;grid-template-columns:minmax(0,1fr) auto}
-  .space-file-row>.space-file-blurb{grid-area:2/1/3/3;padding-inline-end:126px;padding-block-end:8px}
+  .space-file-row>.space-file-blurb{grid-area:2/1/3/3;max-inline-size:calc(100% - 136px);padding-block-end:8px}
   .space-file-row:has(>.space-file-blurb)>.space-file-kind{
     grid-area:2/1/3/3;justify-self:end;width:78px;margin-inline-end:32px;padding-block-end:8px;
   }
@@ -233,6 +234,39 @@ main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-op
 @container(max-width:420px){
   .space-file-meta{grid-template-columns:auto auto clamp(49px,15cqi,65px) 26px;gap:5px}
   .space-file-meta>:is(.file-actions,.space-file-options){width:26px}
+}
+main:has(.space-accounts-path) #workspace-content:has(.space-grid-card){padding-block-start:16px}
+main:has(.space-accounts-path) #file-grid:has(.space-grid-card){
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:16px;padding-block-start:6px;
+}
+.space-grid-card.library-card{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(30px,max-content);column-gap:8px;
+  max-width:none;padding:6px;border:0;border-radius:12px;background:transparent;
+}
+.space-grid-card.library-card:is(:hover,:focus-within){background:var(--surface)}
+.space-grid-card>.library-card-preview{
+  grid-column:1/-1;width:100%;margin:0;aspect-ratio:16/10;border:0;border-radius:8px;background:var(--hover);
+}
+.space-grid-card>:is(.library-card-header,.space-grid-details){
+  display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding-inline:4px;
+}
+.space-grid-card>.library-card-header{margin-block-start:4px}
+.space-grid-card .library-card-open{display:flex;height:29px;color:var(--text)}
+.space-grid-card .library-card-open .library-filename{width:100%;min-width:0}
+.space-grid-card .file-actions{grid-column:2;justify-self:end;display:grid;place-items:center;color:var(--muted)}
+.space-grid-card .action-dots{transform:none}
+.space-grid-details{
+  min-height:23px;color:var(--muted);font-size:11px;
+}
+.space-grid-details .space-file-kind{font-size:inherit;gap:5px}
+.space-grid-details .space-file-kind>.workspace-tab-icon{width:13px;height:13px}
+.space-grid-details time{grid-column:2;justify-self:end;white-space:nowrap}
+.space-grid-card .grid-chat-page{
+  align-self:start;gap:4px;padding:7px 9px;font-size:clamp(8px,4.2cqw,10px);
+}
+.space-grid-card .grid-chat-page>span{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  padding-block:0;line-height:1.2;
 }
 /* Home uses the workspace navigation for saved chats. */
 .preview-scout #assistant-history-toggle,.preview-scout #assistant-history-find{display:none}

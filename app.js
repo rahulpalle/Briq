@@ -1417,6 +1417,14 @@ function showRelatedWork(file){
 function driveFileKind(file) {
   return file.type==='Chat'?(file.assistantChat?'Scout conversation':'Workspace chat'):file.type;
 }
+function spaceFileType(file,kind){
+  const glyph=file.type==='Chat' && !file.assistantChat?'message':types[file.type]?.[0] || 'doc';
+  const label=file.type || kind;
+  const type=element('span','','space-file-kind');
+  type.title=label;
+  type.append(workspaceTabIcon(file.type,glyph),element('span',label));
+  return type;
+}
 function spaceFilePreview(file){
   const content=file.content;
   let excerpts=[file.officeExcerpt];
@@ -1462,12 +1470,7 @@ function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigg
   const name=button('',open,'space-file-name');
   name.title=name.ariaLabel=label;
   name.setAttribute('aria-description',kind);
-  const glyph=file.type==='Chat' && !file.assistantChat?'message':types[file.type]?.[0] || 'doc';
-  const icon=workspaceTabIcon(file.type,glyph);
-  const type=element('span','','space-file-kind');
-  const typeLabel=file.type || kind;
-  type.title=typeLabel;
-  type.append(icon,element('span',typeLabel));
+  const type=spaceFileType(file,kind);
   name.append(element('span',label));
   const flags=element('span','','space-file-flags');
   for(const [enabled,description,symbol] of [[file.tabPinned,'Pinned','pin'],[file.starred,'Starred','star']]){
@@ -1668,6 +1671,23 @@ function libraryFileEntry(file, useGrid, customPreview) {
   warmOfficeOnIntent(entry,file);
   enableScoutFileDrag(entry,file);
   const nameLabel = element('span', file.name, 'library-filename');
+  if(useGrid && isSpaceLibraryPage()){
+    entry.classList.add('space-grid-card');
+    open.title=file.name;
+    open.append(nameLabel);
+    const header=element('div','','library-card-header');
+    header.append(open,actions);
+    const details=element('div','','space-grid-details');
+    details.append(spaceFileType(file,kind));
+    if(stamp){
+      const time=element('time',messageListTimestamp(stamp));
+      time.dateTime=new Date(stamp).toISOString();
+      time.title=new Date(stamp).toLocaleString();
+      details.append(time);
+    }
+    entry.append(customPreview || libraryPreviews.card(file),header,details);
+    return entry;
+  }
   if(['Recent','Starred','Trash'].includes(view)){const parents=[],seen=new Set();let at=file.parent;while(at&&!seen.has(at)){seen.add(at);const p=files.find(f=>f.id===at);if(!p)break;parents.unshift(p.name);at=p.parent}const place=['Space',...parents].join(' / ');nameLabel.append(element('small',view==='Trash'?'Deleted '+date.format(file.trash.at)+' · '+place:place,'file-location'))}
   const preview = view === 'Chats' && file.assistantChat && file.content.at(-1);
   if (useGrid) {
