@@ -382,6 +382,23 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:var(--bg)}
 .comm-connected-mail>.comm-mail-surface:not(.drill){flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none}
 
+/* Fade only the portion passing under a fixed edge. Inactive scroll
+   timelines leave short messages and short inboxes fully opaque. */
+@property --mail-fade-top {syntax:"<length>";inherits:false;initial-value:0px}
+@property --mail-fade-bottom {syntax:"<length>";inherits:false;initial-value:0px}
+@keyframes mail-fade-in {from{--mail-fade-top:0px}to{--mail-fade-top:24px}}
+@keyframes mail-fade-out {from{--mail-fade-bottom:24px}to{--mail-fade-bottom:0px}}
+@supports (animation-timeline:scroll(self)) and (animation-range:0px 24px){
+  .comm-connected-mail>.comm-mail-surface:not(.drill),
+  .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
+    mask-image:linear-gradient(to bottom,transparent,#000 var(--mail-fade-top),
+      #000 calc(100% - var(--mail-fade-bottom)),transparent);
+    animation:mail-fade-in linear both,mail-fade-out linear both;
+    animation-timeline:scroll(self block);
+    animation-range:0px 24px,calc(100% - 24px) 100%;
+  }
+}
+
 /* Preserve the original three-button action column when measuring the message text. */
 .mail-list-item:has(.mail-row-actions) > time {
   margin-inline-start: 56px;
