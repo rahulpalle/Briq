@@ -43,10 +43,11 @@ function renderSharedLibrary(target){
     select.setAttribute('aria-label',title);
     for(const [value,text] of choices)select.add(new Option(text,value));
     select.onchange=()=>{change(select.value);draw()};label.append(select);fields.append(label);
+    return select;
   }
   selectField('Shared files',[['','All shared files'],['received','Shared with you'],['owned','Shared by you']],value=>{scope=value});
   selectField('Role',[['','All roles'],['owner','Owner'],['editor','Editor'],['viewer','Viewer']],value=>{role=value});
-  selectField('Sort shared files',[['asc','Name A–Z'],['desc','Name Z–A']],value=>{descending=value==='desc'});
+  selectField('Sort shared files',[['asc','Name A–Z'],['desc','Name Z–A']],value=>{descending=value==='desc'}).dataset.spaceSort='';
   menu.classList.add('drive-options-menu');
   const searchRow=toolbarSearch(search);
   toolbar.classList.add('drive-controls');

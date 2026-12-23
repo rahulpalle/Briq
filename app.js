@@ -1838,8 +1838,94 @@ function placePageSearch(toolbar) {
   return toggle;
 }
 
+function renderSpaceFilterMenu(panel,fields){
+  panel.classList.add('space-filter-menu');
+  fields.hidden=true;
+  const overview=element('div','','space-filter-screen');
+  const choices=element('div','','space-filter-screen');
+  choices.hidden=true;
+  panel.append(fields,overview,choices);
+  const sync=[];
+  let returnButton;
+  function selected(button,pressed){button.setAttribute('aria-pressed',String(pressed));}
+  function refresh(){sync.forEach(update=>update());}
+  function goBack(){
+    choices.hidden=true;
+    overview.hidden=false;
+    panel.scrollTop=0;
+    returnButton?.focus({preventScroll:true});
+  }
+  function optionButton(select,option,after){
+    const choice=button(option.text,()=>{
+      if(select.value!==option.value){
+        select.value=option.value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      refresh();
+      after?.();
+    });
+    selected(choice,option.selected);
+    return choice;
+  }
+  const sort=fields.querySelector('select[data-space-sort]');
+  const sorting=element('div','','space-filter-group');
+  sorting.setAttribute('role','group');
+  sorting.ariaLabel=sort.ariaLabel;
+  sorting.append(element('div',sort.ariaLabel,'space-filter-caption'));
+  for(const option of sort.options){
+    const choice=optionButton(sort,option);
+    sorting.append(choice);
+    sync.push(()=>selected(choice,option.selected));
+  }
+  overview.append(sorting);
+  const filters=element('div','','space-filter-group');
+  for(const select of fields.querySelectorAll('select:not([data-space-sort])')){
+    const label=select.ariaLabel;
+    const value=element('span','','space-filter-value');
+    const control=button('',()=>{
+      returnButton=control;
+      const back=button('',goBack,'space-filter-back');
+      back.ariaLabel='Back to sort and filters';
+      back.append(outlineIcon('chevronDown'),element('span',label));
+      const options=Array.from(select.options,option=>optionButton(select,option,goBack));
+      choices.replaceChildren(back,...options);
+      overview.hidden=true;
+      choices.hidden=false;
+      panel.scrollTop=0;
+      back.focus({preventScroll:true});
+    },'space-filter-field');
+    control.append(element('span',label),value,outlineIcon('chevronDown'));
+    filters.append(control);
+    sync.push(()=>{value.textContent=select.selectedOptions[0]?.text || '';});
+  }
+  const reset=fields.querySelector('button');
+  if(reset){
+    filters.append(reset);
+    reset.classList.add('space-filter-reset');
+    reset.addEventListener('click',()=>{
+      refresh();
+      sorting.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+    });
+  }
+  if(filters.childElementCount)overview.append(filters);
+  panel.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='open')return;
+    choices.hidden=true;
+    overview.hidden=false;
+    panel.scrollTop=0;
+    refresh();
+  });
+  panel.addEventListener('keydown',event=>{
+    if(event.key!=='Escape' || choices.hidden)return;
+    event.preventDefault();
+    goBack();
+  });
+  refresh();
+}
+
 function spaceToolbarMenus(bar,search,more,menu,filters,layouts){
-  bar.classList.toggle('space-list-toolbar',isSpaceLibraryPage());
+  const spacePage=isSpaceLibraryPage();
+  bar.classList.toggle('space-list-toolbar',spacePage);
   const create=libraryPopup('New','plus');
   create.trigger.classList.add('space-new');
   create.trigger.append('New',outlineIcon('chevronDown'));
@@ -1851,8 +1937,11 @@ function spaceToolbarMenus(bar,search,more,menu,filters,layouts){
   }
   create.panel.append(button('Import',()=>{create.panel.hidePopover();chooseWorkspaceImport();}));
   const filter=libraryPopup('Filter files','filter');
-  filter.panel.classList.add('drive-options-menu');
-  filter.panel.append(filters);
+  if(spacePage)renderSpaceFilterMenu(filter.panel,filters);
+  else {
+    filter.panel.classList.add('drive-options-menu');
+    filter.panel.append(filters);
+  }
   const viewMenu=libraryPopup('View options','libraryList');
   viewMenu.panel.classList.add('drive-options-menu');
   viewMenu.panel.append(layouts);
@@ -1896,7 +1985,7 @@ function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extr
     select.onchange=()=>{library[key]=select.value;update()};
     field.append(select);options.append(field);return select;
   }
-  selectField('Sort files',librarySorts,'sort');
+  selectField('Sort files',librarySorts,'sort').dataset.spaceSort='';
   const filters=[];
   if(mixed)filters.push(['type',selectField('File type',[['','All types'],...Object.keys(types).map(type=>[type,type])],'type')]);
   const fileTags=workspaceTagOptions(files.filter(file=>view==='Trash'?file.trash:!file.trash));
@@ -1904,7 +1993,8 @@ function libraryToolbar(name, actions, draw, {mixed = false, labels = null, extr
   if(labels)filters.push(['label',selectField('Filter notes by label',[['','All labels'],...labels.map(label=>[label,label])],'label')]);
   filters.push(['days',selectField(view==='Trash'?'Deleted':view==='Recent'?'Opened or updated':'Last updated',[['','Any time'],['1','Past 24 hours'],['7','Past 7 days'],['30','Past 30 days']],'days')]);
   const star=element('input');
-  if(view!=='Starred' && view!=='Trash'){
+  if(isSpaceLibraryPage())library.starred=false;
+  else if(view!=='Starred' && view!=='Trash'){
     star.type='checkbox';star.checked=library.starred;
     star.onchange=()=>{library.starred=star.checked;update()};
     const label=element('label','','drive-view-check');label.append(star,'Starred only');options.append(label);
