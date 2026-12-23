@@ -187,7 +187,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
-  let readFilter='Read',showSection,disconnected=false,bootError=null;
+  let readFilter='Read',showSection,disconnected=false,bootError=null,listsReady=false;
   const drafts=new Map();
   const saved=workspaceNavigation.restoringPosition?.messages;
   let resume=saved?.publicRoom ? saved : null;
@@ -248,6 +248,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     user=handle;profile={name:session.name || handle,email:session.email || ''};
     workspaces=session.workspaces || [];
     workspaceId=session.workspace || currentMessagesWorkspace();
+    listsReady=false;rooms=[];
+    restoreInboxCache();
     surface.replaceChildren();
     const toolbar=element('header','','comm-header messages-toolbar');
     const tabs=element('nav','','comm-tabs'),tools=element('div','','comm-tools');
@@ -301,6 +303,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     beat();const presenceTimer=setInterval(beat,20000);
     const previous=messageCleanup;
     messageCleanup=()=>{clearInterval(presenceTimer);previous();};
+  }
+  function inboxCacheKey(){
+    return 'briq.messages.inbox.'+JSON.stringify([user || '',workspaceId || 'default']);
+  }
+  function saveInboxCache(){
+    try{sessionStorage.setItem(inboxCacheKey(),JSON.stringify({rooms,at:Date.now()}));}catch{}
+  }
+  function restoreInboxCache(){
+    try{
+      const cached=JSON.parse(sessionStorage.getItem(inboxCacheKey()) || 'null');
+      if(Array.isArray(cached?.rooms)){rooms=cached.rooms;listsReady=true;}
+    }catch{}
   }
   function contactsKey(){
     return 'briq.messageContacts.'+JSON.stringify([workspaceId,user]);
@@ -362,20 +376,32 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     };
     const sendId=crypto.randomUUID();
   }
-  async function refreshLists(){
-    const [inboxPage,dir,browse]=await Promise.all([request('inbox'),request('directory'),request('channels')]);
-    rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
-    directory=dir || {members:[]};people=directory.members || [];channels=browse.channels || [];
+  async function refreshExtras(){
     try{
-      const listed=await request('workspaces');
-      workspaces=listed.workspaces || workspaces;
-      workspaceId=listed.workspace || workspaceId;
+      const [dir,browse,listed]=await Promise.all([
+        request('directory'),
+        request('channels'),
+        request('workspaces').catch(()=>null)
+      ]);
+      directory=dir || {members:[]};people=directory.members || [];channels=browse.channels || [];
+      if(listed){
+        workspaces=listed.workspaces || workspaces;
+        workspaceId=listed.workspace || workspaceId;
+      }
+      updateMessageNavigation();paintSidebar();
+      if(mode==='section')paintSection();
     }catch{}
+  }
+  async function refreshLists(){
+    const inboxPage=await request('inbox');
+    rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
+    listsReady=true;
+    saveInboxCache();
     updateMessageNavigation();paintSidebar();
     if(mode==='section')paintSection();
-
     else if(pane==='mentions')void showMentions();
     else if(mode==='inbox')inbox();
+    void refreshExtras();
   }
   function paintSidebar(){
     const current=workspaces.find(item=>item.id===workspaceId);
@@ -406,9 +432,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(pane==='All')rows=rows.filter(item=>item.last || item.unread);
     const hasConversations=rows.length>0;
     if(readFilter && !contacts)rows=rows.filter(item=>Boolean(item.unread)===(readFilter==='Unread'));
-    const key=JSON.stringify([pane,readFilter,rows,hasConversations,disconnected]);
+    const key=JSON.stringify([pane,readFilter,rows,hasConversations,disconnected,listsReady]);
     if(key===sectionKey)return;
     sectionKey=key;
+    if(!listsReady && !disconnected){
+      const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),true);
+      empty.classList.add('messages-loading');
+      empty.classList.remove('messages-start-empty');
+      empty.querySelector('h2').textContent='Loading messages';
+      empty.querySelector('p').textContent='Your conversations will show up here.';
+      main.replaceChildren(empty);
+      return;
+    }
     if(!rows.length){
       const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),!disconnected && !hasConversations && pane==='All' && readFilter!=='Unread');
       if(disconnected){
@@ -460,6 +495,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function showBrowse(){
     mode=pane='browse';updateMessageNavigation();
     await refreshLists();
+    try{
+      const browse=await request('channels');
+      channels=browse.channels || [];
+    }catch(error){errorText(error);}
     const main=surface.querySelector('.slack-main');
     const list=element('div','','slack-inbox');list.append(element('h2','Browse channels'));
     for(const channel of channels){
@@ -657,6 +696,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(!user || !next || next===workspaceId)return;
     setMessagesWorkspace(next);
     workspaceId=next;room=null;threadRoot=null;mode='inbox';pane='inbox';
+    rooms=[];listsReady=false;restoreInboxCache();
+    if(listsReady)inbox();
     try{await refreshLists();}catch(error){errorText(error);}
   },{signal});
   async function sync(){

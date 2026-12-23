@@ -62,6 +62,10 @@ const {join}=require('node:path');
     const rooms=await inbox.json();
     assert.equal(inbox.status,200,rooms.error || 'inbox failed');
     assert.equal(rooms.rooms.some(room=>room.name==='general'),true);
+    const channels=await fetch(origin+'/api/collab?action=channels&workspace=default');
+    const listed=await channels.json();
+    assert.equal(channels.status,200,listed.error || 'channels failed');
+    assert.equal(listed.channels.some(channel=>channel.name==='general'),true);
 
     const other='7c9e6679-7425-40de-944b-e07fc1f90ae7';
     const emailServer=createServer((req,res)=>{

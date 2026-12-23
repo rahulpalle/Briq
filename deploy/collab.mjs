@@ -20,9 +20,13 @@ const privateBlob={access:'private',addRandomSuffix:false};
 function messagesBlobToken(){
   return process.env.SYNCHRONOUS_MESSAGES_BLOB_TOKEN || process.env.BLOB_READ_WRITE_TOKEN || '';
 }
+let preferredMessagesBlobAuth=null;
+function blobAuthKey(auth){return auth?.token || '';}
 function blobAuthAttempts(){
   const token=messagesBlobToken();
-  return token?[{token},{}]:[{}];
+  const defaults=token?[{token},{}]:[{}];
+  if(!preferredMessagesBlobAuth)return defaults;
+  return [preferredMessagesBlobAuth,...defaults.filter(item=>blobAuthKey(item)!==blobAuthKey(preferredMessagesBlobAuth))];
 }
 function blobDenied(error){
   return /Failed to fetch blob: 403\b/.test(String(error?.message)) || error?.status===403 || /forbidden|access denied/i.test(String(error?.message || ''));
@@ -31,7 +35,11 @@ async function withMessagesBlob(run){
   let last;
   const attempts=blobAuthAttempts();
   for(let i=0;i<attempts.length;i++){
-    try{return await run(attempts[i]);}
+    try{
+      const result=await run(attempts[i]);
+      preferredMessagesBlobAuth=attempts[i];
+      return result;
+    }
     catch(error){
       last=error;
       if(error instanceof BlobNotFoundError || !blobDenied(error) || i===attempts.length-1)throw error;
@@ -75,8 +83,10 @@ async function blobWrite(path,value,options={}){
   return blobPut(path,value,{allowOverwrite:true,...options});
 }
 async function blobInsert(path,value,options){
+  const existing=await blobRead(path);
+  if(existing)return existing.value;
   try{await blobPut(path,value,{allowOverwrite:false,...options});return value;}
-  catch(error){const existing=await blobRead(path);if(existing)return existing.value;throw error;}
+  catch(error){const raced=await blobRead(path);if(raced)return raced.value;throw error;}
 }
 async function blobMeter(key,limit,amount=1){
   const bucket='meter/'+key+'/'+Math.floor(Date.now()/3600000)+'/';
@@ -164,9 +174,10 @@ export function createCollabApi(store=blobStore, options={}){
     return (await read('profiles/'+user))?.value || {id:user,name:user,email:''};
   }
   async function saveProfile(user,info={}){
-    const current=await profile(user);
+    const stored=(await read('profiles/'+user))?.value;
+    const current=stored || {id:user,name:user,email:''};
     const next={id:user,name:String(info.name || current.name || user).slice(0,80),email:String(info.email || current.email || '').toLowerCase(),handle:info.handle || current.handle || (handlePattern.test(user)?user:current.handle)};
-    await write('profiles/'+user,next);
+    if(!stored || stored.name!==next.name || stored.email!==next.email || stored.handle!==next.handle)await write('profiles/'+user,next);
     if(next.email)await insert('emails/'+sha(next.email),{id:user});
     return next;
   }
@@ -197,13 +208,17 @@ export function createCollabApi(store=blobStore, options={}){
     if(joinPublic && room?.kind==='channel' && room.visibility==='public' && (await read('workspace/'+workspaceId()+'/members/'+user)))return room;
     check(false,404,'Conversation unavailable.');
   }
-  async function latest(room){
+  async function recentRoom(room){
     const page=await store.list('rooms/'+room.id+'/events/',{limit:8});
-    for(const blob of page.blobs){
-      const event=await readEvent(blob.pathname.replace(/^collab-v1\//,''));
-      if(!event.type || event.type==='message')return event;
+    const events=await Promise.all(page.blobs.map(blob=>readEvent(blob.pathname.replace(/^collab-v1\//,''))));
+    let last=(room.items || []).at(-1);
+    for(const event of events){
+      if(!event.type || event.type==='message'){last=event;break;}
     }
-    return (room.items || []).at(-1);
+    return {last,events};
+  }
+  async function latest(room){
+    return (await recentRoom(room)).last;
   }
   function summary(room,user,last=(room.items || []).at(-1),extra={}){
     const members=roomMembers(room);
@@ -241,9 +256,21 @@ export function createCollabApi(store=blobStore, options={}){
       await insert('rooms/'+generalId+'/members/'+[String(Date.now()).padStart(13,'0'),user,'add',user].join('~'),true);
     }
     await insert('inbox/'+user+'/'+generalId,{id:generalId});
+    await indexPublicChannel({id:generalId,kind:'channel',visibility:'public',workspace:id});
     return generalId;
   }
+  async function workspaceReady(user,id){
+    const generalId=id===defaultWorkspaceId?sha('channel:general'):sha('channel:'+id+':general');
+    const [head,member,inboxEntry,general]=await Promise.all([
+      read('workspace/'+id+'/head'),
+      read('workspace/'+id+'/members/'+user),
+      read('inbox/'+user+'/'+generalId),
+      read('rooms/'+generalId+'/head')
+    ]);
+    return Boolean(head && member && inboxEntry && Array.isArray(general?.value?.members));
+  }
   async function ensureNamedWorkspace(user,id,name,kind){
+    if(await workspaceReady(user,id))return;
     const head=await insert('workspace/'+id+'/head',{id,name,kind,created:Date.now()});
     if(head.name!==name || head.kind!==kind)await write('workspace/'+id+'/head',{...head,name,kind});
     await addWorkspaceMember(id,user);
@@ -252,22 +279,30 @@ export function createCollabApi(store=blobStore, options={}){
   async function listWorkspaces(user){
     const ids=new Set([personalWorkspaceId(user),defaultWorkspaceId]);
     for(const blob of await listAll('user-workspaces/'+user+'/'))ids.add(blob.pathname.split('/').pop());
-    const items=[];
-    for(const id of ids){
-      if(!workspacePattern.test(id))continue;
-      const member=await read('workspace/'+id+'/members/'+user);
-      if(!member)continue;
-      const head=(await read('workspace/'+id+'/head'))?.value;
-      items.push({id,name:head?.name || (id===defaultWorkspaceId?'Work':'Organization'),kind:head?.kind || (id===defaultWorkspaceId?'work':'shared')});
-    }
+    const items=(await Promise.all([...ids].map(async id=>{
+      if(!workspacePattern.test(id))return null;
+      const [member,head]=await Promise.all([
+        read('workspace/'+id+'/members/'+user),
+        read('workspace/'+id+'/head')
+      ]);
+      if(!member)return null;
+      const value=head?.value;
+      return {id,name:value?.name || (id===defaultWorkspaceId?'Work':'Organization'),kind:value?.kind || (id===defaultWorkspaceId?'work':'shared')};
+    }))).filter(Boolean);
     return items.sort((a,b)=>Number(b.kind==='personal')-Number(a.kind==='personal') || Number(b.id===defaultWorkspaceId)-Number(a.id===defaultWorkspaceId) || a.name.localeCompare(b.name));
   }
+  const readyWorkspaces=new Map();
   async function ensureWorkspace(user,req){
+    const key=user+'|'+workspaceId();
+    const cached=readyWorkspaces.get(key);
+    if(cached && Date.now()-cached.at<30000)return cached.info;
     const existing=await profile(user);
     const info=await saveProfile(user,{email:req.briqAccountEmail,name:req.briqAccountName || existing.name || user,handle:handlePattern.test(user)?user:undefined});
     const personalId=personalWorkspaceId(user);
-    await ensureNamedWorkspace(user,personalId,'Personal','personal');
-    await ensureNamedWorkspace(user,defaultWorkspaceId,'Work','work');
+    await Promise.all([
+      ensureNamedWorkspace(user,personalId,'Personal','personal'),
+      ensureNamedWorkspace(user,defaultWorkspaceId,'Work','work')
+    ]);
     const current=workspaceId();
     if(current!==personalId && current!==defaultWorkspaceId){
       check(workspacePattern.test(current) && await read('workspace/'+current+'/members/'+user),403,'Join this workspace first.');
@@ -275,6 +310,7 @@ export function createCollabApi(store=blobStore, options={}){
     }
     const pending=(await read('invites/'+sha(info.email || '')))?.value;
     if(pending?.email===info.email)await addWorkspaceMember(defaultWorkspaceId,user);
+    readyWorkspaces.set(key,{at:Date.now(),info});
     return info;
   }
   async function createWorkspace(user,data){
@@ -356,17 +392,17 @@ export function createCollabApi(store=blobStore, options={}){
     }
     const current=await openRoom(user,id,{joinPublic:true}).catch(()=>room);
     await Promise.all((current.members || members).map(m=>insert('inbox/'+m+'/'+id,{id})));
+    if(kind==='channel' && (current.visibility || visibility)==='public')await indexPublicChannel(current);
     const people=await peopleMap(current.members || members);
     return summary(current,user,undefined,{people});
   }
   async function readState(user){
     return (await read('reads/'+user))?.value || {};
   }
-  async function unreadFor(user,room,last){
-    const reads=await readState(user);
-    const seen=reads[room.id] || 0;
+  async function unreadFor(user,room,last,reads,events){
+    const seen=(reads || await readState(user))[room.id] || 0;
     if(!last || last.sent<=seen)return {unread:0,mentions:0};
-    const items=foldEvents((await loadEvents(room)).items);
+    const items=foldEvents(events || (await loadEvents(room)).items);
     let unread=0,mentions=0;
     for(const item of items){
       if(item.deleted || item.author===user || item.sent<=seen)continue;
@@ -377,15 +413,21 @@ export function createCollabApi(store=blobStore, options={}){
   }
   async function inbox(user){
     const ids=(await listAll('inbox/'+user+'/')).map(b=>b.pathname.split('/').pop());
+    const reads=await readState(user);
+    const people={};
+    async function cachedPeople(memberIds){
+      await Promise.all([...new Set(memberIds)].filter(id=>!people[id]).map(async id=>{people[id]=await profile(id);}));
+      return people;
+    }
     const result=[];
     for(let i=0;i<ids.length;i+=12)result.push(...await Promise.all(ids.slice(i,i+12).map(async id=>{
       try{
         const room=await openRoom(user,id);
         if(roomWorkspace(room)!==workspaceId())return null;
-        if(room.kind==='board')return summary(room,user,await latest(room));
-        const last=await latest(room);
-        const people=await peopleMap(roomMembers(room));
-        return summary(room,user,last,{people,...await unreadFor(user,room,last)});
+        const {last,events}=await recentRoom(room);
+        if(room.kind==='board')return summary(room,user,last);
+        await cachedPeople(roomMembers(room));
+        return summary(room,user,last,{people,...await unreadFor(user,room,last,reads,events)});
       }catch(e){if(e.status===404)return null;throw e;}
     })));
     return result.filter(Boolean).sort((a,b)=>b.updated-a.updated);
@@ -400,17 +442,34 @@ export function createCollabApi(store=blobStore, options={}){
     }));
     return {members:members.filter(id=>id!==user).map(id=>({...people[id],presence:presence[id]})).sort((a,b)=>a.name.localeCompare(b.name)),self:{...(await profile(user)),presence:'active'}};
   }
-  async function browseChannels(user){
-    const rooms=[];
+  async function indexPublicChannel(room){
+    if(room?.kind!=='channel' || room.visibility!=='public' || !room.id)return;
+    await insert('workspace/'+roomWorkspace(room)+'/channels/'+room.id,{id:room.id});
+  }
+  async function rebuildChannelIndex(){
+    const space=workspaceId();
+    if(await read('workspace/'+space+'/channels-indexed'))return;
     for(const blob of await listAll('rooms/')){
       if(!blob.pathname.endsWith('/head'))continue;
       const room=(await read(blob.pathname.replace(/^collab-v1\//,'')))?.value;
+      if(room?.kind==='channel' && room.visibility==='public' && roomWorkspace(room)===space)await indexPublicChannel(room);
+    }
+    await write('workspace/'+space+'/channels-indexed',{at:Date.now()});
+  }
+  async function browseChannels(user){
+    await rebuildChannelIndex();
+    const rooms=[];
+    const indexed=await listAll('workspace/'+workspaceId()+'/channels/');
+    await Promise.all(indexed.map(async blob=>{
+      const id=blob.pathname.split('/').pop();
+      if(!roomPattern.test(id))return;
+      const room=(await read('rooms/'+id+'/head'))?.value;
       if(room?.kind==='channel' && room.visibility==='public' && roomWorkspace(room)===workspaceId()){
         const members=roomMembers(room);
-        const joined=members.includes(user) || (await openRoom(user,room.id).then(()=>true).catch(()=>false));
+        const joined=members.includes(user) || Boolean(await read('inbox/'+user+'/'+room.id));
         rooms.push({id:room.id,name:room.name,topic:room.topic || '',members:members.length,joined});
       }
-    }
+    }));
     return rooms.sort((a,b)=>a.name.localeCompare(b.name));
   }
   async function joinChannel(user,id){
@@ -787,8 +846,11 @@ export function createCollabApi(store=blobStore, options={}){
         if(req.briqAccountId && !workspace){
           const legacy=await session(req,localAuth);
           if(legacy){
-            await write('aliases/'+req.briqAccountId,{id:req.briqAccountId,handle:legacy});
-            await write('aliases/'+legacy,{id:req.briqAccountId,handle:legacy});
+            const mapped=(await read('aliases/'+req.briqAccountId))?.value;
+            if(mapped?.id!==req.briqAccountId || mapped?.handle!==legacy){
+              await write('aliases/'+req.briqAccountId,{id:req.briqAccountId,handle:legacy});
+              await write('aliases/'+legacy,{id:req.briqAccountId,handle:legacy});
+            }
           }
           return req.briqAccountId;
         }
