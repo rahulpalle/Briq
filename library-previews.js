@@ -589,6 +589,7 @@ const spaceSources=[
 ];
 const spaceSourcesKey='briq.hiddenSpaceSources';
 const spaceSections=new Set(['archived','deleted','tags']);
+const spaceLibraryViews=['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'];
 function hiddenSpaceSources(){
   return new Set(JSON.parse(workspaceStorage.getItem(spaceSourcesKey) || '[]'));
 }
@@ -604,6 +605,9 @@ function openSpaceSection(section){
   navigate(deleted?'Trash':'Recent',null,null,{archived:'Archived',deleted:'Deleted',tags:'Tags'}[section],{
     spaceSection:section,section:section==='archived'?'archived':''
   });
+}
+function isSpaceLibraryPage(){
+  return !activeEditor && !folder && (spaceLibraryViews.includes(view) || Boolean(library.spaceSection));
 }
 function syncSpaceAccountsPath(show){
   const path=$('workspace-path');

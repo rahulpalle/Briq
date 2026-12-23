@@ -1,5 +1,5 @@
 (()=>{
-const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Plugins','Trash']};
+const groups={Home:['Home'],Space:spaceLibraryViews,Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
 const contextViewport=element('div','','context-viewport');
@@ -2106,7 +2106,7 @@ const parent=$('workspace-path').querySelector('.preview-parent') || element('sp
 parent.textContent=parentLabel;
 parent.hidden=!parentLabel || crumbLabel===parentLabel || (view==='Email'&&parentLabel==='Mail');
 if(!parent.isConnected)$('crumb').before(parent);
-syncSpaceAccountsPath(!activeEditor && !folder && (groups.Space.includes(view) || Boolean(library.spaceSection)));
+syncSpaceAccountsPath(isSpaceLibraryPage());
 const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);

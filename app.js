@@ -1417,6 +1417,45 @@ function showRelatedWork(file){
 function driveFileKind(file) {
   return file.type==='Chat'?(file.assistantChat?'Scout conversation':'Workspace chat'):file.type;
 }
+function spaceFilePreview(file){
+  const content=file.content;
+  let excerpts=[file.officeExcerpt];
+  switch(file.type){
+    case 'Chat':
+      excerpts.push(...(Array.isArray(content) ? content.slice(-6).reverse().filter(Boolean).map(messageText) : []));
+      break;
+    case 'Sheet': {
+      const sheets=content && !file.officeBlob ? workbookSheets(content) : null;
+      const rows=file.officeSheetPreview || sheets?.find(sheet=>!sheet.hidden)?.rows;
+      excerpts=[...(rows || []).slice(0,8).filter(Array.isArray)
+        .map(row=>row.slice(0,5).filter(cell=>cell!=null && String(cell).trim()).join(' · ')),...excerpts];
+      break;
+    }
+    case 'Slide':
+      if(Array.isArray(content?.[0])){
+        const [title,body,,right]=content[0];
+        excerpts.push(body,right,title);
+      }
+      break;
+    case 'Doc':
+      if(typeof content==='string')excerpts.push(content);
+      else if(content?.html && !file.officeExcerpt)excerpts.push(documentContent(file).textContent);
+      break;
+    case 'Note': excerpts.push(noteText(file));break;
+    case 'Form': excerpts.push(content?.description);break;
+    case 'Chart': excerpts.push(content?.pages?.[0]?.visuals?.[0]?.title,content?.source?.name);break;
+    case 'Snippet': excerpts.push(content);break;
+  }
+  const name=file.name?.trim().toLocaleLowerCase();
+  for(const excerpt of excerpts){
+    if(typeof excerpt!=='string')continue;
+    const preview=excerpt.slice(0,1500).split(/\r?\n/)
+      .map(line=>line.replace(/\s+/g,' ').trim())
+      .find(line=>line && line.toLocaleLowerCase()!==name);
+    if(preview)return preview.length>140 ? preview.slice(0,139).trimEnd()+'…' : preview;
+  }
+  return 'No preview available';
+}
 function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigger(file),kind=driveFileKind(file)}={}){
   const row=element('div','','space-file-row');
   const label=file.name || 'Untitled';
@@ -1458,10 +1497,18 @@ function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigg
     when.dateTime=new Date(stamp).toISOString();
   }
   const metadata=element('div','','space-file-meta');
-  if(flags.childElementCount)metadata.append(flags);
-  if(labels.length)metadata.append(tags);
+  const spacePage=isSpaceLibraryPage();
+  const markers=spacePage ? element('span','','space-file-markers') : metadata;
+  if(flags.childElementCount)markers.append(flags);
+  if(labels.length)markers.append(tags);
+  if(spacePage){
+    if(markers.childElementCount)metadata.append(markers);
+    const preview=spaceFilePreview(file);
+    const blurb=element('span',preview,'space-file-blurb');
+    blurb.title=preview;
+    row.append(name,blurb,type,metadata);
+  }else row.append(name,type,metadata);
   metadata.append(when,actions);
-  row.append(name,type,metadata);
   return {row,name};
 }
 function spaceFileOptions(name,options){
@@ -1762,6 +1809,7 @@ function placePageSearch(toolbar) {
 }
 
 function spaceToolbarMenus(bar,search,more,menu,filters,layouts){
+  bar.classList.toggle('space-list-toolbar',isSpaceLibraryPage());
   const create=libraryPopup('New','plus');
   create.trigger.classList.add('space-new');
   create.trigger.append('New',outlineIcon('chevronDown'));
