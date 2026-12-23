@@ -22,11 +22,12 @@ const assets = new Map();
 let roomInfo = {}, recording, waitingTicket;
 let recordingStopped, pendingRecording, savingRecording;
 let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
+let captionStartupTimer, captionFallbackTrack;
 let captionsVisible=true;
 let pendingCaption='', captionCommitTimer, lastCommittedCaption='', lastCommittedAt=0;
 let savedNotes={text:'',revision:0}, notesConflict=false;
-let transcriptEntries=[], speechLocal=false, captionLocal=false, captionTranslator, captionTranslateKey='', interimCaptionTimer, speakingTimers=new Map();
-let transcriptInterim;
+let transcriptEntries=[], captionTranslator, captionTranslateKey='', interimCaptionTimer, speakingTimers=new Map();
+const transcriptInterims=new Map();
 let changingTranscription=false, addingTranscriptSummary=false;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
@@ -195,9 +196,9 @@ function people() {
   }));
 }
 async function syncState() {
+  const owner=session;
   const flags = state();
   if (!flags.audio) stopSharingCaptions();
-  else maybeStartCaptions();
   renderTranscriptControls();
   appearance(preview,session ? byId('name').value + ' (you)' : byId('name').value,flags);
   for (const key of Object.keys(flags)) byId(key).setAttribute('aria-pressed',String(flags[key]));
@@ -209,7 +210,8 @@ async function syncState() {
   raise.textContent=raise.title;
   localVideo.srcObject = sharing ? new MediaStream([sharing]) : local.getTracks().length ? local : null;
   people();
-  if (session) await request('state',flags);
+  if(owner)await request('state',flags,owner);
+  if(session===owner && flags.audio)maybeStartCaptions();
 }
 async function refreshDevices() {
   if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -340,20 +342,18 @@ function transcriptLineVisible(entry) {
   const haystack=(entry.name+' '+entry.text+' '+(entry.translated || '')).toLowerCase();
   return (!speaker || entry.name===speaker) && (!query || haystack.includes(query));
 }
-function transcriptLineNode(entry, group, interim=false) {
+function transcriptLineNode(entry, continuation, interim=false) {
   const line=document.createElement('li');
   const at=new Date(entry.at || Date.now());
-  const timestamp=logTime.format(at);
-  if(!group.time){
-    const heading=document.createElement('div'),speaker=document.createElement('strong');
-    group.time=document.createElement('time');
-    heading.className='transcript-speaker';
-    speaker.textContent=entry.name;
-    heading.append(speaker,group.time);
-    line.append(heading);
-  }else line.classList.add('transcript-continuation');
-  line.classList.toggle('transcript-own',Boolean(session && entry.id===session.id));
-  const text=document.createElement('div');
+  const start=session?.startedAt || transcriptEntries[0]?.at || at.getTime();
+  const seconds=Math.max(0,Math.floor((at.getTime()-start)/1000));
+  const timestamp=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  const time=document.createElement('time'),text=document.createElement('div');
+  time.className='transcript-time';
+  time.dateTime=at.toISOString();
+  time.textContent=timestamp;
+  time.title=logTime.format(at);
+  text.className='transcript-text';
   const button=document.createElement('button');
   button.type='button';
   button.className='transcript-line';
@@ -361,16 +361,6 @@ function transcriptLineNode(entry, group, interim=false) {
   button.setAttribute('aria-label',entry.name+', '+timestamp+': '+entry.text);
   button.title=roomInfo.recordingStartedAt && entry.at ? 'Copy line · '+Math.max(0,Math.round((entry.at-roomInfo.recordingStartedAt)/1000))+'s into the recording' : 'Copy line';
   button.onclick=()=>copyTranscriptText(entry.name+': '+entry.text);
-  function revealTime(){
-    group.time.dateTime=at.toISOString();
-    group.time.textContent=timestamp;
-    group.time.classList.add('show-time');
-  }
-  const hideTime=()=>group.time.classList.remove('show-time');
-  line.onpointerenter=e=>{if(e.pointerType==='mouse')revealTime();};
-  line.onpointerleave=e=>{if(e.pointerType==='mouse' && !button.matches(':focus-visible'))hideTime();};
-  button.onfocus=()=>{if(button.matches(':focus-visible'))revealTime();};
-  button.onblur=()=>{if(!line.matches(':hover'))hideTime();};
   text.append(button);
   if(entry.translated){
     const translated=document.createElement('small');
@@ -378,7 +368,14 @@ function transcriptLineNode(entry, group, interim=false) {
     translated.textContent=entry.translated;
     text.append(translated);
   }
-  line.append(text);
+  if(continuation)line.classList.add('transcript-continuation');
+  else{
+    const speaker=document.createElement('strong');
+    speaker.className='transcript-speaker';
+    speaker.textContent=entry.name;
+    line.append(speaker);
+  }
+  line.append(text,time);
   if(interim)line.classList.add('transcript-interim');
   if(!interim && byId('transcript-search')?.value.trim())line.classList.add('transcript-match');
   line.dataset.speaker=entry.name;
@@ -406,14 +403,14 @@ function renderTranscriptLists() {
   const lines=byId('transcript-lines');
   const scroll=lines.scrollTop;
   const follow=lines.scrollHeight-scroll-lines.clientHeight<=44;
-  let group,previousAt;
+  let previousSpeaker,previousAt;
   function addLine(entry,interim=false){
     const gap=entry.at-previousAt>=meetingLogPause;
     previousAt=entry.at;
-    if(!interim && !transcriptLineVisible(entry))return;
+    if(!transcriptLineVisible(entry))return;
     const speaker=entry.id || entry.name;
-    if(!group || group.speaker!==speaker)group={speaker};
-    const line=transcriptLineNode(entry,group,interim);
+    const line=transcriptLineNode(entry,previousSpeaker===speaker,interim);
+    previousSpeaker=speaker;
     if(gap){
       const marker=document.createElement('time');
       const at=new Date(entry.at);
@@ -425,7 +422,10 @@ function renderTranscriptLists() {
     return line;
   }
   const rows=transcriptEntries.map(entry=>addLine(entry)).filter(Boolean);
-  if(transcriptInterim)rows.push(addLine(transcriptInterim,true));
+  for(const entry of transcriptInterims.values()){
+    const row=addLine(entry,true);
+    if(row)rows.push(row);
+  }
   lines.replaceChildren(...rows);
   refreshSpeakerFilter();
   renderTranscriptEmpty();
@@ -501,7 +501,7 @@ function appendMeetingEntry(entry, live=false) {
   } else {
     transcriptEntries.push(entry);
     if(transcriptEntries.length>5000)transcriptEntries.shift();
-    if(transcriptInterim?.id===entry.id)transcriptInterim=undefined;
+    clearTranscriptInterim(entry.id);
     renderTranscriptLists();
     byId('export-transcript').hidden=false;
     translateEntry(entry);
@@ -512,14 +512,13 @@ function appendMeetingEntry(entry, live=false) {
   if(!chat)showLiveCaption(entry.name,entry.translated || entry.text);
 }
 
-function showLiveCaption(name,text,onExpire){
+function showLiveCaption(name,text){
   latestCaption={name,text};
   renderLiveCaption();
   clearTimeout(captionTimer);
   captionTimer=setTimeout(()=>{
     latestCaption=undefined;
     renderLiveCaption();
-    onExpire?.();
   },6500);
 }
 
@@ -534,9 +533,21 @@ function renderTranscriptEmpty() {
   if(empty)empty.hidden=byId('transcript-lines').childElementCount>0;
 }
 
+function clearTranscriptInterim(id){
+  const entry=transcriptInterims.get(id);
+  if(!entry)return false;
+  clearTimeout(entry.timer);
+  return transcriptInterims.delete(id);
+}
 function renderTranscriptInterim(text,speaker=session) {
-  if(!text && (!transcriptInterim || (speaker && transcriptInterim.id!==speaker.id)))return;
-  transcriptInterim=text ? {id:speaker?.id,name:speaker?.name || localCaptionSpeaker(),text,at:speaker?.at || Date.now()} : undefined;
+  if(!speaker)return;
+  const removed=clearTranscriptInterim(speaker.id);
+  if(!text && !removed)return;
+  if(text){
+    const entry={id:speaker.id,name:speaker.name || localCaptionSpeaker(),text,at:speaker.at || Date.now()};
+    entry.timer=setTimeout(()=>renderTranscriptInterim('',speaker),6500);
+    transcriptInterims.set(speaker.id,entry);
+  }
   renderTranscriptLists();
 }
 
@@ -553,7 +564,7 @@ function renderTranscriptControls() {
   byId('transcription-feedback').textContent=!roomInfo.transcribing?(session && roomInfo.host===session.id?'Enable transcription to add speech to the transcript.':'The host can enable transcription.'):
     !SpeechRecognition?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
     !localTrack('audio')?'Turn on your microphone to see your speech in the transcript.':
-    sharingCaptions?(captionLocal?'Listening on this device…':'Listening for speech…'):
+    sharingCaptions?'Listening for speech…':
     captionNotice || 'Click Share my captions to start live transcription.';
   syncCaptionButton();
   renderLiveCaption();
@@ -605,6 +616,7 @@ function stopSharingCaptions() {
   if(pendingCaption)commitMeetingCaption(pendingCaption);
   captionWanted=false;
   clearTimeout(captionRestartTimer);
+  clearTimeout(captionStartupTimer);
   captionRestartTimer=null;
   clearTimeout(captionCommitTimer);
   captionCommitTimer=null;
@@ -629,15 +641,25 @@ function startCaptionSharing() {
   }
   const owner=session, recognizer=new SpeechRecognition(),scoutSession=roomInfo.scoutNotes;
   const track=localTrack('audio');
+  const useTrack=captionFallbackTrack!==track;
   recognizer.continuous=true;
   recognizer.interimResults=true;
   recognizer.lang=captionLanguage();
-  // Bind captions to the meeting mic track. On-device recognition can start on that
-  // track and then produce no words, so keep local processing for default-mic fallback.
-  captionLocal=Boolean(speechLocal && !track);
-  if(captionLocal)recognizer.processLocally=true;
+  let receivedSpeech=false;
+  function retryWithDefaultMicrophone(){
+    if(!useTrack || recognition!==recognizer || session!==owner || localTrack('audio')!==track)return false;
+    captionFallbackTrack=track;
+    clearTimeout(captionStartupTimer);
+    recognition=null;
+    try{recognizer.abort();}catch{}
+    try{startCaptionSharing();}
+    catch(error){noteCaptionProblem(error.message);}
+    return true;
+  }
   recognizer.onresult=event=>{
     if(session!==owner || recognition!==recognizer || !roomInfo.transcribing || !localTrack('audio'))return;
+    receivedSpeech=true;
+    clearTimeout(captionStartupTimer);
     let finals='', live='';
     for(let index=event.resultIndex;index<event.results.length;index++){
       if(event.results[index].isFinal)finals+=event.results[index][0]?.transcript || '';
@@ -656,21 +678,15 @@ function startCaptionSharing() {
   };
   recognizer.onerror=event=>{
     if(recognition!==recognizer)return;
+    if(['no-speech','audio-capture','network','service-not-allowed','language-not-supported'].includes(event.error) &&
+      retryWithDefaultMicrophone())return;
     if(event.error==='no-speech' || event.error==='aborted')return;
-    if(recognizer.processLocally && (event.error==='language-not-supported' || event.error==='service-not-allowed')){
-      speechLocal=false;
-      captionLocal=false;
-      recognition=null;
-      captionWanted=true;
-      captionPaused=false;
-      try{startCaptionSharing();}
-      catch(error){noteCaptionProblem(error.message || captionErrorMessage(event.error));}
-      return;
-    }
     noteCaptionProblem(captionErrorMessage(event.error));
   };
   recognizer.onend=()=>{
     if(recognition!==recognizer)return;
+    if(!receivedSpeech && retryWithDefaultMicrophone())return;
+    clearTimeout(captionStartupTimer);
     if(pendingCaption)commitMeetingCaption(pendingCaption, owner, scoutSession);
     recognition=null;
     if(captionWanted && session===owner && roomInfo.transcribing && localTrack('audio')){
@@ -685,27 +701,22 @@ function startCaptionSharing() {
     }
     renderTranscriptControls();
   };
+  recognition=recognizer;
   try{
-    if(track)recognizer.start(track);
+    if(useTrack)recognizer.start(track);
     else recognizer.start();
   }catch(error){
-    if(!track)throw error;
-    try{recognizer.abort();}catch{}
-    captionLocal=false;
-    recognizer.start();
+    if(retryWithDefaultMicrophone())return;
+    recognition=null;
+    throw error;
   }
-  recognition=recognizer;
+  if(useTrack && !byId('mics').value && recognition===recognizer){
+    captionStartupTimer=setTimeout(retryWithDefaultMicrophone,8000);
+  }
   captionNotice='';
   renderTranscriptControls();
 }
 
-async function probeLocalSpeech() {
-  speechLocal=false;
-  try{
-    if(SpeechRecognition?.available)speechLocal=await SpeechRecognition.available({langs:[captionLanguage()],processLocally:true})==='available';
-  }catch{speechLocal=false;}
-  renderTranscriptControls();
-}
 async function addSummaryToNotes() {
   if(!session || addingTranscriptSummary)return;
   addingTranscriptSummary=true;
@@ -950,6 +961,10 @@ function roomControls(info) {
     captionPaused=false;
     captionNotice='';
     stopSharingCaptions();
+    if(transcriptInterims.size){
+      for(const id of transcriptInterims.keys())clearTranscriptInterim(id);
+      renderTranscriptLists();
+    }
     clearTimeout(captionTimer);
     latestCaption=undefined;
   } else maybeStartCaptions();
@@ -1018,9 +1033,9 @@ async function handleEvent(event) {
   if (event.type === 'chat' || event.type === 'caption') {appendMeetingEntry(event,true);return;}
   if (event.type === 'caption-interim') {
     markSpeaking(event.id);
-    if(event.id===session?.id || pendingCaption)return;
-    showLiveCaption(event.name,event.text,()=>renderTranscriptInterim('',event));
+    if(event.id===session?.id)return;
     renderTranscriptInterim(event.text,event);
+    if(!pendingCaption)showLiveCaption(event.name,event.text);
     return;
   }
   if (event.type === 'notes') {receiveNotes(event);return;}
@@ -1104,6 +1119,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
     else meetingExit.forget(room);
   }
   session=null;
+  for(const id of transcriptInterims.keys())clearTranscriptInterim(id);
   polling?.abort();
   function reportDeparture(participants,result){
     if(window.parent!==window)window.parent.postMessage({
@@ -1285,7 +1301,6 @@ byId('join').onsubmit = async event => {
     for(const entry of joined.transcript || [])appendMeetingEntry(entry);
     receiveNotes(joined.notes || savedNotes);
     fillCaptionLanguages();
-    probeLocalSpeech();
     byId('tiles').prepend(preview); byId('stage').hidden = false; byId('room-controls').hidden = false; byId('lobby').hidden = true;
     meetingExit.clear();
     setCallView(true);roomControls(joined.room);say('');
@@ -1393,7 +1408,6 @@ fillCaptionLanguages();
 byId('caption-language').onchange=()=>{
   localStorage.setItem('briq.captionLanguage',byId('caption-language').value);
   captionTranslator=null;
-  probeLocalSpeech();
   if(recognition || captionWanted){
     stopSharingCaptions();
     captionPaused=false;

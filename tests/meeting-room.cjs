@@ -219,7 +219,8 @@ async function main() {
     });
     await guestInterim;
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
-    assert.doesNotMatch(await host.locator('#transcript-lines .transcript-interim').textContent(),/Guest is talking over/);
+    await host.locator('#transcript-lines .transcript-interim').filter({hasText:'Guest is talking over'}).waitFor();
+    assert.match(await host.locator('#caption-words').textContent(),/My name is Host/);
     await host.evaluate(()=>{
       const result=[{transcript:'My name is Host.'}];
       result.isFinal=true;

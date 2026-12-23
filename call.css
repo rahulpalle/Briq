@@ -50,17 +50,17 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 #side[data-panel=transcript],#transcript{display:flex;flex-direction:column;min-height:0}
 #transcript{flex:1}
 #transcript-lines{flex:1;max-height:none;margin:12px 0 0}
-#transcript-lines li{padding:8px 2px}
-#transcript-lines li.transcript-continuation{padding-block:2px}
-#transcript-lines li.transcript-own{text-align:end}
-#transcript-lines .transcript-own .transcript-line{text-align:end}
-#transcript-lines .transcript-speaker{display:flex;align-items:baseline;gap:8px;margin-bottom:2px}
-#transcript-lines .transcript-own .transcript-speaker{justify-content:flex-end}
-#transcript-lines .transcript-speaker :is(strong,time){margin:0}
-#transcript-lines .transcript-speaker time{visibility:hidden}
-#transcript-lines .transcript-speaker time.show-time{visibility:visible}
-#transcript-lines .transcript-own .transcript-speaker time{order:-1}
-#transcript-lines .transcript-gap{display:block;margin:8px 0 12px;text-align:center;font-variant-numeric:tabular-nums}
+#transcript-lines li{display:grid;grid-template-columns:minmax(0,26%) minmax(0,1fr) max-content;align-items:baseline;gap:8px;padding:9px 2px}
+#transcript-lines li.transcript-continuation{padding-block:4px}
+#transcript-lines .transcript-time{
+  grid-column:3;justify-self:end;margin:0;
+  font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted);
+}
+#transcript-lines .transcript-text{grid-column:2;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+#transcript-lines .transcript-text button{white-space:pre-wrap}
+#transcript-lines .transcript-speaker{grid-column:1;margin:0;overflow-wrap:anywhere;color:#fff}
+html[data-theme=light] #transcript-lines .transcript-speaker{color:#000}
+#transcript-lines .transcript-gap{grid-column:1/-1;margin:8px 0 4px;text-align:center;font-variant-numeric:tabular-nums}
 #transcript-options{margin-top:12px}
 .transcript-tools{display:grid;gap:8px;margin:10px 0}
 .transcript-tools label{display:grid;gap:4px;font-size:.82rem;color:var(--muted)}
