@@ -828,7 +828,46 @@ function renderMeetings(host) {
   });
   toolbarObserver.observe(actions);
   const inspector=element('section','','call-inspector');
-  const body=element('div','','call-index');body.append(list,inspector);page.append(status,body);
+  const body=element('div','','call-index');body.append(list);page.append(status,body);
+  const rows=new Map();
+  const dateText=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
+  function meetingSnippet(record,notes){
+    const content=notes?.trim() || '';
+    // Recap files start with section labels and a speaker list. Skip those and the raw transcript.
+    let preview=content;
+    if(content.startsWith('Meeting summary\n')){
+      preview=content.split('\nTranscript\n',1)[0].split('\n').map(line=>line.trim())
+        .find(line=>line && !/^(Meeting summary|Notes|Decisions|Action items|Questions|Recent points|- None marked)$|^Speakers:/.test(line)) || '';
+    }
+    const text=(preview || record.body || record.remote?.description || '').replace(/\s+/g,' ').trim().replace(/^[-•] /,'');
+    return text===record.title?'':text.slice(0,240);
+  }
+  function meetingSummary(record,date,today,notes){
+    const open=button('',()=>inspect(record,true,true),'meeting-entry-title');
+    open.dataset.key=keyOf(record);
+    open.setAttribute('aria-expanded','false');
+    const label=element('span','','meeting-name');
+    const subject=element('span',record.title,'meeting-subject');
+    if(record.provider)subject.append(element('small',calendarNames[record.provider]));
+    subject.title=subject.textContent;
+    label.append(subject);
+    const snippet=meetingSnippet(record,notes);
+    if(snippet)label.append(element('span',snippet,'meeting-snippet'));
+    const people=element('span','','meeting-count');
+    const count=record.guests?.length ? record.guests.length+(record.provider?0:1) : null;
+    people.append(outlineIcon('people'),String(count || '—'));
+    people.title=!count?'Participant count unavailable':record.provider?'Calendar guests':'Organizer and invited guests';
+    const duration=element('span','','meeting-length');
+    const minutes=record.end && Math.round((calendarDate(record.end)-date)/60000);
+    duration.append(outlineIcon('scheduledMail'),record.allDay?'All day':minutes>0?minutes+' min':'—');
+    duration.title='Scheduled duration';
+    const time=element('time',!record.allDay && date.toDateString()===today ? agendaClock(date) : dateText.format(date));
+    time.title=record.allDay ? date.toLocaleDateString() : date.toLocaleString();
+    time.dateTime=record.when;
+    open.append(label,people,duration,time,outlineIcon('chevronDown'));
+    rows.set(open.dataset.key,open);
+    return open;
+  }
   let key='', selected=saved?.selected || '', navigationVersion='';
   const keyOf=meetingRecordId;
   function navigationChanged(){
@@ -844,15 +883,20 @@ function renderMeetings(host) {
     search.value='';
     refresh();
   }
-  function inspect(record, explicit=false){
-    key=keyOf(record);
+  function inspect(record, explicit=false, toggle=false){
+    const id=keyOf(record), row=rows.get(id);
+    if(!row)return;
+    rows.get(key)?.setAttribute('aria-expanded','false');
+    inspector.remove();
+    key=toggle && key===id?'':id;
     if(explicit){selected=key;workspaceNavigation.changed();}
     navigationChanged();
-    for(const row of list.querySelectorAll('.meeting-entry-title'))row.setAttribute('aria-pressed',String(row.dataset.key===key));
+    if(!key)return;
+    row.setAttribute('aria-expanded','true');
+    row.after(inspector);
     const start=calendarDate(record.when);
     inspector.hidden=false;
-    inspector.replaceChildren(element('small',record.provider?calendarNames[record.provider]:'Meeting details'),
-      element('h2',record.title));
+    inspector.replaceChildren();
     const metadata=element('dl','','schedule-detail');
     const field=(name,value)=>{if(value)metadata.append(element('dt',name),element('dd',value))};
     const finish=record.end ? calendarDate(record.end) : null;
@@ -921,8 +965,12 @@ function renderMeetings(host) {
     releasePreview=null;
     list.replaceChildren();
     navigationChanged();
-    accountsMenu.trigger.hidden=isMaterialView();
+    inspector.remove();
+    rows.clear();
+    key='';
+    body.classList.toggle('meeting-agenda',!isMaterialView());
     if(isMaterialView()){
+      body.append(inspector);
       inspector.hidden=true;
       const query=search.value.trim().toLowerCase();
       if(period!=='recordings')list.append(element('h2',period==='notes'?'Notes':'Transcripts'));
@@ -943,18 +991,18 @@ function renderMeetings(host) {
       return;
     }
     const found=visibleMeetings(), query=search.value.trim();
-    for (const record of found) {
-      const row = element('div','','meeting-entry');
-      const date = calendarDate(record.when);
-      const stamp = element('time','','meeting-date');stamp.dateTime = record.when;
-      stamp.append(element('small',date.toLocaleDateString(undefined,{month:'short'})),element('strong',String(date.getDate())));
-      const open = button('',() => inspect(record,true),'meeting-entry-title');open.dataset.key=keyOf(record);
-      open.append(element('strong',record.title),element('small',record.allDay ? 'All day' : date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})));
-      if (record.provider) open.append(element('small',calendarNames[record.provider]));
-      row.append(stamp,open);
-      list.append(row);
+    const notes=new Map();
+    for(const file of files){
+      if(file.type!=='Note' || file.trash || !file.meetingId || !file.content)continue;
+      if(!file.meetingArchiveKey || !notes.has(file.meetingId))notes.set(file.meetingId,file.content);
     }
-    if(found.length)inspect(found.find(r=>keyOf(r)===(selected || key))||found[0]);
+    const today=new Date().toDateString();
+    for(const record of found){
+      const row=element('div','','meeting-entry');
+      row.append(meetingSummary(record,calendarDate(record.when),today,notes.get(record.id)));
+      list.append(row);
+      if(selected===keyOf(record))inspect(record);
+    }
     if (!found.length) {
       inspector.hidden=true;
       const empty = element('div','','meeting-empty');
@@ -984,7 +1032,10 @@ function renderMeetings(host) {
     inspect(record,targetPeriod){
       search.value='';
       if(period!=='all' && period!==targetPeriod){period=targetPeriod;refresh();}
+      else draw();
+      selected=keyOf(record);
       inspect(record,true);
+      rows.get(selected)?.scrollIntoView({block:'nearest'});
     }
   };
   search.oninput = draw;refresh();
