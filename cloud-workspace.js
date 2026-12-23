@@ -1614,7 +1614,7 @@ function mailWordmark(image) {
 
 function styleMailDocument(doc,reader) {
   const original=new Map();
-  const images=new WeakSet();
+  let images=new WeakSet();
   const dark=()=>document.documentElement.dataset.theme!=='light';
   function set(node,property,value){
     if(!original.has(node))original.set(node,new Map());
@@ -1636,6 +1636,7 @@ function styleMailDocument(doc,reader) {
     // Read computed styles before writing so nested tables, legacy bgcolor
     // attributes and sender stylesheets all resolve against the original.
     const changes=[];
+    images=new WeakSet();
     const branded=new WeakSet();
     for(const node of doc.querySelectorAll('html,body,body *')){
       const style=doc.defaultView.getComputedStyle(node);
@@ -1651,8 +1652,10 @@ function styleMailDocument(doc,reader) {
       if(canvas && node.matches('html,body'))changes.push([node,'padding','0'],[node,'margin','0']);
       if(paper)changes.push([node,'background-color',canvas]);
       if(!night)continue;
-      if(opaque ? !light && Math.max(...bg.slice(0,3))>80 : branded.has(node.parentElement)){
-        // Keep inherited dark ink readable on the sender's colored buttons.
+      // Preserve sender text and logos on colored backgrounds that stay intact,
+      // including pale panels and their transparent descendants.
+      const preserveColor=light ? canvas && !neutral : Math.max(...bg.slice(0,3))>80;
+      if(opaque ? preserveColor : branded.has(node.parentElement)){
         if(opaque)changes.push([node,'color',style.color]);
         branded.add(node);
         continue;

@@ -382,29 +382,15 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .comm-connected-mail:has(>.comm-mail-surface:not(.drill))>.mail-toolbar{flex:none;background:var(--bg)}
 .comm-connected-mail>.comm-mail-surface:not(.drill){flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none}
 
-/* Keep the edge 16px deep and gradually change its strength over 80px
-   of travel. A stationary edge stays clear when there is nothing to scroll. */
-@property --mail-fade-top {syntax:"<number>";inherits:false;initial-value:0}
-@property --mail-fade-bottom {syntax:"<number>";inherits:false;initial-value:0}
-@keyframes mail-fade-in {from{--mail-fade-top:0}to{--mail-fade-top:1}}
-@keyframes mail-fade-out {from{--mail-fade-bottom:1}to{--mail-fade-bottom:0}}
-@supports (animation-timeline:scroll(self)) and (animation-range:0px 80px){
-  .comm-connected-mail>.comm-mail-surface:not(.drill),
-  .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
-    mask-image:linear-gradient(to bottom,
-      rgb(0 0 0 / calc(1 - .32 * var(--mail-fade-top))),
-      rgb(0 0 0 / calc(1 - .18 * var(--mail-fade-top))) 4px,
-      rgb(0 0 0 / calc(1 - .06 * var(--mail-fade-top))) 8px,
-      rgb(0 0 0 / calc(1 - .01 * var(--mail-fade-top))) 12px,
-      #000 16px, #000 calc(100% - 16px),
-      rgb(0 0 0 / calc(1 - .01 * var(--mail-fade-bottom))) calc(100% - 12px),
-      rgb(0 0 0 / calc(1 - .06 * var(--mail-fade-bottom))) calc(100% - 8px),
-      rgb(0 0 0 / calc(1 - .18 * var(--mail-fade-bottom))) calc(100% - 4px),
-      rgb(0 0 0 / calc(1 - .32 * var(--mail-fade-bottom))));
-    animation:mail-fade-in ease-in-out both,mail-fade-out ease-in-out both;
-    animation-timeline:scroll(self block);
-    animation-range:0px 80px,calc(100% - 80px) 100%;
-  }
+/* Scroll into the existing header gap. The first item starts beyond the
+   mask, so no shadow appears when scrolling begins. */
+.comm-connected-mail>.comm-mail-surface:not(.drill),
+.comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
+  margin-top:-12px;
+  padding-top:12px;
+  mask-image:linear-gradient(to bottom,
+    transparent, rgb(0 0 0 / 15%) 3px, rgb(0 0 0 / 50%) 6px,
+    rgb(0 0 0 / 85%) 9px, #000 12px);
 }
 
 /* Preserve the original three-button action column when measuring the message text. */
