@@ -386,16 +386,28 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
    timelines leave short messages and short inboxes fully opaque. */
 @property --mail-fade-top {syntax:"<length>";inherits:false;initial-value:0px}
 @property --mail-fade-bottom {syntax:"<length>";inherits:false;initial-value:0px}
-@keyframes mail-fade-in {from{--mail-fade-top:0px}to{--mail-fade-top:24px}}
-@keyframes mail-fade-out {from{--mail-fade-bottom:24px}to{--mail-fade-bottom:0px}}
-@supports (animation-timeline:scroll(self)) and (animation-range:0px 24px){
+@keyframes mail-fade-in {from{--mail-fade-top:0px}to{--mail-fade-top:var(--mail-edge)}}
+@keyframes mail-fade-out {from{--mail-fade-bottom:var(--mail-edge)}to{--mail-fade-bottom:0px}}
+@supports (animation-timeline:scroll(self)) and (animation-range:0px 16px){
+  .comm-connected-mail>.comm-mail-surface:not(.drill){--mail-edge:16px}
+  .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{--mail-edge:20px}
   .comm-connected-mail>.comm-mail-surface:not(.drill),
   .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
-    mask-image:linear-gradient(to bottom,transparent,#000 var(--mail-fade-top),
-      #000 calc(100% - var(--mail-fade-bottom)),transparent);
+    /* Ease into full opacity early so text stays clear near the edge. */
+    mask-image:linear-gradient(to bottom,
+      transparent,
+      rgb(0 0 0 / 45%) calc(var(--mail-fade-top) * .2),
+      rgb(0 0 0 / 78%) calc(var(--mail-fade-top) * .4),
+      rgb(0 0 0 / 94%) calc(var(--mail-fade-top) * .6),
+      #000 var(--mail-fade-top),
+      #000 calc(100% - var(--mail-fade-bottom)),
+      rgb(0 0 0 / 94%) calc(100% - var(--mail-fade-bottom) * .6),
+      rgb(0 0 0 / 78%) calc(100% - var(--mail-fade-bottom) * .4),
+      rgb(0 0 0 / 45%) calc(100% - var(--mail-fade-bottom) * .2),
+      transparent);
     animation:mail-fade-in linear both,mail-fade-out linear both;
     animation-timeline:scroll(self block);
-    animation-range:0px 24px,calc(100% - 24px) 100%;
+    animation-range:0px var(--mail-edge),calc(100% - var(--mail-edge)) 100%;
   }
 }
 
