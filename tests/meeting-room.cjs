@@ -24,8 +24,8 @@ async function main() {
       page.setDefaultTimeout(6000);
       await page.addInitScript(()=>{
         window.SpeechRecognition=class {
-          start(){window.testSpeech=this;}
-          abort(){window.testSpeech=null;}
+          start(track){window.testSpeech=this;window.testSpeechTrack=track||null;}
+          abort(){window.testSpeech=null;window.testSpeechTrack=null;}
         };
       });
       await page.goto(address);
@@ -167,6 +167,8 @@ async function main() {
     assert.ok(await button(guest,'Share my captions').isDisabled());
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech);
+    assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.kind),'audio');
+    assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.readyState),'live');
     await guest.getByText('Listening for speech…',{exact:true}).waitFor();
     await guest.evaluate(()=>{
       const interim=[{transcript:'Friday is'}];
@@ -187,6 +189,30 @@ async function main() {
       window.testSpeech.onresult({resultIndex:0,results:[interim]});
     });
     await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).waitFor();
+    await button(host,'Microphone').click();
+    await host.waitForFunction(()=>window.testSpeechTrack?.kind==='audio');
+    await host.evaluate(()=>{
+      const interim=[{transcript:'My name is Host'}];
+      interim.isFinal=false;
+      window.testSpeech.onresult({resultIndex:0,results:[interim]});
+    });
+    await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
+    const guestInterim=guest.waitForResponse(response=>response.url().endsWith('/caption') && response.ok());
+    await guest.evaluate(()=>{
+      const interim=[{transcript:'Guest is talking over'}];
+      interim.isFinal=false;
+      window.testSpeech.onresult({resultIndex:0,results:[interim]});
+    });
+    await guestInterim;
+    await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
+    assert.doesNotMatch(await host.locator('#transcript-lines .transcript-interim').textContent(),/Guest is talking over/);
+    await host.evaluate(()=>{
+      const result=[{transcript:'My name is Host.'}];
+      result.isFinal=true;
+      window.testSpeech.onresult({resultIndex:0,results:[result]});
+    });
+    await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).waitFor();
+    assert.match(await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).textContent(),/Host/);
     await host.getByLabel('Show live captions').uncheck();
     assert.ok(await host.locator('#live-caption').isHidden());
     await button(guest,'Microphone').click();
