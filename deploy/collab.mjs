@@ -1,4 +1,5 @@
 import {waitUntil} from '@vercel/functions';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
 import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
@@ -17,12 +18,23 @@ const sha=value=>createHash('sha256').update(value).digest('hex');
 const root='collab-v1/';
 const privateBlob={access:'private',addRandomSuffix:false};
 const handlePattern=/^[a-z][a-z0-9_-]{2,31}$/;
+const uuidPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const idPattern=/^[a-f0-9-]{36}$/;
 const roomPattern=/^[a-f0-9-]{36}$|^[a-f0-9]{64}$/;
 const hex=/^[a-f0-9]{64}$/;
+const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const maxFile=2*1024*1024, maxBundle=64*1024*1024;
+const defaultWorkspaceId='default';
+const workspaceAls=new AsyncLocalStorage();
+const workspacePattern=/^[a-z][a-z0-9._-]{1,80}$/;
+function workspaceId(){return workspaceAls.getStore()?.id || defaultWorkspaceId;}
+function personalWorkspaceId(user){return 'personal-'+String(user).toLowerCase();}
+function roomWorkspace(room){return room?.workspace || defaultWorkspaceId;}
 function check(ok,status,message){if(!ok)throw Object.assign(Error(message),{status});}
-async function read(path){
+function validUser(value){return handlePattern.test(value) || uuidPattern.test(value);}
+function eventIdPattern(id){return typeof id==='string' && /^(?:[a-z][a-z0-9_-]{2,31}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})-[a-f0-9-]{36}$/.test(id);}
+
+async function blobRead(path){
   let result;
   try{result=await get(root+path,{access:'private',useCache:false});}
   catch(error){
@@ -32,16 +44,14 @@ async function read(path){
   if(!result)return null;
   return {value:await new Response(result.stream).json(),etag:result.blob.etag};
 }
-async function write(path,value,options={}){
+async function blobWrite(path,value,options={}){
   return put(root+path,JSON.stringify(value),{...privateBlob,contentType:'application/json',...options});
 }
-// A successful first writer owns the key. A transient failure is only recovered
-// when the object is actually readable from the origin.
-async function insert(path,value,options){
-  try{await write(path,value,options);return value;}
-  catch(error){const existing=await read(path);if(existing)return existing.value;throw error;}
+async function blobInsert(path,value,options){
+  try{await blobWrite(path,value,options);return value;}
+  catch(error){const existing=await blobRead(path);if(existing)return existing.value;throw error;}
 }
-async function meter(key,limit,amount=1){
+async function blobMeter(key,limit,amount=1){
   const bucket='meter/'+key+'/'+Math.floor(Date.now()/3600000)+'/';
   let cursor,total=0;
   do{
@@ -50,8 +60,19 @@ async function meter(key,limit,amount=1){
     check(total+amount<=limit,429,'Hourly limit reached. Try again later.');
     cursor=page.hasMore?page.cursor:undefined;
   }while(cursor);
-  await write(bucket+randomBytes(16).toString('hex')+'-'+amount,true,{ttlDays:1});
+  await blobWrite(bucket+randomBytes(16).toString('hex')+'-'+amount,true,{ttlDays:1});
 }
+const blobStore={
+  clientUpload:true,
+  read:blobRead,write:blobWrite,insert:blobInsert,meter:blobMeter,
+  list:(prefix,options={})=>list({prefix:root+prefix,...options}),
+  del:path=>del(root+path),
+  head:async path=>{try{return await head(root+path);}catch(error){if(error instanceof BlobNotFoundError)return null;throw error;}},
+  putBytes:(path,bytes,options={})=>put(root+path,bytes,{...privateBlob,...options}),
+  getBytes:path=>get(root+path,{access:'private',useCache:false}),
+  setTtl:(path,options)=>setTtl(root+path,options)
+};
+
 async function body(req){
   check((req.headers['content-type'] || '').startsWith('application/json'),415,'Send JSON.');
   check(Number(req.headers['content-length'] || 0)<=3*1024*1024,413,'Attachment too large.');
@@ -61,8 +82,11 @@ async function body(req){
   check(value && typeof value==='object'&&!Array.isArray(value),400,'Invalid request.');return value;
 }
 function json(res,value){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));}
-const legacyAuth={read,write,insert,meter,cookie:'__Host-synchronous-chat'};
-function cookie(res,value,age,auth=legacyAuth){res.setHeader('Set-Cookie',auth.cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+age);}
+const legacyAuth={read:blobRead,write:blobWrite,insert:blobInsert,meter:blobMeter,cookie:'__Host-synchronous-chat'};
+function cookie(res,value,age,auth=legacyAuth){
+  const secure=auth.secure===false?'':' Secure;';
+  res.setHeader('Set-Cookie',auth.cookie+'='+value+'; Path=/; HttpOnly;'+secure+' SameSite=Lax; Max-Age='+age);
+}
 function cookieToken(req,auth){
   const prefix=auth.cookie+'=';
   const secret=(req.headers.cookie || '').split(';').map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length);
@@ -78,14 +102,14 @@ async function login(req,res,data,action,auth=legacyAuth){
   const user=String(data.user || '').trim().toLowerCase(),password=data.password;
   check(handlePattern.test(user),400,'Use 3–32 letters, numbers, underscores or hyphens, starting with a letter.');
   check(typeof password==='string' && password.length>=12 && password.length<=128,400,'Use a password of 12–128 characters.');
-  const ip=req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
+  const ip=req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '';
   await auth.meter('auth-'+sha(String(ip)),60);
   const path='users/'+user;
   const account=(await auth.read(path))?.value;
   const salt=account?.salt ?? randomBytes(16).toString('hex');
   const hash=(await derive(password,salt,32)).toString('hex');
   if(action==='signup'){
-    check(auth===legacyAuth || !/^guest-[a-f0-9]{24}$/.test(user),400,'Choose a different username.');
+    check(auth===legacyAuth || auth.local || !/^guest-[a-f0-9]{24}$/.test(user),400,'Choose a different username.');
     check(!account,409,'That username is already in use.');
     const saved=await auth.insert(path,{salt,hash});
     check(saved.salt===salt && saved.hash===hash,409,'That username is already in use.');
@@ -94,204 +118,728 @@ async function login(req,res,data,action,auth=legacyAuth){
   await auth.write('sessions/'+sha(token),{user,expires:Date.now()+age*1000},{ttlDays:30});
   cookie(res,token,age,auth);json(res,{user});
 }
-async function openRoom(user,id){
-  check(roomPattern.test(id),400,'Invalid conversation.');
-  const room=(await read('rooms/'+id+'/head'))?.value;
-  if(room?.kind==='group' && !room.owner)room.owner=(await read('rooms/'+id+'/manager'))?.value.user;
-  if(room?.kind==='group' && room.owner){
-    const members=new Set(room.members),changes=[];let cursor;
-    do{const page=await list({prefix:root+'rooms/'+id+'/members/',cursor,limit:1000});
-      changes.push(...page.blobs.map(b=>b.pathname.split('/').pop()));cursor=page.hasMore?page.cursor:undefined;
-    }while(cursor);
-    for(const entry of changes.sort()){const [, ,grant,member]=entry.split('~');if(grant==='add')members.add(member);else members.delete(member);}
-    room.members=[...members].sort();
+
+export function createCollabApi(store=blobStore, options={}){
+  const authCookie=options.cookie || '__Host-synchronous-chat';
+  const localAuth={read:store.read.bind(store),write:store.write.bind(store),insert:store.insert.bind(store),meter:store.meter.bind(store),cookie:authCookie,secure:options.secure,local:Boolean(options.local)};
+  const read=path=>store.read(path);
+  const write=(path,value,opts)=>store.write(path,value,opts);
+  const insert=(path,value,opts)=>store.insert(path,value,opts);
+  const meter=(key,limit,amount)=>store.meter(key,limit,amount);
+  const eventCache=new Map();
+
+  async function listAll(prefix){
+    let cursor;const blobs=[];
+    do{const page=await store.list(prefix,{cursor,limit:1000});blobs.push(...page.blobs);cursor=page.hasMore?page.cursor:undefined;}while(cursor);
+    return blobs;
   }
-  check(room?.members.includes(user),404,'Conversation unavailable.');return room;
-}
-function summary(room,user,last=room.items.at(-1)){
-  return {id:room.id,name:room.kind==='direct'?room.members.find(member=>member!==user):room.name,kind:room.kind,
-    hasSent:last?.author===user || room.items.some(item=>item.author===user),
-    hasShared:[...room.items,last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
-    members:room.members,owner:room.owner,last:last?.message || last?.file?.name || '',updated:last?.sent || room.created};
-}
-async function createRoom(user,data){
-  check(['direct','group','board'].includes(data.kind) && idPattern.test(data.id),400,'Invalid conversation.');
-  check(Array.isArray(data.members) && data.members.length<=30,400,'Choose up to 30 people.');
-  const members=[...new Set([user,...data.members.map(value=>String(value).trim().toLowerCase().replace(/^@/,''))])].sort();
-  check(members.every(value=>handlePattern.test(value)) && (data.kind==='board' || members.length>=2) && (data.kind!=='direct' || members.length===2),400,'Choose a valid recipient.');
-  const name=String(data.name || '').trim();
-  check(data.kind==='direct' || (name.length>0 && name.length<=100),400,'Enter a name of up to 100 characters.');
-  await meter('create-'+user,60);
-  await Promise.all(members.filter(m=>m!==user).map(async m=>check(await read('users/'+m),404,'No Messages account named @'+m+'.')));
-  const id=data.kind==='direct'?sha(JSON.stringify(members)):data.id;
-  const room=await insert('rooms/'+id+'/head',{id,kind:data.kind,owner:data.kind==='group' && data.manager!=='vote'?user:undefined,members,name,created:Date.now(),items:[],archive:null});
-  check((!room.owner || room.owner===user) && JSON.stringify(room.members)===JSON.stringify(members) && room.kind===data.kind,409,'Conversation already exists.');
-  await Promise.all(members.map(m=>insert('inbox/'+m+'/'+id,{id})));
-  return summary(room,user);
-}
-async function inbox(user){
-  let cursor;const ids=[];
-  do{const page=await list({prefix:root+'inbox/'+user+'/',cursor,limit:1000});ids.push(...page.blobs.map(b=>b.pathname.split('/').pop()));cursor=page.hasMore?page.cursor:undefined;}while(cursor);
-  const result=[];
-  for(let i=0;i<ids.length;i+=12)result.push(...await Promise.all(ids.slice(i,i+12).map(async id=>{try{const room=await openRoom(user,id);return summary(room,user,await latest(room));}catch(e){if(e.status===404)return null;throw e;}})));
-  return result.filter(Boolean).sort((a,b)=>b.updated-a.updated);
-}
-async function voteForManager(user,id,data){
-  const room=await openRoom(user,id);
-  check(room.kind==='group',400,'Choose a group conversation.');
-  if(room.owner)return {owner:room.owner};
-  const candidate=String(data.member || '').trim().toLowerCase();
-  check(room.members.includes(candidate),400,'Choose a current group member.');
-  await meter('manager-vote-'+user,40);
-  const base='rooms/'+id+'/';
-  // Each candidate needs endorsements by a majority of the original roster.
-  // Immutable endorsements let members support another candidate if the first is unavailable.
-  await insert(base+'endorse/'+candidate+'/'+user,true);
-  const votes=await list({prefix:root+base+'endorse/'+candidate+'/',limit:1000});
-  const count=new Set(votes.blobs.map(b=>b.pathname.split('/').pop()).filter(m=>room.members.includes(m))).size;
-  const needed=Math.floor(room.members.length/2)+1;
-  if(count<needed)return {count,needed};
-  const winner=await insert(base+'manager',{user:candidate});
-  return {owner:winner.user,count,needed};
-}
-async function prepareFiles(user,id,data){
-  const room=await openRoom(user,id);check(room.kind!=='board' && idPattern.test(data.id),400,'Invalid upload.');
-  check(Array.isArray(data.files) && data.files.length>0 && data.files.length<=8,400,'Choose up to eight files.');
-  let total=0;
-  const files=data.files.map(({name,size,digest},index)=>{
-    check(typeof name==='string' && name.length>0 && name.length<=200 && Number.isSafeInteger(size) && size>=0 && hex.test(digest),400,'Invalid file.');
-    total+=size;
-    return {name:name.replace(/[\x00-\x1f\x7f/\\]/g,'_'),size,key:sha([user,id,data.id,index,digest].join(':'))};
-  });
-  check(total<=maxBundle,413,'Choose files totaling up to 64 MB.');
-  const base='rooms/'+id+'/',planKey=base+'uploads/'+user+'-'+data.id;
-  const previous=await read(planKey);
-  if(!previous)await meter('large-uploads-'+user,256*1024*1024,Math.max(total,1));
-  const plan=previous?.value || await insert(planKey,{files},{ttlDays:1});
-  check(JSON.stringify(plan.files)===JSON.stringify(files),409,'This upload already contains other files.');
-  return {uploads:await Promise.all(files.map(async file=>{
-    const pathname=root+base+'files/'+file.key;
-    try{const stored=await head(pathname);if(stored.size===file.size)return {ready:true};}
-    catch(e){if(!(e instanceof BlobNotFoundError))throw e;}
-    const token=await generateClientTokenFromReadWriteToken({pathname,maximumSizeInBytes:Math.max(file.size,1),validUntil:Date.now()+600000,
-      addRandomSuffix:false,allowOverwrite:false,allowedContentTypes:['application/octet-stream'],ttlDays:1});
-    return {pathname,token};
-  }))};
-}
-async function changeGroupMember(user,id,data){
-  const room=await openRoom(user,id),member=String(data.member || '').trim().toLowerCase().replace(/^@/,'');
-  check(room.kind==='group' && room.owner===user,403,'Only the group manager can change members.');
-  check(idPattern.test(data.id) && handlePattern.test(member) && member!==user && ['add','remove'].includes(data.change),400,'Choose a member and an action.');
-  check(data.change!=='add' || room.members.includes(member) || room.members.length<31,400,'This group is full.');
-  if(data.change==='add')check(await read('users/'+member),404,'No Messages account named @'+member+'.');
-  await meter('members-'+user,120);
-  const path='rooms/'+id+'/',receipt=await insert(path+'member-requests/'+data.id,{member,change:data.change,sent:Date.now()});
-  check(receipt.member===member && receipt.change===data.change,409,'This request was already used.');
-  if(data.change==='add')await insert('inbox/'+member+'/'+id,{id});
-  await insert(path+'members/'+[String(receipt.sent).padStart(13,'0'),data.id,data.change,member].join('~'),true);
-  return summary(await openRoom(user,id),user);
-}
-function checkedShape(shape){
-  check(shape && idPattern.test(shape.id) && ['note','rect','line','arrow','ellipse','pen','erase'].includes(shape.type),400,'Invalid board item.');
-  if(shape.type==='erase')return {type:'erase',id:shape.id};
-  const bounded=n=>Number.isFinite(n) && Math.abs(n)<=1e7;
-  check([shape.x,shape.y,shape.w,shape.h].every(bounded) && typeof shape.text==='string' && shape.text.length<=2000,400,'Invalid board coordinates or text.');
-  if(shape.color!==undefined)check(/^#[0-9a-f]{6}$/i.test(shape.color),400,'Invalid drawing color.');
-  if(shape.type==='pen')check(Array.isArray(shape.points) && shape.points.length>=2 && shape.points.length<=512 &&
-    shape.points.every(p=>Array.isArray(p) && p.length===2 && p.every(bounded)),400,'Invalid pen stroke.');
-  return {type:shape.type,id:shape.id,color:shape.color,points:shape.type==='pen'?shape.points:undefined,x:shape.x,y:shape.y,w:shape.w,h:shape.h,text:shape.text};
-}
-// Reverse time sorts new immutable events first in Blob's pathname index.
-// A retry reuses its receipt's timestamp, so two senders never rewrite a shared object.
-function eventName(id,sent){return String(9999999999999-sent).padStart(13,'0')+'-'+sha(id);}
-const eventCache=new Map();
-async function readEvent(key){
-  if(eventCache.has(key))return eventCache.get(key);
-  const event=(await read(key))?.value;
-  check(event,503,'Message history is updating. Try again.');
-  if(eventCache.size>=512)eventCache.delete(eventCache.keys().next().value);
-  eventCache.set(key,event);return event;
-}
-async function sentEvent(room,id){
-  check(typeof id==='string' && /^[a-z][a-z0-9_-]{2,31}-[a-f0-9-]{36}$/.test(id),400,'Invalid reply.');
-  const base='rooms/'+room.id+'/';
-  const receipt=(await read(base+'requests/'+id))?.value;
-  if(receipt){
-    const key=base+'events/'+eventName(id,receipt.started);
-    const event=eventCache.get(key) || (await read(key))?.value;
-    if(event)return event;
+  async function profile(user){
+    return (await read('profiles/'+user))?.value || {id:user,name:user,email:''};
   }
-  let old=room;
-  while(old){
-    const found=old.items.find(m=>m.id===id);if(found)return found;
-    old=old.archive?(await read(base+'pages/'+old.archive))?.value:null;
+  async function saveProfile(user,info={}){
+    const current=await profile(user);
+    const next={id:user,name:String(info.name || current.name || user).slice(0,80),email:String(info.email || current.email || '').toLowerCase(),handle:info.handle || current.handle || (handlePattern.test(user)?user:current.handle)};
+    await write('profiles/'+user,next);
+    if(next.email)await insert('emails/'+sha(next.email),{id:user});
+    return next;
   }
-  check(false,400,'The quoted message is unavailable.');
+  async function aliasesFor(user){
+    const ids=new Set([user]);
+    const mapped=(await read('aliases/'+user))?.value;
+    if(mapped?.id)ids.add(mapped.id);
+    if(mapped?.handle)ids.add(mapped.handle);
+    return ids;
+  }
+  function isMember(room,ids){return room?.members?.some(member=>ids.has(member));}
+  async function openRoom(user,id,{joinPublic=false}={}){
+    check(roomPattern.test(id),400,'Invalid conversation.');
+    const room=(await read('rooms/'+id+'/head'))?.value;
+    if(room?.kind==='group' && !room.owner)room.owner=(await read('rooms/'+id+'/manager'))?.value.user;
+    if(room && ['group','channel'].includes(room.kind) && (room.owner || room.kind==='channel')){
+      const members=new Set(room.members),changes=[];
+      for(const blob of await listAll('rooms/'+id+'/members/'))changes.push(blob.pathname.split('/').pop());
+      for(const entry of changes.sort()){const parts=entry.split('~');const grant=parts[2],member=parts[3];if(grant==='add')members.add(member);else members.delete(member);}
+      room.members=[...members].sort();
+    }
+    const ids=await aliasesFor(user);
+    if(room && roomWorkspace(room)!==workspaceId())check(false,404,'Conversation unavailable.');
+    if(room && isMember(room,ids))return room;
+    if(joinPublic && room?.kind==='channel' && room.visibility==='public' && (await read('workspace/'+workspaceId()+'/members/'+user)))return room;
+    check(false,404,'Conversation unavailable.');
+  }
+  async function latest(room){
+    const page=await store.list('rooms/'+room.id+'/events/',{limit:8});
+    for(const blob of page.blobs){
+      const event=await readEvent(blob.pathname.replace(/^collab-v1\//,''));
+      if(!event.type || event.type==='message')return event;
+    }
+    return room.items.at(-1);
+  }
+  function summary(room,user,last=room.items.at(-1),extra={}){
+    const other=room.members.find(member=>member!==user);
+    const name=room.kind==='direct'? (extra.people?.[other]?.name || other) : room.kind==='dm'? room.members.filter(m=>m!==user).map(m=>extra.people?.[m]?.name || m).join(', ') : room.name;
+    return {id:room.id,name,kind:room.kind,visibility:room.visibility,topic:room.topic || '',
+      hasSent:last?.author===user || room.items.some(item=>item.author===user),
+      hasShared:[...room.items,last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
+      members:room.members,owner:room.owner,last:last?.deleted?'Message deleted':last?.message || last?.file?.name || '',updated:last?.sent || room.created,
+      unread:extra.unread || 0,mentions:extra.mentions || 0};
+  }
+  async function peopleMap(ids){
+    const people={};
+    await Promise.all([...new Set(ids)].map(async id=>{people[id]=await profile(id);}));
+    return people;
+  }
+  async function addWorkspaceMember(id,user){
+    await insert('workspace/'+id+'/members/'+user,{id:user,joined:Date.now()});
+    await insert('user-workspaces/'+user+'/'+id,{id});
+  }
+  function organizationTopic(kind){
+    return kind==='personal'?'Notes and messages for yourself':'Announcements and conversation';
+  }
+  async function ensureGeneral(user,id){
+    const generalId=id===defaultWorkspaceId?sha('channel:general'):sha('channel:'+id+':general');
+    const kind=(await read('workspace/'+id+'/head'))?.value?.kind || (id===defaultWorkspaceId?'work':'shared');
+    const topic=organizationTopic(kind);
+    let general=await insert('rooms/'+generalId+'/head',{id:generalId,kind:'channel',visibility:'public',name:'general',topic,owner:user,createdBy:user,members:[user],created:Date.now(),items:[],archive:null,workspace:id});
+    const staleTopics=new Set(['','Workspace announcements and conversation','Announcements and conversation','Notes and messages for yourself']);
+    if(general.topic!==topic && staleTopics.has(general.topic || '')){
+      general={...general,topic,workspace:id};
+      await write('rooms/'+generalId+'/head',general);
+    }
+    if(!general.members.includes(user)){
+      await insert('rooms/'+generalId+'/members/'+[String(Date.now()).padStart(13,'0'),user,'add',user].join('~'),true);
+    }
+    await insert('inbox/'+user+'/'+generalId,{id:generalId});
+    return generalId;
+  }
+  async function ensureNamedWorkspace(user,id,name,kind){
+    const head=await insert('workspace/'+id+'/head',{id,name,kind,created:Date.now()});
+    if(head.name!==name || head.kind!==kind)await write('workspace/'+id+'/head',{...head,name,kind});
+    await addWorkspaceMember(id,user);
+    await ensureGeneral(user,id);
+  }
+  async function listWorkspaces(user){
+    const ids=new Set([personalWorkspaceId(user),defaultWorkspaceId]);
+    for(const blob of await listAll('user-workspaces/'+user+'/'))ids.add(blob.pathname.split('/').pop());
+    const items=[];
+    for(const id of ids){
+      if(!workspacePattern.test(id))continue;
+      const member=await read('workspace/'+id+'/members/'+user);
+      if(!member)continue;
+      const head=(await read('workspace/'+id+'/head'))?.value;
+      items.push({id,name:head?.name || (id===defaultWorkspaceId?'Work':'Organization'),kind:head?.kind || (id===defaultWorkspaceId?'work':'shared')});
+    }
+    return items.sort((a,b)=>Number(b.kind==='personal')-Number(a.kind==='personal') || Number(b.id===defaultWorkspaceId)-Number(a.id===defaultWorkspaceId) || a.name.localeCompare(b.name));
+  }
+  async function ensureWorkspace(user,req){
+    const existing=await profile(user);
+    const info=await saveProfile(user,{email:req.briqAccountEmail,name:req.briqAccountName || existing.name || user,handle:handlePattern.test(user)?user:undefined});
+    const personalId=personalWorkspaceId(user);
+    await ensureNamedWorkspace(user,personalId,'Personal','personal');
+    await ensureNamedWorkspace(user,defaultWorkspaceId,'Work','work');
+    const current=workspaceId();
+    if(current!==personalId && current!==defaultWorkspaceId){
+      check(workspacePattern.test(current) && await read('workspace/'+current+'/members/'+user),403,'Join this workspace first.');
+      await ensureGeneral(user,current);
+    }
+    const pending=(await read('invites/'+sha(info.email || '')))?.value;
+    if(pending?.email===info.email)await addWorkspaceMember(defaultWorkspaceId,user);
+    return info;
+  }
+  async function createWorkspace(user,data){
+    const name=String(data.name || '').trim();
+    check(name.length>0 && name.length<=80,400,'Enter an organization name of up to 80 characters.');
+    await meter('workspace-'+user,20);
+    const id='w-'+randomBytes(8).toString('hex');
+    await write('workspace/'+id+'/head',{id,name,kind:'shared',created:Date.now(),owner:user});
+    await addWorkspaceMember(id,user);
+    await ensureGeneral(user,id);
+    return {id,name,kind:'shared'};
+  }
+  async function resolveMember(actor,value,req){
+    const raw=String(value || '').trim().toLowerCase().replace(/^@/,'');
+    if(emailPattern.test(raw)){
+      if(req.resolveBriqEmail)return req.resolveBriqEmail(raw);
+      const found=(await read('emails/'+sha(raw)))?.value.id;
+      check(found,404,'No Messages account has that email.');
+      return found;
+    }
+    if(uuidPattern.test(raw) || handlePattern.test(raw)){
+      if(await read('users/'+raw) || await read('profiles/'+raw) || await read('workspace/'+workspaceId()+'/members/'+raw) || raw===actor)return raw;
+      const alias=(await read('aliases/'+raw))?.value.id;
+      if(alias)return alias;
+    }
+    check(false,404,'No workspace member named '+raw+'.');
+  }
+  async function createRoom(user,data,req){
+    const kind=data.kind==='channel'?'channel':data.kind;
+    check(['direct','group','board','channel','dm'].includes(kind) && idPattern.test(data.id),400,'Invalid conversation.');
+    check(Array.isArray(data.members) && data.members.length<=30,400,'Choose up to 30 people.');
+    const resolved=[];
+    for(const value of data.members)resolved.push(await resolveMember(user,value,req));
+    const members=[...new Set([user,...resolved])].sort();
+    check(members.every(validUser) && (['board','channel'].includes(kind) || members.length>=2) && (kind!=='direct' || members.length===2) && (kind!=='dm' || members.length>=3),400,'Choose a valid recipient.');
+    for(const member of members)check(member===user || await read('workspace/'+workspaceId()+'/members/'+member),404,'No workspace member named '+member+'.');
+    const name=String(data.name || '').trim();
+    check(['direct','dm'].includes(kind) || (name.length>0 && name.length<=100),400,'Enter a name of up to 100 characters.');
+    await meter('create-'+user,60);
+    const space=workspaceId();
+    const id=kind==='direct'||kind==='dm'?sha(JSON.stringify(space===defaultWorkspaceId?members:[space,...members])):kind==='channel'&&data.slug?sha(space===defaultWorkspaceId?'channel:'+name.toLowerCase():'channel:'+space+':'+name.toLowerCase()):data.id;
+    const visibility=kind==='channel'?(data.visibility==='private'?'private':'public'):'private';
+    const room=await insert('rooms/'+id+'/head',{id,kind,visibility,topic:String(data.topic || '').slice(0,250),owner:kind==='group' && data.manager==='vote'?undefined:user,createdBy:user,members,name:['direct','dm'].includes(kind)?'':name,created:Date.now(),items:[],archive:null,workspace:space});
+    check(room.kind===kind,409,'Conversation already exists.');
+    if(kind==='channel' && room.name===name && !room.members.includes(user)){
+      await insert('rooms/'+id+'/members/'+[String(Date.now()).padStart(13,'0'),data.id,'add',user].join('~'),true);
+    }
+    const current=await openRoom(user,id,{joinPublic:true}).catch(()=>room);
+    await Promise.all((current.members || members).map(m=>insert('inbox/'+m+'/'+id,{id})));
+    const people=await peopleMap(current.members || members);
+    return summary(current,user,undefined,{people});
+  }
+  async function readState(user){
+    return (await read('reads/'+user))?.value || {};
+  }
+  async function unreadFor(user,room,last){
+    const reads=await readState(user);
+    const seen=reads[room.id] || 0;
+    if(!last || last.sent<=seen)return {unread:0,mentions:0};
+    const items=foldEvents((await loadEvents(room)).items);
+    let unread=0,mentions=0;
+    for(const item of items){
+      if(item.deleted || item.author===user || item.sent<=seen)continue;
+      unread++;
+      if(Array.isArray(item.mentions) && (item.mentions.includes(user) || item.mentions.includes('channel') || item.mentions.includes('here')))mentions++;
+    }
+    return {unread,mentions};
+  }
+  async function inbox(user){
+    const ids=(await listAll('inbox/'+user+'/')).map(b=>b.pathname.split('/').pop());
+    const result=[];
+    for(let i=0;i<ids.length;i+=12)result.push(...await Promise.all(ids.slice(i,i+12).map(async id=>{
+      try{
+        const room=await openRoom(user,id);
+        if(roomWorkspace(room)!==workspaceId())return null;
+        if(room.kind==='board')return summary(room,user,await latest(room));
+        const last=await latest(room);
+        const people=await peopleMap(room.members);
+        return summary(room,user,last,{people,...await unreadFor(user,room,last)});
+      }catch(e){if(e.status===404)return null;throw e;}
+    })));
+    return result.filter(Boolean).sort((a,b)=>b.updated-a.updated);
+  }
+  async function directory(user){
+    const members=(await listAll('workspace/'+workspaceId()+'/members/')).map(b=>b.pathname.split('/').pop());
+    const people=await peopleMap(members);
+    const presence={};
+    await Promise.all(members.map(async id=>{
+      const beat=(await read('presence/'+id))?.value;
+      presence[id]=beat && Date.now()-beat.at<45000?beat.state:'away';
+    }));
+    return {members:members.filter(id=>id!==user).map(id=>({...people[id],presence:presence[id]})).sort((a,b)=>a.name.localeCompare(b.name)),self:{...(await profile(user)),presence:'active'}};
+  }
+  async function browseChannels(user){
+    const rooms=[];
+    for(const blob of await listAll('rooms/')){
+      if(!blob.pathname.endsWith('/head'))continue;
+      const room=(await read(blob.pathname.replace(/^collab-v1\//,'')))?.value;
+      if(room?.kind==='channel' && room.visibility==='public' && roomWorkspace(room)===workspaceId()){
+        const joined=room.members.includes(user) || (await openRoom(user,room.id).then(()=>true).catch(()=>false));
+        rooms.push({id:room.id,name:room.name,topic:room.topic || '',members:room.members.length,joined});
+      }
+    }
+    return rooms.sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  async function joinChannel(user,id){
+    const room=await openRoom(user,id,{joinPublic:true});
+    check(room.kind==='channel' && room.visibility==='public',403,'This channel is private.');
+    if(!room.members.includes(user)){
+      check(room.members.length<200,400,'This channel is full.');
+      await insert('rooms/'+id+'/members/'+[String(Date.now()).padStart(13,'0'),cryptoRandom(),'add',user].join('~'),true);
+    }
+    await insert('inbox/'+user+'/'+id,{id});
+    return summary(await openRoom(user,id),user);
+  }
+  function cryptoRandom(){return randomBytes(16).toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');}
+  async function leaveChannel(user,id){
+    const room=await openRoom(user,id);
+    check(['channel','group','dm'].includes(room.kind),400,'Leave a channel or group.');
+    check(room.members.includes(user),404,'Conversation unavailable.');
+    await insert('rooms/'+id+'/members/'+[String(Date.now()).padStart(13,'0'),cryptoRandom(),'remove',user].join('~'),true);
+    await store.del('inbox/'+user+'/'+id);
+    return {ok:true};
+  }
+  async function voteForManager(user,id,data){
+    const room=await openRoom(user,id);
+    check(room.kind==='group',400,'Choose a group conversation.');
+    if(room.owner)return {owner:room.owner};
+    const candidate=String(data.member || '').trim().toLowerCase();
+    check(room.members.includes(candidate),400,'Choose a current group member.');
+    await meter('manager-vote-'+user,40);
+    const base='rooms/'+id+'/';
+    await insert(base+'endorse/'+candidate+'/'+user,true);
+    const votes=await listAll(base+'endorse/'+candidate+'/');
+    const count=new Set(votes.map(b=>b.pathname.split('/').pop()).filter(m=>room.members.includes(m))).size;
+    const needed=Math.floor(room.members.length/2)+1;
+    if(count<needed)return {count,needed};
+    const winner=await insert(base+'manager',{user:candidate});
+    return {owner:winner.user,count,needed};
+  }
+  async function prepareFiles(user,id,data){
+    const room=await openRoom(user,id);check(room.kind!=='board' && idPattern.test(data.id),400,'Invalid upload.');
+    check(Array.isArray(data.files) && data.files.length>0 && data.files.length<=8,400,'Choose up to eight files.');
+    let total=0;
+    const files=data.files.map(({name,size,digest},index)=>{
+      check(typeof name==='string' && name.length>0 && name.length<=200 && Number.isSafeInteger(size) && size>=0 && hex.test(digest),400,'Invalid file.');
+      total+=size;
+      return {name:name.replace(/[\x00-\x1f\x7f/\\]/g,'_'),size,key:sha([user,id,data.id,index,digest].join(':'))};
+    });
+    check(total<=maxBundle,413,'Choose files totaling up to 64 MB.');
+    const base='rooms/'+id+'/',planKey=base+'uploads/'+user+'-'+data.id;
+    const previous=await read(planKey);
+    if(!previous)await meter('large-uploads-'+user,256*1024*1024,Math.max(total,1));
+    const plan=previous?.value || await insert(planKey,{files},{ttlDays:1});
+    check(JSON.stringify(plan.files)===JSON.stringify(files),409,'This upload already contains other files.');
+    return {uploads:await Promise.all(files.map(async file=>{
+      const pathname=base+'files/'+file.key;
+      const stored=await store.head(pathname);
+      if(stored && stored.size===file.size)return {ready:true,pathname:root+pathname};
+      if(!store.clientUpload)return {ready:false,local:true,pathname,key:file.key};
+      const token=await generateClientTokenFromReadWriteToken({pathname:root+pathname,maximumSizeInBytes:Math.max(file.size,1),validUntil:Date.now()+600000,
+        addRandomSuffix:false,allowOverwrite:false,allowedContentTypes:['application/octet-stream'],ttlDays:1});
+      return {pathname:root+pathname,token};
+    }))};
+  }
+  async function changeGroupMember(user,id,data,req){
+    const room=await openRoom(user,id),member=await resolveMember(user,data.member,req);
+    check(['group','channel'].includes(room.kind) && (room.owner===user || room.createdBy===user),403,'Only the group manager can change members.');
+    check(idPattern.test(data.id) && validUser(member) && member!==user && ['add','remove'].includes(data.change),400,'Choose a member and an action.');
+    check(data.change!=='add' || room.members.includes(member) || room.members.length<200,400,'This group is full.');
+    await meter('members-'+user,120);
+    const path='rooms/'+id+'/',receipt=await insert(path+'member-requests/'+data.id,{member,change:data.change,sent:Date.now()});
+    check(receipt.member===member && receipt.change===data.change,409,'This request was already used.');
+    if(data.change==='add')await insert('inbox/'+member+'/'+id,{id});
+    else await store.del('inbox/'+member+'/'+id);
+    await insert(path+'members/'+[String(receipt.sent).padStart(13,'0'),data.id,data.change,member].join('~'),true);
+    const next=await openRoom(user,id);
+    return summary(next,user,undefined,{people:await peopleMap(next.members)});
+  }
+  function checkedShape(shape){
+    check(shape && idPattern.test(shape.id) && ['note','rect','line','arrow','ellipse','pen','erase'].includes(shape.type),400,'Invalid board item.');
+    if(shape.type==='erase')return {type:'erase',id:shape.id};
+    const bounded=n=>Number.isFinite(n) && Math.abs(n)<=1e7;
+    check([shape.x,shape.y,shape.w,shape.h].every(bounded) && typeof shape.text==='string' && shape.text.length<=2000,400,'Invalid board coordinates or text.');
+    if(shape.color!==undefined)check(/^#[0-9a-f]{6}$/i.test(shape.color),400,'Invalid drawing color.');
+    if(shape.type==='pen')check(Array.isArray(shape.points) && shape.points.length>=2 && shape.points.length<=512 &&
+      shape.points.every(p=>Array.isArray(p) && p.length===2 && p.every(bounded)),400,'Invalid pen stroke.');
+    return {type:shape.type,id:shape.id,color:shape.color,points:shape.type==='pen'?shape.points:undefined,x:shape.x,y:shape.y,w:shape.w,h:shape.h,text:shape.text};
+  }
+  function eventName(id,sent){return String(9999999999999-sent).padStart(13,'0')+'-'+sha(id);}
+  async function readEvent(key){
+    const path=key.startsWith('collab-v1/')?key.slice(10):key;
+    if(eventCache.has(path))return eventCache.get(path);
+    const event=(await read(path))?.value;
+    check(event,503,'Message history is updating. Try again.');
+    if(eventCache.size>=512)eventCache.delete(eventCache.keys().next().value);
+    eventCache.set(path,event);return event;
+  }
+  async function sentEvent(room,id){
+    check(eventIdPattern(id),400,'Invalid reply.');
+    const base='rooms/'+room.id+'/';
+    const receipt=(await read(base+'requests/'+id))?.value;
+    if(receipt){
+      const key=base+'events/'+eventName(id,receipt.started);
+      const event=eventCache.get(key) || (await read(key))?.value;
+      if(event)return event;
+    }
+    let old=room;
+    while(old){
+      const found=old.items.find(m=>m.id===id);if(found)return found;
+      old=old.archive?(await read(base+'pages/'+old.archive))?.value:null;
+    }
+    check(false,400,'The quoted message is unavailable.');
+  }
+  function parseMentions(message,members){
+    const mentions=new Set();
+    for(const match of String(message || '').matchAll(/@([a-z0-9._-]{2,80}|channel|here)/gi)){
+      const token=match[1].toLowerCase();
+      if(token==='channel' || token==='here')mentions.add(token);
+      else{
+        const hit=members.find(member=>member===token || member.startsWith(token));
+        if(hit)mentions.add(hit);
+      }
+    }
+    return [...mentions];
+  }
+  async function loadEvents(room,before){
+    if(before==='legacy' || (before && hex.test(before))){
+      const page=before==='legacy'?room:(await read('rooms/'+room.id+'/pages/'+before))?.value;
+      check(page,404,'Page unavailable.');return {items:page.items,before:page.archive,raw:page.items};
+    }
+    check(!before || (before.startsWith('events-') && before.length<2048),400,'Invalid history cursor.');
+    const prefix='rooms/'+room.id+'/events/';
+    const page=await store.list(prefix,{limit:64,cursor:before?before.slice(7):undefined});
+    const items=[];
+    for(let i=0;i<page.blobs.length;i+=12){
+      const blobs=page.blobs.slice(i,i+12);
+      items.push(...await Promise.all(blobs.map(b=>readEvent(b.pathname.replace(/^collab-v1\//,'')))));
+    }
+    const last=items[0];items.reverse();
+    if(!page.hasMore)items.unshift(...room.items);
+    return {items,before:page.hasMore?'events-'+page.cursor:room.archive,last};
+  }
+  function foldEvents(events){
+    const messages=new Map();
+    const reactions=new Map();
+    for(const event of events){
+      if(!event.type || event.type==='message' || event.shape){
+        messages.set(event.id,{...event,reactions:{}});
+        continue;
+      }
+      if(event.type==='edit'){
+        const current=messages.get(event.target);
+        if(current && current.author===event.author && !current.deleted){current.message=event.message;current.edited=event.sent;current.mentions=event.mentions;}
+      }
+      if(event.type==='delete'){
+        const current=messages.get(event.target);
+        if(current && current.author===event.author){current.deleted=true;current.message='';current.files=[];current.file=undefined;}
+      }
+      if(event.type==='reaction'){
+        const key=event.target+'|'+event.emoji;
+        const set=reactions.get(key) || new Set();
+        if(event.remove)set.delete(event.author);else set.add(event.author);
+        reactions.set(key,set);
+      }
+    }
+    for(const [key,set] of reactions){
+      const [target,emoji]=key.split('|');
+      const current=messages.get(target);
+      if(current && set.size)current.reactions[emoji]=[...set];
+    }
+    return [...messages.values()];
+  }
+  async function typingState(roomId){
+    const rows=[];
+    for(const blob of await listAll('typing/'+roomId+'/')){
+      const value=(await read(blob.pathname.replace(/^collab-v1\//,'')))?.value;
+      if(value?.until>Date.now())rows.push(value.user);
+    }
+    return rows;
+  }
+  async function eventHistory(room,user,before,since){
+    const loaded=await loadEvents(room,before);
+    let items=foldEvents(loaded.items);
+    if(since){
+      const newer=[];
+      let cursor;
+      do{
+        const page=await store.list('rooms/'+room.id+'/events/',{limit:64,cursor});
+        for(const blob of page.blobs){
+          const event=await readEvent(blob.pathname.replace(/^collab-v1\//,''));
+          if(event.sent<=Number(since)){cursor=undefined;break;}
+          newer.push(event);
+        }
+        if(cursor===undefined)break;
+        cursor=page.hasMore?page.cursor:undefined;
+      }while(cursor);
+      items=foldEvents([...loaded.items,...newer.reverse()]);
+    }
+    const last=items.at(-1);
+    const people=await peopleMap([...room.members,...items.map(item=>item.author)]);
+    return {room:summary(room,user,last,{people,...await unreadFor(user,room,last)}),items,before:loaded.before,typing:await typingState(room.id),people,since:last?.sent || room.created};
+  }
+  async function append(user,id,data){
+    const room=await openRoom(user,id);
+    check(idPattern.test(data.id),400,'Invalid send request.');
+    const message=String(data.message || '').trim();
+    const shape=room.kind==='board'?checkedShape(data.shape):null;
+    const base='rooms/'+id+'/',key=user+'-'+data.id;
+    let prepared;
+    if(data.uploaded){
+      const sent=await read(base+'requests/'+key);
+      prepared=(await read(base+'uploads/'+key))?.value.files || sent?.value.prepared;
+      check(room.kind!=='board' && prepared?.length && !data.files && !data.file,400,'Upload the selected files first.');
+      await Promise.all(prepared.map(async f=>{const stored=await store.head(base+'files/'+f.key);check(stored && stored.size===f.size,409,'The uploaded file is incomplete.');}));
+    }
+    const attachments=data.files ?? (data.file?[data.file]:[]);
+    check(Array.isArray(attachments) && attachments.length<=8 && (room.kind!=='board'||!attachments.length),400,'Select up to eight files.');
+    check(message.length<=4000 && (message || attachments.length || prepared || shape),400,'Add a message or file.');
+    let total=0;
+    const uploads=attachments.map(input=>{
+      check(input && typeof input.name==='string' && typeof input.base64==='string' && input.base64.length<=Math.ceil(maxFile/3)*4,400,'Invalid attachment.');
+      const bytes=Buffer.from(input.base64,'base64'),name=input.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200);
+      total+=bytes.length;check(name && total<=maxFile,400,'Choose files up to 2 MB combined.');
+      return {file:{name,size:bytes.length,key:sha(key+':'+sha(bytes))},bytes};
+    });
+    const files=prepared || uploads.map(u=>u.file),file=files[0];
+    const mentions=parseMentions(message,room.members);
+    const signature=sha(JSON.stringify({message,file,...(files.length>1?{files}:{}),shape,reply:data.replyTo || null}));
+    await meter('send-'+user,400);
+    const receipt=await insert(base+'requests/'+key,{signature,started:Date.now(),prepared});
+    check(receipt.signature===signature,409,'This send request was already used.');
+    if(total)await meter('uploads-'+user,24*1024*1024,total);
+    for(const {file,bytes} of uploads){
+      const path=base+'files/'+file.key;
+      try{await store.putBytes(path,bytes,{contentType:'application/octet-stream'});}
+      catch(error){const exists=await store.getBytes(path);if(!exists)throw error;if(exists.stream)await exists.stream.cancel();}
+    }
+    if(prepared && store.setTtl)await Promise.all(prepared.map(f=>store.setTtl(base+'files/'+f.key,{ttlDays:null})));
+    const quote=data.replyTo?await sentEvent(room,data.replyTo):null;
+    const event={type:'message',id:key,author:user,sent:receipt.started,message,file,...(files.length>1?{files}:{}),shape,mentions,
+      threadId:quote?(quote.threadId || quote.id):undefined,
+      quote:quote?{id:quote.id,author:quote.author,message:quote.message || quote.file?.name}:undefined};
+    await insert(base+'events/'+eventName(key,receipt.started),event);
+    await write('presence/'+user,{user,state:'active',at:Date.now()});
+    return {ok:true,id:key};
+  }
+  async function mutateMessage(user,roomId,data,type){
+    const room=await openRoom(user,roomId);
+    check(idPattern.test(data.id) && eventIdPattern(data.target),400,'Invalid message action.');
+    const target=await sentEvent(room,data.target);
+    check(target.author===user,403,'You can only change your own messages.');
+    const key=user+'-'+data.id,base='rooms/'+roomId+'/';
+    const event={type,id:key,author:user,sent:Date.now(),target:data.target,message:type==='edit'?String(data.message || '').trim():undefined,mentions:type==='edit'?parseMentions(data.message,room.members):undefined};
+    if(type==='edit')check(event.message.length>0 && event.message.length<=4000,400,'Enter a message of up to 4,000 characters.');
+    await insert(base+'requests/'+key,{signature:sha(JSON.stringify(event)),started:event.sent});
+    await insert(base+'events/'+eventName(key,event.sent),event);
+    return {ok:true};
+  }
+  async function react(user,roomId,data){
+    const room=await openRoom(user,roomId);
+    check(idPattern.test(data.id) && eventIdPattern(data.target),400,'Invalid reaction.');
+    const emoji=String(data.emoji || '').trim();
+    check(emoji.length>0 && emoji.length<=16,400,'Choose an emoji.');
+    await sentEvent(room,data.target);
+    const key=user+'-'+data.id,base='rooms/'+roomId+'/';
+    const event={type:'reaction',id:key,author:user,sent:Date.now(),target:data.target,emoji,remove:Boolean(data.remove)};
+    await insert(base+'requests/'+key,{signature:sha(JSON.stringify(event)),started:event.sent});
+    await insert(base+'events/'+eventName(key,event.sent),event);
+    return {ok:true};
+  }
+  async function markRead(user,roomId,data){
+    await openRoom(user,roomId);
+    const reads=await readState(user);
+    reads[roomId]=Math.max(reads[roomId] || 0,Number(data.at) || Date.now());
+    if(data.thread)reads[data.thread]=Math.max(reads[data.thread] || 0,Number(data.at) || Date.now());
+    await write('reads/'+user,reads);
+    return {ok:true};
+  }
+  async function searchMessages(user,term){
+    check(term.length>=2 && term.length<=160,400,'Search with 2 to 160 characters.');
+    const needle=term.toLowerCase();
+    const rooms=await inbox(user);
+    const matches=[];
+    for(const room of rooms.filter(item=>item.kind!=='board').slice(0,40)){
+      const page=await eventHistory(await openRoom(user,room.id),user);
+      for(const item of page.items){
+        if(item.deleted)continue;
+        if((item.message || '').toLowerCase().includes(needle) || (item.file?.name || '').toLowerCase().includes(needle)){
+          matches.push({room:room.id,name:room.name,id:item.id,author:item.author,message:item.message,sent:item.sent});
+          if(matches.length>=50)return {matches,more:true};
+        }
+      }
+    }
+    return {matches,more:false};
+  }
+  async function invite(user,data,req){
+    const value=String(data.email || data.member || '').trim().toLowerCase();
+    check(emailPattern.test(value) || handlePattern.test(value) || uuidPattern.test(value),400,'Enter an email address or username.');
+    check(workspaceId()!==personalWorkspaceId(user),403,'Invite people from a shared organization.');
+    await meter('invite-'+user,40);
+    try{
+      const id=await resolveMember(user,value,req);
+      await saveProfile(id,emailPattern.test(value)?{email:value}:{});
+      await addWorkspaceMember(workspaceId(),id);
+      return {ok:true,id};
+    }catch(error){
+      if(error.status!==404 || !emailPattern.test(value))throw error;
+      await write('invites/'+sha(value),{email:value,from:user,sent:Date.now()});
+      return {ok:true,pending:true};
+    }
+  }
+
+  async function handler(req,res){
+    res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
+    try{
+      const url=new URL(req.url,'https://local.invalid'),action=url.searchParams.get('action'),id=url.searchParams.get('room') || '';
+      if(!workspaceAls.getStore()){
+        const requestedWorkspace=url.searchParams.get('workspace') || defaultWorkspaceId;
+        check(workspacePattern.test(requestedWorkspace),400,'Choose a valid workspace.');
+        return await workspaceAls.run({id:requestedWorkspace},()=>handler(req,res));
+      }
+      const workspace=url.searchParams.get('space')==='files';
+      const providerPath=url.pathname.match(/^\/api\/((?:accounts|calendars|onenote|notion)\/.+)$/)?.[1] ||
+        (url.searchParams.get('space')==='providers' && url.searchParams.get('route'));
+      if(providerPath){
+        check(/^(?:(?:accounts|calendars)\/(?:status|[a-z]+\/[a-z]+)|(?:onenote|notion)\/[a-z]+)$/.test(providerPath),404,'Unknown app action.');
+        const origin='https://'+req.headers.host;
+        const fileStore=workspaceFileStore();
+        const key=process.env.SYNCHRONOUS_PROVIDER_KEY;
+        const configured=hex.test(key || '');
+        const handle=createCalendarProviders({workspaceOrigin:origin,env:configured?process.env:{},
+          browserSession:providerBrowserSession(fileStore,configured?Buffer.from(key,'hex'):null)});
+        let input=req;
+        if(req.body!==undefined && !['GET','HEAD'].includes(req.method)){
+          const raw=Buffer.isBuffer(req.body)?req.body:Buffer.from(typeof req.body==='string'?req.body:JSON.stringify(req.body));
+          input=Object.assign(Readable.from([raw]),{method:req.method,headers:req.headers,url:req.url});
+        }
+        input.workspaceAccount=req.briqAccountId;
+        return await handle(input,res,'/api/'+providerPath);
+      }
+      const scoutRoute=workspace && scoutRoutes.get(action);
+      if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access'].includes(action),404,'File action unavailable.');
+      const auth=workspace?{...workspaceFileStore(),cookie:'__Host-synchronous-files'}:localAuth;
+      const fileRoute=action?.startsWith('file-') && (workspace || ['file-open','file-save','file-access','file-create'].includes(action));
+      if(workspace || fileRoute)check(req.briqAccountId,401,'Sign in to Briq.');
+      const fileStore={...auth,validUser:value=>uuidPattern.test(value),
+        resolveMember:email=>req.resolveBriqEmail(email)};
+      const aliases=[];
+      if(fileRoute){
+        const registered=await session(req,auth);
+        if(registered)aliases.push(registered);
+        const oldCookie='__Host-synchronous-guest-files';
+        const token=workspace && cookieToken(req,{cookie:oldCookie});
+        if(token)aliases.push('guest-'+sha(oldCookie+':'+token).slice(0,24));
+        const fileId=url.searchParams.get('id');
+        if(fileId && idPattern.test(fileId))await upgradeFileIdentity(auth,fileId,req.briqAccountId,aliases);
+      }
+      if(scoutRoute){
+        const [method,path]=scoutRoute;
+        check(req.method===method,405,'Scout action unavailable.');
+        const user=req.briqAccountId;
+        if(method==='POST'){
+          const origin=req.headers.origin;
+          check(origin && new URL(origin).host===req.headers.host && req.headers['sec-fetch-site']!=='cross-site',403,'Open Scout in the workspace.');
+          await auth.meter('scout-'+sha(user),40);
+          await auth.meter('scout-global',400);
+        }
+        req.workspaceAccount=user;
+        req.scoutJobStore=auth;
+        req.scoutWaitUntil=waitUntil;
+        return await scout(req,res,path,(status,value)=>{res.statusCode=status;json(res,value);});
+      }
+      async function currentUser(){
+        if(req.briqAccountId && !workspace){
+          const legacy=await session(req,localAuth);
+          if(legacy){
+            await write('aliases/'+req.briqAccountId,{id:req.briqAccountId,handle:legacy});
+            await write('aliases/'+legacy,{id:req.briqAccountId,handle:legacy});
+          }
+          return req.briqAccountId;
+        }
+        if(workspace || fileRoute)return req.briqAccountId;
+        return session(req,localAuth);
+      }
+      if(req.method==='POST'){
+        const origin=req.headers.origin;
+        check(origin && new URL(origin).host===req.headers.host && req.headers['sec-fetch-site']!=='cross-site',403,'Open this action in the workspace.');
+        if(action==='upload'){
+          const user=await currentUser();
+          check(user,401,'Sign in to your workspace account.');
+          await openRoom(user,id);
+          const key=url.searchParams.get('key');check(hex.test(key),400,'Invalid attachment.');
+          const chunks=[];let size=0;
+          for await(const chunk of req){size+=chunk.length;check(size<=maxBundle,413,'Attachment too large.');chunks.push(chunk);}
+          await store.putBytes('rooms/'+id+'/files/'+key,Buffer.concat(chunks));
+          return json(res,{ok:true});
+        }
+        const data=await body(req);
+        if(options.local && action==='enter'){
+          const handle=String(data.user || '').trim().toLowerCase();
+          check(handlePattern.test(handle),400,'Use 3–32 letters, numbers, underscores or hyphens, starting with a letter.');
+          await insert('users/'+handle,{local:true});
+          const token=randomBytes(32).toString('hex'),age=30*86400;
+          await write('sessions/'+sha(token),{user:handle,expires:Date.now()+age*1000});
+          cookie(res,token,age,localAuth);
+          await saveProfile(handle,{name:String(data.name || handle),handle});
+          await ensureWorkspace(handle,req);
+          return json(res,{user:handle,name:data.name || handle,workspace:workspaceId(),workspaces:await listWorkspaces(handle)});
+        }
+        if((action==='signup' || action==='login') && !req.briqAccountId)return await login(req,res,data,action,localAuth);
+        const user=await currentUser();
+        check(user,401,'Sign in to your workspace account.');
+        if(!workspace)await ensureWorkspace(user,req);
+        if(['file-create','file-access','file-save'].includes(action))return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id'),data));
+        if(action==='logout'){const key=sessionKey(req,localAuth);if(workspace)await auth.remove?.(key);else await store.del(key);cookie(res,'',0,localAuth);return json(res,{ok:true});}
+        if(action==='workspace-create')return json(res,await createWorkspace(user,data));
+        if(action==='create')return json(res,await createRoom(user,data,req));
+        if(action==='manager-vote')return json(res,await voteForManager(user,id,data));
+        if(action==='prepare-files')return json(res,await prepareFiles(user,id,data));
+        if(action==='member')return json(res,await changeGroupMember(user,id,data,req));
+        if(action==='send')return json(res,await append(user,id,data));
+        if(action==='edit')return json(res,await mutateMessage(user,id,data,'edit'));
+        if(action==='delete')return json(res,await mutateMessage(user,id,data,'delete'));
+        if(action==='react')return json(res,await react(user,id,data));
+        if(action==='read')return json(res,await markRead(user,id,data));
+        if(action==='join')return json(res,await joinChannel(user,id));
+        if(action==='leave')return json(res,await leaveChannel(user,id));
+        if(action==='invite')return json(res,await invite(user,data,req));
+        if(action==='presence'){await write('presence/'+user,{user,state:data.state==='away'?'away':'active',at:Date.now()});return json(res,{ok:true});}
+        if(action==='typing'){await openRoom(user,id);await write('typing/'+id+'/'+user,{user,until:Date.now()+4000});return json(res,{ok:true});}
+        if(action==='topic'){const room=await openRoom(user,id);check(room.owner===user || room.createdBy===user,403,'Only the channel manager can set a topic.');room.topic=String(data.topic || '').slice(0,250);await write('rooms/'+id+'/head',room);return json(res,summary(room,user));}
+      }else if(req.method==='GET'){
+        const user=await currentUser();
+        if(action==='session'){
+          if(user && !workspace)await ensureWorkspace(user,req);
+          const info=user?await profile(user):null;
+          return json(res,{user,name:info?.name,email:info?.email,briq:Boolean(req.briqAccountId),workspace:workspaceId(),workspaces:user?await listWorkspaces(user):[]});
+        }
+        check(user,401,'Sign in to your workspace account.');
+        if(!workspace)await ensureWorkspace(user,req);
+        if(action==='workspaces')return json(res,{workspace:workspaceId(),workspaces:await listWorkspaces(user)});
+        if(workspace && action==='file-list'){
+          const after=url.searchParams.get('after') || '';
+          check(!after || idPattern.test(after),400,'Invalid file cursor.');
+          const previous=await Promise.all(aliases.map(alias=>auth.library(alias,after)));
+          const ids=new Set(previous.flat().map(item=>item.id));
+          for(const fileId of ids)await upgradeFileIdentity(auth,fileId,user,aliases);
+          const items=await auth.library(user,after);
+          return json(res,{items:items.slice(0,100),next:items.length>100?items[99].id:null});
+        }
+        if(workspace && action==='file-head'){
+          const fileId=url.searchParams.get('id');
+          check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
+          const revision=await auth.revision(fileId,user);
+          check(revision,404,'Shared file unavailable.');return json(res,revision);
+        }
+        if(action==='file-open')return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id')));
+        if(action==='inbox')return json(res,{rooms:await inbox(user)});
+        if(action==='directory')return json(res,await directory(user));
+        if(action==='channels')return json(res,{channels:await browseChannels(user)});
+        if(action==='search')return json(res,await searchMessages(user,String(url.searchParams.get('q') || '').trim()));
+        if(action==='mentions'){
+          const rooms=await inbox(user);
+          const mentions=[];
+          for(const room of rooms.filter(item=>item.kind!=='board')){
+            const page=await eventHistory(await openRoom(user,room.id),user);
+            for(const item of page.items)if(item.mentions?.includes(user) || item.mentions?.includes('channel') || item.mentions?.includes('here'))mentions.push({...item,room:room.id,roomName:room.name});
+          }
+          return json(res,{mentions:mentions.slice(-50)});
+        }
+        const room=await openRoom(user,id);
+        if(action==='history')return json(res,await eventHistory(room,user,url.searchParams.get('before'),url.searchParams.get('since')));
+        if(action==='file'){
+          const key=url.searchParams.get('key');check(hex.test(key),400,'Invalid attachment.');
+          const blob=await store.getBytes('rooms/'+id+'/files/'+key);
+          check(blob,404,'File unavailable.');res.setHeader('Content-Type','application/octet-stream');
+          res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent((url.searchParams.get('name') || 'Attachment').slice(0,200)).replace(/'/g,'%27'));
+          return await pipeline(Readable.fromWeb(blob.stream),res);
+        }
+      }
+      check(false,404,'Action unavailable.');
+    }catch(error){
+      if(res.headersSent){res.destroy();return;}
+      if(error instanceof BlobStoreSuspendedError || /store has been suspended/i.test(error.message)){
+        res.statusCode=503;
+        return json(res,{error:'Workspace storage is suspended by the hosting provider. Shared files and Messages are unavailable until storage resumes.'});
+      }
+      res.statusCode=error.status || 503;
+      if(!error.status)console.error('Collaboration storage:',error.name,String(error.message).replace(/vercel_blob_rw_\S+/gi,'[redacted]').slice(0,240));
+      json(res,{error:error.status?error.message:'Workspace storage is temporarily unavailable. Please retry.'});
+    }
+  }
+  return {handler,session:(req)=>session(req,localAuth),auth:localAuth};
 }
-async function latest(room){
-  const base='rooms/'+room.id+'/events/',page=await list({prefix:root+base,limit:1});
-  return page.blobs.length?readEvent(page.blobs[0].pathname.slice(root.length)):room.items.at(-1);
-}
-async function eventHistory(room,user,before){
-  if(before==='legacy' || (before && hex.test(before))){
-    const page=before==='legacy'?room:(await read('rooms/'+room.id+'/pages/'+before))?.value;
-    check(page,404,'Page unavailable.');return {room:summary(room,user),items:page.items,before:page.archive};
-  }
-  check(!before || (before.startsWith('events-') && before.length<2048),400,'Invalid history cursor.');
-  const prefix=root+'rooms/'+room.id+'/events/';
-  const page=await list({prefix,limit:64,cursor:before?before.slice(7):undefined});
-  const items=[];
-  for(let i=0;i<page.blobs.length;i+=12){
-    const blobs=page.blobs.slice(i,i+12);
-    check(blobs.every(b=>b.pathname.startsWith(prefix)),400,'Invalid history cursor.');
-    items.push(...await Promise.all(blobs.map(b=>readEvent(b.pathname.slice(root.length)))));
-  }
-  const last=items[0];items.reverse();
-  if(!page.hasMore)items.unshift(...room.items);
-  return {room:summary(room,user,last),items,before:page.hasMore?'events-'+page.cursor:room.archive};
-}
-async function append(user,id,data){
-  const room=await openRoom(user,id);
-  check(idPattern.test(data.id),400,'Invalid send request.');
-  const message=String(data.message || '').trim();
-  const shape=room.kind==='board'?checkedShape(data.shape):null;
-  const base='rooms/'+id+'/',key=user+'-'+data.id;
-  let prepared;
-  if(data.uploaded){
-    const sent=await read(base+'requests/'+key);
-    prepared=(await read(base+'uploads/'+key))?.value.files || sent?.value.prepared;
-    check(room.kind!=='board' && prepared?.length && !data.files && !data.file,400,'Upload the selected files first.');
-    await Promise.all(prepared.map(async f=>{const stored=await head(root+base+'files/'+f.key);check(stored.size===f.size,409,'The uploaded file is incomplete.');}));
-  }
-  const attachments=data.files ?? (data.file?[data.file]:[]);
-  check(Array.isArray(attachments) && attachments.length<=8 && (room.kind!=='board'||!attachments.length),400,'Select up to eight files.');
-  check(message.length<=4000 && (message || attachments.length || prepared || shape),400,'Add a message or file.');
-  let total=0;
-  const uploads=attachments.map(input=>{
-    check(input && typeof input.name==='string' && typeof input.base64==='string' && input.base64.length<=Math.ceil(maxFile/3)*4,400,'Invalid attachment.');
-    const bytes=Buffer.from(input.base64,'base64'),name=input.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200);
-    total+=bytes.length;check(name && total<=maxFile,400,'Choose files up to 2 MB combined.');
-    return {file:{name,size:bytes.length,key:sha(key+':'+sha(bytes))},bytes};
-  });
-  const files=prepared || uploads.map(u=>u.file),file=files[0];
-  const signature=sha(JSON.stringify({message,file,...(files.length>1?{files}:{}),shape,reply:data.replyTo || null}));
-  await meter('send-'+user,400);
-  const receipt=await insert(base+'requests/'+key,{signature,started:Date.now(),prepared});
-  check(receipt.signature===signature,409,'This send request was already used.');
-  if(total)await meter('uploads-'+user,24*1024*1024,total);
-  for(const {file,bytes} of uploads){
-    const path=root+base+'files/'+file.key;
-    try{await put(path,bytes,{...privateBlob,contentType:'application/octet-stream'});}
-    catch(error){const exists=await get(path,{access:'private',useCache:false});if(!exists)throw error;await exists.stream.cancel();}
-  }
-  if(prepared)await Promise.all(prepared.map(f=>setTtl(root+base+'files/'+f.key,{ttlDays:null})));
-  const quote=data.replyTo?await sentEvent(room,data.replyTo):null;
-  const event={id:key,author:user,sent:receipt.started,message,file,...(files.length>1?{files}:{}),shape,
-    threadId:quote?(quote.threadId || quote.id):undefined,
-    quote:quote?{id:quote.id,author:quote.author,message:quote.message || quote.file?.name}:undefined};
-  await insert(base+'events/'+eventName(key,receipt.started),event);
-  return {ok:true};
-}
+
 const scoutRoutes=new Map([
   ['scout-jobs',['POST','/api/assistant/jobs']],
   ['scout-job',['GET','/api/assistant/job']],
@@ -307,119 +855,7 @@ const scout=createScoutHandler({
   models:(process.env.SYNCHRONOUS_MODELS || 'gpt-6.2-sol,claude-opus-5-5,claude-sonnet-5-5,gemini-3.8-flash,gpt-6-luna').split(',').map(value=>value.trim()).filter(Boolean),
   secure:true
 });
-export default async function handler(req,res){
-  res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
-  try{
-    const url=new URL(req.url,'https://local.invalid'),action=url.searchParams.get('action'),id=url.searchParams.get('room') || '';
-    const workspace=url.searchParams.get('space')==='files';
-    const providerPath=url.pathname.match(/^\/api\/((?:accounts|calendars|onenote|notion)\/.+)$/)?.[1] ||
-      (url.searchParams.get('space')==='providers' && url.searchParams.get('route'));
-    if(providerPath){
-      check(/^(?:(?:accounts|calendars)\/(?:status|[a-z]+\/[a-z]+)|(?:onenote|notion)\/[a-z]+)$/.test(providerPath),404,'Unknown app action.');
-      const origin='https://'+req.headers.host;
-      const store=workspaceFileStore();
-      const key=process.env.SYNCHRONOUS_PROVIDER_KEY;
-      const configured=hex.test(key || '');
-      const handle=createCalendarProviders({workspaceOrigin:origin,env:configured?process.env:{},
-        browserSession:providerBrowserSession(store,configured?Buffer.from(key,'hex'):null)});
-      // Vercel can parse a JSON body before it reaches the shared provider handlers.
-      let input=req;
-      if(req.body!==undefined && !['GET','HEAD'].includes(req.method)){
-        const raw=Buffer.isBuffer(req.body)?req.body:Buffer.from(typeof req.body==='string'?req.body:JSON.stringify(req.body));
-        input=Object.assign(Readable.from([raw]),{method:req.method,headers:req.headers,url:req.url});
-      }
-      input.workspaceAccount=req.briqAccountId;
-      return await handle(input,res,'/api/'+providerPath);
-    }
-    const scoutRoute=workspace && scoutRoutes.get(action);
-    if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access'].includes(action),404,'File action unavailable.');
-    const auth=workspace?{...workspaceFileStore(),cookie:'__Host-synchronous-files'}:legacyAuth;
-    const fileRoute=action?.startsWith('file-') && (workspace || ['file-open','file-save','file-access','file-create'].includes(action));
-    if(workspace || fileRoute)check(req.briqAccountId,401,'Sign in to Briq.');
-    const fileStore={...auth,validUser:value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value),
-      resolveMember:email=>req.resolveBriqEmail(email)};
-    const aliases=[];
-    if(fileRoute){
-      const registered=await session(req,auth);
-      if(registered)aliases.push(registered);
-      // Historical file identities used an opaque token scoped by protectedApi.
-      const oldCookie='__Host-synchronous-guest-files';
-      const token=workspace && cookieToken(req,{cookie:oldCookie});
-      if(token)aliases.push('guest-'+sha(oldCookie+':'+token).slice(0,24));
-      const fileId=url.searchParams.get('id');
-      if(fileId && idPattern.test(fileId))await upgradeFileIdentity(auth,fileId,req.briqAccountId,aliases);
-    }
-    if(scoutRoute){
-      const [method,path]=scoutRoute;
-      check(req.method===method,405,'Scout action unavailable.');
-      const user=req.briqAccountId;
-      if(method==='POST'){
-        const origin=req.headers.origin;
-        check(origin && new URL(origin).host===req.headers.host && req.headers['sec-fetch-site']!=='cross-site',403,'Open Scout in the workspace.');
-        await auth.meter('scout-'+sha(user),40);
-        await auth.meter('scout-global',400);
-      }
-      req.workspaceAccount=user;
-      req.scoutJobStore=auth;
-      req.scoutWaitUntil=waitUntil;
-      return await scout(req,res,path,(status,value)=>{res.statusCode=status;json(res,value);});
-    }
-    if(req.method==='POST'){
-      const origin=req.headers.origin;
-      check(origin && new URL(origin).host===req.headers.host && req.headers['sec-fetch-site']!=='cross-site',403,'Open this action in the workspace.');
-      const data=await body(req);
-      if(action==='signup' || action==='login')return await login(req,res,data,action,auth);
-      const user=fileRoute || workspace?req.briqAccountId:await session(req,auth);
-      check(user,401,'Sign in to your workspace account.');
-      if(['file-create','file-access','file-save'].includes(action))return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id'),data));
-      if(action==='logout'){const key=sessionKey(req,auth);if(workspace)await auth.remove(key);else await del(root+key);cookie(res,'',0,auth);return json(res,{ok:true});}
-      if(action==='create')return json(res,await createRoom(user,data));
-      if(action==='manager-vote')return json(res,await voteForManager(user,id,data));
-      if(action==='prepare-files')return json(res,await prepareFiles(user,id,data));
-      if(action==='member')return json(res,await changeGroupMember(user,id,data));
-      if(action==='send')return json(res,await append(user,id,data));
-    }else if(req.method==='GET'){
-      const user=fileRoute || workspace?req.briqAccountId:await session(req,auth);
-      if(action==='session')return json(res,{user});
-      check(user,401,'Sign in to your workspace account.');
-      if(workspace && action==='file-list'){
-        const after=url.searchParams.get('after') || '';
-        check(!after || idPattern.test(after),400,'Invalid file cursor.');
-        const previous=await Promise.all(aliases.map(alias=>auth.library(alias,after)));
-        const ids=new Set(previous.flat().map(item=>item.id));
-        for(const id of ids)await upgradeFileIdentity(auth,id,user,aliases);
-        const items=await auth.library(user,after);
-        return json(res,{items:items.slice(0,100),next:items.length>100?items[99].id:null});
-      }
-      if(workspace && action==='file-head'){
-        const fileId=url.searchParams.get('id');
-        check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
-        const head=await auth.revision(fileId,user);
-        check(head,404,'Shared file unavailable.');return json(res,head);
-      }
-      if(action==='file-open')return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id')));
-      if(action==='inbox')return json(res,{rooms:await inbox(user)});
-      const room=await openRoom(user,id);
-      if(action==='history')return json(res,await eventHistory(room,user,url.searchParams.get('before')));
-      if(action==='file'){
-        const key=url.searchParams.get('key');check(hex.test(key),400,'Invalid attachment.');
-        const blob=await get(root+'rooms/'+id+'/files/'+key,{access:'private',useCache:false});
-        check(blob,404,'File unavailable.');res.setHeader('Content-Type','application/octet-stream');
-        res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent((url.searchParams.get('name') || 'Attachment').slice(0,200)).replace(/'/g,'%27'));
-        return await pipeline(Readable.fromWeb(blob.stream),res);
-      }
-    }
-    check(false,404,'Action unavailable.');
-  }catch(error){
-    if(res.headersSent){res.destroy();return;}
-    if(error instanceof BlobStoreSuspendedError || /store has been suspended/i.test(error.message)){
-      res.statusCode=503;
-      return json(res,{error:'Workspace storage is suspended by the hosting provider. Shared files and Messages are unavailable until storage resumes.'});
-    }
-    res.statusCode=error.status || 503;
-    if(!error.status)console.error('Collaboration storage:',error.name,String(error.message).replace(/vercel_blob_rw_\S+/gi,'[redacted]').slice(0,240));
-    json(res,{error:error.status?error.message:'Workspace storage is temporarily unavailable. Please retry.'});
-  }
-}
-
-export {session,body,check,read,write,json,meter};
+const defaultApi=createCollabApi();
+export default defaultApi.handler;
+export {session,body,check,json};
+export {blobRead as read, blobWrite as write, blobMeter as meter};

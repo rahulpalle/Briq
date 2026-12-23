@@ -349,12 +349,13 @@ const briqPreferences = (() => {
     responses:['Upcoming events from Scout','While away, alert me when Scout schedules or changes an event starting within 15 minutes.'],
     calendar:['Calendar','Changes while away to events starting within 15 minutes.'],
     meetings:['Meetings','Changes while away to meetings starting within 15 minutes.'],
+    messages:['Messages','New messages and mentions in Briq.'],
     reminders:['Automation reminders','Daily reminders and tasks scheduled for startup.'],
     sync:['Workspace sync','When changes cannot be synced.']
   };
   function channel(id){
     if(id==='reminders' && get('reminders')===false)return 'Off';
-    return get('alerts')?.[id] || (id==='reminders'||id==='sync'||id==='responses'?'In app':'Off');
+    return get('alerts')?.[id] || (id==='reminders'||id==='sync'||id==='responses'||id==='messages'?'In app':'Off');
   }
   function setupNotifications(){
     if(window===top)window.scoutInbox=createScoutInbox(key+'.scoutHistory',()=>channel('responses'),notify);

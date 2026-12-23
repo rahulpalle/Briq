@@ -65,7 +65,7 @@ function conversationFind(log) {
 function updateMessageNavigation() {
   if (!messageNavigation) return;
   const state = messageNavigation.state();
-  const version = JSON.stringify([state.current, state.composing, state.rows.map(row => [row.id, row.name, row.room?.hasSent ?? row.hasSent, row.room?.hasShared ?? row.hasShared])]);
+  const version = JSON.stringify([window.briqOrganization?.workspaceId, window.briqOrganization?.workspaces?.map(item=>[item.id,item.name]), state.current, state.composing, state.rows.map(row => [row.id, row.name, row.room?.unread, row.room?.hasSent ?? row.hasSent, row.room?.hasShared ?? row.hasShared])]);
   if (version === messageNavigationVersion) return;
   messageNavigationVersion = version;
   queueMicrotask(() => window.dispatchEvent(new CustomEvent('section-navigation-changed', {detail:'Messages'})));
@@ -100,8 +100,8 @@ async function otherPageConversations() {
   // Shared only while the two navigation surfaces load, so switching users cannot reuse an old inbox.
   if (offPageInboxRequest) return offPageInboxRequest;
   offPageInboxRequest = (async () => {
-    if (workspaceStaticPreview) {
-      const session = await collabRequest('session');
+    if (workspaceStaticPreview || (workspaceHasServer && !window.betaAccount)) {
+      const session = await ensureLocalMessagesSession();
       if (session.user) {
         const {rooms} = await collabRequest('inbox');
         return rooms.filter(room => room.kind !== 'board').map(room => ({id:room.id, name:room.name, room}));
@@ -141,6 +141,13 @@ function renderMessagesNavigation(ui) {
     if (messageNavigation) action(messageNavigation);
     else deferredMessageAction = action;
   }
+  const organization=window.briqOrganization;
+  const currentOrganization=organization?.workspaces?.find(item=>item.id===organization.workspaceId);
+  const spaces=ui.disclosure(currentOrganization?.name || 'Organizations','building');
+  for(const item of organization?.workspaces || []){
+    spaces.item(item.name,item.kind==='personal'?'people':'building',()=>invoke(()=>openMessagesOrganization(item.id)),item.id===organization.workspaceId);
+  }
+  spaces.item('New organization','plus',()=>createMessagesOrganization());
   const create = ui.disclosure('New', 'plus');
   const channel = create.item('Channel', 'channelHash', () => invoke(controller => controller.channel()));
   channel.parentElement.classList.add('sidebar-create-menu');
@@ -168,7 +175,12 @@ function renderMessagesNavigation(ui) {
   function show(rows) {
     const key='briq.messageBookmarks';
     const saved=JSON.parse(workspaceStorage.getItem(key)||'{}');
-    const groups = [
+    const slack=rows.some(r=>r.room);
+    const groups = slack ? [
+      ['Unreads', 'recent', rows.filter(r => r.room?.unread), 'unread conversations'],
+      ['Channels', 'channelHash', rows.filter(r => r.room?.kind === 'channel' || r.room?.kind === 'group'), 'channels'],
+      ['Direct messages', 'chat', rows.filter(r => r.room?.kind === 'direct' || r.room?.kind === 'dm'), 'direct messages']
+    ] : [
       ['Pinned', 'pin', rows.filter(r => saved[r.id]?.Pinned), 'pinned conversations'],
       ['Starred', 'star', rows.filter(r => saved[r.id]?.Starred), 'starred conversations'],
       ['Recents', 'recent', [...rows].sort((a,b)=>(b.room?.updated ?? b.updated ?? 0)-(a.room?.updated ?? a.updated ?? 0)), 'recent conversations'],
@@ -182,7 +194,7 @@ function renderMessagesNavigation(ui) {
       ? selectedMessageGroup : 'Recents';
     for (const [label, icon, list, description] of groups) {
       const group = ui.disclosure(label, icon, false);
-      for (const r of list) group.item(r.name, r.room?.kind === 'group' ? 'channelHash' : 'chat', () => {
+      for (const r of list) group.item((r.room?.unread? r.name+' · '+r.room.unread : r.name), r.room?.kind === 'channel' || r.room?.kind === 'group' ? 'channelHash' : 'chat', () => {
         selectedMessageGroup=label;
         if(state?.current===r.id)window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
         invoke(controller => controller.thread(r));
@@ -202,6 +214,10 @@ function renderMessagesNavigation(ui) {
 let captureMessagePosition=null;
 let pendingMessagePosition=window.frameElement?.briqRestore?.state?.messages;
 const messageReloadKey='briq.messages.reload.'+location.pathname+'.'+(typeof betaAccount==='undefined'?'guest':betaAccount.id);
+window.addEventListener('briq-organizations-updated',()=>{
+  messageNavigationVersion='';
+  if(view==='Messages')window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
+});
 if(window.parent===window){
   if(performance.getEntriesByType('navigation')[0]?.type==='reload'){
     try{
@@ -256,7 +272,7 @@ function messagesStartEmpty(compose,importConversation){
   return wrap;
 }
 function renderMessages(host,localOnly=false,openImport=false){
-  if(workspaceStaticPreview && !localOnly)return renderPublicMessages(host);
+  if((workspaceStaticPreview || (workspaceHasServer && !window.betaAccount)) && !localOnly)return renderPublicMessages(host);
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
   let latestInboxId;

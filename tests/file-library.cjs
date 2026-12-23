@@ -92,9 +92,11 @@ async function verifyLibrary(browser, url, width) {
     assert.equal(await btn('Prepare agenda').count(),1);
 
     await nav('Messages');
+    await btn('Local drafts').click();
     const historyCsv='Contact,Message,Date,Direction\nalex@example.com,"Hello, Alex",2026-12-02T10:00:00Z,outgoing\nalex@example.com,Hi!,2026-12-02T10:01:00Z,incoming';
     for(let i=0;i<2;i++)await loadCsv('More message actions','Import history from CSV',historyCsv);
     await nav('Project');await nav('Messages');
+    await btn('Local drafts').click();
     await page.locator('.messages-conversation').filter({hasText:'alex@example.com'}).click();
     assert.deepEqual(await page.locator('.messages-bubble p').allTextContents(),['Hello, Alex','Hi!']);
     assert.equal(await page.locator('.messages-bubble.outgoing').count(),1);

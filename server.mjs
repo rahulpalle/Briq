@@ -1,4 +1,6 @@
 import {createScoutHandler} from './scout-server.mjs';
+import {createCollabApi} from './deploy/collab.mjs';
+import {createFsCollabStore} from './deploy/collab-fs.mjs';
 import { createShareService } from './share-service.mjs';
 import { createCalendarProviders } from './calendar-providers.mjs';
 import { createMeetingService, meetingNetwork } from './meeting-service.mjs';
@@ -35,10 +37,12 @@ export function createWorkspaceHandler({
   queryModel = fetch, assistantUsage, reportSourceConfig=process.env.SYNCHRONOUS_REPORT_SOURCES,
   reportSources=createReportSources(reportSourceConfig), scheduledReportSource,
   meetingNetworkConfig=meetingNetwork(),
-  meetingArchiveDirectory=process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives'
+  meetingArchiveDirectory=process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',
+  collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab'
 } = {}) {
   const assistant=createScoutHandler({apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
     secure:workspaceOrigin?.startsWith('https:')});
+  const collab=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false}).handler;
   const calendars = createCalendarProviders({...calendarOptions,workspaceOrigin});
   const meetings = createMeetingService({...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory});
   const remoteMeetings=meetingOrigin ? new URL(meetingOrigin) : null;
@@ -99,6 +103,7 @@ export function createWorkspaceHandler({
     }
     if(pathname==='/api/assistant' || pathname.startsWith('/api/assistant/'))
       return assistant(request,response,pathname,reply);
+    if(pathname==='/api/collab')return collab(request,response);
     if (pathname === '/office/transfer.html') {
       response.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
       response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");

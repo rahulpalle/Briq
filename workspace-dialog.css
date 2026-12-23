@@ -3,6 +3,9 @@
 @media(pointer:coarse){:root{--editor-tool-size:38px}}
 dialog{color-scheme:inherit;color:var(--dialog-ink);background:var(--dialog-surface);border:1px solid var(--dialog-edge);border-radius:10px;font-family:inherit;font-size:var(--dialog-size);line-height:1.45}
 dialog.workspace-dialog{padding:20px;width:min(400px,calc(100% - 32px))}
+.organization-dialog h2{margin:0 0 6px;font-size:17px}
+.organization-dialog p{margin:0 0 12px;color:var(--muted)}
+.organization-dialog label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
 dialog.workspace-dialog::backdrop{background:var(--overlay)}
 .workspace-dialog p{margin:0;overflow-wrap:anywhere}
 .workspace-dialog input{display:block;width:100%;margin-top:12px;padding:8px;color:var(--text-soft);background:var(--surface);border:1px solid var(--line-strong);border-radius:5px;font:inherit}
