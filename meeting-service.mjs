@@ -110,7 +110,9 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     broadcast(members,peer,{type:'joined',peer:publicInfo(peer)});
     return reply(res,201,{id:peer.id,token:peer.token,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
-      assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun)});
+      assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun),
+      archiveRun:organizer?members.archiveRun:undefined,
+      attendanceToken:members.attendanceToken,startedAt:members.startedAt});
   }
   function publicInfo(peer) { return {id:peer.id,name:peer.name,state:peer.state}; }
   async function meetingAsset(req,res,room,peer,assetId) {
@@ -159,11 +161,24 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     broadcast(room,null,{type:'asset',asset:info});
     return reply(res,201,info);
   }
+  function liveAttendance(room){
+    if(!room?.archiveRun || room.finishing || !room.size)return null;
+    return {startedAt:room.startedAt,participantCount:room.size};
+  }
   async function handleMeeting(req,res,pathname) {
     const [, , , key, action, assetId, downloadFile] = pathname.split('/');
     if (!roomKey.test(key)) return reply(res,404,{error:'Invalid meeting link.'});
     reapRooms();
     let room = rooms.get(key);
+    if(action==='attendance' && req.method==='GET'){
+      const token=req.headers.authorization?.match(/^Bearer ([a-f0-9-]{36})$/i)?.[1];
+      if(token && archive && roomKey.test(token)){
+        if(room?.attendanceToken===token && liveAttendance(room))return reply(res,200,{active:true,...liveAttendance(room)});
+        const stats=await archive.attendance(key,token);
+        if(stats)return reply(res,200,stats);
+      }
+      return reply(res,404,{error:'Meeting attendance unavailable.'});
+    }
     if(action==='role' && req.method==='GET'){
       const reservation=req.workspaceAccount && await archive?.reservation(key);
       return reply(res,200,{participants:rooms.get(key)?.size || 0,host:Boolean(reservation && reservation.account===req.workspaceAccount)});
@@ -189,7 +204,13 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         const summary=await archive.summary(key,downloadFile);
         return summary?reply(res,200,{active:null,entries:summary.scoutEntries || []}):reply(res,404,{error:'No notes for this meeting session.'});
       }
-      if(!assetId)return reply(res,200,{sessions:await archive.list(key)});
+      if(!assetId){
+        const sessions=await archive.list(key);
+        const current=rooms.get(key);
+        const live=liveAttendance(current);
+        if(live)live.participants=Array.from(current.values(),peer=>peer.name);
+        return reply(res,200,{sessions,activeRun:current?.archiveRun || null,live});
+      }
       if(downloadFile==='summary'){
         const summary=await archive.summary(key,assetId);
         return summary?reply(res,200,summary):reply(res,404,{error:'Meeting summary unavailable.'});
@@ -275,6 +296,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       members.waitingRoom=organizer && data.access!=='public';
       if(reservation){
         members.archiveRun=randomUUID();
+        members.attendanceToken=randomUUID();
         archiveSweep ||= setInterval(reapRooms,15000).unref();
       }
       return enter(key,members,name,res,organizer,attendanceId);

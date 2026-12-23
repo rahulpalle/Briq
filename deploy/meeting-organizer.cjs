@@ -17,7 +17,7 @@ module.exports = async function meetingOrganizer(req, res) {
   }
   const roomRoute = /^([a-f0-9-]{36})\/(reserve|archive(?:\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)?)?)$/.exec(route || '');
   // Participant requests must never receive organizer privileges or workspace cookies.
-  const participant=/^[a-f0-9-]{36}\/(role|join|events|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/.test(route);
+  const participant=/^[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/.test(route);
   if ((!roomRoute && !participant) || route.includes('..')) return reject(404,'Unknown meeting request.');
   const reserve = roomRoute && ['reserve','archive/scout/start','archive/scout/stop'].includes(roomRoute[2]);
   if (participant ? !['GET','POST'].includes(req.method) : req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');

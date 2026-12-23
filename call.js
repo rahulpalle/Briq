@@ -800,6 +800,11 @@ function bindVisuals(member,channel){
     }
   };
 }
+function reportLiveParticipants(){
+  if(!session || window.parent===window)return;
+  window.parent.postMessage({type:'briq-meeting-live',room,startedAt:session.startedAt || hostAttendance?.startedAt,
+    participants:[byId('name').value,...Array.from(peers.values(),peer=>peer.name)]},location.origin);
+}
 function addPeer(info,offering=false) {
   if(hostAttendance && !hostAttendance.people.has(info.id)){
     hostAttendance.people.set(info.id,info.name);
@@ -827,7 +832,7 @@ function addPeer(info,offering=false) {
     if(pc.connectionState==='connected'){clearTimeout(member.restartTimer);member.restartTimer=null;member.restartCount=0;}
     else if(['disconnected','failed'].includes(pc.connectionState))scheduleIceRecovery(member);
   };
-  peers.set(info.id,member); appearance(tile,info.name,info.state); people();
+  peers.set(info.id,member); appearance(tile,info.name,info.state); people();reportLiveParticipants();
   return member;
 }
 // Only the peer that originated this connection reoffers, avoiding offer collisions.
@@ -856,7 +861,7 @@ function removePeer(id) {
   const member = peers.get(id);
   blockedPlayback.delete(id);
   byId('enable-meeting-audio').hidden=!blockedPlayback.size;
-  if (member) { clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); people(); }
+  if (member) { clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); people();reportLiveParticipants(); }
 }
 function roomControls(info) {
   if(info.scoutNotes && roomInfo.scoutNotes!==info.scoutNotes){
@@ -1004,13 +1009,13 @@ async function listen(owner) {
   }
 }
 // Save successful admissions even when the iframe closes before leave() can report.
-function reportAttendance(finished=false){
+function reportAttendance(departing=false){
   if(!hostAttendance)return;
   const {startedAt,people}=hostAttendance;
   const elapsed=Math.round(performance.now()-meetingStart);
   hostAttendance.nextReport=elapsed+30000;
   window.parent.postMessage({
-    type:finished?'briq-meeting-finished':'briq-meeting-progress',room,startedAt,
+    type:departing?'briq-meeting-finished':'briq-meeting-progress',room,startedAt,archiveRun:session?.archiveRun,
     endedAt:startedAt+elapsed,participantCount:people.size,participants:[...people.values()]
   },location.origin);
 }
@@ -1550,12 +1555,17 @@ function setCallView(active){
   clearInterval(durationTimer);
   if(active){
     meetingStart=performance.now();
+    if(!hostKey && session.attendanceToken && window.parent!==window){
+      window.parent.postMessage({type:'briq-meeting-admitted',room,startedAt:session.startedAt,
+        attendanceToken:session.attendanceToken},location.origin);
+    }
     if(hostKey && window.parent!==window){
       hostAttendance={startedAt:Date.now(),people:new Map([
         [session.id,byId('name').value],...session.peers.map(peer=>[peer.id,peer.name])
       ])};
       reportAttendance();
     }
+    reportLiveParticipants();
     renderDuration();
     durationTimer=setInterval(renderDuration,1000);
   }

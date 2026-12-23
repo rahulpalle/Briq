@@ -63,9 +63,9 @@ function renderMeetingParticipants(slot,record,archived){
   // Only the organizer's embedded call writes meetingStats. Never assign the
   // viewer's email to a guest or to another occurrence of the same room.
   const local=record.meetingStats;
-  const ownRun=local && run && local.room===meetingRoomId(record.url) &&
+  const ownRun=!run?.live && record.meetingArchiveAccess && local && run && local.room===meetingRoomId(record.url) &&
     (run===local || Math.abs(Date.parse(run.created)-local.endedAt)<30000) && (!local.organizerId || local.organizerId===account?.id);
-  const people=archived?.length ? archived : run?.participants || [];
+  const people=run?.live ? run.participants || [] : archived?.length ? archived : run?.participants || [];
   const labels=people.map((person,index)=>{
     const name=typeof person==='string'?person:person?.name;
     const email=person?.email || (ownRun && index===0 ? account?.email : '');
@@ -452,6 +452,24 @@ function meetingTranscriptReview(saved,videoPane){
 // The hosted workspace proxies organizer archives but does not import ZIPs.
 // Read just the latest completed run for each room, including legacy archives.
 const meetingRuns=new Map();
+const liveMeetings=new Map();
+function updateLiveMeeting(record,live){
+  if(!record?.meetingStats?.pending || !Number.isFinite(live?.startedAt) || !live.participantCount)return;
+  const previous=liveMeetings.get(record.id);
+  const snapshot={...live,live:true,occurrence:record.meetingStats.startedAt,created:new Date(live.startedAt).toISOString()};
+  if(previous?.occurrence===snapshot.occurrence && previous.participantCount===live.participantCount){
+    if(!live.participants)snapshot.participants=previous.participants;
+    if(previous.startedAt===live.startedAt && JSON.stringify(previous.participants)===JSON.stringify(snapshot.participants))return;
+  }
+  liveMeetings.set(record.id,snapshot);
+  document.querySelector('.call-hub')?.navigation?.updateDuration(record,record.meetingStats);
+}
+function liveClock(start){
+  const seconds=Math.max(0,Math.floor((Date.now()-start)/1000));
+  const parts=[Math.floor(seconds/60)%60,seconds%60];
+  if(seconds>=3600)parts.unshift(Math.floor(seconds/3600));
+  return parts.map(n=>String(n).padStart(2,'0')).join(':');
+}
 function meetingRun(record){
   let run=meetingRuns.get(record.meetingArchiveAccess);
   // Older meeting hosts only return the archive creation time. Match the
@@ -459,11 +477,14 @@ function meetingRun(record){
   const local=record.meetingStats;
   if(local && local.room===meetingRoomId(record.url)){
     const finished=Date.parse(run?.created);
-    if(!run || finished<local.startedAt-2000)run=local;
-    else if(Math.abs(finished-local.endedAt)<30000){
-      run={...local,...run};
-    }
+    if(local.archiveRun && run){
+      if(local.archiveRun===run.id)run={...local,...run};
+      else if((run.startedAt ?? finished)<local.startedAt)run=local;
+    }else if(!run || finished<local.startedAt-2000)run=local;
+    else if(Math.abs(finished-(local.endedAt ?? local.sampledAt))<30000)run={...local,...run};
   }
+  const live=liveMeetings.get(record.id);
+  if(local?.pending && live?.occurrence===local.startedAt && local.room===meetingRoomId(record.url))run=live;
   if(!run)return;
   // A completed occurrence must not hide the next meeting in a series.
   if((record.repeat || record.series || record.scheduleOccurrence) && calendarDate(record.when)>new Date(run.created))return;
@@ -494,6 +515,103 @@ async function readMeetingRun(record,session,read){
   run.preview=await meetingDiscussionPreview(saved);
   if(run.preview)update();
 }
+function meetingArchiveReader(record){
+  const path='/api/meetings/'+meetingRoomId(record.url)+'/archive';
+  return async (suffix='',zip=false)=>{
+    const response=await fetch(path+suffix,{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},
+      cache:'no-store',signal:AbortSignal.timeout(zip?30000:8000)});
+    if(!response.ok)throw Error('Meeting archive unavailable');
+    return zip ? response.blob() : response.json();
+  };
+}
+// An organizer leaving is only a checkpoint. Guests can keep the room alive.
+function rememberGuestMeeting({room,startedAt,attendanceToken}){
+  if(!meetingLinks.encode(room) || !Number.isSafeInteger(startedAt) || startedAt<=0 ||
+    typeof attendanceToken!=='string' || !meetingLinks.encode(attendanceToken))return;
+  const existing=workspaceRecords.find(r=>r.type==='meeting' && meetingRoomId(r.url)===room &&
+    (r.meetingArchiveAccess || r.meetingStats?.startedAt===startedAt || !r.meetingStats));
+  if(existing?.meetingArchiveAccess || existing?.meetingStats?.startedAt===startedAt)return;
+  const when=new Date(startedAt).toISOString();
+  const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',
+    when,allDay:false,url:meetingLinks.invite(room)}),
+    meetingStats:{room,startedAt,created:when,pending:true,attendanceToken}};
+  const next=existing?workspaceRecords.map(r=>r===existing?record:r):[...workspaceRecords,record];
+  const saved=persistRecords(recordsKey,workspaceRecords,next);
+  if(!saved)return;
+  workspaceRecords=saved;
+  checkMeetingCompletion(record);
+  document.querySelector('.call-hub')?.navigation?.updateFilters();
+}
+async function meetingCompletion(record){
+  const stats=record.meetingStats;
+  if(stats.attendanceToken){
+    const response=await fetch('/api/meetings/'+stats.room+'/attendance',{
+      headers:{Authorization:'Bearer '+stats.attendanceToken},cache:'no-store',signal:AbortSignal.timeout(8000)});
+    if(!response.ok)throw Error('Meeting attendance unavailable');
+    const timing=await response.json();
+    if(timing.active)return {active:true,live:timing};
+    return {session:{...timing,created:new Date(timing.endedAt).toISOString()}};
+  }
+  const read=meetingArchiveReader(record);
+  const {sessions,activeRun,live}=await read();
+  const session=stats.archiveRun ? sessions.find(s=>s.id===stats.archiveRun) :
+    sessions.find(s=>Date.parse(s.created)>=stats.startedAt && (!s.startedAt || s.startedAt<=stats.sampledAt+2000));
+  if(!session)return {active:Boolean(activeRun && activeRun===stats.archiveRun),live};
+  const summary=await read('/'+session.id+'/summary').catch(()=>({}));
+  return {session,summary};
+}
+const attendanceChecks=new Map();
+function checkMeetingCompletion(record){
+  const access=record.meetingArchiveAccess || record.meetingStats?.attendanceToken;
+  if(!access || attendanceChecks.has(access))return;
+  const current=()=>workspaceRecords.find(r=>r.id===record.id && (r.meetingArchiveAccess || r.meetingStats?.attendanceToken)===access);
+  let attempts=0;
+  async function check(){
+    const latest=current(), stats=latest?.meetingStats;
+    if(!stats?.pending || stats.room!==meetingRoomId(latest.url)){
+      attendanceChecks.delete(access);
+      return;
+    }
+    try{
+      const {active,session,summary={},live}=await meetingCompletion(latest);
+      if(session){
+        const startedAt=session.startedAt ?? summary.startedAt;
+        const endedAt=session.endedAt ?? summary.endedAt;
+        const participants=summary.participants ?? (session.participantCount===stats.participantCount?stats.participants:undefined);
+        const participantCount=session.participantCount || summary.participantCount || participants?.length;
+        const item=current();
+        if(item?.meetingStats?.startedAt!==stats.startedAt || !item.meetingStats.pending){
+          attendanceChecks.delete(access);
+          if(item?.meetingStats?.pending)checkMeetingCompletion(item);
+          return;
+        }
+        if(Number.isFinite(startedAt) && Number.isFinite(endedAt) && endedAt>=startedAt && participantCount){
+          const meetingStats={room:stats.room,archiveRun:session.id,startedAt,endedAt,participantCount,
+            participants,created:session.created,organizerId:stats.organizerId};
+          const saved=persistRecords(recordsKey,workspaceRecords,workspaceRecords.map(r=>r===item?{...r,meetingStats}:r));
+          if(saved){
+            workspaceRecords=saved;
+            liveMeetings.delete(item.id);
+            if(item.meetingArchiveAccess)meetingRuns.set(access,{...session,...meetingStats});
+            if(summary.participants)readMeetingRun(item,session,async()=>summary).catch(()=>{});
+            document.querySelector('.call-hub')?.navigation?.updateFilters();
+            attendanceChecks.delete(access);
+            return;
+          }
+        }
+      }
+      if(active){
+        if(current()?.meetingStats?.startedAt===stats.startedAt)updateLiveMeeting(latest,live);
+        attempts=0;
+        attendanceChecks.set(access,setTimeout(check,document.hidden?15000:3000));
+        return;
+      }
+    }catch{/* The final archive can still be uploading or temporarily unavailable. */}
+    if(++attempts>12){attendanceChecks.delete(access);return;}
+    attendanceChecks.set(access,setTimeout(check,attempts===1?1000:Math.min(30000,attempts*2500)));
+  }
+  attendanceChecks.set(access,setTimeout(check,300));
+}
 let meetingArchiveImporting;
 async function importFinishedMeetingArchives(){
   if(!workspaceHasServer && !window.briqNativeMeetings)return;
@@ -501,17 +619,13 @@ async function importFinishedMeetingArchives(){
   meetingArchiveImporting=(async()=>{
     const snapshot=()=>files.map(file=>file.id+':'+file.updated).join('|');
     const before=snapshot();
-    const records=(typeof workspaceRecords==='undefined'?[]:workspaceRecords).filter(record=>record.type==='meeting' && record.meetingArchiveAccess && meetingRoomId(record.url));
+    const meetings=(typeof workspaceRecords==='undefined'?[]:workspaceRecords).filter(record=>record.type==='meeting' && meetingRoomId(record.url));
+    for(const record of meetings)if(record.meetingStats?.pending)checkMeetingCompletion(record);
+    const records=meetings.filter(record=>record.meetingArchiveAccess);
     const pending=records.sort((a,b)=>calendarDate(b.when)-calendarDate(a.when)).values();
     async function worker(){
       for(const record of pending){
-        const path='/api/meetings/'+meetingRoomId(record.url)+'/archive';
-        async function read(suffix='',zip=false){
-          const response=await fetch(path+suffix,{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},
-            cache:'no-store',signal:AbortSignal.timeout(zip?30000:8000)});
-          if(!response.ok)throw Error('Meeting archive unavailable');
-          return zip ? response.blob() : response.json();
-        }
+        const read=meetingArchiveReader(record);
         try{
           const {sessions=[]}=await read();
           const summaries=new Map();
@@ -766,10 +880,23 @@ function ensureMeetingCallStage() {
   new MutationObserver(fit).observe(stage,{attributeFilter:['hidden']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
+    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
+    if(event.data.type==='briq-meeting-live'){
+      const {room,startedAt,participants}=event.data;
+      if(event.origin!==location.origin || new URL(current.src).hash.slice(1).split('~')[0]!==room ||
+         !Array.isArray(participants) || !participants.every(name=>typeof name==='string'))return;
+      const record=workspaceRecords.find(r=>r.meetingStats?.pending && r.meetingStats.room===room &&
+        (r.meetingStats.startedAt===startedAt || (r.meetingArchiveAccess && r.id===title.dataset.record)));
+      updateLiveMeeting(record,{startedAt,participants,participantCount:participants.length});
+      return;
+    }
+    if(event.data.type==='briq-meeting-admitted'){
+      if(event.origin===location.origin && new URL(current.src).hash==='#'+event.data.room)rememberGuestMeeting(event.data);
+      return;
+    }
     if(event.data.type==='briq-meeting-progress' || event.data.type==='briq-meeting-finished'){
       const {room,startedAt,endedAt,participantCount}=event.data;
       const record=workspaceRecords.find(item=>item.id===title.dataset.record);
@@ -778,8 +905,9 @@ function ensureMeetingCallStage() {
         !Number.isSafeInteger(participantCount) || participantCount<1 ||
         !Number.isSafeInteger(startedAt) || !Number.isSafeInteger(endedAt) ||
         startedAt<=0 || startedAt>endedAt || endedAt>Date.now()+60000 ||
-        record.meetingStats?.endedAt>endedAt)return;
-      const meetingStats={room,startedAt,endedAt,participantCount,created:new Date(endedAt).toISOString()};
+        (record.meetingStats?.sampledAt ?? record.meetingStats?.endedAt)>endedAt)return;
+      const meetingStats={room,startedAt,sampledAt:endedAt,pending:true,participantCount,created:new Date(endedAt).toISOString()};
+      if(typeof event.data.archiveRun==='string')meetingStats.archiveRun=event.data.archiveRun;
       const {participants}=event.data;
       if(Array.isArray(participants) && participants.length===participantCount && participants.every(name=>typeof name==='string')){
         meetingStats.participants=participants;
@@ -790,6 +918,7 @@ function ensureMeetingCallStage() {
       if(!saved)return;
       workspaceRecords=saved;
       const navigation=document.querySelector('.call-hub')?.navigation;
+      if(event.data.type==='briq-meeting-finished')checkMeetingCompletion(record);
       const previous=record.meetingStats;
       if(previous?.startedAt===startedAt && previous.participantCount===participantCount){
         navigation?.updateDuration(record,meetingStats);
@@ -1234,6 +1363,7 @@ function renderMeetings(host) {
     return text===record.title?'':text.slice(0,240);
   }
   function meetingContext(record,run,scheduled){
+    if(run?.live)return 'In progress';
     if(run?.recordings?.length)return 'Recording available';
     const count=run?.participantCount;
     if(count)return count===1?'Solo meeting':count+' people joined';
@@ -1256,9 +1386,26 @@ function renderMeetings(host) {
     }
     return chips;
   }
+  let clockTimer;
+  function tickClocks(){
+    clockTimer=null;
+    if(!page.isConnected)return;
+    const clocks=page.querySelectorAll('.meeting-length[data-live-start]');
+    for(const clock of clocks)clock.lastChild.nodeValue=liveClock(Number(clock.dataset.liveStart));
+    if(clocks.length)clockTimer=setTimeout(tickClocks,1000-Date.now()%1000);
+  }
   function durationLabel(record,run,scheduled,date){
     const duration=element('span','','meeting-length');
-    const elapsed=Number.isFinite(run?.endedAt) && Number.isFinite(run?.startedAt) ? run.endedAt-run.startedAt : NaN;
+    if(run?.live){
+      duration.dataset.liveStart=run.startedAt;
+      duration.style.fontVariantNumeric='tabular-nums';
+      duration.title='Elapsed meeting time';
+      duration.append(outlineIcon('scheduledMail'),liveClock(run.startedAt));
+      if(!clockTimer)clockTimer=setTimeout(tickClocks,1000-Date.now()%1000);
+      return duration;
+    }
+    const through=run?.endedAt ?? run?.sampledAt;
+    const elapsed=Number.isFinite(through) && Number.isFinite(run?.startedAt) ? through-run.startedAt : NaN;
     const planned=scheduled && record.end && Math.round((calendarDate(record.end)-date)/60000);
     const length=elapsed>=0 ? (elapsed<60000?'<1 min':Math.round(elapsed/60000)+' min')
       : scheduled && record.allDay?'All day':planned>0?planned+' min':'—';
@@ -1271,7 +1418,19 @@ function renderMeetings(host) {
     const id=keyOf(record);
     const row=rows.get(id);
     if(!row)return;
-    const duration=durationLabel(record,meetingRun({...record,meetingStats:stats}),false);
+    const latest={...record,meetingStats:stats};
+    const run=meetingRun(latest);
+    if(run?.live){
+      for(const target of key===id?[row,detailHeader]:[row]){
+        const count=target.querySelector('.meeting-count');
+        if(count){count.lastChild.nodeValue=String(run.participantCount);count.title='Currently in meeting';}
+      }
+      const snippet=row.querySelector('.meeting-snippet');
+      if(snippet && !meetingSnippet(record,''))snippet.textContent=snippet.title='In progress';
+      const roster=key===id && detailHeader.querySelector('.meeting-roster');
+      if(roster)renderMeetingParticipants(roster,latest);
+    }
+    const duration=durationLabel(record,run,false);
     row.querySelector('.meeting-length').replaceWith(duration);
     if(key===id)detailHeader.querySelector('.meeting-length')?.replaceWith(duration.cloneNode(true));
   }
@@ -1293,7 +1452,7 @@ function renderMeetings(host) {
     const people=element('span','','meeting-count');
     const count=run?.participantCount ?? (scheduled && record.guests?.length ? record.guests.length+(record.provider?0:1) : null);
     people.append(outlineIcon('people'),String(count || '—'));
-    people.title=!count?'Attendance unavailable':scheduled?'Invited participants':'Participants who joined';
+    people.title=run?.live?'Currently in meeting':!count?'Attendance unavailable':scheduled?'Invited participants':'Participants who joined';
     const duration=durationLabel(record,run,scheduled,date);
     const start=run?.startedAt ? new Date(run.startedAt) : date;
     const time=element('time',!record.allDay && start.toDateString()===today ? agendaClock(start) : dateText.format(start));
@@ -1426,7 +1585,7 @@ function renderMeetings(host) {
     slots.participants=roster;
     const buttons=element('div','','meeting-detail-actions');
     addMeetingActions(record,buttons);
-    if(run && !record.provider)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
+    if(run && !run.live && !record.provider)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
     inspector.append(buttons);
   }
   function saveTags(record,meetingTags){

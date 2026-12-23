@@ -118,6 +118,9 @@ async function verify(browser,base,colorScheme){
     await body.evaluate(el=>{el.scrollTop=0});
     const compact=(await header.boundingBox()).width<=620;
     assert.equal(await toolbar.locator('.mail-action-label:visible').count(),compact?0:3);
+    const navDots=await nav.locator('.toolbar-more svg').last().boundingBox();
+    const mailDots=await more.locator('svg').boundingBox();
+    assert.ok(Math.abs(navDots.x+navDots.width/2-mailDots.x-mailDots.width/2)<1,JSON.stringify({width,navDots,mailDots,box:await more.boundingBox()}));
     const to=await header.locator('.mail-address-trigger').boundingBox();
     const sender=await header.locator('.mail-address-line strong').boundingBox();
     assert.ok(Math.abs(sender.y+sender.height/2-to.y-to.height/2)<1);
@@ -126,7 +129,7 @@ async function verify(browser,base,colorScheme){
 
     for(const action of await toolbar.locator(':scope > button').all()){
       const rect=await action.boundingBox();
-      assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
+      assert.ok(Math.abs(rect.y+rect.height-to.y-to.height)<1);
       assert.ok(to.x+to.width<=rect.x);
       if(!compact)continue;
       assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');

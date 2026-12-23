@@ -115,7 +115,7 @@ async function main(){
       await host.waitForFunction(count=>{
         const row=document.querySelector('.meeting-entry-title');
         return row?.querySelector('.meeting-count')?.textContent===String(count) &&
-          row.querySelector('.meeting-length')?.textContent==='<1 min';
+          /^\d\d:\d\d$/.test(row.querySelector('.meeting-length')?.textContent);
       },count,{timeout:5000});
     };
     await checkAttendance(1);
@@ -184,6 +184,13 @@ async function main(){
     await hostCall.getByRole('button',{name:'End meeting for everyone',exact:true}).click();
     await hostCall.getByRole('button',{name:'End meeting',exact:true}).click();
     await button(guest,'Join now').waitFor();
+    if(!deployedOrigin){
+      await host.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt),null,{timeout:8000});
+      const stats=await host.evaluate(()=>workspaceRecords.find(r=>r.meetingStats).meetingStats);
+      assert.equal(stats.participantCount,2);
+      assert.deepEqual(stats.participants,['Host','Guest']);
+      assert.ok(stats.endedAt>stats.startedAt && !stats.pending);
+    }
     console.log('Both participants joined the same hosted invite link; guests cannot start or access archived meetings.');
     if(db){
       const stranger=await participant(),otherEmail='participant@example.test';

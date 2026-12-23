@@ -340,9 +340,10 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 .comm-connected-mail .comm-reader-actions>h1{font-size:16px;grid-area:1/2/2/-1;min-width:0;text-align:left}
 .comm-reader-actions>.mail-address-header{display:contents}
 .comm-reader-actions>.mail-address-header>div{grid-column:2/-1}
-.comm-reader-actions>.mail-address-header>.mail-address-line{grid-area:2/2}
+.comm-reader-actions>.mail-address-header>.mail-address-line{grid-area:2/2;align-self:end}
 .comm-reader-actions>.mail-message-actions{grid-column:2/-1;justify-self:end;flex-wrap:wrap}
-.comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:2/3;flex-wrap:nowrap;white-space:nowrap}
+.comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:2/3;align-self:end;flex-wrap:nowrap;white-space:nowrap}
+.comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button.mail-reader-more{box-sizing:border-box;flex:0 0 27px;min-width:0;padding-inline:0}
 @container communication (width > 620px){
   html[data-theme="dark"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more){color:var(--muted)}
   html[data-theme="light"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more){

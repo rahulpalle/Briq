@@ -37,6 +37,12 @@ export function createMeetingArchive(directory) {
       return owns(await reservation(key),secret,account);
     }finally{await rm(temporary,{force:true});}
   }
+  // Admitted guests may read only the timing and count for this occurrence.
+  const attendancePath=(key,token)=>join(home(key),'attendance-'+digest(token)+'.json');
+  async function attendance(key,token){
+    try{return await readJson(attendancePath(key,token));}
+    catch(error){if(error.code==='ENOENT')return null;throw error;}
+  }
   async function finalize(key,room) {
     if(!room.archiveRun)return false;
     const created=new Date().toISOString(), folder=runHome(key,room.archiveRun);
@@ -70,6 +76,10 @@ export function createMeetingArchive(directory) {
         transcript:contents['transcript.txt'],transcriptLines,recordings,files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
       await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings,...stats,hasDiscussion:Boolean(transcriptLines.length || contents['notes.txt'].trim() || contents['chat.txt'].trim())}),{mode:0o600});
       await rename(temporary,join(folder,'finished.json'));
+      if(room.attendanceToken){
+        await writeFile(temporary,JSON.stringify(stats),{mode:0o600});
+        await rename(temporary,attendancePath(key,room.attendanceToken));
+      }
     }finally{await rm(temporary,{force:true});}
     return true;
   }
@@ -141,5 +151,5 @@ export function createMeetingArchive(directory) {
     try{await stat(join(folder,'finished.json'));return await readJson(join(folder,'summary.json'));}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
-  return {reservation,owns,reserve,finalize,recording,list,download,summary};
+  return {reservation,owns,reserve,attendance,finalize,recording,list,download,summary};
 }
