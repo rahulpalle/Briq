@@ -1587,21 +1587,27 @@ function mailWordmark(image) {
   return ink>0 && ink<1024 && mid<400 && (light>1024 || ink+mid+light<1024);
 }
 
-function styleMailDocument(doc) {
+function styleMailDocument(doc,reader) {
   const original=new Map();
   const images=new WeakSet();
   const dark=()=>document.documentElement.dataset.theme!=='light';
   function set(node,property,value){
-    if(!original.has(node))original.set(node,node.style.cssText);
+    if(!original.has(node))original.set(node,new Map());
+    const properties=original.get(node);
+    if(!properties.has(property))properties.set(property,[node.style.getPropertyValue(property),node.style.getPropertyPriority(property)]);
     node.style.setProperty(property,value,'important');
   }
   function adaptImage(image){
     if(dark() && images.has(image) && mailWordmark(image))set(image,'filter','invert(1)');
   }
   function apply(){
-    for(const [node,style] of original)node.style.cssText=style;
+    for(const [node,properties] of original){
+      for(const [name,[value,priority]] of properties)node.style.setProperty(name,value,priority);
+    }
     original.clear();
-    if(!dark())return;
+    const night=dark();
+    if(!night && !reader)return;
+    const canvas=reader && getComputedStyle(reader).getPropertyValue('--bg').trim();
     // Read computed styles before writing so nested tables, legacy bgcolor
     // attributes and sender stylesheets all resolve against the original.
     const changes=[];
@@ -1613,6 +1619,13 @@ function styleMailDocument(doc) {
       if(!bg || !fg)continue;
       const opaque=(bg[3]??1)>0.4;
       const light=opaque && Math.min(...bg.slice(0,3))>=180;
+      // Blend neutral layout tables into the opened reader in either theme.
+      const neutral=opaque && Math.max(...bg.slice(0,3))-Math.min(...bg.slice(0,3))<=12;
+      const layout=node.matches('html,body,table,tbody,tr,td,th,center,div,section,article,main');
+      const paper=canvas && layout && neutral && (light || (night && Math.max(...bg.slice(0,3))<=80));
+      if(canvas && node.matches('html,body'))changes.push([node,'padding','0'],[node,'margin','0']);
+      if(paper)changes.push([node,'background-color',canvas]);
+      if(!night)continue;
       if(opaque ? !light && Math.max(...bg.slice(0,3))>80 : branded.has(node.parentElement)){
         // Keep inherited dark ink readable on the sender's colored buttons.
         if(opaque)changes.push([node,'color',style.color]);
@@ -1629,7 +1642,7 @@ function styleMailDocument(doc) {
         if(style.boxShadow!=='none')changes.push([node,'box-shadow','none']);
         if(style.outlineStyle!=='none' && !node.matches(':focus'))changes.push([node,'outline','none']);
       }
-      if(light){
+      if(light && !paper && !(canvas && !neutral)){
         // Match white panels and layout tables to the message canvas. Keep pale badges distinct.
         const wrapper=node.matches('table,tbody,tr,td,th,center') && node.childElementCount;
         changes.push([node,'background-color',wrapper || Math.min(...bg.slice(0,3))>=247?'#191919':'#2b2b2b']);
@@ -1649,7 +1662,10 @@ function styleMailDocument(doc) {
   doc.defaultView.addEventListener('pagehide',()=>window.removeEventListener('synchronous-theme',apply),{once:true});
 }
 
-function emailBody(message,text,account) {
+function mailImageURL(value){
+  return (value || '').trim().replace(/^(?:http:)?\/\//i,'https://').replace(/^cid:/i,'cid:');
+}
+function emailBody(message,text,account,reader=false) {
   if (!message.html) return element('p',text,'mail-text');
   const template=document.createElement('template');
   template.innerHTML=message.body;
@@ -1660,18 +1676,29 @@ function emailBody(message,text,account) {
     if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || !tags.has(node.localName)){
       node.remove();continue;
     }
-    const source=(node.getAttribute('src') || '').trim().replace(/^(?:http:)?\/\//i,'https://');
+    const source=mailImageURL(node.getAttribute('src'));
+    const background=reader && mailImageURL(node.getAttribute('background'));
+    const alternatives=reader && node.localName==='img' ? [
+      node.getAttribute('data-src'),node.getAttribute('data-original'),
+      ...(node.getAttribute('srcset') || '').split(/,\s+/).map(entry=>entry.trim().split(/\s+/)[0])
+    ].map(mailImageURL).filter(url=>/^(https:\/\/|cid:)/i.test(url)) : [];
     for(const attr of [...node.attributes]){
       if(attrs.has(attr.name))continue;
       if(node.localName==='a' && attr.name==='href' && /^https?:\/\//i.test(attr.value))continue;
       node.removeAttribute(attr.name);
     }
     if(node.localName==='a'){node.target='_blank';node.rel='noopener noreferrer';}
+    if(background && /^(https:\/\/|cid:)/i.test(background) && node.matches('table,td,th,div,section,center')){
+      node.dataset.mailBackground=String(sources.push(background)-1);
+    }
     if(node.localName==='img'){
+      if(node.width===1 || node.height===1){node.remove();continue;}
       if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(source)) node.src=source;
-      else if (/^(https:\/\/|cid:)/i.test(source) && node.width!==1 && node.height!==1) {
-        node.dataset.image=String(sources.push(source)-1);
-      } else if(!node.alt.trim() || node.width===1 || node.height===1)node.remove();
+      else {
+        if(/^(https:\/\/|cid:)/i.test(source))alternatives.unshift(source);
+        if(alternatives.length)node.dataset.image=String(sources.push([...new Set(alternatives)].slice(0,4))-1);
+        else if(!node.alt.trim())node.remove();
+      }
     }
   }
   const frame=element('iframe','','mail-html-body');
@@ -1689,7 +1716,7 @@ function emailBody(message,text,account) {
     });
     resize.observe(doc.body);
     frame.contentWindow.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
-    try { styleMailDocument(doc); }
+    try { styleMailDocument(doc,frame.closest('.comm-connected-mail .comm-mail-surface.drill>.comm-reader')); }
     finally { frame.style.visibility='visible'; }
     // Some templates set the logo cell's font size to zero, hiding native alt text.
     function showAlt(image){
@@ -1703,18 +1730,44 @@ function emailBody(message,text,account) {
       if(image.complete && !image.naturalWidth)showAlt(image);
       else image.onerror=()=>showAlt(image);
     }
-    const images=Array.from(doc.querySelectorAll('img[data-image]'));
-    async function fillImages() {
-      while (frame.isConnected && images.length) {
-        const image=images.shift();
-        const fallback=()=>showAlt(image);
-        image.onerror=fallback;
-        try {
-          const url=await mailImageSource(sources[image.dataset.image],message,account);
-          if (url) image.src=url;
-          else fallback();
-        } catch { fallback(); }
+    const jobs=[];
+    const pending=new Map();
+    function resolveImage(source){
+      if(!pending.has(source))pending.set(source,mailImageSource(source,message,account));
+      return pending.get(source);
+    }
+    for(const image of doc.querySelectorAll('img[data-image]')){
+      jobs.push(async()=>{
+        for(const source of sources[image.dataset.image]){
+          try{
+            const url=await resolveImage(source);
+            if(!url)continue;
+            image.src=url;
+            await image.decode();
+            return;
+          }catch{ /* Try the next sender-provided size. */ }
+        }
+        showAlt(image);
+      });
+    }
+    // Remote backgrounds must use the same proxy as inline images. The
+    // sandbox continues to block direct requests to sender domains.
+    if(reader){
+      for(const node of doc.querySelectorAll('body,body *')){
+        const css=doc.defaultView.getComputedStyle(node).backgroundImage;
+        const match=css.match(/^url\("(.+)"\)$/);
+        const source=match?mailImageURL(match[1]):sources[node.dataset.mailBackground];
+        if(!source || !/^(https:\/\/|cid:)/i.test(source))continue;
+        jobs.push(async()=>{
+          try{
+            const url=await resolveImage(source);
+            if(url)node.style.setProperty('background-image','url("'+url+'")','important');
+          }catch{ /* Retain the template's fallback color. */ }
+        });
       }
+    }
+    async function fillImages(){
+      while(frame.isConnected && jobs.length)await jobs.shift()();
     }
     for (let i=0;i<4;i++) void fillImages();
   },{once:true});
@@ -1739,11 +1792,11 @@ function mailAddressHeader(message,account,item) {
     } catch {return value;}
   }
   const header=element('div','','mail-address-header');
-  const sender=element('div');
-  sender.append('From: ',element('strong',mailSenderLabel(item,message)));
+  const line=element('div','','mail-address-line');
+  const sender=element('strong',mailSenderLabel(item,message));
   const {trigger,panel}=libraryPopup('Message details','chevronDown','start');
   trigger.className='mail-address-trigger';
-  trigger.prepend(element('span','To: '+names(to)));
+  trigger.prepend(element('span',names(to)));
   panel.classList.add('mail-address-panel');
   panel.addEventListener('beforetoggle',event=>{
     if (event.newState!=='open') return;
@@ -1784,7 +1837,8 @@ function mailAddressHeader(message,account,item) {
   security.append(link('Learn more','https://support.google.com/mail/answer/7039474'));
   row('Security',security);
   panel.append(rows);
-  header.append(sender,trigger,panel);
+  line.append(sender,element('span','·'),trigger);
+  header.append(line,panel);
   return header;
 }
 async function readCloudMail(key,item,refresh,inlineBody,options={}) {
@@ -1800,7 +1854,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
     if (options.heading) options.heading.textContent=message.subject || 'No subject';
     const text=plainMail(message);
-    body.replaceChildren(mailAddressHeader(message,account,item),emailBody(message,text,account),status);
+    body.replaceChildren(mailAddressHeader(message,account,item),emailBody(message,text,account,!!options.toolbar || !!options.child),status);
     status.textContent='';
     if (!options.child && message.threadId && !item.draftId) {
       const history=element('section','','mail-thread-history');

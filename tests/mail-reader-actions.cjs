@@ -10,13 +10,18 @@ async function verify(browser,base,colorScheme){
   const provider=colorScheme==='dark'?'gmail':'outlook';
   const connectionId='test_mail_account_123';
   const message={id:'sample1',subject:'Product roadmap review',from:'Alex <alex@example.test>',to:'me@example.test',
-    body:'Can we review the updated roadmap on Friday?',date:new Date().toISOString(),unread:false,starred:false};
+    html:true,body:'<img alt="Logo" src="https://images.example.test/missing" srcset="//images.example.test/logo 2x"><img src="https://images.example.test/pixel" width="1" height="1"><table width="100%" bgcolor="#eeeeee"><tr><td background="https://images.example.test/background"><div style="background:#0044aa url(https://images.example.test/hero);color:white">Product roadmap</div>Can we review the updated roadmap on Friday?</td></tr></table>',date:new Date().toISOString(),unread:false,starred:false};
   let archived=false,deleted=false;
   await page.route('https://**/*',r=>r.abort());
   await page.route('**/api/accounts/**',r=>{
     const req=r.request(),url=new URL(req.url()),action=url.pathname.split('/').pop();
     const status={gmail:{connected:false,configured:false},outlook:{connected:false,configured:false},
       [provider]:{connected:true,configured:true,email:message.to,connectionId}};
+    if(action==='image'){
+      const {url}=req.postDataJSON();
+      if(!/^https:\/\/images.example.test\/(logo|background|hero)$/.test(url))return r.fulfill({status:404,json:{error:'Image unavailable'}});
+      return r.fulfill({json:{type:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvF5QAAAABJRU5ErkJggg=='}});
+    }
     if(req.method()==='POST'){
       const data=req.postDataJSON();
       requests.push([action,data]);
@@ -56,6 +61,27 @@ async function verify(browser,base,colorScheme){
   await row.click();
   const toolbar=page.locator('.comm-reader-actions .mail-message-actions');
   await toolbar.waitFor();
+  const frame=page.frameLocator('.mail-html-body');
+  await frame.locator('table').waitFor();
+  const canvas=colorScheme==='dark'?'rgb(0, 0, 0)':'rgb(255, 255, 255)';
+  for(const selector of ['html','table']){
+    assert.equal(await frame.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor),canvas);
+  }
+  assert.equal(await frame.locator('div').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 68, 170)');
+  await page.waitForFunction(()=>{
+    const doc=document.querySelector('.mail-html-body').contentDocument;
+    return doc.images.length===1 && doc.images[0].naturalWidth>0 &&
+      ['td','div'].every(tag=>doc.querySelector(tag).style.backgroundImage.includes('data:image/png'));
+  });
+  for(const mode of [colorScheme==='dark'?'light':'dark',colorScheme]){
+    await page.evaluate(value=>window.synchronousTheme.set(value),mode);
+    for(const tag of ['td','div']){
+      assert.ok(await frame.locator(tag).evaluate(el=>getComputedStyle(el).backgroundImage.includes('data:image/png')));
+    }
+    assert.ok(await frame.locator('img').evaluate(el=>el.naturalWidth>0));
+  }
+  if(process.env.SHOTS)await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-reader.png',clip:{x:0,y:0,width:1140,height:270}});
   await page.evaluate(()=>{
     document.documentElement.classList.add('pref-ui');
     document.documentElement.style.setProperty('--pref-ui','14px');
@@ -66,19 +92,29 @@ async function verify(browser,base,colorScheme){
     const header=page.locator('.comm-reader-actions');
     if(process.env.SHOTS)await header.screenshot({path:process.env.SHOTS+'/'+colorScheme+width+'.png'});
     assert.equal(await toolbar.locator('.mail-action-label:visible').count(),width>620?3:0);
-    if(width>620)continue;
     const to=await header.locator('.mail-address-trigger').boundingBox();
+    const sender=await header.locator('.mail-address-line strong').boundingBox();
+    assert.ok(Math.abs(sender.y+sender.height/2-to.y-to.height/2)<1);
+    assert.ok(sender.x+sender.width<to.x);
+    assert.equal(await header.locator('.mail-address-line').textContent(),'Alex·me@example.test');
+    if(width>620)continue;
+    const stacked=(await header.boundingBox()).width<=290;
     for(const action of await toolbar.locator(':scope > button').all()){
       const rect=await action.boundingBox();
-      assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
+      if(stacked)assert.ok(rect.y>=to.y+to.height);
+      else assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
       assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
       const icon=await action.locator('svg').boundingBox();
       assert.ok(icon.width>=14 && Math.abs(icon.x+icon.width/2-rect.x-rect.width/2)<1);
       assert.ok(rect.x+rect.width<=width);
-      assert.ok(to.x+to.width<=rect.x);
+      if(!stacked)assert.ok(to.x+to.width<=rect.x);
     }
   }
   await page.setViewportSize({width:1140,height:760});
+  await page.locator('.mail-address-trigger').click();
+  const details=page.locator('.mail-address-panel:popover-open');
+  assert.deepEqual((await details.locator('dt').allTextContents()).slice(0,2),['From:','To:']);
+  await page.keyboard.press('Escape');
   assert.deepEqual((await toolbar.locator(':scope > button').allTextContents()).slice(0,3),['Add tag','Reply','Forward']);
   await toolbar.getByRole('button',{name:'Add tag',exact:true}).click();
   await dialog.getByPlaceholder('Tag name').fill('Planning');

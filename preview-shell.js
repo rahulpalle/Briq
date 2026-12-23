@@ -2,7 +2,10 @@
 const groups={Home:['Home'],Space:['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'],Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
-const context=document.createElement('section');context.className='preview-context';sidebar.insertBefore(context,$('nav'));
+const contextViewport=element('div','','context-viewport');
+const context=element('section','','preview-context');
+contextViewport.append(context);
+sidebar.insertBefore(contextViewport,$('nav'));
 const mobile=document.createElement('button');mobile.className='preview-sections';mobile.textContent='Browse';mobile.onclick=()=>{sidebar.classList.toggle('peek');mobile.setAttribute('aria-expanded',sidebar.classList.contains('peek'))};$('workspace-path').before(mobile);
 const buttonFor=(text,icon,action)=>{const b=document.createElement('button');b.type='button';b.title=b.ariaLabel=text;if(icon)b.append(outlineIcon(icon));b.onclick=action;return b};
 const createWrap=$('new').parentElement;

@@ -318,7 +318,7 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 /* The open message scrolls on the document or the workspace pane, depending on width. */
 :is(html,body,main):has(#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface.drill),
 #workspace-content:not([hidden]):has(.comm-connected-mail .comm-mail-surface.drill){scrollbar-width:none}
-.comm-connected-mail .comm-mail-surface.drill>.comm-reader{width:100%;box-sizing:border-box;border:0;padding-inline:0}
+.comm-connected-mail .comm-mail-surface.drill>.comm-reader{width:100%;box-sizing:border-box;border:0;padding:0 0 16px}
 .comm-connected-mail .comm-reader-actions .comm-back{display:inline-grid;margin-inline-end:auto}
 .comm-connected-mail .comm-reader-actions .mail-message-actions{display:flex;align-items:center;gap:6px;margin:0}
 .comm-connected-mail .comm-reader-actions .mail-message-actions>button:not(.mail-reader-more){background:var(--selected);color:var(--text-soft)}
@@ -330,19 +330,34 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 .comm-reader-actions>.mail-address-header{grid-column:2/-1;margin:0}
 .comm-reader-actions>.mail-message-actions{grid-column:2/-1;justify-self:end;flex-wrap:wrap}
 .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:1/3;flex-wrap:nowrap;white-space:nowrap}
+@container communication (width > 620px){
+  html[data-theme="dark"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more){color:var(--muted)}
+  html[data-theme="light"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more){
+    background:var(--hover);
+    color:var(--faint)
+  }
+  html[data-theme="light"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more):is(:hover,:focus-visible){
+    background:var(--selected);
+    color:var(--muted)
+  }
+}
 @container communication (max-width:620px){
   .comm-connected-mail .comm-reader-actions:has(.mail-reader-tag)>h1{grid-column-end:-1}
   .comm-reader-actions>.mail-address-header{display:contents}
   .comm-reader-actions>.mail-address-header>div{grid-column:2/-1}
-  .comm-reader-actions>.mail-address-header>.mail-address-trigger{grid-area:3/2;min-width:0;max-width:100%;justify-self:start}
-  .comm-reader-actions .mail-address-trigger span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .comm-reader-actions>.mail-address-header>.mail-address-line{grid-area:2/2}
   .comm-reader-actions .mail-action-label{display:none}
-  .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:3/3;gap:2px}
+  .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:2/3;gap:2px}
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button{
     width:30px;height:30px;padding:0;gap:0;background:transparent;color:var(--muted);border:0;box-shadow:none
   }
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:is(:hover,:active,[aria-expanded=true],[aria-pressed=true]),
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(:popover-open)>button.mail-reader-more{background:var(--selected)}
+}
+
+@container communication (max-width:290px){
+  .comm-reader-actions>.mail-address-header>.mail-address-line{grid-column:2/-1}
+  .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:3/2/4/-1}
 }
 
 /* Keep both navigation rows outside the inbox scrollport. */
@@ -570,6 +585,10 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 }
 
 .mail-address-header{margin:6px 0 10px;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.mail-address-line{display:flex;align-items:center;gap:7px;min-width:0}
+.mail-address-line strong,.mail-address-line .mail-address-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-address-line strong{flex:none;max-width:48%}
+.mail-address-line .mail-address-trigger{min-width:0}
 .mail-address-header strong{color:var(--text);font-weight:600}
 .mail-address-header .mail-address-trigger{display:inline-flex;align-items:center;gap:5px;padding:0;background:transparent;border:0;color:inherit;font:inherit;text-align:left}
 .mail-address-trigger:hover{color:var(--text)}

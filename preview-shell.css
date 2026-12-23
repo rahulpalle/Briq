@@ -179,8 +179,21 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) #assistant-thread{padding:0}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) #assistant-status:empty{display:none}
 @media(min-width:481px){.home-chat-controls .assistant-tab{max-width:min(260px,36vw)}}
-/* A responsive rail changes width with its track in the same layout pass. */
-body.workspace-shell.preview-scout:is(.sidebar-motion,.assistant-motion){transition:none}
+/* Reveal a full-width panel behind the fixed app rail as the grid track moves. */
+.context-viewport{position:absolute;inset:0 0 0 var(--rail-width);overflow:clip;display:flex;justify-content:flex-end}
+.context-viewport>.preview-context{flex:0 0 calc(var(--context-track) - 1px)}
+@media(prefers-reduced-motion:no-preference){
+  body.workspace-shell.sidebar-initialized:has(>.sidebar .context-viewport){
+    transition:grid-template-columns 240ms var(--sidebar-ease)
+  }
+  .sidebar .context-viewport>.preview-context:not([hidden]){display:flex}
+  @media(max-width:760px){
+    .sidebar:not(.peek)>.context-viewport{visibility:hidden;pointer-events:none;transition:visibility 0s 240ms}
+  }
+  @media(min-width:761px){
+    .context-closed .sidebar>.context-viewport{visibility:hidden;pointer-events:none;transition:visibility 0s 240ms}
+  }
+}
 @media(max-width:760px){body.workspace-shell.preview-scout{--sidebar-track:var(--rail-width)}}
 .preview-context .context-item-label{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preview-context button>.outline-icon{flex:none}
