@@ -180,7 +180,7 @@ const workspaceNavigation = (() => {
     else if (selectedPlugin) params.set('plugin',selectedPlugin.name);
     else if (view !== 'Home') params.set('view',view);
     const code=document.getElementById('meeting-call-stage')?.dataset.code;
-    if(view==='Meetings' && code)params.set('meetingCode',code);
+    if(view==='Meetings' && code && !document.getElementById('meeting-call-stage')?.hidden)params.set('meetingCode',code);
     if(view==='Trash' && library.trashSection)params.set('toolSection',library.trashSection);
     if(workspaceTools.has(view) && !folder){
       const {section,id}=workspaceTools.selection(view);
@@ -510,13 +510,13 @@ const workspaceNavigation = (() => {
       }
       restoringPosition=onStep ? state.detail : undefined;
       try{render();}finally{restoringPosition=undefined;}
+      const stage=document.getElementById('meeting-call-stage');
       if(view==='Meetings'){
-        const code=params.get('meetingCode');
+        const code=params.get('meetingCode') || stage?.dataset.code;
         const room=meetingLinks.decode(code);
-        const stage=document.getElementById('meeting-call-stage');
         if(room && stage?.dataset.code!==code)openNativeMeeting('/call.html#'+room);
-        else if(!room && stage?.dataset.code)closeNativeMeeting();
       }
+      window.syncMeetingCallStage?.();
       if(sameEditor && current.type==='PDF')document.querySelector('.pdf-reader')?.goToPage(Number(params.get('pdfPage')) || 1);
       if (!sameEditor) {
         if (shared && /^[a-f0-9-]{36}$/i.test(shared)) {

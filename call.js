@@ -1375,6 +1375,10 @@ if (window.parent !== window) {
     }
     if(typeof title==='string' && title)byId('meeting-code').textContent=title;
   });
+  addEventListener('message',event=>{
+    if(event.source!==window.parent || event.data?.type!=='briq-meeting-compact')return;
+    document.body.classList.toggle('meeting-compact', Boolean(event.data.compact));
+  });
 
 }
 showJoinRole();

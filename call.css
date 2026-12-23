@@ -81,6 +81,19 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 button:disabled{opacity:.55;cursor:default}
 #enable-meeting-audio{align-self:center}
 body.embedded-meeting main{max-width:none;min-height:100dvh}
+body.meeting-compact,body.meeting-compact main{height:100%;min-height:0;overflow:hidden}
+body.meeting-compact main{padding:0;gap:0}
+body.meeting-compact header,body.meeting-compact #status,body.meeting-compact #downloads,body.meeting-compact #side,body.meeting-compact #transcript-dock,body.meeting-compact #live-caption,body.meeting-compact .room-indicators,body.meeting-compact #device-row,body.meeting-compact #preview-tools,body.meeting-compact #name,body.meeting-compact #join-title,body.meeting-compact #presence,body.meeting-compact #meeting-access-option,body.meeting-compact #meeting-access-help,body.meeting-compact #links,body.meeting-compact #join-status,body.meeting-compact #cancel-wait{display:none!important}
+body.meeting-compact #stage{min-height:0}
+body.meeting-compact #tiles{gap:4px;align-content:stretch}
+body.meeting-compact .tile{max-height:none;border-radius:0;aspect-ratio:auto;min-height:0}
+body.meeting-compact footer{padding:4px;gap:4px}
+body.meeting-compact footer button{min-width:32px;height:32px;padding:0 6px}
+body.meeting-compact #lobby{padding:8px!important;gap:8px!important;grid-template-columns:minmax(0,1fr)!important;align-content:stretch!important;width:100%!important;margin:0!important}
+body.meeting-compact #setup{min-height:0}
+body.meeting-compact #preview{min-height:0;height:100%}
+body.meeting-compact #join{padding:0;gap:8px;max-width:none}
+body.meeting-compact #join-submit{width:100%;padding:8px;font-size:14px}
 
 
 html[data-theme='light'] #record-indicator {background:#fce8e9;color:var(--danger)}
