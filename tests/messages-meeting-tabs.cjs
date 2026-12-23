@@ -1,0 +1,278 @@
+const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { chromium } = require('playwright');
+
+(async () => {
+  const { createWorkspaceHandler } = await import('../server.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'messages-meeting-tabs-'));
+  const server = createServer(createWorkspaceHandler({ models: [], meetingOrigin: null, meetingNetworkConfig: {}, meetingArchiveDirectory: directory }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  let browser;
+  try {
+    browser = await chromium.launch({
+      channel: 'chrome',
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
+    });
+    for (const theme of ['dark', 'light']) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+      page.setDefaultTimeout(12000);
+      page.on('pageerror', error=>console.error(error.message));
+      await page.addInitScript(mode => {
+        if (window !== top) return;
+        localStorage.setItem('synchronous.theme', mode);
+        window.SpeechRecognition = class {
+          start() {
+            queueMicrotask(() => {
+              this.onresult({ results: [[{ transcript: 'Dictated draft' }]] });
+              this.onend();
+            });
+          }
+          abort() { this.onend(); }
+        };
+      }, theme);
+      const now = Date.now();
+      const conversation = { id: 'texts', name: 'Aadi Katyal', kind: 'direct', members: ['rahul', 'aadi'], last: 'See you then!', updated: now };
+      const channel = {id:'channel',name:'design',kind:'channel',members:['rahul','aadi'],last:'Design review at noon',updated:now-86400000,unread:1,tags:[{name:'Design',color:'#a56eff'}]};
+      const group = {id:'group',name:'Design team',kind:'group',members:['rahul','aadi','sam'],last:'Notes are ready',updated:now-2*86400000};
+      const items = [
+        { id: '1', author: 'aadi', message: 'Are we still on for the design review?', sent: now - 60000 - 6*3600000 },
+        { id: '2', author: 'rahul', message: 'Yes, I’ll send the updated files before we meet.', sent: now - 60000 },
+        { id: '3', author: 'aadi', message: 'See you then!', sent: now }
+      ];
+      const responses = {
+        bootstrap: {user:'rahul',name:'Rahul Palle',email:'rahul@example.test',rooms:[conversation,channel,group]},
+        session: { user: 'rahul', name: 'Rahul Palle', email:'rahul@example.test' },
+        inbox: { rooms: [conversation, channel, group] },
+        directory: { members: [{id:'aadi',name:'Aadi Katyal'}, {id:'rahul',name:'Rahul Palle'}] },
+        channels: { channels: [] },
+        workspaces: { workspaces: [] },
+        history: { room: conversation, items, since: now }
+      };
+      await page.route('**/api/collab?*', route => {
+        const params = new URL(route.request().url()).searchParams;
+        const action = params.get('action');
+        const data = action==='history' && params.get('room')==='channel'
+          ? {room:channel,items,since:now} : responses[action] || {};
+        return route.fulfill({json:data});
+      });
+      await page.goto(origin + '/messages');
+      const sidebar=page.locator('.preview-context');
+      const feed=sidebar.getByRole('button',{name:'Feed',exact:true});
+      const toolbar=page.locator('.messages-toolbar');
+      const entries=page.locator('.message-list-entry .message-section-row');
+      await page.locator('.message-list-entry').getByRole('button',{name:'design',exact:true}).waitFor();
+      assert.equal(await feed.getAttribute('aria-current'),'page');
+      for(const width of [1280, 450]){
+        await page.setViewportSize({width,height:820});
+        await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
+        const newBox=await toolbar.locator('.messages-new').boundingBox();
+        const toolbarDots=await toolbar.getByRole('button',{name:'More message actions'}).locator('svg').boundingBox();
+        for(const entry of await page.locator('.message-list-entry').all()){
+          const time=await entry.locator('time').boundingBox();
+          const dots=await entry.locator('button.toolbar-more > svg').boundingBox();
+          assert(Math.abs(time.x-newBox.x)<1,JSON.stringify({width,time,newBox,dots,toolbarDots,entry:await entry.boundingBox(),row:await entry.locator(".message-section-row").boundingBox()}));
+          assert(Math.abs(dots.x+dots.width/2-toolbarDots.x-toolbarDots.width/2)<1);
+        }
+      }
+      await page.setViewportSize({width:1280,height:820});
+
+      assert.equal(await entries.count(),3);
+      const channelMeta=entries.filter({hasText:'Design review at noon'}).locator('.message-list-meta');
+      assert.equal(await channelMeta.textContent(),'Yesterday');
+      await channelMeta.getByRole('img',{name:'Design',exact:true}).waitFor();
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png')});
+      const lastLabels=await sidebar.locator('[data-nav-group=Messages] > button').allTextContents();
+      assert.deepEqual(lastLabels.slice(-3).map(label=>label.trim()),['Invites','Contacts','Tags']);
+      assert(!lastLabels.includes('Sent') && !lastLabels.includes('Shared'));
+      await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
+      await toolbar.getByRole('button',{name:'rahul@example.test',exact:true}).waitFor();
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'accounts-'+theme+'.png')});
+      await page.keyboard.press('Escape');
+      await sidebar.getByRole('button',{name:'Invites',exact:true}).click();
+      await page.getByRole('button',{name:'Invite teammate',exact:true}).waitFor();
+      await sidebar.getByRole('button',{name:'Tags',exact:true}).click();
+      await page.getByRole('button',{name:'Design',exact:true}).click();
+      await page.locator('.message-list-entry').getByRole('button',{name:'design',exact:true}).waitFor();
+      await feed.click();
+      assert.equal(await entries.count(),3);
+      const rowOptions=page.getByRole('button',{name:'Actions for Aadi Katyal'});
+      for(const action of ['Pin','Star']){
+        await rowOptions.click();
+        await page.getByRole('group',{name:'Actions for Aadi Katyal'}).getByRole('button',{name:action,exact:true}).click();
+      }
+      await entries.first().getByRole('img',{name:'Pinned',exact:true}).waitFor();
+      await entries.first().getByRole('img',{name:'Starred',exact:true}).waitFor();
+      for(const [label,roomName] of [['Pinned','Aadi Katyal'],['Starred','Aadi Katyal'],['Recents','Aadi Katyal'],['Groups','Design team']]){
+        await sidebar.getByRole('button',{name:label,exact:true}).click();
+        const entry=page.locator('.message-list-entry').filter({has:page.getByRole('button',{name:roomName,exact:true})});
+        await entry.locator('time').waitFor();
+        await entry.getByRole('button',{name:'Actions for '+roomName}).waitFor();
+        assert.equal(await entry.locator('.message-section-row').evaluate(el=>getComputedStyle(el).display),'grid');
+      }
+      const texts = sidebar.getByRole('button', { name: 'Texts', exact: true });
+      await texts.click();
+      const row = page.locator('.message-list-entry');
+      await row.getByRole('button', { name: 'Aadi Katyal', exact: true }).waitFor();
+      assert.equal(await row.locator('.message-section-row > svg').count(), 0);
+      await row.locator('time').waitFor();
+      await row.getByRole('button', { name: 'Actions for Aadi Katyal' }).click();
+      await row.getByRole('button', { name: 'Open conversation' }).waitFor();
+      if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'texts-' + theme + '.png') });
+      await row.getByRole('button', { name: 'Open conversation' }).click();
+      const thread = page.locator('.chat-conversation');
+      await thread.locator('.slack-header .comm-avatar').getByText('AK', { exact: true }).waitFor();
+      await thread.locator('.messages-toolbar').waitFor({ state: 'hidden' });
+      const centerX=rect=>rect.x+rect.width/2;
+      const global=page.locator('.global-tab-bar').first();
+      const navBack=await global.getByRole('button',{name:'Back',exact:true}).locator('svg').boundingBox();
+      const navDots=await global.getByRole('button',{name:'Selected tab actions'}).locator('svg').boundingBox();
+      const chatBack=await thread.getByRole('button',{name:'Back to conversations'}).locator('svg').boundingBox();
+      const chatDots=await thread.getByRole('button',{name:'Conversation options'}).locator('svg').boundingBox();
+      assert(Math.abs(centerX(navBack)-centerX(chatBack))<1,JSON.stringify({navBack,chatBack}));
+      assert(Math.abs(centerX(navDots)-centerX(chatDots))<1,JSON.stringify({navDots,chatDots}));
+      const header=thread.locator('.slack-main>.slack-header');
+      const composerFrame=thread.locator('.slack-main>.slack-composer');
+      const history=thread.locator('.slack-history');
+      await history.evaluate(el=>{
+        const spacer=document.createElement('div');
+        spacer.id='test-overflow';
+        spacer.style.height='1400px';
+        el.append(spacer);
+      });
+      const fixedBefore=[(await header.boundingBox()).y,(await composerFrame.boundingBox()).y];
+      const scrolled=await history.evaluate(el=>{el.scrollTop=500;return el.scrollTop;});
+      assert(scrolled>0);
+      assert.deepEqual([(await header.boundingBox()).y,(await composerFrame.boundingBox()).y],fixedBefore);
+      await history.evaluate(el=>el.querySelector('#test-overflow').remove());
+
+      const incoming = thread.locator('.slack-message').first();
+      const outgoing = thread.locator('.slack-message.own-message');
+      assert((await incoming.boundingBox()).x < (await outgoing.boundingBox()).x);
+      const [avatar,sender,bubble]=await Promise.all([
+        incoming.locator('.comm-avatar').boundingBox(),incoming.locator('.messages-bubble-meta strong').boundingBox(),
+        incoming.locator('.slack-message-content').boundingBox()
+      ]);
+      assert(Math.abs(avatar.y+avatar.height/2-sender.y-sender.height/2)<1);
+      assert(bubble.y>=sender.y+sender.height);
+      const messageDots=incoming.locator('.message-options-trigger');
+      await page.mouse.move(1,1);
+      assert.equal(await messageDots.evaluate(el=>getComputedStyle(el).visibility),'hidden');
+      await incoming.hover();
+      await messageDots.waitFor();
+      const [stampBox,dotsBox]=await Promise.all([incoming.locator('time').boundingBox(),messageDots.boundingBox()]);
+      assert(dotsBox.x>=stampBox.x+stampBox.width);
+      assert.equal(await messageDots.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      await messageDots.click();
+      for(const name of ['Copy','Save','Delete','Reply','React']){
+        await incoming.getByRole('button',{name,exact:true}).waitFor();
+      }
+      assert(await incoming.getByRole('button',{name:'Delete',exact:true}).isDisabled());
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'message-menu-'+theme+'.png')});
+      await page.keyboard.press('Escape');
+      await thread.getByRole('heading',{name:'Aadi Katyal',exact:true}).click();
+      await incoming.hover();
+      await messageDots.click();
+      const download=page.waitForEvent('download');
+      await incoming.getByRole('button',{name:'Save',exact:true}).click();
+      assert.equal((await download).suggestedFilename(),'message.txt');
+      await incoming.hover();
+      await messageDots.click();
+      await incoming.getByRole('button',{name:'React',exact:true}).click();
+      await incoming.getByRole('button',{name:'👍',exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await thread.getByRole('heading',{name:'Aadi Katyal',exact:true}).click();
+
+      const ownStamp=outgoing.locator('time');
+      assert.equal(await ownStamp.evaluate(el=>getComputedStyle(el).visibility),'hidden');
+      await outgoing.hover();
+      await ownStamp.waitFor();
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'own-hover-'+theme+'.png')});
+      assert.equal(await thread.getByRole('button',{name:/^(Reply|React|Edit|Delete)$/}).count(),0);
+      assert.equal(await thread.locator('.slack-activity-time time').count(),1);
+      const incomingStamp=incoming.locator('time');
+      assert.equal(await incomingStamp.evaluate(el=>getComputedStyle(el).visibility),'hidden');
+      await incoming.hover();
+      await incomingStamp.waitFor();
+      assert.match(await incomingStamp.textContent(),/\d+:\d{2}/);
+      if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'thread-' + theme + '.png') });
+      const composer = thread.locator('.message-chat-composer');
+      const box = composer.getByRole('textbox', { name: 'Message' });
+      assert.equal(await composer.evaluate(el => getComputedStyle(el).borderWidth), '0px');
+      const attach = composer.getByRole('button', { name: 'Attach files', exact: true });
+      const emoji = composer.getByRole('button', { name: 'Emoji', exact: true });
+      const mic = composer.getByRole('button', { name: 'Dictate message' });
+      const positions = await Promise.all([attach.boundingBox(), emoji.boundingBox(), mic.boundingBox()]);
+      assert(positions[0].x < positions[1].x && positions[1].x < positions[2].x);
+      await emoji.click();
+      if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'composer-emoji-' + theme + '.png') });
+      await composer.getByRole('button', { name: '👍', exact: true }).click();
+      assert.equal(await box.inputValue(), '👍');
+      await box.fill('');
+      await mic.click();
+      assert.equal(await box.inputValue(), 'Dictated draft');
+      await composer.getByRole('button', { name: 'Send', exact: true }).waitFor();
+      await box.fill('');
+      const fileChooser = page.waitForEvent('filechooser');
+      await attach.click();
+      await fileChooser;
+      await thread.getByRole('button', { name: 'Conversation options' }).click();
+      const menu = thread.getByRole('group', { name: 'Conversation options' });
+      for (const name of ['Unpin','Unstar','Members','Find']) await menu.getByRole('button', { name, exact: true }).waitFor();
+      if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'conversation-options-' + theme + '.png') });
+      await sidebar.getByRole('button',{name:'Channels',exact:true}).click();
+      const channelRow=page.locator('.message-list-entry');
+      await channelRow.getByRole('button',{name:'design',exact:true}).waitFor();
+      assert.equal(await channelRow.locator('time').textContent(),'Yesterday');
+      await channelRow.getByRole('button',{name:'Actions for design'}).click();
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'channels-'+theme+'.png')});
+      await channelRow.getByRole('button',{name:'Open conversation'}).click();
+      await thread.getByRole('heading',{name:'# design',exact:true}).waitFor();
+      await thread.getByRole('log').getByText('See you then!',{exact:true}).waitFor();
+      await thread.locator('.message-chat-composer').waitFor();
+      await thread.getByRole('button',{name:'Conversation options'}).click();
+      await thread.getByRole('button',{name:'Leave',exact:true}).waitFor();
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'channel-thread-'+theme+'.png')});
+      await page.goto(origin + '/meetings');
+      const tools = page.locator('.call-hub-actions');
+      await tools.getByRole('button', { name: 'New meeting options' }).click();
+      await tools.getByRole('button', { name: 'New meeting', exact: true }).click();
+      const stage = page.locator('#meeting-call-stage');
+      const frame = page.frameLocator('#meeting-call-frame');
+      await frame.getByText('Ready to start?', { exact: true }).waitFor();
+      await frame.locator('#name').fill('Rahul Palle');
+      await frame.locator('#name').blur();
+      await frame.locator('#presence').getByText(/participant/).waitFor();
+      await frame.locator('#access-public').click();
+      const invalid = await frame.locator('#join').evaluate(form=>Array.from(form.elements).filter(el=>el.validity && !el.validity.valid).map(el=>el.id));
+      assert.deepEqual(invalid, []);
+      await frame.locator('#join-submit').click();
+      await frame.locator('#stage').waitFor().catch(async error => {
+        console.error(await frame.locator('#join-status').textContent(), await frame.locator('#status').textContent());
+        throw error;
+      });
+      const owner = page.locator('.global-tab-bar [data-workspace-selected]');
+      await owner.waitFor();
+      const original = await owner.elementHandle();
+      await page.locator('#assistant-new').click({ modifiers: ['Shift'] });
+      await stage.waitFor({ state: 'hidden' });
+      assert.equal(await stage.getAttribute('hidden'), null);
+      if (process.env.PROOF && theme==='dark') await page.screenshot({ path: join(process.env.PROOF, 'meeting-other-tab.png') });
+      await original.click();
+      await stage.waitFor();
+      await frame.locator('#stage').waitFor();
+      assert.equal(await frame.locator('#lobby').isVisible(), false);
+      if (process.env.PROOF && theme==='dark') await page.screenshot({ path: join(process.env.PROOF, 'meeting-original-tab.png') });
+      console.log(theme, 'Texts actions, chat layout, hover timestamp and meeting tab switching passed');
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    server.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

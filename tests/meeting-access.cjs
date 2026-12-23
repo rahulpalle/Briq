@@ -85,7 +85,7 @@ const {join}=require('node:path');
    await guest.locator('#stage').waitFor();
    await frame.locator('#tiles .tile:not(#preview)').waitFor();
    const mini=host.locator('#meeting-call-stage.meeting-call-compact');
-   await host.getByRole('button',{name:'Home',exact:true}).first().click();
+   await frame.locator('#leave-workspace').click();
    await mini.waitFor();
    const compactShot=async name=>{
      if(process.env.PROOF)await mini.screenshot({path:join(process.env.PROOF,'mini-'+name+'-'+theme+'.png')});
@@ -201,7 +201,13 @@ const {join}=require('node:path');
    await guest.locator('.reaction').first().waitFor();
    // Keep the simulated recording long enough to test seeking and timed captions.
    await host.waitForTimeout(3400);
-   await frame.locator('#preview .tile-indicators .reaction').waitFor();
+   const reaction=frame.locator('#preview .tile-indicators .reaction');
+   await reaction.waitFor();
+   const [badgeBox,reactionBox]=await Promise.all([
+     frame.locator('#preview .badge').boundingBox(),reaction.boundingBox()
+   ]);
+   assert(reactionBox.x>=badgeBox.x+badgeBox.width,'Reaction should sit to the right of the name');
+   await shot('reaction-right');
    await frame.locator('#smile-options').click();
    const selected=frame.locator('#popup button[aria-pressed=true]');
    assert.equal(await selected.innerText(),'👍');

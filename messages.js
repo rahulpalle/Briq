@@ -127,8 +127,8 @@ const messageSections=[
   ['Feed','conversationStack','conversations'],
   ['Pinned','pin','pinned conversations'],['Starred','star','starred conversations'],
   ['Recents','recent','recent conversations'],['Channels','channelHash','channels'],
-  ['Groups','people','groups'],['Texts','chat','texts'],['Sent','sentMail','sent conversations'],
-  ['Shared','link','shared links or files'],['Contacts','people','contacts']
+  ['Groups','people','groups'],['Texts','chat','texts'],['Invites','people','invites'],
+  ['Contacts','people','contacts'],['Tags','tag','tagged conversations']
 ];
 function messageSectionRows(label,rows){
   const saved=JSON.parse(workspaceStorage.getItem('briq.messageBookmarks') || '{}');
@@ -231,14 +231,15 @@ function disposeMessages(){
   messageCleanup=null;
 }
 
-function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel){
+function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel,accounts){
   tabs.setAttribute('aria-label','Conversation views');
   const views=['Read','Unread'];
   function selectView(name){
     for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.name===name));
     select(name);
   }
-  for(const name of views){
+  if(accounts)tabs.append(accounts.trigger,accounts.panel);
+  else for(const name of views){
     const tab=button(name,()=>selectView(name));
     tab.dataset.name=name;tab.prepend(outlineIcon(name==='Read'?'message':'mail'));
     tab.setAttribute('aria-pressed',String(name==='Read'));tabs.append(tab);

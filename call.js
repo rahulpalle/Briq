@@ -797,12 +797,13 @@ function bindVisuals(member,channel){
     else if(member.id===roomInfo.host && /^elapsed:[0-9]{1,10}$/.test(data)){
       meetingStart=Math.min(meetingStart,performance.now()-Number(data.slice(8)));
       renderDuration();
+      reportLiveParticipants();
     }
   };
 }
 function reportLiveParticipants(){
   if(!session || window.parent===window)return;
-  window.parent.postMessage({type:'briq-meeting-live',room,startedAt:session.startedAt || hostAttendance?.startedAt,
+  window.parent.postMessage({type:'briq-meeting-live',room,occurrence:callOccurrence,startedAt:session.startedAt || Math.round(Date.now()-(performance.now()-meetingStart)),
     participants:[byId('name').value,...Array.from(peers.values(),peer=>peer.name)]},location.origin);
 }
 function addPeer(info,offering=false) {
@@ -1029,8 +1030,17 @@ function leave() {
   showReaction(preview,'');
   reportAttendance(true);
   hostAttendance=null;
-  const previous = session; session = null; polling?.abort();
-  if (previous) request('leave',{},previous,{keepalive:true}).catch(() => {});
+  const previous = session, occurrence=callOccurrence;
+  session = null;
+  polling?.abort();
+  if(previous){
+    request('leave',{},previous,{keepalive:true}).then(async result=>{
+      if(window.parent===window)return;
+      const participants=Number.isSafeInteger(result.participants) ? result.participants
+        : (await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)})).participants;
+      window.parent.postMessage({type:'briq-meeting-departed',room,occurrence,participants,meeting:result.meeting},location.origin);
+    }).catch(()=>{});
+  }
   for (const id of [...peers.keys()]) removePeer(id);
   stopCamera();
   for (const track of local.getTracks()) { track.stop(); local.removeTrack(track); }
@@ -1421,7 +1431,7 @@ async function copyInvite(){
 for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchange = () => {
   if (localTrack(kind)) toggleDevice(kind,true).catch(e => say(e.message));
 };
-let durationTimer,meetingStart,compactRequested=false,barOnlyRequested=false;
+let durationTimer,meetingStart,callOccurrence,compactRequested=false,barOnlyRequested=false;
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',leave);
@@ -1563,13 +1573,14 @@ function setCallView(active){
   byId('call-info').hidden=!active;
   clearInterval(durationTimer);
   if(active){
-    meetingStart=performance.now();
-    if(!hostKey && session.attendanceToken && window.parent!==window){
-      window.parent.postMessage({type:'briq-meeting-admitted',room,startedAt:session.startedAt,
+    callOccurrence=session.startedAt || Date.now();
+    meetingStart=performance.now()-Math.max(0,Date.now()-callOccurrence);
+    if(!hostKey && window.parent!==window){
+      window.parent.postMessage({type:'briq-meeting-admitted',room,startedAt:callOccurrence,
         attendanceToken:session.attendanceToken},location.origin);
     }
     if(hostKey && window.parent!==window){
-      hostAttendance={startedAt:Date.now(),people:new Map([
+      hostAttendance={startedAt:callOccurrence,people:new Map([
         [session.id,byId('name').value],...session.peers.map(peer=>[peer.id,peer.name])
       ])};
       reportAttendance();

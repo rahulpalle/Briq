@@ -162,7 +162,9 @@ main:has(#stage:not([hidden])){padding:14px 1.5vw;height:100dvh}
 #tiles .initial{font-size:clamp(24px,min(6vw,8vh),86px)}
 #tiles:has(.tile:nth-child(2)) .initial{font-size:34px}
 #tiles .tile-status{position:absolute;z-index:2;bottom:8px;left:10px;right:10px;display:flex;align-items:center;gap:6px;pointer-events:none}
-#tiles .tile-indicators{position:static}
+#tiles .tile-indicators{display:contents}
+#tiles .tile-indicators span{flex:none}
+#tiles .tile-indicators .reaction{order:1}
 #tiles .badge{position:static;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tiles .tile-indicators [data-indicator=video]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #tiles .tile-indicators [data-indicator=audio]{color:var(--danger)}

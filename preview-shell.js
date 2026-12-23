@@ -796,6 +796,7 @@ function updateTabNavigation(){
   refreshArrows();
   alignFileName();
   activeTabFrame()?.contentWindow?.alignFileName?.();
+  window.syncMeetingCallStage?.();
 }
 function pageNavigation(){
   const frame=activeTabFrame();
@@ -2142,6 +2143,11 @@ new MutationObserver(()=>{
   else if(!primaryBody && !secondaryBody)renderPageTabLabels(orderedTabs());
 }).observe(chatTabs,{childList:true});
 sync();
+window.activeMeetingWorkspaceTab=()=>{
+  if(window!==top)return window.frameElement;
+  const tabs=orderedTabs();
+  return primaryBody || tabs[selectedIndex(tabs)] || currentTabButton();
+};
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
 window.restoreTabSearch=(params,position)=>{
   const tab=launcherTabs.querySelector('.launcher-tab');

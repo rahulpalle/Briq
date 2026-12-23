@@ -349,6 +349,8 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if (action === 'leave') {
       remove(peer);
       if(room.finishing)await room.finishing;
+      return reply(res,200,{ok:true,participants:room.size,
+        ...(room.endedAt && room.startedAt ? {meeting:{startedAt:room.startedAt,endedAt:room.endedAt,participantCount:room.attendees?.size}} : {})});
     }
     else if (['lock','remove','recording','transcribing','waiting-room','admit','decline','mute','end'].includes(action)) {
       if (room.host !== peer.id) return reply(res,403,{error:'Only the host can use this control.'});

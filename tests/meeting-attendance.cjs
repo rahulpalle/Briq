@@ -324,6 +324,63 @@ const {chromium}=require('playwright');
     await visitor.locator('.meeting-entry-title .meeting-length').filter({hasText:'12 min'}).waitFor();
     assert.equal(await visitor.locator('.meeting-live-badge:visible').count(),0);
     console.log('PASS early guest sees all 12 minutes after reopening Meetings');
+    for(const legacy of [false,true]){
+      const host=await api('join',{name:'Host',hostKey:secret,start:true,access:'public'});
+      const lastGuest=await browser.newPage();
+      lastGuest.setDefaultTimeout(10000);
+      await lastGuest.addInitScript(()=>{window.synchronousStaticPreview=true;window.briqNativeMeetings=true;});
+      if(legacy)await lastGuest.route('**/api/meetings/**/join',async route=>{
+        const response=await route.fetch();
+        const result=await response.json();
+        delete result.attendanceToken;
+        delete result.startedAt;
+        await route.fulfill({response,json:result});
+      });
+      if(legacy)await lastGuest.route('**/api/meetings/**/leave',async route=>{
+        const response=await route.fetch();
+        await route.fulfill({response,json:{ok:response.ok()}});
+      });
+      await lastGuest.goto(origin+'/meetings');
+      await lastGuest.evaluate(room=>openNativeMeeting('/call.html#'+room),room);
+      const guestCall=lastGuest.frameLocator('#meeting-call-frame');
+      await guestCall.getByText('Ready to join?',{exact:true}).waitFor();
+      await guestCall.getByLabel('Your name').fill('Last guest');
+      const connected=lastGuest.waitForRequest(request=>request.url().endsWith('/events'));
+      await guestCall.locator('#join-submit').click();
+      await connected;
+      await lastGuest.locator('.meeting-live-badge').waitFor({state:'attached'});
+      await lastGuest.waitForFunction(()=>document.querySelector('.meeting-count')?.textContent==='2');
+      await api('leave',{},host);
+      await guestCall.locator('#tiles .tile:not(#preview)').waitFor({state:'detached'});
+      await guestCall.getByRole('button',{name:'Leave meeting',exact:true}).click();
+      await guestCall.getByText('You left the meeting.',{exact:true}).waitFor();
+      await lastGuest.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt && !r.meetingStats.pending));
+      await lastGuest.evaluate(()=>closeNativeMeeting());
+      await lastGuest.locator('.meeting-entry-title .meeting-length').filter({hasText:'<1 min'}).waitFor();
+      assert.equal(await lastGuest.locator('.meeting-live-badge:visible').count(),0);
+      assert.equal(await lastGuest.locator('.meeting-entry-title .meeting-count').innerText(),'2');
+      await lastGuest.close();
+      console.log('PASS guest is tracked and leaving last clears LIVE',legacy?'legacy server responses':'current server');
+    }
+    const solo=await browser.newPage();
+    solo.setDefaultTimeout(10000);
+    await solo.goto(origin+'/meetings');
+    const meetingTools=solo.locator('.call-hub-actions');
+    await meetingTools.getByRole('button',{name:'New meeting options'}).click();
+    await meetingTools.getByRole('button',{name:'New meeting',exact:true}).click();
+    const soloCall=solo.frameLocator('#meeting-call-frame');
+    await soloCall.getByText('Ready to start?',{exact:true}).waitFor();
+    await soloCall.getByLabel('Your name').fill('Solo host');
+    await soloCall.locator('#join-submit').click();
+    await solo.waitForFunction(()=>document.querySelector('.meeting-count')?.textContent==='1' &&
+      document.querySelector('.meeting-length[data-live-start]'));
+    await soloCall.getByRole('button',{name:'Leave meeting',exact:true}).click();
+    await soloCall.getByText('You left the meeting.',{exact:true}).waitFor();
+    await solo.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt && !r.meetingStats.pending));
+    await solo.evaluate(()=>closeNativeMeeting());
+    await solo.locator('.meeting-length').filter({hasText:'<1 min'}).waitFor();
+    assert.equal(await solo.locator('.meeting-live-badge:visible').count(),0);
+    console.log('PASS the solo host’s Leave button finalizes the row');
     console.log('PASS actual time, admissions, guest reconnect, waiting room exclusion, recap and Past list');
   }finally{
     Date.now=now;
