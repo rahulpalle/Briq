@@ -960,15 +960,9 @@ html:has(>body.workspace-shell),
   color:var(--scout-ink,var(--text))
 }
 .workspace-shell .global-tab-bar>#assistant>svg{width:13px;height:13px}
-.workspace-shell .global-tab-bar>#assistant{
-  border-radius:26%;
-  background:transparent;
-  border:0;
-  box-shadow:none
-}
-.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]),
-.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]) :is(svg,use){color:var(--nav-icon)}
-.workspace-shell .global-tab-bar>#assistant:not(:focus-visible){outline:none}
+.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]){color:var(--nav-icon)}
+.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]):is(:hover,:focus-visible){color:var(--nav-icon-hover)}
+.workspace-shell .global-tab-bar>#assistant :is(svg,use){color:inherit}
 body:is(.assistant-open:not(.preview-scout,.embedded-scout-drawer),:has(>#scout-chat-drawer:not([hidden]))) .global-tab-bar>#assistant[aria-expanded=true]{background:color-mix(in srgb,currentColor 18%,var(--bg))}
 
 :root .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}
@@ -1225,7 +1219,13 @@ html[data-theme=light] body.workspace-shell dialog#creation-picker[open]{
 #creation-picker .creation-categories button{flex:1;min-height:31px;padding-block:4px}
 #creation-picker button[aria-pressed=true]{background:var(--selected);color:var(--text)}
 #creation-picker button:is([aria-pressed=true],:hover) .outline-icon{color:inherit}
-#creation-picker small{margin-left:auto;color:var(--muted)}
+#creation-picker .creation-categories button:not(:hover,[aria-pressed=true]){color:var(--muted)}
+#creation-picker .creation-categories :is(.outline-icon,use,small){color:inherit}
+#creation-picker small{margin-left:auto}
+@media (forced-colors:none){
+  #creation-picker .creation-categories button:focus-visible{outline:none;background:var(--selected)}
+  .workspace-shell .global-tab-bar>#assistant:focus-visible{outline:none}
+}
 .creation-preview{container-type:size;display:grid;place-items:center;text-align:center;min-height:0;overflow:auto;overflow-x:hidden;padding-inline:14px;position:relative;isolation:isolate}
 .creation-card{
   --tile-size:80px;
