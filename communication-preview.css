@@ -314,22 +314,29 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 
 .comm-connected-mail:has(.comm-mail-surface.drill)>.mail-toolbar,
 .comm-connected-mail .comm-mail-surface.drill>.comm-mail-list{display:none}
-.comm-connected-mail .comm-mail-surface.drill{display:block}
-/* The open message scrolls on the document or the workspace pane, depending on width. */
-:is(html,body,main):has(#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface.drill),
-#workspace-content:not([hidden]):has(.comm-connected-mail .comm-mail-surface.drill){scrollbar-width:none}
-.comm-connected-mail .comm-mail-surface.drill>.comm-reader{width:100%;box-sizing:border-box;border:0;padding:0 0 16px}
+/* Keep the open message header outside the scrolling email body. */
+.comm-connected-mail .comm-mail-surface.drill{
+  display:flex;flex-direction:column;flex:1;min-height:0;
+}
+.comm-connected-mail .comm-mail-surface.drill>.comm-reader{
+  display:flex;flex-direction:column;flex:1;min-height:0;width:100%;box-sizing:border-box;border:0;padding:0;
+}
+.comm-connected-mail .comm-mail-surface.drill>.comm-reader>.comm-reader-actions{flex:none}
+.comm-connected-mail .comm-mail-surface.drill>.comm-reader>.mail-detail{
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:16px;
+}
 .comm-connected-mail .comm-reader-actions .comm-back{display:inline-grid;margin-inline-end:auto}
 .comm-connected-mail .comm-reader-actions .mail-message-actions{display:flex;align-items:center;gap:6px;margin:0}
 .comm-connected-mail .comm-reader-actions .mail-message-actions>button:not(.mail-reader-more){background:var(--selected);color:var(--text-soft)}
 
 .comm-connected-mail .comm-reader-actions .mail-message-actions>button.mail-reader-more{background:transparent;border:0;box-shadow:none}
 .comm-connected-mail .comm-reader-actions{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:4px 8px;margin-bottom:12px}
-.comm-reader-actions>h1{grid-area:1/2/2/-1;min-width:0;text-align:left}
-.comm-reader-actions:has(.mail-reader-tag)>h1{grid-column-end:3}
-.comm-reader-actions>.mail-address-header{grid-column:2/-1;margin:0}
+.comm-connected-mail .comm-reader-actions>h1{font-size:16px;grid-area:1/2/2/-1;min-width:0;text-align:left}
+.comm-reader-actions>.mail-address-header{display:contents}
+.comm-reader-actions>.mail-address-header>div{grid-column:2/-1}
+.comm-reader-actions>.mail-address-header>.mail-address-line{grid-area:2/2}
 .comm-reader-actions>.mail-message-actions{grid-column:2/-1;justify-self:end;flex-wrap:wrap}
-.comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:1/3;flex-wrap:nowrap;white-space:nowrap}
+.comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:2/3;flex-wrap:nowrap;white-space:nowrap}
 @container communication (width > 620px){
   html[data-theme="dark"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more){color:var(--muted)}
   html[data-theme="light"] .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:not(.mail-reader-more){
@@ -342,12 +349,8 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
   }
 }
 @container communication (max-width:620px){
-  .comm-connected-mail .comm-reader-actions:has(.mail-reader-tag)>h1{grid-column-end:-1}
-  .comm-reader-actions>.mail-address-header{display:contents}
-  .comm-reader-actions>.mail-address-header>div{grid-column:2/-1}
-  .comm-reader-actions>.mail-address-header>.mail-address-line{grid-area:2/2}
   .comm-reader-actions .mail-action-label{display:none}
-  .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:2/3;gap:2px}
+  .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){gap:2px}
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button{
     width:30px;height:30px;padding:0;gap:0;background:transparent;color:var(--muted);border:0;box-shadow:none
   }
@@ -356,22 +359,23 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 }
 
 @container communication (max-width:290px){
-  .comm-reader-actions>.mail-address-header>.mail-address-line{grid-column:2/-1}
-  .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:3/2/4/-1}
+  .comm-reader-actions>.mail-address-header>.mail-address-line{grid-column:1/3;gap:3px}
+  .comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button{width:24px}
+  .comm-reader-actions .mail-address-trigger{gap:2px}
 }
 
-/* Keep both navigation rows outside the inbox scrollport. */
-html:has(> body.workspace-shell > main > #workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill)),
-body.workspace-shell:has(> main > #workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill)) {
+/* Constrain Mail to the workspace viewport for both list and reader. */
+html:has(> body.workspace-shell > main > #workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface),
+body.workspace-shell:has(> main > #workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface) {
   height:100dvh;
   overflow:clip;
   overscroll-behavior:none;
 }
-main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill)){
+main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface){
   display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:clip;box-sizing:border-box;
 }
-main>#workspace-content:has(.comm-connected-mail .comm-mail-surface:not(.drill)){width:100%;box-sizing:border-box}
-main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface:not(.drill))
+main>#workspace-content:has(.comm-connected-mail .comm-mail-surface){width:100%;box-sizing:border-box}
+main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface)
   :is(#workspace-content,#connector,#local-workspace,.comm-connected-mail):not([hidden]){
   display:flex;flex-direction:column;flex:1;min-height:0;
 }

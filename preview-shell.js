@@ -530,14 +530,18 @@ const filterBar=element('div','','sidebar-filter-bar');
 filterBar.append(outlineIcon('find'),contextFilter);
 context.append(contextHead,filterBar,contextBody);
 
-// Keep one creation trigger, including when the context sidebar becomes a drawer.
-function placeCreateButton(){
-  const sidebarVisible=context.getBoundingClientRect().width>0;
-  mobile.hidden=sidebarVisible;
-  mobile.setAttribute('aria-expanded',String(sidebarVisible));
-
+// The sliding panel retains its width even while clipped behind the rail.
+function syncSidebarToggle(){
+  const open=contextOverlaysPage()?sidebar.classList.contains('peek'):!document.body.classList.contains('context-closed');
+  mobile.hidden=open;
+  mobile.setAttribute('aria-expanded',String(open));
 }
-new ResizeObserver(placeCreateButton).observe(context);
+const sidebarStateObserver=new MutationObserver(syncSidebarToggle);
+for(const target of [document.body,sidebar]){
+  sidebarStateObserver.observe(target,{attributes:true,attributeFilter:['class']});
+}
+narrowSidebar.addEventListener('change',syncSidebarToggle);
+syncSidebarToggle();
 
 function renderToolsNavigation(ui,page=view){
   if(page==='CRM'){renderCrmNavigation(ui);return;}
@@ -2069,7 +2073,7 @@ new MutationObserver(syncRailSelection).observe(rail.querySelector('[data-group=
 new MutationObserver(()=>renderContext(syncRailSelection())).observe(searchPage,{attributes:true,attributeFilter:['hidden']});
 function sync(restored=false){
 const group=syncRailSelection();
-placeCreateButton();renderSpaceTabs(group);
+syncSidebarToggle();renderSpaceTabs(group);
 const centered=isFullPageScout();
 renderStarters(centered);
 newChat.ariaLabel=newChat.title='Open new tab';

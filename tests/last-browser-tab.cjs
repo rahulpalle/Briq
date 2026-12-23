@@ -85,7 +85,16 @@ async function verify(browser,base,mode,width){
   const loads=[];
   page.on('request',request=>{if(request.isNavigationRequest())loads.push(request.url())});
   for(let i=0;i<2;i++){
-    if(i===1 && width>760)await page.locator('#contextual-browser [title="Collapse sidebar"]').click();
+    if(i===1){
+      const reopen=page.locator('.global-tab-bar .preview-sections');
+      const collapse=page.locator('#contextual-browser [title="Collapse sidebar"]');
+      if(width>760)await collapse.click();
+      await reopen.click();
+      await collapse.click();
+      await reopen.waitFor();
+      assert.equal(await reopen.getAttribute('aria-expanded'),'false');
+      await page.locator('#contextual-browser').waitFor({state:'hidden'});
+    }
     const sidebar=await page.locator('#contextual-browser').boundingBox();
     await close();
     assert.ok(await original.evaluate(el=>el.isConnected && !el.hidden),'Closing the last Browser must preserve its live page');

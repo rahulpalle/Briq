@@ -1541,7 +1541,33 @@ async function mailImageSource(source,message,account) {
   const box=mailBoxCache(account);
   const inline=source.startsWith('cid:');
   const key=inline ? message.id+'/'+source : source;
-  if (box.images.has(key)) return box.images.get(key);
+  if (box.images.has(key)) {
+    const cached=box.images.get(key);
+    box.images.delete(key);
+    box.images.set(key,cached);
+    return cached;
+  }
+  const pendingKey='image:'+key;
+  if(box.pending.has(pendingKey))return box.pending.get(pendingKey);
+  const request=fetchMailImage(source,message,account).then(url=>{
+    // Bound the per-mailbox data URL cache by total size, including large banners.
+    if(url && url.length<=5_000_000){
+      rememberMail(box.images,key,url,80);
+      let size=0;
+      for(const image of box.images.values())size+=image.length;
+      while(size>20_000_000){
+        const oldest=box.images.keys().next().value;
+        size-=box.images.get(oldest).length;
+        box.images.delete(oldest);
+      }
+    }
+    return url;
+  }).finally(()=>box.pending.delete(pendingKey));
+  box.pending.set(pendingKey,request);
+  return request;
+}
+async function fetchMailImage(source,message,account) {
+  const inline=source.startsWith('cid:');
   const {provider,connectionId}=account;
   let url;
   if (inline) {
@@ -1563,7 +1589,6 @@ async function mailImageSource(source,message,account) {
     const image=await accountRequest(provider,'image',{url:source,connectionId},AbortSignal.timeout(12000));
     url='data:'+image.type+';base64,'+image.data;
   }
-  if (url.length<500000) rememberMail(box.images,key,url,40);
   return url;
 }
 // Sample small header graphics only. A black wordmark on white or transparent
@@ -1701,6 +1726,21 @@ function emailBody(message,text,account,reader=false) {
       }
     }
   }
+  const pending=new Map();
+  function resolveImage(source){
+    if(!pending.has(source))pending.set(source,mailImageSource(source,message,account).catch(()=>null));
+    return pending.get(source);
+  }
+  // Only start remote loads after the user opens a message. Start the first
+  // banner before the sandbox loads, then share the request with its renderer.
+  if(reader){
+    for(const node of template.content.querySelectorAll('[data-mail-background],[style]')){
+      const match=node.style.backgroundImage.match(/^url\("(.+)"\)$/);
+      const source=match?mailImageURL(match[1]):sources[node.dataset.mailBackground];
+      if(source && /^(https:\/\/|cid:)/i.test(source))void resolveImage(source);
+      if(pending.size>=2)break;
+    }
+  }
   const frame=element('iframe','','mail-html-body');
   frame.style.visibility='hidden';
   frame.title=message.subject || 'Email body';
@@ -1731,11 +1771,7 @@ function emailBody(message,text,account,reader=false) {
       else image.onerror=()=>showAlt(image);
     }
     const jobs=[];
-    const pending=new Map();
-    function resolveImage(source){
-      if(!pending.has(source))pending.set(source,mailImageSource(source,message,account));
-      return pending.get(source);
-    }
+    const backgrounds=[];
     for(const image of doc.querySelectorAll('img[data-image]')){
       jobs.push(async()=>{
         for(const source of sources[image.dataset.image]){
@@ -1758,7 +1794,7 @@ function emailBody(message,text,account,reader=false) {
         const match=css.match(/^url\("(.+)"\)$/);
         const source=match?mailImageURL(match[1]):sources[node.dataset.mailBackground];
         if(!source || !/^(https:\/\/|cid:)/i.test(source))continue;
-        jobs.push(async()=>{
+        backgrounds.push(async()=>{
           try{
             const url=await resolveImage(source);
             if(url)node.style.setProperty('background-image','url("'+url+'")','important');
@@ -1766,10 +1802,11 @@ function emailBody(message,text,account,reader=false) {
         });
       }
     }
-    async function fillImages(){
-      while(frame.isConnected && jobs.length)await jobs.shift()();
+    async function fillImages(queue){
+      while(frame.isConnected && queue.length)await queue.shift()();
     }
-    for (let i=0;i<4;i++) void fillImages();
+    for(let i=0;i<2;i++)void fillImages(backgrounds);
+    for(let i=0;i<4;i++)void fillImages(jobs);
   },{once:true});
   frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html,body{scrollbar-width:none!important}html{background:white;color:#222}body{display:flow-root;margin:0;overflow-wrap:anywhere}img,table{max-width:100%!important}img{height:auto}a{color:#508fea}</style><body>`+template.innerHTML;
   return frame;

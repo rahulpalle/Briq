@@ -11,6 +11,12 @@ async function verify(browser,base,colorScheme){
   const connectionId='test_mail_account_123';
   const message={id:'sample1',subject:'Product roadmap review',from:'Alex <alex@example.test>',to:'me@example.test',
     html:true,body:'<img alt="Logo" src="https://images.example.test/missing" srcset="//images.example.test/logo 2x"><img src="https://images.example.test/pixel" width="1" height="1"><table width="100%" bgcolor="#eeeeee"><tr><td background="https://images.example.test/background"><div style="background:#0044aa url(https://images.example.test/hero);color:white">Product roadmap</div>Can we review the updated roadmap on Friday?</td></tr></table>',date:new Date().toISOString(),unread:false,starred:false};
+  // A banner must not wait for slow product images lower in the email.
+  message.body+=Array.from({length:6},(_,i)=>'<img src="https://images.example.test/slow'+i+'">').join('');
+  message.body+='<p style="height:1600px">Meeting agenda</p><p>End of message</p>';
+  const imageRequests=[];
+  let releaseImages;
+  const slowImages=new Promise(resolve=>{releaseImages=resolve});
   let archived=false,deleted=false;
   await page.route('https://**/*',r=>r.abort());
   await page.route('**/api/accounts/**',r=>{
@@ -19,8 +25,11 @@ async function verify(browser,base,colorScheme){
       [provider]:{connected:true,configured:true,email:message.to,connectionId}};
     if(action==='image'){
       const {url}=req.postDataJSON();
+      imageRequests.push(url);
+      if(url.includes('/slow'))return slowImages.then(()=>r.fulfill({status:404,json:{}}));
       if(!/^https:\/\/images.example.test\/(logo|background|hero)$/.test(url))return r.fulfill({status:404,json:{error:'Image unavailable'}});
-      return r.fulfill({json:{type:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvF5QAAAABJRU5ErkJggg=='}});
+      const padding=url.endsWith('/hero')?Buffer.alloc(390000):Buffer.alloc(0);
+      return r.fulfill({json:{type:'image/png',data:Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvF5QAAAABJRU5ErkJggg==','base64'),padding]).toString('base64')}});
     }
     if(req.method()==='POST'){
       const data=req.postDataJSON();
@@ -42,7 +51,12 @@ async function verify(browser,base,colorScheme){
     if(!await menu.isVisible())await more.click();
     await menu.getByRole('button',{name,exact:true}).click();
   };
+  await row.waitFor();
+  assert.equal(imageRequests.length,0);
   await row.click();
+  try{
+    await page.waitForFunction(()=>document.querySelector('.mail-html-body')?.contentDocument?.querySelector('div')?.style.backgroundImage.includes('data:image/png'),null,{timeout:2000});
+  }finally{releaseImages()}
   await more.click();
   assert.deepEqual(await menu.locator('button').allTextContents(),['Pin','Star','Archive','Create event','Add to tasks','Snooze','Add tag','Delete','Mark as unread']);
   assert.equal(await menu.locator('small').count(),0);
@@ -86,28 +100,39 @@ async function verify(browser,base,colorScheme){
     document.documentElement.classList.add('pref-ui');
     document.documentElement.style.setProperty('--pref-ui','14px');
   });
-  for(const width of [1140,450,320,260]){
+  for(const width of [1140,960,760,450,320,260]){
     await page.setViewportSize({width,height:760});
     await page.mouse.move(0,0);
     const header=page.locator('.comm-reader-actions');
+    assert.equal(await header.locator('h1').evaluate(el=>getComputedStyle(el).fontSize),'16px');
     if(process.env.SHOTS)await header.screenshot({path:process.env.SHOTS+'/'+colorScheme+width+'.png'});
-    assert.equal(await toolbar.locator('.mail-action-label:visible').count(),width>620?3:0);
+    const nav=page.locator('.global-tab-bar').first();
+    const body=page.locator('.comm-reader > .mail-detail');
+    const top=async()=>[(await nav.boundingBox()).y,(await header.boundingBox()).y,(await toolbar.boundingBox()).y];
+    const initial=await top();
+    await body.hover();
+    await page.mouse.wheel(0,1200);
+    await page.waitForFunction(()=>document.querySelector('.comm-reader > .mail-detail').scrollTop>100);
+    assert.deepEqual(await top(),initial);
+    await body.evaluate(el=>{el.scrollTop=0});
+    const compact=(await header.boundingBox()).width<=620;
+    assert.equal(await toolbar.locator('.mail-action-label:visible').count(),compact?0:3);
     const to=await header.locator('.mail-address-trigger').boundingBox();
     const sender=await header.locator('.mail-address-line strong').boundingBox();
     assert.ok(Math.abs(sender.y+sender.height/2-to.y-to.height/2)<1);
     assert.ok(sender.x+sender.width<to.x);
     assert.equal(await header.locator('.mail-address-line').textContent(),'Alex·me@example.test');
-    if(width>620)continue;
-    const stacked=(await header.boundingBox()).width<=290;
+
     for(const action of await toolbar.locator(':scope > button').all()){
       const rect=await action.boundingBox();
-      if(stacked)assert.ok(rect.y>=to.y+to.height);
-      else assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
+      assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
+      assert.ok(to.x+to.width<=rect.x);
+      if(!compact)continue;
       assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
       const icon=await action.locator('svg').boundingBox();
       assert.ok(icon.width>=14 && Math.abs(icon.x+icon.width/2-rect.x-rect.width/2)<1);
       assert.ok(rect.x+rect.width<=width);
-      if(!stacked)assert.ok(to.x+to.width<=rect.x);
+
     }
   }
   await page.setViewportSize({width:1140,height:760});
@@ -116,11 +141,26 @@ async function verify(browser,base,colorScheme){
   assert.deepEqual((await details.locator('dt').allTextContents()).slice(0,2),['From:','To:']);
   await page.keyboard.press('Escape');
   assert.deepEqual((await toolbar.locator(':scope > button').allTextContents()).slice(0,3),['Add tag','Reply','Forward']);
+  await page.locator('.comm-reader-actions .comm-back').click();
+  const heroCount=()=>imageRequests.filter(url=>url.endsWith('/hero')).length;
+  const before=heroCount();
+  await row.click();
+  await page.waitForFunction(()=>document.querySelector('.mail-html-body')?.contentDocument?.querySelector('div')?.style.backgroundImage.includes('data:image/png'));
+  assert.equal(heroCount(),before,'large banner should be cached on reopen');
   await toolbar.getByRole('button',{name:'Add tag',exact:true}).click();
   await dialog.getByPlaceholder('Tag name').fill('Planning');
   await dialog.getByRole('button',{name:'Add tag'}).click();
   const chip=page.getByRole('button',{name:'Remove tag Planning'});
   await chip.waitFor();
+  await toolbar.getByRole('button',{name:'Forward',exact:true}).click();
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('input[aria-label="Subject"]').inputValue(),'Fwd: '+message.subject);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await toolbar.getByRole('button',{name:'Reply',exact:true}).click();
+  const reply=page.locator('.mail-inline-reply form');
+  await reply.waitFor();
+  assert.equal(await reply.locator('input[aria-label="To"]').inputValue(),'alex@example.test');
   await page.reload();
   await chip.click();
   await page.clock.install();
