@@ -389,12 +389,11 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .comm-connected-mail>.comm-mail-surface.drill>.comm-reader>.mail-detail{
   margin-top:-12px;
   padding-top:12px;
+  /* Limit background bleed on high-contrast artwork at the scroll edges. */
   mask-image:linear-gradient(to bottom,
-    transparent, rgb(0 0 0 / 15%) 3px, rgb(0 0 0 / 50%) 6px,
-    rgb(0 0 0 / 85%) 9px, #000 12px,
-    #000 calc(100% - 12px), rgb(0 0 0 / 85%) calc(100% - 9px),
-    rgb(0 0 0 / 50%) calc(100% - 6px), rgb(0 0 0 / 15%) calc(100% - 3px),
-    transparent);
+    rgb(0 0 0 / 86%), rgb(0 0 0 / 94%) 4px, rgb(0 0 0 / 98%) 8px, #000 12px,
+    #000 calc(100% - 12px), rgb(0 0 0 / 98%) calc(100% - 8px),
+    rgb(0 0 0 / 94%) calc(100% - 4px), rgb(0 0 0 / 86%));
 }
 
 /* Preserve the original three-button action column when measuring the message text. */
