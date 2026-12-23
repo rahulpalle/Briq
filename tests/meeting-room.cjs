@@ -191,9 +191,19 @@ async function main() {
     const liveOnlyLine=guest.locator('#transcript-lines').getByText('Host speaking to guest transcript',{exact:true});
     await liveOnlyLine.waitFor();
     assert.ok(await guest.locator('#live-caption').isHidden());
-    assert.equal(await guest.evaluate(()=>transcriptEntries.length),0);
+    assert.equal(await guest.evaluate(()=>transcriptEntries.find(entry=>entry.text==='Host speaking to guest transcript')?.name),'Host');
+    await host.evaluate(()=>{
+      const result=Object.assign([{transcript:'Keep this speech without a final browser result'}],{isFinal:false});
+      window.testSpeech.onresult({resultIndex:0,results:[result]});
+    });
+    const retainedDraft=guest.locator('#transcript-lines').getByText('Keep this speech without a final browser result',{exact:true});
+    await retainedDraft.waitFor();
     await guest.locator('#transcript-button').click();
     await host.waitForFunction(()=>window.testSpeech===null);
+    await guest.locator('#transcript-button').click();
+    await liveOnlyLine.waitFor();
+    await retainedDraft.waitFor();
+    await guest.locator('#transcript-button').click();
     await button(host,'Microphone').click();
     await button(await transcriptMenu(host),'Enable transcription').click();
     await guest.getByText('Transcription enabled',{exact:true}).waitFor();

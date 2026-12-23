@@ -1361,7 +1361,14 @@ function renderMeetingsNavigation(ui) {
   const instant = create.item('New meeting', 'video', () => invoke(current => current.start()));
   instant.parentElement.classList.add('sidebar-create-menu');
   create.item('Scheduled meeting', 'calendar', () => invoke(current => current.schedule()));
-  const period = value => invoke(current => current.period(value));
+  const period = value => invoke(current => {
+    const shell=window.name==='briq-split-tab' ? window.parent : window;
+    const stage=shell.meetingCallStage();
+    if(stage?.matches('[data-active]:not([hidden]):not(.meeting-call-compact)')){
+      shell.minimizeMeetingCall(stage);
+    }
+    current.period(value);
+  });
   const periods = ui.disclosure('All meetings', 'video');
   for(const [name,domain] of meetingServices){
     const input=periods.checkbox(name,workspaceAppIcons[domain],!hiddenMeetingServices.has(name),checked=>{

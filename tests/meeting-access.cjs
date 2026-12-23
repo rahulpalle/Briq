@@ -81,11 +81,20 @@ const {join}=require('node:path');
    await guest.locator('#stage').waitFor();
    await frame.locator('#tiles .tile:not(#preview)').waitFor();
    const mini=host.locator('#meeting-call-stage.meeting-call-compact');
-   await frame.locator('#leave-workspace').click();
-   await mini.waitFor();
    const callFrame=await host.locator('#meeting-call-frame').elementHandle();
    const callDocument=await callFrame.contentFrame();
    const participant=await callDocument.evaluate(()=>session.id);
+   const meetingNav=host.getByRole('navigation',{name:'Meetings navigation'});
+   for(const [label,period] of [['Live','live'],['Pinned','pinned'],['Directory','all']]){
+     await meetingNav.getByRole('button',{name:label,exact:true}).click();
+     await mini.waitFor();
+     assert.equal(await host.locator('.call-hub').evaluate(hub=>hub.navigation.state().period),period);
+     assert.equal(await callDocument.evaluate(()=>session.id),participant);
+     await frame.locator('#compact-title').click();
+     await mini.waitFor({state:'hidden'});
+   }
+   await frame.locator('#leave-workspace').click();
+   await mini.waitFor();
    for(const section of ['Space','Calendar','Meetings']){
      await host.getByRole('navigation',{name:'Apps'}).getByRole('button',{name:section,exact:true}).click();
      await mini.waitFor();
