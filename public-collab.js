@@ -205,8 +205,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
-  let readFilter='Read',showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false;
+  let readFilter=null,showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false,returnSection='Feed';
   const drafts=new Map();
+  let stopDictation;
+  signal.addEventListener('abort',()=>stopDictation?.());
   const saved=workspaceNavigation.restoringPosition?.messages;
   let resume=saved?.publicRoom ? saved : null;
   captureMessagePosition=()=>resume || {publicRoom:true,thread:mode==='thread',email:room?.id,name:room?.name,kind:room?.kind,anchor:threadRoot,query};
@@ -214,6 +216,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   messageCleanup=()=>{clearTimeout(timer);lifetime.abort();};
   const request=(action,params,data)=>collabRequest(action,params,data,signal);
   function errorText(error){if(!signal.aborted && error.name!=='AbortError')status.textContent=error.message;}
+  function initials(name){
+    const words=String(name || '').trim().split(/\s+/).slice(0,2);
+    return words.map(word=>Array.from(word)[0] || '').join('').toUpperCase() || '?';
+  }
   function displayName(id){return directory.members.find(m=>m.id===id)?.name || (id===user?(profile.name || user):id);}
   function showGate(message,action){
     surface.replaceChildren();
@@ -318,12 +324,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     more.panel.addEventListener('click',e=>{if(e.target.closest('button'))more.panel.hidePopover();});
     messagesToolbar(tabs,tools,searchRow,more,label=>{
       readFilter=label;
-      showSection(mode==='section' && pane!=='Contacts'?pane:'All');
+      showSection(mode==='section' && pane!=='Contacts'?pane:'Feed');
     },()=>compose('direct'),()=>compose('channel'));
     showSection=label=>{
+      stopDictation?.();
       query=search.value='';
       room=null;threadRoot=null;thread.hidden=true;thread.replaceChildren();
       mode='section';pane=label;sectionKey=null;
+      surface.classList.remove('chat-conversation');
       for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.name===readFilter));
       updateMessageNavigation();paintSection();changed();
     };
@@ -485,15 +493,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   }
   let sectionKey=null;
   function paintSection(){
-    const section=pane==='All'?['All','message','conversations']:messageSections.find(([label])=>label===pane);
+    const section=messageSections.find(([label])=>label===pane);
     if(!section)return;
     const main=surface.querySelector('.slack-main');
     const contacts=pane==='Contacts';
     let rows=contacts?[...new Map([...people,...savedContacts()].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
-    if(pane==='All')rows=rows.filter(item=>item.last || item.unread);
+    const feed=pane==='Feed';
+    const useConversationRows=['Feed','Pinned','Starred','Recents','Channels','Groups','Texts'].includes(pane);
     const hasConversations=rows.length>0;
     if(readFilter && !contacts)rows=rows.filter(item=>Boolean(item.unread)===(readFilter==='Unread'));
-    const key=JSON.stringify([pane,readFilter,rows,hasConversations,disconnected,listsReady]);
+    const now=new Date();
+    const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem('briq.messageBookmarks') || '{}'):{};
+    const key=JSON.stringify([pane,readFilter,rows,hasConversations,disconnected,listsReady,bookmarks,useConversationRows?now.toDateString():null]);
     if(key===sectionKey)return;
     sectionKey=key;
     if(!listsReady && !disconnected){
@@ -506,7 +517,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       return;
     }
     if(!rows.length){
-      const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),!disconnected && !hasConversations && pane==='All' && readFilter!=='Unread');
+      const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),!disconnected && !hasConversations && feed && readFilter!=='Unread');
       if(disconnected){
         empty.querySelector('h2').textContent='Start a conversation';
         empty.querySelector('p').textContent='Write a message or import a conversation.';
@@ -514,7 +525,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         notice.setAttribute('role','status');
         notice.append(button('Retry',()=>boot()));
         empty.append(notice);
-      }else if(pane!=='All'||readFilter==='Unread'){
+      }else if(!feed||readFilter==='Unread'){
         empty.querySelector('h2').textContent='No '+(readFilter==='Unread'?'unread ':'')+section[2]+' yet';
         empty.querySelector('p').remove();
       }
@@ -522,7 +533,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       return;
     }
     const list=element('section','','slack-inbox message-section');
-    if(pane!=='All')list.append(element('h2',pane));
+    if(useConversationRows)list.classList.add('message-conversation-list');
+    else list.append(element('h2',pane));
     for(const item of rows){
       const row=button('',()=>{
         if(!contacts)return open(item);
@@ -531,11 +543,52 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         compose('direct',item.id);
       },'message-section-row');
       row.setAttribute('aria-label',item.name || item.id);
+      if(useConversationRows && item.unread)row.setAttribute('aria-description','Unread conversation');
       const channel=item.kind==='channel'||item.kind==='group';
-      row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'),element('strong',item.name || item.id),
+      if(!useConversationRows)row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'));
+      row.append(element('strong',item.name || item.id),
         element('span',contacts?item.email || item.presence || '':item.last || item.topic || ''));
-      if(item.unread)row.append(element('strong',String(item.unread)));
-      list.append(row);
+      if(useConversationRows){
+        const entry=element('div','','message-list-entry');
+        entry.toggleAttribute('data-unread',Boolean(item.unread));
+        const meta=element('span','','message-list-meta');
+        const markers=element('span','','message-list-markers');
+        for(const [label,glyph] of [['Pinned','pin'],['Starred','star']]){
+          if(!bookmarks[item.id]?.[label])continue;
+          const mark=element('span');
+          mark.title=mark.ariaLabel=label;
+          mark.setAttribute('role','img');
+          mark.append(outlineIcon(glyph));
+          markers.append(mark);
+        }
+        for(const tag of (Array.isArray(item.tags)?item.tags:[]).slice(0,3)){
+          const name=typeof tag==='string'?tag:tag?.name;
+          if(!name)continue;
+          const dot=element('span','','mail-tag-dot');
+          dot.title=dot.ariaLabel=name;
+          dot.setAttribute('role','img');
+          if(tag?.color)dot.style.backgroundColor=tag.color;
+          markers.append(dot);
+        }
+        meta.append(markers);
+        if(Number.isFinite(item.updated)){
+          const time=element('time',messageListTimestamp(item.updated,now));
+          time.title=messageDate.format(item.updated);
+          time.dateTime=new Date(item.updated).toISOString();
+          meta.append(time);
+        }
+        row.append(meta);
+        const menu=libraryPopup('Actions for '+(item.name || item.id),'more');
+        menu.panel.append(button('Open conversation',()=>open(item)),...messageBookmarks(item.id,()=>queueMicrotask(paintSection)));
+        menu.panel.addEventListener('click',event=>{
+          if(event.target.closest('button'))menu.panel.hidePopover();
+        });
+        entry.append(row,menu.trigger,menu.panel);
+        list.append(entry);
+      }else{
+        if(item.unread)row.append(element('strong',String(item.unread)));
+        list.append(row);
+      }
     }
     main.replaceChildren(list);
   }
@@ -587,21 +640,49 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }catch(error){errorText(error);}
   }
   function inbox(){
-    readFilter='Read';showSection('All');
+    readFilter=null;showSection('Feed');
   }
   function open(item){
+    stopDictation?.();
+    if(mode==='section')returnSection=pane;
+    const chatLayout=['direct','channel'].includes(item.kind);
+    surface.classList.toggle('chat-conversation',chatLayout);
     mode='thread';pane='channel';room=item;threadRoot=null;historySince=0;updateMessageNavigation();changed();
     const main=surface.querySelector('.slack-main'),thread=surface.querySelector('.slack-thread');
     thread.hidden=true;thread.replaceChildren();
     const heading=element('header','','slack-header');
     const identity=element('div','','slack-header-copy');
+    if(chatLayout){
+      const back=button('',()=>showSection(returnSection),'library-button');
+      back.ariaLabel='Back to conversations';
+      back.append(outlineIcon('back'));
+      const avatar=element('span',initials(item.name),'comm-avatar');
+      avatar.setAttribute('aria-hidden','true');
+      identity.append(back,avatar);
+    }
     identity.append(element('h2',(item.kind==='channel'||item.kind==='group'?'# ':'')+(item.name || 'Conversation')));
     const topic=element('p',item.topic || item.members?.map(displayName).join(', ') || '','messages-note');
-    identity.append(topic);
+    if(!chatLayout)identity.append(topic);
     const tools=element('div','','slack-header-tools');
     const memberCount=element('span',((item.members?.length || 0)===1?'1 member':(item.members?.length || 0)+' members'),'messages-note');
-    tools.append(...messageBookmarks(item.id),memberCount,button('Members',()=>showMembers(room || item)),button('Find',()=>finder.bar.hidden=!finder.bar.hidden));
-    if(item.kind==='channel' || item.kind==='group' || item.kind==='dm')tools.append(button('Leave',async()=>{await request('leave',{room:item.id},{});await refreshLists();inbox();}));
+    const members=button('Members',()=>showMembers(room || item));
+    const leave=button('Leave',async()=>{await request('leave',{room:item.id},{});await refreshLists();inbox();});
+    const find=button('Find',()=>{
+      finder.bar.hidden=!finder.bar.hidden;
+      if(!finder.bar.hidden)finder.bar.querySelector('input')?.focus();
+    });
+    if(chatLayout){
+      const menu=libraryPopup('Conversation options','more');
+      members.replaceChildren(memberCount);
+      members.ariaLabel='Members';
+      menu.panel.append(...messageBookmarks(item.id),members,find);
+      if(item.kind==='channel')menu.panel.append(leave);
+      menu.panel.addEventListener('click',event=>{
+        if(event.target.closest('button'))menu.panel.hidePopover();
+      });
+      tools.append(menu.trigger,menu.panel);
+    }else tools.append(...messageBookmarks(item.id),memberCount,members,find);
+    if(item.kind==='group' || item.kind==='dm')tools.append(leave);
     heading.append(identity,tools);
     const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');
     const finder=conversationFind(log);
@@ -609,39 +690,92 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const rows=new Map();let painted='',since=0,paintThread=null;
     const draft=drafts.get(item.id) || {text:'',files:[],reply:null,id:crypto.randomUUID()};drafts.set(item.id,draft);
     const form=composer(item,draft,()=>sync());
-    main.replaceChildren(heading,topic,finder.bar,history,typing,form);
+    main.replaceChildren(heading,...(chatLayout?[]:[topic]),finder.bar,history,typing,form);
     history.append(log);
     function channelItems(items){return items.filter(m=>!m.threadId);}
     function threadItems(items){return items.filter(m=>m.id===threadRoot || m.threadId===threadRoot);}
     function paint(target,items,inThread){
       const sorted=(inThread?threadItems(items):channelItems(items)).sort((a,b)=>a.sent-b.sent || a.id.localeCompare(b.id));
-      target.replaceChildren(...sorted.map(m=>messageRow(item,m,inThread)));
+      const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<48;
+      const entries=[];
+      let senderStamp;
+      for(const [index,m] of sorted.entries()){
+        const previous=sorted[index-1];
+        const date=new Date(m.sent);
+        const gap=previous ? m.sent-previous.sent : 0;
+        const activityBreak=previous && gap>=6*60*60*1000;
+        if(chatLayout && activityBreak){
+          const separator=element('li','','slack-activity-time');
+          const label=date.toDateString()===new Date().toDateString()
+            ? messageTime.format(date)
+            : messageListTimestamp(m.sent)+' · '+messageTime.format(date);
+          const time=element('time',label);
+          time.dateTime=date.toISOString();
+          separator.append(time);
+          entries.push(separator);
+        }
+        const continuation=previous?.author===m.author && gap<5*60000;
+        const row=messageRow(item,m,inThread,continuation);
+        entries.push(row);
+        if(chatLayout && m.author!==user){
+          if(!continuation)senderStamp=row.querySelector('.messages-bubble-meta time');
+          const stamp=senderStamp;
+          const original=stamp.textContent;
+          const dateTime=stamp.dateTime;
+          function reveal(show){
+            stamp.textContent=show ? messageTime.format(date) : original;
+            stamp.dateTime=show ? date.toISOString() : dateTime;
+            stamp.classList.toggle('visible-message-time',show);
+          }
+          row.addEventListener('pointerenter',()=>reveal(true));
+          row.addEventListener('pointerleave',()=>reveal(row.contains(document.activeElement)));
+          row.addEventListener('focusin',()=>reveal(true));
+          row.addEventListener('focusout',event=>{
+            if(!row.contains(event.relatedTarget))reveal(row.matches(':hover'));
+          });
+        }
+      }
+      target.replaceChildren(...entries);
+      if(chatLayout && target===log && atBottom)history.scrollTop=history.scrollHeight;
     }
-    function messageRow(conversation,m,inThread){
+    function messageRow(conversation,m,inThread,continuation){
       const li=element('li','','slack-message');li.dataset.sourceMessage=m.id;
-      const avatar=element('span',(displayName(m.author) || '?').slice(0,1).toUpperCase(),'comm-avatar');
+      const own=m.author===user;
+      li.classList.toggle('own-message',own);
+      li.classList.toggle('message-continuation',continuation);
+      const avatar=element('span',initials(displayName(m.author)),'comm-avatar');
+      avatar.setAttribute('aria-hidden','true');
       const body=element('div','','slack-message-body');
       const meta=element('div','','messages-bubble-meta');
-      meta.append(element('strong',displayName(m.author)),element('time',messageDate.format(m.sent)));
+      const stamp=element('time',chatLayout?messageTime.format(m.sent):messageDate.format(m.sent));
+      stamp.dateTime=new Date(m.sent).toISOString();
+      meta.append(element('strong',displayName(m.author)),stamp);
+      if(chatLayout && !own)li.tabIndex=0;
       if(m.edited)meta.append(element('small','edited'));
-      body.append(meta);
-      if(m.quote)body.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
-      if(m.deleted)body.append(element('p','This message was deleted.','messages-note'));
-      else if(m.message){const p=element('p');p.innerHTML=slackMarkdown(m.message);body.append(p);}
-      for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});a.download=f.name;body.append(a);}
+      if(!chatLayout || !own)body.append(meta);
+      const bubble=element('div','','slack-message-content');
+      if(m.quote)bubble.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
+      if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
+      else if(m.message){const p=element('p');p.innerHTML=slackMarkdown(m.message);bubble.append(p);}
+      for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});a.download=f.name;bubble.append(a);}
       const reactions=element('div','','slack-reactions');
       for(const [emoji,authors] of Object.entries(m.reactions || {})){
         reactions.append(button(emoji+' '+authors.length,()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji,remove:authors.includes(user)}).then(sync)));
       }
       const actions=element('div','','slack-message-actions');
-      actions.append(button('Reply',()=>openThread(m)),button('React',()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji:'👍'}).then(sync)));
-      if(m.author===user && !m.deleted){
+      if(!chatLayout)actions.append(button('Reply',()=>openThread(m)),button('React',()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji:'👍'}).then(sync)));
+      if(!chatLayout && own && !m.deleted){
         actions.append(button('Edit',async()=>{const next=prompt('Edit message',m.message);if(next!=null){await request('edit',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,message:next});await sync();}}));
         actions.append(button('Delete',async()=>{await request('delete',{room:conversation.id},{id:crypto.randomUUID(),target:m.id});await sync();}));
       }
       const replies=[...rows.values()].filter(row=>row.threadId===(m.threadId || m.id) && row.id!==m.id).length;
       if(!inThread && replies)actions.append(button(replies===1?'1 reply':replies+' replies',()=>openThread(m)));
-      body.append(reactions,actions);li.append(avatar,body);return li;
+      if(chatLayout)actions.classList.add('slack-existing-replies');
+      body.append(bubble);
+      if(reactions.childElementCount)body.append(reactions);
+      if(actions.childElementCount)body.append(actions);
+      li.append(avatar,body);
+      return li;
     }
     function openThread(message){
       threadRoot=message.threadId || message.id;thread.hidden=false;changed();
@@ -684,11 +818,85 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const content=field('Message','textarea',draft.text,form);content.maxLength=4000;content.placeholder=replyTo?'Reply in thread':'Message '+(item.kind==='channel'?'#'+(item.name || ''):item.name || '');
     const file=field('Attach files (64 MB total)','input','',form);file.type='file';file.multiple=true;file.classList.add('slack-file');
     const fileInfo=element('span'),submit=element('button','Send'),attach=button('Attach',()=>file.click()),actions=element('div','','messages-compose-actions');
-    const emoji=element('div','','slack-emoji');
-    for(const mark of ['👍','🎉','❤️','😂','😮'])emoji.append(button(mark,()=>{content.value+=mark;draft.text=content.value;}));
+    const marks=['👍','🎉','❤️','😂','😮'];
     const suggest=element('div','','slack-suggest');suggest.hidden=true;
-    actions.append(attach,fileInfo,submit);form.append(emoji,suggest,actions);
-    file.onchange=()=>{draft.files=[...file.files];draft.id=crypto.randomUUID();fileInfo.textContent=draft.files.map(f=>f.name).join(', ');};
+    submit.type='submit';
+    function updateAttachments(){
+      fileInfo.textContent=draft.files.map(f=>f.name).join(', ');
+      form.toggleAttribute('data-files',draft.files.length>0);
+    }
+    if(['direct','channel'].includes(item.kind)){
+      form.classList.add('message-chat-composer');
+      const picker=libraryPopup('Emoji','smile','start');
+      picker.panel.classList.add('message-emoji-picker');
+      file.tabIndex=-1;
+      file.setAttribute('aria-hidden','true');
+      for(const mark of marks){
+        picker.panel.append(button(mark,()=>{
+          const start=content.selectionStart,end=content.selectionEnd;
+          if(content.value.length-(end-start)+mark.length>content.maxLength)return;
+          content.setRangeText(mark,start,end,'end');
+          picker.panel.hidePopover();
+          content.focus();
+          content.dispatchEvent(new Event('input',{bubbles:true}));
+        }));
+      }
+      attach.replaceChildren(outlineIcon('plus'));
+      attach.ariaLabel=attach.title='Attach files';
+      submit.replaceChildren(outlineIcon('send'));
+      submit.ariaLabel=submit.title='Send';
+      const mic=button('',()=>{
+        if(mic.getAttribute('aria-pressed')==='true'){stopDictation?.();return;}
+        stopDictation?.();
+        const Recognition=window.SpeechRecognition || window.webkitSpeechRecognition;
+        if(!Recognition){status.textContent='Voice typing is unavailable in this browser.';return;}
+        const speech=new Recognition();
+        speech.lang=navigator.language;
+        const stop=()=>{
+          if(stopDictation!==stop)return;
+          stopDictation=undefined;
+          mic.setAttribute('aria-pressed','false');
+          speech.abort();
+        };
+        speech.onresult=event=>{
+          if(stopDictation!==stop || !form.isConnected)return;
+          const transcript=event.results[0][0].transcript;
+          content.value=[content.value.trimEnd(),transcript].filter(Boolean).join(' ').slice(0,content.maxLength);
+          content.dispatchEvent(new Event('input',{bubbles:true}));
+          content.focus();
+        };
+        speech.onerror=()=>{
+          if(stopDictation===stop)status.textContent='Voice typing failed. Check microphone access and try again.';
+        };
+        speech.onend=()=>{
+          if(stopDictation!==stop)return;
+          stopDictation=undefined;
+          mic.setAttribute('aria-pressed','false');
+        };
+        try{
+          speech.start();
+          status.textContent='';
+          stopDictation=stop;
+          mic.setAttribute('aria-pressed','true');
+        }catch{status.textContent='Could not start voice typing.';}
+      });
+      mic.ariaLabel=mic.title='Dictate message';
+      mic.setAttribute('aria-pressed','false');
+      mic.append(outlineIcon('microphone'));
+      actions.append(attach,picker.trigger,fileInfo,submit,mic,picker.panel);
+      form.append(suggest,actions);
+    }else{
+      const emoji=element('div','','slack-emoji');
+      for(const mark of marks)emoji.append(button(mark,()=>{content.value+=mark;draft.text=content.value;}));
+      actions.append(attach,fileInfo,submit);
+      form.append(emoji,suggest,actions);
+    }
+    updateAttachments();
+    file.onchange=()=>{
+      draft.files=[...file.files];
+      draft.id=crypto.randomUUID();
+      updateAttachments();
+    };
     content.oninput=()=>{
       draft.text=content.value;draft.id=crypto.randomUUID();
       request('typing',{room:item.id},{}).catch(()=>{});
@@ -707,6 +915,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       event.preventDefault();if(submit.disabled)return;
       if(!draft.text.trim()&&!draft.files.length){content.focus();return;}
       if(draft.files.length>8 || draft.files.reduce((sum,f)=>sum+f.size,0)>64*1024*1024){status.textContent='Choose up to eight files totaling 64 MB.';return;}
+      stopDictation?.();
       submit.disabled=content.disabled=file.disabled=true;
       try{
         let payload={};
@@ -728,7 +937,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
           payload={uploaded:true};
         }
         await request('send',{room:item.id},{id:draft.id,message:draft.text,...payload,replyTo:replyTo || draft.reply?.id || null});
-        Object.assign(draft,{text:'',files:[],reply:null,id:crypto.randomUUID()});content.value=file.value=fileInfo.textContent='';
+        Object.assign(draft,{text:'',files:[],reply:null,id:crypto.randomUUID()});content.value=file.value='';updateAttachments();
         await after();
       }catch(e){errorText(e);}finally{submit.disabled=content.disabled=file.disabled=false;}
     };

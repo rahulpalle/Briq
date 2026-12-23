@@ -2,6 +2,19 @@ const messageDraftsKey='synchronous.messageDrafts';
 let messageCleanup, pendingMessageRequest;
 const unsentMessages=new Map();
 const messageDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const messageTime=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+const messageDay=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
+const messageDayWithYear=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
+
+function messageListTimestamp(value,now=new Date()){
+  const date=new Date(value);
+  if(date.toDateString()===now.toDateString())return messageTime.format(date);
+  const yesterday=new Date(now);
+  yesterday.setDate(yesterday.getDate()-1);
+  if(date.toDateString()===yesterday.toDateString())return 'Yesterday';
+  return (date.getFullYear()===now.getFullYear()?messageDay:messageDayWithYear).format(date);
+}
+
 
 let messageNavigation, deferredMessageAction, messageNavigationVersion = '';
 
@@ -111,6 +124,7 @@ function openMessageSearchResult(row) {
 }
 
 const messageSections=[
+  ['Feed','conversationStack','conversations'],
   ['Pinned','pin','pinned conversations'],['Starred','star','starred conversations'],
   ['Recents','recent','recent conversations'],['Channels','channelHash','channels'],
   ['Groups','people','groups'],['Texts','chat','texts'],['Sent','sentMail','sent conversations'],
@@ -129,7 +143,7 @@ function messageSectionRows(label,rows){
     default: return [...rows].sort((a,b)=>b.updated-a.updated);
   }
 }
-function messageBookmarks(id){
+function messageBookmarks(id,onChange){
   const key='briq.messageBookmarks';
   return ['Pinned','Starred'].map((label,i)=>{
     const action=button('',()=>{
@@ -138,6 +152,7 @@ function messageBookmarks(id){
       saved[id][label]=!saved[id][label];
       workspaceStorage.setItem(key,JSON.stringify(saved));
       paint();
+      onChange?.();
     });
     function paint(){
       const active=!!JSON.parse(workspaceStorage.getItem(key)||'{}')[id]?.[label];
@@ -184,7 +199,8 @@ function renderMessagesNavigation(ui) {
     if(current && (state.current || state.composing || state.section))invoke(controller=>controller.all());
   });
   for(const [label,icon] of messageSections){
-    ui.item(label,icon,()=>invoke(controller=>controller.section(label)),state?.section===label);
+    const item=ui.item(label,icon,()=>invoke(controller=>controller.section(label)),state?.section===label);
+    if(label==='Feed')item?.setAttribute('data-message-feed','');
   }
 }
 
@@ -308,7 +324,7 @@ function renderMessages(host,localOnly=false,openImport=false){
       });
   }
   const layout=element('section','','messages-workspace comm-conversations');
-  let category='All',readFilter='Read';
+  let category='Feed',readFilter=null;
   layout.setAttribute('aria-label','Messages');
   const sidebar=element('aside','','messages-inbox');
   const search=element('input');
@@ -642,7 +658,7 @@ function renderMessages(host,localOnly=false,openImport=false){
   if(!hosted)conversations=drafts();
   showInbox();
   registerMessageNavigation({
-    all:()=>{category='All';tabs.querySelector('[data-name=Read]').click();},
+    all:()=>{messageNavigation.section('Feed');},
     compose:()=>open('',true),
     contact:()=>{disposeMessages();host.replaceChildren();renderPublicMessages(host,true,'contact');},
     channel:()=>{
