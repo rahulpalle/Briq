@@ -1066,14 +1066,17 @@ function leave() {
   showReaction(preview,'');
   reportAttendance(true);
   hostAttendance=null;
-  const previous = session, occurrence=callOccurrence;
+  const previous = session, occurrence=callOccurrence, remainingPeers=peers.size;
   session = null;
   polling?.abort();
   if(previous){
     request('leave',{},previous,{keepalive:true}).then(async result=>{
       if(window.parent===window)return;
-      const participants=Number.isSafeInteger(result.participants) ? result.participants
-        : (await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)})).participants;
+      let participants=result.participants;
+      if(!Number.isSafeInteger(participants)){
+        const presence=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)}).catch(()=>null);
+        participants=Number.isSafeInteger(presence?.participants) ? presence.participants : remainingPeers;
+      }
       window.parent.postMessage({type:'briq-meeting-departed',room,occurrence,participants,meeting:result.meeting},location.origin);
     }).catch(()=>{});
   }

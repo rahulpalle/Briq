@@ -533,7 +533,13 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   const token=typeof attendanceToken==='string' && meetingLinks.encode(attendanceToken) ? attendanceToken : undefined;
   const existing=workspaceRecords.find(r=>r.type==='meeting' && meetingRoomId(r.url)===room &&
     (r.meetingArchiveAccess || r.meetingStats?.startedAt===startedAt || !r.meetingStats));
-  if(existing?.meetingStats?.pending && existing.meetingStats.startedAt===startedAt)return;
+  const current=existing?.meetingStats;
+  if(current?.pending && current.room===room && (current.startedAt===startedAt || !token)){
+    if(Array.isArray(participants) && participants.length<=8 && participants.every(name=>typeof name==='string')){
+      updateLiveMeeting(existing,{startedAt:Math.min(startedAt,current.startedAt),participants,participantCount:participants.length});
+    }
+    return existing.id;
+  }
   const when=new Date(startedAt).toISOString();
   const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',
     when,allDay:false,url:meetingLinks.invite(room)}),
@@ -547,6 +553,7 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   }
   checkMeetingCompletion(record);
   document.querySelector('.call-hub')?.navigation?.updateFilters();
+  return record.id;
 }
 function saveMeetingCompletion(record,session,summary={}){
   const stats=record.meetingStats;
@@ -897,7 +904,11 @@ function ensureMeetingCallStage() {
   function syncDisplay(){
     postMeetingCallState(stage);
   }
-  frame.addEventListener('load',syncDisplay);
+  let guestAdmission;
+  frame.addEventListener('load',()=>{
+    guestAdmission=undefined;
+    syncDisplay();
+  });
   addEventListener('synchronous-theme',syncDisplay);
   frame.title = 'Video meeting';
   frame.allow = 'camera; microphone; display-capture; autoplay; fullscreen; clipboard-write';
@@ -920,12 +931,14 @@ function ensureMeetingCallStage() {
     if(event.data.type==='briq-meeting-live' || event.data.type==='briq-meeting-departed'){
       const {room,startedAt,occurrence,participants,meeting}=event.data;
       if(event.origin!==location.origin || new URL(current.src).hash.slice(1).split('~')[0]!==room)return;
+      const callStart=occurrence ?? startedAt;
+      const guestRecord=guestAdmission?.startedAt===callStart && guestAdmission.room===room ? guestAdmission.id : undefined;
       const record=workspaceRecords.find(r=>r.meetingStats?.pending && r.meetingStats.room===room &&
-        r.meetingStats.startedAt===(occurrence ?? startedAt));
+        (r.id===guestRecord || r.meetingStats.startedAt===callStart));
       if(!record)return;
       if(event.data.type==='briq-meeting-live'){
         if(Array.isArray(participants) && participants.length<=8 && participants.every(name=>typeof name==='string')){
-          updateLiveMeeting(record,{startedAt,participants,participantCount:participants.length});
+          updateLiveMeeting(record,{startedAt:Math.min(startedAt,record.meetingStats.startedAt),participants,participantCount:participants.length});
         }
       }else if(participants===0){
         saveMeetingCompletion(record,meeting || observedMeetingEnd(record));
@@ -936,7 +949,11 @@ function ensureMeetingCallStage() {
       return;
     }
     if(event.data.type==='briq-meeting-admitted'){
-      if(event.origin===location.origin && new URL(current.src).hash==='#'+event.data.room)rememberGuestMeeting(event.data);
+      if(event.origin===location.origin && new URL(current.src).hash==='#'+event.data.room){
+        const {room,startedAt}=event.data;
+        const id=rememberGuestMeeting(event.data);
+        if(id)guestAdmission={id,room,startedAt};
+      }
       return;
     }
     if(event.data.type==='briq-meeting-progress' || event.data.type==='briq-meeting-finished'){

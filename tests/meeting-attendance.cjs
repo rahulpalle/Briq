@@ -346,6 +346,10 @@ const {chromium}=require('playwright');
         delete result.startedAt;
         await route.fulfill({response,json:result});
       });
+      if(legacy)await lastGuest.route('**/api/meetings/**/role',async route=>{
+        const result=await (await route.fetch()).json();
+        await route.fulfill({json:{host:result.host}});
+      });
       if(legacy)await lastGuest.route('**/api/meetings/**/leave',async route=>{
         const response=await route.fetch();
         await route.fulfill({response,json:{ok:response.ok()}});
@@ -368,6 +372,7 @@ const {chromium}=require('playwright');
 
       await api('leave',{},host);
       await guestCall.locator('#tiles .tile:not(#preview)').waitFor({state:'detached'});
+      await lastGuest.locator('.meeting-count').filter({hasText:/^1$/}).waitFor({state:'attached'});
       await guestCall.getByRole('button',{name:'Leave meeting',exact:true}).click();
       await guestCall.getByText('You left the meeting.',{exact:true}).waitFor();
       await lastGuest.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt && !r.meetingStats.pending));
