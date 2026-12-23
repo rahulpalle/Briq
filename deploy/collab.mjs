@@ -17,6 +17,28 @@ const derive=promisify(scrypt);
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const root='collab-v1/';
 const privateBlob={access:'private',addRandomSuffix:false};
+function messagesBlobToken(){
+  return process.env.SYNCHRONOUS_MESSAGES_BLOB_TOKEN || process.env.BLOB_READ_WRITE_TOKEN || '';
+}
+function blobAuthAttempts(){
+  const token=messagesBlobToken();
+  return token?[{token},{}]:[{}];
+}
+function blobDenied(error){
+  return /Failed to fetch blob: 403\b/.test(String(error?.message)) || error?.status===403 || /forbidden|access denied/i.test(String(error?.message || ''));
+}
+async function withMessagesBlob(run){
+  let last;
+  const attempts=blobAuthAttempts();
+  for(let i=0;i<attempts.length;i++){
+    try{return await run(attempts[i]);}
+    catch(error){
+      last=error;
+      if(error instanceof BlobNotFoundError || !blobDenied(error) || i===attempts.length-1)throw error;
+    }
+  }
+  throw last;
+}
 const handlePattern=/^[a-z][a-z0-9_-]{2,31}$/;
 const uuidPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const idPattern=/^[a-f0-9-]{36}$/;
@@ -36,16 +58,17 @@ function eventIdPattern(id){return typeof id==='string' && /^(?:[a-z][a-z0-9_-]{
 
 async function blobRead(path){
   let result;
-  try{result=await get(root+path,{access:'private',useCache:false});}
+  try{result=await withMessagesBlob(auth=>get(root+path,{access:'private',useCache:false,...auth}));}
   catch(error){
-    if(/Failed to fetch blob: 403\b/.test(String(error.message)))throw Object.assign(Error('Workspace storage is unavailable. The workspace owner can check the private store in Vercel.'),{status:503,storageDenied:true});
+    if(error instanceof BlobNotFoundError)return null;
+    if(blobDenied(error) || /Failed to fetch blob: 403\b/.test(String(error.message)))throw Object.assign(Error('Workspace storage is unavailable. The workspace owner can check the private store in Vercel.'),{status:503,storageDenied:true});
     throw error;
   }
-  if(!result)return null;
+  if(!result?.stream)return null;
   return {value:await new Response(result.stream).json(),etag:result.blob.etag};
 }
 async function blobPut(path,value,options={}){
-  return put(root+path,JSON.stringify(value),{...privateBlob,contentType:'application/json',...options});
+  return withMessagesBlob(auth=>put(root+path,JSON.stringify(value),{...privateBlob,contentType:'application/json',...options,...auth}));
 }
 async function blobWrite(path,value,options={}){
   // Hosted blob storage rejects a second put to the same path unless overwrite is explicit.
@@ -59,7 +82,7 @@ async function blobMeter(key,limit,amount=1){
   const bucket='meter/'+key+'/'+Math.floor(Date.now()/3600000)+'/';
   let cursor,total=0;
   do{
-    const page=await list({prefix:root+bucket,limit:1000,cursor});
+    const page=await withMessagesBlob(auth=>list({prefix:root+bucket,limit:1000,cursor,...auth}));
     for(const entry of page.blobs)total+=Number(entry.pathname.split('-').at(-1));
     check(total+amount<=limit,429,'Hourly limit reached. Try again later.');
     cursor=page.hasMore?page.cursor:undefined;
@@ -69,12 +92,12 @@ async function blobMeter(key,limit,amount=1){
 const blobStore={
   clientUpload:true,
   read:blobRead,write:blobWrite,insert:blobInsert,meter:blobMeter,
-  list:(prefix,options={})=>list({prefix:root+prefix,...options}),
-  del:path=>del(root+path),
-  head:async path=>{try{return await head(root+path);}catch(error){if(error instanceof BlobNotFoundError)return null;throw error;}},
-  putBytes:(path,bytes,options={})=>put(root+path,bytes,{...privateBlob,...options}),
-  getBytes:path=>get(root+path,{access:'private',useCache:false}),
-  setTtl:(path,options)=>setTtl(root+path,options)
+  list:(prefix,options={})=>withMessagesBlob(auth=>list({prefix:root+prefix,...options,...auth})),
+  del:path=>withMessagesBlob(auth=>del(root+path,auth)),
+  head:async path=>{try{return await withMessagesBlob(auth=>head(root+path,auth));}catch(error){if(error instanceof BlobNotFoundError)return null;throw error;}},
+  putBytes:(path,bytes,options={})=>withMessagesBlob(auth=>put(root+path,bytes,{...privateBlob,...options,...auth})),
+  getBytes:path=>withMessagesBlob(auth=>get(root+path,{access:'private',useCache:false,...auth})),
+  setTtl:(path,options)=>withMessagesBlob(auth=>setTtl(root+path,{...options,...auth}))
 };
 
 async function body(req){
@@ -154,13 +177,16 @@ export function createCollabApi(store=blobStore, options={}){
     if(mapped?.handle)ids.add(mapped.handle);
     return ids;
   }
-  function isMember(room,ids){return room?.members?.some(member=>ids.has(member));}
+  function roomMembers(room){return Array.isArray(room?.members)?room.members:[];}
+  function isMember(room,ids){return roomMembers(room).some(member=>ids.has(member));}
   async function openRoom(user,id,{joinPublic=false}={}){
     check(roomPattern.test(id),400,'Invalid conversation.');
     const room=(await read('rooms/'+id+'/head'))?.value;
+    if(room && !Array.isArray(room.members))room.members=[];
+    if(room && !Array.isArray(room.items))room.items=[];
     if(room?.kind==='group' && !room.owner)room.owner=(await read('rooms/'+id+'/manager'))?.value.user;
     if(room && ['group','channel'].includes(room.kind) && (room.owner || room.kind==='channel')){
-      const members=new Set(room.members),changes=[];
+      const members=new Set(roomMembers(room)),changes=[];
       for(const blob of await listAll('rooms/'+id+'/members/'))changes.push(blob.pathname.split('/').pop());
       for(const entry of changes.sort()){const parts=entry.split('~');const grant=parts[2],member=parts[3];if(grant==='add')members.add(member);else members.delete(member);}
       room.members=[...members].sort();
@@ -177,15 +203,16 @@ export function createCollabApi(store=blobStore, options={}){
       const event=await readEvent(blob.pathname.replace(/^collab-v1\//,''));
       if(!event.type || event.type==='message')return event;
     }
-    return room.items.at(-1);
+    return (room.items || []).at(-1);
   }
-  function summary(room,user,last=room.items.at(-1),extra={}){
-    const other=room.members.find(member=>member!==user);
-    const name=room.kind==='direct'? (extra.people?.[other]?.name || other) : room.kind==='dm'? room.members.filter(m=>m!==user).map(m=>extra.people?.[m]?.name || m).join(', ') : room.name;
+  function summary(room,user,last=(room.items || []).at(-1),extra={}){
+    const members=roomMembers(room);
+    const other=members.find(member=>member!==user);
+    const name=room.kind==='direct'? (extra.people?.[other]?.name || other) : room.kind==='dm'? members.filter(m=>m!==user).map(m=>extra.people?.[m]?.name || m).join(', ') : room.name;
     return {id:room.id,name,kind:room.kind,visibility:room.visibility,topic:room.topic || '',
-      hasSent:last?.author===user || room.items.some(item=>item.author===user),
-      hasShared:[...room.items,last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
-      members:room.members,owner:room.owner,last:last?.deleted?'Message deleted':last?.message || last?.file?.name || '',updated:last?.sent || room.created,
+      hasSent:last?.author===user || (room.items || []).some(item=>item.author===user),
+      hasShared:[...(room.items || []),last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
+      members,owner:room.owner,last:last?.deleted?'Message deleted':last?.message || last?.file?.name || '',updated:last?.sent || room.created,
       unread:extra.unread || 0,mentions:extra.mentions || 0};
   }
   async function peopleMap(ids){
@@ -206,11 +233,11 @@ export function createCollabApi(store=blobStore, options={}){
     const topic=organizationTopic(kind);
     let general=await insert('rooms/'+generalId+'/head',{id:generalId,kind:'channel',visibility:'public',name:'general',topic,owner:user,createdBy:user,members:[user],created:Date.now(),items:[],archive:null,workspace:id});
     const staleTopics=new Set(['','Workspace announcements and conversation','Announcements and conversation','Notes and messages for yourself']);
-    if(general.topic!==topic && staleTopics.has(general.topic || '')){
-      general={...general,topic,workspace:id};
+    if(!Array.isArray(general.members) || !Array.isArray(general.items) || (general.topic!==topic && staleTopics.has(general.topic || ''))){
+      general={...general,members:roomMembers(general),items:Array.isArray(general.items)?general.items:[],topic:general.topic!==topic && staleTopics.has(general.topic || '')?topic:general.topic,workspace:id};
       await write('rooms/'+generalId+'/head',general);
     }
-    if(!general.members.includes(user)){
+    if(!roomMembers(general).includes(user)){
       await insert('rooms/'+generalId+'/members/'+[String(Date.now()).padStart(13,'0'),user,'add',user].join('~'),true);
     }
     await insert('inbox/'+user+'/'+generalId,{id:generalId});
@@ -260,13 +287,45 @@ export function createCollabApi(store=blobStore, options={}){
     await ensureGeneral(user,id);
     return {id,name,kind:'shared'};
   }
+  async function includeWorkspaceMember(actor,member){
+    if(member===actor)return;
+    check(validUser(member),400,'Choose a valid recipient.');
+    if(await read('workspace/'+workspaceId()+'/members/'+member))return;
+    check(workspaceId()!==personalWorkspaceId(actor),403,'Invite people from a shared organization.');
+    await addWorkspaceMember(workspaceId(),member);
+  }
+  async function localAccountForEmail(email){
+    const indexed=(await read('emails/'+sha(email)))?.value.id;
+    if(indexed)return indexed;
+    const local=email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,32);
+    let handle=handlePattern.test(local)?local:'u'+sha(email).slice(0,11);
+    const taken=await read('users/'+handle) || await read('profiles/'+handle);
+    if(taken){
+      const existing=await profile(handle);
+      if(!existing.email || existing.email===email){
+        await saveProfile(handle,{email,name:existing.name || local,handle});
+        return handle;
+      }
+      handle='u'+sha(email).slice(0,11);
+    }
+    await insert('users/'+handle,{local:true});
+    await saveProfile(handle,{name:email.split('@')[0],handle,email});
+    await ensureNamedWorkspace(handle,personalWorkspaceId(handle),'Personal','personal');
+    await addWorkspaceMember(defaultWorkspaceId,handle);
+    return handle;
+  }
   async function resolveMember(actor,value,req){
     const raw=String(value || '').trim().toLowerCase().replace(/^@/,'');
     if(emailPattern.test(raw)){
-      if(req.resolveBriqEmail)return req.resolveBriqEmail(raw);
+      if(req.resolveBriqEmail){
+        const id=await req.resolveBriqEmail(raw);
+        await saveProfile(id,{email:raw});
+        return id;
+      }
       const found=(await read('emails/'+sha(raw)))?.value.id;
-      check(found,404,'No Messages account has that email.');
-      return found;
+      if(found)return found;
+      if(options.local)return localAccountForEmail(raw);
+      check(false,404,'No Messages account has that email.');
     }
     if(uuidPattern.test(raw) || handlePattern.test(raw)){
       if(await read('users/'+raw) || await read('profiles/'+raw) || await read('workspace/'+workspaceId()+'/members/'+raw) || raw===actor)return raw;
@@ -283,7 +342,7 @@ export function createCollabApi(store=blobStore, options={}){
     for(const value of data.members)resolved.push(await resolveMember(user,value,req));
     const members=[...new Set([user,...resolved])].sort();
     check(members.every(validUser) && (['board','channel'].includes(kind) || members.length>=2) && (kind!=='direct' || members.length===2) && (kind!=='dm' || members.length>=3),400,'Choose a valid recipient.');
-    for(const member of members)check(member===user || await read('workspace/'+workspaceId()+'/members/'+member),404,'No workspace member named '+member+'.');
+    for(const member of members)await includeWorkspaceMember(user,member);
     const name=String(data.name || '').trim();
     check(['direct','dm'].includes(kind) || (name.length>0 && name.length<=100),400,'Enter a name of up to 100 characters.');
     await meter('create-'+user,60);
@@ -292,7 +351,7 @@ export function createCollabApi(store=blobStore, options={}){
     const visibility=kind==='channel'?(data.visibility==='private'?'private':'public'):'private';
     const room=await insert('rooms/'+id+'/head',{id,kind,visibility,topic:String(data.topic || '').slice(0,250),owner:kind==='group' && data.manager==='vote'?undefined:user,createdBy:user,members,name:['direct','dm'].includes(kind)?'':name,created:Date.now(),items:[],archive:null,workspace:space});
     check(room.kind===kind,409,'Conversation already exists.');
-    if(kind==='channel' && room.name===name && !room.members.includes(user)){
+    if(kind==='channel' && room.name===name && !roomMembers(room).includes(user)){
       await insert('rooms/'+id+'/members/'+[String(Date.now()).padStart(13,'0'),data.id,'add',user].join('~'),true);
     }
     const current=await openRoom(user,id,{joinPublic:true}).catch(()=>room);
@@ -325,7 +384,7 @@ export function createCollabApi(store=blobStore, options={}){
         if(roomWorkspace(room)!==workspaceId())return null;
         if(room.kind==='board')return summary(room,user,await latest(room));
         const last=await latest(room);
-        const people=await peopleMap(room.members);
+        const people=await peopleMap(roomMembers(room));
         return summary(room,user,last,{people,...await unreadFor(user,room,last)});
       }catch(e){if(e.status===404)return null;throw e;}
     })));
@@ -347,8 +406,9 @@ export function createCollabApi(store=blobStore, options={}){
       if(!blob.pathname.endsWith('/head'))continue;
       const room=(await read(blob.pathname.replace(/^collab-v1\//,'')))?.value;
       if(room?.kind==='channel' && room.visibility==='public' && roomWorkspace(room)===workspaceId()){
-        const joined=room.members.includes(user) || (await openRoom(user,room.id).then(()=>true).catch(()=>false));
-        rooms.push({id:room.id,name:room.name,topic:room.topic || '',members:room.members.length,joined});
+        const members=roomMembers(room);
+        const joined=members.includes(user) || (await openRoom(user,room.id).then(()=>true).catch(()=>false));
+        rooms.push({id:room.id,name:room.name,topic:room.topic || '',members:members.length,joined});
       }
     }
     return rooms.sort((a,b)=>a.name.localeCompare(b.name));
@@ -356,8 +416,8 @@ export function createCollabApi(store=blobStore, options={}){
   async function joinChannel(user,id){
     const room=await openRoom(user,id,{joinPublic:true});
     check(room.kind==='channel' && room.visibility==='public',403,'This channel is private.');
-    if(!room.members.includes(user)){
-      check(room.members.length<200,400,'This channel is full.');
+    if(!roomMembers(room).includes(user)){
+      check(roomMembers(room).length<200,400,'This channel is full.');
       await insert('rooms/'+id+'/members/'+[String(Date.now()).padStart(13,'0'),cryptoRandom(),'add',user].join('~'),true);
     }
     await insert('inbox/'+user+'/'+id,{id});
@@ -367,7 +427,7 @@ export function createCollabApi(store=blobStore, options={}){
   async function leaveChannel(user,id){
     const room=await openRoom(user,id);
     check(['channel','group','dm'].includes(room.kind),400,'Leave a channel or group.');
-    check(room.members.includes(user),404,'Conversation unavailable.');
+    check(roomMembers(room).includes(user),404,'Conversation unavailable.');
     await insert('rooms/'+id+'/members/'+[String(Date.now()).padStart(13,'0'),cryptoRandom(),'remove',user].join('~'),true);
     await store.del('inbox/'+user+'/'+id);
     return {ok:true};
@@ -377,13 +437,13 @@ export function createCollabApi(store=blobStore, options={}){
     check(room.kind==='group',400,'Choose a group conversation.');
     if(room.owner)return {owner:room.owner};
     const candidate=String(data.member || '').trim().toLowerCase();
-    check(room.members.includes(candidate),400,'Choose a current group member.');
+    check(roomMembers(room).includes(candidate),400,'Choose a current group member.');
     await meter('manager-vote-'+user,40);
     const base='rooms/'+id+'/';
     await insert(base+'endorse/'+candidate+'/'+user,true);
     const votes=await listAll(base+'endorse/'+candidate+'/');
-    const count=new Set(votes.map(b=>b.pathname.split('/').pop()).filter(m=>room.members.includes(m))).size;
-    const needed=Math.floor(room.members.length/2)+1;
+    const count=new Set(votes.map(b=>b.pathname.split('/').pop()).filter(m=>roomMembers(room).includes(m))).size;
+    const needed=Math.floor(roomMembers(room).length/2)+1;
     if(count<needed)return {count,needed};
     const winner=await insert(base+'manager',{user:candidate});
     return {owner:winner.user,count,needed};
@@ -408,8 +468,9 @@ export function createCollabApi(store=blobStore, options={}){
       const stored=await store.head(pathname);
       if(stored && stored.size===file.size)return {ready:true,pathname:root+pathname};
       if(!store.clientUpload)return {ready:false,local:true,pathname,key:file.key};
+      const blobToken=messagesBlobToken();
       const token=await generateClientTokenFromReadWriteToken({pathname:root+pathname,maximumSizeInBytes:Math.max(file.size,1),validUntil:Date.now()+600000,
-        addRandomSuffix:false,allowOverwrite:false,allowedContentTypes:['application/octet-stream'],ttlDays:1});
+        addRandomSuffix:false,allowOverwrite:false,allowedContentTypes:['application/octet-stream'],ttlDays:1,...(blobToken?{token:blobToken}:{})});
       return {pathname:root+pathname,token};
     }))};
   }
@@ -417,7 +478,8 @@ export function createCollabApi(store=blobStore, options={}){
     const room=await openRoom(user,id),member=await resolveMember(user,data.member,req);
     check(['group','channel'].includes(room.kind) && (room.owner===user || room.createdBy===user),403,'Only the group manager can change members.');
     check(idPattern.test(data.id) && validUser(member) && member!==user && ['add','remove'].includes(data.change),400,'Choose a member and an action.');
-    check(data.change!=='add' || room.members.includes(member) || room.members.length<200,400,'This group is full.');
+    if(data.change==='add')await includeWorkspaceMember(user,member);
+    check(data.change!=='add' || roomMembers(room).includes(member) || roomMembers(room).length<200,400,'This group is full.');
     await meter('members-'+user,120);
     const path='rooms/'+id+'/',receipt=await insert(path+'member-requests/'+data.id,{member,change:data.change,sent:Date.now()});
     check(receipt.member===member && receipt.change===data.change,409,'This request was already used.');
@@ -754,7 +816,8 @@ export function createCollabApi(store=blobStore, options={}){
           const token=randomBytes(32).toString('hex'),age=30*86400;
           await write('sessions/'+sha(token),{user:handle,expires:Date.now()+age*1000});
           cookie(res,token,age,localAuth);
-          await saveProfile(handle,{name:String(data.name || handle),handle});
+          const email=String(data.email || '').trim().toLowerCase();
+          await saveProfile(handle,{name:String(data.name || handle),handle,...(emailPattern.test(email)?{email}:{})});
           await ensureWorkspace(handle,req);
           return json(res,{user:handle,name:data.name || handle,workspace:workspaceId(),workspaces:await listWorkspaces(handle)});
         }
@@ -862,4 +925,4 @@ const scout=createScoutHandler({
 const defaultApi=createCollabApi();
 export default defaultApi.handler;
 export {session,body,check,json};
-export {blobRead as read, blobWrite as write, blobMeter as meter};
+export {blobRead as read, blobWrite as write, blobMeter as meter, withMessagesBlob};
