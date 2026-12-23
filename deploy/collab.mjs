@@ -644,10 +644,10 @@ export function createCollabApi(store=blobStore, options={}){
   }
   async function typingState(roomId){
     const rows=[];
-    for(const blob of await listAll('typing/'+roomId+'/')){
+    await Promise.all((await listAll('typing/'+roomId+'/')).map(async blob=>{
       const value=(await read(blob.pathname.replace(/^collab-v1\//,'')))?.value;
       if(value?.until>Date.now())rows.push(value.user);
-    }
+    }));
     return rows;
   }
   async function eventHistory(room,user,before,since){
@@ -658,8 +658,8 @@ export function createCollabApi(store=blobStore, options={}){
       let cursor;
       do{
         const page=await store.list('rooms/'+room.id+'/events/',{limit:64,cursor});
-        for(const blob of page.blobs){
-          const event=await readEvent(blob.pathname.replace(/^collab-v1\//,''));
+        const events=await Promise.all(page.blobs.map(blob=>readEvent(blob.pathname.replace(/^collab-v1\//,''))));
+        for(const event of events){
           if(event.sent<=Number(since)){cursor=undefined;break;}
           newer.push(event);
         }
@@ -669,8 +669,12 @@ export function createCollabApi(store=blobStore, options={}){
       items=foldEvents([...loaded.items,...newer.reverse()]);
     }
     const last=items.at(-1);
-    const people=await peopleMap([...room.members,...items.map(item=>item.author)]);
-    return {room:summary(room,user,last,{people,...await unreadFor(user,room,last)}),items,before:loaded.before,typing:await typingState(room.id),people,since:last?.sent || room.created};
+    const [people,typing,reads]=await Promise.all([
+      peopleMap([...room.members,...items.map(item=>item.author)]),
+      typingState(room.id),
+      readState(user)
+    ]);
+    return {room:summary(room,user,last,{people,...await unreadFor(user,room,last,reads,loaded.items)}),items,before:loaded.before,typing,people,since:last?.sent || room.created};
   }
   async function append(user,id,data){
     const room=await openRoom(user,id);
@@ -914,6 +918,16 @@ export function createCollabApi(store=blobStore, options={}){
         }
         check(user,401,'Sign in to your workspace account.');
         if(!workspace)await ensureWorkspace(user,req);
+        if(action==='bootstrap'){
+          const roomId=url.searchParams.get('room') || '';
+          const [info,workspaces,rooms,history]=await Promise.all([
+            profile(user),
+            listWorkspaces(user),
+            inbox(user),
+            roomId?openRoom(user,roomId).then(opened=>eventHistory(opened,user)).catch(error=>{if(error.status===404)return null;throw error;}):null
+          ]);
+          return json(res,{user,name:info?.name,email:info?.email,briq:Boolean(req.briqAccountId),workspace:workspaceId(),workspaces,rooms,history});
+        }
         if(action==='workspaces')return json(res,{workspace:workspaceId(),workspaces:await listWorkspaces(user)});
         if(workspace && action==='file-list'){
           const after=url.searchParams.get('after') || '';
