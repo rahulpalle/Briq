@@ -425,12 +425,20 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-sheet .compose-send-menu small {display:block;font-size:12px}
 
 .library-popup[popover].mail-toolbar-menu {
-  background:var(--hover);
-  border:0;
-  box-shadow:none;
+  --floating-fill:var(--hover);
+  --floating-shadow:none;
+  box-sizing:border-box;
+  padding:0 4px 5px;
+  color:var(--text);
 }
-.mail-toolbar-menu button {display:flex;align-items:center;gap:8px}
-.mail-toolbar-menu button svg {width:15px;height:15px}
+.library-popup[popover].mail-toolbar-menu button {
+  min-height:32px;padding:6px;gap:10px;font-size:13px;
+}
+.library-popup[popover].mail-toolbar-menu .mail-menu-heading {margin-bottom:5px}
+.mail-toolbar-menu button svg,.mail-toolbar-menu .mail-account-choice img {width:15px;height:15px;flex:none}
+.mail-toolbar-menu .mail-menu-heading svg:first-child {color:var(--nav-icon)}
+.mail-toolbar-menu .mail-menu-heading svg:last-child {margin-left:auto;width:12px;color:var(--faint)}
+.mail-toolbar-menu .mail-account-choice span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mail-toolbar-menu button:focus-visible,
 :is(.mail-inboxes,.mail-new-menu) > summary:focus-visible {
   outline:none;

@@ -78,7 +78,7 @@ async function verify(browser,base,colorScheme){
   await page.setViewportSize({width:1140,height:800});
   await page.getByRole('button',{name:'New email options'}).click();
   const menu=page.locator('.mail-toolbar-menu:popover-open').filter({hasText:'Draft'});
-  assert.deepEqual(await menu.locator('button').allTextContents(),['Email','Schedule','Draft','Tag']);
+  assert.deepEqual(await menu.locator('button').allTextContents(),['New','Email','Schedule','Draft','Tag']);
   if(process.env.SHOTS)await menu.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-menu.png'});
   await menu.getByRole('button',{name:'Tag',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'New mail tag'});

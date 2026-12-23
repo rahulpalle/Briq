@@ -631,12 +631,39 @@ function mailSenderLabel(item,message={}) {
     .replace(/\.com(?![\p{L}\p{N}_])/giu,'').trim() || 'Unknown';
 }
 
+// Keep the toolbar layout fixed while the open menu expands over its trigger.
+function mailToolbarMenu(label,icon,align,onHeading){
+  const {trigger,panel}=libraryPopup(label==='New'?'New email options':label,icon,align);
+  trigger.classList.add('mail-toolbar-menu-trigger');
+  trigger.removeAttribute('title');
+  trigger.append(element('span',label),outlineIcon('chevronDown'));
+  panel.classList.add('mail-toolbar-menu');
+  const heading=button(label,()=>{
+    panel.hidePopover();
+    onHeading?.();
+  },'mail-menu-heading');
+  heading.ariaLabel=onHeading?'Show all inboxes':'Close '+label+' menu';
+  heading.prepend(outlineIcon(icon));
+  heading.append(outlineIcon('next'));
+  panel.append(heading);
+  panel.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='open')return;
+    const rect=trigger.getBoundingClientRect();
+    const width=Math.min(align==='start'?248:198,window.innerWidth-16);
+    panel.style.width=width+'px';
+    panel.style.left=Math.max(8,Math.min(align==='start'?rect.left:rect.right-width,window.innerWidth-width-8))+'px';
+    const top=Math.max(8,Math.min(rect.top,window.innerHeight-196));
+    panel.style.top=top+'px';
+    panel.style.bottom='auto';
+    panel.style.maxHeight=window.innerHeight-top-8+'px';
+    panel.scrollTop=0;
+  });
+  return {trigger,panel};
+}
+
 function mailNewMenu(refresh){
-  const create = libraryPopup('New email options','plus');
+  const create=mailToolbarMenu('New','plus','end');
   create.trigger.classList.add('messages-new');
-  create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
-  create.trigger.classList.add('mail-toolbar-menu-trigger');
-  create.panel.classList.add('mail-toolbar-menu');
   for (const [label, action] of mailCreateActions(refresh)) {
     const item=button(label,()=>{
       create.panel.hidePopover();
@@ -753,17 +780,13 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
   const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
-  const mailboxes = [{key:'all', label:'All inboxes', provider:null, connection:null}];
+  const mailboxes = [];
   const gmailAccounts = accounts.filter(account => account.connected && account.provider === 'gmail' && account.connectionId);
   if (gmailAccounts.length > 1) mailboxes.push({key:'gmail', label:'All Gmail', provider:'gmail', connection:null});
   for (const account of accounts) {
     if (account.connected || account.provider === provider) mailboxes.push({key:account.connectionId || account.provider, label:account.email || cloudApps[account.provider], provider:account.provider, connection:account.connectionId || null});
   }
-  const accountMenu=libraryPopup('Accounts','mail','start');
-  accountMenu.trigger.classList.add('mail-toolbar-menu-trigger');
-  accountMenu.trigger.removeAttribute('title');
-  accountMenu.panel.classList.add('mail-toolbar-menu');
-  accountMenu.trigger.append('Accounts',outlineIcon('chevronDown'));
+  const accountMenu=mailToolbarMenu('Accounts','mail','start',provider?()=>openMailFolder(folder,null,null,null):null);
   for(const choice of mailboxes){
     const item=button(choice.label,()=>{
       accountMenu.panel.hidePopover();
@@ -771,10 +794,10 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     });
     if(choice.provider){
       const logo=element('img');logo.alt='';logo.src=workspaceAppIcons[choice.provider==='gmail'?'mail.google.com':'outlook.cloud.microsoft'];
-      item.classList.add('mail-account-choice');item.prepend(logo);
+      item.classList.add('mail-account-choice');item.replaceChildren(logo,element('span',choice.label));
     }
     const sole = !connection && sources.length === 1 ? sources[0].connectionId || null : null;
-    const pressed = choice.key === 'all' ? !provider : provider === choice.provider && (connection || sole) === choice.connection;
+    const pressed = provider === choice.provider && (connection || sole) === choice.connection;
     item.setAttribute('aria-pressed', String(pressed));
     accountMenu.panel.append(item);
   }
