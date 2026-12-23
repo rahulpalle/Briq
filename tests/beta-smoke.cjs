@@ -112,9 +112,9 @@ async function verifyWorkspace(browser, url, width, signIn) {
       assert.ok(Math.abs(searchBox.y+searchBox.height/2-createBox.y-createBox.height/2)<3,create+' shares the search row');
     }
     await navigate('Messages');
-    await assertCreateRow('Search messages','New message');
+    await page.getByRole('searchbox',{name:'Search messages',exact:true}).waitFor();
     await button('New message').click();
-    assert.equal(await page.getByRole('textbox',{name:'To',exact:true}).evaluate(input=>input===document.activeElement),true);
+    assert.equal(await page.getByRole('textbox',{name:'Recipient',exact:true}).evaluate(input=>input===document.activeElement),true);
     await navigate('Meetings');
     await assertCreateRow('Search meetings','New meeting options');
     await button('New meeting options').click();

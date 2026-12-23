@@ -9,7 +9,7 @@ function sharedWhiteboards(){
   async function boards(){
     const rev=++token;clearTimeout(timer);
     try{
-      const {user}=await request('session');if(!user){collabLogin(body,boards);return;}
+      const session=await ensureLocalMessagesSession(request);const user=session.user;if(!user){collabLogin(body,boards);return;}
       const {rooms}=await request('inbox');if(rev!==token)return;
       const list=element('div','','messages-inbox');
       for(const r of rooms.filter(r=>r.kind==='board'))list.append(button(r.name,()=>open(r),'messages-conversation'));

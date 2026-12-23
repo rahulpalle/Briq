@@ -14,6 +14,8 @@ exports.user = async (req,res) => {
   if(data.user?.is_anonymous)return null;
   if(data.user){
     req.briqAccountId=data.user.id;
+    req.briqAccountEmail=data.user.email || '';
+    req.briqAccountName=data.user.user_metadata?.full_name || data.user.user_metadata?.name || data.user.email || data.user.id;
     req.resolveBriqEmail=async email=>{
       const {data:id,error}=await client.rpc('briq_sharing_recipient',{recipient_email:email});
       if(error)throw Object.assign(Error('Account lookup is unavailable.'),{status:503});

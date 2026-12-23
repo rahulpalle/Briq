@@ -246,13 +246,13 @@ function initializeWorkspaceSearch() {
               for(const item of result.matches)rows.push({name:item.message,type:'Message · '+item.email,glyph:'message',time:item.sent,
                 open:()=>openMessageSearchResult({id:item.email,target:item})});
               if(result.more)notes.push('Showing the first 50 matching messages.');
-            } else if(workspaceStaticPreview) {
-              const session=await collabRequest('session',{},null,signal);
+            } else if(workspaceStaticPreview || (workspaceHasServer && !window.betaAccount)) {
+              const session=await ensureLocalMessagesSession((action,query,data)=>collabRequest(action,query,data,signal));
               if(!session.user)return;
-              const {rooms}=await collabRequest('inbox',{},null,signal);
-              for(const room of rooms.filter(room=>room.kind!=='board' && parsed.scope(room.kind==='group'?'channel':'message') && [room.name,room.last,...room.members].some(value=>value?.toLowerCase().includes(term.toLowerCase()))))
-                rows.push({name:room.name,type:'Conversation · '+room.kind,glyph:'message',time:room.updated,open:()=>openMessageSearchResult({id:room.id,room})});
-              notes.push('Online conversations match names, members and latest messages.');
+              const result=await collabRequest('search',{q:term},null,signal);
+              for(const item of result.matches || [])
+                rows.push({name:item.message,type:'Message · '+item.name,glyph:'message',time:item.sent,open:()=>openMessageSearchResult({id:item.room,room:{id:item.room,name:item.name}})});
+              if(result.more)notes.push('Showing the first 50 matching messages.');
             }
           } catch {if(!signal.aborted)notes.push('Online message search unavailable.');}
         })()

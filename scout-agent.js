@@ -317,7 +317,7 @@ async function scoutInspect({source,start,end,id},request,scope){
     return {notes,transcript:null};
   }
   if(source==='messages'){
-    if(!workspaceStaticPreview)throw Error('Select a Briq Messages account on the hosted site.');
+    if(!workspaceStaticPreview && !workspaceHasServer)throw Error('Messages is unavailable in this workspace.');
     const room=request.rooms.get(id);
     if(id && !room)throw Error('Look up the conversation first.');
     await scoutApprove(request,room?'Read the latest messages from “'+room.name+'” with Scout?':'Show Scout your Briq conversation names and participants?', 'Allow once');
@@ -326,8 +326,8 @@ async function scoutInspect({source,start,end,id},request,scope){
       return items.slice(-25).map(({author,message})=>({author,message}));
     }
     const {rooms}=await collabRequest('inbox',{},undefined,signal);
-    return rooms.filter(r=>r.kind!=='board').slice(0,40).map(({id,name,members})=>{
-      const info={id,name,members};
+    return rooms.filter(r=>r.kind!=='board').slice(0,40).map(({id,name,members,kind})=>{
+      const info={id,name,members,kind};
       request.rooms.set(id,info);
       return info;
     });

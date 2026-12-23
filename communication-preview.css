@@ -644,3 +644,66 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
   gap:var(--tag-gap);
 }
 .mail-inbox-tags .mail-tag-dot{width:var(--dot-size);height:var(--dot-size)}
+main:has(>#workspace-content:not([hidden]) .slack-messages){
+  display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:clip;box-sizing:border-box;
+}
+main>#workspace-content:has(.slack-messages){width:100%;max-width:none;box-sizing:border-box;padding:4px 20px 12px}
+main:has(>#workspace-content:not([hidden]) .slack-messages)
+  :is(#workspace-content,#connector,#local-workspace,.slack-messages):not([hidden]){
+  display:flex;flex-direction:column;flex:1;min-height:0;
+}
+.slack-messages{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.slack-messages>.messages-status:empty{display:none}
+.slack-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;padding:4px 0 10px;border-bottom:1px solid var(--divider,var(--raised))}
+.slack-workspace{display:flex;align-items:center;gap:2px;padding:2px;background:var(--raised);border-radius:8px}
+.slack-workspace button,.slack-toolbar-actions button,.slack-header-tools button,.slack-message-actions button,.slack-reactions button,.slack-emoji button,.slack-composer .messages-compose-actions button{font:inherit;font-size:12px;border:0;background:transparent;color:var(--muted);padding:5px 8px;border-radius:6px}
+.slack-workspace button:hover,.slack-toolbar-actions button:hover,.slack-header-tools button:hover,.slack-message-actions button:hover{background:var(--hover);color:var(--text)}
+.slack-workspace button[aria-pressed=true]{background:var(--bg);color:var(--text)}
+.slack-workspace button[aria-label="New workspace"]{min-width:28px;padding-inline:6px;font-size:16px;line-height:1}
+.slack-toolbar input[type=search]{flex:1 1 180px;min-width:140px;max-width:280px;margin:0;padding:6px 9px;border:1px solid var(--divider,var(--line));border-radius:7px;background:var(--raised);color:var(--text);font:inherit;font-size:13px}
+.slack-toolbar-actions{display:flex;flex-wrap:wrap;gap:2px;margin-left:auto}
+.slack-shell{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
+.slack-shell:has(.slack-thread:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(240px,300px)}
+.slack-thread:not([hidden]){display:flex;flex-direction:column;gap:8px;background:var(--surface);padding:12px 0 12px 16px;overflow:hidden;min-width:0;min-height:0;border-left:1px solid var(--divider,var(--raised))}
+.slack-thread .slack-log{flex:1;overflow:auto;min-height:0}
+.slack-main{min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;padding:12px 0 0;gap:8px;overflow:hidden}
+.slack-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;flex:none}
+.slack-header-copy{min-width:0}
+.slack-header-tools{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}
+.slack-header h2{margin:0;font-size:16px;font-weight:600;letter-spacing:-.02em}
+.slack-header .messages-note{margin-top:2px}
+.slack-history.messages-history{flex:1;overflow:auto;min-height:0;max-height:none;padding:4px 0 8px}
+.slack-log{list-style:none;margin:0;padding:0;display:grid;gap:2px;align-content:start;align-items:start}
+.slack-message{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:start;padding:8px 6px;border-radius:8px}
+.slack-message:hover,.slack-message:focus-within{background:var(--raised)}
+.slack-message .comm-avatar{grid-row:auto;align-self:start;margin-top:2px}
+.slack-message-body{min-width:0}
+.slack-message-body .messages-bubble-meta{justify-content:flex-start;gap:8px}
+.slack-message-body .messages-bubble-meta strong{font-size:13px;color:var(--text);font-weight:600}
+.slack-message-body .messages-bubble-meta time,.slack-message-body .messages-bubble-meta small{font-size:12px;color:var(--faint)}
+.slack-message-body p{margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.slack-message-actions,.slack-reactions,.slack-emoji{display:flex;flex-wrap:wrap;gap:4px}
+.slack-message-actions{margin-top:4px;opacity:0}
+.slack-message:hover .slack-message-actions,.slack-message:focus-within .slack-message-actions{opacity:1}
+.slack-mention{color:var(--text);background:var(--hover);border-radius:4px;padding:0 3px}
+.slack-composer{flex:none;margin-top:auto;padding:8px 10px 6px;border:1px solid var(--line);border-radius:10px;background:var(--bg);gap:6px}
+.slack-composer>label:first-child{font-size:0;gap:0}
+.slack-composer textarea{width:100%;min-height:44px;max-height:140px;border:0;background:transparent;padding:4px 2px;resize:none;font:14px/1.5 var(--briq-font,Inter,sans-serif);color:var(--text)}
+.slack-composer label:has(.slack-file){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.slack-composer .slack-emoji{display:none}
+.slack-composer:focus-within .slack-emoji{display:flex}
+.slack-composer .messages-compose-actions{justify-content:flex-end;gap:6px}
+.slack-composer .messages-compose-actions button{border:0;background:transparent}
+.slack-composer .messages-compose-actions button[type=submit],.slack-composer .messages-compose-actions button:last-child{background:var(--accent);color:var(--accent-ink);padding:6px 12px;border-radius:7px}
+.slack-suggest{display:flex;flex-wrap:wrap;gap:4px}
+.slack-typing{flex:none;min-height:18px;margin:0;color:var(--faint);font-size:12px}
+.slack-inbox{display:grid;gap:8px;padding-top:8px;overflow:auto;min-height:0}
+.slack-browse-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--divider,var(--raised))}
+.slack-compose-card{max-width:480px;padding-top:8px}
+.slack-compose-card h2{margin:0 0 8px;font-size:16px}
+@container communication (max-width:800px){
+  .slack-shell:has(.slack-thread:not([hidden])){grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(180px,40%)}
+  .slack-thread:not([hidden]){border-left:0;border-top:1px solid var(--divider,var(--raised));padding:12px 0 0}
+  .slack-toolbar input[type=search]{max-width:none}
+  main>#workspace-content:has(.slack-messages){padding-inline:12px}
+}

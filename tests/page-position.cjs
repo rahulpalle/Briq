@@ -96,21 +96,16 @@ async function verify(browser, base, mode) {
   const room={id:'room1',name:'Navigation test',members:['alex','sam'],kind:'direct',updated:1234};
   await page.route('**/api/collab?*',route=>{
     const action=new URL(route.request().url()).searchParams.get('action');
-    const replies={session:{user:'alex'},inbox:{rooms:[room]},history:{room,items:[]}};
+    const replies={session:{user:'alex',name:'alex'},inbox:{rooms:[room]},history:{room,items:[],since:0,typing:[],people:{}},directory:{members:[]},channels:{channels:[]},presence:{ok:true},read:{ok:true}};
     return route.fulfill({json:replies[action] || {}});
   });
   await page.goto(base+'/messages');
-  await page.locator('.messages-conversation').first().click();
-  const heading=page.locator('.messages-thread-header h2');
+  const heading=page.locator('.slack-header h2');
   await heading.waitFor();
   await rail('Meetings');
   await prev('/messages');
   await heading.waitFor();
   assert.equal(await heading.innerText(),room.name);
-  await prev('/messages');
-  await page.locator('.messages-conversation').first().waitFor();
-  await next('/messages');
-  await heading.waitFor();
   console.log(mode,'conversation restoration passed');
   assert.deepEqual(errors,[]);
   await page.close();
