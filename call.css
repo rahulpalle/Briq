@@ -50,15 +50,15 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 #side[data-panel=transcript],#transcript{display:flex;flex-direction:column;min-height:0}
 #transcript{flex:1}
 #transcript-lines{flex:1;max-height:none;margin:12px 0 0}
-#transcript-lines li{display:grid;grid-template-columns:minmax(0,26%) minmax(0,1fr) max-content;align-items:baseline;gap:8px;padding:9px 2px}
+#transcript-lines li{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:4px 12px;padding:9px 2px}
 #transcript-lines li.transcript-continuation{padding-block:4px}
 #transcript-lines .transcript-time{
-  grid-column:3;justify-self:end;margin:0;
+  grid-column:2;justify-self:end;margin:0;
   font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted);
 }
-#transcript-lines .transcript-text{grid-column:2;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+#transcript-lines .transcript-text{grid-column:1;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
 #transcript-lines .transcript-text button{white-space:pre-wrap}
-#transcript-lines .transcript-speaker{grid-column:1;margin:0;overflow-wrap:anywhere;color:#fff}
+#transcript-lines .transcript-speaker{grid-column:1/-1;margin:0;overflow-wrap:anywhere;color:#fff}
 html[data-theme=light] #transcript-lines .transcript-speaker{color:#000}
 #transcript-lines .transcript-gap{grid-column:1/-1;margin:8px 0 4px;text-align:center;font-variant-numeric:tabular-nums}
 #transcript-options{margin-top:12px}
