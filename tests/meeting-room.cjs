@@ -60,7 +60,7 @@ async function main() {
     await hostTile.getByRole('img',{name:'Camera off'}).waitFor();
     assert.equal(await hostTile.locator('.badge').textContent(),'Host (you)');
     await button(host,'More options').click();await button(host,'Assets').click();
-    await host.getByLabel('Meeting document').setInputFiles({
+    await host.getByLabel('Meeting document',{exact:true}).setInputFiles({
       name:'Agenda.txt',mimeType:'text/plain',buffer:Buffer.from('Review the launch plan.')
     });
     await button(host,'Upload document').click();
@@ -120,6 +120,27 @@ async function main() {
     await host.locator('#chat-button[data-unread]').waitFor();
     await button(host,'Meeting chat').click();
     await host.getByText('Ready.',{exact:true}).waitFor();
+    const chatAlignment=page=>page.locator('#messages li').evaluateAll(lines=>lines.map(line=>getComputedStyle(line).textAlign));
+    assert.deepEqual(await chatAlignment(host),['right','left']);
+    assert.deepEqual(await chatAlignment(guest),['left','right']);
+    const firstChat=host.locator('#messages li').first();
+    await firstChat.locator('button').hover();
+    assert.equal(await firstChat.locator('time').isVisible(),true);
+    await host.locator('#message').hover();
+    assert.equal(await firstChat.locator('time').isVisible(),false);
+    const breaks=await host.evaluate(()=>{
+      const log=document.querySelector('#messages');
+      const original=[...log.children];
+      log.replaceChildren();
+      try{
+        const start=Date.now();
+        return [0,299999,599999,900000].map(offset=>{
+          appendMeetingEntry({type:'chat',id:'test',name:'Test',text:'Timing',at:start+offset});
+          return getComputedStyle(log.lastElementChild,'::before').content!=='none';
+        });
+      }finally{log.replaceChildren(...original);}
+    });
+    assert.deepEqual(breaks,[true,false,true,true]);
 
     await button(host,'More options').click();await button(host,'Meeting notes').click();
     await button(guest,'More options').click();await button(guest,'Meeting notes').click();
@@ -214,7 +235,7 @@ async function main() {
     await button(replacement,'More options').click();await button(replacement,'Meeting notes').click();
     await replacement.getByLabel('Shared meeting notes').fill('Saved automatically.');
     await button(replacement,'More options').click();await button(replacement,'Assets').click();
-    await replacement.getByLabel('Meeting document').setInputFiles({
+    await replacement.getByLabel('Meeting document',{exact:true}).setInputFiles({
       name:'Followup.txt',mimeType:'text/plain',buffer:Buffer.from('One more item.')
     });
     await button(replacement,'Upload document').click();
@@ -223,7 +244,7 @@ async function main() {
       const doc=create('Doc','Minutes','Inline Word preview');
       return Array.from(new Uint8Array(await nativeExport.Doc[3](doc).arrayBuffer()));
     });
-    await replacement.getByLabel('Meeting document').setInputFiles({
+    await replacement.getByLabel('Meeting document',{exact:true}).setInputFiles({
       name:'Minutes.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:Buffer.from(minutes)
     });
     await button(replacement,'Upload document').click();

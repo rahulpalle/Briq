@@ -420,12 +420,26 @@ function appendMeetingEntry(entry, live=false) {
   const chat=entry.type==='chat', log=byId(chat?'messages':'transcript-lines');
   if(chat){
     const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
+    if(session && entry.id===session.id)line.classList.add('own-message');
     const at=new Date(entry.at);
+    const previous=log.lastElementChild;
+    line.dataset.sender=entry.id;
+    line.dataset.at=String(at.getTime());
+    if(previous && at.getTime()-Number(previous.dataset.at)>=5*60*1000){
+      line.classList.add('chat-break');
+    }else if(previous && previous.dataset.sender===entry.id){
+      line.classList.add('chat-continuation');
+    }
     time.dateTime=at.toISOString();
     time.textContent=chatTime.format(at);
+    line.dataset.time=time.textContent;
     speaker.textContent=entry.name;
-    const text=document.createElement('div');
+    const text=document.createElement('button');
+    text.type='button';
     text.textContent=entry.text;
+    text.setAttribute('aria-label',entry.name+', '+time.textContent+': '+entry.text);
+    text.onclick=()=>line.classList.toggle('show-time');
+    text.onblur=()=>line.classList.remove('show-time');
     line.append(speaker,time,text);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
     log.append(line);
@@ -1452,6 +1466,7 @@ function setupMeetingUI(){
   name.oninput=()=>{name.dataset.edited='true';identity();};
   identity();
   byId('clock').prepend(meetingIcon('recent'));
+  byId('close-panel').replaceChildren(meetingIcon('close'));
   for(const [id,key] of Object.entries({private:'lock',public:'globe','invite-team':'invite',invite:'link'}))byId(id).prepend(meetingIcon(key));
   for(const id of ['private','public'])byId(id).onclick=()=>{
     byId('meeting-access').value=id;showJoinRole();
