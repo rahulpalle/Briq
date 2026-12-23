@@ -315,6 +315,9 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
 .comm-connected-mail:has(.comm-mail-surface.drill)>.mail-toolbar,
 .comm-connected-mail .comm-mail-surface.drill>.comm-mail-list{display:none}
 .comm-connected-mail .comm-mail-surface.drill{display:block}
+/* The open message scrolls on the document or the workspace pane, depending on width. */
+:is(html,body,main):has(#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surface.drill),
+#workspace-content:not([hidden]):has(.comm-connected-mail .comm-mail-surface.drill){scrollbar-width:none}
 .comm-connected-mail .comm-mail-surface.drill>.comm-reader{width:100%;box-sizing:border-box;border:0;padding-inline:0}
 .comm-connected-mail .comm-reader-actions .comm-back{display:inline-grid;margin-inline-end:auto}
 .comm-connected-mail .comm-reader-actions .mail-message-actions{display:flex;align-items:center;gap:6px;margin:0}

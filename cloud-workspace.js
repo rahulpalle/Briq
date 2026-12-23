@@ -1706,7 +1706,7 @@ function emailBody(message,text,account) {
     }
     for (let i=0;i<4;i++) void fillImages();
   },{once:true});
-  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html{background:white;color:#222}body{display:flow-root;margin:0;overflow-wrap:anywhere}img,table{max-width:100%!important}img{height:auto}a{color:#508fea}</style><body>`+template.innerHTML;
+  frame.srcdoc=`<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><style>html,body{scrollbar-width:none!important}html{background:white;color:#222}body{display:flow-root;margin:0;overflow-wrap:anywhere}img,table{max-width:100%!important}img{height:auto}a{color:#508fea}</style><body>`+template.innerHTML;
   return frame;
 }
 function mailAddressHeader(message,account,item) {
