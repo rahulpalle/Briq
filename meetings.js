@@ -837,28 +837,33 @@ function fitMeetingCallStage(stage=meetingCallStage()) {
     stage.style.height = 'min('+height+'px, 100dvh - 32px)';
     return;
   }
-  const bounds = $('workspace-content').getBoundingClientRect();
+  const ownerFrame=meetingOwnerTab?.matches('iframe.live-tab-body') ? meetingOwnerTab : null;
+  const frameBounds=ownerFrame?.getBoundingClientRect();
+  const content=ownerFrame?.contentDocument?.getElementById('workspace-content') || $('workspace-content');
+  const bounds = content.getBoundingClientRect();
   if (!bounds.width) return;
-  stage.style.left = Math.max(0, bounds.left) + 'px';
-  stage.style.right = Math.max(0, innerWidth - bounds.right) + 'px';
-  stage.style.top = Math.max(0, bounds.top) + 'px';
+  stage.style.left = Math.max(0, bounds.left + (frameBounds?.left || 0)) + 'px';
+  stage.style.right = Math.max(0, innerWidth - bounds.right - (frameBounds?.left || 0)) + 'px';
+  stage.style.top = Math.max(0, bounds.top + (frameBounds?.top || 0)) + 'px';
   stage.style.bottom = '0px';
   stage.style.width = '';
   stage.style.height = '';
 }
 let meetingOwnerTab;
 function syncMeetingCallStage() {
+  if(window.name==='briq-split-tab' && window.parent.syncMeetingCallStage)return window.parent.syncMeetingCallStage();
   const stage = meetingCallStage();
   if (!stage || stage.hidden) {
     document.body.classList.remove('meeting-call-open', 'meeting-call-compact-open');
     return;
   }
-  const inactive = meetingOwnerTab != null && window.activeMeetingWorkspaceTab?.() !== meetingOwnerTab;
-  stage.classList.toggle('meeting-call-inactive', inactive);
-  const compact = view !== 'Meetings' || stage.hasAttribute('data-minimized');
+  const activeTab=window.activeMeetingWorkspaceTab?.();
+  const activeDocument=activeTab?.matches('iframe.live-tab-body') ? activeTab.contentDocument : document;
+  const meetingPage=activeDocument?.body?.dataset.route==='Meetings';
+  const compact = !meetingPage || activeTab !== meetingOwnerTab || stage.hasAttribute('data-minimized') || $('settings-dialog').open;
   stage.classList.toggle('meeting-call-compact', compact);
-  document.body.classList.toggle('meeting-call-open', !inactive && !compact);
-  document.body.classList.toggle('meeting-call-compact-open', !inactive && compact);
+  document.body.classList.toggle('meeting-call-open', !compact);
+  document.body.classList.toggle('meeting-call-compact-open', compact);
   const back = stage.querySelector('#meeting-call-back');
   if (back) back.hidden = compact;
   if(!compact)delete stage.dataset.panel;
@@ -867,9 +872,17 @@ function syncMeetingCallStage() {
 }
 function expandMeetingCall() {
   if (!meetingCallOpen()) return;
+  if($('settings-dialog').open)window.hideSettingsPage?.(true);
+  const owner=window.restoreMeetingWorkspaceTab?.(meetingOwnerTab) || window;
+  meetingOwnerTab=window.activeMeetingWorkspaceTab?.();
   meetingCallStage().removeAttribute('data-minimized');
-  if (view !== 'Meetings') navigate('Meetings');
-  else syncMeetingCallStage();
+  if(owner.document.body.dataset.route!=='Meetings')owner.navigate('Meetings');
+  syncMeetingCallStage();
+}
+function minimizeMeetingCall(stage,barOnly=false){
+  stage.dataset.minimized=barOnly?'bar':'player';
+  delete stage.dataset.panel;
+  syncMeetingCallStage();
 }
 function showWorkspaceMeetingExit(details,reason,href){
   const record=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===details.room);
@@ -895,6 +908,8 @@ function closeNativeMeeting() {
   stage.hidden = true;
   stage.querySelector('.meeting-call-bar').hidden=false;
   stage.classList.remove('meeting-call-compact');
+  delete stage.dataset.active;
+  delete stage.dataset.room;
   delete stage.dataset.panel;
   delete stage.dataset.code;
   workspaceNavigation.changed();
@@ -909,7 +924,7 @@ function ensureMeetingCallStage() {
   stage.hidden = true;
   stage.setAttribute('aria-label', 'Video meeting');
   const bar = element('div', '', 'meeting-call-bar');
-  const back = button('', closeNativeMeeting);
+  const back = button('',()=>stage.hasAttribute('data-active') ? minimizeMeetingCall(stage) : closeNativeMeeting());
   back.title='Back to meetings';
   back.setAttribute('aria-label',back.title);
   back.append(outlineIcon('back'));
@@ -958,6 +973,7 @@ function ensureMeetingCallStage() {
   observer.observe($('workspace-content'));
   observer.observe(document.body);
   new MutationObserver(fit).observe(stage,{attributeFilter:['hidden']});
+  new MutationObserver(syncMeetingCallStage).observe($('settings-dialog'),{attributeFilter:['open']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
     if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
@@ -1034,6 +1050,7 @@ function ensureMeetingCallStage() {
       return;
     }
     if(event.data.type==='briq-meeting-active'){
+      stage.toggleAttribute('data-active',event.data.active===true);
       bar.hidden=event.data.active===true;
       return;
     }
@@ -1046,11 +1063,7 @@ function ensureMeetingCallStage() {
       return;
     }
     if(event.data.type==='briq-meeting-expand')return expandMeetingCall();
-    if(event.data.type==='briq-meeting-minimize'){
-      stage.dataset.minimized=event.data.barOnly?'bar':'player';
-      delete stage.dataset.panel;
-      return syncMeetingCallStage();
-    }
+    if(event.data.type==='briq-meeting-minimize')return minimizeMeetingCall(stage,event.data.barOnly);
     if(event.data.type==='briq-meeting-panel'){
       if(!stage.classList.contains('meeting-call-compact'))return;
       stage.dataset.panel=event.data.open?'open':'closed';
@@ -1061,13 +1074,26 @@ function ensureMeetingCallStage() {
   });
   return stage;
 }
-function openNativeMeeting(href) {
+function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.()) {
   const target = nativeCallUrl(href);
   if (!target) return false;
+  // A workspace tab can close while the call is live. Keep the call's iframe in the parent.
+  if(window.name==='briq-split-tab' && window.parent.openNativeMeeting)return window.parent.openNativeMeeting(target.href,window.frameElement);
+  const room=target.hash.slice(1).split('~')[0];
+  const current=meetingCallStage();
+  if(current?.hasAttribute('data-active')){
+    if(current.dataset.room===room)expandMeetingCall();
+    else workspaceAlert('Leave your current meeting before opening another.');
+    return current.dataset.room===room;
+  }
   meetingExit.clear();
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
-  const room=target.hash.slice(1).split('~')[0];
+  stage.dataset.room=room;
+  if(!workspaceRecords.some(item=>item.type==='meeting' && meetingRoomId(item.url)===room)){
+    const stored=workspaceStorage.getItem(recordsKey);
+    if(stored)workspaceRecords=JSON.parse(stored);
+  }
   const record=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===room);
   const title=stage.querySelector('#meeting-call-title');
   title.dataset.record=record?.id || '';
@@ -1078,7 +1104,7 @@ function openNativeMeeting(href) {
   frame.src = meetingPageOrigin(target.origin) === target.origin
     ? target.href : new URL('/call.html' + target.hash, location.origin).href;
   if(!window.briqMeetingOrigin)loadSynchronousMeetingOrigin().then(()=>{
-    if(stage.hidden || frame.dataset.meetingOrigin!==target.origin)return;
+    if(stage.hidden || stage.hasAttribute('data-active') || stage.dataset.room!==room || frame.dataset.meetingOrigin!==target.origin)return;
     const next=meetingPageOrigin(target.origin) === target.origin
       ? target.href : new URL('/call.html' + target.hash, location.origin).href;
     if(frame.src!==next)frame.src=next;
@@ -1087,7 +1113,7 @@ function openNativeMeeting(href) {
     stage.dataset.code=meetingLinks.encode(target.hash.slice(1).split('~')[0]);
   }else delete stage.dataset.code;
   stage.removeAttribute('data-minimized');
-  meetingOwnerTab = window.activeMeetingWorkspaceTab?.();
+  meetingOwnerTab = owner;
   stage.hidden = false;
   workspaceNavigation.changed();
   syncMeetingCallStage();

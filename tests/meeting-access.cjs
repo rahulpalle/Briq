@@ -83,6 +83,14 @@ const {join}=require('node:path');
    const mini=host.locator('#meeting-call-stage.meeting-call-compact');
    await frame.locator('#leave-workspace').click();
    await mini.waitFor();
+   const callFrame=await host.locator('#meeting-call-frame').elementHandle();
+   const callDocument=await callFrame.contentFrame();
+   const participant=await callDocument.evaluate(()=>session.id);
+   for(const section of ['Space','Calendar','Meetings']){
+     await host.getByRole('navigation',{name:'Apps'}).getByRole('button',{name:section,exact:true}).click();
+     await mini.waitFor();
+     assert.equal(await callDocument.evaluate(()=>session.id),participant);
+   }
    const compactShot=async name=>{
      if(process.env.PROOF)await mini.screenshot({path:join(process.env.PROOF,'mini-'+name+'-'+theme+'.png')});
    };
@@ -94,7 +102,7 @@ const {join}=require('node:path');
    await host.waitForFunction(()=>document.querySelector('#meeting-call-stage').offsetHeight>400);
    await compactShot('menu');
    const labels=await menu.innerText();
-   for(const item of ['microphone','camera','Share screen','Record meeting','Participants','Waiting room','Invite link','Copy link','Reactions','Transcript and captions','Meeting notes','Assets','Settings','Raise hand','Lock meeting','Backgrounds','Fullscreen','End meeting for everyone','Leave meeting'])assert(labels.includes(item),item);
+   for(const item of ['microphone','camera','Share screen','Record meeting','Participants','Waiting room','Invite link','Copy link','Reactions','Captions','Transcript','Meeting notes','Assets','Settings','Raise hand','Lock meeting','Backgrounds','Fullscreen','End meeting for everyone','Leave meeting'])assert(labels.includes(item),item);
    await menu.getByText('End meeting for everyone').scrollIntoViewIfNeeded();
    await compactShot('more');
    await menu.getByText('Turn camera on').click();

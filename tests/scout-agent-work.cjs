@@ -264,7 +264,9 @@ async function main(){
     const press=name=>guest.getByRole('button',{name,exact:true}).click();
     await guest.goto(base+'/call.html#'+room);
     await guest.getByLabel('Your name').fill('Guest');
-    await press('Join now');await press('Microphone');await press('Transcript and captions');
+    await press('Join now');await press('Microphone');
+    await press('More options');await press('Settings');await guest.locator('#settings-transcript').click();
+    await press('Transcript options');
     await press('Share my captions');
     await guest.waitForFunction(()=>!!window.speechFixture);
     const start=page.evaluate(async ({room,secret})=>{
