@@ -22,6 +22,17 @@ const {join}=require('node:path');
    const shot=async name=>{
     if(process.env.PROOF)await host.screenshot({path:join(process.env.PROOF,name+'-'+theme+'.png'),animations:'disabled'});
    };
+   // Reproduce a hosted legacy archive without attendance or timing fields.
+   if(theme==='dark')await host.route('**/archive**',async route=>{
+     const path=new URL(route.request().url()).pathname;
+     if(!/\/(archive|summary)$/.test(path))return route.continue();
+     const response=await route.fetch();
+     const json=await response.json();
+     for(const item of json.sessions || [json]){
+       for(const key of ['startedAt','endedAt','participantCount','participants'])delete item[key];
+     }
+     await route.fulfill({response,json});
+   });
    await host.goto(origin+'/meetings');
    const tools=host.locator('.call-hub-actions');
    await tools.getByRole('button',{name:'New meeting options'}).click();
@@ -171,6 +182,7 @@ const {join}=require('node:path');
    await host.getByRole('button',{name:'Directory',exact:true}).click();
    const row=host.locator('.meeting-entry-title').filter({hasText:'Checkout review'});
    await row.locator('.meeting-count').filter({hasText:'2'}).waitFor();
+   assert.equal(await row.locator('.meeting-length').innerText(),'<1 min');
    await host.locator('.call-hub-actions button[aria-controls^="file-library-search-"]').click();
    const search=host.locator('.call-hub input[type=search]').first();
    await search.fill('Checkout');
@@ -275,6 +287,8 @@ const {join}=require('node:path');
    await host.reload();
    await host.getByRole('button',{name:'Tags',exact:true}).click();
    await row.getByText('Design, Checkout').waitFor();
+   await row.locator('.meeting-count').filter({hasText:'2'}).waitFor();
+   assert.equal(await row.locator('.meeting-length').innerText(),'<1 min');
    await host.close();
    console.log(theme,'passed');
   }

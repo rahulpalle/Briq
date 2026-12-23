@@ -72,7 +72,7 @@ function meetingSections(record,inspector,openSection,activeSection){
   const notes=local.filter(file=>file.type==='Note' && !file.meetingArchiveKey);
   function updateCounts(saved={},session=meetingRun(record)){
     const values={
-      ...(showTasks ? {tasks:tasks.length} : {participants:session?.participantCount ?? saved.participants?.length ?? 0}),
+      ...(showTasks ? {tasks:tasks.length} : {participants:session?.participantCount ?? saved.participants?.length ?? meetingRun(record)?.participantCount ?? 0}),
       artifacts:local.length-notes.length+(saved.files?.length || 0),
       chat:saved.chatCount ?? (saved.chat?.match(/^\[\d{4}-\d\d-\d\dT/gm)?.length || 0),
       recording:session?.recordings?.length || 0,
@@ -447,7 +447,17 @@ function meetingTranscriptReview(saved,videoPane){
 // Read just the latest completed run for each room, including legacy archives.
 const meetingRuns=new Map();
 function meetingRun(record){
-  const run=meetingRuns.get(record.meetingArchiveAccess);
+  let run=meetingRuns.get(record.meetingArchiveAccess);
+  // Older meeting hosts only return the archive creation time. Match the
+  // organizer's measurements to this occurrence, never a previous call in the same room.
+  const local=record.meetingStats;
+  if(local && local.room===meetingRoomId(record.url)){
+    const finished=Date.parse(run?.created);
+    if(!run || finished<local.startedAt-2000)run=local;
+    else if(Math.abs(finished-local.endedAt)<30000){
+      run={...local,...run};
+    }
+  }
   if(!run)return;
   // A completed occurrence must not hide the next meeting in a series.
   if((record.repeat || record.series || record.scheduleOccurrence) && calendarDate(record.when)>new Date(run.created))return;
@@ -464,6 +474,13 @@ async function readMeetingRun(record,session,read){
   }
   if(run.preview!==undefined || session.hasDiscussion===false)return;
   const saved=await read('/'+session.id+'/summary');
+  const count=run.participantCount, start=run.startedAt;
+  if(!count && saved.participants?.length)run.participantCount=saved.participants.length;
+  if(!Number.isFinite(run.startedAt) && Number.isFinite(saved.startedAt) && Number.isFinite(saved.endedAt)){
+    run.startedAt=saved.startedAt;
+    run.endedAt=saved.endedAt;
+  }
+  if(count!==run.participantCount || start!==run.startedAt)update();
   run.preview=await meetingDiscussionPreview(saved);
   if(run.preview)update();
 }
@@ -739,10 +756,26 @@ function ensureMeetingCallStage() {
   new MutationObserver(fit).observe(stage,{attributeFilter:['hidden']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
+    if (!['briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
+    if(event.data.type==='briq-meeting-finished'){
+      const {room,startedAt,endedAt,participantCount}=event.data;
+      const record=workspaceRecords.find(item=>item.id===title.dataset.record);
+      if(!record?.meetingArchiveAccess || meetingRoomId(record.url)!==room ||
+        new URL(current.src).hash!=='#'+room+'~'+record.meetingArchiveAccess ||
+        !Number.isSafeInteger(participantCount) || participantCount<1 ||
+        !Number.isSafeInteger(startedAt) || !Number.isSafeInteger(endedAt) ||
+        startedAt<=0 || startedAt>endedAt || endedAt>Date.now()+60000 ||
+        record.meetingStats?.endedAt>=endedAt)return;
+      const meetingStats={room,startedAt,endedAt,participantCount,created:new Date(endedAt).toISOString()};
+      const next=workspaceRecords.map(item=>item===record?{...item,meetingStats}:item);
+      const saved=persistRecords(recordsKey,workspaceRecords,next);
+      if(saved)workspaceRecords=saved;
+      document.querySelector('.call-hub')?.navigation?.updateFilters();
+      return;
+    }
     if(event.data.type==='briq-meeting-active'){
       bar.hidden=event.data.active===true;
       return;

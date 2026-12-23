@@ -11,6 +11,8 @@ if(window.top===window && location.hostname==='meet.briq.sh' && validRoom && !ho
 }
 let session, sharing, polling, generation = 0, hand = false, selectedPanel = '';
 const peers = new Map();
+// Keep departed participants in the host's total, but never count lobby tickets.
+let hostAttendance;
 const blockedPlayback = new Set();
 const assets = new Map();
 let roomInfo = {}, recording, waitingTicket;
@@ -793,6 +795,7 @@ function bindVisuals(member,channel){
   };
 }
 function addPeer(info,offering=false) {
+  hostAttendance?.ids.add(info.id);
   if (peers.has(info.id)) return peers.get(info.id);
   const pc = new RTCPeerConnection({iceServers:session.iceServers});
   const remote = new MediaStream(), tile = document.createElement('div'); tile.className = 'tile';
@@ -991,6 +994,12 @@ function leave() {
   waitingTicket=null;byId('cancel-wait').hidden=true;
   renderWaitingRoom([]);
   if (recording && recording.state !== 'inactive') recording.stop();
+  if(hostAttendance){
+    const {startedAt,ids}=hostAttendance;
+    hostAttendance=null;
+    window.parent.postMessage({type:'briq-meeting-finished',room,startedAt,
+      endedAt:startedAt+Math.round(performance.now()-meetingStart),participantCount:ids.size},location.origin);
+  }
   const previous = session; session = null; polling?.abort();
   if (previous) request('leave',{},previous,{keepalive:true}).catch(() => {});
   for (const id of [...peers.keys()]) removePeer(id);
@@ -1519,6 +1528,9 @@ function setCallView(active){
   clearInterval(durationTimer);
   if(active){
     meetingStart=performance.now();
+    if(hostKey && window.parent!==window){
+      hostAttendance={startedAt:Date.now(),ids:new Set([session.id,...session.peers.map(peer=>peer.id)])};
+    }
     renderDuration();
     durationTimer=setInterval(renderDuration,1000);
   }
