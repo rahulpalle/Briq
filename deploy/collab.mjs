@@ -44,11 +44,15 @@ async function blobRead(path){
   if(!result)return null;
   return {value:await new Response(result.stream).json(),etag:result.blob.etag};
 }
-async function blobWrite(path,value,options={}){
+async function blobPut(path,value,options={}){
   return put(root+path,JSON.stringify(value),{...privateBlob,contentType:'application/json',...options});
 }
+async function blobWrite(path,value,options={}){
+  // Hosted blob storage rejects a second put to the same path unless overwrite is explicit.
+  return blobPut(path,value,{allowOverwrite:true,...options});
+}
 async function blobInsert(path,value,options){
-  try{await blobWrite(path,value,options);return value;}
+  try{await blobPut(path,value,{allowOverwrite:false,...options});return value;}
   catch(error){const existing=await blobRead(path);if(existing)return existing.value;throw error;}
 }
 async function blobMeter(key,limit,amount=1){
