@@ -2054,8 +2054,8 @@ function mailAttachmentCards(message,account) {
     render(index);
   }
   head.append(element('strong',items.length+(items.length===1?' attachment':' attachments')));
-  if(items.length>1)head.append(action('Download all','export',downloadAll,true));
-  head.append(action('Save to Space','folder',()=>saveItems(items),true));
+  head.append(items.length>1 ? action('Download all','export',downloadAll,true) : action('Download','export',()=>download(items[0]),true));
+  head.append(action(items.length>1?'Save all':'Save','folder',()=>saveItems(items),true));
   const queue=[];
   let active=0;
   function pump(){
@@ -2101,6 +2101,117 @@ function mailAttachmentCards(message,account) {
   return section;
 }
 
+function mailThreadFiles(n){
+  const badge=element('span',String(n),'mail-thread-files');
+  badge.prepend(outlineIcon('paperclip'));
+  badge.title=n===1?'1 attachment':n+' attachments';
+  return badge;
+}
+
+function mailThreadSummary(item){
+  const summary=element('summary');
+  const arrow=outlineIcon('chevronDown');
+  arrow.classList.add('mail-thread-arrow');
+  const name=element('strong',mailSenderLabel(item),'mail-thread-name');
+  const snippet=element('span',item.preview || '','mail-thread-preview');
+  const date=new Date(item.date);
+  const stamp=element('time',Number.isFinite(+date)?date.toLocaleDateString(undefined,{month:'short',day:'numeric'}):'');
+  if(Number.isFinite(+date))stamp.title=date.toLocaleString();
+  summary.append(name,snippet);
+  const n=item.attachments?.filter(a=>!a.cid).length;
+  if(n)summary.append(mailThreadFiles(n));
+  summary.append(stamp,arrow);
+  return summary;
+}
+
+function showMailThread(history,thread,message,key,refresh,options,extra){
+  const relatives=thread.items.filter(m=>m.id!==message.id).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+  if(!relatives.length)return;
+  const count=element('span','','mail-thread-count');
+  options.heading?.append(count);
+  const entries=()=>Array.from(history.children).filter(row=>row.tagName==='DETAILS');
+  const group=button('',()=>setVisible(history.hidden),'mail-thread-group');
+  history.id='mail-history-'+crypto.randomUUID();
+  group.setAttribute('aria-controls',history.id);
+  history.before(group);
+  function setVisible(visible){
+    history.hidden=!visible;
+    group.setAttribute('aria-expanded',String(visible));
+    if(visible)pump();
+  }
+  setVisible(false);
+  const expand=button('Expand all',()=>{
+    for(const row of entries())row.open=true;
+    setVisible(true);
+  });
+  const collapse=button('Collapse all',()=>{
+    setVisible(false);
+    for(const row of entries())row.open=false;
+  });
+  extra.panel.prepend(expand,collapse);
+  function updateCount(){
+    const rows=entries();
+    if(!rows.length){
+      count.remove();group.remove();expand.remove();collapse.remove();
+      return;
+    }
+    const items=rows.map(row=>sources.get(row));
+    const last=items.at(-1);
+    const suffix=thread.partial?'+':'';
+    count.textContent=(items.length+1)+suffix+' messages';
+    const earlier=items.every(m=>Date.parse(m.date)<=Date.parse(message.date));
+    const label=items.length+suffix+(earlier?' earlier':' other')+(items.length===1&&!thread.partial?' message':' messages');
+    const faces=element('span','','mail-thread-faces');
+    faces.setAttribute('aria-hidden','true');
+    const names=new Set();
+    for(const item of items){
+      const name=mailSenderLabel(item);
+      if(!name || names.has(name))continue;
+      names.add(name);
+      const words=name.split(/\s+/);
+      const initials=words.length>1?words[0][0]+words.at(-1)[0]:name[0];
+      faces.append(element('span',initials.toUpperCase()));
+      if(names.size===3)break;
+    }
+    const arrow=outlineIcon('chevronDown');
+    arrow.classList.add('mail-thread-arrow');
+    group.replaceChildren(faces,element('strong',label),element('span',last.preview || mailSenderLabel(last),'mail-thread-preview'));
+    const total=items.reduce((n,m)=>n+(m.attachments || []).filter(a=>!a.cid).length,0);
+    if(total)group.append(mailThreadFiles(total));
+    group.append(rows.at(-1).querySelector('time').cloneNode(true),arrow);
+  }
+  const sources=new WeakMap();
+  // Limit simultaneous body requests when expanding a long conversation.
+  let loading=0;
+  function pump(){
+    if(history.hidden)return;
+    for(const row of history.querySelectorAll(':scope > details[open]')){
+      if(loading>=3)return;
+      const load=loaders.get(row);
+      if(!load)continue;
+      loaders.delete(row);
+      loading++;
+      load().finally(()=>{loading--;if(history.isConnected)pump()});
+    }
+  }
+  const loaders=new Map();
+  for(const relative of relatives){
+    const detail=element('details');
+    sources.set(detail,relative);
+    const title=mailThreadSummary(relative);
+    const content=element('section','','mail-detail');
+    detail.append(title,content);
+    loaders.set(detail,()=>readCloudMail(key,relative,refresh,content,{
+      ...options,toolbar:null,heading:null,child:true,threadTitle:title,onThreadDelete:updateCount,
+      onThreadLoad:loaded=>{sources.set(detail,loaded);updateCount()}
+    }));
+    detail.addEventListener('toggle',pump);
+    history.append(detail);
+  }
+  if(thread.partial)history.append(element('small','Showing up to 100 messages. Open the original for the full conversation.'));
+  updateCount();
+}
+
 async function readCloudMail(key,item,refresh,inlineBody,options={}) {
   const {dialog,body}=inlineBody?{dialog:null,body:inlineBody}:mailDialog(item.subject);
   const status=element('p');status.setAttribute('role','status');body.append(status);
@@ -2123,17 +2234,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       if (options.connectionId) threadQuery.set('connection', options.connectionId);
       accountRequest(key,'thread?'+threadQuery).then(thread=>{
         if (!history.isConnected) return;
-        for (const relative of thread.items.filter(m=>m.id!==message.id).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))) {
-          const detail=element('details');
-          const title=element('summary',(relative.from || 'Sender')+' · '+(relative.date?new Date(relative.date).toLocaleDateString():'Email'));
-          const content=element('section','','mail-detail');
-          detail.append(title,content);
-          detail.addEventListener('toggle',()=>{
-            if (detail.open && !content.childNodes.length) readCloudMail(key,relative,refresh,content,{...options,toolbar:null,heading:null,child:true});
-          });
-          history.append(detail);
-        }
-        if (thread.partial) history.append(element('small','Showing up to 100 messages. Open the original for the full conversation.'));
+        showMailThread(history,thread,message,key,refresh,options,extra);
       }).catch(()=>{if(history.isConnected)history.append(element('small','Earlier messages could not be loaded.'));});
     }
     const cards=mailAttachmentCards(message,account);
@@ -2191,6 +2292,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
         }
         const more=element('button');
         more.type='button';
+        more.className='mail-reader-more';
         more.setAttribute('aria-label','More message actions');
         more.append(outlineIcon('more'));
         more.popoverTargetElement=extra.panel;
@@ -2281,7 +2383,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
           remove.disabled=true;
           try{
             await trashMail(mailbox,item.id);
-            if(options.child)body.closest('details')?.remove();
+            if(options.child){body.closest('details')?.remove();options.onThreadDelete?.();}
             else if(options.onDelete)options.onDelete();
             else {dialog?.close();refresh();}
           }catch(error){status.textContent=error.message;remove.disabled=false;}
@@ -2303,7 +2405,16 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       }
       options.toolbar.append(actions);
     }
-    else body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
+    else if(options.threadTitle){
+      options.onThreadLoad(message);
+      const title=options.threadTitle;
+      const address=body.querySelector(':scope > .mail-address-header');
+      title.querySelector('.mail-thread-name').after(address);
+      const n=cards?.querySelectorAll('.mail-file-card').length;
+      title.querySelector('.mail-thread-files')?.remove();
+      if(n)title.querySelector('time').before(mailThreadFiles(n));
+    }
+    if(!options.toolbar)body.insertBefore(actions,body.querySelector(':scope > .mail-inline-reply'));
   } catch(error) {
     status.textContent=[401,403].includes(error.status) ? 'Check your mail connection in Accounts.' : 'This message is currently unavailable.';
     if (item.preview) status.before(element('p',item.preview,'mail-text'));

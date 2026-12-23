@@ -13,9 +13,10 @@ async function check(browser,base){
   const pdf=await sample.pdf();
   await sample.close();
   const assets=[logo,art,pdf];
-  const message={id:'files1',subject:'Design portfolio and résumé',from:'Alex Morgan <alex@example.test>',to:'reader@example.test',unread:false,date:new Date().toISOString(),
+  const message={id:'files1',threadId:'thread1',subject:'Design portfolio and résumé',from:'Alex Morgan <alex@example.test>',to:'reader@example.test',unread:false,date:new Date().toISOString(),
     body:'Here are the logo, the latest cover design and my résumé.',html:false,
     attachments:['sync-logo-2.png','Studio North – Summer collection.png','Alex Morgan – Resume 2026.pdf'].map((name,i)=>({id:String(i),name,size:assets[i].length,type:i===2?'application/pdf':'image/png'}))};
+  const images=message.attachments.slice(0,2);
   const page=await browser.newPage({viewport:{width:1030,height:620}});
   page.setDefaultTimeout(25000);
   const errors=[];
@@ -23,6 +24,11 @@ async function check(browser,base){
   await page.route('https://**/*',r=>r.abort());
   await page.route('**/api/accounts/**',r=>{
     const url=new URL(r.request().url()),action=url.pathname.split('/').pop();
+    const older={...message,id:'older',preview:'Here are the logo and the latest cover design.',body:'Here are the logo and the latest cover design.',attachments:images};
+    const previous=[{...older,id:'one',preview:'Here’s the first draft of my portfolio.',attachments:[]},
+      {...older,id:'two',from:'Rahul Palle <rahul@example.test>',preview:'Could you include the new cover?',attachments:[]},older];
+    if(action==='thread')return r.fulfill({json:{items:[...previous,message]}});
+    if(action==='message')return r.fulfill({json:previous.find(m=>m.id===url.searchParams.get('id'))||message});
     if(action==='attachment')return r.fulfill({body:assets[Number(url.searchParams.get('id'))],contentType:'application/octet-stream'});
     return r.fulfill({json:{status:{gmail:{connected:true,configured:true,email:message.to,connectionId:'test_mail_account_123'}},list:{items:[message]},message}[action]||{}});
   });
@@ -32,11 +38,45 @@ async function check(browser,base){
   await cards.nth(2).locator('canvas').waitFor();
   await cards.nth(1).locator('img').waitFor();
   assert.equal(await cards.count(),3);
+  const group=page.locator('.mail-thread-group');
+  await group.waitFor();
+  assert.equal(await group.getAttribute('aria-expanded'),'false');
+  assert.equal(await group.locator('strong').innerText(),'3 earlier messages');
+  async function checkThreadOrder(){
+    const files=await group.locator('.mail-thread-files').boundingBox();
+    const date=await group.locator('time').boundingBox();
+    const arrow=await group.locator('.mail-thread-arrow').boundingBox();
+    assert.ok(files && date && arrow);
+    assert.ok(files.x+files.width<=date.x && date.x+date.width<=arrow.x);
+    assert.ok(await group.evaluate(el=>el.lastElementChild.matches('.mail-thread-arrow') && el.scrollWidth<=el.clientWidth));
+  }
   const shot=async name=>{
     if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/attachments-'+name+'.png',animations:'disabled'});
   };
   for(const mode of ['light','dark']){
     await page.evaluate(m=>synchronousTheme.set(m),mode);
+    const colors=await page.locator('.mail-files .mail-files-head > :is(strong,button)').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).color));
+    assert.equal(colors.length,3);
+    assert.equal(new Set(colors).size,1);
+    await page.setViewportSize({width:1030,height:800});
+    await page.mouse.move(0,0);
+    await checkThreadOrder();
+    const opacity=el=>getComputedStyle(el).opacity;
+    const chevron=group.locator('.mail-thread-arrow');
+    assert.equal(await chevron.evaluate(opacity),'0');
+    await shot('grouped-'+mode);
+    await group.hover();
+    assert.equal(await chevron.evaluate(opacity),'1');
+    await group.click();
+    assert.equal(await page.locator('.mail-thread-history summary:visible').count(),3);
+    await page.mouse.move(0,0);
+    await checkThreadOrder();
+    await shot('history-'+mode);
+    const earlierRows=page.locator('.mail-thread-history summary');
+    await earlierRows.first().hover();
+    assert.equal(await earlierRows.first().locator('.mail-thread-arrow').evaluate(opacity),'1');
+    assert.equal(await earlierRows.last().locator('.mail-thread-arrow').evaluate(opacity),'0');
+    await group.click();
     await cards.nth(1).hover();
     await shot(mode);
   }
@@ -52,7 +92,7 @@ async function check(browser,base){
   const bytes=await fs.readFile(await zip.path());
   assert.equal(zip.suggestedFilename(),'Attachments.zip');
   for(const file of assets)assert.ok(bytes.includes(file));
-  await page.locator('.mail-files-head').getByRole('button',{name:'Save to Space'}).click();
+  await page.locator('.mail-files-head').getByRole('button',{name:'Save all'}).click();
   await page.locator('.mail-files-status:not(:empty)').waitFor();
   assert.equal(await page.locator('.mail-files-status').innerText(),'Saved to Space');
   assert.deepEqual(await page.evaluate(async()=>Promise.all(files.filter(f=>f.mailAttachmentKey||f.type==='PDF').map(async f=>(await readOfficeRevision(f.mailAttachmentKey||f.officeBlob)).size))),assets.map(a=>a.length));
@@ -61,10 +101,88 @@ async function check(browser,base){
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:390,height:760});
   await page.mouse.move(250,20);
+  await checkThreadOrder();
   await shot('mobile');
   await page.locator('.mail-file-replies').getByRole('button',{name:'Reply'}).click();
   await page.locator('.mail-inline-reply .compose-editor').waitFor();
   assert.ok(await page.locator('.mail-files').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  message.attachments=message.attachments.slice(-1);
+  message.body='Here is my résumé.';
+  await page.reload();
+  await page.locator('.mail-file-card canvas').waitFor();
+  for(const mode of ['dark','light']){
+    await page.evaluate(m=>synchronousTheme.set(m),mode);
+    await shot('single-'+mode);
+  }
+  const [single]=await Promise.all([page.waitForEvent('download'),page.locator('.mail-files-head').getByRole('button',{name:'Download',exact:true}).click()]);
+  assert.deepEqual(await fs.readFile(await single.path()),pdf);
+  await page.setViewportSize({width:1040,height:890});
+  const header=page.locator('.comm-reader-actions');
+  const menu=header.locator('.mail-reader-more');
+  await page.locator('.mail-thread-count').waitFor();
+  await header.screenshot({animations:'disabled'});
+  const before=await header.boundingBox();
+  await menu.click();
+  await page.getByText('Expand all',{exact:true}).click();
+  await page.locator('.mail-thread-history img').nth(1).waitFor();
+  for(const mode of ['light','dark']){
+    await page.evaluate(m=>synchronousTheme.set(m),mode);
+    const rows=page.locator('.mail-detail .mail-message-actions');
+    assert.equal(await rows.count(),4);
+    for(const row of await rows.all()){
+      await row.locator('.mail-reader-more').hover();
+      const styles=await row.locator(':scope > button').evaluateAll(nodes=>nodes.map(n=>[getComputedStyle(n).backgroundColor,getComputedStyle(n).color]));
+      assert.deepEqual(styles[0],styles[1]);
+      assert.notEqual(styles[0][0],'rgba(0, 0, 0, 0)');
+      assert.equal(styles[2][0],'rgba(0, 0, 0, 0)');
+    }
+    const card=cards.nth(1);
+    await card.hover();
+    await shot('thread-'+mode);
+    const size=await card.locator('small').boundingBox();
+    const tools=await card.locator('.mail-file-tools').boundingBox();
+    assert.ok(Math.abs(size.y+size.height/2-tools.y-tools.height/2)<1);
+  }
+  await page.setViewportSize({width:390,height:760});
+  const narrow=cards.nth(1);
+  await narrow.hover();
+  assert.ok(await narrow.evaluate(card=>{
+    const range=document.createRange();
+    range.selectNodeContents(card.querySelector('small'));
+    return range.getBoundingClientRect().right < card.querySelector('.mail-file-tools').getBoundingClientRect().left;
+  }));
+  const smallHeader=await header.boundingBox();
+  await page.locator('.comm-reader > .mail-detail').evaluate(el=>el.scrollTop=el.scrollHeight);
+  assert.deepEqual(await header.boundingBox(),smallHeader);
+  await page.setViewportSize({width:1040,height:890});
+  await menu.click();
+  await page.getByText('Collapse all',{exact:true}).click();
+  assert.equal(await page.locator('.mail-file-card:visible').count(),1);
+  assert.equal(await group.getAttribute('aria-expanded'),'false');
+  await group.click();
+  await header.screenshot({animations:'disabled'});
+  assert.deepEqual(await header.boundingBox(),before);
+  await shot('compact-dark');
+  const summaries=page.locator('.mail-thread-history summary');
+  for(const summary of await summaries.all()){
+    assert.ok(await summary.evaluate(el=>el.lastElementChild.matches('.mail-thread-arrow') && el.lastElementChild.previousElementSibling.matches('time')));
+  }
+  await summaries.last().locator('.mail-thread-arrow').click();
+  const earlier=page.locator('.mail-thread-history details[open]');
+  await earlier.locator('img').nth(1).waitFor();
+  await page.mouse.move(0,0);
+  for(const mode of ['light','dark']){
+    await page.evaluate(m=>synchronousTheme.set(m),mode);
+    await shot('earlier-open-'+mode);
+  }
+  await earlier.getByRole('button',{name:'Reply',exact:true}).click();
+  await page.locator('.mail-thread-history .compose-editor').waitFor();
+  const editor=page.locator('.mail-thread-history .compose-editor');
+  await editor.fill('Draft preserved');
+  await group.click();
+  assert.equal(await editor.isVisible(),false);
+  await group.click();
+  assert.equal(await editor.innerText(),'Draft preserved');
   assert.deepEqual(errors,[]);
   console.log('Attachment checks passed');
 }
