@@ -328,7 +328,17 @@ const {chromium}=require('playwright');
       const host=await api('join',{name:'Host',hostKey:secret,start:true,access:'public'});
       const lastGuest=await browser.newPage();
       lastGuest.setDefaultTimeout(10000);
-      await lastGuest.addInitScript(()=>{window.synchronousStaticPreview=true;window.briqNativeMeetings=true;});
+      const previousRecord={type:'meeting',id:randomUUID(),title:'Existing meeting',url:origin+'/call.html#'+room,
+        meetingArchiveAccess:secret,when:new Date(run.startedAt).toISOString()};
+      await lastGuest.addInitScript(record=>{
+        if(window!==top)return;
+        window.synchronousStaticPreview=true;
+        window.briqNativeMeetings=true;
+        localStorage.setItem('synchronous.records',JSON.stringify([record]));
+      },previousRecord);
+      // A legacy archive entry exists, with no saved time or participant totals.
+      await lastGuest.route('**/archive',route=>route.fulfill({json:{sessions:[{id:run.id,created:run.created,hasDiscussion:false}]}}));
+      await lastGuest.route('**/archive/*/summary',route=>route.fulfill({json:{}}));
       if(legacy)await lastGuest.route('**/api/meetings/**/join',async route=>{
         const response=await route.fetch();
         const result=await response.json();
@@ -341,6 +351,7 @@ const {chromium}=require('playwright');
         await route.fulfill({response,json:{ok:response.ok()}});
       });
       await lastGuest.goto(origin+'/meetings');
+      await lastGuest.getByText('Archived session',{exact:true}).waitFor();
       await lastGuest.evaluate(room=>openNativeMeeting('/call.html#'+room),room);
       const guestCall=lastGuest.frameLocator('#meeting-call-frame');
       await guestCall.getByText('Ready to join?',{exact:true}).waitFor();
@@ -348,8 +359,13 @@ const {chromium}=require('playwright');
       const connected=lastGuest.waitForRequest(request=>request.url().endsWith('/events'));
       await guestCall.locator('#join-submit').click();
       await connected;
-      await lastGuest.locator('.meeting-live-badge').waitFor({state:'attached'});
-      await lastGuest.waitForFunction(()=>document.querySelector('.meeting-count')?.textContent==='2');
+      await lastGuest.waitForFunction(()=>document.querySelector('.meeting-count')?.textContent==='2' &&
+        document.querySelector('.meeting-length[data-live-start]'));
+      assert.equal(await lastGuest.locator('.meeting-entry-title').count(),1);
+      assert.equal(await lastGuest.locator('.meeting-entry-title').getAttribute('data-key'),previousRecord.id);
+      const elapsed=await lastGuest.locator('.meeting-length').textContent();
+      await lastGuest.waitForFunction(before=>document.querySelector('.meeting-length').textContent!==before,elapsed);
+
       await api('leave',{},host);
       await guestCall.locator('#tiles .tile:not(#preview)').waitFor({state:'detached'});
       await guestCall.getByRole('button',{name:'Leave meeting',exact:true}).click();

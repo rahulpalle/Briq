@@ -482,14 +482,15 @@ function meetingRun(record){
     if(local.archiveRun && run){
       if(local.archiveRun===run.id)run={...local,...run};
       else if((run.startedAt ?? finished)<local.startedAt)run=local;
-    }else if(!run || finished<local.startedAt-2000)run=local;
+    }else if(!run || finished<local.startedAt ||
+      (Number.isFinite(run.startedAt) && run.startedAt!==local.startedAt))run=local;
     else if(Math.abs(finished-(local.endedAt ?? local.sampledAt))<30000)run={...local,...run};
   }
   const live=liveMeetings.get(record.id);
   if(local?.pending && live?.occurrence===local.startedAt && local.room===meetingRoomId(record.url))run=live;
   if(!run)return;
   // A completed occurrence must not hide the next meeting in a series.
-  if((record.repeat || record.series || record.scheduleOccurrence) && calendarDate(record.when)>new Date(run.created))return;
+  if(!run.live && (record.repeat || record.series || record.scheduleOccurrence) && calendarDate(record.when)>new Date(run.created))return;
   return run;
 }
 async function readMeetingRun(record,session,read){
@@ -527,12 +528,12 @@ function meetingArchiveReader(record){
   };
 }
 // An organizer leaving is only a checkpoint. Guests can keep the room alive.
-function rememberGuestMeeting({room,startedAt,attendanceToken}){
+function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   if(!meetingLinks.encode(room) || !Number.isSafeInteger(startedAt) || startedAt<=0 || startedAt>Date.now()+60000)return;
   const token=typeof attendanceToken==='string' && meetingLinks.encode(attendanceToken) ? attendanceToken : undefined;
   const existing=workspaceRecords.find(r=>r.type==='meeting' && meetingRoomId(r.url)===room &&
     (r.meetingArchiveAccess || r.meetingStats?.startedAt===startedAt || !r.meetingStats));
-  if(existing?.meetingArchiveAccess || existing?.meetingStats?.startedAt===startedAt)return;
+  if(existing?.meetingStats?.pending && existing.meetingStats.startedAt===startedAt)return;
   const when=new Date(startedAt).toISOString();
   const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',
     when,allDay:false,url:meetingLinks.invite(room)}),
@@ -541,6 +542,9 @@ function rememberGuestMeeting({room,startedAt,attendanceToken}){
   const saved=persistRecords(recordsKey,workspaceRecords,next);
   if(!saved)return;
   workspaceRecords=saved;
+  if(Array.isArray(participants) && participants.length<=8 && participants.every(name=>typeof name==='string')){
+    updateLiveMeeting(record,{startedAt,participants,participantCount:participants.length});
+  }
   checkMeetingCompletion(record);
   document.querySelector('.call-hub')?.navigation?.updateFilters();
 }

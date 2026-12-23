@@ -1613,7 +1613,7 @@ function setCallView(active){
     meetingStart=performance.now()-Math.max(0,Date.now()-callOccurrence);
     if(!hostKey && window.parent!==window){
       window.parent.postMessage({type:'briq-meeting-admitted',room,startedAt:callOccurrence,
-        attendanceToken:session.attendanceToken},location.origin);
+        attendanceToken:session.attendanceToken,participants:[byId('name').value,...session.peers.map(peer=>peer.name)]},location.origin);
     }
     if(hostKey && window.parent!==window){
       hostAttendance={startedAt:callOccurrence,people:new Map([

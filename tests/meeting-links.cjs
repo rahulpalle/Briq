@@ -8,7 +8,18 @@ const {join}=require('node:path');
 (async()=>{
   const {createWorkspaceHandler}=await import('../server.mjs');
   const dir=await mkdtemp(join(tmpdir(),'meeting-links-'));
-  const server=createServer(createWorkspaceHandler({meetingArchiveDirectory:dir,meetingOrigin:null}));
+  const workspaceHandler=createWorkspaceHandler({meetingArchiveDirectory:dir,meetingOrigin:null});
+  const auth=require('../deploy/auth-server.cjs');
+  auth.user=async()=>({id:'invite-guest'});
+  const workspaceEntry=require('../deploy/workspace-entry.cjs');
+  const server=createServer((req,res)=>{
+    const invite=req.url.match(/^\/join\/([\w-]{22})$/);
+    if(invite && req.headers.cookie?.split('; ').includes('test-workspace-session=1')){
+      req.url='/api/workspace-entry?page=call.html&meeting='+invite[1];
+      return workspaceEntry(req,res);
+    }
+    return workspaceHandler(req,res);
+  });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   let browser;
@@ -75,7 +86,8 @@ const {join}=require('node:path');
     assert.equal(await composer.evaluate(e=>getComputedStyle(e).outlineStyle),'none');
     assert.equal(await frame.locator('#side').evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0)');
     const workspace=await client();
-    await workspace.goto(path);
+    await workspace.context().addCookies([{name:'test-workspace-session',value:'1',url:origin}]);
+    await workspace.goto(link);
     const lobby=workspace.frameLocator('#meeting-call-frame');
     await lobby.getByText('Ready to join?').waitFor();
     await lobby.getByText('2 participants in the call').waitFor();
@@ -97,8 +109,34 @@ const {join}=require('node:path');
     const picker=host.waitForEvent('filechooser');
     await frame.locator('#chat-add').click();
     assert.equal(await (await picker).element().getAttribute('id'),'asset-file');
+    await lobby.locator('#join-submit').click();
+    await frame.locator('#lobby-mode').click();
+    await frame.getByRole('button',{name:'Admit Taylor Chen'}).click();
+    const row=workspace.locator('.meeting-entry-title');
+    const count=row.locator('.meeting-count');
+    const duration=row.locator('.meeting-length');
+    const ticking=row.locator('.meeting-length[data-live-start]');
+    await ticking.waitFor({state:'attached'});
+    await count.filter({hasText:/^3$/}).waitFor({state:'attached'});
+    const elapsed=await duration.textContent();
+    assert.match(elapsed,/^\d\d:\d\d$/);
+    await workspace.waitForFunction(before=>document.querySelector('.meeting-length').textContent!==before,elapsed);
+
+    await guest.getByRole('button',{name:'Leave meeting',exact:true}).click();
+    await count.filter({hasText:/^2$/}).waitFor({state:'attached'});
+    await frame.getByRole('button',{name:'Leave meeting',exact:true}).click();
+    await count.filter({hasText:/^1$/}).waitFor({state:'attached'});
+    await lobby.getByRole('button',{name:'Leave meeting',exact:true}).click();
+    await lobby.getByText('You left the meeting.',{exact:true}).waitFor();
     await workspace.locator('#meeting-call-back').click();
     await workspace.waitForURL(origin+'/meetings');
-    console.log('Host, public guest, workspace deep link and dashboard return passed');
+    await ticking.waitFor({state:'detached'});
+    await row.locator('.meeting-live-badge').waitFor({state:'hidden'});
+    await count.filter({hasText:/^3$/}).waitFor();
+    assert.match(await duration.innerText(),/min$/);
+    await workspace.reload();
+    await count.filter({hasText:/^3$/}).waitFor();
+    assert.equal(await ticking.count(),0);
+    console.log('PASS copied invite opens the signed-in workspace, counts 3 → 2 → 1 live, and saves the duration after the last guest leaves');
   }finally{await browser?.close();server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});
