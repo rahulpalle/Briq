@@ -287,7 +287,8 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
       const {sessions}=await (await read()).json();
       status.textContent=sessions.length?'':'Materials appear here after a call ends.';
       items.replaceChildren();
-      for(const session of sessions){
+      // The reader shows one call. Keep prior runs in the material libraries.
+      for(const session of inline ? sessions.slice(0,1) : sessions){
         if(material==='recordings' && !session.recordings.length)continue;
         const current=slots && session===sessions[0];
         if(slots?.quick){
@@ -297,7 +298,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
         }
         const entry=current ? slots.recording.closest('details') : element('details');
         const date=new Date(session.created);
-        if(!current)entry.append(element('summary',inline?'Session details · '+date.toLocaleString():date.toLocaleString()));
+        if(!current)entry.append(element('summary',date.toLocaleString()));
         if(!material)(current?slots.artifacts.parentElement:entry).append(button('Download notes, transcript, chat and files',()=>download('/'+session.id,record.title+' '+date.toISOString().slice(0,10)+'.zip')));
         const sessionPath='/'+session.id;
         const videoPane=element('div','','meeting-recording-preview');
@@ -1286,7 +1287,27 @@ function renderMeetings(host) {
     inspector.replaceChildren();
     const metadata=element('dl','','schedule-detail');
     const field=(name,value)=>{if(value)metadata.append(element('dt',name),element('dd',value))};
-    if(record.meetingTags?.length)field('Tags',record.meetingTags.join(', '));
+    const tagColor=name=>workspaceStorage.getItem('briq.meeting.tagColor.'+name) || '#808080';
+    function saveTags(meetingTags){
+      const next=workspaceRecords.map(item=>item.id===record.id?{...item,meetingTags}:item);
+      const saved=persistRecords(recordsKey,workspaceRecords,next);
+      if(!saved)return false;
+      workspaceRecords=saved;
+      draw();
+      return true;
+    }
+    if(record.meetingTags?.length){
+      const chips=element('div','','mail-message-tags');
+      for(const name of record.meetingTags){
+        const chip=button(name+' ×',()=>saveTags(record.meetingTags.filter(tag=>tag!==name)));
+        chip.ariaLabel='Remove tag '+name;
+        const dot=element('span','','mail-tag-dot');
+        dot.style.backgroundColor=tagColor(name);
+        chip.prepend(dot);
+        chips.append(chip);
+      }
+      inspector.append(chips);
+    }
     field('Location',record.location);
 
     field('Description',record.body || record.remote?.description);
@@ -1333,14 +1354,16 @@ function renderMeetings(host) {
       buttons.append(share);
     }
     if(!record.provider){
-      const tags=button('Add tag',async()=>{
-        const value=await workspacePrompt('Meeting tags, separated by commas',(record.meetingTags || []).join(', '));
-        if(value===null)return;
-        const meetingTags=[...new Set(value.split(',').map(tag=>tag.trim()).filter(Boolean))];
-        const next=workspaceRecords.map(item=>item.id===record.id?{...item,meetingTags}:item);
-        const saved=persistRecords(recordsKey,workspaceRecords,next);
-        if(saved){workspaceRecords=saved;draw();}
-      });
+      const tags=button('Add tag',()=>openTagDialog({
+        attach:true, colorFor:tagColor,
+        tags:[...new Set(workspaceRecords.filter(item=>item.type==='meeting').flatMap(item=>item.meetingTags || []))],
+        submit(name,color,existing){
+          const current=workspaceRecords.find(item=>item.id===record.id)?.meetingTags || [];
+          if(current.includes(name))return;
+          if(!existing)workspaceStorage.setItem('briq.meeting.tagColor.'+name,color);
+          return saveTags([...current,name]);
+        }
+      }));
       tags.prepend(outlineIcon('tag'));
       buttons.append(tags);
       if(run)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);

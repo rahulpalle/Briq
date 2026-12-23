@@ -57,6 +57,7 @@ const {chromium}=require('playwright');
       window.briqNativeMeetings=true;
     },{type:'meeting',id:randomUUID(),title:'Instant meeting',url:origin+'/call.html#'+room,
       meetingArchiveAccess:secret,when:new Date(run.startedAt).toISOString(),end:new Date(run.startedAt+3600000).toISOString()});
+    await page.route('**/archive',route=>route.fulfill({json:{sessions:[run,{...run,id:randomUUID()}]}}));
     await page.goto(origin+'/meetings');
     await page.getByRole('button',{name:'Past',exact:true}).click();
     const row=page.locator('.meeting-entry-title').filter({hasText:'Instant meeting'});
@@ -66,6 +67,25 @@ const {chromium}=require('playwright');
     assert.match(await row.locator('.meeting-snippet').innerText(),/checkout|payment/i);
     for(const theme of ['light','dark']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await row.hover();
+      const box=selector=>page.locator(selector).first().boundingBox();
+      const menu=await box('[aria-label="More meeting actions"]'),arrow=await box('.meeting-disclosure');
+      assert(Math.abs(menu.x+menu.width/2-arrow.x-arrow.width/2)<=1,JSON.stringify({menu,arrow}));
+      await page.locator('.meeting-disclosure').click();
+      for(const selector of ['.meeting-open-full','.meeting-sections > :last-child .section-count']){
+        const bounds=await box(selector);
+        assert(Math.abs(menu.x+menu.width/2-bounds.x-bounds.width/2)<=1,JSON.stringify({selector,bounds,menu}));
+      }
+      await page.mouse.move(0,0);
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/quick-'+theme+'.png'});
+      await page.getByRole('button',{name:'Add tag',exact:true}).click();
+      const input=page.locator('.mail-tag-line input');
+      await input.fill('Planning');
+      await page.locator('.compose-color-grid button').nth(57).click();
+      if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/tag-'+theme+'.png'});
+      await input.press('Enter');
+      await page.getByRole('button',{name:'Remove tag Planning'}).click();
+      await page.locator('.meeting-disclosure').click();
       for(const label of ['Tasks','Artifacts','Chat','Recording','Transcript','Notes']){
         await page.locator('.meeting-disclosure').click();
         await page.locator('.meeting-shortcut').filter({hasText:label}).click();
@@ -78,9 +98,24 @@ const {chromium}=require('playwright');
       await row.click();
       await page.locator('.meeting-video-empty').waitFor();
       await page.locator('.playback-bar').waitFor();
+      const screen=await box('.meeting-video-empty');
+      for(const selector of ['.playback-bar','input[aria-label="Seek"]','.meeting-detail-actions']){
+        const bounds=await box(selector);
+        assert(Math.abs(bounds.x-screen.x)<1 && Math.abs(bounds.width-screen.width)<1,JSON.stringify({selector,bounds,screen}));
+      }
+      assert.equal(await page.locator('.meeting-archives details').count(),0);
       assert(await page.locator('.playback-bar button').first().isDisabled());
       await page.mouse.move(0,0);
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/empty-'+theme+'.png',animations:'disabled',fullPage:true});
+      assert(await page.locator('.meeting-video-empty').evaluate(screen=>{
+        let parent=screen.parentElement;
+        while(parent && !(parent.scrollHeight>parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)))parent=parent.parentElement;
+        const scroller=parent || document.scrollingElement;
+        scroller.scrollTop=60;
+        const ok=scroller.scrollTop>0 && getComputedStyle(scroller).scrollbarWidth==='none';
+        scroller.scrollTop=0;
+        return ok;
+      }));
       await page.locator('.meeting-reader-header > button').click();
     }
     // A second visit with a legacy archive must not invent facts from the schedule.

@@ -540,7 +540,16 @@ function composePalette(swatch){
   }
 }
 function openMailTagDialog(onSave,original,createOnly=false){
-  const attach=onSave && !createOnly;
+  return openTagDialog({
+    attach:onSave && !createOnly, original, tags:readMailTags(), colorFor:mailTagColor,
+    submit(name,color,existing){
+      if(!existing)saveMailTag(original,name,color);
+      onSave?.(name);
+    }
+  });
+}
+
+function openTagDialog({attach,original,tags,colorFor,submit}){
   const {body,dialog}=mailDialog(original?'Edit tag':attach?'Add tag':'New mail tag');
   body.classList.add('mail-tag-sheet');
   const form=element('form'),input=element('input'),choices=element('datalist');
@@ -549,7 +558,6 @@ function openMailTagDialog(onSave,original,createOnly=false){
   input.ariaLabel='Tag name';
   input.maxLength=80;
   input.required=true;
-  const tags=readMailTags();
   if(attach){
     choices.id='mail-tag-options';
     input.setAttribute('list',choices.id);
@@ -566,7 +574,7 @@ function openMailTagDialog(onSave,original,createOnly=false){
   const save=element('button',original?'Save changes':attach?'Add tag':'Create tag','primary');
   const actions=element('div','','actions');
   actions.append(button('Cancel',()=>dialog.close()),save);
-  let selected=original?mailTagColor(original):'#2e8bea';
+  let selected=original?colorFor(original):'#2e8bea';
   const context=document.createElement('canvas').getContext('2d');
   composePalette(color=>{
     context.fillStyle=color;
@@ -583,7 +591,7 @@ function openMailTagDialog(onSave,original,createOnly=false){
     input.setCustomValidity(existing && !attach?'This tag already exists.':'');
     save.disabled=!name;
     custom.disabled=!!existing;
-    custom.value=existing?mailTagColor(existing):selected;
+    custom.value=existing?colorFor(existing):selected;
     preview.style.backgroundColor=custom.value;
     for(const swatch of grid.children){
       swatch.disabled=!!existing;
@@ -599,10 +607,7 @@ function openMailTagDialog(onSave,original,createOnly=false){
     event.preventDefault();
     const existing=update(),name=existing || input.value.trim();
     if(!name || (existing && !attach))return;
-    if(!existing){
-      saveMailTag(original,name,custom.value);
-    }
-    onSave?.(name);
+    if(submit(name,custom.value,existing)===false)return;
     dialog.close();
   };
   update();
