@@ -406,7 +406,7 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 :root{--sidebar-group-gap:14px}
 :is(.section-choices,.rail-flyout-body) > :is(.all-messages-row,details:has(> summary[aria-label="All meetings"])){margin-block-end:var(--sidebar-group-gap)}
 [data-nav-group="Calendar"] > details:has(> summary[aria-label="All calendars"]){margin-block-end:var(--sidebar-group-gap)}
-[data-nav-group="Messages"] > details:has(> summary:is([aria-label="Channels"],[aria-label="Sent"])),
+[data-nav-group="Messages"] > button:is([aria-label="Channels"],[aria-label="Sent"]),
 [data-nav-group="Meetings"] > button[aria-label="Past meetings"] + button,
 [data-nav-group="Home"] > details:has(> summary[aria-label="Folders"]),
 [data-nav-group="Space"] > [data-nav-route="Folders"],

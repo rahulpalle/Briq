@@ -176,6 +176,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
+  let readFilter='Read',showSection;
   const drafts=new Map();
   const saved=workspaceNavigation.restoringPosition?.messages;
   let resume=saved?.publicRoom ? saved : null;
@@ -218,27 +219,47 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     workspaces=session.workspaces || [];
     workspaceId=session.workspace || currentMessagesWorkspace();
     surface.replaceChildren();
-    const toolbar=element('header','','slack-toolbar');
+    const toolbar=element('header','','comm-header messages-toolbar');
+    const tabs=element('nav','','comm-tabs'),tools=element('div','','comm-tools');
     const search=element('input');search.type='search';search.placeholder='Search messages';search.setAttribute('aria-label','Search messages');
+    const searchRow=toolbarSearch(search);
     search.oninput=()=>{query=search.value.trim();if(query.length>=2)void runSearch();else if(room)open(room);else inbox();};
-    const tools=element('div','','slack-toolbar-actions');
+    const more=libraryPopup('More message actions','more');
     const invite=button('Invite',invitePerson);invite.dataset.invite='';
-    tools.append(button('New channel',()=>compose('channel')),button('New message',()=>compose('direct')),button('Browse channels',showBrowse),invite,button('Mentions',showMentions),button('Local drafts',()=>{disposeMessages();host.replaceChildren();renderMessages(host,true);}));
-    toolbar.append(search,tools);
+    more.panel.append(button('Browse channels',showBrowse),invite,button('Mentions',showMentions),button('Local drafts',()=>localMessages(false)));
+    more.panel.addEventListener('click',e=>{if(e.target.closest('button'))more.panel.hidePopover();});
+    messagesToolbar(tabs,tools,searchRow,more,label=>{
+      readFilter=label;
+      showSection(mode==='section' && pane!=='Contacts'?pane:'All');
+    },()=>compose('direct'),()=>compose('channel'),()=>localMessages(true));
+    showSection=label=>{
+      query=search.value='';
+      room=null;threadRoot=null;thread.hidden=true;thread.replaceChildren();
+      mode='section';pane=label;sectionKey=null;
+      for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.name===readFilter));
+      updateMessageNavigation();paintSection();changed();
+    };
+    const organizations=accountSelect('Organizations',{},workspaceId,id=>{
+      if(id==='new'){organizations.value=workspaceId;createMessagesOrganization();}
+      else openMessagesOrganization(id);
+    });
+    organizations.className='message-organizations';
+    more.panel.prepend(organizations);toolbar.append(tabs,tools);
     const shell=element('div','','slack-shell');
     const main=element('section','','slack-main');
     const thread=element('aside','','slack-thread');thread.hidden=true;
-    shell.append(main,thread);surface.append(toolbar,shell,status);
+    shell.append(main,thread);surface.append(toolbar,searchRow,shell,status);
     registerMessageNavigation({
-      all:()=>{room=null;mode='inbox';pane='inbox';void refreshLists();},
+      all:()=>{inbox();void refreshLists().catch(errorText);},
       compose:()=>compose('direct'),
       channel:()=>compose('channel'),
-      contacts:()=>compose('direct'),
+      contact:()=>compose('contact'),
+      section:label=>{readFilter=null;showSection(label);},
       thread:row=>{
         const target=rooms.find(item=>item.id===row.id) || row.room;
         if(target)open(target);
       },
-      state:()=>({current:room?.id, composing:mode==='compose', rows:rooms.map(item=>({id:item.id,name:item.name,room:item}))})
+      state:()=>({section:mode==='section'?pane:null,current:room?.id, composing:mode==='compose', rows:rooms.map(item=>({id:item.id,name:item.name,room:item}))})
     });
     if(initialKind){compose(initialKind==='group'?'channel':initialKind);initialKind=null;}
     else if(resume?.thread && resume.email)open({id:resume.email,name:resume.name || resume.email,kind:resume.kind || 'channel',members:[]});
@@ -250,33 +271,64 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const previous=messageCleanup;
     messageCleanup=()=>{clearInterval(presenceTimer);previous();};
   }
-  function compose(kind){
-    mode='compose';pane='compose';threadRoot=null;
-    const main=surface.querySelector('.slack-main');
-    const form=element('form','','messages-compose slack-compose-card');
-    form.append(element('h2',kind==='channel'?'Create a channel':kind==='dm'?'New group message':'New message'));
-    const name=kind==='channel'?field('Channel name','input','',form):null;
-    if(name){name.required=true;name.maxLength=100;}
-    const visibility=kind==='channel'?field('Visibility','select','',form):null;
+  function contactsKey(){
+    return 'briq.messageContacts.'+JSON.stringify([workspaceId,user]);
+  }
+  function savedContacts(){
+    return JSON.parse(workspaceStorage.getItem(contactsKey()) || '[]');
+  }
+  function compose(kind,recipient=''){
+    const channel=kind==='channel',contact=kind==='contact';
+    const {dialog,body}=mailDialog(channel?'New channel':contact?'New contact':'New message');
+    body.classList.add('compose-sheet','message-sheet');
+    const form=element('form');
+    body.append(form);
+    function input(label,placeholder,tag='input'){
+      const node=element(tag);
+      node.setAttribute('aria-label',label);
+      node.placeholder=placeholder;
+      form.append(node);
+      return node;
+    }
+    const name=channel || contact ? input(channel?'Channel name':'Name',channel?'Channel name':'Name'):null;
+    if(name){name.required=true;name.maxLength=100;name.pattern='.*\\S.*';}
+    const members=input(contact?'Email':channel?'People':'Recipient',
+      contact?'Email':channel?'Add people (optional)':'To (separate usernames with commas)');
+    if(contact)members.type='email';
+    members.value=recipient;
+    members.required=!channel;
+    const visibility=channel?input('Visibility','','select'):null;
     if(visibility){visibility.add(new Option('Public','public'));visibility.add(new Option('Private','private'));}
-    const members=field(kind==='direct'?'Recipient':'People','input','',form);
-    members.placeholder=kind==='direct'?'alex, or alex, sam for a group':'alex, sam';
-    members.required=kind!=='channel';
-    queueMicrotask(()=>(name || members).focus());
-    const topic=kind==='channel'?field('Topic','input','',form):null;
+    const text=contact?null:input(channel?'Topic':'Message',channel?'Channel topic (optional)':'Write a message…','textarea');
+    if(text)text.maxLength=channel?200:4000;
     const feedback=element('p');feedback.setAttribute('role','status');
-    const actions=element('div','','messages-compose-actions');
-    actions.append(button('Cancel',inbox),element('button',kind==='channel'?'Create channel':'Open conversation'));
-    form.append(actions,feedback);main.replaceChildren(form);
+    const submit=element('button',channel?'Create':contact?'Save':'Send');
+    if(!channel && text)text.required=true;
+    form.append(feedback,submit);
+    (name || members).focus();
+    const key=contactsKey(),id=crypto.randomUUID();
     form.onsubmit=async e=>{
       e.preventDefault();
+      submit.disabled=true;
       try{
         const names=members.value.split(/[\s,;]+/).filter(Boolean);
+        if(contact){
+          const email=members.value.trim().toLowerCase();
+          const saved=savedContacts();
+          if(saved.some(item=>item.id===email))throw Error('This email is already in Contacts.');
+          workspaceStorage.setItem(key,JSON.stringify([...saved,{id:email,email,name:name.value.trim()}]));
+          dialog.close();readFilter=null;showSection('Contacts');return;
+        }
+        if(!channel && !names.length)throw Error('Enter a recipient.');
+        if(!channel && !text.value.trim())throw Error('Enter a message.');
         const roomKind=kind==='direct' && names.length>1?'dm':kind;
-        const created=await request('create',{}, {id:crypto.randomUUID(),kind:roomKind,visibility:visibility?.value,name:name?.value,topic:topic?.value,members:names});
-        await refreshLists();open(created);
-      }catch(error){feedback.textContent=error.message;}
+        const created=await request('create',{}, {id,kind:roomKind,visibility:visibility?.value,name:name?.value,topic:channel?text.value:undefined,members:names});
+        if(!channel && text.value.trim())await request('send',{room:created.id},{id:sendId,message:text.value});
+        if(!dialog.open || !form.isConnected)return;
+        dialog.close();open(created);void refreshLists().catch(errorText);
+      }catch(error){feedback.textContent=error.message;submit.disabled=false;}
     };
+    const sendId=crypto.randomUUID();
   }
   async function refreshLists(){
     const [inboxPage,dir,browse]=await Promise.all([request('inbox'),request('directory'),request('channels')]);
@@ -288,12 +340,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       workspaceId=listed.workspace || workspaceId;
     }catch{}
     updateMessageNavigation();paintSidebar();
-    if(pane==='unreads')paintUnreads();
+    if(mode==='section')paintSection();
+
     else if(pane==='mentions')void showMentions();
-    else if(!room && pane==='inbox' && mode==='inbox'){
-      const next=rooms.find(item=>item.kind==='channel' && item.name==='general') || rooms[0];
-      if(next)open(next);
-    }
+    else if(mode==='inbox')inbox();
   }
   function paintSidebar(){
     const current=workspaces.find(item=>item.id===workspaceId);
@@ -305,19 +355,59 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       window.dispatchEvent(new CustomEvent('briq-organizations-updated',{detail}));
       if(window.parent!==window)window.parent.dispatchEvent(new CustomEvent('briq-organizations-updated',{detail}));
     }
-    const invite=surface.querySelector('.slack-toolbar-actions button[data-invite]');
+    const select=surface.querySelector('.message-organizations');
+    if(select && select.dataset.options!==key){
+      select.dataset.options=key;
+      select.replaceChildren(...workspaces.map(w=>new Option(w.name,w.id)),new Option('New organization','new'));
+      select.value=workspaceId;
+    }
+    const invite=surface.querySelector('button[data-invite]');
     if(invite)invite.hidden=current?.kind==='personal' || String(workspaceId).startsWith('personal-');
   }
-  function paintUnreads(){
+  let sectionKey=null;
+  function paintSection(){
+    const section=pane==='All'?['All','message','conversations']:messageSections.find(([label])=>label===pane);
+    if(!section)return;
     const main=surface.querySelector('.slack-main');
-    const list=element('div','','slack-inbox');
-    list.append(element('h2','Unreads'));
-    for(const item of rooms.filter(r=>r.unread))list.append(button(item.name+' · '+item.last,()=>open(item),'messages-conversation'));
-    if(!rooms.some(r=>r.unread))list.append(element('p','You are caught up.'));
+    const contacts=pane==='Contacts';
+    let rows=contacts?[...new Map([...people,...savedContacts()].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
+    if(pane==='All')rows=rows.filter(item=>item.last || item.unread);
+    if(readFilter && !contacts)rows=rows.filter(item=>Boolean(item.unread)===(readFilter==='Unread'));
+    const key=JSON.stringify([pane,readFilter,rows]);
+    if(key===sectionKey)return;
+    sectionKey=key;
+    if(!rows.length){
+      const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true));
+      if(pane!=='All'||readFilter==='Unread'){
+        empty.querySelector('h2').textContent='No '+(readFilter==='Unread'?'unread ':'')+section[2]+' yet';
+        empty.querySelector('p').remove();
+      }
+      main.replaceChildren(empty);
+      return;
+    }
+    const list=element('section','','slack-inbox message-section');
+    if(pane!=='All')list.append(element('h2',pane));
+    for(const item of rows){
+      const row=button('',()=>{
+        if(!contacts)return open(item);
+        const existing=rooms.find(r=>r.kind==='direct' && r.members?.includes(item.id));
+        if(existing)return open(existing);
+        compose('direct',item.id);
+      },'message-section-row');
+      row.setAttribute('aria-label',item.name || item.id);
+      const channel=item.kind==='channel'||item.kind==='group';
+      row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'),element('strong',item.name || item.id),
+        element('span',contacts?item.email || item.presence || '':item.last || item.topic || ''));
+      if(item.unread)row.append(element('strong',String(item.unread)));
+      list.append(row);
+    }
     main.replaceChildren(list);
   }
+  function localMessages(importing){
+    disposeMessages();host.replaceChildren();renderMessages(host,true,importing);
+  }
   async function showMentions(){
-    pane='mentions';
+    mode=pane='mentions';updateMessageNavigation();
     try{
       const {mentions}=await request('mentions');
       const main=surface.querySelector('.slack-main');
@@ -328,7 +418,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }catch(error){errorText(error);}
   }
   async function showBrowse(){
-    pane='browse';
+    mode=pane='browse';updateMessageNavigation();
     await refreshLists();
     const main=surface.querySelector('.slack-main');
     const list=element('div','','slack-inbox');list.append(element('h2','Browse channels'));
@@ -346,6 +436,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     request('invite',{}, {email:email.trim()}).then(()=>refreshLists()).catch(errorText);
   }
   async function runSearch(){
+    mode=pane='search';updateMessageNavigation();
     try{
       const {matches}=await request('search',{q:query});
       const main=surface.querySelector('.slack-main');
@@ -356,13 +447,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }catch(error){errorText(error);}
   }
   function inbox(){
-    mode='inbox';pane='inbox';room=null;threadRoot=null;
-    surface.querySelector('.slack-thread')?.replaceChildren();
-    if(surface.querySelector('.slack-thread'))surface.querySelector('.slack-thread').hidden=true;
-    const main=surface.querySelector('.slack-main');
-    if(main && !rooms.length)main.replaceChildren(communicationEmpty('message','Messages','Choose a channel or start a direct message.',[button('New message',()=>compose('direct')),button('New channel',()=>compose('channel'))]));
-    else if(main)main.replaceChildren();
-    paintSidebar();changed();
+    readFilter='Read';showSection('All');
   }
   function open(item){
     mode='thread';pane='channel';room=item;threadRoot=null;historySince=0;updateMessageNavigation();changed();
@@ -375,7 +460,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     identity.append(topic);
     const tools=element('div','','slack-header-tools');
     const memberCount=element('span',((item.members?.length || 0)===1?'1 member':(item.members?.length || 0)+' members'),'messages-note');
-    tools.append(memberCount,button('Members',()=>showMembers(room || item)),button('Find',()=>finder.bar.hidden=!finder.bar.hidden));
+    tools.append(...messageBookmarks(item.id),memberCount,button('Members',()=>showMembers(room || item)),button('Find',()=>finder.bar.hidden=!finder.bar.hidden));
     if(item.kind==='channel' || item.kind==='group' || item.kind==='dm')tools.append(button('Leave',async()=>{await request('leave',{room:item.id},{});await refreshLists();inbox();}));
     heading.append(identity,tools);
     const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');

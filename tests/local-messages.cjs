@@ -15,12 +15,12 @@ const {chromium}=require('playwright');
   const pages=[];
   try{
     async function openSection(page,name){
-      const summary=page.locator(`summary[aria-label="${name}"]`);
-      if(await summary.count() && !(await summary.evaluate(node=>node.parentElement.open))) await summary.click();
+      await page.locator('.preview-context').getByRole('button',{name,exact:true}).click();
+      await page.locator('.slack-main').locator('.message-section,.messages-start-empty').waitFor();
     }
     async function openConversation(page,section,name){
       await openSection(page,section);
-      await page.getByRole('button',{name}).first().click();
+      await page.locator('.message-section').getByRole('button',{name}).first().click();
     }
     async function enter(name){
       const context=await browser.newContext();
@@ -32,11 +32,17 @@ const {chromium}=require('playwright');
         localStorage.setItem('synchronous.displayName',value);
         localStorage.setItem('briq.preferences.local',JSON.stringify({handle:value}));
       },name);
-      await page.goto(origin+'/messages');
-      await page.getByRole('heading',{name:'# general',exact:true}).waitFor();
+      await page.route(/^https?:/,route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+      await page.goto(origin+'/messages',{waitUntil:'domcontentloaded'});
+      await page.locator('.comm-tabs').getByText('Read',{exact:true}).waitFor();
+      await openConversation(page,'Channels',/^general/);
       return page;
     }
     const alex=await enter('alex');
+    await openSection(alex,'Pinned');
+    await alex.locator('.slack-main').getByText('No pinned conversations yet').waitFor();
+    assert.equal(await alex.locator('.preview-context').getByText('No pinned conversations yet').count(),0);
+    await openConversation(alex,'Channels',/^general/);
     const sam=await enter('sam');
     const kim=await enter('kim');
     await alex.locator('.slack-composer').getByLabel('Message',{exact:true}).fill('Hello from Alex');
@@ -48,55 +54,70 @@ const {chromium}=require('playwright');
     await sam.locator('.slack-thread .slack-composer').getByRole('button',{name:'Send',exact:true}).click();
     await sam.locator('.slack-thread').getByText('Hello from Sam').waitFor();
     await alex.getByRole('button',{name:/repl(y|ies)/}).waitFor();
-    await alex.getByRole('button',{name:'New message',exact:true}).click();
+    await alex.locator('.messages-new').click();
+    await alex.locator('.library-popup:visible').getByText('New message',{exact:true}).click();
     await alex.getByLabel('Recipient',{exact:true}).fill('sam, kim');
-    await alex.getByRole('button',{name:'Open conversation',exact:true}).click();
-    await alex.locator('.slack-main .slack-composer').getByLabel('Message',{exact:true}).fill('Group hello');
-    await alex.locator('.slack-main .slack-composer').getByRole('button',{name:'Send',exact:true}).click();
-    await openConversation(kim,'Direct messages',/alex, sam|sam, alex/);
+    const dialog=alex.locator('#file-action-dialog');
+    await dialog.getByLabel('Message',{exact:true}).fill('Group hello');
+    await dialog.getByRole('button',{name:'Send',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await openSection(kim,'Groups');
+    await kim.locator('.comm-tabs').getByText('Unread',{exact:true}).click();
+    await kim.locator('.message-section-row').getByText('Group hello').waitFor();
+    await kim.locator('.comm-tabs').getByText('Read',{exact:true}).click();
+    await kim.locator('.messages-start-empty').waitFor();
+    await openConversation(kim,'Groups',/alex, sam|sam, alex/);
     await kim.getByRole('log').getByText('Group hello').waitFor();
     await alex.getByRole('button',{name:'React',exact:true}).first().click();
     await alex.getByRole('button',{name:/👍/}).waitFor();
-    await alex.getByRole('button',{name:'New channel',exact:true}).click();
+    await alex.locator('.messages-new').click();
+    await alex.locator('.library-popup:visible').getByText('New channel',{exact:true}).click();
     await alex.getByLabel('Channel name',{exact:true}).fill('design');
     await alex.getByLabel('People',{exact:true}).fill('sam');
-    await alex.getByRole('button',{name:'Create channel',exact:true}).click();
+    await alex.getByRole('button',{name:'Create',exact:true}).click();
+    await alex.locator('#file-action-dialog').waitFor({state:'hidden'});
     await alex.getByRole('heading',{name:'# design'}).waitFor();
     await alex.locator('.slack-main .slack-composer').getByLabel('Message',{exact:true}).fill('Design kickoff @sam');
     await alex.locator('.slack-main .slack-composer').getByRole('button',{name:'Send',exact:true}).click();
     await openConversation(sam,'Channels',/^design/);
     await sam.getByRole('log').getByText('Design kickoff @sam').waitFor();
+    await sam.getByRole('button',{name:'More message actions'}).click();
     await sam.getByRole('button',{name:'Mentions',exact:true}).click();
     await sam.locator('.slack-inbox').getByText('Design kickoff @sam').waitFor();
     await openConversation(alex,'Channels',/^design/);
     await alex.locator('.slack-main').getByRole('button',{name:'Edit',exact:true}).click();
     await alex.locator('.slack-main').getByRole('log').getByText('Design kickoff updated').waitFor();
+    await alex.getByRole('button',{name:'Search messages',exact:true}).click();
     await alex.getByRole('searchbox',{name:'Search messages'}).fill('kickoff');
     await alex.locator('.slack-inbox').getByText(/kickoff/).waitFor();
     await openConversation(alex,'Channels',/^design/);
     await alex.getByRole('button',{name:'Members',exact:true}).click();
     await alex.locator('.slack-browse-row').filter({hasText:'sam'}).getByRole('button',{name:'Remove',exact:true}).click();
     await openSection(sam,'Channels');
-    await sam.waitForFunction(()=>![...document.querySelectorAll('button[aria-label^="design"]')].some(button=>button.offsetParent));
+    await sam.waitForFunction(()=>![...document.querySelectorAll('.message-section-row[aria-label^="design"]')].some(button=>button.offsetParent));
     await sam.setViewportSize({width:390,height:844});
+    await sam.getByRole('button',{name:'Search messages',exact:true}).click();
     await sam.getByRole('searchbox',{name:'Search messages',exact:true}).waitFor();
     async function openMessagesSpace(page,name){
-      const menu=page.locator('.preview-context .section-disclosure').first();
-      if(!(await menu.evaluate(node=>node.open))) await menu.locator('summary').click();
-      await menu.getByRole('button',{name,exact:true}).click();
+      await page.getByRole('button',{name:'More message actions'}).click();
+      await page.locator('.message-organizations').selectOption({label:name});
+      if(name!=='New organization'){
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(name=>window.briqOrganization.name===name,name);
+      }
     }
     await openMessagesSpace(alex,'Personal');
-    await alex.getByRole('heading',{name:'# general',exact:true}).waitFor();
+    await alex.locator('.messages-start-empty').waitFor();
     await openSection(alex,'Channels');
-    await alex.locator('button[aria-label^="design"]').waitFor({state:'hidden'});
+    await alex.locator('.message-section-row[aria-label^="design"]').waitFor({state:'hidden'});
     await openMessagesSpace(alex,'Work');
     await openSection(alex,'Channels');
-    await alex.locator('button[aria-label^="design"]').first().waitFor();
+    await alex.locator('.message-section-row[aria-label^="design"]').first().waitFor();
     await openMessagesSpace(alex,'New organization');
     await alex.getByLabel('Organization name',{exact:true}).fill('Friday');
     await alex.getByRole('button',{name:'Create organization',exact:true}).click();
-    await alex.locator('.preview-context summary[aria-label="Friday"]').waitFor();
-    await alex.getByRole('heading',{name:'# general',exact:true}).waitFor();
+    await alex.waitForFunction(()=>document.querySelector('.message-organizations')?.selectedOptions[0]?.text==='Friday');
+    await alex.locator('.messages-start-empty').waitFor();
     console.log('PASS local Slack-like channels, threads, reactions, mentions, search and narrow layout');
   }finally{
     await browser.close();

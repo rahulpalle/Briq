@@ -565,7 +565,7 @@ function renderToolsNavigation(ui,page=view){
   }
 }
 window.renderToolsNavigation = renderToolsNavigation;
-let contextLocation='', contextMessagesSlack=false;
+let contextLocation='';
 function renderContext(group){
   const frame = activeTabFrame();
   const browserPage=(frame?.contentDocument || document).querySelector('.tab-search-page:not([hidden])');
@@ -578,7 +578,6 @@ function renderContext(group){
   const expanded = new Set(same ? Array.from(contextBody.querySelectorAll('.section-disclosure'))
     .filter(item => (item.dataset.beforeFilter ?? String(item.open)) === 'true')
     .map(item => item.firstElementChild.ariaLabel) : []);
-  const messagesSpaceOpen=same && group==='Messages' && Boolean(contextBody.querySelector('.section-disclosure')?.open);
   const scroll=same ? contextBody.scrollTop : 0;
   if(!same){
     contextLocation=location;
@@ -600,15 +599,6 @@ function renderContext(group){
     item.open=expanded.has(label);
     if(chosen===label)item.dataset.chosen='';
   }
-  const slackMessages=group==='Messages' && Boolean(contextBody.querySelector('summary[aria-label="Direct messages"]'));
-  if(slackMessages && !contextMessagesSlack){
-    for(const item of contextBody.querySelectorAll('.section-disclosure')){
-      const label=item.firstElementChild.ariaLabel;
-      if(label==='Channels' || label==='Direct messages' || item===contextBody.querySelector('.section-disclosure'))item.open=true;
-    }
-  }
-  if(messagesSpaceOpen)contextBody.querySelector('.section-disclosure').open=true;
-  contextMessagesSlack=slackMessages;
   filterContextChoices();
   if(previous)Array.from(contextBody.querySelectorAll('button,summary')).find(b=>b.ariaLabel===previous)?.focus({preventScroll:true});
   contextBody.scrollTop=scroll;

@@ -707,3 +707,25 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
   .slack-toolbar input[type=search]{max-width:none}
   main>#workspace-content:has(.slack-messages){padding-inline:12px}
 }
+.library-popup .message-organizations{width:100%;background:var(--raised);color:var(--text);border:0;border-radius:7px;padding:6px 9px;font:inherit;font-size:13px}
+.slack-main>.comm-empty{flex:1;min-height:0}
+.message-section-row{display:flex;align-items:center;gap:12px;text-align:left;padding:10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;min-width:0}
+.message-section-row:hover{background:var(--hover)}
+.message-section-row svg{width:17px;height:17px;flex:none;color:var(--muted)}
+.message-section-row span{color:var(--muted);flex:1}
+.message-section-row :is(strong,span){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.slack-main>.messages-start-empty{flex:1;min-height:0;overflow:auto}
+
+#file-action-dialog:has(.message-sheet){width:min(560px,94vw)}
+#file-action-dialog .message-sheet form{display:flex;flex-direction:column;gap:0;padding:0 0 14px}
+#file-action-dialog .message-sheet form>:is(input,select,textarea){
+  width:100%;font:inherit;color:inherit;background:transparent;border:0;border-radius:0;
+  padding:14px 0;box-shadow:none;border-bottom:1px solid var(--line-strong)
+}
+#file-action-dialog .message-sheet form>textarea{height:min(175px,28vh);resize:none;border:0}
+#file-action-dialog .message-sheet form>:is(input,select,textarea):focus{outline:none;border-color:var(--muted)}
+#file-action-dialog .message-sheet option{background:var(--hover)}
+.message-sheet p:empty{display:none}
+#file-action-dialog .message-sheet form>button{align-self:flex-start;background:var(--line-strong);padding:9px 20px;border-radius:8px;font-weight:600;margin-top:14px}
+#file-action-dialog .message-sheet form>button:hover{background:var(--faint)}
