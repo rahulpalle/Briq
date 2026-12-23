@@ -1960,7 +1960,12 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     const link=providerLink(message.web,'Open original');if(link)extra.panel.append(link);
     if (options.toolbar) {
       if (!item.draftId) {
-        for (const action of actions.querySelectorAll(':scope > button:not(.mail-reader-more)')) action.title=action.textContent;
+        for (const action of actions.querySelectorAll(':scope > button:not(.mail-reader-more)')) {
+          const label=action.textContent;
+          action.title=label;
+          action.setAttribute('aria-label',label);
+          action.lastChild.replaceWith(element('span',label,'mail-action-label'));
+        }
         options.toolbar.append(body.querySelector(':scope > .mail-address-header'));
       }
       options.toolbar.append(actions);

@@ -336,9 +336,10 @@ main:has(>#workspace-content:not([hidden]) .messages-toolbar)>.workspace-page-he
   .comm-reader-actions>.mail-address-header>div{grid-column:2/-1}
   .comm-reader-actions>.mail-address-header>.mail-address-trigger{grid-area:3/2;min-width:0;max-width:100%;justify-self:start}
   .comm-reader-actions .mail-address-trigger span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .comm-reader-actions .mail-action-label{display:none}
   .comm-connected-mail .comm-reader-actions>.mail-message-actions:has(.mail-reader-tag){grid-area:3/3;gap:2px}
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button{
-    width:30px;height:30px;padding:0;gap:0;font-size:0;background:transparent;color:var(--muted);border:0;box-shadow:none
+    width:30px;height:30px;padding:0;gap:0;background:transparent;color:var(--muted);border:0;box-shadow:none
   }
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(.mail-reader-tag)>button:is(:hover,:active,[aria-expanded=true],[aria-pressed=true]),
   .comm-connected-mail .comm-reader-actions .mail-message-actions:has(:popover-open)>button.mail-reader-more{background:var(--selected)}

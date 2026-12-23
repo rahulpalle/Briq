@@ -56,17 +56,24 @@ async function verify(browser,base,colorScheme){
   await row.click();
   const toolbar=page.locator('.comm-reader-actions .mail-message-actions');
   await toolbar.waitFor();
-  for(const width of [1140,450,320]){
+  await page.evaluate(()=>{
+    document.documentElement.classList.add('pref-ui');
+    document.documentElement.style.setProperty('--pref-ui','14px');
+  });
+  for(const width of [1140,450,320,260]){
     await page.setViewportSize({width,height:760});
     await page.mouse.move(0,0);
     const header=page.locator('.comm-reader-actions');
     if(process.env.SHOTS)await header.screenshot({path:process.env.SHOTS+'/'+colorScheme+width+'.png'});
+    assert.equal(await toolbar.locator('.mail-action-label:visible').count(),width>620?3:0);
     if(width>620)continue;
     const to=await header.locator('.mail-address-trigger').boundingBox();
     for(const action of await toolbar.locator(':scope > button').all()){
       const rect=await action.boundingBox();
       assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
       assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      const icon=await action.locator('svg').boundingBox();
+      assert.ok(icon.width>=14 && Math.abs(icon.x+icon.width/2-rect.x-rect.width/2)<1);
       assert.ok(rect.x+rect.width<=width);
       assert.ok(to.x+to.width<=rect.x);
     }
