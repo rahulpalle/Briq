@@ -354,8 +354,16 @@ time>.meeting-tag-dots{display:none}
 
 .meeting-agenda .meeting-entry{position:relative}
 .meeting-agenda .meeting-entry-title{padding-right:46px}
+/* Match the Mail list's query width and row spacing, including its menu overhang. */
+.meeting-agenda .meeting-list:not(.record-grid):has(>.meeting-entry){container-type:inline-size;padding-inline-end:6px}
+.meeting-agenda .meeting-list:not(.record-grid)>.meeting-entry{margin-inline-end:-9px}
+.meeting-list:not(.record-grid)>.meeting-entry+.meeting-entry{margin-block-start:3px}
 .meeting-agenda .meeting-list:not(.record-grid) .meeting-entry-title{padding-block:11px;min-height:48px}
-.meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:calc(50% - 16px)}
+.meeting-agenda .meeting-list:not(.record-grid) .meeting-entry>.meeting-entry-title{
+  min-height:41px;padding-inline-start:9px;line-height:19px;
+}
+.meeting-list:not(.record-grid) .meeting-name{font-size:13px;line-height:19px}
+.meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:calc(50% - 16px);right:3px}
 .meeting-agenda .meeting-entry:is(:hover,:focus-within,:has(.meeting-row-menu:popover-open)){background:var(--raised)}
 .meeting-agenda .meeting-disclosure{position:absolute;top:6px;right:0;display:grid;place-items:center;width:var(--meeting-menu-size);height:32px;border:0;background:transparent;color:var(--muted);padding:0;border-radius:7px}
 .meeting-disclosure svg{width:16px;height:16px}
@@ -394,7 +402,14 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 .meeting-row-menu[popover] a.join-meeting:hover{background:var(--selected)}
 .meeting-row-menu svg{width:15px;height:15px}
 
-@container(max-width:640px){
+@container (520px < width <= 700px){
+  .meeting-list:not(.record-grid) .meeting-entry>.meeting-entry-title{
+    grid-template-columns:minmax(0,1fr) 46px 78px 68px;gap:8px;padding-right:36px;
+  }
+  .meeting-list:not(.record-grid) .meeting-description{gap:8px}
+  .meeting-list:not(.record-grid) .meeting-tag-dots{gap:7px;margin-inline-end:0}
+}
+@container(max-width:520px){
   .meeting-agenda .meeting-list:not(.record-grid) .meeting-entry-title:has(.meeting-description){
     grid-template-columns:minmax(0,1fr) auto auto 20px;
     grid-template-rows:19px 19px;

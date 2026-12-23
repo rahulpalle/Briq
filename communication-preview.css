@@ -655,7 +655,7 @@ html[data-theme='light'] #file-action-dialog .calendar-event-form :is(input,text
 }
 .comm-mail-list:not(.record-grid) .mail-list-item .mail-sender>.mail-account{display:none}
 .comm-mail-list:not(.record-grid) .mail-list-item{--mail-row-pad:11px}
-.comm-mail-list:not(.record-grid) .mail-list-item .mailbox-row{padding-block:var(--mail-row-pad)}
+.comm-mail-list:not(.record-grid) .mail-list-item .mailbox-row{padding-block:var(--mail-row-pad);line-height:19px}
 .mail-list-item>time>span:has(.mail-inbox-tags){position:relative;display:inline-block;vertical-align:top}
 .mail-inbox-tags{
   position:absolute;
