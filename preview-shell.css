@@ -248,8 +248,20 @@ main:has(.space-accounts-path) #file-grid:has(.space-grid-card){
 }
 .space-grid-card.library-card:is(:hover,:focus-within){background:var(--surface)}
 .space-grid-card>.library-card-preview{
-  grid-column:1/-1;width:100%;margin:0;aspect-ratio:16/10;border:0;border-radius:8px;background:var(--hover);
+  grid-column:1/-1;width:100%;margin:0;aspect-ratio:16/9;border:0;border-radius:8px;background:var(--hover);
 }
+.space-grid-card .library-card-preview[data-type=Slide] :is(.grid-slide-scene,.mini-slide){
+  background:var(--hover)!important;color:var(--text-soft)!important;
+}
+.space-grid-card .library-card-preview[data-type=Slide]>.mini-slide{height:100%}
+.space-grid-card .grid-slide-neutral-fill{background-color:var(--hover)!important}
+.space-grid-card .grid-slide-neutral-ink{color:var(--text-soft)!important}
+.space-grid-card .library-card-preview>.grid-sheet-page{
+  height:100%;grid-template-rows:repeat(var(--preview-rows),minmax(0,1fr));background:var(--hover);
+}
+.space-grid-card .library-card-preview>.grid-sheet-page>span{min-height:0;padding-block:0;align-content:center}
+.space-grid-card .grid-report-page:has(>img){height:100%;grid-template-rows:auto minmax(0,1fr);padding:6px 8px}
+.space-grid-card .grid-report-page>img{height:100%;min-height:0;max-height:none}
 .space-grid-card>:is(.library-card-header,.space-grid-details){
   display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding-inline:4px;
 }
@@ -1190,6 +1202,11 @@ body.workspace-shell{font-size:14px;line-height:1.45}
 .workspace-shell .preview-rail button.briq-logo svg {color:#fff}
 html[data-theme=light] .workspace-shell .preview-rail button.briq-logo svg {color:#000}
 .workspace-shell #file-path>input {background:var(--hover);border-radius:7px;padding:6px 10px;font-weight:500;width:204px;max-width:100%;box-sizing:border-box;flex:0 1 auto;min-width:min(12ch,100%)}
+.workspace-shell #file-path>.editor-back{
+  flex:none;width:27px;height:28px;padding:0;border-radius:7px;color:var(--muted);
+}
+.workspace-shell #file-path>.editor-back:is(:hover,:focus-visible){color:var(--text);background:var(--hover)}
+.editor-back .outline-icon{width:16px;height:16px;stroke-width:1.8}
 #active-file-form:focus {outline:none}
 
 .global-tab-bar [data-page-pinned] .workspace-tab-label::before{content:"• ";color:var(--muted)}

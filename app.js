@@ -335,7 +335,7 @@ function navigate(next, parent = null, plugin = null, sectionTitle = null, selec
   railTabTitle = sectionTitle;
   homeChatFolderId=null;
   if (parent) libraryPreviews.recordOpen(parent);
-  const changed = view !== next || folder !== parent;
+  const changed = view !== next || folder !== parent || library.spaceSection !== selection?.spaceSection;
   library = libraryDefaults();
   view = next;
   if(view==='Trash')library.trashSection=trashViews.section(selection?.section);
@@ -1029,7 +1029,7 @@ function render() {
   refreshAssistantContext();
   const current = files.find(file => file.id === folder);
   $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name :
-    ({archived:'Archived',deleted:'Deleted',tags:'Tags'}[library.spaceSection] || view);
+    ({pinned:'Pinned',archived:'Archived',deleted:'Deleted',tags:'Tags'}[library.spaceSection] || view);
   syncSidebarSelection();
   const archived=view==='Trash' && library.trashSection==='archived';
   const connector = archived || connectors[view] || view==='Tasks' || view==='CRM' || workspaceTools.has(view);
@@ -1079,9 +1079,11 @@ function render() {
   if (officeDefaults[kind]) prepareOfficeEngine();
   if (kind==='Chart') chartLibrary('plot').catch(()=>{});
   const hiddenSources=['Recent','Starred'].includes(view) ? hiddenSpaceSources() : null;
+  const pinned=library.spaceSection==='pinned';
   const matches = files.filter(file => {
     if (view === 'Trash') return trashViews.matches(file);
     if (file.trash || hiddenSources?.has(spaceFileSource(file))) return false;
+    if(pinned)return file.tabPinned;
     if(library.spaceSection==='tags')return workspaceFileTags(file).length>0;
     if (view === 'Starred') return file.starred;
     if (view === 'Recent') return file.type !== 'Folder';
@@ -1129,7 +1131,8 @@ function render() {
     if (!shown.length) {
       const empty = $('empty');
       const title = restricted ? 'No matching files' : current ? 'Empty '+current.type.toLowerCase() : view==='Starred' ? 'No starred files' : view==='Trash' ? (library.trashSection==='recent'?'No recently deleted items':'Trash is empty') : 'No '+(view==='Recent'?'recent files':view.toLowerCase())+' yet';
-      if(!restricted && !current && view==='Recent')empty.replaceChildren(emptyPanel('folder','No files yet','Create a file or upload one to Space.'));
+      if(!restricted && pinned)empty.replaceChildren(driveEmptyState('pin','No pinned files yet','Files you pin appear here.'));
+      else if(!restricted && !current && view==='Recent')empty.replaceChildren(emptyPanel('folder','No files yet','Create a file or upload one to Space.'));
       else if(!restricted && !current && view==='Trash' && library.trashSection!=='recent')empty.replaceChildren(emptyPanel('trash','No items in Trash yet','Deleted items will appear here.'));
       else empty.replaceChildren(driveEmptyState(restricted?'find':(types[current?.type||kind]?.[0] || (view==='Trash'?'trash':view==='Starred'?'star':'doc')),title,
         restricted ? 'Try a different search or clear the filters.' : view==='Starred' ? 'Star an item in Space to keep it here.' : view==='Trash' ? (library.trashSection==='recent'?'Items deleted in the last 30 days appear here.':'Deleted items appear here until you restore or permanently delete them.') : ''));
@@ -1147,7 +1150,7 @@ function render() {
   const moreActions = [];
   const pick = (label, run, allowed = () => true) => moreActions.push([label, () => {
     const candidates=filterLibraryFiles(matches).filter(file=>!file.sharedDocument && allowed(file));
-    const current=libraryView()==='list' && candidates.find(file=>file.id===previewSelectionByPage.get(folder || view));
+    const current=libraryView()==='list' && candidates.find(file=>file.id===previewSelectionByPage.get(folder || library.spaceSection || view));
     if(current)run(current);
     else chooseLibraryItem(label,candidates,run);
   }]);
@@ -1534,7 +1537,7 @@ function spaceFileOptions(name,options){
   return [trigger,panel];
 }
 function browseLibrary(shown,host,flat=false){
-  const key=folder||view, rail=element('div','','browse-items'),detail=element('section','','browse-detail');
+  const key=folder||library.spaceSection||view, rail=element('div','','browse-items'),detail=element('section','','browse-detail');
   rail.ariaLabel='File list';detail.ariaLabel='File preview';
   if(flat){host.classList.add('space-library-list');rail.classList.add('space-file-list');}
   const buttons=new Map(), marked=new Set();
@@ -2316,7 +2319,14 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     }
   });
   const path = $('file-path');
-  path.replaceChildren(name);
+  const back=button('',()=>{
+    if(workspaceNavigation.canStep(-1))workspaceNavigation.step(-1);
+    else if(window.name==='briq-split-tab' && window.parent.closeFileEditorTab?.(window.frameElement))return;
+    else if(closeEditor(()=>render()))render();
+  },'editor-back');
+  back.title=back.ariaLabel='Back from file';
+  back.append(outlineIcon('previous'));
+  path.replaceChildren(back,name);
   const sharedSession=sharedEditingSessions.get(file.id);
   if(sharedSession)showSharedBadge(file,sharedSession);
   path.hidden = false;

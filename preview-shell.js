@@ -779,9 +779,21 @@ function selectedIndex(tabs){
 function alignFileName(){
   const host=window.name==='briq-split-tab' ? window.parent : window;
   const first=host.firstWorkspaceTab?.();
-  const input=$('file-path')?.querySelector('input');
-  if(!first || !input || !input.offsetWidth)return;
-  const left=input.getBoundingClientRect().left+(host===window?0:window.frameElement.getBoundingClientRect().left);
+  const path=$('file-path');
+  const input=path.querySelector('input'),back=path.querySelector('.editor-back');
+  if(!input?.offsetWidth)return;
+  const frame=host===window?null:window.frameElement;
+  const frameLeft=frame?.getBoundingClientRect().left || 0;
+  const pane=host.document.body.classList.contains('tab-body-split')?
+    host.document.querySelector('.split-pane-nav[data-side="'+(frame?.dataset.side || (host.document.body.classList.contains('native-body-right')?'right':'left'))+'"] .pane-step'):null;
+  const navBack=pane || host.document.querySelector('.global-tab-bar .home-tab-navigation > button');
+  if(back && navBack?.offsetWidth){
+    const nav=navBack.getBoundingClientRect();
+    const left=nav.left+(nav.width-back.offsetWidth)/2-path.getBoundingClientRect().left-frameLeft;
+    back.style.marginInlineStart=left+'px';
+  }
+  if(!first)return;
+  const left=input.getBoundingClientRect().left+frameLeft;
   const width=first.getBoundingClientRect().right-left;
   if(width>0)input.style.width=width+'px';
   else input.style.removeProperty('width');
@@ -2528,6 +2540,19 @@ if(window.parent===window){
     const frame=liveBodies.get(tab);
     frame.addEventListener('load',()=>focus(frame.contentWindow),{once:true});
     showBodies(tab);
+  };
+  window.closeFileEditorTab=frame=>{
+    for(const [tab,body] of liveBodies){
+      if(body!==frame)continue;
+      const paneIndex=paneTabs.findIndex(items=>items.includes(tab));
+      const dismiss=document.body.classList.contains('tab-body-split') && paneIndex>=0
+        ? splitHeaders[paneIndex].querySelectorAll('.pane-dismiss')[paneTabs[paneIndex].indexOf(tab)]
+        : tab.parentElement.querySelector('.tab-dismiss');
+      if(!dismiss)return false;
+      dismiss.click();
+      return true;
+    }
+    return false;
   };
   window.openPersistentFileTab=(file,isNew,options)=>{
     if(options.nativeFileTab || !fileTypes.includes(file.type) || file.sharedDocument || options.sharedReady)return false;

@@ -24,7 +24,7 @@ const workspaceRoute = (() => {
     if (first==='settings') { params.set('settings','1'); return params; }
     if (first==='browser') { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
     if(first==='space' && spaceSections.has(second)){
-      params.set('view',second==='tags'?'Recent':'Trash');
+      params.set('view',spaceSectionView(second));
       params.set('spaceSection',second);
       if(second==='archived')params.set('toolSection','archived');
       return params;

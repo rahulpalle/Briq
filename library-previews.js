@@ -1,6 +1,7 @@
 // Grid thumbnails are read-only. Only visible cards read Office packages.
 const libraryPreviews = (() => {
   const pending = new Map();
+  const chartCards = new WeakMap();
   const queue = [];
   const revisions = new Map();
   let working = 0;
@@ -71,7 +72,8 @@ const libraryPreviews = (() => {
       if (!host.isConnected || !host.getClientRects().length) continue;
       const ticket = generation;
       working++;
-      load(file,lifecycle.signal).then(preview => {
+      const spaceGrid=Boolean(host.closest('.space-grid-card'));
+      load(file,lifecycle.signal,spaceGrid).then(preview => {
         if (ticket !== generation || !host.isConnected) return;
         host.replaceChildren(preview || emptyPage(file));
       }).catch(() => {
@@ -128,6 +130,7 @@ const libraryPreviews = (() => {
     const visible=rows.slice(0,sheetPreviewRows);
     const columns=Math.min(sheetPreviewColumns,visible.reduce((count,row)=>Math.max(count,row?.length || 0),4));
     page.style.setProperty('--columns',columns);
+    page.style.setProperty('--preview-rows',Math.max(4,visible.length));
     for (const [index,row] of visible.entries()) {
       for (let col=0;col<columns;col++) page.append(element('span',String(row?.[col] ?? '').slice(0,60),index===0?'grid-sheet-heading':''));
     }
@@ -191,7 +194,7 @@ const libraryPreviews = (() => {
     return paperThumbnail(page);
   }
 
-  async function reportPage(report) {
+  async function reportPage(report,spaceGrid) {
     const page = report?.pages?.[0];
     const visual = page?.visuals?.[0];
     if (!visual) return sheetPage([report?.columns || [],...(report?.rows || []).slice(0,5)]);
@@ -207,7 +210,10 @@ const libraryPreviews = (() => {
       const engine = await chartLibrary('plot');
       const plot = engine.init(null,null,{renderer:'svg',ssr:true,width:440,height:245});
       try {
-        plot.setOption({...reportPlotOption(visual,points),animation:false});
+        const plotVisual=spaceGrid ? {...visual,appearance:{...visual.appearance,background:undefined}} : visual;
+        const option=reportPlotOption(plotVisual,points);
+        if(spaceGrid)option.backgroundColor='transparent';
+        plot.setOption({...option,animation:false});
         const image = element('img');
         image.alt = '';
         image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(plot.renderToSVGString());
@@ -217,7 +223,7 @@ const libraryPreviews = (() => {
     return preview;
   }
 
-  function localPage(file) {
+  function localPage(file,spaceGrid) {
     if (isContainer(file)) return containerPage(file);
     if(file.type==='Snippet') return textPage(file.content);
     if (file.type==='Database' && validBriqDatabase(file.content)) {
@@ -268,7 +274,7 @@ const libraryPreviews = (() => {
         }
         return page.childElementCount ? page : null;
       }
-      case 'Chart': return reportPage(file.content);
+      case 'Chart': return reportPage(file.content,spaceGrid);
     }
   }
 
@@ -276,10 +282,19 @@ const libraryPreviews = (() => {
     const host=element('span','','library-card-preview');
     host.dataset.type=file.type;
     host.setAttribute('aria-hidden','true');
+    if(file.type==='Chart')chartCards.set(host,file);
     pending.set(host,file);
     observer.observe(host);
     return host;
   }
+
+  window.addEventListener('synchronous-theme',()=>{
+    for(const host of document.querySelectorAll('.space-grid-card .library-card-preview[data-type="Chart"]')){
+      if(!chartCards.has(host))continue;
+      pending.set(host,chartCards.get(host));
+      observer.observe(host);
+    }
+  });
 
   // Inspect only the members needed to paint a cover, never external relationships.
   function relatedPath(base,rels,id) {
@@ -324,6 +339,10 @@ const libraryPreviews = (() => {
     const page=element('span','','grid-slide-scene');
     page.style.setProperty('--ratio',width/height);
     const color=node=>slideColor(node?.getElementsByTagNameNS('*','srgbClr')[0]?.getAttribute('val'));
+    const isNeutral=hex=>{
+      const [r,g,b]=hex.match(/../g).map(channel=>parseInt(channel,16));
+      return Math.max(r,g,b)-Math.min(r,g,b)<20;
+    };
     const background=color(slide.getElementsByTagNameNS('*','bgPr')[0]);
     if (background) page.style.backgroundColor='#'+background;
     const pathEnd=path.lastIndexOf('/')+1;
@@ -349,6 +368,9 @@ const libraryPreviews = (() => {
         const run=shape.getElementsByTagNameNS('*','rPr')[0];
         const ink=color(run);
         if (ink) box.style.color='#'+ink;
+        const neutralFill=fill && isNeutral(fill);
+        if(neutralFill)box.classList.add('grid-slide-neutral-fill');
+        if((!fill || neutralFill) && ink && isNeutral(ink))box.classList.add('grid-slide-neutral-ink');
         const points=Number(run?.getAttribute('sz'))/100 || 20;
         box.style.fontSize=Math.min(18,points*12700/width*100)+'cqw';
         if (run?.getAttribute('b')==='1') box.style.fontWeight='700';
@@ -477,7 +499,7 @@ const libraryPreviews = (() => {
     return width>0 && height>0 ? paperThumbnail(page,width,height) : paperThumbnail(page);
   }
 
-  async function packagePage(blob,file,signal) {
+  async function packagePage(blob,file,signal,spaceGrid) {
     const ext=file.officeExtension || file.ext;
     if (ext==='xls') {
       const engine=await chartLibrary('workbook');
@@ -488,13 +510,19 @@ const libraryPreviews = (() => {
     const modern={doc:'docx',rtf:'docx',ppt:'pptx'}[ext];
     if (modern) {
       const converted=await convertWorkspaceOffice(blob,ext,modern,AbortSignal.any([signal,AbortSignal.timeout(60000)]));
-      return packagePage(converted,{...file,officeExtension:modern},signal);
+      return packagePage(converted,{...file,officeExtension:modern},signal,spaceGrid);
     }
     const archive=await readOfficeArchive(blob);
     if (!archive.names.length) throw Error('Unreadable Office package');
     if (file.type==='Doc') {
       const page=await wordPage(archive);
       if (page) return page;
+    }
+    if(spaceGrid && file.type==='Slide'){
+      const slide=await slidePage(archive).catch(()=>null);
+      if(slide?.childElementCount)return slide;
+      const saved=excerpt(file);
+      if(saved)return saved;
     }
     for (const name of ['Thumbnails/thumbnail.png','docProps/thumbnail.jpeg','docProps/thumbnail.jpg','docProps/thumbnail.png']) {
       const preview=await picture(archive,name,2*1024*1024);
@@ -517,35 +545,36 @@ const libraryPreviews = (() => {
     return excerpt({...file,...await officeContext(blob,file.type,archive)}) || excerpt(file);
   }
 
-  async function load(file,signal) {
+  async function load(file,signal,spaceGrid) {
     const shared=hasFileRoles(file) && existingSharedId(file);
     if (file.sharedDocument) {
       const response=await betaRequest('/beta/office/'+encodeURIComponent(file.sharedDocument)+'/file',{signal});
-      return packagePage(await response.blob(),file,signal);
+      return packagePage(await response.blob(),file,signal,spaceGrid);
     }
     if (shared) {
       const {file:remote}=await roleRequest('file-open',shared);
       signal.throwIfAborted();
-      return remote.bytes ? packagePage(sharedOfficeBytes(remote),remote,signal) : localPage(remote);
+      return remote.bytes ? packagePage(sharedOfficeBytes(remote),remote,signal,spaceGrid) : localPage(remote,spaceGrid);
     }
     if (file.officeBlob) {
-      if (!revisions.has(file.officeBlob)) {
+      const cacheKey=spaceGrid && file.type==='Slide' ? 'space-slide:'+file.officeBlob : file.officeBlob;
+      if (!revisions.has(cacheKey)) {
         let preview;
-        try { preview=await packagePage(await savedOfficeBlob(file),file,signal); }
+        try { preview=await packagePage(await savedOfficeBlob(file),file,signal,spaceGrid); }
         catch (error) {
           const savedExcerpt=excerpt(file);
           if (!savedExcerpt) throw error;
           return savedExcerpt;
         }
-        if (preview) revisions.set(file.officeBlob,preview);
+        if (preview) revisions.set(cacheKey,preview);
         if (revisions.size>24) revisions.delete(revisions.keys().next().value);
         return preview?.cloneNode(true);
       }
-      return revisions.get(file.officeBlob).cloneNode(true);
+      return revisions.get(cacheKey).cloneNode(true);
     }
     if (file.type==='Slide' && file.content?.[0]?.[4]?.composition)
-      return packagePage(powerpointPackage({...file,content:[file.content[0]]}),file,signal);
-    return localPage(file);
+      return packagePage(powerpointPackage({...file,content:[file.content[0]]}),file,signal,spaceGrid);
+    return localPage(file,spaceGrid);
   }
 
   return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues};
@@ -623,7 +652,7 @@ const spaceSources=[
   ['onedrive','OneDrive',workspaceAppIcons['onedrive.live.com']]
 ];
 const spaceSourcesKey='briq.hiddenSpaceSources';
-const spaceSections=new Set(['archived','deleted','tags']);
+const spaceSections=new Set(['pinned','archived','deleted','tags']);
 const spaceLibraryViews=['Recent','Chats','Starred','Shared','Folders','Docs','Sheets','Slides','Notes','Forms','Drawings','Charts','Databases','Snippets','PDFs'];
 function hiddenSpaceSources(){
   return new Set(JSON.parse(workspaceStorage.getItem(spaceSourcesKey) || '[]'));
@@ -635,9 +664,11 @@ function spaceFileSource(file){
   if(host==='1drv.ms' || host==='onedrive.live.com' || host.endsWith('.sharepoint.com'))return 'onedrive';
   return 'briq';
 }
+function spaceSectionView(section){
+  return section==='archived' || section==='deleted' ? 'Trash' : 'Recent';
+}
 function openSpaceSection(section){
-  const deleted=section!=='tags';
-  navigate(deleted?'Trash':'Recent',null,null,{archived:'Archived',deleted:'Deleted',tags:'Tags'}[section],{
+  navigate(spaceSectionView(section),null,null,{pinned:'Pinned',archived:'Archived',deleted:'Deleted',tags:'Tags'}[section],{
     spaceSection:section,section:section==='archived'?'archived':''
   });
 }
@@ -734,20 +765,7 @@ function renderSpaceNavigation(ui, contextual = false) {
     for (const item of trail.reverse()) libraryNavFile(ui, item, item.id === selectedId);
     if (currentEditor) libraryNavFile(ui, currentEditor, true);
   }
-  const entries = live.filter(file => {
-    if (selectedId === file.id) return false;
-    if (type) return file.type === type;
-    return !parent || file.parent === parent.id;
-  });
-  if (type && window.betaAccount && officeDefaults[type]) {
-    entries.push(...betaLibraryFiles(type).filter(file => file.id !== selectedId && !byId.has(file.id)));
-  }
-  const recent = recentNavFiles(entries);
-  const items = recent.filter(file => !isContainer(file));
-  const pinned=ui.disclosure('Pinned','pin',false);
-  const pinnedFiles=items.filter(file=>file.tabPinned);
-  if (!pinnedFiles.length) pinned.empty('No pinned files yet.');
-  for (const file of pinnedFiles.slice(0,5)) libraryNavFile(pinned,file);
+  ui.item('Pinned','pin',()=>openSpaceSection('pinned'),library.spaceSection==='pinned' && !folder && !activeEditor);
   for (const [label, icon, destination] of [
     ['Starred', 'star', 'Starred'],
     ['Shared', 'link', 'Shared']
