@@ -71,11 +71,19 @@ function renderSharedLibrary(target){
     const matches=items.filter(item=>(!role || item.role===role) && (!scope || (scope==='owned'?item.role==='owner':['viewer','editor'].includes(item.role))) && item.name.toLowerCase().includes(query))
       .sort((a,b)=>libraryCollator.compare(a.name,b.name)*(descending?-1:1));
     list.classList.toggle('shared-library-grid',layout==='grid');
+    list.classList.toggle('space-file-list',layout==='list');
     layouts.forEach((control,i)=>control.setAttribute('aria-pressed',String(layout===(i?'grid':'list'))));
     list.replaceChildren(...matches.map(item=>{
-      const row=button('',()=>showFileAccess(null,item.id,true),'drive-shared-row');
-      const title=element('span',item.name,'drive-shared-title');
+      const open=()=>showFileAccess(null,item.id,true);
       const local=workingCopies.get(item.id);
+      if(layout==='list'){
+        const [trigger,panel]=spaceFileOptions(item.name,[button('Open shared file',open)]);
+        const {row}=spaceFileRow({...item,tags:local?.tags ?? item.tags},open,{actions:trigger,stamp:item.updated ?? local?.updated});
+        row.append(panel);
+        return row;
+      }
+      const row=button('',open,'drive-shared-row');
+      const title=element('span',item.name,'drive-shared-title');
       const details=[driveFileKind(item),item.role==='owner'?'Shared by you':item.owner?'From '+item.owner:'',local?driveFolderPath(local.parent):''].filter(Boolean);
       title.append(element('small',details.join(' · ')));
       row.append(outlineIcon(types[item.type]?.[0] || 'doc'),title,element('small',item.role?item.role[0].toUpperCase()+item.role.slice(1):'Working copy'));

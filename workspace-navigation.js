@@ -1,7 +1,7 @@
 // Keep the workspace location in the URL. Per-entry list settings and scroll
 // belong to browser history, so copying a file link doesn't copy private searches.
 const workspaceRoute = (() => {
-  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date','docTab','splitSearch'];
+  const keys = ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','chat','mailFolder','mailAccount','mailConnection','mailMessage','mailMessageProvider','mailMessageConnection','calendarSource','crmKind','crmRecord','toolSection','toolItem','spaceSection','pdfPage','calendar','date','docTab','splitSearch'];
   const viewSlugs = {Chats:'chats',Email:'mail',Messages:'messages',Calendar:'calendar',Scheduled:'scheduled',Meetings:'meetings',Recent:'recent',Starred:'starred',Folders:'folders',Docs:'docs',Sheets:'sheets',Slides:'slides',Notes:'notes',Forms:'forms',Drawings:'drawings',Charts:'charts',Databases:'databases',Snippets:'snippets',PDFs:'pdfs',Tasks:'tasks',CRM:'crm',Code:'code',Organizations:'organizations',Simulations:'simulations',Agents:'agents',Activity:'activity',Plugins:'plugins',Trash:'trash'};
   const slugViews = Object.fromEntries(Object.entries(viewSlugs).map(([view,slug])=>[slug,view]));
   const mailFolders = new Set(['inbox','pinned','sent','drafts','trash','starred','scheduled','important','shared','archive','all','spam','tags']);
@@ -23,6 +23,12 @@ const workspaceRoute = (() => {
     if(first==='meetings' && !third && meetingLinks.decode(second))params.set('meetingCode',second);
     if (first==='settings') { params.set('settings','1'); return params; }
     if (first==='browser') { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
+    if(first==='space' && spaceSections.has(second)){
+      params.set('view',second==='tags'?'Recent':'Trash');
+      params.set('spaceSection',second);
+      if(second==='archived')params.set('toolSection','archived');
+      return params;
+    }
     if (first==='space' && second==='shared') { params.set('view','Shared'); return params; }
     if (first==='home' && second) { params.set('homeFolder', second); return params; }
     if (first==='folder' && second) { params.set('folder', second); return params; }
@@ -101,6 +107,7 @@ const workspaceRoute = (() => {
       const mode = params.get('calendar'), day = params.get('date');
       return '/calendar'+(mode ? '/'+encode(mode) : '')+(mode && day ? '/'+encode(day) : '');
     }
+    if(spaceSections.has(params.get('spaceSection')))return '/space/'+params.get('spaceSection');
     if (params.get('toolSection') && (view==='Trash' || workspaceTools.has(view))) {
       return '/'+viewSlugs[view]+'/'+encode(params.get('toolSection'))+(params.get('toolItem')?'/'+encode(params.get('toolItem')):'');
     }
@@ -128,7 +135,7 @@ const workspaceRoute = (() => {
       used.add('splitSearch');
       used.add('q');
     }
-    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','toolSection','toolItem','pdfPage','calendar','date']) used.add(name);
+    for (const name of ['view','homeFolder','folder','plugin','file','new','edit','shared','sharedFile','mailFolder','mailMessage','mailMessageProvider','crmKind','crmRecord','toolSection','toolItem','spaceSection','pdfPage','calendar','date']) used.add(name);
     if (path.startsWith('/chat/')) used.add('chat');
     if (path.startsWith('/mail/') && source.get('mailMessage')) used.add('mailMessageProvider');
     const next = leftover(source, used);
@@ -182,6 +189,7 @@ const workspaceNavigation = (() => {
     const code=document.getElementById('meeting-call-stage')?.dataset.code;
     if(view==='Meetings' && code && !document.getElementById('meeting-call-stage')?.hidden)params.set('meetingCode',code);
     if(view==='Trash' && library.trashSection)params.set('toolSection',library.trashSection);
+    if(library.spaceSection)params.set('spaceSection',library.spaceSection);
     if(workspaceTools.has(view) && !folder){
       const {section,id}=workspaceTools.selection(view);
       if(section)params.set('toolSection',section);
@@ -499,6 +507,7 @@ const workspaceNavigation = (() => {
       let missing = baseView(base,legacyView || fallback);
       library = {...libraryDefaults(),...state?.library};
       if(view==='Trash')library.trashSection=trashViews.section(base.get('toolSection'));
+      library.spaceSection=spaceSections.has(base.get('spaceSection')) ? base.get('spaceSection') : undefined;
       if(library.type==='Project')library.type='Folder';
       if (state?.catalog) {
         $('plugin-search').value=state.catalog.query;

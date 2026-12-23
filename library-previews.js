@@ -582,6 +582,72 @@ function renderHomeNavigation(ui, browse = false) {
   libraryNavRoute(ui,'All saved chats','scout','Chats',chatList);
 }
 
+const spaceSources=[
+  ['briq','Briq','/vendor/briq-mark.svg'],
+  ['drive','Google Drive',workspaceAppIcons['drive.google.com']],
+  ['onedrive','OneDrive',workspaceAppIcons['onedrive.live.com']]
+];
+const spaceSourcesKey='briq.hiddenSpaceSources';
+const spaceSections=new Set(['archived','deleted','tags']);
+function hiddenSpaceSources(){
+  return new Set(JSON.parse(workspaceStorage.getItem(spaceSourcesKey) || '[]'));
+}
+function spaceFileSource(file){
+  let host;
+  try{host=new URL(file.cloudOriginal).hostname;}catch{return 'briq';}
+  if(host==='drive.google.com' || host==='docs.google.com')return 'drive';
+  if(host==='1drv.ms' || host==='onedrive.live.com' || host.endsWith('.sharepoint.com'))return 'onedrive';
+  return 'briq';
+}
+function openSpaceSection(section){
+  const deleted=section!=='tags';
+  navigate(deleted?'Trash':'Recent',null,null,{archived:'Archived',deleted:'Deleted',tags:'Tags'}[section],{
+    spaceSection:section,section:section==='archived'?'archived':''
+  });
+}
+function syncSpaceAccountsPath(show){
+  const path=$('workspace-path');
+  path.classList.toggle('space-accounts-path',show);
+  const existing=path.querySelector('.space-accounts-trigger');
+  if(!show){
+    existing?.popoverTargetElement?.remove();
+    existing?.remove();
+    return;
+  }
+  if(existing)return;
+  const {trigger,panel}=mailToolbarMenu('Accounts','profile','start');
+  trigger.classList.add('space-accounts-trigger');
+  const add=button('Add account',()=>{
+    panel.hidePopover();openWorkspaceSettings('connections');
+  });
+  add.prepend(outlineIcon('plus'));
+  panel.append(add);
+  panel.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='open')return;
+    const hidden=hiddenSpaceSources();
+    const choices=[];
+    for(const [id,label,logo] of spaceSources){
+      if(hidden.has(id))continue;
+      const text=element('span',id==='briq'?(window.briqIdentity || window.betaAccount)?.email || label:label);
+      const item=button('',()=>{
+        panel.hidePopover();
+        if(id==='briq')openWorkspaceSettings('profile');
+        else browseCloudFiles(id);
+      },'mail-account-choice');
+      const image=element('img');
+      image.src=logo;image.alt='';
+      item.append(image,text);
+      choices.push(item);
+      if(id!=='briq' && workspaceHasProviderAPI){
+        accountRequest(id,'status',undefined,AbortSignal.timeout(5000)).then(status=>{
+          if(text.isConnected && status.connected && status.email)text.textContent=status.email;
+        }).catch(()=>{});
+      }
+    }
+    panel.replaceChildren(panel.firstElementChild,...choices,add);
+  });
+  path.append(trigger,panel);
+}
 function renderSpaceNavigation(ui, contextual = false) {
   const createMenu=ui.disclosure('New','plus');
   const createFile=type=>$('new-menu').querySelector('[data-create-type="'+type+'"]').click();
@@ -592,7 +658,21 @@ function renderSpaceNavigation(ui, contextual = false) {
     createMenu.item(types[type][1],types[type][0],()=>createFile(type));
   }
   createMenu.item('Import','import',chooseWorkspaceImport);
-  const overview = view === 'Recent' && !folder && !activeEditor;
+  const inboxes=ui.disclosure('All inboxes','mail');
+  const hidden=hiddenSpaceSources();
+  for(const [id,label,logo] of spaceSources){
+    const box=inboxes.checkbox(label,logo,!hidden.has(id),checked=>{
+      const next=hiddenSpaceSources();
+      if(checked)next.delete(id);else next.add(id);
+      workspaceStorage.setItem(spaceSourcesKey,JSON.stringify([...next]));
+      for(const input of document.querySelectorAll('input[data-space-source="'+id+'"]'))input.checked=checked;
+      if(!activeEditor && ['Recent','Starred'].includes(view))render();
+    });
+    box.dataset.spaceSource=id;
+    box.closest('details').classList.add('mail-inboxes','space-inboxes');
+  }
+  inboxes.item('Add account','plus',()=>openWorkspaceSettings('connections'));
+  const overview = view === 'Recent' && !library.spaceSection && !folder && !activeEditor;
   ui.item('Library','space',()=>ui.go('Recent','Space'),overview && railTabTitle !== 'Recents');
   const live = files.filter(file => !file.trash);
   const byId = new Map(live.map(file => [file.id, file]));
@@ -634,12 +714,8 @@ function renderSpaceNavigation(ui, contextual = false) {
     ['Shared', 'link', 'Shared']
   ]) libraryNavRoute(ui, label, icon, destination);
   ui.item('Recents','recent',()=>ui.go('Recent','Recents'),overview && railTabTitle === 'Recents');
-  libraryNavRoute(ui,'Folders','folder','Folders');
-  const collections = ui.disclosure('Files', 'doc', false);
-  for (const key of fileTypes.filter(type=>!['Chat','PDF','Database','Snippet'].includes(type))) {
-    const [icon, collection] = types[key];
-    libraryNavRoute(ui, collection, icon, collection, collections);
+  for(const [label,icon,section] of [['Archived','archive','archived'],['Deleted','trash','deleted'],['Tags','tag','tags']]){
+    const row=ui.item(label,icon,()=>openSpaceSection(section),library.spaceSection===section && !folder && !activeEditor);
+    row.dataset.spaceSection=section;
   }
-
-  libraryNavRoute(ui,'Chats','conversationStack','Chats');
 }

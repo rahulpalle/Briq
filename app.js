@@ -339,6 +339,7 @@ function navigate(next, parent = null, plugin = null, sectionTitle = null, selec
   library = libraryDefaults();
   view = next;
   if(view==='Trash')library.trashSection=trashViews.section(selection?.section);
+  if(spaceSections.has(selection?.spaceSection))library.spaceSection=selection.spaceSection;
   if(view==='CRM')restoreCrmSelection(selection || {});
   if(workspaceTools.has(view))workspaceTools.restore(view,selection);
   selectedPlugin = plugin;
@@ -1027,7 +1028,8 @@ function render() {
   if(view==='Home')window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Home'}));
   refreshAssistantContext();
   const current = files.find(file => file.id === folder);
-  $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name : view;
+  $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name :
+    ({archived:'Archived',deleted:'Deleted',tags:'Tags'}[library.spaceSection] || view);
   syncSidebarSelection();
   const archived=view==='Trash' && library.trashSection==='archived';
   const connector = archived || connectors[view] || view==='Tasks' || view==='CRM' || workspaceTools.has(view);
@@ -1076,9 +1078,11 @@ function render() {
   const kind = sidebarTypes.find(type => types[type][1] === view);
   if (officeDefaults[kind]) prepareOfficeEngine();
   if (kind==='Chart') chartLibrary('plot').catch(()=>{});
+  const hiddenSources=['Recent','Starred'].includes(view) ? hiddenSpaceSources() : null;
   const matches = files.filter(file => {
     if (view === 'Trash') return trashViews.matches(file);
-    if (file.trash) return false;
+    if (file.trash || hiddenSources?.has(spaceFileSource(file))) return false;
+    if(library.spaceSection==='tags')return workspaceFileTags(file).length>0;
     if (view === 'Starred') return file.starred;
     if (view === 'Recent') return file.type !== 'Folder';
     if (view === 'Home') return file.parent === folder;
@@ -1094,6 +1098,7 @@ function render() {
   const section = $('file-section');
   const table = section.querySelector('.table-wrap');
   const grid = $('file-grid');
+  const spaceList=view!=='Trash' || library.spaceSection==='deleted';
   function draw() {
     const layout = libraryView();
     section.querySelector('.browse-library')?.remove();
@@ -1108,7 +1113,11 @@ function render() {
     grid.replaceChildren();
     $('files').replaceChildren();
     if (layout === 'grid') grid.append(...shown.map(file => libraryFileEntry(file, true)));
-    else if(shown.length){const browser=element('section','','browse-library');table.before(browser);browseLibrary(shown,browser)}
+    else if(shown.length){
+      const browser=element('section','','browse-library');
+      table.before(browser);
+      browseLibrary(shown,browser,spaceList);
+    }
     const dateLabel = view === 'Trash' ? 'Deleted' : view==='Recent'?'Opened or updated':'Last updated';
     const sort = library.sort;
     $('sort').textContent = dateLabel + ({newest: ' ↓', oldest: ' ↑'}[sort] || '');
@@ -1408,9 +1417,70 @@ function showRelatedWork(file){
 function driveFileKind(file) {
   return file.type==='Chat'?(file.assistantChat?'Scout conversation':'Workspace chat'):file.type;
 }
-function browseLibrary(shown,host){
+function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigger(file),kind=driveFileKind(file)}={}){
+  const row=element('div','','space-file-row');
+  const label=file.name || 'Untitled';
+  const name=button('',open,'space-file-name');
+  name.title=name.ariaLabel=label;
+  name.setAttribute('aria-description',kind);
+  const glyph=file.type==='Chat' && !file.assistantChat?'message':types[file.type]?.[0] || 'doc';
+  const icon=outlineIcon(glyph);
+  icon.classList.add('workspace-tab-icon');
+  icon.dataset.type=file.type;
+  icon.dataset.glyph=glyph;
+  const iconLabel=document.createElementNS(icon.namespaceURI,'title');
+  iconLabel.textContent=kind;
+  icon.prepend(iconLabel);
+  const type=element('span','','space-file-kind');
+  const typeLabel=file.type || kind;
+  type.title=typeLabel;
+  type.append(icon,element('span',typeLabel));
+  name.append(element('span',label));
+  const flags=element('span','','space-file-flags');
+  for(const [enabled,description,symbol] of [[file.tabPinned,'Pinned','pin'],[file.starred,'Starred','star']]){
+    if(!enabled)continue;
+    const flag=element('span');
+    flag.setAttribute('role','img');
+    flag.title=flag.ariaLabel=description;
+    flag.append(outlineIcon(symbol));
+    flags.append(flag);
+  }
+  const labels=workspaceFileTags(file);
+  const tags=element('span','','space-file-tags');
+  if(labels.length){
+    tags.setAttribute('role','img');
+    tags.title=tags.ariaLabel=labels.join(', ');
+    for(const label of labels.slice(0,3)){
+      const dot=element('span','','mail-tag-dot');
+      dot.title=label;
+      tags.append(dot);
+    }
+    if(labels.length>3)tags.append(element('span','+'+(labels.length-3)));
+  }
+  const when=element('time','','space-file-time');
+  if(Number.isFinite(stamp) && stamp>0){
+    when.textContent=messageListTimestamp(stamp);
+    when.title=new Date(stamp).toLocaleString();
+    when.dateTime=new Date(stamp).toISOString();
+  }
+  const metadata=element('div','','space-file-meta');
+  metadata.append(flags,tags,when,actions);
+  row.append(name,type,metadata);
+  return {row,name};
+}
+function spaceFileOptions(name,options){
+  const {trigger,panel}=libraryPopup('Actions for '+name,'more');
+  trigger.classList.add('space-file-options');
+  panel.append(...options);
+  panel.addEventListener('click',event=>{
+    if(event.target.closest('button') && panel.matches(':popover-open'))panel.hidePopover();
+  });
+  return [trigger,panel];
+}
+function browseLibrary(shown,host,flat=false){
   const key=folder||view, rail=element('div','','browse-items'),detail=element('section','','browse-detail');
   rail.ariaLabel='File list';detail.ariaLabel='File preview';
+  if(flat){host.classList.add('space-library-list');rail.classList.add('space-file-list');}
   const buttons=new Map(), marked=new Set();
   let anchor=0,active,drilled=false;
   function open(file){
@@ -1418,16 +1488,17 @@ function browseLibrary(shown,host){
     return file.sharedDocument?betaOpenShared(file):openWorkspaceFile(file);
   }
   function back(){
-    drilled=false;host.classList.remove('drive-detail-open');buttons.get(active.id)?.focus({preventScroll:true});
+    drilled=false;host.classList.remove('drive-detail-open');sync();buttons.get(active.id)?.focus({preventScroll:true});
   }
   function sync(){
     for(const [id,b] of buttons){
-      b.setAttribute('aria-pressed',String(marked.size?marked.has(id):active.id===id));
+      b.setAttribute('aria-pressed',String(marked.size?marked.has(id):(!flat || drilled) && active.id===id));
       b.tabIndex=Number(id===active.id)-1;
     }
   }
   function inspect(file,drill=false){
     active=file;previewSelectionByPage.set(key,file.id);drilled=drill;host.classList.toggle('drive-detail-open',drill);
+    if(flat)host.classList.toggle('space-file-selection',marked.size>1);
     sync();
     const backButton=button('Back to files',back,'drive-list-back');backButton.ariaLabel='Back to files';
     if(marked.size>1){
@@ -1482,15 +1553,21 @@ function browseLibrary(shown,host){
   }
   const collated=library.sort==='az'||library.sort==='za';let last='';
   for(const [i,file] of shown.entries()){
-    const day=collated?file.name.trim().charAt(0).toLocaleUpperCase():new Date(libraryFileTime(file)).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
-    if(day!==last){rail.append(element('small',day));last=day}
-    const b=button('',event=>{
+    if(!flat){
+      const day=collated?file.name.trim().charAt(0).toLocaleUpperCase():new Date(libraryFileTime(file)).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+      if(day!==last){rail.append(element('small',day));last=day}
+    }
+    const activate=event=>{
       if(file.trash || event.shiftKey || event.metaKey || event.ctrlKey)return choose(i,event,true);
       previewSelectionByPage.set(key,file.id);
       open(file);
-    });b.title=file.name;
-    b.append(outlineIcon(file.type==='Chat'&&!file.assistantChat?'message':types[file.type]?.[0]||'doc'),element('span',file.name));
-    if(file.starred)b.append(element('span','★','drive-star'));
+    };
+    const {row,name:b}=flat?spaceFileRow(file,activate):{name:button('',activate)};
+    if(!flat){
+      b.title=file.name;
+      b.append(outlineIcon(file.type==='Chat'&&!file.assistantChat?'message':types[file.type]?.[0]||'doc'),element('span',file.name));
+    }
+    if(!flat && file.starred)b.append(element('span','★','drive-star'));
     b.onkeydown=e=>{
       if(e.key==='Enter'&&!marked.size && !file.trash){e.preventDefault();open(file);return}
       if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='a'){
@@ -1500,11 +1577,14 @@ function browseLibrary(shown,host){
       if(to===undefined)return;
       e.preventDefault();choose(to,e,false);buttons.get(shown[to].id).focus();
     };
-    warmOfficeOnIntent(b,file);enableScoutFileDrag(b,file);rail.append(b);buttons.set(file.id,b);
+    warmOfficeOnIntent(b,file);enableScoutFileDrag(b,file);rail.append(row || b);buttons.set(file.id,b);
   }
   host.onkeydown=e=>{if(e.key==='Escape' && (drilled||marked.size)){e.preventDefault();marked.clear();inspect(active);back()}};
   host.replaceChildren(rail,detail);
-  const initial=shown.find(f=>f.id===previewSelectionByPage.get(key))||shown[0];anchor=shown.indexOf(initial);inspect(initial);
+  const initial=shown.find(f=>f.id===previewSelectionByPage.get(key))||shown[0];
+  anchor=shown.indexOf(initial);
+  if(flat){active=initial;sync();}
+  else inspect(initial);
 }
 function libraryFileTime(file) {
   if(file.trash)return file.trash.at;

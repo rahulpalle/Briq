@@ -121,6 +121,49 @@ body.workspace-shell{padding-right:0}
 @container workspace-page (max-width:420px){.browse-library{grid-template-columns:minmax(0,1fr)}.browse-items{max-height:160px;overflow-y:auto;border:0}.browse-detail{border-top:1px solid var(--divider,var(--raised))}}
 .messages-workspace:has(.messages-thread:not([hidden])){display:grid;grid-template-columns:minmax(120px,26%) minmax(0,1fr);gap:14px}.messages-workspace .messages-inbox{border:0;border-right:1px solid var(--divider,var(--raised));border-radius:0}.messages-workspace .messages-thread{min-width:0;border:0}.messages-conversation{border:0;border-radius:6px}
 @container workspace-page (max-width:480px){.messages-workspace:has(.messages-thread:not([hidden])){display:block}.messages-workspace:has(.messages-thread:not([hidden])) .messages-inbox{max-height:125px;overflow:auto}}
+/* Space files use the same single-line layout across library views. */
+.browse-library.space-library-list{display:block;min-height:0}
+.space-library-list .browse-items{padding:0;border:0;max-height:none;overflow:visible}
+.space-library-list:not(.drive-detail-open,.space-file-selection)>.browse-detail{display:none}
+.space-library-list.drive-detail-open>.browse-items{display:none}
+.space-file-list{display:grid;align-content:start;gap:2px;container-type:inline-size}
+.space-file-row{
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(76px,10cqi,120px) minmax(min-content,1fr);
+  align-items:center;column-gap:8px;min-height:42px;border-radius:7px;
+}
+.space-file-row:is(:hover,:focus-within,:has(.space-file-name[aria-pressed=true])){background:var(--hover)}
+.space-file-row>.space-file-name{
+  display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:10px 9px;border:0;border-radius:7px;background:transparent;color:var(--text);
+  text-align:start;font-size:13px;font-weight:600;
+}
+.space-file-kind{display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);font-size:13px}
+.space-file-kind>.workspace-tab-icon{width:17px;height:17px;flex:none}
+.space-file-kind>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.space-file-meta{
+  justify-self:end;display:grid;grid-template-columns:auto auto clamp(52px,10cqi,100px) 30px;
+  align-items:center;gap:clamp(6px,1.2cqi,16px);
+}
+.space-file-meta>:is(.space-file-flags,.space-file-tags){display:flex;align-items:center;justify-content:flex-end;gap:5px;color:var(--muted)}
+.space-file-meta>.space-file-flags{display:grid;grid-template-columns:repeat(2,14px)}
+.space-file-flags>span{display:flex}
+.space-file-flags>span[aria-label="Pinned"]{grid-column:1;grid-row:1}
+.space-file-flags>span[aria-label="Starred"]{grid-column:2;grid-row:1}
+.space-file-flags svg{width:14px;height:14px}
+.space-file-row .mail-tag-dot{width:8px;height:8px;background:var(--muted)}
+.space-file-time{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px;
+}
+.space-file-meta>:is(.file-actions,.space-file-options){
+  display:grid;place-items:center;width:30px;height:30px;margin:0;padding:6px;border:0;border-radius:6px;
+  background:transparent;color:var(--muted);
+}
+.space-file-meta>:is(.file-actions,.space-file-options):is(:hover,:focus-visible){color:var(--text);background:var(--selected)}
+.space-file-meta>.space-file-options svg{width:15px;height:15px}
+@container(max-width:420px){
+  .space-file-meta{grid-template-columns:auto auto clamp(49px,15cqi,65px) 26px;gap:5px}
+  .space-file-meta>:is(.file-actions,.space-file-options){width:26px}
+}
 /* Home uses the workspace navigation for saved chats. */
 .preview-scout #assistant-history-toggle,.preview-scout #assistant-history-find{display:none}
 .preview-scout>.sidebar{z-index:6}
@@ -422,10 +465,19 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 [data-nav-group="Messages"] > button:is([aria-label="Channels"],[aria-label="Sent"]),
 [data-nav-group="Meetings"] > button[aria-label="Past meetings"] + button,
 [data-nav-group="Home"] > details:has(> summary[aria-label="Folders"]),
-[data-nav-group="Space"] > [data-nav-route="Folders"],
+[data-nav-group="Space"] > [data-space-section="archived"],
 [data-nav-group="New"] > [data-nav-create="Doc"],
 [data-nav-group="New"] > button[aria-label="Import"]{margin-block-start:var(--sidebar-group-gap)}
 .section-new{margin-block-end:var(--sidebar-group-gap)}
+.preview-context [data-nav-group="Space"] .space-inboxes>summary{background:var(--hover);color:var(--text)}
+#workspace-path.space-accounts-path>:is(#crumb,.preview-parent){display:none}
+#workspace-path .space-accounts-trigger{
+  display:inline-flex;align-items:center;gap:7px;padding:0 9px;height:30px;border:0;border-radius:7px;
+  background:var(--hover);color:var(--muted);font-size:13px;
+}
+#workspace-path .space-accounts-trigger:hover{background:var(--selected);color:var(--text)}
+#workspace-path .space-accounts-trigger svg{width:15px;height:15px;flex:none}
+#workspace-path .space-accounts-trigger svg:last-child{width:12px}
 /* Keep the sidebar's lightness steps on the lighter flyout surface. */
 #rail-flyout [data-nav-group="Meetings"] > details > summary[aria-label="All meetings"],
 #rail-flyout :is(.sidebar-create-action,.sidebar-create-menu > summary){background:var(--line-strong)}

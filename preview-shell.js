@@ -2009,7 +2009,8 @@ function syncPageTab(group,title){
       const key=slotOf(tab), pageView=view, parent=folder, plugin=selectedPlugin;
       const mail=view==='Email'?getMailSelection():null;
       const sectionTitle=railTabTitle;
-      const selection=view==='CRM'?crmSelection():workspaceTools.selection(view);
+      const selection=library.spaceSection?{spaceSection:library.spaceSection,section:library.trashSection}:
+        view==='CRM'?crmSelection():workspaceTools.selection(view);
       currentPageSlot=key;
       pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || sectionTitle || title || view,
         ...workspacePageTabAppearance(pageView,group,!!plugin),
@@ -2039,7 +2040,7 @@ function renderPageTabLabels(tabs){
   }
 }
 function syncRailSelection(){
-  const group=activeEditor||folder?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
+  const group=activeEditor||folder||library.spaceSection?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
   const activeFrame=activeTabFrame();
   // The active app's navigation stays the same when its shortcut is hidden or moved.
   const frameRail=activeFrame?.contentDocument?.querySelector('.preview-rail');
@@ -2105,6 +2106,7 @@ const parent=$('workspace-path').querySelector('.preview-parent') || element('sp
 parent.textContent=parentLabel;
 parent.hidden=!parentLabel || crumbLabel===parentLabel || (view==='Email'&&parentLabel==='Mail');
 if(!parent.isConnected)$('crumb').before(parent);
+syncSpaceAccountsPath(!activeEditor && !folder && (groups.Space.includes(view) || Boolean(library.spaceSection)));
 const destination=homeChats;
 if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
 syncPageTab(group,crumbLabel);

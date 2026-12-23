@@ -42,6 +42,14 @@ const trashViews=(()=>{
     const items=files.filter(f=>!f.trash && (folders.has(f.parent) || f.note?.archived)).sort((a,b)=>b.updated-a.updated);
     const pages=readSavedPages().filter(row=>row.archived);
     if(!items.length && !pages.length)empty(page,'archive','Nothing archived yet','Archived files, chats, notes and saved pages appear here.');
+    const rows=element('div','','space-file-list');
+    if(library.spaceSection==='archived')page.append(rows);
+    function archivedRow(file,open,unarchive){
+      const [trigger,panel]=spaceFileOptions(file.name,[button('Open',open),button('Unarchive',unarchive)]);
+      const {row}=spaceFileRow(file,open,{actions:trigger});
+      row.append(panel);
+      rows.append(row);
+    }
     for(const file of items){
       const open=()=>isContainer(file)?navigate('Home',file.id):openWorkspaceFile(file);
       const unarchive=()=>{
@@ -54,7 +62,8 @@ const trashViews=(()=>{
         if(file.note?.archived)next.note={...file.note,archived:false};
         save(files.map(f=>f.id===file.id?next:f));
       };
-      toolRow(page,types[file.type]?.[0] || 'doc',file.name,file.type,open,action('Unarchive',unarchive,'archive'));
+      if(library.spaceSection==='archived')archivedRow(file,open,unarchive);
+      else toolRow(page,types[file.type]?.[0] || 'doc',file.name,file.type,open,action('Unarchive',unarchive,'archive'));
     }
     for(const row of pages){
       const unarchive=()=>{
@@ -62,7 +71,9 @@ const trashViews=(()=>{
         try{workspaceStorage.setItem(savedPagesKey,JSON.stringify(rest));refresh();}
         catch{workspaceAlert('Could not update saved pages.');}
       };
-      toolRow(page,'globe',row.title,'Saved page',()=>scoutHost().openSavedWorkspacePage(row),action('Unarchive',unarchive,'archive'));
+      const open=()=>scoutHost().openSavedWorkspacePage(row);
+      if(library.spaceSection==='archived')archivedRow({...row,name:row.title,type:'Saved page'},open,unarchive);
+      else toolRow(page,'globe',row.title,'Saved page',open,action('Unarchive',unarchive,'archive'));
     }
   }
   return {section,matches,navigation,renderArchive,savedPagesKey,readSavedPages,refresh};
