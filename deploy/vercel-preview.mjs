@@ -68,11 +68,17 @@ if (meetingsEnabled) {
   if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
   for(const name of ['call.css','call.js','call-recorder.js','camera-background.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
     await cp(join(root,name),join(files,name));
-  // Only advertise the short host after it serves the new lobby at a code path.
+  // Advertise short invitations only when their lobby and meeting client match this release.
   if(url.origin==='https://meet.briq.sh'){
     try {
-      const probe=await fetch(url.origin+'/AAAAAAAAQACAAAAAAAAAAA',{redirect:'error',signal:AbortSignal.timeout(4000)});
-      if(probe.ok && (await probe.text()).includes('src="/meeting-links.js"'))inviteOrigin=url.origin;
+      const signal=AbortSignal.timeout(4000);
+      const [lobby,client,current]=await Promise.all([
+        fetch(url.origin+'/AAAAAAAAQACAAAAAAAAAAA',{redirect:'error',signal}),
+        fetch(url.origin+'/call.js',{redirect:'error',signal}),
+        readFile(join(root,'call.js'),'utf8')
+      ]);
+      if(lobby.ok && client.ok && (await lobby.text()).includes('id="caption-speaker"') &&
+        (await client.text())===current)inviteOrigin=url.origin;
     } catch { /* Keep workspace invitations available during host outages. */ }
   }
   const inviteMeta=inviteOrigin?'<meta name="briq-invite-origin" content="'+inviteOrigin+'">':'';

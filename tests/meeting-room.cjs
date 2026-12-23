@@ -168,9 +168,11 @@ async function main() {
     const guestOptions=await transcriptMenu(guest);
     assert.equal(await button(guest,'Enable transcription').count(),0);
     await button(guestOptions,'Transcript options').click();
-    const hostOptions=await transcriptMenu(host);
-    await button(hostOptions,'Enable transcription').click();
+    assert.equal(await button(host,'Captions').getAttribute('aria-pressed'),'false');
+    await button(host,'Captions').click();
     await guest.getByText('Transcription enabled',{exact:true}).waitFor();
+    await host.locator('#captions[aria-pressed=true]').waitFor();
+    assert.equal(await host.locator('#side').getAttribute('data-panel'),'notes');
     assert.ok(await button(guest,'Share my captions').isDisabled());
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech);
@@ -207,6 +209,8 @@ async function main() {
       window.testSpeech.onresult({resultIndex:0,results:[interim]});
     });
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
+    assert.equal(await host.locator('#caption-speaker').textContent(),'Host: ');
+    assert.equal(await host.locator('#preview.speaking').evaluate(tile=>getComputedStyle(tile).outlineStyle),'none');
     const guestInterim=guest.waitForResponse(response=>response.url().endsWith('/caption') && response.ok());
     await guest.evaluate(()=>{
       const interim=[{transcript:'Guest is talking over'}];

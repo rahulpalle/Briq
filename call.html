@@ -32,13 +32,13 @@
 <button type="button" id="cancel-wait" hidden>Cancel request</button><p id="join-status" role="status" hidden></p>
 <a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form></section>
 <section id="stage" hidden>
-  <div class="meeting-video"><div id="tiles"></div><p id="live-caption" role="status" hidden></p></div>
+  <div class="meeting-video"><div id="tiles"></div><p id="live-caption" role="status" hidden><strong id="caption-speaker"></strong><span id="caption-words"></span></p></div>
   <aside id="side" aria-labelledby="side-title" hidden>
     <div class="meeting-panel-heading"><h2 id="side-title"></h2><button id="close-panel" type="button" aria-label="Close meeting sidebar">×</button></div>
     <div id="settings" hidden>
       <div class="meeting-settings-actions">
         <button id="settings-transcript" type="button" aria-expanded="false" aria-controls="popup">Transcript</button>
-        <button id="settings-captions" type="button" aria-expanded="false" aria-controls="popup">Captions <span aria-hidden="true">On</span></button>
+        <button id="settings-captions" type="button" aria-expanded="false" aria-controls="popup">Captions <span aria-hidden="true">Off</span></button>
       </div>
       <div id="transcript-options" hidden>
         <div class="meeting-panel-actions">
