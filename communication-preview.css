@@ -907,59 +907,42 @@ html[data-theme="light"] .mail-files button.mail-file-open{box-shadow:0 2px 12px
 
 /* The conversation scrolls below the existing two-row reader toolbar. */
 .mail-thread-count{margin-inline-start:10px;white-space:nowrap;color:var(--muted);font:400 12px/1.4 var(--briq-font,Inter,sans-serif);letter-spacing:0}
-.mail-thread-history:not(:empty){margin:0}
+.mail-thread-history:not(:empty){margin:0 0 16px}
 .mail-thread-history>details{padding:0;border-bottom:1px solid var(--divider,var(--hover))}
-.mail-thread-history summary{display:flex;align-items:center;gap:10px;list-style:none;min-height:38px;padding:0 14px;cursor:pointer;font:13px/1.4 var(--briq-font,Inter,sans-serif);color:var(--muted)}
-.mail-thread-history summary[hidden]{display:none}
+.mail-thread-history summary,.mail-thread-current{
+  display:flex;align-items:center;gap:12px;min-height:62px;padding:9px 12px;
+  font:13px/1.45 var(--briq-font,Inter,sans-serif);color:var(--muted)
+}
+.mail-thread-history summary{list-style:none;cursor:pointer}
+.mail-thread-history summary:hover{background:var(--hover);border-radius:8px}
 .mail-thread-history summary::-webkit-details-marker{display:none}
 .mail-thread-arrow{width:14px;height:14px;flex:none}
 details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
-.mail-thread-name,.mail-thread-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mail-thread-name{color:var(--text);font-weight:600;max-width:42%;flex-shrink:0}
-.mail-thread-preview{flex:1}
-.mail-thread-history summary time{margin-left:auto;white-space:nowrap;font-size:12px}
-.mail-thread-history summary>.mail-thread-files{margin-left:auto;flex:none}
-.mail-thread-history summary>.mail-thread-files+time{margin-left:0}
-.mail-thread-history summary .mail-address-header{min-width:0;margin:0}
-.mail-thread-history details:not([open]) .mail-address-header,details[open]>summary>.mail-thread-name:has(+.mail-address-header),details[open]>summary>.mail-thread-preview{display:none!important}
-.mail-thread-history .mail-detail{padding-inline-start:14px}
-.mail-thread-files{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.mail-thread-avatar{
+  display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;
+  background:color-mix(in srgb,var(--avatar-color) 25%,transparent);
+  color:color-mix(in srgb,var(--avatar-color) 48%,var(--text));font-size:12px;font-weight:600
+}
+.mail-thread-info{flex:1;min-width:0}
+.mail-thread-name,.mail-thread-preview{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-thread-name{color:var(--text);font-weight:600}
+.mail-thread-history summary time,.mail-thread-current time{white-space:nowrap;font-size:12px;margin-left:auto}
+.mail-thread-history summary .mail-address-header,.mail-thread-current .mail-address-header{min-width:0;margin:0}
+.mail-thread-history details:not([open]) .mail-address-header,details[open]>summary .mail-thread-name:has(+.mail-address-header),details[open]>summary .mail-thread-preview{display:none!important}
+.mail-thread-history .mail-detail{padding-inline-start:58px}
+.mail-thread-current{min-height:40px;padding-block:0;padding-inline-end:38px;margin-bottom:12px}
+@container communication (min-width:481px){
+  .comm-reader>.mail-detail:has(>.mail-thread-current){padding-inline-start:58px}
+  .comm-reader>.mail-detail:has(>.mail-thread-current)>:is(.mail-thread-current,.mail-thread-history){margin-inline-start:-58px}
+}
+.mail-thread-current~.mail-files{border-top:1px solid var(--line);padding-top:12px}
+.mail-thread-files{display:inline-flex;align-items:center;gap:4px;font-size:12px;flex:none}
 .mail-thread-files svg{width:14px;height:14px}
 @container communication (max-width:480px){
-  .mail-thread-history summary{gap:5px;padding-inline:9px}
-  .mail-thread-history .mail-detail{padding-left:0}
-  .mail-thread-name{max-width:32%}
-}
-
-.comm-page .mail-detail button.mail-thread-group{
-  display:flex;align-items:center;gap:13px;width:100%;min-height:44px;margin:0 0 20px;padding:6px 14px;
-  font:13px/1.4 var(--briq-font,Inter,sans-serif);text-align:left;color:var(--muted);background:var(--hover);
-  border:0;border-radius:8px;box-shadow:none;cursor:pointer;white-space:nowrap
-}
-.comm-page .mail-detail button.mail-thread-group:hover{background:var(--selected)}
-.mail-thread-group strong{font-weight:600;color:var(--text-soft);overflow:hidden;text-overflow:ellipsis}
-.mail-thread-group .mail-thread-arrow{flex:none}
-.mail-thread-faces{display:flex;padding-left:5px}
-.mail-thread-faces span{display:grid;place-items:center;width:26px;height:26px;margin-left:-5px;border-radius:50%;background:#566b81;color:white;font-size:10px;font-weight:600}
-.mail-thread-faces span:nth-child(2){background:#687b61}
-.mail-thread-faces span:nth-child(3){background:#786688}
-.mail-thread-group[aria-expanded=true] .mail-thread-arrow{transform:rotate(-90deg)}
-.mail-thread-group[aria-expanded=true] .mail-thread-preview{display:none}
-.mail-thread-group[aria-expanded=true] strong{margin-right:auto}
-.mail-thread-group :is(.mail-thread-files,time){flex:none}
-.comm-page .mail-detail button.mail-thread-group[aria-expanded=true]{margin-bottom:4px}
-.mail-thread-group+.mail-thread-history:not(:empty){margin-bottom:22px}
-.mail-thread-group~.mail-files{border-top:1px solid var(--line);padding-top:12px}
-.mail-thread-history details:not([open]) .mail-thread-name{width:116px}
-@container communication (max-width:520px){
-  .comm-page .mail-detail button.mail-thread-group{gap:8px;padding-inline:9px}
-  .mail-thread-group .mail-thread-preview{display:none}
-  .mail-thread-group strong{margin-right:auto}
-}
-@container communication (max-width:340px){
-  .mail-thread-group .mail-thread-faces{display:none}
+  .mail-thread-history summary,.mail-thread-current{gap:6px;padding-inline:4px}
+  .mail-thread-history .mail-detail{padding-inline-start:0}
+  .mail-thread-avatar{width:28px;height:28px;font-size:11px}
 }
 @media (hover:hover) and (pointer:fine){
-  .mail-thread-group:not(:hover,:focus-visible)>.mail-thread-arrow,
   .mail-thread-history summary:not(:hover,:focus-visible)>.mail-thread-arrow{opacity:0}
 }

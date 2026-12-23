@@ -2108,92 +2108,68 @@ function mailThreadFiles(n){
   return badge;
 }
 
+function mailThreadDate(item){
+  const date=new Date(item.date);
+  const stamp=element('time',Number.isFinite(+date)?date.toLocaleDateString(undefined,{month:'short',day:'numeric'}):'');
+  if(Number.isFinite(+date))stamp.title=date.toLocaleString();
+  return stamp;
+}
+
+function mailThreadAvatar(name){
+  const words=name.trim().split(/\s+/);
+  const initials=(words[0].slice(0,1)+(words.length>1?words.at(-1).slice(0,1):'')).toUpperCase();
+  const avatar=element('span',initials || '?','mail-thread-avatar');
+  avatar.setAttribute('aria-hidden','true');
+  const colors=['#8973c0','#478e83','#517cab','#8262ba','#418b77'];
+  const index=Array.from(name).reduce((n,c)=>n+c.codePointAt(0),0);
+  avatar.style.setProperty('--avatar-color',colors[index%colors.length]);
+  return avatar;
+}
+
 function mailThreadSummary(item){
   const summary=element('summary');
   const arrow=outlineIcon('chevronDown');
   arrow.classList.add('mail-thread-arrow');
   const name=element('strong',mailSenderLabel(item),'mail-thread-name');
   const snippet=element('span',item.preview || '','mail-thread-preview');
-  const date=new Date(item.date);
-  const stamp=element('time',Number.isFinite(+date)?date.toLocaleDateString(undefined,{month:'short',day:'numeric'}):'');
-  if(Number.isFinite(+date))stamp.title=date.toLocaleString();
-  summary.append(name,snippet);
+  const stamp=mailThreadDate(item);
+  const avatar=mailThreadAvatar(name.textContent);
+  const info=element('span','','mail-thread-info');
+  info.append(name,snippet);
+  summary.append(avatar,info);
   const n=item.attachments?.filter(a=>!a.cid).length;
   if(n)summary.append(mailThreadFiles(n));
   summary.append(stamp,arrow);
   return summary;
 }
 
-function showMailThread(history,thread,message,key,refresh,options,extra){
+function showMailThread(history,thread,message,account,refresh,options,extra){
   const relatives=thread.items.filter(m=>m.id!==message.id).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
   if(!relatives.length)return;
   const count=element('span','','mail-thread-count');
   options.heading?.append(count);
   const entries=()=>Array.from(history.children).filter(row=>row.tagName==='DETAILS');
-  const group=button('',()=>setVisible(history.hidden),'mail-thread-group');
-  history.id='mail-history-'+crypto.randomUUID();
-  group.setAttribute('aria-controls',history.id);
-  history.before(group);
-  function setVisible(visible){
-    history.hidden=!visible;
-    group.setAttribute('aria-expanded',String(visible));
-    if(visible){
-      const rows=entries();
-      if(rows.length===1)rows[0].open=true;
-      pump();
-    }
+  const current=element('div','','mail-thread-current');
+  if(options.toolbar){
+    current.append(mailThreadAvatar(mailSenderLabel(message)),mailAddressHeader(message,account,message),mailThreadDate(message));
+    history.after(current);
   }
-  setVisible(false);
   const expand=button('Expand all',()=>{
     for(const row of entries())row.open=true;
-    setVisible(true);
+    pump();
   });
   const collapse=button('Collapse all',()=>{
-    setVisible(false);
     for(const row of entries())row.open=false;
   });
   extra.panel.prepend(expand,collapse);
   function updateCount(){
-    const rows=entries();
-    if(!rows.length){
-      count.remove();group.remove();expand.remove();collapse.remove();
+    const n=entries().length;
+    if(!n){
+      count.remove();current.remove();expand.remove();collapse.remove();
       return;
     }
-    if(rows.length===1){
-      // The group button is the only disclosure for a single previous message.
-      const row=rows[0];
-      const title=row.querySelector('summary');
-      title.hidden=true;
-      const address=title.querySelector('.mail-address-header');
-      if(address)row.querySelector('.mail-detail').prepend(address);
-      if(!history.hidden)row.open=true;
-    }
-    const items=rows.map(row=>sources.get(row));
-    const last=items.at(-1);
-    const suffix=thread.partial?'+':'';
-    count.textContent=(items.length+1)+suffix+' messages';
-    const earlier=items.every(m=>Date.parse(m.date)<=Date.parse(message.date));
-    const label=items.length+suffix+(earlier?' earlier':' other')+(items.length===1&&!thread.partial?' message':' messages');
-    const faces=element('span','','mail-thread-faces');
-    faces.setAttribute('aria-hidden','true');
-    const names=new Set();
-    for(const item of items){
-      const name=mailSenderLabel(item);
-      if(!name || names.has(name))continue;
-      names.add(name);
-      const words=name.split(/\s+/);
-      const initials=words.length>1?words[0][0]+words.at(-1)[0]:name[0];
-      faces.append(element('span',initials.toUpperCase()));
-      if(names.size===3)break;
-    }
-    const arrow=outlineIcon('chevronDown');
-    arrow.classList.add('mail-thread-arrow');
-    group.replaceChildren(faces,element('strong',label),element('span',last.preview || mailSenderLabel(last),'mail-thread-preview'));
-    const total=items.reduce((n,m)=>n+(m.attachments || []).filter(a=>!a.cid).length,0);
-    if(total)group.append(mailThreadFiles(total));
-    group.append(rows.at(-1).querySelector('time').cloneNode(true),arrow);
+    count.textContent=(n+1)+(thread.partial?'+':'')+' messages';
   }
-  const sources=new WeakMap();
   // Limit simultaneous body requests when expanding a long conversation.
   let loading=0;
   function pump(){
@@ -2210,13 +2186,11 @@ function showMailThread(history,thread,message,key,refresh,options,extra){
   const loaders=new Map();
   for(const relative of relatives){
     const detail=element('details');
-    sources.set(detail,relative);
     const title=mailThreadSummary(relative);
     const content=element('section','','mail-detail');
     detail.append(title,content);
-    loaders.set(detail,()=>readCloudMail(key,relative,refresh,content,{
-      ...options,toolbar:null,heading:null,child:true,threadTitle:title,onThreadDelete:updateCount,
-      onThreadLoad:loaded=>{sources.set(detail,loaded);updateCount()}
+    loaders.set(detail,()=>readCloudMail(account.provider,relative,refresh,content,{
+      ...options,toolbar:null,heading:null,child:true,threadTitle:title,onThreadDelete:updateCount
     }));
     detail.addEventListener('toggle',pump);
     history.append(detail);
@@ -2247,7 +2221,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       if (options.connectionId) threadQuery.set('connection', options.connectionId);
       accountRequest(key,'thread?'+threadQuery).then(thread=>{
         if (!history.isConnected) return;
-        showMailThread(history,thread,message,key,refresh,options,extra);
+        showMailThread(history,thread,message,account,refresh,options,extra);
       }).catch(()=>{if(history.isConnected)history.append(element('small','Earlier messages could not be loaded.'));});
     }
     const cards=mailAttachmentCards(message,account);
@@ -2419,10 +2393,9 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
       options.toolbar.append(actions);
     }
     else if(options.threadTitle){
-      options.onThreadLoad(message);
       const title=options.threadTitle;
       const address=body.querySelector(':scope > .mail-address-header');
-      if(!title.hidden)title.querySelector('.mail-thread-name').after(address);
+      title.querySelector('.mail-thread-name').after(address);
       const n=cards?.querySelectorAll('.mail-file-card').length;
       title.querySelector('.mail-thread-files')?.remove();
       if(n)title.querySelector('time').before(mailThreadFiles(n));

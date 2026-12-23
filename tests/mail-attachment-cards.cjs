@@ -26,8 +26,8 @@ async function check(browser,base){
   await page.route('**/api/accounts/**',r=>{
     const url=new URL(r.request().url()),action=url.pathname.split('/').pop();
     const older={...message,id:'older',preview:'Here are the logo and the latest cover design.',body:'Here are the logo and the latest cover design.',attachments:images};
-    const previous=[{...older,id:'one',preview:'Here’s the first draft of my portfolio.',attachments:[]},
-      {...older,id:'two',from:'Rahul Palle <rahul@example.test>',preview:'Could you include the new cover?',attachments:[]},older];
+    const previous=[{...older,id:'one',body:'Here’s the first draft of my portfolio.',preview:'Here’s the first draft of my portfolio.',attachments:[]},
+      {...older,id:'two',body:'Could you include the new cover?',to:'alex@example.test',from:'Rahul Palle <rahul@example.test>',preview:'Could you include the new cover?',attachments:[]},older];
     if(action==='thread')return r.fulfill({json:{items:singleHistory?[older,message]:[...previous,message]}});
     if(action==='message')return r.fulfill({json:previous.find(m=>m.id===url.searchParams.get('id'))||message});
     if(action==='attachment')return r.fulfill({body:assets[Number(url.searchParams.get('id'))],contentType:'application/octet-stream'});
@@ -39,17 +39,18 @@ async function check(browser,base){
   await cards.nth(2).locator('canvas').waitFor();
   await cards.nth(1).locator('img').waitFor();
   assert.equal(await cards.count(),3);
-  const group=page.locator('.mail-thread-group');
-  await group.waitFor();
-  assert.equal(await group.getAttribute('aria-expanded'),'false');
-  assert.equal(await group.locator('strong').innerText(),'3 earlier messages');
+  const summaries=page.locator('.mail-thread-history summary');
+  const lastSummary=summaries.last();
+  await lastSummary.waitFor();
+  assert.equal(await summaries.count(),3);
+  assert.equal(await page.locator('.mail-thread-group').count(),0);
   async function checkThreadOrder(){
-    const files=await group.locator('.mail-thread-files').boundingBox();
-    const date=await group.locator('time').boundingBox();
-    const arrow=await group.locator('.mail-thread-arrow').boundingBox();
+    const files=await lastSummary.locator('.mail-thread-files').boundingBox();
+    const date=await lastSummary.locator('time').boundingBox();
+    const arrow=await lastSummary.locator('.mail-thread-arrow').boundingBox();
     assert.ok(files && date && arrow);
     assert.ok(files.x+files.width<=date.x && date.x+date.width<=arrow.x);
-    assert.ok(await group.evaluate(el=>el.lastElementChild.matches('.mail-thread-arrow') && el.scrollWidth<=el.clientWidth));
+    assert.ok(await lastSummary.evaluate(el=>el.lastElementChild.matches('.mail-thread-arrow') && el.scrollWidth<=el.clientWidth));
   }
   const shot=async name=>{
     if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/attachments-'+name+'.png',animations:'disabled'});
@@ -63,21 +64,11 @@ async function check(browser,base){
     await page.mouse.move(0,0);
     await checkThreadOrder();
     const opacity=el=>getComputedStyle(el).opacity;
-    const chevron=group.locator('.mail-thread-arrow');
+    const chevron=lastSummary.locator('.mail-thread-arrow');
     assert.equal(await chevron.evaluate(opacity),'0');
-    await shot('grouped-'+mode);
-    await group.hover();
+    await lastSummary.hover();
     assert.equal(await chevron.evaluate(opacity),'1');
-    await group.click();
-    assert.equal(await page.locator('.mail-thread-history summary:visible').count(),3);
-    await page.mouse.move(0,0);
-    await checkThreadOrder();
-    await shot('history-'+mode);
-    const earlierRows=page.locator('.mail-thread-history summary');
-    await earlierRows.first().hover();
-    assert.equal(await earlierRows.first().locator('.mail-thread-arrow').evaluate(opacity),'1');
-    assert.equal(await earlierRows.last().locator('.mail-thread-arrow').evaluate(opacity),'0');
-    await group.click();
+    assert.equal(await summaries.first().locator('.mail-thread-arrow').evaluate(opacity),'0');
     await cards.nth(1).hover();
     await shot(mode);
   }
@@ -159,12 +150,17 @@ async function check(browser,base){
   await menu.click();
   await page.getByText('Collapse all',{exact:true}).click();
   assert.equal(await page.locator('.mail-file-card:visible').count(),1);
-  assert.equal(await group.getAttribute('aria-expanded'),'false');
-  await group.click();
+  assert.equal(await page.locator('.mail-thread-history details[open]').count(),0);
   await header.screenshot({animations:'disabled'});
   assert.deepEqual(await header.boundingBox(),before);
   await shot('compact-dark');
-  const summaries=page.locator('.mail-thread-history summary');
+  await page.setViewportSize({width:1280,height:1140});
+  await page.locator('.comm-reader > .mail-detail').evaluate(el=>el.scrollTop=0);
+  await page.mouse.move(0,0);
+  for(const mode of ['light','dark']){
+    await page.evaluate(m=>synchronousTheme.set(m),mode);
+    await shot('closed-'+mode);
+  }
   for(const summary of await summaries.all()){
     assert.ok(await summary.evaluate(el=>el.lastElementChild.matches('.mail-thread-arrow') && el.lastElementChild.previousElementSibling.matches('time')));
   }
@@ -176,30 +172,41 @@ async function check(browser,base){
     await page.evaluate(m=>synchronousTheme.set(m),mode);
     await shot('earlier-open-'+mode);
   }
+  await page.setViewportSize({width:1280,height:1480});
+  await menu.click();
+  await page.getByText('Expand all',{exact:true}).click();
+  await page.mouse.move(0,0);
+  assert.equal(await page.locator('.mail-thread-history details[open]').count(),3);
+  for(const mode of ['light','dark']){
+    await page.evaluate(m=>synchronousTheme.set(m),mode);
+    await shot('expanded-'+mode);
+  }
+  for(const row of (await summaries.all()).slice(0,2))await row.click();
+  await page.setViewportSize({width:1040,height:890});
   await earlier.getByRole('button',{name:'Reply',exact:true}).click();
   await page.locator('.mail-thread-history .compose-editor').waitFor();
   const editor=page.locator('.mail-thread-history .compose-editor');
   await editor.fill('Draft preserved');
-  await group.click();
+  await lastSummary.click();
   assert.equal(await editor.isVisible(),false);
-  await group.click();
+  await lastSummary.click();
   assert.equal(await editor.innerText(),'Draft preserved');
   singleHistory=true;
   await page.reload();
-  await group.waitFor();
-  assert.equal(await group.locator('strong').innerText(),'1 earlier message');
-  await group.hover();
-  const arrow=group.locator('.mail-thread-arrow');
+  await lastSummary.waitFor();
+  assert.equal(await summaries.count(),1);
+  await lastSummary.hover();
+  const arrow=lastSummary.locator('.mail-thread-arrow');
   assert.equal(await arrow.evaluate(el=>getComputedStyle(el).transform),'none');
   await shot('one-closed');
-  await group.click();
+  await lastSummary.click();
   await earlier.locator('img').nth(1).waitFor();
-  assert.equal(await page.locator('.mail-thread-history summary:visible').count(),0);
+  assert.equal(await page.locator('.mail-thread-history summary:visible').count(),1);
   assert.ok(await earlier.locator('.mail-address-header').isVisible());
   await shot('one-open');
-  await group.click();
+  await lastSummary.click();
   assert.equal(await earlier.isVisible(),false);
-  await group.press('Enter');
+  await lastSummary.press('Enter');
   assert.ok(await earlier.isVisible());
   assert.deepEqual(errors,[]);
   console.log('Attachment checks passed');
