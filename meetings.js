@@ -1,4 +1,5 @@
 let meetingOrigin = null;
+const reloadedMeeting=window===top ? meetingExit.takeReload() : null;
 function isLocalRoom(url) {
   return url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname) && (Boolean(meetingLinks.fromPath(url)) || (url.pathname === '/call.html' && /^#[a-f0-9-]{36}$/i.test(url.hash)));
 }
@@ -58,7 +59,7 @@ function organizerMeetingLink(record) {
     ? new URL('/call.html#'+room+'~'+record.meetingArchiveAccess, new URL(record.url).origin).href
     : record.url;
 }
-function renderMeetingParticipants(slot,record,archived){
+function renderMeetingParticipants(slot,record,roster){
   const run=meetingRun(record);
   const account=window.briqIdentity || window.betaAccount;
   // Only the organizer's embedded call writes meetingStats. Never assign the
@@ -66,10 +67,10 @@ function renderMeetingParticipants(slot,record,archived){
   const local=record.meetingStats;
   const ownRun=!run?.live && record.meetingArchiveAccess && local && run && local.room===meetingRoomId(record.url) &&
     (run===local || Math.abs(Date.parse(run.created)-local.endedAt)<30000) && (!local.organizerId || local.organizerId===account?.id);
-  const people=run?.live ? run.participants || [] : archived?.length ? archived : run?.participants || [];
+  const people=roster ?? run?.participants ?? [];
   const labels=people.map((person,index)=>{
     const name=typeof person==='string'?person:person?.name;
-    const email=person?.email || (ownRun && index===0 ? account?.email : '');
+    const email=person?.email || (ownRun && run.participantCount===1 && index===0 ? account?.email : '');
     return meetingParticipantLabel(name,email);
   });
   if(!labels.length && ownRun && run.participantCount===1){
@@ -575,12 +576,13 @@ function saveMeetingCompletion(record,session,summary={}){
   const startedAt=session.startedAt ?? summary.startedAt;
   const endedAt=session.endedAt ?? summary.endedAt;
   const previous=stats.startedAt===startedAt ? stats : {};
-  const participants=summary.participants ?? (session.participantCount===previous.participantCount?previous.participants:undefined);
+  const participants=session.participants ?? summary.participants ?? (session.participantCount===previous.participantCount?previous.participants:undefined);
   const participantCount=session.participantCount || summary.participantCount || participants?.length;
   if(!Number.isSafeInteger(startedAt) || startedAt<=0 || !Number.isSafeInteger(endedAt) || endedAt<startedAt ||
     !Number.isSafeInteger(participantCount) || participantCount<1)return false;
   const meetingStats={room:stats.room,archiveRun:session.id || previous.archiveRun,startedAt,endedAt,participantCount,
-    participants,created:session.created || new Date(endedAt).toISOString(),organizerId:previous.organizerId};
+    participants,created:session.created || new Date(endedAt).toISOString(),organizerId:previous.organizerId,
+    attendanceToken:previous.attendanceToken};
   const saved=persistRecords(recordsKey,workspaceRecords,workspaceRecords.map(r=>r===record?{...r,meetingStats}:r));
   if(!saved)return false;
   workspaceRecords=saved;
@@ -869,6 +871,21 @@ function expandMeetingCall() {
   if (view !== 'Meetings') navigate('Meetings');
   else syncMeetingCallStage();
 }
+function showWorkspaceMeetingExit(details,reason,href){
+  const record=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===details.room);
+  const meeting={...details,title:record?.title || details.title};
+  meetingExit.show(meeting,reason,()=>{
+    const target=href || (record?.meetingArchiveAccess ? organizerMeetingLink(record) : '/call.html#'+details.room);
+    if(view!=='Meetings')navigate('Meetings');
+    openNativeMeeting(target);
+  });
+}
+function restoreMeetingExitNotice(){
+  if(!reloadedMeeting)return;
+  void meetingExit.afterReload(reloadedMeeting).then(reason=>{
+    if(!meetingCallOpen())showWorkspaceMeetingExit(reloadedMeeting,reason);
+  });
+}
 function closeNativeMeeting() {
   const stage = meetingCallStage();
   if (!stage) return;
@@ -943,10 +960,19 @@ function ensureMeetingCallStage() {
   new MutationObserver(fit).observe(stage,{attributeFilter:['hidden']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
+    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
+    if(event.data.type==='briq-meeting-exit'){
+      const {details,reason}=event.data;
+      const target=nativeCallUrl(current.src);
+      if(stage.hidden || !target || !details || target.hash.slice(1).split('~')[0]!==details.room ||
+        !['left','ended','unavailable'].includes(reason))return;
+      closeNativeMeeting();
+      showWorkspaceMeetingExit(details,reason,target.href);
+      return;
+    }
     if(event.data.type==='briq-meeting-live' || event.data.type==='briq-meeting-departed'){
       const {room,startedAt,occurrence,participants,meeting}=event.data;
       if(event.origin!==location.origin || new URL(current.src).hash.slice(1).split('~')[0]!==room)return;
@@ -1038,6 +1064,7 @@ function ensureMeetingCallStage() {
 function openNativeMeeting(href) {
   const target = nativeCallUrl(href);
   if (!target) return false;
+  meetingExit.clear();
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
   const room=target.hash.slice(1).split('~')[0];
@@ -1249,6 +1276,7 @@ function meetingRecordId(record) {
 function localMeetingPeriods(now) {
   const upcoming=[],past=[];
   for(const record of localRecordsFor('Meetings')){
+    if(record.meetingArchived || record.meetingDeleted)continue;
     const start=calendarDate(record.when);
     const occurred=start<=now || meetingRun(record);
     if(occurred)past.push(record);
@@ -1323,11 +1351,13 @@ function renderMeetingsNavigation(ui) {
   }
   for(const [id,label,icon] of [
     ['all','Directory','directory'],
+    ['live','Live','video'],
     ['upcoming','Upcoming','calendar'],
     ['past','Past','recent'],
-    ['recordings','Recordings','video'],
-    ['transcripts','Transcripts','doc'],
-    ['notes','Notes','note'],
+    ['pinned','Pinned','pin'],
+    ['starred','Starred','star'],
+    ['archived','Archived','archive'],
+    ['deleted','Deleted','trash'],
     ['tags','Tags','tag']
   ]){
     const row=ui.item(label,icon,()=>period(id),state?.period===id);
@@ -1646,6 +1676,29 @@ function renderMeetings(host) {
     toggle.popoverTargetElement=roster;
     roster.addEventListener('beforetoggle',event=>{
       if(event.newState!=='open')return;
+      const openRun=meetingRun(record);
+      const stats=record.meetingStats;
+      const room=meetingRoomId(record.url);
+      const token=stats?.startedAt===openRun?.startedAt && stats?.attendanceToken;
+      const read=record.meetingArchiveAccess && room ? meetingArchiveReader(record) : null;
+      const loadRoster=async()=>{
+        if(token && room){
+          const response=await fetch('/api/meetings/'+room+'/attendance',{
+            headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)
+          });
+          if(response.ok){
+            const attendance=await response.json();
+            if(attendance.participants?.length)return attendance;
+          }
+        }
+        if(read && openRun?.live)return (await read()).live;
+        if(read && openRun?.id)return read('/'+openRun.id+'/summary');
+      };
+      if(openRun)loadRoster().then(data=>{
+        if(!roster.isConnected || !data?.participants?.length || data.startedAt!==openRun.startedAt)return;
+        if(openRun.live && data.active===false)return;
+        renderMeetingParticipants(roster,record,data.participants);
+      }).catch(()=>{});
       const rect=toggle.getBoundingClientRect();
       roster.style.top=(rect.bottom+6)+'px';
       roster.style.right=Math.max(8,Math.min(innerWidth-rect.right,innerWidth-Math.min(360,innerWidth*0.85)-8))+'px';
@@ -1749,11 +1802,23 @@ function renderMeetings(host) {
         return item;
       };
       panel.replaceChildren();
+      if(record.meetingDeleted){
+        panel.append(action('archive','Restore',()=>updateSavedMeeting(record,{meetingDeleted:false})));
+        return;
+      }
       addMeetingActions(record,panel);
       panel.prepend(action('externalLink','Open meeting',()=>inspect(record,true)));
       if(!record.provider){
         panel.append(action('checkboxField','Create linked task',()=>sourceTaskDialog({kind:'record',id:record.id,name:record.title})),
-          action('note','Create meeting notes',()=>openMeetingNote(record,record.title,record.body || '')));
+          action('note','Create meeting notes',()=>openMeetingNote(record,record.title,record.body || '')),
+          action('pin',record.meetingPinned?'Unpin':'Pin',()=>updateSavedMeeting(record,{meetingPinned:!record.meetingPinned})),
+          action('star',record.meetingStarred?'Unstar':'Star',()=>updateSavedMeeting(record,{meetingStarred:!record.meetingStarred})),
+          action('archive',record.meetingArchived?'Unarchive':'Archive',()=>updateSavedMeeting(record,{meetingArchived:!record.meetingArchived})),
+          action('trash','Delete',async()=>{
+            if(await workspaceConfirm('Move this meeting to Deleted?','Delete')){
+              updateSavedMeeting(record,{meetingDeleted:true});
+            }
+          }));
       }
     });
     panel.addEventListener('click',event=>{
@@ -1761,10 +1826,21 @@ function renderMeetings(host) {
     });
     return [trigger,panel];
   }
+  function updateSavedMeeting(record,change){
+    const next=workspaceRecords.map(item=>item.id===record.id?{...item,...change}:item);
+    const saved=persistRecords(recordsKey,workspaceRecords,next);
+    if(!saved)return;
+    workspaceRecords=saved;
+    if(selected===keyOf(record)){
+      selected=key='';
+      workspaceNavigation.changed();
+    }
+    draw();
+  }
   async function refresh() {
     const generation = ++requestNumber;
     sources.clear();status.replaceChildren();draw();
-    if (!workspaceHasServer || isMaterialView() || period==='tags') return;
+    if (!workspaceHasServer || isMaterialView() || !['all','upcoming','past'].includes(period)) return;
     try {
       const accounts = await cloudCalendarRequest('status');
       if (!list.isConnected || requestNumber !== generation) return;
@@ -1785,7 +1861,7 @@ function renderMeetings(host) {
     } catch(error) {if (list.isConnected && requestNumber === generation) status.textContent = error.message;}
   }
   let startTimer;
-  function visibleMeetings() {
+  function visibleMeetings({discoverLive=false}={}) {
     if(isMaterialView())return [];
     const now=new Date();
     const periods=localMeetingPeriods(now);
@@ -1794,7 +1870,18 @@ function renderMeetings(host) {
       if(period==='past')return calendarDate(record.when)<=now;
       return true;
     });
-    const records = period==='tags' ? localRecordsFor('Meetings').filter(record=>record.meetingTags?.length) : period === 'all' ? [...periods.upcoming, ...periods.past] : periods[period];
+    const records=periods[period] || (period==='all' ? [...periods.upcoming,...periods.past] :
+      localRecordsFor('Meetings').filter(record=>{
+        if(period==='deleted')return record.meetingDeleted;
+        if(record.meetingDeleted)return false;
+        if(period==='archived')return record.meetingArchived;
+        if(record.meetingArchived)return false;
+        if(period==='live')return discoverLive || meetingRun(record)?.live;
+        if(period==='tags')return record.meetingTags?.length;
+        if(period==='pinned')return record.meetingPinned;
+        if(period==='starred')return record.meetingStarred;
+        return false;
+      }));
     const query = search.value.trim().toLowerCase();
     return [...records,...remote].filter(record=>account==='all' || (record.provider || 'local')===account).filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.meetingTags || []),...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
   }
@@ -1857,6 +1944,9 @@ function renderMeetings(host) {
       const empty = element('div','','meeting-empty');
       if(!query && period==='tags'){
         empty.append(outlineIcon('tag'),element('p','No tagged meetings yet. Open a meeting and choose Add tag.'));
+      }else if(!query && ['live','pinned','starred','archived','deleted'].includes(period)){
+        const icon={live:'video',pinned:'pin',starred:'star',archived:'archive',deleted:'trash'}[period];
+        empty.append(outlineIcon(icon),element('p','No '+period+' meetings.'));
       }else if (!query && period === 'upcoming') {
         empty.classList.add('upcoming-empty');
         const art=emptyArt('video');
@@ -1891,14 +1981,14 @@ function renderMeetings(host) {
   };
   async function refreshDirectoryPresence(){
     if(!page.isConnected)return;
-    if(!document.hidden && !isMaterialView()){
+    if(!document.hidden && !isMaterialView() && period!=='deleted'){
       const rooms=new Map();
-      for(const record of visibleMeetings()){
+      for(const record of visibleMeetings({discoverLive:true})){
         const room=directoryMeetingRoom(record);
         const row=rows.get(keyOf(record));
-        if(!room || !row)continue;
-        const {top,bottom}=row.getBoundingClientRect();
-        if(!key && (bottom<0 || top>innerHeight))continue;
+        if(!room || (!row && period!=='live'))continue;
+        const {top,bottom}=row?.getBoundingClientRect() || {};
+        if(!key && period!=='live' && (bottom<0 || top>innerHeight))continue;
         if(key && keyOf(record)!==key)continue;
         if(!rooms.has(room))rooms.set(room,[]);
         rooms.get(room).push(record);

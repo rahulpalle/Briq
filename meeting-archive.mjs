@@ -37,7 +37,7 @@ export function createMeetingArchive(directory) {
       return owns(await reservation(key),secret,account);
     }finally{await rm(temporary,{force:true});}
   }
-  // Admitted guests may read only the timing and count for this occurrence.
+  // The attendance token scopes roster access to admitted participants.
   const attendancePath=(key,token)=>join(home(key),'attendance-'+digest(token)+'.json');
   async function attendance(key,token){
     try{return await readJson(attendancePath(key,token));}
@@ -48,13 +48,12 @@ export function createMeetingArchive(directory) {
     try{return await readJson(latestAttendancePath(key));}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
-  async function saveAttendance(key,token,stats){
+  async function saveAttendance(key,token,stats,participants){
     const temporary=join(home(key),randomUUID()+'.tmp');
     try{
-      const json=JSON.stringify(stats);
-      await writeFile(temporary,json,{mode:0o600});
+      await writeFile(temporary,JSON.stringify({...stats,participants}),{mode:0o600});
       await rename(temporary,attendancePath(key,token));
-      await writeFile(temporary,json,{mode:0o600});
+      await writeFile(temporary,JSON.stringify(stats),{mode:0o600});
       await rename(temporary,latestAttendancePath(key));
     }finally{await rm(temporary,{force:true});}
   }

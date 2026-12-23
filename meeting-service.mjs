@@ -77,7 +77,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     room.endedAt ??= Date.now();
     room.finishing=(async()=>{
       const meeting=completedAttendance(room);
-      if(room.attendanceToken)await archive.saveAttendance(key,room.attendanceToken,meeting);
+      if(room.attendanceToken)await archive.saveAttendance(key,room.attendanceToken,meeting,[...room.attendees.values()]);
       if(room.recordingUpload)await room.recordingUpload.catch(()=>{});
       const archived=Boolean(room.archiveRun && await archive.finalize(key,room));
       rooms.delete(key);
@@ -98,11 +98,12 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     const host=room.get(room.host);
     if(host)deliver(host,{type:'lobby',guests:[...(room.waiting?.values() || [])].filter(g=>g.decision==='pending').map(({id,name})=>({id,name}))});
   }
-  function enter(key,members,name,res,organizer=false,attendanceId) {
+  function enter(key,members,name,res,organizer=false,attendanceId,email) {
     members.startedAt ??= Date.now();
     members.attendees ||= new Map();
-    members.attendees.set(organizer?'host':attendanceId,name);
-    const peer={key,room:members,id:randomUUID(),token:randomBytes(32).toString('hex'),name,seen:performance.now(),queue:[],state:{audio:false,video:false,screen:false,hand:false}};
+    const attendee=email ? {name,email} : name;
+    members.attendees.set(organizer && !attendanceId.startsWith('account:') ? 'host' : attendanceId,attendee);
+    const peer={key,room:members,id:randomUUID(),token:randomBytes(32).toString('hex'),name,attendee,seen:performance.now(),queue:[],state:{audio:false,video:false,screen:false,hand:false}};
     const others=[...members.values()].map(publicInfo);
     if(!members.size)members.host=peer.id;
     if(organizer)members.organizerId=peer.id;
@@ -178,7 +179,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(action==='attendance' && req.method==='GET'){
       const token=req.headers.authorization?.match(/^Bearer ([a-f0-9-]{36})$/i)?.[1];
       if(token && archive && roomKey.test(token)){
-        if(room?.attendanceToken===token && liveAttendance(room))return reply(res,200,{active:true,...liveAttendance(room)});
+        if(room?.attendanceToken===token && liveAttendance(room))return reply(res,200,{active:true,...liveAttendance(room),participants:[...room.values()].map(peer=>peer.attendee)});
         const stats=await archive.attendance(key,token);
         if(stats)return reply(res,200,stats);
       }
@@ -217,7 +218,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         const sessions=await archive.list(key);
         const current=rooms.get(key);
         const live=liveAttendance(current);
-        if(live)live.participants=Array.from(current.values(),peer=>peer.name);
+        if(live)live.participants=[...current.values()].map(peer=>peer.attendee);
         return reply(res,200,{sessions,activeRun:current?.archiveRun || null,live});
       }
       if(downloadFile==='summary'){
@@ -271,6 +272,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     }
     if (action === 'join' && req.method === 'POST') {
       const name = typeof data.name === 'string' ? data.name.trim().slice(0,80) : '';
+      const email=req.workspaceAccount && req.workspaceEmail;
       if (!name) return reply(res,400,{error:'Enter a name to join.'});
       // Only count admissions, including guests who leave before the call ends.
       const attendanceId=req.workspaceAccount ? 'account:'+req.workspaceAccount :
@@ -280,7 +282,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if(!room && req.meetingGuest)return reply(res,403,{error:'The host hasn’t started this meeting yet. Try again once they’re in.'});
       const reservation=archive && (!room || wantsHost) ? await archive.reservation(key) : null;
       const organizer=Boolean(reservation && (
-        archive.owns(reservation,data.hostKey,req.workspaceAccount) ||
+        archive.owns(reservation,data.hostKey,reservation.account ? req.workspaceAccount : undefined) ||
         (req.workspaceAccount && reservation.account===req.workspaceAccount)
       ));
       room=rooms.get(key);
@@ -295,11 +297,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if (room?.size >= 8 || (!room && rooms.size >= 128)) return reply(res,429,{error:'This meeting service is at capacity.'});
       if (room?.waitingRoom && !organizer) {
         if(room.waiting.size>=64)return reply(res,429,{error:'The waiting room is full.'});
-        const guest={id:randomUUID(),token:randomBytes(32).toString('hex'),seen:performance.now(),name,attendanceId,decision:'pending'};
+        const guest={id:randomUUID(),token:randomBytes(32).toString('hex'),seen:performance.now(),name,attendanceId,email,decision:'pending'};
         room.waiting.set(guest.id,guest);notifyHost(room);
         return reply(res,202,{id:guest.id,token:guest.token,waiting:true});
       }
-      if(room)return enter(key,room,name,res,organizer,attendanceId);
+      if(room)return enter(key,room,name,res,organizer,attendanceId,email);
       const members=new Map();
       // Only the verified organizer can opt into direct entry at room creation.
       members.waitingRoom=organizer && data.access!=='public';
@@ -308,7 +310,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         members.attendanceToken=randomUUID();
         archiveSweep ||= setInterval(reapRooms,15000).unref();
       }
-      return enter(key,members,name,res,organizer,attendanceId);
+      return enter(key,members,name,res,organizer,attendanceId,email);
     }
     if((action==='admission' && req.method==='GET') || (action==='cancel-admission' && req.method==='POST')) {
       const guest=room?.waiting.get(req.headers['x-participant']);
@@ -320,7 +322,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       room.waiting.delete(guest.id);
       if(guest.decision==='decline')return reply(res,403,{error:'The host declined your request.'});
       if(room.size>=8)return reply(res,429,{error:'This meeting is full.'});
-      return enter(key,room,guest.name,res,false,guest.attendanceId);
+      return enter(key,room,guest.name,res,false,guest.attendanceId,guest.email);
     }
     const peer = room?.get(req.headers['x-participant']);
     if (!peer || req.headers.authorization !== 'Bearer ' + peer.token) return reply(res,403,{error:'Your session ended. Rejoin the meeting.'});

@@ -222,13 +222,14 @@ async function main(){
     assert.equal(await button(guest,'End meeting for everyone').isVisible(),true);
     const visitor=await participant();
     await visitor.goto(link);
-    await visitor.getByText('1 participant in the call',{exact:true}).waitFor();
+    await visitor.getByText('Ready to join?',{exact:true}).waitFor();
+    assert.equal(await visitor.getByText(/participants? in the call/).count(),0);
     if(process.env.PROOF)await visitor.screenshot({path:process.env.PROOF+'/meeting-count.png'});
     await host.goto(link);
     await host.getByLabel('Your name').fill('Host');
     await button(host,'Start meeting').click();
     await guest.getByText('Host · Participant',{exact:true}).waitFor();
-    await visitor.getByText('2 participants in the call',{exact:true}).waitFor();
+    assert.equal(await visitor.getByText(/participants? in the call/).count(),0);
     await visitor.getByLabel('Your name').fill('Visitor');
     await button(visitor,'Join now').click();
     await guest.click('#lobby-mode');

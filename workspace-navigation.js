@@ -514,7 +514,7 @@ const workspaceNavigation = (() => {
       if(view==='Meetings'){
         const code=params.get('meetingCode') || stage?.dataset.code;
         const room=meetingLinks.decode(code);
-        if(room && stage?.dataset.code!==code){
+        if(room && stage?.dataset.code!==code && !(initial && reloadedMeeting?.room===room)){
           const record=workspaceRecords.find(item=>item.type==='meeting' && meetingRoomId(item.url)===room);
           const href=record?.meetingArchiveAccess?organizerMeetingLink(record):'/call.html#'+room;
           loadSynchronousMeetingOrigin().catch(()=>{}).then(()=>openNativeMeeting(href));
@@ -606,6 +606,7 @@ const workspaceNavigation = (() => {
       restore(state,true,new URLSearchParams(native.params));
     else if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
     else restore(state,true);
+    restoreMeetingExitNotice();
     window.addEventListener('popstate',event=>{
       if(!window.restoreSettingsPage?.(event))restore(event.state?.[key]);
     });

@@ -80,7 +80,7 @@ if (meetingsEnabled) {
   await writeFile(join(files,'call.html'),lobby.replace('<head>','<head>'+inviteMeta+'<meta name="briq-meeting-origin" content="'+url.origin+'">'));
   const organizer=join(output,'functions','api','meeting-organizer.func');
   await mkdir(organizer,{recursive:true});
-  await cp(join(root,'deploy','meeting-organizer.cjs'),join(organizer,'index.cjs'));
+  await build({entryPoints:[join(root,'deploy','meeting-organizer.cjs')],outfile:join(organizer,'index.cjs'),platform:'node',target:'node22',format:'cjs',bundle:true});
   await writeFile(join(organizer,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:60}));
 }
 await writeFile(join(files,'preview-mode.js'),'window.synchronousStaticPreview = true;\nwindow.briqNativeMeetings = '+meetingsEnabled+';\nwindow.briqInviteOrigin = '+JSON.stringify(inviteOrigin)+';\nwindow.briqMeetingOrigin = '+JSON.stringify(meetingsEnabled ? meetingOrigin : null)+';\n');

@@ -1,5 +1,6 @@
 const https = require('node:https');
 const {pipeline} = require('node:stream/promises');
+const {user} = require('./auth-server.cjs');
 
 module.exports = async function meetingOrganizer(req, res) {
   const reject = (status, error) => {
@@ -23,6 +24,20 @@ module.exports = async function meetingOrganizer(req, res) {
   if (participant ? !['GET','POST'].includes(req.method) : req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');
   if (req.method === 'POST' && req.headers.origin !== 'https://' + req.headers.host) return reject(403,'Open the meeting from Briq.');
   const headers = participant ? {} : {'X-Synchronous-Meeting-Proxy':secret};
+  if (participant && route.endsWith('/join') && req.method==='POST') {
+    try {
+      const account=await user(req,res);
+      if(account){
+        headers['X-Synchronous-Meeting-Proxy']=secret;
+        headers['X-Briq-Meeting-Account']=account.id;
+        if (account.email && account.email_confirmed_at) {
+          headers['X-Briq-Meeting-Email']=encodeURIComponent(account.email);
+        }
+      }
+    } catch {
+      return reject(503,'Could not verify your Briq account. Try again.');
+    }
+  }
   const allowed = participant ? ['content-type','content-length','x-participant','authorization','x-asset-name'] : ['content-type','x-meeting-archive','range'];
   for (const key of allowed) {
     if (req.headers[key]) headers[key] = req.headers[key];

@@ -256,7 +256,7 @@ const { chromium } = require('playwright');
       await frame.getByText('Ready to start?', { exact: true }).waitFor();
       await frame.locator('#name').fill('Rahul Palle');
       await frame.locator('#name').blur();
-      await frame.locator('#presence').getByText(/participant/).waitFor();
+      assert.equal(await frame.getByText(/participants? in the call/).count(),0);
       await frame.locator('#access-public').click();
       const invalid = await frame.locator('#join').evaluate(form=>Array.from(form.elements).filter(el=>el.validity && !el.validity.valid).map(el=>el.id));
       assert.deepEqual(invalid, []);

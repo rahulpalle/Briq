@@ -204,6 +204,10 @@ async function main() {
     await button(host,'End meeting for everyone').click();
     await button(host,'End meeting').click();
     await button(guest,'Join now').waitFor();
+    const guestExit=guest.getByRole('region',{name:'Meeting exit'});
+    await guestExit.getByText('This meeting has ended.',{exact:true}).waitFor();
+    assert.equal(await guestExit.getByRole('button',{name:'Rejoin meeting'}).count(),0);
+    await guestExit.getByRole('button',{name:'Dismiss meeting notice'}).click();
     for(const [label,content] of [['chat','Ready.'],['transcript','Friday is confirmed.'],['notes','Decision: ship Friday.']]){
       const pending=guest.waitForEvent('download');
       await button(guest,'Download '+label).click();
@@ -279,7 +283,8 @@ async function main() {
     await button(replacement,'Participants').click();
     await button(replacement,'End meeting for everyone').click();
     await button(replacement,'End meeting').click();
-    await replacement.getByText(/Materials were saved|Materials saved/i).waitFor({timeout:20000});
+    await replacement.getByText('This meeting has ended.',{exact:true}).waitFor({timeout:20000});
+    assert.equal(await replacement.getByRole('button',{name:'Rejoin meeting'}).count(),0);
     await workspace.getByRole('button',{name:'Meetings',exact:true}).click();
     await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
     await hub.getByRole('button',{name:'Edit meeting',exact:true}).click();

@@ -9,12 +9,25 @@ const {chromium}=require('playwright');
 (async()=>{
   const {createWorkspaceHandler}=await import('../server.mjs');
   const dir=await mkdtemp(join(tmpdir(),'meeting-attendance-'));
-  const server=createServer(createWorkspaceHandler({meetingArchiveDirectory:dir,meetingOrigin:null}));
+  const handle=createWorkspaceHandler({meetingArchiveDirectory:dir,meetingOrigin:null});
+  const accounts={
+    host:{id:randomUUID(),email:'host@example.test'},
+    visitor:{id:randomUUID(),email:'visitor@example.test'}
+  };
+  const server=createServer((req,res)=>{
+    const account=accounts[req.headers['x-test-account']];
+    if(account && req.url.endsWith('/join')){
+      req.workspaceAccount=account.id;
+      req.workspaceEmail=account.email;
+    }
+    return handle(req,res);
+  });
   await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   const room=randomUUID(),secret=randomUUID(),attendanceId=randomUUID();
-  async function api(action,body,peer){
+  async function api(action,body,peer,account){
     const headers={'content-type':'application/json',origin};
+    if(account)headers['x-test-account']=account;
     if(peer)Object.assign(headers,{'x-participant':peer.id,authorization:'Bearer '+peer.token});
     if(action.startsWith('archive'))headers['x-meeting-archive']=secret;
     const response=await fetch(origin+'/api/meetings/'+room+'/'+action,{
@@ -61,6 +74,8 @@ const {chromium}=require('playwright');
     await page.goto(origin+'/meetings');
     const period=()=>page.locator('.call-hub').evaluate(hub=>hub.navigation.state().period);
     assert.equal(await period(),'all');
+    assert.deepEqual((await page.getByRole('navigation',{name:'Meetings navigation'}).locator('button').allTextContents()).slice(-9),
+      ['Directory','Live','Upcoming','Past','Pinned','Starred','Archived','Deleted','Tags']);
     await page.getByRole('button',{name:'Upcoming',exact:true}).click();
     assert.equal(await period(),'upcoming');
     // A short call without an archive must leave Upcoming before its reserved slot ends.
@@ -264,10 +279,11 @@ const {chromium}=require('playwright');
     console.log('PASS last departure finalizes the room and refreshes persisted attendance');
     // Join five minutes late, leave early, and reopen Meetings after the last departure.
     Date.now=()=>now()-5*60000;
-    const nextHost=await api('join',{name:'Host',hostKey:secret,start:true,access:'public'});
+    const nextHost=await api('join',{name:'Host',hostKey:secret,start:true,access:'public'},undefined,'host');
     Date.now=now;
     const visitor=await browser.newPage();
     visitor.setDefaultTimeout(8000);
+    await visitor.route('**/api/meetings/**/join',route=>route.continue({headers:{...route.request().headers(),'x-test-account':'visitor'}}));
     await visitor.addInitScript(()=>{window.synchronousStaticPreview=true;window.briqNativeMeetings=true;});
     await visitor.goto(origin+'/meetings');
     await visitor.evaluate(room=>openNativeMeeting('/call.html#'+room),room);
@@ -276,11 +292,10 @@ const {chromium}=require('playwright');
     await frame.locator('#join-submit').click();
     await visitor.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.attendanceToken));
     await frame.getByRole('button',{name:'Leave meeting',exact:true}).click();
-    await frame.locator('#join-submit').waitFor();
+    await visitor.getByText('You have left this meeting',{exact:true}).waitFor();
     const receipt=await visitor.evaluate(()=>workspaceRecords.find(r=>r.meetingStats).meetingStats.attendanceToken);
     const timing=token=>fetch(origin+'/api/meetings/'+room+'/attendance',{headers:{authorization:'Bearer '+token}});
-    assert.deepEqual(await (await timing(receipt)).json(),{active:true,startedAt:nextHost.startedAt,participantCount:1});
-    await visitor.evaluate(()=>closeNativeMeeting());
+    assert.deepEqual(await (await timing(receipt)).json(),{active:true,startedAt:nextHost.startedAt,participantCount:1,participants:[{name:'Host',email:accounts.host.email}]});
     const liveRow=visitor.locator('.meeting-entry-title').first();
     await liveRow.locator('.meeting-count').filter({hasText:'1'}).waitFor();
     const badge=liveRow.locator('.meeting-live-badge');
@@ -288,8 +303,13 @@ const {chromium}=require('playwright');
     const firstTick=await liveRow.locator('.meeting-length').innerText();
     assert.match(firstTick,/^05:[0-9]{2}$/);
     await visitor.waitForFunction(previous=>document.querySelector('.meeting-entry-title .meeting-length').textContent!==previous,firstTick,{timeout:3000});
+    await liveRow.click();
+    await visitor.locator('.meeting-roster-toggle').click();
+    await visitor.locator('.meeting-roster').getByText('Host ('+accounts.host.email+')',{exact:true}).waitFor();
     await visitor.reload();
+    await visitor.getByRole('button',{name:'Live',exact:true}).click();
     await liveRow.locator('.meeting-length').filter({hasText:/^05:/}).waitFor();
+    await visitor.getByRole('button',{name:'Directory',exact:true}).click();
     console.log('PASS live clock ticks from room start and count drops when guest leaves');
     assert.equal((await timing(randomUUID())).status,404);
     for(const tagged of [false,true]){
@@ -320,7 +340,9 @@ const {chromium}=require('playwright');
     await api('end',{},nextHost);
     Date.now=now;
     const result=await (await timing(receipt)).json();
-    assert.deepEqual(Object.keys(result).sort(),['endedAt','participantCount','startedAt']);
+    assert.deepEqual(Object.keys(result).sort(),['endedAt','participantCount','participants','startedAt']);
+    assert.deepEqual(result.participants,[{name:'Host',email:accounts.host.email},{name:'Early guest',email:accounts.visitor.email}]);
+    assert.equal((await api('role')).completed.participants,undefined);
     assert.equal(result.startedAt,nextHost.startedAt);
     assert.equal(result.participantCount,2);
     await visitor.goto(origin+'/meetings');
@@ -329,6 +351,39 @@ const {chromium}=require('playwright');
     await visitor.locator('.meeting-entry-title .meeting-length').filter({hasText:'12 min'}).waitFor();
     assert.equal(await visitor.locator('.meeting-live-badge:visible').count(),0);
     console.log('PASS early guest sees all 12 minutes after reopening Meetings');
+    await visitor.setViewportSize({width:1280,height:800});
+    await liveRow.click();
+    await visitor.locator('.meeting-roster-toggle').click();
+    await visitor.locator('.meeting-roster').getByText('Early guest ('+accounts.visitor.email+')',{exact:true}).waitFor();
+    await visitor.getByRole('button',{name:'Back to meetings',exact:true}).click();
+    const rowMenu=visitor.getByRole('button',{name:'More actions for Untitled meeting',exact:true});
+    for(const [action,view] of [['Pin','Pinned'],['Star','Starred']]){
+      await rowMenu.click();
+      await visitor.getByRole('button',{name:action,exact:true}).click();
+      await visitor.getByRole('button',{name:view,exact:true}).click();
+      await liveRow.waitFor();
+    }
+    await rowMenu.click();
+    await visitor.getByRole('button',{name:'Archive',exact:true}).click();
+    await liveRow.waitFor({state:'detached'});
+    await visitor.getByRole('button',{name:'Archived',exact:true}).click();
+    await liveRow.waitFor();
+    await rowMenu.click();
+    await visitor.getByRole('button',{name:'Unarchive',exact:true}).click();
+    await liveRow.waitFor({state:'detached'});
+    await visitor.getByRole('button',{name:'Directory',exact:true}).click();
+    await rowMenu.click();
+    await visitor.getByRole('button',{name:'Delete',exact:true}).click();
+    await visitor.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click();
+    await liveRow.waitFor({state:'detached'});
+    await visitor.getByRole('button',{name:'Deleted',exact:true}).click();
+    await liveRow.waitFor();
+    await rowMenu.click();
+    await visitor.getByRole('button',{name:'Restore',exact:true}).click();
+    await liveRow.waitFor({state:'detached'});
+    await visitor.getByRole('button',{name:'Directory',exact:true}).click();
+    await liveRow.waitFor();
+    console.log('PASS signed-in roster, pin, star, archive, delete, and restore');
     for(const legacy of [false,true]){
       const lastGuest=await browser.newPage();
       lastGuest.setDefaultTimeout(10000);
@@ -379,9 +434,8 @@ const {chromium}=require('playwright');
       await guestCall.locator('#tiles .tile:not(#preview)').waitFor({state:'detached'});
       await lastGuest.locator('.meeting-count').filter({hasText:/^1$/}).waitFor({state:'attached'});
       await guestCall.getByRole('button',{name:'Leave meeting',exact:true}).click();
-      await guestCall.getByText('You left the meeting.',{exact:true}).waitFor();
+      await lastGuest.getByText('This meeting has ended.',{exact:true}).waitFor();
       await lastGuest.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt && !r.meetingStats.pending));
-      await lastGuest.evaluate(()=>closeNativeMeeting());
       await lastGuest.locator('.meeting-entry-title .meeting-length').filter({hasText:'<1 min'}).waitFor();
       assert.equal(await lastGuest.locator('.meeting-live-badge:visible').count(),0);
       assert.equal(await lastGuest.locator('.meeting-entry-title .meeting-count').innerText(),'2');
@@ -400,13 +454,14 @@ const {chromium}=require('playwright');
     await soloCall.locator('#join-submit').click();
     await solo.waitForFunction(()=>document.querySelector('.meeting-count')?.textContent==='1' &&
       document.querySelector('.meeting-length[data-live-start]'));
-    await soloCall.getByRole('button',{name:'Leave meeting',exact:true}).click();
-    await soloCall.getByText('You left the meeting.',{exact:true}).waitFor();
+    await solo.reload();
+    const soloExit=solo.getByRole('region',{name:'Meeting exit'});
+    await soloExit.getByText('This meeting has ended.',{exact:true}).waitFor();
+    assert.equal(await soloExit.getByRole('button',{name:'Rejoin meeting'}).count(),0);
     await solo.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt && !r.meetingStats.pending));
-    await solo.evaluate(()=>closeNativeMeeting());
     await solo.locator('.meeting-length').filter({hasText:'<1 min'}).waitFor();
     assert.equal(await solo.locator('.meeting-live-badge:visible').count(),0);
-    console.log('PASS the solo host’s Leave button finalizes the row');
+    console.log('PASS reloading a solo room shows the ended notice and finalizes the row');
     console.log('PASS actual time, admissions, guest reconnect, waiting room exclusion, recap and Past list');
   }finally{
     Date.now=now;

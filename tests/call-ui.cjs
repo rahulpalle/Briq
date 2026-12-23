@@ -115,7 +115,7 @@ const assert=require('node:assert/strict');
  await guest.goto(copied);
  await guest.getByText('Ready to join?',{exact:true}).waitFor();
  await guest.fill('#name','Alex Morgan');
- await guest.getByText('1 participant in the call',{exact:true}).waitFor();
+ assert.equal(await guest.getByText(/participants? in the call/).count(),0);
  for(const theme of ['dark','light']){
    await guest.evaluate(t=>window.synchronousTheme.set(t),theme);
    await guest.mouse.move(0,0);

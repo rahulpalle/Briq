@@ -986,8 +986,7 @@ async function handleEvent(event) {
   }
   if (event.type === 'room') {roomControls(event);return;}
   if (event.type === 'ended') {
-    leave(event.meeting);
-    say(event.archived?'Meeting ended. Materials were saved to the organizer’s meeting.':'The host ended the meeting.');
+    leave({meeting:event.meeting,notify:true,ended:true});
     return;
   }
   if (event.type === 'removed') {leave();say('The host removed you from the meeting.');return;}
@@ -1040,7 +1039,7 @@ async function listen(owner) {
       for (const item of batch) { if (session !== owner) return; try { await handleEvent(item); } catch(e) { say(e.message); } }
     } catch (e) {
       if (signal.aborted || session !== owner) return;
-      if (e.status === 403) { leave(); say(e.message); return; }
+      if (e.status === 403) { leave({notify:true}); return; }
       say('Connection interrupted. Reconnecting…'); await new Promise(resolve => setTimeout(resolve,1500));
     }
   }
@@ -1056,8 +1055,19 @@ function reportAttendance(departing=false){
     endedAt:startedAt+elapsed,participantCount:people.size,participants:[...people.values()]
   },location.origin);
 }
-function leave(finalAttendance) {
-  generation++;
+function exitDetails(owner){
+  return {room,startedAt:callOccurrence,serverStart:Boolean(owner.startedAt),
+    title:byId('meeting-code').textContent || 'Untitled meeting'};
+}
+function showStandaloneExit(details,reason){
+  meetingExit.show(details,reason,()=>byId('name').focus());
+}
+function showCallExit(details,reason){
+  if(window.parent===window)showStandaloneExit(details,reason);
+  else window.parent.postMessage({type:'briq-meeting-exit',details,reason},'*');
+}
+function leave({meeting,notify=false,ended=false,unloading=false}={}) {
+  const exitGeneration=++generation;
   if(waitingTicket)request('cancel-admission',{},waitingTicket,{keepalive:true}).catch(()=>{});
   waitingTicket=null;byId('cancel-wait').hidden=true;
   renderWaitingRoom([]);
@@ -1066,22 +1076,37 @@ function leave(finalAttendance) {
   showReaction(preview,'');
   reportAttendance(true);
   hostAttendance=null;
-  const previous = session, occurrence=callOccurrence, remainingPeers=peers.size;
-  session = null;
-  polling?.abort();
-  if(previous && finalAttendance && window.parent!==window){
-    window.parent.postMessage({type:'briq-meeting-departed',room,occurrence,participants:0,meeting:finalAttendance},location.origin);
+  const previous=session,remainingPeers=peers.size;
+  const details=previous && exitDetails(previous);
+  if(previous){
+    if(unloading)meetingExit.remember({...details,unloadedAt:Date.now()});
+    else meetingExit.forget(room);
   }
-  if(previous && !finalAttendance){
+  session=null;
+  polling?.abort();
+  function reportDeparture(participants,result){
+    if(window.parent!==window)window.parent.postMessage({
+      type:'briq-meeting-departed',room,occurrence:details.startedAt,participants,meeting:result
+    },location.origin);
+  }
+  if(previous && (meeting || ended)){
+    reportDeparture(0,meeting);
+    if(notify)showCallExit(details,'ended');
+  }else if(previous){
     request('leave',{},previous,{keepalive:true}).then(async result=>{
-      if(window.parent===window)return;
-      let participants=result.participants;
+      let {participants,meeting:completed}=result;
       if(!Number.isSafeInteger(participants)){
         const presence=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)}).catch(()=>null);
         participants=Number.isSafeInteger(presence?.participants) ? presence.participants : remainingPeers;
+        if(presence?.completed?.startedAt===details.startedAt)completed=presence.completed;
       }
-      window.parent.postMessage({type:'briq-meeting-departed',room,occurrence,participants,meeting:result.meeting},location.origin);
-    }).catch(()=>{});
+      reportDeparture(participants,completed);
+      if(notify && generation===exitGeneration)showCallExit(details,completed || participants===0 ? 'ended' : 'left');
+    }).catch(async()=>{
+      if(!notify)return;
+      const reason=await meetingExit.status(details);
+      if(generation===exitGeneration)showCallExit(details,reason);
+    });
   }
   for (const id of [...peers.keys()]) removePeer(id);
   stopCamera();
@@ -1097,7 +1122,7 @@ function leave(finalAttendance) {
   byId('chat-button').removeAttribute('data-unread');
   updateNotesActions();
   syncState().catch(e => say(e.message));
-  say('You left the meeting.');
+  say('');
 }
 control('audio','Microphone',() => toggleDevice('audio'),'media-controls');
 control('video','Camera',() => toggleDevice('video'),'media-controls');
@@ -1163,16 +1188,16 @@ async function leaveMeeting(){
   if(!owner || !await saveNotesBeforeExit(owner) || session!==owner)return;
   try{await saveStoppedRecording();}
   catch(error){if(!await workspaceConfirm(error.message+' Leave with the recording available as a download?', 'Leave meeting'))return;}
-  leave();
+  if(session===owner)leave({notify:true});
   return true;
 }
 control('leave','Leave meeting',leaveMeeting,'room-controls').className = 'leave';
 byId('join').onsubmit = async event => {
   event.preventDefault();
   const button = byId('join-submit'); button.disabled = true;
+  const epoch=generation;
   try {
     if (!validRoom || !window.RTCPeerConnection) throw Error('Use a valid meeting link and a browser with WebRTC.');
-    const epoch=generation;
     say(organizer?'Starting meeting…':'Joining meeting…');
     let joined=await request('join',{attendanceId:meetingAttendanceId(),name:byId('name').value,hostKey,start:organizer,access:byId('access-public').getAttribute('aria-pressed')==='true'?'public':'private'},undefined,{signal:AbortSignal.timeout(15000)});
     if(generation!==epoch && joined.waiting){
@@ -1226,13 +1251,22 @@ byId('join').onsubmit = async event => {
     fillCaptionLanguages();
     probeLocalSpeech();
     byId('tiles').prepend(preview); byId('stage').hidden = false; byId('room-controls').hidden = false; byId('lobby').hidden = true;
-    setCallView(true);roomControls(session.room); say(''); await syncState();
-    for (const info of session.peers) {
-      const {pc} = addPeer(info,true); await pc.setLocalDescription(await pc.createOffer());
-      await request('signal',{to:info.id,kind:'offer',value:pc.localDescription});
+    meetingExit.clear();
+    setCallView(true);roomControls(joined.room);say('');
+    await syncState();
+    for (const info of joined.peers) {
+      if(session!==joined)return;
+      const {pc}=addPeer(info,true);
+      await pc.setLocalDescription(await pc.createOffer());
+      if(session!==joined)return;
+      await request('signal',{to:info.id,kind:'offer',value:pc.localDescription},joined);
     }
-    listen(session);
-  } catch (error) { if (session) leave(); say(error.message); } finally { waitingTicket=null;byId('cancel-wait').hidden=true;button.disabled=false; }
+    if(session===joined)listen(joined);
+  } catch (error) {
+    if(generation!==epoch)return;
+    if(session)leave();
+    say(error instanceof TypeError?'Could not connect to the meeting. Try joining again.':error.message);
+  } finally { waitingTicket=null;byId('cancel-wait').hidden=true;button.disabled=false; }
 };
 byId('cancel-wait').onclick=()=>{leave();say('Join request cancelled.');};
 for(const [id,key] of [['chat-add','plus'],['chat-mic','microphone'],['chat-send','send']]){
@@ -1312,7 +1346,7 @@ byId('end-meeting').onclick=async event=>{
       if(!await workspaceConfirm(error.message+' End with the recording available as a download?', 'End without saving recording'))return;
     }
     const result=await request('end',{},owner);
-    if(session===owner){leave(result.meeting);say(result.archived?'Meeting ended. Materials saved.':'Meeting ended.');}
+    if(session===owner)leave({meeting:result.meeting,notify:true,ended:true});
   }catch(error){if(session===owner)say(error.message);}
   finally{control.disabled=false;}
 };
@@ -1485,7 +1519,7 @@ for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchang
 let durationTimer,meetingStart,callOccurrence,compactRequested=false,barOnlyRequested=false;
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
-addEventListener('pagehide',()=>leave());
+addEventListener('pagehide',()=>leave({unloading:true}));
 if (window.parent !== window) {
   document.body.classList.add('embedded-meeting');
   const back = byId('leave-workspace');
@@ -1536,7 +1570,10 @@ if (window.parent !== window) {
       titleField.defaultValue=titleField.value=title && !['Instant meeting','Untitled meeting'].includes(title)?title:'';
     }
     document.body.classList.toggle('has-title-field',!titleField.hidden);
-    if(typeof title==='string' && title)byId('meeting-code').textContent=title;
+    if(typeof title==='string' && title){
+      byId('meeting-code').textContent=title;
+      if(session)meetingExit.remember(exitDetails(session));
+    }
   });
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-compact')return;
@@ -1565,22 +1602,23 @@ if (!validRoom || location.protocol==='file:') {
 } else {
   async function refreshLobby(){
     try {
-      if(session || waitingTicket || document.hidden)return;
+      if(organizer || session || waitingTicket || document.hidden)return;
       const info=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)});
       if(session || waitingTicket)return;
       if(info.host && !organizer){organizer=true;showJoinRole();}
-      const count=info.participants;
-      byId('presence').textContent=Number.isInteger(count)
-        ? count+' participant'+(count===1?'':'s')+' in the call' : '';
     } catch {
-      byId('presence').textContent='';
+      // The next check can still discover that this account owns the meeting.
     } finally {
-      setTimeout(refreshLobby,4000);
+      if(!organizer)setTimeout(refreshLobby,4000);
     }
   }
   refreshLobby();
 }
 syncState();
+const reloadedCall=window===top && validRoom ? meetingExit.takeReload(room) : null;
+if(reloadedCall)void meetingExit.afterReload(reloadedCall).then(reason=>{
+  if(!session && !waitingTicket && !byId('join-submit').disabled)showStandaloneExit(reloadedCall,reason);
+});
 
 function initials(name){
   return name.trim().split(/\s+/).slice(0,2).map(part=>part.charAt(0)).join('').toUpperCase();
@@ -1626,6 +1664,7 @@ function setCallView(active){
   if(active){
     callOccurrence=session.startedAt || Date.now();
     meetingStart=performance.now()-Math.max(0,Date.now()-callOccurrence);
+    meetingExit.remember(exitDetails(session));
     if(!hostKey && window.parent!==window){
       window.parent.postMessage({type:'briq-meeting-admitted',room,startedAt:callOccurrence,
         attendanceToken:session.attendanceToken,participants:[byId('name').value,...session.peers.map(peer=>peer.name)]},location.origin);

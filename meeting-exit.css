@@ -1,0 +1,16 @@
+.meeting-exit-notice{
+  position:fixed;inset:auto 16px 16px auto;z-index:70;box-sizing:border-box;
+  width:min(320px,calc(100vw - 32px));padding:12px 14px 16px;border-radius:12px;
+  border:1px solid var(--line);background:var(--raised);color:var(--text);
+  box-shadow:0 12px 36px var(--shadow,#0003);text-align:center;
+}
+.meeting-exit-notice>div{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:start}
+.meeting-exit-notice strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.meeting-exit-notice button{font:inherit;cursor:pointer;border:0;border-radius:7px}
+.meeting-exit-notice [aria-label="Dismiss meeting notice"]{
+  flex:none;width:28px;height:28px;padding:0;background:transparent;color:var(--muted);font-size:21px;line-height:1;
+}
+.meeting-exit-notice [aria-label="Dismiss meeting notice"]:hover{background:var(--hover);color:var(--text)}
+.meeting-exit-notice p{margin:14px 0 3px;color:var(--text);font-size:14px}
+.meeting-exit-notice .meeting-exit-rejoin{padding:7px 12px;margin-top:9px;background:var(--text);color:var(--bg);font-size:13px}
+.meeting-exit-notice .meeting-exit-rejoin:disabled{opacity:.55;cursor:wait}
