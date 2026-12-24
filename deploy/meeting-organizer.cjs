@@ -38,7 +38,7 @@ module.exports = async function meetingOrganizer(req, res) {
       return reject(503,'Could not verify your Briq account. Try again.');
     }
   }
-  const allowed = participant ? ['content-type','content-length','x-participant','authorization','x-asset-name'] : ['content-type','x-meeting-archive','range'];
+  const allowed = participant ? ['content-type','content-length','x-participant','authorization','x-asset-name'] : ['content-type','x-meeting-archive','authorization','range'];
   for (const key of allowed) {
     if (req.headers[key]) headers[key] = req.headers[key];
   }

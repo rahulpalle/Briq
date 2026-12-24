@@ -293,7 +293,8 @@ function meetingPlayer(video,recording){
 }
 function showAutomaticMeetingArchives(record,area,material,slots) {
   const room=meetingRoomId(record.url);
-  if(!room || !record.meetingArchiveAccess)return;
+  const headers=meetingArchiveHeaders(record);
+  if(!room || !headers)return;
   const section=element('section','','meeting-archives');
   const status=element('p');status.setAttribute('role','status');
   const items=element('div','','record-actions');
@@ -316,7 +317,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
     for(const clear of previews.splice(0))clear();
   }
   async function read(suffix='',signal=lifetime.signal,timeout=30000){
-    const response=await fetch(address+suffix,{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},
+    const response=await fetch(address+suffix,{headers,
       cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)])});
     if(!response.ok)throw Error('Could not open saved meeting materials.');
     return response;
@@ -606,10 +607,15 @@ async function readMeetingRun(record,session,read){
   run.preview=await meetingDiscussionPreview(saved);
   if(run.preview)update();
 }
+function meetingArchiveHeaders(record){
+  if(record.meetingArchiveAccess)return {'X-Meeting-Archive':record.meetingArchiveAccess};
+  const token=record.meetingStats?.attendanceToken;
+  if(token)return {Authorization:'Bearer '+token};
+}
 function meetingArchiveReader(record){
   const path='/api/meetings/'+meetingRoomId(record.url)+'/archive';
   return async (suffix='',zip=false)=>{
-    const response=await fetch(path+suffix,{headers:{'X-Meeting-Archive':record.meetingArchiveAccess},
+    const response=await fetch(path+suffix,{headers:meetingArchiveHeaders(record),
       cache:'no-store',signal:AbortSignal.timeout(zip?30000:8000)});
     if(!response.ok)throw Error('Meeting archive unavailable');
     return zip ? response.blob() : response.json();
@@ -1846,7 +1852,9 @@ function renderMeetings(host) {
     slots.participants=roster;
     const buttons=element('div','','meeting-detail-actions');
     addMeetingActions(record,buttons,Boolean(run?.live));
-    if(run && !run.live && !record.provider)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
+    const canReview=run && !run.live && !record.provider &&
+      (record.meetingArchiveAccess || !record.meetingStats?.pending);
+    if(canReview)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
     inspector.append(buttons);
   }
   function saveTags(record,meetingTags){

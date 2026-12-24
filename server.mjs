@@ -88,7 +88,7 @@ export function createWorkspaceHandler({
           headers['X-Briq-Meeting-Account']=request.workspaceAccount;
           if(request.workspaceEmail)headers['X-Briq-Meeting-Email']=encodeURIComponent(request.workspaceEmail);
         }
-        for(const name of organizer?['content-type','content-length','x-meeting-archive','range']:['content-type','content-length','x-participant','authorization','x-asset-name']){
+        for(const name of organizer?['content-type','content-length','x-meeting-archive','authorization','range']:['content-type','content-length','x-participant','authorization','x-asset-name']){
           if(request.headers[name])headers[name]=request.headers[name];
         }
         const remote=connect(address,{method:request.method,headers,timeout:participant?50000:15000},upstream=>{

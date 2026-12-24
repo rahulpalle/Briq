@@ -85,9 +85,13 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     room.finishing=Promise.resolve().then(async()=>{
       finalizeRoomTranscript(room);
       const meeting=completedAttendance(room);
-      if(room.attendanceToken)await archive.saveAttendance(key,room.attendanceToken,meeting,[...room.attendees.values()]);
       if(room.recordingUpload)await room.recordingUpload.catch(()=>{});
-      const archived=Boolean(room.archiveRun && await archive.finalize(key,room));
+      let archived;
+      try{
+        archived=Boolean(room.archiveRun && await archive.finalize(key,room));
+      }finally{
+        if(room.attendanceToken)await archive.saveAttendance(key,room.attendanceToken,meeting,[...room.attendees.values()]);
+      }
       rooms.delete(key);
       broadcast(room,null,{type:'ended',archived,meeting});
       room.clear();
@@ -198,14 +202,41 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(!room?.endedAt)return;
     return {startedAt:room.startedAt,endedAt:room.endedAt,participantCount:room.attendees.size};
   }
+  function readAttendanceToken(req){
+    const token=req.headers.authorization?.match(/^Bearer ([a-f0-9-]{36})$/i)?.[1];
+    return token && roomKey.test(token) ? token : null;
+  }
+  async function attendeeArchive(req,res,key,run,file){
+    const token=readAttendanceToken(req);
+    const unavailable=()=>reply(res,404,{error:'Meeting archive unavailable.'});
+    if(!token || !archive)return unavailable();
+    const attendance=await archive.attendance(key,token);
+    if(!attendance)return unavailable();
+    const sessions=(await archive.list(key)).filter(session=>
+      session.startedAt===attendance.startedAt && session.endedAt===attendance.endedAt);
+    if(sessions.length!==1)return unavailable();
+    const [session]=sessions;
+    if(!run)return reply(res,200,{sessions});
+    if(run!==session.id)return unavailable();
+    if(file==='summary'){
+      const saved=await archive.summary(key,run);
+      if(!saved)return unavailable();
+      const {startedAt,endedAt,recordings,transcript,transcriptLines}=saved;
+      return reply(res,200,{startedAt,endedAt,recordings,transcript,
+        transcriptLines:transcriptLines?.map(({id,name,at,text,timing})=>({id,name,at,text,timing}))});
+    }
+    if(/^recording-[a-f0-9-]{36}\.(webm|mp4)$/i.test(file || '') &&
+      await archive.download(res,key,run,file))return;
+    return unavailable();
+  }
   async function handleMeeting(req,res,pathname) {
     const [, , , key, action, assetId, downloadFile] = pathname.split('/');
     if (!roomKey.test(key)) return reply(res,404,{error:'Invalid meeting link.'});
     reapRooms();
     let room = rooms.get(key);
     if(action==='attendance' && req.method==='GET'){
-      const token=req.headers.authorization?.match(/^Bearer ([a-f0-9-]{36})$/i)?.[1];
-      if(token && archive && roomKey.test(token)){
+      const token=readAttendanceToken(req);
+      if(token && archive){
         if(room?.attendanceToken===token && liveAttendance(room))return reply(res,200,{active:true,...liveAttendance(room),participants:[...room.values()].map(peer=>peer.attendee)});
         const stats=await archive.attendance(key,token);
         if(stats)return reply(res,200,stats);
@@ -234,7 +265,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     }
     if(action==='archive' && req.method==='GET'){
       if(!archive || !archive.owns(await archive.reservation(key),req.headers['x-meeting-archive'],req.workspaceAccount)){
-        return reply(res,404,{error:'Meeting archive unavailable.'});
+        return attendeeArchive(req,res,key,assetId,downloadFile);
       }
       if(assetId==='scout' && downloadFile){
         if(room?.archiveRun===downloadFile)return reply(res,200,{active:room.scoutNotes || null,entries:(room.transcript || []).filter(t=>t.scoutSession)});

@@ -185,13 +185,26 @@ function monitorSpeaking(id,track) {
   speakingMeters.set(id,{track,source,analyser,samples:new Float32Array(analyser.fftSize)});
   if(!speakingInterval)speakingInterval=setInterval(()=>{
     if(speakingContext?.state!=='running')return;
+    const now=performance.now();
     for(const [speaker,meter] of speakingMeters){
       if(meter.track.muted || meter.track.readyState!=='live')continue;
       meter.analyser.getFloatTimeDomainData(meter.samples);
-      const energy=meter.samples.reduce((sum,sample)=>sum+sample*sample,0);
-      if(energy>meter.samples.length*0.000225)markSpeaking(speaker);
+      const power=meter.samples.reduce((sum,sample)=>sum+sample*sample,0)/meter.samples.length;
+      meter.sampledAt=now;
+      // Use a lower threshold for local speech so a quiet voice can still be captioned.
+      if(power>(speaker===session?.id?0.000036:0.000225))meter.voiceAt=now;
+      if(power>0.000225)markSpeaking(speaker);
     }
   },100);
+}
+function hearingRemoteSpeechWithoutLocalVoice(id,track,now){
+  const localMeter=speakingMeters.get(id);
+  if(localMeter?.track!==track || !(now-localMeter.sampledAt<350))return false;
+  if(now-localMeter.voiceAt<1900)return false;
+  for(const [speaker,meter] of speakingMeters){
+    if(speaker!==id && now-meter.voiceAt<1700)return true;
+  }
+  return false;
 }
 function resumeSpeakingContext() {
   if(!window.AudioContext)return;
@@ -749,13 +762,18 @@ function startCaptionSharing() {
     if(session!==owner || recognition!==recognizer || !meetingNeedsSpeech() || !localTrack('audio'))return;
     receivedSpeech=true;
     clearTimeout(captionStartupTimer);
-    const at=Math.floor(owner.serverNow+performance.now()-owner.joinedAt);
+    const now=performance.now();
+    const at=Math.floor(owner.serverNow+now-owner.joinedAt);
+    const remoteOnly=hearingRemoteSpeechWithoutLocalVoice(owner.id,track,now);
     for(let index=event.resultIndex;index<event.results.length;index++){
       const result=event.results[index];
       const text=String(result[0]?.transcript || '').replace(/\s+/g,' ').trim().slice(0,1000).trim();
       if(!text)continue;
       const earlier=index===partialIndex && partial ? partial :
         (result.isFinal && index===fallbackIndex && fallback && text.startsWith(fallback.text) ? fallback : undefined);
+      // A recognizer can hear speaker bleed, especially on the default-mic fallback.
+      // Keep a valid ongoing utterance eligible for its final correction.
+      if(remoteOnly && !earlier)continue;
       const caption={
         ...timedCaption(text,earlier,at,segmenter,owner.startedAt),
         utterance:earlier?.utterance || crypto.randomUUID(),
