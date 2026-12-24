@@ -358,14 +358,14 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
     clearPreviews();
     lifetime=new AbortController();
     refresh.disabled=true;
-    status.textContent='Checking meeting materials…';
+    status.textContent=inline?'':'Checking meeting materials…';
     if(readerPlayer && readerPlayer!==slots.placeholder){
       readerPlayer.replaceWith(slots.placeholder);
       readerPlayer=slots.placeholder;
     }
     try{
       const {sessions}=await (await read()).json();
-      status.textContent=sessions.length?(inline && slots?'Checking meeting materials…':''):'Materials appear here after a call ends.';
+      status.textContent=sessions.length?'':'Materials appear here after a call ends.';
       items.replaceChildren();
       // The reader shows the latest call. If that call saved no recording,
       // keep the newest recording from an earlier call in the same room.
@@ -430,7 +430,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
         layout.append(discussion,attachments);
         const view=button('Retry meeting details',async()=>{
           if(view.disabled)return;
-          view.disabled=true;status.textContent=current?'Checking meeting materials…':'';
+          view.disabled=true;status.textContent='';
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
             const transcriptView=meetingTranscriptReview(saved,videoPane,session.startedAt);
@@ -1686,7 +1686,13 @@ function renderMeetings(host) {
     }
     const duration=durationLabel(record,run,false);
     row.querySelector('.meeting-length').replaceWith(duration);
-    if(key===id)detailHeader.querySelector('.meeting-length')?.replaceWith(duration.cloneNode(true));
+    if(key===id){
+      detailHeader.querySelector('.meeting-length')?.replaceWith(duration.cloneNode(true));
+      const actions=inspector.querySelector('.meeting-detail-actions');
+      if(actions && Boolean(actions.querySelector('.meeting-live-badge'))!==Boolean(run?.live)){
+        setMeetingCallAction(latest,actions,Boolean(run?.live));
+      }
+    }
   }
   function meetingSummary(record,date,today,notes){
     const open=button('',()=>inspect(record,true),'meeting-entry-title');
@@ -1868,7 +1874,7 @@ function renderMeetings(host) {
     }else inspector.prepend(slots.placeholder);
     slots.participants=roster;
     const buttons=element('div','','meeting-detail-actions');
-    addMeetingActions(record,buttons);
+    addMeetingActions(record,buttons,Boolean(run?.live));
     if(run && !run.live && !record.provider)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
     inspector.append(buttons);
   }
@@ -1897,22 +1903,32 @@ function renderMeetings(host) {
       return false;
     }
   }
-  function addMeetingActions(record,buttons){
-    if(!record.provider){
-      if(nativeCallUrl(record.url) || record.meetingArchiveAccess){
-        buttons.prepend(meetingAnchor('Call again',organizerMeetingLink(record)));
-      }else{
-        const join=button('Call again',async()=>{
-          join.disabled=true;
-          try{openNativeMeeting(await ensureBriqMeetingLink(record));}
-          catch(error){workspaceAlert(error.message || 'Could not start the meeting.');}
-          finally{join.disabled=false;}
-        });
-        join.classList.add('join-meeting');
-        buttons.prepend(join);
-      }
-    } else if(safeMeetingUrl(record.url)) buttons.prepend(meetingAnchor('Call again',record.url));
-    buttons.querySelector('.join-meeting')?.prepend(outlineIcon('phone'));
+  function setMeetingCallAction(record,buttons,live){
+    buttons.querySelector('.join-meeting')?.remove();
+    buttons.querySelector('.meeting-live-badge')?.remove();
+    const label=live?'Join call':'Call again';
+    let join;
+    if(!record.provider && (nativeCallUrl(record.url) || record.meetingArchiveAccess)){
+      join=meetingAnchor(label,organizerMeetingLink(record));
+    }else if((live || record.provider) && safeMeetingUrl(record.url)){
+      join=meetingAnchor(label,record.url);
+    }else if(!record.provider && !live){
+      join=button(label,async()=>{
+        join.disabled=true;
+        try{openNativeMeeting(await ensureBriqMeetingLink(record));}
+        catch(error){workspaceAlert(error.message || 'Could not start the meeting.');}
+        finally{join.disabled=false;}
+      },'join-meeting');
+    }
+    if(join){
+      join.prepend(outlineIcon('phone'));
+      join.toggleAttribute('data-live',live);
+      buttons.prepend(join);
+    }
+    if(live)buttons.prepend(element('span','LIVE','meeting-live-badge'));
+  }
+  function addMeetingActions(record,buttons,live=false){
+    setMeetingCallAction(record,buttons,live);
     if(!record.provider || safeMeetingUrl(record.url)){
       const shareLabel=element('span','Share meeting');
       const share=button('',async()=>{
