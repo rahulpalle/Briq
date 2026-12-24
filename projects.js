@@ -342,10 +342,10 @@ function importProjectsCsv(target) {
     });
 }
 
-function sourceTaskDialog(source) {
+function sourceTaskDialog(source, bucket) {
   const dialog=$('file-action-dialog');
   if(dialog.open)dialog.close();
-  $('file-action-title').textContent=source?'Create linked task':'New task';
+  $('file-action-title').textContent=source?'Create linked task':bucket==='Backlog'?'New backlog task':bucket==='Queue'?'New queued task':'New task';
   const form=element('form'),title=field('Task','input',source?.name||'',form);
   title.required=true;
   const project=field('Folder','select','',form);
@@ -369,8 +369,11 @@ function sourceTaskDialog(source) {
   form.append(element('button','Create task','primary'));
   form.onsubmit=e=>{e.preventDefault();if(!title.value.trim())return;
     const p=project.value?files.find(f=>f.id===project.value&&!f.trash):create('Folder',newName.value.trim());if(!p||!p.name)return;
-    const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),{id:crypto.randomUUID(),title:title.value.trim(),description:'',assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',source,fileId:source?.kind==='file'?source.id:null}]};
-    if(save(project.value?files.map(f=>f.id===p.id?next:f):[...files,next])){dialog.close();navigate('Tasks')}
+    const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),{id:crypto.randomUUID(),title:title.value.trim(),description:'',assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',...(bucket && {bucket}),source,fileId:source?.kind==='file'?source.id:null}]};
+    if(save(project.value?files.map(f=>f.id===p.id?next:f):[...files,next])){
+      if(bucket || !source){taskListScope=bucket || 'Stream';taskAccountScope='';}
+      dialog.close();navigate('Tasks');
+    }
   };
   $('file-action-body').replaceChildren(form);dialog.showModal();title.focus()
 }
@@ -383,7 +386,32 @@ function visitTaskSource(source){
   if(record)return editRecord(record);if(file)return openWorkspaceFile(file);
   workspaceAlert('The original item is no longer available.')
 }
-const taskListViews=['Open','My tasks','Today','Upcoming','Completed','All'];
+const taskNavigation=[
+  ['Stream','form'],['Pinned','pin'],['Starred','star'],
+  ['Queue','recent'],['Active','play'],['Completed','checkboxField'],['Backlog','folder'],
+  ['Archive','archive'],['Trash','trash'],['Tags','tag']
+];
+const taskCreateChoices=[['Task','form'],['Backlog','folder'],['Queue','recent']];
+const taskAccounts=[
+  ['google-tasks','Google Tasks','tasks.google.com'],['linear','Linear','linear.app'],
+  ['jira','Jira','atlassian.com'],['monday','Monday','monday.com']
+];
+const taskListViews=[...taskNavigation.map(([name])=>name),'Open','My tasks','Today','Upcoming','All'];
+let taskListScope='Stream',taskAccountScope='';
+
+function taskAccountIcon(domain){
+  const icon=element('img','','task-account-icon');
+  icon.alt='';icon.src=workspaceAppIcons[domain];
+  return icon;
+}
+
+function changeTaskNavigation(scope,account){
+  taskListScope=scope;
+  taskAccountScope=account;
+  $('local-workspace').querySelector('.drive-task-controls')?.dispatchEvent(new Event('task-navigation'));
+  window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Tasks'}));
+}
+
 function renderAllTasks(host){
   const controls=element('div','','library-toolbar'),filter=element('select');
   filter.ariaLabel='Show tasks';
@@ -392,9 +420,37 @@ function renderAllTasks(host){
   controls.classList.add('drive-task-controls','drive-controls');
   const search=element('input');search.type='search';search.placeholder='Search tasks';search.ariaLabel=search.placeholder;
   const searchRow=toolbarSearch(search);
+  const accounts=libraryPopup('Accounts','profile','start'),create=libraryPopup('New','plus');
+  const accountsLabel=element('span','Accounts');
+  accounts.trigger.append(accountsLabel,outlineIcon('next'));
+  create.trigger.append(element('span','New'),outlineIcon('next'));
+  for(const popup of [accounts,create]){
+    popup.trigger.classList.add('task-menu-trigger');
+    popup.panel.classList.add('task-toolbar-menu');
+  }
+  create.trigger.classList.add('page-create');
+  const accountButtons=new Map();
+  for(const [id,label,domain] of [['','All inboxes'],...taskAccounts]){
+    const choice=button(label,()=>{
+      accounts.panel.hidePopover();
+      changeTaskNavigation(taskListScope,id);
+    });
+    choice.prepend(domain?taskAccountIcon(domain):outlineIcon('mail'));
+    accountButtons.set(id,choice);
+    accounts.panel.append(choice);
+  }
+  for(const [label,icon] of taskCreateChoices){
+    const choice=button(label,()=>{
+      create.panel.hidePopover();
+      sourceTaskDialog(null,label==='Task'?undefined:label);
+    });
+    choice.prepend(outlineIcon(icon));create.panel.append(choice);
+  }
   const [more,menu]=toolbarMore('More task actions',[]);
   const field=element('label','Show tasks','drive-view-field');field.append(filter);menu.append(field);menu.classList.add('drive-options-menu');
-  controls.append(pageSearchToggle(searchRow),pageCreate('New task','form',()=>sourceTaskDialog()),more,menu);
+  const actions=element('div','','task-toolbar-actions');
+  actions.append(create.trigger,pageSearchToggle(searchRow),more);
+  controls.append(accounts.trigger,actions,accounts.panel,create.panel,menu);
   host.append(controls,searchRow,list);search.oninput=draw;
   const today=new Date().toLocaleDateString('en-CA'),user=$('sidebar-profile-name').textContent.trim().toLowerCase();
   list.className='task-browser';
@@ -402,32 +458,59 @@ function renderAllTasks(host){
   function draw(){
     const entries=files.filter(p=>!p.trash&&p.type==='Folder').flatMap(project=>(project.tasks||[]).map(task=>({project,task}))).filter(({project,task})=>{
       const query=search.value.trim().toLowerCase();
+      if(taskAccountScope && task.provider!==taskAccountScope)return false;
       if(query && ![task.title,task.description,task.assignee,project.name].some(text=>text?.toLowerCase().includes(query)))return false;
-      if(filter.value==='Completed')return task.status==='Done';
-      if(filter.value!=='All'&&task.status==='Done')return false;
-      if(filter.value==='My tasks')return task.assignee?.toLowerCase()===user;
-      if(filter.value==='Today')return task.due===today;
-      if(filter.value==='Upcoming')return task.due>today;
+      if(taskListScope==='Trash')return Boolean(task.trash);
+      if(task.trash)return false;
+      if(taskListScope==='Archive')return Boolean(task.archived);
+      if(task.archived)return false;
+      switch(taskListScope){
+        case 'Pinned': return Boolean(task.pinned);
+        case 'Starred': return Boolean(task.starred);
+        case 'Queue': return task.bucket==='Queue' && task.status==='To do';
+        case 'Backlog': return task.bucket==='Backlog' && task.status==='To do';
+        case 'Active': return task.status==='In progress';
+        case 'Completed': return task.status==='Done';
+        case 'Tags': return Boolean(task.tags?.length);
+        case 'Stream':
+        case 'All': return true;
+      }
+      if(task.status==='Done')return false;
+      if(taskListScope==='My tasks')return task.assignee?.toLowerCase()===user;
+      if(taskListScope==='Today')return task.due===today;
+      if(taskListScope==='Upcoming')return task.due>today;
       return true;
     });
     list.replaceChildren();
     if(!entries.length){
+      const titles={Today:'No tasks due today','My tasks':'No tasks assigned to you',Upcoming:'No upcoming tasks',Completed:'No completed tasks',Open:'No open tasks'};
       const noTasks=!files.some(file=>!file.trash && file.type==='Folder' && file.tasks?.length);
-      const empty=noTasks && !search.value.trim() && ['Open','All'].includes(filter.value)
+      const empty=noTasks && !search.value.trim() && !taskAccountScope && ['Stream','Open','All'].includes(taskListScope)
         ? emptyPanel('form','No tasks yet','Add a task to keep track of your work.')
-        : driveEmptyState('form',search.value.trim()?'No matching tasks':filter.value==='Today'?'No tasks due today':filter.value==='My tasks'?'No tasks assigned to you':filter.value==='Upcoming'?'No upcoming tasks':filter.value==='Completed'?'No completed tasks':filter.value==='Open'?'No open tasks':'No tasks yet');
+        : driveEmptyState('form',search.value.trim()?'No matching tasks':titles[taskListScope] || 'No tasks yet');
       if(search.value.trim())empty.append(button('Clear search',()=>{search.value='';draw();search.focus()}));
       list.append(empty);return;
     }
-    const feed=element('div','','task-feed'),detail=element('section','','task-inspector');
+    const feed=element('div','','task-feed');
+    const detail=element('section','','task-inspector');
+    detail.hidden=true;
     list.append(feed,detail);
     const buttons=new Map();
     function inspect({project,task}){
       selectedId=task.id;
+      detail.hidden=false;
       for(const [id,row] of buttons)row.setAttribute('aria-pressed',String(id===selectedId));
       const location=button(project.name,()=>navigate('Home',project.id),'drive-task-project');
       location.prepend(outlineIcon('folder'));
-      detail.replaceChildren(location,element('h2',task.title));
+      const close=ribbonTool('Close task details','close',()=>{
+        detail.hidden=true;
+        selectedId=null;
+        buttons.get(task.id)?.setAttribute('aria-pressed','false');
+        buttons.get(task.id)?.focus();
+      });
+      const heading=element('div','','task-inspector-heading');
+      heading.append(location,close);
+      detail.replaceChildren(heading,element('h2',task.title));
       const fields=element('dl');
       for(const [label,value] of [['Status',task.status],['Priority',task.priority || 'No priority'],['Assignee',task.assignee||'Unassigned'],['Due date',task.due||'None']])fields.append(element('dt',label),element('dd',value));
       detail.append(fields);
@@ -449,40 +532,84 @@ function renderAllTasks(host){
       detail.append(button('Edit task',()=>projectTaskDialog(project,task)));
       if(task.source)detail.append(button('Open source',()=>visitTaskSource(task.source)));
     }
-    for(const stage of new Set([...projectStages,...entries.map(e=>e.task.status)])){
-      const group=entries.filter(e=>e.task.status===stage);
-      if(!group.length)continue;
-      feed.append(element('small',stage+' · '+group.length));
-      for(const entry of group){
-        const row=button('',()=>inspect(entry),'preview-task-row');
-        const task=entry.task, taskRow=element('div','','task-inline');
-        const check=element('input');check.type='checkbox';check.checked=task.status==='Done';
-        check.ariaLabel=(check.checked?'Reopen ':'Complete ')+task.title;
-        check.onchange=()=>{
-          const current=files.find(file=>file.id===entry.project.id && !file.trash);
-          const stored=current?.tasks?.find(item=>item.id===task.id);
-          if(!stored || stored.status!==task.status){draw();return;}
-          const tasks=current.tasks.map(item=>item.id===task.id?{...item,status:check.checked?'Done':'To do'}:item);
-          const changed=files.map(file=>file===current?{...file,tasks,updated:Date.now()}:file);
-          if(!save(changed,{background:true,userInitiated:true})){check.checked=task.status==='Done';return;}
-          draw();
-          (feed.isConnected ? feed : list).querySelector('input[type=checkbox]')?.focus({preventScroll:true});
-        };
-        const text=element('span','','task-name');text.append(element('strong',task.title),element('small',entry.project.name));
-        const fields=element('span','','task-row-fields');
-        const due=task.due ? calendarDate(task.due).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '';
-        for(const [label,value] of [['Priority',task.priority],['Assignee',task.assignee],['Due',due]])if(value) {
-          const item=element('small',value);item.ariaLabel=label+' '+value;fields.append(item);
-        }
-        row.append(text,fields);
-        buttons.set(task.id,row);taskRow.append(check,row);feed.append(taskRow);
+    for(const entry of entries){
+      const {project,task}=entry;
+      const row=element('div','','task-inline');
+      row.dataset.taskId=task.id;
+      const title=button('',()=>{
+        inspect(entry);
+        detail.scrollIntoView({block:'nearest'});
+      },'preview-task-row');
+      title.setAttribute('aria-pressed','false');
+      title.append(element('strong',task.title));
+      title.title=task.title;
+      buttons.set(task.id,title);
+      const description=element('span',task.description || '—','task-row-description');
+      if(task.description)description.title=task.description;
+      const formattedDate=task.due ? calendarDate(task.due).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '';
+      const due=formattedDate?element('time',formattedDate,'task-row-due'):element('span','—','task-row-due');
+      if(formattedDate){
+        due.dateTime=task.due;
+        due.dataset.status=task.status;
+        due.title=task.status;
+        due.ariaLabel='Due '+formattedDate+', '+task.status;
       }
+      const name=task.assignee?.trim();
+      const parts=name?.split(/\s+/) || [];
+      const initials=(parts.length===1 ? Array.from(parts[0]).slice(0,2) : parts.slice(0,2).map(part=>Array.from(part)[0])).join('').toUpperCase() || '—';
+      const assignee=element('span',initials,'task-row-assignee');
+      assignee.title=name || 'Unassigned';
+      assignee.ariaLabel=name?'Assigned to '+name:'Unassigned';
+
+      function updateTask(change,focusLabel){
+        const current=files.find(file=>file.id===project.id && !file.trash);
+        const stored=current?.tasks?.find(item=>item.id===task.id);
+        if(!stored){draw();return;}
+        const tasks=current.tasks.map(item=>item===stored?{...item,...change(stored)}:item);
+        const changed=files.map(file=>file===current?{...file,tasks,updated:Date.now()}:file);
+        if(!save(changed,{background:true,userInitiated:true}))return;
+        draw();
+        const updated=list.querySelector('[data-task-id="'+CSS.escape(task.id)+'"]');
+        Array.from(updated?.querySelectorAll('button') || []).find(control=>control.ariaLabel===focusLabel)?.focus({preventScroll:true});
+      }
+      const toggle=(property,label,icon)=>{
+        const control=ribbonTool(label,icon,()=>updateTask(current=>({[property]:!current[property]}),label));
+        control.setAttribute('aria-pressed',String(Boolean(task[property])));
+        return control;
+      };
+      const pin=toggle('pinned','Pin task','pin'),star=toggle('starred','Star task','star');
+      const tags=ribbonTool('Edit task tags','tag',async()=>{
+        const existing=Array.isArray(task.tags)?task.tags:[];
+        const value=await workspacePrompt('Task tags, separated by commas',existing.join(', '));
+        if(value===null)return;
+        const labels=value.split(',').map(tag=>tag.trim()).filter(Boolean);
+        updateTask(()=>({tags:[...new Set(labels)]}),'Edit task tags');
+      });
+      tags.classList.toggle('has-task-tags',Boolean(task.tags?.length));
+      if(task.tags?.length)tags.title='Tags: '+task.tags.join(', ');
+      const [options,popup]=toolbarMore('Task options',[
+        ['Edit task',()=>projectTaskDialog(project,task)],
+        [task.status==='Done'?'Reopen task':'Mark done',()=>updateTask(current=>({status:current.status==='Done'?'To do':'Done'}),'Task options')],
+        [task.archived?'Restore from archive':'Archive task',()=>updateTask(current=>({archived:!current.archived}),'Task options')],
+        [task.trash?'Restore from trash':'Move to trash',()=>updateTask(current=>({trash:!current.trash}),'Task options')]
+      ]);
+      if(task.source)popup.append(button('Open source',()=>{popup.hidePopover();visitTaskSource(task.source)}));
+      const rowActions=element('div','','task-row-actions');
+      rowActions.append(pin,star,tags,options,popup);
+      row.append(title,description,due,assignee,rowActions);
+      feed.append(row);
     }
-    inspect(entries.find(e=>e.task.id===selectedId)||entries[0]);
+    const selected=entries.find(({task})=>task.id===selectedId);
+    if(selected)inspect(selected);
+
   }
-  filter.onchange=()=>{
+  function updateTaskNavigation(){
+    filter.value=taskListScope;
+    accountsLabel.textContent=taskAccounts.find(([id])=>id===taskAccountScope)?.[1] || 'Accounts';
+    for(const [id,choice] of accountButtons)choice.setAttribute('aria-pressed',String(id===taskAccountScope));
     draw();
-    window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Tasks'}));
-  };
-  draw()
+  }
+  filter.onchange=()=>changeTaskNavigation(filter.value,taskAccountScope);
+  controls.addEventListener('task-navigation',updateTaskNavigation);
+  updateTaskNavigation();
 }

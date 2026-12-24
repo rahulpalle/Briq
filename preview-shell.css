@@ -301,15 +301,6 @@ body.workspace-shell.context-closed>.sidebar{padding-left:0;border-right:0}
 .preview-scout>main>.topbar{display:flex;flex-flow:row nowrap;gap:4px}
 .preview-scout .topbar .breadcrumb{order:0;flex:1;min-width:0}.preview-scout .topbar .preview-sections{order:-1}.preview-scout .topbar .top-actions{order:1;width:auto;flex:0 1 auto}
 
-.task-browser{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(12px,2vw,32px)}
-.task-feed,.task-inspector{min-width:0}
-.task-feed>small{display:block;margin:14px 8px 5px;color:var(--faint)}
-.task-feed .preview-task-row{display:grid;text-align:left;width:100%;gap:2px;padding:8px;border:0;background:transparent;overflow-wrap:anywhere}
-.task-feed .preview-task-row[aria-pressed=true]{background:var(--hover);border-radius:7px}
-.task-inspector{padding:14px 0;overflow-wrap:anywhere}
-.task-inspector dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px}
-.task-inspector dt{color:var(--muted)}.task-inspector dd{margin:0}
-@container (max-width:460px){.task-feed,.task-inspector{grid-column:1/-1}.task-feed{max-height:34vh;overflow:auto}}
 .home-chat-controls,.preview-scout .assistant-header{display:none}
 .preview-scout .topbar .breadcrumb{display:flex;align-items:center;flex:0 0 auto}
 .preview-scout .home-chat-controls{display:flex;align-items:center;gap:3px;min-width:0;flex:1}
@@ -547,6 +538,15 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 
 
 .sidebar-create-menu{margin-bottom:6px}
+
+:is(.section-choices,.rail-flyout-body)>.task-inboxes{margin-block-end:var(--sidebar-group-gap)}
+:is(.section-choices,.rail-flyout-body)>.task-sidebar-section-start{margin-block-start:calc(var(--sidebar-group-gap) / 2)}
+:is(.section-choices,.rail-flyout-body) .task-sidebar-menu>summary svg:last-child{display:block}
+:is(.section-choices,.rail-flyout-body) .task-sidebar-menu>summary::after{content:none}
+:is(.section-choices,.rail-flyout-body) .task-sidebar-menu>summary svg:last-child{transform:rotate(90deg)}
+:is(.section-choices,.rail-flyout-body) .task-sidebar-menu[open]>summary svg:last-child{transform:none}
+:is(.section-choices,.rail-flyout-body) .task-sidebar-menu[open]>summary{box-shadow:inset 0 -1px var(--line)}
+.task-account-icon{width:16px;height:16px;flex:none;object-fit:contain}
 
 .workspace-shell main>.topbar:has(>.global-tab-bar){flex-wrap:wrap;row-gap:0}
 .global-tab-bar{order:-10;flex:0 0 100%;width:100%;min-width:0;display:flex;align-items:center;gap:4px;min-height:var(--shell-top-row)}

@@ -85,20 +85,13 @@
 .schedule-detail{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;font-size:13px;line-height:1.45;margin:12px 0 16px;min-width:0}
 .schedule-detail dt{color:var(--muted)}.schedule-detail dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-soft)}
 .call-inspector .schedule-detail{font-size:12px}
-.task-browser{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
-.task-inline{display:flex;align-items:center;min-width:0;border-radius:7px}
-.task-inline:has([aria-pressed=true]){background:var(--raised)}
-.task-inline>input{flex:none;width:15px;height:15px;accent-color:var(--accent);margin:6px;cursor:pointer}
-.task-browser .task-inline .preview-task-row{min-width:0;flex:1;display:flex;justify-content:space-between;align-items:center;background:none}
-.task-name,.task-row-fields{min-width:0}.task-name strong,.task-name small{display:block}.task-name strong{font-weight:500}
 .task-row-fields{display:flex;flex-wrap:wrap;justify-content:end;gap:4px 12px}.task-row-fields small{color:var(--muted)}
 .activity-entry{min-width:0;overflow-wrap:anywhere}.activity-entry>small{display:block;color:var(--faint)}.activity-phrase strong{font-weight:500}
 .activity-feed .inbox-row{grid-template-columns:18px minmax(0,1fr) auto}
 body:not(.context-closed) .activity-local-scopes{display:none}
 .plugin-state{display:block;font-size:11px;font-weight:400;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:760px){body:not(.context-closed) .activity-local-scopes{display:flex}}
-@container(max-width:560px){.task-browser .task-feed,.task-browser .task-inspector{grid-column:1/-1}.task-inline .task-row-fields{justify-content:start}}
-@container(max-width:340px){.task-browser .task-inline .preview-task-row{display:grid;grid-template-columns:minmax(0,1fr)}.call-inspector .schedule-detail{display:block}.call-inspector dt{margin-top:8px}.activity-feed .inbox-row{grid-template-columns:15px minmax(0,1fr)}.activity-feed time{grid-column:2}}
+@container(max-width:340px){.call-inspector .schedule-detail{display:block}.call-inspector dt{margin-top:8px}.activity-feed .inbox-row{grid-template-columns:15px minmax(0,1fr)}.activity-feed time{grid-column:2}}
 
 .availability-hours{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.availability-hours label,.availability-hours input{min-width:0}.availability-hours~textarea[readonly]{font:inherit;line-height:1.5}
 

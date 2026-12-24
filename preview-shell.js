@@ -547,15 +547,27 @@ function renderToolsNavigation(ui,page=view){
   if(page==='CRM'){renderCrmNavigation(ui);return;}
   if(workspaceTools.has(page)){workspaceTools.navigation(ui,page);return;}
   if(page==='Tasks'){
-    const taskFilter=()=>$('local-workspace').querySelector('select[aria-label="Show tasks"]');
-    ui.section('Views');
-    for(const name of taskListViews){
-      ui.item(name==='All'?'All tasks':name,'form',()=>{
-        const filter=taskFilter();
-        filter.value=name;
-        filter.dispatchEvent(new Event('change'));
-      },page===view && name===taskFilter()?.value);
+    const create=ui.disclosure('New','plus');
+    for(const [label,icon] of taskCreateChoices){
+      const choice=create.item(label,icon,()=>sourceTaskDialog(null,label==='Task'?undefined:label));
+      choice.closest('details').classList.add('sidebar-create-menu','task-sidebar-menu');
     }
+    const accounts=ui.disclosure('All inboxes','mail');
+    for(const [id,label,domain] of taskAccounts){
+      const choice=accounts.item(label,null,()=>changeTaskNavigation(taskListScope,id===taskAccountScope?'':id),id===taskAccountScope);
+      choice.prepend(taskAccountIcon(domain));
+      choice.closest('details').classList.add('sidebar-create-menu','task-sidebar-menu','task-inboxes');
+    }
+    taskNavigation.forEach(([label,icon])=>{
+      if(label==='Archive'){
+        for(const [name,section,glyph] of [['Teams','teams','people'],['Organizations','','building'],['Projects','projects','project']]){
+          const row=ui.item(name,glyph,()=>navigate('Organizations',null,null,null,{section}));
+          if(section==='teams')row.classList.add('task-sidebar-section-start');
+        }
+      }
+      const choice=ui.item(label,icon,()=>changeTaskNavigation(label,taskAccountScope),label===taskListScope);
+      if(['Queue','Archive','Tags'].includes(label))choice.classList.add('task-sidebar-section-start');
+    });
   }else if(page==='Activity'){
     ui.section('Views');
     for(const name of activityScopes){
