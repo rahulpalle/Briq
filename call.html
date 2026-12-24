@@ -44,7 +44,14 @@
 <section id="stage" hidden>
   <div class="meeting-video"><div id="tiles"></div><p id="live-caption" role="status" hidden><strong id="caption-speaker"></strong> <span id="caption-words"></span></p></div>
   <aside id="side" aria-labelledby="side-title" hidden>
-    <div class="meeting-panel-heading"><h2 id="side-title"></h2><button id="close-panel" type="button" aria-label="Close meeting sidebar">×</button></div>
+    <div class="meeting-panel-heading">
+      <h2 id="side-title"></h2>
+      <div id="meeting-conversation-tabs" role="tablist" aria-label="Meeting conversation" hidden>
+        <button id="meeting-transcript-tab" type="button" role="tab" aria-controls="transcript" aria-selected="false" tabindex="-1">Transcript</button>
+        <button id="meeting-chat-tab" type="button" role="tab" aria-controls="chat" aria-selected="false" tabindex="-1">Chat</button>
+      </div>
+      <button id="close-panel" type="button" aria-label="Close meeting sidebar">×</button>
+    </div>
     <div id="settings" hidden>
       <div class="meeting-settings-actions">
         <button id="settings-transcript" type="button" aria-expanded="false" aria-controls="popup">Transcript</button>
@@ -69,7 +76,7 @@
       </div>
     </div><ul id="people"></ul>
     <button type="button" id="end-meeting" hidden>End meeting for everyone</button>
-    <div id="chat" hidden>
+    <div id="chat" role="tabpanel" aria-labelledby="meeting-chat-tab" hidden>
       <ol id="messages" class="meeting-log" aria-label="Chat messages" role="log"></ol>
       <form id="write">
         <textarea id="message" aria-label="Message" maxlength="4000" autocomplete="off" rows="2"></textarea>
@@ -80,7 +87,7 @@
         </div>
       </form>
     </div>
-    <div id="transcript" hidden>
+    <div id="transcript" role="tabpanel" aria-labelledby="meeting-transcript-tab" tabindex="0" hidden>
       <p id="transcript-empty" class="meeting-hint">Spoken lines appear here as people talk.</p>
       <ol id="transcript-lines" class="meeting-log" aria-label="Live meeting transcript"></ol>
     </div>

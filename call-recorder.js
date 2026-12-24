@@ -12,7 +12,7 @@ async function captureMeeting(tiles,audioTracks,onStop) {
   const ctx = canvas.getContext('2d');
   // The recording mix needs a clock even when the device has no available speaker.
   const ac = new AudioContext({sinkId:{type:'none'}});
-  let stream,timer,recorder,contentLeft=canvas.width,contentRight=0;
+  let stream,timer,recorder,hasPicture=false,contentLeft=canvas.width,contentRight=0;
   const sources = new Map();
   function cleanup() {
     clearInterval(timer);
@@ -26,7 +26,7 @@ async function captureMeeting(tiles,audioTracks,onStop) {
     function paint() {
       const cells = tiles(), columns = Math.ceil(Math.sqrt(cells.length)), rows = Math.ceil(cells.length/columns);
       // The blank parts of a recording are encoded along with the video tiles.
-      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--hover').trim() || '#202020';
+      ctx.fillStyle='#000';
       ctx.fillRect(0,0,canvas.width,canvas.height);
       const width = canvas.width / columns, height = canvas.height / rows;
       cells.forEach((tile,index) => {
@@ -34,8 +34,7 @@ async function captureMeeting(tiles,audioTracks,onStop) {
         const video = tile.querySelector('video');
         let imageX=x, imageBottom=y+height, imageWidth=width;
         if (video.classList.contains('on') && video.readyState >= 2 && video.videoWidth) {
-          ctx.fillStyle='#000';
-          ctx.fillRect(x,y,width,height);
+          hasPicture=true;
           const scale = Math.min(width/video.videoWidth,height/video.videoHeight);
           const w = video.videoWidth*scale, h = video.videoHeight*scale;
           imageX=x+(width-w)/2;
@@ -85,7 +84,7 @@ async function captureMeeting(tiles,audioTracks,onStop) {
       // Only the area outside every frame's content can be hidden in playback.
       const left=Math.floor(contentLeft/canvas.width*1000);
       const right=Math.ceil(contentRight/canvas.width*1000);
-      onStop(blob,right>left ? {left,right} : undefined);
+      onStop(blob,right>left ? {left,right,audioOnly:!hasPicture} : undefined);
     };
     recorder.start(1000);paint();
     return recorder;

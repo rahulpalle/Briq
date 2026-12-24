@@ -33,13 +33,23 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 @media(max-width:650px){#lobby{grid-template-columns:1fr;align-content:center}#join{max-width:none}#stage{flex-direction:column}aside{width:100%;border:0}main{padding:10px}}
 #record-indicator,#transcript-indicator{border-radius:14px;padding:3px 10px;font-size:.8rem;white-space:nowrap}
 #record-indicator{background:#74393d;color:var(--text)}
-#transcript-indicator{background:#162b43;color:#a9d2ff}
+:root{--meeting-transcription-ink:#a9d2ff}
+#transcript-indicator{background:#162b43;color:var(--meeting-transcription-ink)}
+main:has(#transcript-indicator:not([hidden])) #transcript-button svg{color:var(--meeting-transcription-ink)}
 #people li button{margin-left:6px;font-size:.76rem;padding:2px 6px}
 #downloads {display:flex;justify-content:center;gap:8px}#downloads:empty{display:none}#downloads a{color:var(--text-soft);text-decoration:underline}
 .meeting-video{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;justify-content:safe center;overflow:auto}
 .room-indicators,#downloads,.meeting-panel-heading,.meeting-panel-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .meeting-panel-heading{justify-content:space-between;margin-bottom:10px}
 .meeting-panel-heading button{border:0;background:transparent;font-size:.82rem;line-height:1.2;padding:6px 8px}
+#side:is([data-panel=transcript],[data-panel=chat]) #side-title{
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+#meeting-conversation-tabs{
+  display:inline-flex;gap:2px;padding:3px;background:var(--raised);border:1px solid var(--line);border-radius:10px
+}
+#meeting-conversation-tabs button{color:var(--muted);border-radius:7px}
+#meeting-conversation-tabs button:is(:hover,[aria-selected=true]){background:var(--selected);color:var(--text)}
 #close-panel{width:13px;height:20px;padding:0}
 #close-panel svg{width:14px;height:14px;flex:none}
 .meeting-log{list-style:none;max-height:46dvh;overflow:auto;padding:0;scrollbar-width:thin}
@@ -104,7 +114,8 @@ body.meeting-compact #join-submit{width:100%;padding:8px;font-size:14px}
 
 
 html[data-theme='light'] #record-indicator {background:#fce8e9;color:var(--danger)}
-html[data-theme='light'] #transcript-indicator{background:#e7f1ff;color:#185591}
+html[data-theme='light']{--meeting-transcription-ink:#185591}
+html[data-theme='light'] #transcript-indicator{background:#e7f1ff}
 html[data-theme='light'] .tile-indicators [data-indicator=hand] {background:#fff1cd;color:#754700}
 html[data-theme='light'] #chat-button[data-unread]::after {background:#2467ba}
 html[data-theme='light'] button.primary:hover {background:var(--accent-hover)}

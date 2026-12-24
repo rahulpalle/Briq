@@ -188,14 +188,17 @@ function emptyMeetingPlayer(message){
   screen.append(outlineIcon('video'),element('span',message));
   player.querySelector('video').replaceWith(screen);
   for(const control of player.querySelectorAll('button,input'))control.disabled=true;
-  player.querySelector('details').inert=true;
+  for(const options of player.querySelectorAll('details'))options.inert=true;
   return player;
 }
 
 function meetingPlayer(video,recording){
   const player=element('div','','meeting-player');
+  player.classList.toggle('meeting-player-audio-only',Boolean(recording.picture?.audioOnly));
   const controls=element('div','','meeting-playback-controls');
   const bar=element('div','','playback-bar');
+  const playback=element('div','','playback-main'), actions=element('div','','playback-actions');
+  bar.append(playback,actions);
   const range=(label,max,step)=>{
     const input=element('input');
     input.type='range';input.min=0;input.max=max;input.step=step;input.value=0;
@@ -209,6 +212,8 @@ function meetingPlayer(video,recording){
     play:'M6 4 19 12 6 20Z',pause:'M8 5v14M16 5v14',
     volume:'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8M19 5q6 7 0 14',
     muted:'M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6',
+    back:'M4 11a8 8 0 1 1 1 6M4 5v6h6',
+    forward:'M20 11a8 8 0 1 0-1 6m1-12v6h-6',
     captions:'M2 5h20v14H2ZM10 10H6v4h4m8-4h-4v4h4',
     fullscreen:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5'
   };
@@ -219,16 +224,20 @@ function meetingPlayer(video,recording){
     path.setAttribute('d',paths[key]);svg.append(path);node.replaceChildren(svg);
     node.title=label;node.setAttribute('aria-label',label);
   }
-  function action(key,label,fn){
+  function action(group,key,label,fn){
     const node=button('',fn);
-    icon(node,key,label);bar.append(node);return node;
+    icon(node,key,label);group.append(node);return node;
   }
   const toggle=()=>video.paused?video.play().catch(()=>{play.title='Playback unavailable';}):video.pause();
-  const play=action('play','Play',toggle);
+  const play=action(playback,'play','Play',toggle);
   video.onclick=toggle;
   video.onplay=()=>icon(play,'pause','Pause');
   video.onpause=()=>icon(play,'play','Play');
-  const mute=action('volume','Mute',()=>{
+  const volumeOptions=element('details','','playback-volume');
+  const volumeToggle=element('summary');
+  const volumePanel=element('div');
+  icon(volumeToggle,'volume','Volume controls');
+  const mute=action(volumePanel,'volume','Mute',()=>{
     if(!video.volume)video.volume=1;
     video.muted=!video.muted;
   });
@@ -239,22 +248,40 @@ function meetingPlayer(video,recording){
     volume.value=video.muted?0:video.volume;
     const silent=video.muted || !video.volume;
     icon(mute,silent?'muted':'volume',silent?'Unmute':'Mute');
+    icon(volumeToggle,silent?'muted':'volume','Volume controls');
   };
+  volumePanel.append(volume);
+  volumeOptions.append(volumeToggle,volumePanel);
+  volumeOptions.onkeydown=event=>{
+    if(event.key==='Escape' && volumeOptions.open){
+      volumeOptions.open=false;
+      volumeToggle.focus();
+    }
+  };
+  volumeOptions.onfocusout=event=>{if(!volumeOptions.contains(event.relatedTarget))volumeOptions.open=false;};
+  playback.append(volumeOptions);
+  function jump(seconds){
+    if(seek.disabled)return;
+    video.currentTime=Math.max(0,Math.min(Number(seek.max),video.currentTime+seconds));
+    update();
+  }
+  const back=action(playback,'back','Back 10 seconds',()=>jump(-10));
+  const forward=action(playback,'forward','Forward 10 seconds',()=>jump(10));
   const time=element('span');
-  bar.insertBefore(time,mute);
-  bar.append(volume);
+  playback.append(time);
   const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   function update(){
     const duration=Number.isFinite(video.duration)?video.duration:
       Math.max(0,(recording.endedAt-recording.startedAt)/1000 || 0,video.currentTime);
     seek.disabled=!duration;seek.max=duration;seek.value=video.currentTime;
+    back.disabled=forward.disabled=seek.disabled;
     time.textContent=fmt(video.currentTime)+' / '+fmt(Math.ceil(duration));
     seek.setAttribute('aria-valuetext',time.textContent);
   }
   seek.oninput=()=>{video.currentTime=seek.valueAsNumber;update();};
   video.ontimeupdate=video.ondurationchange=video.onloadedmetadata=update;
   update();
-  const cc=action('captions','No timed captions available',()=>{
+  const cc=action(actions,'captions','No timed captions available',()=>{
     const track=video.textTracks[0];
     track.mode=track.mode==='showing'?'hidden':'showing';
     cc.setAttribute('aria-pressed',String(track.mode==='showing'));
@@ -280,7 +307,7 @@ function meetingPlayer(video,recording){
     });
     cc.disabled=false;cc.title='Captions';cc.setAttribute('aria-label','Captions');cc.setAttribute('aria-pressed','false');
   };
-  const rates=element('details'),speed=element('summary','1×'),menu=element('div');
+  const rates=element('details','','playback-speed'),speed=element('summary','1×'),menu=element('div');
   speed.setAttribute('aria-label','Playback speed');
   for(let n=1;n<=8;n++){
     const rate=n/4;
@@ -289,7 +316,7 @@ function meetingPlayer(video,recording){
     });
     menu.append(option);
   }
-  rates.append(speed,menu);bar.append(rates);
+  rates.append(speed,menu);actions.append(rates);
   rates.onkeydown=e=>{if(e.key==='Escape'){rates.open=false;speed.focus();}};
   rates.onfocusout=e=>{if(!rates.contains(e.relatedTarget))rates.open=false;};
   const fullscreenPicture=new ResizeObserver(([{contentRect:{width,height}}])=>{
@@ -302,7 +329,7 @@ function meetingPlayer(video,recording){
     if(document.fullscreenElement===player)fullscreenPicture.observe(video);
     else fullscreenPicture.disconnect();
   });
-  action('fullscreen','Fullscreen',()=>{
+  action(actions,'fullscreen','Fullscreen',()=>{
     if(document.fullscreenElement===player)document.exitFullscreen();
     else if(player.requestFullscreen)player.requestFullscreen().catch(()=>video.webkitEnterFullscreen?.());
     else video.webkitEnterFullscreen?.();

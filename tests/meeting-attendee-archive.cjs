@@ -51,7 +51,8 @@ async function main() {
     assert.equal(admit.status,201);
     const guest = await admit.json();
     assert.ok(guest.attendanceToken);
-    await send('transcribing',{enabled:true},host);
+    const started=await send('recording',{enabled:true},host);
+    assert.equal(started.room.transcriptRequested,true);
     await send('state',{audio:true},guest);
     await send('caption',{text:'The attendee can review this transcript.'},guest);
     const utterance=randomUUID(),first='Keep these first words. Finish here.';
@@ -64,7 +65,6 @@ async function main() {
     assert.equal(restored.type,'caption');
     assert.equal(restored.timing.length,2);
     await send('notes',{text:'Organizer archive notes',revision:0},host);
-    await send('recording',{enabled:true},host);
 
     browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
     const page = await browser.newPage();

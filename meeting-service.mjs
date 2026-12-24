@@ -113,10 +113,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(!room.transcribing && !speechRequested(room))finalizeRoomTranscript(room);
   }
   function speechRequested(room) {
-    return [...room.values()].some(peer=>peer.wantsCaptions || peer.wantsTranscript);
+    return Boolean(room.recording) || [...room.values()].some(peer=>peer.wantsCaptions || peer.wantsTranscript);
   }
   function transcriptRequested(room) {
-    return [...room.values()].some(peer=>peer.wantsTranscript);
+    return Boolean(room.recording) || [...room.values()].some(peer=>peer.wantsTranscript);
   }
   function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,speechRequested:speechRequested(room),transcriptRequested:transcriptRequested(room),scoutNotes:room.scoutNotes || undefined};}
   function shareEntry(room, key, limit, entry) {
@@ -457,8 +457,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
             room.recordingWindows.push({startedAt:room.recordingStartedAt,endedAt:Date.now()});
             room.recordingStartedAt=null;
           }
+          finishTranscriptIfIdle(room);
         }
-        broadcast(room,null,roomState(room));
+        const current=roomState(room);
+        broadcast(room,null,current);
+        if(action==='recording')return reply(res,200,{ok:true,room:current});
       }
     } else if (action === 'state') {
       if(peer.state.audio && data.audio!==true)finalizeTranscriptDrafts(peer);
@@ -472,7 +475,9 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       peer.wantsTranscript=data.transcript===true;
       const active=speechRequested(room);
       if(before && !active)finishTranscriptIfIdle(room);
-      if(before!==active || beforeTranscript!==transcriptRequested(room))broadcast(room,null,roomState(room));
+      const current=roomState(room);
+      if(before!==active || beforeTranscript!==current.transcriptRequested)broadcast(room,null,current);
+      return reply(res,200,{ok:true,room:current});
     } else if (action === 'caption' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 1000) {
       if(!peer.state.audio || (!room.transcribing && !speechRequested(room))){
         return reply(res,409,{error:'Unmute to share speech when captions or transcript are active.'});
