@@ -27,7 +27,7 @@ async function main(){
       save([...files,file]);await showFileAccess(file);
     });
     const dialog=owner.locator('dialog.access-dialog');
-    await dialog.getByRole('button',{name:'Create restricted link'}).click();
+    await dialog.getByLabel('Restricted link').waitFor();
     const link=await dialog.getByLabel('Restricted link').inputValue();
     const id=new URL(link).searchParams.get('sharedFile') || new URL(link).pathname.match(/^\/share\/([^/]+)\/file$/)?.[1];
     const api=async(page,action,data)=>{

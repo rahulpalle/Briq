@@ -170,6 +170,28 @@ export function createCollabApi(store=blobStore, options={}){
     do{const page=await store.list(prefix,{cursor,limit:1000});blobs.push(...page.blobs);cursor=page.hasMore?page.cursor:undefined;}while(cursor);
     return blobs;
   }
+  async function filePresence(fileId){
+    const cutoff=Date.now()-20000,people=[];
+    for(const blob of await listAll('file-presence/'+fileId+'/')){
+      const entry=await read('file-presence/'+fileId+'/'+blob.pathname.split('/').pop());
+      const person=entry?.value;
+      if(person?.user && person.at>=cutoff)people.push({user:person.user,name:person.name || person.user,role:person.role});
+    }
+    return people.sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  async function localFileLibrary(user,after=''){
+    const items=[];
+    for(const blob of await listAll('shared-files/')){
+      const id=blob.pathname.split('/').pop();
+      if(after && id<=after)continue;
+      const record=(await read('shared-files/'+id))?.value;
+      if(!record?.file)continue;
+      const role=record.owner===user?'owner':record.members?.[user];
+      if(!role)continue;
+      items.push({id:record.id,name:record.file.name,type:record.file.type,role,owner:record.owner});
+    }
+    return items.sort((a,b)=>a.id.localeCompare(b.id));
+  }
   async function profile(user){
     return (await read('profiles/'+user))?.value || {id:user,name:user,email:''};
   }
@@ -815,14 +837,24 @@ export function createCollabApi(store=blobStore, options={}){
         return await handle(input,res,'/api/'+providerPath);
       }
       const scoutRoute=workspace && scoutRoutes.get(action);
-      if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access'].includes(action),404,'File action unavailable.');
+      const localFiles=Boolean(options.local) && !workspace;
+      const localFileActions=['file-open','file-head','file-list','file-create','file-save','file-access','file-presence'];
+      if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access','file-presence'].includes(action),404,'File action unavailable.');
+      if(localFiles && action?.startsWith('file-'))check(localFileActions.includes(action),404,'File action unavailable.');
       const auth=workspace?{...workspaceFileStore(),cookie:'__Host-synchronous-files'}:localAuth;
-      const fileRoute=action?.startsWith('file-') && (workspace || ['file-open','file-save','file-access','file-create'].includes(action));
-      if(workspace || fileRoute)check(req.briqAccountId,401,'Sign in to Briq.');
-      const fileStore={...auth,validUser:value=>uuidPattern.test(value),
+      const fileRoute=action?.startsWith('file-') && (workspace || localFiles || ['file-open','file-save','file-access','file-create'].includes(action));
+      if((workspace || fileRoute) && !localFiles)check(req.briqAccountId,401,'Sign in to Briq.');
+      const fileStore=localFiles?{...localAuth,validUser:value=>handlePattern.test(value),
+        resolveMember:async value=>{
+          const raw=String(value || '').trim().toLowerCase().replace(/^@/,'');
+          if(emailPattern.test(raw))return resolveMember(await currentUser(),raw,req);
+          check(handlePattern.test(raw),400,'Use a username or email.');
+          await insert('users/'+raw,{local:true});
+          return raw;
+        }}:{...auth,validUser:value=>uuidPattern.test(value),
         resolveMember:email=>req.resolveBriqEmail(email)};
       const aliases=[];
-      if(fileRoute){
+      if(fileRoute && !localFiles){
         const registered=await session(req,auth);
         if(registered)aliases.push(registered);
         const oldCookie='__Host-synchronous-guest-files';
@@ -858,6 +890,7 @@ export function createCollabApi(store=blobStore, options={}){
           }
           return req.briqAccountId;
         }
+        if(localFiles && fileRoute)return session(req,localAuth);
         if(workspace || fileRoute)return req.briqAccountId;
         return session(req,localAuth);
       }
@@ -891,7 +924,17 @@ export function createCollabApi(store=blobStore, options={}){
         const user=await currentUser();
         check(user,401,'Sign in to your workspace account.');
         if(!workspace)await ensureWorkspace(user,req);
-        if(['file-create','file-access','file-save'].includes(action))return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id'),data));
+        if(['file-create','file-access','file-save'].includes(action)){
+          return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id'),data));
+        }
+        if(action==='file-presence'){
+          const fileId=url.searchParams.get('id');
+          check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
+          const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
+          const info=await profile(user);
+          await write('file-presence/'+fileId+'/'+user,{user,name:info?.name || user,role:opened.role,at:Date.now()});
+          return json(res,{ok:true,people:await filePresence(fileId)});
+        }
         if(action==='logout'){const key=sessionKey(req,localAuth);if(workspace)await auth.remove?.(key);else await store.del(key);cookie(res,'',0,localAuth);return json(res,{ok:true});}
         if(action==='workspace-create')return json(res,await createWorkspace(user,data));
         if(action==='create')return json(res,await createRoom(user,data,req));
@@ -929,22 +972,34 @@ export function createCollabApi(store=blobStore, options={}){
           return json(res,{user,name:info?.name,email:info?.email,briq:Boolean(req.briqAccountId),workspace:workspaceId(),workspaces,rooms,history});
         }
         if(action==='workspaces')return json(res,{workspace:workspaceId(),workspaces:await listWorkspaces(user)});
-        if(workspace && action==='file-list'){
+        if((workspace || localFiles) && action==='file-list'){
           const after=url.searchParams.get('after') || '';
           check(!after || idPattern.test(after),400,'Invalid file cursor.');
+          if(localFiles){
+            const items=await localFileLibrary(user,after);
+            return json(res,{items:items.slice(0,100),next:items.length>100?items[99].id:null});
+          }
           const previous=await Promise.all(aliases.map(alias=>auth.library(alias,after)));
           const ids=new Set(previous.flat().map(item=>item.id));
           for(const fileId of ids)await upgradeFileIdentity(auth,fileId,user,aliases);
           const items=await auth.library(user,after);
           return json(res,{items:items.slice(0,100),next:items.length>100?items[99].id:null});
         }
-        if(workspace && action==='file-head'){
+        if((workspace || localFiles) && action==='file-head'){
           const fileId=url.searchParams.get('id');
           check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
+          if(localFiles){
+            const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
+            return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,people:await filePresence(fileId)});
+          }
           const revision=await auth.revision(fileId,user);
-          check(revision,404,'Shared file unavailable.');return json(res,revision);
+          check(revision,404,'Shared file unavailable.');
+          return json(res,{...revision,people:await filePresence(fileId)});
         }
-        if(action==='file-open')return json(res,await sharedFileAction(fileStore,user,action,url.searchParams.get('id')));
+        if(action==='file-open'){
+          const opened=await sharedFileAction(fileStore,user,action,url.searchParams.get('id'));
+          return json(res,{...opened,people:await filePresence(opened.id)});
+        }
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
         if(action==='directory')return json(res,await directory(user));
         if(action==='channels')return json(res,{channels:await browseChannels(user)});

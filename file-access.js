@@ -1,10 +1,55 @@
 // Private links identify files. The browser's workspace identity determines access.
 const roleFileTypes=new Set(['Doc','Sheet','Slide','Drawing','Chart','Form','Note','Chat']);
-function hasFileRoles(file){return (window.betaAccount || window.synchronousStaticPreview) && roleFileTypes.has(file.type) && !file.responseSourceForm;}
+function hasFileRoles(file){return (window.betaAccount || window.synchronousStaticPreview || workspaceHasServer) && roleFileTypes.has(file.type) && !file.responseSourceForm;}
 function fileAccountRequest(id,action,query={},data){
   // The file ID fixes the account namespace. A handle registered in a new
   // database must never inherit access to an older account's file.
-  return collabRequest(action,{...query,...(!id || id[14]==='7'?{space:'files'}:{})},data);
+  const hosted=Boolean(window.synchronousStaticPreview || window.betaAccount);
+  return collabRequest(action,{...query,...(hosted && (!id || id[14]==='7')?{space:'files'}:{})},data);
+}
+async function fileShareUser(){
+  if(window.betaAccount?.email)return window.betaAccount.email;
+  if(window.briqIdentity?.id)return window.briqIdentity.id;
+  if(workspaceHasServer && typeof ensureLocalMessagesSession==='function'){
+    const session=await ensureLocalMessagesSession();
+    if(session?.user)return session.user;
+  }
+  return null;
+}
+function fileInviteLabel(){
+  if(window.betaAccount)return 'Member email';
+  if(window.synchronousStaticPreview)return 'Username or guest ID';
+  return 'Username';
+}
+function fileInvitePlaceholder(){
+  if(window.betaAccount)return 'Add a contact or email';
+  if(window.synchronousStaticPreview)return 'Add a username, guest ID, or email';
+  return 'Add a contact, username, or email';
+}
+function shareContactList(){
+  const seen=new Set(),items=[];
+  const add=(name,value,detail)=>{
+    const key=String(value || '').trim().toLowerCase();
+    if(!key || seen.has(key))return;
+    seen.add(key);items.push({name:name || value,value:key,detail:detail || value});
+  };
+  try{
+    for(let i=0;i<workspaceStorage.length;i++){
+      const key=workspaceStorage.key(i);
+      if(!key?.startsWith('briq.messageContacts.'))continue;
+      for(const person of JSON.parse(workspaceStorage.getItem(key) || '[]')){
+        add(person.name,person.email || person.id,person.email || person.id);
+      }
+    }
+  }catch{}
+  try{
+    if(typeof crmRead==='function'){
+      for(const record of crmRead()){
+        if(record.kind==='person' && record.email)add(record.name,record.email,record.email);
+      }
+    }
+  }catch{}
+  return items.sort((a,b)=>a.name.localeCompare(b.name));
 }
 async function roleRequest(action,id,data){
   if(!window.betaAccount)return fileAccountRequest(id,action,id?{id}:{},data);
@@ -100,10 +145,7 @@ function renderSharedLibrary(target){
     if(loading)return;
     loading=true;draw();
     try{
-      if(!workspaceStaticPreview && !window.betaAccount){
-        items=files.filter(f=>!f.trash && existingSharedId(f)).map(f=>({id:existingSharedId(f),name:f.name,type:f.type}));
-        loading=false;draw();return;
-      }
+      if(!window.betaAccount)await fileShareUser();
       let after='';
       const loaded=[];
       do{
@@ -188,10 +230,13 @@ function sharedWorkingRecord(item,old){
 }
 async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromUrl=false){
   linkId ||= existingSharedId(local);
-  const box=element('dialog','','office-file-dialog access-dialog'),title=element('h2','Share file');
+  const box=element('dialog','','office-file-dialog access-dialog'),top=element('div','','access-top');
+  const heading=element('div'),title=element('h2','Share'),subtitle=element('p');
+  const close=button('×',()=>box.close(),'access-close');close.setAttribute('aria-label','Close');
+  heading.append(title,subtitle);top.append(heading,close);
   const area=element('div','','access-controls'),status=element('p'),cancel=new AbortController();
   status.setAttribute('role','status');
-  box.append(title,area,status,button('Close',()=>box.close()));document.body.append(box);
+  box.append(top,area,status);document.body.append(box);
   box.addEventListener('close',()=>{cancel.abort();box.remove();},{once:true});box.showModal();
   if ((openFromLibrary || fromUrl) && linkId) {
     box.dataset.routeShared=linkId;
@@ -200,13 +245,33 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     box.addEventListener('close',workspaceNavigation.changed,{once:true});
   }
   let current,user,conflict=false;
-  function action(label,fn,host=area){
+  function action(label,fn,host=area,className){
     const b=button(label,async()=>{
       if(area.inert)return;
       area.inert=true;status.textContent='';
       try{await fn();}catch(e){if(e.mergeConflict){conflict=true;draw();}status.textContent=e.message;}finally{area.inert=false;}
-    });
+    },className);
     host.append(b);return b;
+  }
+  function section(titleText){
+    const wrap=element('section','','access-section');
+    wrap.append(element('h3',titleText));
+    area.append(wrap);return wrap;
+  }
+  async function publishedShare(file){
+    const key=shareKey(file);
+    let keys=JSON.parse(workspaceStorage.getItem(key) || 'null');
+    if(!keys){
+      keys={id:crypto.randomUUID(),owner:crypto.randomUUID()};
+      workspaceStorage.setItem(key,JSON.stringify(keys));
+    }
+    try{return await shareRequest(keys);}
+    catch(error){
+      if(error.status!==404)throw error;
+      await shareRequest(keys,'PUT',await publishedFile(file));
+      window.dispatchEvent(new Event('workspace-share-change'));
+      return shareRequest(keys);
+    }
   }
   const live=()=>files.find(f=>f.id===local?.id && !f.trash);
   function checkedLocal(){
@@ -250,42 +315,89 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
   }
   function draw(){
     if(!box.open)return;
-    area.replaceChildren();title.textContent=current?.file.name || local?.name || 'Shared file';
+    area.replaceChildren();
+    title.textContent='Share '+(current?.file.name || local?.name || 'file');
+    subtitle.textContent=current?(current.role[0].toUpperCase()+current.role.slice(1)+(current.role!=='owner' && (window.betaAccount || current.owner)?' · Shared by '+current.owner:'')):(user?'Sharing as '+user:'');
     if(!current){
-      area.append(element('p','Only people you invite can open this link.'));
-      action('Create restricted link',async()=>{
-        const file=checkedLocal();
-        current=await roleRequest('file-create',null,{file:await portableFile(file)});
-        linkId=current.id;rememberWorkingLink(file,user,current);attachSharedSession(file,user,current);draw();
-      });
-      if(workspaceHasServer)action('Publish a snapshot',()=>{box.close();managePublishedShare(checkedLocal());});
+      area.append(element('p','Preparing sharing…'));
       return;
     }
-    area.append(element('p',[current.role[0].toUpperCase()+current.role.slice(1),'Version '+current.contentVersion,current.role!=='owner' && window.betaAccount?'Shared by '+current.owner:''].filter(Boolean).join(' · ')));
+    const people=(current.people || []).filter(person=>person.user!==user);
+    if(people.length)area.append(element('p',people.map(person=>person.name+' · '+(person.role==='owner'?'Owner':person.role==='editor'?'Editor':'Viewer')).join(', ')+' in this file now.','access-presence'));
     const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:linkId}) || ('/?sharedFile='+encodeURIComponent(linkId)), location.origin);
-    const link=field('Restricted link','input',url.href,area);link.readOnly=true;
-    action('Copy link',async()=>{await navigator.clipboard.writeText(url.href);status.textContent='Link copied.';});
     if(current.role==='owner'){
-      const list=element('div','','access-members');area.append(list);
-      list.append(element('p','You · Owner'));
+      const invite=section('Invite people');
+      const row=element('div','','access-invite');
+      const userField=element('input');userField.setAttribute('aria-label',fileInviteLabel());userField.placeholder=fileInvitePlaceholder();
+      const roleField=element('select');roleField.setAttribute('aria-label','Access');
+      roleField.append(new Option('Viewer','viewer'),new Option('Editor','editor'));roleField.value='editor';
+      row.append(userField,roleField);invite.append(row);
+      action('Grant access',()=>change(userField.value,roleField.value),row,'access-primary');
+      const contacts=shareContactList().filter(contact=>contact.value!==String(user).toLowerCase() && !Object.values(current.memberLabels || {}).includes(contact.value) && !Object.hasOwn(current.members,contact.value));
+      if(contacts.length){
+        const list=element('div','','access-contacts');
+        for(const contact of contacts.slice(0,8)){
+          const item=element('div','','access-contact'),copy=element('span');
+          copy.append(element('strong',contact.name),element('small',contact.detail));
+          item.append(copy);list.append(item);
+          action('Share',()=>change(contact.value,roleField.value),item);
+        }
+        invite.append(list);
+      }
+      const members=section('People with access');
+      const list=element('div','','access-members');members.append(list);
+      const ownerRow=element('div','','access-member'),ownerCopy=element('span');
+      ownerCopy.append(element('strong','You'),element('small',user));ownerRow.append(ownerCopy,element('small','Owner'));list.append(ownerRow);
       for(const [member,role] of Object.entries(current.members)){
         const label=current.memberLabels?.[member] || (/^guest-[a-f0-9]{24}$/.test(member)?'Previous collaborator':member);
-        const row=element('div','','access-member'),select=element('select');select.setAttribute('aria-label','Role for '+label);
+        const item=element('div','','access-member'),copy=element('span'),select=element('select');
+        copy.append(element('strong',label),element('small',label===member?'Collaborator':member));
+        select.setAttribute('aria-label','Role for '+label);
         for(const value of ['viewer','editor'])select.append(new Option(value==='viewer'?'Viewer':'Editor',value));
-        select.value=role;row.append(element('span',label),select);
-        action('Update',()=>change(member,select.value),row);action('Remove',()=>change(member,'remove'),row);list.append(row);
+        select.value=role;item.append(copy,select);list.append(item);
+        action('Update',()=>change(member,select.value),item,'access-quiet');
+        action('Remove',()=>change(member,'remove'),item,'access-quiet');
       }
-      const userField=field('Member email','input','',area);
-      const roleField=field('Access','select','',area);roleField.append(new Option('Viewer','viewer'),new Option('Editor','editor'));
-      action('Grant access',()=>change(userField.value,roleField.value));
     }
+    const links=section(current.role==='owner'?'General access':'Link');
+    const restricted=element('div','','access-link');
+    const link=element('input');link.readOnly=true;link.value=url.href;link.setAttribute('aria-label','Restricted link');
+    restricted.append(link);links.append(restricted);
+    action('Copy link',async()=>{await navigator.clipboard.writeText(url.href);status.textContent='Link copied.';},restricted);
+    if(['localhost','127.0.0.1'].includes(url.hostname))links.append(element('p','This collaborator link opens on this computer. The other person needs this same address and their own account.'));
+    if(current.role==='owner' && live() && workspaceHasServer){
+      const external=element('div','','access-choice');
+      const anyone=element('label'),anyoneBox=element('input');anyoneBox.type='checkbox';anyoneBox.setAttribute('aria-label','Anyone with the link');
+      const copy=element('span');copy.append(document.createTextNode('Anyone with the link'),element('small','Sends a snapshot they can open without being invited. Live editing stays limited to people you add above.'));
+      anyone.append(anyoneBox,copy);external.append(anyone);links.append(external);
+      anyoneBox.onchange=async()=>{
+        if(!anyoneBox.checked)return;
+        anyoneBox.disabled=true;
+        try{
+          const published=await publishedShare(checkedLocal());
+          const view=published.viewUrl || published.url;
+          const line=element('div','','access-link'),fieldLink=element('input');
+          fieldLink.readOnly=true;fieldLink.value=view;fieldLink.setAttribute('aria-label','View link');
+          line.append(fieldLink);external.append(line);
+          action('Copy view link',async()=>{await navigator.clipboard.writeText(view);status.textContent='View link copied.';},line);
+          if(typeof composeMail==='function')action('Email link',async()=>{
+            box.close();
+            await composeMail({subject:'Shared: '+(current.file.name || local?.name || 'file'),body:view});
+          },external,'access-quiet');
+          if(['localhost','127.0.0.1'].includes(new URL(view).hostname))external.append(element('p','This view link also opens on this computer until the workspace is hosted.'));
+        }catch(error){anyoneBox.checked=false;status.textContent=error.message;}
+        finally{anyoneBox.disabled=false;}
+      };
+      if(workspaceStorage.getItem(shareKey(live()))){anyoneBox.checked=true;void anyoneBox.onchange();}
+    }
+    const more=element('div','','access-more');area.append(more);
     if(current.role!=='viewer'){
-      action(live() && workingLink(live(),user)?.version!==current.contentVersion?'Open latest shared version':'Open in editor',openWorkingCopy);
+      action(live() && workingLink(live(),user)?.version!==current.contentVersion?'Open latest shared version':'Open in editor',openWorkingCopy,more,'access-quiet');
       if(live())action('Save changes to shared file',async()=>{
         const file=checkedLocal();
         current=(await publishSharedEdits(file,user,linkId,current)).saved;
         draw();status.textContent='Saved shared version '+current.contentVersion+'.';
-      });
+      },more,'access-quiet');
     }
     if(conflict && live() && current.role!=='viewer')action('Keep a local copy and open shared changes',async()=>{
       const file=checkedLocal();
@@ -300,7 +412,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
         save(files.map(f=>f.id===file.id?record:f)) && record;
       if(!saved)throw Error('Your edits were retained in the separate local copy.');
       rememberWorkingLink(saved,user,current);box.close();startSharedEdit(saved,user,current);
-    });
+    },more,'access-quiet');
     action('View file',async()=>{
       const item=current.file;
       if(officeDefaults[item.type]){
@@ -313,21 +425,26 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
           item.type==='Note'?[draft.content,...draft.note.items.map(v=>(v.done?'☑ ':'☐ ')+v.text)].join('\n'):draft.content.join('\n'));
         area.querySelector('pre')?.remove();area.append(preview);
       }
-    });
-    action('Reload shared version',reload);
+    },more,'access-quiet');
+    action('Reload shared version',reload,more,'access-quiet');
   }
   async function change(member,role){
     current=await roleRequest('file-access',linkId,{revision:current.revision,member,role});draw();status.textContent='Access updated.';
   }
   async function start(account){
     try{
-      user=account;
+      user=account || await fileShareUser();
       if(!box.open)return;
-      if(!user)throw Error('Your Briq session has expired. Reload the workspace.');
+      if(!user)throw Error('Choose a username for this workspace, then share again.');
       linkId ||= workingLink(local,user)?.id;
       if(linkId){
         await reload();
+        if(current?.id)void roleRequest('file-presence',linkId,{}).catch(()=>{});
         if(box.open && openFromLibrary && current.role!=='viewer')await openWorkingCopy();
+      }else if(local){
+        const file=checkedLocal();
+        current=await roleRequest('file-create',null,{file:await portableFile(file)});
+        linkId=current.id;rememberWorkingLink(file,user,current);attachSharedSession(file,user,current);draw();
       }else draw();
     }catch(e){area.replaceChildren();status.textContent=e.message;}
   }
@@ -394,9 +511,10 @@ async function checkOpenSharedFile(){
   try{
     const file=files.find(f=>f.id===id),link=workingLink(file,session.user),editor=activeEditor;
     if(!file || !link)return;
-    if(!window.betaAccount && session.id[14]==='7'){
+    if(!window.betaAccount){
       const head=await roleRequest('file-head',session.id);
       if(session!==sharedEditingSessions.get(id) || editor!==activeEditor)return;
+      showSharedPeople(head.people,session.user);
       if(head.role==='viewer'){sharedEditStatus(id,'Shared · View only');return;}
       if(!link.merged && head.contentVersion===link.version)return;
     }
@@ -429,7 +547,12 @@ async function checkOpenSharedFile(){
 }
 window.addEventListener('focus',checkOpenSharedFile);
 document.addEventListener('visibilitychange',checkOpenSharedFile);
-setInterval(checkOpenSharedFile,5000);
+setInterval(checkOpenSharedFile,1200);
+setInterval(()=>{
+  const id=document.querySelector('.shared-save-state')?.dataset.file,session=sharedEditingSessions.get(id);
+  if(!session || document.hidden)return;
+  void roleRequest('file-presence',session.id,{}).then(result=>showSharedPeople(result.people,session.user)).catch(()=>{});
+},4000);
 function trackSharedEdit(previous,next){
   const session=sharedEditingSessions.get(next.id);
   if(!session || session.applyingRemote || !previous || !(previous.name!==next.name || previous.officeBlob!==next.officeBlob ||
@@ -452,6 +575,15 @@ function showSharedBadge(file,session){
     session.status==='Shared · Open latest changes'),'shared-save-state');
   badge.dataset.file=file.id;badge.title=session.error || session.status;
   badge.setAttribute('aria-live','polite');path.append(badge);
+  const people=element('span','','shared-people');
+  people.hidden=true;path.append(people);
+}
+function showSharedPeople(people,self){
+  const line=document.querySelector('.shared-people');
+  if(!line)return;
+  const others=(people || []).filter(person=>person.user!==self);
+  line.hidden=!others.length;
+  line.textContent=others.length?others.map(person=>person.name).join(', ')+' here':'';
 }
 function startSharedEdit(file,user,remote){
   attachSharedSession(file,user,remote);
@@ -465,9 +597,9 @@ function scoutGrantCommand(prompt){
   return {target:match[1].trim().replace(/^["“]|["”]$/g,''),member:match[2].replace(/^@/,'').toLowerCase(),role:match[3].toLowerCase()};
 }
 async function scoutGrantFile(file,grant,signal){
-  if(!hasFileRoles(file))throw Error('Restricted sharing requires a signed-in workspace.');
-  const user=window.briqIdentity?.id || window.betaAccount?.email;
-  if(!user)throw Error('Your Briq session has expired. Reload the workspace.');
+  if(!hasFileRoles(file))throw Error('This file type cannot be shared with other people.');
+  const user=await fileShareUser();
+  if(!user)throw Error('Choose a username for this workspace, then share again.');
   const local=files.find(f=>f.id===file.id && !f.trash);
   if(!local || local.updated!==file.updated)throw Error('The file changed. Review the latest version before sharing.');
   signal.throwIfAborted();

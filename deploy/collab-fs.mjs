@@ -44,10 +44,28 @@ export function createFsCollabStore(directory){
     }
     return acc;
   }
+  const writes=new Map();
+  async function withWriteLock(path,run){
+    const previous=writes.get(path) || Promise.resolve();
+    let release;
+    const current=new Promise(resolve=>{release=resolve;});
+    writes.set(path,previous.then(()=>current));
+    await previous;
+    try{return await run();}
+    finally{release();if(writes.get(path)===current)writes.delete(path);}
+  }
   return {
     clientUpload:false,
     async read(path){return readJson(path);},
-    async write(path,value){return writeJson(path,value);},
+    async write(path,value,options){
+      return withWriteLock(path,async()=>{
+        if(options?.ifMatch){
+          const current=await readJson(path);
+          if(!current || String(current.etag)!==String(options.ifMatch))throw Object.assign(Error('conflict'),{status:412});
+        }
+        return writeJson(path,value);
+      });
+    },
     async insert(path,value){
       const existing=await readJson(path);
       if(existing)return existing.value;
