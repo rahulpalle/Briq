@@ -55,6 +55,9 @@ function validateArchive(manifest) {
     }
     if(f.tasks && !records(f.tasks,t=>str(t.title) && projectStages.includes(t.status) &&
       (t.descriptionHtml===undefined || str(t.descriptionHtml)) &&
+      (t.parts===undefined || records(t.parts,part=>str(part.title) &&
+        records(part.checklist,item=>str(item.title) && typeof item.done==='boolean') &&
+        Array.isArray(part.taskIds) && part.taskIds.every(id))) &&
       (t.attachments===undefined || Array.isArray(t.attachments) && t.attachments.length<=8 &&
         t.attachments.every(a=>a && id(a.key) && str(a.name) && Number.isSafeInteger(a.size) && a.size>=0))))return false;
     if(isContainer(f) || f.type==='Project') return true;

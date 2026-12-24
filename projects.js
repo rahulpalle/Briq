@@ -270,7 +270,7 @@ function editTaskChecklist(form,task){
   for(const item of taskChecklist(task))append(item,false);
   return ()=>Array.from(rows.children).map(row=>({id:row.dataset.id,title:row.children[1].value.trim(),done:row.children[0].checked})).filter(item=>item.title);
 }
-function projectTaskDialog(project,task) {
+function projectTaskDialog(project,task,onSave) {
   const dialog=$('file-action-dialog');
   $('file-action-title').textContent=task?'Edit task':'New task';
   const form=element('form'),title=field('Task name','input',task?.title || '',form);
@@ -295,10 +295,11 @@ function projectTaskDialog(project,task) {
     }
     const list=current.tasks || [];
     const tasks=task ? list.flatMap(t=>t.id===task.id?(change?[change]:[]):[t]) : [...list,change];
-    if(!save(files.map(f=>f.id===current.id?{...f,tasks,updated:Date.now()}:f)))return false;
+    if(!save(files.map(f=>f.id===current.id?{...f,tasks,updated:Date.now()}:f),{background:Boolean(onSave),userInitiated:true}))return false;
     const retained=new Set(change?.attachments?.map(file=>file.key));
     deleteTaskAttachments((task?.attachments || []).filter(file=>!retained.has(file.key)));
     dialog.close();
+    onSave?.();
     return true;
   }
   const actions=element('div','','actions');
@@ -531,6 +532,186 @@ function changeTaskNavigation(scope,account){
   window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Tasks'}));
 }
 
+function taskParts(task){
+  return Array.isArray(task.parts)?task.parts:[];
+}
+
+function taskStatusLabel(task){
+  return task.status==='Done'?'Completed':task.status==='In progress'?'Active':
+    ['Queue','Backlog'].includes(task.bucket)?task.bucket:'Unstarted';
+}
+
+function taskAssigneeInitials(name){
+  const parts=name?.trim().split(/\s+/).filter(Boolean) || [];
+  return (parts.length===1 ? Array.from(parts[0]).slice(0,2) : parts.slice(0,2).map(part=>Array.from(part)[0])).join('').toUpperCase() || '—';
+}
+
+function taskDetailPage(project,task,{back,open,refresh,openParts}){
+  const detail=element('section','','task-inspector');
+  const section=element('div','','task-detail-layout');
+  const left=element('div','','task-detail-main');
+  const right=element('aside','','task-detail-parts');
+
+  function update(change,{added,redraw=true}={}){
+    const current=files.find(file=>file.id===project.id && !file.trash);
+    const entry=current?.tasks?.find(item=>item.id===task.id && !item.trash);
+    if(!entry)return false;
+    const updated=change(entry);
+    if(!updated)return false;
+    const tasks=current.tasks.map(item=>item===entry?{...updated,workedAt:Date.now()}:item);
+    if(added)tasks.push(added);
+    const next=files.map(file=>file===current?{...file,tasks,updated:Date.now()}:file);
+    if(!save(next,{background:true,userInitiated:true}))return false;
+    if(redraw)refresh();
+    return true;
+  }
+
+  const name=task.assignee?.trim();
+  const assignee=libraryPopup(name?'Assignee: '+name:'Unassigned',element('span',taskAssigneeInitials(name),'task-row-assignee'));
+  assignee.trigger.classList.add('task-detail-assignee');
+  assignee.panel.append(element('p',name || 'Unassigned','task-detail-assignee-name'));
+  const edit=()=>{
+    const current=files.find(file=>file.id===project.id && !file.trash);
+    const entry=current?.tasks?.find(item=>item.id===task.id);
+    if(entry)projectTaskDialog(current,entry,refresh);
+  };
+  const [more,menu]=toolbarMore('Task options',[
+    ['Edit task',edit],
+    [task.status==='Done'?'Reopen task':'Mark done',()=>update(current=>({...current,status:current.status==='Done'?'To do':'Done'}))]
+  ]);
+  if(task.source)menu.append(button('Open source',()=>{menu.hidePopover();visitTaskSource(task.source);}));
+  const header=element('header','','task-inspector-heading');
+  const title=element('h2',task.title);
+  title.tabIndex=-1;
+  const titleGroup=element('div','','task-detail-heading-title');
+  titleGroup.append(ribbonTool('Close task details','back',back),title);
+  const tools=element('div','','task-detail-heading-actions');
+  tools.append(assignee.trigger,assignee.panel,more,menu);
+  header.append(titleGroup,tools);
+
+  const location=button('Folder',()=>navigate('Home',project.id),'drive-task-project');
+  location.title=project.name;
+  location.prepend(outlineIcon('folder'));
+  const statusLabel=taskStatusLabel(task);
+  const status=element('span',statusLabel,'task-row-status');
+  status.dataset.status=statusLabel;
+  const meta=element('div','','task-detail-meta');
+  const due=task.due
+    ? element('time','Due '+calendarDate(task.due).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}),'task-detail-due')
+    : element('span','No due date');
+  if(task.due){
+    due.dateTime=task.due;
+    due.dataset.status=statusLabel;
+  }
+  due.prepend(outlineIcon('calendar'));
+  const priority=element('span',task.priority?task.priority+' priority':'No priority');
+  priority.prepend(outlineIcon('tag'));
+  meta.append(location,status,due,priority);
+  const summary=element('section','','task-detail-summary');
+  summary.append(element('h4','Summary'));
+  if(task.descriptionHtml){
+    const description=taskDescriptionContent(task.descriptionHtml);
+    description.className='task-rich-description';
+    summary.append(description);
+  }else summary.append(element('p',task.description || 'No summary yet.'));
+  left.append(element('h3',project.name,'task-detail-project-name'),meta,summary);
+  const attachments=attachmentCards(task.attachments || [],file=>readOfficeRevision(file.key));
+  if(attachments)left.append(attachments);
+
+  const parts=taskParts(task);
+  const partsHeader=element('div','','task-parts-heading');
+  async function ask(label,value=''){
+    return (await workspacePrompt(label,value))?.trim().slice(0,300);
+  }
+  partsHeader.append(element('h3','Parts'),button('Add part',async()=>{
+    const title=await ask('Part name');
+    if(!title)return;
+    const id=crypto.randomUUID();
+    openParts.add(id);
+    update(entry=>({...entry,parts:[...taskParts(entry),{id,title,checklist:[],taskIds:[]}]}));
+  }));
+  right.append(partsHeader);
+
+  function showPart(part,index,legacy=false){
+    const group=element('details','','task-part');
+    group.dataset.partId=part.id;
+    group.open=openParts.has(part.id);
+    group.ontoggle=()=>group.open?openParts.add(part.id):openParts.delete(part.id);
+    const label=element('summary');
+    label.append(element('span',String(index+1),'task-part-number'),element('span',part.title),outlineIcon('chevronDown'));
+    const body=element('div','','task-part-content');
+    function changePart(change,options){
+      return update(entry=>{
+        if(legacy)return {...entry,checklist:change({checklist:taskChecklist(entry)}).checklist};
+        const current=taskParts(entry);
+        if(!current.some(item=>item.id===part.id))return null;
+        return {...entry,parts:current.map(item=>item.id===part.id?change(item):item)};
+      },options);
+    }
+    const checklist=element('section','','task-part-checklist');
+    const checkHeader=element('div','','task-part-heading');
+    checkHeader.append(element('h4','Checklist'),button('Add item',async()=>{
+      const title=await ask('Checklist item');
+      if(title)changePart(item=>({...item,checklist:[...taskChecklist(item),{id:crypto.randomUUID(),title,done:false}]}));
+    }));
+    checklist.append(checkHeader);
+    for(const item of taskChecklist(part)){
+      const row=element('div','','task-part-check');
+      const itemLabel=element('label');
+      const toggle=element('input');
+      toggle.type='checkbox';
+      toggle.checked=Boolean(item.done);
+      toggle.onchange=()=>{
+        const done=toggle.checked;
+        if(!changePart(current=>({...current,checklist:taskChecklist(current).map(step=>step.id===item.id?{...step,done}:step)}),{redraw:false}))toggle.checked=!done;
+      };
+      itemLabel.append(toggle,element('span',item.title));
+      row.append(itemLabel,ribbonTool('Remove '+item.title,'close',()=>changePart(current=>({...current,checklist:taskChecklist(current).filter(step=>step.id!==item.id)}))));
+      checklist.append(row);
+    }
+    body.append(checklist);
+    if(!legacy){
+      const linked=element('section','','task-part-linked');
+      const linkedHeader=element('div','','task-part-heading');
+      const linkable=(project.tasks || []).filter(item=>item.id!==task.id && !item.trash && !part.taskIds.includes(item.id));
+      const add=button('Add task',async()=>{
+        const title=await ask('Task name');
+        if(!title)return;
+        const added={id:crypto.randomUUID(),title,description:'',status:'To do',workedAt:Date.now()};
+        changePart(item=>({...item,taskIds:[...item.taskIds,added.id]}),{added});
+      });
+      linkedHeader.append(element('h4','Tasks'),add);
+      if(linkable.length){
+        const link=libraryPopup('Link existing task','link');
+        for(const item of linkable)link.panel.append(button(item.title,()=>{
+          link.panel.hidePopover();
+          changePart(current=>({...current,taskIds:[...new Set([...current.taskIds,item.id])]}));
+        }));
+        linkedHeader.append(link.trigger,link.panel);
+      }
+      linked.append(linkedHeader);
+      for(const id of part.taskIds){
+        const item=project.tasks.find(item=>item.id===id && !item.trash);
+        if(!item)continue;
+        const row=element('div','','task-part-linked-row');
+        const entry=button(item.title,()=>open(project,item));
+        entry.prepend(outlineIcon('form'));
+        row.append(entry,ribbonTool('Unlink '+item.title,'close',()=>changePart(current=>({...current,taskIds:current.taskIds.filter(key=>key!==id)}))));
+        linked.append(row);
+      }
+      body.append(linked);
+    }
+    group.append(label,body);
+    right.append(group);
+  }
+  const legacy=taskChecklist(task);
+  if(legacy.length)showPart({id:'legacy-checklist',title:'Checklist',checklist:legacy},0,true);
+  parts.forEach((part,index)=>showPart(part,index+Number(legacy.length>0)));
+  section.append(left,right);
+  detail.append(header,section);
+  return detail;
+}
+
 function renderAllTasks(host){
   const controls=element('div','','library-toolbar'),filter=element('select');
   filter.ariaLabel='Show tasks';
@@ -570,12 +751,20 @@ function renderAllTasks(host){
   const actions=element('div','','task-toolbar-actions');
   actions.append(create.trigger,pageSearchToggle(searchRow),more);
   controls.append(accounts.trigger,actions,accounts.panel,create.panel,menu);
-  host.append(controls,searchRow,list);search.oninput=draw;
+  host.append(controls,searchRow,list);search.oninput=()=>draw();
   const dateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
   const today=new Date().toLocaleDateString('en-CA'),user=$('sidebar-profile-name').textContent.trim().toLowerCase();
   list.className='task-browser';
-  let selectedId;
-  function draw(){
+  const taskTrail=[];
+  const expandedParts=new Map();
+  function openTask(project,task){
+    const selection={projectId:project.id,taskId:task.id};
+    const existing=taskTrail.findIndex(item=>item.projectId===selection.projectId && item.taskId===selection.taskId);
+    if(existing<0)taskTrail.push(selection);
+    else taskTrail.length=existing+1;
+    draw(true);
+  }
+  function draw(focus=false,returnId){
     const localToday=new Date().toDateString();
     const entries=files.filter(p=>!p.trash&&p.type==='Folder').flatMap(project=>(project.tasks||[]).map(task=>({project,task}))).filter(({project,task})=>{
       const query=search.value.trim().toLowerCase();
@@ -603,6 +792,25 @@ function renderAllTasks(host){
       return true;
     });
     list.replaceChildren();
+    const selected=taskTrail.at(-1);
+    if(selected){
+      const project=files.find(item=>item.id===selected.projectId && !item.trash);
+      const task=project?.tasks?.find(item=>item.id===selected.taskId);
+      if(task){
+        const key=project.id+':'+task.id;
+        if(!expandedParts.has(key))expandedParts.set(key,new Set([taskChecklist(task).length?'legacy-checklist':taskParts(task)[0]?.id]));
+        const detail=taskDetailPage(project,task,{
+          back:()=>{draw(true,taskTrail.pop().taskId);},
+          open:openTask,
+          refresh:()=>draw(),
+          openParts:expandedParts.get(key)
+        });
+        list.append(detail);
+        if(focus)detail.querySelector('h2').focus();
+        return;
+      }
+      taskTrail.pop();draw(focus);return;
+    }
     if(!entries.length){
       const titles={Today:'No tasks due today','My tasks':'No tasks assigned to you',Upcoming:'No upcoming tasks',Completed:'No completed tasks',Open:'No open tasks'};
       const noTasks=!files.some(file=>!file.trash && file.type==='Folder' && file.tasks?.length);
@@ -613,81 +821,23 @@ function renderAllTasks(host){
       list.append(empty);return;
     }
     const feed=element('div','','task-feed');
-    const detail=element('section','','task-inspector');
-    detail.hidden=true;
-    list.append(feed,detail);
-    const buttons=new Map();
-    function inspect({project,task}){
-      selectedId=task.id;
-      detail.hidden=false;
-      for(const [id,row] of buttons)row.setAttribute('aria-pressed',String(id===selectedId));
-      const location=button(project.name,()=>navigate('Home',project.id),'drive-task-project');
-      location.prepend(outlineIcon('folder'));
-      const close=ribbonTool('Close task details','close',()=>{
-        detail.hidden=true;
-        selectedId=null;
-        buttons.get(task.id)?.setAttribute('aria-pressed','false');
-        buttons.get(task.id)?.focus();
-      });
-      const heading=element('div','','task-inspector-heading');
-      heading.append(location,close);
-      detail.replaceChildren(heading,element('h2',task.title));
-      const fields=element('dl');
-      for(const [label,value] of [['Status',task.status],['Priority',task.priority || 'No priority'],['Assignee',task.assignee||'Unassigned'],['Due date',task.due||'None']])fields.append(element('dt',label),element('dd',value));
-      detail.append(fields);
-      if(task.descriptionHtml){
-        const description=taskDescriptionContent(task.descriptionHtml);
-        description.className='task-rich-description';
-        detail.append(description);
-      }else if(task.description)detail.append(element('p',task.description));
-      if(task.attachments?.length){
-        const attachments=element('div','','task-compose-attachments');
-        for(const file of task.attachments){
-          const download=button(file.name,async()=>{
-            try{downloadFile(file.name,'application/octet-stream',await readOfficeRevision(file.key));}
-            catch(error){workspaceAlert(error.message || 'Could not download this attachment.');}
-          });
-          download.prepend(outlineIcon('paperclip'));
-          attachments.append(download);
-        }
-        detail.append(attachments);
-      }
-      if(taskChecklist(task).length){
-        const items=element('section','','task-detail-checklist');
-        items.append(element('h3','Checklist'));
-        for(const step of taskChecklist(task)){
-          const label=element('label'),toggle=element('input');toggle.type='checkbox';toggle.checked=Boolean(step.done);
-          toggle.onchange=()=>{
-            const current=files.find(f=>f.id===project.id&&!f.trash),entry=current?.tasks?.find(t=>t.id===task.id);
-            if(!entry || !taskChecklist(entry).some(item=>item.id===step.id)){draw();return;}
-            const updated={...entry,workedAt:Date.now(),checklist:taskChecklist(entry).map(item=>item.id===step.id?{...item,done:toggle.checked}:item)};
-            if(!save(files.map(f=>f.id===current.id?{...current,updated:Date.now(),tasks:current.tasks.map(t=>t.id===entry.id?updated:t)}:f)))toggle.checked=!toggle.checked;
-          };
-          label.append(toggle,element('span',step.title));items.append(label);
-        }detail.append(items);
-      }
-      detail.append(button('Edit task',()=>projectTaskDialog(project,task)));
-      if(task.source)detail.append(button('Open source',()=>visitTaskSource(task.source)));
-    }
+    list.append(feed);
     for(const entry of entries){
       const {project,task}=entry;
       const row=element('div','','task-inline');
       row.dataset.taskId=task.id;
-      const title=button('',()=>{
-        inspect(entry);
-        detail.scrollIntoView({block:'nearest'});
-      },'preview-task-row');
-      title.setAttribute('aria-pressed','false');
+      const open=()=>openTask(project,task);
+      const title=button('',open,'preview-task-row');
+      row.addEventListener('click',event=>{
+        if(!event.target.closest('button,a,[popover]'))open();
+      });
       title.append(element('strong',task.title));
       title.title=task.title;
-      buttons.set(task.id,title);
       const description=element('span',task.description || '—','task-row-description');
       if(task.description)description.title=task.description;
       const folderLink=button('',()=>navigate('Home',project.id),'task-row-project');
-      folderLink.title=project.name;
       folderLink.append(outlineIcon('folder'),element('span',project.name));
-      const statusLabel=task.status==='Done'?'Completed':task.status==='In progress'?'Active':
-        ['Queue','Backlog'].includes(task.bucket)?task.bucket:'Unstarted';
+      const statusLabel=taskStatusLabel(task);
       const formattedDate=task.due ? calendarDate(task.due).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '';
       const due=formattedDate?element('time',formattedDate,'task-row-due'):element('span','—','task-row-due');
       if(formattedDate){
@@ -697,9 +847,7 @@ function renderAllTasks(host){
         due.ariaLabel='Due '+formattedDate+', '+statusLabel;
       }
       const name=task.assignee?.trim();
-      const parts=name?.split(/\s+/) || [];
-      const initials=(parts.length===1 ? Array.from(parts[0]).slice(0,2) : parts.slice(0,2).map(part=>Array.from(part)[0])).join('').toUpperCase() || '—';
-      const assignee=element('span',initials,'task-row-assignee');
+      const assignee=element('span',taskAssigneeInitials(name),'task-row-assignee');
       assignee.title=name || 'Unassigned';
       assignee.ariaLabel=name?'Assigned to '+name:'Unassigned';
 
@@ -767,11 +915,13 @@ function renderAllTasks(host){
       row.append(title,description,folderLink,status,due,rowActions);
       feed.append(row);
     }
-    const selected=entries.find(({task})=>task.id===selectedId);
-    if(selected)inspect(selected);
-
+    if(focus){
+      const previous=returnId && feed.querySelector('[data-task-id="'+CSS.escape(returnId)+'"] .preview-task-row');
+      (previous || feed.querySelector('.preview-task-row'))?.focus();
+    }
   }
   function updateTaskNavigation(){
+    taskTrail.length=0;
     filter.value=taskListScope;
     accountsLabel.textContent=taskAccounts.find(([id])=>id===taskAccountScope)?.[1] || 'Accounts';
     for(const [id,choice] of accountButtons)choice.setAttribute('aria-pressed',String(id===taskAccountScope));

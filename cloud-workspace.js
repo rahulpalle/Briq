@@ -1967,6 +1967,16 @@ async function mailAttachmentPreview(item,target,full=false) {
 
 function mailAttachmentCards(message,account) {
   const parts=(message.attachments || []).filter(p=>!(p.cid && message.html && message.body.includes('cid:'+p.cid)));
+  return attachmentCards(parts,async part=>{
+    const params=new URLSearchParams({message:message.id,...(part.id?{id:part.id}:{part:part.part})});
+    if(account.connectionId)params.set('connection',account.connectionId);
+    const response=await fetch(cloudEndpoint(account.provider,'attachment?'+params),{cache:'no-store'});
+    if(!response.ok)throw Error((await response.json().catch(()=>null))?.error || 'Download failed.');
+    return response.blob();
+  });
+}
+
+function attachmentCards(parts,loadBlob) {
   if(!parts.length)return;
   const section=element('section','','mail-files');
   const head=element('div','','mail-files-head');
@@ -1981,11 +1991,7 @@ function mailAttachmentCards(message,account) {
       ext==='pdf'||part.type==='application/pdf'?'pdf':Object.hasOwn(officeExtensions,ext)?'office':/^(txt|md|csv)$/.test(ext)?'text':'file';
     let pending;
     async function fetchFile(){
-      const params=new URLSearchParams({message:message.id,...(part.id?{id:part.id}:{part:part.part})});
-      if(account.connectionId)params.set('connection',account.connectionId);
-      const response=await fetch(cloudEndpoint(account.provider,'attachment?'+params),{cache:'no-store'});
-      if(!response.ok)throw Error((await response.json().catch(()=>null))?.error || 'Download failed.');
-      return new File([await response.blob()],name,{type:part.type || 'application/octet-stream'});
+      return new File([await loadBlob(part)],name,{type:part.type || 'application/octet-stream'});
     }
     return {name,ext,kind,page:1,size:part.size,load:()=>pending??=fetchFile().catch(error=>{pending=null;throw error})};
   });
