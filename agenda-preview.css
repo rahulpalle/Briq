@@ -474,30 +474,41 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 
 .meeting-recording-when{margin:0 0 8px;color:var(--muted);font-size:13px}
 
-.meeting-review-top:fullscreen{
-  box-sizing:border-box;width:100%;height:100%;margin:0;padding:16px;overflow:auto;
-  translate:none;align-items:start;grid-template-rows:auto;
-  grid-template-columns:minmax(0,min(calc(100% - var(--meeting-materials-width) - var(--meeting-review-gap)),calc((100dvh - 100px) * var(--fullscreen-picture-aspect,1.7778)))) minmax(0,1fr);
-  background:var(--bg);color:var(--text)
+.reading-meeting:fullscreen{
+  box-sizing:border-box;width:100%;height:100%;margin:0;padding:12px 16px 16px;
+  --fullscreen-picture-space:calc(100dvh - 208px);
+  overflow:auto;background:var(--bg);color:var(--text)
 }
-.meeting-review-top:fullscreen .meeting-review-player{min-width:0}
-.meeting-review-top:fullscreen .meeting-player{width:100%;max-width:none;margin:0}
-.meeting-review-top:fullscreen .meeting-player>video{
+.reading-meeting:fullscreen>.meeting-reader-header{top:0}
+.reading-meeting:fullscreen .meeting-review-top{
+  box-sizing:border-box;width:fit-content;max-width:100%;height:auto;margin:0 auto;
+  translate:none;grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:auto
+}
+.reading-meeting:fullscreen .meeting-review-player{
+  width:calc(max(160px,var(--fullscreen-picture-space)) * var(--fullscreen-picture-aspect,1.7778));
+  max-width:100%;min-width:0
+}
+.reading-meeting:fullscreen .meeting-player{width:100%;max-width:none;margin:0}
+.reading-meeting:fullscreen .meeting-player>video{
   flex:none;width:calc(100% / var(--fullscreen-picture-span,1));max-width:none;background:var(--bg);
   margin-inline-start:calc(-100cqi * var(--recording-trim-left,0) / var(--fullscreen-picture-span,1));
   margin-block:calc(-100cqi * var(--recording-top-by-width,0) / var(--fullscreen-picture-span,1))
     calc(-100cqi * var(--recording-bottom-by-width,0) / var(--fullscreen-picture-span,1))
 }
-.meeting-review-top:fullscreen .meeting-playback-controls{margin-inline:0}
-.meeting-review-top:fullscreen .meeting-review-materials{
-  display:flex;flex-direction:column;margin:0;min-height:0;max-height:calc(100dvh - 32px)
+.reading-meeting:fullscreen .meeting-review-player :is(.meeting-playback-controls,.meeting-detail-actions){margin-inline:0}
+.reading-meeting:fullscreen .meeting-review-materials{
+  display:flex;flex-direction:column;align-self:start;margin:0;min-height:0;
+  max-height:var(--fullscreen-picture-height,var(--fullscreen-picture-space))
 }
-.meeting-review-top:fullscreen .meeting-review-tabs{align-self:start;flex:none}
-.meeting-review-top:fullscreen .meeting-review-tab-panel{min-height:0;max-height:none}
-.meeting-review-top:fullscreen .meeting-detail-actions{display:none}
+.reading-meeting:fullscreen .meeting-review-tabs{align-self:stretch;flex:none}
+.reading-meeting:fullscreen .meeting-review-tab-panel{contain:inline-size;min-height:0;max-height:none}
+.reading-meeting:fullscreen .meeting-review-tab-panel:is([data-material="transcript"],[data-material="chat"]){
+  scrollbar-width:none;overscroll-behavior-y:contain
+}
 @media(max-width:700px){
-  .meeting-review-top:fullscreen{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;gap:12px}
-  .meeting-review-top:fullscreen .meeting-review-materials{max-height:none}
+  .reading-meeting:fullscreen .meeting-review-top{grid-template-columns:minmax(0,1fr);gap:12px}
+  .reading-meeting:fullscreen .meeting-review-player{width:100%}
+  .reading-meeting:fullscreen .meeting-review-tabs{align-self:start}
 }
 
 .meeting-review-player>.meeting-detail-actions{
@@ -517,6 +528,7 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 html[data-theme=light] .meeting-player .meeting-video-empty{background:#ededed}
 html[data-theme=light] .meeting-player-audio-only>video{filter:invert(1) brightness(.93)}
 .meeting-player:has(.meeting-video-empty) :is(.playback-bar, input[type=range]){opacity:.58;pointer-events:none}
+.meeting-player:has(.meeting-video-empty) .playback-fullscreen:enabled{pointer-events:auto}
 
 .meeting-description{display:flex;align-items:center;gap:calc(clamp(12px,2cqi,24px) + clamp(0px,6cqi - 30px,40px));min-width:0}
 .meeting-description .meeting-name{flex:1}

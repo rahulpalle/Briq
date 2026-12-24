@@ -152,6 +152,7 @@ function createMeetingReviewTabs(slots){
     body.hidden=true;
     tab.id=prefix+'-tab-'+key;
     panel.id=prefix+'-panel-'+key;
+    panel.dataset.material=key;
     tab.setAttribute('role','tab');
     tab.setAttribute('aria-controls',panel.id);
     panel.setAttribute('role','tabpanel');
@@ -181,13 +182,15 @@ function createMeetingReviewTabs(slots){
   return review;
 }
 
-function emptyMeetingPlayer(message){
-  const player=meetingPlayer(element('video'),{});
+function emptyMeetingPlayer(message,review){
+  const player=meetingPlayer(element('video'),{},review);
   const screen=element('div','','meeting-video-empty');
   screen.setAttribute('role','status');
   screen.append(outlineIcon('video'),element('span',message));
   player.querySelector('video').replaceWith(screen);
-  for(const control of player.querySelectorAll('button,input'))control.disabled=true;
+  for(const control of player.querySelectorAll('button,input')){
+    if(!control.matches('.playback-fullscreen[aria-pressed=true]'))control.disabled=true;
+  }
   for(const options of player.querySelectorAll('details'))options.inert=true;
   return player;
 }
@@ -359,22 +362,31 @@ function meetingPlayer(video,recording,review,participantCount){
   rates.append(speed,menu);actions.append(rates);
   rates.onkeydown=e=>{if(e.key==='Escape'){rates.open=false;speed.focus();}};
   rates.onfocusout=e=>{if(!rates.contains(e.relatedTarget))rates.open=false;};
-  const fullscreenTarget=review || player;
+  const fullscreenTarget=()=>review?.closest('.reading-meeting') || review || player;
   function updateFullscreen(){
-    const active=document.fullscreenElement===fullscreenTarget;
+    const active=document.fullscreenElement===fullscreenTarget();
     fullscreen.setAttribute('aria-pressed',String(active));
     fullscreen.title=fullscreen.ariaLabel=active?'Exit fullscreen':'Fullscreen';
-    if(!active)document.removeEventListener('fullscreenchange',updateFullscreen);
+    if(!active){
+      if(review && !player.contains(video))fullscreen.disabled=!review.querySelector('.meeting-live-badge');
+      document.removeEventListener('fullscreenchange',updateFullscreen);
+    }
   }
   const fullscreen=action(actions,'fullscreen','Fullscreen',()=>{
-    if(document.fullscreenElement===fullscreenTarget){
+    const target=fullscreenTarget();
+    if(document.fullscreenElement===target){
       document.exitFullscreen().catch(()=>{});
-    }else if(fullscreenTarget.requestFullscreen){
+    }else if(target.requestFullscreen){
       document.addEventListener('fullscreenchange',updateFullscreen);
-      fullscreenTarget.requestFullscreen().catch(()=>updateFullscreen());
+      target.requestFullscreen().catch(()=>updateFullscreen());
     }
   });
+  fullscreen.classList.add('playback-fullscreen');
   fullscreen.setAttribute('aria-pressed','false');
+  if(document.fullscreenElement===fullscreenTarget()){
+    updateFullscreen();
+    document.addEventListener('fullscreenchange',updateFullscreen);
+  }
   return player;
 }
 function showAutomaticMeetingArchives(record,area,material,slots) {
@@ -1694,6 +1706,7 @@ function renderMeetings(host) {
     return document.scrollingElement;
   }
   function returnToDirectory(){
+    if(document.fullscreenElement===page)document.exitFullscreen().catch(()=>{});
     const previous=key;
     selected=key='';
     draw();
@@ -1961,15 +1974,16 @@ function renderMeetings(host) {
     field('Description',record.body || record.remote?.description);
     if(metadata.childElementCount)inspector.append(metadata);
     const slots=meetingSections(record);
-    slots.placeholder=emptyMeetingPlayer('No recording available');
     const review=element('div','','meeting-review-top');
     slots.reader=review;
     const player=element('div','','meeting-review-player');
     const buttons=element('div','','meeting-detail-actions');
-    addMeetingActions(record,buttons,Boolean(run?.live));
-    player.append(slots.placeholder,buttons);
+    player.append(buttons);
     review.append(player,slots.review);
     inspector.prepend(review);
+    slots.placeholder=emptyMeetingPlayer('No recording available',review);
+    player.prepend(slots.placeholder);
+    addMeetingActions(record,buttons,Boolean(run?.live));
     slots.participants=roster;
     const canReview=run && !run.live && !record.provider &&
       (record.meetingArchiveAccess || !record.meetingStats?.pending);
@@ -1978,11 +1992,15 @@ function renderMeetings(host) {
     const tabs=slots.review.querySelector('.meeting-review-tabs');
     function updateReviewViewport(){
       const picture=player.querySelector('.meeting-player > :is(video,.meeting-video-empty)');
-      if(!picture || document.fullscreenElement?.contains(picture))return;
+      if(!picture)return;
       const frame=picture.parentElement.getBoundingClientRect();
       const controls=picture.nextElementSibling.getBoundingClientRect();
       const pictureHeight=controls.top-frame.top;
       if(pictureHeight<=0)return;
+      if(document.fullscreenElement===page){
+        review.style.setProperty('--fullscreen-picture-height',pictureHeight+'px');
+        return;
+      }
       const top=review.getBoundingClientRect().top;
       review.style.setProperty('--meeting-picture-top',(frame.top-top)+'px');
       review.style.setProperty('--meeting-picture-height',pictureHeight+'px');
@@ -1999,8 +2017,10 @@ function renderMeetings(host) {
     pictureObserver.observe(tabs);
     pictureObserver.observe(viewport);
     window.addEventListener('resize',updateReviewViewport);
+    document.addEventListener('fullscreenchange',updateReviewViewport);
     releasePreview=()=>{
       pictureObserver.disconnect();
+      document.removeEventListener('fullscreenchange',updateReviewViewport);
       window.removeEventListener('resize',updateReviewViewport);
       releaseArchive?.();
     };
@@ -2053,6 +2073,8 @@ function renderMeetings(host) {
       buttons.prepend(join);
     }
     if(live)buttons.prepend(element('span','LIVE','meeting-live-badge'));
+    const fullscreen=buttons.parentElement?.querySelector('.meeting-player:has(.meeting-video-empty) .playback-fullscreen');
+    if(fullscreen)fullscreen.disabled=!live && fullscreen.getAttribute('aria-pressed')!=='true';
   }
   function addMeetingActions(record,buttons,live=false){
     setMeetingCallAction(record,buttons,live);
