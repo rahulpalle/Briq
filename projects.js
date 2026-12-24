@@ -578,31 +578,35 @@ function renderAllTasks(host){
         draw();
         const updated=list.querySelector('[data-task-id="'+CSS.escape(task.id)+'"]');
         const control=Array.from(updated?.querySelectorAll('button') || []).find(button=>button.ariaLabel===focusLabel);
-        if(control && getComputedStyle(control).visibility==='hidden'){
-          updated.querySelector('.preview-task-row').focus({preventScroll:true});
-        }
-        control?.focus({preventScroll:true});
+        const focusTarget=control && getComputedStyle(control).visibility==='visible'
+          ? control : updated?.querySelector('.task-row-metadata>.toolbar-more');
+        focusTarget?.focus({preventScroll:true});
       }
-      const toggle=(property,label,icon)=>{
-        const control=ribbonTool(label,icon,()=>updateTask(current=>({[property]:!current[property]}),label));
-        control.setAttribute('aria-pressed',String(Boolean(task[property])));
-        return control;
-      };
-      const pin=toggle('pinned','Pin task','pin'),star=toggle('starred','Star task','star');
+      const toggle=(property,label)=>updateTask(current=>({[property]:!current[property]}),label);
+      const pin=ribbonTool('Pin task','pin',()=>toggle('pinned','Pin task'));
+      const star=ribbonTool('Star task','star',()=>toggle('starred','Star task'));
+      pin.setAttribute('aria-pressed',String(Boolean(task.pinned)));
+      star.setAttribute('aria-pressed',String(Boolean(task.starred)));
       const existing=Array.isArray(task.tags)?task.tags:[];
       const dots=element('span','','task-row-tag-dots');
       dots.setAttribute('aria-hidden','true');
       for(const name of existing.slice(0,3).reverse())showMailTagColor(dots,name);
-      if(!existing.length)dots.append(element('span','','mail-tag-dot task-row-empty-tag'));
-      const tags=ribbonTool('Edit task tags',dots,async()=>{
+      const editTags=async()=>{
         const value=await workspacePrompt('Task tags, separated by commas',existing.join(', '));
         if(value===null)return;
         const labels=value.split(',').map(tag=>tag.trim()).filter(Boolean);
         updateTask(()=>({tags:[...new Set(labels)]}),'Edit task tags');
-      });
-      if(existing.length)tags.title='Tags: '+existing.join(', ');
+      };
+      const tags=ribbonTool('Edit task tags',dots,editTags);
+      if(existing.length){
+        tags.dataset.hasTags='';
+        tags.title='Tags: '+existing.join(', ');
+      }
       const [options,popup]=toolbarMore('Task options',[
         ['Edit task',()=>projectTaskDialog(project,task)],
+        [task.pinned?'Unpin task':'Pin task',()=>toggle('pinned','Task options')],
+        [task.starred?'Unstar task':'Star task',()=>toggle('starred','Task options')],
+        ['Edit task tags',editTags],
         [task.status==='Done'?'Reopen task':'Mark done',()=>updateTask(current=>({status:current.status==='Done'?'To do':'Done',workedAt:Date.now()}),'Task options')],
         [task.archived?'Restore from archive':'Archive task',()=>updateTask(current=>({archived:!current.archived}),'Task options')],
         [task.trash?'Restore from trash':'Move to trash',()=>updateTask(current=>({trash:!current.trash}),'Task options')]

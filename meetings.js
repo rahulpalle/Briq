@@ -192,25 +192,46 @@ function emptyMeetingPlayer(message){
   return player;
 }
 
-function meetingPlayer(video,recording){
+function meetingPlayer(video,recording,review,participantCount){
   const player=element('div','','meeting-player');
   player.classList.toggle('meeting-player-audio-only',Boolean(recording.picture?.audioOnly));
   const picture=recording.picture?.trimSafe ? recording.picture : null;
   const {left=0,right=1000,top=0,bottom=1000}=picture || {};
-  if(left>0 || right<1000 || top>0 || bottom<1000)player.classList.add('meeting-player-trim-padding');
-  if(top>0 || bottom<1000){
-    const updateTrim=()=>{
-      if(!video.videoWidth)return;
-      const heightPerWidth=video.videoHeight/video.videoWidth;
-      video.style.setProperty('--recording-top',top/10+'%');
-      video.style.setProperty('--recording-bottom',(1000-bottom)/10+'%');
-      video.style.setProperty('--recording-top-by-width',top/1000*heightPerWidth);
-      video.style.setProperty('--recording-bottom-by-width',(1000-bottom)/1000*heightPerWidth);
-    };
-    video.addEventListener('loadedmetadata',updateTrim);
-    video.addEventListener('resize',updateTrim);
-    updateTrim();
-  }
+  const grid=picture?.grid;
+  if(grid)player.dataset.recordingGrid=grid;
+  const trimPadding=!grid && (left>0 || right<1000 || top>0 || bottom<1000);
+  if(trimPadding)player.classList.add('meeting-player-trim-padding');
+  const updatePicture=()=>{
+    const {videoWidth:width,videoHeight:height}=video;
+    if(!width || !height)return;
+
+    let topInset=top/1000, bottomInset=(1000-bottom)/1000;
+    const twoCameraTop=(height-width*3/8)/2;
+    // Older two-camera recordings rounded their picture bounds outward to whole permille.
+    const packedPair=participantCount===2 && left===0 && right===1000 && Number.isInteger(twoCameraTop) && twoCameraTop>0 &&
+      top===Math.floor(twoCameraTop/height*1000) && bottom===Math.ceil((height-twoCameraTop)/height*1000);
+    if(grid===2 || (!grid && packedPair)){
+      // Start sampling at the center of the first camera pixel so scaling cannot blend in black padding.
+      topInset=bottomInset=(grid===2 ? 0.25 : twoCameraTop/height)+0.5/height;
+    }
+    if((trimPadding && (top || bottom<1000)) || grid===2){
+      video.style.setProperty('--recording-top',topInset*100+'%');
+      video.style.setProperty('--recording-bottom',bottomInset*100+'%');
+    }
+    if(trimPadding){
+      video.style.setProperty('--recording-top-by-width',topInset*height/width);
+      video.style.setProperty('--recording-bottom-by-width',bottomInset*height/width);
+    }
+    if(review){
+      const span=(right-left)/1000;
+      const aspect=width*span/(height*(grid?1:1-topInset-bottomInset));
+      review.style.setProperty('--fullscreen-picture-aspect',aspect);
+      player.style.setProperty('--fullscreen-picture-span',span);
+    }
+  };
+  video.addEventListener('loadedmetadata',updatePicture);
+  video.addEventListener('resize',updatePicture);
+  updatePicture();
   const controls=element('div','','meeting-playback-controls');
   const bar=element('div','','playback-bar');
   const playback=element('div','','playback-main'), actions=element('div','','playback-actions');
@@ -315,8 +336,8 @@ function meetingPlayer(video,recording){
       const cue=new VTTCue(at/1000,end/1000,text.replaceAll('&','&amp;').replaceAll('<','&lt;'));
       cue.line=-3;
       if(picture){
-        cue.position=(left+right)/20;
-        cue.size=(right-left)/10;
+        cue.position=grid===3?25:(left+right)/20;
+        cue.size=grid===3?48:(right-left)/10;
         if(bottom<1000){
           cue.snapToLines=false;
           cue.line=(top+0.9*(bottom-top))/10;
@@ -338,22 +359,20 @@ function meetingPlayer(video,recording){
   rates.append(speed,menu);actions.append(rates);
   rates.onkeydown=e=>{if(e.key==='Escape'){rates.open=false;speed.focus();}};
   rates.onfocusout=e=>{if(!rates.contains(e.relatedTarget))rates.open=false;};
-  const fullscreenPicture=new ResizeObserver(([{contentRect:{width,height}}])=>{
-    if(video.videoHeight){
-      const pictureWidth=Math.min(width,height*video.videoWidth/video.videoHeight);
-      controls.style.setProperty('--meeting-fullscreen-picture-width',pictureWidth+'px');
-    }
-  });
-  player.addEventListener('fullscreenchange',()=>{
-    const active=document.fullscreenElement===player;
+  const fullscreenTarget=review || player;
+  function updateFullscreen(){
+    const active=document.fullscreenElement===fullscreenTarget;
     fullscreen.setAttribute('aria-pressed',String(active));
-    if(active)fullscreenPicture.observe(video);
-    else fullscreenPicture.disconnect();
-  });
+    fullscreen.title=fullscreen.ariaLabel=active?'Exit fullscreen':'Fullscreen';
+    if(!active)document.removeEventListener('fullscreenchange',updateFullscreen);
+  }
   const fullscreen=action(actions,'fullscreen','Fullscreen',()=>{
-    if(document.fullscreenElement===player)document.exitFullscreen();
-    else if(player.requestFullscreen)player.requestFullscreen().catch(()=>video.webkitEnterFullscreen?.());
-    else video.webkitEnterFullscreen?.();
+    if(document.fullscreenElement===fullscreenTarget){
+      document.exitFullscreen().catch(()=>{});
+    }else if(fullscreenTarget.requestFullscreen){
+      document.addEventListener('fullscreenchange',updateFullscreen);
+      fullscreenTarget.requestFullscreen().catch(()=>updateFullscreen());
+    }
   });
   fullscreen.setAttribute('aria-pressed','false');
   return player;
@@ -459,7 +478,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
                 },{once:true});
                 setSource(video,content.slice(0,content.size,recording.extension==='mp4'?'video/mp4':'video/webm'));
                 if(current){
-                  const ui=meetingPlayer(video,recording);
+                  const ui=meetingPlayer(video,recording,slots.reader,clip.participantCount || clip.participants?.length);
                   ui.setCaptions(captions);
                   region.replaceChildren(ui);
                 }
@@ -1946,16 +1965,15 @@ function renderMeetings(host) {
     const review=element('div','','meeting-review-top');
     slots.reader=review;
     const player=element('div','','meeting-review-player');
-    player.append(slots.placeholder);
+    const buttons=element('div','','meeting-detail-actions');
+    addMeetingActions(record,buttons,Boolean(run?.live));
+    player.append(slots.placeholder,buttons);
     review.append(player,slots.review);
     inspector.prepend(review);
     slots.participants=roster;
-    const buttons=element('div','','meeting-detail-actions');
-    addMeetingActions(record,buttons,Boolean(run?.live));
     const canReview=run && !run.live && !record.provider &&
       (record.meetingArchiveAccess || !record.meetingStats?.pending);
     const releaseArchive=canReview ? showAutomaticMeetingArchives(record,inspector,undefined,slots) : null;
-    review.append(buttons);
     const viewport=scrollContainer();
     const tabs=slots.review.querySelector('.meeting-review-tabs');
     function updateReviewViewport(){
@@ -1973,13 +1991,12 @@ function renderMeetings(host) {
         Math.min(innerHeight,viewport.getBoundingClientRect().bottom);
       const padding=parseFloat(getComputedStyle(inspector).paddingBottom);
       review.style.setProperty('--meeting-review-available',Math.max(0,bottom-top-viewport.scrollTop-padding)+'px');
-      review.style.setProperty('--meeting-review-fixed',(player.offsetHeight+tabs.offsetHeight+buttons.offsetHeight)+'px');
+      review.style.setProperty('--meeting-review-fixed',(player.offsetHeight+tabs.offsetHeight)+'px');
     }
     const pictureObserver=new ResizeObserver(updateReviewViewport);
     pictureObserver.observe(player);
     pictureObserver.observe(detailHeader);
     pictureObserver.observe(tabs);
-    pictureObserver.observe(buttons);
     pictureObserver.observe(viewport);
     window.addEventListener('resize',updateReviewViewport);
     releasePreview=()=>{

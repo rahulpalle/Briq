@@ -159,13 +159,14 @@ export function createMeetingArchive(directory) {
       }else await writeFile(join(folder,file),bytes,{mode:0o600});
       const window=room.recordingWindows?.[saved.length] || {};
       const item={id:recordingId,file,size:total,extension,startedAt:window.startedAt || room.recordingStartedAt || null,endedAt:window.endedAt || null};
-      const picture=/^(\d{1,4}),(\d{1,4})(,trim(,audio)?(?:,y,(\d{1,4}),(\d{1,4}))?)?$/.exec(req.headers['x-recording-picture'] || '');
+      const picture=/^(\d{1,4}),(\d{1,4})(,trim(,audio)?(?:,y,(\d{1,4}),(\d{1,4}))?(?:,grid,([23]))?)?$/.exec(req.headers['x-recording-picture'] || '');
       if(picture){
         const left=Number(picture[1]),right=Number(picture[2]);
         if(left<right && right<=1000){
           item.picture={left,right};
           if(picture[3])item.picture.trimSafe=true;
           if(picture[4])item.picture.audioOnly=true;
+          if(picture[7] && !picture[4])item.picture.grid=Number(picture[7]);
           const top=Number(picture[5]),bottom=Number(picture[6]);
           if(top<bottom && bottom<=1000){
             item.picture.top=top;

@@ -54,8 +54,8 @@
 .drive-note-check { display:flex;align-items:baseline;gap:9px;padding:4px 0;font-size:14px; }
 .drive-task-controls { padding:4px 0; }.drive-task-controls select { width:auto;max-width:70%;font-size:13px;padding:4px 24px 4px 8px;min-height:28px; }
 main:has(.drive-task-controls) .topbar #workspace-path{display:none}
-.embedded-split-tab main:has(#local-workspace>.drive-task-controls)>.workspace-page-header>.topbar{display:none}
-#workspace-content:has(#local-workspace>.drive-task-controls){max-width:none;padding-block-start:14px;padding-inline:var(--tasks-start,8px) var(--tasks-end,8px)}
+.workspace-shell main:has(#connector:not([hidden])>#local-workspace>.drive-task-controls)>.workspace-page-header>.topbar{display:none}
+#workspace-content:has(#local-workspace>.drive-task-controls){max-width:none;padding-block-start:4px;padding-inline:var(--tasks-start,8px) var(--tasks-end,8px)}
 .task-browser{container-type:inline-size}
 .task-feed,.task-inspector{min-width:0}
 .task-inline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(150px,.75fr) 78px 98px max-content;align-items:center;gap:12px;min-height:46px;padding-block:4px;font-size:13px}
@@ -79,11 +79,7 @@ main:has(.drive-task-controls) .topbar #workspace-path{display:none}
 .task-row-actions,.task-row-tools,.task-row-metadata{display:flex;align-items:center}
 .task-row-actions{--task-action-size:27px;--task-action-gap:2px;gap:var(--task-action-gap);justify-self:end;justify-content:flex-end}
 .task-row-tools{gap:var(--task-action-gap)}
-.task-row-tools>button{visibility:hidden}
-.task-inline:is(:focus-within,:has(.preview-task-row[aria-pressed=true])) .task-row-tools>button{visibility:visible}
-@media (hover:hover){
-  .task-inline:hover .task-row-tools>button{visibility:visible}
-}
+.task-row-tools>button:not([aria-pressed=true],[data-has-tags]){visibility:hidden}
 .task-row-metadata{gap:8px}
 .task-row-status{min-width:78px;box-sizing:border-box;text-align:center;padding:3px 6px;border-radius:5px;line-height:17px;font-size:11px;font-weight:600;white-space:nowrap;color:var(--task-status-color);background:color-mix(in srgb,var(--task-status-color) 17%,var(--bg))}
 .task-row-status[data-status="Completed"]{--task-status-color:#78d99c}
@@ -105,7 +101,6 @@ main:has(.drive-task-controls) .topbar #workspace-path{display:none}
 .task-row-tools>button[aria-pressed]>svg path{fill:currentColor}
 .task-row-tag-dots{display:flex;align-items:center;gap:2px}
 .task-row-tag-dots .mail-tag-dot{width:7px;height:7px}
-.task-row-tag-dots .task-row-empty-tag{background:none;box-shadow:inset 0 0 0 1px currentColor}
 .task-row-metadata>.toolbar-more{margin-inline-start:0}
 .task-inspector{padding:14px 0 14px 8px;overflow-wrap:anywhere}
 .task-inspector-heading{display:flex;justify-content:space-between;align-items:center}

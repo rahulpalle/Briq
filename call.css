@@ -32,7 +32,7 @@ footer {justify-content:center}footer button {height:42px;min-width:44px;display
 #status {min-height:1.4em;color:var(--muted);margin:0}[hidden]{display:none!important}
 @media(max-width:650px){#lobby{grid-template-columns:1fr;align-content:center}#join{max-width:none}#stage{flex-direction:column}aside{width:100%;border:0}main{padding:10px}}
 #record-indicator,#transcript-indicator{border-radius:14px;padding:3px 10px;font-size:.8rem;white-space:nowrap}
-#record-indicator{background:#74393d;color:var(--text)}
+#record-indicator{background:#432429;color:var(--danger)}
 :root{--meeting-transcription-ink:#a9d2ff}
 #transcript-indicator{background:#162b43;color:var(--meeting-transcription-ink)}
 main:has(#transcript-indicator:not([hidden])) #transcript-button svg{color:var(--meeting-transcription-ink)}
@@ -113,7 +113,7 @@ body.meeting-compact #join{padding:0;gap:8px;max-width:none}
 body.meeting-compact #join-submit{width:100%;padding:8px;font-size:14px}
 
 
-html[data-theme='light'] #record-indicator {background:#fce8e9;color:var(--danger)}
+html[data-theme='light'] #record-indicator{background:#fce8e9}
 html[data-theme='light']{--meeting-transcription-ink:#185591}
 html[data-theme='light'] #transcript-indicator{background:#e7f1ff}
 html[data-theme='light'] .tile-indicators [data-indicator=hand] {background:#fff1cd;color:#754700}
@@ -195,9 +195,24 @@ main:has(#stage:not([hidden])){--meeting-window-inset:1.5vw;padding:14px var(--m
 #tiles{align-content:stretch;grid-auto-rows:minmax(145px,1fr);overflow:auto;padding:1px}
 #tiles .tile{aspect-ratio:auto;max-height:none;box-shadow:none}
 #tiles .tile video{object-fit:contain;background:var(--bg)}
+/* Camera-only groups fill the same stage footprint as the solo view. */
+body:not(.meeting-compact) #tiles:has(>.tile:nth-child(2)):not(:has(>.tile:is(.pinned,.presenting),>.tile:nth-child(5))){
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:minmax(0,1fr);
+  gap:0;padding:0;overflow:hidden;border-radius:13px;
+
+  >.tile{border-radius:0}
+  >.tile video{object-fit:cover}
+  .tile-status{inset:auto 8px 8px}
+
+  &:has(>.tile:nth-child(3):last-child){
+    grid-template-columns:minmax(0,2fr) minmax(0,1fr);
+    >.tile:first-child{grid-row:span 2}
+  }
+}
 #tiles .initial{font-size:clamp(24px,min(6vw,8vh),86px)}
 #tiles:has(.tile:nth-child(2)) .initial{font-size:34px}
-#tiles .tile-status{position:absolute;z-index:2;bottom:8px;left:10px;right:10px;display:flex;align-items:center;gap:6px;pointer-events:none}
+#tiles .tile-status{position:absolute;z-index:2;bottom:calc(8px + var(--picture-inset-y,0px));left:calc(8px + var(--picture-inset-x,0px));right:calc(8px + var(--picture-inset-x,0px));display:flex;align-items:center;gap:6px;pointer-events:none}
 #tiles .tile-indicators{display:contents}
 #tiles .tile-indicators span{flex:none}
 #tiles .tile-indicators .reaction{order:1}
@@ -396,7 +411,7 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 .meeting-compact #tiles .tile:not([data-mini-speaker]){position:absolute;inset:0;opacity:0;pointer-events:none}
 .meeting-compact #tiles .initial{font-size:17px}
 .meeting-compact #tiles .badge{font-size:11px;max-width:75%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;padding:2px 4px}
-.meeting-compact #tiles .tile-status{bottom:5px;left:4px;right:4px;gap:3px}
+.meeting-compact #tiles .tile-status{bottom:calc(5px + var(--picture-inset-y,0px));left:calc(4px + var(--picture-inset-x,0px));right:calc(4px + var(--picture-inset-x,0px));gap:3px}
 .meeting-compact .reaction{font-size:15px}
 .meeting-compact #tiles .tile-indicators span{height:20px;width:20px}
 .meeting-compact #tiles .tile-indicators svg{width:13px;height:13px}

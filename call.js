@@ -23,7 +23,7 @@ const assets = new Map();
 let roomInfo = {}, recording, waitingTicket;
 let recordingStarted, recordingStopped, pendingRecording, savingRecording;
 let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
-let captionStartupTimer, captionFallback;
+let captionStartupTimer, captionFallback, captionUsesTrack;
 let captionsVisible=false;
 let speechPreferences=Promise.resolve();
 let pendingCaption, captionCommitTimer;
@@ -113,10 +113,31 @@ async function request(action,data,owner=session,options={}) {
 }
 function localTrack(kind) { return local.getTracks().find(track => track.kind === kind); }
 function state() { return {audio:!!localTrack('audio'),video:!!localTrack('video'),screen:!!sharing,hand}; }
+function alignTileStatus(tile) {
+  const video=tile.querySelector('video.on');
+  const width=video?.clientWidth,height=video?.clientHeight;
+  const videoWidth=video?.videoWidth,videoHeight=video?.videoHeight;
+  const scale=width && height && videoWidth && videoHeight?Math.min(width/videoWidth,height/videoHeight):0;
+  const x=scale?Math.max(0,(width-videoWidth*scale)/2):0;
+  const y=scale?Math.max(0,(height-videoHeight*scale)/2):0;
+  tile.style.setProperty('--picture-inset-x',x+'px');
+  tile.style.setProperty('--picture-inset-y',y+'px');
+}
+const tileSizeObserver=new ResizeObserver(entries=>{
+  for(const {target} of entries)alignTileStatus(target);
+});
+function observeMeetingTile(tile,video){
+  tileSizeObserver.observe(tile);
+  video.addEventListener('resize',()=>{
+    alignTileStatus(tile);
+    syncCompactPicture();
+  });
+}
 function appearance(tile,name,flags) {
   tile.querySelector('.initial').textContent=initials(name.replace(/ \(you\)$/,''));
   tile.classList.toggle('presenting',!!flags.screen);
   tile.querySelector('video').classList.toggle('on',flags.video || flags.screen);
+  alignTileStatus(tile);
   syncCompactPicture();
   tile.querySelector('.badge').textContent = name+(flags.screen ? ' · Presenting' : '');
   let indicators=tile.querySelector('.tile-indicators');
@@ -134,7 +155,7 @@ function appearance(tile,name,flags) {
     }
     const status=document.createElement('div');
     status.className='tile-status';
-    status.append(indicators,tile.querySelector('.badge'));
+    status.append(tile.querySelector('.badge'),indicators);
     tile.append(status);
   }
   indicators.querySelector('[data-indicator=audio]').hidden=flags.audio;
@@ -200,20 +221,34 @@ function monitorSpeaking(id,track) {
       meter.analyser.getFloatTimeDomainData(meter.samples);
       const power=meter.samples.reduce((sum,sample)=>sum+sample*sample,0)/meter.samples.length;
       meter.sampledAt=now;
-      // Use a lower threshold for local speech so a quiet voice can still be captioned.
-      if(power>(speaker===session?.id?0.000036:0.000225))meter.voiceAt=now;
-      if(power>0.000225)markSpeaking(speaker);
+      meter.power=power;
+      if(power>0.000225){
+        meter.voiceAt=now;
+        meter.voicePower=power;
+        markSpeaking(speaker);
+      }
+    }
+    const localMeter=speakingMeters.get(session?.id);
+    if(localMeter?.sampledAt===now && localMeter.power>0.000036 &&
+       localMeter.power>=remoteVoicePower(session.id,now,250)*0.16){
+      localMeter.independentVoiceAt=now;
     }
   },100);
+}
+function remoteVoicePower(id,now,windowMs){
+  let power=0;
+  for(const [speaker,meter] of speakingMeters){
+    if(speaker!==id && peers.get(speaker)?.state.audio && now-meter.voiceAt<windowMs){
+      power=Math.max(power,meter.voicePower);
+    }
+  }
+  return power;
 }
 function hearingRemoteSpeechWithoutLocalVoice(id,track,now){
   const localMeter=speakingMeters.get(id);
   if(localMeter?.track!==track || !(now-localMeter.sampledAt<350))return false;
-  if(now-localMeter.voiceAt<1900)return false;
-  for(const [speaker,meter] of speakingMeters){
-    if(speaker!==id && now-meter.voiceAt<1700)return true;
-  }
-  return false;
+  if(now-localMeter.independentVoiceAt<1100)return false;
+  return remoteVoicePower(id,now,1700)>0;
 }
 function resumeSpeakingContext() {
   if(!window.AudioContext)return;
@@ -755,7 +790,7 @@ function startCaptionSharing() {
   const track=localTrack('audio');
   const selectedMicrophone=Boolean(byId('mics').value);
   const alternate=captionFallback?.track===track;
-  const useTrack=alternate ? captionFallback.useTrack : selectedMicrophone || peers.size>0;
+  const useTrack=peers.size>0 || (alternate ? captionFallback.useTrack : selectedMicrophone);
   recognizer.continuous=true;
   recognizer.interimResults=true;
   recognizer.lang=captionLanguage();
@@ -767,7 +802,7 @@ function startCaptionSharing() {
     if(!soundStarted)clearTimeout(captionStartupTimer);
   };
   function retryCaptionInput(){
-    if(alternate || selectedMicrophone || recognition!==recognizer || session!==owner || localTrack('audio')!==track)return false;
+    if(alternate || selectedMicrophone || (peers.size && useTrack) || recognition!==recognizer || session!==owner || localTrack('audio')!==track)return false;
     captionFallback={track,useTrack:!useTrack};
     clearTimeout(captionStartupTimer);
     recognition=null;
@@ -790,15 +825,22 @@ function startCaptionSharing() {
     const now=performance.now();
     const at=Math.floor(owner.serverNow+now-owner.joinedAt);
     const remoteOnly=hearingRemoteSpeechWithoutLocalVoice(owner.id,track,now);
+    if(fallback && fallbackIndex>=event.results.length)fallback=undefined;
     for(let index=event.resultIndex;index<event.results.length;index++){
       const result=event.results[index];
       const text=String(result[0]?.transcript || '').replace(/\s+/g,' ').trim().slice(0,1000).trim();
       if(!text)continue;
+      // A late revision at the same result index still belongs to the saved draft.
       const earlier=index===partialIndex && partial ? partial :
-        (result.isFinal && index===fallbackIndex && fallback && text.startsWith(fallback.text) ? fallback : undefined);
-      // A recognizer can hear speaker bleed, especially on the default-mic fallback.
-      // Keep a valid ongoing utterance eligible for its final correction.
-      if(remoteOnly && !earlier)continue;
+        (index===fallbackIndex ? fallback : undefined);
+      if(remoteOnly){
+        // Keep the accepted local words when a delayed result adds remote audio.
+        if(result.isFinal && earlier && earlier===partial){
+          partial=undefined;
+          commitMeetingCaption(earlier,owner,scoutSession);
+        }
+        continue;
+      }
       const caption={
         ...timedCaption(text,earlier,at,segmenter,owner.startedAt),
         utterance:earlier?.utterance || crypto.randomUUID(),
@@ -857,6 +899,7 @@ function startCaptionSharing() {
     renderTranscriptControls();
   };
   recognition=recognizer;
+  captionUsesTrack=useTrack;
   try{
     if(useTrack)recognizer.start(track);
     else recognizer.start();
@@ -1040,7 +1083,7 @@ function addPeer(info,offering=false) {
   const pc = new RTCPeerConnection({iceServers:session.iceServers});
   const remote = new MediaStream(), tile = document.createElement('div'); tile.className = 'tile';
   const video = document.createElement('video'); video.autoplay = true; video.playsInline = true; video.srcObject = remote;
-  video.addEventListener('resize',syncCompactPicture);
+  observeMeetingTile(tile,video);
   const initial = document.createElement('span'); initial.className = 'initial'; initial.textContent = info.name.slice(0,1).toUpperCase();
   const caption = document.createElement('span'); caption.className = 'badge'; tile.append(video,initial,caption); byId('tiles').append(tile);
   applySpeaker(video);
@@ -1064,6 +1107,10 @@ function addPeer(info,offering=false) {
     else if(['disconnected','failed'].includes(pc.connectionState))scheduleIceRecovery(member);
   };
   peers.set(info.id,member); appearance(tile,info.name,info.state); people();reportLiveParticipants();
+  if(recognition && !captionUsesTrack){
+    stopSharingCaptions();
+    maybeStartCaptions();
+  }
   return member;
 }
 // Only the peer that originated this connection reoffers, avoiding offer collisions.
@@ -1092,7 +1139,7 @@ function removePeer(id) {
   const member = peers.get(id);
   blockedPlayback.delete(id);
   byId('enable-meeting-audio').hidden=!blockedPlayback.size;
-  if (member) { clearSpeakingMeter(id);clearSpeaking(id,member.tile);clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); syncCompactPicture();people();reportLiveParticipants(); }
+  if (member) { clearSpeakingMeter(id);clearSpeaking(id,member.tile);clearTimeout(member.restartTimer);member.pc.close(); tileSizeObserver.unobserve(member.tile); member.tile.remove(); peers.delete(id); syncCompactPicture();people();reportLiveParticipants(); }
 }
 function roomControls(info) {
   if(info.scoutNotes && roomInfo.scoutNotes!==info.scoutNotes){
@@ -1176,9 +1223,10 @@ async function saveStoppedRecording() {
     }
     const headers={'Content-Type':item.blob.type.split(';')[0]};
     if(item.picture){
-      const {left,right,top,bottom,audioOnly}=item.picture;
+      const {left,right,top,bottom,audioOnly,grid}=item.picture;
       headers['X-Recording-Picture']=left+','+right+',trim'+(audioOnly?',audio':'');
       if(top>0 || bottom<1000)headers['X-Recording-Picture']+=',y,'+top+','+bottom;
+      if(grid)headers['X-Recording-Picture']+=',grid,'+grid;
     }
     const chunkSize=4*1024*1024,total=item.blob.size;
     while(item.offset<total){
@@ -1802,7 +1850,7 @@ for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchang
   if (localTrack(kind)) toggleDevice(kind,true).catch(e => say(e.message));
 };
 let durationTimer,meetingStart,callOccurrence,compactRequested=false,barOnlyRequested=false;
-localVideo.addEventListener('resize',syncCompactPicture);
+observeMeetingTile(preview,localVideo);
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recordingStarted || recordingStopped || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',()=>leave({unloading:true}));

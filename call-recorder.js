@@ -3,20 +3,8 @@ function meetingTileGrid(count) {
   return {columns,rows:Math.max(1,Math.ceil(count/columns))};
 }
 
-function usesFourByThreeMeetingGrid(tiles) {
-  if(tiles.length!==3 && tiles.length!==4)return false;
-  const cameras=[];
-  for(const tile of tiles){
-    if(tile.classList.contains('presenting'))return false;
-    const video=tile.querySelector('video.on');
-    if(video)cameras.push(video);
-  }
-  return cameras.length>0 && cameras.every(video=>{
-    const settings=video.srcObject?.getVideoTracks()[0]?.getSettings();
-    const width=video.videoWidth || settings?.width;
-    const height=video.videoHeight || settings?.height;
-    return width>0 && height>0 && 3*width===4*height;
-  });
+function usesCameraLayout(tiles) {
+  return tiles.length>=1 && tiles.length<=4 && !tiles.some(tile=>tile.classList.contains('presenting'));
 }
 
 // Capture only meeting tiles and WebRTC audio tracks. Mixing track sources keeps later joiners audible.
@@ -27,11 +15,11 @@ async function captureMeeting(tiles,audioTracks,onStop) {
   const settings=camera?.srcObject?.getVideoTracks()[0]?.getSettings();
   const {width:cameraWidth,height:cameraHeight}=settings?.width && settings.height ? settings :
     {width:camera?.videoWidth,height:camera?.videoHeight};
-  // Keep one frame size for the recording. Reserve a 4:3 frame for a solo camera that starts late.
-  const soloCamera=initialTiles.length===1 && !initialTiles[0].classList.contains('presenting');
-  const fourByThree=soloCamera || usesFourByThreeMeetingGrid(initialTiles);
-  canvas.width=cameraWidth && cameraHeight ? cameraWidth : fourByThree ? 960 : 1280;
-  canvas.height=cameraWidth && cameraHeight ? cameraHeight : 720;
+  // Fix the frame size at the start so the encoded video survives joins and departures.
+  const cameraLayout=usesCameraLayout(initialTiles);
+  const keepCameraResolution=cameraLayout && cameraWidth>0 && cameraHeight>0 && cameraWidth*3===cameraHeight*4;
+  canvas.width=keepCameraResolution ? cameraWidth : cameraLayout ? 960 : 1280;
+  canvas.height=keepCameraResolution ? cameraHeight : 720;
   const ctx = canvas.getContext('2d');
   // The recording mix needs a clock even when the device has no available speaker.
   const ac = new AudioContext({sinkId:{type:'none'}});
@@ -50,16 +38,19 @@ async function captureMeeting(tiles,audioTracks,onStop) {
     function paint() {
       const cells=tiles();
       const {columns,rows}=meetingTileGrid(cells.length);
+      const fillTiles=usesCameraLayout(cells);
+      const featured=fillTiles && cells.length===3;
       if(cells.length>1)hasGroup=true;
       // The blank parts of a recording are encoded along with the video tiles.
       ctx.fillStyle='#000';
       ctx.fillRect(0,0,canvas.width,canvas.height);
-      const width=canvas.width/columns, maxRowHeight=canvas.height/rows;
+      const columnWidth=canvas.width/columns, maxRowHeight=canvas.height/rows;
+      const featuredWidth=Math.round(canvas.width*2/3);
       const rowHeights=Array(rows).fill(0);
       const pictures=cells.map((tile,index)=>{
         const video = tile.querySelector('video');
         if(!video.classList.contains('on') || video.readyState<2 || !video.videoWidth)return null;
-        const scale=Math.min(width/video.videoWidth,maxRowHeight/video.videoHeight);
+        const scale=Math.min(columnWidth/video.videoWidth,maxRowHeight/video.videoHeight);
         const picture={video,width:video.videoWidth*scale,height:video.videoHeight*scale};
         const row=Math.floor(index/columns);
         rowHeights[row]=Math.max(rowHeights[row],picture.height);
@@ -75,20 +66,34 @@ async function captureMeeting(tiles,audioTracks,onStop) {
         return top;
       });
       cells.forEach((tile,index) => {
-        const row=Math.floor(index/columns);
-        const x=width*(index%columns), y=rowTops[row], height=heights[row];
+        const row=featured ? Math.max(0,index-1) : Math.floor(index/columns);
+        const column=featured ? Number(index>0) : index%columns;
+        const y=fillTiles ? Math.round(row*maxRowHeight) : rowTops[row];
+        const x=featured ? featuredWidth*column : columnWidth*column;
+        const width=featured ? (column===0 ? featuredWidth : canvas.width-featuredWidth) : columnWidth;
+        const height=featured && index===0 ? canvas.height : fillTiles ? Math.round((row+1)*maxRowHeight)-y : heights[row];
         const picture=pictures[index];
         let imageX=x, imageBottom=y+height, imageWidth=width, imageHeight=height;
         if(picture){
           hasPicture=true;
-          imageWidth=picture.width;
-          imageHeight=picture.height;
-          imageX=x+(width-imageWidth)/2;
-          const imageY=y+(height-imageHeight)/2;
-          imageBottom=imageY+imageHeight;
-          contentTop=Math.min(contentTop,imageY);
-          contentBottom=Math.max(contentBottom,imageBottom);
-          ctx.drawImage(picture.video,imageX,imageY,imageWidth,imageHeight);
+          if(fillTiles){
+            const {video}=picture;
+            const scale=Math.max(width/video.videoWidth,height/video.videoHeight);
+            const sourceWidth=width/scale, sourceHeight=height/scale;
+            ctx.drawImage(video,(video.videoWidth-sourceWidth)/2,(video.videoHeight-sourceHeight)/2,
+              sourceWidth,sourceHeight,x,y,width,height);
+            contentTop=Math.min(contentTop,y);
+            contentBottom=Math.max(contentBottom,imageBottom);
+          }else{
+            imageWidth=picture.width;
+            imageHeight=picture.height;
+            imageX=x+(width-imageWidth)/2;
+            const imageY=y+(height-imageHeight)/2;
+            imageBottom=imageY+imageHeight;
+            ctx.drawImage(picture.video,imageX,imageY,imageWidth,imageHeight);
+            contentTop=Math.min(contentTop,imageY);
+            contentBottom=Math.max(contentBottom,imageBottom);
+          }
         }
         const soloPlaceholder=!picture && cells.length===1;
         if(!soloPlaceholder){
