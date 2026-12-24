@@ -141,7 +141,7 @@ async function main(){
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'approved.png')});
     await bell.click();
     await target.getByRole('button',{name:'View changes',exact:true}).last().click();
-    await target.getByRole('button',{name:'Open Reviewed proposal',exact:true}).click();
+    await target.locator('button[data-scout-file]').filter({hasText:'Open Reviewed proposal'}).click();
     await page.waitForFunction(()=>scoutCurrentEditor()?.routeFile?.id===files.find(f=>f.name==='Reviewed proposal').id);
     assert.equal(await page.locator('#assistant-prompt').inputValue(),'Unsent draft in a different chat');
     await page.goto(base+'/recent');
@@ -227,8 +227,8 @@ async function main(){
     const drive=ask('Import my Drive file');await approve('Import copy');await drive;
     assert.match(await page.evaluate(async()=>scoutWorkbookExcerpt(await savedOfficeBlob(files.find(f=>f.name==='Plan')))),/March/);
     console.log('PASS simulated Drive search and approved import using an opaque file reference');
-    const plugin=operation=>page.evaluate(operation=>scoutPluginDirectory({operation,query:'Notion'},new AbortController()),operation);
-    assert.ok((await plugin('search')).some(p=>p.name==='Notion' && p.connector==='shortcut only'));
+    const plugin=operation=>page.evaluate(operation=>scoutPluginDirectory({operation,query:'Canva'},new AbortController()),operation);
+    assert.ok((await plugin('search')).some(p=>p.name==='Canva' && p.connector==='shortcut only'));
     const add=plugin('add_shortcut');await approve('Add shortcut');assert.equal((await add).shortcut,true);
     const remove=plugin('remove_shortcut');await approve('Remove shortcut');assert.equal((await remove).shortcut,false);
     console.log('PASS search, add, and remove a catalog-only shortcut with approval');
@@ -248,7 +248,7 @@ async function main(){
       return result;
     };
     await post('reserve',{secret});
-    const host=await post('join',{hostKey:secret,name:'Host'},201);
+    const host=await post('join',{hostKey:secret,name:'Host',access:'public'},201);
     headers={Authorization:'Bearer '+host.token,'X-Participant':host.id};
     await post('archive/scout/start',{},403);
     await post('archive/scout/start',{},409,{'X-Meeting-Archive':secret});
@@ -257,6 +257,7 @@ async function main(){
     await post('caption',{text:'Before consent'});
     const guest=await browser.newPage({permissions:['microphone']});
     guest.setDefaultTimeout(8000);
+    await guest.route(url+'transcribe',route=>route.fulfill({json:{available:false}}));
     await guest.addInitScript(()=>{window.SpeechRecognition=class {
       start(){window.speechFixture=this;}
       abort(){window.speechFixture=null;}
@@ -266,9 +267,9 @@ async function main(){
     await guest.getByLabel('Your name').fill('Guest');
     await press('Join now');await press('Microphone');
     await press('More options');await press('Settings');await guest.locator('#settings-transcript').click();
-    await press('Transcript options');
-    await press('Share my captions');
+    await guest.locator('#popup').getByRole('button',{name:'Transcript options',exact:true}).click();
     await guest.waitForFunction(()=>!!window.speechFixture);
+    await guest.getByRole('button',{name:'Stop sharing my captions',exact:true}).waitFor();
     const start=page.evaluate(async ({room,secret})=>{
       const record={id:crypto.randomUUID(),type:'meeting',title:'Planning',when:'2026-03-01T09:00',end:'2026-03-01T10:00',
         url:location.origin+'/call.html#'+room,meetingArchiveAccess:secret};

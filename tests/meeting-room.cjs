@@ -9,7 +9,7 @@ const {chromium} = require('playwright');
 async function main() {
   const {createWorkspaceHandler} = await import('../server.mjs');
   const directory=await mkdtemp(joinPath(tmpdir(),'synchronous-meeting-archives-'));
-  const server = createServer(createWorkspaceHandler({apiKey:'',models:[],meetingArchiveDirectory:directory}));
+  const server = createServer(createWorkspaceHandler({apiKey:'',models:[],meetingOrigin:null,meetingArchiveDirectory:directory}));
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
   const room=randomUUID();
@@ -26,6 +26,15 @@ async function main() {
         window.SpeechRecognition=class {
           start(track){window.testSpeech=this;window.testSpeechTrack=track||null;}
           abort(){window.testSpeech=null;window.testSpeechTrack=null;}
+          set onresult(handle){
+            this.report=event=>{
+              // Both fake microphones play the same tone. Model a local voice with each fixture.
+              const meter=speakingMeters.get(session.id);
+              if(meter)meter.independentVoiceAt=performance.now();
+              handle(event);
+            };
+          }
+          get onresult(){return this.report;}
         };
       });
       await page.goto(address);
@@ -272,7 +281,7 @@ async function main() {
     });
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
     assert.equal(await host.locator('#caption-speaker').textContent(),'Host');
-    assert.equal(await host.locator('#preview.speaking').evaluate(tile=>getComputedStyle(tile).outlineStyle),'solid');
+    assert.equal(await host.locator('#preview.speaking').evaluate(tile=>getComputedStyle(tile,'::after').borderTopStyle),'solid');
     const guestInterim=guest.waitForResponse(response=>response.url().endsWith('/caption') && response.ok());
     await guest.evaluate(()=>{
       const interim=[{transcript:'Guest is talking over'}];
@@ -329,14 +338,18 @@ async function main() {
       await button(guest,'Download '+label).click();
       assert.ok((await readFile(await (await pending).path(),'utf8')).includes(content));
     }
+    await button(hub,'Back to meetings').click();
     await button(hub,'New meeting options').click();
-    await button(hub,'New meeting').click();
-    const call=hub.frameLocator('#meeting-call-frame');
+    await button(hub.locator('.call-hub-actions'),'New meeting').click();
+    const call=workspace.frameLocator('#meeting-call-frame');
     await call.getByRole('button',{name:'Start meeting',exact:true}).waitFor();
-    await hub.getByRole('button',{name:'Back to meetings',exact:true}).click();
-    await hub.locator('#meeting-call-stage').waitFor({state:'hidden'});
-    await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
-    await hub.getByRole('button',{name:'Edit meeting',exact:true}).click();
+    await workspace.locator('#meeting-call-back').click();
+    await workspace.locator('#meeting-call-stage').waitFor({state:'hidden'});
+    // Archive import and per-call history live in the record editor, not the meeting reader.
+    const editPilot=()=>hub.locator('body').evaluate(()=>editRecord(
+      workspaceRecords.find(record=>record.type==='meeting' && record.title==='Archive pilot')
+    ));
+    await editPilot();
     const picker=workspace.waitForEvent('filechooser');
     await button(hub,'Import meeting archive').click();
     await (await picker).setFiles({name:'meeting.zip',mimeType:'application/zip',buffer:archiveBytes});
@@ -380,6 +393,7 @@ async function main() {
     });
     await button(replacement,'Upload document').click();
     await button(replacement,'Download Minutes.docx').waitFor();
+    await replacement.locator('#close-panel').click();
     await button(replacement,'Microphone').click();
     await button(replacement,'Record meeting').click();
     await replacement.waitForFunction(()=>roomInfo.recording && recording?.state==='recording');
@@ -406,9 +420,8 @@ async function main() {
     await button(replacement,'End meeting').click();
     await replacement.getByText('This meeting has ended.',{exact:true}).waitFor({timeout:20000});
     assert.equal(await replacement.getByRole('button',{name:'Rejoin meeting'}).count(),0);
-    await workspace.getByRole('button',{name:'Meetings',exact:true}).click();
-    await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();
-    await hub.getByRole('button',{name:'Edit meeting',exact:true}).click();
+    await workspace.getByRole('navigation',{name:'Apps'}).getByRole('button',{name:'Meetings',exact:true}).click();
+    await editPilot();
     await schedule.locator('.meeting-archives details summary').first().click();
     await hub.getByText('Saved automatically.',{exact:true}).waitFor();
     await hub.locator('.meeting-transcript-review').getByText(/Saved transcript line/).waitFor();

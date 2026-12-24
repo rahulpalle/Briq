@@ -111,6 +111,8 @@ Set the optional Google, Microsoft and Notion client variables in the deployment
 
 Enable the requested Google APIs and obtain provider consent for the intended testers. Set a separate 32-byte hex key in `SYNCHRONOUS_PROVIDER_KEY` to store each account’s provider grants encrypted and renew them after restarts. Generate it with `openssl rand -hex 32` and retain it in your secret store for recovery. Without this key, users reconnect after the service restarts. Disconnecting removes the stored grant. Users can also revoke consent at their provider.
 
+Meeting captions use the same `OPENAI_API_KEY` on the process that serves meeting requests. Set it on the workspace server, and on `meeting-server.mjs` when meetings run on a separate host.
+
 To offer shared assistant models, set `OPENAI_API_KEY` and an explicit comma-separated `SYNCHRONOUS_MODELS` allowlist. Users can also connect a personal Responses API model under **Settings → Assistant**. Synchronous verifies the model with a short tool call. With `SYNCHRONOUS_PROVIDER_KEY` configured, personal model credentials are encrypted per account and survive a restart. Otherwise the server holds the connection in memory for up to 12 hours. **Disconnect model** removes the credential. Test integrations with a disposable tenant, a consenting recipient and a test document. Keep deployment secrets in the host's secret store or restricted environment file.
 
 **Billing** uses the Stripe customer portal. Enable the portal in Stripe, set `SYNCHRONOUS_STRIPE_SECRET`, and map each billed account's lowercase email to its existing Stripe customer ID in `SYNCHRONOUS_STRIPE_CUSTOMERS`. Use credentials and customer IDs from the same Stripe environment.

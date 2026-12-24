@@ -1,5 +1,6 @@
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import {createMeetingArchive} from './meeting-archive.mjs';
+import {transcribeMeetingAudio} from './meeting-transcribe.mjs';
 
 const roomKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const documentName = /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|txt|csv|md)$/i;
@@ -16,7 +17,7 @@ export function meetingNetwork(env=process.env) {
   if(Boolean(cloudflareKey)!==Boolean(cloudflareToken))throw Error('Configure both Cloudflare TURN credentials.');
   return {iceServers,turnUrls,turnSecret,cloudflareKey,cloudflareToken};
 }
-export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory} = {}) {
+export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,apiKey,transcribeFetch=fetch} = {}) {
   function connections(id){
     if(!turnUrls.length)return iceServers;
     const username=Math.floor(Date.now()/1000+12*3600)+':'+id;
@@ -313,9 +314,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if (!req.headers['content-type']?.startsWith('application/json')) return reply(res,415,{error:'Expected JSON.'});
       try {
         const chunks = []; let length = 0;
+        const limit=action==='transcribe'?2000000:65536;
         for await (const chunk of req) {
           length += chunk.length;
-          if (length > 65536) return reply(res,413,{error:'Message is too large.'});
+          if (length > limit) return reply(res,413,{error:'Message is too large.'});
           chunks.push(chunk);
         }
         data = JSON.parse(Buffer.concat(chunks).toString());
@@ -403,6 +405,9 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(action==='materials' && req.method==='GET'){
       return reply(res,200,{notes:room.notes?.text || '',chat:room.chat || [],transcript:room.transcript || [],
         assets:Array.from(room.assets?.values() || [],asset=>asset.info)});
+    }
+    if(action==='transcribe' && req.method==='GET'){
+      return reply(res,200,{available:Boolean(apiKey)});
     }
     if (action === 'events' && req.method === 'GET') {
       peer.flush?.();
@@ -543,6 +548,22 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if(interim)(peer.transcriptDrafts ||= new Set()).add(entry);
       else peer.transcriptDrafts?.delete(entry);
       broadcast(room,null,{...entry});
+    } else if (action === 'transcribe') {
+      if(!apiKey)return reply(res,503,{error:'Meeting transcription is unavailable.'});
+      if(!peer.state.audio || (!room.transcribing && !speechRequested(room))){
+        return reply(res,409,{error:'Unmute to share speech when captions or transcript are active.'});
+      }
+      const now=Date.now();
+      peer.transcribeWindow=peer.transcribeWindow?.filter(at=>now-at<60000) || [];
+      if(peer.transcribing || peer.transcribeWindow.length>=60)return reply(res,429,{error:'Wait a moment before sending more speech.'});
+      peer.transcribing=true;
+      peer.transcribeWindow.push(now);
+      try{
+        const text=await transcribeMeetingAudio({apiKey,fetchImpl:transcribeFetch,audio:data.audio,mime:data.mime,language:data.language});
+        return reply(res,200,{text});
+      }catch(error){
+        return reply(res,error.status || 502,{error:error.message || 'Could not transcribe that speech. Try again.'});
+      }finally{peer.transcribing=false;}
     } else if (action === 'notes' && typeof data.text === 'string' && data.text.length <= 12000) {
       const revision=room.notes?.revision || 0;
       if(data.revision!==revision)return reply(res,409,{error:'Meeting notes changed. Review the latest version before saving.'});

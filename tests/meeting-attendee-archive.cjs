@@ -52,7 +52,9 @@ async function main() {
     const guest = await admit.json();
     assert.ok(guest.attendanceToken);
     const started=await send('recording',{enabled:true},host);
-    assert.equal(started.room.transcriptRequested,true);
+    assert.equal(started.room.transcriptRequested,false);
+    assert.equal(started.room.transcribing,false);
+    await send('transcribing',{enabled:true},host);
     await send('state',{audio:true},guest);
     await send('caption',{text:'The attendee can review this transcript.'},guest);
     const utterance=randomUUID(),first='Keep these first words. Finish here.';

@@ -35,6 +35,8 @@ const speakingMeters=new Map();
 let speakingContext, speakingInterval;
 let activeSpeakerTile;
 let changingTranscription=false, addingTranscriptSummary=false;
+let openaiCaptions=false;
+let scoutCaptionConsent;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
 const local = new MediaStream();
@@ -684,14 +686,18 @@ function meetingNeedsSpeech() {
 function transcriptionSelected() {
   return transcriptionEnabled || Boolean(session && roomInfo.host===session.id && roomInfo.transcribing);
 }
+function captionsAvailable() {
+  return Boolean(openaiCaptions || SpeechRecognition);
+}
 function renderTranscriptControls() {
   const share=byId('transcription-share');
   const sharingCaptions=Boolean(recognition || captionWanted);
-  share.disabled=!meetingNeedsSpeech() || !SpeechRecognition || !localTrack('audio');
+  share.disabled=!meetingNeedsSpeech() || !captionsAvailable() || !localTrack('audio');
   share.setAttribute('aria-pressed',String(sharingCaptions));
   share.textContent=sharingCaptions?'Stop sharing my captions':'Share my captions';
   const transcribing=Boolean(roomInfo.transcribing || roomInfo.transcriptRequested);
   const indicator=byId('transcript-indicator');
+  indicator.textContent=roomInfo.scoutNotes?'Transcribing · Scout notes':'Transcribing';
   indicator.hidden=!transcribing;
   transcriptButton.setAttribute('aria-pressed',String(transcriptionSelected()));
   if(transcribing)transcriptButton.setAttribute('aria-describedby',indicator.id);
@@ -700,7 +706,7 @@ function renderTranscriptControls() {
   if(roomInfo.scoutNotes && !recognition)share.textContent='Share captions with meeting and Scout';
   byId('transcription-feedback').textContent=!meetingNeedsSpeech()?'Turn on captions or transcription to start listening.':
 
-    !SpeechRecognition?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
+    !captionsAvailable()?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
     !localTrack('audio')?'Turn on your microphone to see your speech in the transcript.':
     sharingCaptions?'Listening for speech…':
     captionNotice || 'Click Share my captions to start live transcription.';
@@ -735,7 +741,7 @@ function timedCaption(text, previous, at, segmenter, startedAt) {
   }
   return {text,wordTimes,timing,at:timing[0][1]};
 }
-function commitMeetingCaption(caption, owner=session, scoutSession=roomInfo.scoutNotes) {
+function commitMeetingCaption(caption, owner=session, scoutSession=scoutCaptionConsent) {
   const correction=Boolean(caption?.correction || (caption?.utterance && pendingCaption?.utterance===caption.utterance));
   pendingCaption=null;
   clearTimeout(captionCommitTimer);
@@ -751,6 +757,7 @@ function commitMeetingCaption(caption, owner=session, scoutSession=roomInfo.scou
   captionSaves.add(save);
 }
 async function flushMeetingCaptions(){
+  await recognition?.flush?.();
   if(pendingCaption)commitMeetingCaption(pendingCaption);
   await Promise.all(captionSaves);
 }
@@ -773,6 +780,76 @@ function stopSharingCaptions() {
   active?.abort();
 }
 
+async function serverCaptionsAvailable(owner) {
+  if(!window.createOpenAICaptionCapture)return false;
+  try{
+    const result=await request('transcribe',undefined,owner,{signal:AbortSignal.timeout(3000)});
+    return result.available===true;
+  }catch{return false;}
+}
+
+async function blobBase64(blob) {
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  let binary='';
+  for(let index=0;index<bytes.length;index+=0x8000)binary+=String.fromCharCode(...bytes.subarray(index,index+0x8000));
+  return btoa(binary);
+}
+
+function startOpenAICaptions() {
+  if(recognition || !captionWanted)return;
+  const owner=session, track=localTrack('audio'), scoutSession=scoutCaptionConsent;
+  if(!owner || !meetingNeedsSpeech() || !track || !window.createOpenAICaptionCapture){
+    captionWanted=false;
+    return;
+  }
+  const language=(captionLanguage() || 'en').split('-')[0];
+  const segmenter=Intl.Segmenter && new Intl.Segmenter(captionLanguage(),{granularity:'word'});
+  let utterance=crypto.randomUUID(), revision=0, currentCaption;
+  const capture=createOpenAICaptionCapture({
+    track,
+    transcribe:async blob=>{
+      const audio=await blobBase64(blob);
+      if(session!==owner || recognition!==capture || localTrack('audio')!==track || !meetingNeedsSpeech())return '';
+      const result=await request('transcribe',{audio,mime:blob.type,language},owner,{signal:AbortSignal.timeout(25000)});
+      return result.text || '';
+    },
+    onText:(text,final)=>{
+      if(session!==owner || recognition!==capture || !meetingNeedsSpeech() || localTrack('audio')!==track)return;
+      if(!text && final)text=currentCaption?.text;
+      if(!text)return;
+      const at=Math.floor(owner.serverNow+performance.now()-owner.joinedAt);
+      const caption={
+        ...timedCaption(text,currentCaption,at,segmenter,owner.startedAt),
+        utterance, revision:++revision, correction:final && Boolean(currentCaption)
+      };
+      currentCaption=caption;
+      if(final){
+        commitMeetingCaption(caption,owner,scoutSession);
+        utterance=crypto.randomUUID();
+        revision=0;
+        currentCaption=undefined;
+      }else{
+        previewMeetingCaption(caption,owner);
+        request('caption',{text,timing:caption.timing,utterance:caption.utterance,revision:caption.revision,final:false},owner).catch(()=>{});
+      }
+    },
+    onError:error=>{
+      if(recognition!==capture)return;
+      noteCaptionProblem(error.message || 'Could not transcribe meeting speech. Try again.');
+    }
+  });
+  recognition=capture;
+  captionUsesTrack=true;
+  try{capture.start();}
+  catch(error){
+    recognition=null;
+    capture.abort();
+    throw error;
+  }
+  captionNotice='';
+  renderTranscriptControls();
+}
+
 function noteCaptionProblem(message) {
   captionPaused=true;
   captionNotice=message;
@@ -782,11 +859,12 @@ function noteCaptionProblem(message) {
 
 function startCaptionSharing() {
   if(recognition || !captionWanted)return;
-  if(!session || !meetingNeedsSpeech() || !localTrack('audio') || !SpeechRecognition){
+  if(!session || !meetingNeedsSpeech() || !localTrack('audio') || !captionsAvailable()){
     captionWanted=false;
     return;
   }
-  const owner=session, recognizer=new SpeechRecognition(),scoutSession=roomInfo.scoutNotes;
+  if(openaiCaptions)return startOpenAICaptions();
+  const owner=session, recognizer=new SpeechRecognition(),scoutSession=scoutCaptionConsent;
   const track=localTrack('audio');
   const selectedMicrophone=Boolean(byId('mics').value);
   const alternate=captionFallback?.track===track;
@@ -830,6 +908,8 @@ function startCaptionSharing() {
       const result=event.results[index];
       const text=String(result[0]?.transcript || '').replace(/\s+/g,' ').trim().slice(0,1000).trim();
       if(!text)continue;
+      if(fallback && index===fallbackIndex && text!==fallback.text &&
+        !text.startsWith(fallback.text) && !fallback.text.startsWith(text))fallback=undefined;
       // A late revision at the same result index still belongs to the saved draft.
       const earlier=index===partialIndex && partial ? partial :
         (index===fallbackIndex ? fallback : undefined);
@@ -942,7 +1022,8 @@ async function addSummaryToNotes() {
 }
 function maybeStartCaptions() {
   if(captionPaused || captionWanted || recognition)return;
-  if(!session || !meetingNeedsSpeech() || !localTrack('audio') || !SpeechRecognition)return;
+  if(roomInfo.scoutNotes && scoutCaptionConsent!==roomInfo.scoutNotes)return;
+  if(!session || !meetingNeedsSpeech() || !localTrack('audio') || !captionsAvailable())return;
   captionWanted=true;
   try{startCaptionSharing();}
   catch(error){
@@ -956,9 +1037,11 @@ function toggleCaptionSharing() {
   if(recognition || captionWanted){
     captionPaused=true;
     stopSharingCaptions();
+    scoutCaptionConsent=undefined;
     renderTranscriptControls();
     return;
   }
+  scoutCaptionConsent=roomInfo.scoutNotes;
   captionPaused=false;
   captionNotice='';
   maybeStartCaptions();
@@ -1142,8 +1225,10 @@ function removePeer(id) {
   if (member) { clearSpeakingMeter(id);clearSpeaking(id,member.tile);clearTimeout(member.restartTimer);member.pc.close(); tileSizeObserver.unobserve(member.tile); member.tile.remove(); peers.delete(id); syncCompactPicture();people();reportLiveParticipants(); }
 }
 function roomControls(info) {
+  if(!info.scoutNotes)scoutCaptionConsent=undefined;
   if(info.scoutNotes && roomInfo.scoutNotes!==info.scoutNotes){
     stopSharingCaptions();
+    scoutCaptionConsent=undefined;
     say('Scout is taking notes. Turn caption sharing on to include your speech in AI notes.');
   }
   roomInfo = info;
@@ -1381,6 +1466,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   }
   session=null;
   activeSpeakerTile=null;
+  openaiCaptions=false;
   if(previous)clearSpeakingMeter(previous.id);
   clearSpeaking(previous?.id,preview);
   speakingContext?.close().catch(()=>{});
@@ -1554,6 +1640,9 @@ byId('join').onsubmit = async event => {
       }
       if(generation!==epoch){await request('leave',{},joined);return;}
     }
+    const serverCaptions=await serverCaptionsAvailable(joined);
+    if(generation!==epoch){await request('leave',{},joined);return;}
+    openaiCaptions=serverCaptions;
     session=joined;session.name ||= byId('name').value.trim();waitingTicket=null;byId('cancel-wait').hidden=true;
     if(pendingRecording?.owner!==joined)pendingRecording=null;
     byId('export-meeting').hidden=false;
@@ -1715,7 +1804,7 @@ byId('typed-caption').onsubmit=async event=>{
   const input=byId('typed-caption-text'), text=input.value.trim();
   if(!session || !text || !meetingNeedsSpeech() || !localTrack('audio'))return;
   try{
-    await request('caption',{text,scoutSession:roomInfo.scoutNotes});
+    await request('caption',{text,scoutSession:scoutCaptionConsent});
     if(input.value.trim()===text)input.value='';
   }catch(error){say(error.message);}
 };
