@@ -364,10 +364,10 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 #compact-bar{display:none}
 body.meeting-compact main:has(#stage){height:100dvh;min-height:0;padding:0;gap:0;overflow:hidden}
 body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-title,#meeting-access,#links,#setup #device-row){display:none!important}
-.meeting-compact #compact-bar{order:1;display:flex;align-items:center;flex:none;padding:4px 7px;gap:2px;background:var(--bg)}
+.meeting-compact #compact-bar{order:1;display:flex;align-items:center;flex:none;padding:4px 7px;gap:2px;background:var(--raised)}
 #compact-bar button,#compact-menu button{min-height:30px;padding:5px 7px;color:var(--nav-icon);background:transparent;font-size:13px}
 #compact-bar button:is(:hover,:focus-visible,[aria-expanded=true]),#compact-menu button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
-#compact-bar #compact-title{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-weight:550;color:var(--text)}
+#compact-bar #compact-title{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;padding-inline-start:1px;font-size:11px;font-weight:550;color:var(--text)}
 #compact-bar svg,#compact-menu svg{width:16px;height:16px;stroke-width:1.65;flex:none}
 #compact-bar .pair{gap:0;margin-inline-end:2px}
 #compact-bar #compact-options{min-width:22px;padding-inline:3px}
