@@ -46,7 +46,7 @@ function withResponseTasks(before, after, records) {
   const tasks = fresh.map(response => {
     const answers = response.answers.map(a => Array.isArray(a.answer) ? a.answer.join(', ') : String(a.answer ?? ''));
     return {id:crypto.randomUUID(), title:(answers.find(a => a.trim()) || after.name + ' response').slice(0,300),
-      status:projectStages[0], assignee:'', due:'', description:response.answers.map((a,i) => a.question + ': ' + answers[i]).join('\n'),
+      status:projectStages[0], workedAt:Date.now(), assignee:'', due:'', description:response.answers.map((a,i) => a.question + ': ' + answers[i]).join('\n'),
       fileId:after.id};
   });
   return records.map(f => f.id === project.id ? {...project, updated:Date.now(), tasks:[...(project.tasks || []), ...tasks]} : f);

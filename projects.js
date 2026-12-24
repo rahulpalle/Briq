@@ -151,7 +151,7 @@ function buildProjectWorkflow(project, {title, purpose, definitions, group, metr
     return file;
   }
   function task(title, file) {
-    tasks.push({id:crypto.randomUUID(), title, status:projectStages[0], assignee:'', due:'', description:'', fileId:file.id});
+    tasks.push({id:crypto.randomUUID(), title, workedAt:Date.now(), status:projectStages[0], assignee:'', due:'', description:'', fileId:file.id});
   }
   const labels = definitions.map(f => f.label);
   const input = collectForm && add('Form', 'Intake', {description:purpose, questions:labels, fields:definitions, responses:[]});
@@ -221,7 +221,7 @@ function renderProjectBoard(project) {
       const latest=current?.tasks?.find(task=>task.id===source.id);
       if(!latest || latest.status!==source.status){workspaceAlert('This task changed. Reopen the board to see its current status.');return;}
       save(files.map(file=>file.id===project.id?{...file,updated:Date.now(),tasks:file.tasks.map(task=>
-        task.id===source.id?{...task,status:stage}:task)}:file));
+        task.id===source.id?{...task,status:stage,workedAt:Date.now()}:task)}:file));
     };
     const tasks=(project.tasks || []).filter(task=>task.status===stage);
     lane.append(element('h3',stage+' · '+tasks.length));
@@ -302,7 +302,7 @@ function projectTaskDialog(project,task) {
   if(task) actions.append(button('Delete task',async()=>{if(await workspaceConfirm('Delete this task?', 'Delete task'))commit(null);}));
   form.append(status,actions);form.onsubmit=e=>{
     e.preventDefault();if(!title.value.trim())return title.focus();
-    commit({...task,id:task?.id || crypto.randomUUID(),title:title.value.trim(),description:desc.value.trim(),assignee:assignee.value.trim(),due:due.value,status:stage.value,priority:priority.value,fileId:linked.value || null,checklist:checklist()});
+    commit({...task,id:task?.id || crypto.randomUUID(),title:title.value.trim(),description:desc.value.trim(),assignee:assignee.value.trim(),due:due.value,status:stage.value,workedAt:Date.now(),priority:priority.value,fileId:linked.value || null,checklist:checklist()});
   };
   $('file-action-body').replaceChildren(form);dialog.showModal();title.focus();
 }
@@ -334,7 +334,7 @@ function importProjectsCsv(target) {
           let project=matches[0];
           if(!project){project=create('Folder',name);next.push(project);}
           if(task && !(project.tasks || []).some(t=>['title','status','due','assignee','description'].every(key=>(t[key] || '')===task[key]))){
-            next[next.indexOf(project)]={...project,updated:Date.now(),tasks:[...(project.tasks || []),{...task,id:crypto.randomUUID()}]};
+            next[next.indexOf(project)]={...project,updated:Date.now(),tasks:[...(project.tasks || []),{...task,id:crypto.randomUUID(),workedAt:Date.now()}]};
           }
         }
         if(!save(next))throw Error('Could not save the imported folders.');
@@ -369,7 +369,7 @@ function sourceTaskDialog(source, bucket) {
   form.append(element('button','Create task','primary'));
   form.onsubmit=e=>{e.preventDefault();if(!title.value.trim())return;
     const p=project.value?files.find(f=>f.id===project.value&&!f.trash):create('Folder',newName.value.trim());if(!p||!p.name)return;
-    const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),{id:crypto.randomUUID(),title:title.value.trim(),description:'',assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',...(bucket && {bucket}),source,fileId:source?.kind==='file'?source.id:null}]};
+    const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),{id:crypto.randomUUID(),title:title.value.trim(),description:'',assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',workedAt:Date.now(),...(bucket && {bucket}),source,fileId:source?.kind==='file'?source.id:null}]};
     if(save(project.value?files.map(f=>f.id===p.id?next:f):[...files,next])){
       if(bucket || !source){taskListScope=bucket || 'Stream';taskAccountScope='';}
       dialog.close();navigate('Tasks');
@@ -452,10 +452,12 @@ function renderAllTasks(host){
   actions.append(create.trigger,pageSearchToggle(searchRow),more);
   controls.append(accounts.trigger,actions,accounts.panel,create.panel,menu);
   host.append(controls,searchRow,list);search.oninput=draw;
+  const dateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
   const today=new Date().toLocaleDateString('en-CA'),user=$('sidebar-profile-name').textContent.trim().toLowerCase();
   list.className='task-browser';
   let selectedId;
   function draw(){
+    const localToday=new Date().toDateString();
     const entries=files.filter(p=>!p.trash&&p.type==='Folder').flatMap(project=>(project.tasks||[]).map(task=>({project,task}))).filter(({project,task})=>{
       const query=search.value.trim().toLowerCase();
       if(taskAccountScope && task.provider!==taskAccountScope)return false;
@@ -523,7 +525,7 @@ function renderAllTasks(host){
           toggle.onchange=()=>{
             const current=files.find(f=>f.id===project.id&&!f.trash),entry=current?.tasks?.find(t=>t.id===task.id);
             if(!entry || !taskChecklist(entry).some(item=>item.id===step.id)){draw();return;}
-            const updated={...entry,checklist:taskChecklist(entry).map(item=>item.id===step.id?{...item,done:toggle.checked}:item)};
+            const updated={...entry,workedAt:Date.now(),checklist:taskChecklist(entry).map(item=>item.id===step.id?{...item,done:toggle.checked}:item)};
             if(!save(files.map(f=>f.id===current.id?{...current,updated:Date.now(),tasks:current.tasks.map(t=>t.id===entry.id?updated:t)}:f)))toggle.checked=!toggle.checked;
           };
           label.append(toggle,element('span',step.title));items.append(label);
@@ -546,13 +548,18 @@ function renderAllTasks(host){
       buttons.set(task.id,title);
       const description=element('span',task.description || '—','task-row-description');
       if(task.description)description.title=task.description;
+      const folderLink=button('',()=>navigate('Home',project.id),'task-row-project');
+      folderLink.title=project.name;
+      folderLink.append(outlineIcon('folder'),element('span',project.name));
+      const statusLabel=task.status==='Done'?'Completed':task.status==='In progress'?'Active':
+        ['Queue','Backlog'].includes(task.bucket)?task.bucket:'Unstarted';
       const formattedDate=task.due ? calendarDate(task.due).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '';
       const due=formattedDate?element('time',formattedDate,'task-row-due'):element('span','—','task-row-due');
       if(formattedDate){
         due.dateTime=task.due;
-        due.dataset.status=task.status;
-        due.title=task.status;
-        due.ariaLabel='Due '+formattedDate+', '+task.status;
+        due.dataset.status=statusLabel;
+        due.title=statusLabel;
+        due.ariaLabel='Due '+formattedDate+', '+statusLabel;
       }
       const name=task.assignee?.trim();
       const parts=name?.split(/\s+/) || [];
@@ -570,7 +577,11 @@ function renderAllTasks(host){
         if(!save(changed,{background:true,userInitiated:true}))return;
         draw();
         const updated=list.querySelector('[data-task-id="'+CSS.escape(task.id)+'"]');
-        Array.from(updated?.querySelectorAll('button') || []).find(control=>control.ariaLabel===focusLabel)?.focus({preventScroll:true});
+        const control=Array.from(updated?.querySelectorAll('button') || []).find(button=>button.ariaLabel===focusLabel);
+        if(control && getComputedStyle(control).visibility==='hidden'){
+          updated.querySelector('.preview-task-row').focus({preventScroll:true});
+        }
+        control?.focus({preventScroll:true});
       }
       const toggle=(property,label,icon)=>{
         const control=ribbonTool(label,icon,()=>updateTask(current=>({[property]:!current[property]}),label));
@@ -578,25 +589,43 @@ function renderAllTasks(host){
         return control;
       };
       const pin=toggle('pinned','Pin task','pin'),star=toggle('starred','Star task','star');
-      const tags=ribbonTool('Edit task tags','tag',async()=>{
-        const existing=Array.isArray(task.tags)?task.tags:[];
+      const existing=Array.isArray(task.tags)?task.tags:[];
+      const dots=element('span','','task-row-tag-dots');
+      dots.setAttribute('aria-hidden','true');
+      for(const name of existing.slice(0,3).reverse())showMailTagColor(dots,name);
+      if(!existing.length)dots.append(element('span','','mail-tag-dot task-row-empty-tag'));
+      const tags=ribbonTool('Edit task tags',dots,async()=>{
         const value=await workspacePrompt('Task tags, separated by commas',existing.join(', '));
         if(value===null)return;
         const labels=value.split(',').map(tag=>tag.trim()).filter(Boolean);
         updateTask(()=>({tags:[...new Set(labels)]}),'Edit task tags');
       });
-      tags.classList.toggle('has-task-tags',Boolean(task.tags?.length));
-      if(task.tags?.length)tags.title='Tags: '+task.tags.join(', ');
+      if(existing.length)tags.title='Tags: '+existing.join(', ');
       const [options,popup]=toolbarMore('Task options',[
         ['Edit task',()=>projectTaskDialog(project,task)],
-        [task.status==='Done'?'Reopen task':'Mark done',()=>updateTask(current=>({status:current.status==='Done'?'To do':'Done'}),'Task options')],
+        [task.status==='Done'?'Reopen task':'Mark done',()=>updateTask(current=>({status:current.status==='Done'?'To do':'Done',workedAt:Date.now()}),'Task options')],
         [task.archived?'Restore from archive':'Archive task',()=>updateTask(current=>({archived:!current.archived}),'Task options')],
         [task.trash?'Restore from trash':'Move to trash',()=>updateTask(current=>({trash:!current.trash}),'Task options')]
       ]);
       if(task.source)popup.append(button('Open source',()=>{popup.hidePopover();visitTaskSource(task.source)}));
+      const status=element('span',statusLabel,'task-row-status');
+      status.dataset.status=statusLabel;
+      const workedDate=new Date(task.workedAt);
+      const worked=Number.isFinite(task.workedAt) && task.workedAt>0 && Number.isFinite(workedDate.getTime())
+        ? element('time',workedDate.toDateString()===localToday?agendaClock(workedDate):dateFormat.format(workedDate),'task-row-worked')
+        : element('span','—','task-row-worked');
+      if(worked.tagName==='TIME'){
+        worked.dateTime=workedDate.toISOString();
+        worked.title='Last worked on '+workedDate.toLocaleString();
+        worked.ariaLabel=worked.title;
+      }else worked.ariaLabel='No task activity recorded';
+      const tools=element('div','','task-row-tools');
+      tools.append(pin,star,tags);
+      const metadata=element('div','','task-row-metadata');
+      metadata.append(assignee,worked,options,popup);
       const rowActions=element('div','','task-row-actions');
-      rowActions.append(pin,star,tags,options,popup);
-      row.append(title,description,due,assignee,rowActions);
+      rowActions.append(tools,metadata);
+      row.append(title,description,folderLink,status,due,rowActions);
       feed.append(row);
     }
     const selected=entries.find(({task})=>task.id===selectedId);

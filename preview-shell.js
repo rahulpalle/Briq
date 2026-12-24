@@ -812,6 +812,25 @@ function alignFileName(){
 }
 window.firstWorkspaceTab=()=>orderedTabs()[0]?.parentElement;
 window.alignFileName=alignFileName;
+function alignTaskPage(){
+  const content=$('workspace-content');
+  if(!content.querySelector('.drive-task-controls'))return;
+  const frame=window.name==='briq-split-tab'?window.frameElement:null;
+  const host=frame?window.parent.document:document;
+  const bounds=content.getBoundingClientRect(),offset=frame?.getBoundingClientRect().left || 0;
+  const back=host.querySelector('.global-tab-bar .home-tab-navigation button:first-child svg');
+  const more=host.querySelector('.global-tab-bar > button[aria-label="Selected tab actions"]');
+  if(!back?.getClientRects().length || !more?.getClientRects().length)return;
+  const start=back.getBoundingClientRect().left-offset-bounds.left-8;
+  const end=bounds.right+offset-more.getBoundingClientRect().right;
+  // In a split pane the global menu may be outside the Tasks view.
+  if(start>=0 && start<80)content.style.setProperty('--tasks-start',start+'px');
+  else content.style.removeProperty('--tasks-start');
+  if(end>=0 && end<80)content.style.setProperty('--tasks-end',end+'px');
+  else content.style.removeProperty('--tasks-end');
+}
+window.alignTaskPage=alignTaskPage;
+
 const nameObserver=new ResizeObserver(alignFileName);
 nameObserver.observe($('file-path'));
 function updateTabNavigation(){
@@ -819,7 +838,10 @@ function updateTabNavigation(){
   tabs.forEach((tab,i)=>tab.toggleAttribute('data-workspace-selected',i===index));
   refreshArrows();
   alignFileName();
-  activeTabFrame()?.contentWindow?.alignFileName?.();
+  alignTaskPage();
+  const frame=activeTabFrame()?.contentWindow;
+  frame?.alignFileName?.();
+  frame?.alignTaskPage?.();
   window.syncMeetingCallStage?.();
 }
 function pageNavigation(){

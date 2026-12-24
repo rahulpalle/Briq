@@ -306,7 +306,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       if(due.length>10)throw Error('Use a date for the task deadline.');
       if(a.action==='add_task'){
         if(existing.length)throw Error('“'+a.title+'” is already on this board.');
-        tasks.push({id:crypto.randomUUID(),title:a.title.trim(),status:'To do',due,assignee:(a.assignee || '').trim(),description:'',fileId:null});
+        tasks.push({id:crypto.randomUUID(),title:a.title.trim(),status:'To do',due,workedAt:Date.now(),assignee:(a.assignee || '').trim(),description:'',fileId:null});
         createdIds.add(tasks.at(-1).id);
         keep({...project,tasks,updated:Date.now()},'Added “'+a.title+'” to '+project.name+'.',tasks.at(-1).id);
       }else{
@@ -315,13 +315,13 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
         if(a.action==='update_task'){
           const assignee=a.assignee?.trim();
           if(!assignee && !due)throw Error('Supply an assignee or a due date.');
-          tasks[index]={...tasks[index],...(assignee?{assignee}:{}),...(due?{due}:{})};
+          tasks[index]={...tasks[index],workedAt:Date.now(),...(assignee?{assignee}:{}),...(due?{due}:{})};
           keep({...project,tasks,updated:Date.now()},'Updated “'+a.title+'” in '+project.name+'.',tasks[index].id);
           continue;
         }
         const stage=projectStages.find(s=>matches(s,a.status));
         if(!stage)throw Error('Choose To do, In progress, or Done.');
-        tasks[index]={...tasks[index],status:stage};
+        tasks[index]={...tasks[index],status:stage,workedAt:Date.now()};
         keep({...project,tasks,updated:Date.now()},'Marked “'+a.title+'” '+stage+' in '+project.name+'.',tasks[index].id);
       }
     }else{
