@@ -1112,10 +1112,10 @@ async function toggleRecording() {
     if(session!==owner){stopped();return;}
     recording = await captureMeeting(() => [...byId('tiles').querySelectorAll('.tile')],
       () => [...local.getAudioTracks(), ...[...peers.values()].flatMap(peer => peer.tile.querySelector('video').srcObject.getAudioTracks())],
-      blob => {
+      (blob,picture) => {
         recording = null;
         if (session === owner) request('recording',{enabled:false}).catch(e => say(e.message));
-        if(blob && owner.archiveEnabled)pendingRecording={owner,blob,id:crypto.randomUUID()};
+        if(blob && owner.archiveEnabled)pendingRecording={owner,blob,picture,id:crypto.randomUUID()};
         stopped();
         recordingStopped=null;
         say(blob ? 'Recording ready to download.' : 'No recording data was captured.');
@@ -1134,8 +1134,10 @@ async function saveStoppedRecording() {
   const item=pendingRecording;
   if(!item || session!==item.owner)return;
   say('Saving recording to the meeting…');
+  const headers={'Content-Type':item.blob.type.split(';')[0]};
+  if(item.picture)headers['X-Recording-Picture']=item.picture.left+','+item.picture.right+',trim';
   savingRecording=meetingResponse('recording-file/'+item.id,item.owner,{
-    method:'POST',headers:{'Content-Type':item.blob.type.split(';')[0]},body:item.blob,signal:AbortSignal.timeout(120000)
+    method:'POST',headers,body:item.blob,signal:AbortSignal.timeout(120000)
   }).then(()=>{
     pendingRecording=null;
     say('Recording saved to the meeting.');

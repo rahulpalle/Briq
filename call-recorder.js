@@ -5,7 +5,7 @@ async function captureMeeting(tiles,audioTracks,onStop) {
   const ctx = canvas.getContext('2d');
   // The recording mix needs a clock even when the device has no available speaker.
   const ac = new AudioContext({sinkId:{type:'none'}});
-  let stream,timer,recorder;
+  let stream,timer,recorder,contentLeft=canvas.width,contentRight=0;
   const sources = new Map();
   function cleanup() {
     clearInterval(timer);
@@ -25,14 +25,32 @@ async function captureMeeting(tiles,audioTracks,onStop) {
       cells.forEach((tile,index) => {
         const x = width*(index%columns), y = height*Math.floor(index/columns);
         const video = tile.querySelector('video');
+        let imageX=x, imageBottom=y+height, imageWidth=width;
         if (video.classList.contains('on') && video.readyState >= 2 && video.videoWidth) {
+          ctx.fillStyle='#000';
+          ctx.fillRect(x,y,width,height);
           const scale = Math.min(width/video.videoWidth,height/video.videoHeight);
           const w = video.videoWidth*scale, h = video.videoHeight*scale;
-          ctx.drawImage(video,x+(width-w)/2,y+(height-h)/2,w,h);
+          imageX=x+(width-w)/2;
+          const imageY=y+(height-h)/2;
+          imageBottom=imageY+h;
+          imageWidth=w;
+          ctx.drawImage(video,imageX,imageY,w,h);
         }
-        ctx.font='20px sans-serif'; const caption=tile.querySelector('.badge').textContent;
-        ctx.fillStyle='#111b';ctx.fillRect(x+8,y+height-36,Math.min(width-16,ctx.measureText(caption).width+14),28);
-        ctx.fillStyle='white';ctx.fillText(caption,x+14,y+height-15,width-24);
+        // A camera-off tile and its name badge can use the entire tile.
+        contentLeft=Math.min(contentLeft,imageX);
+        contentRight=Math.max(contentRight,imageX+imageWidth);
+        ctx.font='20px sans-serif';
+        const caption=tile.querySelector('.badge').textContent;
+        const badgeWidth=Math.min(imageWidth-16,ctx.measureText(caption).width+14);
+        if(badgeWidth>14){
+          ctx.fillStyle='#111d';
+          ctx.beginPath();
+          ctx.roundRect(imageX+8,imageBottom-36,badgeWidth,28,6);
+          ctx.fill();
+          ctx.fillStyle='white';
+          ctx.fillText(caption,imageX+15,imageBottom-15,badgeWidth-14);
+        }
       });
       const tracks = audioTracks().filter(track => track.readyState === 'live');
       for (const track of tracks) {
@@ -57,7 +75,10 @@ async function captureMeeting(tiles,audioTracks,onStop) {
         const a = document.createElement('a'); a.href=url; a.download='Meeting ' + new Date().toISOString().replace(/[:.]/g,'-') +
           (recorder.mimeType.includes('mp4') ? '.mp4' : '.webm');a.textContent = 'Download recording'; document.getElementById('downloads').append(a);
       }
-      onStop(blob);
+      // Only the area outside every frame's content can be hidden in playback.
+      const left=Math.floor(contentLeft/canvas.width*1000);
+      const right=Math.ceil(contentRight/canvas.width*1000);
+      onStop(blob,right>left ? {left,right} : undefined);
     };
     recorder.start(1000);paint();
     return recorder;

@@ -123,6 +123,14 @@ export function createMeetingArchive(directory) {
       await writeFile(join(folder,file),Buffer.concat(chunks,size),{mode:0o600});
       const window=room.recordingWindows?.[saved.length] || {};
       const item={id:recordingId,file,size,extension,startedAt:window.startedAt || room.recordingStartedAt || null,endedAt:window.endedAt || null};
+      const picture=/^(\d{1,4}),(\d{1,4})(,trim)?$/.exec(req.headers['x-recording-picture'] || '');
+      if(picture){
+        const left=Number(picture[1]),right=Number(picture[2]);
+        if(left<right && right<=1000){
+          item.picture={left,right};
+          if(picture[3])item.picture.trimSafe=true;
+        }
+      }
       saved.push(item);
       return {status:201,recording:item};
     })();

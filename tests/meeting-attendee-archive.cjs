@@ -81,7 +81,7 @@ async function main() {
     }));
     assert.ok(video.length>0);
     const upload = await request('recording-file/'+recordingId,{
-      method:'POST',headers:{origin,'content-type':'video/webm',...peerHeaders(host)},body:video
+      method:'POST',headers:{origin,'content-type':'video/webm','x-recording-picture':'125,875',...peerHeaders(host)},body:video
     });
     assert.equal(upload.status,201);
     const {recording} = await upload.json();
@@ -101,6 +101,7 @@ async function main() {
     assert.equal(saved.notes,undefined);
     assert.equal(saved.participants,undefined);
     assert.equal(saved.recordings[0].file,recording.file);
+    assert.deepEqual(saved.recordings[0].picture,{left:125,right:875});
     const clip = await request('archive/'+host.archiveRun+'/'+recording.file,{headers});
     assert.equal(clip.status,200);
     assert.deepEqual(Buffer.from(await clip.arrayBuffer()),video);
@@ -140,7 +141,11 @@ async function main() {
     const player = page.locator('.meeting-player video');
     await player.waitFor();
     await page.waitForFunction(() => document.querySelector('.meeting-player video')?.videoWidth>0);
-    await page.getByRole('button',{name:'Download recording 1'}).waitFor();
+    assert.equal(await page.locator('.meeting-recording-preview .meeting-preview-actions').count(),0);
+    await page.getByRole('button',{name:'Meeting actions',exact:true}).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Download recording',exact:true}).click();
+    assert.match((await download).suggestedFilename(),/recording 1\.webm$/);
     console.log('Attendee playback and transcript passed. Waiting guests and other runs stayed private.');
   } finally {
     await browser?.close();

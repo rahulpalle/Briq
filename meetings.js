@@ -268,6 +268,11 @@ function meetingPlayer(video,recording){
       if(end<=at)return;
       const cue=new VTTCue(at/1000,end/1000,text.replaceAll('&','&amp;').replaceAll('<','&lt;'));
       cue.line=-3;
+      if(recording.picture?.trimSafe){
+        const {left,right}=recording.picture;
+        cue.position=(left+right)/20;
+        cue.size=(right-left)/10;
+      }
       track.addCue(cue);
     });
     cc.disabled=false;cc.title='Captions';cc.setAttribute('aria-label','Captions');cc.setAttribute('aria-pressed','false');
@@ -334,6 +339,12 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
     lifetime=new AbortController();
     refresh.disabled=true;
     status.textContent=inline?'':'Checking meeting materials…';
+    if(slots){
+      slots.reader.style.removeProperty('--recording-left');
+      slots.reader.style.removeProperty('--recording-right');
+      slots.reader.style.removeProperty('--recording-trim-left');
+      slots.reader.style.removeProperty('--recording-trim-right');
+    }
     if(readerPlayer && readerPlayer!==slots.placeholder){
       readerPlayer.replaceWith(slots.placeholder);
       readerPlayer=slots.placeholder;
@@ -358,38 +369,51 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
         const videoPane=element('div','','meeting-recording-preview');
         let captions=[];
         if((!material || material==='recordings') && clip.recordings?.length){
-          const controls=element('div','','meeting-preview-actions');
+          const controls=current ? null : element('div','','meeting-preview-actions');
           const player=element('div');
           const show=meetingPreviewSlot(player,previews,current?emptyMeetingPlayer:null);
           const playButtons=[];
           videoPane.playButtons=playButtons;
-          if(!current)controls.append(element('h4','Recordings'));
+          if(current)videoPane.recordingDownloads=[];
+          else controls.append(element('h4','Recordings'));
           for(const [index,recording] of clip.recordings.entries()){
             const name='Recording '+(index+1);
-            const play=button('Play '+name.toLowerCase(),()=>show(play,'Loading recording…',async(region,signal,setSource)=>{
-              const content=await (await read(clipPath+'/'+recording.file,signal,120000)).blob();
-              const video=element('video');
-              video.dataset.clip=index;
-              video.controls=!current;video.playsInline=true;video.preload='metadata';
-              video.setAttribute('aria-label',name);
-              video.addEventListener('error',()=>{
-                if(!signal.aborted)region.replaceChildren(current?emptyMeetingPlayer('Recording unavailable'):element('p','This recording could not be played in this browser.'));
-              },{once:true});
-              setSource(video,content.slice(0,content.size,recording.extension==='mp4'?'video/mp4':'video/webm'));
+            const play=button('Play '+name.toLowerCase(),()=>{
               if(current){
-                const ui=meetingPlayer(video,recording);
-                ui.setCaptions(captions);
-                region.replaceChildren(ui);
+                const {left=0,right=1000,trimSafe}=recording.picture || {};
+                slots.reader.style.setProperty('--recording-left',left/10+'%');
+                slots.reader.style.setProperty('--recording-right',(1000-right)/10+'%');
+                slots.reader.style.setProperty('--recording-trim-left',trimSafe ? left/1000 : 0);
+                slots.reader.style.setProperty('--recording-trim-right',trimSafe ? (1000-right)/1000 : 0);
               }
-              if(entry?.open)video.play().catch(()=>{}); // Native controls are still available if autoplay is blocked.
-            }));
+              return show(play,'Loading recording…',async(region,signal,setSource)=>{
+                const content=await (await read(clipPath+'/'+recording.file,signal,120000)).blob();
+                const video=element('video');
+                video.dataset.clip=index;
+                video.controls=!current;video.playsInline=true;video.preload='metadata';
+                video.setAttribute('aria-label',name);
+                video.addEventListener('error',()=>{
+                  if(!signal.aborted)region.replaceChildren(current?emptyMeetingPlayer('Recording unavailable'):element('p','This recording could not be played in this browser.'));
+                },{once:true});
+                setSource(video,content.slice(0,content.size,recording.extension==='mp4'?'video/mp4':'video/webm'));
+                if(current){
+                  const ui=meetingPlayer(video,recording);
+                  if(recording.picture?.trimSafe)ui.classList.add('meeting-player-trim-padding');
+                  ui.setCaptions(captions);
+                  region.replaceChildren(ui);
+                }
+                if(entry?.open)video.play().catch(()=>{}); // Native controls are still available if autoplay is blocked.
+              });
+            });
             playButtons.push(play);
-            controls.append(play,button('Download '+name.toLowerCase(),()=>download(clipPath+'/'+recording.file,
-              record.title+' recording '+(index+1)+'.'+recording.extension)));
+            const downloadRecording=()=>download(clipPath+'/'+recording.file,
+              record.title+' recording '+(index+1)+'.'+recording.extension);
+            if(current)videoPane.recordingDownloads.push(downloadRecording);
+            else controls.append(play,button('Download '+name.toLowerCase(),downloadRecording));
           }
           if(current){
             if(clip!==session)videoPane.append(element('p',new Date(clip.created).toLocaleString(),'meeting-recording-when'));
-            videoPane.append(player,controls);
+            videoPane.append(player);
             readerPlayer.replaceWith(videoPane);
             readerPlayer=videoPane;
             playButtons[0].click();
@@ -1845,6 +1869,7 @@ function renderMeetings(host) {
     const slots=meetingSections(record);
     slots.placeholder=emptyMeetingPlayer('No recording available');
     const review=element('div','','meeting-review-top');
+    slots.reader=review;
     const player=element('div','','meeting-review-player');
     player.append(slots.placeholder);
     review.append(player,slots.review);
@@ -1854,8 +1879,21 @@ function renderMeetings(host) {
     addMeetingActions(record,buttons,Boolean(run?.live));
     const canReview=run && !run.live && !record.provider &&
       (record.meetingArchiveAccess || !record.meetingStats?.pending);
-    if(canReview)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
-    inspector.append(buttons);
+    const releaseArchive=canReview ? showAutomaticMeetingArchives(record,inspector,undefined,slots) : null;
+    review.append(buttons);
+    const pictureObserver=new ResizeObserver(()=>{
+      const picture=player.querySelector('.meeting-player > :is(video,.meeting-video-empty)');
+      if(!picture || document.fullscreenElement?.contains(picture))return;
+      const bounds=picture.getBoundingClientRect();
+      if(!bounds.height)return;
+      review.style.setProperty('--meeting-picture-top',(bounds.top-review.getBoundingClientRect().top)+'px');
+      review.style.setProperty('--meeting-picture-height',bounds.height+'px');
+    });
+    pictureObserver.observe(player);
+    releasePreview=()=>{
+      pictureObserver.disconnect();
+      releaseArchive?.();
+    };
   }
   function saveTags(record,meetingTags){
     const next=workspaceRecords.map(item=>item.id===record.id?{...item,meetingTags}:item);
@@ -2001,7 +2039,15 @@ function renderMeetings(host) {
           }catch(error){workspaceAlert(error.message);}
         });
         download.disabled=!archiveId || !record.meetingArchiveAccess || !meetingRoomId(record.url);
-        panel.append(playback,download);
+        panel.append(playback);
+        const recording=inspector.querySelector('.meeting-recording-preview');
+        const downloads=recording?.recordingDownloads || [];
+        downloads.forEach((save,index)=>{
+          if(downloads.length>1)panel.append(action('video','Play recording '+(index+1),()=>recording.playButtons[index].click()));
+          const name=downloads.length===1 ? 'Download recording' : 'Download recording '+(index+1);
+          panel.append(action('export',name,save));
+        });
+        panel.append(download);
       }
       if(!record.provider){
         panel.append(
