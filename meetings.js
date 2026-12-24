@@ -84,7 +84,7 @@ function meetingParticipantLabel(name,email){
   if(!email)return name || '';
   return (name && name!==email ? name : email.split('@')[0])+' ('+email+')';
 }
-function meetingSections(record,inspector,tabbed){
+function meetingSections(record){
   const tasks=[];
   if(record.id && !record.provider){
     for(const folder of files.filter(file=>!file.trash && isContainer(file))){
@@ -93,7 +93,6 @@ function meetingSections(record,inspector,tabbed){
       }
     }
   }
-  const counts={};
   const local=record.provider?[]:files.filter(file=>!file.trash && file.meetingId===record.id);
   const notes=local.filter(file=>file.type==='Note' && !file.meetingArchiveKey);
   function updateCounts(saved={}){
@@ -105,35 +104,12 @@ function meetingSections(record,inspector,tabbed){
       notes:notes.length+Number(Boolean(saved.notes?.trim() || record.remote?.description))
     };
     for(const [key,value] of Object.entries(values)){
-      counts[key].textContent=String(value);
       slots[key].parentElement.hidden=value===0;
     }
   }
-  const grid=element('div','','meeting-sections');
-  const slots={};
-  for(const group of [
-    [['tasks','Tasks','checkboxField'],['artifacts','Artifacts','folder'],['chat','Chat','chat']],
-    [['transcript','Transcript','doc'],['notes','Notes','note']]
-  ]){
-    const column=element('div');
-    for(const [key,title,icon] of group){
-      const summary=element('h3','','meeting-section-heading');
-      counts[key]=element('span','','section-count');
-      summary.append(outlineIcon(icon),element('span',title),counts[key]);
-      const details=element('section');
-      const body=element('div','','meeting-section-body');
-      const slot=element('div');
-      slots[key]=slot;
-      body.append(slot);
-      details.append(summary,body);
-      column.append(details);
-    }
-    grid.append(column);
-  }
-  slots.updateCounts=updateCounts;
+  const slots={updateCounts};
+  slots.review=createMeetingReviewTabs(slots);
   updateCounts();
-  if(tabbed)slots.review=createMeetingReviewTabs(slots);
-  else inspector.append(grid);
   for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
   if(!record.provider){
     for(const file of local){
@@ -170,12 +146,10 @@ function createMeetingReviewTabs(slots){
   ].entries()){
     const panel=element('section','','meeting-review-tab-panel');
     const tab=button(label,()=>select(index));
-    const body=slots[key]?.parentElement || element('div','','meeting-section-body');
-    if(key==='summary'){
-      slots.summary=element('pre');
-      body.append(slots.summary);
-      body.hidden=true;
-    }
+    const body=element('div','','meeting-section-body');
+    slots[key]=element(key==='summary'?'pre':'div');
+    body.append(slots[key]);
+    body.hidden=true;
     tab.id=prefix+'-tab-'+key;
     panel.id=prefix+'-panel-'+key;
     tab.setAttribute('role','tab');
@@ -1862,16 +1836,13 @@ function renderMeetings(host) {
 
     field('Description',record.body || record.remote?.description);
     if(metadata.childElementCount)inspector.append(metadata);
-    const past=run ? !run.live : calendarDate(record.when)<=new Date();
-    const slots=meetingSections(record,inspector,past);
+    const slots=meetingSections(record);
     slots.placeholder=emptyMeetingPlayer('No recording available');
-    if(past){
-      const review=element('div','','meeting-review-top');
-      const player=element('div','','meeting-review-player');
-      player.append(slots.placeholder);
-      review.append(player,slots.review);
-      inspector.prepend(review);
-    }else inspector.prepend(slots.placeholder);
+    const review=element('div','','meeting-review-top');
+    const player=element('div','','meeting-review-player');
+    player.append(slots.placeholder);
+    review.append(player,slots.review);
+    inspector.prepend(review);
     slots.participants=roster;
     const buttons=element('div','','meeting-detail-actions');
     addMeetingActions(record,buttons,Boolean(run?.live));
