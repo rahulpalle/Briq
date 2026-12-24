@@ -206,7 +206,7 @@ async function main() {
     await guest.locator('#transcript-button').click();
     await button(host,'Microphone').click();
     await button(await transcriptMenu(host),'Enable transcription').click();
-    await guest.getByText('Transcription enabled',{exact:true}).waitFor();
+    await guest.getByText('Transcribing',{exact:true}).waitFor();
     await host.locator('#captions').click();
     await host.locator('#captions[aria-pressed=true]').waitFor();
     await button(guest,'Microphone').click();

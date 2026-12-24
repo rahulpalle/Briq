@@ -77,7 +77,7 @@ export function createWorkspaceHandler({
     if (pathname.startsWith('/api/meetings/')) {
       if(remoteMeetings){
         const organizer=/^\/api\/meetings\/[a-f0-9-]{36}\/(reserve$|archive(?:\/|$))/i.test(pathname);
-        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
+        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
         if(!organizer && !participant)return reply(404,{error:'Unknown meeting request.'});
         const address=new URL(remoteMeetings.origin+pathname);
         if(address.pathname!==pathname)return reply(400,{error:'Invalid meeting request.'});
@@ -88,7 +88,7 @@ export function createWorkspaceHandler({
           headers['X-Briq-Meeting-Account']=request.workspaceAccount;
           if(request.workspaceEmail)headers['X-Briq-Meeting-Email']=encodeURIComponent(request.workspaceEmail);
         }
-        for(const name of organizer?['content-type','content-length','x-meeting-archive','authorization','range']:['content-type','content-length','x-participant','authorization','x-asset-name','x-recording-picture']){
+        for(const name of organizer?['content-type','content-length','x-meeting-archive','authorization','range']:['content-type','content-length','content-range','x-participant','authorization','x-asset-name','x-recording-picture']){
           if(request.headers[name])headers[name]=request.headers[name];
         }
         const remote=connect(address,{method:request.method,headers,timeout:participant?50000:15000},upstream=>{

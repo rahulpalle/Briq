@@ -20,12 +20,13 @@ let hostAttendance;
 const blockedPlayback = new Set();
 const assets = new Map();
 let roomInfo = {}, recording, waitingTicket;
-let recordingStopped, pendingRecording, savingRecording;
+let recordingStarted, recordingStopped, pendingRecording, savingRecording;
 let recognition, captionTimer, latestCaption, captionWanted=false, captionPaused=false, captionRestartTimer, captionNotice='';
 let captionStartupTimer, captionFallbackTrack;
 let captionsVisible=false;
 let speechPreferences=Promise.resolve();
 let pendingCaption, captionCommitTimer;
+const captionSaves=new Set();
 let savedNotes={text:'',revision:0}, notesConflict=false;
 let transcriptEntries=[], captionTranslator, captionTranslateKey='', speakingTimers=new Map();
 const transcriptIndices=new Map();
@@ -390,7 +391,7 @@ function panel(which) {
   byId('side').hidden = !selectedPanel;
   byId('side').dataset.panel=selectedPanel;
   byId('people-button').setAttribute('aria-expanded',String(selectedPanel==='people'));
-  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Live transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
+  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
   for (const name of ['chat','people','transcript','notes','assets','settings']) {
     byId(name).hidden = selectedPanel !== name;
     byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
@@ -404,8 +405,6 @@ function panel(which) {
     messages.scrollTop=messages.scrollHeight;
   }
   if(selectedPanel==='transcript'){
-    const log=byId('transcript-lines');
-    log.scrollTop=log.scrollHeight;
     renderTranscriptControls();
   }
 }
@@ -585,6 +584,9 @@ function appendMeetingEntry(entry, live=false) {
         if(entry.transcriptId || entry.type==='caption-interim')transcriptIndices.set(key,transcriptEntries.length);
         transcriptEntries.push(entry);
       }else{
+        const previous=transcriptEntries[index];
+        if((entry.revision || 0)<(previous.revision || 0) ||
+          (entry.type==='caption-interim' && previous.type==='caption'))return;
         if(!entry.transcriptId && entry.type==='caption')transcriptIndices.delete(key);
         transcriptEntries[index]=entry;
       }
@@ -638,11 +640,7 @@ function renderTranscriptControls() {
   share.textContent=sharingCaptions?'Stop sharing my captions':'Share my captions';
   const transcribing=Boolean(roomInfo.transcribing || roomInfo.transcriptRequested);
   const indicator=byId('transcript-indicator');
-  const status=roomInfo.scoutNotes?'Scout notes · Transcription enabled':
-    roomInfo.transcribing?'Transcription enabled':'Live transcript enabled';
-  if(indicator.textContent!==status)indicator.textContent=status;
   indicator.hidden=!transcribing;
-  transcriptButton.toggleAttribute('data-transcribing',transcribing);
   if(transcribing)transcriptButton.setAttribute('aria-describedby',indicator.id);
   else transcriptButton.removeAttribute('aria-describedby');
   byId('typed-caption').hidden=!meetingNeedsSpeech() || !localTrack('audio');
@@ -693,9 +691,15 @@ function commitMeetingCaption(caption, owner=session, scoutSession=roomInfo.scou
   const {text,timing,utterance,revision}=caption;
   showLiveCaption({...caption,id:owner.id,name:owner.name || localCaptionSpeaker(),correction});
   if(!correction)markSpeaking(owner.id);
-  request('caption',{text,timing,utterance,revision,correction,scoutSession},owner).catch(error=>{
-    if(session===owner && error.status!==409)say(error.message);
-  });
+  const save=request('caption',{text,timing,utterance,revision,correction,scoutSession},owner,
+    {signal:AbortSignal.timeout(5000)}).catch(error=>{
+      if(session===owner && error.status!==409)say(error.message);
+    }).finally(()=>captionSaves.delete(save));
+  captionSaves.add(save);
+}
+async function flushMeetingCaptions(){
+  if(pendingCaption)commitMeetingCaption(pendingCaption);
+  await Promise.all(captionSaves);
 }
 function previewMeetingCaption(caption, owner) {
   pendingCaption=caption;
@@ -1103,45 +1107,65 @@ function roomControls(info) {
   people();
 }
 async function toggleRecording() {
+  if(recordingStarted)return recordingStarted;
   if(recording || pendingRecording){await saveStoppedRecording();return;}
-  const owner = session;
-  await request('recording',{enabled:true});
+  if(!session)return;
+  recordingStarted=startRecording(session).finally(()=>{recordingStarted=null;});
+  return recordingStarted;
+}
+async function startRecording(owner) {
   let stopped;
   recordingStopped=new Promise(resolve=>{stopped=resolve;});
   try {
-    if(session!==owner){stopped();return;}
     recording = await captureMeeting(() => [...byId('tiles').querySelectorAll('.tile')],
-      () => [...local.getAudioTracks(), ...[...peers.values()].flatMap(peer => peer.tile.querySelector('video').srcObject.getAudioTracks())],
+      () => [...local.getAudioTracks(), ...[...peers.values()].flatMap(peer => peer.tile.querySelector('video').srcObject?.getAudioTracks() || [])],
       (blob,picture) => {
         recording = null;
-        if (session === owner) request('recording',{enabled:false}).catch(e => say(e.message));
-        if(blob && owner.archiveEnabled)pendingRecording={owner,blob,picture,id:crypto.randomUUID()};
+        if(session===owner && blob && owner.archiveEnabled){
+          pendingRecording={owner,blob,picture,id:crypto.randomUUID(),offset:0};
+        }else if(session===owner)request('recording',{enabled:false}).catch(e=>say(e.message));
         stopped();
         recordingStopped=null;
         say(blob ? 'Recording ready to download.' : 'No recording data was captured.');
       });
-    if (session !== owner) recording.stop();
+    if(session===owner)await request('recording',{enabled:true},owner);
+    else recording.stop();
   } catch(error) {
-    stopped();recordingStopped=null;
-    if (session === owner) await request('recording',{enabled:false});
+    if(recording?.state==='recording')recording.stop();
+    else{stopped();recordingStopped=null;}
     throw error;
   }
 }
 async function saveStoppedRecording() {
+  if(recordingStarted)await recordingStarted;
   if (recording && recording.state!=='inactive')recording.stop();
   if(recordingStopped)await recordingStopped;
   if(savingRecording)return savingRecording;
   const item=pendingRecording;
   if(!item || session!==item.owner)return;
   say('Saving recording to the meeting…');
-  const headers={'Content-Type':item.blob.type.split(';')[0]};
-  if(item.picture)headers['X-Recording-Picture']=item.picture.left+','+item.picture.right+',trim';
-  savingRecording=meetingResponse('recording-file/'+item.id,item.owner,{
-    method:'POST',headers,body:item.blob,signal:AbortSignal.timeout(120000)
-  }).then(()=>{
+  savingRecording=(async()=>{
+    if(!item.stopped){
+      await request('recording',{enabled:false},item.owner);
+      item.stopped=true;
+    }
+    const headers={'Content-Type':item.blob.type.split(';')[0]};
+    if(item.picture)headers['X-Recording-Picture']=item.picture.left+','+item.picture.right+',trim';
+    const chunkSize=4*1024*1024,total=item.blob.size;
+    while(item.offset<total){
+      const end=Math.min(item.offset+chunkSize,total);
+      if(total>chunkSize)headers['Content-Range']='bytes '+item.offset+'-'+(end-1)+'/'+total;
+      const response=await meetingResponse('recording-file/'+item.id,item.owner,{
+        method:'POST',headers,body:item.blob.slice(item.offset,end),signal:AbortSignal.timeout(120000)
+      });
+      const {nextOffset,recording:saved}=await response.json();
+      if(saved?.size===total)item.offset=total;
+      else if(nextOffset===end)item.offset=end;
+      else throw Error('The recording could not be saved completely.');
+    }
     pendingRecording=null;
     say('Recording saved to the meeting.');
-  }).finally(()=>{savingRecording=null;});
+  })().finally(()=>{savingRecording=null;});
   return savingRecording;
 }
 async function handleEvent(event) {
@@ -1205,6 +1229,7 @@ async function listen(owner) {
   polling = new AbortController();
   const signal = polling.signal;
   const signaling=new Map();
+  let restoreTranscript=false;
   const handleError=error=>{if(session===owner)say(error.message);};
   while (session === owner) {
     try {
@@ -1222,9 +1247,19 @@ async function listen(owner) {
           try{await handleEvent(item);}catch(error){handleError(error);}
         }
       }
+      if(restoreTranscript && session===owner){
+        const {transcript}=await request('materials',undefined,owner,{signal});
+        if(session!==owner)return;
+        for(const entry of transcript || []){
+          if(entry.transcriptId)appendMeetingEntry(entry);
+        }
+        renderTranscriptLists();
+        restoreTranscript=false;
+      }
     } catch (e) {
       if (signal.aborted || session !== owner) return;
       if (e.status === 403) { leave({notify:true}); return; }
+      restoreTranscript=true;
       say('Connection interrupted. Reconnecting…'); await new Promise(resolve => setTimeout(resolve,1500));
     }
   }
@@ -1399,6 +1434,7 @@ async function leaveMeeting(){
   if(!owner || !await saveNotesBeforeExit(owner) || session!==owner)return;
   try{await saveStoppedRecording();}
   catch(error){if(!await workspaceConfirm(error.message+' Leave with the recording available as a download?', 'Leave meeting'))return;}
+  if(session===owner)await flushMeetingCaptions();
   if(session===owner)leave({notify:true});
   return true;
 }
@@ -1554,6 +1590,8 @@ byId('end-meeting').onclick=async event=>{
     catch(error){
       if(!await workspaceConfirm(error.message+' End with the recording available as a download?', 'End without saving recording'))return;
     }
+    if(session!==owner)return;
+    await flushMeetingCaptions();
     const result=await request('end',{},owner);
     if(session===owner)leave({meeting:result.meeting,notify:true,ended:true});
   }catch(error){if(session===owner)say(error.message);}
@@ -1715,7 +1753,7 @@ for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchang
 };
 let durationTimer,meetingStart,callOccurrence,compactRequested=false,barOnlyRequested=false;
 setupMeetingUI();
-addEventListener('beforeunload',e => {if (recording?.state === 'recording' || pendingRecording) e.preventDefault();});
+addEventListener('beforeunload',e => {if (recordingStarted || recordingStopped || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',()=>leave({unloading:true}));
 if (window.parent !== window) {
   document.body.classList.add('embedded-meeting');
@@ -2193,7 +2231,7 @@ function setupMeetingUI(){
     const button=byId(id);button.append(button.title);extras.append(button);
   }
   extras.addEventListener('click',e=>{if(e.target.closest('button,a'))extras.hidePopover();});
-  byId('clock').before(byId('people-button'));
+  byId('call-attendance').append(byId('people-button'));
   byId('clock').after(byId('lobby-mode'),byId('chat-button'),transcriptButton,more);
   byId('room-controls').append(captionsButton,byId('leave'));
   const raise=byId('hand');

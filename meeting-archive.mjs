@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {link,mkdir,readdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {link,mkdir,readdir,readFile,rename,rm,stat,truncate,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import writeStoredZip from './zip-store.js';
 
@@ -81,6 +81,7 @@ export function createMeetingArchive(directory) {
       files.push({name:asset.info.name,path,size:asset.bytes.length});
     }
     await mkdir(folder,{recursive:true,mode:0o700});
+    if(room.recordingPart)await rm(join(folder,'recording-part.tmp'),{force:true});
     const zip=writeStoredZip(contents,'application/zip');
     const temporary=join(folder,randomUUID()+'.tmp');
     try{
@@ -102,13 +103,31 @@ export function createMeetingArchive(directory) {
     if(existing)return {status:200,recording:existing};
     const declared=Number(req.headers['content-length']);
     if(!Number.isSafeInteger(declared) || declared<1 || declared>recordingLimit)return {status:413,error:'Recordings must be 64 MB or smaller.'};
+    const range=req.headers['content-range'];
+    const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(range || '');
+    const [offset,end,total]=match ? [Number(match[1]),Number(match[2])+1,Number(match[3])] : [0,declared,declared];
+    if(total>recordingLimit)return {status:413,error:'Recordings must be 64 MB or smaller.'};
+    if((range && !match) || end>total || end-offset!==declared){
+      return {status:400,error:'Invalid recording upload range.'};
+    }
     if(uploads>=2 || room.recordingUpload)return {status:429,error:'Another recording is being saved. Try again.'};
     const saved=room.savedRecordings ||= [];
-    if(saved.length>=8 || saved.reduce((sum,item)=>sum+item.size,0)+declared>recordingLimit){
+    if(saved.length>=8 || saved.reduce((sum,item)=>sum+item.size,0)+total>recordingLimit){
       return {status:413,error:'This call has reached its recording storage limit. Download the recording separately.'};
     }
     uploads++;
     const work=(async()=>{
+      let part=room.recordingPart;
+      if(range && offset && (part?.id!==recordingId || part.total!==total || part.extension!==extension || offset>part.offset)){
+        req.resume();
+        return {status:409,error:'The recording upload is missing a part.'};
+      }
+      if(range && part?.id===recordingId && part.offset>offset){
+        req.resume();
+        return end<=part.offset && part.total===total && part.extension===extension
+          ? {status:200,nextOffset:end}
+          : {status:409,error:'The recording upload range overlaps another part.'};
+      }
       const chunks=[];
       let size=0;
       for await(const chunk of req.iterator({destroyOnReturn:false})){
@@ -120,9 +139,26 @@ export function createMeetingArchive(directory) {
       const folder=runHome(key,room.archiveRun);
       await mkdir(folder,{recursive:true,mode:0o700});
       const file='recording-'+recordingId+'.'+extension;
-      await writeFile(join(folder,file),Buffer.concat(chunks,size),{mode:0o600});
+      const bytes=Buffer.concat(chunks,size);
+      if(range){
+        const temporary=join(folder,'recording-part.tmp');
+        if(!offset){
+          part=room.recordingPart={id:recordingId,total,extension,offset:0};
+          await writeFile(temporary,bytes,{mode:0o600});
+        }else{
+          try{await writeFile(temporary,bytes,{flag:'a'});}
+          catch(error){await truncate(temporary,offset);throw error;}
+        }
+        if(end<total){
+          part.offset=end;
+          return {status:202,nextOffset:end};
+        }
+        try{await rename(temporary,join(folder,file));}
+        catch(error){await truncate(temporary,offset);throw error;}
+        room.recordingPart=null;
+      }else await writeFile(join(folder,file),bytes,{mode:0o600});
       const window=room.recordingWindows?.[saved.length] || {};
-      const item={id:recordingId,file,size,extension,startedAt:window.startedAt || room.recordingStartedAt || null,endedAt:window.endedAt || null};
+      const item={id:recordingId,file,size:total,extension,startedAt:window.startedAt || room.recordingStartedAt || null,endedAt:window.endedAt || null};
       const picture=/^(\d{1,4}),(\d{1,4})(,trim)?$/.exec(req.headers['x-recording-picture'] || '');
       if(picture){
         const left=Number(picture[1]),right=Number(picture[2]);

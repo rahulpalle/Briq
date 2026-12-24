@@ -449,12 +449,13 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
           if(!room.transcribing)room.scoutNotes=null;
           finishTranscriptIfIdle(room);
         }
-        else {
+        else if(Boolean(room.recording)!==(data.enabled===true)){
           room.recording = data.enabled === true;
           if (room.recording) room.recordingStartedAt = Date.now();
           else if (room.recordingStartedAt) {
             room.recordingWindows ||= [];
             room.recordingWindows.push({startedAt:room.recordingStartedAt,endedAt:Date.now()});
+            room.recordingStartedAt=null;
           }
         }
         broadcast(room,null,roomState(room));
@@ -516,6 +517,14 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }
       if(!hasUtterance)peer.legacyUtterance=interim ? utterance : null;
       const entry=previous || {transcriptId:randomUUID()};
+      // Recognition sometimes revises a running utterance with only its trailing words.
+      // Keep the already published text when a revision would drop words or timed rows.
+      if(previous && ((caption.timing?.length || 1)<(previous.timing?.length || 1) ||
+        text.split(/\s+/).length<previous.text.split(/\s+/).length)){
+        caption.text=previous.text;
+        caption.timing=previous.timing;
+      }
+      if(previous)caption.at=previous.at;
       Object.assign(entry,caption,{revision,type:interim?'caption-interim':'caption'});
       const consent=!interim && room.scoutNotes && data.scoutSession===room.scoutNotes;
       if(consent && !entry.scoutSession){

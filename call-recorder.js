@@ -1,7 +1,14 @@
 // Capture only meeting tiles and WebRTC audio tracks. Mixing track sources keeps later joiners audible.
 async function captureMeeting(tiles,audioTracks,onStop) {
   const canvas = document.createElement('canvas');
-  canvas.width = 1280; canvas.height = 720;
+  const initialTiles=tiles();
+  const camera=initialTiles.length===1 ? initialTiles[0].querySelector('video.on') : null;
+  const settings=camera?.srcObject?.getVideoTracks()[0]?.getSettings();
+  const cameraWidth=camera?.videoWidth || settings?.width;
+  const cameraHeight=camera?.videoHeight || settings?.height;
+  // A recording keeps one frame size so a camera change cannot resize the saved file.
+  canvas.width=cameraWidth && cameraHeight ? cameraWidth : 1280;
+  canvas.height=cameraWidth && cameraHeight ? cameraHeight : 720;
   const ctx = canvas.getContext('2d');
   // The recording mix needs a clock even when the device has no available speaker.
   const ac = new AudioContext({sinkId:{type:'none'}});

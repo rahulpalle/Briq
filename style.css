@@ -771,9 +771,9 @@ html[data-theme=light] .calendar-grid{--fc-event-bg-color:#e7e7e7}
 #meeting-call-back{display:grid;place-items:center;width:32px;height:32px;border:none;background:transparent;color:var(--muted);padding:0}
 #meeting-call-back svg{width:18px;height:18px}
 #meeting-call-back:hover{background:var(--hover);color:var(--text)}
-#meeting-call-title{border:none;background:var(--hover);border-radius:8px;padding:7px 11px;color:var(--text);font-size:14px;width:min(320px,75%);min-width:0}
+#meeting-call-title{border:none;background:transparent;border-radius:8px;padding:7px 11px;color:var(--text);font-size:14px;width:min(320px,75%);min-width:0}
 #meeting-call-title::placeholder{color:var(--muted)}
-#meeting-call-title:focus{outline:none;background:var(--selected);caret-color:var(--text)}
+#meeting-call-title:focus{caret-color:var(--text)}
 #meeting-call-title:focus::placeholder{color:transparent}
 .meeting-call-stage iframe{flex:1;width:100%;border:0;background:var(--bg)}
 body.meeting-call-open{overflow:hidden}

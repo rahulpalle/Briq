@@ -194,6 +194,7 @@ function emptyMeetingPlayer(message){
 
 function meetingPlayer(video,recording){
   const player=element('div','','meeting-player');
+  const controls=element('div','','meeting-playback-controls');
   const bar=element('div','','playback-bar');
   const range=(label,max,step)=>{
     const input=element('input');
@@ -202,7 +203,8 @@ function meetingPlayer(video,recording){
     return input;
   };
   const seek=range('Seek',1,0.01);
-  player.append(video,seek,bar);
+  controls.append(seek,bar);
+  player.append(video,controls);
   const paths={
     play:'M6 4 19 12 6 20Z',pause:'M8 5v14M16 5v14',
     volume:'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8M19 5q6 7 0 14',
@@ -239,7 +241,8 @@ function meetingPlayer(video,recording){
     icon(mute,silent?'muted':'volume',silent?'Unmute':'Mute');
   };
   const time=element('span');
-  bar.append(volume,time);
+  bar.insertBefore(time,mute);
+  bar.append(volume);
   const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   function update(){
     const duration=Number.isFinite(video.duration)?video.duration:
@@ -289,6 +292,16 @@ function meetingPlayer(video,recording){
   rates.append(speed,menu);bar.append(rates);
   rates.onkeydown=e=>{if(e.key==='Escape'){rates.open=false;speed.focus();}};
   rates.onfocusout=e=>{if(!rates.contains(e.relatedTarget))rates.open=false;};
+  const fullscreenPicture=new ResizeObserver(([{contentRect:{width,height}}])=>{
+    if(video.videoHeight){
+      const pictureWidth=Math.min(width,height*video.videoWidth/video.videoHeight);
+      controls.style.setProperty('--meeting-fullscreen-picture-width',pictureWidth+'px');
+    }
+  });
+  player.addEventListener('fullscreenchange',()=>{
+    if(document.fullscreenElement===player)fullscreenPicture.observe(video);
+    else fullscreenPicture.disconnect();
+  });
   action('fullscreen','Fullscreen',()=>{
     if(document.fullscreenElement===player)document.exitFullscreen();
     else if(player.requestFullscreen)player.requestFullscreen().catch(()=>video.webkitEnterFullscreen?.());
@@ -398,7 +411,9 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
                 setSource(video,content.slice(0,content.size,recording.extension==='mp4'?'video/mp4':'video/webm'));
                 if(current){
                   const ui=meetingPlayer(video,recording);
-                  if(recording.picture?.trimSafe)ui.classList.add('meeting-player-trim-padding');
+                  if(recording.picture?.trimSafe && (recording.picture.left || recording.picture.right<1000)){
+                    ui.classList.add('meeting-player-trim-padding');
+                  }
                   ui.setCaptions(captions);
                   region.replaceChildren(ui);
                 }
@@ -1881,17 +1896,34 @@ function renderMeetings(host) {
       (record.meetingArchiveAccess || !record.meetingStats?.pending);
     const releaseArchive=canReview ? showAutomaticMeetingArchives(record,inspector,undefined,slots) : null;
     review.append(buttons);
-    const pictureObserver=new ResizeObserver(()=>{
+    const viewport=scrollContainer();
+    const tabs=slots.review.querySelector('.meeting-review-tabs');
+    function updateReviewViewport(){
       const picture=player.querySelector('.meeting-player > :is(video,.meeting-video-empty)');
       if(!picture || document.fullscreenElement?.contains(picture))return;
       const bounds=picture.getBoundingClientRect();
       if(!bounds.height)return;
-      review.style.setProperty('--meeting-picture-top',(bounds.top-review.getBoundingClientRect().top)+'px');
+      const top=review.getBoundingClientRect().top;
+      review.style.setProperty('--meeting-picture-top',(bounds.top-top)+'px');
       review.style.setProperty('--meeting-picture-height',bounds.height+'px');
-    });
+      const ratio=picture.videoWidth && picture.videoHeight ? picture.videoWidth/picture.videoHeight : 16/9;
+      review.style.setProperty('--meeting-picture-ratio',ratio);
+      const bottom=viewport===document.scrollingElement ? innerHeight :
+        Math.min(innerHeight,viewport.getBoundingClientRect().bottom);
+      const padding=parseFloat(getComputedStyle(inspector).paddingBottom);
+      review.style.setProperty('--meeting-review-available',Math.max(0,bottom-top-viewport.scrollTop-padding)+'px');
+      review.style.setProperty('--meeting-review-fixed',(player.offsetHeight+tabs.offsetHeight+buttons.offsetHeight)+'px');
+    }
+    const pictureObserver=new ResizeObserver(updateReviewViewport);
     pictureObserver.observe(player);
+    pictureObserver.observe(detailHeader);
+    pictureObserver.observe(tabs);
+    pictureObserver.observe(buttons);
+    pictureObserver.observe(viewport);
+    window.addEventListener('resize',updateReviewViewport);
     releasePreview=()=>{
       pictureObserver.disconnect();
+      window.removeEventListener('resize',updateReviewViewport);
       releaseArchive?.();
     };
   }

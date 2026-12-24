@@ -54,6 +54,15 @@ async function main() {
     await send('transcribing',{enabled:true},host);
     await send('state',{audio:true},guest);
     await send('caption',{text:'The attendee can review this transcript.'},guest);
+    const utterance=randomUUID(),first='Keep these first words. Finish here.';
+    await send('caption',{text:first,utterance,revision:1,final:false,
+      timing:[[0,host.startedAt],[24,host.startedAt+1]]},guest);
+    await send('caption',{text:'Finish here.',utterance,revision:2,correction:true},guest);
+    const liveMaterials=await request('materials',{headers:peerHeaders(guest)});
+    const restored=(await liveMaterials.json()).transcript[1];
+    assert.equal(restored.text,first);
+    assert.equal(restored.type,'caption');
+    assert.equal(restored.timing.length,2);
     await send('notes',{text:'Organizer archive notes',revision:0},host);
     await send('recording',{enabled:true},host);
 
@@ -86,6 +95,24 @@ async function main() {
     assert.equal(upload.status,201);
     const {recording} = await upload.json();
     await send('recording',{enabled:false},host);
+    await send('recording',{enabled:true},host);
+    await send('recording',{enabled:false},host);
+    const largeRecording=Buffer.concat([video,Buffer.alloc(5*1024*1024,42)]);
+    const largeRecordingId=randomUUID(), split=4*1024*1024;
+    const uploadPart=(start,end)=>request('recording-file/'+largeRecordingId,{
+      method:'POST',headers:{origin,'content-type':'video/webm',...peerHeaders(host),
+        'content-range':'bytes '+start+'-'+(end-1)+'/'+largeRecording.length},
+      body:largeRecording.subarray(start,end)
+    });
+    const firstPart=await uploadPart(0,split);
+    assert.equal(firstPart.status,202);
+    assert.equal((await firstPart.json()).nextOffset,split);
+    const repeatedPart=await uploadPart(0,split);
+    assert.equal(repeatedPart.status,200);
+    assert.equal((await repeatedPart.json()).nextOffset,split);
+    const lastPart=await uploadPart(split,largeRecording.length);
+    assert.equal(lastPart.status,201);
+    const {recording:largeClip}=await lastPart.json();
     await send('leave',{},guest);
     await send('end',{},host);
 
@@ -98,6 +125,7 @@ async function main() {
     const saved = await summary.json();
     assert.equal(summary.status,200);
     assert.equal(saved.transcriptLines[0].text,'The attendee can review this transcript.');
+    assert.equal(saved.transcriptLines[1].text,first);
     assert.equal(saved.notes,undefined);
     assert.equal(saved.participants,undefined);
     assert.equal(saved.recordings[0].file,recording.file);
@@ -105,6 +133,9 @@ async function main() {
     const clip = await request('archive/'+host.archiveRun+'/'+recording.file,{headers});
     assert.equal(clip.status,200);
     assert.deepEqual(Buffer.from(await clip.arrayBuffer()),video);
+    const largeDownload=await request('archive/'+host.archiveRun+'/'+largeClip.file,{headers});
+    assert.equal(largeDownload.status,200);
+    assert.deepEqual(Buffer.from(await largeDownload.arrayBuffer()),largeRecording);
     for(const [path,credentials] of [
       ['archive',{}],['archive',peerHeaders(waiting)],
       ['archive',attendanceHeaders(randomUUID())],
@@ -144,7 +175,7 @@ async function main() {
     assert.equal(await page.locator('.meeting-recording-preview .meeting-preview-actions').count(),0);
     await page.getByRole('button',{name:'Meeting actions',exact:true}).click();
     const download = page.waitForEvent('download');
-    await page.getByRole('button',{name:'Download recording',exact:true}).click();
+    await page.getByRole('button',{name:'Download recording 1',exact:true}).click();
     assert.match((await download).suggestedFilename(),/recording 1\.webm$/);
     console.log('Attendee playback and transcript passed. Waiting guests and other runs stayed private.');
   } finally {
