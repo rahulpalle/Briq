@@ -213,7 +213,8 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
         }
         if(method==='PUT'){const bytes=await body(req,32*1024*1024);transaction(db,()=>putBlob(db,person.id,blob[1],bytes));return send(res,200,{ok:true});}
         if(method==='DELETE'){
-          if(!filesOf(db,person.id).some(f=>[f.officeBlob,f.officeOriginal?.key,...(f.officeVersions || []).map(v=>v.key),f.meetingArchiveKey,f.mailAttachmentKey].includes(blob[1])))db.prepare('DELETE FROM blobs WHERE account=? AND key=?').run(person.id,blob[1]);
+          if(!filesOf(db,person.id).some(f=>[f.officeBlob,f.officeOriginal?.key,...(f.officeVersions || []).map(v=>v.key),f.meetingArchiveKey,f.mailAttachmentKey,...(Array.isArray(f.tasks)?f.tasks:[]).flatMap(task=>
+            (Array.isArray(task?.attachments)?task.attachments:[]).map(file=>file?.key))].includes(blob[1])))db.prepare('DELETE FROM blobs WHERE account=? AND key=?').run(person.id,blob[1]);
           return send(res,200,{ok:true});
         }
       }

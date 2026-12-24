@@ -46,6 +46,82 @@
 .drive-task-controls .task-toolbar-menu>button{display:flex;align-items:center;gap:8px}
 .drive-task-controls .task-toolbar-menu>button[aria-pressed="true"]{background:var(--hover)}
 .drive-task-controls .task-toolbar-menu>button>svg{width:16px;height:16px;flex:none}
+#file-action-dialog:has(.task-compose){width:min(460px,calc(100% - 24px));background:var(--hover);border-color:var(--line)}
+html[data-theme="light"]:not(.custom-palette) #file-action-dialog:has(.task-compose){
+  --hover:#f7f7f8;--line:#f1f1f2;--line-strong:#e4e4e6
+}
+#file-action-dialog:has(.task-compose) .dialog-top{
+  display:flex;align-items:center;justify-content:space-between;min-height:52px;
+  padding:10px 16px;background:var(--line);border:0
+}
+#file-action-dialog:has(.task-compose) .dialog-top button{
+  width:32px;height:32px;padding:0;border:0;background:transparent;color:var(--muted)
+}
+#file-action-dialog:has(.task-compose) .dialog-top button:hover{background:var(--line-strong)}
+#file-action-dialog:has(.task-compose) .dialog-content{padding:0 16px 14px}
+#file-action-dialog .task-compose>label{
+  position:relative;display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);align-items:center;gap:8px;
+  color:var(--muted);min-height:43px;margin:0;border-bottom:1px solid var(--line-strong)
+}
+#file-action-dialog .task-compose>label:first-child{min-height:50px}
+#file-action-dialog .task-compose>label:has(input[aria-label="New folder name"]){grid-template-columns:minmax(112px,auto) minmax(0,1fr)}
+#file-action-dialog .task-compose>label[hidden]{display:none}
+#file-action-dialog .task-compose>label :is(input,select){
+  width:100%;min-width:0;min-height:32px;padding:4px 0;border:0;background:transparent;color:var(--text)
+}
+#file-action-dialog .task-compose>label:focus-within{border-bottom-color:var(--nav-icon)}
+#file-action-dialog .task-compose>label :is(input,select):focus-visible{outline:2px solid transparent;outline-offset:0}
+#file-action-dialog .task-compose input::placeholder{color:var(--faint)}
+#file-action-dialog .task-compose select{appearance:none;padding-inline-end:23px}
+.task-compose>label>svg{position:absolute;inset-inline-end:2px;width:14px;height:14px;pointer-events:none}
+#file-action-dialog .task-compose-content .compose-editor{
+  min-height:112px;max-height:240px;overflow:auto;padding:13px 0 9px;
+  outline:none;overflow-wrap:anywhere;white-space:pre-wrap
+}
+.task-compose-content .compose-editor:empty::before{content:attr(data-placeholder);color:var(--faint);pointer-events:none}
+#file-action-dialog .task-compose-content .compose-format{
+  display:flex;flex-wrap:wrap;gap:3px;width:100%;padding:0 0 5px;background:transparent
+}
+#file-action-dialog .task-compose-content .compose-format-picker{position:relative;display:inline-flex}
+#file-action-dialog .task-compose-content .compose-format-picker select{
+  appearance:none;width:108px;height:27px;padding:2px 20px 2px 7px;border:0;border-radius:6px;
+  font:inherit;color:inherit;background:var(--line-strong)
+}
+#file-action-dialog .task-compose-content .compose-format-picker select[aria-label="Text size"]{width:49px}
+.task-compose-content .compose-format-picker svg{
+  position:absolute;inset-inline-end:5px;top:8px;width:11px;height:11px;pointer-events:none
+}
+#file-action-dialog :is(.task-compose-content .compose-format>button,.task-compose-actions>button){
+  display:grid;place-items:center;width:27px;height:28px;padding:0;border:0;background:transparent;color:inherit
+}
+#file-action-dialog :is(.task-compose-content .compose-format>button,.task-compose-actions>button):hover{background:var(--line)}
+.task-compose-actions>button svg{width:17px;height:17px}
+.task-compose-content .compose-format-menu button{display:flex;align-items:center;gap:8px;text-align:start}
+.task-compose-content .compose-format-menu svg{width:16px;height:16px;flex:none}
+.task-compose-content .compose-tools-panel{margin-block:4px;flex-wrap:wrap}
+.task-compose-content .compose-tools-panel input{min-width:min(180px,100%)}
+.task-compose-content .compose-colors label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.task-compose-content .compose-colors input{width:36px}
+.task-compose-status{margin:6px 0;color:var(--danger)}
+.task-compose-status:empty,.task-compose-attachments:empty{display:none}
+.task-compose-attachments{display:flex;flex-wrap:wrap;gap:5px;margin-block:6px}
+.task-compose-attachments button{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.task-compose-attachments button svg{width:14px;height:14px;flex:none}
+.task-rich-description{overflow-wrap:anywhere}
+.task-rich-description a{color:var(--accent);text-decoration:underline}
+.task-compose-actions{display:flex;align-items:center;gap:6px;margin-block-start:8px}
+.task-compose-create{display:flex;align-items:stretch;width:fit-content;border-radius:8px;background:var(--line-strong)}
+.task-compose-create>button{
+  min-height:35px;border:0;border-radius:8px 0 0 8px;padding:6px 15px;background:transparent;color:var(--text);font-weight:600
+}
+.task-compose-create>button:last-of-type{
+  display:grid;place-items:center;width:32px;padding:0;border-radius:0 8px 8px 0;
+  border-inline-start:1px solid var(--wash-strong);color:var(--muted)
+}
+.task-compose-create>button:hover{background:var(--selected)}
+.task-compose-create>button svg{width:14px;height:14px}
+.task-compose-create .library-popup button{display:flex;align-items:center;gap:8px}
+.task-compose-create .library-popup button svg{width:16px;height:16px;flex:none}
 .shared-drive .drive-shared-row { display:flex;align-items:center;min-width:0;gap:10px;width:100%;padding:11px 10px;background:transparent;border:0;border-bottom:1px solid var(--divider,var(--raised));text-align:left; }
 .drive-shared-row>svg { width:17px;height:17px;flex:none; }.drive-shared-title { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }.drive-shared-row small { color:var(--faint); }
 .shared-drive .shared-library-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px; }

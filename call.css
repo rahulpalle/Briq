@@ -79,7 +79,10 @@ html[data-theme=light] #transcript-lines .transcript-speaker{color:#000}
 .transcript-tools label{display:grid;gap:4px;font-size:.82rem;color:var(--muted)}
 #typed-caption{display:grid;gap:8px;margin:8px 0}
 #typed-caption button{justify-self:start}
-#tiles .tile.speaking{outline:2px solid var(--line);outline-offset:-2px}
+#tiles .tile.speaking::after{
+  content:"";position:absolute;inset:0;z-index:2;
+  border:2px solid var(--line);border-radius:inherit;pointer-events:none
+}
 .meeting-log small.transcript-translation{display:block;color:var(--muted);margin-top:2px}
 .meeting-log strong,.meeting-log time{display:inline-block;margin-inline-end:8px;font-size:.8rem}
 .meeting-log time,.meeting-hint{color:var(--muted);font-size:.82rem}

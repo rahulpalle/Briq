@@ -202,7 +202,7 @@ function downloadFile(name, mime, content) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function documentContent(file) {
+function documentContent(file,{mailFormatting=false}={}) {
   const content = element('div');
   if (typeof file.content === 'string') {
     content.append(...file.content.split('\n').map(line => element('div', line)));
@@ -219,14 +219,16 @@ function documentContent(file) {
         if(node.tagName==='OL' && /^[1-9]\d{0,8}$/.test(node.getAttribute('start')))child.start=node.start;
         const href = node.getAttribute('href');
         if (node.tagName === 'A' && documentLink(href)) child.setAttribute('href', href);
-        preserveDocumentStyle(node, child);
+        preserveDocumentStyle(node, child,mailFormatting);
         copy(node.childNodes, child);
         target.append(child);
       } else if (node.tagName === 'FONT') {
         const child = element('span');
-        if (documentFonts.includes(node.getAttribute('face'))) child.style.fontFamily = node.getAttribute('face');
+        const font=node.getAttribute('face');
+        if (documentFonts.includes(font) || mailFormatting && composeGenericFonts.includes(font)) child.style.fontFamily = font;
         const size = Number(node.getAttribute('size'));
-        if (size >= 1 && size <= documentSizes.length) child.style.fontSize = documentSizes[size - 1] + 'pt';
+        if (Number.isInteger(size) && size >= 1 && size <= documentSizes.length)
+          child.style.fontSize=mailFormatting ? [10,13,16,18,24,32,48][size-1]+'px' : documentSizes[size-1]+'pt';
         const color = node.getAttribute('color');
         if (/^#[0-9a-f]{6}$/i.test(color ?? '')) child.style.color = color;
         copy(node.childNodes, child);
@@ -241,10 +243,12 @@ function documentContent(file) {
 const documentFonts = officeFontFamilies;
 const documentSizes = [8, 10, 12, 14, 18, 24, 36];
 
-function preserveDocumentStyle(node, child) {
+const composeGenericFonts=['sans-serif','serif','monospace'];
+
+function preserveDocumentStyle(node, child,mailFormatting=false) {
   const style = node.style;
   const family = style.fontFamily.replace(/["']/g, '');
-  if (documentFonts.includes(family)) child.style.fontFamily = family;
+  if (documentFonts.includes(family) || mailFormatting && composeGenericFonts.includes(family)) child.style.fontFamily = family;
   if (/^\d+(?:\.\d+)?(?:pt|px)$/.test(style.fontSize) && parseFloat(style.fontSize) <= 72) child.style.fontSize = style.fontSize;
   for (const property of ['color', 'backgroundColor']) {
     if (/^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|rgba?\([\d., %]+\))$/i.test(style[property])) child.style[property] = style[property];

@@ -53,7 +53,10 @@ function validateArchive(manifest) {
       if(typeof f.officeVersionNames!=='object' || Array.isArray(f.officeVersionNames) ||
         !Object.entries(f.officeVersionNames).every(([key,label])=>keys.has(key) && str(label)))return false;
     }
-    if(f.tasks && !records(f.tasks,t=>str(t.title) && projectStages.includes(t.status))) return false;
+    if(f.tasks && !records(f.tasks,t=>str(t.title) && projectStages.includes(t.status) &&
+      (t.descriptionHtml===undefined || str(t.descriptionHtml)) &&
+      (t.attachments===undefined || Array.isArray(t.attachments) && t.attachments.length<=8 &&
+        t.attachments.every(a=>a && id(a.key) && str(a.name) && Number.isSafeInteger(a.size) && a.size>=0))))return false;
     if(isContainer(f) || f.type==='Project') return true;
     if(f.type==='Chat') {
       const linkedMessage=m=>m && str(m.text) && Array.isArray(m.links) && m.links.every(l=>l && id(l.id) && str(l.name));
@@ -194,7 +197,9 @@ async function restoreArchive({manifest:m,blocks}) {
     if(f.responseSourceForm)out.responseSourceForm=ids.get(f.responseSourceForm) || f.responseSourceForm;
     if(f.tasks) out.tasks=f.tasks.map(t=>{
       const source=t.source,sourceIds=source?.kind==='file'?ids:source?.kind==='record'?appointments:null;
-      return {...t,fileId:ids.get(t.fileId)||null,...(sourceIds?.has(source.id)?{source:{...source,id:sourceIds.get(source.id)}}:{})};
+      const out={...t,fileId:ids.get(t.fileId)||null,...(sourceIds?.has(source.id)?{source:{...source,id:sourceIds.get(source.id)}}:{})};
+      if(t.attachments)out.attachments=t.attachments.map(file=>({...file,key:blocks.get(file.key).key}));
+      return out;
     });
     if(f.trash) out.trash={...f.trash,root:ids.get(f.trash.root) || out.id};
     if(f.officeBlob) out.officeBlob=blocks.get(f.officeBlob).key;

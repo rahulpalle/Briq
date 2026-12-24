@@ -275,7 +275,8 @@ function projectTaskDialog(project,task) {
   $('file-action-title').textContent=task?'Edit task':'New task';
   const form=element('form'),title=field('Task name','input',task?.title || '',form);
   title.required=true;title.maxLength=300;
-  const desc=field('Description','textarea',task?.description || '',form);
+  const richTask=task?.descriptionHtml!==undefined;
+  const desc=richTask?null:field('Description','textarea',task?.description || '',form);
   const assignee=field('Assignee','input',task?.assignee || '',form);
   const due=field('Due date','input','',form);due.type='date';due.value=task?.due || '';
   const priority=taskPriorityField(form,task?.priority);
@@ -290,19 +291,29 @@ function projectTaskDialog(project,task) {
   function commit(change) {
     const current=files.find(f=>f.id===project.id && !f.trash);
     if(!current || task && JSON.stringify(current.tasks?.find(t=>t.id===task.id))!==JSON.stringify(task)) {
-      status.textContent='This task changed. Reopen the board to edit its latest version.';return;
+      status.textContent='This task changed. Reopen the board to edit its latest version.';return false;
     }
     const list=current.tasks || [];
     const tasks=task ? list.flatMap(t=>t.id===task.id?(change?[change]:[]):[t]) : [...list,change];
-    if(save(files.map(f=>f.id===current.id?{...f,tasks,updated:Date.now()}:f))) dialog.close();
+    if(!save(files.map(f=>f.id===current.id?{...f,tasks,updated:Date.now()}:f)))return false;
+    const retained=new Set(change?.attachments?.map(file=>file.key));
+    deleteTaskAttachments((task?.attachments || []).filter(file=>!retained.has(file.key)));
+    dialog.close();
+    return true;
   }
   const actions=element('div','','actions');
   actions.append(element('button','Save task','primary'),button('Cancel',()=>dialog.close()));
   if(task?.source)actions.append(button('Open source',()=>visitTaskSource(task.source)));
   if(task) actions.append(button('Delete task',async()=>{if(await workspaceConfirm('Delete this task?', 'Delete task'))commit(null);}));
-  form.append(status,actions);form.onsubmit=e=>{
+  form.append(status,actions);
+  const composition=richTask?taskComposeContent(form,actions,task):null;
+  form.onsubmit=e=>{
     e.preventDefault();if(!title.value.trim())return title.focus();
-    commit({...task,id:task?.id || crypto.randomUUID(),title:title.value.trim(),description:desc.value.trim(),assignee:assignee.value.trim(),due:due.value,status:stage.value,workedAt:Date.now(),priority:priority.value,fileId:linked.value || null,checklist:checklist()});
+    void saveTaskComposition(form,composition,content=>commit({
+      ...task,id:task?.id || crypto.randomUUID(),title:title.value.trim(),description:desc?.value.trim() || '',...content,
+      assignee:assignee.value.trim(),due:due.value,status:stage.value,workedAt:Date.now(),priority:priority.value,
+      fileId:linked.value || null,checklist:checklist()
+    }));
   };
   $('file-action-body').replaceChildren(form);dialog.showModal();title.focus();
 }
@@ -342,6 +353,83 @@ function importProjectsCsv(target) {
     });
 }
 
+function taskDescriptionContent(html){
+  const content=documentContent({content:{html}},{mailFormatting:true});
+  for(const link of content.querySelectorAll('a[href]')){
+    link.target='_blank';link.rel='noopener noreferrer';
+  }
+  return content;
+}
+
+function taskComposeContent(form,actions,task){
+  const body=element('div','','task-compose-content');
+  const editor=composeRichText('Description',task?.description || '',null,{compact:true});
+  editor.rich.dataset.placeholder='Add a description…';
+  if(task?.descriptionHtml){
+    editor.rich.replaceChildren(...taskDescriptionContent(task.descriptionHtml).childNodes);
+  }
+  const upload=element('input');upload.type='file';upload.multiple=true;
+  upload.setAttribute('aria-label','Attachment files');
+  const attachments=[...(task?.attachments || [])];
+  const list=element('div','','task-compose-attachments');
+  const status=element('p','','task-compose-status');status.setAttribute('role','status');
+  const tools=element('div','','task-compose-tools');
+  body.append(editor.rich,editor.bar,upload,list,tools,status);
+  form.insertBefore(body,actions);
+  composeTools(body,tools,editor,upload);
+  actions.append(...tools.children);
+  tools.remove();
+  function draw(){
+    list.replaceChildren(...attachments.map((file,index)=>{
+      const remove=button(file.name+' ×',()=>{
+        attachments.splice(index,1);status.textContent='';draw();
+      });
+      remove.setAttribute('aria-label','Remove '+file.name);
+      return remove;
+    }));
+  }
+  upload.onchange=()=>{
+    const added=[...upload.files];upload.value='';
+    if(!validComposeAttachments(attachments,added)){status.textContent=composeAttachmentLimit;return;}
+    attachments.push(...added);status.textContent='';draw();
+  };
+  draw();
+  return {editor,attachments,status};
+}
+
+function deleteTaskAttachments(attachments){
+  for(const {key} of attachments)removeUnusedOfficeBlob(key).catch(console.error);
+}
+
+async function saveTaskComposition(form,composition,commit){
+  if(!composition)return commit({});
+  if(form.inert)return;
+  const {editor,attachments,status}=composition;
+  const added=[];
+  let saved=false;
+  form.inert=true;status.textContent='';
+  try{
+    const description=editor.rich.innerText.trim();
+    const descriptionHtml=description?taskDescriptionContent(editor.rich.innerHTML).innerHTML:'';
+    const stored=[];
+    for(const file of attachments){
+      if(file.key){stored.push(file);continue;}
+      const record={key:crypto.randomUUID(),name:file.name,size:file.size};
+      added.push(record);
+      await writeOfficeRevision(record.key,file);
+      stored.push(record);
+    }
+    if(form.isConnected && form.closest('dialog')?.open){
+      saved=commit({description,descriptionHtml,attachments:stored});
+    }
+  }catch(error){
+    status.textContent=error.message || 'Could not save task attachments.';
+  }finally{
+    if(!saved)deleteTaskAttachments(added);
+    form.inert=false;
+  }
+}
+
 function sourceTaskDialog(source, bucket) {
   const dialog=$('file-action-dialog');
   if(dialog.open)dialog.close();
@@ -365,15 +453,46 @@ function sourceTaskDialog(source, bucket) {
   project.onchange=toggle;toggle();
   const owner=field('Assignee','input','',form),due=field('Due date','input','',form);due.type='date';
   const priority=taskPriorityField(form);
-  if(source)form.append(element('p','Source · '+source.name));
-  form.append(element('button','Create task','primary'));
-  form.onsubmit=e=>{e.preventDefault();if(!title.value.trim())return;
-    const p=project.value?files.find(f=>f.id===project.value&&!f.trash):create('Folder',newName.value.trim());if(!p||!p.name)return;
-    const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),{id:crypto.randomUUID(),title:title.value.trim(),description:'',assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',workedAt:Date.now(),...(bucket && {bucket}),source,fileId:source?.kind==='file'?source.id:null}]};
-    if(save(project.value?files.map(f=>f.id===p.id?next:f):[...files,next])){
-      if(bucket || !source){taskListScope=bucket || 'Stream';taskAccountScope='';}
-      dialog.close();navigate('Tasks');
+  let composition;
+  if(source){
+    form.append(element('p','Source · '+source.name),element('button','Create task','primary'));
+  }else{
+    form.classList.add('task-compose');
+    title.placeholder='Task name';
+    newName.placeholder='Folder name';
+    owner.placeholder='Add assignee';
+    for(const select of [project,priority])select.parentElement.append(outlineIcon('chevronDown'));
+
+    const createTask=element('button','Create');
+    createTask.type='submit';
+    createTask.value=bucket || '';
+    const {trigger,panel}=libraryPopup('Create options','chevronDown','start');
+    for(const [label,icon] of taskCreateChoices){
+      const option=element('button',label);
+      option.type='submit';
+      option.value=label==='Task'?'':label;
+      option.prepend(outlineIcon(icon));
+      option.addEventListener('click',()=>panel.hidePopover());
+      panel.append(option);
     }
+    const actions=element('div','','task-compose-actions');
+    const split=element('div','','task-compose-create');
+    split.append(createTask,trigger,panel);
+    actions.append(split);
+    form.append(actions);
+    composition=taskComposeContent(form,actions);
+  }
+  form.onsubmit=e=>{e.preventDefault();if(!title.value.trim())return;
+    const destination=source?bucket:(e.submitter?.value ?? bucket);
+    void saveTaskComposition(form,composition,content=>{
+      const p=project.value?files.find(f=>f.id===project.value&&!f.trash):create('Folder',newName.value.trim());if(!p||!p.name)return false;
+      const task={id:crypto.randomUUID(),title:title.value.trim(),description:'',...content,assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',workedAt:Date.now(),...(destination && {bucket:destination}),source,fileId:source?.kind==='file'?source.id:null};
+      const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),task]};
+      if(!save(project.value?files.map(f=>f.id===p.id?next:f):[...files,next]))return false;
+      if(destination || !source){taskListScope=destination || 'Stream';taskAccountScope='';}
+      dialog.close();navigate('Tasks');
+      return true;
+    });
   };
   $('file-action-body').replaceChildren(form);dialog.showModal();title.focus()
 }
@@ -516,7 +635,23 @@ function renderAllTasks(host){
       const fields=element('dl');
       for(const [label,value] of [['Status',task.status],['Priority',task.priority || 'No priority'],['Assignee',task.assignee||'Unassigned'],['Due date',task.due||'None']])fields.append(element('dt',label),element('dd',value));
       detail.append(fields);
-      if(task.description)detail.append(element('p',task.description));
+      if(task.descriptionHtml){
+        const description=taskDescriptionContent(task.descriptionHtml);
+        description.className='task-rich-description';
+        detail.append(description);
+      }else if(task.description)detail.append(element('p',task.description));
+      if(task.attachments?.length){
+        const attachments=element('div','','task-compose-attachments');
+        for(const file of task.attachments){
+          const download=button(file.name,async()=>{
+            try{downloadFile(file.name,'application/octet-stream',await readOfficeRevision(file.key));}
+            catch(error){workspaceAlert(error.message || 'Could not download this attachment.');}
+          });
+          download.prepend(outlineIcon('paperclip'));
+          attachments.append(download);
+        }
+        detail.append(attachments);
+      }
       if(taskChecklist(task).length){
         const items=element('section','','task-detail-checklist');
         items.append(element('h3','Checklist'));

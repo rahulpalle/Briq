@@ -2435,10 +2435,21 @@ function composeFields(form,to,subject,message,initial,copies,persistRecovery,be
       row.append(show);
     }
     message.parentElement.hidden=true;
-    const rich=element('div','','compose-editor');rich.contentEditable='true';rich.setAttribute('role','textbox');rich.setAttribute('aria-label','Message');rich.setAttribute('aria-multiline','true');rich.textContent=message.value;
+    const editor=composeRichText('Message',message.value,text=>{message.value=text;});
+    form.insertBefore(editor.rich,before);
+    form.insertBefore(editor.bar,before);
+    return editor;
+}
+
+function composeRichText(label,text,onInput,{compact=false}={}) {
+    const rich=element('div',text,'compose-editor');
+    rich.contentEditable='true';
+    rich.setAttribute('role','textbox');
+    rich.setAttribute('aria-label',label);
+    rich.setAttribute('aria-multiline','true');
     rich.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));};
     rich.ondrop=e=>e.preventDefault();
-    rich.oninput=()=>{message.value=rich.innerText;};
+    if(onInput)rich.oninput=()=>onInput(rich.innerText);
     const bar=element('div','','compose-format');bar.setAttribute('aria-label','Formatting');
     let selection;
     function remember(){
@@ -2456,16 +2467,21 @@ function composeFields(form,to,subject,message,initial,copies,persistRecovery,be
     function picker(label,options,apply){
       const select=element('select');select.title=label;select.setAttribute('aria-label',label);
       for(const [text,value] of options)select.add(new Option(text,value));
-      select.onchange=()=>apply(select.value);bar.append(select);
+      select.onchange=()=>apply(select.value);
+      if(compact){
+        const wrapper=element('span','','compose-format-picker');
+        wrapper.append(select,outlineIcon('chevronDown'));
+        bar.append(wrapper);
+      }else bar.append(select);
     }
-    function tool(label,glyph,apply){
+    function tool(label,glyph,apply,container=bar){
       const control=button(glyph,apply);control.title=label;control.setAttribute('aria-label',label);
       control.onmousedown=e=>e.preventDefault();
       const icon={Bold:'bold',Italic:'italic',Underline:'underline','Numbered list':'numbered',
         'Bulleted list':'bullets','Decrease indent':'outdent','Increase indent':'indent',
         Strikethrough:'strike','Clear formatting':'clear',Undo:'undo'}[label];
       if(icon)control.replaceChildren(outlineIcon(icon));
-      bar.append(control);
+      container.append(control);
     }
     picker('Font',[['Sans serif','sans-serif'],['Serif','serif'],['Monospace','monospace'],
       ...[...officeFontFamilies].sort().map(name=>[name,name])],v=>format('fontName',v));
@@ -2524,9 +2540,23 @@ function composeFields(form,to,subject,message,initial,copies,persistRecovery,be
     alignment.onmousedown=event=>event.preventDefault();
     alignment.append(outlineIcon('left'));
     bar.append(alignment);
-    for(const [name,glyph,cmd,value] of [['Numbered list','≣¹','insertOrderedList'],['Bulleted list','☷','insertUnorderedList'],['Decrease indent','⇤','outdent'],['Increase indent','⇥','indent'],['Quote','❞','formatBlock','blockquote'],['Strikethrough','S̶','strikeThrough'],['Clear formatting','T̸','removeFormat'],['Undo','↶','undo']])tool(name,glyph,()=>format(cmd,value));
-    form.insertBefore(rich,before);form.insertBefore(bar,before);
-    return {rich,format,hasSelection:()=>selection && !selection.collapsed};
+    let extra=bar;
+    if(compact){
+      tool('Bulleted list','☷',()=>format('insertUnorderedList'));
+      const more=libraryPopup('More formatting','more');
+      more.trigger.onmousedown=e=>e.preventDefault();
+      more.panel.classList.add('compose-format-menu');
+      bar.append(more.trigger,more.panel);
+      extra=more.panel;
+    }
+    for(const [name,glyph,cmd,value] of [['Numbered list','≣¹','insertOrderedList'],['Bulleted list','☷','insertUnorderedList'],['Decrease indent','⇤','outdent'],['Increase indent','⇥','indent'],['Quote','❞','formatBlock','blockquote'],['Strikethrough','S̶','strikeThrough'],['Clear formatting','T̸','removeFormat'],['Undo','↶','undo']]){
+      if(compact && name==='Bulleted list')continue;
+      tool(name,glyph,()=>{
+        if(compact)extra.hidePopover();
+        format(cmd,value);
+      },extra);
+    }
+    return {rich,bar,format,hasSelection:()=>selection && !selection.collapsed};
 }
 
 function composeSpacePicker(add,status,setBusy){
@@ -2560,7 +2590,8 @@ function composeTools(form,actions,editor,attach,workspace,signatureKey,more){
       const control=button('',run);control.title=label;control.setAttribute('aria-label',label);
       control.append(outlineIcon(icon));actions.append(control);return control;
     }
-    attach.hidden=true;workspace.hidden=true;
+    attach.hidden=true;
+    if(workspace)workspace.hidden=true;
     actionIcon('Attach files','paperclip',()=>attach.click());
     actionIcon('Insert link','link',()=>{
       const url=element('input');url.type='url';url.placeholder='https://';url.setAttribute('aria-label','Link URL');
@@ -2572,8 +2603,8 @@ function composeTools(form,actions,editor,attach,workspace,signatureKey,more){
       });
       showPanel('link',url,insert);
     });
-    actionIcon('Insert from Space','folder',()=>{workspace.hidden=false;showPanel('space',workspace);});
-    actionIcon('Insert signature','signaturePen',()=>{
+    if(workspace)actionIcon('Insert from Space','folder',()=>{workspace.hidden=false;showPanel('space',workspace);});
+    if(signatureKey!=null)actionIcon('Insert signature','signaturePen',()=>{
       const input=element('textarea');input.placeholder='Signature';input.setAttribute('aria-label','Signature');
       input.value=workspaceStorage.getItem('mail-signature-'+signatureKey) || '';
       showPanel('signature',input,button('Insert signature',()=>{
@@ -2582,6 +2613,7 @@ function composeTools(form,actions,editor,attach,workspace,signatureKey,more){
         panel.hidden=true;format('insertText','\n'+input.value);
       }));
     });
+    if(!more)return;
     if(form.closest('.draft-sheet')){
       const menu=element('div','','draft-options');
       menu.popover='auto';
@@ -2596,6 +2628,12 @@ function composeTools(form,actions,editor,attach,workspace,signatureKey,more){
       });
       trigger.popoverTargetElement=menu;
     }else actionIcon('More options','more',()=>showPanel('more',...more));
+}
+
+const composeAttachmentLimit='Choose up to eight files, 2 MiB total, with filenames under 201 characters.';
+function validComposeAttachments(current,added) {
+  return !added.some(f=>!f.name || f.name.length>200 || /[\x00-\x1f\x7f/\\]/.test(f.name)) &&
+    current.length+added.length<=8 && [...current,...added].reduce((size,file)=>size+file.size,0)<=2*1024*1024;
 }
 
 async function composeCloudMail(key,initial,refresh,container=null,connectionId=null) {
@@ -2629,9 +2667,8 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     })));
   }
   function add(files) {
-    if(files.some(f=>!f.name || f.name.length>200 || /[\x00-\x1f\x7f/\\]/.test(f.name)) ||
-      attachments.length+files.length>8 || [...attachments,...files].reduce((n,f)=>n+f.size,0)>2*1024*1024) {
-      status.textContent='Choose up to eight files, 2 MiB total, with filenames under 201 characters.';return;
+    if(!validComposeAttachments(attachments,files)) {
+      status.textContent=composeAttachmentLimit;return;
     }
     attachments.push(...files);status.textContent='';drawAttachments();if(trackChanges)persistRecovery();
   }
