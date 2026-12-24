@@ -309,7 +309,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
 
 
 .meeting-player{container-type:inline-size;display:flex;flex-direction:column;position:relative;margin:4px auto 16px;max-width:920px;background:var(--bg);border-radius:14px;overflow:hidden}
-.meeting-recording-preview .meeting-player video{width:100%;height:auto;max-height:none;margin-bottom:0;aspect-ratio:16/9;border-radius:0;background:var(--hover);object-fit:contain;cursor:pointer;margin:0}
+.meeting-recording-preview .meeting-player video{width:100%;height:auto;max-height:none;margin-bottom:0;aspect-ratio:auto 16/9;border-radius:0;background:var(--hover);object-fit:contain;cursor:pointer;margin:0}
 .meeting-player input[type=range]{appearance:auto;accent-color:var(--text);height:16px;cursor:pointer;padding:0;border:0}
 .meeting-playback-controls{
   position:relative;min-width:0;padding:8px 10px 6px;border-radius:0 0 14px 14px;background:var(--raised)
@@ -408,7 +408,18 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
   gap:12px var(--meeting-review-gap);align-items:start;width:var(--meeting-review-width);margin:4px auto 12px
 }
 .meeting-review-player .meeting-player:not(:fullscreen){margin-block:0}
-.meeting-review-player .meeting-player:not(:fullscreen) video{aspect-ratio:16/9;width:100%;height:auto;object-fit:contain}
+.meeting-player-trim-padding:not(:fullscreen)>video{
+  clip-path:inset(var(--recording-top,0%) var(--recording-right,0%) var(--recording-bottom,0%) var(--recording-left,0%));
+  margin-block:calc(-100cqi * var(--recording-top-by-width,0)) calc(-100cqi * var(--recording-bottom-by-width,0))
+}
+.meeting-review-player .meeting-player:not(:fullscreen) .meeting-playback-controls{
+  margin-inline:var(--recording-left,0%) var(--recording-right,0%)
+}
+/* Keep the solo frame height while showing the page surface in unused camera slots. */
+.meeting-player[data-recording-grid="2"]>video{clip-path:inset(var(--recording-top,25%) 0 var(--recording-bottom,25%))}
+.meeting-player[data-recording-grid="3"]>video{
+  clip-path:polygon(0 0,50% 0,50% 25%,100% 25%,100% 75%,50% 75%,50% 100%,0 100%)
+}
 .meeting-review-player .playback-bar input[type=range]{max-width:100%;min-width:0}
 
 .meeting-review-materials{min-width:0;font-size:13px}
@@ -431,7 +442,9 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 .meeting-review-tab-panel:has(.meeting-section-body:not([hidden])) .meeting-review-empty{display:none}
 @container(width > 900px){
   .meeting-review-top{
+    /* The visible row starts at the trimmed picture and ends at the materials panel. */
     --meeting-player-width:calc(100% - var(--meeting-materials-width) - var(--meeting-review-gap));
+    translate:calc(var(--meeting-player-width) * var(--recording-trim-left,0) / -2)
   }
   .meeting-review-materials{
     display:flex;flex-direction:column;margin-block-start:var(--meeting-picture-top,0px);
@@ -447,9 +460,11 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
     gap:8px;margin-block-end:0;container-type:inline-size;
     width:min(var(--meeting-review-width),max(240px,calc((100dvh - var(--meeting-review-chrome) - 96px) * var(--meeting-picture-ratio,1.7778))));
     height:max(var(--meeting-review-available,0px),calc(var(--meeting-review-fixed,0px) + 84px));
+    translate:calc((var(--recording-trim-right,0) - var(--recording-trim-left,0)) * 50%)
   }
   .meeting-review-materials{
-    display:flex;flex-direction:column;align-self:stretch;min-height:0
+    display:flex;flex-direction:column;align-self:stretch;min-height:0;
+    margin-inline:var(--recording-left,0%) var(--recording-right,0%)
   }
   .meeting-review-tabs{align-self:start;flex:none}
   .meeting-review-tab-panel{
@@ -473,13 +488,6 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
   margin-block:calc(-100cqi * var(--recording-top-by-width,0) / var(--fullscreen-picture-span,1))
     calc(-100cqi * var(--recording-bottom-by-width,0) / var(--fullscreen-picture-span,1))
 }
-.meeting-review-top:fullscreen .meeting-player-trim-padding>video{
-  clip-path:inset(var(--recording-top,0%) var(--recording-right,0%) var(--recording-bottom,0%) var(--recording-left,0%))
-}
-.meeting-review-top:fullscreen .meeting-player[data-recording-grid="2"]>video{clip-path:inset(var(--recording-top,25%) 0 var(--recording-bottom,25%))}
-.meeting-review-top:fullscreen .meeting-player[data-recording-grid="3"]>video{
-  clip-path:polygon(0 0,50% 0,50% 25%,100% 25%,100% 75%,50% 75%,50% 100%,0 100%)
-}
 .meeting-review-top:fullscreen .meeting-playback-controls{margin-inline:0}
 .meeting-review-top:fullscreen .meeting-review-materials{
   display:flex;flex-direction:column;margin:0;min-height:0;max-height:calc(100dvh - 32px)
@@ -493,7 +501,8 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 }
 
 .meeting-review-player>.meeting-detail-actions{
-  min-width:0;margin-block-start:10px
+  min-width:0;margin-block-start:10px;
+  margin-inline:var(--recording-left,0%) var(--recording-right,0%)
 }
 .meeting-review-player>.meeting-detail-actions :is(button,a){
   min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere
