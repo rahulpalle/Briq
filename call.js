@@ -611,7 +611,7 @@ function showLiveCaption(entry,text=entry.text){
 }
 
 function renderLiveCaption() {
-  byId('caption-speaker').textContent=latestCaption ? latestCaption.name+': ' : '';
+  byId('caption-speaker').textContent=latestCaption?.name || '';
   byId('caption-words').textContent=latestCaption?.text || '';
   byId('live-caption').hidden=!latestCaption || !captionsVisible;
 }

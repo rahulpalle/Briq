@@ -177,7 +177,7 @@ async function main() {
       const result=Object.assign([{transcript:'Host speaking to guest captions'}],{isFinal:false});
       window.testSpeech.onresult({resultIndex:0,results:[result]});
     });
-    await guest.locator('#live-caption').filter({hasText:'Host: Host speaking to guest captions'}).waitFor();
+    await guest.locator('#live-caption').filter({hasText:'Host · Host speaking to guest captions'}).waitFor();
     assert.ok(await host.locator('#live-caption').isHidden());
     assert.ok(await guest.locator('#transcript-indicator').isHidden());
     await guest.locator('#captions').click();
@@ -229,7 +229,7 @@ async function main() {
       window.testSpeech.onresult({resultIndex:0,results:[result]});
     });
     await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'confirmed.'}).waitFor();
-    await host.locator('#live-caption').filter({hasText:'Guest: Friday is confirmed.'}).waitFor();
+    await host.locator('#live-caption').filter({hasText:'Guest · Friday is confirmed.'}).waitFor();
     await guest.waitForFunction(()=>Date.now()-session.startedAt>3000);
     const stampRows=host.locator('#transcript-lines li').filter({hasText:/Open the|agenda and|review it/});
     await guest.evaluate(()=>{
@@ -263,7 +263,7 @@ async function main() {
       window.testSpeech.onresult({resultIndex:0,results:[interim]});
     });
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
-    assert.equal(await host.locator('#caption-speaker').textContent(),'Host: ');
+    assert.equal(await host.locator('#caption-speaker').textContent(),'Host');
     assert.equal(await host.locator('#preview.speaking').evaluate(tile=>getComputedStyle(tile).outlineStyle),'solid');
     const guestInterim=guest.waitForResponse(response=>response.url().endsWith('/caption') && response.ok());
     await guest.evaluate(()=>{
@@ -274,7 +274,7 @@ async function main() {
     await guestInterim;
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'My name is Host'}).waitFor();
     await host.locator('#transcript-lines .transcript-interim').filter({hasText:'Guest is talking over'}).waitFor();
-    await host.locator('#live-caption').filter({hasText:'Guest: Guest is talking over'}).waitFor();
+    await host.locator('#live-caption').filter({hasText:'Guest · Guest is talking over'}).waitFor();
     await host.evaluate(()=>{
       const result=[{transcript:'My name is Host.'}];
       result.isFinal=true;
@@ -282,7 +282,7 @@ async function main() {
     });
     await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).waitFor();
     assert.match(await guest.locator('#transcript-lines li').filter({hasText:'My name is Host.'}).textContent(),/Host/);
-    await host.locator('#live-caption').filter({hasText:'Guest: Guest is talking over'}).waitFor();
+    await host.locator('#live-caption').filter({hasText:'Guest · Guest is talking over'}).waitFor();
     await host.locator('#captions').click();
     assert.equal(await host.locator('#captions').getAttribute('aria-pressed'),'false');
     assert.ok(await host.locator('#live-caption').isHidden());
