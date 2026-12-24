@@ -1076,7 +1076,10 @@ function render() {
     return;
   }
   const kind = sidebarTypes.find(type => types[type][1] === view);
-  if (officeDefaults[kind]) prepareOfficeEngine();
+  if (officeDefaults[kind]) {
+    prepareOfficeEngine();
+    void prepareVisibleOfficeFiles();
+  }
   if (kind==='Chart') chartLibrary('plot').catch(()=>{});
   const hiddenSources=['Recent','Starred'].includes(view) ? hiddenSpaceSources() : null;
   const pinned=library.spaceSection==='pinned';
@@ -2812,6 +2815,7 @@ if (restoreCalendarLink()) view = 'Calendar';
 const linkedLibraries=new Map(['Docs','Sheets','Slides','Drawings','Messages','Meetings'].map(name=>['#'+name.toLowerCase(),name]));
 if(linkedLibraries.has(location.hash))view=linkedLibraries.get(location.hash);
 buildWorkspaceNav();
+if (canRunOffice) prepareOfficeEngine();
 workspaceNavigation.initialize();
 openFinancialPlanLink();
 window.addEventListener('hashchange',openFinancialPlanLink);

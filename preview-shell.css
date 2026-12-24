@@ -1013,7 +1013,7 @@ body.embedded-split-tab .workspace-page-header>.global-tab-bar{display:flex;posi
 }
 
 .new-tab-loading-cover{display:none}
-.live-tab-body:not([hidden])+.new-tab-loading-cover{display:block;position:fixed;inset:var(--shell-top-row) var(--live-right,0px) 0 var(--live-left);background:var(--bg);z-index:9}
+.live-tab-body:not([hidden])+.new-tab-loading-cover{display:grid;place-items:center;position:fixed;inset:var(--shell-top-row) var(--live-right,0px) 0 var(--live-left);background:var(--bg);z-index:9}
 .tab-body-split .live-tab-body+.new-tab-loading-cover{top:calc(2 * var(--shell-top-row));width:var(--pane-half)}
 .tab-body-split .live-tab-body[data-side=right]+.new-tab-loading-cover{left:calc(var(--live-left) + var(--pane-half))}
 

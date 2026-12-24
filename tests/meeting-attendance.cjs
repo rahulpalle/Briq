@@ -158,11 +158,19 @@ const {chromium}=require('playwright');
       await page.locator('.meeting-reader-header > button').click();
       await page.locator('.meeting-disclosure').click();
       await page.getByRole('button',{name:'Open meeting',exact:true}).click();
-      assert.deepEqual(await page.locator('.meeting-section-heading span:first-child, .meeting-section-heading span:first-of-type').allTextContents(),['Tasks','Artifacts','Chat','Recording','Transcript','Notes']);
+      await page.locator('.meeting-sections').waitFor();
+      await page.locator('.meeting-section-heading').filter({hasText:'Transcript'}).waitFor();
+      const visibleSections=await page.locator('.meeting-sections section:not([hidden]) .meeting-section-heading span:first-of-type').allTextContents();
+      assert(visibleSections.includes('Transcript') && visibleSections.every(name=>['Tasks','Artifacts','Chat','Recording','Transcript','Notes'].includes(name)),JSON.stringify(visibleSections));
+      assert.equal(await page.locator('.meeting-sections section[hidden]').count()>0,true);
       await page.locator('.meeting-reader-header > button').click();
       await row.click();
-      await page.locator('.meeting-video-empty').waitFor();
-      await page.locator('.playback-bar').waitFor();
+      await page.locator('.meeting-reader-facts').waitFor();
+      await page.locator('.meeting-reader-people').waitFor();
+      await page.locator('.meeting-sections').waitFor();
+      await page.locator('.meeting-detail-actions').waitFor();
+      assert.equal(await page.locator('.meeting-player,.meeting-video-empty').count(),0);
+      assert.deepEqual(await page.locator('.meeting-reader-facts dt').allTextContents(),['Status','When','Duration','Attendance']);
       const title=page.locator('.meeting-reader-title');
       await title.fill('Discard this');
       await title.press('Escape');
@@ -170,22 +178,18 @@ const {chromium}=require('playwright');
       await title.fill('Checkout review');
       await title.press('Enter');
       assert.equal(await page.evaluate(()=>workspaceRecords.find(r=>r.type==='meeting').title),'Checkout review');
-      const screen=await box('.meeting-video-empty');
-      for(const selector of ['.playback-bar','input[aria-label="Seek"]','.meeting-detail-actions']){
-        const bounds=await box(selector);
-        assert(Math.abs(bounds.x-screen.x)<1 && Math.abs(bounds.width-screen.width)<1,JSON.stringify({selector,bounds,screen}));
-      }
       assert.equal(await page.locator('.meeting-archives details').count(),0);
-      assert(await page.locator('.playback-bar button').first().isDisabled());
       await page.mouse.move(0,0);
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/empty-'+theme+'.png',animations:'disabled',fullPage:true});
       await title.fill('Instant meeting');
       await title.blur();
       assert.equal(await page.evaluate(()=>workspaceRecords.find(r=>r.type==='meeting').title),'Instant meeting');
-      assert(await page.locator('.meeting-video-empty').evaluate(screen=>{
-        let parent=screen.parentElement;
+      assert(await page.locator('.meeting-sections').evaluate(section=>{
+        let parent=section.parentElement;
         while(parent && !(parent.scrollHeight>parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)))parent=parent.parentElement;
         const scroller=parent || document.scrollingElement;
+        const overflow=scroller.scrollHeight>scroller.clientHeight;
+        if(!overflow)return getComputedStyle(scroller).scrollbarWidth==='none';
         scroller.scrollTop=60;
         const ok=scroller.scrollTop>0 && getComputedStyle(scroller).scrollbarWidth==='none';
         scroller.scrollTop=0;
@@ -193,11 +197,13 @@ const {chromium}=require('playwright');
       }));
       for(const [width,height] of [[1280,720],[860,630],[480,620]]){
         await page.setViewportSize({width,height});
-        const gap=await page.locator('.meeting-detail-actions').evaluate(row=>{
-          row.scrollIntoView({block:'start',behavior:'instant'});
-          return innerHeight-row.getBoundingClientRect().bottom;
+        const aligned=await page.locator('.call-inspector').evaluate(inspector=>{
+          const first=inspector.querySelector('.meeting-reader-facts').getBoundingClientRect();
+          const header=document.querySelector('.meeting-reader-header').getBoundingClientRect();
+          const actions=inspector.querySelector('.meeting-detail-actions').getBoundingClientRect();
+          return {topGap:first.top-header.bottom,actionsFollow:actions.top>=first.bottom-1};
         });
-        assert(gap>=0 && gap<=16,JSON.stringify({width,height,gap}));
+        assert(aligned.topGap>=0 && aligned.topGap<=32 && aligned.actionsFollow,JSON.stringify({width,height,...aligned}));
         if(process.env.PROOF && width===860)await page.screenshot({path:process.env.PROOF+'/bottom-'+theme+'.png'});
       }
       await page.setViewportSize({width:1280,height:720});
@@ -228,10 +234,14 @@ const {chromium}=require('playwright');
     },{room,startedAt:run.startedAt,endedAt:run.endedAt});
     await row.evaluate(el=>el.click());
     const sections=page.locator('.meeting-sections');
-    await sections.getByText('Tasks',{exact:true}).waitFor();
+    await sections.waitFor({state:'attached'});
+    await page.locator('.meeting-reader-facts').waitFor();
+    await page.locator('.meeting-detail-actions').waitFor();
     await page.locator('.meeting-roster-toggle').click();
     await page.locator('.meeting-roster').getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
+    await page.locator('.meeting-reader-people-list').getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
     assert.equal(await sections.locator('.meeting-section-body:visible').count(),0);
+    await page.locator('.meeting-reader-materials-empty').waitFor();
     assert.equal(await sections.getByText(/Download notes|1 joined/).count(),0);
     for(const theme of ['light','dark']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);

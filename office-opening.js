@@ -6,7 +6,15 @@ function canPreloadWorkspace() {
 
 // Reuse compiled code across frames. Document memory, workers and files stay isolated.
 let officeRuntime;
+function officeRuntimeHost() {
+  try {
+    if (window.top !== window && typeof window.top.acquireOfficeRuntime === 'function') return window.top;
+  } catch {}
+  return window;
+}
 function acquireOfficeRuntime(url) {
+  const host = officeRuntimeHost();
+  if (host !== window) return host.acquireOfficeRuntime(url);
   if (officeRuntime?.url!==url) {
     const controller=new AbortController();
     const entry={url,controller,users:0};
@@ -53,13 +61,16 @@ function scheduleWorkspacePreload() {
       preloadScheduled=false;
       if (activeEditor || !canPreloadWorkspace()) return;
       prepareOfficeEngine();
-      // Warm shared tools once, without opening a file, contacting a provider, or changing focus.
-      chartLibrary('plot','low').catch(()=>{});
-      chartLibrary('workbook','low').catch(()=>{});
       void prepareVisibleOfficeFiles();
+      // Warm shared tools once, without opening a file, contacting a provider, or changing focus.
+      const warmCharts=()=>{
+        chartLibrary('plot','low').catch(()=>{});
+        chartLibrary('workbook','low').catch(()=>{});
+      };
+      if (window.requestIdleCallback) window.requestIdleCallback(warmCharts,{timeout:1200});
+      else setTimeout(warmCharts,50);
     };
-    if (window.requestIdleCallback) window.requestIdleCallback(run,{timeout:1200});
-    else setTimeout(run,50);
+    requestAnimationFrame(run);
   });
 }
 

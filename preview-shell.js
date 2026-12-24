@@ -1833,6 +1833,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   if(params === null){
     const cover=element('div','','new-tab-loading-cover');
     cover.setAttribute('aria-hidden','true');
+    cover.append(element('span','','office-loading-brick'));
     document.body.append(frame,cover);
     frame.addEventListener('load',()=>cover.remove(),{once:true});
   }else document.body.append(frame);
@@ -2566,6 +2567,8 @@ if(window.parent===window){
   };
   window.openPersistentFileTab=(file,isNew,options)=>{
     if(options.nativeFileTab || !fileTypes.includes(file.type) || file.sharedDocument || options.sharedReady)return false;
+    // Keep Office files in this window so a prepared engine can open them immediately.
+    if(officeDefaults[file.type] || file.type==='PDF')return false;
     for(const [tab,frame] of liveBodies){
       if(frame.briqEditorSession?.file.id===file.id && tab.isConnected){
         showBodies(tab);

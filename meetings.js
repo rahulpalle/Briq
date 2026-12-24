@@ -108,7 +108,20 @@ function meetingSections(record,inspector){
     for(const [key,value] of Object.entries(values)){
       counts[key].textContent=String(value);
       slots[key].parentElement.hidden=value===0;
+      slots[key].closest('section').hidden=value===0;
     }
+    refreshMaterialsEmpty();
+  }
+  function refreshMaterialsEmpty(){
+    const inspector=grid.parentElement;
+    const empty=inspector?.querySelector('.meeting-reader-materials-empty');
+    if(!empty)return;
+    const status=inspector.querySelector('.meeting-archives [role=status]')?.textContent || '';
+    const checking=status==='Checking meeting materials…';
+    const failed=Boolean(status) && status!=='Materials appear here after a call ends.';
+    const visible=[...grid.querySelectorAll('section')].some(section=>!section.hidden);
+    const root=grid.closest('.call-inspector') || inspector;
+    empty.hidden=visible || checking || failed || Boolean(root.querySelector('.meeting-player'));
   }
   const grid=element('div','','meeting-sections');
   const slots={};
@@ -132,6 +145,7 @@ function meetingSections(record,inspector){
     grid.append(column);
   }
   slots.updateCounts=updateCounts;
+  slots.refreshMaterialsEmpty=refreshMaterialsEmpty;
   updateCounts();
   inspector.append(grid);
   for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
@@ -262,12 +276,13 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
   const items=element('div','','record-actions');
   const refresh=button('Refresh meeting materials',load);
   const inline=area.classList.contains('call-inspector') && !material;
+  const panel=inline ? area.querySelector('.meeting-reader-main') || area : area;
   if(!inline){
     if(!material)section.append(element('h3','Saved meeting materials'));
     section.append(refresh);
   }
   section.append(status,items);
-  area.append(section);
+  panel.append(section);
   const address='/api/meetings/'+room+'/archive';
   const previews=[];
   let lifetime=new AbortController();
@@ -297,30 +312,34 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
     status.textContent='Checking meeting materials…';
     try{
       const {sessions}=await (await read()).json();
-      status.textContent=sessions.length?'':'Materials appear here after a call ends.';
+      status.textContent=sessions.length?(inline && slots?'Checking meeting materials…':''):'Materials appear here after a call ends.';
       items.replaceChildren();
-      // The reader shows one call. Keep prior runs in the material libraries.
+      // The reader shows the latest call. If that call saved no recording,
+      // keep the newest recording from an earlier call in the same room.
+      const recorded=inline ? sessions.find(item=>item.recordings?.length) : null;
       for(const session of inline ? sessions.slice(0,1) : sessions){
-        if(material==='recordings' && !session.recordings.length)continue;
+        if(material==='recordings' && !session.recordings?.length)continue;
         const current=slots && session===sessions[0];
         const entry=current ? null : element('details');
         const date=new Date(session.created);
         if(!current)entry.append(element('summary',date.toLocaleString()));
         if(!material && !current)entry.append(button('Download notes, transcript, chat and files',()=>download('/'+session.id,record.title+' '+date.toISOString().slice(0,10)+'.zip')));
         const sessionPath='/'+session.id;
+        const clip=current && recorded ? recorded : session;
+        const clipPath='/'+clip.id;
         const videoPane=element('div','','meeting-recording-preview');
         let captions=[];
-        if((!material || material==='recordings') && session.recordings.length){
+        if((!material || material==='recordings') && clip.recordings?.length){
           const controls=element('div','','meeting-preview-actions');
           const player=element('div');
           const show=meetingPreviewSlot(player,previews,current?emptyMeetingPlayer:null);
           const playButtons=[];
           videoPane.playButtons=playButtons;
           if(!current)controls.append(element('h4','Recordings'));
-          for(const [index,recording] of session.recordings.entries()){
+          for(const [index,recording] of clip.recordings.entries()){
             const name='Recording '+(index+1);
             const play=button('Play '+name.toLowerCase(),()=>show(play,'Loading recording…',async(region,signal,setSource)=>{
-              const content=await (await read(sessionPath+'/'+recording.file,signal,120000)).blob();
+              const content=await (await read(clipPath+'/'+recording.file,signal,120000)).blob();
               const video=element('video');
               video.dataset.clip=index;
               video.controls=!current;video.playsInline=true;video.preload='metadata';
@@ -337,14 +356,19 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
               if(entry?.open)video.play().catch(()=>{}); // Native controls are still available if autoplay is blocked.
             }));
             playButtons.push(play);
-            controls.append(play,button('Download '+name.toLowerCase(),()=>download(sessionPath+'/'+recording.file,
+            controls.append(play,button('Download '+name.toLowerCase(),()=>download(clipPath+'/'+recording.file,
               record.title+' recording '+(index+1)+'.'+recording.extension)));
           }
           if(current){
             slots.recording.replaceChildren(controls);
+            if(clip!==session)videoPane.append(element('p',new Date(clip.created).toLocaleString(),'meeting-recording-when'));
             videoPane.append(player);
-            slots.placeholder.replaceWith(videoPane);
+            (inline?area:panel).prepend(videoPane);
             playButtons[0].click();
+            if(clip!==session)read(clipPath+'/summary').then(response=>response.json()).then(savedClip=>{
+              captions=savedClip.transcriptLines?.length?savedClip.transcriptLines:parseMeetingTranscript(savedClip.transcript || '');
+              videoPane.querySelector('.meeting-player')?.setCaptions(captions);
+            }).catch(()=>{});
           }else videoPane.append(controls,player);
         }
         const notes=element('div'), attachments=element('div','','meeting-attachment-pane');
@@ -353,15 +377,19 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
         layout.append(discussion,attachments);
         const view=button('Retry meeting details',async()=>{
           if(view.disabled)return;
-          view.disabled=true;status.textContent='';
+          view.disabled=true;status.textContent=current?'Checking meeting materials…':'';
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
             const transcriptView=meetingTranscriptReview(saved,videoPane);
-            if(current)slots.updateCounts(saved,session);
+            if(current)slots.updateCounts(saved,clip);
             if(current){
-              captions=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript || '');
-              videoPane.querySelector('.meeting-player')?.setCaptions(captions);
+              if(clip===session){
+                captions=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript || '');
+                videoPane.querySelector('.meeting-player')?.setCaptions(captions);
+              }
               if(slots.participants && saved.participants?.length)renderMeetingParticipants(slots.participants,record,saved.participants);
+              const inline=area.querySelector('.meeting-reader-people-list');
+              if(inline && saved.participants?.length)renderMeetingParticipants(inline,record,saved.participants);
               slots.chat.replaceChildren(element('pre',saved.chat || ''));
               slots.transcript.replaceChildren(transcriptView);
               if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
@@ -388,8 +416,9 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
               else attachments.replaceChildren(element('h4','Assets'),list,viewer);
             }
             view.hidden=true;
+            if(current)status.textContent='';
           }catch(error){status.textContent=error.message;view.hidden=false;}
-          finally{view.disabled=false;}
+          finally{view.disabled=false;if(current)slots?.refreshMaterialsEmpty?.();}
         });
         view.hidden=true;
         if(current){
@@ -406,7 +435,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
       }
       if(material && !items.childElementCount)status.textContent='No saved '+material+'.';
     }catch(error){status.textContent=error.message;}
-    finally{refresh.disabled=false;}
+    finally{refresh.disabled=false;slots?.refreshMaterialsEmpty?.();}
   }
   load();
   return clearPreviews;
@@ -1731,6 +1760,8 @@ function renderMeetings(host) {
         if(!roster.isConnected || !data?.participants?.length || data.startedAt!==openRun.startedAt)return;
         if(openRun.live && data.active===false)return;
         renderMeetingParticipants(roster,record,data.participants);
+        const inline=inspector.querySelector('.meeting-reader-people-list');
+        if(inline)renderMeetingParticipants(inline,record,data.participants);
       }).catch(()=>{});
       const rect=toggle.getBoundingClientRect();
       roster.style.top=(rect.bottom+6)+'px';
@@ -1741,11 +1772,62 @@ function renderMeetings(host) {
     anchor.append(toggle,roster);
     detailHeader.insertBefore(anchor,detailHeader.querySelector('.meeting-length'));
     renderDetails(record,roster);
+    const inline=inspector.querySelector('.meeting-reader-people-list');
+    const openRun=meetingRun(record);
+    const stats=record.meetingStats;
+    const room=meetingRoomId(record.url);
+    const token=stats?.startedAt===openRun?.startedAt && stats?.attendanceToken;
+    const read=record.meetingArchiveAccess && room ? meetingArchiveReader(record) : null;
+    const loadRoster=async()=>{
+      if(token && room){
+        const response=await fetch('/api/meetings/'+room+'/attendance',{
+          headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)
+        });
+        if(response.ok){
+          const attendance=await response.json();
+          if(attendance.participants?.length)return attendance;
+        }
+      }
+      if(read && openRun?.live)return (await read()).live;
+      if(read && openRun?.id)return read('/'+openRun.id+'/summary');
+    };
+    if(openRun)loadRoster().then(data=>{
+      if(!roster.isConnected || !data?.participants?.length || data.startedAt!==openRun.startedAt)return;
+      if(openRun.live && data.active===false)return;
+      renderMeetingParticipants(roster,record,data.participants);
+      if(inline?.isConnected)renderMeetingParticipants(inline,record,data.participants);
+    }).catch(()=>{});
+  }
+  function meetingReaderFacts(record){
+    const run=meetingRun(record);
+    const date=calendarDate(record.when);
+    const scheduled=!run && date>new Date();
+    const start=run?.startedAt ? new Date(run.startedAt) : date;
+    const facts=element('dl','','schedule-detail meeting-reader-facts');
+    const field=(name,value)=>{if(value)facts.append(element('dt',name),element('dd',value))};
+    field('Status',meetingContext(record,run,scheduled));
+    field('When',record.allDay ? start.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'})
+      : start.toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}));
+    const through=run?.endedAt ?? run?.sampledAt;
+    const elapsed=Number.isFinite(through) && Number.isFinite(run?.startedAt) ? through-run.startedAt : NaN;
+    const planned=scheduled && record.end && Math.round((calendarDate(record.end)-date)/60000);
+    field('Duration',run?.live ? 'In progress'
+      : elapsed>=0 ? (elapsed<60000 ? '<1 min' : Math.round(elapsed/60000)+' min')
+      : scheduled && record.allDay ? 'All day'
+      : planned>0 ? planned+' min'
+      : 'Call duration unavailable');
+    const count=run?.participantCount ?? (scheduled && record.guests?.length ? record.guests.length+(record.provider?0:1) : null);
+    field('Attendance',run?.live ? (count ? count+(count===1?' person currently in meeting':' people currently in meeting') : 'Attendance unavailable')
+      : count ? (scheduled ? count+(count===1?' invited':' invited') : count+(count===1?' person joined':' people joined'))
+      : 'Attendance unavailable');
+    return facts;
   }
   function renderDetails(record,roster){
     const run=meetingRun(record);
     inspector.hidden=false;
     inspector.replaceChildren();
+    const main=element('div','','meeting-reader-main');
+    inspector.append(main);
     const metadata=element('dl','','schedule-detail');
     const field=(name,value)=>{if(value)metadata.append(element('dt',name),element('dd',value))};
     if(record.meetingTags?.length){
@@ -1753,18 +1835,27 @@ function renderMeetings(host) {
         meetingChips(record,name=>saveTags(record,record.meetingTags.filter(tag=>tag!==name)))
       );
     }
+    main.append(meetingReaderFacts(record));
     field('Location',record.location);
-
     field('Description',record.body || record.remote?.description);
-    if(metadata.childElementCount)inspector.append(metadata);
-    const slots=meetingSections(record,inspector);
-    slots.placeholder=emptyMeetingPlayer('No recording available');
-    inspector.prepend(slots.placeholder);
+    if(metadata.childElementCount)main.append(metadata);
+    const people=element('section','','meeting-reader-people');
+    const peopleList=element('div','','meeting-reader-people-list');
+    people.append(element('h3','Participants'),peopleList);
+    renderMeetingParticipants(peopleList,record);
+    main.append(people);
+    const slots=meetingSections(record,main);
     slots.participants=roster;
+    const scheduled=!run && calendarDate(record.when)>new Date();
+    const empty=element('p',scheduled?'Materials appear here after the call ends.':'No recording, notes, transcript, chat, or files were saved from this meeting.','meeting-reader-materials-empty');
+    const loading=Boolean(run && !run.live && !record.provider && record.meetingArchiveAccess);
+    empty.hidden=loading || [...main.querySelectorAll('.meeting-sections section')].some(section=>!section.hidden);
+    main.append(empty);
     const buttons=element('div','','meeting-detail-actions');
     addMeetingActions(record,buttons);
     if(run && !run.live && !record.provider)releasePreview=showAutomaticMeetingArchives(record,inspector,undefined,slots);
-    inspector.append(buttons);
+    main.append(buttons);
+    slots.refreshMaterialsEmpty();
   }
   function saveTags(record,meetingTags){
     const next=workspaceRecords.map(item=>item.id===record.id?{...item,meetingTags}:item);

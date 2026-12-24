@@ -298,6 +298,32 @@ Module.zetajs.then(bridge => {
   let saveListener;
   let writing = false;
   let generation = 0;
+  function closeCurrentDocument() {
+    if (!model) return;
+    try { model.setModified(false); } catch {}
+    try { if (changeListener) model.removeModifyListener(changeListener); } catch {}
+    try { if (saveListener) model.removeDocumentEventListener(saveListener); } catch {}
+    try { model.close(true); } catch {
+      try { model.dispose(); } catch {}
+    }
+    model=undefined;
+    extension=undefined;
+    revision=0;
+    generation++;
+    changeListener=saveListener=undefined;
+    sheetCharts=undefined;
+    desktopControls=undefined;
+    choiceDialogs=undefined;
+    pageScrollbars=undefined;
+    workbookView=undefined;
+    hasLookupFallbacks=false;
+    checkedLookupRevision=-1;
+    scoutSelection=undefined;
+    copiedSlide=undefined;
+    writing=false;
+    sheetPreview=undefined;
+    observed.clear();
+  }
   let sheetPreview;
   let nativeDispatchProvider;
   const observed = new Map();
@@ -1115,7 +1141,13 @@ Module.zetajs.then(bridge => {
       }
       if(data.kind==='lookup-check'){repairUnsupportedLookups();return;}
       if(data.kind==='save' || data.kind==='convert')repairUnsupportedLookups();
+      if (data.kind === 'close') {
+        closeCurrentDocument();
+        port.postMessage({ kind: 'closed' });
+        return;
+      }
       if (data.kind === 'open') {
+        if (model) closeCurrentDocument();
         extension = data.extension;
         const [factory, filter] = formats[extension];
         const url = 'file:///tmp/' + data.name;

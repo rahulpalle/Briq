@@ -1,5 +1,32 @@
 // Workspace controls read the current view and edit the same native model as the canvas.
+let editorNavigationMount;
+function unmountEditorNavigation() {
+  editorNavigationMount?.abort();
+  editorNavigationMount=undefined;
+  for (const id of ['page-strip','sheet-strip']) {
+    const node=document.getElementById(id);
+    if (!node) continue;
+    const next=node.cloneNode(false);
+    node.replaceWith(next);
+    next.hidden=true;
+  }
+  const outline=document.getElementById('document-outline');
+  if (outline) {
+    outline.hidden=true;
+    outline.innerHTML='<header>Document outline<button type="button" aria-label="Close outline">×</button></header><div class="outline-entries"></div>';
+  }
+  document.getElementById('doc-labels')?.remove();
+  const formula=document.getElementById('formula-strip');
+  if (formula) {
+    formula.hidden=true;
+    formula.querySelector('#cell-address').value='';
+    formula.querySelector('#cell-expression').value='';
+  }
+}
 function mountEditorNavigation(moduleName,port) {
+  unmountEditorNavigation();
+  editorNavigationMount=new AbortController();
+  const navSignal=editorNavigationMount.signal;
   const sheet=moduleName==='scalc',pages=['simpress','sdraw'].includes(moduleName);
   const doc=id=>document.getElementById(id),address=doc('cell-address'),formula=doc('cell-expression');
   const strip=doc('sheet-strip'),rail=doc('page-strip'),fx=doc('formula-strip');
@@ -95,13 +122,13 @@ function mountEditorNavigation(moduleName,port) {
     const start=end===previousRef?.end && formula.selectionStart===end ? previousRef.start : formula.selectionStart;
     pick={id:++pickSequence,start,end};
     returnToCell=true;
-  },true);
+  },{capture:true,signal:navSignal});
   canvas.addEventListener('pointerup',()=>{
     if (!pick)return;
     const pickId=pick.id;
     requestAnimationFrame(()=>port.postMessage({kind:'navigation-state',pickId}));
-  });
-  canvas.addEventListener('pointercancel',()=>{if(pick){pick=null;formula.focus();}});
+  },{signal:navSignal});
+  canvas.addEventListener('pointercancel',()=>{if(pick){pick=null;formula.focus();}},{signal:navSignal});
   strip.addEventListener('pointerdown',event=>{
     if(document.activeElement===formula && canPickReference())event.preventDefault();
   });
@@ -489,7 +516,7 @@ function mountEditorNavigation(moduleName,port) {
       formula.setSelectionRange(formula.value.length,formula.value.length);
     }
   }
-  if(sheet||pages||moduleName==='swriter'){canvas.addEventListener('pointerup',request);canvas.addEventListener('keyup',request);request();}
+  if(sheet||pages||moduleName==='swriter'){canvas.addEventListener('pointerup',request,{signal:navSignal});canvas.addEventListener('keyup',request,{signal:navSignal});request();}
   window.dispatchEvent(new Event('resize'));
   handle.commitFormula=commitFormula;
   return handle;

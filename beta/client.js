@@ -350,7 +350,7 @@ function mountHostedOffice(file,isNew,options) {
     frame.dataset.opening = '';
     frame.inert=true;
     if(pencil){pencil.hidden=true;pencil.setAttribute('aria-pressed','false');}
-    clearTimeout(connectTimer);notice.textContent='Loading...';notice.hidden=false;status.textContent='';
+    clearTimeout(connectTimer);showOfficeOpening(notice,'Opening '+file.type.toLowerCase()+'…');status.textContent='';
     surface.setAttribute('aria-busy','true');
     connectTimer=setTimeout(()=>connectionIssue('The editor has not connected. Check your connection and try again.'),60000);
     open().catch(error=>connectionIssue(error.message));

@@ -280,11 +280,20 @@ const {join}=require('node:path');
    await search.waitFor({state:'hidden'});
    const sections=host.locator('.meeting-sections');
    await host.locator('.meeting-roster').getByText('Alex Morgan',{exact:true}).waitFor({state:'attached'});
-   assert.deepEqual(await sections.locator('.meeting-section-heading span:first-of-type').allTextContents(),['Tasks','Artifacts','Chat','Recording','Transcript','Notes']);
+   const visibleSections=await sections.locator('section:not([hidden]) .meeting-section-heading span:first-of-type').allTextContents();
+   assert(visibleSections.length>0 && visibleSections.every(name=>['Tasks','Artifacts','Chat','Recording','Transcript','Notes'].includes(name)),JSON.stringify(visibleSections));
+   assert.equal(await sections.locator('section[hidden]').evaluateAll(items=>items.every(item=>item.querySelector('.section-count')?.textContent==='0')),true);
    await host.mouse.move(1,1);
-   assert.equal(await host.locator('.schedule-detail dt').filter({hasText:/^(When|Duration|Summary|Meeting link)$/}).count(),0);
+   assert.deepEqual(await host.locator('.meeting-reader-facts dt').allTextContents(),['Status','When','Duration','Attendance']);
+   await host.locator('.meeting-reader-people').getByText('Participants',{exact:true}).waitFor();
    const player=host.locator('.meeting-player');
    await player.waitFor();
+   const beside=await host.locator('.call-inspector').evaluate(inspector=>{
+     const video=inspector.querySelector('.meeting-recording-preview').getBoundingClientRect();
+     const facts=inspector.querySelector('.meeting-reader-facts').getBoundingClientRect();
+     return {videoRight:video.right,factsLeft:facts.left,videoTop:video.top,factsTop:facts.top};
+   });
+   assert(beside.factsLeft>=beside.videoRight-1 && Math.abs(beside.factsTop-beside.videoTop)<48,JSON.stringify(beside));
    await host.waitForFunction(()=>document.querySelector('.meeting-player video')?.readyState>=2);
    const background=await player.locator('video').evaluate(video=>{
      const canvas=document.createElement('canvas');
@@ -325,7 +334,7 @@ const {join}=require('node:path');
    await host.mouse.move(1,1);
    await shot('details');
    assert.equal(await sections.locator('details,.meeting-section-body svg').count(),0);
-   assert(await sections.locator('section').evaluateAll(items=>items.every(item=>{
+   assert(await sections.locator('section:not([hidden])').evaluateAll(items=>items.every(item=>{
      const x=item.querySelector('h3 span').getBoundingClientRect().left;
      const body=item.querySelector('.meeting-section-body');
      return [...body.querySelectorAll('button,pre'),body.firstElementChild].every(el=>{

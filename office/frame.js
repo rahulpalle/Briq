@@ -34,6 +34,19 @@ window.addEventListener('pagehide',event=>{if(!event.persisted)releaseOfficeEngi
 let documentName;
 let interfaceFont;
 let interfaceIcons;
+let canvasObservers=[];
+function unmountOfficeChrome() {
+  for (const observer of canvasObservers) observer.disconnect();
+  canvasObservers=[];
+  unmountOfficeRibbon();
+  unmountEditorNavigation();
+  updateNavigation=undefined;
+  applyCommandState=undefined;
+  canvas.style.visibility='hidden';
+  canvas.setAttribute('aria-label','Office editing canvas');
+  delete document.body.dataset.officeModule;
+  document.getElementById('ribbon').hidden=true;
+}
 let cellEditing = false;
 let lookupCheckTimer;
 function setCellEditing(next) {
@@ -323,7 +336,21 @@ function chooseReviewFile(moduleName, id, generation) {
   };
   picker.click();
 }
-const notify = message => host?.postMessage(message);
+const pendingHostMessages = [];
+const notify = message => {
+  if (host) host.postMessage(message);
+  else pendingHostMessages.push(message);
+};
+function flushHostMessages() {
+  if (!host) return;
+  for (const message of pendingHostMessages.splice(0)) host.postMessage(message);
+}
+function officeRuntimeOwner() {
+  try {
+    if (window.top?.acquireOfficeRuntime) return window.top;
+  } catch {}
+  return parent;
+}
 document.addEventListener('keydown', event => {
   if (event.key !== '/' || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target === canvas || event.target.isContentEditable || event.target.closest('input,textarea,select,[role="textbox"],#slide-player') || document.querySelector('dialog[open]')) return;
@@ -438,7 +465,7 @@ async function boot() {
   // Fetch the data package ourselves so leaving a file cancels startup cleanly.
   // The runtime's built-in XHR throws a network error on WebKit when its frame is removed.
   const wasmUrl=Module.locateFile('soffice.wasm');
-  if (parent!==window && host) runtimeLease=parent.acquireOfficeRuntime?.(wasmUrl);
+  if (parent!==window) runtimeLease=officeRuntimeOwner().acquireOfficeRuntime?.(wasmUrl);
   const preloads=[['script',asset(runtimeScript)]];
   if (!runtimeLease) preloads.push(['fetch',wasmUrl]);
   for (const [as,href] of preloads) {
@@ -496,6 +523,12 @@ async function boot() {
           if(!started){started=true;notify(data);}
           return;
         }
+        if(data.kind==='closed'){
+          unmountOfficeChrome();
+          documentName=undefined;
+          notify(data);
+          return;
+        }
         if(data.kind==='native-dialog-title'){
           canvas.setAttribute('aria-label',data.title ? data.title+' dialog' : 'Office editing canvas');
           return;
@@ -524,30 +557,35 @@ async function boot() {
           host.postMessage({ ...data, bytes: bytes.buffer }, [bytes.buffer]);
         } else {
           if (data.kind === 'ready') {
+            unmountOfficeChrome();
             document.body.dataset.officeModule=data.module;
             updateNavigation=mountEditorNavigation(data.module,officeThread);
             window.dispatchEvent(new Event('resize'));
             if (data.module==='swriter') {
               // Measure the canvas itself. Side panels change the space available to Writer.
               let lastWidth;
-              new ResizeObserver(([entry])=>{
+              const observer=new ResizeObserver(([entry])=>{
                 const width=Math.round(entry.contentRect.width);
                 if(!width || width===lastWidth)return;
                 lastWidth=width;
                 officeThread.postMessage({kind:'adaptive-layout',narrow:width<=620,width});
-              }).observe(canvas);
+              });
+              observer.observe(canvas);
+              canvasObservers.push(observer);
             }
             mountOfficeRibbon(data.module, officeThread, insertPicture,data.fonts,data.floatingForms).then(apply => {
               applyCommandState=apply;
               if(['simpress','sdraw'].includes(data.module)){
                 officeThread.postMessage({kind:'hide-startup-toolbars'});
                 let fitTimer,previousWidth;
-                new ResizeObserver(([entry])=>{
+                const observer=new ResizeObserver(([entry])=>{
                   const width=Math.round(entry.contentRect.width);
                   if(!width || previousWidth===width)return;
                   previousWidth=width;clearTimeout(fitTimer);
                   fitTimer=setTimeout(()=>officeThread.postMessage({kind:'fit-page-to-pane'}),160);
-                }).observe(document.getElementById('qtcanvas'));
+                });
+                observer.observe(document.getElementById('qtcanvas'));
+                canvasObservers.push(observer);
               }
               canvas.style.visibility='visible';
               notify(data);
@@ -568,6 +606,7 @@ window.addEventListener('message', function connect(event) {
   if (event.origin !== location.origin || event.source !== parent || event.data !== 'office-connect' || !event.ports.length) return;
   window.removeEventListener('message', connect);
   host = event.ports[0];
+  flushHostMessages();
   host.onmessage = async ({ data }) => {
     try {
       if(data.kind==='presentation-audio'){
@@ -577,7 +616,12 @@ window.addEventListener('message', function connect(event) {
         updateNavigation?.commitFormula();
         if(cellEditing) await finishCellEdit();
       }
+      if (data.kind === 'close') {
+        officeThread?.postMessage({ kind: 'close' });
+        return;
+      }
       if (data.kind === 'open' && /^(xlsx|pptx|docx|ods|odp|odt|odg|ppt|doc|xls|rtf)$/.test(data.extension)) {
+        if (documentName) unmountOfficeChrome();
         documentName = 'document.' + data.extension;
         const drawingType = data.extension === 'odg' && ['svg','vsdx','vsd','vdx'].includes(data.drawingType) ? data.drawingType : '';
         const input = drawingType ? 'import.' + drawingType : data.csv ? 'import.csv' : documentName;
@@ -597,7 +641,9 @@ window.addEventListener('message', function connect(event) {
       notify({ kind: 'error', message: 'The browser could not read the Office file.' });
     }
   };
-  boot().catch(()=>{if (!editorReleased) notify({kind:'error',message:'The office engine could not be downloaded. Retry opening the file.'});});
 });
 if(window.parent===window)location.replace('../index.html');
-else parent.postMessage('office-frame-listening',location.origin);
+else {
+  parent.postMessage('office-frame-listening',location.origin);
+  boot().catch(()=>{if (!editorReleased) notify({kind:'error',message:'The office engine could not be downloaded. Retry opening the file.'});});
+}

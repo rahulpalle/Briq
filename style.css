@@ -675,6 +675,9 @@ main.full-height-editor > .office-frame{position:relative;min-width:0;min-height
 .office-frame[data-opening]{opacity:0;pointer-events:none}
 .office-notice:not([hidden]){position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;padding:24px;background:var(--bg);color:var(--text-soft)}
 .office-surface[aria-busy=true] .office-notice{font-size:14px;color:var(--muted)}
+.office-loading-brick{width:40px;height:40px;background:var(--text);mask:url('/vendor/briq-mark.svg') center/contain no-repeat;-webkit-mask:url('/vendor/briq-mark.svg') center/contain no-repeat;animation:office-brick-glow 1.2s ease-in-out infinite}
+@keyframes office-brick-glow{0%,100%{opacity:.22;filter:drop-shadow(0 0 0 transparent)}50%{opacity:1;filter:drop-shadow(0 0 16px color-mix(in srgb,var(--text) 48%,transparent))}}
+@media (prefers-reduced-motion:reduce){.office-loading-brick{animation:none;opacity:.88;filter:none}}
 .native-file-actions .office-formats{width:auto;font-size:11px;padding:3px;background:transparent;border:0;color:var(--muted)}
 .office-file-dialog form{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:18px}
 .office-file-dialog form h2,.office-file-dialog form label{width:100%;margin:0 0 8px}

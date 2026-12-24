@@ -173,7 +173,7 @@ function openPdfReader(file,surface,form){
     }catch(error){if(seq===version && !disposed){notice.hidden=false;notice.textContent='Could not display this page. '+error.message;}}
   }
   const size=new ResizeObserver(()=>{if(sheet.clientWidth!==lastWidth){lastWidth=sheet.clientWidth;draw();}});size.observe(sheet);
-  document.addEventListener('selectionchange',captureSelection);state();drawNotes();notice.textContent='Opening PDF…';
+  document.addEventListener('selectionchange',captureSelection);state();drawNotes();showOfficeOpening(notice,'Opening PDF…');
   (async()=>{
     try{
       engine=await pdfEngine();const bytes=await (await savedOfficeBlob(file)).arrayBuffer();if(disposed)return;

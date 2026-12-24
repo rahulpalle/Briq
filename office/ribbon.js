@@ -1,5 +1,21 @@
 // The catalog comes from this engine's own notebookbars, command descriptions and icon theme.
 let officeCommandCatalog;
+let officeRibbonMount;
+function unmountOfficeRibbon() {
+  officeRibbonMount?.abort();
+  officeRibbonMount=undefined;
+  document.body.classList.remove('drawing-menus','menu-editor');
+  document.querySelectorAll('.compact-editor-tools,.ribbon-color-options,.sheet-workflow,dialog.command-palette').forEach(node=>node.remove());
+  const ribbon=document.getElementById('ribbon');
+  if (!ribbon) return;
+  ribbon.hidden=true;
+  ribbon.className='';
+  const tabs=document.createElement('div');
+  tabs.id='tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Editor tools');
+  const commands=document.createElement('div');
+  commands.id='commands';commands.setAttribute('role','toolbar');commands.setAttribute('aria-label','Commands');
+  ribbon.replaceChildren(tabs,commands);
+}
 function loadOfficeCommandCatalog() {
   if (!officeCommandCatalog) officeCommandCatalog=fetch('runtime/ribbon.json').then(response=>{
     if (!response.ok) throw Error('Office command catalog unavailable.');
@@ -8,7 +24,11 @@ function loadOfficeCommandCatalog() {
   return officeCommandCatalog;
 }
 async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[],floatingForms=true) {
+  unmountOfficeRibbon();
+  officeRibbonMount=new AbortController();
+  const ribbonSignal=officeRibbonMount.signal;
   const { modules, commands, palettes } = await loadOfficeCommandCatalog();
+  if (ribbonSignal.aborted) return ()=>{};
   const commandGroups = palettes[moduleName];
   // Window font enumeration is optional in the browser runtime. Keep the packaged
   // families available even when the window returns no font descriptors.
@@ -59,7 +79,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   if(panelCommand)browserCommands.add(panelCommand);
   document.addEventListener('fullscreenchange',()=>{
     buttons.get('.uno:FullScreen')?.setAttribute('aria-pressed',String(Boolean(document.fullscreenElement)));
-  });
+  },{signal:ribbonSignal});
   const drawingTools=new Set(['SelectObject','Rect','Ellipse','Line','LineArrowEnd','Text','DrawText','Polygon','Polygon_Unfilled','Bezier_Unfilled','Freeline','Freeline_Unfilled','Connector','BasicShapes.rectangle','BasicShapes.ellipse']);
   const formTools=new Set(['Label','Edit','CheckBox','RadioButton','ListBox','ComboBox','NumericField','CurrencyField',
     'PatternField','FormattedField','DateField','TimeField','Pushbutton','Imagebutton','ImageControl','FileControl','NavigationBar','Grid','GroupBox']);
@@ -93,7 +113,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   if (menuEditor) document.body.classList.add('menu-editor');
   const sheetToolbarIds=new Set(sheet ? [...profile.commands,'CharFontName','FontHeight','Color','BackgroundColor'].map(name=>'.uno:'+name) : []);
   const workflows=draw ? {find:()=>port.postMessage({kind:'command',id:'.uno:SearchDialog',generation})} : menuEditor && mountEditorWorkflows(port,()=>port.postMessage({kind:'command',id:'.uno:SearchDialog',generation}),writer);
-  if(menuEditor)canvas.addEventListener('editor-find',workflows.find);
+  if(menuEditor)canvas.addEventListener('editor-find',workflows.find,{signal:ribbonSignal});
   const sheetLabels = {Home:'Format',Layout:'Design'};
   const sheetEdit = ['Undo','Redo','Cut','Copy','Paste','SearchDialog'].map(name=>'.uno:'+name);
   const visibleTabs=slides ? ['File','Edit','View','Insert','Home','Layout','Draw','Transitions','Animations','Slide Show','Review','Tools'] : draw ? ['File','Edit','View','Insert','Home','Draw','Arrange','Page','Review','Tools'] : writer ? ['File','Edit','View','Insert','Home','Table','Layout','References','Review','Tools'] : sheet ? ['File','Edit','View','Insert','Home','Formulas','Data','Charts','Review','Tools'] :
@@ -192,10 +212,10 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
   let pointerRequest=0;
   let insertingSheetShape=false;
   if(moduleName==='scalc'){
-    canvas.addEventListener('dblclick',()=>{insertingSheetShape=false;},true);
+    canvas.addEventListener('dblclick',()=>{insertingSheetShape=false;},{capture:true,signal:ribbonSignal});
     canvas.addEventListener('keydown',event=>{
       if(event.key==='F2' || (event.key.length===1 && !event.ctrlKey && !event.metaKey && !event.altKey))insertingSheetShape=false;
-    },true);
+    },{capture:true,signal:ribbonSignal});
   }
   function activateTool(id,pointerTool) {
     if(moduleName==='scalc')insertingSheetShape=pointerTool && !['.uno:Text','.uno:DrawText','.uno:SelectObject'].includes(id);
@@ -372,7 +392,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
       document.getElementById('insert-title').textContent='Edit comment';
       insertCommit.textContent='Save changes';
     }
-  });
+  },{signal:ribbonSignal});
   const notation = document.getElementById('equation-notation');
   const latexTemplates = {
     Fraction:'\\frac{a}{b}', 'Square root':'\\sqrt{x}', Power:'x^{n}',
@@ -990,13 +1010,13 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
     });
     document.addEventListener('pointerdown',event=>{
       if(anchor && !colorOptions.contains(event.target) && !popup.contains(event.target) && !tabs.contains(event.target) && !event.target.closest('dialog'))close();
-    },true);
+    },{capture:true,signal:ribbonSignal});
     document.addEventListener('keydown',event=>{
       if(anchor && event.key==='Escape' && !document.querySelector('dialog[open]')){
         const button=anchor;close();button.focus();event.preventDefault();
       }
-    });
-    window.addEventListener('resize',()=>{if(anchor)position()});
+    },{signal:ribbonSignal});
+    window.addEventListener('resize',()=>{if(anchor)position()},{signal:ribbonSignal});
     tabs.addEventListener('scroll',()=>{if(anchor)position()});
     document.getElementById('ribbon').classList.add('focused-ribbon','sheet-menus');
     document.getElementById('ribbon').hidden=false;
@@ -1078,7 +1098,7 @@ async function mountOfficeRibbon(moduleName, port, insertImage,installedFonts=[]
         window.dispatchEvent(new Event('resize'));
       }
       toggle.onclick=()=>{expanded=!expanded;arrange();if(expanded)groupPicker.focus()};
-      compact.addEventListener('change',()=>{expanded=false;arrange()});
+      compact.addEventListener('change',()=>{expanded=false;arrange()},{signal:ribbonSignal});
       arrange();
     }
   }else ribbon.hidden=false;
