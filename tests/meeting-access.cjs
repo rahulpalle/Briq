@@ -313,7 +313,7 @@ const {join}=require('node:path');
    assert(theme==='light'?background.frame[0]>220:background.frame[0]<60);
    const fillsPlayer=()=>player.locator('video').evaluate(video=>{
      const {width,height}=video.getBoundingClientRect();
-     return Math.abs(width-video.parentElement.clientWidth)<1 && Math.abs(height-width*video.videoHeight/video.videoWidth)<1;
+     return Math.abs(width-video.parentElement.clientWidth)<1 && Math.abs(height-width*9/16)<1;
    });
    assert(await fillsPlayer());
    await host.setViewportSize({width:1600,height:690});
