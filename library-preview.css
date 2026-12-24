@@ -215,10 +215,13 @@ main:has(.drive-task-controls) .topbar #workspace-path{display:none}
 .task-parts-heading h3,.task-part-heading h4{margin:0}
 .task-parts-heading h3{font-size:14px}
 .task-part-heading h4{margin-inline-end:auto;font-size:12px;color:var(--muted)}
-.task-parts-heading>button,.task-part-heading>button,.task-part-linked-row>button:first-child{
-  border:0;background:transparent;color:var(--muted);padding:3px 5px;min-height:25px;font:inherit;font-size:12px
+.task-parts-actions{display:flex;align-items:center;gap:6px}
+.task-parts-actions>button,.task-part-heading>.ribbon-tool{
+  display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;
+  border:0;background:transparent;color:var(--muted)
 }
-.task-parts-heading>button:hover,.task-part-heading>button:hover,.task-part-linked-row>button:first-child:hover{background:var(--hover);color:var(--text)}
+.task-parts-actions>button:hover,.task-part-heading>.ribbon-tool:hover{background:var(--hover);color:var(--text)}
+.task-parts-actions>button svg,.task-part-heading>.ribbon-tool svg{width:15px;height:15px}
 .task-part{border-bottom:1px solid var(--divider)}
 .task-part>summary{
   display:grid;grid-template-columns:18px minmax(0,1fr) 15px;align-items:center;gap:8px;cursor:pointer;
@@ -230,23 +233,20 @@ main:has(.drive-task-controls) .topbar #workspace-path{display:none}
 .task-part>summary svg{width:15px;height:15px;color:var(--muted);transform:rotate(-90deg)}
 .task-part[open]>summary svg{transform:none}
 .task-part-content{padding:6px 3px 10px 25px}
-.task-part-content>section+section{margin-top:7px}
-.task-part-check,.task-part-linked-row{display:flex;align-items:center;gap:5px;justify-content:space-between;min-height:27px}
-.task-part-check label,.task-part-linked-row>button:first-child{
+.task-part-check{display:flex;align-items:center;gap:5px;justify-content:space-between;min-height:27px}
+.task-part-check label{
   display:flex;align-items:center;gap:7px;min-width:0;text-align:start;color:var(--text-soft)
 }
 .task-part-check label{font-size:13px;cursor:pointer}
 .task-part-check input{width:14px;height:14px;flex:none;accent-color:var(--accent)}
 .task-part-check :checked+span{color:var(--muted);text-decoration:line-through}
-.task-part-linked-row>button:first-child{padding-inline-start:0;font-size:13px}
-.task-part-linked-row svg,.task-part-heading>button svg{width:14px;height:14px;flex:none}
-.task-part-check>.ribbon-tool,.task-part-linked-row>.ribbon-tool{
+.task-part-check>.ribbon-tool{
   display:grid;place-items:center;width:23px;height:23px;padding:0;border:0;background:transparent;color:var(--muted);flex:none
 }
-.task-part-check>.ribbon-tool:hover,.task-part-linked-row>.ribbon-tool:hover{background:var(--hover)}
-.task-part-check>.ribbon-tool svg,.task-part-linked-row>.ribbon-tool svg{width:13px;height:13px}
+.task-part-check>.ribbon-tool:hover{background:var(--hover)}
+.task-part-check>.ribbon-tool svg{width:13px;height:13px}
 @media(hover:hover){
-  .task-part-check:not(:hover,:focus-within)>.ribbon-tool,.task-part-linked-row:not(:hover,:focus-within)>.ribbon-tool{opacity:0}
+  .task-part-check:not(:hover,:focus-within)>.ribbon-tool{opacity:0}
 }
 @container(max-width:640px){
   .task-detail-layout{grid-template-columns:minmax(0,1fr)}

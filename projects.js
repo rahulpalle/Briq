@@ -546,20 +546,29 @@ function taskAssigneeInitials(name){
   return (parts.length===1 ? Array.from(parts[0]).slice(0,2) : parts.slice(0,2).map(part=>Array.from(part)[0])).join('').toUpperCase() || '—';
 }
 
-function taskDetailPage(project,task,{back,open,refresh,openParts}){
+function taskPartRequirements(part,tasks){
+  const requirements=taskChecklist(part);
+  const linkedTasks=Array.isArray(part.taskIds)?part.taskIds:[];
+  for(const id of new Set(linkedTasks)){
+    const linked=tasks.find(item=>item.id===id && !item.trash);
+    if(linked)requirements.push({id:'linked-task:'+id,title:linked.title,done:linked.status==='Done'});
+  }
+  return requirements;
+}
+
+function taskDetailPage(project,task,{back,refresh,openParts}){
   const detail=element('section','','task-inspector');
   const section=element('div','','task-detail-layout');
   const left=element('div','','task-detail-main');
   const right=element('aside','','task-detail-parts');
 
-  function update(change,{added,redraw=true}={}){
+  function update(change,{redraw=true}={}){
     const current=files.find(file=>file.id===project.id && !file.trash);
     const entry=current?.tasks?.find(item=>item.id===task.id && !item.trash);
     if(!entry)return false;
-    const updated=change(entry);
+    const updated=change(entry,current.tasks);
     if(!updated)return false;
     const tasks=current.tasks.map(item=>item===entry?{...updated,workedAt:Date.now()}:item);
-    if(added)tasks.push(added);
     const next=files.map(file=>file===current?{...file,tasks,updated:Date.now()}:file);
     if(!save(next,{background:true,userInitiated:true}))return false;
     if(redraw)refresh();
@@ -623,14 +632,29 @@ function taskDetailPage(project,task,{back,open,refresh,openParts}){
   async function ask(label,value=''){
     return (await workspacePrompt(label,value))?.trim().slice(0,300);
   }
-  partsHeader.append(element('h3','Parts'),button('Add part',async()=>{
+  const addPart=ribbonTool('Add part','plus',async()=>{
     const title=await ask('Part name');
     if(!title)return;
     const id=crypto.randomUUID();
     openParts.add(id);
-    update(entry=>({...entry,parts:[...taskParts(entry),{id,title,checklist:[],taskIds:[]}]}));
-  }));
+    update(entry=>({...entry,parts:[...taskParts(entry),{id,title,checklist:[]}]}));
+  });
+  const [partsMore,partsMenu]=toolbarMore('Parts options',[
+    ['Expand all',()=>setPartsExpanded(true)],
+    ['Collapse all',()=>setPartsExpanded(false)]
+  ]);
+  const partsActions=element('div','','task-parts-actions');
+  partsActions.append(addPart,partsMore,partsMenu);
+  partsHeader.append(element('h3','Parts'),partsActions);
   right.append(partsHeader);
+
+  function setPartsExpanded(expanded){
+    for(const part of right.querySelectorAll('.task-part')){
+      part.open=expanded;
+      if(expanded)openParts.add(part.dataset.partId);
+      else openParts.delete(part.dataset.partId);
+    }
+  }
 
   function showPart(part,index,legacy=false){
     const group=element('details','','task-part');
@@ -640,22 +664,25 @@ function taskDetailPage(project,task,{back,open,refresh,openParts}){
     const label=element('summary');
     label.append(element('span',String(index+1),'task-part-number'),element('span',part.title),outlineIcon('chevronDown'));
     const body=element('div','','task-part-content');
-    function changePart(change,options){
-      return update(entry=>{
-        if(legacy)return {...entry,checklist:change({checklist:taskChecklist(entry)}).checklist};
+    // Save legacy linked entries as checklist items when this part is edited.
+    function changeRequirements(change,options){
+      return update((entry,tasks)=>{
+        if(legacy)return {...entry,checklist:change(taskChecklist(entry))};
         const current=taskParts(entry);
         if(!current.some(item=>item.id===part.id))return null;
-        return {...entry,parts:current.map(item=>item.id===part.id?change(item):item)};
+        return {...entry,parts:current.map(item=>item.id===part.id
+          ? {...item,checklist:change(taskPartRequirements(item,tasks)),taskIds:[]}
+          : item)};
       },options);
     }
     const checklist=element('section','','task-part-checklist');
     const checkHeader=element('div','','task-part-heading');
-    checkHeader.append(element('h4','Checklist'),button('Add item',async()=>{
-      const title=await ask('Checklist item');
-      if(title)changePart(item=>({...item,checklist:[...taskChecklist(item),{id:crypto.randomUUID(),title,done:false}]}));
+    checkHeader.append(element('h4','Requirements'),ribbonTool('Add requirement','plus',async()=>{
+      const title=await ask('Requirement');
+      if(title)changeRequirements(items=>[...items,{id:crypto.randomUUID(),title,done:false}]);
     }));
     checklist.append(checkHeader);
-    for(const item of taskChecklist(part)){
+    for(const item of taskPartRequirements(part,project.tasks)){
       const row=element('div','','task-part-check');
       const itemLabel=element('label');
       const toggle=element('input');
@@ -663,49 +690,18 @@ function taskDetailPage(project,task,{back,open,refresh,openParts}){
       toggle.checked=Boolean(item.done);
       toggle.onchange=()=>{
         const done=toggle.checked;
-        if(!changePart(current=>({...current,checklist:taskChecklist(current).map(step=>step.id===item.id?{...step,done}:step)}),{redraw:false}))toggle.checked=!done;
+        if(!changeRequirements(items=>items.map(step=>step.id===item.id?{...step,done}:step),{redraw:false}))toggle.checked=!done;
       };
       itemLabel.append(toggle,element('span',item.title));
-      row.append(itemLabel,ribbonTool('Remove '+item.title,'close',()=>changePart(current=>({...current,checklist:taskChecklist(current).filter(step=>step.id!==item.id)}))));
+      row.append(itemLabel,ribbonTool('Remove '+item.title,'close',()=>changeRequirements(items=>items.filter(step=>step.id!==item.id))));
       checklist.append(row);
     }
     body.append(checklist);
-    if(!legacy){
-      const linked=element('section','','task-part-linked');
-      const linkedHeader=element('div','','task-part-heading');
-      const linkable=(project.tasks || []).filter(item=>item.id!==task.id && !item.trash && !part.taskIds.includes(item.id));
-      const add=button('Add task',async()=>{
-        const title=await ask('Task name');
-        if(!title)return;
-        const added={id:crypto.randomUUID(),title,description:'',status:'To do',workedAt:Date.now()};
-        changePart(item=>({...item,taskIds:[...item.taskIds,added.id]}),{added});
-      });
-      linkedHeader.append(element('h4','Tasks'),add);
-      if(linkable.length){
-        const link=libraryPopup('Link existing task','link');
-        for(const item of linkable)link.panel.append(button(item.title,()=>{
-          link.panel.hidePopover();
-          changePart(current=>({...current,taskIds:[...new Set([...current.taskIds,item.id])]}));
-        }));
-        linkedHeader.append(link.trigger,link.panel);
-      }
-      linked.append(linkedHeader);
-      for(const id of part.taskIds){
-        const item=project.tasks.find(item=>item.id===id && !item.trash);
-        if(!item)continue;
-        const row=element('div','','task-part-linked-row');
-        const entry=button(item.title,()=>open(project,item));
-        entry.prepend(outlineIcon('form'));
-        row.append(entry,ribbonTool('Unlink '+item.title,'close',()=>changePart(current=>({...current,taskIds:current.taskIds.filter(key=>key!==id)}))));
-        linked.append(row);
-      }
-      body.append(linked);
-    }
     group.append(label,body);
     right.append(group);
   }
   const legacy=taskChecklist(task);
-  if(legacy.length)showPart({id:'legacy-checklist',title:'Checklist',checklist:legacy},0,true);
+  if(legacy.length)showPart({id:'legacy-checklist',title:'Requirements',checklist:legacy},0,true);
   parts.forEach((part,index)=>showPart(part,index+Number(legacy.length>0)));
   section.append(left,right);
   detail.append(header,section);
@@ -801,7 +797,6 @@ function renderAllTasks(host){
         if(!expandedParts.has(key))expandedParts.set(key,new Set([taskChecklist(task).length?'legacy-checklist':taskParts(task)[0]?.id]));
         const detail=taskDetailPage(project,task,{
           back:()=>{draw(true,taskTrail.pop().taskId);},
-          open:openTask,
           refresh:()=>draw(),
           openParts:expandedParts.get(key)
         });
