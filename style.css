@@ -814,8 +814,12 @@ body.meeting-call-open{overflow:hidden}
 .meeting-entry-title{align-items:start;text-align:left;gap:3px;flex:1;border:0;padding:4px}.meeting-entry-title small{color:var(--muted)}
 .meeting-archives pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto;font:inherit}
 .meeting-transcript-review{list-style:none;padding:0;margin:0;max-height:16rem;overflow:auto}
-.meeting-transcript-review li{padding:6px 0;border-bottom:1px solid var(--divider,var(--line))}
-.meeting-transcript-review button.transcript-line{display:block;width:100%;padding:0;border:0;background:transparent;text-align:start;color:inherit;font:inherit}
+.meeting-transcript-review li{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:4px 12px;padding:9px 2px}
+.meeting-transcript-review li.transcript-continuation{padding-block:4px}
+.meeting-transcript-review .transcript-speaker{grid-column:1/-1;color:var(--text);overflow-wrap:anywhere}
+.meeting-transcript-review .transcript-line{grid-column:1;min-width:0;color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap}
+.meeting-transcript-review .transcript-time{grid-column:2;justify-self:end;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.meeting-transcript-review button.transcript-line{display:block;width:100%;padding:0;border:0;background:transparent;text-align:start;color:var(--muted);font:inherit}
 .meeting-preview-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
 .meeting-preview-actions h4{width:100%;margin:0 0 2px}
 .meeting-preview-actions button{max-width:100%;overflow-wrap:anywhere;text-align:left}

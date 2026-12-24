@@ -84,7 +84,7 @@ function meetingParticipantLabel(name,email){
   if(!email)return name || '';
   return (name && name!==email ? name : email.split('@')[0])+' ('+email+')';
 }
-function meetingSections(record,inspector){
+function meetingSections(record,inspector,tabbed){
   const tasks=[];
   if(record.id && !record.provider){
     for(const folder of files.filter(file=>!file.trash && isContainer(file))){
@@ -96,12 +96,11 @@ function meetingSections(record,inspector){
   const counts={};
   const local=record.provider?[]:files.filter(file=>!file.trash && file.meetingId===record.id);
   const notes=local.filter(file=>file.type==='Note' && !file.meetingArchiveKey);
-  function updateCounts(saved={},session=meetingRun(record)){
+  function updateCounts(saved={}){
     const values={
       tasks:tasks.length,
       artifacts:local.length-notes.length+(saved.files?.length || 0),
       chat:saved.chatCount ?? (saved.chat?.match(/^\[\d{4}-\d\d-\d\dT/gm)?.length || 0),
-      recording:session?.recordings?.length || 0,
       transcript:Number(Boolean(saved.transcriptLines?.length || saved.transcript?.trim())),
       notes:notes.length+Number(Boolean(saved.notes?.trim() || record.remote?.description))
     };
@@ -114,7 +113,7 @@ function meetingSections(record,inspector){
   const slots={};
   for(const group of [
     [['tasks','Tasks','checkboxField'],['artifacts','Artifacts','folder'],['chat','Chat','chat']],
-    [['recording','Recording','video'],['transcript','Transcript','doc'],['notes','Notes','note']]
+    [['transcript','Transcript','doc'],['notes','Notes','note']]
   ]){
     const column=element('div');
     for(const [key,title,icon] of group){
@@ -133,7 +132,8 @@ function meetingSections(record,inspector){
   }
   slots.updateCounts=updateCounts;
   updateCounts();
-  inspector.append(grid);
+  if(tabbed)slots.review=createMeetingReviewTabs(slots);
+  else inspector.append(grid);
   for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
   if(!record.provider){
     for(const file of local){
@@ -142,6 +142,69 @@ function meetingSections(record,inspector){
     }
   }else slots.notes.textContent=record.remote?.description || '';
   return slots;
+}
+
+let meetingReviewId=0;
+function createMeetingReviewTabs(slots){
+  const review=element('div','','meeting-review-materials');
+  const tablist=element('div','','meeting-review-tabs');
+  tablist.setAttribute('role','tablist');
+  tablist.setAttribute('aria-label','Meeting materials');
+  const prefix='meeting-review-'+(++meetingReviewId);
+  const tabs=[];
+  function select(index){
+    tabs.forEach(({tab,panel},i)=>{
+      tab.setAttribute('aria-selected',String(i===index));
+      tab.tabIndex=i===index?0:-1;
+      panel.hidden=i!==index;
+    });
+  }
+  review.append(tablist);
+  for(const [index,[key,label,emptyText]] of [
+    ['summary','Summary','No summary available'],
+    ['transcript','Transcript','No transcript available'],
+    ['chat','Chat','No chat messages'],
+    ['tasks','Tasks','No linked tasks'],
+    ['notes','Notes','No notes available'],
+    ['artifacts','Artifacts','No artifacts available']
+  ].entries()){
+    const panel=element('section','','meeting-review-tab-panel');
+    const tab=button(label,()=>select(index));
+    const body=slots[key]?.parentElement || element('div','','meeting-section-body');
+    if(key==='summary'){
+      slots.summary=element('pre');
+      body.append(slots.summary);
+      body.hidden=true;
+    }
+    tab.id=prefix+'-tab-'+key;
+    panel.id=prefix+'-panel-'+key;
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-controls',panel.id);
+    panel.setAttribute('role','tabpanel');
+    panel.setAttribute('aria-labelledby',tab.id);
+    panel.tabIndex=0;
+    panel.append(body,element('p',emptyText,'meeting-review-empty'));
+    tablist.append(tab);
+    review.append(panel);
+    tabs.push({tab,panel});
+  }
+  select(1);
+  tablist.addEventListener('keydown',event=>{
+    const current=tabs.findIndex(({tab})=>tab===event.target);
+    if(current<0)return;
+    let next;
+    switch(event.key){
+      case 'ArrowLeft': next=(current+tabs.length-1)%tabs.length;break;
+      case 'ArrowRight': next=(current+1)%tabs.length;break;
+      case 'Home': next=0;break;
+      case 'End': next=tabs.length-1;break;
+      default:return;
+    }
+    event.preventDefault();
+    select(next);
+    tabs[next].tab.focus();
+  });
+  return review;
 }
 
 function emptyMeetingPlayer(message){
@@ -350,9 +413,8 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
               record.title+' recording '+(index+1)+'.'+recording.extension)));
           }
           if(current){
-            slots.recording.replaceChildren(controls);
             if(clip!==session)videoPane.append(element('p',new Date(clip.created).toLocaleString(),'meeting-recording-when'));
-            videoPane.append(player);
+            videoPane.append(player,controls);
             readerPlayer.replaceWith(videoPane);
             readerPlayer=videoPane;
             playButtons[0].click();
@@ -371,8 +433,8 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
           view.disabled=true;status.textContent=current?'Checking meeting materials…':'';
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
-            const transcriptView=meetingTranscriptReview(saved,videoPane);
-            if(current)slots.updateCounts(saved,clip);
+            const transcriptView=meetingTranscriptReview(saved,videoPane,session.startedAt);
+            if(current)slots.updateCounts(saved);
             if(current){
               if(clip===session){
                 captions=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript || '');
@@ -381,6 +443,12 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
               if(slots.participants && saved.participants?.length)renderMeetingParticipants(slots.participants,record,saved.participants);
               slots.chat.replaceChildren(element('pre',saved.chat || ''));
               slots.transcript.replaceChildren(transcriptView);
+              if(slots.summary){
+                const lines=saved.transcriptLines?.length ? saved.transcriptLines : parseMeetingTranscript(saved.transcript);
+                const hasSummary=Boolean(lines.length || saved.notes?.trim());
+                slots.summary.parentElement.hidden=!hasSummary;
+                slots.summary.textContent=hasSummary ? summarizeMeetingTranscript(lines,saved.notes || '').replace(/^Meeting summary\n/,'') : '';
+              }
               if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
             }else if(material)notes.replaceChildren(material==='notes' ? element('pre',saved.notes || 'No notes') : transcriptView);
             else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '')),
@@ -429,18 +497,25 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
   load();
   return clearPreviews;
 }
-function meetingTranscriptReview(saved,videoPane){
+function meetingTranscriptReview(saved,videoPane,sessionStartedAt){
   const lines=saved.transcriptLines?.length ? saved.transcriptLines : parseMeetingTranscript(saved.transcript);
   if(!lines.length)return element('pre',saved.transcript || 'No transcript');
   const list=element('ol','','meeting-transcript-review');
   const recordings=saved.recordings || [];
-  for(const line of lines){
+  const rows=lines.flatMap(transcriptRows).sort((a,b)=>a.at-b.at);
+  const startedAt=saved.startedAt ?? sessionStartedAt ?? rows.find(row=>Number.isFinite(row.at))?.at;
+  let previousSpeaker;
+  for(const line of rows){
     const item=element('li');
+    const name=line.name || 'Speaker';
+    const speaker=line.id || name;
+    if(speaker!==previousSpeaker)item.append(element('strong',name,'transcript-speaker'));
+    else item.classList.add('transcript-continuation');
+    previousSpeaker=speaker;
     const seek=recordings.map(recording=>({recording,offset:recordingOffsetMs(line.at,recording)})).find(item=>item.offset!=null);
-    const label=element(seek?'button':'span',(line.name || 'Speaker')+': '+line.text);
+    const label=element(seek?'button':'span',line.text,'transcript-line');
     if(seek){
       label.type='button';
-      label.className='transcript-line';
       label.title='Play from this line';
       label.onclick=async()=>{
         const disclosure=videoPane.closest('details');
@@ -465,6 +540,12 @@ function meetingTranscriptReview(saved,videoPane){
       };
     }
     item.append(label);
+    if(Number.isFinite(line.at) && Number.isFinite(startedAt)){
+      const seconds=Math.max(0,Math.floor((line.at-startedAt)/1000));
+      const time=element('time',Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'),'transcript-time');
+      time.dateTime=new Date(line.at).toISOString();
+      item.append(time);
+    }
     list.append(item);
   }
   return list;
@@ -1711,7 +1792,7 @@ function renderMeetings(host) {
       title.append(input);
     }
     detailHeader.replaceChildren(back,title,
-      ...[...row.children].slice(1).map(node=>node.cloneNode(true)));
+      ...[...row.children].slice(1).map(node=>node.cloneNode(true)),...rowActions(record,true));
     body.append(inspector);
     if(explicit){
       scrollContainer().scrollTop=0;
@@ -1775,9 +1856,16 @@ function renderMeetings(host) {
 
     field('Description',record.body || record.remote?.description);
     if(metadata.childElementCount)inspector.append(metadata);
-    const slots=meetingSections(record,inspector);
+    const past=run ? !run.live : calendarDate(record.when)<=new Date();
+    const slots=meetingSections(record,inspector,past);
     slots.placeholder=emptyMeetingPlayer('No recording available');
-    inspector.prepend(slots.placeholder);
+    if(past){
+      const review=element('div','','meeting-review-top');
+      const player=element('div','','meeting-review-player');
+      player.append(slots.placeholder);
+      review.append(player,slots.review);
+      inspector.prepend(review);
+    }else inspector.prepend(slots.placeholder);
     slots.participants=roster;
     const buttons=element('div','','meeting-detail-actions');
     addMeetingActions(record,buttons);
@@ -1791,6 +1879,23 @@ function renderMeetings(host) {
     workspaceRecords=saved;
     draw();
     return true;
+  }
+  async function meetingInviteLink(record){
+    if(!record.provider && !meetingRoomId(record.url))await ensureBriqMeetingLink(record);
+    const room=meetingRoomId(record.url);
+    const link=room?meetingLinks.invite(room):record.url;
+    if(!safeMeetingUrl(link))throw Error('Meeting link unavailable.');
+    return link;
+  }
+  async function copyMeetingLink(record){
+    const link=await meetingInviteLink(record);
+    try{
+      await navigator.clipboard.writeText(link);
+      return true;
+    }catch{
+      await workspacePrompt('Copy meeting link',link);
+      return false;
+    }
   }
   function addMeetingActions(record,buttons){
     if(!record.provider){
@@ -1812,15 +1917,10 @@ function renderMeetings(host) {
       const shareLabel=element('span','Share meeting');
       const share=button('',async()=>{
         try{
-          if(!record.provider && !meetingRoomId(record.url))await ensureBriqMeetingLink(record);
-          const room=meetingRoomId(record.url);
-          const link=room?meetingLinks.invite(room):record.url;
-          if(!safeMeetingUrl(link))throw Error('Meeting link unavailable.');
-          try{
-            await navigator.clipboard.writeText(link);
+          if(await copyMeetingLink(record)){
             shareLabel.textContent='Link copied';
             setTimeout(()=>shareLabel.textContent='Share meeting',1800);
-          }catch{await workspacePrompt('Copy meeting link',link);}
+          }
         }catch(error){workspaceAlert(error.message);}
       });
       share.append(outlineIcon('link'),shareLabel);
@@ -1841,15 +1941,16 @@ function renderMeetings(host) {
       buttons.append(tags);
     }
   }
-  function rowActions(record){
-    const {trigger,panel}=libraryPopup('More actions for '+record.title,'more');
-    trigger.className='meeting-disclosure';
+  function rowActions(record,reader=false){
+    const {trigger,panel}=libraryPopup(reader?'Meeting actions':'More actions for '+record.title,'more');
+    if(reader)trigger.classList.add('meeting-reader-more');
+    else trigger.className='meeting-disclosure';
     panel.classList.add('meeting-row-menu');
     panel.addEventListener('beforetoggle',event=>{
       if(event.newState!=='open')return;
       const action=(icon,label,handler)=>{
         const item=button(label,handler);
-        item.prepend(outlineIcon(icon));
+        item.prepend(typeof icon==='string'?outlineIcon(icon):icon);
         return item;
       };
       panel.replaceChildren();
@@ -1857,13 +1958,58 @@ function renderMeetings(host) {
         panel.append(action('archive','Restore',()=>updateSavedMeeting(record,{meetingDeleted:false})));
         return;
       }
-      addMeetingActions(record,panel);
-      panel.prepend(action('externalLink','Open meeting',()=>inspect(record,true)));
+      if(reader){
+        const title=detailHeader.querySelector('h2 input, h2 button');
+        const rename=action('draft',record.provider?'Edit meeting':'Rename',()=>{
+          if(record.provider)title?.click();
+          else{title?.focus();title?.select();}
+        });
+        panel.append(rename);
+        if(!record.provider || safeMeetingUrl(record.url)){
+          panel.append(action('externalLink','Share meeting',async()=>{
+            try{
+              const url=await meetingInviteLink(record);
+              if(typeof navigator.share==='function')await navigator.share({title:record.title,url});
+              else await workspacePrompt('Share meeting',url);
+            }catch(error){if(error.name!=='AbortError')workspaceAlert(error.message);}
+          }),action('link','Copy link',async()=>{
+            try{await copyMeetingLink(record);}
+            catch(error){workspaceAlert(error.message);}
+          }));
+        }
+      }else{
+        addMeetingActions(record,panel);
+        panel.prepend(action('externalLink','Open meeting',()=>inspect(record,true)));
+      }
       if(!record.provider){
-        panel.append(action('checkboxField','Create linked task',()=>sourceTaskDialog({kind:'record',id:record.id,name:record.title})),
-          action('note','Create meeting notes',()=>openMeetingNote(record,record.title,record.body || '')),
-          action('pin',record.meetingPinned?'Unpin':'Pin',()=>updateSavedMeeting(record,{meetingPinned:!record.meetingPinned})),
-          action('star',record.meetingStarred?'Unstar':'Star',()=>updateSavedMeeting(record,{meetingStarred:!record.meetingStarred})),
+        if(!reader)panel.append(
+          action('checkboxField','Create linked task',()=>sourceTaskDialog({kind:'record',id:record.id,name:record.title})),
+          action('note','Create meeting notes',()=>openMeetingNote(record,record.title,record.body || '')));
+        const current=workspaceRecords.find(item=>item.id===record.id) || record;
+        panel.append(
+          action('pin',current.meetingPinned?'Unpin':'Pin',()=>updateSavedMeeting(current,{meetingPinned:!current.meetingPinned},reader)),
+          action('star',current.meetingStarred?'Unstar':'Star',()=>updateSavedMeeting(current,{meetingStarred:!current.meetingStarred},reader)));
+      }
+      if(reader){
+        const mute=inspector.querySelector('.meeting-player button[aria-label="Mute"], .meeting-player button[aria-label="Unmute"]');
+        const playbackIcon=mute?.querySelector('svg')?.cloneNode(true);
+        playbackIcon?.classList.add('outline-icon');
+        const playback=action(playbackIcon || 'video',
+          mute?.getAttribute('aria-label')==='Unmute'?'Unmute recording':'Mute recording',()=>mute?.click());
+        playback.disabled=!mute || mute.disabled;
+        const run=meetingRun(record);
+        const archiveId=!run?.live && (run?.id || run?.archiveRun);
+        const download=action('export','Download meeting archive',async()=>{
+          try{
+            const blob=await meetingArchiveReader(record)('/'+archiveId,true);
+            downloadFile(record.title+'.zip',blob.type,blob);
+          }catch(error){workspaceAlert(error.message);}
+        });
+        download.disabled=!archiveId || !record.meetingArchiveAccess || !meetingRoomId(record.url);
+        panel.append(playback,download);
+      }
+      if(!record.provider){
+        panel.append(
           action('archive',record.meetingArchived?'Unarchive':'Archive',()=>updateSavedMeeting(record,{meetingArchived:!record.meetingArchived})),
           action('trash','Delete',async()=>{
             if(await workspaceConfirm('Move this meeting to Deleted?','Delete')){
@@ -1877,12 +2023,12 @@ function renderMeetings(host) {
     });
     return [trigger,panel];
   }
-  function updateSavedMeeting(record,change){
+  function updateSavedMeeting(record,change,keepReader=false){
     const next=workspaceRecords.map(item=>item.id===record.id?{...item,...change}:item);
     const saved=persistRecords(recordsKey,workspaceRecords,next);
     if(!saved)return;
     workspaceRecords=saved;
-    if(selected===keyOf(record)){
+    if(selected===keyOf(record) && (!keepReader || !visibleMeetings().some(item=>keyOf(item)===selected))){
       selected=key='';
       workspaceNavigation.changed();
     }

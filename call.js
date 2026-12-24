@@ -410,13 +410,6 @@ function transcriptSecond(at) {
   const start=session?.startedAt || transcriptEntries[0]?.at || at;
   return Math.max(0,Math.floor((at-start)/1000));
 }
-function transcriptRows(entry) {
-  if(!entry.timing?.length)return [entry];
-  return entry.timing.map(([start,at],index)=>({
-    ...entry,at,text:entry.text.slice(start,entry.timing[index+1]?.[0]).trim(),
-    translated:index===entry.timing.length-1 ? entry.translated : undefined
-  }));
-}
 function transcriptLineNode(entry, continuation, interim=false) {
   const line=document.createElement('li');
   const at=new Date(entry.at || Date.now());

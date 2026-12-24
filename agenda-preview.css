@@ -346,6 +346,8 @@ time>.meeting-tag-dots{display:none}
 .meeting-reader-header button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
 .meeting-reader-header svg{width:16px;height:16px}
 .meeting-reader-header button svg{width:18px;height:18px}
+.meeting-reader-header > .meeting-reader-more{flex:none;width:30px;height:30px;padding:6px}
+.meeting-reader-header > .meeting-reader-more:has(+ :popover-open){background:var(--hover);color:var(--text)}
 .reading-meeting .call-inspector{max-width:944px;margin-inline:auto}
 @container(max-width:520px){
   .reading-meeting>.meeting-reader-header{gap:8px;font-size:12px}
@@ -372,11 +374,39 @@ time>.meeting-tag-dots{display:none}
 html:has(#workspace-content:not([hidden]) .reading-meeting),
 main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior-y:none}
 #workspace-content:has(.reading-meeting),.call-hub.reading-meeting{padding-bottom:0}
-.reading-meeting .call-inspector{max-width:none}
+.reading-meeting .call-inspector{max-width:none;padding-block-start:16px}
 .reading-meeting .call-inspector > :is(.meeting-player:not(:fullscreen),.meeting-recording-preview){
   width:min(100%,800px,max(480px,88vh));margin-inline:auto
 }
 .reading-meeting .call-inspector > .meeting-recording-preview .meeting-player:not(:fullscreen) video{aspect-ratio:16/9}
+
+.meeting-review-top{
+  display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);
+  gap:20px;align-items:start;max-width:1160px;margin:4px auto 12px
+}
+.meeting-review-player .meeting-player:not(:fullscreen){margin-block-start:0}
+.meeting-review-player .meeting-player:not(:fullscreen) video{aspect-ratio:16/9}
+.meeting-review-materials{min-width:0;font-size:13px}
+.meeting-review-tabs{
+  display:inline-flex;flex-wrap:wrap;gap:2px;max-width:100%;padding:3px;
+  border:1px solid var(--line);border-radius:10px;background:var(--raised)
+}
+.meeting-agenda .call-inspector .meeting-review-tabs [role=tab]{
+  padding:5px 8px;border-radius:7px;background:transparent;color:var(--muted);white-space:nowrap
+}
+.meeting-agenda .call-inspector .meeting-review-tabs [role=tab]:is(:hover,[aria-selected=true]){
+  background:var(--selected);color:var(--text)
+}
+.meeting-review-tab-panel{max-height:clamp(240px,55vh,480px);overflow:auto;margin-top:12px}
+.meeting-review-tab-panel .meeting-section-body{padding:0 2px 12px}
+.meeting-review-tab-panel .meeting-section-body[hidden]{display:none}
+.meeting-review-tab-panel .meeting-section-body > div{justify-self:stretch}
+.meeting-review-tab-panel :is(.meeting-transcript-review,.meeting-section-body pre){max-height:none;overflow:visible;line-height:1.5}
+.meeting-review-empty{margin:0;padding:8px 2px;color:var(--muted)}
+.meeting-review-tab-panel:has(.meeting-section-body:not([hidden])) .meeting-review-empty{display:none}
+@container(max-width:720px){
+  .meeting-review-top{grid-template-columns:minmax(0,1fr);gap:8px}
+}
 
 .meeting-recording-when{margin:0 0 8px;color:var(--muted);font-size:13px}
 

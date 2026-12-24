@@ -76,6 +76,14 @@
     ].join('\n');
   }
 
+  function transcriptRows(entry) {
+    if(!entry.timing?.length)return [entry];
+    return entry.timing.map(([start,at],index)=>({
+      ...entry,at,text:entry.text.slice(start,entry.timing[index+1]?.[0]).trim(),
+      translated:index===entry.timing.length-1 ? entry.translated : undefined
+    }));
+  }
+
   function recordingOffsetMs(at, recording) {
     if (!recording || !Number.isFinite(at) || !Number.isFinite(recording.startedAt)) return null;
     const offset = at - recording.startedAt;
@@ -89,5 +97,6 @@
   root.parseMeetingTranscript = parseMeetingTranscript;
   root.summarizeMeetingTranscript = summarizeMeetingTranscript;
   root.meetingNoteBody = meetingNoteBody;
+  root.transcriptRows = transcriptRows;
   root.recordingOffsetMs = recordingOffsetMs;
 })(typeof window !== 'undefined' ? window : globalThis);
