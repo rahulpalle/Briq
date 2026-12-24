@@ -397,6 +397,10 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 .meeting-compact #tiles .tile-indicators svg{width:13px;height:13px}
 body.meeting-compact #stage #side{position:absolute;inset:0;width:100%;height:100%;max-height:none;border:0;background:var(--bg);padding:8px;overflow:auto}
 .meeting-compact #live-caption{font-size:12px;max-height:38px;padding:3px 8px;margin:0}
+.meeting-compact[data-mini-picture] #tiles{
+  width:100%;aspect-ratio:var(--meeting-mini-aspect);max-height:100%;flex:none;grid-auto-rows:minmax(0,1fr)
+}
+.meeting-compact[data-mini-picture] #live-caption{position:absolute;z-index:3;top:6px}
 .meeting-compact #status{position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .meeting-compact #lobby{min-height:0;overflow:auto;grid-template-rows:minmax(50px,1fr) auto}
 .meeting-compact #setup .tile{aspect-ratio:auto}
@@ -408,6 +412,10 @@ body.meeting-compact #stage #side{position:absolute;inset:0;width:100%;height:10
 body.meeting-compact:not(.embedded-meeting) main:has(#stage){
   position:fixed;right:12px;bottom:12px;width:min(360px,100vw - 24px);height:min(228px,100dvh - 24px);
   border:1px solid var(--line);border-radius:12px;background:var(--bg)
+}
+body.meeting-compact[data-mini-picture]:not(.embedded-meeting) main:has(#stage){
+  --mini-width:min(360px,calc(100vw - 24px),calc(max(0px,100dvh - 64px) * var(--meeting-mini-aspect) + 2px));
+  width:var(--mini-width);height:calc(40px + (var(--mini-width) - 2px) / var(--meeting-mini-aspect))
 }
 body.meeting-compact:not(.embedded-meeting) main:has(#side:not([hidden])){height:min(520px,100dvh - 24px)}
 

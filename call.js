@@ -116,6 +116,7 @@ function appearance(tile,name,flags) {
   tile.querySelector('.initial').textContent=initials(name.replace(/ \(you\)$/,''));
   tile.classList.toggle('presenting',!!flags.screen);
   tile.querySelector('video').classList.toggle('on',flags.video || flags.screen);
+  syncCompactPicture();
   tile.querySelector('.badge').textContent = name+(flags.screen ? ' · Presenting' : '');
   let indicators=tile.querySelector('.tile-indicators');
   if(!indicators){
@@ -1033,6 +1034,7 @@ function addPeer(info,offering=false) {
   const pc = new RTCPeerConnection({iceServers:session.iceServers});
   const remote = new MediaStream(), tile = document.createElement('div'); tile.className = 'tile';
   const video = document.createElement('video'); video.autoplay = true; video.playsInline = true; video.srcObject = remote;
+  video.addEventListener('resize',syncCompactPicture);
   const initial = document.createElement('span'); initial.className = 'initial'; initial.textContent = info.name.slice(0,1).toUpperCase();
   const caption = document.createElement('span'); caption.className = 'badge'; tile.append(video,initial,caption); byId('tiles').append(tile);
   applySpeaker(video);
@@ -1084,7 +1086,7 @@ function removePeer(id) {
   const member = peers.get(id);
   blockedPlayback.delete(id);
   byId('enable-meeting-audio').hidden=!blockedPlayback.size;
-  if (member) { clearSpeakingMeter(id);clearSpeaking(id,member.tile);clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); people();reportLiveParticipants(); }
+  if (member) { clearSpeakingMeter(id);clearSpeaking(id,member.tile);clearTimeout(member.restartTimer);member.pc.close(); member.tile.remove(); peers.delete(id); syncCompactPicture();people();reportLiveParticipants(); }
 }
 function roomControls(info) {
   if(info.scoutNotes && roomInfo.scoutNotes!==info.scoutNotes){
@@ -1791,6 +1793,7 @@ for (const [id,kind] of [['mics','audio'],['cameras','video']]) byId(id).onchang
   if (localTrack(kind)) toggleDevice(kind,true).catch(e => say(e.message));
 };
 let durationTimer,meetingStart,callOccurrence,compactRequested=false,barOnlyRequested=false;
+localVideo.addEventListener('resize',syncCompactPicture);
 setupMeetingUI();
 addEventListener('beforeunload',e => {if (recordingStarted || recordingStopped || pendingRecording) e.preventDefault();});
 addEventListener('pagehide',()=>leave({unloading:true}));
@@ -1912,6 +1915,17 @@ function notifyCompactPanel(){
   const height=barOnly && menu && !selectedPanel ? menu.scrollHeight+52 : 480;
   window.parent.postMessage({type:'briq-meeting-panel',open:Boolean(selectedPanel || menu),height},'*');
 }
+function syncCompactPicture(){
+  const body=document.body;
+  const video=body.matches('.meeting-compact:not(.meeting-bar-only)') && !byId('stage').hidden
+    ? byId('tiles').querySelector('.tile:only-child > video.on') : null;
+  const ratio=video?.videoWidth && video.videoHeight ? video.videoWidth/video.videoHeight : null;
+  const value=ratio ? String(ratio) : '';
+  if(body.style.getPropertyValue('--meeting-mini-aspect')===value)return;
+  body.style.setProperty('--meeting-mini-aspect',value);
+  body.toggleAttribute('data-mini-picture',Boolean(ratio));
+  if(window.parent!==window)window.parent.postMessage({type:'briq-meeting-mini-picture',ratio},'*');
+}
 function syncCompactView(){
   const compact=compactRequested && !document.fullscreenElement && !document.body.classList.contains('expanded');
   const barOnly=compact && barOnlyRequested;
@@ -1920,6 +1934,7 @@ function syncCompactView(){
   document.body.classList.toggle('meeting-bar-only',barOnly);
   if(compact && selectedPanel)panel('');
   document.body.classList.toggle('meeting-compact',compact);
+  syncCompactPicture();
   for(const id of ['popup','extras','waiting-menu','link-menu','compact-menu'])byId(id).hidePopover();
   if(compact)notifyCompactPanel();
 }
@@ -1935,6 +1950,7 @@ function setCallView(active){
   }
   document.querySelector('header').hidden=!active && byId('leave-workspace').hidden;
   byId('call-info').hidden=!active;
+  syncCompactPicture();
   clearInterval(durationTimer);
   if(active){
     callOccurrence=session.startedAt || Date.now();

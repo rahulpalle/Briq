@@ -975,13 +975,19 @@ function fitMeetingCallStage(stage=meetingCallStage()) {
   if (stage.classList.contains('meeting-call-compact')) {
     const narrow = matchMedia('(max-width:700px)').matches;
     const inset = narrow ? 10 : 16;
+    const barOnly=stage.dataset.minimized==='bar';
+    const defaultHeight=narrow ? 188 : 228;
+    const maxWidth=narrow ? 280 : 360;
+    const ratio=barOnly ? 0 : Number(stage.dataset.miniAspect);
+    const width=Math.min(maxWidth, Math.max(0,innerWidth-2*inset),
+      ratio ? Math.max(0,innerHeight-72)*ratio+2 : Infinity);
     stage.style.left = 'auto';
     stage.style.right = inset + 'px';
     stage.style.top = 'auto';
     stage.style.bottom = inset + 'px';
-    stage.style.width = narrow ? 'min(280px, calc(100vw - 20px))' : 'min(360px, calc(100vw - 32px))';
+    stage.style.width = width+'px';
     const height=stage.dataset.panel==='open' ? Number(stage.dataset.panelHeight) || 480
-      : stage.dataset.minimized==='bar' ? 40 : narrow ? 188 : 228;
+      : barOnly ? 40 : ratio ? 40+(width-2)/ratio : defaultHeight;
     stage.style.height = 'min('+height+'px, 100dvh - 32px)';
     return;
   }
@@ -1106,6 +1112,8 @@ function ensureMeetingCallStage() {
   let guestAdmission;
   frame.addEventListener('load',()=>{
     guestAdmission=undefined;
+    delete stage.dataset.miniAspect;
+    fitMeetingCallStage(stage);
     syncDisplay();
   });
   addEventListener('synchronous-theme',syncDisplay);
@@ -1124,7 +1132,7 @@ function ensureMeetingCallStage() {
   new MutationObserver(syncMeetingCallStage).observe($('settings-dialog'),{attributeFilter:['open']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel'].includes(event.data?.type)) return;
+    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
@@ -1212,6 +1220,12 @@ function ensureMeetingCallStage() {
     }
     if(event.data.type==='briq-meeting-expand')return expandMeetingCall();
     if(event.data.type==='briq-meeting-minimize')return minimizeMeetingCall(stage,event.data.barOnly);
+    if(event.data.type==='briq-meeting-mini-picture'){
+      const {ratio}=event.data;
+      if(!stage.hidden && Number.isFinite(ratio) && ratio>0)stage.dataset.miniAspect=String(ratio);
+      else delete stage.dataset.miniAspect;
+      return fitMeetingCallStage(stage);
+    }
     if(event.data.type==='briq-meeting-panel'){
       if(!stage.classList.contains('meeting-call-compact'))return;
       stage.dataset.panel=event.data.open?'open':'closed';
