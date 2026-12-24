@@ -237,17 +237,12 @@ function meetingPlayer(video,recording){
   const volumeToggle=element('summary');
   const volumePanel=element('div');
   icon(volumeToggle,'volume','Volume controls');
-  const mute=action(volumePanel,'volume','Mute',()=>{
-    if(!video.volume)video.volume=1;
-    video.muted=!video.muted;
-  });
   const volume=range('Volume',1,0.01);
   volume.value=1;
   volume.oninput=()=>{video.volume=volume.valueAsNumber;video.muted=!video.volume;};
   video.onvolumechange=()=>{
     volume.value=video.muted?0:video.volume;
     const silent=video.muted || !video.volume;
-    icon(mute,silent?'muted':'volume',silent?'Unmute':'Mute');
     icon(volumeToggle,silent?'muted':'volume','Volume controls');
   };
   volumePanel.append(volume);
@@ -268,6 +263,9 @@ function meetingPlayer(video,recording){
   const back=action(playback,'back','Back 10 seconds',()=>jump(-10));
   const forward=action(playback,'forward','Forward 10 seconds',()=>jump(10));
   const time=element('span');
+  const elapsedTime=element('span');
+  const totalTime=element('span','','playback-duration');
+  time.append(elapsedTime,totalTime);
   playback.append(time);
   const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   function update(){
@@ -275,7 +273,9 @@ function meetingPlayer(video,recording){
       Math.max(0,(recording.endedAt-recording.startedAt)/1000 || 0,video.currentTime);
     seek.disabled=!duration;seek.max=duration;seek.value=video.currentTime;
     back.disabled=forward.disabled=seek.disabled;
-    time.textContent=fmt(video.currentTime)+' / '+fmt(Math.ceil(duration));
+    elapsedTime.textContent=fmt(video.currentTime);
+    totalTime.textContent=' / '+fmt(Math.ceil(duration));
+    seek.style.setProperty('--seek-fill', (duration ? 100 * seek.valueAsNumber / duration : 0)+'%');
     seek.setAttribute('aria-valuetext',time.textContent);
   }
   seek.oninput=()=>{video.currentTime=seek.valueAsNumber;update();};
@@ -326,14 +326,17 @@ function meetingPlayer(video,recording){
     }
   });
   player.addEventListener('fullscreenchange',()=>{
-    if(document.fullscreenElement===player)fullscreenPicture.observe(video);
+    const active=document.fullscreenElement===player;
+    fullscreen.setAttribute('aria-pressed',String(active));
+    if(active)fullscreenPicture.observe(video);
     else fullscreenPicture.disconnect();
   });
-  action(actions,'fullscreen','Fullscreen',()=>{
+  const fullscreen=action(actions,'fullscreen','Fullscreen',()=>{
     if(document.fullscreenElement===player)document.exitFullscreen();
     else if(player.requestFullscreen)player.requestFullscreen().catch(()=>video.webkitEnterFullscreen?.());
     else video.webkitEnterFullscreen?.();
   });
+  fullscreen.setAttribute('aria-pressed','false');
   return player;
 }
 function showAutomaticMeetingArchives(record,area,material,slots) {

@@ -113,10 +113,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(!room.transcribing && !speechRequested(room))finalizeRoomTranscript(room);
   }
   function speechRequested(room) {
-    return Boolean(room.recording) || [...room.values()].some(peer=>peer.wantsCaptions || peer.wantsTranscript);
+    return [...room.values()].some(peer=>peer.wantsCaptions || peer.wantsTranscript);
   }
   function transcriptRequested(room) {
-    return Boolean(room.recording) || [...room.values()].some(peer=>peer.wantsTranscript);
+    return [...room.values()].some(peer=>peer.wantsTranscript);
   }
   function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,speechRequested:speechRequested(room),transcriptRequested:transcriptRequested(room),scoutNotes:room.scoutNotes || undefined};}
   function shareEntry(room, key, limit, entry) {
@@ -461,7 +461,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         }
         const current=roomState(room);
         broadcast(room,null,current);
-        if(action==='recording')return reply(res,200,{ok:true,room:current});
+        if(action==='recording' || action==='transcribing')return reply(res,200,{ok:true,room:current});
       }
     } else if (action === 'state') {
       if(peer.state.audio && data.audio!==true)finalizeTranscriptDrafts(peer);

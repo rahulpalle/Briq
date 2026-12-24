@@ -190,10 +190,11 @@ button{border:none}
 #links{justify-content:space-around}
 #join-status{font-size:14px}
 /* Active room */
-main:has(#stage:not([hidden])){padding:14px 1.5vw;height:100dvh}
+main:has(#stage:not([hidden])){--meeting-window-inset:1.5vw;padding:14px var(--meeting-window-inset);height:100dvh}
 .meeting-video{position:relative}
 #tiles{align-content:stretch;grid-auto-rows:minmax(145px,1fr);overflow:auto;padding:1px}
 #tiles .tile{aspect-ratio:auto;max-height:none;box-shadow:none}
+#tiles .tile video{object-fit:contain;background:var(--bg)}
 #tiles .initial{font-size:clamp(24px,min(6vw,8vh),86px)}
 #tiles:has(.tile:nth-child(2)) .initial{font-size:34px}
 #tiles .tile-status{position:absolute;z-index:2;bottom:8px;left:10px;right:10px;display:flex;align-items:center;gap:6px;pointer-events:none}
@@ -363,14 +364,13 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 #compact-bar{display:none}
 body.meeting-compact main:has(#stage){height:100dvh;min-height:0;padding:0;gap:0;overflow:hidden}
 body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-title,#meeting-access,#links,#setup #device-row){display:none!important}
-.meeting-compact #compact-bar{display:flex;align-items:center;flex:none;padding:4px 7px;gap:2px;background:var(--bg)}
+.meeting-compact #compact-bar{order:1;display:flex;align-items:center;flex:none;padding:4px 7px;gap:2px;background:var(--bg)}
 #compact-bar button,#compact-menu button{min-height:30px;padding:5px 7px;color:var(--nav-icon);background:transparent;font-size:13px}
 #compact-bar button:is(:hover,:focus-visible,[aria-expanded=true]),#compact-menu button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
 #compact-bar #compact-title{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-weight:550;color:var(--text)}
 #compact-bar svg,#compact-menu svg{width:16px;height:16px;stroke-width:1.65;flex:none}
+#compact-bar .pair{gap:0;margin-inline-end:2px}
 #compact-bar #compact-options{min-width:22px;padding-inline:3px}
-#compact-bar .pair button{background:transparent}
-#compact-bar .pair:is(:hover,:focus-within) button{color:var(--text)}
 #compact-options svg,#compact-menu button+button svg{width:12px;height:12px}
 #compact-menu{position:fixed;inset:auto;margin:0;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:11px;padding:5px;width:min(232px,96vw);scroll-padding-bottom:42px;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 24px var(--shadow)}
 #compact-menu>div{display:flex;gap:2px}
@@ -396,8 +396,8 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 .meeting-compact #tiles .tile-indicators span{height:20px;width:20px}
 .meeting-compact #tiles .tile-indicators svg{width:13px;height:13px}
 body.meeting-compact #stage #side{position:absolute;inset:0;width:100%;height:100%;max-height:none;border:0;background:var(--bg);padding:8px;overflow:auto}
-.meeting-compact #status,.meeting-compact #live-caption{font-size:12px;max-height:38px;padding:3px 8px;margin:0}
-.meeting-compact #status{overflow:auto}
+.meeting-compact #live-caption{font-size:12px;max-height:38px;padding:3px 8px;margin:0}
+.meeting-compact #status{position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .meeting-compact #lobby{min-height:0;overflow:auto;grid-template-rows:minmax(50px,1fr) auto}
 .meeting-compact #setup .tile{aspect-ratio:auto}
 .meeting-compact #join-status{margin:0}
@@ -411,19 +411,26 @@ body.meeting-compact:not(.embedded-meeting) main:has(#stage){
 }
 body.meeting-compact:not(.embedded-meeting) main:has(#side:not([hidden])){height:min(520px,100dvh - 24px)}
 
-#live-title{min-width:0;flex:0 1 auto;width:auto;field-sizing:content;max-width:min(320px,40vw);padding:7px 8px;font:400 14px/20px Inter,sans-serif;background:transparent;color:var(--text);border:0}
-#live-title::placeholder{color:var(--muted)}
+#live-title{min-width:0;flex:0 1 auto;width:auto;field-sizing:content;max-width:min(320px,40vw);padding:7px 8px;font:400 14px/20px Inter,sans-serif;background:transparent;color:#fff;border:0}
+html[data-theme='light'] #live-title{color:#000}
+#live-title::placeholder{color:inherit;opacity:1}
 #live-title:focus::placeholder{color:transparent}
 #leave-workspace{background:transparent;color:var(--muted);padding:7px;border:0}
 #leave-workspace:hover{background:var(--hover);color:var(--text)}
 #leave-workspace svg{display:block;width:18px;height:18px}
 header:has(#live-title:not([hidden])) .room-indicators{flex:0 1 auto}
+/* Match the workspace tab bar's right inset and action spacing in window view. */
+.embedded-meeting:not(.meeting-compact) header{margin-inline-end:calc(8px - var(--meeting-window-inset, 3vw))}
+.embedded-meeting:not(.meeting-compact) #call-info>button{
+  width:27px;min-width:27px;height:28px;padding:0
+}
+.embedded-meeting:not(.meeting-compact) #call-info>button svg{width:16px;height:16px}
 @media(max-width:510px){
   header:has(#live-title:not([hidden])) #call-info{width:100%;justify-content:flex-end}
 }
 
 /* Keep the call mounted and the title bar anchored while its menus open above it. */
-body.meeting-bar-only #compact-bar{order:1;margin-top:auto;height:38px}
+body.meeting-bar-only #compact-bar{margin-top:auto;height:38px}
 body.meeting-bar-only :is(.meeting-video,#lobby,#live-caption,#status){display:none!important}
 body.meeting-bar-only #stage:not(:has(#side:not([hidden]))){display:none}
 body.meeting-bar-only #popup{top:auto!important;bottom:42px;right:6px;left:auto!important;max-height:calc(100dvh - 48px)}

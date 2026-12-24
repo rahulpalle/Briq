@@ -14,7 +14,7 @@ if(window.top===window && location.hostname==='meet.briq.sh' && validRoom && !ho
   location.replace('https://www.briq.sh/join/'+meetingLinks.encode(room));
 }
 let session, sharing, polling, generation = 0, hand = false, selectedPanel = '';
-let sidebarTranscription=false;
+let transcriptionEnabled=false;
 const peers = new Map();
 // Keep departed participants in the host's total, but never count lobby tickets.
 let hostAttendance;
@@ -377,20 +377,18 @@ async function toggleScreen(surface) {
 function updateSpeechPreferences() {
   const owner=session;
   if(!owner)return;
-  const preferences={captions:captionsVisible,transcript:sidebarTranscription};
+  const preferences={captions:captionsVisible,transcript:transcriptionEnabled};
   speechPreferences=speechPreferences.then(async()=>{
     if(session!==owner)return;
     const result=await request('speech',preferences,owner);
-    if(session===owner && result.room && sidebarTranscription===preferences.transcript &&
+    if(session===owner && result.room && transcriptionEnabled===preferences.transcript &&
       captionsVisible===preferences.captions)roomControls(result.room);
   }).catch(error=>{
     if(session===owner)say(error.message);
   });
 }
 function panel(which) {
-  const hadTranscript=sidebarTranscription;
   selectedPanel = selectedPanel === which ? '' : which;
-  sidebarTranscription=selectedPanel==='transcript' || (selectedPanel==='chat' && hadTranscript);
   if(document.body.classList.contains('meeting-compact'))notifyCompactPanel();
   byId('end-meeting').hidden=selectedPanel!=='people' || !session || roomInfo.host!==session.id;
   byId('side').hidden = !selectedPanel;
@@ -405,10 +403,8 @@ function panel(which) {
   }
   for (const name of ['chat','people','transcript','notes','assets','settings']) {
     byId(name).hidden = selectedPanel !== name;
-    byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
+    if(name!=='transcript')byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
   }
-  byId('open-transcript').setAttribute('aria-pressed',String(selectedPanel==='transcript'));
-  if(hadTranscript!==sidebarTranscription)updateSpeechPreferences();
   if(selectedPanel!=='chat')stopChatDictation();
   if(selectedPanel==='chat'){
     byId('chat-button').removeAttribute('data-unread');
@@ -643,6 +639,9 @@ function renderTranscriptEmpty() {
 function meetingNeedsSpeech() {
   return Boolean(roomInfo.transcribing || roomInfo.speechRequested);
 }
+function transcriptionSelected() {
+  return transcriptionEnabled || Boolean(session && roomInfo.host===session.id && roomInfo.transcribing);
+}
 function renderTranscriptControls() {
   const share=byId('transcription-share');
   const sharingCaptions=Boolean(recognition || captionWanted);
@@ -652,11 +651,12 @@ function renderTranscriptControls() {
   const transcribing=Boolean(roomInfo.transcribing || roomInfo.transcriptRequested);
   const indicator=byId('transcript-indicator');
   indicator.hidden=!transcribing;
+  transcriptButton.setAttribute('aria-pressed',String(transcriptionSelected()));
   if(transcribing)transcriptButton.setAttribute('aria-describedby',indicator.id);
   else transcriptButton.removeAttribute('aria-describedby');
   byId('typed-caption').hidden=!meetingNeedsSpeech() || !localTrack('audio');
   if(roomInfo.scoutNotes && !recognition)share.textContent='Share captions with meeting and Scout';
-  byId('transcription-feedback').textContent=!meetingNeedsSpeech()?'Turn on captions or open the live transcript to start listening.':
+  byId('transcription-feedback').textContent=!meetingNeedsSpeech()?'Turn on captions or transcription to start listening.':
 
     !SpeechRecognition?'This browser can show shared captions. Type a caption if speech recognition is unavailable.':
     !localTrack('audio')?'Turn on your microphone to see your speech in the transcript.':
@@ -1327,6 +1327,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   speakingContext?.close().catch(()=>{});
   speakingContext=null;
   captionsVisible=false;
+  transcriptionEnabled=false;
   speechPreferences=Promise.resolve();
   polling?.abort();
   function reportDeparture(participants,result){
@@ -1392,10 +1393,9 @@ function setCaptionVisibility(visible){
 const captionsButton=control('captions','Captions',() => setCaptionVisibility(!captionsVisible),'room-controls');
 captionsButton.setAttribute('aria-pressed','false');
 captionsButton.setAttribute('aria-controls','live-caption');
-const transcriptButton=control('transcript','Transcript',() => panel('transcript'),'room-controls');
+const transcriptButton=control('transcript','Transcript',toggleMeetingTranscription,'room-controls');
 transcriptButton.id='transcript-button';
 transcriptButton.setAttribute('aria-pressed','false');
-transcriptButton.setAttribute('aria-controls','side');
 control('notes','Meeting notes',() => panel('notes'),'room-controls').id = 'notes-button';
 control('assets','Assets',() => panel('assets'),'room-controls').id = 'assets-button';
 function renderWaitingRoom(guests){
@@ -1595,7 +1595,7 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape' && selectedPanel==='people' && !document.querySelector('dialog[open]'))byId('close-panel').click();
 });
 byId('close-panel').onclick=()=>{
-  const trigger=byId(selectedPanel+'-button');
+  const trigger=byId(selectedPanel==='transcript'?'transcript-button-options':selectedPanel+'-button');
   panel('');
   trigger?.focus();
 };
@@ -1683,16 +1683,21 @@ byId('asset-upload').onsubmit=async event=>{
   finally{submit.disabled=false;}
 };
 async function toggleMeetingTranscription(){
-  if(!session || roomInfo.host!==session.id || changingTranscription)return;
+  if(!session || changingTranscription)return;
+  if(roomInfo.host!==session.id || transcriptionEnabled){
+    transcriptionEnabled=!transcriptionEnabled;
+    if(transcriptionEnabled){captionPaused=false;captionNotice='';}
+    renderTranscriptControls();
+    updateSpeechPreferences();
+    return;
+  }
+  const owner=session;
   changingTranscription=true;
   try{
     const enabled=!roomInfo.transcribing;
-    await request('transcribing',{enabled});
-    if(enabled){
-      captionPaused=false;
-      captionNotice='';
-      maybeStartCaptions();
-    }
+    if(enabled){captionPaused=false;captionNotice='';}
+    const result=await request('transcribing',{enabled},owner);
+    if(session===owner && result.room)roomControls(result.room);
   }
   catch(error){say(error.message);}
   finally{changingTranscription=false;}
@@ -2068,8 +2073,8 @@ function setupMeetingUI(){
   }
   function transcriptItems(){
     const items=[[selectedPanel==='transcript'?'Close transcript':'Open transcript',()=>panel('transcript')]];
-    if(session && session.id===roomInfo.host)items.push([
-      roomInfo.transcribing?'Stop transcription':'Enable transcription',toggleMeetingTranscription
+    if(session)items.push([
+      transcriptionSelected()?'Stop transcription':'Enable transcription',toggleMeetingTranscription
     ]);
     if(transcriptEntries.length)items.push(
       ['Copy transcript',()=>copyTranscriptText(visibleTranscriptText() || 'No transcript')],
@@ -2176,12 +2181,13 @@ function setupMeetingUI(){
   const mini=byId('compact-menu'),miniMore=byId('compact-more');
   const restore=()=>setView('Window');
   const fullscreen=()=>document.fullscreenEnabled ? full.click() : restore();
-  const displayOptions=()=>menu(byId('compact-options'),viewItems());
+  const displayOptions=()=>menu(miniMore,viewItems());
   byId('compact-title').onclick=restore;
-  byId('compact-full').append(meetingIcon('fullscreen'));
-  byId('compact-full').onclick=fullscreen;
-  byId('compact-options').append(meetingIcon('chevronDown'));
-  byId('compact-options').onclick=displayOptions;
+  const compactFull=byId('compact-full'),compactOptions=byId('compact-options');
+  compactFull.append(meetingIcon('fullscreen'));
+  compactFull.onclick=fullscreen;
+  compactOptions.append(meetingIcon('chevronDown'));
+  compactOptions.onclick=()=>menu(compactOptions,viewItems());
   miniMore.append(meetingIcon('more'));
   anchorMenu(miniMore,mini);
   mini.addEventListener('toggle',notifyCompactPanel);
@@ -2264,8 +2270,7 @@ function setupMeetingUI(){
     return copyInvite();
   };
   control('settings','Settings',()=>panel('settings'),'room-controls').id='settings-button';
-  control('transcript','Transcript',()=>panel('transcript'),'room-controls').id='open-transcript';
-  for(const id of ['settings-button','notes-button','open-transcript','assets-button','lock']){
+  for(const id of ['settings-button','notes-button','assets-button','lock']){
     const button=byId(id);button.append(button.title);extras.append(button);
   }
   extras.addEventListener('click',e=>{if(e.target.closest('button,a'))extras.hidePopover();});

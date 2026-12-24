@@ -166,7 +166,7 @@ async function main() {
     assert.equal(await notes(guest).inputValue(),'Decision: ship Friday.');
 
     const guestOptions=await transcriptMenu(guest);
-    assert.equal(await button(guest,'Enable transcription').count(),0);
+    assert.equal(await button(guest,'Enable transcription').count(),1);
     await button(guestOptions,'Transcript options').click();
     assert.equal(await host.locator('#captions').getAttribute('aria-pressed'),'false');
     assert.ok(await button(guest,'Share my captions').isDisabled());
@@ -182,8 +182,12 @@ async function main() {
     assert.ok(await guest.locator('#transcript-indicator').isHidden());
     await guest.locator('#captions').click();
     await host.waitForFunction(()=>window.testSpeech===null);
+    await guest.locator('#close-panel').click();
     await guest.locator('#transcript-button').click();
     await host.waitForFunction(()=>window.testSpeech);
+    assert.ok(await guest.locator('#side').isHidden());
+    await guest.locator('#transcript-button-options').click();
+    await button(guest,'Open transcript').click();
     await host.evaluate(()=>{
       const result=Object.assign([{transcript:'Host speaking to guest transcript'}],{isFinal:true});
       window.testSpeech.onresult({resultIndex:0,results:[result]});
@@ -201,9 +205,11 @@ async function main() {
     await guest.locator('#transcript-button').click();
     await host.waitForFunction(()=>window.testSpeech===null);
     await guest.locator('#transcript-button').click();
+    await host.waitForFunction(()=>window.testSpeech);
     await liveOnlyLine.waitFor();
     await retainedDraft.waitFor();
     await guest.locator('#transcript-button').click();
+    await guest.locator('#close-panel').click();
     await button(host,'Microphone').click();
     await button(await transcriptMenu(host),'Enable transcription').click();
     await guest.getByText('Transcribing',{exact:true}).waitFor();
@@ -214,8 +220,10 @@ async function main() {
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.kind),'audio');
     assert.equal(await guest.evaluate(()=>window.testSpeechTrack?.readyState),'live');
     assert.equal(await guest.locator('#transcription-feedback').textContent(),'Listening for speech…');
-    await host.locator('#transcript-button').click();
-    await guest.locator('#transcript-button').click();
+    for(const page of [host,guest]){
+      await page.locator('#transcript-button-options').click();
+      await button(page,'Open transcript').click();
+    }
     assert.equal(await host.locator('#transcript input,#transcript select').count(),0);
     await guest.evaluate(()=>{
       const interim=[{transcript:'Friday is'}];
@@ -293,7 +301,7 @@ async function main() {
     await host.locator('#captions').click();
     await host.locator('#live-caption').waitFor();
     assert.ok(await host.locator('#chat').isVisible());
-    await host.locator('#transcript-button').click();
+    await host.getByRole('tab',{name:'Transcript',exact:true}).click();
     assert.ok(await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).isVisible());
     await button(guest,'Microphone').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
@@ -301,7 +309,6 @@ async function main() {
     await guest.waitForFunction(()=>window.testSpeech);
     await button(await transcriptMenu(host),'Stop transcription').click();
     await guest.waitForFunction(()=>!roomInfo.transcribing && window.testSpeech);
-    await guest.locator('#transcript-button').click();
     await host.locator('#captions').click();
     await guest.waitForFunction(()=>window.testSpeech===null);
 
@@ -373,17 +380,22 @@ async function main() {
     });
     await button(replacement,'Upload document').click();
     await button(replacement,'Download Minutes.docx').waitFor();
-    await button(await transcriptMenu(replacement),'Enable transcription').click();
-    await button(replacement,'Transcript').click();
     await button(replacement,'Microphone').click();
+    await button(replacement,'Record meeting').click();
+    await replacement.waitForFunction(()=>roomInfo.recording && recording?.state==='recording');
+    assert.equal(await replacement.locator('#transcript-button').getAttribute('aria-pressed'),'false');
+    assert.ok(await replacement.locator('#transcript-indicator').isHidden());
+    assert.ok(await replacement.locator('#side').isHidden());
+    await replacement.locator('#transcript-button').click();
+    assert.ok(await replacement.locator('#side').isHidden());
+    await replacement.locator('#transcript-button-options').click();
+    await button(replacement,'Open transcript').click();
     await replacement.waitForFunction(()=>window.testSpeech);
     await replacement.evaluate(()=>{
       const result=[{transcript:'Saved transcript line.'}];result.isFinal=true;
       window.testSpeech.onresult({resultIndex:0,results:[result]});
     });
     await replacement.locator('#transcript-lines').getByText('Saved transcript line.').waitFor();
-    await button(replacement,'Record meeting').click();
-    await replacement.waitForFunction(()=>recording?.state==='recording');
     await replacement.evaluate(()=>new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(Error('Recorder produced no media frames')),5000);
       recording.addEventListener('dataavailable',()=>{clearTimeout(timer);resolve();},{once:true});
