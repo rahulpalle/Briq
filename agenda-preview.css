@@ -421,7 +421,8 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 }
 .meeting-review-player .meeting-player:not(:fullscreen){margin-block-start:0}
 .meeting-player-trim-padding:not(:fullscreen)>video{
-  clip-path:inset(0 var(--recording-right,0%) 0 var(--recording-left,0%))
+  clip-path:inset(var(--recording-top,0%) var(--recording-right,0%) var(--recording-bottom,0%) var(--recording-left,0%));
+  margin-block:calc(-100cqi * var(--recording-top-by-width,0)) calc(-100cqi * var(--recording-bottom-by-width,0))
 }
 .meeting-review-player .meeting-player:not(:fullscreen) .meeting-playback-controls{
   margin-inline:var(--recording-left,0%) var(--recording-right,0%)

@@ -195,6 +195,22 @@ function emptyMeetingPlayer(message){
 function meetingPlayer(video,recording){
   const player=element('div','','meeting-player');
   player.classList.toggle('meeting-player-audio-only',Boolean(recording.picture?.audioOnly));
+  const picture=recording.picture?.trimSafe ? recording.picture : null;
+  const {left=0,right=1000,top=0,bottom=1000}=picture || {};
+  if(left>0 || right<1000 || top>0 || bottom<1000)player.classList.add('meeting-player-trim-padding');
+  if(top>0 || bottom<1000){
+    const updateTrim=()=>{
+      if(!video.videoWidth)return;
+      const heightPerWidth=video.videoHeight/video.videoWidth;
+      video.style.setProperty('--recording-top',top/10+'%');
+      video.style.setProperty('--recording-bottom',(1000-bottom)/10+'%');
+      video.style.setProperty('--recording-top-by-width',top/1000*heightPerWidth);
+      video.style.setProperty('--recording-bottom-by-width',(1000-bottom)/1000*heightPerWidth);
+    };
+    video.addEventListener('loadedmetadata',updateTrim);
+    video.addEventListener('resize',updateTrim);
+    updateTrim();
+  }
   const controls=element('div','','meeting-playback-controls');
   const bar=element('div','','playback-bar');
   const playback=element('div','','playback-main'), actions=element('div','','playback-actions');
@@ -298,10 +314,13 @@ function meetingPlayer(video,recording){
       if(end<=at)return;
       const cue=new VTTCue(at/1000,end/1000,text.replaceAll('&','&amp;').replaceAll('<','&lt;'));
       cue.line=-3;
-      if(recording.picture?.trimSafe){
-        const {left,right}=recording.picture;
+      if(picture){
         cue.position=(left+right)/20;
         cue.size=(right-left)/10;
+        if(bottom<1000){
+          cue.snapToLines=false;
+          cue.line=(top+0.9*(bottom-top))/10;
+        }
       }
       track.addCue(cue);
     });
@@ -441,9 +460,6 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
                 setSource(video,content.slice(0,content.size,recording.extension==='mp4'?'video/mp4':'video/webm'));
                 if(current){
                   const ui=meetingPlayer(video,recording);
-                  if(recording.picture?.trimSafe && (recording.picture.left || recording.picture.right<1000)){
-                    ui.classList.add('meeting-player-trim-padding');
-                  }
                   ui.setCaptions(captions);
                   region.replaceChildren(ui);
                 }
@@ -1945,13 +1961,14 @@ function renderMeetings(host) {
     function updateReviewViewport(){
       const picture=player.querySelector('.meeting-player > :is(video,.meeting-video-empty)');
       if(!picture || document.fullscreenElement?.contains(picture))return;
-      const bounds=picture.getBoundingClientRect();
-      if(!bounds.height)return;
+      const frame=picture.parentElement.getBoundingClientRect();
+      const controls=picture.nextElementSibling.getBoundingClientRect();
+      const pictureHeight=controls.top-frame.top;
+      if(pictureHeight<=0)return;
       const top=review.getBoundingClientRect().top;
-      review.style.setProperty('--meeting-picture-top',(bounds.top-top)+'px');
-      review.style.setProperty('--meeting-picture-height',bounds.height+'px');
-      const ratio=picture.videoWidth && picture.videoHeight ? picture.videoWidth/picture.videoHeight : 16/9;
-      review.style.setProperty('--meeting-picture-ratio',ratio);
+      review.style.setProperty('--meeting-picture-top',(frame.top-top)+'px');
+      review.style.setProperty('--meeting-picture-height',pictureHeight+'px');
+      review.style.setProperty('--meeting-picture-ratio',frame.width/pictureHeight);
       const bottom=viewport===document.scrollingElement ? innerHeight :
         Math.min(innerHeight,viewport.getBoundingClientRect().bottom);
       const padding=parseFloat(getComputedStyle(inspector).paddingBottom);

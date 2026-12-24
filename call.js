@@ -33,6 +33,7 @@ let transcriptEntries=[], captionTranslator, captionTranslateKey='', speakingTim
 const transcriptIndices=new Map();
 const speakingMeters=new Map();
 let speakingContext, speakingInterval;
+let activeSpeakerTile;
 let changingTranscription=false, addingTranscriptSummary=false;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionLanguages=[['en-US','English (US)'],['en-GB','English (UK)'],['es-ES','Spanish'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['hi-IN','Hindi'],['zh-CN','Chinese (Simplified)'],['ja-JP','Japanese'],['ko-KR','Korean'],['ar-SA','Arabic']];
@@ -165,6 +166,11 @@ function markSpeaking(id) {
   tile.classList.add('speaking');
   clearTimeout(speakingTimers.get(id));
   speakingTimers.set(id,setTimeout(()=>clearSpeaking(id,tile),650));
+  // Keep the current speaker through brief overlaps and keep their tile visible during pauses.
+  if(activeSpeakerTile!==tile && !activeSpeakerTile?.classList.contains('speaking')){
+    activeSpeakerTile=tile;
+    syncCompactPicture();
+  }
 }
 function clearSpeakingMeter(id) {
   const meter=speakingMeters.get(id);
@@ -250,7 +256,7 @@ function people() {
         pin.textContent=tile.classList.contains('pinned')?'Unpin':'Pin';
         pin.setAttribute('aria-pressed',String(tile.classList.contains('pinned')));
       };
-      pin.onclick=()=>{tile.classList.toggle('pinned');update();};
+      pin.onclick=()=>{tile.classList.toggle('pinned');update();syncCompactPicture();};
       update();
       row.append(pin);
     }
@@ -1170,7 +1176,9 @@ async function saveStoppedRecording() {
     }
     const headers={'Content-Type':item.blob.type.split(';')[0]};
     if(item.picture){
-      headers['X-Recording-Picture']=item.picture.left+','+item.picture.right+',trim'+(item.picture.audioOnly?',audio':'');
+      const {left,right,top,bottom,audioOnly}=item.picture;
+      headers['X-Recording-Picture']=left+','+right+',trim'+(audioOnly?',audio':'');
+      if(top>0 || bottom<1000)headers['X-Recording-Picture']+=',y,'+top+','+bottom;
     }
     const chunkSize=4*1024*1024,total=item.blob.size;
     while(item.offset<total){
@@ -1324,6 +1332,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
     else meetingExit.forget(room);
   }
   session=null;
+  activeSpeakerTile=null;
   if(previous)clearSpeakingMeter(previous.id);
   clearSpeaking(previous?.id,preview);
   speakingContext?.close().catch(()=>{});
@@ -1917,8 +1926,16 @@ function notifyCompactPanel(){
 }
 function syncCompactPicture(){
   const body=document.body;
-  const video=body.matches('.meeting-compact:not(.meeting-bar-only)') && !byId('stage').hidden
-    ? byId('tiles').querySelector('.tile:only-child > video.on') : null;
+  const tiles=byId('tiles');
+  const current=tiles.querySelector(':scope > [data-mini-speaker]');
+  const compact=body.matches('.meeting-compact:not(.meeting-bar-only)') && !byId('stage').hidden;
+  const selected=compact ? (activeSpeakerTile?.parentElement===tiles ? activeSpeakerTile :
+    current || tiles.querySelector('.tile:has(video.on)') || tiles.querySelector('.tile')) : null;
+  if(selected!==current){
+    current?.removeAttribute('data-mini-speaker');
+    selected?.setAttribute('data-mini-speaker','');
+  }
+  const video=selected?.querySelector('video.on');
   const ratio=video?.videoWidth && video.videoHeight ? video.videoWidth/video.videoHeight : null;
   const value=ratio ? String(ratio) : '';
   if(body.style.getPropertyValue('--meeting-mini-aspect')===value)return;

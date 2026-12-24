@@ -1,18 +1,42 @@
+function meetingTileGrid(count) {
+  const columns=Math.max(1,Math.ceil(Math.sqrt(count)));
+  return {columns,rows:Math.max(1,Math.ceil(count/columns))};
+}
+
+function usesFourByThreeMeetingGrid(tiles) {
+  if(tiles.length!==3 && tiles.length!==4)return false;
+  const cameras=[];
+  for(const tile of tiles){
+    if(tile.classList.contains('presenting'))return false;
+    const video=tile.querySelector('video.on');
+    if(video)cameras.push(video);
+  }
+  return cameras.length>0 && cameras.every(video=>{
+    const settings=video.srcObject?.getVideoTracks()[0]?.getSettings();
+    const width=video.videoWidth || settings?.width;
+    const height=video.videoHeight || settings?.height;
+    return width>0 && height>0 && 3*width===4*height;
+  });
+}
+
 // Capture only meeting tiles and WebRTC audio tracks. Mixing track sources keeps later joiners audible.
 async function captureMeeting(tiles,audioTracks,onStop) {
   const canvas = document.createElement('canvas');
   const initialTiles=tiles();
   const camera=initialTiles.length===1 ? initialTiles[0].querySelector('video.on') : null;
   const settings=camera?.srcObject?.getVideoTracks()[0]?.getSettings();
-  const cameraWidth=camera?.videoWidth || settings?.width;
-  const cameraHeight=camera?.videoHeight || settings?.height;
-  // A recording keeps one frame size so a camera change cannot resize the saved file.
-  canvas.width=cameraWidth && cameraHeight ? cameraWidth : 1280;
+  const {width:cameraWidth,height:cameraHeight}=settings?.width && settings.height ? settings :
+    {width:camera?.videoWidth,height:camera?.videoHeight};
+  // Keep one frame size for the recording. Reserve a 4:3 frame for a solo camera that starts late.
+  const soloCamera=initialTiles.length===1 && !initialTiles[0].classList.contains('presenting');
+  const fourByThree=soloCamera || usesFourByThreeMeetingGrid(initialTiles);
+  canvas.width=cameraWidth && cameraHeight ? cameraWidth : fourByThree ? 960 : 1280;
   canvas.height=cameraWidth && cameraHeight ? cameraHeight : 720;
   const ctx = canvas.getContext('2d');
   // The recording mix needs a clock even when the device has no available speaker.
   const ac = new AudioContext({sinkId:{type:'none'}});
-  let stream,timer,recorder,hasPicture=false,contentLeft=canvas.width,contentRight=0;
+  let stream,timer,recorder,hasPicture=false,hasGroup=false;
+  let contentLeft=canvas.width,contentRight=0,contentTop=canvas.height,contentBottom=0;
   const sources = new Map();
   function cleanup() {
     clearInterval(timer);
@@ -24,38 +48,71 @@ async function captureMeeting(tiles,audioTracks,onStop) {
     await ac.resume();
     const destination = ac.createMediaStreamDestination();
     function paint() {
-      const cells = tiles(), columns = Math.ceil(Math.sqrt(cells.length)), rows = Math.ceil(cells.length/columns);
+      const cells=tiles();
+      const {columns,rows}=meetingTileGrid(cells.length);
+      if(cells.length>1)hasGroup=true;
       // The blank parts of a recording are encoded along with the video tiles.
       ctx.fillStyle='#000';
       ctx.fillRect(0,0,canvas.width,canvas.height);
-      const width = canvas.width / columns, height = canvas.height / rows;
-      cells.forEach((tile,index) => {
-        const x = width*(index%columns), y = height*Math.floor(index/columns);
+      const width=canvas.width/columns, maxRowHeight=canvas.height/rows;
+      const rowHeights=Array(rows).fill(0);
+      const pictures=cells.map((tile,index)=>{
         const video = tile.querySelector('video');
-        let imageX=x, imageBottom=y+height, imageWidth=width;
-        if (video.classList.contains('on') && video.readyState >= 2 && video.videoWidth) {
+        if(!video.classList.contains('on') || video.readyState<2 || !video.videoWidth)return null;
+        const scale=Math.min(width/video.videoWidth,maxRowHeight/video.videoHeight);
+        const picture={video,width:video.videoWidth*scale,height:video.videoHeight*scale};
+        const row=Math.floor(index/columns);
+        rowHeights[row]=Math.max(rowHeights[row],picture.height);
+        return picture;
+      });
+      // Pack the fitted rows together. Any unused height stays above and below the grid.
+      const heights=rowHeights.map(height=>height || maxRowHeight);
+      const gridHeight=heights.reduce((total,height)=>total+height,0);
+      let nextTop=(canvas.height-gridHeight)/2;
+      const rowTops=heights.map(height=>{
+        const top=nextTop;
+        nextTop+=height;
+        return top;
+      });
+      cells.forEach((tile,index) => {
+        const row=Math.floor(index/columns);
+        const x=width*(index%columns), y=rowTops[row], height=heights[row];
+        const picture=pictures[index];
+        let imageX=x, imageBottom=y+height, imageWidth=width, imageHeight=height;
+        if(picture){
           hasPicture=true;
-          const scale = Math.min(width/video.videoWidth,height/video.videoHeight);
-          const w = video.videoWidth*scale, h = video.videoHeight*scale;
-          imageX=x+(width-w)/2;
-          const imageY=y+(height-h)/2;
-          imageBottom=imageY+h;
-          imageWidth=w;
-          ctx.drawImage(video,imageX,imageY,w,h);
+          imageWidth=picture.width;
+          imageHeight=picture.height;
+          imageX=x+(width-imageWidth)/2;
+          const imageY=y+(height-imageHeight)/2;
+          imageBottom=imageY+imageHeight;
+          contentTop=Math.min(contentTop,imageY);
+          contentBottom=Math.max(contentBottom,imageBottom);
+          ctx.drawImage(picture.video,imageX,imageY,imageWidth,imageHeight);
         }
-        // A camera-off tile and its name badge can use the entire tile.
-        contentLeft=Math.min(contentLeft,imageX);
-        contentRight=Math.max(contentRight,imageX+imageWidth);
+        const soloPlaceholder=!picture && cells.length===1;
+        if(!soloPlaceholder){
+          contentLeft=Math.min(contentLeft,imageX);
+          contentRight=Math.max(contentRight,imageX+imageWidth);
+        }
         ctx.font='20px sans-serif';
         const caption=tile.querySelector('.badge').textContent;
         const badgeWidth=Math.min(imageWidth-16,ctx.measureText(caption).width+14);
-        if(badgeWidth>14){
+        if(badgeWidth>14 && imageHeight>=36){
+          // Center a solo camera-off label so only its actual footprint limits safe trimming.
+          const badgeX=soloPlaceholder ? x+(width-badgeWidth)/2 : imageX+8;
+          contentTop=Math.min(contentTop,imageBottom-36);
+          contentBottom=Math.max(contentBottom,imageBottom-8);
+          if(soloPlaceholder){
+            contentLeft=Math.min(contentLeft,badgeX);
+            contentRight=Math.max(contentRight,badgeX+badgeWidth);
+          }
           ctx.fillStyle='#111d';
           ctx.beginPath();
-          ctx.roundRect(imageX+8,imageBottom-36,badgeWidth,28,6);
+          ctx.roundRect(badgeX,imageBottom-36,badgeWidth,28,6);
           ctx.fill();
           ctx.fillStyle='white';
-          ctx.fillText(caption,imageX+15,imageBottom-15,badgeWidth-14);
+          ctx.fillText(caption,badgeX+7,imageBottom-15,badgeWidth-14);
         }
       });
       const tracks = audioTracks().filter(track => track.readyState === 'live');
@@ -82,9 +139,12 @@ async function captureMeeting(tiles,audioTracks,onStop) {
           (recorder.mimeType.includes('mp4') ? '.mp4' : '.webm');a.textContent = 'Download recording'; document.getElementById('downloads').append(a);
       }
       // Only the area outside every frame's content can be hidden in playback.
-      const left=Math.floor(contentLeft/canvas.width*1000);
-      const right=Math.ceil(contentRight/canvas.width*1000);
-      onStop(blob,right>left ? {left,right,audioOnly:!hasPicture} : undefined);
+      const trimSides=hasPicture && !hasGroup;
+      const left=trimSides ? Math.floor(contentLeft/canvas.width*1000) : 0;
+      const right=trimSides ? Math.ceil(contentRight/canvas.width*1000) : 1000;
+      const top=hasPicture ? Math.floor(contentTop/canvas.height*1000) : 0;
+      const bottom=hasPicture ? Math.ceil(contentBottom/canvas.height*1000) : 1000;
+      onStop(blob,right>left ? {left,right,top,bottom,audioOnly:!hasPicture} : undefined);
     };
     recorder.start(1000);paint();
     return recorder;

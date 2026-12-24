@@ -287,7 +287,7 @@ footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 .tile[data-background]:not([data-background=""]) :is(#preview-tools,.badge){background:var(--surface);color:var(--text)}
 #record svg{stroke-width:0}
 #more svg{stroke-width:3}
-#tiles:has(.tile.pinned) .tile:not(.pinned){display:none}
+body:not(.meeting-compact) #tiles:has(.tile.pinned) .tile:not(.pinned){display:none}
 .room-indicators{flex:1;min-width:0}
 @media(max-width:899px){#stage{flex-direction:column;overflow:hidden}#stage:has(#side:not([hidden])) .meeting-video{flex:0 1 32%;min-height:0}#side{width:100%;flex:1 1 auto;border:0}}
 
@@ -387,8 +387,13 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 .meeting-compact #popup{overflow:auto}
 .meeting-compact #waiting-menu,.meeting-compact #link-menu{font-size:13px;padding:10px}
 .meeting-compact #stage{min-height:0;gap:0}
-.meeting-compact #tiles{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));grid-auto-rows:minmax(86px,1fr);min-height:0;gap:3px;padding:0}
+.meeting-compact #tiles{
+  position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  min-height:0;padding:0;overflow:hidden
+}
 .meeting-compact #tiles .tile{border-radius:6px;min-height:0}
+/* Keep other video elements rendering for the recording canvas. */
+.meeting-compact #tiles .tile:not([data-mini-speaker]){position:absolute;inset:0;opacity:0;pointer-events:none}
 .meeting-compact #tiles .initial{font-size:17px}
 .meeting-compact #tiles .badge{font-size:11px;max-width:75%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;padding:2px 4px}
 .meeting-compact #tiles .tile-status{bottom:5px;left:4px;right:4px;gap:3px}
@@ -398,7 +403,7 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 body.meeting-compact #stage #side{position:absolute;inset:0;width:100%;height:100%;max-height:none;border:0;background:var(--bg);padding:8px;overflow:auto}
 .meeting-compact #live-caption{font-size:12px;max-height:38px;padding:3px 8px;margin:0}
 .meeting-compact[data-mini-picture] #tiles{
-  width:100%;aspect-ratio:var(--meeting-mini-aspect);max-height:100%;flex:none;grid-auto-rows:minmax(0,1fr)
+  width:100%;aspect-ratio:var(--meeting-mini-aspect);max-height:100%;flex:none
 }
 .meeting-compact[data-mini-picture] #live-caption{position:absolute;z-index:3;top:6px}
 .meeting-compact #status{position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
