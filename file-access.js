@@ -120,7 +120,7 @@ function renderSharedLibrary(target){
     list.classList.toggle('space-file-list',layout==='list');
     layouts.forEach((control,i)=>control.setAttribute('aria-pressed',String(layout===(i?'grid':'list'))));
     list.replaceChildren(...matches.map(item=>{
-      const open=()=>showFileAccess(null,item.id,true);
+      const open=()=>openSharedFile(item.id);
       const local=workingCopies.get(item.id);
       if(layout==='list'){
         const [trigger,panel]=spaceFileOptions(item.name,[button('Open shared file',open)]);
@@ -230,6 +230,7 @@ function sharedWorkingRecord(item,old){
 }
 async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromUrl=false){
   linkId ||= existingSharedId(local);
+  if(openFromLibrary && linkId)return openSharedFile(linkId);
   const box=element('dialog','','office-file-dialog access-dialog'),top=element('div','','access-top');
   const heading=element('div'),title=element('h2','Share'),subtitle=element('p');
   const close=button('×',()=>box.close(),'access-close');close.setAttribute('aria-label','Close');
@@ -285,33 +286,8 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     draw();
   }
   async function openWorkingCopy(){
-    const existing=live(),base=workingLink(existing,user);
-    if(existing && base?.ancestor){
-      checkedLocal();
-      const payload=await portableFile(existing),ancestor=await portableFile(base.ancestor);
-      if(!sharedEqual(ancestor,payload)){
-        const updated=await publishSharedEdits(existing,user,linkId,current);
-        current=updated.saved;
-      }
-      if(sharedEqual(payload,current.file)){
-        if(!box.open)return;
-        rememberWorkingLink(existing,user,current);startSharedEdit(existing,user,current);box.close();return;
-      }
-    }else if(existing && base?.version===current.contentVersion){startSharedEdit(existing,user,current);box.close();return;}
-    if(existing && !base?.ancestor && !await workspaceConfirm('Replace this local working copy with the latest shared version?', 'Use shared version'))return;
-    if(existing && (!sharedEqual(checkedLocal(),existing) || sharedEditingSessions.get(existing.id)?.running))throw Error('Your working copy changed. Reopen the latest shared version.');
-    if(!box.open)return;
-    const record=sharedWorkingRecord(current.file,existing);
-    if(existing)sharedEditingSessions.delete(existing.id);
-    let saved;
-    if(officeDefaults[record.type])saved=await commitOfficeBlob(record,existing,sharedOfficeBytes(current.file));
-    else{
-      if(!save(existing?files.map(f=>f.id===existing.id?record:f):[...files,record]))throw Error('Could not save the working copy.');
-      saved=record;
-    }
-    rememberWorkingLink(saved,user,current);
-    if(!box.open)return;
-    startSharedEdit(saved,user,current);box.close();
+    const opened=await openSharedWorkingCopy(user,current);
+    if(opened && box.open)box.close();
   }
   function draw(){
     if(!box.open)return;
@@ -440,7 +416,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       if(linkId){
         await reload();
         if(current?.id)void roleRequest('file-presence',linkId,{}).catch(()=>{});
-        if(box.open && openFromLibrary && current.role!=='viewer')await openWorkingCopy();
+        if(box.open && openFromLibrary)await openWorkingCopy();
       }else if(local){
         const file=checkedLocal();
         current=await roleRequest('file-create',null,{file:await portableFile(file)});
@@ -515,13 +491,13 @@ async function checkOpenSharedFile(){
       const head=await roleRequest('file-head',session.id);
       if(session!==sharedEditingSessions.get(id) || editor!==activeEditor)return;
       showSharedPeople(head.people,session.user);
-      if(head.role==='viewer'){sharedEditStatus(id,'Shared · View only');return;}
+      if(head.role==='viewer')sharedEditStatus(id,'Shared · View only');
       if(!link.merged && head.contentVersion===link.version)return;
     }
     const current=await roleRequest('file-open',session.id);
     if(editor!==activeEditor || session!==sharedEditingSessions.get(id) || !sharedEqual(file,files.find(f=>f.id===id)) ||
        session.running || session.pending || editor.dirty() || document.querySelector('dialog[open]'))return;
-    if(current.role==='viewer'){sharedEditStatus(id,'Shared · View only');return;}
+    if(current.role==='viewer')sharedEditStatus(id,'Shared · View only');
     if(!link.merged && current.contentVersion===link.version)return;
     if(!sharedEqual(link,workingLink(file,session.user)))return;
     if(officeDefaults[file.type] && editor.prepareQueryRefresh){
@@ -530,7 +506,7 @@ async function checkOpenSharedFile(){
       // Suppress only this incoming save. A user's edit during asynchronous disk
       // I/O must still go through the normal publish path.
       const saved=await commitOfficeBlob(next,file,sharedOfficeBytes(current.file),{background:true,sharedRefresh:true});
-      rememberWorkingLink(saved,session.user,current);sharedEditStatus(id,'Shared · Up to date');return;
+      rememberWorkingLink(saved,session.user,current);sharedEditStatus(id,current.role==='viewer'?'Shared · View only':'Shared · Up to date');return;
     }
     if(file.type!=='Note' || !sharedEqual(portableNote(file.note),current.file.note)){
       sharedEditStatus(id,'Shared · Open latest changes');return;
@@ -541,7 +517,7 @@ async function checkOpenSharedFile(){
     if(!save(files.map(f=>f.id===id?next:f),{background:true}))return;
     editor.acceptAssistantFile(next);
     if(selection)area.setSelectionRange(...selection);
-    rememberWorkingLink(next,session.user,current);sharedEditStatus(id,'Shared · Up to date');
+    rememberWorkingLink(next,session.user,current);sharedEditStatus(id,current.role==='viewer'?'Shared · View only':'Shared · Up to date');
   }catch(e){if(e.status===404 || e.status===403)sharedEditStatus(id,'Shared access removed');}
   finally{session.checking=false;session.applyingRemote=false;}
 }
@@ -563,7 +539,7 @@ function trackSharedEdit(previous,next){
 function attachSharedSession(file,user,remote){
   let session=sharedEditingSessions.get(file.id);
   if(session?.user!==user || session.id!==remote.id){
-    session={user,id:remote.id,status:'Shared · '+(remote.role==='owner'?'Owner':'Editor')};
+    session={user,id:remote.id,status:'Shared · '+(remote.role==='owner'?'Owner':remote.role==='viewer'?'View only':'Editor')};
     sharedEditingSessions.set(file.id,session);
   }
   if(activeEditor?.readFile?.()?.id===file.id)showSharedBadge(file,session);
@@ -588,6 +564,57 @@ function showSharedPeople(people,self){
 function startSharedEdit(file,user,remote){
   attachSharedSession(file,user,remote);
   openWorkspaceFile(file,false,{sharedReady:true});
+}
+let openingSharedFile=null;
+async function openSharedWorkingCopy(user,current){
+  const linkId=current.id;
+  const existing=files.find(file=>!file.trash && workingLink(file,user)?.id===linkId);
+  const base=workingLink(existing,user);
+  function checkedLocal(){
+    if(!existing || activeEditor?.readFile?.()?.id===existing.id && activeEditor.dirty())throw Error('Save your open edits first.');
+    return existing;
+  }
+  if(existing && base?.ancestor){
+    checkedLocal();
+    const payload=await portableFile(existing),ancestor=await portableFile(base.ancestor);
+    if(!sharedEqual(ancestor,payload)){
+      if(current.role==='viewer')throw Error('Your file access is now view only.');
+      const updated=await publishSharedEdits(existing,user,linkId,current);
+      current=updated.saved;
+    }
+    if(sharedEqual(payload,current.file)){
+      rememberWorkingLink(existing,user,current);startSharedEdit(existing,user,current);return true;
+    }
+  }else if(existing && base?.version===current.contentVersion){startSharedEdit(existing,user,current);return true;}
+  if(existing && !base?.ancestor && !await workspaceConfirm('Replace this local working copy with the latest shared version?', 'Use shared version'))return false;
+  if(existing && (!sharedEqual(checkedLocal(),existing) || sharedEditingSessions.get(existing.id)?.running))throw Error('Your working copy changed. Reopen the latest shared version.');
+  const record=sharedWorkingRecord(current.file,existing);
+  if(existing)sharedEditingSessions.delete(existing.id);
+  let saved;
+  if(officeDefaults[record.type])saved=await commitOfficeBlob(record,existing,sharedOfficeBytes(current.file));
+  else{
+    if(!save(existing?files.map(file=>file.id===existing.id?record:file):[...files,record]))throw Error('Could not save the working copy.');
+    saved=record;
+  }
+  rememberWorkingLink(saved,user,current);
+  startSharedEdit(saved,user,current);
+  return true;
+}
+async function openSharedFile(linkId){
+  if(!linkId)return;
+  const currentEditor=activeEditor?.routeFile;
+  if(currentEditor && !activeEditor.closing && sharedEditingSessions.get(currentEditor.id)?.id===linkId)return;
+  if(openingSharedFile===linkId)return;
+  openingSharedFile=linkId;
+  try{
+    const user=window.briqIdentity?.id || window.betaAccount?.email || await fileShareUser();
+    if(!user)throw Error('Choose a username for this workspace, then share again.');
+    const current=await roleRequest('file-open',linkId);
+    if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
+    void roleRequest('file-presence',linkId,{}).catch(()=>{});
+    await openSharedWorkingCopy(user,current);
+  }catch(error){workspaceAlert(error.message);}
+  finally{if(openingSharedFile===linkId)openingSharedFile=null;}
 }
 
 function scoutGrantCommand(prompt){
