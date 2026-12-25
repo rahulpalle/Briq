@@ -534,7 +534,9 @@ const workspaceNavigation = (() => {
       if(sameEditor && current.type==='PDF')document.querySelector('.pdf-reader')?.goToPage(Number(params.get('pdfPage')) || 1);
       if (!sameEditor) {
         if (shared && /^[a-f0-9-]{36}$/i.test(shared)) {
-          if (!document.querySelector('dialog[open][data-route-shared]')) void showFileAccess(null,shared,!manage,true);
+          if (manage) {
+            if (!document.querySelector('dialog[open][data-route-shared]')) void showFileAccess(null,shared,false,true);
+          } else void openSharedFile(shared);
         } else if (edit && window.betaAccount && /^[a-f0-9-]{36}$/i.test(edit)) {
           // The hosted service validates the current account before opening the editor.
           void betaFlush().then(()=>betaRequest('/beta/office/'+encodeURIComponent(edit)+'/info')).then(r=>r.json()).then(item=>{

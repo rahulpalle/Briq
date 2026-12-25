@@ -2279,7 +2279,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
   if(file.type==='PDF' && !file.officeBlob) return choosePdfImport();
   if(!isNew && !options.sharedReady && hasFileRoles(file)){
     const link=existingSharedId(file);
-    if(link)return showFileAccess(file,link,true);
+    if(link)return openSharedFile(link);
   }
   if (file.type === 'Chat' && file.assistantChat) return openScoutHome(file.id);
   const linkedResponses=file.type==='Sheet' && Boolean(file.responseSourceForm);

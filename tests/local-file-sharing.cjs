@@ -123,6 +123,7 @@ const {chromium}=require('playwright');
       await page.getByRole('button',{name:label,exact:true}).click();
       await page.locator('#editor:not([hidden])').waitFor();
       await page.locator('.office-frame').waitFor({state:'attached'});
+      assert.equal(await page.locator('dialog.access-dialog').count(),0);
       assert.equal(await page.locator('.editor-file-actions').count(),1);
       assert.equal(await page.locator('#workspace-content').isHidden(),true);
     }
