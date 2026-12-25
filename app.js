@@ -2392,7 +2392,16 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     return;
   }
   if (useOffice) {
-    activeEditor = (window.betaAccount ? mountHostedOffice : mountOfficeFile)(file, isNew, { form, surface, name, actions, submit, download, insertChart, trigger, status, blank: options.blank, csv: options.csv, drawingSource: options.drawingSource });
+    try {
+      activeEditor = (window.betaAccount ? mountHostedOffice : mountOfficeFile)(file, isNew, { form, surface, name, actions, submit, download, insertChart, trigger, status, blank: options.blank, csv: options.csv, drawingSource: options.drawingSource });
+    } catch (error) {
+      actions.remove();
+      path.replaceChildren();
+      path.hidden = true;
+      $('workspace-path').hidden = false;
+      body.replaceChildren();
+      throw error;
+    }
     showFileEditor(window.betaAccount && isNew ? name : form,file);
     return;
   }

@@ -95,6 +95,40 @@ const {chromium}=require('playwright');
     const closeSharedBrowser=owner.getByRole('button',{name:'Close Browser tab'});
     if(await closeSharedBrowser.count())await closeSharedBrowser.click();
     await owner.getByText(name).waitFor();
+
+    const sheetName='Shared metrics';
+    const sheetErrors=[];
+    owner.on('pageerror',error=>sheetErrors.push(error.message));
+    editor.on('pageerror',error=>sheetErrors.push(error.message));
+    await owner.evaluate(title=>{
+      const sheet={...create('Sheet',title,[['Metric','Value'],['Revenue','12']]),parent:null};
+      save([...files,sheet]);
+    },sheetName);
+    await owner.goto(base+'/sheets');
+    const closeSheetBrowser=owner.getByRole('button',{name:'Close Browser tab'});
+    if(await closeSheetBrowser.count())await closeSheetBrowser.click();
+    await owner.evaluate(title=>manageShare(files.find(file=>file.name===title && !file.trash)),sheetName);
+    const sheetDialog=owner.locator('dialog.access-dialog');
+    await sheetDialog.getByLabel('Restricted link').waitFor();
+    await sheetDialog.getByLabel('Username',{exact:true}).fill('editoruser');
+    await sheetDialog.getByLabel('Access',{exact:true}).selectOption('editor');
+    await btn(sheetDialog,'Grant access').click();
+    await sheetDialog.getByLabel('Role for editoruser').waitFor();
+    await sheetDialog.getByRole('button',{name:'Close'}).click();
+
+    async function openSharedOffice(page,label){
+      await page.goto(base+'/space/shared');
+      const closeBrowser=page.getByRole('button',{name:'Close Browser tab'});
+      if(await closeBrowser.count())await closeBrowser.click();
+      await page.getByRole('button',{name:label,exact:true}).click();
+      await page.locator('#editor:not([hidden])').waitFor();
+      await page.locator('.office-frame').waitFor({state:'attached'});
+      assert.equal(await page.locator('.editor-file-actions').count(),1);
+      assert.equal(await page.locator('#workspace-content').isHidden(),true);
+    }
+    await openSharedOffice(owner,sheetName);
+    await openSharedOffice(editor,sheetName);
+    assert.deepEqual(sheetErrors,[]);
     console.log('PASS local invite, viewer/editor roles, live save, downgrade and revocation');
   }finally{
     await browser.close();

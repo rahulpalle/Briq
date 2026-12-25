@@ -1037,10 +1037,12 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     stopFrame();startupFailed=false;
     const target=officeTarget(file,Boolean(isNew && blank && !file.officeBlob));
     const safeToReuse=!drawingSource && !csv && canPrepareOfficeFile(file) && (!isNew || target.blank);
-    const matching=safeToReuse && preparedOfficeEngine(target);
-    const warm=matching ||
-      (safeToReuse && [...idleOfficeEngines].find(engine=>!engine.opening && !engine.snapshot)) ||
-      (safeToReuse && [...idleOfficeEngines].find(engine=>engine.started));
+    // Keep warm undefined when reuse is skipped. `false?.release()` throws and aborts open.
+    const matching=safeToReuse ? preparedOfficeEngine(target) : undefined;
+    const warm=matching || (safeToReuse
+      ? [...idleOfficeEngines].find(engine=>!engine.opening && !engine.snapshot) ||
+        [...idleOfficeEngines].find(engine=>engine.started)
+      : undefined);
     const cached=warm?.snapshot || warm?.opening;
     const reuseDocument=Boolean(cached && sameOfficeTarget(cached,target));
     // Give foreground startup the CPU and memory of any unrelated speculative import.

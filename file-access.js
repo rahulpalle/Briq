@@ -295,9 +295,9 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       }
       if(sharedEqual(payload,current.file)){
         if(!box.open)return;
-        rememberWorkingLink(existing,user,current);box.close();startSharedEdit(existing,user,current);return;
+        rememberWorkingLink(existing,user,current);startSharedEdit(existing,user,current);box.close();return;
       }
-    }else if(existing && base?.version===current.contentVersion){box.close();startSharedEdit(existing,user,current);return;}
+    }else if(existing && base?.version===current.contentVersion){startSharedEdit(existing,user,current);box.close();return;}
     if(existing && !base?.ancestor && !await workspaceConfirm('Replace this local working copy with the latest shared version?', 'Use shared version'))return;
     if(existing && (!sharedEqual(checkedLocal(),existing) || sharedEditingSessions.get(existing.id)?.running))throw Error('Your working copy changed. Reopen the latest shared version.');
     if(!box.open)return;
@@ -311,7 +311,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     }
     rememberWorkingLink(saved,user,current);
     if(!box.open)return;
-    box.close();startSharedEdit(saved,user,current);
+    startSharedEdit(saved,user,current);box.close();
   }
   function draw(){
     if(!box.open)return;
@@ -411,7 +411,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       const saved=officeDefaults[file.type]?await commitOfficeBlob(record,file,sharedOfficeBytes(current.file)):
         save(files.map(f=>f.id===file.id?record:f)) && record;
       if(!saved)throw Error('Your edits were retained in the separate local copy.');
-      rememberWorkingLink(saved,user,current);box.close();startSharedEdit(saved,user,current);
+      rememberWorkingLink(saved,user,current);startSharedEdit(saved,user,current);box.close();
     },more,'access-quiet');
     action('View file',async()=>{
       const item=current.file;
@@ -446,7 +446,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
         current=await roleRequest('file-create',null,{file:await portableFile(file)});
         linkId=current.id;rememberWorkingLink(file,user,current);attachSharedSession(file,user,current);draw();
       }else draw();
-    }catch(e){area.replaceChildren();status.textContent=e.message;}
+    }catch(e){area.replaceChildren();status.textContent=e.message;if(!box.open)workspaceAlert(e.message);}
   }
   try{
     await start(window.briqIdentity?.id || window.betaAccount?.email);
