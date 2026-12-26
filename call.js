@@ -2340,8 +2340,8 @@ function renderDuration(){
 function notifyCompactPanel(){
   if(window.parent===window || !document.body.classList.contains('meeting-compact'))return;
   const barOnly=document.body.classList.contains('meeting-bar-only');
-  const menu=barOnly ? document.querySelector(':popover-open') : byId('compact-menu').matches(':popover-open');
-  const height=barOnly && menu && !selectedPanel ? menu.scrollHeight+52 : 480;
+  const menu=barOnly ? document.querySelector(':popover-open') : null;
+  const height=menu && !selectedPanel ? menu.scrollHeight+52 : 480;
   window.parent.postMessage({type:'briq-meeting-panel',open:Boolean(selectedPanel || menu),height},'*');
 }
 function syncCompactPicture(){
@@ -2364,13 +2364,6 @@ function syncCompactPicture(){
   if(window.parent!==window)window.parent.postMessage({type:'briq-meeting-mini-picture',ratio},'*');
 }
 let compactDragMoved=false, compactPointer=null, standaloneCompactPosition=null, standaloneCompactDrag=null;
-function syncCompactClose(){
-  const close=byId('compact-close');
-  if(!close)return;
-  const label=session?'Leave meeting':'Close meeting';
-  close.title=label;
-  close.setAttribute('aria-label',label);
-}
 function sendCompactDrag(phase,x,y){
   if(window.parent!==window){
     window.parent.postMessage({type:'briq-meeting-drag',phase,x,y},'*');
@@ -2460,7 +2453,6 @@ function syncCompactView(){
     placeStandaloneCompact();
   }
   if(compact)notifyCompactPanel();
-  syncCompactClose();
 }
 function setCallView(active){
   byId('popup').hidePopover();
@@ -2516,7 +2508,6 @@ function setCallView(active){
     byId('video-options').before(byId('video'));
     byId('extras').hidden=false;byId('extras').append(byId('downloads'));
   }
-  syncCompactClose();
 }
 async function applySpeaker(video){
   if(video.setSinkId && video.sinkId!==byId('speakers').value)try{await video.setSinkId(byId('speakers').value);}catch(error){say(error.message);}
@@ -2732,15 +2723,7 @@ function setupMeetingUI(){
   compactFull.onclick=fullscreen;
   compactOptions.append(meetingIcon('chevronDown'));
   compactOptions.onclick=()=>menu(compactOptions,viewItems());
-  const compactClose=byId('compact-close');
-  compactClose.append(meetingIcon('close'));
-  compactClose.onclick=async()=>{
-    if(session)return leaveMeeting();
-    if(waitingTicket)leave();
-    if(window.parent!==window)window.parent.postMessage({type:'briq-meeting-closed'},'*');
-  };
   setupCompactDrag();
-  syncCompactClose();
   miniMore.append(meetingIcon('more'));
   anchorMenu(miniMore,mini);
   mini.addEventListener('toggle',notifyCompactPanel);
@@ -2786,11 +2769,6 @@ function setupMeetingUI(){
       if(!byId('lobby-mode').hidden)item('lobby','Waiting room',click('lobby-mode'));
       item('link','Invite link',click('invite'));
       item('smile','Reactions',click('smile-options'));
-      item('transcript','Transcript',click('transcript-button'),click('transcript-button-options'))
-        .setAttribute('aria-pressed',transcriptButton.getAttribute('aria-pressed'));
-      item('captions','Captions',click('captions')).setAttribute('aria-pressed',captionsButton.getAttribute('aria-pressed'));
-      item('notes','Meeting notes',click('notes-button'));
-      item('assets','Assets',click('assets-button'));
       item('settings','Settings',click('settings-button'));
       item('hand',raise.title,click('hand'));
       if(!byId('lock').hidden)item('lock',roomInfo.locked?'Unlock meeting':'Lock meeting',click('lock'));
