@@ -99,6 +99,7 @@ async function calendarAccounts() {
             await cloudCalendarRequest(provider+'/disconnect','POST');
             calendarAccountsCache=null;
             upcomingCalendarCache.delete(provider);
+            void refreshCalendarActivity();
             if(calendarState.source===provider)calendarState.source='all';
             render();
             calendarAccounts();
@@ -126,6 +127,48 @@ async function calendarAccounts() {
     showAppConfirmation('Import Apple Calendar','Apple Calendar',appleCalendarIcon,importCalendar,calendarAccounts);
   });
 }
+const calendarActivity = new Map();
+function updateCalendarActivity(provider,events){
+  const upcoming=events.filter(event=>event.needsRsvp===true &&
+    (event.allDay?event.end>localDayKey(new Date()):+new Date(event.end)>Date.now()));
+  const previous=calendarActivity.get(provider);
+  calendarActivity.set(provider,new Set(upcoming.map(event=>event.id)));
+  briqPreferences.setActivity('Calendar',provider,upcoming.length);
+  if(!previous)return;
+  for(const event of upcoming)if(!previous.has(event.id))
+    briqPreferences.activityNotice('calendar-invite:'+provider+':'+event.id,'Calendar invitation',event.title,
+      {type:'Calendar',provider,day:event.start.slice(0,10),label:event.title});
+}
+let calendarActivityRequest;
+function refreshCalendarActivity(){
+  if(!workspaceHasProviderAPI)return;
+  if(window!==top){
+    try{return window.parent.refreshCalendarActivity?.();}catch{return;}
+  }
+  if(calendarActivityRequest)return calendarActivityRequest;
+  calendarActivityRequest=(async()=>{
+    const accounts=await getCalendarAccounts();
+    const start=new Date(), end=new Date(start);
+    end.setDate(end.getDate()+30);
+    const range=new URLSearchParams({start:start.toISOString(),end:end.toISOString()});
+    await Promise.allSettled(Object.keys(calendarNames).map(async provider=>{
+      if(!accounts[provider]?.connected){
+        calendarActivity.delete(provider);
+        briqPreferences.setActivity('Calendar',provider,0);
+        return;
+      }
+      const {events}=await cloudCalendarRequest(provider+'/events?'+range);
+      updateCalendarActivity(provider,events);
+    }));
+  })().catch(()=>{}).finally(()=>{calendarActivityRequest=null;});
+  return calendarActivityRequest;
+}
+window.addEventListener('focus',()=>{if(window===top)void refreshCalendarActivity();});
+window.addEventListener('load',()=>{
+  if(window!==top || !workspaceHasProviderAPI)return;
+  void refreshCalendarActivity();
+  setInterval(()=>{if(!document.hidden)void refreshCalendarActivity();},120000);
+});
 async function attachConnectedCalendars(calendar,host,destination,search,warning,matchesTiming) {
   if (!workspaceHasProviderAPI) return;
   try {

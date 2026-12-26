@@ -495,6 +495,93 @@ function scoutResultLinks(message) {
   return [...links.values()];
 }
 
+async function scoutEditPrompt(threadId,text) {
+  const prompt=$('assistant-prompt');
+  if(assistantThreadId!==threadId)return;
+  const draft=prompt.value;
+  if(draft.trim() && draft!==text && !await workspaceConfirm('Replace the text in your current Scout draft?', 'Replace text'))return;
+  if(assistantThreadId!==threadId || prompt.value!==draft)return;
+  prompt.value=text;
+  prompt.dispatchEvent(new Event('input',{bubbles:true}));
+  prompt.focus();
+  prompt.setSelectionRange(text.length,text.length);
+}
+
+function scoutMessageActions(threadId,message,text,role) {
+  const actions=element('footer','','scout-message-actions');
+  actions.setAttribute('role','group');
+  actions.setAttribute('aria-label',role==='assistant'?'Scout response actions':'Your message actions');
+  const iconButton=(label,icon,click)=>{
+    const control=button('',click,'icon-button');
+    control.setAttribute('aria-label',label);
+    control.title=label;
+    control.append(outlineIcon(icon));
+    return control;
+  };
+  const time=new Date(message.at);
+  const hasTime=message.at!=null && Number.isFinite(time.getTime());
+  const edit=()=>scoutEditPrompt(threadId,text);
+  const read=()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(text);
+  const canRead=role==='assistant' && text && 'speechSynthesis' in window;
+  let copyReset;
+  const copy=async value=>{
+    try{
+      await navigator.clipboard.writeText(value);
+      control.replaceChildren(outlineIcon('check'));
+      clearTimeout(copyReset);
+      copyReset=setTimeout(()=>control.replaceChildren(outlineIcon('scoutCopy')),1300);
+    }catch{
+      $('assistant-status').textContent='Could not copy this message.';
+    }
+  };
+  const control=iconButton('Copy','scoutCopy',()=>copy(text));
+  if(text)actions.append(control);
+  if(role==='user' && text)actions.append(iconButton('Edit message','scoutEdit',edit));
+  if(role==='assistant' && text){
+    const key=message.id?'synchronous.scout-feedback.'+message.id:null;
+    let choice;
+    try{if(key)choice=workspaceStorage.getItem(key);}catch{}
+    const up=iconButton('Thumbs up','scoutThumbUp',()=>vote('up'));
+    const down=iconButton('Thumbs down','scoutThumbDown',()=>vote('down'));
+    function renderVote(){
+      up.setAttribute('aria-pressed',String(choice==='up'));
+      down.setAttribute('aria-pressed',String(choice==='down'));
+    }
+    function vote(value){
+      choice=choice===value?null:value;
+      try{
+        if(key && choice)workspaceStorage.setItem(key,choice);
+        if(key && !choice)workspaceStorage.removeItem(key);
+      }catch{}
+      renderVote();
+    }
+    renderVote();
+    actions.append(up,down);
+  }
+  if(canRead){
+    const speaker=iconButton('Read aloud','scoutVolume',read);
+    speaker.classList.add('scout-read');
+    actions.append(speaker);
+  }
+  if(hasTime){
+    const stamp=element('time',time.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}));
+    stamp.dateTime=time.toISOString();
+    stamp.title=time.toLocaleString();
+    actions.append(stamp);
+  }
+  if(text){
+    const more=iconButton('More message actions','more');
+    bindWorksheetMenu(more,()=>[
+      {label:'Copy text',action:()=>copy(text)},
+      ...(hasTime?[{label:'Copy with timestamp',action:()=>copy(time.toLocaleString()+'\n'+text)}]:[]),
+      ...(role==='user'?[{label:'Edit message',action:edit}]:[]),
+      ...(canRead && briqPreferences.get('playback')!==false?[{label:'Read aloud',action:read}]:[])
+    ],true,'Message actions',true);
+    actions.append(more);
+  }
+  return actions;
+}
+
 function syncAssistantConversation() {
   if ($('assistant-panel').inert) return;
   for (const id of assistantOpenTabs) {
@@ -557,10 +644,12 @@ function syncAssistantConversation() {
       }
       if(role==='assistant')appendScoutText(paragraph,body.slice(offset));
       else paragraph.append(body.slice(offset));
-      entry.append(paragraph);
+      const bubble=role==='user'?element('div',null,'scout-user-bubble'):entry;
+      if(bubble!==entry)entry.append(bubble);
+      bubble.append(paragraph);
       if(/^[0-9a-f-]{36}$/.test(message.sharedFileId)){
         const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:message.sharedFileId}) || ('/?sharedFile='+encodeURIComponent(message.sharedFileId)), location.origin);
-        const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;entry.append(link);
+        const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;bubble.append(link);
       }
       const detail=[message.contextLabel,...(Array.isArray(message.attachmentNames)?message.attachmentNames:[])].filter(Boolean);
       for (const link of scoutResultLinks(message)) {
@@ -605,12 +694,8 @@ function syncAssistantConversation() {
       if(role==='assistant' && Array.isArray(message.changes) && message.changes.length)
         scoutChangeCard(entry,message,thread.id);
       if(role==='assistant' && message.scoutJob && message.proposal)scoutProposalButton(entry,message);
-      if(detail.length) entry.append(element('small',detail.join(' · '),'assistant-message-source'));
-      if(role==='assistant' && body && 'speechSynthesis' in window){
-        const play=button('Read aloud',()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(body),'scout-read');
-        play.title='Read aloud or stop playback';
-        entry.append(play);
-      }
+      if(detail.length) bubble.append(element('small',detail.join(' · '),'assistant-message-source'));
+      entry.append(scoutMessageActions(thread.id,message,body,role));
       return entry;
     }));
     history.scrollTop = assistantScrollPositions.get(assistantThreadId) ?? history.scrollHeight;
@@ -1630,6 +1715,14 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     $('assistant-status').textContent = '';
     if(inputError)throw Error(inputError);
     const actionsEnabled=assistantActionsEnabled();
+    const email=!useSelection && !attached.length && !skills.length && scoutSendEmailCommand(prompt);
+    if(email){
+      const reply=await scoutExternal(email,request);
+      request.committing=false;
+      request.applied=true;
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))throw Error('The email was sent but the receipt was not saved.');
+      return;
+    }
     const invite=!useSelection && !skills.length && scoutCalendarInvite(prompt);
     if(invite){
       scoutCheckRequest(request);
@@ -1799,6 +1892,18 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     }
     request.execute=async actions=>{
       scoutCheckRequest(request);
+      if(actions.some(action=>action.action==='draft_email')){
+        validateAssistantActions(actions);
+        const reviewed=[];
+        for(const action of actions){
+          if(action.action!=='draft_email'){reviewed.push(action);continue;}
+          const draft=scoutEmailDraft(action);
+          const {to,subject,body}=await scoutApprove(request,draft.summary(draft.values),'Save draft',{draft});
+          scoutCheckRequest(request);
+          reviewed.push({...action,to,subject,body});
+        }
+        actions=reviewed;
+      }
       const creation=actions.length===1 && ['write_file','create_file','create_note','create_folder'].includes(actions[0].action) ? actions[0] : null;
       setAssistantProgress(request,creation?'Creating '+creation.name:'Applying workspace changes');
       const attachMeetingRooms=(workspaceHasServer || window.briqNativeMeetings) && actions.some(action=>action.action==='schedule_meeting');

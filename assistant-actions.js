@@ -32,7 +32,7 @@ function assistantActionTool() {
     properties:{action:{type:'string',enum:[action]},...Object.fromEntries(fields.map(field=>[field,field==='fileType'?{type:'string',enum:assistantFileTypes}:{type:'string'}]))}
   }));
   return {type:'function',name:'run_workspace_actions',strict:true,
-    description:'Execute requested workspace work in order, including mixed deliverables. Use write_file to create populated files. Its text field is JSON: a string for Doc or Snippet, an array of [title, body] pairs for Slide, an array of rows of strings or numbers for Sheet and Chart (include headers for Chart), rows without headers for Database (name, To do/In progress/Done, YYYY-MM-DD or empty strings), or an array of question strings for Form. Use create_file for blank files. Use open_file to open a file or folder, including one created earlier in the plan, or use workspace root to open Workspace Home. Refer to exact visible file names or IDs, or names created by earlier actions. Empty destination uses the selected workspace location. Use local ISO dates, To do, In progress or Done for task status, and empty strings for optional fields. Email is saved as a draft. For existing Briq meetings or events, inspect the calendar first, use the event ID for reschedule_event, cancel_event or meeting_notes. For a meeting just scheduled in the same plan use its exact title.',
+    description:'Execute requested workspace work in order, including mixed deliverables. Use write_file to create populated files. Its text field is JSON: a string for Doc or Snippet, an array of [title, body] pairs for Slide, an array of rows of strings or numbers for Sheet and Chart (include headers for Chart), rows without headers for Database (name, To do/In progress/Done, YYYY-MM-DD or empty strings), or an array of question strings for Form. Use create_file for blank files. Use open_file to open a file or folder, including one created earlier in the plan, or use workspace root to open Workspace Home. Refer to exact visible file names or IDs, or names created by earlier actions. Empty destination uses the selected workspace location. Use local ISO dates, To do, In progress or Done for task status, and empty strings for optional fields. Use draft_email here only when the user asks to prepare or save an unsent draft. Use connected_action with send_email when the user asks to send or to review and then send. For existing Briq meetings or events, inspect the calendar first, use the event ID for reschedule_event, cancel_event or meeting_notes. For a meeting just scheduled in the same plan use its exact title.',
     parameters:{type:'object',additionalProperties:false,required:['actions'],properties:{actions:{type:'array',items:{anyOf:choices}}}}};
 }
 
@@ -110,6 +110,15 @@ function assistantClockTime(text) {
   if(period && (+hours<1 || +hours>12))throw Error('Use a time between 1 and 12 with AM or PM.');
   const hour=period ? +hours%12+(period.toLowerCase()==='pm'?12:0) : +hours;
   return String(hour).padStart(2,'0')+':'+(minutes || '00');
+}
+
+function scoutSendEmailCommand(prompt){
+  if(/\b(?:(?:do not|don['’]t|never) (?:send|deliver)|draft only|save (?:it )?as a draft)\b/i.test(prompt))return null;
+  const match=/^(?:(?:please|(?:can|could|would) you)\s+)*send (?:an? |the )?(?:email|e-mail) to ([^:\n]+?) (?:about|with (?:the )?subject|titled) (.+?):[ \t]*([\s\S]+)$/i.exec(prompt.trim());
+  if(!match)return null;
+  const [,to,subject,body]=match;
+  if(!to.split(',').every(address=>/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(address.trim())))return null;
+  return {operation:'send_email',to,subject:subject.replace(/^["“](.+)["”]$/,'$1'),body};
 }
 
 // Resolve relative dates in the requested zone, including daylight saving time.

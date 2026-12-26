@@ -1374,11 +1374,11 @@ function ensureMeetingCallStage() {
   });
   return stage;
 }
-function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.()) {
+function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{messageCall}={}) {
   const target = nativeCallUrl(href);
   if (!target) return false;
   // A workspace tab can close while the call is live. Keep the call's iframe in the parent.
-  if(window.name==='briq-split-tab' && window.parent.openNativeMeeting)return window.parent.openNativeMeeting(target.href,window.frameElement);
+  if(window.name==='briq-split-tab' && window.parent.openNativeMeeting)return window.parent.openNativeMeeting(target.href,window.frameElement,{messageCall});
   const room=target.hash.slice(1).split('~')[0];
   const current=meetingCallStage();
   if(current?.hasAttribute('data-active')){
@@ -1403,8 +1403,10 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.()) {
   title.hidden=!record;
   title.defaultValue=title.value=record?.title && !['Instant meeting','Untitled meeting'].includes(record.title)?record.title:'';
   frame.dataset.meetingOrigin = target.origin;
+  if(messageCall)target.searchParams.set('messageCall',messageCall);
+  const framePath='/call.html'+target.search+target.hash;
   frame.src = meetingPageOrigin(target.origin) === target.origin
-    ? target.href : new URL('/call.html' + target.hash, location.origin).href;
+    ? target.href : new URL(framePath,location.origin).href;
   if(!window.briqMeetingOrigin)loadSynchronousMeetingOrigin().then(()=>{
     if(stage.hidden || stage.hasAttribute('data-active') || stage.dataset.room!==room || frame.dataset.meetingOrigin!==target.origin)return;
     const next=meetingPageOrigin(target.origin) === target.origin

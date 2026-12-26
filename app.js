@@ -148,6 +148,7 @@ function save(next, {background=false,sharedRefresh=false,userInitiated=!backgro
   if (!merged) return false;
   const previous=files;
   files = merged;
+  if(typeof briqPreferences!=='undefined')queueMicrotask(()=>briqPreferences.updateTaskActivity());
   if(!sharedRefresh){
     const previousById=new Map(previous.map(file=>[file.id,file]));
     const changed=next.filter(file=>{

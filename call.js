@@ -1667,6 +1667,23 @@ async function leaveMeeting(){
   return true;
 }
 control('leave','Leave meeting',leaveMeeting,'room-controls').className = 'leave';
+const messageCallMode=hostKey && new URLSearchParams(location.search).get('messageCall');
+const manualCallMedia=new Set();
+if(['audio','video'].includes(messageCallMode)){
+  for(const kind of ['audio','video'])byId(kind).addEventListener('click',()=>manualCallMedia.add(kind));
+}
+async function startMessageCallMedia(joined){
+  const devices=messageCallMode==='video'?['audio','video']:messageCallMode==='audio'?['audio']:[];
+  const unavailable=[];
+  for(const kind of devices){
+    if(session!==joined)return;
+    if(manualCallMedia.has(kind) || localTrack(kind))continue;
+    try{await toggleDevice(kind);}
+    catch{unavailable.push(kind==='audio'?'microphone':'camera');}
+  }
+  if(session===joined && unavailable.length)say('Could not turn on your '+unavailable.join(' or ')+'. Check access in your browser.');
+}
+
 byId('join').onsubmit = async event => {
   event.preventDefault();
   resumeSpeakingContext();
@@ -1742,7 +1759,7 @@ byId('join').onsubmit = async event => {
       if(session!==joined)return;
       await request('signal',{to:info.id,kind:'offer',value:pc.localDescription},joined);
     }
-    if(session===joined)listen(joined);
+    if(session===joined){listen(joined);void startMessageCallMedia(joined);}
   } catch (error) {
     if(generation!==epoch)return;
     if(session)leave();

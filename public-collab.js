@@ -208,8 +208,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   let scoutThinking=false,scoutThinkingThread=false;
   let showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false,returnSection='Feed';
   const drafts=new Map();
+  let returnList=null;
   const messageEmoji=['👍','🎉','❤️','😂','😮'];
-  let accountsMenu, activeTag='';
+  let accountsMenu, activeTag='',activeContact=null,startingCall=false;
   let stopDictation;
   signal.addEventListener('abort',()=>stopDictation?.());
   const saved=workspaceNavigation.restoringPosition?.messages;
@@ -238,14 +239,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   function listSectionOpen(){
     return messageSections.some(([label])=>label===pane);
   }
-  function paintConversationIdle(){
-    if(mode==='thread' && room)return;
-    const main=conversationHost();
-    if(!main)return;
+  function closeConversation(){
+    stopDictation?.();
     surface.classList.remove('chat-conversation','conversation-open');
-    const empty=communicationEmpty('message','Start a conversation','Choose a conversation from the list, or start a new one.',[button('New chat',()=>compose('direct'))]);
-    empty.classList.add('messages-chat-empty');
-    main.replaceChildren(empty);
+    conversationHost()?.replaceChildren();
+    const thread=surface.querySelector('.slack-thread');
+    thread.hidden=true;
+    thread.replaceChildren();
+    room=null;
+    threadRoot=null;
+    threadPaint=null;
+    scoutThinking=false;
+    delete surface.dataset.room;
   }
   function applyBootstrap(data){
     if(!data?.user)return;
@@ -254,6 +259,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     workspaces=data.workspaces || workspaces;
     workspaceId=data.workspace || workspaceId;
     rooms=(data.rooms || []).filter(r=>r.kind!=='board');
+    briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
@@ -348,13 +354,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     accountsMenu=mailToolbarMenu('Accounts','conversationStack','start',()=>inbox());
     accountsMenu.panel.firstElementChild.ariaLabel='Show all messages';
     messagesToolbar(tabs,tools,searchRow,more,null,()=>compose('direct'),()=>compose('channel'),accountsMenu);
-    showSection=label=>{
-      stopDictation?.();
+    showSection=(label,position=null)=>{
+      closeConversation();
+      returnList=null;
       query=search.value='';
-      room=null;threadRoot=null;thread.hidden=true;thread.replaceChildren();
-      mode='section';pane=label;sectionKey=null;activeTag='';
-      surface.classList.remove('chat-conversation','conversation-open');
-      updateMessageNavigation();paintSection();changed();
+      mode='section';pane=label;sectionKey=null;activeTag=position?.tag || '';
+      updateMessageNavigation();paintSection();
+      restoreConversationList(inboxHost().querySelector('.message-conversation-list'),position);
+      changed();
     };
     toolbar.append(tabs,tools);
     const shell=element('div','','slack-shell');
@@ -409,6 +416,140 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   }
   function savedContacts(){
     return JSON.parse(workspaceStorage.getItem(contactsKey()) || '[]');
+  }
+  function directContactId(item){
+    return item.kind==='direct'?item.members?.find(id=>id!==user && id!==profile.handle):null;
+  }
+  function conversationName(item){
+    const peer=directContactId(item);
+    return (peer && savedContacts().find(person=>person.id===peer)?.name) || item.name || item.id;
+  }
+  async function conversationContact(item){
+    const contact=await request('conversation-contact',{room:item.id});
+    const saved=savedContacts().find(person=>person.id===contact.id);
+    const email=people.find(person=>person.id===contact.id)?.email || '';
+    return {...contact,email,...saved,blocked:contact.blocked,id:contact.id};
+  }
+  function conversationPreferences(){
+    return JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
+  }
+  function showConversationContact(contact){
+    activeContact=contact;
+    showSection('Contacts');
+    for(const row of inboxHost().querySelectorAll('[data-contact-id]')){
+      if(row.dataset.contactId!==contact.id)continue;
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:'nearest'});
+      break;
+    }
+  }
+  function editConversationContact(contact){
+    const {dialog,body}=mailDialog('Edit contact');
+    const form=element('form','','message-contact-edit');
+    const name=field('Name','input',contact.name,form);
+    name.required=true;name.maxLength=100;
+    const email=field('Email','input',contact.email || '',form);
+    email.type='email';email.maxLength=254;
+    const save=element('button','Save');save.type='submit';
+    form.append(save);body.append(form);name.focus();
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const label=name.value.trim();
+      if(!label){name.value='';name.reportValidity();return;}
+      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase()};
+      workspaceStorage.setItem(contactsKey(),JSON.stringify([...savedContacts().filter(person=>person.id!==updated.id),updated]));
+      dialog.close();
+      activeContact=updated;
+      if(room?.kind==='direct' && directContactId(room)===contact.id)open(room);
+      else if(listSectionOpen())paintSection();
+    };
+  }
+  function editChannelTopic(item){
+    const {dialog,body}=mailDialog('Edit channel topic');
+    const form=element('form','','message-contact-edit');
+    const input=field('Topic','input',item.topic || '',form);input.maxLength=250;
+    const feedback=element('p');feedback.role='status';
+    const save=element('button','Save');save.type='submit';
+    form.append(save,feedback);body.append(form);input.focus();
+    form.onsubmit=async event=>{
+      event.preventDefault();save.disabled=true;
+      try{
+        const updated=await request('topic',{room:item.id},{topic:input.value.trim()});
+        dialog.close();if(room?.id===item.id)open({...item,...updated});
+        void refreshLists().catch(errorText);
+      }catch(error){feedback.textContent=error.message;save.disabled=false;}
+    };
+  }
+  async function startConversationCall(item,media){
+    if(startingCall)return;
+    if(meetingCallOpen())throw Error('Leave your current meeting before starting another.');
+    startingCall=true;
+    try{
+      if(item.kind==='direct' && (await conversationContact(item)).blocked)throw Error('Unblock this contact before starting a call.');
+      const link=await createSynchronousRoom();
+      const call={url:link};
+      await reserveScheduledRoom(call,signal);
+      if(signal.aborted || room?.id!==item.id || meetingCallOpen())return;
+      await request('send',{room:item.id},{id:crypto.randomUUID(),message:link});
+      if(!signal.aborted && room?.id===item.id)openNativeMeeting(organizerMeetingLink(call),undefined,{messageCall:media});
+      void sync();
+    }finally{startingCall=false;}
+  }
+  function populateConversationMenu(menu,item){
+    const {panel}=menu;
+    panel.classList.add('message-conversation-actions');
+    const action=(label,icon,run)=>{
+      const text=document.createTextNode(label);
+      const control=button('',async()=>{
+        panel.hidePopover();
+        try{await run();}catch(error){errorText(error);}
+      });
+      control.append(outlineIcon(icon),text);panel.append(control);
+      return {control,text};
+    };
+    const call=media=>{
+      if(room?.id!==item.id)open(item);
+      return startConversationCall(item,media);
+    };
+    action('Call','phone',()=>call('audio'));
+    if(item.kind==='direct'){
+      action('Show in Contacts','profile',async()=>showConversationContact(await conversationContact(item)));
+      const block=action('Block','close',async()=>{
+        const contact=await conversationContact(item);
+        const next=!contact.blocked;
+        if(next && !await workspaceConfirm('Block '+contact.name+'? This stops new direct messages between you.','Block'))return;
+        const {blocked}=await request('conversation-block',{room:item.id},{blocked:next});
+        block.text.textContent=blocked?'Unblock':'Block';
+        status.textContent=blocked?'Contact blocked.':'Contact unblocked.';
+      });
+      panel.addEventListener('beforetoggle',event=>{
+        if(event.newState==='open')void conversationContact(item).then(contact=>{
+          block.text.textContent=contact.blocked?'Unblock':'Block';
+        }).catch(()=>{});
+      });
+    }
+    action('Video call','video',()=>call('video'));
+    if(item.kind==='direct')action('Mail','mail',async()=>{
+      const contact=await conversationContact(item);
+      if(!contact.email)throw Error('Add an email address in Edit before composing mail to this contact.');
+      await composeMail({to:contact.email},()=>{});
+    });
+    const isMuted=()=>Boolean(conversationPreferences()[item.id]?.muted);
+    const mute=action(isMuted()?'Unmute':'Mute','bell',()=>{
+      const saved=conversationPreferences(),muted=!Boolean(saved[item.id]?.muted);
+      saved[item.id]={...saved[item.id],muted};
+      workspaceStorage.setItem(messageBookmarksKey,JSON.stringify(saved));
+      mute.text.textContent=muted?'Unmute':'Mute';
+      mute.control.setAttribute('aria-pressed',String(muted));
+      status.textContent=muted?'Conversation muted.':'Conversation unmuted.';
+      briqPreferences.updateMessageActivity(workspaceId,rooms);
+    });
+    mute.control.setAttribute('aria-pressed',String(isMuted()));
+    if(item.kind==='direct')action('Edit','editLayer',async()=>editConversationContact(await conversationContact(item)));
+    else if(item.owner===user)action('Edit','editLayer',()=>editChannelTopic(item));
+    panel.append(...messageBookmarks(item.id,()=>{
+      if(listSectionOpen()){sectionKey=null;paintSection();}
+    },{icons:true}));
   }
   function compose(kind,recipient=''){
     const channel=kind==='channel',contact=kind==='contact';
@@ -483,6 +624,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function refreshLists(){
     const inboxPage=await request('inbox');
     rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
+    briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
@@ -530,18 +672,24 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   const tagNames=item=>(Array.isArray(item.tags)?item.tags:[])
     .map(tag=>typeof tag==='string'?tag:tag?.name).filter(Boolean);
 
+  function restoreConversationList(list,position){
+    if(!list || !position)return;
+    list.scrollTop=position.top;
+    if(position.id)list.querySelector('[data-conversation-id="'+CSS.escape(position.id)+'"]')?.focus({preventScroll:true});
+  }
+
   function paintSection(){
     const section=messageSections.find(([label])=>label===pane);
     if(!section)return;
     const main=inboxHost();
     const contacts=pane==='Contacts';
-    let rows=contacts?[...new Map([...people,...savedContacts()].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
+    const contactsList=contacts?savedContacts():[];
+    let rows=contacts?[...new Map([...people,...(activeContact?[activeContact]:[]),...contactsList].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
     if(pane==='Invites'){
       const personal=String(workspaceId).startsWith('personal-') || workspaces.find(item=>item.id===workspaceId)?.kind==='personal';
       main.replaceChildren(communicationEmpty('people','Invites',personal
         ? 'Switch to a shared organization to invite teammates.'
         : 'Invite teammates to this organization.',personal?[]:[button('Invite teammate',invitePerson)]));
-      paintConversationIdle();
       return;
     }
     const tags=pane==='Tags'?[...new Set(rows.flatMap(tagNames))].sort():[];
@@ -551,11 +699,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const hasConversations=rows.length>0;
     const now=new Date();
     const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
-    const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null]);
-    if(key===sectionKey){
-      paintConversationIdle();
-      return;
-    }
+    const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
+    if(key===sectionKey)return;
     sectionKey=key;
     if(!listsReady && !disconnected){
       const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),true);
@@ -564,7 +709,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       empty.querySelector('h2').textContent='Loading messages';
       empty.querySelector('p').textContent='Your conversations will show up here.';
       main.replaceChildren(empty);
-      paintConversationIdle();
       return;
     }
     if(!rows.length){
@@ -581,11 +725,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         empty.querySelector('p').remove();
       }
       main.replaceChildren(empty);
-      paintConversationIdle();
       return;
     }
     const list=element('section','','slack-inbox message-section');
-    if(useConversationRows)list.classList.add('message-conversation-list');
+    if(useConversationRows){
+      list.classList.add('message-conversation-list');
+      list.dataset.section=pane;
+    }
     else list.append(element('h2',pane));
     if(tags.length){
       const filters=element('nav','','message-tag-filters comm-tabs');
@@ -604,16 +750,21 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         if(existing)return open(existing);
         compose('direct',item.id);
       },'message-section-row');
-      row.setAttribute('aria-label',item.name || item.id);
+      const name=contacts?(item.name || item.id):conversationName(item);
+      row.setAttribute('aria-label',name);
+      if(contacts)row.dataset.contactId=item.id;
       if(room && item.id===room.id)row.setAttribute('aria-current','true');
-      if(useConversationRows && item.unread)row.setAttribute('aria-description','Unread conversation');
+      if(useConversationRows){
+        row.dataset.conversationId=item.id;
+        if(item.unread)row.setAttribute('aria-description','Unread conversation');
+      }
       const channel=item.kind==='channel'||item.kind==='group';
       if(useConversationRows){
-        const avatar=element('span',initials(item.name || item.id),'comm-avatar');
+        const avatar=element('span',initials(name),'comm-avatar');
         avatar.setAttribute('aria-hidden','true');
         row.append(avatar);
       }else row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'));
-      row.append(element('strong',item.name || item.id),
+      row.append(element('strong',name),
         element('span',contacts?item.email || item.presence || '':item.last || item.topic || ''));
       if(useConversationRows){
         const entry=element('div','','message-list-entry');
@@ -646,12 +797,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
           meta.append(time);
         }
         row.append(meta);
-        const menu=libraryPopup('Actions for '+(item.name || item.id),'more');
+        const menu=libraryPopup('Actions for '+name,'more');
         const repaint=()=>queueMicrotask(()=>{sectionKey=null;paintSection();});
-        menu.panel.append(button('Open conversation',()=>open(item)),...messageBookmarks(item.id,repaint),
-          ...messageFolderActions(item.id,repaint));
+        menu.panel.append(button('Open conversation',()=>open(item)));
+        populateConversationMenu(menu,item);
+        menu.panel.append(...messageFolderActions(item.id,repaint));
         menu.panel.addEventListener('click',event=>{
-          if(event.target.closest('button'))menu.panel.hidePopover();
+          if(event.target.closest('button') && menu.panel.matches(':popover-open'))menu.panel.hidePopover();
         });
         entry.append(row,menu.trigger,menu.panel);
         list.append(entry);
@@ -660,31 +812,38 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         list.append(row);
       }
     }
+    const previous=main.querySelector('.message-conversation-list');
+    const position=mode==='section' && list.dataset.section && previous?.dataset.section===list.dataset.section
+      ? {top:previous.scrollTop,id:previous.contains(document.activeElement)?document.activeElement.dataset.conversationId:null}
+      : null;
     main.replaceChildren(list);
-    paintConversationIdle();
+    restoreConversationList(list,position);
   }
   function localMessages(importing){
     disposeMessages();host.replaceChildren();renderMessages(host,true,importing);
   }
   async function showMentions(){
-    room=null;mode=pane='mentions';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
+    closeConversation();
+    mode=pane='mentions';updateMessageNavigation();
     try{
       const {mentions}=await request('mentions');
+      if(mode!=='mentions' || signal.aborted)return;
       const main=inboxHost();
       const list=element('div','','slack-inbox');list.append(element('h2','Mentions'));
       for(const item of mentions)list.append(button((item.roomName || 'Conversation')+' · '+item.message,()=>open(rooms.find(r=>r.id===item.room) || {id:item.room,name:item.roomName,kind:'channel',members:[]}),'messages-conversation'));
       if(!mentions.length)list.append(element('p','No mentions yet.'));
       main.replaceChildren(list);
-      paintConversationIdle();
     }catch(error){errorText(error);}
   }
   async function showBrowse(){
-    room=null;mode=pane='browse';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
+    closeConversation();
+    mode=pane='browse';updateMessageNavigation();
     await refreshLists();
     try{
       const browse=await request('channels');
       channels=browse.channels || [];
     }catch(error){errorText(error);}
+    if(mode!=='browse' || signal.aborted)return;
     const main=inboxHost();
     const list=element('div','','slack-inbox');list.append(element('h2','Browse channels'));
     for(const channel of channels){
@@ -694,7 +853,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       list.append(row);
     }
     main.replaceChildren(list);
-    paintConversationIdle();
   }
   function invitePerson(){
     const email=prompt('Invite a teammate by email or username');
@@ -702,15 +860,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     request('invite',{}, {email:email.trim()}).then(()=>refreshLists()).catch(errorText);
   }
   async function runSearch(){
-    room=null;mode=pane='search';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
+    closeConversation();
+    mode=pane='search';updateMessageNavigation();
     try{
-      const {matches}=await request('search',{q:query});
+      const term=query;
+      const {matches}=await request('search',{q:term});
+      if(mode!=='search' || query!==term || signal.aborted)return;
       const main=inboxHost();
       const list=element('div','','slack-inbox');list.append(element('h2','Search'));
       for(const item of matches)list.append(button(item.name+' · '+item.message,()=>open(rooms.find(r=>r.id===item.room) || {id:item.room,name:item.name,kind:'channel',members:[]}),'messages-conversation'));
       if(!matches.length)list.append(element('p','No matching messages.'));
       main.replaceChildren(list);
-      paintConversationIdle();
     }catch(error){errorText(error);}
   }
   function inbox(){
@@ -718,8 +878,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   }
   function open(item){
     stopDictation?.();
-    if(mode==='section')returnSection=pane;
+    if(mode==='section'){
+      returnSection=pane;
+      const list=inboxHost().querySelector('.message-conversation-list');
+      returnList=list?{top:list.scrollTop,id:item.id,tag:activeTag}:null;
+    }
     const chatLayout=['direct','channel'].includes(item.kind);
+    const name=conversationName(item);
     surface.classList.add('conversation-open');
     surface.classList.toggle('chat-conversation',chatLayout);
     mode='thread';room=item;threadRoot=null;historySince=0;surface.dataset.room=item.id;updateMessageNavigation();changed();
@@ -727,40 +892,45 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     thread.hidden=true;thread.replaceChildren();
     const heading=element('header','','slack-header');
     const identity=element('div','','slack-header-copy');
+    const back=button('',()=>showSection(returnSection,returnList),'library-button chat-header-back');
+    back.ariaLabel='Back to conversations';
+    back.append(outlineIcon('back'));
+    identity.append(back);
     if(chatLayout){
-      const back=button('',()=>showSection(returnSection),'library-button chat-header-back');
-      back.ariaLabel='Back to conversations';
-      back.append(outlineIcon('back'));
-      const avatar=element('span',initials(item.name),'comm-avatar');
+      const avatar=element('span',initials(name),'comm-avatar');
       avatar.setAttribute('aria-hidden','true');
-      identity.append(back,avatar);
+      identity.append(avatar);
     }
-    identity.append(element('h2',(item.kind==='channel'||item.kind==='group'?'# ':'')+(item.name || 'Conversation')));
+    const label=element('div');
+    label.append(element('h2',(item.kind==='channel'||item.kind==='group'?'# ':'')+(name || 'Conversation')));
     const topic=element('p',item.topic || item.members?.map(displayName).join(', ') || '','messages-note');
-    if(!chatLayout)identity.append(topic);
+    if(!chatLayout)label.append(topic);
+    identity.append(label);
+    const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');
+    const finder=conversationFind(log);
     const tools=element('div','','slack-header-tools');
+    const shortcuts=element('div','','message-conversation-shortcuts');
     const memberCount=element('span',((item.members?.length || 0)===1?'1 member':(item.members?.length || 0)+' members'),'messages-note');
     const members=button('Members',()=>showMembers(room || item));
     const leave=button('Leave',async()=>{await request('leave',{room:item.id},{});await refreshLists();inbox();});
-    const find=button('Find',()=>{
-      finder.bar.hidden=!finder.bar.hidden;
-      if(!finder.bar.hidden)finder.bar.querySelector('input')?.focus();
-    });
+    const call=ribbonTool('Call','phone',()=>startConversationCall(room || item,'audio').catch(errorText));
+    const menu=libraryPopup('Conversation options','more');
+    populateConversationMenu(menu,item);
     if(chatLayout){
-      const menu=libraryPopup('Conversation options','more');
       members.replaceChildren(memberCount);
       members.ariaLabel='Members';
-      menu.panel.append(...messageBookmarks(item.id),members,find);
+      menu.panel.append(element('hr'),members,button('Find',()=>finder.trigger.click()));
       if(item.kind==='channel')menu.panel.append(leave);
       menu.panel.addEventListener('click',event=>{
         if(event.target.closest('button'))menu.panel.hidePopover();
       });
-      tools.append(menu.trigger,menu.panel);
-    }else tools.append(...messageBookmarks(item.id),memberCount,members,find);
-    if(item.kind==='group' || item.kind==='dm')tools.append(leave);
+    }else{
+      tools.append(memberCount,members);
+      if(item.kind==='group' || item.kind==='dm')tools.append(leave);
+    }
+    shortcuts.append(call,finder.trigger,menu.trigger,menu.panel);
+    tools.append(shortcuts);
     heading.append(identity,tools);
-    const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');
-    const finder=conversationFind(log);
     const typing=element('p','','slack-typing');typing.hidden=true;
     const rows=new Map();let painted='',since=0,paintThread=null;
     const draft=drafts.get(item.id) || {text:'',files:[],reply:null,id:crypto.randomUUID()};drafts.set(item.id,draft);
@@ -798,7 +968,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         entries.push(thinking);
       }
       target.replaceChildren(...entries);
-      if(chatLayout && target===log && atBottom)history.scrollTop=history.scrollHeight;
+      if(target===log){
+        if(!finder.bar.hidden)finder.refresh();
+        else if(chatLayout && atBottom)history.scrollTop=history.scrollHeight;
+      }
     }
     window.showMessagesScoutTurn=(field,turn)=>{
       if(!field?.closest?.('.slack-messages') || !room || !turn)return false;
@@ -1130,13 +1303,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }
     main.replaceChildren(box);
   }
-  let syncIndex=0,lastUnread=0;
+  let syncIndex=0;
   document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden && user)void sync();},{signal});
   window.addEventListener('briq-organization-changed',async event=>{
     const next=event.detail?.id;
     if(!user || !next || next===workspaceId)return;
     setMessagesWorkspace(next);
-    workspaceId=next;room=null;threadRoot=null;mode='inbox';pane='inbox';
+    workspaceId=next;room=null;threadRoot=null;activeContact=null;mode='inbox';pane='inbox';
     rooms=[];listsReady=false;restoreInboxCache();
     if(listsReady)inbox();
     try{await refreshLists();}catch(error){errorText(error);}
@@ -1151,9 +1324,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const page=await historyRequest;
         if(version===generation && ticket===syncIndex)threadPaint?.(page);
       }
-      const unread=rooms.reduce((sum,item)=>sum+(item.unread || 0),0);
-      if(unread>lastUnread && window.briqPreferences)briqPreferences.notify?.('messages','You have unread messages.',undefined,{type:'Messages'});
-      lastUnread=unread;
     }catch(e){if(e.status===401)boot();else errorText(e);}
     finally{if(!signal.aborted && !document.hidden && user)timer=setTimeout(sync,mode==='thread'?2500:6000);}
   }

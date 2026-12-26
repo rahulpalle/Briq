@@ -93,6 +93,21 @@ const {join}=require('node:path');
     const room=await created.json();
     assert.equal(created.status,200,room.error || 'email conversation failed');
     assert.equal(room.members.includes(user) && room.members.includes(other),true);
+    const conversationAction=(action,id,data)=>fetch(emailOrigin+'/api/collab?'+new URLSearchParams({action,room:id,workspace:'default'}),data===undefined?{}:{
+      method:'POST',headers:{'Content-Type':'application/json',Origin:emailOrigin},body:JSON.stringify(data)
+    });
+    const contact=await (await conversationAction('conversation-contact',room.id)).json();
+    assert.equal(contact.id,other);
+    assert.equal(contact.blocked,false);
+    assert.equal(Object.hasOwn(contact,'email'),false);
+    const general=rooms.rooms.find(channel=>channel.name==='general');
+    assert.equal((await conversationAction('conversation-block',general.id,{blocked:true})).status,400);
+    assert.equal((await conversationAction('conversation-block',room.id,{blocked:true})).status,200);
+    assert.equal((await (await conversationAction('conversation-contact',room.id)).json()).blocked,true);
+    const message={id:'22222222-2222-4222-8222-222222222222',message:'Message after unblock'};
+    assert.equal((await conversationAction('send',room.id,message)).status,403);
+    assert.equal((await conversationAction('conversation-block',room.id,{blocked:false})).status,200);
+    assert.equal((await conversationAction('send',room.id,message)).status,200);
     await new Promise(resolve=>emailServer.close(resolve));
 
     const legacy=new Map();

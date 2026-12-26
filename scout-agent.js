@@ -218,7 +218,7 @@ function scoutAutoApproval(){
 }
 // The pending decision belongs to the live request, never to a saved message.
 // Re-rendering the thread can reattach it, but replaying history cannot run it.
-function scoutReviewInChat(detail,action,label,{request,anchor,summary}){
+function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
   const id=request?.thread.id || assistantThreadId;
   if(request && (assistantRequests.get(id)!==request || request.review))throw Error('This request is no longer available.');
   const card=element('section','','scout-review');
@@ -234,7 +234,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary}){
   const toggle=element('summary');
   toggle.append(outlineIcon('chevronDown'));
   disclosure.append(toggle,element('div',detail,'scout-review-detail'));
-  const resize=new ResizeObserver(()=>{
+  const resize=draft?null:new ResizeObserver(()=>{
     if(!message.clientWidth)return;
     const expand=detail!==blurb.textContent || blurb.scrollWidth>message.clientWidth;
     if(expand && !disclosure.parentNode){
@@ -245,25 +245,37 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary}){
       message.replaceChildren(blurb);
     }
   });
-  resize.observe(message);
+  resize?.observe(message);
+  const preview=draft && scoutDraftPane(draft,text=>{blurb.textContent=text;});
+  if(preview){
+    card.classList.add('scout-review-with-draft');
+    card.append(preview.pane);
+  }
   const controls=element('div','','scout-review-actions');
   const heading=element('strong','Awaiting approval');
   heading.prepend(outlineIcon('shield'));
   card.append(heading,message,controls);
+  const indicator='review:'+id;
   return new Promise(resolve=>{
     function finish(approved){
       if(request){
         if(request.review!==card)return;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
+        window.removeEventListener('pagehide',abort);
+        briqPreferences.setActivity('Scout',indicator,0);
+        briqPreferences.dismissActivityNotice(indicator);
       }
-      resize.disconnect();
+      resize?.disconnect();
       card.remove();
       resolve(approved);
     }
     const abort=()=>finish(false);
     controls.append(button('Cancel',()=>finish(false)),button(action,()=>{
-      if(assistantThreadId===id && (!request || assistantRequests.get(id)===request) && card.isConnected)finish(true);
+      if(assistantThreadId!==id || (request && assistantRequests.get(id)!==request) || !card.isConnected)return;
+      if(!preview){finish(true);return;}
+      const approved=preview.read();
+      if(approved)finish(approved);
     },'scout-approve'));
     if(anchor){
       anchor.after(card);
@@ -272,20 +284,26 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary}){
     }
     request.review=card;
     request.signal.addEventListener('abort',abort,{once:true});
+    window.addEventListener('pagehide',abort,{once:true});
+    briqPreferences.setActivity('Scout',indicator,1);
+    if(!scoutChatVisible(id) || document.hidden)
+      briqPreferences.activityNotice(indicator,'Scout needs approval','Review the proposed action.',{type:'Scout'},
+        ()=>scoutHost().showScoutReceipt(id));
     if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
   });
 }
-async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary}={}){
+async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary,draft}={}){
   request.signal.throwIfAborted();
   // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
-  if(allowAuto && request.autoApprove && scoutAutoApproval())return;
+  if(!draft && allowAuto && request.autoApprove && scoutAutoApproval())return;
   const approved=request.thread && assistantRequests.get(request.thread.id)===request
-    ? await scoutReviewInChat(detail,action,label,{request,summary}) : await workspaceConfirm(detail,action);
+    ? await scoutReviewInChat(detail,action,label,{request,summary,draft}) : await workspaceConfirm(draft?scoutDraftDetail(draft):detail,action);
   request.signal.throwIfAborted();
   if(!approved){
     request.cancelled=true;
     throw Error('Cancelled. No change was made for this step.');
   }
+  if(draft)return approved===true?draft.validate(draft.values):approved;
 }
 // Only edits to existing workspace items are eligible for delegation.
 async function scoutApproveChange(request,detail,summary){
@@ -361,25 +379,44 @@ async function scoutInspect({source,start,end,id},request,scope){
 }
 function scoutRecipients(text){
   const emails=text.split(',').map(v=>v.trim()).filter(Boolean);
-  if(emails.some(e=>!/^\S+@[^\s@]+\.[^\s@]+$/.test(e)))throw Error('Check the recipient addresses.');
+  if(emails.some(e=>!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(e)))throw Error('Check the recipient addresses.');
   return emails;
 }
+async function scoutMailSenders(provider,id,request){
+  if(provider && !mailProviders.includes(provider))throw Error('Choose a connected Gmail or Outlook account.');
+  const attached=[...request.mailProviders];
+  const eligible=provider?[provider]:attached;
+  const accounts=attached.length
+    ? eligible.filter(key=>request.mailProviders.has(key) && pluginAccounts[key]?.connected).flatMap(key=>{
+        const account=pluginAccounts[key],boxes=account.mailboxes?.length?account.mailboxes:[account];
+        return boxes.map(box=>({...box,provider:key,connected:true}));
+      })
+    : (await getMailAccounts()).filter(account=>account.connected && (!provider || account.provider===provider));
+  scoutCheckRequest(request);
+  if(!accounts.length)throw Error('Connect a Gmail or Outlook account in Mail to send this email.');
+  const senders=id?accounts.filter(account=>account.email?.toLowerCase()===id.toLowerCase()):accounts;
+  if(!senders.length)throw Error('The requested sender is not connected. Choose a connected mailbox.');
+  return senders;
+}
+
 async function scoutExternal(a,request,included){
   scoutCheckRequest(request);
   const {operation,provider,id,subject,body,to}=a;
-  const confirm=async(detail,label)=>{
-    await scoutApprove(request,detail,label);
+  const confirm=async(detail,label,draft)=>{
+    const approved=await scoutApprove(request,detail,label,{draft});
     scoutCheckRequest(request);
     request.committing=true;
     request.externalAttempt=true;
+    return approved;
   };
   if(['start_live_notes','stop_live_notes'].includes(operation))return scoutLiveMeeting(a,request);
   if(operation==='send_message'){
-    const room=request.rooms.get(id);
-    if(!room || !body?.trim())throw Error('Choose a conversation and provide the message.');
-    await confirm('Send to “'+room.name+'” ('+room.members.join(', ')+')?\n\n'+body,'Send message');
-    await collabRequest('send',{room:id},{id:crypto.randomUUID(),message:body,replyTo:null});
-    request.notificationTarget={type:'Messages',roomId:id};
+    if(!request.rooms.has(id) || !body?.trim())throw Error('Choose a conversation and provide the message.');
+    const preview=scoutMessageDraft(id,body,request.rooms);
+    const final=await confirm(preview.summary(preview.values),'Send message',preview);
+    const room=request.rooms.get(final.roomId);
+    await collabRequest('send',{room:final.roomId},{id:crypto.randomUUID(),message:final.body,replyTo:null});
+    request.notificationTarget={type:'Messages',roomId:final.roomId};
     return 'Sent the message to “'+room.name+'”.';
   }
   if(['create_event','move_event','cancel_event'].includes(operation)){
@@ -390,10 +427,8 @@ async function scoutExternal(a,request,included){
     const prior=request.cloudEvents.get(id),event=prior?.event;
     if(!create && (!event?.editable || event.private || !event.etag || prior.source!==provider || account.email!==prior.account))
       throw Error('Choose an editable event from the selected calendar.');
-    const title=create?subject.trim():event.title;
-    const guests=create?scoutRecipients(to):event.guests || [];
-    if(!title || !create && to)throw Error('Provide a title for a new event. Moving an event keeps its original guest list.');
-    const data={title,id:event?.id,etag:event?.etag,requestId:crypto.randomUUID(),guests,description:body,video:a.video===true,changed:['start','end','allDay']};
+    if(!create && to)throw Error('Moving an event keeps its original guest list.');
+    const data={title:event?.title,id:event?.id,etag:event?.etag,requestId:crypto.randomUUID(),guests:event?.guests || [],description:body,video:a.video===true,changed:['start','end','allDay']};
     let timing='';
     if(!cancel){
       const start=assistantCalendarValue(a.start),end=assistantCalendarValue(a.end);
@@ -403,9 +438,15 @@ async function scoutExternal(a,request,included){
       data.end=data.allDay?end:calendarDate(end).toISOString();
       timing='\n'+start+' to '+end+' ('+Intl.DateTimeFormat().resolvedOptions().timeZone+')';
     }
-    const label=create?'Create':cancel?'Cancel':'Reschedule';
-    await confirm(label+' “'+title+'” on '+calendarNames[provider]+' '+(account.email || '')+'?'+(event?'\nOriginally '+event.start:'')+timing+
-      (guests.length?'\nGuests may be notified: '+guests.join(', '):'')+(create && data.video?'\nInclude a video link':'')+(create && body?'\n'+body:''),label+' event');
+    const calendar=[calendarNames[provider],account.email].filter(Boolean).join(' · ');
+    if(create){
+      const preview=scoutEventDraft({title:subject,to,body,calendar,when:timing.trim().replace(/(\d)T(?=\d)/g,'$1 '),video:data.video});
+      Object.assign(data,await confirm(preview.summary(preview.values),'Create event',preview));
+    }else{
+      const label=cancel?'Cancel':'Reschedule';
+      await confirm(label+' “'+data.title+'” on '+calendar+'?\nOriginally '+event.start+timing+
+        (data.guests.length?'\nGuests may be notified: '+data.guests.join(', '):''),label+' event');
+    }
     const result=await cloudCalendarRequest(provider+'/events',create?'POST':cancel?'DELETE':'PATCH',data);
     if(!result.ok)throw Error('Calendar did not confirm the change. Check it before retrying.');
     upcomingCalendarCache.delete(provider);
@@ -413,18 +454,18 @@ async function scoutExternal(a,request,included){
     calendarState.instance?.refetchEvents();
     const day=cancel && !event.allDay?localDayKey(new Date(event.start)):(cancel?event.start:a.start).slice(0,10);
     request.notificationTarget={type:'Calendar',provider,day};
-    return (create?'Created':cancel?'Cancelled':'Rescheduled')+' “'+title+'” on '+calendarNames[provider]+'.';
+    return (create?'Created':cancel?'Cancelled':'Rescheduled')+' “'+data.title+'” on '+calendarNames[provider]+'.';
   }
-  if(!request.mailProviders.has(provider) || !['gmail','outlook'].includes(provider))throw Error('Attach the connected Gmail or Outlook plugin first.');
-  const account=pluginAccounts[provider];
-  if(!account?.connected)throw Error('Connect your mailbox first.');
   if(['send_email','draft_email'].includes(operation)){
-    const recipients=scoutRecipients(to),send=operation==='send_email';
-    if(!recipients.length || !subject?.trim() || !body?.trim())throw Error('Provide the recipients, subject and email body.');
-    const boxes=account.mailboxes || [];
-    const box=boxes.length===1?boxes[0]:boxes.find(b=>b.email===id);
-    if(boxes.length>1 && !box)throw Error('Choose the sender mailbox by email address.');
-    const connectionId=box?.connectionId || account.connectionId;
+    const send=operation==='send_email';
+    if(!send && (!request.mailProviders.has(provider) || !mailProviders.includes(provider)))
+      throw Error('Attach the connected Gmail or Outlook plugin first.');
+    const senders=await scoutMailSenders(provider,id,request);
+    const labels=senders.map(account=>account.email || cloudApps[account.provider]);
+    const senderOptions=send && senders.length>1?senders.map((account,index)=>({
+      value:String(index),label:account.email?account.email+' · '+cloudApps[account.provider]:labels[index]
+    })):null;
+    if(!send && senders.length>1)throw Error('Choose the sender mailbox by email address.');
     const attachments=[];
     if(a.attachment){
       const f=included.has(a.attachment) && scoutStoredFile(a.attachment);
@@ -434,14 +475,20 @@ async function scoutExternal(a,request,included){
       if(blob.size>2*1024*1024)throw Error('This attachment exceeds the mailbox limit of 2 MiB.');
       attachments.push({name:f.name+'.'+(f.officeExtension || officeDefaults[f.type]),base64:await fileBase64(blob)});
     }
-    await confirm((send?'Send':'Save draft')+' from '+(box?.email || account.email || provider)+' to '+recipients.join(', ')+'?\n'+subject+'\n'+body+
-      (attachments.length?'\nAttachment: '+attachments[0].name:''),send?'Send email':'Save draft');
-    const draft=await accountRequest(provider,'draft',{connectionId,attachments,to:recipients,subject,body,html:false});
+    const preview=scoutEmailDraft({to,subject,body,sender:senderOptions?'':labels[0],senderOptions,
+      attachment:attachments[0]?.name,send,connected:true});
+    const final=await confirm(preview.summary(preview.values),send?'Send email':'Save draft',preview);
+    const {provider:destination,connectionId}=senders[senderOptions?Number(final.sender):0];
+    const draft=await accountRequest(destination,'draft',{
+      connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false
+    });
     if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
-    if(send && !(await accountRequest(provider,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
-    request.notificationTarget={type:'Email',provider,connectionId,folder:send?'sent':'drafts'};
-    return (send?'Sent':'Saved draft')+' “'+subject+'”.';
+    if(send && !(await accountRequest(destination,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+    request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts'};
+    return (send?'Sent':'Saved draft')+' “'+final.subject+'”.';
   }
+  if(!request.mailProviders.has(provider) || !mailProviders.includes(provider))throw Error('Attach the connected Gmail or Outlook plugin first.');
+  if(!pluginAccounts[provider]?.connected)throw Error('Connect your mailbox first.');
   const message=request.mailItems.get(id);
   if(message?.provider!==provider || !['archive_email','unarchive_email','star_email','unstar_email','trash_email','mark_read','mark_unread'].includes(operation))throw Error('Find that email in the connected mailbox first.');
   const label=operation.replaceAll('_',' ');
