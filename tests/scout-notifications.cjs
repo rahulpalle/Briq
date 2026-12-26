@@ -105,12 +105,12 @@ async function main(){
     assert.equal(await synced.innerText(),'1');
     await page.bringToFront();
     if(!await menu.isVisible())await bell.click();
-    await menu.getByText('Mark all read').click();
+    await menu.getByRole('button',{name:'Read all',exact:true}).click();
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
     assert.equal(await items.count(),1);
     await synced.waitFor({state:'hidden',timeout:5000});
     await other.close();
-    console.log('PASS unread badge survived a fresh page load, and Mark all read synced across browser tabs.');
+    console.log('PASS unread badge survived a fresh page load, and Read all synced across browser tabs.');
     assert.deepEqual(await items.locator('svg').evaluateAll(icons=>icons.map(i=>i.dataset.type)),['Meetings']);
     await menu.locator('[data-state=upcoming]').first().click();
     await checkDialog('Meeting','Launch review');
@@ -143,7 +143,7 @@ async function main(){
     assert.equal(await items.count(),0);
     await page.reload();
     await bell.click();
-    await menu.getByText('Clear notifications').click();
+    await menu.getByRole('button',{name:'Clear all',exact:true}).click();
     await bell.click();
     await page.goto(base+'/chat/new');
     await page.evaluate(()=>window.showSettingsPage({section:'notifications'}));

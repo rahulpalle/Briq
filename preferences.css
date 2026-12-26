@@ -183,6 +183,7 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
   width:min(336px,calc(100vw - 16px));max-height:min(480px,70dvh);overflow:auto;overscroll-behavior:contain;
   border:0;background:var(--hover);padding:8px;border-radius:12px;box-shadow:var(--popup-shadow,0 10px 32px #0005)
 }
+#workspace-notifications .notifications-header{display:flex;align-items:center;justify-content:space-between}
 #workspace-notifications h2{font-size:15px;line-height:22px;font-weight:600;margin:6px 8px 9px;letter-spacing:-.02em}
 #workspace-notifications p{padding:4px 8px 10px}
 #workspace-notifications .scout-notice{
@@ -190,7 +191,7 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
   text-align:left;align-items:center;background:transparent;border:0;border-radius:8px;position:relative;
   padding:10px 9px;font-size:13px;line-height:1.4;white-space:normal;color:var(--text)
 }
-#workspace-notifications .scout-notice:is(:hover,:focus-visible),#workspace-notifications .pref-clear-alerts:hover{background:var(--line-strong)}
+#workspace-notifications .scout-notice:is(:hover,:focus-visible){background:var(--line-strong)}
 #workspace-notifications .scout-notice strong{overflow-wrap:anywhere;font-size:13px;font-weight:550;letter-spacing:-.01em}
 #workspace-notifications .scout-notice time{color:var(--muted);font-size:11px}
 #workspace-notifications .scout-notice .workspace-tab-icon{width:17px;height:17px}
@@ -202,15 +203,21 @@ html[data-theme="light"] #workspace-notifications .scout-notice .workspace-tab-i
   grid-column:2/-1;color:var(--muted);overflow:hidden;display:-webkit-box;
   -webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere
 }
-#workspace-notifications .scout-notice[aria-description="Unread"] strong::after{
-  content:"";display:inline-block;width:6px;height:6px;vertical-align:middle;border-radius:50%;margin-left:7px;background:var(--accent)
-}
-#workspace-notifications :is(.scout-mark-read,.pref-clear-alerts){
+#workspace-notifications #notifications-close,
+#notifications-actions button {
   padding:6px 8px;font-size:12px;background:transparent;color:var(--muted);border:0;border-radius:7px
 }
-#workspace-notifications .scout-mark-read{position:absolute;right:8px;top:8px;width:auto;min-height:0}
-#workspace-notifications .pref-clear-alerts{margin-top:5px;width:100%;text-align:center;justify-content:center}
-#workspace-notifications :is(.scout-mark-read,.pref-clear-alerts):hover{color:var(--text)}
+#workspace-notifications #notifications-close {
+  margin-inline-end:3px;width:28px;min-height:28px;padding:0;font-size:19px;line-height:1
+}
+#notifications-actions:not([hidden]) {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0 0
+}
+#workspace-notifications #notifications-close:hover,#notifications-actions button:not(:disabled):hover {
+  color:var(--text);background:var(--line-strong)
+}
+#notifications-actions button {width:auto;flex:0 0 auto;margin:0}
+#notifications-actions button:disabled {opacity:.5}
 .pref-toast .scout-toast-link{margin:0;background:transparent;color:var(--text);font-size:13px;padding:0}
 #workspace-notifications .pref-history>div {padding:10px 0;border-top:1px solid var(--divider);overflow-wrap:anywhere}
 #workspace-notifications .pref-history small{color:var(--muted);display:block}

@@ -359,6 +359,17 @@ const briqPreferences = (() => {
   }
   function setupNotifications(){
     if(window===top)window.scoutInbox=createScoutInbox(key+'.scoutHistory',()=>channel('responses'),notify,unreadActivityCount);
+    $('notifications-read').onclick=()=>{
+      for(const alert of alerts)alert.seen=true;
+      window.scoutInbox?.markRead();
+      refreshAlerts();
+    };
+    $('notifications-clear').onclick=()=>{
+      alerts.length=0;
+      window.scoutInbox?.clear();
+      refreshAlerts();
+      $('notifications-close').focus({preventScroll:true});
+    };
     const host=panel('notifications'),note=el('p','','pref-note');
     note.setAttribute('role','status');
     host.append(el('p','Choose which notifications you get and how you get them.','pref-sub'),el('h4','Briq notifications'));
@@ -551,12 +562,7 @@ const briqPreferences = (() => {
     popover.querySelector('.pref-history')?.remove();
     const empty=popover.querySelector('p');
     const history=el('div','','pref-history');
-    if(unreadActivityCount() || window.scoutInbox?.unreadCount())history.append(button('Mark all read',()=>{
-      for(const alert of alerts)alert.seen=true;
-      window.scoutInbox?.markRead();
-      refreshAlerts();
-    },'scout-mark-read'));
-    const saved=window.scoutInbox?.render(history);
+    window.scoutInbox?.render(history);
     for(const alert of alerts){
       const {name,text,at,target,deadline,open}=alert;
       if(deadline && upcomingBriqEvent(target.recordId)!==deadline)continue;
@@ -568,17 +574,13 @@ const briqPreferences = (() => {
           refreshAlerts();
         }}));
     }
-    empty.hidden=!!history.childElementCount && !homeNotificationText();
-    if(!history.childElementCount){
-      if(!homeNotificationText())empty.replaceChildren(emptyPanel('bell','No notifications yet','You’ll see updates and mentions here.'));
-      return;
-    }
-    if(alerts.length || saved)history.append(button('Clear notifications',()=>{
-      alerts.length=0;
-      window.scoutInbox?.clear();
-      refreshAlerts();
-    },'pref-clear-alerts'));
-    popover.append(history);
+    const hasHistory=history.childElementCount>0;
+    const footer=$('notifications-actions');
+    footer.hidden=!hasHistory;
+    $('notifications-read').disabled=!(unreadActivityCount() || window.scoutInbox?.unreadCount());
+    empty.hidden=hasHistory && !homeNotificationText();
+    if(hasHistory)footer.before(history);
+    else if(!homeNotificationText())empty.replaceChildren(emptyPanel('bell','No notifications yet','You’ll see updates and mentions here.'));
   }
   function positionToast(toast){
     if(!toast)return;
