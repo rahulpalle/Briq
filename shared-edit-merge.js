@@ -84,32 +84,40 @@ async function mergeOfficeCopies(base,local,remote){
       continue;
     }
     let chosen;
-    if((name==='xl/styles.xml' || name==='xl/workbook.xml' || name.endsWith('.rels') || name==='[Content_Types].xml') &&
-      !(eq(data[0],data[1]) && eq(data[0],data[2])))sharedConflict('package structure or styles');
+    const packageMeta=name.endsWith('.rels') || name==='[Content_Types].xml' || name.startsWith('docProps/') ||
+      name.startsWith('word/theme/') || ['xl/styles.xml','xl/workbook.xml','word/styles.xml','word/settings.xml','word/fontTable.xml','word/webSettings.xml'].includes(name);
+    if(packageMeta){
+      if(eq(data[1],data[2]))chosen=data[1]??data[2];
+      else if(eq(data[0],data[1]))chosen=data[2];
+      else if(eq(data[0],data[2]))chosen=data[1];
+      else if(name!=='xl/workbook.xml')chosen=data[2]??data[1];
+      else sharedConflict('package structure or styles');
+    }
     const worksheet=/^xl\/worksheets\/sheet\d+\.xml$/.test(name);
     if(worksheet && !data.every(Boolean))sharedConflict('the workbook sheet list');
-    if(worksheet){
-      const docs=data.map(xmlDoc);
-      docs.forEach((doc,i)=>{
-        // The used range is optional and each editor may have extended it independently.
-        doc.documentElement.getElementsByTagNameNS('*','dimension')[0]?.remove();
-        for(const cell of doc.getElementsByTagNameNS('*','c')){
-          if(cell.getAttribute('t')!=='s')continue;
-          const value=cell.getElementsByTagNameNS('*','v')[0],si=value && stringTables[i][Number(value.textContent)];
-          if(!si)sharedConflict('a shared string');
-          const inline=doc.createElementNS(cell.namespaceURI,'is');
-          inline.append(...[...si.childNodes].map(n=>doc.importNode(n,true)));
-          cell.setAttribute('t','inlineStr');value.replaceWith(inline);
-        }
-      });
-      const node=mergeNode(...docs.map(d=>d.documentElement),name);
-      chosen=bytes.encode(serialize(node));
-    }else if(eq(data[0],data[1]) || eq(data[1],data[2]))chosen=data[2];
-    else if(eq(data[0],data[2]))chosen=data[1];
-    else if(name==='docProps/core.xml' || name==='docProps/app.xml')chosen=data[2];
-    else if(name==='word/document.xml' && data.every(Boolean)){
-      chosen=bytes.encode(serialize(mergeNode(...data.map(d=>xmlDoc(d).documentElement),'the same paragraph')));
-    }else sharedConflict(name);
+    if(!chosen){
+      if(worksheet){
+        const docs=data.map(xmlDoc);
+        docs.forEach((doc,i)=>{
+          // The used range is optional and each editor may have extended it independently.
+          doc.documentElement.getElementsByTagNameNS('*','dimension')[0]?.remove();
+          for(const cell of doc.getElementsByTagNameNS('*','c')){
+            if(cell.getAttribute('t')!=='s')continue;
+            const value=cell.getElementsByTagNameNS('*','v')[0],si=value && stringTables[i][Number(value.textContent)];
+            if(!si)sharedConflict('a shared string');
+            const inline=doc.createElementNS(cell.namespaceURI,'is');
+            inline.append(...[...si.childNodes].map(n=>doc.importNode(n,true)));
+            cell.setAttribute('t','inlineStr');value.replaceWith(inline);
+          }
+        });
+        const node=mergeNode(...docs.map(d=>d.documentElement),name);
+        chosen=bytes.encode(serialize(node));
+      }else if(eq(data[0],data[1]) || eq(data[1],data[2]))chosen=data[2];
+      else if(eq(data[0],data[2]))chosen=data[1];
+      else if(name==='word/document.xml' && data.every(Boolean)){
+        chosen=bytes.encode(serialize(mergeNode(...data.map(d=>xmlDoc(d).documentElement),'the same paragraph')));
+      }else sharedConflict(name);
+    }
     if(name==='xl/workbook.xml' && chosen){
       const doc=xmlDoc(chosen),root=doc.documentElement;
       const calc=root.getElementsByTagNameNS(root.namespaceURI,'calcPr')[0] || doc.createElementNS(root.namespaceURI,'calcPr');
