@@ -397,7 +397,6 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 #compact-bar svg,#compact-menu svg{width:16px;height:16px;stroke-width:1.65;flex:none}
 #compact-bar .pair{gap:0;margin-inline-end:2px}
 #compact-bar #compact-options{min-width:22px;padding-inline:3px}
-#compact-close{margin-inline-start:1px}
 body.meeting-compact{cursor:grab;touch-action:none}
 body.meeting-compact :is(button,input,select,textarea,a){cursor:pointer}
 body.meeting-compact #compact-title{cursor:grab}
