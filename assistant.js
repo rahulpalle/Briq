@@ -1799,6 +1799,18 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     }
     request.execute=async actions=>{
       scoutCheckRequest(request);
+      if(actions.some(action=>action.action==='draft_email')){
+        validateAssistantActions(actions);
+        const reviewed=[];
+        for(const action of actions){
+          if(action.action!=='draft_email'){reviewed.push(action);continue;}
+          const draft=scoutEmailDraft(action);
+          const {to,subject,body}=await scoutApprove(request,draft.summary(draft.values),'Save draft',{draft});
+          scoutCheckRequest(request);
+          reviewed.push({...action,to,subject,body});
+        }
+        actions=reviewed;
+      }
       const creation=actions.length===1 && ['write_file','create_file','create_note','create_folder'].includes(actions[0].action) ? actions[0] : null;
       setAssistantProgress(request,creation?'Creating '+creation.name:'Applying workspace changes');
       const attachMeetingRooms=(workspaceHasServer || window.briqNativeMeetings) && actions.some(action=>action.action==='schedule_meeting');

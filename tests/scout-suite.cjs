@@ -102,7 +102,9 @@ async function main(){
       return status[1];
     };
     await page.locator('.note-writing-area').fill('Original\nPending edits');
-    await ask('Edit my brief and plan the review with slides, meeting notes and email');
+    const reviewPlan=ask('Edit my brief and plan the review with slides, meeting notes and email');
+    await page.locator('.scout-review').getByRole('button',{name:'Save draft',exact:true}).click();
+    await reviewPlan;
     const state=await page.evaluate(id=>({
       text:scoutStoredFile(id).content,records:workspaceRecords,deck:files.find(f=>f.name==='Review deck'),notes:files.filter(f=>f.meetingId)
     }),ids[0]);
@@ -136,14 +138,18 @@ async function main(){
       if(route.request().method()==='GET')return route.fulfill({json:{google:{connected:true,email:'organizer@example.test'}}});
       const data=route.request().postDataJSON();
       assert.deepEqual(data.guests,['user@example.test']);assert.equal(data.video,true);
+      assert.equal(data.title,'Updated roadmap');
       invited++;return route.fulfill({json:{ok:true}});
     });
     const invite='Prepare a Google calendar invitation for the roadmap';
     let op=ask(invite).catch(e=>e.message);
-    await page.locator('.scout-review button').first().click();
+    await page.locator('.scout-review').getByRole('button',{name:'Cancel',exact:true}).click();
     assert.match(await op,/Cancelled/);assert.equal(invited,0);
     op=ask(invite);
-    await page.locator('.scout-review button').last().click();
+    const inviteReview=page.locator('.scout-review');
+    await inviteReview.getByRole('button',{name:'Edit',exact:true}).click();
+    await inviteReview.getByLabel('Title',{exact:true}).fill('Updated roadmap');
+    await inviteReview.getByRole('button',{name:'Create event',exact:true}).click();
     await op;assert.equal(invited,1);
     console.log('PASS calendar lookup, duration, undo, rejected and accepted simulated Google invite');
     await page.evaluate(async ids=>{
