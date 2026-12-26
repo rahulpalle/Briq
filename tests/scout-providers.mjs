@@ -51,6 +51,10 @@ test('Scout routes OpenAI and Claude through the same selected-file and artifact
     assert.match((await truncated.json()).error,/ran out of room/);
     const usage=await (await fetch(base+'/api/assistant/usage?days=30')).json();
     assert.equal(usage.rows.find(row=>row.model==='claude-opus-5-5').input,18);
+    const toolTotals=new Map();
+    for(const {tool,calls} of usage.tools)toolTotals.set(tool,(toolTotals.get(tool) || 0)+calls);
+    assert.equal(toolTotals.get('read_workspace_files'),1);
+    assert.equal(toolTotals.get('compose_workspace_file'),2);
   }finally{
     server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));

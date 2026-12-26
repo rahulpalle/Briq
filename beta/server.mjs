@@ -14,7 +14,7 @@ import {createReportRefresh} from './report-refresh.mjs';
 import {meetingNetwork} from '../meeting-service.mjs';
 import {sharedFileAction} from '../deploy/shared-files.mjs';
 import {handleMessages} from './messages.mjs';
-import {accountFileSizes,accountFileStorage,assistantUsageSince,authenticate,body,changeAccountPassword,checkAccountFileQuota,filesOf,hash,issueInvite,issueRecovery,openBetaDatabase,putBlob,readState,recordAssistantUsage,requireValue,send,token,transaction,writeState} from './database.mjs';
+import {accountFileSizes,accountFileStorage,assistantToolUsageSince,assistantUsageSince,authenticate,body,changeAccountPassword,checkAccountFileQuota,filesOf,hash,issueInvite,issueRecovery,openBetaDatabase,putBlob,readState,recordAssistantUsage,requireValue,send,token,transaction,writeState} from './database.mjs';
 
 const publicFile=new Map([['/vendor/briq-tab.svg',['../vendor/briq-tab.svg','image/svg+xml']],['/vendor/fonts/inter.woff2',['../vendor/fonts/inter.woff2','font/woff2']],['/vendor/fonts/instrument-sans.ttf',['../vendor/fonts/instrument-sans.ttf','font/ttf']],['/beta/login',['login.html','text/html']],['/beta/login.js',['login.js','text/javascript']],['/beta/login.css',['login.css','text/css']],['/beta/client.js',['client.js','text/javascript']],['/beta/merge.js',['merge.js','text/javascript']],['/beta/sheet-equation.js',['sheet-equation.js','text/javascript']]]);
 const guestMeetingAssets=new Set(['/call.html','/call.css','/call.js','/call-recorder.js','/workspace-dialog.js','/workspace-dialog.css','/zip-store.js']);
@@ -44,7 +44,9 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
     reportSources,scheduledReportSource:scheduled?.cached,
     apiKey:env.OPENAI_API_KEY || '',anthropicKey:env.ANTHROPIC_API_KEY || '',models:(env.SYNCHRONOUS_MODELS || '').split(',').map(s=>s.trim()).filter(Boolean),
     queryModel:fetcher,shareService:shares,
-    assistantUsage:{read:(account,since)=>assistantUsageSince(db,account,since),record:(account,row)=>recordAssistantUsage(db,account,row)}});
+    assistantUsage:{read:(account,since)=>assistantUsageSince(db,account,since),
+      readTools:(account,since)=>assistantToolUsageSince(db,account,since),
+      record:(account,row,toolCalls)=>recordAssistantUsage(db,account,row,toolCalls)}});
   const name=url.protocol==='https:'?'__Host-synchronous':'synchronous_test';
   const cookie=(value,age)=>name+'='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+age+(url.protocol==='https:'?'; Secure':'');
   const attempts=new Map();
