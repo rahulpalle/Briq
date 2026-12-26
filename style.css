@@ -1379,6 +1379,8 @@ html[data-theme=light] .activity-model-chart{
 .shared-library-list .home-item>span:last-child{color:var(--muted)}
 
 .scout-mention{display:inline-flex;align-items:center;width:fit-content;margin:0 0 4px;padding:1px 6px;border-radius:4px;background:var(--hover);color:var(--muted);font-size:13px;font-weight:550;line-height:1.4}
+.scout-inline-reply{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.45;white-space:pre-wrap}
+.scout-inline-reply.scout-pending{font-style:italic}
 .scout-asking{caret-color:var(--text)}
 
 /* Workspace search sits above the current view and owns its scrolling. */

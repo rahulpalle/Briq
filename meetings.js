@@ -1285,11 +1285,7 @@ function ensureMeetingCallStage() {
         window.cachedMeetingScoutContext={label:String(event.data.context.label || 'Live meeting').slice(0,160),text:event.data.context.text.slice(-14000)};
       return;
     }
-    if(event.data.type==='briq-meeting-scout'){
-      const question=typeof event.data.question==='string'?event.data.question:'';
-      if(question)void window.askScoutFromComposer?.(question);
-      return;
-    }
+    if(event.data.type==='briq-meeting-scout')return;
     closeNativeMeeting();
   });
   return stage;
