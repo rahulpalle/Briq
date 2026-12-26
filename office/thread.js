@@ -639,7 +639,22 @@ Module.zetajs.then(bridge => {
       const cursor=controller.getViewCursor(),probe=cursor.getText().createTextCursor();
       probe.gotoStart(false);probe.gotoRange(cursor.getStart(),true);
       const start=probe.getString().length,end=start+(cursor.getString()?.length || 0);
-      return {view:{kind:'doc',start,end},typing:model.isModified()};
+      const view={kind:'doc',start,end};
+      let viewport;
+      // Writer provides its document-space character position and visible area in twips.
+      try{
+        const raw=controller.getViewData();
+        const [x,y,zoom,left,top,right,bottom,,selected]=typeof raw==='string'?raw.split(';').map(Number):[];
+        const online=controller.getViewSettings().getPropertyValue('ShowOnlineLayout');
+        if([x,y,zoom,left,top,right,bottom].every(Number.isFinite) && zoom>0 && right>left && bottom>top){
+          viewport={left,top,right,bottom,zoom,online};
+          if(!selected && start===end && bridge.sameUnoObject(cursor.getText(),model.getText())){
+            const points=Number(cursor.getPropertyValue('CharHeight')) || 12;
+            view.caret={x,y,points,layout:online?right-left:0};
+          }
+        }
+      }catch{} // Keep document sync available if the native view cannot report a caret.
+      return {view,viewport};
     }
     if(factory==='scalc'){
       const sheet=controller.getActiveSheet(),selection=controller.getSelection();
@@ -1291,7 +1306,7 @@ Module.zetajs.then(bridge => {
         });
         model.addModifyListener(changeListener);
         model.getCurrentController().addSelectionChangeListener?.(bridge.unoObject([css.view.XSelectionChangeListener],{
-          disposing(){},selectionChanged(){port.postMessage({kind:'navigation-dirty'});port.postMessage({kind:'live-view',...liveView()});}
+          disposing(){},selectionChanged(){port.postMessage({kind:'navigation-dirty'});port.postMessage({kind:data.id?'live-view-result':'live-view',id:data.id,...liveView()});}
         }));
         saveListener = bridge.unoObject([css.document.XDocumentEventListener], {
           disposing() {},
@@ -2125,7 +2140,7 @@ Module.zetajs.then(bridge => {
       } else if (data.kind === 'context') {
         port.postMessage({ kind: 'context', text: contextText(), sheetPreview });
       } else if (data.kind === 'live-view') {
-        port.postMessage({kind:'live-view',...liveView()});
+        port.postMessage({kind:data.id?'live-view-result':'live-view',id:data.id,...liveView()});
       } else if (data.kind === 'live-snapshot') {
         port.postMessage({kind:'live-snapshot-result',id:data.id,...liveSnapshot()});
       } else if (data.kind === 'live-apply') {

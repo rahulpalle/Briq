@@ -119,6 +119,21 @@ function reseedNoteLive(session,text){
   session.noteText=next;
 }
 
+const liveClickDuration=2400,liveTypingDuration=3000;
+function markLiveTyping(session){
+  session.typingUntil=performance.now()+liveTypingDuration;
+  session.presence.pointer=null;
+}
+function recordLiveClick(session,surface,x,y){
+  session.typingUntil=0;
+  session.pointerUntil=performance.now()+liveClickDuration;
+  session.presence.pointer={action:'click',surface,x,y};
+}
+
+function noteLiveMeta(note){
+  return {labels:note?.labels || [],color:note?.color,hideCompleted:note?.hideCompleted,items:note?.items || []};
+}
+
 function bindNoteLive(session){
   const input=noteSurface();
   if(!input || session.noteBound===input)return;
@@ -126,30 +141,36 @@ function bindNoteLive(session){
   session.noteCrdt=createTextCrdt(input.value);
   session.noteCrdt.kind='note-text';
   session.noteText=input.value;
+  const initial=activeEditor?.readFile?.()?.note;
+  session.noteMeta=JSON.stringify(noteLiveMeta(initial));
+  session.noteSketch=JSON.stringify(initial?.sketch || []);
+  const events={signal:session.events.signal};
+  const readCaret=()=>{
+    session.presence.view={kind:'note',start:input.selectionStart,end:input.selectionEnd};
+  };
   const publish=()=>{
     if(session.applying || session.role==='viewer')return;
     const ops=textDiffOps(session.noteCrdt,input.value,session.user);
     session.noteText=input.value;
     if(ops.length)session.queueOps(ops);
-    session.presence.typing=true;
-    session.presence.view={kind:'note',start:input.selectionStart,end:input.selectionEnd};
-    clearTimeout(session.typingTimer);
-    session.typingTimer=setTimeout(()=>{session.presence.typing=false;},4000);
+    markLiveTyping(session);
+    readCaret();
   };
-  input.addEventListener('input',publish);
-  input.addEventListener('keyup',()=>{
-    session.presence.view={kind:'note',start:input.selectionStart,end:input.selectionEnd};
-  });
-  input.addEventListener('pointermove',event=>{
+  input.addEventListener('input',publish,events);
+  input.addEventListener('keyup',readCaret,events);
+  input.addEventListener('click',event=>{
     const box=input.getBoundingClientRect();
-    session.presence.pointer={surface:'note',x:(event.clientX-box.left)/Math.max(1,box.width),y:(event.clientY-box.top)/Math.max(1,box.height)};
-  });
+    recordLiveClick(session,'note',(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);
+    readCaret();
+  },events);
+  input.addEventListener('blur',()=>{session.typingUntil=0;},events);
+  input.addEventListener('scroll',()=>renderLivePeople(session),{...events,passive:true});
   const form=input.closest('form');
   form?.addEventListener('input',()=>{
     if(session.applying || session.role==='viewer')return;
     const file=typeof activeEditor?.readFile==='function'?activeEditor.readFile():null;
     if(!file || file.type!=='Note')return;
-    const meta={labels:file.note?.labels || [],color:file.note?.color,hideCompleted:file.note?.hideCompleted,items:file.note?.items || []};
+    const meta=noteLiveMeta(file.note);
     const sketch=file.note?.sketch || [];
     if(JSON.stringify(meta)!==session.noteMeta){
       session.noteMeta=JSON.stringify(meta);
@@ -159,7 +180,7 @@ function bindNoteLive(session){
       session.noteSketch=JSON.stringify(sketch);
       session.queueOps([{id:liveId(),kind:'note-sketch',payload:{sketch}}]);
     }
-  });
+  },events);
 }
 
 function applyNoteRemote(session,op){
@@ -190,7 +211,7 @@ function applyNoteRemote(session,op){
     if(!file)return;
     session.applying=true;
     file.note={...file.note,...op.payload};
-    session.noteMeta=JSON.stringify({labels:file.note.labels || [],color:file.note.color,hideCompleted:file.note.hideCompleted,items:file.note.items || []});
+    session.noteMeta=JSON.stringify(noteLiveMeta(file.note));
     if(typeof activeEditor?.acceptAssistantFile==='function')activeEditor.acceptAssistantFile({...file});
     session.applying=false;
   }
@@ -227,11 +248,13 @@ function bindOfficeLive(session){
   if(!session.officeListen){
     session.officeListen=true;
     window.addEventListener('synchronous-live-office',event=>{
-      if(session.closed)return;
-      if(event.detail?.kind==='live-view' && event.detail.view)session.presence.view=event.detail.view;
-      if(event.detail?.kind==='live-pointer')session.presence.pointer={surface:'office',x:event.detail.x,y:event.detail.y};
-      session.presence.typing=Boolean(event.detail?.typing);
-    });
+      if(session.closed || event.detail?.frame!==session.officeBound)return;
+      if(event.detail.kind==='live-view' && event.detail.view){
+        session.presence.view=event.detail.view;
+        session.writerViewport=event.detail.viewport;
+      }
+      if(event.detail?.kind==='live-pointer')recordLiveClick(session,'office',event.detail.x,event.detail.y);
+    },{signal:session.events.signal});
   }
 }
 
@@ -243,11 +266,12 @@ function seedOfficeSnapshot(session,snapshot){
   session.officeReady=true;
 }
 async function captureOfficeOps(session){
-  if(session.role==='viewer' || session.applying)return;
-  const snapshot=await officeRequest('live-snapshot');
+  if(session.applying)return;
+  const snapshot=await officeRequest(session.role==='viewer'?'live-view':'live-snapshot');
   if(!snapshot)return;
   session.presence.view=snapshot.view || session.presence.view;
-  session.presence.typing=Boolean(snapshot.typing);
+  session.writerViewport=snapshot.viewport;
+  if(session.role==='viewer')return;
   if(!session.officeReady){seedOfficeSnapshot(session,snapshot);return;}
   const ops=[];
   if(snapshot.module==='scalc'){
@@ -267,7 +291,7 @@ async function captureOfficeOps(session){
       }
     }
     session.officeCells=next;
-    if(ops.length)session.queueOps(ops);
+    if(ops.length){markLiveTyping(session);session.queueOps(ops);}
     return;
   }
   if(snapshot.module==='swriter'){
@@ -284,7 +308,7 @@ async function captureOfficeOps(session){
     });
     session.officeShapes=snapshot.shapes;
   }
-  if(ops.length)session.queueOps(ops);
+  if(ops.length){markLiveTyping(session);session.queueOps(ops);}
 }
 
 async function applyOfficeRemote(session,ops){
@@ -329,53 +353,83 @@ function renderLivePeople(session,memberCount){
   renderLiveOverlays(session,session.people.filter(person=>person.user!==session.user));
 }
 
+function noteCaretRects(input,people){
+  const paper=input.parentElement,style=getComputedStyle(input),inputBox=input.getBoundingClientRect();
+  const mirror=element('div','','live-text-mirror');
+  for(const prop of ['font','letterSpacing','wordSpacing','lineHeight','tabSize','textAlign','direction','padding','whiteSpace','overflowWrap','wordBreak']){
+    mirror.style[prop]=style[prop];
+  }
+  mirror.style.width=input.clientWidth+'px';
+  mirror.textContent=input.value+'\u200b';
+  paper.append(mirror);
+  const bounds=mirror.getBoundingClientRect(),result=new Map(),range=document.createRange();
+  for(const person of people){
+    const index=Math.max(0,Math.min(input.value.length,person.view.end ?? person.view.start));
+    range.setStart(mirror.firstChild,index);
+    range.collapse(true);
+    const rect=range.getClientRects()[0];
+    if(!rect)continue;
+    const y=rect.top-bounds.top-input.scrollTop;
+    if(y+rect.height<0 || y>=input.clientHeight)continue;
+    result.set(person.user,{x:inputBox.left+rect.left-bounds.left-input.scrollLeft,y:inputBox.top+y,height:rect.height});
+  }
+  mirror.remove();
+  return result;
+}
+
 function renderLiveOverlays(session,people){
-  document.querySelectorAll('.live-caret,.live-pointer,.live-selection').forEach(node=>node.remove());
-  const note=noteSurface();
-  if(note){
+  const note=noteSurface(),frame=officeFrame();
+  const host=note?.parentElement || frame?.parentElement;
+  const active=new Set();
+  const overlays=session.overlays;
+  if(host && people.length){
+    const origin=host.getBoundingClientRect();
+    const typing=people.filter(person=>person.typing);
+    const noteCarets=note && typing.length?noteCaretRects(note,typing.filter(p=>p.view?.kind==='note' && Number.isFinite(p.view.start))):null;
+    const frameBox=frame?.getBoundingClientRect();
+    const canvas=frame?.contentDocument?.getElementById('qtcanvas')?.getBoundingClientRect();
+    const surface=note?.getBoundingClientRect() || (canvas && {left:frameBox.left+canvas.left,top:frameBox.top+canvas.top,width:canvas.width,height:canvas.height});
+    function show(person,kind,position){
+      const key=person.user+':'+kind;
+      active.add(key);
+      let node=overlays.get(key);
+      if(!node || node.parentElement!==host){
+        node?.remove();
+        node=element('span','','live-'+kind);
+        node.setAttribute('aria-hidden','true');
+        host.append(node);overlays.set(key,node);
+      }
+      node.dataset.name=person.name;
+      node.style.setProperty('--live-color',person.color || liveColor(person.user));
+      if(kind==='selection'){
+        node.textContent=person.name+' · '+person.view.range;
+        return;
+      }
+      node.style.transform='translate('+Math.round(position.x-origin.left)+'px,'+Math.round(position.y-origin.top)+'px)';
+      if(position.height)node.style.height=Math.round(position.height)+'px';
+      node.classList.toggle('live-label-left',position.x>origin.right-155);
+    }
     for(const person of people){
-      if(person.view?.kind==='note' && Number.isFinite(person.view.start)){
-        const caret=document.createElement('span');
-        caret.className='live-caret';
-        caret.style.setProperty('--live-color',person.color || liveColor(person.user));
-        caret.dataset.name=person.name;
-        caret.style.left=Math.min(note.clientWidth-8,8+(person.view.start%80)*7)+'px';
-        caret.style.top=8+Math.floor(person.view.start/80)*18+'px';
-        note.parentElement?.append(caret);
+      let caret=noteCarets?.get(person.user);
+      const point=person.view?.caret,viewport=session.writerViewport;
+      if(canvas && person.typing && point && viewport && point.layout===(viewport.online?viewport.right-viewport.left:0)){
+        const {left,top,right,bottom,zoom}=viewport;
+        if(point.x>=left && point.x<=right && point.y>=top && point.y<=bottom){
+          const scale=zoom/1500; // 1 CSS pixel is 15 twips at 100% zoom.
+          caret={x:surface.left+(point.x-left)*scale,y:surface.top+(point.y-top)*scale,height:point.points*zoom/75};
+        }
       }
-      if(person.pointer?.surface==='note'){
-        const pointer=document.createElement('span');
-        pointer.className='live-pointer';
-        pointer.style.setProperty('--live-color',person.color || liveColor(person.user));
-        pointer.style.left=(person.pointer.x*note.clientWidth)+'px';
-        pointer.style.top=(person.pointer.y*note.clientHeight)+'px';
-        pointer.dataset.name=person.name;
-        note.parentElement?.append(pointer);
+      const click=person.pointer;
+      if(caret)show(person,'caret',caret);
+      else if(surface && click?.action==='click' && click.surface===(note?'note':'office')){
+        show(person,'pointer',{x:surface.left+click.x*surface.width,y:surface.top+click.y*surface.height});
       }
+      if(frame && person.view?.range)show(person,'selection');
     }
   }
-  const frame=officeFrame();
-  if(frame){
-    const host=frame.parentElement || frame;
-    host.style.position=host.style.position || 'relative';
-    for(const person of people){
-      if(person.view?.range){
-        const badge=document.createElement('span');
-        badge.className='live-selection';
-        badge.style.setProperty('--live-color',person.color || liveColor(person.user));
-        badge.textContent=person.name+' · '+person.view.range;
-        host.append(badge);
-      }
-      if(person.pointer?.surface==='office'){
-        const pointer=document.createElement('span');
-        pointer.className='live-pointer';
-        pointer.style.setProperty('--live-color',person.color || liveColor(person.user));
-        pointer.style.left=(person.pointer.x*frame.clientWidth)+'px';
-        pointer.style.top=(person.pointer.y*frame.clientHeight+frame.offsetTop)+'px';
-        pointer.dataset.name=person.name;
-        host.append(pointer);
-      }
-    }
+  for(const [key,node] of overlays){
+    if(active.has(key))continue;
+    node.remove();overlays.delete(key);
   }
 }
 
@@ -415,7 +469,7 @@ async function startLiveSession(file,user,remote){
     fileId:file.id,id:remote.id,user,role:remote.role,seq:0,pending:[],people:[],
     presence:{color:liveColor(user),typing:false,view:{},pointer:null},
     applying:false,closed:false,caughtUp:false,alignCheckpoint:false,appliedCheckpoint:0,seen:new Set(),
-    inFlight:[],failed:false
+    inFlight:[],failed:false,events:new AbortController(),overlays:new Map(),typingUntil:0,pointerUntil:0
   };
   session.queueOps=ops=>{
     if(session.role==='viewer')return;
@@ -444,6 +498,7 @@ async function startLiveSession(file,user,remote){
         }
         await captureOfficeOps(session);
       }
+      if(session.closed)return;
       const sharedHold=sharedEditingSessions.get(file.id);
       if(session.alignCheckpoint){
         session.pending.length=0;
@@ -463,8 +518,11 @@ async function startLiveSession(file,user,remote){
       const ops=holdRemote || session.alignCheckpoint?[]:session.pending.splice(0,40);
       session.inFlight=ops;
       const query={since:session.seq};
+      session.presence.typing=performance.now()<session.typingUntil;
+      if(performance.now()>=session.pointerUntil)session.presence.pointer=null;
       const payload={presence:session.presence,ops,since:session.seq};
       const live=await roleRequest('file-live',session.id,payload,query);
+      if(session.closed)return;
       session.inFlight=[];
       session.failed=false;
       session.people=live.people || [];
@@ -522,8 +580,10 @@ function stopLiveSession(fileId){
   const session=liveSessions.get(fileId);
   if(!session)return;
   session.closed=true;
+  session.events.abort();
   clearTimeout(session.timer);
   liveSessions.delete(fileId);
+  renderLiveOverlays(session,[]);
 }
 
 function alignLiveSession(fileId){

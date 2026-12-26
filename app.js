@@ -989,7 +989,7 @@ function syncSidebarSelection() {
   const current=activeSidebarPage();
   switchActivityApp(activityApps.get(current) || 'Other');
   for(const link of $('nav').querySelectorAll('[data-view]')) {
-    const selected=link.title===current;
+    const selected=link.dataset.view===current;
     link.classList.toggle('active',selected);
     if(selected) link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
@@ -1008,7 +1008,7 @@ function buildWorkspaceNav(){
     if (index) $('nav').append(element('hr', '', 'nav-divider'));
     for (const [label, name] of links) {
       const item = button('', () => navigate(label));
-      item.title = label;
+      item.title = workspaceViewLabel(label);
       item.dataset.view = label;
       item.dataset.icon = name;
       item.append(outlineIcon(name), element('span', label, 'nav-label'));
@@ -1030,7 +1030,7 @@ function render() {
   refreshAssistantContext();
   const current = files.find(file => file.id === folder);
   $('crumb').textContent = current ? types[current.type][1] + ' / ' + current.name :
-    ({pinned:'Pinned',archived:'Archived',deleted:'Deleted',tags:'Tags'}[library.spaceSection] || view);
+    ({pinned:'Pinned',archived:'Archived',deleted:'Deleted',tags:'Tags'}[library.spaceSection] || workspaceViewLabel(view));
   syncSidebarSelection();
   const archived=view==='Trash' && library.trashSection==='archived';
   const connector = archived || connectors[view] || view==='Tasks' || view==='CRM' || workspaceTools.has(view);

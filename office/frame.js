@@ -54,7 +54,7 @@ function setCellEditing(next) {
   cellEditing = next;
   notify({ kind: 'cell-edit', active: next });
 }
-canvas.addEventListener('pointermove',event=>{
+canvas.addEventListener('click',event=>{
   const box=canvas.getBoundingClientRect();
   notify({kind:'live-pointer',x:(event.clientX-box.left)/Math.max(1,box.width),y:(event.clientY-box.top)/Math.max(1,box.height)});
 });
@@ -540,7 +540,7 @@ async function boot() {
         if(data.kind==='choice-dialog')return updateChoiceDialog(data);
         if (data.kind === 'navigation-state') applyCommandState?.(data);
         if(['navigation-state','navigation-dirty','page-thumb','view-feedback','layer-result','document-outline','doc-comments'].includes(data.kind)) return updateNavigation?.(data);
-        if(['live-snapshot-result','live-apply-result','live-view'].includes(data.kind))return notify(data);
+        if(['live-snapshot-result','live-apply-result','live-view-result','live-view'].includes(data.kind))return notify(data);
         if(data.kind==='changed'){
           updateNavigation?.(data);
           officeThread.postMessage({kind:'live-view'});

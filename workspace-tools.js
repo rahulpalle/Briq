@@ -256,7 +256,7 @@ const workspaceTools=(()=>{
   }
   function render(host){
     const page=element('section','','tool-page');
-    page.ariaLabel=view;
+    page.ariaLabel=workspaceViewLabel(view);
     host.replaceChildren(page);
     try{
       if(view==='Code')renderCode(page);

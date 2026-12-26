@@ -633,7 +633,7 @@ function renderContext(group){
     contextFilter.hidden=true;
     contextFilter.value='';
   }
-  contextTitle.textContent=frame ? frameTitle || group : group==='More' ? view : types[activeEditor?.type]?.[1] || group;
+  contextTitle.textContent=frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : types[activeEditor?.type]?.[1] || group;
   contextBody.ariaLabel=contextTitle.textContent+' navigation';
   contextFilter.placeholder='Search';
   contextBody.replaceChildren();
@@ -1283,7 +1283,7 @@ function creationGroups(){
     ['Skills','skill','Give Scout instructions for a recurring task.',[['New skill','skill',()=>openScoutSkills(undefined,true)]]],
     ['Code','code','Save a code snippet or track an issue.',tool('Code'),'Code'],
     ['Simulations','simulation','Create a scenario or group scenarios into a suite.',tool('Simulations'),'Simulations'],
-    ['Agents','agents','Build a workflow or configure how an agent runs.',tool('Agents'),'Agents'],
+    ['Bots','agents','Open an agent or create a workflow.',tool('Agents'),'Agents'],
     ['Plugins','plug','Connect the apps you use to Briq.',[['Browse plugins','plug',()=>openPage('view=Plugins')]]]
   ].map(([name,icon,description,actions,route])=>({name,icon,description,actions,route}));
 }
@@ -2086,7 +2086,7 @@ function syncPageTab(group,title){
       const selection=library.spaceSection?{spaceSection:library.spaceSection,section:library.trashSection}:
         view==='CRM'?crmSelection():workspaceTools.selection(view);
       currentPageSlot=key;
-      pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || sectionTitle || title || view,
+      pageTabs.set(key,{params:workspaceNavigation.currentParams().toString(),title:plugin?.name || files.find(f=>f.id===parent)?.name || sectionTitle || title || workspaceViewLabel(view),
         ...workspacePageTabAppearance(pageView,group,!!plugin),
         open:()=>mail?openMailFolder(mail.folder,mail.provider,null,mail.connection,sectionTitle):navigate(pageView,parent,plugin,sectionTitle,selection)});
     }

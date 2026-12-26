@@ -1152,7 +1152,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
           break;
         case 'live-view':
         case 'live-pointer':
-          window.dispatchEvent(new CustomEvent('synchronous-live-office',{detail:data}));
+          window.dispatchEvent(new CustomEvent('synchronous-live-office',{detail:{...data,frame}}));
           break;
         case 'changed':
           revision = data.revision;

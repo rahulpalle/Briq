@@ -1520,6 +1520,8 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .shared-member-count[hidden] {display:none}
 .shared-member-count svg {width:15px;height:15px}
 .shared-editor-save {grid-column:1/-1;gap:7px}
+.shared-conflict-hint {font-size:11px}
+.shared-conflict-hint:not([hidden]) + .editor-save-state {display:none}
 .workspace-shell .topbar .editor-file-actions .shared-editor-save .editor-save-state {
   position:static;width:auto;height:auto;clip-path:none;margin:0;
 }

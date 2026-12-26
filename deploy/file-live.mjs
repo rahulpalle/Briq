@@ -1,4 +1,6 @@
 const liveKinds=new Set(['note-text','note-item','note-meta','note-sketch','sheet-cell','doc-text','shape']);
+const presenceColors=['#5b8def','#e07a5f','#81b29a','#c08457','#9b6bdf','#2a9d8f','#d62828','#457b9d'];
+const colorPattern=/^#[0-9a-f]{6}$/i;
 const presenceTtl=8000, maxOps=400, maxOpBytes=16000, maxPresenceBytes=4000;
 
 function requireValue(ok,status,message){if(!ok)throw Object.assign(Error(message),{status});}
@@ -9,10 +11,11 @@ function checkedPresence(value,user,name,role){
   const presence=value && typeof value==='object' && !Array.isArray(value)?value:{};
   requireValue(Buffer.byteLength(JSON.stringify(presence))<=maxPresenceBytes,413,'Presence update is too large.');
   const view=presence.view && typeof presence.view==='object' && !Array.isArray(presence.view)?presence.view:{};
+  const caret=view.caret;
   const pointer=presence.pointer && typeof presence.pointer==='object'?presence.pointer:null;
   return {
     user,name:String(name || user).slice(0,80),role,
-    color:typeof presence.color==='string'?presence.color.slice(0,16):'',
+    color:typeof presence.color==='string' && colorPattern.test(presence.color)?presence.color.toLowerCase():'',
     typing:Boolean(presence.typing),
     view:{
       kind:typeof view.kind==='string'?view.kind.slice(0,24):'',
@@ -21,10 +24,12 @@ function checkedPresence(value,user,name,role){
       sheet:typeof view.sheet==='string'?view.sheet.slice(0,100):undefined,
       range:typeof view.range==='string'?view.range.slice(0,40):undefined,
       page:Number.isInteger(view.page)?view.page:undefined,
-      shape:Number.isInteger(view.shape)?view.shape:undefined
+      shape:Number.isInteger(view.shape)?view.shape:undefined,
+      caret:view.kind==='doc' && caret && [caret.x,caret.y,caret.points,caret.layout].every(Number.isFinite)?
+        {x:caret.x,y:caret.y,points:Math.max(5,Math.min(96,caret.points)),layout:caret.layout}:undefined
     },
-    pointer:pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y)?
-      {x:Math.max(0,Math.min(1,pointer.x)),y:Math.max(0,Math.min(1,pointer.y)),surface:String(pointer.surface || '').slice(0,24)}:null,
+    pointer:pointer?.action==='click' && Number.isFinite(pointer.x) && Number.isFinite(pointer.y)?
+      {action:'click',x:Math.max(0,Math.min(1,pointer.x)),y:Math.max(0,Math.min(1,pointer.y)),surface:String(pointer.surface || '').slice(0,24)}:null,
     at:Date.now()
   };
 }
@@ -38,11 +43,31 @@ function checkedOp(op,user){
   return {id:op.id,user,kind:op.kind,payload,at:Date.now()};
 }
 
+function assignPresenceColors(people){
+  const used=new Set(),unassigned=[];
+  for(const person of people){
+    const color=colorPattern.test(person.color)?person.color.toLowerCase():'';
+    if(!color || used.has(color))unassigned.push(person);
+    else{person.color=color;used.add(color);}
+  }
+  let next=0;
+  for(const person of unassigned){
+    let color=presenceColors.find(candidate=>!used.has(candidate));
+    // Walk the full RGB space without repeating once the palette is in use.
+    while(!color){
+      const candidate='#'+((++next*0x9e3779)&0xffffff).toString(16).padStart(6,'0');
+      if(!used.has(candidate))color=candidate;
+    }
+    person.color=color;used.add(color);
+  }
+}
+
 function presentRoom(room,user,since=0){
   const cutoff=Date.now()-presenceTtl;
   const people=Object.values(room.presence || {}).filter(person=>person?.user && person.at>=cutoff)
-    .map(({user:id,name,role,color,typing,view,pointer,at})=>({user:id,name,role,color,typing,view,pointer,at}))
-    .sort((a,b)=>a.name.localeCompare(b.name));
+    .map(({user:id,name,role,color,typing,view,pointer,at})=>({user:id,name,role,color,typing,view,pointer,at}));
+  assignPresenceColors(people);
+  people.sort((a,b)=>a.name.localeCompare(b.name));
   const from=Number.isFinite(since)?Math.max(0,since):0;
   const reset=from>0 && room.ops.length && room.ops[0].seq>from+1;
   return {
@@ -76,9 +101,13 @@ export async function sharedFileLive(store,fileId,user,role,name,data,since=0){
 
   for(let attempt=0;attempt<8;attempt++){
     const {entry,room}=await readRoom(store,fileId);
-    if(presence)room.presence={...room.presence,[user]:presence};
     const cutoff=Date.now()-presenceTtl*3;
     for(const [id,person] of Object.entries(room.presence || {}))if(!person?.at || person.at<cutoff)delete room.presence[id];
+    if(presence){
+      const previous=room.presence?.[user];
+      room.presence={...room.presence,[user]:{...presence,color:previous?.color || presence.color}};
+      assignPresenceColors(Object.values(room.presence).filter(person=>person?.user));
+    }
     const seen=new Set(room.ops.map(op=>op.id));
     for(const op of ops){
       if(seen.has(op.id))continue;

@@ -7,7 +7,7 @@ function liveScoutRequests(){
 const agentTools=(()=>{
   const store=toolRecords('agentWorkflows');
   const sections=[
-    ['','Workflows','workflow'],['skills','Skills','skill'],['logs','Logs','libraryList'],
+    ['agents','Agents','agents'],['','Workflows','workflow'],['skills','Skills','skill'],['logs','Logs','libraryList'],
     ['active-runs','Active runs','activity'],['triggers','Triggers','scheduledMail'],['memory','Memory','brain']
   ];
   const choices=[
@@ -115,7 +115,9 @@ const agentTools=(()=>{
     const list=element('div','','tool-rows');
     const row=(...args)=>toolRow(list,icon,...args);
     let description;
-    if(!section){
+    if(section==='agents'){
+      workspaceTools.toolRow(list,'scout','Scout','Briq’s workspace assistant',()=>openScoutHome());
+    }else if(!section){
       description='Save a prompt to run in a new Scout chat.';
       const items=store.read();
       for(const item of items){
@@ -183,7 +185,7 @@ const agentTools=(()=>{
         });
       }
     }
-    if(!list.childElementCount && !section)list.append(emptyPanel('agents','No agents yet','Create an agent to help with your work.'));
+    if(!list.childElementCount && !section)list.append(emptyPanel('workflow','No workflows yet','Create a workflow to run a saved prompt in Scout.'));
     else if(!list.childElementCount && section==='skills')list.append(emptyPanel('skill','No skills yet','Add a skill to use it in your workspace.'));
     else if(!list.childElementCount)empty(list,icon,section==='memory'?'No saved memories':'No '+title.toLowerCase(),description);
     page.append(list);

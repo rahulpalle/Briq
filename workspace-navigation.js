@@ -1,3 +1,5 @@
+function workspaceViewLabel(view){return view==='Agents'?'Bots':view;}
+
 // Keep the workspace location in the URL. Per-entry list settings and scroll
 // belong to browser history, so copying a file link doesn't copy private searches.
 const workspaceRoute = (() => {

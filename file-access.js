@@ -297,7 +297,14 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     const b=button(label,async()=>{
       if(area.inert)return;
       area.inert=true;status.textContent='';
-      try{await fn();}catch(e){if(e.mergeConflict){conflict=true;draw();}status.textContent=e.message;}finally{area.inert=false;}
+      try{await fn();}catch(e){
+        if(e.mergeConflict){
+          conflict=true;
+          const file=live(),session=sharedEditingSessions.get(file?.id);
+          if(session)showSharedConflict(file.id,session);
+          draw();
+        }else status.textContent=e.message;
+      }finally{area.inert=false;}
     },className);
     host.append(b);return b;
   }
@@ -330,6 +337,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
   async function reload(){
     current=await roleRequest('file-open',linkId);
     if(!live())local=files.find(f=>!f.trash && workingLink(f,user)?.id===linkId);
+    conflict=Boolean(sharedEditingSessions.get(live()?.id)?.mergeConflict);
     draw();
   }
   async function openWorkingCopy(){
@@ -423,9 +431,10 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       if(workspaceStorage.getItem(shareKey(live()))){anyoneBox.checked=true;void anyoneBox.onchange();}
     }
     const more=element('div','','access-more');area.append(more);
-    if(current.role!=='viewer'){
+    if(current.role!=='viewer' && !conflict){
       action(live() && workingLink(live(),user)?.version!==current.contentVersion?'Open latest shared version':'Open in editor',openWorkingCopy,more,'access-quiet');
     }
+    if(conflict)more.append(element('p',sharedConflictMessage,'access-note'));
     if(conflict && live() && current.role!=='viewer')action('Keep a local copy and open shared changes',async()=>{
       const file=checkedLocal();
       const localCopy={...file,id:crypto.randomUUID(),name:file.name+' (my edits)',updated:Date.now()};
@@ -434,10 +443,10 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       if(!save([...files,localCopy],{background:true}))throw Error('Could not save a separate copy.');
       current=latest;
       const record=sharedWorkingRecord(current.file,file);
-      sharedEditingSessions.delete(file.id);
-      const saved=officeDefaults[file.type]?await commitOfficeBlob(record,file,sharedOfficeBytes(current.file)):
-        save(files.map(f=>f.id===file.id?record:f)) && record;
+      const saved=officeDefaults[file.type]?await commitOfficeBlob(record,file,sharedOfficeBytes(current.file),{sharedRefresh:true,checkBeforeSave:checkedLocal}):
+        save(files.map(f=>f.id===file.id?record:f),{sharedRefresh:true}) && record;
       if(!saved)throw Error('Your edits were retained in the separate local copy.');
+      sharedEditingSessions.delete(file.id);
       rememberWorkingLink(saved,user,current);startSharedEdit(saved,user,current);box.close();
     },more,'access-quiet');
     const viewFile=action('View file',async()=>{
@@ -493,6 +502,16 @@ function manageShare(file){
 }
 
 const sharedEditingSessions=new Map();
+const sharedConflictMessage='The shared version also changed. Your local edits are saved.';
+function showSharedConflict(id,session,{pause=true}={}){
+  session.mergeConflict=true;
+  session.error=sharedConflictMessage;
+  if(pause){
+    session.liveHold=true;
+    if(typeof stopLiveSession==='function')stopLiveSession(id);
+  }
+  sharedEditStatus(id,'Local edits saved');
+}
 function sharedEditStatus(id,message){
   const session=sharedEditingSessions.get(id);
   if(!session)return;
@@ -503,6 +522,10 @@ function sharedEditStatus(id,message){
   const latest=badge.parentElement.querySelector('.shared-open-latest');
   if(latest)latest.hidden=message!=='Shared · Open latest changes';
   const warning=badge.parentElement.querySelector('.shared-menu-warning');
+  const resolve=badge.parentElement.querySelector('.shared-resolve-conflict');
+  if(resolve)resolve.hidden=!session.mergeConflict;
+  const hint=badge.closest('.editor-file-actions').querySelector('.shared-conflict-hint');
+  if(hint)hint.hidden=!session.mergeConflict;
   if(warning)warning.textContent=session.error || (message==='Shared access removed'?message:'');
 }
 async function publishSharedEdits(file,user,id,first){
@@ -526,7 +549,7 @@ async function publishSharedEdits(file,user,id,first){
   }
 }
 async function flushSharedEdit(id,session){
-  if(session.running)return;
+  if(session.running || session.mergeConflict && session.liveHold)return;
   session.running=true;
   try{
     while(session.pending && sharedEditingSessions.get(id)===session){
@@ -534,6 +557,7 @@ async function flushSharedEdit(id,session){
       const {merged}=await publishSharedEdits(file,session.user,session.id);
       if(session.pending===file)session.pending=null;
       session.error='';
+      session.mergeConflict=false;
       if(merged && typeof alignLiveSession==='function')alignLiveSession(id);
       if(!session.pending){
         session.liveHold=false;
@@ -541,6 +565,12 @@ async function flushSharedEdit(id,session){
       }
     }
   }catch(e){
+    if(e.mergeConflict){
+      // The live editor can still converge through its operation log.
+      const live=session.live;
+      showSharedConflict(id,session,{pause:!navigator.onLine || session.liveHold || !live?.ready || live.closed || live.failed});
+      return;
+    }
     session.error=e.message;
     if(!navigator.onLine)session.liveHold=true;
     sharedEditStatus(id,navigator.onLine?'Local copy saved · Share needs attention':'Saved locally · Waiting for connection');
@@ -551,6 +581,7 @@ window.addEventListener('offline',()=>{
 });
 window.addEventListener('online',()=>{
   for(const [id,session] of sharedEditingSessions){
+    if(session.mergeConflict)continue;
     if(session.pending){session.liveHold=true;void flushSharedEdit(id,session);}
     else session.liveHold=false;
   }
@@ -558,7 +589,7 @@ window.addEventListener('online',()=>{
 async function checkOpenSharedFile(){
   if(document.hidden || !navigator.onLine || document.querySelector('dialog[open]'))return;
   const id=document.querySelector('.shared-save-state')?.dataset.file,session=sharedEditingSessions.get(id);
-  if(!session || session.running || session.pending || session.checking)return;
+  if(!session || session.mergeConflict || session.running || session.pending || session.checking)return;
   if(activeEditor?.dirty() && !session.live)return;
   session.checking=true;
   try{
@@ -622,7 +653,9 @@ function trackSharedEdit(previous,next){
   const session=sharedEditingSessions.get(next.id);
   if(!session || session.applyingRemote || !previous || !(previous.name!==next.name || previous.officeBlob!==next.officeBlob ||
     JSON.stringify([previous.content,previous.note])!==JSON.stringify([next.content,next.note])))return;
-    session.pending=next;sharedEditStatus(next.id,'Saving shared changes…');
+    session.pending=next;
+    if(session.mergeConflict && session.liveHold)return;
+    sharedEditStatus(next.id,'Saving shared changes…');
     if(!navigator.onLine)session.liveHold=true;
     void flushSharedEdit(next.id,session);
 }
@@ -656,6 +689,9 @@ function showSharedFileControls(file,session,actions){
   const saveState=element('div','','shared-editor-save');
   const localStatus=actions.querySelector('.editor-save-state');
   const autosave=options.popoverTargetElement?.querySelector('.autosave-switch');
+  const conflictHint=element('span','Local edits saved','shared-conflict-hint');
+  conflictHint.hidden=!session.mergeConflict;
+  saveState.append(conflictHint);
   if(localStatus)saveState.append(localStatus);
   if(autosave)saveState.append(autosave);
   const feedback=element('p','','shared-menu-feedback');
@@ -675,9 +711,11 @@ function showSharedFileControls(file,session,actions){
     void openSharedFile(session.id);
   },'shared-open-latest');
   latest.hidden=session.status!=='Shared · Open latest changes';
-  panel.append(invite,element('p','Private link','shared-menu-heading'),copy,
+  const resolve=button('Resolve sync conflict',()=>openAccess(''),'shared-resolve-conflict');
+  resolve.hidden=!session.mergeConflict;
+  panel.append(resolve,warning,invite,element('p','Private link','shared-menu-heading'),copy,
     button('View file',()=>openAccess('view')),element('p','Public view','shared-menu-heading'),
-    publicView,publicHint,latest,status,warning,feedback);
+    publicView,publicHint,latest,status,feedback);
   panel.addEventListener('beforetoggle',event=>{
     if(event.newState!=='open')return;
     if(panel.style.top!=='auto'){
@@ -712,7 +750,7 @@ function renderSharedParticipants(actions,session){
   const active=new Map((session.people || []).map(person=>[person.user,person]));
   const person=window.briqIdentity || window.betaAccount;
   const ownName=workspaceStorage.getItem(displayNameKey) || person?.name || person?.email?.split('@')[0] || session.user;
-  active.set(session.user,{...active.get(session.user),name:ownName});
+  active.set(session.user,{...active.get(session.user),name:ownName,color:undefined});
   const list=[...active.values()].map(({name,color,typing,view})=>({name,color,typing,range:view?.range}));
   const key=JSON.stringify(list);
   if(people.dataset.rendered===key)return;
@@ -753,19 +791,31 @@ async function openSharedWorkingCopy(user,current){
     if(!existing || activeEditor?.readFile?.()?.id===existing.id && activeEditor.dirty())throw Error('Save your open edits first.');
     return existing;
   }
+  function openSavedCopy(){
+    attachSharedSession(existing,user,current);
+    showSharedConflict(existing.id,sharedEditingSessions.get(existing.id));
+    openWorkspaceFile(existing,false,{sharedReady:true});
+    return true;
+  }
+  if(existing && sharedEditingSessions.get(existing.id)?.mergeConflict)return openSavedCopy();
   if(existing && base?.ancestor){
     checkedLocal();
     const payload=await portableFile(existing),ancestor=await portableFile(base.ancestor);
     if(!sharedEqual(ancestor,payload)){
       if(current.role==='viewer')throw Error('Your file access is now view only.');
-      const updated=await publishSharedEdits(existing,user,linkId,current);
-      current=updated.saved;
+      try{
+        const updated=await publishSharedEdits(existing,user,linkId,current);
+        current=updated.saved;
+      }catch(error){
+        if(error.mergeConflict)return openSavedCopy();
+        throw error;
+      }
     }
     if(sharedEqual(payload,current.file)){
       rememberWorkingLink(existing,user,current);startSharedEdit(existing,user,current);return true;
     }
   }else if(existing && base?.version===current.contentVersion){startSharedEdit(existing,user,current);return true;}
-  if(existing && !base?.ancestor && !await workspaceConfirm('Replace this local working copy with the latest shared version?', 'Use shared version'))return false;
+  if(existing && !base?.ancestor)return openSavedCopy();
   if(existing && (!sharedEqual(checkedLocal(),existing) || sharedEditingSessions.get(existing.id)?.running))throw Error('Your working copy changed. Reopen the latest shared version.');
   const record=sharedWorkingRecord(current.file,existing);
   if(existing)sharedEditingSessions.delete(existing.id);
@@ -791,7 +841,8 @@ async function openSharedFile(linkId){
     const current=await roleRequest('file-open',linkId);
     if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
     void roleRequest('file-presence',linkId,{}).catch(()=>{});
-    if(await openSharedWorkingCopy(user,current))updateSharedActivity(null,linkId);
+    if(!await openSharedWorkingCopy(user,current))return;
+    updateSharedActivity(null,linkId);
   }catch(error){workspaceAlert(error.message);}
   finally{if(openingSharedFile===linkId)openingSharedFile=null;}
 }
