@@ -1501,3 +1501,22 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
   .creation-card h2{margin:0 0 4px}
   .creation-split{margin-top:12px}
 }
+
+.workspace-shell .topbar:has(.editor-share-trigger) #file-path > input {
+  background:transparent;border-radius:0;padding-inline:2px;
+}
+.workspace-shell .topbar .editor-file-actions:has(.editor-share-trigger) > .editor-save-state {
+  position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);
+}
+.workspace-shell .editor-file-actions .editor-share-trigger {
+  display:inline-flex;align-items:center;gap:6px;width:auto;min-height:28px;height:auto;
+  margin-inline-end:5px;padding:4px 9px;background:var(--hover);border-radius:7px;font-size:13px;font-weight:500;
+}
+.workspace-shell .editor-file-actions .editor-share-trigger:hover {background:var(--selected)}
+.editor-share-trigger svg {width:13px;height:13px;color:var(--muted)}
+.editor-share-menu :is(.shared-menu-heading,.shared-public-hint,.shared-menu-feedback,.shared-menu-warning,.shared-people) {
+  margin:0;padding:4px 8px;color:var(--muted);font-size:11px;
+}
+.editor-share-menu .shared-menu-heading {border-top:1px solid var(--divider);padding-top:7px;margin-top:3px}
+.editor-share-menu :is(.shared-public-hint,.shared-menu-feedback,.shared-menu-warning):empty,
+.editor-file-actions .editor-share-menu > button[hidden] {display:none}

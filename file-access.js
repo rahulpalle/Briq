@@ -272,7 +272,10 @@ function sharedWorkingRecord(item,old){
   validateArchive({id:crypto.randomUUID(),created:new Date().toISOString(),files:[draft],records:[],apps:[],blobs:[]});
   return draft;
 }
-async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromUrl=false){
+function collaboratorFileUrl(id){
+  return new URL(window.workspaceRoute?.hrefFromParams({sharedFile:id}) || ('/?sharedFile='+encodeURIComponent(id)),location.origin).href;
+}
+async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromUrl=false,focus=''){
   linkId ||= existingSharedId(local);
   if(openFromLibrary && linkId)return openSharedFile(linkId);
   const box=element('dialog','','office-file-dialog access-dialog'),top=element('div','','access-top');
@@ -344,7 +347,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     }
     const people=(current.people || []).filter(person=>person.user!==user);
     if(people.length)area.append(element('p',people.map(person=>person.name+' · '+(person.role==='owner'?'Owner':person.role==='editor'?'Editor':'Viewer')).join(', ')+' in this file now.','access-presence'));
-    const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:linkId}) || ('/?sharedFile='+encodeURIComponent(linkId)), location.origin);
+    const url=new URL(collaboratorFileUrl(linkId));
     if(current.role==='owner'){
       const invite=section('Add people');
       const row=element('div','','access-invite');
@@ -406,6 +409,9 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
           fieldLink.onclick=()=>fieldLink.select();
           line.append(fieldLink);external.append(line);
           action('Copy view link',async()=>{await navigator.clipboard.writeText(view);status.textContent='View link copied.';},line);
+          const viewFile=element('a','Open public view','access-quiet');
+          viewFile.href=view;viewFile.target='_blank';viewFile.rel='noopener noreferrer';
+          external.append(viewFile);
           if(typeof composeMail==='function')action('Email link',async()=>{
             box.close();
             await composeMail({subject:'Shared: '+(current.file.name || local?.name || 'file'),body:view});
@@ -434,7 +440,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       if(!saved)throw Error('Your edits were retained in the separate local copy.');
       rememberWorkingLink(saved,user,current);startSharedEdit(saved,user,current);box.close();
     },more,'access-quiet');
-    action('View file',async()=>{
+    const viewFile=action('View file',async()=>{
       const item=current.file;
       if(officeDefaults[item.type]){
         status.textContent='Preparing preview…';
@@ -445,9 +451,14 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
         const preview=element('pre',item.type==='Chart'?chartReportText(draft.content):item.type==='Form'?[draft.content.description,...draft.content.questions].join('\n'):
           item.type==='Note'?[draft.content,...draft.note.items.map(v=>(v.done?'☑ ':'☐ ')+v.text)].join('\n'):draft.content.join('\n'));
         area.querySelector('pre')?.remove();area.append(preview);
+        preview.tabIndex=-1;preview.focus();
       }
     },more,'access-quiet');
     action('Reload shared version',reload,more,'access-quiet');
+    if(focus==='view')viewFile.click();
+    if(focus==='invite')area.querySelector('.access-invite input')?.focus();
+    if(focus==='public')area.querySelector('.access-choice input')?.focus();
+    focus='';
   }
   async function change(member,role){
     current=await roleRequest('file-access',linkId,{revision:current.revision,member,role});draw();status.textContent='Access updated.';
@@ -484,7 +495,12 @@ function sharedEditStatus(id,message){
   if(!session)return;
   session.status=message;
   const badge=document.querySelector('.shared-save-state');
-  if(badge?.dataset.file===id){badge.textContent=message;badge.title=session.error || message;}
+  if(badge?.dataset.file!==id)return;
+  badge.textContent=message;
+  const latest=badge.parentElement.querySelector('.shared-open-latest');
+  if(latest)latest.hidden=message!=='Shared · Open latest changes';
+  const warning=badge.parentElement.querySelector('.shared-menu-warning');
+  if(warning)warning.textContent=session.error || (message==='Shared access removed'?message:'');
 }
 async function publishSharedEdits(file,user,id,first){
   const link=workingLink(file,user),local=await portableFile(file);
@@ -548,6 +564,7 @@ async function checkOpenSharedFile(){
     if(!window.betaAccount){
       const head=await roleRequest('file-head',session.id);
       if(session!==sharedEditingSessions.get(id) || editor!==activeEditor)return;
+      session.role=head.role;
       if(!session.live || session.live.closed)showSharedPeople(head.people,session.user);
       if(head.role==='viewer')sharedEditStatus(id,'Shared · View only');
       if(!link.merged && head.contentVersion===link.version)return;
@@ -555,6 +572,7 @@ async function checkOpenSharedFile(){
     const current=await roleRequest('file-open',session.id);
     if(editor!==activeEditor || session!==sharedEditingSessions.get(id) || !sharedEqual(file,files.find(f=>f.id===id)) ||
        session.running || session.pending || editor.dirty() || document.querySelector('dialog[open]'))return;
+    session.role=current.role;
     if(current.role==='viewer')sharedEditStatus(id,'Shared · View only');
     if(!link.merged && current.contentVersion===link.version)return;
     if(session.live && !session.live.closed && !session.live.failed){
@@ -610,17 +628,58 @@ function attachSharedSession(file,user,remote){
     session={user,id:remote.id,status:'Shared · '+(remote.role==='owner'?'Owner':remote.role==='viewer'?'View only':'Editor')};
     sharedEditingSessions.set(file.id,session);
   }
-  if(activeEditor?.readFile?.()?.id===file.id)showSharedBadge(file,session);
+  session.role=remote.role;
+  if(activeEditor?.readFile?.()?.id===file.id)showSharedFileControls(file,session,document.querySelector('.topbar > .editor-file-actions'));
 }
-function showSharedBadge(file,session){
-  const path=$('file-path');
-  if(path.querySelector('.shared-save-state'))return;
-  const badge=button(session.status,()=>showFileAccess(files.find(f=>f.id===file.id),session.id,
-    session.status==='Shared · Open latest changes'),'shared-save-state');
-  badge.dataset.file=file.id;badge.title=session.error || session.status;
-  badge.setAttribute('aria-live','polite');path.append(badge);
-  const people=element('span','','shared-people');
-  people.hidden=true;path.append(people);
+function showSharedFileControls(file,session,actions){
+  const options=actions?.querySelector('.editor-file-menu');
+  if(!options || actions.querySelector('.editor-share-trigger'))return;
+  const {trigger,panel}=libraryPopup('Share','chevronDown');
+  trigger.classList.add('editor-share-trigger');
+  trigger.prepend(element('span','Share'));
+  panel.classList.add('editor-command-menu','editor-share-menu');
+  const currentFile=()=>files.find(f=>f.id===file.id && !f.trash);
+  function openAccess(focus){
+    panel.hidePopover();
+    void showFileAccess(currentFile(),session.id,false,false,focus);
+  }
+  const status=element('span',session.status,'sr-only shared-save-state');
+  status.dataset.file=file.id;
+  status.setAttribute('role','status');
+  const people=element('p','','shared-people');
+  people.hidden=true;
+  const feedback=element('p','','shared-menu-feedback');
+  feedback.setAttribute('role','status');
+  const warning=element('p',session.error || '','shared-menu-warning');
+  const invite=button('Add people',()=>openAccess('invite'));
+  const copy=button('Copy link',async()=>{
+    try{
+      await navigator.clipboard.writeText(collaboratorFileUrl(session.id));
+      feedback.textContent='Private link copied.';
+    }catch{openAccess('');}
+  });
+  const publicView=button('Manage public view',()=>openAccess('public'));
+  const publicHint=element('p','','shared-public-hint');
+  const latest=button('Open latest changes',()=>{
+    panel.hidePopover();
+    void openSharedFile(session.id);
+  },'shared-open-latest');
+  latest.hidden=session.status!=='Shared · Open latest changes';
+  panel.append(invite,element('p','Private link','shared-menu-heading'),copy,
+    button('View file',()=>openAccess('view')),element('p','Public view','shared-menu-heading'),
+    publicView,publicHint,latest,people,status,warning,feedback);
+  panel.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='open')return;
+    const owner=session.role==='owner';
+    invite.disabled=!owner;
+    invite.title=owner?'':'Only the owner can add people.';
+    publicView.disabled=!owner || !workspaceHasServer;
+    publicHint.textContent=!workspaceHasServer?'Public view is unavailable in this workspace.':
+      !owner?'Only the owner can manage public links.':'';
+    feedback.textContent='';
+  });
+  options.before(trigger);
+  actions.append(panel);
 }
 function showSharedPeople(people,self){
   const line=document.querySelector('.shared-people');

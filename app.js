@@ -2331,8 +2331,6 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
   back.title=back.ariaLabel='Back from file';
   back.append(outlineIcon('previous'));
   path.replaceChildren(back,name);
-  const sharedSession=sharedEditingSessions.get(file.id);
-  if(sharedSession)showSharedBadge(file,sharedSession);
   path.hidden = false;
   $('workspace-path').hidden = true;
   const savedMessage=window.betaAccount?'Saved to your account':'Saved';
@@ -2380,6 +2378,8 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     }
     status.className='editor-save-state';
     actions.append(trigger,panel);
+    const sharedSession=sharedEditingSessions.get(file.id);
+    if(sharedSession)showSharedFileControls(file,sharedSession,actions);
   }
   const surface = element('div', '', 'editor-surface');
   form.append(surface);
