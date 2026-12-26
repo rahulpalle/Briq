@@ -77,7 +77,7 @@ export function createWorkspaceHandler({
     if (pathname.startsWith('/api/meetings/')) {
       if(remoteMeetings){
         const organizer=/^\/api\/meetings\/[a-f0-9-]{36}\/(reserve$|archive(?:\/|$))/i.test(pathname);
-        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|transcribe|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
+        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|transcribe|ask|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
         if(!organizer && !participant)return reply(404,{error:'Unknown meeting request.'});
         const address=new URL(remoteMeetings.origin+pathname);
         if(address.pathname!==pathname)return reply(400,{error:'Invalid meeting request.'});

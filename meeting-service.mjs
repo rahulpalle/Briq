@@ -1,6 +1,7 @@
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import {createMeetingArchive} from './meeting-archive.mjs';
 import {transcribeMeetingAudio} from './meeting-transcribe.mjs';
+import {answerMeetingQuestion} from './meeting-ask.mjs';
 
 const roomKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function captionWords(text) {
@@ -64,7 +65,7 @@ export function meetingNetwork(env=process.env) {
   if(Boolean(cloudflareKey)!==Boolean(cloudflareToken))throw Error('Configure both Cloudflare TURN credentials.');
   return {iceServers,turnUrls,turnSecret,cloudflareKey,cloudflareToken};
 }
-export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,apiKey,transcribeFetch=fetch} = {}) {
+export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,apiKey,askModel,transcribeFetch=fetch} = {}) {
   function connections(id){
     if(!turnUrls.length)return iceServers;
     const username=Math.floor(Date.now()/1000+12*3600)+':'+id;
@@ -620,6 +621,22 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }catch(error){
         return reply(res,error.status || 502,{error:error.message || 'Could not transcribe that speech. Try again.'});
       }finally{peer.transcribing=false;}
+    } else if (action === 'ask') {
+      const now=Date.now();
+      peer.askWindow=peer.askWindow?.filter(at=>now-at<60000) || [];
+      if(peer.asking || peer.askWindow.length>=12)return reply(res,429,{error:'Wait a moment before asking another meeting question.'});
+      peer.asking=true;
+      peer.askWindow.push(now);
+      try{
+        const answer=await answerMeetingQuestion({
+          apiKey,fetchImpl:transcribeFetch,model:askModel || 'gpt-4.1-mini',
+          question:data.question,history:data.history,
+          transcript:room.transcript || [],notes:room.notes?.text || '',chat:room.chat || []
+        });
+        return reply(res,200,{answer});
+      }catch(error){
+        return reply(res,error.status || 502,{error:error.message || 'Could not answer that meeting question. Try again.'});
+      }finally{peer.asking=false;}
     } else if (action === 'notes' && typeof data.text === 'string' && data.text.length <= 12000) {
       const revision=room.notes?.revision || 0;
       if(data.revision!==revision)return reply(res,409,{error:'Meeting notes changed. Review the latest version before saving.'});
