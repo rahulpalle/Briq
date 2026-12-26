@@ -1036,6 +1036,8 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 }
 .chat-conversation .slack-main>.slack-header{flex:none}
 .chat-conversation .slack-main>.slack-composer{flex:none}
+.slack-messages .slack-history,.comm-conversations .messages-history{scrollbar-width:none}
+.slack-messages .slack-history::-webkit-scrollbar,.comm-conversations .messages-history::-webkit-scrollbar{display:none}
 .chat-conversation .slack-history{overscroll-behavior:contain}
 .chat-conversation .slack-history{padding:16px 10px}
 .chat-conversation .slack-log{gap:5px}
@@ -1113,3 +1115,11 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .chat-conversation .slack-thread .slack-message{max-width:100%}
 .chat-conversation .slack-thread .messages-bubble-meta{visibility:visible;min-height:0}
 .chat-conversation .slack-thread .slack-composer{margin-inline:0}
+
+
+.message-conversation-actions button{display:flex;align-items:center;gap:8px}
+.message-conversation-actions button svg{width:15px;height:15px;flex:none}
+.message-conversation-actions hr{border:0;border-top:1px solid var(--divider,var(--line));margin:4px}
+.message-contact-edit{display:grid;gap:12px}
+.message-contact-edit label{display:grid;gap:4px}
+.message-contact-edit button{justify-self:start}

@@ -146,8 +146,9 @@ function messageSectionRows(label,rows){
     default: return [...rows].sort((a,b)=>b.updated-a.updated);
   }
 }
-function messageBookmarks(id,onChange){
+function messageBookmarks(id,onChange,{icons=false}={}){
   return ['Pinned','Starred'].map((label,i)=>{
+    const text=document.createTextNode('');
     const action=button('',()=>{
       const saved=JSON.parse(workspaceStorage.getItem(messageBookmarksKey)||'{}');
       saved[id]||={};
@@ -158,9 +159,11 @@ function messageBookmarks(id,onChange){
     });
     function paint(){
       const active=!!JSON.parse(workspaceStorage.getItem(messageBookmarksKey)||'{}')[id]?.[label];
-      action.textContent=active?(i?'Unstar':'Unpin'):(i?'Star':'Pin');
+      text.textContent=active?(i?'Unstar':'Unpin'):(i?'Star':'Pin');
       action.setAttribute('aria-pressed',String(active));
     }
+    if(icons)action.append(outlineIcon(i?'star':'pin'));
+    action.append(text);
     paint();
     return action;
   });

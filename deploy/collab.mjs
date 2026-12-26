@@ -231,6 +231,26 @@ export function createCollabApi(store=blobStore, options={}){
     if(joinPublic && room?.kind==='channel' && room.visibility==='public' && (await read('workspace/'+workspaceId()+'/members/'+user)))return room;
     check(false,404,'Conversation unavailable.');
   }
+  async function directContact(user,room){
+    check(room.kind==='direct',400,'Choose a direct conversation.');
+    const ids=await aliasesFor(user);
+    const member=roomMembers(room).find(id=>!ids.has(id));
+    check(member,400,'Choose a direct conversation.');
+    const [owner,peer]=await Promise.all([read('aliases/'+user),read('aliases/'+member)]);
+    const id=owner?.value.id || user, other=peer?.value.id || member;
+    return {member,other,key:'message-blocks/'+id+'/'+other,reverse:'message-blocks/'+other+'/'+id};
+  }
+  async function checkDirectMessaging(user,room){
+    if(room.kind!=='direct')return;
+    const {key,reverse}=await directContact(user,room);
+    const [own,peer]=await Promise.all([read(key),read(reverse)]);
+    check(!own?.value.blocked && !peer?.value.blocked,403,'Messaging is unavailable for this conversation.');
+  }
+  async function conversationContact(user,room){
+    const {member,other,key}=await directContact(user,room);
+    const [contact,block]=await Promise.all([profile(other),read(key)]);
+    return {id:member,name:contact.name,blocked:Boolean(block?.value.blocked)};
+  }
   async function recentRoom(room){
     const page=await store.list('rooms/'+room.id+'/events/',{limit:8});
     const events=await Promise.all(page.blobs.map(blob=>readEvent(blob.pathname.replace(/^collab-v1\//,''))));
@@ -532,6 +552,7 @@ export function createCollabApi(store=blobStore, options={}){
   }
   async function prepareFiles(user,id,data){
     const room=await openRoom(user,id);check(room.kind!=='board' && idPattern.test(data.id),400,'Invalid upload.');
+    await checkDirectMessaging(user,room);
     check(Array.isArray(data.files) && data.files.length>0 && data.files.length<=8,400,'Choose up to eight files.');
     let total=0;
     const files=data.files.map(({name,size,digest},index)=>{
@@ -701,6 +722,7 @@ export function createCollabApi(store=blobStore, options={}){
   }
   async function append(user,id,data){
     const room=await openRoom(user,id);
+    await checkDirectMessaging(user,room);
     check(idPattern.test(data.id),400,'Invalid send request.');
     const message=String(data.message || '').trim();
     const scout=data.scout===true;
@@ -909,7 +931,7 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='upload'){
           const user=await currentUser();
           check(user,401,'Sign in to your workspace account.');
-          await openRoom(user,id);
+          await checkDirectMessaging(user,await openRoom(user,id));
           const key=url.searchParams.get('key');check(hex.test(key),400,'Invalid attachment.');
           const chunks=[];let size=0;
           for await(const chunk of req){size+=chunk.length;check(size<=maxBundle,413,'Attachment too large.');chunks.push(chunk);}
@@ -951,6 +973,12 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='prepare-files')return json(res,await prepareFiles(user,id,data));
         if(action==='member')return json(res,await changeGroupMember(user,id,data,req));
         if(action==='send')return json(res,await append(user,id,data));
+        if(action==='conversation-block'){
+          check(typeof data.blocked==='boolean',400,'Choose whether to block this contact.');
+          const {key}=await directContact(user,await openRoom(user,id));
+          await write(key,{blocked:data.blocked});
+          return json(res,{blocked:data.blocked});
+        }
         if(action==='edit')return json(res,await mutateMessage(user,id,data,'edit'));
         if(action==='delete')return json(res,await mutateMessage(user,id,data,'delete'));
         if(action==='react')return json(res,await react(user,id,data));
@@ -959,7 +987,7 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='leave')return json(res,await leaveChannel(user,id));
         if(action==='invite')return json(res,await invite(user,data,req));
         if(action==='presence'){await write('presence/'+user,{user,state:data.state==='away'?'away':'active',at:Date.now()});return json(res,{ok:true});}
-        if(action==='typing'){await openRoom(user,id);await write('typing/'+id+'/'+user,{user,until:Date.now()+4000});return json(res,{ok:true});}
+        if(action==='typing'){await checkDirectMessaging(user,await openRoom(user,id));await write('typing/'+id+'/'+user,{user,until:Date.now()+4000});return json(res,{ok:true});}
         if(action==='topic'){const room=await openRoom(user,id);check(room.owner===user || room.createdBy===user,403,'Only the channel manager can set a topic.');room.topic=String(data.topic || '').slice(0,250);await write('rooms/'+id+'/head',room);return json(res,summary(room,user));}
       }else if(req.method==='GET'){
         const user=await currentUser();
@@ -1023,6 +1051,7 @@ export function createCollabApi(store=blobStore, options={}){
           return json(res,{mentions:mentions.slice(-50)});
         }
         const room=await openRoom(user,id);
+        if(action==='conversation-contact')return json(res,await conversationContact(user,room));
         if(action==='history')return json(res,await eventHistory(room,user,url.searchParams.get('before'),url.searchParams.get('since')));
         if(action==='file'){
           const key=url.searchParams.get('key');check(hex.test(key),400,'Invalid attachment.');
