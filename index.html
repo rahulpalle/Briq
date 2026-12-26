@@ -491,83 +491,88 @@
         </div>
       </section>
       <section id="settings-billing" role="tabpanel" aria-labelledby="settings-tab-billing" hidden>
-        <h3>Billing</h3>
-        <div class="billing-view-tabs" role="tablist" aria-label="Billing views">
-          <button type="button" id="billing-overview-tab" role="tab" aria-controls="billing-overview" aria-selected="true">Overview</button>
-          <button type="button" id="billing-analytics-tab" role="tab" aria-controls="billing-analytics" aria-selected="false" tabindex="-1">Analytics</button>
-        </div>
-        <div id="billing-overview" role="tabpanel" aria-labelledby="billing-overview-tab">
-          <h4>Subscription and invoices</h4>
-          <div class="billing-current-plan-row">
-            <div id="settings-billing-plan" role="group" aria-label="Current plan" hidden>
-              <strong id="settings-billing-plan-name"></strong>
-              <span id="settings-billing-plan-price"></span>
-            </div>
-            <button id="billing-view-plans" type="button" aria-expanded="false" aria-controls="billing-plans" hidden>View plans</button>
+        <div id="billing-home">
+          <h3>Billing</h3>
+          <div class="billing-view-tabs" role="tablist" aria-label="Billing views">
+            <button type="button" id="billing-overview-tab" role="tab" aria-controls="billing-overview" aria-selected="true">Overview</button>
+            <button type="button" id="billing-analytics-tab" role="tab" aria-controls="billing-analytics" aria-selected="false" tabindex="-1">Analytics</button>
           </div>
-          <p id="settings-billing-status" role="status"></p>
-          <button id="settings-billing-portal" type="button" hidden>Manage billing</button>
-          <section id="billing-plans" aria-labelledby="billing-plans-title" hidden>
-            <div class="billing-plans-heading">
-              <h4 id="billing-plans-title" tabindex="-1">Compare plans</h4>
-              <div class="billing-plan-audiences" role="group" aria-label="Plan type">
-                <button type="button" data-plan-audience="individual" aria-pressed="true">Individual</button>
-                <button type="button" data-plan-audience="enterprise" aria-pressed="false">Enterprise</button>
+          <div id="billing-overview" role="tabpanel" aria-labelledby="billing-overview-tab">
+            <h4>Subscription and invoices</h4>
+            <div class="billing-current-plan-row">
+              <div id="settings-billing-plan" role="group" aria-label="Current plan" hidden>
+                <strong id="settings-billing-plan-name"></strong>
+                <span id="settings-billing-plan-price"></span>
               </div>
+              <button id="billing-view-plans" type="button" aria-controls="billing-plans" hidden>View plans</button>
             </div>
-            <div id="billing-plan-cards" class="billing-plan-cards"></div>
-            <p id="billing-plan-availability" class="settings-hint"></p>
-            <p id="billing-annual-preview" class="settings-hint" hidden>Annual pricing preview uses the proposed 20% discount.</p>
-          </section>
-          <section id="billing-plan-limits" class="billing-chart-section billing-plan-metrics" aria-labelledby="billing-limits-title" hidden>
-            <h4 id="billing-limits-title">Plan limits</h4>
-            <div class="billing-plan-summary" id="billing-weekly-limit" hidden>
-              <span>Weekly limit</span>
-              <progress id="billing-weekly-meter" max="1" aria-label="Weekly allowance remaining"></progress>
-              <span id="billing-weekly-remaining"></span>
-            </div>
-            <div class="billing-plan-summary" id="billing-credits" hidden>
-              <span>Credit balance</span><span id="billing-credit-balance"></span>
-            </div>
-          </section>
-          <section class="billing-chart-section" aria-labelledby="billing-recent-title">
-            <h4 id="billing-recent-title">Recent Scout usage</h4>
-            <p class="settings-hint">Input and output tokens reported by your Scout models over the last 30 days.</p>
-            <div id="billing-recent-chart"></div>
-            <p class="settings-hint" id="billing-usage-coverage" hidden>Only usage recorded for this account appears here. Older activity may be missing.</p>
-            <button type="button" id="billing-open-analytics">View usage history</button>
-          </section>
-          <h4>Connected model charges</h4>
-          <p class="settings-hint">Your model provider handles charges for requests made with your personal key.</p>
-          <button type="button" data-settings-section="assistant">Review model connection</button>
-          <button type="button" data-settings-section="usage">See AI usage</button>
+            <p id="settings-billing-status" role="status"></p>
+            <button id="settings-billing-portal" type="button" hidden>Manage billing</button>
+            <section id="billing-plan-limits" class="billing-chart-section billing-plan-metrics" aria-labelledby="billing-limits-title" hidden>
+              <h4 id="billing-limits-title">Plan limits</h4>
+              <div class="billing-plan-summary" id="billing-weekly-limit" hidden>
+                <span>Weekly limit</span>
+                <progress id="billing-weekly-meter" max="1" aria-label="Weekly allowance remaining"></progress>
+                <span id="billing-weekly-remaining"></span>
+              </div>
+              <div class="billing-plan-summary" id="billing-credits" hidden>
+                <span>Credit balance</span><span id="billing-credit-balance"></span>
+              </div>
+            </section>
+            <section class="billing-chart-section" aria-labelledby="billing-recent-title">
+              <h4 id="billing-recent-title">Recent Scout usage</h4>
+              <p class="settings-hint">Input and output tokens reported by your Scout models over the last 30 days.</p>
+              <div id="billing-recent-chart"></div>
+              <p class="settings-hint" id="billing-usage-coverage" hidden>Only usage recorded for this account appears here. Older activity may be missing.</p>
+              <button type="button" id="billing-open-analytics">View usage history</button>
+            </section>
+            <h4>Connected model charges</h4>
+            <p class="settings-hint">Your model provider handles charges for requests made with your personal key.</p>
+            <button type="button" data-settings-section="assistant">Review model connection</button>
+            <button type="button" data-settings-section="usage">See AI usage</button>
+          </div>
+          <div id="billing-analytics" role="tabpanel" aria-labelledby="billing-analytics-tab" hidden>
+            <section class="billing-chart-section">
+              <div class="settings-section-heading">
+                <h4 id="billing-history-title">Usage history</h4>
+                <select aria-label="Usage history date range" data-billing-range="history"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+              </div>
+              <p class="settings-hint">Completed Scout model requests by model.</p>
+              <div id="billing-history-chart"></div>
+            </section>
+            <section class="billing-chart-section">
+              <div class="settings-section-heading">
+                <h4 id="billing-tools-title">Tool activity</h4>
+                <select aria-label="Tool activity date range" data-billing-range="tools"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+              </div>
+              <p class="settings-hint">Tool calls requested by Scout. Activity before tracking started is unavailable.</p>
+              <div id="billing-tools-chart"></div>
+            </section>
+            <section class="billing-chart-section">
+              <div class="settings-section-heading">
+                <h4 id="billing-messages-title">Messages</h4>
+                <select aria-label="Messages date range" data-billing-range="messages"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+              </div>
+              <p class="settings-hint">Prompts and replies in your saved Scout chats.</p>
+              <div id="billing-messages-chart"></div>
+            </section>
+          </div>
         </div>
-        <div id="billing-analytics" role="tabpanel" aria-labelledby="billing-analytics-tab" hidden>
-          <section class="billing-chart-section">
-            <div class="settings-section-heading">
-              <h4 id="billing-history-title">Usage history</h4>
-              <select aria-label="Usage history date range" data-billing-range="history"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+        <section id="billing-plans" aria-labelledby="billing-plans-title" hidden>
+          <div class="billing-plans-heading">
+            <div class="billing-plans-title-row">
+              <button id="billing-plans-back" type="button" aria-label="Back to Billing" title="Back to Billing"></button>
+              <h3 id="billing-plans-title" tabindex="-1">Compare plans</h3>
             </div>
-            <p class="settings-hint">Completed Scout model requests by model.</p>
-            <div id="billing-history-chart"></div>
-          </section>
-          <section class="billing-chart-section">
-            <div class="settings-section-heading">
-              <h4 id="billing-tools-title">Tool activity</h4>
-              <select aria-label="Tool activity date range" data-billing-range="tools"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+            <div class="billing-plan-audiences" role="group" aria-label="Plan type">
+              <button type="button" data-plan-audience="individual" aria-pressed="true">Individual</button>
+              <button type="button" data-plan-audience="enterprise" aria-pressed="false">Enterprise</button>
             </div>
-            <p class="settings-hint">Tool calls requested by Scout. Activity before tracking started is unavailable.</p>
-            <div id="billing-tools-chart"></div>
-          </section>
-          <section class="billing-chart-section">
-            <div class="settings-section-heading">
-              <h4 id="billing-messages-title">Messages</h4>
-              <select aria-label="Messages date range" data-billing-range="messages"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
-            </div>
-            <p class="settings-hint">Prompts and replies in your saved Scout chats.</p>
-            <div id="billing-messages-chart"></div>
-          </section>
-        </div>
+          </div>
+          <div id="billing-plan-cards" class="billing-plan-cards"></div>
+          <p id="billing-plan-availability" class="settings-hint"></p>
+          <p id="billing-annual-preview" class="settings-hint" hidden>Annual pricing preview uses the proposed 20% discount.</p>
+        </section>
       </section>
       <section id="settings-usage" role="tabpanel" aria-labelledby="settings-tab-usage" hidden>
         <div class="settings-section-heading"><h3>AI usage</h3>

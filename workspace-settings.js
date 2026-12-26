@@ -533,21 +533,34 @@ function renderBillingPlans(){
 }
 
 function initializeBillingPlans(){
-  const trigger=$('billing-view-plans'),picker=$('billing-plans');
+  const trigger=$('billing-view-plans'),picker=$('billing-plans'),home=$('billing-home');
+  const back=$('billing-plans-back'),scrollHost=picker.closest('.settings-panels');
+  let overviewScroll=0;
+  function reset(){
+    picker.hidden=true;
+    home.hidden=false;
+  }
+  back.append(outlineIcon('back'));
   trigger.onclick=()=>{
-    picker.hidden=!picker.hidden;
-    trigger.setAttribute('aria-expanded',String(!picker.hidden));
-    trigger.textContent=picker.hidden?'View plans':'Hide plans';
-    if(!picker.hidden){
-      renderBillingPlans();
-      $('billing-plans-title').focus();
-    }
+    overviewScroll=scrollHost.scrollTop;
+    renderBillingPlans();
+    home.hidden=true;
+    picker.hidden=false;
+    scrollHost.scrollTop=0;
+    $('billing-plans-title').focus({preventScroll:true});
   };
+  back.onclick=()=>{
+    reset();
+    scrollHost.scrollTop=overviewScroll;
+    trigger.focus({preventScroll:true});
+  };
+  $('settings-dialog').addEventListener('close',reset);
   for(const option of picker.querySelectorAll('[data-plan-audience]'))option.onclick=()=>{
     planAudience=option.dataset.planAudience;
     for(const peer of picker.querySelectorAll('[data-plan-audience]'))peer.setAttribute('aria-pressed',String(peer===option));
     renderBillingPlans();
   };
+  return {reset};
 }
 
 async function loadSettingsBilling() {
@@ -555,11 +568,6 @@ async function loadSettingsBilling() {
   portal.hidden=plan.hidden=true;
   const viewPlans=$('billing-view-plans'),picker=$('billing-plans');
   viewPlans.hidden=!(window.briqIdentity?.id || window.betaAccount);
-  if(viewPlans.hidden){
-    picker.hidden=true;
-    viewPlans.textContent='View plans';
-    viewPlans.setAttribute('aria-expanded','false');
-  }
   currentBriqPlan=null;
   if(!picker.hidden)renderBillingPlans();
   if(window.briqIdentity?.id){
@@ -671,7 +679,7 @@ function initializeWorkspaceSettings(){
   briqPreferences.setup(dialog);
   const tabs=[...dialog.querySelectorAll('.settings-tabs [role=tab]')];
   const billingCharts=initializeBillingCharts();
-  initializeBillingPlans();
+  const billingPlans=initializeBillingPlans();
   const symbols = {general:'home',account:'user',billing:'project',usage:'activity',storage:'storage',preferences:'settings',assistant:'scout',plugins:'plug',connections:'link',memory:'note',sms:'message'};
   for(const tab of tabs)tab.prepend(outlineIcon(tab.dataset.icon || symbols[tab.id.replace('settings-tab-','')]));
   function selectTab(tab){
@@ -688,7 +696,10 @@ function initializeWorkspaceSettings(){
     if(tab.id==='settings-tab-billing'){
       loadSettingsBilling();
       billingCharts.load();
-    }else billingCharts.reset();
+    }else{
+      billingCharts.reset();
+      billingPlans.reset();
+    }
     if(tab.id==='settings-tab-usage')loadSettingsUsage();
     if(tab.id==='settings-tab-connections')loadSettingsConnections();
     if(tab.id==='settings-tab-plugins')renderSettingsPlugins();

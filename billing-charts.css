@@ -51,8 +51,14 @@
 .billing-plans-heading {
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;
 }
-#settings-dialog .billing-plans-heading h4 {margin:0}
-#billing-plans {margin-block:20px;container-type:inline-size}
+#settings-dialog .billing-plans-title-row h3 {margin:0}
+.billing-plans-title-row {display:flex;align-items:center;gap:8px}
+#settings-dialog .settings-panels #billing-plans-back {
+  display:grid;place-items:center;width:30px;height:30px;padding:0;margin:0;background:transparent;
+}
+#settings-dialog .settings-panels #billing-plans-back:hover {background:var(--hover)}
+#billing-plans-back svg {width:16px;height:16px}
+#billing-plans {container-type:inline-size}
 .billing-plan-audiences {display:flex;gap:3px;padding:3px;border-radius:999px;background:var(--hover)}
 #settings-dialog .settings-panels .billing-plan-audiences button {margin:0;padding:5px 10px;background:transparent;color:var(--muted)}
 #settings-dialog .settings-panels .billing-plan-audiences button[aria-pressed=true] {background:var(--text);color:var(--bg)}
