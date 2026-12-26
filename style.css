@@ -485,7 +485,8 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-draft-body{display:block;padding:9px 0;min-height:62px}
 .scout-draft-body .scout-draft-value{white-space:pre-wrap;max-height:36dvh;overflow:auto}
 .scout-draft-body-label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
-.scout-draft-pane :is(input,textarea,select){box-sizing:border-box;min-width:0;width:100%;padding:4px 6px;margin:0;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--text);font:inherit}
+.scout-draft-pane :is(input,textarea,select){box-sizing:border-box;min-width:0;width:100%;padding:4px 6px;margin:0;border:1px solid var(--line);border-radius:5px;background:var(--chrome-selected);color:var(--text);font:inherit}
+.scout-draft-pane :is(input,textarea,select):focus-visible{outline:1px solid var(--muted);outline-offset:1px}
 .scout-draft-pane textarea{display:block;resize:vertical;min-height:65px;max-height:36dvh}
 .scout-draft-error{margin:0;padding:0 13px 8px;color:var(--text-soft)}
 .scout-draft-error:empty{display:none}
@@ -544,8 +545,18 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .assistant-message>strong{font-size:12px;font-weight:400;color:var(--muted)}
 .assistant-message p{margin:3px 0 0;white-space:pre-wrap;font-size:13px}
 .scout-web-citation{margin-inline-start:.2em;color:inherit;text-decoration:underline;font-size:.85em;white-space:nowrap}
-.assistant-user{width:fit-content;max-width:82%;margin-inline-start:auto;padding:7px 11px;border-radius:14px;background:var(--selected)}
-.assistant-user p{margin:0}
+.assistant-user{display:flex;flex-direction:column;align-items:flex-end;width:fit-content;max-width:82%;margin-inline-start:auto}
+.scout-user-bubble{max-width:100%;padding:7px 11px;border-radius:14px;background:var(--chrome-selected)}
+.scout-user-bubble p{margin:0}
+.scout-message-actions{display:flex;align-items:center;gap:3px;min-height:28px;margin-top:4px;color:var(--muted)}
+.scout-message-actions .icon-button{width:27px;height:27px;border-radius:6px;color:inherit}
+.scout-message-actions .icon-button svg{width:15px;height:15px}
+.scout-message-actions .icon-button:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--chrome-selected);color:var(--text)}
+.scout-message-actions time{padding:0 4px;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(hover:hover) and (pointer:fine){
+  .scout-message-actions{opacity:0;pointer-events:none}
+  .assistant-message:is(:hover,:focus-within) .scout-message-actions{opacity:1;pointer-events:auto}
+}
 .assistant-assistant{margin-right:12px}
 .assistant-attachments{display:flex;align-items:end;gap:4px;overflow-x:auto;scrollbar-width:none}
 .assistant-context-tab{display:flex;align-items:center;gap:5px;flex:none;max-width:72%;padding:3px 4px 3px 8px;border:1px solid var(--line-strong);border-bottom:0;border-radius:8px 8px 0 0;background:var(--selected);color:var(--text-soft);font-size:12px}

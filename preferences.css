@@ -86,7 +86,6 @@ html.large-chat .assistant-message,html.large-chat .assistant-message p{font-siz
   #settings-dialog .settings-panels{padding:12px 14px}
 }
 html:not(.scout-playback) .scout-read{display:none}
-.scout-read{font-size:12px;background:transparent;color:var(--muted);border:0}
 :is(#settings-dialog,#contextual-browser) .settings-tabs button svg{color:inherit}
 #settings-dialog .settings-panels .pref-modes button:hover{filter:brightness(1.12)}
 #settings-dialog .settings-panels .pref-modes button.mode-light{background:#f0f0f0}

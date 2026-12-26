@@ -51,8 +51,8 @@ async function main(){
     const click=name=>card.getByRole('button',{name,exact:true}).click();
     const begin=prompt=>page.evaluate(prompt=>{window.testRun=sendAssistantMessage(prompt);},prompt);
     const writes=()=>page.evaluate(()=>window.testWrites);
-    const shot=async name=>{
-      if(process.env.SCOUT_PROOF)await card.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png'),animations:'disabled'});
+    const shot=async (name,target=card)=>{
+      if(process.env.SCOUT_PROOF)await target.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png'),animations:'disabled'});
     };
     await begin('Say hi to Aadi Katyal');
     await card.getByRole('button',{name:'Allow once',exact:true}).waitFor();
@@ -65,7 +65,14 @@ async function main(){
     await shot('scout-message-preview');
     await click('Edit');
     assert.equal(await card.getByRole('textbox',{name:'Message'}).evaluate(node=>node===document.activeElement),true);
-    await shot('scout-message-edit');
+    for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      assert.ok(await card.getByLabel('Message',{exact:true}).evaluate(node=>
+        getComputedStyle(node).backgroundColor===getComputedStyle(document.documentElement).getPropertyValue('--chrome-selected') &&
+        getComputedStyle(node).outlineWidth==='1px'));
+      await shot('scout-message-edit-'+theme);
+    }
+    await page.evaluate(()=>synchronousTheme.set('dark'));
     await card.getByLabel('To',{exact:true}).selectOption(rooms[1].id);
     await card.getByLabel('Message',{exact:true}).fill('Hi everyone!');
     await card.getByText('Send to general',{exact:true}).waitFor();
@@ -79,6 +86,64 @@ async function main(){
     const [message]=await writes();
     assert.equal(message.query.room,rooms[1].id);
     assert.equal(message.payload.message,'Hi everyone!');
+    const userMessage=page.locator('#assistant-thread .assistant-user').last();
+    const scoutReply=page.locator('#assistant-thread .assistant-assistant').last();
+    const userActions=userMessage.getByRole('group',{name:'Your message actions'});
+    const replyActions=scoutReply.getByRole('group',{name:'Scout response actions'});
+    const actionsInOrder=actions=>actions.locator(':scope > :not([hidden])').evaluateAll(nodes=>
+      nodes.map(node=>node.getAttribute('aria-label') || node.tagName));
+    const composer=page.locator('#assistant-prompt');
+    for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await composer.hover();
+      assert.equal(await replyActions.evaluate(node=>getComputedStyle(node).opacity),'0');
+      await scoutReply.hover();
+      assert.equal(await replyActions.evaluate(node=>getComputedStyle(node).opacity),'1');
+      assert.deepEqual(await actionsInOrder(replyActions),['Copy','Thumbs up','Thumbs down','Read aloud','TIME','More message actions']);
+      assert.equal(await replyActions.evaluate(node=>getComputedStyle(node).backgroundColor),'rgba(0, 0, 0, 0)');
+      await shot('scout-reply-actions-'+theme,scoutReply);
+      await userMessage.hover();
+      assert.equal(await userActions.evaluate(node=>getComputedStyle(node).opacity),'1');
+      assert.deepEqual(await actionsInOrder(userActions),['Copy','Edit message','TIME','More message actions']);
+      assert.ok(await userMessage.evaluate(node=>{
+        const bubble=node.querySelector('.scout-user-bubble');
+        const footer=node.querySelector('footer');
+        return getComputedStyle(bubble).backgroundColor===getComputedStyle(document.documentElement).getPropertyValue('--chrome-selected') &&
+          getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)' &&
+          footer.getBoundingClientRect().top>=bubble.getBoundingClientRect().bottom;
+      }));
+      await shot('scout-user-actions-'+theme,userMessage);
+    }
+    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+    await userActions.getByRole('button',{name:'Copy',exact:true}).click();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'Say hi to Aadi Katyal');
+    await userActions.getByRole('button',{name:'More message actions'}).click();
+    await page.getByRole('menuitem',{name:'Copy with timestamp'}).click();
+    assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/\d[^\n]*\nSay hi to Aadi Katyal$/);
+    await userActions.getByRole('button',{name:'Edit message'}).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await composer.inputValue(),'Say hi to Aadi Katyal');
+    assert.equal(await userMessage.count(),1);
+    await composer.fill('');
+    await scoutReply.hover();
+    const up=replyActions.getByRole('button',{name:'Thumbs up'});
+    const down=replyActions.getByRole('button',{name:'Thumbs down'});
+    await up.click();
+    assert.equal(await up.getAttribute('aria-pressed'),'true');
+    await down.click();
+    assert.equal(await up.getAttribute('aria-pressed'),'false');
+    assert.equal(await down.getAttribute('aria-pressed'),'true');
+    await page.evaluate(()=>{
+      $('assistant-thread')._signature='';
+      syncAssistantConversation();
+      briqPreferences.speak=text=>{window.testRead=text;};
+    });
+    assert.equal(await down.getAttribute('aria-pressed'),'true');
+    await down.click();
+    assert.equal(await down.getAttribute('aria-pressed'),'false');
+    await replyActions.getByRole('button',{name:'Read aloud'}).click();
+    assert.match(await page.evaluate(()=>window.testRead),/Sent the message/);
+    await page.evaluate(()=>synchronousTheme.set('dark'));
 
     await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
     await begin('Draft an email to first@example.test about Team sync: Please review.');
@@ -161,7 +226,7 @@ async function main(){
     assert.equal(event.payload.description,'New agenda.');
     assert.deepEqual(event.payload.guests,['new@example.test']);
     assert.deepEqual(errors,[]);
-    console.log('PASS Scout message authorization and edits, Briq and Outlook draft saves, Gmail validation and send, and an edited Google Calendar invitation');
+    console.log('PASS Scout hover actions, dark and light mode, and message authorization and edits, Briq and Outlook draft saves, Gmail validation and send, and an edited Google Calendar invitation');
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -17,7 +17,7 @@ const briqPreferences = (() => {
     const root=document.documentElement;
     window.synchronousTheme.setAppearance(prefs);
     for(const name of ['snippets','previews','shortcuts','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
-    root.classList.toggle('scout-playback',!!get('playback'));
+    root.classList.toggle('scout-playback',get('playback')!==false);
     root.classList.toggle('large-chat',prefs.largeChat===true);
   }
   function row(host,name,hint,control){
@@ -147,7 +147,7 @@ const briqPreferences = (() => {
       row(voice,'Voice','Device voices for reading Scout replies aloud.',list);
       row(voice,'Reading speed','',selectBox(['0.75×','1×','1.25×','1.5×','2×'],get('speed')||'1×',v=>save('speed',v)));
       voice.append(preview,button('Stop',()=>speechSynthesis.cancel()));
-      toggle(voice,'Read aloud controls','Show a playback button under Scout replies.','playback',false);
+      toggle(voice,'Read aloud controls','Show a playback button under Scout replies.','playback');
     }
     const languages={'Device language':'','English (US)':'en-US','English (UK)':'en-GB',Spanish:'es-ES',French:'fr-FR',German:'de-DE',Hindi:'hi-IN',Japanese:'ja-JP'};
     row(voice,'Dictation language','For voice input in Chat and Search.',selectBox(Object.keys(languages),Object.keys(languages).find(k=>languages[k]===get('dictation'))||'Device language',v=>save('dictation',languages[v])));
