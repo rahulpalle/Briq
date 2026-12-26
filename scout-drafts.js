@@ -90,27 +90,29 @@ function scoutMessageDraft(roomId,body,rooms){
   };
 }
 
-function scoutEmailDraft({to='',subject='',body='',sender='',attachment='',send=false,connected=false}){
+function scoutEmailDraft({to='',subject='',body='',sender='',senderOptions=null,attachment='',send=false,connected=false}){
   const values={to,subject,body,sender,attachment};
   const fields=[
-    ...(sender?[{key:'sender',label:'From',readOnly:true}]:[]),
+    ...(senderOptions?[{key:'sender',label:'From',options:[{value:'',label:'Choose a mailbox'},...senderOptions]}]:
+      sender?[{key:'sender',label:'From',readOnly:true}]:[]),
     {key:'to',label:'To',limit:connected?undefined:300},
     {key:'subject',label:'Subject',limit:connected?998:300},
     {key:'body',label:'Message',kind:'body',limit:12000},
     ...(attachment?[{key:'attachment',label:'Attachment',readOnly:true}]:[])
   ];
   return {
-    title:'Email draft',values,fields,
+    title:send?'Email preview':'Email draft',values,fields,
     summary:values=>send?'Send to '+(values.to.trim() || 'the email recipients'):
       sender?'Save this draft in '+sender:'Save this email draft in Briq',
     validate:values=>{
+      if(senderOptions && !senderOptions.some(option=>option.value===values.sender))throw Error('Choose a sender mailbox.');
       const to=values.to.trim();
       const subject=values.subject.trim();
       const recipients=scoutRecipients(to);
       if(recipients.length>100 || (connected && !recipients.length) || (!connected && to.length>300))throw Error('Enter the recipients as a comma-separated list of email addresses.');
       if(!subject || /[\r\n]/.test(subject) || subject.length>(connected?998:300))throw Error('Enter a single-line subject.');
       if(values.body.length>12000 || (connected && !values.body.trim()))throw Error('Enter an email message of up to 12,000 characters.');
-      return {to:recipients.join(connected?', ':','),subject,body:values.body,recipients};
+      return {to:recipients.join(connected?', ':','),subject,body:values.body,recipients,sender:values.sender};
     }
   };
 }

@@ -382,6 +382,23 @@ function scoutRecipients(text){
   if(emails.some(e=>!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(e)))throw Error('Check the recipient addresses.');
   return emails;
 }
+async function scoutMailSenders(provider,id,request){
+  if(provider && !mailProviders.includes(provider))throw Error('Choose a connected Gmail or Outlook account.');
+  const attached=[...request.mailProviders];
+  const eligible=provider?[provider]:attached;
+  const accounts=attached.length
+    ? eligible.filter(key=>request.mailProviders.has(key) && pluginAccounts[key]?.connected).flatMap(key=>{
+        const account=pluginAccounts[key],boxes=account.mailboxes?.length?account.mailboxes:[account];
+        return boxes.map(box=>({...box,provider:key,connected:true}));
+      })
+    : (await getMailAccounts()).filter(account=>account.connected && (!provider || account.provider===provider));
+  scoutCheckRequest(request);
+  if(!accounts.length)throw Error('Connect a Gmail or Outlook account in Mail to send this email.');
+  const senders=id?accounts.filter(account=>account.email?.toLowerCase()===id.toLowerCase()):accounts;
+  if(!senders.length)throw Error('The requested sender is not connected. Choose a connected mailbox.');
+  return senders;
+}
+
 async function scoutExternal(a,request,included){
   scoutCheckRequest(request);
   const {operation,provider,id,subject,body,to}=a;
@@ -439,15 +456,16 @@ async function scoutExternal(a,request,included){
     request.notificationTarget={type:'Calendar',provider,day};
     return (create?'Created':cancel?'Cancelled':'Rescheduled')+' “'+data.title+'” on '+calendarNames[provider]+'.';
   }
-  if(!request.mailProviders.has(provider) || !['gmail','outlook'].includes(provider))throw Error('Attach the connected Gmail or Outlook plugin first.');
-  const account=pluginAccounts[provider];
-  if(!account?.connected)throw Error('Connect your mailbox first.');
   if(['send_email','draft_email'].includes(operation)){
     const send=operation==='send_email';
-    const boxes=account.mailboxes || [];
-    const box=boxes.length===1?boxes[0]:boxes.find(b=>b.email===id);
-    if(boxes.length>1 && !box)throw Error('Choose the sender mailbox by email address.');
-    const connectionId=box?.connectionId || account.connectionId;
+    if(!send && (!request.mailProviders.has(provider) || !mailProviders.includes(provider)))
+      throw Error('Attach the connected Gmail or Outlook plugin first.');
+    const senders=await scoutMailSenders(provider,id,request);
+    const labels=senders.map(account=>account.email || cloudApps[account.provider]);
+    const senderOptions=send && senders.length>1?senders.map((account,index)=>({
+      value:String(index),label:account.email?account.email+' · '+cloudApps[account.provider]:labels[index]
+    })):null;
+    if(!send && senders.length>1)throw Error('Choose the sender mailbox by email address.');
     const attachments=[];
     if(a.attachment){
       const f=included.has(a.attachment) && scoutStoredFile(a.attachment);
@@ -457,17 +475,20 @@ async function scoutExternal(a,request,included){
       if(blob.size>2*1024*1024)throw Error('This attachment exceeds the mailbox limit of 2 MiB.');
       attachments.push({name:f.name+'.'+(f.officeExtension || officeDefaults[f.type]),base64:await fileBase64(blob)});
     }
-    const preview=scoutEmailDraft({to,subject,body,sender:box?.email || account.email || provider,
+    const preview=scoutEmailDraft({to,subject,body,sender:senderOptions?'':labels[0],senderOptions,
       attachment:attachments[0]?.name,send,connected:true});
     const final=await confirm(preview.summary(preview.values),send?'Send email':'Save draft',preview);
-    const draft=await accountRequest(provider,'draft',{
+    const {provider:destination,connectionId}=senders[senderOptions?Number(final.sender):0];
+    const draft=await accountRequest(destination,'draft',{
       connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false
     });
     if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
-    if(send && !(await accountRequest(provider,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
-    request.notificationTarget={type:'Email',provider,connectionId,folder:send?'sent':'drafts'};
+    if(send && !(await accountRequest(destination,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+    request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts'};
     return (send?'Sent':'Saved draft')+' “'+final.subject+'”.';
   }
+  if(!request.mailProviders.has(provider) || !mailProviders.includes(provider))throw Error('Attach the connected Gmail or Outlook plugin first.');
+  if(!pluginAccounts[provider]?.connected)throw Error('Connect your mailbox first.');
   const message=request.mailItems.get(id);
   if(message?.provider!==provider || !['archive_email','unarchive_email','star_email','unstar_email','trash_email','mark_read','mark_unread'].includes(operation))throw Error('Find that email in the connected mailbox first.');
   const label=operation.replaceAll('_',' ');

@@ -11,12 +11,18 @@ async function main(){
     {id:'fixture-channel-id',name:'general',members:[],kind:'channel'}
   ];
   const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
-    const input=JSON.parse(options.body).input.at(-1).content;
+    const request=JSON.parse(options.body);
+    const input=request.input.at(-1).content;
     if(input.endsWith('Say hi to Aadi Katyal')){
       const context=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
       return context.steps.length
         ? call('connected_action',{operation:'send_message',id:rooms[0].id,body:'Hi Aadi!'})
         : call('inspect_suite',{source:'messages',id:'',start:'',end:''});
+    }
+    if(input.endsWith('Please email person@example.test that the agenda is ready')){
+      assert.match(request.instructions,/Never substitute saving a draft for sending/);
+      return call('connected_action',{operation:'send_email',provider:'',to:'person@example.test',
+        subject:'Agenda ready',body:'The agenda is ready.'});
     }
     throw Error('Unexpected model prompt');
   }}));
@@ -258,8 +264,59 @@ async function main(){
     assert.equal(event.payload.title,'Revised sync');
     assert.equal(event.payload.description,'New agenda.');
     assert.deepEqual(event.payload.guests,['new@example.test']);
+    const priorWrites=(await writes()).length;
+    const priorDrafts=await page.evaluate(()=>workspaceRecords.filter(record=>record.type==='draft').length);
+    const explicitSend='Send an email to first@example.test with subject Team sync: Please review.';
+    const sender={provider:'gmail',connected:true,email:'qa@gmail.test',connectionId:'fixture-gmail-connection'};
+    await page.evaluate(()=>{
+      setWorkspacePreference('assistantModel','local');
+      getMailAccounts=async()=>[];
+    });
+    await begin(explicitSend);
+    await page.evaluate(()=>window.testRun);
+    await page.locator('#assistant-thread').getByText('Connect a Gmail or Outlook account in Mail to send this email.',{exact:true}).waitFor();
+    assert.equal((await writes()).length,priorWrites);
+    assert.equal(await card.count(),0);
+    assert.equal(await page.evaluate(()=>workspaceRecords.filter(record=>record.type==='draft').length),priorDrafts);
+    await page.evaluate(sender=>{getMailAccounts=async()=>[sender];},sender);
+    await begin(explicitSend);
+    const sendButton=card.getByRole('button',{name:'Send email',exact:true});
+    await sendButton.waitFor();
+    assert.equal(await card.getByRole('button',{name:'Save draft',exact:true}).count(),0);
+    assert.equal((await writes()).length,priorWrites);
+    await shot('scout-email-send-preview');
+    await click('Edit');
+    await card.getByLabel('To',{exact:true}).fill('updated@example.test');
+    await card.getByLabel('Message',{exact:true}).fill('Please review the updated agenda.');
+    await click('Done');
+    assert.equal((await writes()).length,priorWrites);
+    await click('Send email');
+    await page.evaluate(()=>window.testRun);
+    const sent=(await writes()).slice(priorWrites);
+    assert.deepEqual(sent.map(write=>write.operation),['draft','send']);
+    assert.deepEqual(sent[0].payload.to,['updated@example.test']);
+    assert.equal(sent[0].payload.body,'Please review the updated agenda.');
+    assert.equal(sent[1].payload.connectionId,sender.connectionId);
+
+    await page.evaluate(sender=>{
+      setWorkspacePreference('assistantModel','fixture');
+      getMailAccounts=async()=>[sender,{provider:'outlook',connected:true,email:'qa@outlook.test',connectionId:'fixture-outlook-connection'}];
+    },sender);
+    await begin('Please email person@example.test that the agenda is ready');
+    await sendButton.waitFor();
+    await click('Send email');
+    await card.getByRole('alert').getByText('Choose a sender mailbox.').waitFor();
+    assert.equal((await writes()).length,priorWrites+2);
+    await card.getByLabel('From',{exact:true}).selectOption({label:'qa@outlook.test · Outlook'});
+    await click('Send email');
+    await page.evaluate(()=>window.testRun);
+    const outlookSend=(await writes()).slice(priorWrites+2);
+    assert.deepEqual(outlookSend.map(write=>write.operation),['draft','send']);
+    assert.equal(outlookSend[1].provider,'outlook');
+    assert.equal(outlookSend[1].payload.connectionId,'fixture-outlook-connection');
+    assert.equal(await page.evaluate(()=>workspaceRecords.filter(record=>record.type==='draft').length),priorDrafts);
     assert.deepEqual(errors,[]);
-    console.log('PASS New Mail and Scout draft surfaces match in both themes, hover actions, and message authorization and edits, Briq and Outlook draft saves, Gmail validation and send, and an edited Google Calendar invitation');
+    console.log('PASS New Mail and Scout draft surfaces match in both themes, hover actions, and message authorization and edits, Briq and Outlook draft saves, Gmail and Outlook sending with explicit approval, and an edited Google Calendar invitation');
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

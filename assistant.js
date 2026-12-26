@@ -1715,6 +1715,14 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     $('assistant-status').textContent = '';
     if(inputError)throw Error(inputError);
     const actionsEnabled=assistantActionsEnabled();
+    const email=!useSelection && !attached.length && !skills.length && scoutSendEmailCommand(prompt);
+    if(email){
+      const reply=await scoutExternal(email,request);
+      request.committing=false;
+      request.applied=true;
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))throw Error('The email was sent but the receipt was not saved.');
+      return;
+    }
     const invite=!useSelection && !skills.length && scoutCalendarInvite(prompt);
     if(invite){
       scoutCheckRequest(request);
