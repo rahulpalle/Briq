@@ -473,7 +473,6 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .draft-sheet :is(.draft-save-status,small[role=alert]):empty{display:none}
 .draft-sheet .draft-options{position:fixed;inset:auto;margin:0;width:184px;padding:6px;border-radius:10px;color:var(--text-soft);overflow:auto}
 .draft-sheet .draft-options button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;text-align:left;border-radius:6px}
-.draft-sheet .autosave-switch::after{flex:none}
 .compose-sheet .actions{display:flex;gap:4px;flex-wrap:wrap}
 .compose-sheet .actions>button[aria-label]{display:grid;place-items:center;padding:5px;width:32px;height:32px}
 .compose-sheet .actions svg{width:17px;height:17px}
@@ -1123,23 +1122,41 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .message-contact-edit label{display:grid;gap:4px}
 .message-contact-edit button{justify-self:start}
 
+.library-popup .message-presence-action[hidden] {display:none}
 .message-contact-list {
   container-type:inline-size;align-content:start;gap:2px;padding:8px 4px 0;scrollbar-width:none;
 }
 .message-contact-list h2 {margin:4px 8px 6px;font-size:15px}
-.message-contact-list .message-contact-row {
-  display:grid;grid-template-columns:30px clamp(65px,23cqi,180px) minmax(0,1fr);
-  align-items:center;min-height:44px;gap:12px;padding:5px 8px;font-size:13px;
+.message-contact-entry {
+  display:flex;align-items:center;gap:2px;min-width:0;border-radius:7px;
 }
-.message-contact-list[data-phone] .message-contact-row {
-  grid-template-columns:30px clamp(65px,23cqi,180px) minmax(0,1fr) minmax(78px,20cqi);
+.message-contact-entry:is(:hover,:focus-within) {background:var(--hover)}
+.message-contact-entry>.library-button {
+  display:grid;place-items:center;flex:none;width:32px;min-width:0;height:30px;padding:0;border:0;background:transparent;
+}
+.message-contact-list .message-contact-row {
+  display:grid;grid-template-columns:30px minmax(0,1.05fr) minmax(0,1.65fr) minmax(0,1.05fr) minmax(0,1fr) minmax(0,1.65fr);
+  align-items:center;flex:1;min-height:44px;gap:12px;padding:5px 8px;font-size:13px;background:transparent;
 }
 .message-contact-icon {
   display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--selected);
 }
 .message-contact-icon svg {width:16px;height:16px}
 .message-contact-row strong {font-weight:550}
-.message-contact-list:not([data-phone]) .message-contact-phone {display:none}
+.message-contact-zone {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-width:0;
+}
+.message-contact-zone-label,.message-contact-clock {display:flex;align-items:center;gap:7px;min-width:0}
+.message-contact-zone>.message-contact-clock {min-inline-size:6.5em;justify-content:space-between;color:var(--muted)}
+.message-contact-zone-label>span {min-width:0}
+.message-contact-zone svg {width:16px;height:16px}
+.message-contact-clock svg {color:inherit}
+.message-contact-time {flex:none;font-variant-numeric:tabular-nums}
+.message-contact-presence[data-status]::before {
+  content:'';display:inline-block;width:6px;height:6px;margin-inline-end:6px;border-radius:50%;vertical-align:2px;background:var(--muted);
+}
+.message-contact-presence[data-status=online]::before {background:#249463}
+.message-contact-presence[data-status=dnd]::before {background:#e15656}
 .message-contact-detail {min-height:0;overflow:auto;padding:8px 12px}
 .message-contact-header,.message-contact-actions {display:flex;align-items:center;gap:8px}
 .message-contact-header h2 {font-size:15px;min-width:0;overflow-wrap:anywhere;margin:0}
@@ -1147,8 +1164,14 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .message-contact-detail dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 20px;margin:20px 36px;font-size:13px}
 .message-contact-detail dt {color:var(--muted)}
 .message-contact-detail dd {margin:0;overflow-wrap:anywhere}
-@container (max-width:360px) {
-  .message-contact-list .message-contact-row {gap:7px;grid-template-columns:26px minmax(58px,30cqi) minmax(0,1fr)}
-  .message-contact-list[data-phone] .message-contact-row {grid-template-columns:26px minmax(46px,25cqi) minmax(0,1fr) minmax(60px,22cqi)}
-  .message-contact-icon {width:26px;height:26px}
+@container (max-width:620px) {
+  .message-contact-list .message-contact-row {
+    grid-template-columns:26px minmax(0,1fr) minmax(0,1.15fr);
+    row-gap:3px;column-gap:8px;padding-block:6px;
+  }
+  .message-contact-icon {width:26px;height:26px;grid-row:1 / span 2}
+  .message-contact-email {grid-column:3}
+  .message-contact-phone {grid-column:2}
+  .message-contact-presence {grid-column:3}
+  .message-contact-zone {grid-column:2 / span 2}
 }

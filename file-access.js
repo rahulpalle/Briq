@@ -1,11 +1,11 @@
 // Private links identify files. The browser's workspace identity determines access.
 const roleFileTypes=new Set(['Doc','Sheet','Slide','Drawing','Chart','Form','Note','Chat']);
 function hasFileRoles(file){return (window.betaAccount || window.synchronousStaticPreview || workspaceHasServer) && roleFileTypes.has(file.type) && !file.responseSourceForm;}
-function fileAccountRequest(id,action,query={},data){
+function fileAccountRequest(id,action,query={},data,signal){
   // The file ID fixes the account namespace. A handle registered in a new
   // database must never inherit access to an older account's file.
   const hosted=Boolean(window.synchronousStaticPreview || window.betaAccount);
-  return collabRequest(action,{...query,...(hosted && (!id || id[14]==='7')?{space:'files'}:{})},data);
+  return collabRequest(action,{...query,...(hosted && (!id || id[14]==='7')?{space:'files'}:{})},data,signal);
 }
 async function fileShareUser(){
   if(window.betaAccount?.email)return window.betaAccount.email;
@@ -51,10 +51,10 @@ function shareContactList(){
   }catch{}
   return items.sort((a,b)=>a.name.localeCompare(b.name));
 }
-async function roleRequest(action,id,data,query={}){
-  if(!window.betaAccount)return fileAccountRequest(id,action,{...(id?{id}:{}),...query},data);
+async function roleRequest(action,id,data,query={},signal){
+  if(!window.betaAccount)return fileAccountRequest(id,action,{...(id?{id}:{}),...query},data,signal);
   const url='/beta/shared-files?'+new URLSearchParams({action,...(id?{id}:{}),...query});
-  return (await betaRequest(url,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})).json();
+  return (await betaRequest(url,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}:{signal})).json();
 }
 const sharedActivityKey='synchronous.shared-activity';
 function updateSharedActivity(items,openedId){
@@ -483,7 +483,6 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
       linkId ||= workingLink(local,user)?.id;
       if(linkId){
         await reload();
-        if(current?.id)void roleRequest('file-presence',linkId,{}).catch(()=>{});
         if(box.open && openFromLibrary)await openWorkingCopy();
       }else if(local){
         const file=checkedLocal();
@@ -506,10 +505,8 @@ const sharedConflictMessage='The shared version also changed. Your local edits a
 function showSharedConflict(id,session,{pause=true}={}){
   session.mergeConflict=true;
   session.error=sharedConflictMessage;
-  if(pause){
-    session.liveHold=true;
-    if(typeof stopLiveSession==='function')stopLiveSession(id);
-  }
+  // A conflict pauses edits, but the open document still participates in the roster.
+  if(pause)session.liveHold=true;
   sharedEditStatus(id,'Local edits saved');
 }
 function sharedEditStatus(id,message){
@@ -644,11 +641,6 @@ async function checkOpenSharedFile(){
 window.addEventListener('focus',checkOpenSharedFile);
 document.addEventListener('visibilitychange',checkOpenSharedFile);
 setInterval(checkOpenSharedFile,1200);
-setInterval(()=>{
-  const id=document.querySelector('.shared-save-state')?.dataset.file,session=sharedEditingSessions.get(id);
-  if(!session || document.hidden || session.live && !session.live.closed)return;
-  void roleRequest('file-presence',session.id,{}).then(result=>updateSharedParticipants(id,session,result)).catch(()=>{});
-},4000);
 function trackSharedEdit(previous,next){
   const session=sharedEditingSessions.get(next.id);
   if(!session || session.applyingRemote || !previous || !(previous.name!==next.name || previous.officeBlob!==next.officeBlob ||
@@ -667,7 +659,10 @@ function attachSharedSession(file,user,remote){
   }
   session.role=remote.role;
   updateSharedParticipants(file.id,session,remote);
-  if(activeEditor?.readFile?.()?.id===file.id)showSharedFileControls(file,session,document.querySelector('.topbar > .editor-file-actions'));
+  if(activeEditor?.routeFile?.id===file.id && !activeEditor.closing){
+    showSharedFileControls(file,session,document.querySelector('.topbar > .editor-file-actions'));
+    startMountedSharedLive(file);
+  }
 }
 function showSharedFileControls(file,session,actions){
   const options=actions?.querySelector('.editor-file-menu');
@@ -747,40 +742,49 @@ function renderSharedParticipants(actions,session){
     members.title=count===1?'1 member':count+' members';
     members.setAttribute('aria-label',members.title);
   }
+  const account=window.briqIdentity || window.betaAccount;
+  const ownName=workspaceStorage.getItem(displayNameKey) || account?.name || account?.email?.split('@')[0] || session.user;
   const active=new Map((session.people || []).map(person=>[person.user,person]));
-  const person=window.briqIdentity || window.betaAccount;
-  const ownName=workspaceStorage.getItem(displayNameKey) || person?.name || person?.email?.split('@')[0] || session.user;
-  active.set(session.user,{...active.get(session.user),name:ownName,color:undefined});
-  const list=[...active.values()].map(({name,color,typing,view})=>({name,color,typing,range:view?.range}));
-  const key=JSON.stringify(list);
+  const list=[
+    {user:session.user,name:ownName,typing:active.get(session.user)?.typing},
+    ...Array.from(active.values()).filter(person=>person.user!==session.user)
+  ];
+  const visible=list.slice(0,3).map(({name,user,color,typing,view})=>({name,user,color,typing,range:view?.range}));
+  if(list.length>visible.length)visible.push({user:'',name:list.slice(visible.length).map(member=>member.name).join(', '),initials:'+'+(list.length-visible.length)});
+  const key=JSON.stringify(visible);
   if(people.dataset.rendered===key)return;
   people.dataset.rendered=key;
-  people.replaceChildren();
-  const visible=list.slice(0,3);
-  for(const member of visible){
-    const avatar=element('span',taskAssigneeInitials(member.name),'shared-active-avatar');
+
+  const previous=new Map(Array.from(people.children,avatar=>[avatar.dataset.user,avatar]));
+  visible.forEach((member,index)=>{
+    const avatar=previous.get(member.user) || element('span','','shared-active-avatar');
+    previous.delete(member.user);
+    avatar.dataset.user=member.user;
+    avatar.textContent=member.initials || taskAssigneeInitials(member.name);
     avatar.title=avatar.ariaLabel=member.name+(member.typing?' is typing':member.range?' · '+member.range:'');
-    if(member.color)avatar.style.setProperty('--live-color',member.color);
-    people.append(avatar);
-  }
-  if(list.length>visible.length){
-    const extra=element('span','+'+(list.length-visible.length),'shared-active-avatar');
-    extra.title=extra.ariaLabel=list.slice(visible.length).map(member=>member.name).join(', ');
-    people.append(extra);
-  }
+    if(member.color)applyLiveColor(avatar,member.color);
+    if(people.children[index]!==avatar)people.insertBefore(avatar,people.children[index] || null);
+  });
+  for(const avatar of previous.values())avatar.remove();
 }
 function updateSharedParticipants(id,session,remote){
   if(sharedEditingSessions.get(id)!==session)return;
+  if(remote.role)session.role=remote.role;
   if(Number.isInteger(remote.memberCount))session.memberCount=remote.memberCount;
   else if(remote.members)session.memberCount=1+Object.keys(remote.members).length;
   if(Array.isArray(remote.people))session.people=remote.people;
   const badge=document.querySelector('.shared-save-state');
   if(badge?.dataset.file===id)renderSharedParticipants(badge.closest('.editor-file-actions'),session);
 }
+function startMountedSharedLive(file){
+  const session=sharedEditingSessions.get(file.id);
+  if(session && (!session.live || session.live.closed) && typeof startLiveSession==='function'){
+    startLiveSession(file,session.user,session);
+  }
+}
 function startSharedEdit(file,user,remote){
   attachSharedSession(file,user,remote);
   openWorkspaceFile(file,false,{sharedReady:true});
-  if(typeof startLiveSession==='function')void startLiveSession(file,user,remote);
 }
 let openingSharedFile=null;
 async function openSharedWorkingCopy(user,current){
@@ -840,7 +844,6 @@ async function openSharedFile(linkId){
     if(!user)throw Error('Choose a username for this workspace, then share again.');
     const current=await roleRequest('file-open',linkId);
     if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
-    void roleRequest('file-presence',linkId,{}).catch(()=>{});
     if(!await openSharedWorkingCopy(user,current))return;
     updateSharedActivity(null,linkId);
   }catch(error){workspaceAlert(error.message);}

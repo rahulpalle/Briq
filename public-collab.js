@@ -211,7 +211,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   let returnList=null;
   const messageEmoji=['👍','🎉','❤️','😂','😮'];
   let accountsMenu, activeTag='',activeContact=null,startingCall=false;
-  let contactDetailId=null,contactScroll=0;
+  let contactDetailId=null,contactScroll=0,contactClockTimer;
+  signal.addEventListener('abort',()=>clearTimeout(contactClockTimer));
   let stopDictation;
   signal.addEventListener('abort',()=>stopDictation?.());
   const saved=workspaceNavigation.restoringPosition?.messages;
@@ -275,10 +276,20 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     else if(mode==='inbox')inbox();
     void refreshExtras();
   }
+  function contactPresenceKey(){
+    return 'briq.messagePresence.'+user;
+  }
+  function doNotDisturb(){
+    return workspaceStorage.getItem(contactPresenceKey())==='dnd';
+  }
+  function sendPresence(){
+    return request('presence',{}, {state:doNotDisturb()?'dnd':document.hidden?'away':'active'});
+  }
   function startLiveUpdates(){
     void sync();
-    const beat=()=>request('presence',{}, {state:document.hidden?'away':'active'}).catch(()=>{});
+    const beat=()=>sendPresence().catch(()=>{});
     beat();const presenceTimer=setInterval(beat,20000);
+    document.addEventListener('visibilitychange',beat,{signal});
     const previous=messageCleanup;
     messageCleanup=()=>{clearInterval(presenceTimer);previous();};
   }
@@ -351,6 +362,21 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const more=libraryPopup('More message actions','more');
     const invite=button('Invite',invitePerson);invite.dataset.invite='';
     more.panel.append(button('Browse channels',showBrowse),invite,button('Mentions',showMentions),button('Local drafts',()=>localMessages(false)));
+    const presenceAction=button('',async()=>{
+      const previous=doNotDisturb();
+      workspaceStorage.setItem(contactPresenceKey(),previous?'active':'dnd');
+      try{await sendPresence();}catch(error){
+        workspaceStorage.setItem(contactPresenceKey(),previous?'dnd':'active');
+        errorText(error);
+      }
+    });
+    presenceAction.classList.add('message-presence-action');
+    more.panel.append(presenceAction);
+    more.panel.addEventListener('beforetoggle',event=>{
+      if(event.newState!=='open')return;
+      presenceAction.hidden=pane!=='Contacts';
+      presenceAction.textContent=doNotDisturb()?'Turn off Do not disturb':'Turn on Do not disturb';
+    });
     more.panel.addEventListener('click',e=>{if(e.target.closest('button'))more.panel.hidePopover();});
     accountsMenu=mailToolbarMenu('Accounts','conversationStack','start',()=>inbox());
     accountsMenu.panel.firstElementChild.ariaLabel='Show all messages';
@@ -429,8 +455,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function conversationContact(item){
     const contact=await request('conversation-contact',{room:item.id});
     const saved=savedContacts().find(person=>person.id===contact.id);
-    const email=people.find(person=>person.id===contact.id)?.email || '';
-    return {...contact,email,...saved,blocked:contact.blocked,id:contact.id};
+    const person=people.find(member=>member.id===contact.id);
+    return {...contact,email:person?.email || '',phone:person?.phone,timeZone:person?.timeZone,...saved,blocked:contact.blocked,id:contact.id};
   }
   function conversationPreferences(){
     return JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
@@ -450,7 +476,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(existing)return open(existing);
     compose('direct',person.id);
   }
+  function contactStatus(person){
+    switch(person.presence){
+      case 'active': return ['online','Online'];
+      case 'away': return ['away','Away'];
+      case 'offline': return ['offline','Offline'];
+      case 'dnd': return ['dnd','Do not disturb'];
+      default: return [null,'—'];
+    }
+  }
   function paintContacts(main,contacts){
+    clearTimeout(contactClockTimer);
     const selected=contacts.find(person=>person.id===contactDetailId);
     if(selected){
       const view=element('section','','message-contact-detail');
@@ -469,12 +505,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         button('Edit',()=>editConversationContact(selected)));
       toolbar.append(back,title,actions);
       const fields=element('dl');
-      for(const [label,value] of [['Email',selected.email],['Phone',selected.phone]]){
+      for(const [label,value] of [['Email',selected.email],['Phone',selected.phone],
+        ['Status',selected.presence?contactStatus(selected)[1]:null],['Time zone',selected.timeZone]]){
         if(value)fields.append(element('dt',label),element('dd',value));
       }
       view.append(toolbar,fields);
+      const focusTitle=!main.querySelector('.message-contact-detail');
       main.replaceChildren(view);
-      title.focus({preventScroll:true});
+      if(focusTitle)title.focus({preventScroll:true});
       return;
     }
     const previous=main.querySelector('.message-contact-list');
@@ -482,28 +520,78 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(previous)contactScroll=previous.scrollTop;
     const list=element('section','','slack-inbox message-contact-list');
     list.setAttribute('aria-label','Contacts');
-    list.toggleAttribute('data-phone',contacts.some(person=>person.phone));
     list.append(element('h2','Contacts'));
+    const clocks=[];
     for(const person of contacts){
       const name=person.name || person.id;
-      const row=button('',()=>{
+      const entry=element('div','','message-contact-entry');
+      const openContact=()=>{
         contactScroll=list.scrollTop;
         contactDetailId=person.id;
         paintSection();
-      },'message-section-row message-contact-row');
+      };
+      const row=button('',openContact,'message-section-row message-contact-row');
       row.dataset.contactId=person.id;
       const icon=element('span','','message-contact-icon');
       icon.append(outlineIcon('profile'));
       icon.setAttribute('aria-hidden','true');
-      const email=element('span',person.email || '','message-contact-email');
-      const phone=element('span',person.phone || '','message-contact-phone');
+      const [state,statusLabel]=contactStatus(person);
+      const presence=element('span',statusLabel,'message-contact-presence');
+      if(state)presence.dataset.status=state;
+      const email=element('span',person.email || '—','message-contact-email');
+      const phone=element('span',person.phone || '—','message-contact-phone');
+      const zone=element('span','','message-contact-zone');
+      const zoneName=element('span',person.timeZone || '—');
+      const zoneLabel=element('span','','message-contact-zone-label');
+      zoneLabel.append(zoneName);
+      zone.append(zoneLabel);
+      if(person.timeZone){
+        zone.title=person.timeZone;
+        zoneLabel.prepend(outlineIcon('worldMap'));
+        try{
+          const formatter=new Intl.DateTimeFormat(undefined,{timeZone:person.timeZone,hour:'numeric',minute:'2-digit'});
+          const label=new Intl.DateTimeFormat(undefined,{timeZone:person.timeZone,timeZoneName:'longGeneric'})
+            .formatToParts().find(part=>part.type==='timeZoneName');
+          if(label)zoneName.textContent=label.value;
+          const clock=element('time','','message-contact-time');
+          const localTime=element('span','','message-contact-clock');
+          localTime.append(clock);
+          zone.append(localTime);
+          const localHour=new Intl.DateTimeFormat('en-US',{timeZone:person.timeZone,hour:'numeric',hourCycle:'h23'});
+          clocks.push({clock,formatter,localTime,localHour});
+        }catch(error){
+          if(!(error instanceof RangeError))throw error;
+        }
+      }
       if(person.email)email.title=person.email;
       if(person.phone)phone.title=person.phone;
-      row.append(icon,element('strong',name),email,phone);
-      list.append(row);
+      row.append(icon,element('strong',name),email,phone,presence,zone);
+      const actions=[['Open contact',openContact],['Message',()=>messageContact(person)],['Edit contact',()=>editConversationContact(person)]];
+      if(person.email)actions.splice(2,0,['Compose email',()=>void composeMail({to:person.email},()=>{}).catch(errorText)]);
+      entry.append(row,...toolbarMore('More actions for '+name,actions));
+      list.append(entry);
     }
     main.replaceChildren(list);
     list.scrollTop=contactScroll;
+    if(clocks.length){
+      const updateTimes=()=>{
+        if(!list.isConnected)return;
+        const now=new Date();
+        for(const {clock,formatter,localTime,localHour} of clocks){
+          const hour=Number(localHour.format(now));
+          const icon=hour>=6 && hour<18?'sun':'moon';
+          if(localTime.dataset.daylight!==icon){
+            localTime.querySelector('svg')?.remove();
+            localTime.prepend(outlineIcon(icon));
+            localTime.dataset.daylight=icon;
+          }
+          clock.textContent=formatter.format(now);
+          clock.dateTime=now.toISOString();
+        }
+        contactClockTimer=setTimeout(updateTimes,60000-now.getTime()%60000);
+      };
+      updateTimes();
+    }
     if(focused)focusContactRow(focused);
   }
   function editConversationContact(contact){
@@ -515,13 +603,23 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     email.type='email';email.maxLength=254;
     const phone=field('Phone','input',contact.phone || '',form);
     phone.type='tel';phone.maxLength=50;
+    const zone=field('Time zone','input',contact.timeZone || '',form);
+    zone.placeholder='e.g. America/New_York';zone.maxLength=80;
+    zone.oninput=()=>zone.setCustomValidity('');
     const save=element('button','Save');save.type='submit';
     form.append(save);body.append(form);name.focus();
     form.onsubmit=event=>{
       event.preventDefault();
       const label=name.value.trim();
       if(!label){name.value='';name.reportValidity();return;}
-      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase(),phone:phone.value.trim()};
+      const timeZone=zone.value.trim();
+      if(timeZone)try{
+        new Intl.DateTimeFormat(undefined,{timeZone});
+      }catch{
+        zone.setCustomValidity('Enter a time zone such as America/New_York or UTC.');
+        zone.reportValidity();return;
+      }
+      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase(),phone:phone.value.trim(),timeZone};
       workspaceStorage.setItem(contactsKey(),JSON.stringify([...savedContacts().filter(person=>person.id!==updated.id),updated]));
       dialog.close();
       activeContact=updated;
@@ -672,11 +770,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   }
   async function refreshExtras(){
     try{
+      const requestedWorkspace=workspaceId;
       const [dir,browse,listed]=await Promise.all([
         request('directory'),
         request('channels'),
         request('workspaces').catch(()=>null)
       ]);
+      if(requestedWorkspace!==workspaceId || signal.aborted)return;
       directory=dir || {members:[]};people=directory.members || [];channels=browse.channels || [];
       if(listed){
         workspaces=listed.workspaces || workspaces;
@@ -769,7 +869,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const now=new Date();
     const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
     const renderedRows=contacts?rows.filter(person=>!contactDetailId || person.id===contactDetailId)
-      .map(({id,name,email,phone})=>[id,name,email,phone]):rows;
+      .map(({id,name,email,phone,presence,timeZone})=>[id,name,email,phone,presence,timeZone]):rows;
     const key=JSON.stringify([pane,contacts?contactDetailId:null,renderedRows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
     if(key===sectionKey)return;
     sectionKey=key;
@@ -1376,7 +1476,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(!user || !next || next===workspaceId)return;
     setMessagesWorkspace(next);
     workspaceId=next;room=null;threadRoot=null;activeContact=null;mode='inbox';pane='inbox';
-    rooms=[];listsReady=false;restoreInboxCache();
+    rooms=[];people=[];listsReady=false;restoreInboxCache();
     if(listsReady)inbox();
     try{await refreshLists();}catch(error){errorText(error);}
   },{signal});

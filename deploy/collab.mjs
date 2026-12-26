@@ -3,7 +3,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
 import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
-import {readSharedFileLive,sharedFileLive} from './file-live.mjs';
+import {readSharedFileLive,readSharedFilePeople,sharedFileLive} from './file-live.mjs';
 import {workspaceFileStore} from './workspace-storage.mjs';
 import {createScoutHandler} from '../scout-server.mjs';
 import {scoutAccountUsage} from '../scout-account-usage.mjs';
@@ -171,15 +171,6 @@ export function createCollabApi(store=blobStore, options={}){
     let cursor;const blobs=[];
     do{const page=await store.list(prefix,{cursor,limit:1000});blobs.push(...page.blobs);cursor=page.hasMore?page.cursor:undefined;}while(cursor);
     return blobs;
-  }
-  async function filePresence(fileId){
-    const cutoff=Date.now()-20000,people=[];
-    for(const blob of await listAll('file-presence/'+fileId+'/')){
-      const entry=await read('file-presence/'+fileId+'/'+blob.pathname.split('/').pop());
-      const person=entry?.value;
-      if(person?.user && person.at>=cutoff)people.push({user:person.user,name:person.name || person.user,role:person.role});
-    }
-    return people.sort((a,b)=>a.name.localeCompare(b.name));
   }
   async function localFileLibrary(user,after=''){
     const items=[];
@@ -485,7 +476,7 @@ export function createCollabApi(store=blobStore, options={}){
     const presence={};
     await Promise.all(members.map(async id=>{
       const beat=(await read('presence/'+id))?.value;
-      presence[id]=beat && Date.now()-beat.at<45000?beat.state:'away';
+      presence[id]=beat && Date.now()-beat.at<45000?beat.state:'offline';
     }));
     return {members:members.filter(id=>id!==user).map(id=>({...people[id],presence:presence[id]})).sort((a,b)=>a.name.localeCompare(b.name)),self:{...(await profile(user)),presence:'active'}};
   }
@@ -768,7 +759,8 @@ export function createCollabApi(store=blobStore, options={}){
       quote:quote?{id:quote.id,author:quote.author,message:quote.message || quote.file?.name}:undefined,
       ...(scout?{scout:true}:{})};
     await insert(base+'events/'+eventName(key,receipt.started),event);
-    await write('presence/'+user,{user,state:'active',at:Date.now()});
+    const beat=(await read('presence/'+user))?.value;
+    if(!beat || Date.now()-beat.at>=45000)await write('presence/'+user,{user,state:'active',at:Date.now()});
     return {ok:true,id:key};
   }
   async function mutateMessage(user,roomId,data,type){
@@ -967,8 +959,8 @@ export function createCollabApi(store=blobStore, options={}){
           check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
           const info=await profile(user);
-          await write('file-presence/'+fileId+'/'+user,{user,name:info?.name || req.briqAccountName || user,role:opened.role,at:Date.now()});
-          return json(res,{ok:true,memberCount:opened.memberCount,people:await filePresence(fileId)});
+          const live=await sharedFileLive(fileStore,fileId,user,opened.role,info?.name || req.briqAccountName || user,{presence:data?.presence || {}});
+          return json(res,{ok:true,memberCount:opened.memberCount,people:live.people});
         }
         if(action==='file-live'){
           const fileId=url.searchParams.get('id');
@@ -998,7 +990,11 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='join')return json(res,await joinChannel(user,id));
         if(action==='leave')return json(res,await leaveChannel(user,id));
         if(action==='invite')return json(res,await invite(user,data,req));
-        if(action==='presence'){await write('presence/'+user,{user,state:data.state==='away'?'away':'active',at:Date.now()});return json(res,{ok:true});}
+        if(action==='presence'){
+          const state=['away','dnd'].includes(data.state)?data.state:'active';
+          await write('presence/'+user,{user,state,at:Date.now()});
+          return json(res,{ok:true});
+        }
         if(action==='typing'){await checkDirectMessaging(user,await openRoom(user,id));await write('typing/'+id+'/'+user,{user,until:Date.now()+4000});return json(res,{ok:true});}
         if(action==='topic'){const room=await openRoom(user,id);check(room.owner===user || room.createdBy===user,403,'Only the channel manager can set a topic.');room.topic=String(data.topic || '').slice(0,250);await write('rooms/'+id+'/head',room);return json(res,summary(room,user));}
       }else if(req.method==='GET'){
@@ -1040,14 +1036,14 @@ export function createCollabApi(store=blobStore, options={}){
           if(workspace && auth.revision){
             const revision=await auth.revision(fileId,user);
             check(revision,404,'Shared file unavailable.');
-            return json(res,{...revision,people:await filePresence(fileId)});
+            return json(res,{...revision,people:await readSharedFilePeople(fileStore,fileId)});
           }
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
-          return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,memberCount:opened.memberCount,people:await filePresence(fileId)});
+          return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,memberCount:opened.memberCount,people:await readSharedFilePeople(fileStore,fileId)});
         }
         if(action==='file-open'){
           const opened=await sharedFileAction(fileStore,user,action,url.searchParams.get('id'));
-          return json(res,{...opened,people:await filePresence(opened.id)});
+          return json(res,{...opened,people:await readSharedFilePeople(fileStore,opened.id)});
         }
         if(action==='file-live'){
           const fileId=url.searchParams.get('id');

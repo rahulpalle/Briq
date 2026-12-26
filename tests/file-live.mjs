@@ -84,3 +84,20 @@ test('concurrent live writes keep both collaborators and their edits',async()=>{
   assert.equal(owner.people.length>=1,true);
   assert.equal(editor.people.length>=1,true);
 });
+
+test('the first ten collaborators get distinct room palette colors',async()=>{
+  const store=memoryStore();
+  const fileId=crypto.randomUUID();
+  for(let index=0;index<10;index++){
+    const user='collaborator-'+index;
+    await sharedFileLive(store,fileId,user,'editor',user,{presence:{color:'#5b8def'}});
+  }
+  const {people}=await readSharedFileLive(store,fileId,'collaborator-0');
+  const colors=new Set(people.map(person=>person.color));
+  assert.equal(colors.size,10);
+  assert.ok(colors.has('#db4d81'));
+  assert.ok(colors.has('#879d29'));
+  const original=people.find(person=>person.user==='collaborator-9').color;
+  const refreshed=await sharedFileLive(store,fileId,'collaborator-9','editor','Collaborator 9',{presence:{color:'#5b8def'}});
+  assert.equal(refreshed.people.find(person=>person.user==='collaborator-9').color,original);
+});

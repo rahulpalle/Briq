@@ -73,6 +73,26 @@ const {join}=require('node:path');
     assert.equal(packed.rooms.some(room=>room.name==='general'),true);
 
     const other='7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    data.set('workspace/default/members/'+other,{id:other,joined:Date.now()});
+    async function getContactPresence(){
+      const response=await fetch(origin+'/api/collab?action=directory&workspace=default');
+      const result=await response.json();
+      assert.equal(response.status,200,result.error);
+      return result.members.find(member=>member.id===other)?.presence;
+    }
+    assert.equal(await getContactPresence(),'offline');
+    data.set('presence/'+other,{user:other,state:'active',at:Date.now()});
+    assert.equal(await getContactPresence(),'active');
+    data.set('presence/'+other,{user:other,state:'dnd',at:Date.now()});
+    assert.equal(await getContactPresence(),'dnd');
+    data.set('presence/'+other,{user:other,state:'dnd',at:Date.now()-46000});
+    assert.equal(await getContactPresence(),'offline');
+    const presenceResponse=await fetch(origin+'/api/collab?action=presence&workspace=default',{
+      method:'POST',headers:{'Content-Type':'application/json',Origin:origin},
+      body:JSON.stringify({state:'dnd'})
+    });
+    assert.equal(presenceResponse.status,200);
+    assert.equal(data.get('presence/'+user).state,'dnd');
     const emailServer=createServer((req,res)=>{
       req.briqAccountId=user;
       req.briqAccountEmail='alex@example.com';

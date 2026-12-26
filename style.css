@@ -643,8 +643,7 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .editor-file-actions{display:inline-flex;flex:none;align-items:center;gap:2px;padding-right:6px;margin-right:3px;border-right:1px solid var(--divider,var(--line))}
 .editor-file-actions .unsaved{position:relative}
 .editor-file-actions .autosave-switch,.actions .autosave-switch{display:inline-flex;align-items:center;gap:6px;width:auto;min-height:30px;padding:3px 7px;border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;font-size:12px;font-weight:500;white-space:nowrap}
-.autosave-switch::after{content:"";width:24px;height:14px;box-sizing:border-box;border:1px solid var(--faint);border-radius:9px;background:radial-gradient(circle at 6px center,var(--muted) 4px,transparent 4.5px) var(--control)}
-.autosave-switch[aria-checked=true]::after{border-color:var(--text-soft);background:radial-gradient(circle at 16px center,var(--surface) 4px,transparent 4.5px) var(--muted)}
+.autosave-switch .appearance-track{flex:none;color:var(--text-soft)}
 .autosave-switch:disabled{opacity:1;cursor:default}
 .autosave-switch:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .editor-file-actions .unsaved::after{content:"";position:absolute;right:2px;top:2px;width:4px;height:4px;border-radius:50%;background:currentColor}
@@ -1335,6 +1334,13 @@ html[data-theme='light'] .library-card-preview[data-type=Doc]>img{filter:graysca
 }
 .shared-save-state {font:inherit;font-size:.78rem;color:var(--muted);white-space:normal}
 .access-presence {font-size:.78rem;color:var(--muted)}
+/* The ring and cursor inherit the same shade without changing the room color ID. */
+.live-tinted {--live-color:var(--live-dark,var(--live-source-color))}
+html[data-theme="light"] .live-tinted {--live-color:var(--live-light,var(--live-source-color))}
+@supports (color:oklch(from red 0.8 0.14 h)) {
+  .live-tinted {--live-color:var(--live-dark,oklch(from var(--live-source-color) 0.8 0.14 h))}
+  html[data-theme="light"] .live-tinted {--live-color:var(--live-light,oklch(from var(--live-source-color) 0.43 0.13 h))}
+}
 .note-paper,.office-surface {position:relative}
 .live-caret,.live-pointer,.live-selection {position:absolute;pointer-events:none;z-index:4}
 .live-text-mirror {position:fixed;top:0;left:-10000px;box-sizing:border-box;visibility:hidden;pointer-events:none}

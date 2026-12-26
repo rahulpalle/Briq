@@ -1538,6 +1538,7 @@ const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
 firstTabGroup.classList.add('first-workspace-tab');
 homeChats.append(firstTabGroup);
 const spaceTabs=new Map();let stripSignature='';
+let deferredSharedTab;
 function visitSpace(key){
   const target=spaceTabs.get(key);if(!target)return;
   if(target.id){
@@ -1574,6 +1575,15 @@ function renderSpaceTabs(group){
     if(closeEditor(finish))finish();
   });
   fileGroup.dataset.fileTab=k;
+  if(deferredSharedTab?.fileTab===k){
+    const saved=deferredSharedTab;
+    deferredSharedTab=null;
+    nativeTabKey=currentPageSlot=k;
+    if(saved.alias){b.dataset.pageAlias=saved.alias;b.dataset.aliasTitle=saved.aliasTitle;}
+    if(saved.savedPageId)b.dataset.savedPageId=saved.savedPageId;
+    b.toggleAttribute('data-page-pinned',!!saved.pinned);
+    workspaceNavigation.restoreTrail(saved.trail,k);
+  }
   positionTab(fileGroup,'file:'+k);
   list.append(fileGroup);
   }
@@ -2427,7 +2437,8 @@ if(window.parent===window){
   const launchParams=workspaceRoute.paramsFromLocation(settingsLaunch?location:launchUrl);
   const explicitChat=launchParams.has('chat') || launchParams.get('new')==='Chat';
   const emptyLayout=layout && !layout.top.length && !layout.panes;
-  const defaultBrowser=!explicitChat && (emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor));
+  const explicitShared=launchParams.has('shared') || launchParams.has('sharedFile');
+  const defaultBrowser=!explicitChat && !explicitShared && (emptyLayout || (!launchUrl.search && !launchUrl.hash && view==='Home' && !folder && !activeEditor));
   const startBrowser=launchParams.has('splitSearch') || defaultBrowser;
   // The Home shell creates a blank Chat before Browser restores its own tabs.
   // Discard only that startup placeholder, never a saved chat or a draft.
@@ -2445,6 +2456,19 @@ if(window.parent===window){
         (record.fileTab && fileStrip.querySelector('[data-file-tab="'+CSS.escape(record.fileTab)+'"] > button')) ||
         (record.id && document.getElementById(record.id)) ||
         (record.native && record.id?.startsWith('assistant-tab-') && !assistantConversation(record.id.slice(14)) && currentTabButton());
+      if(!existing && record.native && record.fileTab && !layout.panes && explicitShared){
+        const route=new URLSearchParams(record.params);
+        const sharedId=launchParams.get('shared') || launchParams.get('sharedFile');
+        if((route.get('shared') || route.get('sharedFile'))===sharedId){
+          // Shared editors open asynchronously. Their native tab is created at mount.
+          deferredSharedTab=record;
+          if(Number.isFinite(record.order)){
+            tabPositions.set('file:'+record.fileTab,record.order);
+            lastTabPosition=Math.max(lastTabPosition,record.order);
+          }
+          return null;
+        }
+      }
       const file=files.find(item=>item.id===record.fileId);
       const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
       if(record.savedPageId)tab.dataset.savedPageId=record.savedPageId;
@@ -2478,7 +2502,7 @@ if(window.parent===window){
       paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
       displaySplit(paneTabs.map((items,i)=>items[layout.active[i]]));
     }else{
-      const selected=top[layout.selected];
+      const selected=deferredSharedTab?null:top[layout.selected];
       if(selected && liveBodies.has(selected))showBodies(selected);
       else if(selected)currentPageSlot=slotOf(selected);
       updateTabNavigation();

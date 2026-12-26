@@ -2077,6 +2077,9 @@ function setAutosave(enabled) {
 }
 function autosaveSwitch(shared = false) {
   const control = button('Autosave', () => setAutosave(!autosaveEnabled()), 'autosave-switch');
+  const track=element('span','','appearance-track');
+  track.setAttribute('aria-hidden','true');
+  control.append(track);
   control.setAttribute('role','switch');
   control.setAttribute('aria-checked',String(shared || autosaveEnabled()));
   control.disabled = shared;
@@ -2563,6 +2566,7 @@ function showFileEditor(focusTarget,file) {
   syncSidebarSelection();
   $('workspace-content').hidden = true;
   $('editor').hidden = false;
+  startMountedSharedLive(file);
   if (narrowSidebar.matches) mobileSidebarCollapsed = true;
   setSidebarCollapsed(true);
   refreshAssistantContext();

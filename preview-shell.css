@@ -66,7 +66,7 @@ body.workspace-shell{padding-right:0}
 #rail-detail button.appearance-switch{display:flex;align-items:center;justify-content:space-between}
 .appearance-track{display:flex;align-items:center;box-sizing:border-box;width:32px;height:17px;padding:1px;border-radius:10px;background:color-mix(in srgb,currentColor 14%,transparent)}
 .appearance-track::before{content:"";width:15px;height:15px;border-radius:50%;background:var(--floating-fill);box-shadow:0 1px 3px #0003}
-.appearance-switch[aria-checked=true] .appearance-track{justify-content:flex-end;background:color-mix(in srgb,currentColor 50%,transparent)}
+:is(.appearance-switch,.autosave-switch)[aria-checked=true] .appearance-track{justify-content:flex-end;background:color-mix(in srgb,currentColor 50%,transparent)}
 #rail-detail hr{border:0;border-top:1px solid var(--divider,var(--line))}#rail-detail p{white-space:pre-line;color:var(--muted);margin:7px 8px 12px}#rail-detail strong,#rail-detail label{display:block;margin:7px 8px}#rail-detail input{width:100%}
 @media(max-width:760px){.preview-account{left:1px;right:auto;width:40px}}
 .preview-account{left:0;width:var(--rail-width);padding:0 0 8px;gap:0}
@@ -1514,7 +1514,7 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .shared-active-avatar {
   display:grid;place-items:center;width:23px;height:23px;border-radius:50%;
   background:var(--selected);color:var(--text-soft);font-size:10px;font-weight:600;
-  box-shadow:inset 0 0 0 1px var(--live-color,transparent);
+  box-shadow:inset 0 0 0 2px var(--live-color,transparent);
 }
 .shared-member-count {padding-inline:4px;font-size:12px}
 .shared-member-count[hidden] {display:none}

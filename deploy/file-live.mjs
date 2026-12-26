@@ -1,5 +1,5 @@
 const liveKinds=new Set(['note-text','note-item','note-meta','note-sketch','sheet-cell','doc-text','shape']);
-const presenceColors=['#5b8def','#e07a5f','#81b29a','#c08457','#9b6bdf','#2a9d8f','#d62828','#457b9d'];
+const presenceColors=['#5b8def','#e07a5f','#81b29a','#c08457','#9b6bdf','#2a9d8f','#d62828','#457b9d','#db4d81','#879d29'];
 const colorPattern=/^#[0-9a-f]{6}$/i;
 const presenceTtl=8000, maxOps=400, maxOpBytes=16000, maxPresenceBytes=4000;
 
@@ -62,19 +62,22 @@ function assignPresenceColors(people){
   }
 }
 
-function presentRoom(room,user,since=0){
+function presentPeople(room){
   const cutoff=Date.now()-presenceTtl;
   const people=Object.values(room.presence || {}).filter(person=>person?.user && person.at>=cutoff)
     .map(({user:id,name,role,color,typing,view,pointer,at})=>({user:id,name,role,color,typing,view,pointer,at}));
   assignPresenceColors(people);
-  people.sort((a,b)=>a.name.localeCompare(b.name));
+  return people.sort((a,b)=>a.name.localeCompare(b.name));
+}
+
+function presentRoom(room,user,since=0){
   const from=Number.isFinite(since)?Math.max(0,since):0;
   const reset=from>0 && room.ops.length && room.ops[0].seq>from+1;
   return {
     seq:room.seq,checkpointSeq:room.checkpointSeq,contentVersion:room.contentVersion,
     reset:Boolean(reset || from>room.seq),
     ops:(reset?room.ops:room.ops.filter(op=>op.seq>from)).map(({seq,id,user:author,kind,payload,at})=>({seq,id,user:author,kind,payload,at})),
-    people,role:undefined,user
+    people:presentPeople(room),role:undefined,user
   };
 }
 
@@ -105,8 +108,10 @@ export async function sharedFileLive(store,fileId,user,role,name,data,since=0){
     for(const [id,person] of Object.entries(room.presence || {}))if(!person?.at || person.at<cutoff)delete room.presence[id];
     if(presence){
       const previous=room.presence?.[user];
-      room.presence={...room.presence,[user]:{...presence,color:previous?.color || presence.color}};
-      assignPresenceColors(Object.values(room.presence).filter(person=>person?.user));
+      if(!previous || previous.at<=presence.at){
+        room.presence={...room.presence,[user]:{...presence,color:previous?.color || presence.color}};
+        assignPresenceColors(Object.values(room.presence).filter(person=>person?.user));
+      }
     }
     const seen=new Set(room.ops.map(op=>op.id));
     for(const op of ops){
@@ -129,7 +134,7 @@ export async function sharedFileLive(store,fileId,user,role,name,data,since=0){
       await writeRoom(store,fileId,room,entry);
       const saved=await readRoom(store,fileId);
       const opsSaved=ops.every(op=>saved.room.ops.some(item=>item.id===op.id) || saved.room.checkpointSeq>=room.seq);
-      const presenceSaved=!presence || saved.room.presence?.[user]?.at===presence.at;
+      const presenceSaved=!presence || saved.room.presence?.[user]?.at>=presence.at;
       if(opsSaved && presenceSaved)return presentRoom(saved.room,user,since);
     }catch(error){
       if(!(error.status===412 || error.name==='BlobPreconditionFailedError' || error.statusCode===412) && attempt===7)throw error;
@@ -142,4 +147,9 @@ export async function sharedFileLive(store,fileId,user,role,name,data,since=0){
 export async function readSharedFileLive(store,fileId,user,since=0){
   const {room}=await readRoom(store,fileId);
   return presentRoom(room,user,since);
+}
+
+export async function readSharedFilePeople(store,fileId){
+  const {room}=await readRoom(store,fileId);
+  return presentPeople(room);
 }
