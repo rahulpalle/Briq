@@ -123,6 +123,7 @@ const iconPaths = {
   paste: 'M9 5H5v16h14V5h-4M9 3h6v5H9z',
   cut: 'M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM8 15 18 3M16 15 6 3',
   copy: 'M8 8h12v13H8zM16 5V3H4v14h2',
+  checkmark: 'm5 12 4 4L19 6',
   scoutCopy:'M9 7V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2M5 9h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z',
   scoutEdit:'m14 5 5 5M4 16l-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4Z',
   scoutThumbUp:'M7 21H3V10h4m0 11V10l4-7a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.4l-1.6 8A2 2 0 0 1 17.4 21Z',

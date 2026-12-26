@@ -593,7 +593,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(!value || !navigator.clipboard?.writeText)return;
       const valueNode=detail.firstElementChild || element('span',value);
       const copyIcon=outlineIcon('copy');
-      const feedbackIcon=outlineIcon('check');
+      const feedbackIcon=outlineIcon('checkmark');
       let reset;
       const copy=button('',async()=>{
         try{

@@ -1161,6 +1161,7 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .message-contact-detail {
   flex:1;min-height:0;overflow:auto;padding:8px 12px 24px;scrollbar-width:none;container-type:inline-size;
 }
+.message-contact-detail :focus-visible {outline:2px solid var(--muted);outline-offset:2px}
 .message-contact-header,.message-contact-actions {display:flex;align-items:center;gap:8px}
 .message-contact-actions {margin-inline-start:auto;flex:none}
 .message-contact-actions>.library-button {
