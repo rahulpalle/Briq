@@ -211,6 +211,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   let returnList=null;
   const messageEmoji=['👍','🎉','❤️','😂','😮'];
   let accountsMenu, activeTag='',activeContact=null,startingCall=false;
+  let contactDetailId=null,contactScroll=0;
   let stopDictation;
   signal.addEventListener('abort',()=>stopDictation?.());
   const saved=workspaceNavigation.restoringPosition?.messages;
@@ -359,6 +360,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       returnList=null;
       query=search.value='';
       mode='section';pane=label;sectionKey=null;activeTag=position?.tag || '';
+      contactDetailId=null;contactScroll=0;
       updateMessageNavigation();paintSection();
       restoreConversationList(inboxHost().querySelector('.message-conversation-list'),position);
       changed();
@@ -433,15 +435,76 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   function conversationPreferences(){
     return JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
   }
+  function focusContactRow(id){
+    const row=inboxHost().querySelector('[data-contact-id="'+CSS.escape(id)+'"]');
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'nearest'});
+  }
   function showConversationContact(contact){
     activeContact=contact;
     showSection('Contacts');
-    for(const row of inboxHost().querySelectorAll('[data-contact-id]')){
-      if(row.dataset.contactId!==contact.id)continue;
-      row.focus({preventScroll:true});
-      row.scrollIntoView({block:'nearest'});
-      break;
+    focusContactRow(contact.id);
+  }
+  function messageContact(person){
+    const existing=rooms.find(room=>room.kind==='direct' && room.members?.includes(person.id));
+    if(existing)return open(existing);
+    compose('direct',person.id);
+  }
+  function paintContacts(main,contacts){
+    const selected=contacts.find(person=>person.id===contactDetailId);
+    if(selected){
+      const view=element('section','','message-contact-detail');
+      const toolbar=element('header','','message-contact-header');
+      const back=button('',()=>{
+        contactDetailId=null;
+        paintSection();
+        focusContactRow(selected.id);
+      },'library-button chat-header-back');
+      back.ariaLabel='Back to Contacts';
+      back.append(outlineIcon('back'));
+      const title=element('h2',selected.name || selected.id);
+      title.tabIndex=-1;
+      const actions=element('div','','message-contact-actions');
+      actions.append(button('Message',()=>messageContact(selected)),
+        button('Edit',()=>editConversationContact(selected)));
+      toolbar.append(back,title,actions);
+      const fields=element('dl');
+      for(const [label,value] of [['Email',selected.email],['Phone',selected.phone]]){
+        if(value)fields.append(element('dt',label),element('dd',value));
+      }
+      view.append(toolbar,fields);
+      main.replaceChildren(view);
+      title.focus({preventScroll:true});
+      return;
     }
+    const previous=main.querySelector('.message-contact-list');
+    const focused=previous?.contains(document.activeElement)?document.activeElement.dataset.contactId:null;
+    if(previous)contactScroll=previous.scrollTop;
+    const list=element('section','','slack-inbox message-contact-list');
+    list.setAttribute('aria-label','Contacts');
+    list.toggleAttribute('data-phone',contacts.some(person=>person.phone));
+    list.append(element('h2','Contacts'));
+    for(const person of contacts){
+      const name=person.name || person.id;
+      const row=button('',()=>{
+        contactScroll=list.scrollTop;
+        contactDetailId=person.id;
+        paintSection();
+      },'message-section-row message-contact-row');
+      row.dataset.contactId=person.id;
+      const icon=element('span','','message-contact-icon');
+      icon.append(outlineIcon('profile'));
+      icon.setAttribute('aria-hidden','true');
+      const email=element('span',person.email || '','message-contact-email');
+      const phone=element('span',person.phone || '','message-contact-phone');
+      if(person.email)email.title=person.email;
+      if(person.phone)phone.title=person.phone;
+      row.append(icon,element('strong',name),email,phone);
+      list.append(row);
+    }
+    main.replaceChildren(list);
+    list.scrollTop=contactScroll;
+    if(focused)focusContactRow(focused);
   }
   function editConversationContact(contact){
     const {dialog,body}=mailDialog('Edit contact');
@@ -450,13 +513,15 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     name.required=true;name.maxLength=100;
     const email=field('Email','input',contact.email || '',form);
     email.type='email';email.maxLength=254;
+    const phone=field('Phone','input',contact.phone || '',form);
+    phone.type='tel';phone.maxLength=50;
     const save=element('button','Save');save.type='submit';
     form.append(save);body.append(form);name.focus();
     form.onsubmit=event=>{
       event.preventDefault();
       const label=name.value.trim();
       if(!label){name.value='';name.reportValidity();return;}
-      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase()};
+      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase(),phone:phone.value.trim()};
       workspaceStorage.setItem(contactsKey(),JSON.stringify([...savedContacts().filter(person=>person.id!==updated.id),updated]));
       dialog.close();
       activeContact=updated;
@@ -683,8 +748,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(!section)return;
     const main=inboxHost();
     const contacts=pane==='Contacts';
-    const contactsList=contacts?savedContacts():[];
-    let rows=contacts?[...new Map([...people,...(activeContact?[activeContact]:[]),...contactsList].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
+    const contactRows=new Map();
+    if(contacts)for(const person of [...people,...(activeContact?[activeContact]:[]),...savedContacts()]){
+      contactRows.set(person.id,{...contactRows.get(person.id),...person});
+    }
+    let rows=contacts?[...contactRows.values()].sort((a,b)=>(a.name || a.id).localeCompare(b.name || b.id)):
+      messageSectionRows(pane,rooms);
     if(pane==='Invites'){
       const personal=String(workspaceId).startsWith('personal-') || workspaces.find(item=>item.id===workspaceId)?.kind==='personal';
       main.replaceChildren(communicationEmpty('people','Invites',personal
@@ -699,7 +768,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const hasConversations=rows.length>0;
     const now=new Date();
     const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
-    const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
+    const renderedRows=contacts?rows.filter(person=>!contactDetailId || person.id===contactDetailId)
+      .map(({id,name,email,phone})=>[id,name,email,phone]):rows;
+    const key=JSON.stringify([pane,contacts?contactDetailId:null,renderedRows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
     if(key===sectionKey)return;
     sectionKey=key;
     if(!listsReady && !disconnected){
@@ -727,6 +798,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       main.replaceChildren(empty);
       return;
     }
+    if(contacts){paintContacts(main,rows);return;}
     const list=element('section','','slack-inbox message-section');
     if(useConversationRows){
       list.classList.add('message-conversation-list');
@@ -744,15 +816,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       list.append(filters);
     }
     for(const item of rows){
-      const row=button('',()=>{
-        if(!contacts)return open(item);
-        const existing=rooms.find(r=>r.kind==='direct' && r.members?.includes(item.id));
-        if(existing)return open(existing);
-        compose('direct',item.id);
-      },'message-section-row');
-      const name=contacts?(item.name || item.id):conversationName(item);
+      const row=button('',()=>open(item),'message-section-row');
+      const name=conversationName(item);
       row.setAttribute('aria-label',name);
-      if(contacts)row.dataset.contactId=item.id;
       if(room && item.id===room.id)row.setAttribute('aria-current','true');
       if(useConversationRows){
         row.dataset.conversationId=item.id;
@@ -763,9 +829,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const avatar=element('span',initials(name),'comm-avatar');
         avatar.setAttribute('aria-hidden','true');
         row.append(avatar);
-      }else row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'));
+      }else row.append(outlineIcon(channel?'channelHash':'chat'));
       row.append(element('strong',name),
-        element('span',contacts?item.email || item.presence || '':item.last || item.topic || ''));
+        element('span',item.last || item.topic || ''));
       if(useConversationRows){
         const entry=element('div','','message-list-entry');
         entry.toggleAttribute('data-unread',Boolean(item.unread));

@@ -1122,3 +1122,33 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .message-contact-edit{display:grid;gap:12px}
 .message-contact-edit label{display:grid;gap:4px}
 .message-contact-edit button{justify-self:start}
+
+.message-contact-list {
+  container-type:inline-size;align-content:start;gap:2px;padding:8px 4px 0;scrollbar-width:none;
+}
+.message-contact-list h2 {margin:4px 8px 6px;font-size:15px}
+.message-contact-list .message-contact-row {
+  display:grid;grid-template-columns:30px clamp(65px,23cqi,180px) minmax(0,1fr);
+  align-items:center;min-height:44px;gap:12px;padding:5px 8px;font-size:13px;
+}
+.message-contact-list[data-phone] .message-contact-row {
+  grid-template-columns:30px clamp(65px,23cqi,180px) minmax(0,1fr) minmax(78px,20cqi);
+}
+.message-contact-icon {
+  display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--selected);
+}
+.message-contact-icon svg {width:16px;height:16px}
+.message-contact-row strong {font-weight:550}
+.message-contact-list:not([data-phone]) .message-contact-phone {display:none}
+.message-contact-detail {min-height:0;overflow:auto;padding:8px 12px}
+.message-contact-header,.message-contact-actions {display:flex;align-items:center;gap:8px}
+.message-contact-header h2 {font-size:15px;min-width:0;overflow-wrap:anywhere;margin:0}
+.message-contact-actions {margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
+.message-contact-detail dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 20px;margin:20px 36px;font-size:13px}
+.message-contact-detail dt {color:var(--muted)}
+.message-contact-detail dd {margin:0;overflow-wrap:anywhere}
+@container (max-width:360px) {
+  .message-contact-list .message-contact-row {gap:7px;grid-template-columns:26px minmax(58px,30cqi) minmax(0,1fr)}
+  .message-contact-list[data-phone] .message-contact-row {grid-template-columns:26px minmax(46px,25cqi) minmax(0,1fr) minmax(60px,22cqi)}
+  .message-contact-icon {width:26px;height:26px}
+}
