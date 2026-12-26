@@ -1117,6 +1117,14 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .chat-conversation .slack-thread .slack-composer{margin-inline:0}
 
 
+.message-conversation-shortcuts{display:flex;flex:none;align-items:center;gap:4px}
+.message-conversation-shortcuts>button{
+  display:grid;place-items:center;box-sizing:border-box;min-width:0;min-height:0;
+  width:27px;height:30px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted)
+}
+.message-conversation-shortcuts>button svg{width:16px;height:16px}
+.message-conversation-shortcuts>button:is(:hover,[aria-expanded=true]){background:var(--hover);color:var(--text)}
+
 .message-conversation-actions button{display:flex;align-items:center;gap:8px}
 .message-conversation-actions button svg{width:15px;height:15px;flex:none}
 .message-conversation-actions hr{border:0;border-top:1px solid var(--divider,var(--line));margin:4px}

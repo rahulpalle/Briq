@@ -43,7 +43,7 @@ function conversationFind(log) {
     const matches = [];
     for (const row of log.children) {
       row.classList.remove('conversation-find-current');
-      if (term && Array.from(row.querySelectorAll(':scope > p,:scope > a')).some(node=>node.textContent.toLowerCase().includes(term))) matches.push(row);
+      if (term && Array.from(row.querySelectorAll(':scope > p,:scope > a,.slack-message-content > p,.slack-message-content > a')).some(node=>node.textContent.toLowerCase().includes(term))) matches.push(row);
     }
     let index = matches.findIndex(row=>(row.dataset.findKey || row.dataset.sourceMessage)===selectedId);
     if (index < 0 && matches.length) index = 0;

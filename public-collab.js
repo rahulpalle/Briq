@@ -870,34 +870,31 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     identity.append(element('h2',(item.kind==='channel'||item.kind==='group'?'# ':'')+(name || 'Conversation')));
     const topic=element('p',item.topic || item.members?.map(displayName).join(', ') || '','messages-note');
     if(!chatLayout)identity.append(topic);
+    const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');
+    const finder=conversationFind(log);
     const tools=element('div','','slack-header-tools');
+    const shortcuts=element('div','','message-conversation-shortcuts');
     const memberCount=element('span',((item.members?.length || 0)===1?'1 member':(item.members?.length || 0)+' members'),'messages-note');
     const members=button('Members',()=>showMembers(room || item));
     const leave=button('Leave',async()=>{await request('leave',{room:item.id},{});await refreshLists();inbox();});
-    const find=button('Find',()=>{
-      finder.bar.hidden=!finder.bar.hidden;
-      if(!finder.bar.hidden)finder.bar.querySelector('input')?.focus();
-    });
+    const call=ribbonTool('Call','phone',()=>startConversationCall(room || item,'audio').catch(errorText));
+    const menu=libraryPopup('Conversation options','more');
+    populateConversationMenu(menu,item);
     if(chatLayout){
-      const menu=libraryPopup('Conversation options','more');
       members.replaceChildren(memberCount);
       members.ariaLabel='Members';
-      populateConversationMenu(menu,item);
-      menu.panel.append(element('hr'),members,find);
+      menu.panel.append(element('hr'),members,button('Find',()=>finder.trigger.click()));
       if(item.kind==='channel')menu.panel.append(leave);
       menu.panel.addEventListener('click',event=>{
         if(event.target.closest('button'))menu.panel.hidePopover();
       });
-      tools.append(menu.trigger,menu.panel);
     }else{
-      const menu=libraryPopup('Conversation options','more');
-      populateConversationMenu(menu,item);
-      tools.append(memberCount,members,find,menu.trigger,menu.panel);
+      tools.append(memberCount,members);
+      if(item.kind==='group' || item.kind==='dm')tools.append(leave);
     }
-    if(item.kind==='group' || item.kind==='dm')tools.append(leave);
+    shortcuts.append(finder.trigger,call,menu.trigger,menu.panel);
+    tools.append(shortcuts);
     heading.append(identity,tools);
-    const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');
-    const finder=conversationFind(log);
     const typing=element('p','','slack-typing');typing.hidden=true;
     const rows=new Map();let painted='',since=0,paintThread=null;
     const draft=drafts.get(item.id) || {text:'',files:[],reply:null,id:crypto.randomUUID()};drafts.set(item.id,draft);
@@ -935,7 +932,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         entries.push(thinking);
       }
       target.replaceChildren(...entries);
-      if(chatLayout && target===log && atBottom)history.scrollTop=history.scrollHeight;
+      if(target===log){
+        if(!finder.bar.hidden)finder.refresh();
+        else if(chatLayout && atBottom)history.scrollTop=history.scrollHeight;
+      }
     }
     window.showMessagesScoutTurn=(field,turn)=>{
       if(!field?.closest?.('.slack-messages') || !room || !turn)return false;
