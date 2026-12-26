@@ -29,7 +29,7 @@ let speechPreferences=Promise.resolve();
 let pendingCaption, captionCommitTimer;
 const captionSaves=new Set();
 let savedNotes={text:'',revision:0}, notesConflict=false;
-let transcriptEntries=[], captionTranslator, captionTranslateKey='', speakingTimers=new Map();
+let transcriptEntries=[], meetingChatEntries=[], captionTranslator, captionTranslateKey='', speakingTimers=new Map();
 let lastLocalCaption, recentRemoteCaptions=[];
 const transcriptIndices=new Map();
 const speakingMeters=new Map();
@@ -447,19 +447,18 @@ function panel(which) {
   byId('side').hidden = !selectedPanel;
   byId('side').dataset.panel=selectedPanel;
   byId('people-button').setAttribute('aria-expanded',String(selectedPanel==='people'));
-  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets',ask:'Ask about this meeting'}[selectedPanel] || '';
-  byId('meeting-conversation-tabs').hidden=!['transcript','chat','ask'].includes(selectedPanel);
-  for(const name of ['transcript','chat','ask']){
+  byId('side-title').textContent = {settings:'Settings',chat:'Meeting chat',people:'Participants',transcript:'Transcript',notes:'Meeting notes',assets:'Assets'}[selectedPanel] || '';
+  byId('meeting-conversation-tabs').hidden=!['transcript','chat'].includes(selectedPanel);
+  for(const name of ['transcript','chat']){
     const tab=byId('meeting-'+name+'-tab'), active=selectedPanel===name;
     tab.setAttribute('aria-selected',String(active));
     tab.tabIndex=active?0:-1;
   }
-  for (const name of ['chat','people','transcript','notes','assets','settings','ask']) {
+  for (const name of ['chat','people','transcript','notes','assets','settings']) {
     byId(name).hidden = selectedPanel !== name;
     if(name!=='transcript')byId(name+'-button').setAttribute('aria-pressed',String(selectedPanel === name));
   }
   if(selectedPanel!=='chat')stopChatDictation();
-  if(selectedPanel!=='ask')stopAskDictation();
   if(selectedPanel==='chat'){
     byId('chat-button').removeAttribute('data-unread');
     const messages=byId('messages');
@@ -468,7 +467,6 @@ function panel(which) {
   if(selectedPanel==='transcript'){
     renderTranscriptControls();
   }
-  if(selectedPanel==='ask')byId('ask-question').focus();
 }
 
 const chatTime = new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
@@ -638,6 +636,9 @@ function appendMeetingEntry(entry, live=false) {
     if(log.childElementCount>100)log.firstElementChild.remove();
     if(atBottom)log.scrollTop=log.scrollHeight;
     byId('export-chat').hidden=false;
+    meetingChatEntries.push(entry);
+    if(meetingChatEntries.length>100)meetingChatEntries.shift();
+    publishMeetingScoutContext();
   } else {
     if(!entry.liveOnly){
       const key=entry.transcriptId || 'draft:'+entry.id;
@@ -655,6 +656,7 @@ function appendMeetingEntry(entry, live=false) {
       if(live)renderTranscriptLists();
       byId('export-transcript').hidden=false;
       if(entry.type==='caption')translateEntry(entry);
+      publishMeetingScoutContext();
     }
   }
   if(!live)return;
@@ -1108,6 +1110,7 @@ function receiveNotes(next) {
   byId('notes-latest').textContent=next.text || 'The saved notes are empty.';
   byId('notes-status').textContent=notesConflict?'Someone saved changes. Your draft is still here. Review and merge the latest notes before saving.':'';
   updateNotesActions();
+  publishMeetingScoutContext();
 }
 
 function updateNotesActions() {
@@ -1561,11 +1564,8 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   byId('setup').prepend(preview);setCallView(false); panel('');
   roomControls({});
   byId('message').value = '';
-  byId('ask-question').value = '';
-  byId('ask-log').replaceChildren();
-  byId('ask-empty').hidden = false;
-  byId('ask-status').textContent = '';
-  meetingAskHistory = [];
+  meetingChatEntries=[];
+  closeMeetingScoutSummon();
   byId('export-meeting').hidden=true;
   byId('transcript-options').hidden=true;
   byId('asset-upload').reset();
@@ -1583,7 +1583,6 @@ control('screen','Share screen',toggleScreen,'room-controls');
 control('hand','Raise hand',async () => { hand = !hand; await syncState(); },'room-controls');
 control('people','Participants',() => panel('people'),'room-controls').id = 'people-button';
 control('chat','Meeting chat',() => panel('chat'),'room-controls').id = 'chat-button';
-control('ask','Ask about this meeting',() => panel('ask'),'room-controls').id = 'ask-button';
 function syncCaptionButton(){
   captionsButton.setAttribute('aria-pressed',String(captionsVisible));
   byId('settings-captions').querySelector('span').textContent=captionsVisible?'On':'Off';
@@ -1708,9 +1707,7 @@ byId('join').onsubmit = async event => {
     byId('export-meeting').hidden=false;
     byId('messages').replaceChildren();
     byId('transcript-lines').replaceChildren();
-    byId('ask-log').replaceChildren();
-    byId('ask-empty').hidden=false;
-    meetingAskHistory=[];
+    meetingChatEntries=[];
     assets.clear();
     byId('asset-list').replaceChildren();
     byId('asset-status').textContent='';
@@ -1728,6 +1725,7 @@ byId('join').onsubmit = async event => {
     byId('tiles').prepend(preview); byId('stage').hidden = false; byId('room-controls').hidden = false; byId('lobby').hidden = true;
     meetingExit.clear();
     setCallView(true);roomControls(joined.room);say('');
+    publishMeetingScoutContext();
     await syncState();
     for (const info of joined.peers) {
       if(session!==joined)return;
@@ -1744,7 +1742,7 @@ byId('join').onsubmit = async event => {
   } finally { waitingTicket=null;byId('cancel-wait').hidden=true;button.disabled=false; }
 };
 byId('cancel-wait').onclick=()=>{leave();say('Join request cancelled.');};
-for(const [id,key] of [['chat-add','plus'],['chat-mic','microphone'],['chat-send','send'],['ask-mic','microphone'],['ask-send','send']]){
+for(const [id,key] of [['chat-add','plus'],['chat-mic','microphone'],['chat-send','send']]){
   byId(id).append(meetingIcon(key));
 }
 byId('chat-add').onclick=()=>{
@@ -1791,6 +1789,7 @@ byId('message').onkeydown=event=>{
 byId('write').onsubmit = async event => {
   event.preventDefault();
   const input=byId('message'), submit=event.submitter, message=input.value;
+  if(takeMeetingScoutAsk(input))return;
   if (!message.trim() || submit.disabled)return;
   stopChatDictation();
   submit.disabled=true;
@@ -1810,13 +1809,13 @@ byId('close-panel').onclick=()=>{
   panel('');
   trigger?.focus();
 };
-for(const name of ['transcript','chat','ask']){
+for(const name of ['transcript','chat']){
   byId('meeting-'+name+'-tab').onclick=()=>{
     if(selectedPanel!==name)panel(name);
   };
 }
 byId('meeting-conversation-tabs').onkeydown=event=>{
-  const tabs=['transcript','chat','ask'];
+  const tabs=['transcript','chat'];
   const index=tabs.indexOf(selectedPanel);
   let next;
   if(event.key==='Home')next=tabs[0];
@@ -1828,130 +1827,141 @@ byId('meeting-conversation-tabs').onkeydown=event=>{
   if(selectedPanel!==next)panel(next);
   byId('meeting-'+next+'-tab').focus();
 };
-let meetingAskHistory=[], meetingAskThinkingAt=0;
-function renderMeetingAskEmpty(){
-  byId('ask-empty').hidden=byId('ask-log').childElementCount>0;
+const meetingScoutMentionToken=/(^|[\s])@scout(?![a-z0-9._-])/i;
+let meetingScoutHistory=[], meetingScoutBusy=false;
+function meetingScoutContext(){
+  if(!session)return null;
+  const title=byId('live-title')?.value.trim() || byId('compact-title')?.textContent.trim() || 'Live meeting';
+  const people=[byId('name').value,...Array.from(peers.values(),peer=>peer.name)].map(name=>String(name||'').trim()).filter(Boolean);
+  const transcript=transcriptEntries.filter(entry=>entry && entry.type!=='caption-interim' && entry.text)
+    .map(entry=>(entry.name || 'Speaker')+': '+String(entry.text).trim());
+  const chat=meetingChatEntries.filter(entry=>entry && entry.text)
+    .map(entry=>(entry.name || 'Speaker')+': '+String(entry.text).trim());
+  const notes=(byId('notes-text').value || savedNotes.text || '').trim();
+  const caption=byId('live-caption').hidden?'':[byId('caption-speaker').textContent,byId('caption-words').textContent].filter(Boolean).join(': ');
+  const parts=['Live meeting: '+title];
+  if(people.length)parts.push('Participants: '+people.join(', '));
+  if(transcript.length)parts.push('Transcript:\n'+transcript.join('\n'));
+  else if(caption)parts.push('Live caption: '+caption);
+  if(chat.length)parts.push('Chat:\n'+chat.join('\n'));
+  if(notes)parts.push('Notes:\n'+notes);
+  return {label:title,text:parts.join('\n\n').slice(-14000)};
 }
-function setMeetingAskThinking(on){
-  const log=byId('ask-log');
-  let line=log.querySelector('.ask-thinking');
-  if(!on){
-    line?.remove();
-    renderMeetingAskEmpty();
-    return;
+window.meetingScoutContext=meetingScoutContext;
+function publishMeetingScoutContext(){
+  if(window.parent===window)return;
+  const context=meetingScoutContext();
+  if(context)window.parent.postMessage({type:'briq-meeting-scout-context',context},'*');
+}
+function meetingScoutParts(value){
+  const text=String(value || '');
+  const match=meetingScoutMentionToken.exec(text);
+  if(!match)return null;
+  const start=match.index+(match[1]?match[1].length:0);
+  let end=start+6;
+  if(text[end]===' ')end+=1;
+  return {rest:text.slice(0,start)+text.slice(end)};
+}
+function clearMeetingScoutMention(field,clearValue=false){
+  if(!field)return;
+  field._scoutMention?.remove();
+  field._scoutMention=null;
+  field.classList?.remove('scout-asking');
+  if(field.dataset && 'scoutPlaceholder' in field.dataset){
+    field.placeholder=field.dataset.scoutPlaceholder;
+    delete field.dataset.scoutPlaceholder;
   }
-  if(!line){
-    line=document.createElement('li');
-    line.className='ask-thinking';
-    line.setAttribute('role','status');
-    line.setAttribute('aria-atomic','true');
-    line.textContent='Thinking';
-    log.append(line);
-    meetingAskThinkingAt=performance.now();
+  if(clearValue){
+    field.value='';
+    field.dispatchEvent(new Event('input',{bubbles:true}));
   }
-  log.scrollTop=log.scrollHeight;
-  renderMeetingAskEmpty();
 }
-function meetingAskMark(){
-  const mark=document.createElement('img');
-  mark.className='ask-mark';
-  mark.src='/vendor/briq-mark.svg';
-  mark.alt='';
-  mark.setAttribute('aria-hidden','true');
-  return mark;
+function activateMeetingScoutMention(field){
+  if(!field || field.disabled || field.readOnly || typeof field.value!=='string')return false;
+  if(field._scoutMention)return true;
+  const parts=meetingScoutParts(field.value);
+  if(!parts)return false;
+  const chip=document.createElement('span');
+  chip.className='scout-mention';
+  chip.textContent='@scout';
+  chip.setAttribute('aria-label','Asking Scout');
+  const host=field.closest('form') || field.parentElement;
+  host?.insertBefore(chip,host.firstChild);
+  field._scoutMention=chip;
+  field.classList.add('scout-asking');
+  if('placeholder' in field){
+    field.dataset.scoutPlaceholder=field.placeholder || '';
+    field.placeholder='Ask a question';
+  }
+  if(field.value!==parts.rest){
+    field.value=parts.rest;
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  return true;
 }
-async function appendMeetingAskNotice(text,owner){
-  const wait=Math.max(0,700-(performance.now()-(meetingAskThinkingAt||0)));
-  if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
-  if(owner && session!==owner)return;
-  setMeetingAskThinking(false);
-  const line=document.createElement('li');
-  line.className='ask-notice';
-  line.setAttribute('role','status');
-  const body=document.createElement('span');
-  body.textContent=text;
-  line.append(meetingAskMark(),body);
-  byId('ask-log').append(line);
-  byId('ask-log').scrollTop=byId('ask-log').scrollHeight;
-  renderMeetingAskEmpty();
+function showMeetingScoutReply(text){
+  const reply=byId('scout-reply'), line=byId('scout-reply-text');
+  if(!reply || !line)return;
+  line.textContent=text;
+  reply.hidden=false;
 }
-function appendMeetingAsk(role,text){
-  setMeetingAskThinking(false);
-  const line=document.createElement('li');
-  line.className=role==='user'?'ask-question':'ask-answer';
-  const body=document.createElement('span');
-  body.textContent=text;
-  if(role==='user'){
-    const label=document.createElement('strong');
-    label.textContent='You';
-    line.append(label,body);
-  }else line.append(meetingAskMark(),body);
-  byId('ask-log').append(line);
-  byId('ask-log').scrollTop=byId('ask-log').scrollHeight;
-  renderMeetingAskEmpty();
-}
-const askMic=byId('ask-mic');
-let askDictation;
-function stopAskDictation(){
-  const active=askDictation;
-  askDictation=null;
-  askMic.setAttribute('aria-pressed','false');
-  active?.abort();
-}
-askMic.onclick=()=>{
-  if(askDictation){stopAskDictation();return;}
-  if(!SpeechRecognition){say('Voice typing is unavailable in this browser.');return;}
-  if(recognition || captionWanted){say('Stop sharing captions before dictating a question.');return;}
-  const speech=new SpeechRecognition();
-  speech.lang=navigator.language;
-  speech.onresult=event=>{
-    if(askDictation!==speech)return;
-    const input=byId('ask-question');
-    const text=event.results[0][0].transcript;
-    input.value=[input.value.trimEnd(),text].filter(Boolean).join(' ').slice(0,input.maxLength);
-    input.focus();
-  };
-  speech.onerror=event=>{
-    if(askDictation===speech)say(event.error==='no-speech'?'No speech detected. Try again.':'Voice typing failed. Check microphone access.');
-  };
-  speech.onend=()=>{if(askDictation===speech){askDictation=null;askMic.setAttribute('aria-pressed','false');}};
+async function sendMeetingScoutAsk(question){
+  const prompt=String(question || '').trim(), owner=session;
+  if(!prompt || meetingScoutBusy || !owner)return;
+  meetingScoutBusy=true;
+  showMeetingScoutReply('Thinking');
   try{
-    speech.start();
-    askDictation=speech;
-    askMic.setAttribute('aria-pressed','true');
-  }catch{say('Could not start voice typing.');}
-};
-byId('ask-question').onkeydown=event=>{
-  if(event.key==='Enter' && !event.shiftKey && !event.isComposing){
-    event.preventDefault();
-    byId('ask-form').requestSubmit(byId('ask-send'));
-  }
-};
-byId('ask-form').onsubmit=async event=>{
-  event.preventDefault();
-  const input=byId('ask-question'), submit=byId('ask-send'), question=input.value.trim(), owner=session;
-  if(!question || submit.disabled || !owner)return;
-  stopAskDictation();
-  submit.disabled=true;
-  byId('ask-status').textContent='';
-  appendMeetingAsk('user',question);
-  setMeetingAskThinking(true);
-  if(input.value.trim()===question)input.value='';
-  try{
-    const result=await request('ask',{question,history:meetingAskHistory},owner,{signal:AbortSignal.timeout(40000)});
+    const result=await request('ask',{question:prompt,history:meetingScoutHistory},owner,{signal:AbortSignal.timeout(40000)});
     if(session!==owner)return;
     const answer=String(result.answer || '').trim();
     if(!answer)throw Error('Could not answer that meeting question. Try again.');
-    appendMeetingAsk('assistant',answer);
-    meetingAskHistory=[...meetingAskHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-8);
-    byId('ask-status').textContent='';
+    showMeetingScoutReply(answer);
+    meetingScoutHistory=[...meetingScoutHistory,{role:'user',content:prompt},{role:'assistant',content:answer}].slice(-8);
   }catch(error){
-    if(session===owner){
-      await appendMeetingAskNotice(error.message,owner);
-      byId('ask-status').textContent='';
-    }
-  }finally{submit.disabled=false;}
+    if(session===owner)showMeetingScoutReply(error.message);
+  }finally{meetingScoutBusy=false;}
+}
+function takeMeetingScoutAsk(field){
+  if(!field || field.disabled || field.readOnly)return false;
+  activateMeetingScoutMention(field);
+  if(!field._scoutMention)return false;
+  const question=String(field.value || '').trim();
+  if(!question)return true;
+  clearMeetingScoutMention(field,true);
+  if(window.parent!==window){
+    try{
+      window.parent.postMessage({type:'briq-meeting-scout',question},location.origin);
+      return true;
+    }catch{}
+  }
+  void sendMeetingScoutAsk(question);
+  return true;
+}
+document.__scoutSummon=true;
+document.addEventListener('input',event=>activateMeetingScoutMention(event.target),true);
+document.addEventListener('keydown',event=>{
+  const field=event.target;
+  if(event.key==='Backspace' && field?._scoutMention && field.selectionStart===0 && field.selectionEnd===0 && !field.value){
+    event.preventDefault();
+    clearMeetingScoutMention(field);
+    return;
+  }
+  if(event.key==='Escape' && field?._scoutMention){
+    event.preventDefault();
+    clearMeetingScoutMention(field);
+    return;
+  }
+  if(event.key!=='Enter' || event.shiftKey || event.isComposing)return;
+  if(field===byId('message') && takeMeetingScoutAsk(field)){
+    event.preventDefault();
+    event.stopPropagation();
+  }
+},true);
+byId('scout-reply-close').onclick=()=>{
+  byId('scout-reply').hidden=true;
+  byId('scout-reply-text').textContent='';
 };
+
 byId('end-meeting').onclick=async event=>{
   const control=event.currentTarget, owner=session;
   if(!owner || control.disabled || !await workspaceConfirm('End the meeting for everyone?','End meeting') || owner!==session)return;
@@ -2081,6 +2091,7 @@ async function saveNotesBeforeExit(owner){
 }
 byId('notes-form').onsubmit=async event=>{
   event.preventDefault();
+  if(takeMeetingScoutAsk(byId('notes-text')))return;
   const owner=session;
   try{await saveMeetingNotes(owner);}
   catch(error){if(session===owner)byId('notes-status').textContent=error.message;}
@@ -2589,7 +2600,6 @@ function setupMeetingUI(){
       media('screen',sharing?'Stop sharing':'Share screen');
       if(!byId('record').hidden)media('record',recording?'Stop recording':'Record meeting');
       item('chat','Meeting chat',click('chat-button'));
-      item('ask','Ask about this meeting',click('ask-button'));
       item('people','Participants · '+(peers.size+1),click('people-button'));
       if(!byId('lobby-mode').hidden)item('lobby','Waiting room',click('lobby-mode'));
       item('link','Invite link',click('invite'));

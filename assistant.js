@@ -76,12 +76,13 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
   if(scopedContainer && !container)return null;
   if (mode==='page') {
     const host=scoutHost();
-    if(host.document.querySelector('#settings-dialog[open]'))return {...host.currentAssistantPage(null,includeText),mode};
+    if(host.document.querySelector('#settings-dialog[open]'))return {...withLiveMeetingContext(host.currentAssistantPage(null,includeText),includeText),mode};
     const frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
     const owner=frame?.contentDocument?.defaultView || host;
     const page = item && !includeText ? {label:item.name || 'Untitled file',item} :
       owner.currentAssistantPage?.(item,includeText) || {label:'Current page',text:''};
-    return {...page,mode:'page',parent:project?.id || page.parent};
+    const scoped=withLiveMeetingContext(page,includeText);
+    return {...scoped,mode:'page',parent:project?.id || scoped.parent};
   }
   const items = (container ? fileTree(container) : files).filter(file=>file.id!==container?.id && !file.trash && !file.assistantChat);
   const active = items.some(file=>file.id===item?.id) ? item : undefined;
@@ -89,6 +90,30 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
   return {label,mode,readRoot:container?.id,parent:project?.id || container?.id,item:active,items,
     text:includeText?[container?.tasks?.length ? assistantFileText(container) : '',
       ...items.map(file=>file.name+' · '+file.type),active ? assistantFileText(active) : ''].filter(Boolean).join('\n'):''};
+}
+
+function liveMeetingAssistantContext(includeText=true) {
+  const host=scoutHost();
+  const stage=host.document.getElementById('meeting-call-stage');
+  if(!stage || stage.hidden)return null;
+  const frame=stage.querySelector('iframe');
+  let live=null;
+  try{live=frame?.contentWindow?.meetingScoutContext?.() || null;}catch{}
+  live=live || host.cachedMeetingScoutContext || null;
+  if(!live)return {label:stage.querySelector('#meeting-call-title')?.value || 'Live meeting',text:''};
+  return {label:live.label || 'Live meeting',text:includeText?String(live.text || '').slice(-14000):''};
+}
+
+function withLiveMeetingContext(page,includeText=true) {
+  const live=liveMeetingAssistantContext(includeText);
+  if(!live)return page;
+  const host=scoutHost();
+  const stage=host.document.getElementById('meeting-call-stage');
+  const meetingFillsScreen=stage && !stage.classList.contains('meeting-call-compact') &&
+    (page.label==='Meetings' || host.document.body?.dataset.route==='Meetings' || host.view==='Meetings');
+  if(meetingFillsScreen)return {...page,label:live.label,text:live.text};
+  if(!includeText)return page;
+  return {...page,text:[page.text,live.text].filter(Boolean).join('\n\n').slice(0,14000)};
 }
 
 function currentAssistantPage(item,includeText=true) {
@@ -1450,7 +1475,7 @@ async function sendAssistantMessage(value) {
     return;
   }
   const submission={prompt:value.trim(),autoApprove:scoutAutoApproval()};
-  const readingMode=assistantReadingMode(),editor=scoutCurrentEditor();
+  const readingMode=scoutComposerAsk ? 'page' : assistantReadingMode(),editor=scoutCurrentEditor();
   assistantSubmitting.set(thread,submission);
   $('assistant-send').disabled=true;
   try {
@@ -1475,7 +1500,8 @@ async function sendAssistantMessage(value) {
       await submission.resume.promise;
     }
     if(!assistantOpenTabs.has(thread))return;
-    if(assistantReadingMode()!==readingMode || (readingMode==='page' && editor!==scoutCurrentEditor()))
+    const activeMode=scoutComposerAsk ? 'page' : assistantReadingMode();
+    if(activeMode!==readingMode || (readingMode==='page' && editor!==scoutCurrentEditor()))
       inputError='The page or reading scope changed before I could start. Which file should I use?';
     assistantSubmitting.delete(thread);
     await runAssistantMessage(value,submission.nextPrompt,inputError,submission.autoApprove);
@@ -1501,9 +1527,9 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     return;
   }
   const contextEditor = scoutCurrentEditor();
-  const readingMode = assistantReadingMode();
+  const readingMode = scoutComposerAsk ? 'page' : assistantReadingMode();
   const useSelection=readingMode==='selection';
-  let scope = assistantScope();
+  let scope = scoutComposerAsk ? assistantScope(undefined,'page') : assistantScope();
   const attached = [...assistantAttachments.values()].map(source=>({...source}));
   if(unfinished?.sources?.length && !attached.length){
     for(const source of unfinished.sources){
@@ -2301,6 +2327,197 @@ function initializeAssistant() {
   };
   initializeAssistantAttachments();
   loadAssistantModels();
+  initializeScoutSummon();
+}
+
+const scoutMentionToken=/(^|[\s])@scout(?![a-z0-9._-])/i;
+let scoutComposerAsk=false;
+
+function scoutSummonFieldValue(field) {
+  if(!field)return '';
+  if(field.isContentEditable)return field.innerText || '';
+  if(typeof field.value==='string')return field.value;
+  return '';
+}
+
+function setScoutSummonFieldValue(field,value) {
+  if(!field)return;
+  if(field.isContentEditable)field.textContent=value;
+  else if(typeof field.value==='string')field.value=value;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+}
+
+function scoutSummonSkipField(field) {
+  if(!field || field.disabled || field.readOnly)return true;
+  if(!field.isContentEditable && typeof field.value!=='string')return true;
+  if(field.closest?.('#assistant-panel,#assistant-prompt'))return true;
+  const type=(field.getAttribute?.('type') || '').toLowerCase();
+  return ['password','hidden','checkbox','radio','file','button','submit'].includes(type);
+}
+
+function scoutMentionParts(value) {
+  const text=String(value || '');
+  const match=scoutMentionToken.exec(text);
+  if(!match)return null;
+  const start=match.index+(match[1] ? match[1].length : 0);
+  let end=start+6;
+  if(text[end]===' ')end+=1;
+  return {rest:text.slice(0,start)+text.slice(end)};
+}
+
+function ensureScoutMentionStyle(doc) {
+  if(!doc || doc.getElementById('scout-mention-style'))return;
+  const style=doc.createElement('style');
+  style.id='scout-mention-style';
+  style.textContent='.scout-mention{display:inline-flex;align-items:center;width:fit-content;margin:0 0 4px;padding:1px 6px;border-radius:4px;background:var(--hover,#e8e8e8);color:var(--muted,#6b6b6b);font-size:13px;font-weight:550;line-height:1.4}.scout-asking{caret-color:var(--text,currentColor)}';
+  (doc.head || doc.documentElement).append(style);
+}
+
+function scoutMentionHost(field) {
+  return field.closest?.('form') || field.parentElement;
+}
+
+function clearScoutMention(field,clearValue=false) {
+  if(!field)return;
+  field._scoutMention?.remove();
+  field._scoutMention=null;
+  field.classList?.remove('scout-asking');
+  if(field.dataset && 'scoutPlaceholder' in field.dataset){
+    field.placeholder=field.dataset.scoutPlaceholder;
+    delete field.dataset.scoutPlaceholder;
+  }
+  if(clearValue)setScoutSummonFieldValue(field,'');
+}
+
+function activateScoutMention(field) {
+  if(scoutSummonSkipField(field))return false;
+  if(field._scoutMention)return true;
+  const parts=scoutMentionParts(scoutSummonFieldValue(field));
+  if(!parts)return false;
+  const doc=field.ownerDocument;
+  ensureScoutMentionStyle(doc);
+  const chip=doc.createElement('span');
+  chip.className='scout-mention';
+  chip.textContent='@scout';
+  chip.setAttribute('aria-label','Asking Scout');
+  const host=scoutMentionHost(field);
+  if(host)host.insertBefore(chip,host.firstChild);
+  else field.before(chip);
+  field._scoutMention=chip;
+  field.classList.add('scout-asking');
+  if('placeholder' in field){
+    field.dataset.scoutPlaceholder=field.placeholder || '';
+    field.placeholder='Ask a question';
+  }
+  if(scoutSummonFieldValue(field)!==parts.rest)setScoutSummonFieldValue(field,parts.rest);
+  return true;
+}
+
+function scoutFieldCaretAtStart(field) {
+  if(!field)return false;
+  if(field.isContentEditable){
+    const selection=field.ownerDocument.getSelection();
+    return !!selection && selection.isCollapsed && selection.anchorOffset===0;
+  }
+  return field.selectionStart===0 && field.selectionEnd===0;
+}
+
+async function askScoutFromComposer(question,field) {
+  const host=scoutHost();
+  if(host!==window)return host.askScoutFromComposer?.(question,field);
+  const asked=String(question || '').trim();
+  if(!asked)return;
+  toggleAssistant(true);
+  field?.focus?.({preventScroll:true});
+  scoutComposerAsk=true;
+  try{await sendAssistantMessage(asked);}
+  finally{scoutComposerAsk=false;}
+}
+window.askScoutFromComposer=askScoutFromComposer;
+window.openScoutSummon=question=>askScoutFromComposer(question);
+window.closeScoutSummon=()=>{};
+
+function takeScoutAskFromField(field) {
+  if(scoutSummonSkipField(field))return false;
+  activateScoutMention(field);
+  if(!field._scoutMention)return false;
+  const question=scoutSummonFieldValue(field).trim();
+  if(!question)return true;
+  clearScoutMention(field,true);
+  void askScoutFromComposer(question,field);
+  return true;
+}
+
+function bindScoutSummonDocument(doc) {
+  if(!doc || doc.__scoutSummon)return;
+  doc.__scoutSummon=true;
+  ensureScoutMentionStyle(doc);
+  doc.addEventListener('input',event=>{
+    activateScoutMention(event.target);
+  },true);
+  doc.addEventListener('keydown',event=>{
+    const field=event.target;
+    if(event.key==='Backspace' && field?._scoutMention && scoutFieldCaretAtStart(field) && !scoutSummonFieldValue(field)){
+      event.preventDefault();
+      clearScoutMention(field);
+      return;
+    }
+    if(event.key==='Escape' && field?._scoutMention){
+      event.preventDefault();
+      clearScoutMention(field);
+      return;
+    }
+    if(event.key!=='Enter' || event.shiftKey || event.isComposing)return;
+    if(takeScoutAskFromField(field)){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },true);
+  doc.addEventListener('submit',event=>{
+    const field=event.target.querySelector?.('textarea,input,[contenteditable=true]');
+    const asking=field?._scoutMention ? field : [...(event.target.querySelectorAll?.('textarea,input,[contenteditable=true]') || [])].find(item=>item._scoutMention || scoutMentionParts(scoutSummonFieldValue(item)));
+    if(asking && takeScoutAskFromField(asking)){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },true);
+  for(const frame of doc.querySelectorAll('iframe'))watchScoutSummonFrame(frame);
+}
+
+function watchScoutSummonFrame(frame) {
+  if(!frame || frame.__scoutSummonWatch)return;
+  frame.__scoutSummonWatch=true;
+  const bind=()=>{
+    try{bindScoutSummonDocument(frame.contentDocument);}catch{}
+  };
+  frame.addEventListener('load',bind);
+  bind();
+}
+
+function initializeScoutSummon() {
+  const host=scoutHost();
+  if(host!==window){
+    bindScoutSummonDocument(document);
+    return;
+  }
+  bindScoutSummonDocument(document);
+  for(const frame of document.querySelectorAll('iframe'))watchScoutSummonFrame(frame);
+  new MutationObserver(records=>{
+    for(const record of records){
+      for(const node of record.addedNodes){
+        if(node.matches?.('iframe'))watchScoutSummonFrame(node);
+        node.querySelectorAll?.('iframe').forEach(watchScoutSummonFrame);
+      }
+    }
+  }).observe(document.documentElement,{childList:true,subtree:true});
+  addEventListener('message',event=>{
+    if(event.data?.type!=='briq-meeting-scout' && event.data?.type!=='briq-meeting-scout-context')return;
+    const frame=document.getElementById('meeting-call-frame');
+    if(!frame || event.source!==frame.contentWindow)return;
+    if(event.data.type==='briq-meeting-scout-context' && event.data.context)
+      window.cachedMeetingScoutContext=event.data.context;
+    if(event.data.type==='briq-meeting-scout')void askScoutFromComposer(event.data.question || '');
+  });
 }
 
 function openScoutPicker(title, content, triggerId='assistant-add-icon') {

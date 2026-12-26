@@ -1107,6 +1107,7 @@ function closeNativeMeeting() {
   meetingOwnerTab = undefined;
   frame.src = 'about:blank';
   stage.hidden = true;
+  window.cachedMeetingScoutContext=undefined;
   stage.querySelector('.meeting-call-bar').hidden=false;
   stage.classList.remove('meeting-call-compact');
   delete stage.dataset.active;
@@ -1179,7 +1180,7 @@ function ensureMeetingCallStage() {
   new MutationObserver(syncMeetingCallStage).observe($('settings-dialog'),{attributeFilter:['open']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture'].includes(event.data?.type)) return;
+    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture','briq-meeting-scout','briq-meeting-scout-context'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
@@ -1278,6 +1279,16 @@ function ensureMeetingCallStage() {
       stage.dataset.panel=event.data.open?'open':'closed';
       stage.dataset.panelHeight=String(Math.max(40,Math.min(480,Number(event.data.height)||480)));
       return fitMeetingCallStage(stage);
+    }
+    if(event.data.type==='briq-meeting-scout-context'){
+      if(event.data.context && typeof event.data.context.text==='string')
+        window.cachedMeetingScoutContext={label:String(event.data.context.label || 'Live meeting').slice(0,160),text:event.data.context.text.slice(-14000)};
+      return;
+    }
+    if(event.data.type==='briq-meeting-scout'){
+      const question=typeof event.data.question==='string'?event.data.question:'';
+      if(question)void window.askScoutFromComposer?.(question);
+      return;
     }
     closeNativeMeeting();
   });
