@@ -228,6 +228,24 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const empty=communicationEmpty('message','Sign in to Messages',message,action?[button(action.label,action.run)]:[]);
     surface.append(empty,status);
   }
+  function inboxHost(){
+    return surface.querySelector('.slack-inbox-list') || surface.querySelector('.slack-inbox-pane') || surface.querySelector('.slack-main');
+  }
+  function conversationHost(){
+    return surface.querySelector('.slack-main');
+  }
+  function listSectionOpen(){
+    return messageSections.some(([label])=>label===pane);
+  }
+  function paintConversationIdle(){
+    if(mode==='thread' && room)return;
+    const main=conversationHost();
+    if(!main)return;
+    surface.classList.remove('chat-conversation','conversation-open');
+    const empty=communicationEmpty('message','Start a conversation','Choose a conversation from the list, or start a new one.',[button('New chat',()=>compose('direct'))]);
+    empty.classList.add('messages-chat-empty');
+    main.replaceChildren(empty);
+  }
   function applyBootstrap(data){
     if(!data?.user)return;
     disconnected=false;bootError=null;
@@ -239,9 +257,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
     if(mode==='thread' && room && data.history){
+      if(listSectionOpen())paintSection();
       threadPaint?.(data.history);
       saveHistoryCache(room.id,data.history);
     }else if(mode==='thread' && room){
+      if(listSectionOpen())paintSection();
       void request('history',{room:room.id}).then(page=>{if(room?.id===page.room?.id || room)threadPaint?.(page);}).catch(errorText);
     }else if(mode==='section')paintSection();
     else if(mode==='inbox')inbox();
@@ -332,14 +352,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       query=search.value='';
       room=null;threadRoot=null;thread.hidden=true;thread.replaceChildren();
       mode='section';pane=label;sectionKey=null;activeTag='';
-      surface.classList.remove('chat-conversation');
+      surface.classList.remove('chat-conversation','conversation-open');
       updateMessageNavigation();paintSection();changed();
     };
     toolbar.append(tabs,tools);
     const shell=element('div','','slack-shell');
+    const inboxPane=element('aside','','slack-inbox-pane');
+    const inboxList=element('div','','slack-inbox-list');
     const main=element('section','','slack-main');
     const thread=element('aside','','slack-thread');thread.hidden=true;
-    shell.append(main,thread);surface.append(toolbar,searchRow,shell,status);
+    inboxPane.append(toolbar,searchRow,inboxList);
+    shell.append(inboxPane,main,thread);surface.append(shell,status);
     registerMessageNavigation({
       all:()=>{inbox();void refreshLists().catch(errorText);},
       compose:()=>compose('direct'),
@@ -453,7 +476,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         workspaceId=listed.workspace || workspaceId;
       }
       updateMessageNavigation();paintSidebar();
-      if(mode==='section')paintSection();
+      if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
     }catch{}
   }
   async function refreshLists(){
@@ -462,7 +485,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     listsReady=true;
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
-    if(mode==='section')paintSection();
+    if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
     else if(pane==='mentions')void showMentions();
     else if(mode==='inbox')inbox();
     void refreshExtras();
@@ -509,7 +532,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   function paintSection(){
     const section=messageSections.find(([label])=>label===pane);
     if(!section)return;
-    const main=surface.querySelector('.slack-main');
+    const main=inboxHost();
     const contacts=pane==='Contacts';
     let rows=contacts?[...new Map([...people,...savedContacts()].map(person=>[person.id,person])).values()]:messageSectionRows(pane,rooms);
     if(pane==='Invites'){
@@ -517,6 +540,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       main.replaceChildren(communicationEmpty('people','Invites',personal
         ? 'Switch to a shared organization to invite teammates.'
         : 'Invite teammates to this organization.',personal?[]:[button('Invite teammate',invitePerson)]));
+      paintConversationIdle();
       return;
     }
     const tags=pane==='Tags'?[...new Set(rows.flatMap(tagNames))].sort():[];
@@ -526,8 +550,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const hasConversations=rows.length>0;
     const now=new Date();
     const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
-    const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,useConversationRows?now.toDateString():null]);
-    if(key===sectionKey)return;
+    const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null]);
+    if(key===sectionKey){
+      paintConversationIdle();
+      return;
+    }
     sectionKey=key;
     if(!listsReady && !disconnected){
       const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),true);
@@ -536,6 +563,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       empty.querySelector('h2').textContent='Loading messages';
       empty.querySelector('p').textContent='Your conversations will show up here.';
       main.replaceChildren(empty);
+      paintConversationIdle();
       return;
     }
     if(!rows.length){
@@ -552,6 +580,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         empty.querySelector('p').remove();
       }
       main.replaceChildren(empty);
+      paintConversationIdle();
       return;
     }
     const list=element('section','','slack-inbox message-section');
@@ -575,14 +604,20 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         compose('direct',item.id);
       },'message-section-row');
       row.setAttribute('aria-label',item.name || item.id);
+      if(room && item.id===room.id)row.setAttribute('aria-current','true');
       if(useConversationRows && item.unread)row.setAttribute('aria-description','Unread conversation');
       const channel=item.kind==='channel'||item.kind==='group';
-      if(!useConversationRows)row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'));
+      if(useConversationRows){
+        const avatar=element('span',initials(item.name || item.id),'comm-avatar');
+        avatar.setAttribute('aria-hidden','true');
+        row.append(avatar);
+      }else row.append(outlineIcon(channel?'channelHash':contacts?'people':'chat'));
       row.append(element('strong',item.name || item.id),
         element('span',contacts?item.email || item.presence || '':item.last || item.topic || ''));
       if(useConversationRows){
         const entry=element('div','','message-list-entry');
         entry.toggleAttribute('data-unread',Boolean(item.unread));
+        if(room && item.id===room.id)entry.classList.add('is-open');
         const meta=element('span','','message-list-meta');
         const markers=element('span','','message-list-markers');
         for(const [label,glyph] of [['Pinned','pin'],['Starred','star']]){
@@ -611,7 +646,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         }
         row.append(meta);
         const menu=libraryPopup('Actions for '+(item.name || item.id),'more');
-        const repaint=()=>queueMicrotask(paintSection);
+        const repaint=()=>queueMicrotask(()=>{sectionKey=null;paintSection();});
         menu.panel.append(button('Open conversation',()=>open(item)),...messageBookmarks(item.id,repaint),
           ...messageFolderActions(item.id,repaint));
         menu.panel.addEventListener('click',event=>{
@@ -625,29 +660,31 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       }
     }
     main.replaceChildren(list);
+    paintConversationIdle();
   }
   function localMessages(importing){
     disposeMessages();host.replaceChildren();renderMessages(host,true,importing);
   }
   async function showMentions(){
-    mode=pane='mentions';updateMessageNavigation();
+    room=null;mode=pane='mentions';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
     try{
       const {mentions}=await request('mentions');
-      const main=surface.querySelector('.slack-main');
+      const main=inboxHost();
       const list=element('div','','slack-inbox');list.append(element('h2','Mentions'));
       for(const item of mentions)list.append(button((item.roomName || 'Conversation')+' · '+item.message,()=>open(rooms.find(r=>r.id===item.room) || {id:item.room,name:item.roomName,kind:'channel',members:[]}),'messages-conversation'));
       if(!mentions.length)list.append(element('p','No mentions yet.'));
       main.replaceChildren(list);
+      paintConversationIdle();
     }catch(error){errorText(error);}
   }
   async function showBrowse(){
-    mode=pane='browse';updateMessageNavigation();
+    room=null;mode=pane='browse';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
     await refreshLists();
     try{
       const browse=await request('channels');
       channels=browse.channels || [];
     }catch(error){errorText(error);}
-    const main=surface.querySelector('.slack-main');
+    const main=inboxHost();
     const list=element('div','','slack-inbox');list.append(element('h2','Browse channels'));
     for(const channel of channels){
       const row=element('div','','slack-browse-row');
@@ -656,6 +693,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       list.append(row);
     }
     main.replaceChildren(list);
+    paintConversationIdle();
   }
   function invitePerson(){
     const email=prompt('Invite a teammate by email or username');
@@ -663,14 +701,15 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     request('invite',{}, {email:email.trim()}).then(()=>refreshLists()).catch(errorText);
   }
   async function runSearch(){
-    mode=pane='search';updateMessageNavigation();
+    room=null;mode=pane='search';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
     try{
       const {matches}=await request('search',{q:query});
-      const main=surface.querySelector('.slack-main');
+      const main=inboxHost();
       const list=element('div','','slack-inbox');list.append(element('h2','Search'));
       for(const item of matches)list.append(button(item.name+' · '+item.message,()=>open(rooms.find(r=>r.id===item.room) || {id:item.room,name:item.name,kind:'channel',members:[]}),'messages-conversation'));
       if(!matches.length)list.append(element('p','No matching messages.'));
       main.replaceChildren(list);
+      paintConversationIdle();
     }catch(error){errorText(error);}
   }
   function inbox(){
@@ -680,9 +719,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     stopDictation?.();
     if(mode==='section')returnSection=pane;
     const chatLayout=['direct','channel'].includes(item.kind);
+    surface.classList.add('conversation-open');
     surface.classList.toggle('chat-conversation',chatLayout);
-    mode='thread';pane='channel';room=item;threadRoot=null;historySince=0;updateMessageNavigation();changed();
-    const main=surface.querySelector('.slack-main'),thread=surface.querySelector('.slack-thread');
+    mode='thread';room=item;threadRoot=null;historySince=0;updateMessageNavigation();changed();
+    const main=conversationHost(),thread=surface.querySelector('.slack-thread');
     thread.hidden=true;thread.replaceChildren();
     const heading=element('header','','slack-header');
     const identity=element('div','','slack-header-copy');
@@ -847,7 +887,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     function openThread(message){
       threadRoot=message.threadId || message.id;thread.hidden=false;changed();
       const head=element('header','','slack-header');
-      head.append(element('h2','Thread'),button('Close',()=>{threadRoot=null;thread.hidden=true;thread.replaceChildren();paint(log,[...rows.values()],false);}));
+      const tools=element('div','','slack-header-tools');
+      const close=button('',()=>{threadRoot=null;thread.hidden=true;thread.replaceChildren();paint(log,[...rows.values()],false);},'library-button');
+      close.ariaLabel=close.title='Close';
+      close.append(outlineIcon('close'));
+      tools.append(close);
+      head.append(element('h2','Thread'),tools);
       const threadLog=element('ol','','messages-log slack-log');
       const threadDraft=drafts.get(item.id+':'+threadRoot) || {text:'',files:[],reply:message,id:crypto.randomUUID()};
       thread.replaceChildren(head,threadLog,composer(item,threadDraft,()=>sync(),threadRoot));
@@ -875,6 +920,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     if(cached?.items)threadPaint(cached);
     else if(item.last)paint(log,[{id:item.id+'-preview',author:item.members?.find(member=>member!==user) || user,message:item.last,sent:item.updated || Date.now()}],false);
     paintSidebar();
+    if(!listSectionOpen()){
+      pane=returnSection || 'Feed';
+      sectionKey=null;
+    }
+    if(listSectionOpen()){
+      sectionKey=null;
+      paintSection();
+    }
     if(!deferNetwork){
       void request('history',{room:item.id}).then(page=>{if(room?.id===item.id)threadPaint?.(page);}).catch(errorText);
       void sync();

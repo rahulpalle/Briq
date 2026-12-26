@@ -69,13 +69,21 @@ const { chromium } = require('playwright');
       for(const width of [1280, 450]){
         await page.setViewportSize({width,height:820});
         await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
-        const newBox=await toolbar.locator('.messages-new').boundingBox();
-        const toolbarDots=await toolbar.getByRole('button',{name:'More message actions'}).locator('svg').boundingBox();
+        const inbox=await page.locator('.slack-inbox-pane').boundingBox();
+        const conversation=await page.locator('.slack-main').boundingBox();
+        if(width===1280){
+          assert(inbox && conversation, JSON.stringify({inbox,conversation}));
+          assert(inbox.width<conversation.width, JSON.stringify({inbox,conversation}));
+          assert(inbox.x+inbox.width<=conversation.x+1, JSON.stringify({inbox,conversation}));
+        }else{
+          assert(inbox && inbox.width>200, JSON.stringify({inbox,conversation}));
+        }
         for(const entry of await page.locator('.message-list-entry').all()){
           const time=await entry.locator('time').boundingBox();
           const dots=await entry.locator('button.toolbar-more > svg').boundingBox();
-          assert(Math.abs(time.x-newBox.x)<1,JSON.stringify({width,time,newBox,dots,toolbarDots,entry:await entry.boundingBox(),row:await entry.locator(".message-section-row").boundingBox()}));
-          assert(Math.abs(dots.x+dots.width/2-toolbarDots.x-toolbarDots.width/2)<1);
+          const row=await entry.boundingBox();
+          assert(time && dots && row, JSON.stringify({width,time,dots,row}));
+          assert(time.x+time.width<=dots.x+1, JSON.stringify({width,time,dots}));
         }
       }
       await page.setViewportSize({width:1280,height:820});
@@ -154,15 +162,13 @@ const { chromium } = require('playwright');
       await row.getByRole('button', { name: 'Open conversation' }).click();
       const thread = page.locator('.chat-conversation');
       await thread.locator('.slack-header .comm-avatar').getByText('AK', { exact: true }).waitFor();
-      await thread.locator('.messages-toolbar').waitFor({ state: 'hidden' });
-      const centerX=rect=>rect.x+rect.width/2;
-      const global=page.locator('.global-tab-bar').first();
-      const navBack=await global.getByRole('button',{name:'Back',exact:true}).locator('svg').boundingBox();
-      const navDots=await global.getByRole('button',{name:'Selected tab actions'}).locator('svg').boundingBox();
-      const chatBack=await thread.getByRole('button',{name:'Back to conversations'}).locator('svg').boundingBox();
+      await page.locator('.slack-inbox-pane').getByRole('button',{name:'Aadi Katyal',exact:true}).waitFor();
+      const inboxBox=await page.locator('.slack-inbox-pane').boundingBox();
+      const conversationBox=await page.locator('.slack-main').boundingBox();
+      assert(inboxBox && conversationBox && inboxBox.width<conversationBox.width, JSON.stringify({inboxBox,conversationBox}));
+      await thread.locator('.messages-toolbar').waitFor();
       const chatDots=await thread.getByRole('button',{name:'Conversation options'}).locator('svg').boundingBox();
-      assert(Math.abs(centerX(navBack)-centerX(chatBack))<1,JSON.stringify({navBack,chatBack}));
-      assert(Math.abs(centerX(navDots)-centerX(chatDots))<1,JSON.stringify({navDots,chatDots}));
+      assert(chatDots, 'Conversation options should stay visible beside the open thread');
       const header=thread.locator('.slack-main>.slack-header');
       const composerFrame=thread.locator('.slack-main>.slack-composer');
       const history=thread.locator('.slack-history');
