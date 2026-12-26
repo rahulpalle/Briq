@@ -1011,7 +1011,7 @@ function buildWorkspaceNav(){
       item.title = workspaceViewLabel(label);
       item.dataset.view = label;
       item.dataset.icon = name;
-      item.append(outlineIcon(name), element('span', label, 'nav-label'));
+      item.append(outlineIcon(name), element('span', workspaceViewLabel(label), 'nav-label'));
       $('nav').append(item);
     }
   }

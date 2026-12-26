@@ -111,7 +111,7 @@ for(const group of Object.keys(groups)){
   rail.append(button);
 }
 for(const [page,icon] of Object.entries(morePageIcons)){
-  registerApp(page,page,icon,()=>{
+  registerApp(page,workspaceViewLabel(page),icon,()=>{
     if(page==='Skills'){
       if(!isFullPageScout())toggleAssistant(true);
       openScoutSkills();

@@ -124,7 +124,7 @@ function currentAssistantPage(item,includeText=true) {
   }
   if (item) return { label: item.name || 'Untitled file', text: assistantFileText(item), item };
   const current = files.find(file => file.id === folder && !file.trash);
-  const label = current?.name ?? view;
+  const label = current?.name ?? workspaceViewLabel(view);
   if(isFullPageScout()){
     return {label:'Chat',text:includeText?$('assistant-thread').innerText.slice(-10000):''};
   }
