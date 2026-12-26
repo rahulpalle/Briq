@@ -876,7 +876,7 @@ export function createCollabApi(store=blobStore, options={}){
       if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access','file-presence','file-live'].includes(action),404,'File action unavailable.');
       if(localFiles && action?.startsWith('file-'))check(localFileActions.includes(action),404,'File action unavailable.');
       const auth=workspace?{...workspaceFileStore(),cookie:'__Host-synchronous-files'}:localAuth;
-      const fileRoute=action?.startsWith('file-') && (workspace || localFiles || ['file-open','file-save','file-access','file-create'].includes(action));
+      const fileRoute=action?.startsWith('file-') && (workspace || localFiles || ['file-open','file-head','file-save','file-access','file-create','file-presence','file-live'].includes(action));
       if((workspace || fileRoute) && !localFiles)check(req.briqAccountId,401,'Sign in to Briq.');
       const fileStore=localFiles?{...localAuth,validUser:value=>handlePattern.test(value),
         resolveMember:async value=>{
@@ -976,8 +976,7 @@ export function createCollabApi(store=blobStore, options={}){
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
           const info=await profile(user);
           const since=Number(url.searchParams.get('since') || data.since || 0);
-          const liveStore={read,write,insert};
-          return json(res,{...await sharedFileLive(liveStore,fileId,user,opened.role,info?.name || user,data,since),role:opened.role});
+          return json(res,{...await sharedFileLive(fileStore,fileId,user,opened.role,info?.name || user,data,since),role:opened.role});
         }
         if(action==='logout'){const key=sessionKey(req,localAuth);if(workspace)await auth.remove?.(key);else await store.del(key);cookie(res,'',0,localAuth);return json(res,{ok:true});}
         if(action==='workspace-create')return json(res,await createWorkspace(user,data));
@@ -1035,26 +1034,26 @@ export function createCollabApi(store=blobStore, options={}){
           const items=await auth.library(user,after);
           return json(res,{items:items.slice(0,100),next:items.length>100?items[99].id:null});
         }
-        if((workspace || localFiles) && action==='file-head'){
+        if(action==='file-head'){
           const fileId=url.searchParams.get('id');
           check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
-          if(localFiles){
-            const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
-            return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,people:await filePresence(fileId)});
+          if(workspace && auth.revision){
+            const revision=await auth.revision(fileId,user);
+            check(revision,404,'Shared file unavailable.');
+            return json(res,{...revision,people:await filePresence(fileId)});
           }
-          const revision=await auth.revision(fileId,user);
-          check(revision,404,'Shared file unavailable.');
-          return json(res,{...revision,people:await filePresence(fileId)});
+          const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
+          return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,people:await filePresence(fileId)});
         }
         if(action==='file-open'){
           const opened=await sharedFileAction(fileStore,user,action,url.searchParams.get('id'));
           return json(res,{...opened,people:await filePresence(opened.id)});
         }
-        if((workspace || localFiles) && action==='file-live'){
+        if(action==='file-live'){
           const fileId=url.searchParams.get('id');
           check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
-          return json(res,{...await readSharedFileLive({read},fileId,user,Number(url.searchParams.get('since') || 0)),role:opened.role});
+          return json(res,{...await readSharedFileLive(fileStore,fileId,user,Number(url.searchParams.get('since') || 0)),role:opened.role});
         }
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
         if(action==='directory')return json(res,await directory(user));

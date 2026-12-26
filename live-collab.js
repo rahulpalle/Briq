@@ -134,7 +134,7 @@ function bindNoteLive(session){
     session.presence.typing=true;
     session.presence.view={kind:'note',start:input.selectionStart,end:input.selectionEnd};
     clearTimeout(session.typingTimer);
-    session.typingTimer=setTimeout(()=>{session.presence.typing=false;},1200);
+    session.typingTimer=setTimeout(()=>{session.presence.typing=false;},4000);
   };
   input.addEventListener('input',publish);
   input.addEventListener('keyup',()=>{
@@ -422,7 +422,8 @@ async function startLiveSession(file,user,remote){
   const session={
     fileId:file.id,id:remote.id,user,role:remote.role,seq:0,pending:[],people:[],
     presence:{color:liveColor(user),typing:false,view:{},pointer:null},
-    applying:false,closed:false,caughtUp:false,alignCheckpoint:false,appliedCheckpoint:0,seen:new Set()
+    applying:false,closed:false,caughtUp:false,alignCheckpoint:false,appliedCheckpoint:0,seen:new Set(),
+    inFlight:[],failed:false
   };
   session.queueOps=ops=>{
     if(session.role==='viewer')return;
@@ -431,11 +432,13 @@ async function startLiveSession(file,user,remote){
   sharedEditingSessions.get(file.id) && Object.assign(sharedEditingSessions.get(file.id),{live:session});
   liveSessions.set(file.id,session);
   if(officeDefaults[file.type]){
-    for(let attempt=0;attempt<200 && !session.officeReady && !session.closed;attempt++){
-      const snapshot=await officeRequest('live-snapshot');
-      if(snapshot)seedOfficeSnapshot(session,snapshot);
-      else await new Promise(resolve=>setTimeout(resolve,250));
-    }
+    void (async()=>{
+      for(let attempt=0;attempt<200 && !session.officeReady && !session.closed;attempt++){
+        const snapshot=await officeRequest('live-snapshot');
+        if(snapshot)seedOfficeSnapshot(session,snapshot);
+        else await new Promise(resolve=>setTimeout(resolve,250));
+      }
+    })();
   }
   const tick=async()=>{
     if(session.closed)return;
@@ -443,6 +446,10 @@ async function startLiveSession(file,user,remote){
       if(file.type==='Note')bindNoteLive(session);
       if(officeDefaults[file.type]){
         bindOfficeLive(session);
+        if(!session.officeReady){
+          const snapshot=await officeRequest('live-snapshot');
+          if(snapshot)seedOfficeSnapshot(session,snapshot);
+        }
         await captureOfficeOps(session);
       }
       const sharedHold=sharedEditingSessions.get(file.id);
@@ -462,9 +469,12 @@ async function startLiveSession(file,user,remote){
       }
       const holdRemote=!navigator.onLine || Boolean(sharedHold?.liveHold || (sharedHold?.pending && sharedHold?.error));
       const ops=holdRemote || session.alignCheckpoint?[]:session.pending.splice(0,40);
+      session.inFlight=ops;
       const query={since:session.seq};
       const payload={presence:session.presence,ops,since:session.seq};
       const live=await roleRequest('file-live',session.id,payload,query);
+      session.inFlight=[];
+      session.failed=false;
       session.people=live.people || [];
       session.role=live.role || session.role;
       const skipCheckpointed=!session.caughtUp || session.alignCheckpoint;
@@ -505,6 +515,9 @@ async function startLiveSession(file,user,remote){
       renderLivePeople(session);
       if(typeof showSharedPeople==='function')showSharedPeople(session.people,session.user);
     }catch{
+      if(session.inFlight?.length)session.pending.unshift(...session.inFlight);
+      session.inFlight=[];
+      session.failed=true;
       const shared=sharedEditingSessions.get(file.id);
       if(shared && !navigator.onLine)shared.liveHold=true;
     }

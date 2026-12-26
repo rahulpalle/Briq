@@ -99,14 +99,15 @@ export async function sharedFileLive(store,fileId,user,role,name,data,since=0){
     try{
       await writeRoom(store,fileId,room,entry);
       const saved=await readRoom(store,fileId);
-      if(ops.every(op=>saved.room.ops.some(item=>item.id===op.id) || saved.room.checkpointSeq>=room.seq))
-        return presentRoom(saved.room,user,since);
+      const opsSaved=ops.every(op=>saved.room.ops.some(item=>item.id===op.id) || saved.room.checkpointSeq>=room.seq);
+      const presenceSaved=!presence || saved.room.presence?.[user]?.at===presence.at;
+      if(opsSaved && presenceSaved)return presentRoom(saved.room,user,since);
     }catch(error){
       if(!(error.status===412 || error.name==='BlobPreconditionFailedError' || error.statusCode===412) && attempt===7)throw error;
     }
+    await new Promise(resolve=>setTimeout(resolve,15+Math.floor(Math.random()*35)));
   }
-  const latest=await readRoom(store,fileId);
-  return presentRoom(latest.room,user,since);
+  throw Object.assign(Error('The live session could not be updated. Retry.'),{status:503});
 }
 
 export async function readSharedFileLive(store,fileId,user,since=0){
