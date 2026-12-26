@@ -580,6 +580,14 @@ const briqPreferences = (() => {
     },'pref-clear-alerts'));
     popover.append(history);
   }
+  function positionToast(toast){
+    if(!toast)return;
+    const bell=$('notifications-toggle');
+    const bounds=bell?.getBoundingClientRect();
+    toast.style.top=bounds?.width?(bounds.bottom+8)+'px':'';
+    toast.style.left=bounds?.width?Math.max(8,Math.min(bounds.right,innerWidth-8)-toast.offsetWidth)+'px':'';
+  }
+  if(window===top)window.addEventListener('resize',()=>positionToast(document.querySelector('.pref-toast')));
   function notify(id,text,delivery=channel(id),destination){
     if(delivery==='Off')return;
     if(window!==top){
@@ -628,7 +636,9 @@ const briqPreferences = (() => {
     const toast=el('div',clickable?'':text,'pref-toast');toast.setAttribute('role','status');
     if(clickable)toast.append(button(text,()=>{toast.remove();open()},'scout-toast-link'));
     const close=button('×',()=>toast.remove());close.ariaLabel='Dismiss notification';
-    toast.append(close);document.body.append(toast);setTimeout(()=>toast.remove(),10000);
+    toast.append(close);document.body.append(toast);
+    positionToast(toast);
+    setTimeout(()=>toast.remove(),10000);
   }
   function runRules(trigger){
     const now=new Date(),today=localDayKey(now);

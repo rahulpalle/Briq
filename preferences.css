@@ -68,7 +68,7 @@ body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .wo
 #settings-dialog #settings-profile .profile-plugins button{padding:8px;border-radius:12px;display:grid;place-items:center}
 #settings-profile .profile-plugins .plugin-icon{width:30px;height:30px}
 .profile-plugins,.rule-buttons{flex-wrap:wrap;color:var(--muted);font-size:13px}
-.pref-toast{position:fixed;bottom:24px;right:24px;padding:12px 16px;border-radius:12px;background:var(--hover);z-index:500;max-width:80vw;overflow-wrap:anywhere}
+.pref-toast{position:fixed;top:12px;left:8px;padding:12px 16px;border-radius:12px;background:var(--hover);z-index:500;width:max-content;max-width:min(80vw,calc(100vw - 16px));overflow-wrap:anywhere}
 .pref-toast button{margin-left:16px}
 html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-shortcuts #search-box .search-create-shortcuts,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle{display:none!important}
 html.hide-dates .meeting-entry-title{grid-column:1/-1}
