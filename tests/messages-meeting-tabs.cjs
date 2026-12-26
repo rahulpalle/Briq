@@ -66,6 +66,19 @@ const { chromium } = require('playwright');
       const entries=page.locator('.message-list-entry .message-section-row');
       await page.locator('.message-list-entry').getByRole('button',{name:'design',exact:true}).waitFor();
       assert.equal(await feed.getAttribute('aria-current'),'page');
+      const readEntry=page.locator('.message-list-entry').filter({has:page.getByRole('button',{name:'Aadi Katyal',exact:true})});
+      const unreadEntry=page.locator('.message-list-entry').filter({has:page.getByRole('button',{name:'design',exact:true})});
+      await page.mouse.move(20,105);
+      assert.equal(await unreadEntry.evaluate(row=>getComputedStyle(row).backgroundColor),'rgba(0, 0, 0, 0)');
+      assert.equal(await readEntry.locator('strong').evaluate(label=>getComputedStyle(label).fontWeight),'400');
+      assert.equal(await unreadEntry.locator('strong').evaluate(label=>getComputedStyle(label).fontWeight),'600');
+      await unreadEntry.hover();
+      await page.waitForFunction(theme=>{
+        const entry=document.querySelector('.message-list-entry[data-unread]');
+        return getComputedStyle(entry).backgroundColor===getComputedStyle(entry).getPropertyValue(theme==='dark'?'--raised':'--hover');
+      },theme);
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'messages-hover-'+theme+'.png'),animations:'disabled'});
+      await page.mouse.move(20,105);
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png'),animations:'disabled'});
       for(const width of [1280, 450]){
         await page.setViewportSize({width,height:820});
@@ -176,7 +189,9 @@ const { chromium } = require('playwright');
         assert(conversationBox && shellBox && Math.abs(conversationBox.width-shellBox.width)<1);
         const back=thread.getByRole('button',{name:'Back to conversations'});
         await back.click();
-        await row.getByRole('button',{name:'Aadi Katyal',exact:true}).click();
+        const restored=row.getByRole('button',{name:'Aadi Katyal',exact:true});
+        assert.equal(await restored.evaluate(button=>document.activeElement===button),true);
+        await restored.click();
         await thread.locator('.slack-header .comm-avatar').getByText('AK',{exact:true}).waitFor();
       }
       await page.setViewportSize({width:1280,height:820});

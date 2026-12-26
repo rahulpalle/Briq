@@ -208,6 +208,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   let scoutThinking=false,scoutThinkingThread=false;
   let showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false,returnSection='Feed';
   const drafts=new Map();
+  let returnList=null;
   const messageEmoji=['👍','🎉','❤️','😂','😮'];
   let accountsMenu, activeTag='',activeContact=null,startingCall=false;
   let stopDictation;
@@ -352,11 +353,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     accountsMenu=mailToolbarMenu('Accounts','conversationStack','start',()=>inbox());
     accountsMenu.panel.firstElementChild.ariaLabel='Show all messages';
     messagesToolbar(tabs,tools,searchRow,more,null,()=>compose('direct'),()=>compose('channel'),accountsMenu);
-    showSection=label=>{
+    showSection=(label,position=null)=>{
       closeConversation();
+      returnList=null;
       query=search.value='';
-      mode='section';pane=label;sectionKey=null;activeTag='';
-      updateMessageNavigation();paintSection();changed();
+      mode='section';pane=label;sectionKey=null;activeTag=position?.tag || '';
+      updateMessageNavigation();paintSection();
+      restoreConversationList(inboxHost().querySelector('.message-conversation-list'),position);
+      changed();
     };
     toolbar.append(tabs,tools);
     const shell=element('div','','slack-shell');
@@ -665,6 +669,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   const tagNames=item=>(Array.isArray(item.tags)?item.tags:[])
     .map(tag=>typeof tag==='string'?tag:tag?.name).filter(Boolean);
 
+  function restoreConversationList(list,position){
+    if(!list || !position)return;
+    list.scrollTop=position.top;
+    if(position.id)list.querySelector('[data-conversation-id="'+CSS.escape(position.id)+'"]')?.focus({preventScroll:true});
+  }
+
   function paintSection(){
     const section=messageSections.find(([label])=>label===pane);
     if(!section)return;
@@ -715,7 +725,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       return;
     }
     const list=element('section','','slack-inbox message-section');
-    if(useConversationRows)list.classList.add('message-conversation-list');
+    if(useConversationRows){
+      list.classList.add('message-conversation-list');
+      list.dataset.section=pane;
+    }
     else list.append(element('h2',pane));
     if(tags.length){
       const filters=element('nav','','message-tag-filters comm-tabs');
@@ -738,7 +751,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       row.setAttribute('aria-label',name);
       if(contacts)row.dataset.contactId=item.id;
       if(room && item.id===room.id)row.setAttribute('aria-current','true');
-      if(useConversationRows && item.unread)row.setAttribute('aria-description','Unread conversation');
+      if(useConversationRows){
+        row.dataset.conversationId=item.id;
+        if(item.unread)row.setAttribute('aria-description','Unread conversation');
+      }
       const channel=item.kind==='channel'||item.kind==='group';
       if(useConversationRows){
         const avatar=element('span',initials(name),'comm-avatar');
@@ -793,7 +809,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         list.append(row);
       }
     }
+    const previous=main.querySelector('.message-conversation-list');
+    const position=mode==='section' && list.dataset.section && previous?.dataset.section===list.dataset.section
+      ? {top:previous.scrollTop,id:previous.contains(document.activeElement)?document.activeElement.dataset.conversationId:null}
+      : null;
     main.replaceChildren(list);
+    restoreConversationList(list,position);
   }
   function localMessages(importing){
     disposeMessages();host.replaceChildren();renderMessages(host,true,importing);
@@ -854,7 +875,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   }
   function open(item){
     stopDictation?.();
-    if(mode==='section')returnSection=pane;
+    if(mode==='section'){
+      returnSection=pane;
+      const list=inboxHost().querySelector('.message-conversation-list');
+      returnList=list?{top:list.scrollTop,id:item.id,tag:activeTag}:null;
+    }
     const chatLayout=['direct','channel'].includes(item.kind);
     const name=conversationName(item);
     surface.classList.add('conversation-open');
@@ -864,7 +889,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     thread.hidden=true;thread.replaceChildren();
     const heading=element('header','','slack-header');
     const identity=element('div','','slack-header-copy');
-    const back=button('',()=>showSection(returnSection),'library-button chat-header-back');
+    const back=button('',()=>showSection(returnSection,returnList),'library-button chat-header-back');
     back.ariaLabel='Back to conversations';
     back.append(outlineIcon('back'));
     identity.append(back);

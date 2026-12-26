@@ -190,10 +190,11 @@
 .mail-inline-compose .compose-send-group>button:first-child{font-weight:600}
 .mail-inline-compose .mail-attachments button{overflow-wrap:anywhere}
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
-.mail-list-item:has(>.read-message){background:color-mix(in srgb,var(--text) 7%,transparent)}
+.mail-list-item:has(>.read-message),.message-list-entry:not([data-unread]){background:color-mix(in srgb,var(--text) 7%,transparent)}
 .mailbox-row.read-message .mail-sender-name{color:var(--muted);font-weight:400}
 .mailbox-row.unread-message :is(.mail-sender-name,.mail-summary strong){color:var(--text);font-weight:600}
-.mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:var(--raised)}
+.mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)),
+.message-list-entry:is(:hover,:focus-within,.is-open){background:var(--raised)}
 .comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:clamp(96px,18cqi,215px) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:clamp(0px,calc(6cqi - 30px),40px);text-align:left}
 .comm-connected-mail .mailbox-row :is(.mail-sender,.mail-summary,.mail-summary>*){font-size:13px}
 .mailbox-row .mail-sender{display:flex;flex-direction:column;min-width:0}
@@ -663,8 +664,10 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 }
 
 /* Preserve sender HTML and use neutral layers for Briq's own controls. */
-html[data-theme='light'] .mail-list-item:has(>.read-message){background:var(--raised)}
-html[data-theme='light'] .comm-connected-mail .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)){background:var(--hover)}
+html[data-theme='light'] .mail-list-item:has(>.read-message),
+html[data-theme='light'] .message-list-entry:not([data-unread]){background:var(--raised)}
+html[data-theme='light'] .comm-connected-mail .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)),
+html[data-theme='light'] .slack-messages .message-list-entry:is(:hover,:focus-within,.is-open){background:var(--hover)}
 html[data-theme='light'] .messages-workspace :is(input,textarea){border-color:var(--divider)}
 html[data-theme='light']:not(.custom-palette) #file-action-dialog:has(.compose-sheet,.calendar-event-form,.mail-tag-sheet){
   --hover:#f7f7f8;
@@ -972,9 +975,7 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .slack-messages .messages-toolbar .comm-tools>.messages-new{width:var(--message-new-width)}
 .slack-messages .messages-toolbar .comm-tools>button:not(.messages-new){width:var(--message-toolbar-icon)}
 .message-conversation-list{container-type:inline-size;gap:2px;align-content:start;scrollbar-width:none;padding-top:8px}
-.message-list-entry{display:flex;align-items:center;gap:2px;min-width:0;border-radius:10px}
-.message-list-entry:is(:hover,:focus-within,.is-open){background:var(--hover)}
-.message-list-entry.is-open{background:var(--selected)}
+.message-list-entry{display:flex;align-items:center;gap:2px;min-width:0;border-radius:7px}
 .message-list-entry .message-section-row{
   --message-avatar-size:32px;
   display:grid;grid-template-columns:var(--message-avatar-size) clamp(56px,23cqi,164px) minmax(0,1fr) auto;
@@ -986,13 +987,12 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
   grid-row:1;grid-column:1;width:var(--message-avatar-size);height:var(--message-avatar-size);font-size:12px
 }
 .message-list-entry .message-section-row>strong{
-  grid-column:2;color:var(--text);font-weight:550
+  grid-column:2;color:var(--muted);font-weight:400
 }
-.message-list-entry[data-unread] .message-section-row>strong{font-weight:650}
+.message-list-entry[data-unread] .message-section-row>strong{color:var(--text);font-weight:600}
 .message-list-entry .message-section-row>span:not(.message-list-meta):not(.comm-avatar){
   grid-column:3;margin-inline:12px 14px;color:var(--faint)
 }
-.message-list-entry[data-unread] .message-section-row>span:not(.message-list-meta):not(.comm-avatar){color:var(--text-soft)}
 .message-list-entry .message-list-meta{
   grid-column:4;display:flex;align-items:center;justify-content:flex-end;gap:6px;overflow:visible
 }
