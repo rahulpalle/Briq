@@ -635,10 +635,10 @@ const briqPreferences = (() => {
     const clickable=openReceipt || destination || id==='reminders' || id==='sync';
     const toast=el('div',clickable?'':text,'pref-toast');toast.setAttribute('role','status');
     if(clickable)toast.append(button(text,()=>{toast.remove();open()},'scout-toast-link'));
-    const close=button('×',()=>toast.remove());close.ariaLabel='Dismiss notification';
+    const close=button('×',()=>toast.remove(),'pref-toast-close');close.ariaLabel='Dismiss notification';
     toast.append(close);document.body.append(toast);
     positionToast(toast);
-    setTimeout(()=>toast.remove(),10000);
+    setTimeout(()=>toast.remove(),4000);
   }
   function runRules(trigger){
     const now=new Date(),today=localDayKey(now);

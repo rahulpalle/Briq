@@ -69,7 +69,12 @@ body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .wo
 #settings-profile .profile-plugins .plugin-icon{width:30px;height:30px}
 .profile-plugins,.rule-buttons{flex-wrap:wrap;color:var(--muted);font-size:13px}
 .pref-toast{position:fixed;top:12px;left:8px;padding:12px 16px;border-radius:12px;background:var(--hover);z-index:500;width:max-content;max-width:min(80vw,calc(100vw - 16px));overflow-wrap:anywhere}
-.pref-toast button{margin-left:16px}
+.pref-toast .pref-toast-close{
+  margin-inline-start:12px;padding:0;width:28px;height:28px;min-height:0;
+  background:transparent;border:0;box-shadow:none;color:var(--muted);font-size:18px;line-height:1
+}
+.pref-toast .pref-toast-close:hover{color:var(--text)}
+.pref-toast .pref-toast-close:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-shortcuts #search-box .search-create-shortcuts,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle{display:none!important}
 html.hide-dates .meeting-entry-title{grid-column:1/-1}
 html.large-chat .assistant-message,html.large-chat .assistant-message p{font-size:18px}
