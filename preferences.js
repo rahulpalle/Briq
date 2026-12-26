@@ -491,10 +491,16 @@ const briqPreferences = (() => {
     const person=identity();
     const names=new Set([person.name,person.email,person.handle,person.handle.slice(1)].filter(Boolean).map(name=>name.toLowerCase()));
     const today=localDayKey(new Date());
-    const assigned=files.filter(project=>project.type==='Folder' && !project.trash).flatMap(project=>
-      (project.tasks || []).filter(task=>!task.trash && !task.archived && task.status!=='Done' &&
+    let projects;
+    try{projects=JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]');}catch{projects=[];}
+    const assigned=folderRecords(Array.isArray(projects)?projects:[])
+      .filter(project=>project.type==='Folder' && !project.trash)
+      .flatMap(project=>(project.tasks || []).filter(task=>
+        !task.trash && !task.archived && task.status!=='Done' &&
         names.has(task.assignee?.trim().toLowerCase())).map(task=>({project,task})));
-    setActivity('Tasks','assigned',assigned.filter(({task})=>task.due && task.due<=today).length);
+    const pending=assigned.filter(({task})=>typeof task.due==='string' && /^\d{4}-\d{2}-\d{2}$/.test(task.due) &&
+      task.due<=today && localDayKey(calendarDate(task.due))===task.due);
+    setActivity('Tasks','assigned',pending.length);
     const now=new Map(assigned.map(({task})=>[task.id,task.due===today?today:null]));
     if(lastAssignedTasks)for(const {project,task} of assigned){
       const target={type:'Task',fileId:project.id,taskId:task.id,label:task.title};
@@ -522,9 +528,11 @@ const briqPreferences = (() => {
       void syncMessagesActivity();
       setInterval(()=>{if(!document.hidden)updateTaskActivity();void syncMessagesActivity();},60000);
     });
-    window.addEventListener('focus',()=>void syncMessagesActivity());
+    window.addEventListener('focus',()=>{updateTaskActivity();void syncMessagesActivity();});
     window.addEventListener('briq-organization-changed',()=>{updateIndicators();void syncMessagesActivity();});
-    window.addEventListener('storage',event=>{if(event.key==='synchronous.files')setTimeout(updateTaskActivity,0);});
+    window.addEventListener('storage',event=>{
+      if(event.key==='synchronous.files' || event.key===null)updateTaskActivity();
+    });
   }
   window.briqActivityBridge={setActivity,activityNotice,dismissActivityNotice,updateMessageActivity};
   document.addEventListener('DOMContentLoaded',updateIndicators);
