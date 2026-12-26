@@ -522,7 +522,8 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       peer.state = Object.fromEntries(['audio','video','screen','hand'].map(key => [key,data[key] === true]));
       broadcast(room,peer,{type:'state',id:peer.id,state:peer.state});
     } else if (action === 'chat' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000) {
-      shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:data.text.trim(),at:Date.now()});
+      const scout=data.scout===true;
+      shareEntry(room,'chat',100,{type:'chat',id:scout?'scout':peer.id,name:scout?'Scout':peer.name,text:data.text.trim(),at:Date.now(),...(scout?{scout:true}:{})});
     } else if (action === 'speech') {
       const before=speechRequested(room), beforeTranscript=transcriptRequested(room);
       peer.wantsCaptions=data.captions===true;
