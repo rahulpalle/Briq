@@ -1017,6 +1017,55 @@ function postMeetingCallState(stage=meetingCallStage()) {
   frame.contentWindow.postMessage({type:'briq-meeting-display', displayName, theme:document.documentElement.dataset.theme, title,editable:Boolean(stage.querySelector('#meeting-call-title').dataset.record)}, target.origin);
   frame.contentWindow.postMessage({type:'briq-meeting-compact', compact,barOnly:stage.dataset.minimized==='bar'}, target.origin);
 }
+let compactCallPosition=null, compactCallDrag=null;
+function compactCallInset() {
+  return matchMedia('(max-width:700px)').matches ? 10 : 16;
+}
+function clampCompactCallPosition(stage, left, top) {
+  const inset=compactCallInset();
+  const width=stage.offsetWidth, height=stage.offsetHeight;
+  return {
+    left:Math.min(Math.max(inset, left), Math.max(inset, innerWidth-width-inset)),
+    top:Math.min(Math.max(inset, top), Math.max(inset, innerHeight-height-inset))
+  };
+}
+function applyCompactCallPosition(stage) {
+  if (compactCallPosition) {
+    compactCallPosition=clampCompactCallPosition(stage, compactCallPosition.left, compactCallPosition.top);
+    stage.style.left=compactCallPosition.left+'px';
+    stage.style.top=compactCallPosition.top+'px';
+    stage.style.right='auto';
+    stage.style.bottom='auto';
+    return;
+  }
+  const inset=compactCallInset();
+  stage.style.left='auto';
+  stage.style.right=inset+'px';
+  stage.style.top='auto';
+  stage.style.bottom=inset+'px';
+}
+function moveCompactCallStage(stage, phase, frameX, frameY) {
+  if (!stage.classList.contains('meeting-call-compact')) return;
+  const frame=stage.querySelector('iframe');
+  const rect=frame.getBoundingClientRect();
+  const x=rect.left+Number(frameX), y=rect.top+Number(frameY);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  if (phase==='start') {
+    const box=stage.getBoundingClientRect();
+    compactCallDrag={dx:x-box.left, dy:y-box.top};
+    stage.classList.add('meeting-call-dragging');
+    return;
+  }
+  if (!compactCallDrag) return;
+  if (phase==='move' || phase==='end') {
+    compactCallPosition=clampCompactCallPosition(stage, x-compactCallDrag.dx, y-compactCallDrag.dy);
+    applyCompactCallPosition(stage);
+  }
+  if (phase==='end') {
+    compactCallDrag=null;
+    stage.classList.remove('meeting-call-dragging');
+  }
+}
 function fitMeetingCallStage(stage=meetingCallStage()) {
   if (!stage || stage.hidden) return;
   if (stage.classList.contains('meeting-call-compact')) {
@@ -1028,14 +1077,11 @@ function fitMeetingCallStage(stage=meetingCallStage()) {
     const ratio=barOnly ? 0 : Number(stage.dataset.miniAspect);
     const width=Math.min(maxWidth, Math.max(0,innerWidth-2*inset),
       ratio ? Math.max(0,innerHeight-72)*ratio+2 : Infinity);
-    stage.style.left = 'auto';
-    stage.style.right = inset + 'px';
-    stage.style.top = 'auto';
-    stage.style.bottom = inset + 'px';
     stage.style.width = width+'px';
     const height=stage.dataset.panel==='open' ? Number(stage.dataset.panelHeight) || 480
       : barOnly ? 40 : ratio ? 40+(width-2)/ratio : defaultHeight;
     stage.style.height = 'min('+height+'px, 100dvh - 32px)';
+    applyCompactCallPosition(stage);
     return;
   }
   const ownerFrame=meetingOwnerTab?.matches('iframe.live-tab-body') ? meetingOwnerTab : null;
@@ -1067,7 +1113,11 @@ function syncMeetingCallStage() {
   document.body.classList.toggle('meeting-call-compact-open', compact);
   const back = stage.querySelector('#meeting-call-back');
   if (back) back.hidden = compact;
-  if(!compact)delete stage.dataset.panel;
+  if(!compact){
+    delete stage.dataset.panel;
+    compactCallDrag=null;
+    stage.classList.remove('meeting-call-dragging');
+  }
   fitMeetingCallStage(stage);
   postMeetingCallState(stage);
 }
@@ -1114,6 +1164,9 @@ function closeNativeMeeting() {
   delete stage.dataset.room;
   delete stage.dataset.panel;
   delete stage.dataset.code;
+  compactCallPosition=null;
+  compactCallDrag=null;
+  stage.classList.remove('meeting-call-dragging');
   workspaceNavigation.changed();
   document.body.classList.remove('meeting-call-open', 'meeting-call-compact-open');
   importFinishedMeetingArchives().catch(()=>{});
@@ -1180,7 +1233,7 @@ function ensureMeetingCallStage() {
   new MutationObserver(syncMeetingCallStage).observe($('settings-dialog'),{attributeFilter:['open']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture','briq-meeting-scout','briq-meeting-scout-context'].includes(event.data?.type)) return;
+    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture','briq-meeting-scout','briq-meeting-scout-context','briq-meeting-drag'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
@@ -1286,6 +1339,10 @@ function ensureMeetingCallStage() {
       return;
     }
     if(event.data.type==='briq-meeting-scout')return;
+    if(event.data.type==='briq-meeting-drag'){
+      if(!['start','move','end'].includes(event.data.phase))return;
+      return moveCompactCallStage(stage, event.data.phase, event.data.x, event.data.y);
+    }
     closeNativeMeeting();
   });
   return stage;
@@ -1303,6 +1360,8 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.()) {
     return current.dataset.room===room;
   }
   meetingExit.clear();
+  compactCallPosition=null;
+  compactCallDrag=null;
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
   stage.dataset.room=room;

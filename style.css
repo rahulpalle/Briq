@@ -781,6 +781,7 @@ body.meeting-call-open{overflow:hidden}
 .meeting-call-stage.meeting-call-compact{inset:auto;right:16px;bottom:16px;z-index:160;width:min(360px,calc(100vw - 32px));height:228px;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 16px 40px var(--shadow,rgba(0,0,0,.35))}
 .meeting-call-stage.meeting-call-compact .meeting-call-bar{display:none}
 .meeting-call-stage.meeting-call-compact iframe{min-height:0}
+.meeting-call-stage.meeting-call-dragging{user-select:none}
 @media(max-width:700px){.meeting-call-stage.meeting-call-compact{right:10px;bottom:10px;width:min(280px,calc(100vw - 20px));height:188px}}
 .meeting-invite {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .meeting-launch-options .join-meeting{display:flex;align-items:center;padding:7px 8px;border-radius:5px;font:inherit;text-decoration:none;color:var(--text)}
