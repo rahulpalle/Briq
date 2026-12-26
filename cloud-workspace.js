@@ -430,7 +430,7 @@ async function warmInbox(account,first,background=false) {
   } catch { /* Keep the last successful page. Foreground reads can resume here. */ }
 }
 let mailActivityTicket=0;
-const mailActivityCounts=new Map();
+const mailActivitySources=new Set();
 async function refreshMailActivity(accounts){
   if(!workspaceHasProviderAPI)return;
   if(window!==top){
@@ -445,12 +445,16 @@ async function refreshMailActivity(accounts){
   }));
   if(ticket!==mailActivityTicket)return;
   const activeKeys=new Set(active.map(mailBoxKey));
-  for(const key of mailActivityCounts.keys())if(!activeKeys.has(key))mailActivityCounts.delete(key);
+  for(const key of mailActivitySources)if(!activeKeys.has(key)){
+    mailActivitySources.delete(key);
+    briqPreferences.setActivity('Mail',key,0);
+  }
   results.forEach((item,index)=>{
-    if(item.status==='fulfilled')mailActivityCounts.set(mailBoxKey(active[index]),Number(item.value.unread) || 0);
+    if(item.status!=='fulfilled')return;
+    const key=mailBoxKey(active[index]),unread=Number(item.value.unread) || 0;
+    mailActivitySources.add(key);
+    briqPreferences.setActivity('Mail',key,unread);
   });
-  const unread=[...mailActivityCounts.values()].reduce((total,count)=>total+count,0);
-  briqPreferences.setActivity('Mail','inbox',unread);
 }
 window.addEventListener('focus',()=>{if(window===top)void refreshMailActivity();});
 window.addEventListener('load',async()=>{

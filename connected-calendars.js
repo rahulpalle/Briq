@@ -133,7 +133,7 @@ function updateCalendarActivity(provider,events){
     (event.allDay?event.end>localDayKey(new Date()):+new Date(event.end)>Date.now()));
   const previous=calendarActivity.get(provider);
   calendarActivity.set(provider,new Set(upcoming.map(event=>event.id)));
-  briqPreferences.setActivity('Calendar',provider,upcoming.length);
+  briqPreferences.setActivity('Calendar',provider,upcoming.length,upcoming.map(event=>event.id));
   if(!previous)return;
   for(const event of upcoming)if(!previous.has(event.id))
     briqPreferences.activityNotice('calendar-invite:'+provider+':'+event.id,'Calendar invitation',event.title,

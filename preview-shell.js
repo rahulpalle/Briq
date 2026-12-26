@@ -80,9 +80,10 @@ const morePageIcons = {Tasks:'form',Code:'code',Organizations:'building',CRM:'pe
 const sidebarApps=[];
 const appTriggers=new Map();
 function registerApp(id,label,icon,run,{primary=false}={}){
-  const trigger=buttonFor(label,icon,run);
+  const open=()=>{briqPreferences.acknowledgeActivity(id);run();};
+  const trigger=buttonFor(label,icon,open);
   trigger.dataset.group=id;
-  const entry=buttonFor(label,icon,()=>{closeFlyout(true);run()});
+  const entry=buttonFor(label,icon,()=>{closeFlyout(true);open();});
   entry.append(label);
   sidebarApps.push({id,label,icon,trigger,entry,primary});
   appTriggers.set(id,trigger);
@@ -686,6 +687,7 @@ function toggleChatDrawer(restore=null){
   }
 }
 $('assistant').addEventListener('click',event=>{
+  briqPreferences.acknowledgeActivity('Scout');
   if(!isFullPageScout() || embeddedScout)return;
   event.stopImmediatePropagation();
   toggleChatDrawer();

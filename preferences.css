@@ -217,6 +217,7 @@ html[data-theme="light"] #workspace-notifications .scout-notice .workspace-tab-i
   color:var(--text);background:var(--line-strong)
 }
 #notifications-actions button {width:auto;flex:0 0 auto;margin:0}
+#notifications-actions #notifications-read {margin-inline-start:auto;text-align:end;justify-content:end}
 #notifications-actions button:disabled {opacity:.5}
 .pref-toast .scout-toast-link{margin:0;background:transparent;color:var(--text);font-size:13px;padding:0}
 #workspace-notifications .pref-history>div {padding:10px 0;border-top:1px solid var(--divider);overflow-wrap:anywhere}

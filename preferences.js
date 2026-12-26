@@ -359,11 +359,22 @@ const briqPreferences = (() => {
   }
   function setupNotifications(){
     if(window===top)window.scoutInbox=createScoutInbox(key+'.scoutHistory',()=>channel('responses'),notify,unreadActivityCount);
-    $('notifications-read').onclick=()=>{
-      for(const alert of alerts)alert.seen=true;
-      window.scoutInbox?.markRead();
-      refreshAlerts();
-    };
+    const inbox=$('workspace-notifications');
+    inbox.addEventListener('scroll',rememberVisibleNotifications,{passive:true});
+    inbox.addEventListener('toggle',event=>{
+      if(event.newState==='open')rememberVisibleNotifications();
+    });
+    inbox.addEventListener('beforetoggle',event=>{
+      if(event.newState==='open'){
+        viewedNotifications.clear();
+        viewedScoutNotifications.clear();
+      }else{
+        rememberVisibleNotifications();
+        const activityIds=new Set(viewedNotifications),scoutIds=new Set(viewedScoutNotifications);
+        queueMicrotask(()=>markNotificationsRead(activityIds,scoutIds));
+      }
+    });
+    $('notifications-read').onclick=()=>markNotificationsRead();
     $('notifications-clear').onclick=()=>{
       alerts.length=0;
       window.scoutInbox?.clear();
@@ -413,6 +424,32 @@ const briqPreferences = (() => {
     }
   }
   const alerts=[],activity=new Map(),seenActivity=new Set();
+  const acknowledgedKey=key+'.acknowledgedActivity';
+  let acknowledged={};
+  try{acknowledged=JSON.parse(sessionStorage.getItem(acknowledgedKey) || '{}') || {};}catch{}
+  function saveAcknowledged(){
+    try{sessionStorage.setItem(acknowledgedKey,JSON.stringify(acknowledged));}catch{}
+  }
+  const activitySourceKey=(type,source)=>JSON.stringify([type,source]);
+  function acknowledgeActivity(type){
+    const owner=activityOwner();
+    if(owner)return owner.acknowledgeActivity(type);
+    for(const [source,value] of activity.get(type) || []){
+      if(type==='Messages' && source!==currentMessagesWorkspace())continue;
+      acknowledged[activitySourceKey(type,source)]=value;
+    }
+    saveAcknowledged();
+    updateIndicators();
+  }
+  function outstandingActivity(type,source,value){
+    if(!value)return 0;
+    const seen=acknowledged[activitySourceKey(type,source)];
+    if(value.items && seen?.items){
+      const items=new Set(seen.items);
+      return value.items.filter(item=>!items.has(item)).length;
+    }
+    return Math.max(0,value.count-(seen?.count || 0));
+  }
   const activityLabels={
     Mail:'Unread mail',Messages:'Unread conversations',Space:'New shared files',
     Calendar:'Invitations awaiting RSVP',Meetings:'Unread meeting notifications',
@@ -423,8 +460,8 @@ const briqPreferences = (() => {
     for(const [type,label] of Object.entries(activityLabels)){
       const selector=type==='Scout'?'#assistant':'.preview-rail button[data-group="'+type+'"]';
       const sources=activity.get(type);
-      const count=type==='Messages'?(sources?.get(currentMessagesWorkspace()) || 0):
-        [...(sources?.values() || [])].reduce((sum,value)=>sum+value,0);
+      const count=type==='Messages'?outstandingActivity(type,currentMessagesWorkspace(),sources?.get(currentMessagesWorkspace())):
+        [...(sources || [])].reduce((sum,[source,value])=>sum+outstandingActivity(type,source,value),0);
       for(const icon of document.querySelectorAll(selector)){
         if(count){
           icon.setAttribute('data-activity-indicator','');
@@ -439,18 +476,29 @@ const briqPreferences = (() => {
   function activityOwner(){
     try{return window!==top && window.parent.briqActivityBridge || null;}catch{return null;}
   }
-  function setActivity(type,source,count){
+  function setActivity(type,source,count,items){
     const owner=activityOwner();
-    if(owner)return owner.setActivity(type,source,count);
+    if(owner)return owner.setActivity(type,source,count,items);
     if(!Object.hasOwn(activityLabels,type))return;
     const sources=activity.get(type) || new Map();
-    if(count>0)sources.set(source,count);else sources.delete(source);
+    if(count>0)sources.set(source,{count,items});else sources.delete(source);
     activity.set(type,sources);
+    const entry=activitySourceKey(type,source),seen=acknowledged[entry];
+    if(seen){
+      if(!count)delete acknowledged[entry];
+      else if(items && seen.items){
+        const current=new Set(items);
+        seen.items=seen.items.filter(item=>current.has(item));
+        seen.count=seen.items.length;
+      }else seen.count=Math.min(seen.count,count);
+      saveAcknowledged();
+    }
     updateIndicators();
   }
   function refreshAlerts(){
-    setActivity('Meetings','bell',alerts.filter(alert=>!alert.seen && alert.target?.type==='Meetings' &&
-      (!alert.deadline || upcomingBriqEvent(alert.target.recordId)===alert.deadline)).length);
+    const meetings=alerts.filter(alert=>!alert.seen && alert.target?.type==='Meetings' &&
+      (!alert.deadline || upcomingBriqEvent(alert.target.recordId)===alert.deadline));
+    setActivity('Meetings','bell',meetings.length,meetings.map(alert=>alert.id));
     if(window.scoutInbox)window.scoutInbox.refresh();
     else if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
   }
@@ -486,7 +534,7 @@ const briqPreferences = (() => {
     let muted={};
     try{muted=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');}catch{}
     const unread=rooms.filter(room=>room.kind!=='board' && room.unread && !muted[room.id]?.muted);
-    setActivity('Messages',workspace,unread.length);
+    setActivity('Messages',workspace,unread.length,unread.map(room=>room.id+':'+(room.updated || room.attentionId || room.unread)));
     const previous=messageSnapshots.get(workspace);
     for(const room of unread){
       if(!previous || !room.attentionId || previous.get(room.id)===room.attentionId)continue;
@@ -511,7 +559,7 @@ const briqPreferences = (() => {
         names.has(task.assignee?.trim().toLowerCase())).map(task=>({project,task})));
     const pending=assigned.filter(({task})=>typeof task.due==='string' && /^\d{4}-\d{2}-\d{2}$/.test(task.due) &&
       task.due<=today && localDayKey(calendarDate(task.due))===task.due);
-    setActivity('Tasks','assigned',pending.length);
+    setActivity('Tasks','assigned',pending.length,pending.map(({project,task})=>project.id+':'+task.id+':'+task.due));
     const now=new Map(assigned.map(({task})=>[task.id,task.due===today?today:null]));
     if(lastAssignedTasks)for(const {project,task} of assigned){
       const target={type:'Task',fileId:project.id,taskId:task.id,label:task.title};
@@ -545,7 +593,7 @@ const briqPreferences = (() => {
       if(event.key==='synchronous.files' || event.key===null)updateTaskActivity();
     });
   }
-  window.briqActivityBridge={setActivity,activityNotice,dismissActivityNotice,updateMessageActivity};
+  window.briqActivityBridge={setActivity,acknowledgeActivity,activityNotice,dismissActivityNotice,updateMessageActivity};
   document.addEventListener('DOMContentLoaded',updateIndicators);
 
   function openAlert(target){
@@ -556,8 +604,27 @@ const briqPreferences = (() => {
       window.showNotificationTarget({type:target.type});
     }
   }
+  const viewedNotifications=new Set(),viewedScoutNotifications=new Set();
+  function rememberVisibleNotifications(){
+    const popover=$('workspace-notifications');
+    if(!popover.matches(':popover-open'))return;
+    const bounds=popover.getBoundingClientRect();
+    for(const entry of popover.querySelectorAll('.scout-notice[aria-description="Unread"]')){
+      const row=entry.getBoundingClientRect();
+      if(row.bottom>bounds.top && row.top<bounds.bottom){
+        if(entry.dataset.scoutReceipt)viewedScoutNotifications.add(entry.dataset.scoutReceipt);
+        else if(entry.dataset.activityReceipt)viewedNotifications.add(entry.dataset.activityReceipt);
+      }
+    }
+  }
+  function markNotificationsRead(activityIds,scoutIds){
+    for(const alert of alerts)if(!activityIds || activityIds.has(alert.id))alert.seen=true;
+    if(!scoutIds || scoutIds.size)window.scoutInbox?.markRead(scoutIds);
+    refreshAlerts();
+  }
   function renderAlerts(){
     const popover=$('workspace-notifications');
+    rememberVisibleNotifications();
     document.querySelector('.scout-toast-link')?.closest('.pref-toast')?.remove();
     popover.querySelector('.pref-history')?.remove();
     const empty=popover.querySelector('p');
@@ -566,20 +633,22 @@ const briqPreferences = (() => {
     for(const alert of alerts){
       const {name,text,at,target,deadline,open}=alert;
       if(deadline && upcomingBriqEvent(target.recordId)!==deadline)continue;
-      history.append(noticeButton({state:'activity',title:name,detail:text,at,type:target.type,unread:!alert.seen,
+      const entry=noticeButton({state:'activity',title:name,detail:text,at,type:target.type,unread:!alert.seen,
         hint:'Open '+(target.label || target.type),open:()=>{
           alert.seen=true;
           if(open){popover.hidePopover();open();}
           else openAlert(target);
           refreshAlerts();
-        }}));
+        }});
+      entry.dataset.activityReceipt=alert.id;
+      history.append(entry);
     }
     const hasHistory=history.childElementCount>0;
     const footer=$('notifications-actions');
     footer.hidden=!hasHistory;
     $('notifications-read').disabled=!(unreadActivityCount() || window.scoutInbox?.unreadCount());
     empty.hidden=hasHistory && !homeNotificationText();
-    if(hasHistory)footer.before(history);
+    if(hasHistory){footer.before(history);rememberVisibleNotifications();}
     else if(!homeNotificationText())empty.replaceChildren(emptyPanel('bell','No notifications yet','You’ll see updates and mentions here.'));
   }
   function positionToast(toast){
@@ -627,7 +696,7 @@ const briqPreferences = (() => {
         const old=alerts.findIndex(alert=>alert.target.recordId===target.recordId);
         if(old>=0)alerts.splice(old,1);
       }
-      alerts.unshift({name,text,at:Date.now(),target,deadline,seen:false});
+      alerts.unshift({id:crypto.randomUUID(),name,text,at:Date.now(),target,deadline,seen:false});
       if(alerts.length>100)alerts.pop();
       refreshAlerts();
     }
@@ -699,5 +768,5 @@ const briqPreferences = (() => {
       }
     }
   }
-  return {setup,select,open,get,track,speak,notify,renderAlerts,saveRule,changeRule,setActivity,updateIndicators,activityNotice,dismissActivityNotice,updateMessageActivity,updateTaskActivity};
+  return {setup,select,open,get,track,speak,notify,renderAlerts,saveRule,changeRule,setActivity,acknowledgeActivity,updateIndicators,activityNotice,dismissActivityNotice,updateMessageActivity,updateTaskActivity};
 })();

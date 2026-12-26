@@ -156,11 +156,13 @@ function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
       const target=upcomingEventTarget(row);
       if(!target)continue;
       const time=new Date(row.deadline).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-      history.append(noticeButton({
+      const entry=noticeButton({
         state:row.state,at:row.at,unread:!row.seen,type:target.type,
         title:target.type==='Meetings'?'Meeting starting soon':'Event starting soon',
         detail:target.label+' · '+time,open:()=>open(row),hint:'Open '+target.label
-      }));
+      });
+      entry.dataset.scoutReceipt=row.id;
+      history.append(entry);
     }
     return rows.length>0;
   }
@@ -168,5 +170,5 @@ function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
     if([storageKey,'synchronous.files',recordsKey].includes(event.key))setTimeout(refresh,0);
   });
   refresh();
-  return {update,render,refresh,unreadCount,markRead:()=>write(read().map(row=>({...row,seen:true}))),clear:()=>write([])};
+  return {update,render,refresh,unreadCount,markRead:ids=>write(read().map(row=>!ids || ids.has(row.id)?{...row,seen:true}:row)),clear:()=>write([])};
 }
