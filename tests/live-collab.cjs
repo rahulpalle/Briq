@@ -99,7 +99,7 @@ const {chromium}=require('playwright');
       const value=document.querySelector('[aria-label="Content"]')?.value || '';
       return value.includes('owner') && value.includes('editor');
     },null,{timeout:15000});
-    await owner.waitForFunction(()=>document.querySelector('.shared-person')?.textContent.includes('editoruser'),null,{timeout:10000});
+    await owner.waitForFunction(()=>[...document.querySelectorAll('.shared-active-avatar')].some(avatar=>avatar.title.startsWith('editoruser') && avatar.textContent==='ED'),null,{timeout:10000});
     await owner.waitForFunction(()=>document.querySelector('.live-caret'),null,{timeout:10000});
     console.log('PASS live note typing, presence, and viewer read');
 
@@ -149,7 +149,7 @@ const {chromium}=require('playwright');
       return frame.getByLabel('Cell value or formula',{exact:true}).inputValue();
     }
     await setCell(owner,'B2','12');
-    await editor.waitForFunction(()=>document.querySelector('.live-selection')?.textContent.includes('owneruser') || document.querySelector('.shared-person')?.textContent.includes('B2'),null,{timeout:15000});
+    await editor.waitForFunction(()=>document.querySelector('.live-selection')?.textContent.includes('owneruser') || [...document.querySelectorAll('.shared-active-avatar')].some(avatar=>avatar.title.includes('B2')),null,{timeout:15000});
     await setCell(owner,'B2','41');
     await editor.waitForFunction(async()=>true);
     let seen='';
@@ -210,7 +210,7 @@ const {chromium}=require('playwright');
     let ownerDoc='',editorDoc='';
     for(let i=0;i<50;i++){
       ownerDoc=await docText(owner);editorDoc=await docText(editor);
-      if(ownerDoc.includes('owner-line') && ownerDoc.includes('editor-line') && editorDoc.includes('owner-line') && editorDoc.includes('editor-line'))break;
+      if(ownerDoc===editorDoc && ownerDoc.includes('owner-line') && ownerDoc.includes('editor-line'))break;
       await owner.waitForTimeout(500);
     }
     assert.equal(ownerDoc,editorDoc);

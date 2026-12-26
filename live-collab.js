@@ -321,22 +321,12 @@ async function applyOfficeRemote(session,ops){
   }finally{session.applying=false;}
 }
 
-function renderLivePeople(session){
-  const line=document.querySelector('.shared-people');
-  if(!line)return;
-  const others=(session.people || []).filter(person=>person.user!==session.user);
-  line.hidden=!others.length;
-  line.replaceChildren();
-  for(const person of others){
-    const chip=document.createElement('span');
-    chip.className='shared-person';
-    chip.style.setProperty('--live-color',person.color || liveColor(person.user));
-    const mark=person.typing?' typing':person.view?.range?' · '+person.view.range:person.view?.kind==='note'?' editing':'';
-    chip.textContent=person.name+mark;
-    chip.title=person.typing?person.name+' is typing':person.name;
-    line.append(chip);
-  }
-  renderLiveOverlays(session,others);
+function renderLivePeople(session,memberCount){
+  const shared=sharedEditingSessions.get(session.fileId);
+  const badge=document.querySelector('.shared-save-state');
+  if(session.closed || shared?.live!==session || badge?.dataset.file!==session.fileId)return;
+  updateSharedParticipants(session.fileId,shared,{people:session.people,memberCount});
+  renderLiveOverlays(session,session.people.filter(person=>person.user!==session.user));
 }
 
 function renderLiveOverlays(session,people){
@@ -514,8 +504,7 @@ async function startLiveSession(file,user,remote){
       }
       if(officeOps.length)await applyOfficeRemote(session,officeOps);
       if(remoteOps.length)activeEditor?.scheduleSave?.();
-      renderLivePeople(session);
-      if(typeof showSharedPeople==='function')showSharedPeople(session.people,session.user);
+      renderLivePeople(session,live.memberCount);
     }catch{
       if(session.inFlight?.length)session.pending.unshift(...session.inFlight);
       session.inFlight=[];

@@ -967,8 +967,8 @@ export function createCollabApi(store=blobStore, options={}){
           check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
           const info=await profile(user);
-          await write('file-presence/'+fileId+'/'+user,{user,name:info?.name || user,role:opened.role,at:Date.now()});
-          return json(res,{ok:true,people:await filePresence(fileId)});
+          await write('file-presence/'+fileId+'/'+user,{user,name:info?.name || req.briqAccountName || user,role:opened.role,at:Date.now()});
+          return json(res,{ok:true,memberCount:opened.memberCount,people:await filePresence(fileId)});
         }
         if(action==='file-live'){
           const fileId=url.searchParams.get('id');
@@ -976,7 +976,7 @@ export function createCollabApi(store=blobStore, options={}){
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
           const info=await profile(user);
           const since=Number(url.searchParams.get('since') || data.since || 0);
-          return json(res,{...await sharedFileLive(fileStore,fileId,user,opened.role,info?.name || user,data,since),role:opened.role});
+          return json(res,{...await sharedFileLive(fileStore,fileId,user,opened.role,info?.name || req.briqAccountName || user,data,since),role:opened.role,memberCount:opened.memberCount});
         }
         if(action==='logout'){const key=sessionKey(req,localAuth);if(workspace)await auth.remove?.(key);else await store.del(key);cookie(res,'',0,localAuth);return json(res,{ok:true});}
         if(action==='workspace-create')return json(res,await createWorkspace(user,data));
@@ -1043,7 +1043,7 @@ export function createCollabApi(store=blobStore, options={}){
             return json(res,{...revision,people:await filePresence(fileId)});
           }
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
-          return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,people:await filePresence(fileId)});
+          return json(res,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,memberCount:opened.memberCount,people:await filePresence(fileId)});
         }
         if(action==='file-open'){
           const opened=await sharedFileAction(fileStore,user,action,url.searchParams.get('id'));
@@ -1053,7 +1053,7 @@ export function createCollabApi(store=blobStore, options={}){
           const fileId=url.searchParams.get('id');
           check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
-          return json(res,{...await readSharedFileLive(fileStore,fileId,user,Number(url.searchParams.get('since') || 0)),role:opened.role});
+          return json(res,{...await readSharedFileLive(fileStore,fileId,user,Number(url.searchParams.get('since') || 0)),role:opened.role,memberCount:opened.memberCount});
         }
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
         if(action==='directory')return json(res,await directory(user));

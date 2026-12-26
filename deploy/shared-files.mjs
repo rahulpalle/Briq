@@ -76,5 +76,6 @@ export async function sharedFileAction({read,write,validUser=name=>handles.test(
 }
 function present(record,user){
   return {id:record.id,user,owner:record.owner,role:record.owner===user?'owner':record.members[user],revision:record.revision,contentVersion:record.contentVersion,file:record.file,
+    memberCount:1+Object.keys(record.members).length,
     ...(record.owner===user?{members:record.members,memberLabels:record.memberLabels}:{})};
 }

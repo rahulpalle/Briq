@@ -146,12 +146,12 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
         if(action==='file-head'){
           const opened=await sharedFileAction(store,person.email,'file-open',id);
           const live=await readSharedFileLive(store,id,person.email);
-          return send(res,200,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,people:live.people});
+          return send(res,200,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,memberCount:opened.memberCount,people:live.people});
         }
         if(action==='file-presence' || action==='file-live'){
           const opened=await sharedFileAction(store,person.email,'file-open',id);
           const live=await sharedFileLive(store,id,person.email,opened.role,person.email,action==='file-live'?data:{presence:data?.presence || {}},Number(uri.searchParams.get('since') || data?.since || 0));
-          return send(res,200,action==='file-presence'?{ok:true,people:live.people}:{...live,role:opened.role});
+          return send(res,200,action==='file-presence'?{ok:true,memberCount:opened.memberCount,people:live.people}:{...live,role:opened.role,memberCount:opened.memberCount});
         }
         return send(res,200,await sharedFileAction(store,person.email,action,id,data));
       }

@@ -1505,8 +1505,30 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .workspace-shell .topbar:has(.editor-share-trigger) #file-path > input {
   background:transparent;border-radius:0;padding-inline:2px;
 }
-.workspace-shell .topbar .editor-file-actions:has(.editor-share-trigger) > .editor-save-state {
-  position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);
+.workspace-shell .topbar .editor-file-actions:has(.editor-share-trigger) {
+  display:grid;grid-template-columns:auto auto auto auto;align-items:center;justify-items:end;gap:2px 4px;
+}
+.shared-active-people,.shared-member-count,.shared-editor-save {
+  display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--muted);
+}
+.shared-active-avatar {
+  display:grid;place-items:center;width:23px;height:23px;border-radius:50%;
+  background:var(--selected);color:var(--text-soft);font-size:10px;font-weight:600;
+  box-shadow:inset 0 0 0 1px var(--live-color,transparent);
+}
+.shared-member-count {padding-inline:4px;font-size:12px}
+.shared-member-count[hidden] {display:none}
+.shared-member-count svg {width:15px;height:15px}
+.shared-editor-save {grid-column:1/-1;gap:7px}
+.workspace-shell .topbar .editor-file-actions .shared-editor-save .editor-save-state {
+  position:static;width:auto;height:auto;clip-path:none;margin:0;
+}
+.workspace-shell .editor-file-actions .shared-editor-save .autosave-switch {
+  min-height:21px;padding:0 2px;font-size:11px;
+}
+@container workspace-page (max-width:370px) {
+  .shared-active-people {gap:2px}
+  .shared-active-avatar {width:19px;height:19px;font-size:9px}
 }
 .workspace-shell .editor-file-actions .editor-share-trigger {
   display:inline-flex;align-items:center;gap:6px;width:auto;min-height:28px;height:auto;
@@ -1514,7 +1536,7 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 }
 .workspace-shell .editor-file-actions .editor-share-trigger:hover {background:var(--selected)}
 .editor-share-trigger svg {width:13px;height:13px;color:var(--muted)}
-.editor-share-menu :is(.shared-menu-heading,.shared-public-hint,.shared-menu-feedback,.shared-menu-warning,.shared-people) {
+.editor-share-menu :is(.shared-menu-heading,.shared-public-hint,.shared-menu-feedback,.shared-menu-warning) {
   margin:0;padding:4px 8px;color:var(--muted);font-size:11px;
 }
 .editor-share-menu .shared-menu-heading {border-top:1px solid var(--divider);padding-top:7px;margin-top:3px}
