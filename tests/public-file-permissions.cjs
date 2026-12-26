@@ -47,7 +47,7 @@ const {chromium}=require('playwright');
     const id=new URL(link).searchParams.get('sharedFile') || new URL(link).pathname.match(/^\/share\/([^/]+)\/file$/)?.[1];assert.ok(id);
     for(const [i,r] of [[1,'editor'],[2,'viewer']]){
       await dialog.getByLabel(server?'Member email':'Username or guest ID').fill(users[i]);await dialog.getByLabel('Access',{exact:true}).selectOption(r);
-      await btn(dialog,'Grant access').click();await dialog.getByLabel('Role for '+users[i]).waitFor();
+      await btn(dialog,'Invite').click();await dialog.getByLabel('Role for '+users[i]).waitFor();
     }
     const api=async(p,action,data)=>{
       const path=base+(server?'/beta/shared-files?':'/api/collab?')+new URLSearchParams({action,id,...(!server?{space:'files'}:{})});
@@ -115,8 +115,6 @@ const {chromium}=require('playwright');
     await owner.goto(link);
     await dialog.getByLabel('Role for '+users[1]).waitFor();
     await dialog.getByLabel('Role for '+users[1]).selectOption('viewer');
-    const writerRow=dialog.locator('.access-member').filter({hasText:users[1]});
-    await btn(writerRow,'Update').click();
     await owner.waitForFunction(()=>document.querySelector('.access-dialog [role=status]').textContent==='Access updated.');
     const downgraded=await (await api(editor,'file-open')).json();assert.equal(downgraded.role,'viewer');
     console.log('PASS viewer saw editor changes and owner downgraded editor.');
@@ -159,7 +157,7 @@ const {chromium}=require('playwright');
       await dialog.getByLabel('Restricted link').waitFor();
       const sheetLink=await dialog.getByLabel('Restricted link').inputValue();
       await dialog.getByLabel('Username or guest ID').fill(users[1]);await dialog.getByLabel('Access',{exact:true}).selectOption('editor');
-      await btn(dialog,'Grant access').click();await dialog.getByLabel('Role for '+users[1]).waitFor();
+      await btn(dialog,'Invite').click();await dialog.getByLabel('Role for '+users[1]).waitFor();
       await editor.goto(sheetLink);await btn(editor,'Open in editor').click();await btn(dialog,'Open in editor').click();
       async function setCell(page,cell,value){
         const frame=page.frameLocator('.office-frame');

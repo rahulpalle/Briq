@@ -38,7 +38,7 @@ async function main(){
     assert.equal((await api(outsider,'file-open')).status,404);
     await dialog.getByLabel('Member email').fill(identities[1].email);
     await dialog.getByLabel('Access',{exact:true}).selectOption('editor');
-    await dialog.getByRole('button',{name:'Grant access'}).click();
+    await dialog.getByRole('button',{name:'Invite'}).click();
     await dialog.getByLabel('Role for '+identities[1].email).waitFor();
     await editor.goto(link);
     await editor.locator('dialog.access-dialog').getByRole('button',{name:'Open in editor'}).click();

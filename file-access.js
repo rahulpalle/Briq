@@ -22,9 +22,9 @@ function fileInviteLabel(){
   return 'Username';
 }
 function fileInvitePlaceholder(){
-  if(window.betaAccount)return 'Add a contact or email';
-  if(window.synchronousStaticPreview)return 'Add a username, guest ID, or email';
-  return 'Add a contact, username, or email';
+  if(window.betaAccount)return 'Email';
+  if(window.synchronousStaticPreview)return 'Username or email';
+  return 'Username or email';
 }
 function shareContactList(){
   const seen=new Set(),items=[];
@@ -302,13 +302,16 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     if(people.length)area.append(element('p',people.map(person=>person.name+' · '+(person.role==='owner'?'Owner':person.role==='editor'?'Editor':'Viewer')).join(', ')+' in this file now.','access-presence'));
     const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:linkId}) || ('/?sharedFile='+encodeURIComponent(linkId)), location.origin);
     if(current.role==='owner'){
-      const invite=section('Invite people');
+      const invite=section('Add people');
       const row=element('div','','access-invite');
       const userField=element('input');userField.setAttribute('aria-label',fileInviteLabel());userField.placeholder=fileInvitePlaceholder();
       const roleField=element('select');roleField.setAttribute('aria-label','Access');
       roleField.append(new Option('Viewer','viewer'),new Option('Editor','editor'));roleField.value='editor';
       row.append(userField,roleField);invite.append(row);
-      action('Grant access',()=>change(userField.value,roleField.value),row,'access-primary');
+      const inviteButton=action('Invite',()=>change(userField.value,roleField.value),row,'access-primary');
+      userField.addEventListener('keydown',event=>{
+        if(event.key==='Enter'){event.preventDefault();inviteButton.click();}
+      });
       const contacts=shareContactList().filter(contact=>contact.value!==String(user).toLowerCase() && !Object.values(current.memberLabels || {}).includes(contact.value) && !Object.hasOwn(current.members,contact.value));
       if(contacts.length){
         const list=element('div','','access-contacts');
@@ -316,7 +319,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
           const item=element('div','','access-contact'),copy=element('span');
           copy.append(element('strong',contact.name),element('small',contact.detail));
           item.append(copy);list.append(item);
-          action('Share',()=>change(contact.value,roleField.value),item);
+          action('Invite',()=>change(contact.value,roleField.value),item,'access-quiet');
         }
         invite.append(list);
       }
@@ -331,20 +334,22 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
         select.setAttribute('aria-label','Role for '+label);
         for(const value of ['viewer','editor'])select.append(new Option(value==='viewer'?'Viewer':'Editor',value));
         select.value=role;item.append(copy,select);list.append(item);
-        action('Update',()=>change(member,select.value),item,'access-quiet');
+        select.onchange=()=>change(member,select.value);
         action('Remove',()=>change(member,'remove'),item,'access-quiet');
       }
     }
     const links=section(current.role==='owner'?'General access':'Link');
+    if(current.role==='owner')links.append(element('p','Only people added above can open this collaborator link.','access-note'));
     const restricted=element('div','','access-link');
     const link=element('input');link.readOnly=true;link.value=url.href;link.setAttribute('aria-label','Restricted link');
+    link.onclick=()=>link.select();
     restricted.append(link);links.append(restricted);
     action('Copy link',async()=>{await navigator.clipboard.writeText(url.href);status.textContent='Link copied.';},restricted);
-    if(['localhost','127.0.0.1'].includes(url.hostname))links.append(element('p','This collaborator link opens on this computer. The other person needs this same address and their own account.'));
+    if(['localhost','127.0.0.1'].includes(url.hostname))links.append(element('p','This collaborator link opens on this computer. The other person needs this same address and their own account.','access-note'));
     if(current.role==='owner' && live() && workspaceHasServer){
       const external=element('div','','access-choice');
       const anyone=element('label'),anyoneBox=element('input');anyoneBox.type='checkbox';anyoneBox.setAttribute('aria-label','Anyone with the link');
-      const copy=element('span');copy.append(document.createTextNode('Anyone with the link'),element('small','Sends a snapshot they can open without being invited. Live editing stays limited to people you add above.'));
+      const copy=element('span');copy.append(document.createTextNode('Anyone with the link'),element('small','They can open a snapshot without being invited. Live editing stays with the people above.'));
       anyone.append(anyoneBox,copy);external.append(anyone);links.append(external);
       anyoneBox.onchange=async()=>{
         if(!anyoneBox.checked)return;
@@ -354,13 +359,14 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
           const view=published.viewUrl || published.url;
           const line=element('div','','access-link'),fieldLink=element('input');
           fieldLink.readOnly=true;fieldLink.value=view;fieldLink.setAttribute('aria-label','View link');
+          fieldLink.onclick=()=>fieldLink.select();
           line.append(fieldLink);external.append(line);
           action('Copy view link',async()=>{await navigator.clipboard.writeText(view);status.textContent='View link copied.';},line);
           if(typeof composeMail==='function')action('Email link',async()=>{
             box.close();
             await composeMail({subject:'Shared: '+(current.file.name || local?.name || 'file'),body:view});
           },external,'access-quiet');
-          if(['localhost','127.0.0.1'].includes(new URL(view).hostname))external.append(element('p','This view link also opens on this computer until the workspace is hosted.'));
+          if(['localhost','127.0.0.1'].includes(new URL(view).hostname))external.append(element('p','This view link also opens on this computer until the workspace is hosted.','access-note'));
         }catch(error){anyoneBox.checked=false;status.textContent=error.message;}
         finally{anyoneBox.disabled=false;}
       };
@@ -369,11 +375,6 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     const more=element('div','','access-more');area.append(more);
     if(current.role!=='viewer'){
       action(live() && workingLink(live(),user)?.version!==current.contentVersion?'Open latest shared version':'Open in editor',openWorkingCopy,more,'access-quiet');
-      if(live())action('Save changes to shared file',async()=>{
-        const file=checkedLocal();
-        current=(await publishSharedEdits(file,user,linkId,current)).saved;
-        draw();status.textContent='Saved shared version '+current.contentVersion+'.';
-      },more,'access-quiet');
     }
     if(conflict && live() && current.role!=='viewer')action('Keep a local copy and open shared changes',async()=>{
       const file=checkedLocal();

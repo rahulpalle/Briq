@@ -3,6 +3,53 @@ import {createMeetingArchive} from './meeting-archive.mjs';
 import {transcribeMeetingAudio} from './meeting-transcribe.mjs';
 
 const roomKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+function captionWords(text) {
+  return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
+}
+function captionPhraseContinues(previous, next) {
+  const before=String(previous || '').replace(/\s+/g,' ').trim();
+  const after=String(next || '').replace(/\s+/g,' ').trim();
+  if(!before || !after || after.length<before.length)return false;
+  if(after===before)return true;
+  if(!after.toLowerCase().startsWith(before.toLowerCase()))return false;
+  const boundary=after.charAt(before.length);
+  return !boundary || /[\s\p{P}]/u.test(boundary) || /[\s\p{P}]$/u.test(before);
+}
+function captionPhraseContains(full, part) {
+  const haystack=captionWords(full), needle=captionWords(part);
+  if(!needle.length || needle.length>haystack.length)return false;
+  for(let index=0;index<=haystack.length-needle.length;index++){
+    if(needle.every((word,offset)=>haystack[index+offset]===word))return true;
+  }
+  return false;
+}
+function lastPeerTranscript(peer) {
+  const entries=peer.room.transcript;
+  if(!entries)return;
+  for(let index=entries.length-1;index>=0;index--)if(entries[index].id===peer.id)return entries[index];
+}
+function captionContinuesPeer(peer, text, at) {
+  const last=lastPeerTranscript(peer);
+  if(!last?.text)return;
+  const delay=at-(last.revisedAt || last.at);
+  if(delay<0 || delay>2500)return;
+  if(captionPhraseContinues(last.text, text) || captionPhraseContains(last.text, text) || captionPhraseContains(text, last.text))return last;
+}
+function captionEchoesRoom(peer, text, at) {
+  const spoken=captionWords(text).join(' ');
+  if(!spoken)return false;
+  for(const other of peer.room.values()){
+    if(other===peer)continue;
+    const last=lastPeerTranscript(other);
+    if(!last)continue;
+    const heard=captionWords(last.text).join(' ');
+    const delay=at-(last.revisedAt || last.at);
+    if(delay<0 || delay>2500)continue;
+    if(spoken!==heard && captionPhraseContains(heard, spoken))return true;
+    if(spoken===heard && delay>=250)return true;
+  }
+  return false;
+}
 const documentName = /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|txt|csv|md)$/i;
 const assetLimit = 8*1024*1024;
 const roomAssetLimit = 24*1024*1024;
@@ -154,7 +201,8 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       const asset=room.assets?.get(assetId);
       if(!asset)return reply(res,404,{error:'Meeting document unavailable.'});
       res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':asset.bytes.length,
-        'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'});
+        'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff','Cache-Control':'no-store',
+        'Cross-Origin-Resource-Policy':'cross-origin'});
       return res.end(asset.bytes);
     }
     if(req.method!=='POST' || assetId)return reply(res,405,{error:'Method unavailable.'});
@@ -488,6 +536,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         return reply(res,409,{error:'Unmute to share speech when captions or transcript are active.'});
       }
       const text=data.text.trim(),at=Date.now();
+      if(captionEchoesRoom(peer, text, at))return reply(res,200,{ok:true});
       const caption={id:peer.id,name:peer.name,text,at};
       if(Array.isArray(data.timing) && data.timing.length>0 && data.timing.length<=text.length){
         let lastOffset=-1,lastAt=room.startedAt;
@@ -506,15 +555,21 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }
       const interim=data.final===false;
       const hasUtterance=typeof data.utterance==='string' && roomKey.test(data.utterance);
-      const utterance=hasUtterance ? data.utterance : peer.legacyUtterance || randomUUID();
+      let utterance=hasUtterance ? data.utterance : peer.legacyUtterance || randomUUID();
       const revision=hasUtterance && Number.isSafeInteger(data.revision) && data.revision>0 ? data.revision : 0;
-      const previous=peer.transcriptEntries?.get(utterance);
+      let previous=peer.transcriptEntries?.get(utterance);
+      const continued=!previous && captionContinuesPeer(peer, text, at);
+      if(continued){
+        previous=continued;
+        utterance=continued.utterance || utterance;
+        caption.correction=true;
+      }
       if(previous && ((revision>0 && revision<previous.revision) ||
         (interim && previous.type==='caption')))return reply(res,200,{ok:true});
-      if(hasUtterance){
+      if(hasUtterance || continued){
         caption.utterance=utterance;
         caption.revision=revision;
-        caption.correction=!interim && data.correction===true &&
+        caption.correction=!interim && (caption.correction===true || data.correction===true) &&
           Boolean(previous || peer.previewedUtterance===utterance);
         if(interim)peer.previewedUtterance=utterance;
       }
@@ -535,7 +590,8 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         caption.timing=previous.timing;
       }
       if(previous)caption.at=previous.at;
-      Object.assign(entry,caption,{revision,type:interim?'caption-interim':'caption'});
+      Object.assign(entry,caption,{revision,type:interim?'caption-interim':'caption',revisedAt:at});
+      if(hasUtterance)(peer.transcriptEntries ||= new Map()).set(data.utterance,entry);
       const consent=!interim && room.scoutNotes && data.scoutSession===room.scoutNotes;
       if(consent && !entry.scoutSession){
         entry.scoutSession=room.scoutNotes;
