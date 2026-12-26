@@ -454,22 +454,129 @@ async function loadSettingsStorage() {
   }
 }
 
+const briqPlans={
+  individual:[
+    {name:'Free',rate:0,description:'A personal workspace for everyday work.',
+      features:['Docs, sheets, and slides','Tasks, notes, and calendar','Live meetings','Starter Scout allowance']},
+    {name:'Pro',rate:20,description:'For professionals who work in Briq every day.',
+      features:['Everything in Free','Higher Scout allowance','Connected email and calendars','Meeting recordings and transcripts','More file storage']},
+    {name:'Max',rate:100,description:'For people who run more of their work through Scout.',
+      features:['Everything in Pro','Highest individual Scout allowance','More space for recordings and files']}
+  ],
+  enterprise:[
+    {name:'Free',rate:0,description:'A shared workspace for teams getting started.',
+      features:['Shared team workspace','Docs, sheets, and slides','Team tasks and live meetings','Starter Scout allowance']},
+    {name:'Pro',rate:25,description:'For teams that need shared capacity and admin controls.',
+      features:['Everything in Enterprise Free','Workspace member management','Higher Scout allowance per seat','Meeting recordings and transcripts','Centralized seat billing']},
+    {name:'Max',rate:125,description:'For organizations with heavier Scout and recording usage.',
+      features:['Everything in Enterprise Pro','Highest Scout allowance per seat','More space for recordings and files']}
+  ]
+};
+const annualPlanDiscount=.2;
+const planCurrency=new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:2,minimumFractionDigits:0});
+const annualPlanSelections=new Set();
+let planAudience='individual',currentBriqPlan=null;
+
+function renderBillingPlans(){
+  const cards=$('billing-plan-cards'),portal=$('settings-billing-portal');
+  const perSeat=planAudience==='enterprise';
+  const canManage=!portal.hidden;
+  const audienceLabel=perSeat?'Enterprise':'Individual';
+  $('billing-plan-availability').textContent=canManage?'Manage your subscription through the billing portal.':
+    'Paid plan changes aren’t available in this workspace yet.';
+  function showAnnualNote(){
+    $('billing-annual-preview').hidden=!briqPlans[planAudience].some(plan=>plan.rate &&
+      annualPlanSelections.has(planAudience+':'+plan.name));
+  }
+  cards.replaceChildren(...briqPlans[planAudience].map(plan=>{
+    const key=planAudience+':'+plan.name;
+    const current=currentBriqPlan?.name===plan.name && currentBriqPlan.audience===planAudience;
+    const article=element('article','','billing-plan-card');
+    article.setAttribute('aria-label',audienceLabel+' '+plan.name);
+    const head=element('div','','billing-plan-card-heading');
+    const option=element('label','','billing-plan-annual');
+    const annual=element('input');
+    annual.type='checkbox';annual.role='switch';annual.checked=annualPlanSelections.has(key);
+    annual.setAttribute('aria-label','Annual billing for '+audienceLabel+' '+plan.name);
+    option.append(annual,element('span','','billing-plan-switch'),'Annual');
+    head.append(element('h5',plan.name),option);
+    const priceRow=element('div','','billing-plan-price');
+    const amount=element('strong'),period=element('span',perSeat?'/ seat / month':'/ month');
+    const savings=element('span','','billing-plan-savings');
+    const yearly=element('small','','billing-plan-yearly');
+    priceRow.append(amount,period,savings);
+    function updatePrice(){
+      const annualPaid=annual.checked && plan.rate>0;
+      const regularYear=plan.rate*12;
+      const annualTotal=Math.round(regularYear*(1-annualPlanDiscount)*100)/100;
+      amount.textContent=planCurrency.format(annualPaid?annualTotal/12:plan.rate);
+      savings.hidden=yearly.hidden=!annualPaid;
+      savings.textContent=annualPaid?'Save '+planCurrency.format(regularYear-annualTotal)+(perSeat?' per seat':''):'';
+      yearly.textContent=annualPaid?planCurrency.format(annualTotal)+(perSeat?' per seat':'')+' billed yearly':'';
+    }
+    annual.onchange=()=>{
+      if(annual.checked)annualPlanSelections.add(key);
+      else annualPlanSelections.delete(key);
+      updatePrice();showAnnualNote();
+    };
+    updatePrice();
+    const features=element('ul');
+    for(const feature of plan.features)features.append(element('li',feature));
+    const select=button(current?'Current plan':canManage?'Manage in billing portal':'Choose '+plan.name,()=>portal.click());
+    select.disabled=current || !canManage;
+    const actions=element('div','','billing-plan-card-actions');
+    actions.append(select);
+    article.append(head,element('p',plan.description),priceRow,yearly,features,actions);
+    return article;
+  }));
+  showAnnualNote();
+}
+
+function initializeBillingPlans(){
+  const trigger=$('billing-view-plans'),picker=$('billing-plans');
+  trigger.onclick=()=>{
+    picker.hidden=!picker.hidden;
+    trigger.setAttribute('aria-expanded',String(!picker.hidden));
+    trigger.textContent=picker.hidden?'View plans':'Hide plans';
+    if(!picker.hidden){
+      renderBillingPlans();
+      $('billing-plans-title').focus();
+    }
+  };
+  for(const option of picker.querySelectorAll('[data-plan-audience]'))option.onclick=()=>{
+    planAudience=option.dataset.planAudience;
+    for(const peer of picker.querySelectorAll('[data-plan-audience]'))peer.setAttribute('aria-pressed',String(peer===option));
+    renderBillingPlans();
+  };
+}
+
 async function loadSettingsBilling() {
   const status=$('settings-billing-status'),portal=$('settings-billing-portal'),plan=$('settings-billing-plan');
   portal.hidden=plan.hidden=true;
+  const viewPlans=$('billing-view-plans'),picker=$('billing-plans');
+  viewPlans.hidden=!(window.briqIdentity?.id || window.betaAccount);
+  if(viewPlans.hidden){
+    picker.hidden=true;
+    viewPlans.textContent='View plans';
+    viewPlans.setAttribute('aria-expanded','false');
+  }
+  currentBriqPlan=null;
+  if(!picker.hidden)renderBillingPlans();
   if(window.briqIdentity?.id){
     status.textContent='Loading your plan…';
     try{
       const response=await fetch('/api/collab?space=files&action=billing',{cache:'no-store',signal:AbortSignal.timeout(10000)});
       if(response.status===401){status.textContent='Your Briq session expired. Sign in again to view your plan.';return;}
       if(!response.ok)throw Error('Could not load your Briq plan. Reopen Billing to try again.');
-      const {plan:name,monthlyPrice,currency}=await response.json();
+      const {plan:name,monthlyPrice,currency,audience}=await response.json();
       if(typeof name!=='string' || !Number.isFinite(monthlyPrice))throw Error('Your plan details are unavailable.');
       $('settings-billing-plan-name').textContent=name;
       const price=new Intl.NumberFormat(undefined,{style:'currency',currency,maximumFractionDigits:2,minimumFractionDigits:0});
       $('settings-billing-plan-price').textContent=price.format(monthlyPrice)+' / month';
       status.textContent=name==='Free'?'There are no Briq subscription invoices on the Free plan.':'';
       plan.hidden=false;
+      currentBriqPlan={name,audience:audience==='enterprise'?'enterprise':'individual'};
+      if(!picker.hidden)renderBillingPlans();
     }catch(error){status.textContent=error.message;}
     return;
   }
@@ -481,6 +588,7 @@ async function loadSettingsBilling() {
   try{
     const {configured}=await (await betaRequest('/beta/billing',{signal:AbortSignal.timeout(10000)})).json();
     portal.hidden=!configured;
+    if(!picker.hidden)renderBillingPlans();
     status.textContent=configured ? 'Manage your subscription, payment methods, and invoices in the billing portal.' :
       'Billing access has not been enabled for this account.';
   }catch(error){status.textContent=error.message;}
@@ -563,6 +671,7 @@ function initializeWorkspaceSettings(){
   briqPreferences.setup(dialog);
   const tabs=[...dialog.querySelectorAll('.settings-tabs [role=tab]')];
   const billingCharts=initializeBillingCharts();
+  initializeBillingPlans();
   const symbols = {general:'home',account:'user',billing:'project',usage:'activity',storage:'storage',preferences:'settings',assistant:'scout',plugins:'plug',connections:'link',memory:'note',sms:'message'};
   for(const tab of tabs)tab.prepend(outlineIcon(tab.dataset.icon || symbols[tab.id.replace('settings-tab-','')]));
   function selectTab(tab){

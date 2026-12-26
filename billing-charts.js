@@ -302,10 +302,23 @@ function initializeBillingCharts(){
   }
   for(const [kind,selectRange] of ranges)selectRange.onchange=()=>render(kind);
   const renderAll=()=>Object.keys(sections).forEach(render);
+  function renderPlanLimits(){
+    const weekly=Number.isFinite(summary?.weeklyRemainingFraction);
+    const credits=Number.isFinite(summary?.credits);
+    $('billing-plan-limits').hidden=!(weekly || credits);
+    $('billing-weekly-limit').hidden=!weekly;
+    $('billing-credits').hidden=!credits;
+    if(weekly){
+      $('billing-weekly-meter').value=Math.max(0,Math.min(1,summary.weeklyRemainingFraction));
+      $('billing-weekly-remaining').textContent=weeklyAllowanceLabel(summary);
+    }
+    if(credits)$('billing-credit-balance').textContent=billingNumber.format(summary.credits);
+  }
   async function load(){
     const current=++request;
     select(tabs[0]);
     summary=null;
+    renderPlanLimits();
     $('billing-usage-coverage').hidden=true;
     loadError=workspaceHasServer || workspaceStaticPreview?'':'Scout usage requires a workspace server.';
     renderAll();
@@ -314,6 +327,7 @@ function initializeBillingCharts(){
       const result=await workspaceUsageSummary(30);
       if(current!==request)return;
       summary=result;
+      renderPlanLimits();
       $('billing-usage-coverage').hidden=!window.briqIdentity?.id;
     }catch(error){
       if(current!==request)return;

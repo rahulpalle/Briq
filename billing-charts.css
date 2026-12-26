@@ -2,7 +2,7 @@
 #settings-dialog .settings-panels .billing-view-tabs button[aria-selected=false]{background:transparent;color:var(--muted)}
 #settings-dialog .settings-panels .billing-view-tabs button[aria-selected=false]:hover{background:var(--hover);color:var(--text)}
 #settings-dialog .settings-panels .billing-view-tabs button[aria-selected=true]{background:var(--selected,var(--chrome-selected));color:var(--text)}
-.billing-plan-summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--raised,var(--chrome));font-size:14px}
+.billing-plan-summary:not([hidden]){display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--raised,var(--chrome));font-size:14px}
 .billing-plan-summary strong{font-size:16px;font-weight:650}
 .billing-plan-summary small{display:block;margin-top:2px;color:var(--muted)}
 .billing-chart-section{margin-block:22px}
@@ -41,3 +41,42 @@
 .billing-chart-tooltip dl>div.is-selected{background:var(--chrome-selected)}
 .billing-chart-tooltip dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .billing-chart-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+.billing-subscription-heading,.billing-plans-heading {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;
+}
+#settings-dialog :is(.billing-subscription-heading,.billing-plans-heading) h4 {margin:0}
+#billing-plans {margin-block:20px;container-type:inline-size}
+.billing-plan-audiences {display:flex;gap:3px;padding:3px;border-radius:999px;background:var(--hover)}
+#settings-dialog .settings-panels .billing-plan-audiences button {margin:0;padding:5px 10px;background:transparent;color:var(--muted)}
+#settings-dialog .settings-panels .billing-plan-audiences button[aria-pressed=true] {background:var(--text);color:var(--bg)}
+.billing-plan-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.billing-plan-card {
+  display:flex;flex-direction:column;min-width:0;padding:14px;gap:9px;border-radius:12px;background:var(--hover);
+}
+.billing-plan-card-heading,.billing-plan-price {display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap}
+.billing-plan-card-heading {justify-content:space-between}
+.billing-plan-card h5 {margin:0;font-size:18px;letter-spacing:-.02em}
+#settings-dialog .settings-panels .billing-plan-card p {margin:0;color:var(--muted);font-size:12px;min-height:3em}
+.billing-plan-price strong {font-size:23px;line-height:1.2;letter-spacing:-.035em}
+.billing-plan-price span,.billing-plan-yearly {color:var(--muted);font-size:11px}
+.billing-plan-price .billing-plan-savings {padding:2px 6px;border-radius:999px;background:var(--selected);color:var(--text)}
+.billing-plan-card ul {display:grid;gap:7px;margin:1px 0 8px;padding:10px 0 0;border-top:1px solid var(--divider);list-style:none}
+.billing-plan-card li {display:flex;gap:6px;font-size:12px;color:var(--text-soft)}
+.billing-plan-card li::before {content:"✓";color:var(--muted)}
+.billing-plan-card-actions {margin-top:auto}
+#settings-dialog .settings-panels .billing-plan-card-actions button {width:100%;margin:0;font-size:12px}
+.billing-plan-annual {display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;position:relative;cursor:pointer}
+.billing-plan-annual input {position:absolute;opacity:0;inset:0;margin:0;width:100%;height:100%;cursor:pointer}
+.billing-plan-switch {display:block;width:24px;height:14px;border-radius:99px;background:var(--selected);pointer-events:none}
+.billing-plan-switch::before {content:"";display:block;width:10px;height:10px;margin:2px;border-radius:50%;background:var(--muted)}
+.billing-plan-annual input:checked + .billing-plan-switch {background:var(--text)}
+.billing-plan-annual input:checked + .billing-plan-switch::before {transform:translateX(10px);background:var(--bg)}
+.billing-plan-annual input:focus-visible + .billing-plan-switch {outline:2px solid var(--text);outline-offset:2px}
+@container (max-width:545px) {
+  .billing-plan-cards {grid-template-columns:1fr}
+  #settings-dialog .settings-panels .billing-plan-card p {min-height:0}
+}
+
+.billing-plan-metrics .billing-plan-summary {margin-top:9px}
+#billing-weekly-meter {min-width:36px;max-width:180px;flex:1;accent-color:var(--text)}

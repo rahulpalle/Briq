@@ -497,13 +497,39 @@
           <button type="button" id="billing-analytics-tab" role="tab" aria-controls="billing-analytics" aria-selected="false" tabindex="-1">Analytics</button>
         </div>
         <div id="billing-overview" role="tabpanel" aria-labelledby="billing-overview-tab">
-          <h4>Subscription and invoices</h4>
+          <div class="billing-subscription-heading">
+            <h4>Subscription and invoices</h4>
+            <button id="billing-view-plans" type="button" aria-expanded="false" aria-controls="billing-plans" hidden>View plans</button>
+          </div>
           <div id="settings-billing-plan" class="billing-plan-summary" hidden>
             <div><strong id="settings-billing-plan-name"></strong><small>Current plan</small></div>
             <span id="settings-billing-plan-price"></span>
           </div>
           <p id="settings-billing-status" role="status"></p>
           <button id="settings-billing-portal" type="button" hidden>Manage billing</button>
+          <section id="billing-plans" aria-labelledby="billing-plans-title" hidden>
+            <div class="billing-plans-heading">
+              <h4 id="billing-plans-title" tabindex="-1">Compare plans</h4>
+              <div class="billing-plan-audiences" role="group" aria-label="Plan type">
+                <button type="button" data-plan-audience="individual" aria-pressed="true">Individual</button>
+                <button type="button" data-plan-audience="enterprise" aria-pressed="false">Enterprise</button>
+              </div>
+            </div>
+            <div id="billing-plan-cards" class="billing-plan-cards"></div>
+            <p id="billing-plan-availability" class="settings-hint"></p>
+            <p id="billing-annual-preview" class="settings-hint" hidden>Annual pricing preview uses the proposed 20% discount.</p>
+          </section>
+          <section id="billing-plan-limits" class="billing-chart-section billing-plan-metrics" aria-labelledby="billing-limits-title" hidden>
+            <h4 id="billing-limits-title">Plan limits</h4>
+            <div class="billing-plan-summary" id="billing-weekly-limit" hidden>
+              <span>Weekly limit</span>
+              <progress id="billing-weekly-meter" max="1" aria-label="Weekly allowance remaining"></progress>
+              <span id="billing-weekly-remaining"></span>
+            </div>
+            <div class="billing-plan-summary" id="billing-credits" hidden>
+              <span>Credit balance</span><span id="billing-credit-balance"></span>
+            </div>
+          </section>
           <section class="billing-chart-section" aria-labelledby="billing-recent-title">
             <h4 id="billing-recent-title">Recent Scout usage</h4>
             <p class="settings-hint">Input and output tokens reported by your Scout models over the last 30 days.</p>
