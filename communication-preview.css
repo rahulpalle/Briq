@@ -1056,6 +1056,10 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .chat-conversation .slack-message-content{padding:7px 12px;border-radius:14px;background:var(--raised);text-align:start;min-width:0;overflow-wrap:anywhere}
 .chat-conversation .own-message .slack-message-content{background:var(--selected)}
 .chat-conversation .slack-message-content p{margin:0}
+.slack-message.scout-local .messages-bubble-meta{visibility:visible}
+.slack-message.scout-pending .slack-message-content{color:var(--muted)}
+.scout-inline-reply{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.45;white-space:pre-wrap}
+.scout-inline-reply.scout-pending{font-style:italic}
 .chat-conversation .slack-message-actions{margin-top:0}
 
 

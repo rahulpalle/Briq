@@ -2422,18 +2422,95 @@ function scoutFieldCaretAtStart(field) {
   return field.selectionStart===0 && field.selectionEnd===0;
 }
 
+let inlineScoutHistory=[];
+let inlineScoutBusy=false;
+
+async function answerScoutInline(question) {
+  const asked=String(question || '').trim();
+  if(!asked)throw Error('Ask a question.');
+  if(asked.length>4000)throw Error('Use a message of 4,000 characters or fewer.');
+  if(pendingAssistantModels)await pendingAssistantModels;
+  else if($('settings-model')?.value===':auto' && resolvedAssistantModel()==='local')await loadAssistantModels();
+  const scope=assistantScope(undefined,'page');
+  const {model,reasoningEffort}=assistantRoute(asked);
+  const history=[...inlineScoutHistory,{role:'user',content:asked}].slice(-8);
+  let text;
+  if(model==='local'){
+    text=localAssistantReply(asked,scope,[]);
+  }else{
+    const context={
+      page:scope && {name:String(scope.label || 'Current page').slice(0,300),text:String(scope.text || '').slice(0,14000)},
+      files:[],
+      localDate:new Date().toLocaleString(),
+      attachments:[]
+    };
+    const payload={
+      model,reasoningEffort,suiteAgent:false,allowActions:false,allowRead:false,allowFileEdit:false,
+      messages:history,context:JSON.stringify(context),connectedApps:[]
+    };
+    const response=await fetch(scoutEndpoint(),{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+      signal:AbortSignal.timeout(45000)
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(result.error || 'Scout couldn’t answer. Try again.');
+    text=String(result.text || result.reply || result.message || '').trim();
+    if(!text)throw Error('Scout couldn’t answer. Try again.');
+  }
+  inlineScoutHistory=[...history,{role:'assistant',content:text}].slice(-8);
+  return text;
+}
+
+function scoutInlineTurnHost(field) {
+  const form=field?.closest?.('form') || field?.parentElement;
+  if(!form)return null;
+  let reply=form.parentElement?.querySelector?.(':scope > .scout-inline-reply');
+  if(!reply){
+    reply=document.createElement('p');
+    reply.className='scout-inline-reply';
+    reply.setAttribute('role','status');
+    form.after(reply);
+  }
+  return reply;
+}
+
+function showScoutInlineTurn(field,turn) {
+  if(window.showMessagesScoutTurn?.(field,turn))return;
+  const host=scoutInlineTurnHost(field);
+  if(!host)return;
+  host.hidden=false;
+  host.textContent=turn.pending?'Thinking':turn.text;
+  host.classList.toggle('scout-pending',!!turn.pending);
+}
+
 async function askScoutFromComposer(question,field) {
   const host=scoutHost();
   if(host!==window)return host.askScoutFromComposer?.(question,field);
   const asked=String(question || '').trim();
   if(!asked)return;
-  toggleAssistant(true);
+  if(inlineScoutBusy){
+    showScoutInlineTurn(field,{text:'Wait for the current Scout reply.',pending:false});
+    return;
+  }
+  const turn={id:crypto.randomUUID(),question:asked,text:'Thinking',pending:true,at:Date.now()};
+  inlineScoutBusy=true;
+  showScoutInlineTurn(field,turn);
   field?.focus?.({preventScroll:true});
-  scoutComposerAsk=true;
-  try{await sendAssistantMessage(asked);}
-  finally{scoutComposerAsk=false;}
+  try{
+    turn.text=await answerScoutInline(asked);
+    turn.pending=false;
+    showScoutInlineTurn(field,turn);
+    return turn.text;
+  }catch(error){
+    turn.text=error.message || 'Scout couldn’t answer. Try again.';
+    turn.pending=false;
+    turn.error=true;
+    showScoutInlineTurn(field,turn);
+    throw error;
+  }finally{inlineScoutBusy=false;}
 }
 window.askScoutFromComposer=askScoutFromComposer;
+window.answerScoutInline=answerScoutInline;
 window.openScoutSummon=question=>askScoutFromComposer(question);
 window.closeScoutSummon=()=>{};
 
@@ -2516,7 +2593,19 @@ function initializeScoutSummon() {
     if(!frame || event.source!==frame.contentWindow)return;
     if(event.data.type==='briq-meeting-scout-context' && event.data.context)
       window.cachedMeetingScoutContext=event.data.context;
-    if(event.data.type==='briq-meeting-scout')void askScoutFromComposer(event.data.question || '');
+    if(event.data.type==='briq-meeting-scout'){
+      const question=typeof event.data.question==='string'?event.data.question:'';
+      const id=typeof event.data.id==='string'?event.data.id:'';
+      const source=event.source, origin=event.origin;
+      void (async()=>{
+        try{
+          const answer=await answerScoutInline(question);
+          source?.postMessage({type:'briq-meeting-scout-reply',id,answer},origin);
+        }catch(error){
+          source?.postMessage({type:'briq-meeting-scout-reply',id,error:error.message || 'Scout couldn’t answer. Try again.'},origin);
+        }
+      })();
+    }
   });
 }
 

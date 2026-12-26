@@ -198,6 +198,7 @@ function slackMarkdown(text){
     .replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noreferrer">$1</a>')
     .replace(/@([a-z0-9._-]{2,80}|channel|here)/gi,'<span class="slack-mention">@$1</span>');
 }
+const messagesLocalScoutTurns=window.messagesLocalScoutTurns || (window.messagesLocalScoutTurns=new Map());
 function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const surface=element('section','','comm-page slack-messages');
@@ -721,7 +722,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const chatLayout=['direct','channel'].includes(item.kind);
     surface.classList.add('conversation-open');
     surface.classList.toggle('chat-conversation',chatLayout);
-    mode='thread';room=item;threadRoot=null;historySince=0;updateMessageNavigation();changed();
+    mode='thread';room=item;threadRoot=null;historySince=0;surface.dataset.room=item.id;updateMessageNavigation();changed();
     const main=conversationHost(),thread=surface.querySelector('.slack-thread');
     thread.hidden=true;thread.replaceChildren();
     const heading=element('header','','slack-header');
@@ -772,7 +773,16 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const sorted=(inThread?threadItems(items):channelItems(items)).sort((a,b)=>a.sent-b.sent || a.id.localeCompare(b.id));
       const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<48;
       const entries=[];
+      const turns=[...localScoutTurns(item.id,inThread)].sort((a,b)=>(a.at||0)-(b.at||0));
+      let turnIndex=0;
+      const flushTurns=before=>{
+        while(turnIndex<turns.length && (before==null || (turns[turnIndex].at||0)<before)){
+          const turn=turns[turnIndex++];
+          entries.push(scoutTurnRow(turn,true),scoutTurnRow(turn,false));
+        }
+      };
       for(const [index,m] of sorted.entries()){
+        flushTurns(m.sent);
         const previous=sorted[index-1];
         const date=new Date(m.sent);
         const gap=previous ? m.sent-previous.sent : 0;
@@ -791,9 +801,53 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const row=messageRow(item,m,inThread,continuation);
         entries.push(row);
       }
+      flushTurns(null);
       target.replaceChildren(...entries);
       if(chatLayout && target===log && atBottom)history.scrollTop=history.scrollHeight;
     }
+    function scoutTurnKey(roomId,inThread){return roomId+(inThread && threadRoot?':'+threadRoot:'');}
+    function localScoutTurns(roomId,inThread){
+      const key=scoutTurnKey(roomId,inThread);
+      if(!messagesLocalScoutTurns.has(key))messagesLocalScoutTurns.set(key,[]);
+      return messagesLocalScoutTurns.get(key);
+    }
+    function scoutTurnRow(turn,own){
+      const li=element('li','','slack-message scout-local'+(own?' own-message':''));
+      li.dataset.scoutTurn=turn.id+(own?':q':':a');
+      const avatar=element('span',own?initials(profile.name || user):'S','comm-avatar');
+      avatar.setAttribute('aria-hidden','true');
+      const body=element('div','','slack-message-body');
+      const meta=element('div','','messages-bubble-meta');
+      meta.append(element('strong',own?(profile.name || displayName(user)):'Scout'));
+      if(!own)meta.append(element('small','Only you'));
+      const bubble=element('div','','slack-message-content');
+      bubble.append(element('p',own?turn.question:turn.text));
+      if(turn.pending && !own)li.classList.add('scout-pending');
+      body.append(meta,bubble);
+      li.append(avatar,body);
+      return li;
+    }
+    function appendLocalScoutTurns(target,roomId,inThread){
+      for(const turn of localScoutTurns(roomId,inThread)){
+        target.append(scoutTurnRow(turn,true),scoutTurnRow(turn,false));
+      }
+    }
+    window.showMessagesScoutTurn=(field,turn)=>{
+      if(!field?.closest?.('.slack-messages') || !room || !turn)return false;
+      const inThread=!!field.closest('.slack-thread');
+      const turns=localScoutTurns(item.id,inThread);
+      const index=turns.findIndex(entry=>entry.id===turn.id);
+      if(index>=0)turns[index]={...turns[index],...turn};
+      else turns.push(turn);
+      const target=inThread?thread.querySelector('.slack-log'):log;
+      if(target){
+        target.querySelectorAll('.scout-local').forEach(node=>node.remove());
+        appendLocalScoutTurns(target,item.id,inThread);
+        if(chatLayout && !inThread)history.scrollTop=history.scrollHeight;
+        else if(inThread)target.parentElement.scrollTop=target.parentElement.scrollHeight;
+      }
+      return true;
+    };
     function messageRow(conversation,m,inThread,continuation){
       const li=element('li','','slack-message');li.dataset.sourceMessage=m.id;
       const own=m.author===user;
@@ -897,7 +951,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const threadDraft=drafts.get(item.id+':'+threadRoot) || {text:'',files:[],reply:message,id:crypto.randomUUID()};
       thread.replaceChildren(head,threadLog,composer(item,threadDraft,()=>sync(),threadRoot));
       paint(threadLog,[...rows.values()],true);
-      paintThread=()=>paint(threadLog,[...rows.values()],true);
+      paintThread=()=>{paint(threadLog,[...rows.values()],true);};
       request('read',{room:item.id},{at:Date.now(),thread:threadRoot}).catch(()=>{});
     }
     threadPaint=page=>{
