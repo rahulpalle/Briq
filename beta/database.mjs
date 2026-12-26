@@ -35,6 +35,10 @@ export function openBetaDatabase(directory) {
       requests INTEGER NOT NULL, measured INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
       cached INTEGER NOT NULL, reasoning INTEGER NOT NULL, PRIMARY KEY(account,day,model)
     );
+    CREATE TABLE IF NOT EXISTS assistant_tool_usage(
+      account TEXT NOT NULL REFERENCES accounts(id), day TEXT NOT NULL, tool TEXT NOT NULL,
+      calls INTEGER NOT NULL, PRIMARY KEY(account,day,tool)
+    );
     CREATE TABLE IF NOT EXISTS sms_settings(
       account TEXT PRIMARY KEY REFERENCES accounts(id), phone TEXT NOT NULL, enabled INTEGER NOT NULL
     );
@@ -154,12 +158,22 @@ export function checkAccountFileQuota(db,id,additional=0) {
 export function accountFileSizes(db,id) {
   return db.prepare('SELECT key,length(data) AS bytes FROM blobs WHERE account=?').all(id);
 }
-export function recordAssistantUsage(db,account,{day,model,measured,input,output,cached,reasoning}) {
-  db.prepare(`INSERT INTO assistant_usage VALUES(?,?,?,1,?,?,?,?,?)
+export function recordAssistantUsage(db,account,{day,model,measured,input,output,cached,reasoning},toolCalls) {
+  const record=()=>db.prepare(`INSERT INTO assistant_usage VALUES(?,?,?,1,?,?,?,?,?)
     ON CONFLICT(account,day,model) DO UPDATE SET requests=requests+1,
     measured=measured+excluded.measured,input=input+excluded.input,output=output+excluded.output,
     cached=cached+excluded.cached,reasoning=reasoning+excluded.reasoning`)
     .run(account,day,model,measured,input,output,cached,reasoning);
+  if(!toolCalls?.size){record();return;}
+  transaction(db,()=>{
+    record();
+    const insert=db.prepare(`INSERT INTO assistant_tool_usage VALUES(?,?,?,?)
+      ON CONFLICT(account,day,tool) DO UPDATE SET calls=calls+excluded.calls`);
+    for(const [tool,calls] of toolCalls)insert.run(account,day,tool,calls);
+  });
+}
+export function assistantToolUsageSince(db,account,since) {
+  return db.prepare('SELECT day,tool,calls FROM assistant_tool_usage WHERE account=? AND day>=? ORDER BY day DESC,tool').all(account,since);
 }
 export function assistantUsageSince(db,account,since) {
   return db.prepare('SELECT day,model,requests,measured,input,output,cached,reasoning FROM assistant_usage WHERE account=? AND day>=? ORDER BY day DESC,model').all(account,since);

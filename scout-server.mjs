@@ -124,6 +124,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
   const personal=createAssistantProvider({grants:assistantGrants,verifyModel:queryModel,secure});
   let activeRequests = 0;
   const localUsage = new Map();
+  const localToolUsage = new Map();
   const requestsByAccount=new Map();
   const jobs=scoutJobs();
   return async function handleScout(request,response,pathname,reply){
@@ -137,7 +138,10 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
       const since = new Date(Date.now()-(Number(days)-1)*86400000).toISOString().slice(0,10);
       const rows = assistantUsage ? await assistantUsage.read(request.workspaceAccount,since) :
         [...localUsage].filter(([key,row])=>key.startsWith((request.workspaceAccount || 'local')+' ') && row.day>=since).map(([,row])=>row).sort((a,b)=>b.day.localeCompare(a.day));
-      return reply(200,{rows,scope:assistantUsage?'account':'server-session'});
+      const tools=assistantUsage ? await assistantUsage.readTools?.(request.workspaceAccount,since) ?? [] :
+        [...localToolUsage.values()].filter(row=>row.account===(request.workspaceAccount || 'local') && row.day>=since)
+          .map(({day,tool,calls})=>({day,tool,calls}));
+      return reply(200,{rows,tools,scope:assistantUsage?'account':'server-session'});
     }
     if (pathname === '/api/assistant/connection')return personal.configure(request,response,reply);
     if (pathname === '/api/assistant/models' && request.method === 'GET') {
@@ -363,13 +367,25 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           const row = {day:new Date().toISOString().slice(0,10),model,requests:1,measured:Number(!!data.usage),
             input:tokens(data.usage?.input_tokens),output:tokens(data.usage?.output_tokens),
             cached:tokens(data.usage?.input_tokens_details?.cached_tokens),reasoning:tokens(data.usage?.output_tokens_details?.reasoning_tokens)};
-          if (assistantUsage) await assistantUsage.record(request.workspaceAccount,row);
+          const toolCalls=new Map();
+          for(const item of data.output ?? []){
+            const tool=item.type==='function_call' && parameters.tools?.some(entry=>entry.name===item.name) ? item.name :
+              webQuery && item.type==='web_search_call' ? 'web_search' : null;
+            if(tool)toolCalls.set(tool,(toolCalls.get(tool) || 0)+1);
+          }
+          if (assistantUsage) await assistantUsage.record(request.workspaceAccount,row,toolCalls);
           else {
             const key = account+' '+row.day+' '+row.model;
             const previous = localUsage.get(key);
             if(previous)for(const field of ['requests','measured','input','output','cached','reasoning'])row[field]+=previous[field];
             localUsage.set(key,row);
             while(localUsage.size>3000)localUsage.delete(localUsage.keys().next().value);
+            for(const [tool,count] of toolCalls){
+              const toolKey=JSON.stringify([account,row.day,tool]);
+              const calls=(localToolUsage.get(toolKey)?.calls || 0)+count;
+              localToolUsage.set(toolKey,{account,day:row.day,tool,calls});
+            }
+            while(localToolUsage.size>3000)localToolUsage.delete(localToolUsage.keys().next().value);
           }
           if(webQuery){
             const answer=webReply(gemini?data:raw,claude);

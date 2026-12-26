@@ -542,7 +542,8 @@ function initializeWorkspaceSettings(){
   const dialog=$('settings-dialog');
   initializeSettingsSms(dialog);
   briqPreferences.setup(dialog);
-  const tabs=[...dialog.querySelectorAll('[role=tab]')];
+  const tabs=[...dialog.querySelectorAll('.settings-tabs [role=tab]')];
+  const billingCharts=initializeBillingCharts();
   const symbols = {general:'home',account:'user',billing:'project',usage:'activity',storage:'storage',preferences:'settings',assistant:'scout',plugins:'plug',connections:'link',memory:'note',sms:'message'};
   for(const tab of tabs)tab.prepend(outlineIcon(tab.dataset.icon || symbols[tab.id.replace('settings-tab-','')]));
   function selectTab(tab){
@@ -556,7 +557,10 @@ function initializeWorkspaceSettings(){
     if(dialog.open)window.recordSettingsPage?.(tab.id.slice('settings-tab-'.length));
     if (tab.id==='settings-tab-general' || tab.id==='settings-tab-storage')renderSettingsMetrics();
     if(tab.id==='settings-tab-security')loadSettingsSessions();
-    if(tab.id==='settings-tab-billing')loadSettingsBilling();
+    if(tab.id==='settings-tab-billing'){
+      loadSettingsBilling();
+      billingCharts.load();
+    }else billingCharts.reset();
     if(tab.id==='settings-tab-usage')loadSettingsUsage();
     if(tab.id==='settings-tab-connections')loadSettingsConnections();
     if(tab.id==='settings-tab-plugins')renderSettingsPlugins();
