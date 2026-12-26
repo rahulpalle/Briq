@@ -56,6 +56,49 @@ async function roleRequest(action,id,data){
   const url='/beta/shared-files?'+new URLSearchParams({action,...(id?{id}:{})});
   return (await betaRequest(url,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})).json();
 }
+const sharedActivityKey='synchronous.shared-activity';
+function updateSharedActivity(items,openedId){
+  if(window!==top){
+    try{window.parent.updateSharedActivity?.(items,openedId);}catch{}
+    return;
+  }
+  let previous;
+  try{previous=JSON.parse(workspaceStorage.getItem(sharedActivityKey) || 'null');}catch{}
+  const old=previous && typeof previous==='object' && !Array.isArray(previous)?previous:null;
+  const current=items?Object.fromEntries(items.filter(file=>['viewer','editor'].includes(file.role)).map(file=>
+    [file.id,old && !Object.hasOwn(old,file.id)?false:old?.[file.id]!==false])):{...old};
+  if(openedId && Object.hasOwn(current,openedId))current[openedId]=true;
+  try{workspaceStorage.setItem(sharedActivityKey,JSON.stringify(current));}catch{}
+  briqPreferences.setActivity('Space','files',Object.values(current).filter(seen=>!seen).length);
+  if(!old || !items)return;
+  for(const item of items)if(current[item.id]===false && !Object.hasOwn(old,item.id))
+    briqPreferences.activityNotice('shared:'+item.id,'File shared with you',item.name,{type:'Space',sharedFileId:item.id,label:item.name});
+}
+let checkingSharedActivity=false;
+async function checkSharedActivity(){
+  if(window!==top || document.hidden || checkingSharedActivity || !workspaceHasProviderAPI ||
+     !(window.briqIdentity || window.betaAccount))return;
+  checkingSharedActivity=true;
+  try{
+    const loaded=[];
+    let after='';
+    do{
+      const page=await fileAccountRequest(null,'file-list',{after});
+      if(!Array.isArray(page.items) || page.next && page.next===after)return;
+      loaded.push(...page.items);
+      after=page.next;
+    }while(after);
+    updateSharedActivity(loaded);
+  }catch{/* Shared files remain available through the existing library. */}
+  finally{checkingSharedActivity=false;}
+}
+if(window===top){
+  window.addEventListener('load',()=>{
+    void checkSharedActivity();
+    setInterval(()=>void checkSharedActivity(),120000);
+  });
+  window.addEventListener('focus',()=>void checkSharedActivity());
+}
 function renderSharedLibrary(target){
   const section=element('section','','shared-drive');
   const status=element('div','','home-empty');
@@ -155,6 +198,7 @@ function renderSharedLibrary(target){
         after=page.next;
       }while(after);
       items=loaded;loading=false;draw();
+      updateSharedActivity(loaded);
     }catch(error){status.hidden=false;status.textContent=error.message;}
     finally{loading=false;}
   }
@@ -613,7 +657,7 @@ async function openSharedFile(linkId){
     const current=await roleRequest('file-open',linkId);
     if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
     void roleRequest('file-presence',linkId,{}).catch(()=>{});
-    await openSharedWorkingCopy(user,current);
+    if(await openSharedWorkingCopy(user,current))updateSharedActivity(null,linkId);
   }catch(error){workspaceAlert(error.message);}
   finally{if(openingSharedFile===linkId)openingSharedFile=null;}
 }

@@ -271,7 +271,7 @@ export function createCollabApi(store=blobStore, options={}){
       hasSent:last?.author===user || (room.items || []).some(item=>item.author===user),
       hasShared:[...(room.items || []),last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
       members,owner:room.owner,last:last?.deleted?'Message deleted':last?.message || last?.file?.name || '',updated:last?.sent || room.created,
-      unread:extra.unread || 0,mentions:extra.mentions || 0};
+      unread:extra.unread || 0,mentions:extra.mentions || 0,...(extra.attentionId && {attentionId:extra.attentionId})};
   }
   async function peopleMap(ids){
     const people={};
@@ -446,13 +446,16 @@ export function createCollabApi(store=blobStore, options={}){
     const seen=(reads || await readState(user))[room.id] || 0;
     if(!last || last.sent<=seen)return {unread:0,mentions:0};
     const items=foldEvents(events || (await loadEvents(room)).items);
-    let unread=0,mentions=0;
+    let unread=0,mentions=0,attentionId;
+    const isDirect=['direct','dm','group'].includes(room.kind);
     for(const item of items){
       if(item.deleted || item.author===user || item.sent<=seen)continue;
       unread++;
-      if(Array.isArray(item.mentions) && (item.mentions.includes(user) || item.mentions.includes('channel') || item.mentions.includes('here')))mentions++;
+      const mentioned=Array.isArray(item.mentions) && (item.mentions.includes(user) || item.mentions.includes('channel') || item.mentions.includes('here'));
+      if(mentioned)mentions++;
+      if(isDirect || mentioned || item.quote?.author===user)attentionId=item.id;
     }
-    return {unread,mentions};
+    return {unread,mentions,attentionId};
   }
   async function inbox(user){
     const ids=(await listAll('inbox/'+user+'/')).map(b=>b.pathname.split('/').pop());

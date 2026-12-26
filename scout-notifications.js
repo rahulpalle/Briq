@@ -50,7 +50,12 @@ function scoutFocusReceipt(thread,message){
   if($('assistant-panel').inert)toggleAssistant(true);
   syncAssistantConversation();
   const entry=Array.from($('assistant-thread').children).find(e=>e.dataset.messageId===message);
-  if(!entry)return;
+  if(!entry){
+    const approval=assistantRequests.get(thread)?.review;
+    approval?.scrollIntoView({block:'center'});
+    approval?.querySelector('.scout-approve')?.focus({preventScroll:true});
+    return;
+  }
   entry.scrollIntoView({block:'center'});
   const review=entry.querySelector('[data-scout-review]');
   if(!review)entry.tabIndex=-1;
@@ -83,7 +88,7 @@ function noticeButton({state,title,detail,at,unread,type,hint,open}){
   return entry;
 }
 
-function createScoutInbox(storageKey,channel,notify){
+function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
   const popover=$('workspace-notifications'),bell=$('notifications-toggle');
   const badge=element('span','','scout-count');
   badge.ariaHidden='true';
@@ -110,14 +115,15 @@ function createScoutInbox(storageKey,channel,notify){
     return !document.hidden && document.hasFocus() &&
       owners().some(owner=>owner.scoutChatVisible?.(id));
   }
+  const visibleRows=()=>channel()==='Off'?[]:read().filter(row=>assistantConversation(row.thread));
+  const unreadCount=()=>visibleRows().filter(row=>!row.seen).length;
   function refresh(){
-    const enabled=channel()!=='Off';
-    const rows=enabled?read().filter(row=>assistantConversation(row.thread)):[];
+    const rows=visibleRows();
     clearTimeout(expiryTimer);
     if(rows.length)expiryTimer=setTimeout(refresh,Math.max(1,Math.min(...rows.map(row=>row.deadline))-Date.now()));
-    const count=rows.filter(row=>!row.seen).length;
+    const count=rows.filter(row=>!row.seen).length+extraUnread();
     badge.hidden=!count;
-    badge.textContent=count>9?'9+':count?String(count):'';
+    badge.textContent=count>99?'99+':count?String(count):'';
     const status=count?count+' unread':'';
     bell.title=status?'Notifications · '+status:'Notifications';
     bell.setAttribute('aria-description',status || 'No unread notifications');
@@ -143,12 +149,7 @@ function createScoutInbox(storageKey,channel,notify){
       notify('responses','An event starts within 15 minutes.',channel(),()=>open(row));
   }
   function render(history){
-    if(channel()==='Off')return false;
-    const rows=read().filter(row=>assistantConversation(row.thread));
-    if(rows.some(row=>!row.seen)){
-      const mark=button('Mark all read',()=>write(read().map(r=>({...r,seen:true}))),'scout-mark-read');
-      history.append(mark);
-    }
+    const rows=visibleRows();
     for(const row of rows){
       const thread=assistantConversation(row.thread);
       if(!thread)continue;
@@ -167,5 +168,5 @@ function createScoutInbox(storageKey,channel,notify){
     if([storageKey,'synchronous.files',recordsKey].includes(event.key))setTimeout(refresh,0);
   });
   refresh();
-  return {update,render,refresh,clear:()=>write([])};
+  return {update,render,refresh,unreadCount,markRead:()=>write(read().map(row=>({...row,seen:true}))),clear:()=>write([])};
 }

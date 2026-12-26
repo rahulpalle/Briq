@@ -189,6 +189,12 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     checked(result);
     return [202,204].includes(result.status) ? {} : JSON.parse((await bounded(result.body,16*1024*1024)).toString());
   };
+  if (!storage && action==='inbox-unread' && req.method==='GET') {
+    const mailbox=await read(google?gmail+'/labels/INBOX?fields=messagesUnread':graph+'/mailFolders/inbox?$select=unreadItemCount');
+    const unread=google?mailbox.messagesUnread:mailbox.unreadItemCount;
+    if(!Number.isSafeInteger(unread) || unread<0)fail(502,'The mailbox did not return a valid unread count.');
+    return json(200,{unread});
+  }
   if (action === 'list' && req.method === 'GET') {
     const parent = params.get('parent') || 'root', term = (params.get('q')||'').trim().slice(0,160), folder = params.get('folder') || 'inbox';
     const kind = params.get('kind') || '';

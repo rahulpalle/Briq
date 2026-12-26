@@ -38,6 +38,8 @@ async function accountRequest(key,action,data,signal) {
       }
     }
   }
+  if(data && mailProviders.includes(key) && /^(?:mark|archive|trash|disconnect)(?:\?|$)/.test(action))
+    setTimeout(()=>void refreshMailActivity(),0);
   return result;
 }
 function accountSelect(label,choices,selected,onchange) {
@@ -427,9 +429,35 @@ async function warmInbox(account,first,background=false) {
     }
   } catch { /* Keep the last successful page. Foreground reads can resume here. */ }
 }
+let mailActivityTicket=0;
+const mailActivityCounts=new Map();
+async function refreshMailActivity(accounts){
+  if(!workspaceHasProviderAPI)return;
+  if(window!==top){
+    try{await window.parent.refreshMailActivity?.();}catch{}
+    return;
+  }
+  const ticket=++mailActivityTicket;
+  const active=(accounts || await getMailAccounts()).filter(account=>account.connected && !hiddenMailProviders.has(account.provider));
+  const results=await Promise.allSettled(active.map(account=>{
+    const path='inbox-unread'+(account.connectionId?'?connection='+encodeURIComponent(account.connectionId):'');
+    return accountRequest(account.provider,path);
+  }));
+  if(ticket!==mailActivityTicket)return;
+  const activeKeys=new Set(active.map(mailBoxKey));
+  for(const key of mailActivityCounts.keys())if(!activeKeys.has(key))mailActivityCounts.delete(key);
+  results.forEach((item,index)=>{
+    if(item.status==='fulfilled')mailActivityCounts.set(mailBoxKey(active[index]),Number(item.value.unread) || 0);
+  });
+  const unread=[...mailActivityCounts.values()].reduce((total,count)=>total+count,0);
+  briqPreferences.setActivity('Mail','inbox',unread);
+}
+window.addEventListener('focus',()=>{if(window===top)void refreshMailActivity();});
 window.addEventListener('load',async()=>{
   if (window!==parent || !workspaceHasProviderAPI) return;
   const accounts=await getMailAccounts();
+  void refreshMailActivity(accounts);
+  setInterval(()=>{if(!document.hidden)void refreshMailActivity();},120000);
   for (const account of accounts) {
     if (!account.connected || hiddenMailProviders.has(account.provider)) continue;
     const box=mailBoxCache(account);

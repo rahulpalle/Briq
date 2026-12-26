@@ -255,12 +255,16 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
   const heading=element('strong','Awaiting approval');
   heading.prepend(outlineIcon('shield'));
   card.append(heading,message,controls);
+  const indicator='review:'+id;
   return new Promise(resolve=>{
     function finish(approved){
       if(request){
         if(request.review!==card)return;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
+        window.removeEventListener('pagehide',abort);
+        briqPreferences.setActivity('Scout',indicator,0);
+        briqPreferences.dismissActivityNotice(indicator);
       }
       resize?.disconnect();
       card.remove();
@@ -280,6 +284,11 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
     }
     request.review=card;
     request.signal.addEventListener('abort',abort,{once:true});
+    window.addEventListener('pagehide',abort,{once:true});
+    briqPreferences.setActivity('Scout',indicator,1);
+    if(!scoutChatVisible(id) || document.hidden)
+      briqPreferences.activityNotice(indicator,'Scout needs approval','Review the proposed action.',{type:'Scout'},
+        ()=>scoutHost().showScoutReceipt(id));
     if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
   });
 }

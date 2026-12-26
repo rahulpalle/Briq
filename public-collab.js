@@ -259,6 +259,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     workspaces=data.workspaces || workspaces;
     workspaceId=data.workspace || workspaceId;
     rooms=(data.rooms || []).filter(r=>r.kind!=='board');
+    briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
@@ -541,6 +542,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       mute.text.textContent=muted?'Unmute':'Mute';
       mute.control.setAttribute('aria-pressed',String(muted));
       status.textContent=muted?'Conversation muted.':'Conversation unmuted.';
+      briqPreferences.updateMessageActivity(workspaceId,rooms);
     });
     mute.control.setAttribute('aria-pressed',String(isMuted()));
     if(item.kind==='direct')action('Edit','editLayer',async()=>editConversationContact(await conversationContact(item)));
@@ -622,6 +624,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function refreshLists(){
     const inboxPage=await request('inbox');
     rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
+    briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
@@ -1301,13 +1304,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     main.replaceChildren(box);
   }
   let syncIndex=0;
-  let lastUnread=new Map();
   document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden && user)void sync();},{signal});
   window.addEventListener('briq-organization-changed',async event=>{
     const next=event.detail?.id;
     if(!user || !next || next===workspaceId)return;
     setMessagesWorkspace(next);
-    workspaceId=next;room=null;threadRoot=null;activeContact=null;lastUnread.clear();mode='inbox';pane='inbox';
+    workspaceId=next;room=null;threadRoot=null;activeContact=null;mode='inbox';pane='inbox';
     rooms=[];listsReady=false;restoreInboxCache();
     if(listsReady)inbox();
     try{await refreshLists();}catch(error){errorText(error);}
@@ -1322,10 +1324,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const page=await historyRequest;
         if(version===generation && ticket===syncIndex)threadPaint?.(page);
       }
-      const muted=conversationPreferences();
-      const newUnread=rooms.some(item=>!muted[item.id]?.muted && (item.unread || 0)>(lastUnread.get(item.id) || 0));
-      if(newUnread && window.briqPreferences)briqPreferences.notify?.('messages','You have unread messages.',undefined,{type:'Messages'});
-      lastUnread=new Map(rooms.map(item=>[item.id,item.unread || 0]));
     }catch(e){if(e.status===401)boot();else errorText(e);}
     finally{if(!signal.aborted && !document.hidden && user)timer=setTimeout(sync,mode==='thread'?2500:6000);}
   }

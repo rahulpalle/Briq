@@ -43,7 +43,10 @@ function localEvent(provider,event) {
     availability:(google ? event.transparency === 'transparent' : event.showAs === 'free') ? 'free' : 'busy',
     guests:(event.attendees || []).map(a => google ? a.email : a.emailAddress?.address).filter(Boolean),
     join:google ? event.hangoutLink || event.conferenceData?.entryPoints?.find(entry => entry.entryPointType === 'video')?.uri : event.onlineMeeting?.joinUrl,web:google ? event.htmlLink : event.webLink,
-    editable:google ? !event.locked && !!event.organizer?.self : event.isOrganizer === true };
+    editable:google ? !event.locked && !!event.organizer?.self : event.isOrganizer === true,
+    ...((google
+      ? (event.attendees || []).some(person=>person.self && !person.organizer && person.responseStatus==='needsAction')
+      : event.isOrganizer===false && event.responseStatus?.response==='notResponded') && {needsRsvp:true}) };
 }
 function eventPayload(provider,event,creating) {
   const timing = value => event.allDay ? {date:value} : {dateTime:new Date(value).toISOString()};
@@ -306,7 +309,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         if (!(end > start) || (end-start) > 370*86400000) return json(400,{error:'Choose a valid calendar range.'});
         let url = new URL(google ? service.events : 'https://graph.microsoft.com/v1.0/me/calendarView');
         url.search = new URLSearchParams(google ? {timeMin:start.toISOString(),timeMax:end.toISOString(),singleEvents:'true',maxResults:'2500'} :
-          {startDateTime:start.toISOString(),endDateTime:end.toISOString(),$top:'500',$select:'id,subject,start,end,isAllDay,location,attendees,showAs,webLink,onlineMeeting,isCancelled,isOrganizer,changeKey,sensitivity'});
+          {startDateTime:start.toISOString(),endDateTime:end.toISOString(),$top:'500',$select:'id,subject,start,end,isAllDay,location,attendees,showAs,webLink,onlineMeeting,isCancelled,isOrganizer,responseStatus,changeKey,sensitivity'});
         const events = [];
         for (let page=0; page<50; page++) {
           const response = await read(url); if (!response.ok) return failed(response);

@@ -2506,6 +2506,7 @@ if(window.parent===window){
     const {type,fileId,recordId,provider,connectionId}=target;
     if($('file-action-dialog').open)return false;
     if($('settings-dialog').open)window.hideSettingsPage();
+    if(type==='Space' && target.sharedFileId){void openSharedFile(target.sharedFileId);return true;}
     if(recordId){
       const record=workspaceRecords.find(r=>r.id===recordId);
       if(!record)return false;
@@ -2575,9 +2576,12 @@ if(window.parent===window){
       frame.addEventListener('load',()=>showTasks(frame.contentDocument),{once:true});
     }
     if(type==='Messages' && (target.roomId || target.email)){
-      frame.addEventListener('load',()=>frame.contentWindow.openMessageSearchResult({
-        id:target.roomId || target.email,target:target.messageId?{id:target.messageId}:null
-      }),{once:true});
+      frame.addEventListener('load',()=>{
+        if(target.workspace)frame.contentWindow.setMessagesWorkspace?.(target.workspace);
+        frame.contentWindow.openMessageSearchResult({
+          id:target.roomId || target.email,target:target.messageId?{id:target.messageId}:null
+        });
+      },{once:true});
     }
     showBodies(tab);
     return true;
