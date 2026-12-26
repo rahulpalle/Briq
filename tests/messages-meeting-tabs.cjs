@@ -59,25 +59,22 @@ const { chromium } = require('playwright');
           ? {room:channel,items,since:now} : responses[action] || {};
         return route.fulfill({json:data});
       });
-      await page.goto(origin + '/messages');
+      await page.goto(origin + '/messages',{waitUntil:'domcontentloaded',timeout:45000});
       const sidebar=page.locator('.preview-context');
       const feed=sidebar.getByRole('button',{name:'Feed',exact:true});
       const toolbar=page.locator('.messages-toolbar');
       const entries=page.locator('.message-list-entry .message-section-row');
       await page.locator('.message-list-entry').getByRole('button',{name:'design',exact:true}).waitFor();
       assert.equal(await feed.getAttribute('aria-current'),'page');
+      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png'),animations:'disabled'});
       for(const width of [1280, 450]){
         await page.setViewportSize({width,height:820});
         await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
         const inbox=await page.locator('.slack-inbox-pane').boundingBox();
         const conversation=await page.locator('.slack-main').boundingBox();
-        if(width===1280){
-          assert(inbox && conversation, JSON.stringify({inbox,conversation}));
-          assert(inbox.width<conversation.width, JSON.stringify({inbox,conversation}));
-          assert(inbox.x+inbox.width<=conversation.x+1, JSON.stringify({inbox,conversation}));
-        }else{
-          assert(inbox && inbox.width>200, JSON.stringify({inbox,conversation}));
-        }
+        const shell=await page.locator('.slack-shell').boundingBox();
+        assert(inbox && shell && Math.abs(inbox.width-shell.width)<1, JSON.stringify({inbox,shell}));
+        assert.equal(conversation,null);
         for(const entry of await page.locator('.message-list-entry').all()){
           const time=await entry.locator('time').boundingBox();
           const dots=await entry.locator('button.toolbar-more > svg').boundingBox();
@@ -92,7 +89,6 @@ const { chromium } = require('playwright');
       const channelMeta=entries.filter({hasText:'Design review at noon'}).locator('.message-list-meta');
       assert.equal(await channelMeta.textContent(),'Yesterday');
       await channelMeta.getByRole('img',{name:'Design',exact:true}).waitFor();
-      if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png')});
       const lastLabels=await sidebar.locator('[data-nav-group=Messages] > button').allTextContents();
       assert.deepEqual(lastLabels.slice(-4).map(label=>label.trim()),['Invites','Contacts','Archived','Trash']);
       const sidebarBox=name=>sidebar.getByRole('button',{name,exact:true}).boundingBox();
@@ -117,7 +113,7 @@ const { chromium } = require('playwright');
       await addAccount.click();
       await page.locator('#settings-dialog').waitFor();
       await page.locator('#settings-providers').waitFor();
-      await page.goto(origin + '/messages');
+      await page.goto(origin + '/messages',{waitUntil:'domcontentloaded',timeout:45000});
       await sidebar.getByRole('button',{name:'Invites',exact:true}).click();
       await page.getByRole('button',{name:'Invite teammate',exact:true}).waitFor();
       await feed.click();
@@ -157,16 +153,36 @@ const { chromium } = require('playwright');
       assert.equal(await row.locator('.message-section-row > svg').count(), 0);
       await row.locator('time').waitFor();
       await row.getByRole('button', { name: 'Actions for Aadi Katyal' }).click();
-      await row.getByRole('button', { name: 'Open conversation' }).waitFor();
+      const rowMenu=row.getByRole('group',{name:'Actions for Aadi Katyal'});
+      for(const name of ['Open conversation','Call','Show in Contacts','Block','Video call','Mail','Mute','Edit','Unpin','Unstar','Archive']){
+        await rowMenu.getByRole('button',{name,exact:true}).waitFor();
+      }
       if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'texts-' + theme + '.png') });
       await row.getByRole('button', { name: 'Open conversation' }).click();
       const thread = page.locator('.chat-conversation');
       await thread.locator('.slack-header .comm-avatar').getByText('AK', { exact: true }).waitFor();
-      await page.locator('.slack-inbox-pane').getByRole('button',{name:'Aadi Katyal',exact:true}).waitFor();
-      const inboxBox=await page.locator('.slack-inbox-pane').boundingBox();
-      const conversationBox=await page.locator('.slack-main').boundingBox();
-      assert(inboxBox && conversationBox && inboxBox.width<conversationBox.width, JSON.stringify({inboxBox,conversationBox}));
-      await thread.locator('.messages-toolbar').waitFor();
+      for(const width of [1280,450]){
+        await page.setViewportSize({width,height:820});
+        await page.waitForFunction(()=>{
+          const main=document.querySelector('.conversation-open .slack-main');
+          if(!main)return false;
+          const {width}=main.getBoundingClientRect();
+          return width>0 && Math.abs(width-main.parentElement.getBoundingClientRect().width)<1;
+        });
+        const inboxBox=await page.locator('.slack-inbox-pane').boundingBox();
+        const conversationBox=await page.locator('.slack-main').boundingBox();
+        const shellBox=await page.locator('.slack-shell').boundingBox();
+        assert.equal(inboxBox,null);
+        assert(conversationBox && shellBox && Math.abs(conversationBox.width-shellBox.width)<1);
+        const back=thread.getByRole('button',{name:'Back to conversations'});
+        await back.click();
+        await row.getByRole('button',{name:'Aadi Katyal',exact:true}).click();
+        await thread.locator('.slack-header .comm-avatar').getByText('AK',{exact:true}).waitFor();
+      }
+      await page.setViewportSize({width:1280,height:820});
+      assert.equal(await thread.locator('.messages-toolbar').isVisible(),false);
+      assert.deepEqual(await thread.locator('.message-conversation-shortcuts > button').evaluateAll(buttons=>
+        buttons.map(button=>button.getAttribute('aria-label'))),['Call','Find in conversation','Conversation options']);
       const chatDots=await thread.getByRole('button',{name:'Conversation options'}).locator('svg').boundingBox();
       assert(chatDots, 'Conversation options should stay visible beside the open thread');
       const header=thread.locator('.slack-main>.slack-header');
@@ -258,7 +274,7 @@ const { chromium } = require('playwright');
       await fileChooser;
       await thread.getByRole('button', { name: 'Conversation options' }).click();
       const menu = thread.getByRole('group', { name: 'Conversation options' });
-      for (const name of ['Unpin','Unstar','Members','Find']) await menu.getByRole('button', { name, exact: true }).waitFor();
+      for (const name of ['Call','Show in Contacts','Block','Video call','Mail','Mute','Edit','Unpin','Unstar','Members','Find']) await menu.getByRole('button', { name, exact: true }).waitFor();
       if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'conversation-options-' + theme + '.png') });
       await sidebar.getByRole('button',{name:'Channels',exact:true}).click();
       const channelRow=page.locator('.message-list-entry');
@@ -273,6 +289,11 @@ const { chromium } = require('playwright');
       await thread.getByRole('button',{name:'Conversation options'}).click();
       await thread.getByRole('button',{name:'Leave',exact:true}).waitFor();
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'channel-thread-'+theme+'.png')});
+      if(process.env.MESSAGES_ONLY){
+        console.log(theme, 'Messages single view and conversation menus passed');
+        await page.close();
+        continue;
+      }
       await page.goto(origin + '/meetings');
       const tools = page.locator('.call-hub-actions');
       await tools.getByRole('button', { name: 'New meeting options' }).click();

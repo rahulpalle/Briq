@@ -238,14 +238,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   function listSectionOpen(){
     return messageSections.some(([label])=>label===pane);
   }
-  function paintConversationIdle(){
-    if(mode==='thread' && room)return;
-    const main=conversationHost();
-    if(!main)return;
+  function closeConversation(){
+    stopDictation?.();
     surface.classList.remove('chat-conversation','conversation-open');
-    const empty=communicationEmpty('message','Start a conversation','Choose a conversation from the list, or start a new one.',[button('New chat',()=>compose('direct'))]);
-    empty.classList.add('messages-chat-empty');
-    main.replaceChildren(empty);
+    conversationHost()?.replaceChildren();
+    const thread=surface.querySelector('.slack-thread');
+    thread.hidden=true;
+    thread.replaceChildren();
+    room=null;
+    threadRoot=null;
+    threadPaint=null;
+    scoutThinking=false;
+    delete surface.dataset.room;
   }
   function applyBootstrap(data){
     if(!data?.user)return;
@@ -349,11 +353,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     accountsMenu.panel.firstElementChild.ariaLabel='Show all messages';
     messagesToolbar(tabs,tools,searchRow,more,null,()=>compose('direct'),()=>compose('channel'),accountsMenu);
     showSection=label=>{
-      stopDictation?.();
+      closeConversation();
       query=search.value='';
-      room=null;threadRoot=null;thread.hidden=true;thread.replaceChildren();
       mode='section';pane=label;sectionKey=null;activeTag='';
-      surface.classList.remove('chat-conversation','conversation-open');
       updateMessageNavigation();paintSection();changed();
     };
     toolbar.append(tabs,tools);
@@ -454,6 +456,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       dialog.close();
       activeContact=updated;
       if(room?.kind==='direct' && directContactId(room)===contact.id)open(room);
+      else if(listSectionOpen())paintSection();
     };
   }
   function editChannelTopic(item){
@@ -499,7 +502,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       control.append(outlineIcon(icon),text);panel.append(control);
       return {control,text};
     };
-    action('Call','phone',()=>startConversationCall(item,'audio'));
+    const call=media=>{
+      if(room?.id!==item.id)open(item);
+      return startConversationCall(item,media);
+    };
+    action('Call','phone',()=>call('audio'));
     if(item.kind==='direct'){
       action('Show in Contacts','profile',async()=>showConversationContact(await conversationContact(item)));
       const block=action('Block','close',async()=>{
@@ -516,7 +523,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         }).catch(()=>{});
       });
     }
-    action('Video call','video',()=>startConversationCall(item,'video'));
+    action('Video call','video',()=>call('video'));
     if(item.kind==='direct')action('Mail','mail',async()=>{
       const contact=await conversationContact(item);
       if(!contact.email)throw Error('Add an email address in Edit before composing mail to this contact.');
@@ -670,7 +677,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       main.replaceChildren(communicationEmpty('people','Invites',personal
         ? 'Switch to a shared organization to invite teammates.'
         : 'Invite teammates to this organization.',personal?[]:[button('Invite teammate',invitePerson)]));
-      paintConversationIdle();
       return;
     }
     const tags=pane==='Tags'?[...new Set(rows.flatMap(tagNames))].sort():[];
@@ -681,10 +687,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const now=new Date();
     const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
     const key=JSON.stringify([pane,rows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
-    if(key===sectionKey){
-      paintConversationIdle();
-      return;
-    }
+    if(key===sectionKey)return;
     sectionKey=key;
     if(!listsReady && !disconnected){
       const empty=messagesStartEmpty(()=>compose('direct'),()=>localMessages(true),true);
@@ -693,7 +696,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       empty.querySelector('h2').textContent='Loading messages';
       empty.querySelector('p').textContent='Your conversations will show up here.';
       main.replaceChildren(empty);
-      paintConversationIdle();
       return;
     }
     if(!rows.length){
@@ -710,7 +712,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         empty.querySelector('p').remove();
       }
       main.replaceChildren(empty);
-      paintConversationIdle();
       return;
     }
     const list=element('section','','slack-inbox message-section');
@@ -777,12 +778,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
           meta.append(time);
         }
         row.append(meta);
-        const menu=libraryPopup('Actions for '+(item.name || item.id),'more');
+        const menu=libraryPopup('Actions for '+name,'more');
         const repaint=()=>queueMicrotask(()=>{sectionKey=null;paintSection();});
-        menu.panel.append(button('Open conversation',()=>open(item)),...messageBookmarks(item.id,repaint),
-          ...messageFolderActions(item.id,repaint));
+        menu.panel.append(button('Open conversation',()=>open(item)));
+        populateConversationMenu(menu,item);
+        menu.panel.append(...messageFolderActions(item.id,repaint));
         menu.panel.addEventListener('click',event=>{
-          if(event.target.closest('button'))menu.panel.hidePopover();
+          if(event.target.closest('button') && menu.panel.matches(':popover-open'))menu.panel.hidePopover();
         });
         entry.append(row,menu.trigger,menu.panel);
         list.append(entry);
@@ -792,30 +794,32 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       }
     }
     main.replaceChildren(list);
-    paintConversationIdle();
   }
   function localMessages(importing){
     disposeMessages();host.replaceChildren();renderMessages(host,true,importing);
   }
   async function showMentions(){
-    room=null;mode=pane='mentions';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
+    closeConversation();
+    mode=pane='mentions';updateMessageNavigation();
     try{
       const {mentions}=await request('mentions');
+      if(mode!=='mentions' || signal.aborted)return;
       const main=inboxHost();
       const list=element('div','','slack-inbox');list.append(element('h2','Mentions'));
       for(const item of mentions)list.append(button((item.roomName || 'Conversation')+' · '+item.message,()=>open(rooms.find(r=>r.id===item.room) || {id:item.room,name:item.roomName,kind:'channel',members:[]}),'messages-conversation'));
       if(!mentions.length)list.append(element('p','No mentions yet.'));
       main.replaceChildren(list);
-      paintConversationIdle();
     }catch(error){errorText(error);}
   }
   async function showBrowse(){
-    room=null;mode=pane='browse';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
+    closeConversation();
+    mode=pane='browse';updateMessageNavigation();
     await refreshLists();
     try{
       const browse=await request('channels');
       channels=browse.channels || [];
     }catch(error){errorText(error);}
+    if(mode!=='browse' || signal.aborted)return;
     const main=inboxHost();
     const list=element('div','','slack-inbox');list.append(element('h2','Browse channels'));
     for(const channel of channels){
@@ -825,7 +829,6 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       list.append(row);
     }
     main.replaceChildren(list);
-    paintConversationIdle();
   }
   function invitePerson(){
     const email=prompt('Invite a teammate by email or username');
@@ -833,15 +836,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     request('invite',{}, {email:email.trim()}).then(()=>refreshLists()).catch(errorText);
   }
   async function runSearch(){
-    room=null;mode=pane='search';surface.classList.remove('chat-conversation','conversation-open');updateMessageNavigation();
+    closeConversation();
+    mode=pane='search';updateMessageNavigation();
     try{
-      const {matches}=await request('search',{q:query});
+      const term=query;
+      const {matches}=await request('search',{q:term});
+      if(mode!=='search' || query!==term || signal.aborted)return;
       const main=inboxHost();
       const list=element('div','','slack-inbox');list.append(element('h2','Search'));
       for(const item of matches)list.append(button(item.name+' · '+item.message,()=>open(rooms.find(r=>r.id===item.room) || {id:item.room,name:item.name,kind:'channel',members:[]}),'messages-conversation'));
       if(!matches.length)list.append(element('p','No matching messages.'));
       main.replaceChildren(list);
-      paintConversationIdle();
     }catch(error){errorText(error);}
   }
   function inbox(){
@@ -859,17 +864,20 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     thread.hidden=true;thread.replaceChildren();
     const heading=element('header','','slack-header');
     const identity=element('div','','slack-header-copy');
+    const back=button('',()=>showSection(returnSection),'library-button chat-header-back');
+    back.ariaLabel='Back to conversations';
+    back.append(outlineIcon('back'));
+    identity.append(back);
     if(chatLayout){
-      const back=button('',()=>showSection(returnSection),'library-button chat-header-back');
-      back.ariaLabel='Back to conversations';
-      back.append(outlineIcon('back'));
       const avatar=element('span',initials(name),'comm-avatar');
       avatar.setAttribute('aria-hidden','true');
-      identity.append(back,avatar);
+      identity.append(avatar);
     }
-    identity.append(element('h2',(item.kind==='channel'||item.kind==='group'?'# ':'')+(name || 'Conversation')));
+    const label=element('div');
+    label.append(element('h2',(item.kind==='channel'||item.kind==='group'?'# ':'')+(name || 'Conversation')));
     const topic=element('p',item.topic || item.members?.map(displayName).join(', ') || '','messages-note');
-    if(!chatLayout)identity.append(topic);
+    if(!chatLayout)label.append(topic);
+    identity.append(label);
     const history=element('div','','messages-history slack-history'),log=element('ol','','messages-log slack-log');log.setAttribute('role','log');
     const finder=conversationFind(log);
     const tools=element('div','','slack-header-tools');
