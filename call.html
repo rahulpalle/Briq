@@ -49,6 +49,7 @@
       <div id="meeting-conversation-tabs" role="tablist" aria-label="Meeting conversation" hidden>
         <button id="meeting-transcript-tab" type="button" role="tab" aria-controls="transcript" aria-selected="false" tabindex="-1">Transcript</button>
         <button id="meeting-chat-tab" type="button" role="tab" aria-controls="chat" aria-selected="false" tabindex="-1">Chat</button>
+        <button id="meeting-ask-tab" type="button" role="tab" aria-controls="ask" aria-selected="false" tabindex="-1">Ask</button>
       </div>
       <button id="close-panel" type="button" aria-label="Close meeting sidebar">×</button>
     </div>
@@ -90,6 +91,18 @@
     <div id="transcript" role="tabpanel" aria-labelledby="meeting-transcript-tab" tabindex="0" hidden>
       <p id="transcript-empty" class="meeting-hint">Spoken lines appear here as people talk.</p>
       <ol id="transcript-lines" class="meeting-log" aria-label="Live meeting transcript"></ol>
+    </div>
+    <div id="ask" role="tabpanel" aria-labelledby="meeting-ask-tab" hidden>
+      <p id="ask-empty" class="meeting-hint">Ask about what has been said in this meeting. Only you see these answers.</p>
+      <ol id="ask-log" class="meeting-log" aria-label="Meeting questions" role="log"></ol>
+      <p id="ask-status" class="meeting-hint" role="status"></p>
+      <form id="ask-form">
+        <textarea id="ask-question" aria-label="Ask about this meeting" maxlength="500" autocomplete="off" rows="2"></textarea>
+        <div class="chat-tools">
+          <button type="button" id="ask-mic" aria-label="Dictate question" title="Dictate question" aria-pressed="false"></button>
+          <button type="submit" id="ask-send" aria-label="Ask" title="Ask"></button>
+        </div>
+      </form>
     </div>
     <div id="notes" hidden>
       <p class="meeting-hint">Everyone in the meeting can edit these notes. Download a copy before leaving.</p>
