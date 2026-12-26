@@ -46,3 +46,26 @@ test('live room stores presence and ordered edits for collaborators',async()=>{
   const missed=await readSharedFileLive(store,fileId,'editor',0);
   assert.equal(missed.ops[0].payload.text,'Hi');
 });
+
+test('concurrent live writes keep both collaborators and their edits',async()=>{
+  const store=memoryStore();
+  const fileId=crypto.randomUUID();
+  await sharedFileLive(store,fileId,'owner','owner','Owner',{presence:{typing:false}});
+  const [owner,editor]=await Promise.all([
+    sharedFileLive(store,fileId,'owner','owner','Owner',{
+      presence:{typing:true,view:{kind:'note',start:4,end:4}},
+      ops:[{id:'op-owner-race',kind:'note-text',payload:{op:'insert',after:'start',text:'A',ids:['a']}}]
+    }),
+    sharedFileLive(store,fileId,'editor','editor','Editor',{
+      presence:{typing:true,view:{kind:'note',start:1,end:1}},
+      ops:[{id:'op-editor-race',kind:'note-text',payload:{op:'insert',after:'start',text:'B',ids:['b']}}]
+    })
+  ]);
+  const room=await readSharedFileLive(store,fileId,'owner',0);
+  assert.equal(room.people.some(person=>person.user==='owner' && person.typing),true);
+  assert.equal(room.people.some(person=>person.user==='editor' && person.typing),true);
+  assert.equal(room.ops.some(op=>op.id==='op-owner-race'),true);
+  assert.equal(room.ops.some(op=>op.id==='op-editor-race'),true);
+  assert.equal(owner.people.length>=1,true);
+  assert.equal(editor.people.length>=1,true);
+});

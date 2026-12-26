@@ -48,5 +48,7 @@ module.exports = async function(req,res){
     const accountData=JSON.stringify({id:account.id,email:account.email,name}).replace(/</g,'\\u003c');
     html=html.replace('<head>',()=>'<head><script>window.briqIdentity='+accountData+'</script>'+(onboarding?'':'<script type="module" src="/workspace-session.js"></script>'));
   }
-  res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);
+  res.setHeader('Content-Type','text/html; charset=utf-8');
+  res.setHeader('Cache-Control','private, no-store');
+  res.end(html);
 };

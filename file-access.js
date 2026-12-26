@@ -548,7 +548,7 @@ async function checkOpenSharedFile(){
     if(!window.betaAccount){
       const head=await roleRequest('file-head',session.id);
       if(session!==sharedEditingSessions.get(id) || editor!==activeEditor)return;
-      showSharedPeople(head.people,session.user);
+      if(!session.live || session.live.closed)showSharedPeople(head.people,session.user);
       if(head.role==='viewer')sharedEditStatus(id,'Shared · View only');
       if(!link.merged && head.contentVersion===link.version)return;
     }
@@ -557,7 +557,7 @@ async function checkOpenSharedFile(){
        session.running || session.pending || editor.dirty() || document.querySelector('dialog[open]'))return;
     if(current.role==='viewer')sharedEditStatus(id,'Shared · View only');
     if(!link.merged && current.contentVersion===link.version)return;
-    if(session.live && !session.live.closed){
+    if(session.live && !session.live.closed && !session.live.failed){
       const localNow=files.find(f=>f.id===id);
       const noteCaughtUp=file.type==='Note' && localNow?.content===current.file.content;
       if(noteCaughtUp){
@@ -593,7 +593,7 @@ document.addEventListener('visibilitychange',checkOpenSharedFile);
 setInterval(checkOpenSharedFile,1200);
 setInterval(()=>{
   const id=document.querySelector('.shared-save-state')?.dataset.file,session=sharedEditingSessions.get(id);
-  if(!session || document.hidden)return;
+  if(!session || document.hidden || session.live && !session.live.closed)return;
   void roleRequest('file-presence',session.id,{}).then(result=>showSharedPeople(result.people,session.user)).catch(()=>{});
 },4000);
 function trackSharedEdit(previous,next){
