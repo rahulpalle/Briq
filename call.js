@@ -1828,18 +1828,64 @@ byId('meeting-conversation-tabs').onkeydown=event=>{
   if(selectedPanel!==next)panel(next);
   byId('meeting-'+next+'-tab').focus();
 };
-let meetingAskHistory=[];
+let meetingAskHistory=[], meetingAskThinkingAt=0;
 function renderMeetingAskEmpty(){
   byId('ask-empty').hidden=byId('ask-log').childElementCount>0;
 }
-function appendMeetingAsk(role,text){
+function setMeetingAskThinking(on){
+  const log=byId('ask-log');
+  let line=log.querySelector('.ask-thinking');
+  if(!on){
+    line?.remove();
+    renderMeetingAskEmpty();
+    return;
+  }
+  if(!line){
+    line=document.createElement('li');
+    line.className='ask-thinking';
+    line.setAttribute('role','status');
+    line.setAttribute('aria-atomic','true');
+    line.textContent='Thinking';
+    log.append(line);
+    meetingAskThinkingAt=performance.now();
+  }
+  log.scrollTop=log.scrollHeight;
+  renderMeetingAskEmpty();
+}
+function meetingAskMark(){
+  const mark=document.createElement('img');
+  mark.className='ask-mark';
+  mark.src='/vendor/briq-mark.svg';
+  mark.alt='';
+  mark.setAttribute('aria-hidden','true');
+  return mark;
+}
+async function appendMeetingAskNotice(text,owner){
+  const wait=Math.max(0,700-(performance.now()-(meetingAskThinkingAt||0)));
+  if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+  if(owner && session!==owner)return;
+  setMeetingAskThinking(false);
   const line=document.createElement('li');
-  line.className=role==='user'?'ask-question':'ask-answer';
-  const label=document.createElement('strong');
-  label.textContent=role==='user'?'You':'Meeting';
+  line.className='ask-notice';
+  line.setAttribute('role','status');
   const body=document.createElement('span');
   body.textContent=text;
-  line.append(label,body);
+  line.append(meetingAskMark(),body);
+  byId('ask-log').append(line);
+  byId('ask-log').scrollTop=byId('ask-log').scrollHeight;
+  renderMeetingAskEmpty();
+}
+function appendMeetingAsk(role,text){
+  setMeetingAskThinking(false);
+  const line=document.createElement('li');
+  line.className=role==='user'?'ask-question':'ask-answer';
+  const body=document.createElement('span');
+  body.textContent=text;
+  if(role==='user'){
+    const label=document.createElement('strong');
+    label.textContent='You';
+    line.append(label,body);
+  }else line.append(meetingAskMark(),body);
   byId('ask-log').append(line);
   byId('ask-log').scrollTop=byId('ask-log').scrollHeight;
   renderMeetingAskEmpty();
@@ -1887,8 +1933,9 @@ byId('ask-form').onsubmit=async event=>{
   if(!question || submit.disabled || !owner)return;
   stopAskDictation();
   submit.disabled=true;
-  byId('ask-status').textContent='Reading the meeting…';
+  byId('ask-status').textContent='';
   appendMeetingAsk('user',question);
+  setMeetingAskThinking(true);
   if(input.value.trim()===question)input.value='';
   try{
     const result=await request('ask',{question,history:meetingAskHistory},owner,{signal:AbortSignal.timeout(40000)});
@@ -1899,7 +1946,10 @@ byId('ask-form').onsubmit=async event=>{
     meetingAskHistory=[...meetingAskHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-8);
     byId('ask-status').textContent='';
   }catch(error){
-    if(session===owner)byId('ask-status').textContent=error.message;
+    if(session===owner){
+      await appendMeetingAskNotice(error.message,owner);
+      byId('ask-status').textContent='';
+    }
   }finally{submit.disabled=false;}
 };
 byId('end-meeting').onclick=async event=>{
