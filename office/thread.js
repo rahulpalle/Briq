@@ -627,6 +627,98 @@ Module.zetajs.then(bridge => {
     }
     return {tab:sheet.getName(),matrix};
   }
+  function cellAddress(column,row) {
+    let letters='',n=column+1;
+    while(n){n--;letters=String.fromCharCode(65+n%26)+letters;n=Math.floor(n/26);}
+    return letters+(row+1);
+  }
+  function liveView(){
+    if(!model)return {view:{}};
+    const controller=model.getCurrentController(),factory=formats[extension][0];
+    if(factory==='swriter'){
+      const cursor=controller.getViewCursor(),probe=cursor.getText().createTextCursor();
+      probe.gotoStart(false);probe.gotoRange(cursor.getStart(),true);
+      const start=probe.getString().length,end=start+(cursor.getString()?.length || 0);
+      return {view:{kind:'doc',start,end},typing:model.isModified()};
+    }
+    if(factory==='scalc'){
+      const sheet=controller.getActiveSheet(),selection=controller.getSelection();
+      const range=selection?.getRangeAddress?.() || selection?.getRangeAddresses?.()[0];
+      if(!range)return {view:{kind:'sheet',sheet:sheet.getName()}};
+      const start=cellAddress(range.StartColumn,range.StartRow),end=cellAddress(range.EndColumn,range.EndRow);
+      return {view:{kind:'sheet',sheet:sheet.getName(),range:start===end?start:start+':'+end},typing:model.isModified()};
+    }
+    const page=controller.getCurrentPage();
+    return {view:{kind:factory==='sdraw'?'drawing':'slide',page:(page?.getPropertyValue('Number') || 1)-1},typing:model.isModified()};
+  }
+  function liveSnapshot(){
+    const factory=formats[extension][0],view=liveView();
+    if(factory==='scalc'){
+      const cells=[];
+      for(const name of model.getSheets().getElementNames()){
+        const sheet=model.getSheets().getByName(name),cursor=sheet.createCursor();
+        cursor.gotoEndOfUsedArea(true);
+        const end=cursor.getRangeAddress();
+        const maxRow=Math.min(end.EndRow,199),maxCol=Math.min(end.EndColumn,39);
+        for(let row=0;row<=maxRow;row++)for(let col=0;col<=maxCol;col++){
+          const cell=sheet.getCellByPosition(col,row),value=cell.getPropertyValue('FormulaLocal') || cell.getString();
+          if(value)cells.push({sheet:name,address:cellAddress(col,row),value:String(value)});
+        }
+      }
+      return {module:factory,cells,...view};
+    }
+    if(factory==='swriter')return {module:factory,text:model.getText().getString(),...view};
+    const shapes=[];
+    const pages=model.getDrawPages();
+    for(let page=0;page<pages.getCount();page++){
+      const draw=pages.getByIndex(page);
+      for(let index=0;index<draw.getCount();index++){
+        const shape=draw.getByIndex(index),point=shape.getPosition?.() || {X:0,Y:0};
+        shapes.push({page,index,text:typeof shape.getString==='function'?shape.getString():'',x:point.X,y:point.Y});
+      }
+    }
+    return {module:factory,shapes,...view};
+  }
+  function writerCursorAt(index,length=0){
+    const text=model.getText(),cursor=text.createTextCursor();
+    cursor.gotoStart(false);
+    if(index)cursor.goRight(index,false);
+    if(length)cursor.goRight(length,true);
+    return cursor;
+  }
+  function liveApply(ops){
+    if(!model || model.isReadonly())return;
+    const factory=formats[extension][0];
+    writing=true;
+    try{
+      for(const op of ops){
+        if(op.kind==='sheet-cell' && factory==='scalc'){
+          const sheet=model.getSheets().getByName(op.payload.sheet);
+          const cell=sheet.getCellRangeByName(op.payload.address).getCellByPosition(0,0);
+          const value=String(op.payload.value ?? '');
+          if(value.startsWith('='))cell.setPropertyValue('FormulaLocal',value);
+          else cell.setString(value);
+        }else if(op.kind==='doc-text' && factory==='swriter'){
+          const payload=op.payload || {},current=model.getText().getString();
+          if(payload.op==='insert'){
+            const index=Math.max(0,Math.min(current.length,payload.index ?? current.length));
+            model.getText().insertString(writerCursorAt(index),String(payload.text || ''),false);
+          }else if(payload.op==='delete'){
+            const index=Math.max(0,Math.min(current.length,payload.index ?? 0));
+            const length=Math.max(0,Math.min(current.length-index,payload.length || (payload.ids || []).length));
+            if(length)writerCursorAt(index,length).setString('');
+          }
+        }else if(op.kind==='shape' && ['simpress','sdraw'].includes(factory)){
+          const page=model.getDrawPages().getByIndex(op.payload.page);
+          if(!page || op.payload.index>=page.getCount())continue;
+          const shape=page.getByIndex(op.payload.index);
+          if(typeof shape.setString==='function' && typeof op.payload.text==='string')shape.setString(op.payload.text);
+          if(shape.setPosition && Number.isFinite(op.payload.x) && Number.isFinite(op.payload.y))
+            shape.setPosition(new css.awt.Point(op.payload.x,op.payload.y));
+        }
+      }
+    }finally{writing=false;}
+  }
   function contextText() {
     const limit = 30000;
     sheetPreview = undefined;
@@ -1199,7 +1291,7 @@ Module.zetajs.then(bridge => {
         });
         model.addModifyListener(changeListener);
         model.getCurrentController().addSelectionChangeListener?.(bridge.unoObject([css.view.XSelectionChangeListener],{
-          disposing(){},selectionChanged(){port.postMessage({kind:'navigation-dirty'});}
+          disposing(){},selectionChanged(){port.postMessage({kind:'navigation-dirty'});port.postMessage({kind:'live-view',...liveView()});}
         }));
         saveListener = bridge.unoObject([css.document.XDocumentEventListener], {
           disposing() {},
@@ -2032,8 +2124,19 @@ Module.zetajs.then(bridge => {
         }
       } else if (data.kind === 'context') {
         port.postMessage({ kind: 'context', text: contextText(), sheetPreview });
+      } else if (data.kind === 'live-view') {
+        port.postMessage({kind:'live-view',...liveView()});
+      } else if (data.kind === 'live-snapshot') {
+        port.postMessage({kind:'live-snapshot-result',id:data.id,...liveSnapshot()});
+      } else if (data.kind === 'live-apply') {
+        liveApply(data.ops || []);
+        port.postMessage({kind:'live-apply-result',id:data.id});
       }
     } catch (error) {
+      if(data.kind==='live-snapshot' || data.kind==='live-apply' || data.kind==='live-view'){
+        port.postMessage({kind:data.kind+'-result',id:data.id,error:error?.Message || error?.message || 'The live edit could not be applied.'});
+        return;
+      }
       if(data.kind==='read-validation' || data.kind==='set-validation'){
         port.postMessage({kind:'validation-result',error:error?.Message || error?.message || 'The selected range could not accept this rule.'});
         return;

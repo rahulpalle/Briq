@@ -2553,7 +2553,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
       if(file.type==='Note')surface.querySelector('.note-writing-area').value=file.content || '';
       saved=snapshot();showStatus(savedMessage);
     },saveForInsertion:async()=>{if(!persist())throw Error('Could not save the current file.');return file;}, isNew:()=>isNew, dirty, scheduleSave, saveBeforeLeave,
-    dispose() { clearTimeout(autosaveTimer);actions.remove();dispose?.(); }};
+    dispose() { clearTimeout(autosaveTimer);actions.remove();if(typeof stopLiveSession==='function')stopLiveSession(file.id);dispose?.(); }};
   showFileEditor(isNew ? name : form,file);
 }
 function showFileEditor(focusTarget,file) {

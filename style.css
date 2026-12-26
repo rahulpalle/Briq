@@ -1335,7 +1335,15 @@ html[data-theme='light'] .library-card-preview[data-type=Doc]>img{filter:graysca
 }
 .shared-save-state {font:inherit;font-size:.78rem;color:var(--muted);white-space:normal}
 .shared-people,.access-presence {font-size:.78rem;color:var(--muted)}
-.shared-people {margin-left:.45rem}
+.shared-people {margin-left:.45rem;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.shared-person {display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--live-color,#5b8def) 55%,transparent);color:var(--text)}
+.shared-person::before {content:'';width:7px;height:7px;border-radius:50%;background:var(--live-color,#5b8def)}
+.note-paper,.office-surface {position:relative}
+.live-caret,.live-pointer,.live-selection {position:absolute;pointer-events:none;z-index:4}
+.live-caret {width:2px;height:16px;background:var(--live-color,#5b8def)}
+.live-caret::after,.live-pointer::after {content:attr(data-name);position:absolute;left:6px;top:-12px;padding:0 4px;border-radius:4px;background:var(--live-color,#5b8def);color:#fff;font-size:10px;white-space:nowrap}
+.live-pointer {width:10px;height:10px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--live-color,#5b8def)}
+.live-selection {top:8px;right:8px;padding:2px 6px;border-radius:6px;background:color-mix(in srgb,var(--live-color,#5b8def) 22%,var(--bg));border:1px solid var(--live-color,#5b8def);font-size:11px}
 
 .note-find{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--line,var(--line))}
 .note-find[hidden]{display:none}

@@ -1150,6 +1150,10 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
           if (!pending) display(dirty() ? 'Unsaved changes' : 'Saved');
           scheduleSave();
           break;
+        case 'live-view':
+        case 'live-pointer':
+          window.dispatchEvent(new CustomEvent('synchronous-live-office',{detail:data}));
+          break;
         case 'changed':
           revision = data.revision;
           if (!pending) display('Unsaved changes');
@@ -1219,7 +1223,19 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
         if (!pending) checkBeforeClose();
       });
     },
+    liveOffice(kind,payload={}){
+      if(!ready || disposed || !port)return Promise.resolve(null);
+      const id=crypto.randomUUID(),source=port;
+      return new Promise(resolve=>{
+        const finish=value=>{clearTimeout(timer);source.removeEventListener('message',read);resolve(value);};
+        function read({data}){if(data.kind===kind+'-result' && data.id===id)finish(data.error?null:data);}
+        const timer=setTimeout(()=>finish(null),4000);
+        source.addEventListener('message',read);
+        source.postMessage({kind,id,...payload});
+      });
+    },
     dispose() {
+      if(typeof stopLiveSession==='function')stopLiveSession(file.id);
       window.removeEventListener('synchronous-theme',refreshSheetPalette);
       document.getElementById('settings-dialog')?.removeEventListener('close',refreshSheetPalette);
       actions.remove();
