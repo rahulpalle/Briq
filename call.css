@@ -397,6 +397,11 @@ body.meeting-compact :is(header,footer,#downloads,#preview-tools,#name,#join-tit
 #compact-bar svg,#compact-menu svg{width:16px;height:16px;stroke-width:1.65;flex:none}
 #compact-bar .pair{gap:0;margin-inline-end:2px}
 #compact-bar #compact-options{min-width:22px;padding-inline:3px}
+#compact-close{margin-inline-start:1px}
+body.meeting-compact{cursor:grab;touch-action:none}
+body.meeting-compact :is(button,input,select,textarea,a){cursor:pointer}
+body.meeting-compact #compact-title{cursor:grab}
+body.meeting-dragging,body.meeting-dragging #compact-title{cursor:grabbing;user-select:none}
 #compact-options svg,#compact-menu button+button svg{width:12px;height:12px}
 #compact-menu{position:fixed;inset:auto;margin:0;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:11px;padding:5px;width:min(232px,96vw);scroll-padding-bottom:42px;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 24px var(--shadow)}
 #compact-menu>div{display:flex;gap:2px}
