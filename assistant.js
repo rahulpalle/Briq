@@ -2494,18 +2494,24 @@ async function askScoutFromComposer(question,field) {
   }
   const turn={id:crypto.randomUUID(),question:asked,text:'Thinking',pending:true,at:Date.now()};
   inlineScoutBusy=true;
-  showScoutInlineTurn(field,turn);
-  field?.focus?.({preventScroll:true});
+  const shared=!!field?.closest?.('.slack-messages');
   try{
+    if(shared)await window.beginMessagesScoutAsk?.(field,asked);
+    else showScoutInlineTurn(field,turn);
+    field?.focus?.({preventScroll:true});
     turn.text=await answerScoutInline(asked);
     turn.pending=false;
-    showScoutInlineTurn(field,turn);
+    if(shared)await window.finishMessagesScoutAsk?.(field,turn.text);
+    else showScoutInlineTurn(field,turn);
     return turn.text;
   }catch(error){
     turn.text=error.message || 'Scout couldn’t answer. Try again.';
     turn.pending=false;
     turn.error=true;
-    showScoutInlineTurn(field,turn);
+    if(shared){
+      try{await window.finishMessagesScoutAsk?.(field,turn.text);}
+      catch{showScoutInlineTurn(field,turn);}
+    }else showScoutInlineTurn(field,turn);
     throw error;
   }finally{inlineScoutBusy=false;}
 }

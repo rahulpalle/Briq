@@ -198,7 +198,6 @@ function slackMarkdown(text){
     .replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noreferrer">$1</a>')
     .replace(/@([a-z0-9._-]{2,80}|channel|here)/gi,'<span class="slack-mention">@$1</span>');
 }
-const messagesLocalScoutTurns=window.messagesLocalScoutTurns || (window.messagesLocalScoutTurns=new Map());
 function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const surface=element('section','','comm-page slack-messages');
@@ -206,6 +205,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
+  let scoutThinking=false,scoutThinkingThread=false;
   let showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false,returnSection='Feed';
   const drafts=new Map();
   const messageEmoji=['👍','🎉','❤️','😂','😮'];
@@ -223,7 +223,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const words=String(name || '').trim().split(/\s+/).slice(0,2);
     return words.map(word=>Array.from(word)[0] || '').join('').toUpperCase() || '?';
   }
-  function displayName(id){return directory.members.find(m=>m.id===id)?.name || (id===user?(profile.name || user):id);}
+  function displayName(id){return id==='scout'?'Scout':directory.members.find(m=>m.id===id)?.name || (id===user?(profile.name || user):id);}
   function showGate(message,action){
     surface.replaceChildren();
     const empty=communicationEmpty('message','Sign in to Messages',message,action?[button(action.label,action.run)]:[]);
@@ -773,16 +773,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const sorted=(inThread?threadItems(items):channelItems(items)).sort((a,b)=>a.sent-b.sent || a.id.localeCompare(b.id));
       const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<48;
       const entries=[];
-      const turns=[...localScoutTurns(item.id,inThread)].sort((a,b)=>(a.at||0)-(b.at||0));
-      let turnIndex=0;
-      const flushTurns=before=>{
-        while(turnIndex<turns.length && (before==null || (turns[turnIndex].at||0)<before)){
-          const turn=turns[turnIndex++];
-          entries.push(scoutTurnRow(turn,true),scoutTurnRow(turn,false));
-        }
-      };
       for(const [index,m] of sorted.entries()){
-        flushTurns(m.sent);
         const previous=sorted[index-1];
         const date=new Date(m.sent);
         const gap=previous ? m.sent-previous.sent : 0;
@@ -801,59 +792,57 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const row=messageRow(item,m,inThread,continuation);
         entries.push(row);
       }
-      flushTurns(null);
+      if(scoutThinking && !!inThread===scoutThinkingThread){
+        const thinking=element('li','Thinking','scout-thinking');
+        thinking.setAttribute('role','status');
+        entries.push(thinking);
+      }
       target.replaceChildren(...entries);
       if(chatLayout && target===log && atBottom)history.scrollTop=history.scrollHeight;
     }
-    function scoutTurnKey(roomId,inThread){return roomId+(inThread && threadRoot?':'+threadRoot:'');}
-    function localScoutTurns(roomId,inThread){
-      const key=scoutTurnKey(roomId,inThread);
-      if(!messagesLocalScoutTurns.has(key))messagesLocalScoutTurns.set(key,[]);
-      return messagesLocalScoutTurns.get(key);
-    }
-    function scoutTurnRow(turn,own){
-      const li=element('li','','slack-message scout-local'+(own?' own-message':''));
-      li.dataset.scoutTurn=turn.id+(own?':q':':a');
-      const avatar=element('span',own?initials(profile.name || user):'S','comm-avatar');
-      avatar.setAttribute('aria-hidden','true');
-      const body=element('div','','slack-message-body');
-      const meta=element('div','','messages-bubble-meta');
-      meta.append(element('strong',own?(profile.name || displayName(user)):'Scout'));
-      if(!own)meta.append(element('small','Only you'));
-      const bubble=element('div','','slack-message-content');
-      bubble.append(element('p',own?turn.question:turn.text));
-      if(turn.pending && !own)li.classList.add('scout-pending');
-      body.append(meta,bubble);
-      li.append(avatar,body);
-      return li;
-    }
-    function appendLocalScoutTurns(target,roomId,inThread){
-      for(const turn of localScoutTurns(roomId,inThread)){
-        target.append(scoutTurnRow(turn,true),scoutTurnRow(turn,false));
-      }
-    }
     window.showMessagesScoutTurn=(field,turn)=>{
       if(!field?.closest?.('.slack-messages') || !room || !turn)return false;
+      scoutThinking=!!turn.pending;
       const inThread=!!field.closest('.slack-thread');
-      const turns=localScoutTurns(item.id,inThread);
-      const index=turns.findIndex(entry=>entry.id===turn.id);
-      if(index>=0)turns[index]={...turns[index],...turn};
-      else turns.push(turn);
+      scoutThinkingThread=inThread;
       const target=inThread?thread.querySelector('.slack-log'):log;
       if(target){
-        target.querySelectorAll('.scout-local').forEach(node=>node.remove());
-        appendLocalScoutTurns(target,item.id,inThread);
+        target.querySelector('.scout-thinking')?.remove();
+        if(scoutThinking){
+          const thinking=element('li','Thinking','scout-thinking');
+          thinking.setAttribute('role','status');
+          target.append(thinking);
+        }
         if(chatLayout && !inThread)history.scrollTop=history.scrollHeight;
-        else if(inThread)target.parentElement.scrollTop=target.parentElement.scrollHeight;
       }
+      return true;
+    };
+    window.beginMessagesScoutAsk=async(field,question)=>{
+      if(!field?.closest?.('.slack-messages') || !room)return false;
+      const inThread=!!field.closest('.slack-thread');
+      await request('send',{room:item.id},{id:crypto.randomUUID(),message:question,replyTo:inThread?threadRoot:null});
+      scoutThinking=true;
+      scoutThinkingThread=inThread;
+      await sync();
+      paint(inThread?thread.querySelector('.slack-log'):log,[...rows.values()],inThread);
+      return true;
+    };
+    window.finishMessagesScoutAsk=async(field,answer)=>{
+      if(!field?.closest?.('.slack-messages') || !room)return false;
+      const inThread=!!field.closest('.slack-thread');
+      scoutThinking=false;
+      await request('send',{room:item.id},{id:crypto.randomUUID(),message:answer,scout:true,replyTo:inThread?threadRoot:null});
+      await sync();
       return true;
     };
     function messageRow(conversation,m,inThread,continuation){
       const li=element('li','','slack-message');li.dataset.sourceMessage=m.id;
-      const own=m.author===user;
+      const scout=m.scout===true || m.author==='scout';
+      const own=!scout && m.author===user;
       li.classList.toggle('own-message',own);
+      li.classList.toggle('scout-reply',scout);
       li.classList.toggle('message-continuation',continuation);
-      const avatar=element('span',initials(displayName(m.author)),'comm-avatar');
+      const avatar=element('span',scout?'S':initials(displayName(m.author)),'comm-avatar');
       avatar.setAttribute('aria-hidden','true');
       const body=element('div','','slack-message-body');
       const meta=element('div','','messages-bubble-meta');

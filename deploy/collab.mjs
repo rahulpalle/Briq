@@ -703,6 +703,7 @@ export function createCollabApi(store=blobStore, options={}){
     const room=await openRoom(user,id);
     check(idPattern.test(data.id),400,'Invalid send request.');
     const message=String(data.message || '').trim();
+    const scout=data.scout===true;
     const shape=room.kind==='board'?checkedShape(data.shape):null;
     const base='rooms/'+id+'/',key=user+'-'+data.id;
     let prepared;
@@ -724,7 +725,7 @@ export function createCollabApi(store=blobStore, options={}){
     });
     const files=prepared || uploads.map(u=>u.file),file=files[0];
     const mentions=parseMentions(message,room.members);
-    const signature=sha(JSON.stringify({message,file,...(files.length>1?{files}:{}),shape,reply:data.replyTo || null}));
+    const signature=sha(JSON.stringify({message,file,...(files.length>1?{files}:{}),shape,reply:data.replyTo || null,scout}));
     await meter('send-'+user,400);
     const receipt=await insert(base+'requests/'+key,{signature,started:Date.now(),prepared});
     check(receipt.signature===signature,409,'This send request was already used.');
@@ -736,9 +737,10 @@ export function createCollabApi(store=blobStore, options={}){
     }
     if(prepared && store.setTtl)await Promise.all(prepared.map(f=>store.setTtl(base+'files/'+f.key,{ttlDays:null})));
     const quote=data.replyTo?await sentEvent(room,data.replyTo):null;
-    const event={type:'message',id:key,author:user,sent:receipt.started,message,file,...(files.length>1?{files}:{}),shape,mentions,
+    const event={type:'message',id:key,author:scout?'scout':user,sent:receipt.started,message,file,...(files.length>1?{files}:{}),shape,mentions,
       threadId:quote?(quote.threadId || quote.id):undefined,
-      quote:quote?{id:quote.id,author:quote.author,message:quote.message || quote.file?.name}:undefined};
+      quote:quote?{id:quote.id,author:quote.author,message:quote.message || quote.file?.name}:undefined,
+      ...(scout?{scout:true}:{})};
     await insert(base+'events/'+eventName(key,receipt.started),event);
     await write('presence/'+user,{user,state:'active',at:Date.now()});
     return {ok:true,id:key};
