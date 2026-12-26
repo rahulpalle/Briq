@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readSharedFileLive,sharedFileLive} from '../deploy/file-live.mjs';
+
+function memoryStore(){
+  const db=new Map();
+  return {
+    async read(key){return db.has(key)?{value:structuredClone(db.get(key).value),etag:db.get(key).etag}:null;},
+    async write(key,value,options){
+      const current=db.get(key);
+      if(options?.ifMatch && current?.etag!==options.ifMatch)throw Object.assign(Error('conflict'),{status:412});
+      db.set(key,{value:structuredClone(value),etag:crypto.randomUUID()});
+    },
+    async insert(key,value){
+      if(db.has(key))return structuredClone(db.get(key).value);
+      db.set(key,{value:structuredClone(value),etag:crypto.randomUUID()});
+      return value;
+    }
+  };
+}
+
+test('live room stores presence and ordered edits for collaborators',async()=>{
+  const store=memoryStore();
+  const fileId=crypto.randomUUID();
+  const first=await sharedFileLive(store,fileId,'owner','owner','Owner',{
+    presence:{typing:true,view:{kind:'note',start:2,end:2},color:'#5b8def'},
+    ops:[{id:'op-owner-1',kind:'note-text',payload:{op:'insert',after:'start',text:'Hi',ids:['a','b']}}]
+  });
+  assert.equal(first.seq,1);
+  assert.equal(first.ops[0].payload.text,'Hi');
+  const peer=await sharedFileLive(store,fileId,'editor','editor','Editor',{
+    presence:{view:{kind:'note',start:0,end:0}},
+    ops:[{id:'op-editor-1',kind:'note-text',payload:{op:'insert',after:'b',text:'!',ids:['c']}}]
+  },0);
+  assert.equal(peer.ops.length,2);
+  assert.equal(peer.people.length,2);
+  await assert.rejects(sharedFileLive(store,fileId,'viewer','viewer','Viewer',{
+    ops:[{id:'op-viewer-1',kind:'note-text',payload:{op:'insert',after:'start',text:'no',ids:['z']}}]
+  }),{status:403});
+  const view=await sharedFileLive(store,fileId,'viewer','viewer','Viewer',{presence:{view:{kind:'note',start:1}}});
+  assert.equal(view.people.some(person=>person.user==='viewer'),true);
+  await sharedFileLive(store,fileId,'owner','owner','Owner',{checkpoint:{seq:2,contentVersion:3}});
+  const after=await readSharedFileLive(store,fileId,'editor',0);
+  assert.equal(after.checkpointSeq,2);
+  assert.equal(after.ops.length,2);
+  const missed=await readSharedFileLive(store,fileId,'editor',0);
+  assert.equal(missed.ops[0].payload.text,'Hi');
+});

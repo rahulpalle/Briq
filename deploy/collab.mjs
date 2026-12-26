@@ -3,6 +3,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
 import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
+import {readSharedFileLive,sharedFileLive} from './file-live.mjs';
 import {workspaceFileStore} from './workspace-storage.mjs';
 import {createScoutHandler} from '../scout-server.mjs';
 import {scoutAccountUsage} from '../scout-account-usage.mjs';
@@ -846,8 +847,8 @@ export function createCollabApi(store=blobStore, options={}){
       }
       const scoutRoute=workspace && scoutRoutes.get(action);
       const localFiles=Boolean(options.local) && !workspace;
-      const localFileActions=['file-open','file-head','file-list','file-create','file-save','file-access','file-presence'];
-      if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access','file-presence'].includes(action),404,'File action unavailable.');
+      const localFileActions=['file-open','file-head','file-list','file-create','file-save','file-access','file-presence','file-live'];
+      if(workspace && !scoutRoute)check(['session','file-open','file-head','file-list','file-create','file-save','file-access','file-presence','file-live'].includes(action),404,'File action unavailable.');
       if(localFiles && action?.startsWith('file-'))check(localFileActions.includes(action),404,'File action unavailable.');
       const auth=workspace?{...workspaceFileStore(),cookie:'__Host-synchronous-files'}:localAuth;
       const fileRoute=action?.startsWith('file-') && (workspace || localFiles || ['file-open','file-save','file-access','file-create'].includes(action));
@@ -944,6 +945,15 @@ export function createCollabApi(store=blobStore, options={}){
           await write('file-presence/'+fileId+'/'+user,{user,name:info?.name || user,role:opened.role,at:Date.now()});
           return json(res,{ok:true,people:await filePresence(fileId)});
         }
+        if(action==='file-live'){
+          const fileId=url.searchParams.get('id');
+          check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
+          const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
+          const info=await profile(user);
+          const since=Number(url.searchParams.get('since') || data.since || 0);
+          const liveStore={read,write,insert};
+          return json(res,{...await sharedFileLive(liveStore,fileId,user,opened.role,info?.name || user,data,since),role:opened.role});
+        }
         if(action==='logout'){const key=sessionKey(req,localAuth);if(workspace)await auth.remove?.(key);else await store.del(key);cookie(res,'',0,localAuth);return json(res,{ok:true});}
         if(action==='workspace-create')return json(res,await createWorkspace(user,data));
         if(action==='create')return json(res,await createRoom(user,data,req));
@@ -1008,6 +1018,12 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='file-open'){
           const opened=await sharedFileAction(fileStore,user,action,url.searchParams.get('id'));
           return json(res,{...opened,people:await filePresence(opened.id)});
+        }
+        if((workspace || localFiles) && action==='file-live'){
+          const fileId=url.searchParams.get('id');
+          check(idPattern.test(fileId || ''),404,'Shared file unavailable.');
+          const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
+          return json(res,{...await readSharedFileLive({read},fileId,user,Number(url.searchParams.get('since') || 0)),role:opened.role});
         }
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
         if(action==='directory')return json(res,await directory(user));

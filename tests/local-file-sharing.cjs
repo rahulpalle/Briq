@@ -78,6 +78,17 @@ const {chromium}=require('playwright');
     await editor.waitForFunction(()=>[...sharedEditingSessions.values()].some(session=>session.status==='Shared · Saved'),null,{timeout:15000});
     await owner.bringToFront();
     await owner.waitForFunction(()=>document.querySelector('[aria-label="Content"]')?.value==='Approved for review',null,{timeout:15000});
+    await owner.waitForFunction(()=>document.querySelector('.shared-person')?.textContent.includes('editoruser'),null,{timeout:10000});
+    await owner.getByLabel('Content',{exact:true}).press('End');
+    await owner.keyboard.type(' owner');
+    await editor.bringToFront();
+    await editor.getByLabel('Content',{exact:true}).press('End');
+    await editor.keyboard.type(' editor');
+    await owner.waitForFunction(()=>document.querySelector('[aria-label="Content"]')?.value.includes('editor'),null,{timeout:15000});
+    await editor.waitForFunction(()=>document.querySelector('[aria-label="Content"]')?.value.includes('owner'),null,{timeout:15000});
+    await owner.bringToFront();
+    await owner.waitForFunction(()=>document.querySelector('.live-caret'),null,{timeout:10000});
+    assert.equal((await api(viewer,'file-live',{ops:[{id:'viewer-op-local',kind:'note-text',payload:{op:'insert',text:'x'}}]})).status,403);
 
     await owner.goto(base+'/notes');
     const closeOwnerShareBrowser=owner.getByRole('button',{name:'Close Browser tab'});

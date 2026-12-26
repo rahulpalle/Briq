@@ -54,6 +54,10 @@ function setCellEditing(next) {
   cellEditing = next;
   notify({ kind: 'cell-edit', active: next });
 }
+canvas.addEventListener('pointermove',event=>{
+  const box=canvas.getBoundingClientRect();
+  notify({kind:'live-pointer',x:(event.clientX-box.left)/Math.max(1,box.width),y:(event.clientY-box.top)/Math.max(1,box.height)});
+});
 async function finishCellEdit() {
   if (!cellEditing) return;
   canvas.focus();
@@ -536,8 +540,10 @@ async function boot() {
         if(data.kind==='choice-dialog')return updateChoiceDialog(data);
         if (data.kind === 'navigation-state') applyCommandState?.(data);
         if(['navigation-state','navigation-dirty','page-thumb','view-feedback','layer-result','document-outline','doc-comments'].includes(data.kind)) return updateNavigation?.(data);
+        if(['live-snapshot-result','live-apply-result','live-view'].includes(data.kind))return notify(data);
         if(data.kind==='changed'){
           updateNavigation?.(data);
+          officeThread.postMessage({kind:'live-view'});
           if(/\.(xlsx?|ods)$/i.test(documentName)){
             clearTimeout(lookupCheckTimer);
             lookupCheckTimer=setTimeout(()=>officeThread.postMessage({kind:'lookup-check'}),350);
@@ -633,7 +639,7 @@ window.addEventListener('message', function connect(event) {
         notify({kind:'query-view',id:data.id,modified:true});return;
       }
       if (['check-edits','query-view','restore-query-view'].includes(data.kind)) officeThread.postMessage(data);
-      if (['context','convert','chart-source','scout-selection','scout-apply','scout-pivot'].includes(data.kind)) officeThread.postMessage(data);
+      if (['context','convert','chart-source','scout-selection','scout-apply','scout-pivot','live-snapshot','live-apply','live-view'].includes(data.kind)) officeThread.postMessage(data);
     } catch {
       if(data.kind==='chart-source')return notify({kind:'chart-source',id:data.id,error:'Could not read the active worksheet.'});
       if(data.kind==='scout-selection' || data.kind==='scout-apply' || data.kind==='scout-pivot')

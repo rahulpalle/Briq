@@ -13,6 +13,7 @@ import {createReportSources} from '../report-data-sources.mjs';
 import {createReportRefresh} from './report-refresh.mjs';
 import {meetingNetwork} from '../meeting-service.mjs';
 import {sharedFileAction} from '../deploy/shared-files.mjs';
+import {readSharedFileLive,sharedFileLive} from '../deploy/file-live.mjs';
 import {handleMessages} from './messages.mjs';
 import {accountFileSizes,accountFileStorage,assistantToolUsageSince,assistantUsageSince,authenticate,body,changeAccountPassword,checkAccountFileQuota,filesOf,hash,issueInvite,issueRecovery,openBetaDatabase,putBlob,readState,recordAssistantUsage,requireValue,send,token,transaction,writeState} from './database.mjs';
 
@@ -120,7 +121,7 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
       req.workspaceEmail=person.email;
       if(path==='/beta/shared-files'){
         const action=uri.searchParams.get('action'), id=uri.searchParams.get('id');
-        requireValue(method==='GET'?action==='file-open':method==='POST' && ['file-save','file-access','file-create'].includes(action),405,'Unknown file action.');
+        requireValue(method==='GET'?['file-open','file-head','file-live'].includes(action):method==='POST' && ['file-save','file-access','file-create','file-presence','file-live'].includes(action),405,'Unknown file action.');
         const store={
           validUser:email=>typeof email==='string' && email.length<=254 && /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email),
           read(key){
@@ -129,12 +130,29 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
             return row && {value:JSON.parse(row.value),etag:row.revision};
           },
           write(key,record,options){
-            if(!options)return db.prepare('INSERT INTO shared_file_versions VALUES(?,?,?)').run(key,record.revision,JSON.stringify(record));
-            const result=db.prepare('UPDATE shared_file_versions SET revision=?,value=? WHERE key=? AND revision=?').run(record.revision,JSON.stringify(record),key,options.ifMatch);
-            requireValue(result.changes===1,409,'The shared file changed. Reopen it.');
+            if(!options)return db.prepare('INSERT INTO shared_file_versions VALUES(?,?,?)').run(key,record.revision ?? 1,JSON.stringify(record));
+            const nextRevision=record.revision ?? ((typeof options.ifMatch==='number'?options.ifMatch:Number(options.ifMatch)||0)+1);
+            const result=db.prepare('UPDATE shared_file_versions SET revision=?,value=? WHERE key=? AND revision=?').run(nextRevision,JSON.stringify(record),key,options.ifMatch);
+            requireValue(result.changes===1,key.startsWith('file-live/')?412:409,'The shared file changed. Reopen it.');
+          },
+          insert(key,record){
+            const current=db.prepare('SELECT value FROM shared_file_versions WHERE key=?').get(key);
+            if(current)return JSON.parse(current.value);
+            db.prepare('INSERT INTO shared_file_versions VALUES(?,?,?)').run(key,record.revision ?? 1,JSON.stringify(record));
+            return record;
           }
         };
         const data=method==='POST'?JSON.parse(await body(req,3*1024*1024)):undefined;
+        if(action==='file-head'){
+          const opened=await sharedFileAction(store,person.email,'file-open',id);
+          const live=await readSharedFileLive(store,id,person.email);
+          return send(res,200,{id:opened.id,role:opened.role,revision:opened.revision,contentVersion:opened.contentVersion,people:live.people});
+        }
+        if(action==='file-presence' || action==='file-live'){
+          const opened=await sharedFileAction(store,person.email,'file-open',id);
+          const live=await sharedFileLive(store,id,person.email,opened.role,person.email,action==='file-live'?data:{presence:data?.presence || {}},Number(uri.searchParams.get('since') || data?.since || 0));
+          return send(res,200,action==='file-presence'?{ok:true,people:live.people}:{...live,role:opened.role});
+        }
         return send(res,200,await sharedFileAction(store,person.email,action,id,data));
       }
       if(path==='/beta/messages')return await handleMessages(db,req,res,uri,person.id,countAttempt);
