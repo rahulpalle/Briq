@@ -164,9 +164,6 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
   width:6px;height:6px;box-sizing:border-box;border-radius:50%;background:var(--text-soft);
   box-shadow:0 0 0 2px var(--bg);pointer-events:none;z-index:1
 }
-.workspace-shell button[data-activity-indicator="pending"]::before{
-  border:1.5px solid var(--text-soft);background:var(--bg)
-}
 .workspace-shell .global-tab-bar>#notifications-toggle:has(.scout-count:not([hidden])){
   display:inline-flex;align-items:center;gap:4px;width:max-content;min-width:max-content;
   padding-inline:6px 0;flex-shrink:0

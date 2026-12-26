@@ -403,20 +403,20 @@ const briqPreferences = (() => {
   }
   const alerts=[],activity=new Map(),seenActivity=new Set();
   const activityLabels={
-    Mail:['Unread mail','unread'],Messages:['Unread conversations','unread'],Space:['New shared files','unread'],
-    Calendar:['Invitations awaiting RSVP','pending'],Meetings:['Unread meeting notifications','unread'],
-    Tasks:['Tasks due today or overdue','pending'],Scout:['Scout approvals pending','pending']
+    Mail:'Unread mail',Messages:'Unread conversations',Space:'New shared files',
+    Calendar:'Invitations awaiting RSVP',Meetings:'Unread meeting notifications',
+    Tasks:'Tasks due today or overdue',Scout:'Scout approvals pending'
   };
   const unreadActivityCount=()=>alerts.filter(alert=>!alert.seen && (!alert.deadline || upcomingBriqEvent(alert.target.recordId)===alert.deadline)).length;
   function updateIndicators(){
-    for(const [type,[label,kind]] of Object.entries(activityLabels)){
+    for(const [type,label] of Object.entries(activityLabels)){
       const selector=type==='Scout'?'#assistant':'.preview-rail button[data-group="'+type+'"]';
       const sources=activity.get(type);
       const count=type==='Messages'?(sources?.get(currentMessagesWorkspace()) || 0):
         [...(sources?.values() || [])].reduce((sum,value)=>sum+value,0);
       for(const icon of document.querySelectorAll(selector)){
         if(count){
-          icon.dataset.activityIndicator=kind;
+          icon.setAttribute('data-activity-indicator','');
           icon.setAttribute('aria-description',label+': '+count);
         }else if(icon.hasAttribute('data-activity-indicator')){
           delete icon.dataset.activityIndicator;
