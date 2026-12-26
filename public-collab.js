@@ -892,7 +892,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       tools.append(memberCount,members);
       if(item.kind==='group' || item.kind==='dm')tools.append(leave);
     }
-    shortcuts.append(finder.trigger,call,menu.trigger,menu.panel);
+    shortcuts.append(call,finder.trigger,menu.trigger,menu.panel);
     tools.append(shortcuts);
     heading.append(identity,tools);
     const typing=element('p','','slack-typing');typing.hidden=true;
