@@ -5,6 +5,7 @@ import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
 import {workspaceFileStore} from './workspace-storage.mjs';
 import {createScoutHandler} from '../scout-server.mjs';
+import {scoutAccountUsage} from '../scout-account-usage.mjs';
 import {createCalendarProviders} from '../calendar-providers.mjs';
 import {providerBrowserSession} from './provider-session.mjs';
 import {promisify} from 'node:util';
@@ -836,6 +837,11 @@ export function createCollabApi(store=blobStore, options={}){
         input.workspaceAccount=req.briqAccountId;
         return await handle(input,res,'/api/'+providerPath);
       }
+      if(workspace && action==='billing'){
+        check(req.briqAccountId,401,'Sign in to Briq.');
+        check(req.method==='GET',405,'Billing action unavailable.');
+        return json(res,{plan:'Free',monthlyPrice:0,currency:'USD'});
+      }
       const scoutRoute=workspace && scoutRoutes.get(action);
       const localFiles=Boolean(options.local) && !workspace;
       const localFileActions=['file-open','file-head','file-list','file-create','file-save','file-access','file-presence'];
@@ -875,6 +881,7 @@ export function createCollabApi(store=blobStore, options={}){
         }
         req.workspaceAccount=user;
         req.scoutJobStore=auth;
+        req.scoutAccountUsage=scoutAccountUsage(auth,user);
         req.scoutWaitUntil=waitUntil;
         return await scout(req,res,path,(status,value)=>{res.statusCode=status;json(res,value);});
       }

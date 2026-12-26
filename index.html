@@ -496,12 +496,17 @@
         </div>
         <div id="billing-overview" role="tabpanel" aria-labelledby="billing-overview-tab">
           <h4>Subscription and invoices</h4>
+          <div id="settings-billing-plan" class="billing-plan-summary" hidden>
+            <div><strong id="settings-billing-plan-name"></strong><small>Current plan</small></div>
+            <span id="settings-billing-plan-price"></span>
+          </div>
           <p id="settings-billing-status" role="status"></p>
           <button id="settings-billing-portal" type="button" hidden>Manage billing</button>
           <section class="billing-chart-section" aria-labelledby="billing-recent-title">
-            <h4 id="billing-recent-title">Recent plan usage</h4>
+            <h4 id="billing-recent-title">Recent Scout usage</h4>
             <p class="settings-hint">Input and output tokens reported by your Scout models over the last 30 days.</p>
             <div id="billing-recent-chart"></div>
+            <p class="settings-hint" id="billing-usage-coverage" hidden>Only usage recorded for this account appears here. Older activity may be missing.</p>
             <button type="button" id="billing-open-analytics">View usage history</button>
           </section>
           <h4>Connected model charges</h4>

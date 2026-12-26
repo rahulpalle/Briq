@@ -136,6 +136,10 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
       const days = new URL(request.url,'http://localhost').searchParams.get('days');
       if (!['7','30','90'].includes(days)) return reply(400,{error:'Choose a 7, 30, or 90 day range.'});
       const since = new Date(Date.now()-(Number(days)-1)*86400000).toISOString().slice(0,10);
+      if(request.scoutAccountUsage){
+        try{return reply(200,{...await request.scoutAccountUsage.readSummary(since),scope:'account'});}
+        catch{return reply(503,{error:'Scout usage history is temporarily unavailable.'});}
+      }
       const rows = assistantUsage ? await assistantUsage.read(request.workspaceAccount,since) :
         [...localUsage].filter(([key,row])=>key.startsWith((request.workspaceAccount || 'local')+' ') && row.day>=since).map(([,row])=>row).sort((a,b)=>b.day.localeCompare(a.day));
       const tools=assistantUsage ? await assistantUsage.readTools?.(request.workspaceAccount,since) ?? [] :
@@ -373,7 +377,10 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
               webQuery && item.type==='web_search_call' ? 'web_search' : null;
             if(tool)toolCalls.set(tool,(toolCalls.get(tool) || 0)+1);
           }
-          if (assistantUsage) await assistantUsage.record(request.workspaceAccount,row,toolCalls);
+          if(request.scoutAccountUsage){
+            try{await request.scoutAccountUsage.record(row,toolCalls);}
+            catch(error){console.error('Scout account usage could not be recorded.',error.status || 'storage error');}
+          }else if (assistantUsage) await assistantUsage.record(request.workspaceAccount,row,toolCalls);
           else {
             const key = account+' '+row.day+' '+row.model;
             const previous = localUsage.get(key);

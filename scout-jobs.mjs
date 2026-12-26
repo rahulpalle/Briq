@@ -70,7 +70,7 @@ export function scoutJobs(){
       const body={model,reasoningEffort,context,messages:[{role:'user',content:prompt}]};
       if(draft)body.messages.push({role:'assistant',content:draft.slice(0,12000)},
         {role:'user',content:'Check the draft against the original assignment and sources. Correct mistakes and return the finished deliverable only.'});
-      const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutDraft:true,scoutReview:Boolean(draft),body};
+      const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
       const result=await run(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
       if(!result?.value?.text)throw Error(result?.value?.error || 'No draft was produced.');
       return result.value.text;

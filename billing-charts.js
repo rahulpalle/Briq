@@ -229,7 +229,7 @@ function renderBillingChart(container,dates,data,{title,unit,type,empty}){
 function initializeBillingCharts(){
   const billing=$('settings-billing');
   const sections={
-    recent:{title:'Recent plan usage',unit:'tokens',type:'recent',empty:'No measured token usage in this period.'},
+    recent:{title:'Recent Scout usage',unit:'tokens',type:'recent',empty:'No provider token counts were recorded in this period.'},
     history:{title:'Usage history',unit:'requests',type:'stack',empty:'No model requests in this period.'},
     tools:{title:'Tool activity',unit:'tool calls',type:'line',empty:'No Scout tool calls recorded in this period.'},
     messages:{title:'Messages',unit:'messages',type:'line',empty:'No dated messages in your saved Scout chats in this period.'}
@@ -306,6 +306,7 @@ function initializeBillingCharts(){
     const current=++request;
     select(tabs[0]);
     summary=null;
+    $('billing-usage-coverage').hidden=true;
     loadError=workspaceHasServer || workspaceStaticPreview?'':'Scout usage requires a workspace server.';
     renderAll();
     if(loadError)return;
@@ -313,6 +314,7 @@ function initializeBillingCharts(){
       const result=await workspaceUsageSummary(30);
       if(current!==request)return;
       summary=result;
+      $('billing-usage-coverage').hidden=!window.briqIdentity?.id;
     }catch(error){
       if(current!==request)return;
       loadError=error.message;

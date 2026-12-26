@@ -1,7 +1,10 @@
 .billing-view-tabs{display:flex;gap:4px;margin-block:0 22px}
-#settings-dialog .billing-view-tabs button[aria-selected=false]{background:transparent;color:var(--muted)}
-#settings-dialog .billing-view-tabs button[aria-selected=false]:hover{background:var(--chrome-hover);color:var(--text)}
-#settings-dialog .billing-view-tabs button[aria-selected=true]{background:var(--chrome-selected)}
+#settings-dialog .settings-panels .billing-view-tabs button[aria-selected=false]{background:transparent;color:var(--muted)}
+#settings-dialog .settings-panels .billing-view-tabs button[aria-selected=false]:hover{background:var(--hover);color:var(--text)}
+#settings-dialog .settings-panels .billing-view-tabs button[aria-selected=true]{background:var(--selected,var(--chrome-selected));color:var(--text)}
+.billing-plan-summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--raised,var(--chrome));font-size:14px}
+.billing-plan-summary strong{font-size:16px;font-weight:650}
+.billing-plan-summary small{display:block;margin-top:2px;color:var(--muted)}
 .billing-chart-section{margin-block:22px}
 .billing-chart-section .settings-section-heading h4,.billing-chart-section>h4{margin:0}
 .billing-chart-section .settings-hint{margin:5px 0 12px}

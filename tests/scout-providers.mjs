@@ -188,3 +188,38 @@ test('suite tools use the same permissions and calendar lookup on all three prov
     }
   }
 });
+
+test('Briq records account usage across Scout instances without exposing another account',async()=>{
+  const {scoutAccountUsage}=await import('../scout-account-usage.mjs');
+  const rows=new Map();
+  const store={
+    async read(key){return structuredClone(rows.get(key));},
+    async write(key,value,{ifMatch}){
+      const entry=rows.get(key);
+      if(entry?.etag!==ifMatch)throw Object.assign(Error('The entry changed.'),{status:412});
+      rows.set(key,{value:structuredClone(value),etag:(ifMatch || 0)+1});
+    }
+  };
+  const model='fixture-model';
+  const answer=()=>createScoutHandler({apiKey:'fixture',models:[model],queryModel:async()=>Response.json({
+    output:[{type:'message',content:[{type:'output_text',text:'Recorded response.'}]}],
+    usage:{input_tokens:24,output_tokens:10}
+  })});
+  const run=(handler,account,path,body)=>handler({
+    method:body?'POST':'GET',url:path+'?days=30',headers:{'content-type':'application/json'},
+    workspaceAccount:account,scoutAccountUsage:scoutAccountUsage(store,account),body
+  },new EventEmitter(),path,(status,value)=>({status,value}));
+  const prompt={model,context:'',messages:[{role:'user',content:'A billing fixture'}]};
+  const responses=await Promise.all([run(answer(),'owner','/api/assistant',prompt),run(answer(),'owner','/api/assistant',prompt)]);
+  assert.ok(responses.every(result=>result.status===200));
+  await scoutAccountUsage(store,'owner').record({
+    day:new Date().toISOString().slice(0,10),model,requests:1,measured:0,input:0,output:0,cached:0,reasoning:0
+  },new Map([['read_workspace_files',2]]));
+  const usage=await run(answer(),'owner','/api/assistant/usage');
+  assert.equal(usage.value.scope,'account');
+  assert.equal(usage.value.rows.length,1);
+  const [{requests,measured,input,output}]=usage.value.rows;
+  assert.deepEqual({requests,measured,input,output},{requests:3,measured:2,input:48,output:20});
+  assert.deepEqual(usage.value.tools.map(({tool,calls})=>({tool,calls})),[{tool:'read_workspace_files',calls:2}]);
+  assert.deepEqual((await run(answer(),'other','/api/assistant/usage')).value,{scope:'account',rows:[],tools:[]});
+});

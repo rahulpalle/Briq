@@ -455,9 +455,28 @@ async function loadSettingsStorage() {
 }
 
 async function loadSettingsBilling() {
-  const status=$('settings-billing-status'), portal=$('settings-billing-portal');
-  portal.hidden=true;
-  if(!window.betaAccount){status.textContent='Sign in to a hosted workspace to manage its subscription and invoices.';return;}
+  const status=$('settings-billing-status'),portal=$('settings-billing-portal'),plan=$('settings-billing-plan');
+  portal.hidden=plan.hidden=true;
+  if(window.briqIdentity?.id){
+    status.textContent='Loading your plan…';
+    try{
+      const response=await fetch('/api/collab?space=files&action=billing',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(response.status===401){status.textContent='Your Briq session expired. Sign in again to view your plan.';return;}
+      if(!response.ok)throw Error('Could not load your Briq plan. Reopen Billing to try again.');
+      const {plan:name,monthlyPrice,currency}=await response.json();
+      if(typeof name!=='string' || !Number.isFinite(monthlyPrice))throw Error('Your plan details are unavailable.');
+      $('settings-billing-plan-name').textContent=name;
+      const price=new Intl.NumberFormat(undefined,{style:'currency',currency,maximumFractionDigits:2,minimumFractionDigits:0});
+      $('settings-billing-plan-price').textContent=price.format(monthlyPrice)+' / month';
+      status.textContent=name==='Free'?'There are no Briq subscription invoices on the Free plan.':'';
+      plan.hidden=false;
+    }catch(error){status.textContent=error.message;}
+    return;
+  }
+  if(!window.betaAccount){
+    status.textContent='Sign in to Briq to view your plan and invoices.';
+    return;
+  }
   status.textContent='Checking billing access…';
   try{
     const {configured}=await (await betaRequest('/beta/billing',{signal:AbortSignal.timeout(10000)})).json();
