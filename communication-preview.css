@@ -1157,13 +1157,67 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 }
 .message-contact-presence[data-status=online]::before {background:#249463}
 .message-contact-presence[data-status=dnd]::before {background:#e15656}
-.message-contact-detail {min-height:0;overflow:auto;padding:8px 12px}
+.slack-inbox-pane:has(.message-contact-detail)>:is(.messages-toolbar,.page-search-row) {display:none}
+.message-contact-detail {
+  flex:1;min-height:0;overflow:auto;padding:8px 12px 24px;scrollbar-width:none;container-type:inline-size;
+}
 .message-contact-header,.message-contact-actions {display:flex;align-items:center;gap:8px}
-.message-contact-header h2 {font-size:15px;min-width:0;overflow-wrap:anywhere;margin:0}
-.message-contact-actions {margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
-.message-contact-detail dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 20px;margin:20px 36px;font-size:13px}
-.message-contact-detail dt {color:var(--muted)}
-.message-contact-detail dd {margin:0;overflow-wrap:anywhere}
+.message-contact-actions {margin-inline-start:auto;flex:none}
+.message-contact-actions>.library-button {
+  display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:30px;
+  padding:4px 6px;border:0;background:transparent;color:var(--muted);
+}
+.message-contact-actions>.library-button:hover {background:var(--hover);color:var(--text)}
+.message-contact-actions>.message-contact-new {gap:7px;padding-inline:9px;background:var(--selected);color:var(--text)}
+.message-contact-actions .outline-icon {width:16px;height:16px}
+.message-contact-profile {max-width:1000px;margin:18px auto 0}
+.message-contact-header>.chat-header-back {flex:none}
+.message-contact-identity {display:flex;align-items:center;gap:9px;min-width:0}
+.message-contact-identity .comm-avatar {
+  flex:none;width:32px;height:32px;font-size:12px;background:var(--selected);color:var(--text);
+}
+.message-contact-profile-name,.message-contact-status {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.message-contact-profile-name {margin:0;font-size:15px;font-weight:600}
+.message-contact-status {flex:none;max-width:8em;color:var(--muted);font-size:12px}
+.message-contact-profile-section {padding:15px 4px 16px;border-top:1px solid var(--divider,var(--line))}
+.message-contact-profile-section h3 {
+  display:flex;align-items:center;gap:7px;margin:0 0 14px;color:var(--text);font-size:14px;font-weight:600;
+}
+.message-contact-fields {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 18px;margin:0;
+}
+.message-contact-field {
+  display:grid;grid-template-columns:17px minmax(0,1fr);column-gap:8px;row-gap:3px;align-content:start;min-width:0;
+}
+.message-contact-field>.outline-icon {grid-row:1/span 2;margin-top:2px}
+.message-contact-profile-section .outline-icon {width:16px;height:16px;color:var(--muted)}
+.message-contact-field dt {grid-column:2;color:var(--muted);font-size:12px}
+.message-contact-field dd {grid-column:2;margin:0;color:var(--text);font-size:13px;overflow-wrap:anywhere}
+.message-contact-field-action,.message-contact-related-row {
+  padding:0;border:0;background:transparent;color:var(--text);font:inherit;text-align:start;overflow-wrap:anywhere;
+}
+.message-contact-copyable {display:flex;align-items:center;gap:4px;min-width:0}
+.message-contact-copyable>:first-child {min-width:0}
+.message-contact-copy {
+  display:grid;place-items:center;flex:none;width:24px;height:24px;margin-block:-3px;padding:0;
+  border:0;border-radius:5px;background:transparent;color:var(--muted);
+}
+.message-contact-copy:is(:hover,:focus-visible) {background:var(--hover);color:var(--text)}
+.message-contact-copy .outline-icon {width:14px;height:14px;color:inherit}
+@media (hover:hover) and (pointer:fine) {
+  .message-contact-field:not(:hover,:focus-within) .message-contact-copy {opacity:0}
+}
+.message-contact-field-action:hover {text-decoration:underline}
+.message-contact-related-row {display:block}
+.message-contact-related-row+.message-contact-related-row {margin-top:4px}
+.message-contact-related-row:hover {text-decoration:underline}
+@container (max-width:480px) {
+  .message-contact-header,.message-contact-identity {gap:4px}
+  .message-contact-status {flex:0 1 auto;min-width:0}
+  .message-contact-actions {gap:3px}
+  .message-contact-profile {margin-top:10px}
+  .message-contact-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @container (max-width:620px) {
   .message-contact-list .message-contact-row {
     grid-template-columns:26px minmax(0,1fr) minmax(0,1.15fr);

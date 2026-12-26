@@ -471,8 +471,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     showSection('Contacts');
     focusContactRow(contact.id);
   }
+  function contactConversation(person){
+    return rooms.find(item=>item.kind==='direct' && item.members?.includes(person.id));
+  }
   function messageContact(person){
-    const existing=rooms.find(room=>room.kind==='direct' && room.members?.includes(person.id));
+    const existing=contactConversation(person);
     if(existing)return open(existing);
     compose('direct',person.id);
   }
@@ -485,36 +488,179 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       default: return [null,'—'];
     }
   }
+  function contactTeams(person){
+    return rooms.filter(item=>['group','channel','dm'].includes(item.kind) && item.members?.includes(person.id));
+  }
+  async function callContact(person,media){
+    if(startingCall)return;
+    if(meetingCallOpen())throw Error('Leave your current meeting before starting another.');
+    let conversation=contactConversation(person);
+    if(!conversation){
+      if(disconnected)await reconnect();
+      conversation=await request('create',{}, {id:crypto.randomUUID(),kind:'direct',members:[person.id]});
+      if(signal.aborted || contactDetailId!==person.id)return;
+    }
+    open(conversation);
+    await startConversationCall(conversation,media);
+  }
+  async function loadContactSharedFiles(view,body,person){
+    try{
+      const files=[];
+      const visited=new Set();
+      let after='';
+      do{
+        const page=await fileAccountRequest(null,'file-list',{after},undefined,signal);
+        if(!view.isConnected)return;
+        if(!Array.isArray(page.items) || page.next && visited.has(page.next))throw Error('Shared files unavailable.');
+        files.push(...page.items.filter(item=>item.owner===person.id && ['viewer','editor'].includes(item.role)));
+        after=page.next;
+        visited.add(after);
+      }while(after);
+      if(!files.length){body.textContent='No files shared with you';return;}
+      body.replaceChildren(...files.map(file=>{
+        const row=button('',()=>void openSharedFile(file.id).catch(errorText),'message-contact-related-row');
+        row.append(element('span',file.name));
+        return row;
+      }));
+    }catch{
+      if(view.isConnected)body.textContent='Shared files couldn’t be loaded.';
+    }
+  }
+  function paintContactDetail(main,person){
+    const view=element('section','','message-contact-detail');
+    const toolbar=element('header','','message-contact-header');
+    const back=button('',()=>{
+      contactDetailId=null;
+      paintSection();
+      focusContactRow(person.id);
+    },'library-button chat-header-back');
+    back.ariaLabel='Back to Contacts';
+    back.append(outlineIcon('back'));
+    const title=element('h2',person.name || person.id,'message-contact-profile-name');
+    title.tabIndex=-1;
+
+    const actions=element('div','','message-contact-actions');
+    const create=libraryPopup('New','plus');
+    create.trigger.classList.add('message-contact-new');
+    create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
+    const addAction=(menu,label,glyph,run)=>{
+      const control=button('',()=>{
+        menu.panel.hidePopover();
+        void Promise.resolve().then(run).catch(errorText);
+      });
+      control.append(outlineIcon(glyph),element('span',label));
+      menu.panel.append(control);
+    };
+    const emailContact=()=>composeMail({to:person.email},()=>{});
+    addAction(create,'Message','message',()=>messageContact(person));
+    if(person.email)addAction(create,'Email','mail',emailContact);
+    const call=button('',()=>void callContact(person,'audio').catch(errorText),'library-button');
+    call.ariaLabel='Call';
+    call.title='Call';
+    call.append(outlineIcon('phone'));
+    const more=libraryPopup('More contact actions','more');
+    addAction(more,'Edit contact','editLayer',()=>editConversationContact(person));
+    addAction(more,'Video call','video',()=>callContact(person,'video'));
+    if(person.email && navigator.clipboard)addAction(more,'Copy email address','copy',()=>navigator.clipboard.writeText(person.email));
+    actions.append(create.trigger,create.panel,call,more.trigger,more.panel);
+    const identity=element('div','','message-contact-identity');
+    const avatar=element('span',initials(title.textContent),'comm-avatar');
+    avatar.setAttribute('aria-hidden','true');
+    const [presence,statusLabel]=contactStatus(person);
+    const statusText=element('span',presence?statusLabel:'Status unavailable','message-contact-status message-contact-presence');
+    if(presence)statusText.dataset.status=presence;
+    title.title=title.textContent;
+    identity.append(avatar,title,statusText);
+    toolbar.append(back,identity,actions);
+
+    const body=element('div','','message-contact-profile');
+    const info=element('section','','message-contact-profile-section');
+    const fields=element('dl','','message-contact-fields');
+    const copied=element('span','','sr-only');
+    copied.setAttribute('role','status');
+    function addField(label,glyph,value,action){
+      const field=element('div','','message-contact-field');
+      field.append(outlineIcon(glyph),element('dt',label));
+      const detail=element('dd');
+      if(value && action)detail.append(button(value,()=>void Promise.resolve().then(action).catch(errorText),'message-contact-field-action'));
+      else detail.textContent=value || '—';
+      field.append(detail);
+      fields.append(field);
+      return detail;
+    }
+    function copyableField(label,glyph,value,copyLabel,action){
+      const detail=addField(label,glyph,value,action);
+      if(!value || !navigator.clipboard?.writeText)return;
+      const valueNode=detail.firstElementChild || element('span',value);
+      const copyIcon=outlineIcon('copy');
+      const feedbackIcon=outlineIcon('check');
+      let reset;
+      const copy=button('',async()=>{
+        try{
+          await navigator.clipboard.writeText(value);
+          clearTimeout(reset);
+          copy.replaceChildren(feedbackIcon);
+          copy.title='Copied';
+          copied.textContent=label+' copied.';
+          reset=setTimeout(()=>{
+            copy.replaceChildren(copyIcon);
+            copy.title=copyLabel;
+            copied.textContent='';
+          },1800);
+        }catch(error){errorText(error);}
+      },'message-contact-copy');
+      copy.title=copyLabel;
+      copy.ariaLabel=copyLabel;
+      copy.append(copyIcon);
+      detail.classList.add('message-contact-copyable');
+      detail.replaceChildren(valueNode,copy);
+    }
+    copyableField('Email','mail',person.email,'Copy email address',emailContact);
+    copyableField('Phone','phone',person.phone,'Copy phone number');
+    copyableField('Work phone','phone',person.workPhone,'Copy work phone number');
+    addField('Time zone','worldMap',person.timeZone);
+    const localTime=addField('Local time','scheduledMail');
+    if(person.timeZone)try{
+      const formatter=new Intl.DateTimeFormat(undefined,{timeZone:person.timeZone,hour:'numeric',minute:'2-digit'});
+      const clock=element('time');
+      localTime.replaceChildren(clock);
+      const update=()=>{
+        if(!view.isConnected)return;
+        const now=new Date();
+        clock.textContent=formatter.format(now);
+        clock.dateTime=now.toISOString();
+        contactClockTimer=setTimeout(update,60000-now.getTime()%60000);
+      };
+      queueMicrotask(update);
+    }catch(error){if(!(error instanceof RangeError))throw error;}
+    const current=workspaces.find(item=>item.id===workspaceId && item.kind!=='personal');
+    addField('Organization','building',current && organizationContact(person)?current.name:'None in common');
+    const groups=contactTeams(person);
+    function addConversations(label,glyph,items){
+      const detail=addField(label,glyph,items.length?null:'None in common');
+      if(items.length)detail.replaceChildren(...items.map(item=>
+        button(item.name || item.id,()=>open(item),'message-contact-related-row')));
+    }
+    addConversations('Teams','people',groups.filter(item=>item.kind!=='channel'));
+    addConversations('Channels','channelHash',groups.filter(item=>item.kind==='channel'));
+    const shared=addField('Shared','folder','Loading…');
+    info.append(element('h3','Contact information'),fields,copied);
+    body.append(info);
+    view.append(toolbar,body);
+    const previous=main.querySelector('.message-contact-detail');
+    const scrollTop=previous?.scrollTop;
+    main.replaceChildren(view);
+    if(previous)view.scrollTop=scrollTop;
+    else title.focus({preventScroll:true});
+    void loadContactSharedFiles(view,shared,person);
+  }
+  function organizationContact(person){
+    return people.some(member=>member.id===person.id);
+  }
   function paintContacts(main,contacts){
     clearTimeout(contactClockTimer);
     const selected=contacts.find(person=>person.id===contactDetailId);
-    if(selected){
-      const view=element('section','','message-contact-detail');
-      const toolbar=element('header','','message-contact-header');
-      const back=button('',()=>{
-        contactDetailId=null;
-        paintSection();
-        focusContactRow(selected.id);
-      },'library-button chat-header-back');
-      back.ariaLabel='Back to Contacts';
-      back.append(outlineIcon('back'));
-      const title=element('h2',selected.name || selected.id);
-      title.tabIndex=-1;
-      const actions=element('div','','message-contact-actions');
-      actions.append(button('Message',()=>messageContact(selected)),
-        button('Edit',()=>editConversationContact(selected)));
-      toolbar.append(back,title,actions);
-      const fields=element('dl');
-      for(const [label,value] of [['Email',selected.email],['Phone',selected.phone],
-        ['Status',selected.presence?contactStatus(selected)[1]:null],['Time zone',selected.timeZone]]){
-        if(value)fields.append(element('dt',label),element('dd',value));
-      }
-      view.append(toolbar,fields);
-      const focusTitle=!main.querySelector('.message-contact-detail');
-      main.replaceChildren(view);
-      if(focusTitle)title.focus({preventScroll:true});
-      return;
-    }
+    if(selected){paintContactDetail(main,selected);return;}
     const previous=main.querySelector('.message-contact-list');
     const focused=previous?.contains(document.activeElement)?document.activeElement.dataset.contactId:null;
     if(previous)contactScroll=previous.scrollTop;
@@ -603,6 +749,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     email.type='email';email.maxLength=254;
     const phone=field('Phone','input',contact.phone || '',form);
     phone.type='tel';phone.maxLength=50;
+    const workPhone=field('Work phone','input',contact.workPhone || '',form);
+    workPhone.type='tel';workPhone.maxLength=50;
     const zone=field('Time zone','input',contact.timeZone || '',form);
     zone.placeholder='e.g. America/New_York';zone.maxLength=80;
     zone.oninput=()=>zone.setCustomValidity('');
@@ -619,7 +767,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         zone.setCustomValidity('Enter a time zone such as America/New_York or UTC.');
         zone.reportValidity();return;
       }
-      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase(),phone:phone.value.trim(),timeZone};
+      const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase(),phone:phone.value.trim(),workPhone:workPhone.value.trim(),timeZone};
       workspaceStorage.setItem(contactsKey(),JSON.stringify([...savedContacts().filter(person=>person.id!==updated.id),updated]));
       dialog.close();
       activeContact=updated;
@@ -869,8 +1017,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const now=new Date();
     const bookmarks=useConversationRows?JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}'):{};
     const renderedRows=contacts?rows.filter(person=>!contactDetailId || person.id===contactDetailId)
-      .map(({id,name,email,phone,presence,timeZone})=>[id,name,email,phone,presence,timeZone]):rows;
-    const key=JSON.stringify([pane,contacts?contactDetailId:null,renderedRows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
+      .map(({id,name,email,phone,workPhone,presence,timeZone})=>[id,name,email,phone,workPhone,presence,timeZone]):rows;
+    const detail=contacts && rows.find(person=>person.id===contactDetailId);
+    const contactContext=detail?[contactTeams(detail).map(item=>[item.id,item.name,item.kind]),workspaceId,
+      workspaces.find(item=>item.id===workspaceId)?.name,organizationContact(detail)]:null;
+    const key=JSON.stringify([pane,contacts?contactDetailId:null,contactContext,renderedRows,hasConversations,disconnected,listsReady,bookmarks,activeTag,tags,room?.id || '',useConversationRows?now.toDateString():null,contacts?[]:savedContacts()]);
     if(key===sectionKey)return;
     sectionKey=key;
     if(!listsReady && !disconnected){
