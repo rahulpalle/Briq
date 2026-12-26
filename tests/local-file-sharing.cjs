@@ -47,11 +47,11 @@ const {chromium}=require('playwright');
     assert.ok(id);
     await dialog.getByLabel('Username',{exact:true}).fill('editoruser');
     await dialog.getByLabel('Access',{exact:true}).selectOption('editor');
-    await btn(dialog,'Grant access').click();
+    await btn(dialog,'Invite').click();
     await dialog.getByLabel('Role for editoruser').waitFor();
     await dialog.getByLabel('Username',{exact:true}).fill('vieweruser');
     await dialog.getByLabel('Access',{exact:true}).selectOption('viewer');
-    await btn(dialog,'Grant access').click();
+    await btn(dialog,'Invite').click();
     await dialog.getByLabel('Role for vieweruser').waitFor();
 
     const api=async(page,action,data)=>{
@@ -84,7 +84,6 @@ const {chromium}=require('playwright');
     if(await closeOwnerShareBrowser.count())await closeOwnerShareBrowser.click();
     await owner.goto(link);
     await dialog.getByLabel('Role for editoruser').selectOption('viewer');
-    await btn(dialog.locator('.access-member').filter({hasText:'editoruser'}),'Update').click();
     await owner.waitForFunction(()=>document.querySelector('.access-dialog [role=status]')?.textContent==='Access updated.');
     assert.equal((await api(editor,'file-open')).body.role,'viewer');
     await btn(dialog.locator('.access-member').filter({hasText:'vieweruser'}),'Remove').click();
@@ -110,9 +109,10 @@ const {chromium}=require('playwright');
     await owner.evaluate(title=>manageShare(files.find(file=>file.name===title && !file.trash)),sheetName);
     const sheetDialog=owner.locator('dialog.access-dialog');
     await sheetDialog.getByLabel('Restricted link').waitFor();
+    const sheetLink=await sheetDialog.getByLabel('Restricted link').inputValue();
     await sheetDialog.getByLabel('Username',{exact:true}).fill('editoruser');
     await sheetDialog.getByLabel('Access',{exact:true}).selectOption('editor');
-    await btn(sheetDialog,'Grant access').click();
+    await btn(sheetDialog,'Invite').click();
     await sheetDialog.getByLabel('Role for editoruser').waitFor();
     await sheetDialog.getByRole('button',{name:'Close'}).click();
 

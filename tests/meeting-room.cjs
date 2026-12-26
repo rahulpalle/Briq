@@ -23,7 +23,7 @@ async function main() {
       const page=await browser.newPage({viewport:{width,height:800},permissions:['microphone','camera']});
       page.setDefaultTimeout(6000);
       await page.addInitScript(()=>{
-        window.SpeechRecognition=class {
+        window.MeetingCaptionEngine=window.SpeechRecognition=class {
           start(track){window.testSpeech=this;window.testSpeechTrack=track||null;}
           abort(){window.testSpeech=null;window.testSpeechTrack=null;}
           set onresult(handle){
@@ -272,8 +272,51 @@ async function main() {
       window.testSpeech.onspeechend();
     });
     await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'Ship the notes today.'}).waitFor();
+    await guest.evaluate(()=>{
+      const phrase=(text,index,results)=>{
+        window.testSpeech.onresult({resultIndex:index,results});
+      };
+      const chunk=text=>Object.assign([{transcript:text,confidence:0}],{isFinal:true});
+      phrase('yo did',0,[chunk('yo did')]);
+      phrase('yo did you',1,[chunk('yo did'),chunk('yo did you')]);
+      phrase('yo did you get a file',2,[chunk('yo did'),chunk('yo did you'),chunk('yo did you get a file')]);
+    });
+    await host.locator('#transcript-lines li:not(.transcript-interim)').filter({hasText:'yo did you get a file'}).waitFor();
+    assert.equal(await host.evaluate(()=>transcriptEntries.filter(entry=>entry.text.startsWith('yo did')).map(entry=>entry.text).join('|')),'yo did you get a file');
+    assert.equal(await host.locator('#transcript-lines button.transcript-line').filter({hasText:/^yo did$/}).count(),0);
+    await guest.evaluate(()=>{
+      const chunk=text=>Object.assign([{transcript:text}],{isFinal:true});
+      window.testSpeech.onresult({resultIndex:0,results:[chunk('Thanks')]});
+      window.testSpeech.onresult({resultIndex:1,results:[chunk('Thanks'),chunk('Sounds good')]});
+    });
+    await host.locator('#transcript-lines').getByText('Sounds good',{exact:true}).waitFor();
+    assert.equal(await host.evaluate(()=>transcriptEntries.filter(entry=>entry.text==='Thanks' || entry.text==='Sounds good').map(entry=>entry.text).join('|')),'Thanks|Sounds good');
+    await guest.evaluate(()=>{
+      const chunk=text=>Object.assign([{transcript:text}],{isFinal:true});
+      window.testSpeech.onresult({resultIndex:0,results:[chunk('okay much better')]});
+      window.testSpeech.onresult({resultIndex:1,results:[chunk('okay much better'),chunk('much better')]});
+      window.testSpeech.onresult({resultIndex:2,results:[chunk('okay much better'),chunk('much better'),chunk('better')]});
+    });
+    await host.locator('#transcript-lines').getByText('okay much better',{exact:true}).waitFor();
+    assert.equal(await host.evaluate(()=>transcriptEntries.filter(entry=>/better/.test(entry.text)).map(entry=>entry.text).join('|')),'okay much better');
+    await guest.evaluate(()=>window.testSpeech.onend());
+    await guest.waitForFunction(()=>window.testSpeechTrack?.kind==='audio');
     await button(host,'Microphone').click();
     await host.waitForFunction(()=>window.testSpeechTrack?.kind==='audio');
+    await host.evaluate(()=>{
+      const result=[{transcript:'you see whats happening'}];
+      result.isFinal=true;
+      window.testSpeech.onresult({resultIndex:0,results:[result]});
+    });
+    await guest.locator('#transcript-lines').getByText('you see whats happening',{exact:true}).waitFor();
+    await guest.waitForTimeout(300);
+    await guest.evaluate(()=>{
+      const result=[{transcript:'you see whats happening'}];
+      result.isFinal=true;
+      window.testSpeech.onresult({resultIndex:0,results:[result]});
+    });
+    await guest.waitForTimeout(400);
+    assert.equal(await host.evaluate(()=>transcriptEntries.filter(entry=>entry.text==='you see whats happening').map(entry=>entry.name).join('|')),'Host');
     await host.evaluate(()=>{
       const interim=[{transcript:'My name is Host'}];
       interim.isFinal=false;

@@ -8,13 +8,45 @@ const proxySecret=process.env.SYNCHRONOUS_MEETING_PROXY_SECRET;
 if(!proxySecret || proxySecret.length<32)throw Error('Configure SYNCHRONOUS_MEETING_PROXY_SECRET with at least 32 characters.');
 const hash=value=>createHash('sha256').update(value).digest();
 const proxyDigest=hash(proxySecret);
+const workspaceOrigins=new Set(
+  (process.env.SYNCHRONOUS_WORKSPACE_ORIGIN || '').split(',').map(value=>value.trim()).filter(Boolean)
+);
+if(origin==='https://meet.briq.sh'){
+  workspaceOrigins.add('https://www.briq.sh');
+  workspaceOrigins.add('https://briq.sh');
+}
+const binaryUpload=/^\/api\/meetings\/[a-f0-9-]{36}\/(?:recording-file\/[a-f0-9-]{36}|assets(?:\/[a-f0-9-]{36})?)$/i;
+function meetingCors(requestOrigin){
+  if(!requestOrigin || requestOrigin===origin || !workspaceOrigins.has(requestOrigin))return {};
+  return {
+    'Access-Control-Allow-Origin':requestOrigin,
+    'Vary':'Origin',
+    'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers':'Authorization, Content-Type, Content-Range, X-Participant, X-Asset-Name, X-Recording-Picture',
+    'Access-Control-Max-Age':'600'
+  };
+}
 const handle = createMeetingService({...meetingNetwork(),archiveDirectory:process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',apiKey:process.env.OPENAI_API_KEY});
 const assets = new Map([['/meeting-links.js','text/javascript'],['/meeting-exit.js','text/javascript'],['/meeting-exit.css','text/css'],['/theme.js','text/javascript'],['/theme.css','text/css'],['/vendor/briq-mark.svg','image/svg+xml'],['/workspace-icons.js','text/javascript'],['/workspace-dialog.js','text/javascript'],['/workspace-dialog.css','text/css'],['/vendor/fonts/instrument-sans.ttf','font/ttf'],['/vendor/fonts/inter.woff2','font/woff2'],['/call.html','text/html'],['/call.css','text/css'],['/call.js','text/javascript'],['/camera-background.js', 'text/javascript'],['/vendor/meeting/vision_wasm_nosimd_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_nosimd_internal.js', 'text/javascript'],['/vendor/meeting/selfie.tflite', 'application/octet-stream'],['/vendor/meeting/vision_wasm_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_internal.js', 'text/javascript'],['/vendor/meeting/vision_bundle.mjs', 'text/javascript'],['/meeting-transcript.js','text/javascript'],['/meeting-speech.js','text/javascript'],['/call-recorder.js','text/javascript'],['/zip-store.js','text/javascript']]);
 createServer(async (req,res) => {
   const path = req.url.split('?')[0];
   const pathname = /^\/[\w-]{22}$/.test(path) ? '/call.html' : path;
   if (pathname.startsWith('/api/meetings/')) {
-    if (req.headers.origin && req.headers.origin !== origin) {res.writeHead(403);res.end();return;}
+    const requestOrigin=req.headers.origin;
+    const cors=meetingCors(requestOrigin);
+    const workspaceBinary=Boolean(requestOrigin && workspaceOrigins.has(requestOrigin) && binaryUpload.test(pathname));
+    if(requestOrigin && requestOrigin!==origin && !workspaceBinary){
+      res.writeHead(403,{'Content-Type':'application/json',...cors});
+      res.end(JSON.stringify({error:'Open the meeting from Briq.'}));
+      return;
+    }
+    if(req.method==='OPTIONS'){
+      res.writeHead(workspaceBinary?204:403,cors);
+      res.end();
+      return;
+    }
+    for(const [key,value] of Object.entries(cors))res.setHeader(key,value);
+    if(workspaceBinary)res.setHeader('Cross-Origin-Resource-Policy','cross-origin');
     if(/^\/api\/meetings\/[^/]+\/(reserve$|archive(?:\/|$))/i.test(pathname) &&
       !timingSafeEqual(hash(req.headers['x-synchronous-meeting-proxy'] || ''),proxyDigest)){
       res.writeHead(403,{'Content-Type':'application/json'});

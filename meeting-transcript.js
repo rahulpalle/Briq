@@ -76,6 +76,29 @@
     ].join('\n');
   }
 
+  function captionWords(text) {
+    return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
+  }
+
+  function captionPhraseContinues(previous, next) {
+    const before=String(previous || '').replace(/\s+/g,' ').trim();
+    const after=String(next || '').replace(/\s+/g,' ').trim();
+    if(!before || !after || after.length<before.length)return false;
+    if(after===before)return true;
+    if(!after.toLowerCase().startsWith(before.toLowerCase()))return false;
+    const boundary=after.charAt(before.length);
+    return !boundary || /[\s\p{P}]/u.test(boundary) || /[\s\p{P}]$/u.test(before);
+  }
+
+  function captionPhraseContains(full, part) {
+    const haystack=captionWords(full), needle=captionWords(part);
+    if(!needle.length || needle.length>haystack.length)return false;
+    for(let index=0;index<=haystack.length-needle.length;index++){
+      if(needle.every((word,offset)=>haystack[index+offset]===word))return true;
+    }
+    return false;
+  }
+
   function transcriptRows(entry) {
     if(!entry.timing?.length)return [entry];
     return entry.timing.map(([start,at],index)=>({
@@ -97,6 +120,9 @@
   root.parseMeetingTranscript = parseMeetingTranscript;
   root.summarizeMeetingTranscript = summarizeMeetingTranscript;
   root.meetingNoteBody = meetingNoteBody;
+  root.captionWords = captionWords;
+  root.captionPhraseContinues = captionPhraseContinues;
+  root.captionPhraseContains = captionPhraseContains;
   root.transcriptRows = transcriptRows;
   root.recordingOffsetMs = recordingOffsetMs;
 })(typeof window !== 'undefined' ? window : globalThis);

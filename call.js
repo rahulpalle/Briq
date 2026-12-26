@@ -30,6 +30,7 @@ let pendingCaption, captionCommitTimer;
 const captionSaves=new Set();
 let savedNotes={text:'',revision:0}, notesConflict=false;
 let transcriptEntries=[], captionTranslator, captionTranslateKey='', speakingTimers=new Map();
+let lastLocalCaption, recentRemoteCaptions=[];
 const transcriptIndices=new Map();
 const speakingMeters=new Map();
 let speakingContext, speakingInterval;
@@ -95,14 +96,21 @@ function control(key,label,action,group) {
   button.onclick = async () => { button.disabled = true; try { await action(); } catch (e) { say(e.message); } finally { button.disabled = false; } };
   byId(group).append(button); return button;
 }
+function meetingApiUrl(action) {
+  const direct=meetingServiceOrigin!==location.origin && /^(?:recording-file\/|assets(?:\/|$))/.test(action);
+  return (direct?meetingServiceOrigin:'')+'/api/meetings/'+room+'/'+action;
+}
 async function meetingResponse(action,owner,{headers={},...options}={}) {
-  const response = await fetch('/api/meetings/' + room + '/' + action,{
+  const response = await fetch(meetingApiUrl(action),{
     cache:'no-store',...options,
     headers:{...headers,...(owner ? {'X-Participant':owner.id,Authorization:'Bearer ' + owner.token} : {})}
   });
   if (!response.ok) {
     const result=await response.json().catch(()=>({}));
-    throw Object.assign(Error(result.error || 'Meeting request failed.'),{status:response.status});
+    const fallback=response.status===413
+      ? 'This recording is too large to save through the workspace.'
+      : 'Meeting request failed.';
+    throw Object.assign(Error(result.error || fallback),{status:response.status});
   }
   return response;
 }
@@ -741,13 +749,49 @@ function timedCaption(text, previous, at, segmenter, startedAt) {
   }
   return {text,wordTimes,timing,at:timing[0][1]};
 }
+function rememberRemoteCaption(entry) {
+  if(!session || !entry?.text || entry.id===session.id)return;
+  recentRemoteCaptions.push({text:entry.text,at:Date.now()});
+  const cutoff=Date.now()-4000;
+  recentRemoteCaptions=recentRemoteCaptions.filter(item=>item.at>=cutoff);
+}
+function captionEchoesRemote(text) {
+  const spoken=String(text || '').trim();
+  if(!spoken)return false;
+  const now=Date.now();
+  return recentRemoteCaptions.some(item=>{
+    const delay=now-item.at;
+    if(delay<0 || delay>2500)return false;
+    if(captionPhraseContains(item.text, spoken) && spoken.toLowerCase()!==item.text.toLowerCase())return true;
+    return delay>=250 && captionWords(spoken).join(' ')===captionWords(item.text).join(' ');
+  });
+}
+function continueLocalCaption(caption) {
+  if(!caption?.text || !lastLocalCaption?.text)return caption;
+  if(Date.now()-(lastLocalCaption.sharedAt || 0)>2500)return caption;
+  const before=lastLocalCaption.text, next=caption.text;
+  const related=captionPhraseContinues(before, next) || captionPhraseContains(before, next) || captionPhraseContains(next, before);
+  if(!related)return caption;
+  const keepPrevious=captionWords(next).length<captionWords(before).length;
+  return {
+    ...caption,
+    text:keepPrevious?before:next,
+    timing:keepPrevious?lastLocalCaption.timing:caption.timing,
+    utterance:lastLocalCaption.utterance || caption.utterance,
+    revision:Math.max(caption.revision || 0, (lastLocalCaption.revision || 0)+1),
+    correction:true
+  };
+}
 function commitMeetingCaption(caption, owner=session, scoutSession=scoutCaptionConsent) {
-  const correction=Boolean(caption?.correction || (caption?.utterance && pendingCaption?.utterance===caption.utterance));
   pendingCaption=null;
   clearTimeout(captionCommitTimer);
   captionCommitTimer=null;
   if(!caption || !owner || !meetingNeedsSpeech())return;
+  if(captionEchoesRemote(caption.text))return;
+  caption=continueLocalCaption(caption);
+  const correction=Boolean(caption.correction || (caption.utterance && lastLocalCaption?.utterance===caption.utterance));
   const {text,timing,utterance,revision}=caption;
+  lastLocalCaption={...caption,correction,sharedAt:Date.now()};
   showLiveCaption({...caption,id:owner.id,name:owner.name || localCaptionSpeaker(),correction});
   if(!correction)markSpeaking(owner.id);
   const save=request('caption',{text,timing,utterance,revision,correction,scoutSession},owner,
@@ -762,7 +806,10 @@ async function flushMeetingCaptions(){
   await Promise.all(captionSaves);
 }
 function previewMeetingCaption(caption, owner) {
+  if(captionEchoesRemote(caption.text))return;
+  caption=continueLocalCaption(caption);
   pendingCaption=caption;
+  lastLocalCaption={...caption,sharedAt:Date.now()};
   showLiveCaption({...caption,id:owner.id,name:owner.name});
   markSpeaking(owner.id);
   clearTimeout(captionCommitTimer);
@@ -1327,7 +1374,10 @@ async function saveStoppedRecording() {
     }
     pendingRecording=null;
     say('Recording saved to the meeting.');
-  })().finally(()=>{savingRecording=null;});
+  })().catch(error=>{
+    say(error.message || 'Could not save the recording to the meeting.');
+    throw error;
+  }).finally(()=>{savingRecording=null;});
   return savingRecording;
 }
 async function handleEvent(event) {
@@ -1350,6 +1400,7 @@ async function handleEvent(event) {
   if (event.type === 'joined') { addPeer(event.peer); return; }
   if (event.type === 'left') { removePeer(event.id); return; }
   if(event.type==='chat' || event.type==='caption' || event.type==='caption-interim'){
+    if(event.type!=='chat')rememberRemoteCaption(event);
     appendMeetingEntry(event,true);
     return;
   }
