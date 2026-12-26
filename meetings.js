@@ -1017,19 +1017,20 @@ function postMeetingCallState(stage=meetingCallStage()) {
   frame.contentWindow.postMessage({type:'briq-meeting-display', displayName, theme:document.documentElement.dataset.theme, title,editable:Boolean(stage.querySelector('#meeting-call-title').dataset.record)}, target.origin);
   frame.contentWindow.postMessage({type:'briq-meeting-compact', compact,barOnly:stage.dataset.minimized==='bar'}, target.origin);
 }
-let compactCallPosition=null, compactCallDrag=null;
+let compactCallPosition=null, compactCallDrag=null, compactCallMove=null, compactCallMoveFrame=0;
 function compactCallInset() {
   return matchMedia('(max-width:700px)').matches ? 10 : 16;
 }
-function clampCompactCallPosition(stage, left, top) {
+function clampCompactCallPosition(stage, left, top, size=compactCallDrag) {
   const inset=compactCallInset();
-  const width=stage.offsetWidth, height=stage.offsetHeight;
+  const width=size?.width ?? stage.offsetWidth, height=size?.height ?? stage.offsetHeight;
   return {
     left:Math.min(Math.max(inset, left), Math.max(inset, innerWidth-width-inset)),
     top:Math.min(Math.max(inset, top), Math.max(inset, innerHeight-height-inset))
   };
 }
 function applyCompactCallPosition(stage) {
+  stage.style.transform='';
   if (compactCallPosition) {
     compactCallPosition=clampCompactCallPosition(stage, compactCallPosition.left, compactCallPosition.top);
     stage.style.left=compactCallPosition.left+'px';
@@ -1044,30 +1045,58 @@ function applyCompactCallPosition(stage) {
   stage.style.top='auto';
   stage.style.bottom=inset+'px';
 }
-function moveCompactCallStage(stage, phase, frameX, frameY) {
+function paintCompactCallDrag(stage) {
+  compactCallMoveFrame=0;
+  if (!compactCallDrag || !compactCallMove) return;
+  compactCallPosition=clampCompactCallPosition(
+    stage,
+    compactCallDrag.originLeft+(compactCallMove.x-compactCallDrag.screenX),
+    compactCallDrag.originTop+(compactCallMove.y-compactCallDrag.screenY),
+    compactCallDrag
+  );
+  stage.style.transform='translate('+(compactCallPosition.left-compactCallDrag.originLeft)+'px,'+(compactCallPosition.top-compactCallDrag.originTop)+'px)';
+}
+function stopCompactCallDrag(stage) {
+  if (compactCallMoveFrame) cancelAnimationFrame(compactCallMoveFrame);
+  compactCallMoveFrame=0;
+  compactCallMove=null;
+  compactCallDrag=null;
+  stage?.classList.remove('meeting-call-dragging');
+  if (stage?.classList.contains('meeting-call-compact')) applyCompactCallPosition(stage);
+  else if (stage) stage.style.transform='';
+}
+function moveCompactCallStage(stage, phase, screenX, screenY) {
   if (!stage.classList.contains('meeting-call-compact')) return;
-  const frame=stage.querySelector('iframe');
-  const rect=frame.getBoundingClientRect();
-  const x=rect.left+Number(frameX), y=rect.top+Number(frameY);
+  const x=Number(screenX), y=Number(screenY);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   if (phase==='start') {
     const box=stage.getBoundingClientRect();
-    compactCallDrag={dx:x-box.left, dy:y-box.top};
+    compactCallDrag={screenX:x, screenY:y, originLeft:box.left, originTop:box.top, width:box.width, height:box.height};
+    compactCallPosition={left:box.left, top:box.top};
+    compactCallMove={x,y};
+    stage.style.left=box.left+'px';
+    stage.style.top=box.top+'px';
+    stage.style.right='auto';
+    stage.style.bottom='auto';
+    stage.style.transform='';
     stage.classList.add('meeting-call-dragging');
     return;
   }
   if (!compactCallDrag) return;
   if (phase==='move' || phase==='end') {
-    compactCallPosition=clampCompactCallPosition(stage, x-compactCallDrag.dx, y-compactCallDrag.dy);
-    applyCompactCallPosition(stage);
-  }
-  if (phase==='end') {
-    compactCallDrag=null;
-    stage.classList.remove('meeting-call-dragging');
+    compactCallMove={x,y};
+    if (phase==='move') {
+      if (!compactCallMoveFrame) compactCallMoveFrame=requestAnimationFrame(()=>paintCompactCallDrag(stage));
+      return;
+    }
+    if (compactCallMoveFrame) cancelAnimationFrame(compactCallMoveFrame);
+    paintCompactCallDrag(stage);
+    stopCompactCallDrag(stage);
   }
 }
 function fitMeetingCallStage(stage=meetingCallStage()) {
   if (!stage || stage.hidden) return;
+  if (compactCallDrag && stage.classList.contains('meeting-call-compact')) return;
   if (stage.classList.contains('meeting-call-compact')) {
     const narrow = matchMedia('(max-width:700px)').matches;
     const inset = narrow ? 10 : 16;
@@ -1115,8 +1144,7 @@ function syncMeetingCallStage() {
   if (back) back.hidden = compact;
   if(!compact){
     delete stage.dataset.panel;
-    compactCallDrag=null;
-    stage.classList.remove('meeting-call-dragging');
+    stopCompactCallDrag(stage);
   }
   fitMeetingCallStage(stage);
   postMeetingCallState(stage);
@@ -1165,8 +1193,7 @@ function closeNativeMeeting() {
   delete stage.dataset.panel;
   delete stage.dataset.code;
   compactCallPosition=null;
-  compactCallDrag=null;
-  stage.classList.remove('meeting-call-dragging');
+  stopCompactCallDrag(stage);
   workspaceNavigation.changed();
   document.body.classList.remove('meeting-call-open', 'meeting-call-compact-open');
   importFinishedMeetingArchives().catch(()=>{});
@@ -1361,7 +1388,7 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.()) {
   }
   meetingExit.clear();
   compactCallPosition=null;
-  compactCallDrag=null;
+  stopCompactCallDrag(meetingCallStage());
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
   stage.dataset.room=room;

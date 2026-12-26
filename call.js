@@ -2359,6 +2359,9 @@ function syncCompactPicture(){
   if(window.parent!==window)window.parent.postMessage({type:'briq-meeting-mini-picture',ratio},'*');
 }
 let compactDragMoved=false, compactPointer=null, standaloneCompactPosition=null, standaloneCompactDrag=null;
+function compactDragPoint(event){
+  return window.parent!==window ? {x:event.screenX,y:event.screenY} : {x:event.clientX,y:event.clientY};
+}
 function sendCompactDrag(phase,x,y){
   if(window.parent!==window){
     window.parent.postMessage({type:'briq-meeting-drag',phase,x,y},'*');
@@ -2407,24 +2410,27 @@ function setupCompactDrag(){
   addEventListener('pointerdown',event=>{
     if(!document.body.classList.contains('meeting-compact') || event.button!==0 || !event.isPrimary)return;
     if(event.target.closest(ignore))return;
-    compactPointer={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+    const point=compactDragPoint(event);
+    compactPointer={id:event.pointerId,x:point.x,y:point.y,clientX:event.clientX,clientY:event.clientY,moved:false};
     compactDragMoved=false;
   });
   addEventListener('pointermove',event=>{
     if(!compactPointer || event.pointerId!==compactPointer.id)return;
     if(!compactPointer.moved){
-      if(Math.hypot(event.clientX-compactPointer.x,event.clientY-compactPointer.y)<4)return;
+      if(Math.hypot(event.clientX-compactPointer.clientX,event.clientY-compactPointer.clientY)<4)return;
       compactPointer.moved=true;
       compactDragMoved=true;
       document.body.classList.add('meeting-dragging');
       try{document.documentElement.setPointerCapture(event.pointerId);}catch{}
       sendCompactDrag('start',compactPointer.x,compactPointer.y);
     }
-    sendCompactDrag('move',event.clientX,event.clientY);
+    const point=compactDragPoint(event);
+    sendCompactDrag('move',point.x,point.y);
   });
   const end=event=>{
     if(!compactPointer || event.pointerId!==compactPointer.id)return;
-    if(compactPointer.moved)sendCompactDrag('end',event.clientX,event.clientY);
+    const point=compactDragPoint(event);
+    if(compactPointer.moved)sendCompactDrag('end',point.x,point.y);
     compactPointer=null;
     document.body.classList.remove('meeting-dragging');
   };
