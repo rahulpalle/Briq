@@ -54,6 +54,25 @@ async function main(){
     const shot=async (name,target=card)=>{
       if(process.env.SCOUT_PROOF)await target.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png'),animations:'disabled'});
     };
+    const composeDialog=page.locator('#file-action-dialog');
+    await page.evaluate(async()=>{
+      const original=getMailAccounts;
+      getMailAccounts=async()=>[{provider:'gmail',connected:true,email:'sender@example.test'}];
+      try{
+        await composeCloudMail('gmail',{to:'first@example.test',subject:'Team sync',body:'Please review.'},()=>{});
+      }finally{getMailAccounts=original;}
+    });
+    const mailPalette={};
+    for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      mailPalette[theme]=await composeDialog.evaluate(dialog=>[
+        getComputedStyle(dialog).backgroundColor,
+        getComputedStyle(dialog.querySelector('.dialog-top')).backgroundColor
+      ]);
+      await shot('new-mail-'+theme,composeDialog);
+    }
+    await composeDialog.getByRole('button',{name:'Close',exact:true}).click();
+    await page.evaluate(()=>synchronousTheme.set('dark'));
     await begin('Say hi to Aadi Katyal');
     await card.getByRole('button',{name:'Allow once',exact:true}).waitFor();
     assert.equal(await card.locator('.scout-draft-pane').count(),0);
@@ -68,8 +87,9 @@ async function main(){
     for(const theme of ['dark','light']){
       await page.evaluate(theme=>synchronousTheme.set(theme),theme);
       assert.ok(await card.getByLabel('Message',{exact:true}).evaluate(node=>
-        getComputedStyle(node).backgroundColor===getComputedStyle(document.documentElement).getPropertyValue('--chrome-selected') &&
-        getComputedStyle(node).outlineWidth==='1px'));
+        getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)' &&
+        getComputedStyle(node).borderBottomWidth==='0px' &&
+        getComputedStyle(node).boxShadow!=='none'));
       await shot('scout-message-edit-'+theme);
     }
     await page.evaluate(()=>synchronousTheme.set('dark'));
@@ -171,7 +191,20 @@ async function main(){
     await card.getByLabel('To',{exact:true}).fill('second@example.test');
     await card.getByLabel('Subject',{exact:true}).fill('Follow-up');
     await card.getByLabel('Message',{exact:true}).fill('Please review the new agenda.');
-    await shot('scout-email-edit');
+    for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      const pane=card.locator('.scout-draft-pane');
+      assert.deepEqual(await pane.evaluate(node=>[
+        getComputedStyle(node).backgroundColor,
+        getComputedStyle(node.querySelector('header')).backgroundColor
+      ]),mailPalette[theme]);
+      const fields=await pane.locator('input,textarea').evaluateAll(nodes=>nodes.map(node=>[
+        getComputedStyle(node).backgroundColor,getComputedStyle(node).borderBottomWidth
+      ]));
+      assert.deepEqual(fields,Array.from({length:3},()=>['rgba(0, 0, 0, 0)','0px']));
+      await shot('scout-email-edit-'+theme);
+    }
+    await page.evaluate(()=>synchronousTheme.set('dark'));
     await click('Done');
     await card.getByText('sender@example.test',{exact:true}).waitFor();
     await click('Save draft');
@@ -226,7 +259,7 @@ async function main(){
     assert.equal(event.payload.description,'New agenda.');
     assert.deepEqual(event.payload.guests,['new@example.test']);
     assert.deepEqual(errors,[]);
-    console.log('PASS Scout hover actions, dark and light mode, and message authorization and edits, Briq and Outlook draft saves, Gmail validation and send, and an edited Google Calendar invitation');
+    console.log('PASS New Mail and Scout draft surfaces match in both themes, hover actions, and message authorization and edits, Briq and Outlook draft saves, Gmail validation and send, and an edited Google Calendar invitation');
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
