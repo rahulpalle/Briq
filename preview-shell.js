@@ -319,6 +319,28 @@ function closeAccountDetail(restoreFocus=false){
   detail.hidePopover();
   if(restoreFocus)source?.focus({preventScroll:true});
 }
+function dismissRailDetail(){
+  if(detail.matches(':popover-open'))detail.hidePopover();
+}
+function watchFrameDetailDismiss(frame){
+  const bind=()=>{
+    try{
+      const doc=frame.contentDocument;
+      if(!doc || doc.__railDetailDismiss)return;
+      doc.__railDetailDismiss=true;
+      doc.addEventListener('pointerdown',dismissRailDetail,true);
+      for(const nested of doc.querySelectorAll('iframe'))watchFrameDetailDismiss(nested);
+    }catch{}
+  };
+  frame.addEventListener('load',bind);
+  bind();
+}
+window.addEventListener('blur',dismissRailDetail);
+document.addEventListener('pointerdown',event=>{
+  if(!detail.matches(':popover-open'))return;
+  if(detail.contains(event.target) || detail.source?.contains(event.target))return;
+  dismissRailDetail();
+},true);
 detail.addEventListener('keydown',event=>{
   if(event.key==='Escape'){
     event.preventDefault();event.stopPropagation();closeAccountDetail(true);
@@ -650,6 +672,7 @@ function toggleChatDrawer(restore=null){
     sideChatFrame.title='Scout sidebar chat';
     sideChatFrame.hidden=true;
     sideChatFrame.briqScoutRestore=restore;
+    watchFrameDetailDismiss(sideChatFrame);
     sideChatFrame.src=workspaceRoute.hrefFromParams({view:'Recent'});
     document.body.append(sideChatFrame);
   }
@@ -1805,6 +1828,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   frame.title = tab.title;
   if(draftId)frame.dataset.draftId=draftId;
   if(editorSession)frame.briqEditorSession=editorSession;
+  watchFrameDetailDismiss(frame);
   frame.src = tabFrameSrc(params, editorSession);
   frame.toggleAttribute('data-browser-view',!editorSession && (params==null || new URLSearchParams(params).has('splitSearch')));
   frame.addEventListener('load',()=>{
