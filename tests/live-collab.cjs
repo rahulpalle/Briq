@@ -213,10 +213,23 @@ const {chromium}=require('playwright');
       if(ownerDoc.includes('owner-line') && ownerDoc.includes('editor-line') && editorDoc.includes('owner-line') && editorDoc.includes('editor-line'))break;
       await owner.waitForTimeout(500);
     }
+    assert.equal(ownerDoc,editorDoc);
+    await owner.waitForTimeout(2500);
+    await owner.bringToFront();
+    await owner.frameLocator('.office-frame').locator('#qtcanvas').click();
+    await owner.keyboard.press('Control+End');
+    await owner.keyboard.type(' again');
+    for(let i=0;i<40;i++){
+      ownerDoc=await docText(owner);editorDoc=await docText(editor);
+      if(ownerDoc===editorDoc && ownerDoc.includes('again'))break;
+      await owner.waitForTimeout(500);
+    }
+    assert.equal(ownerDoc,editorDoc);
     assert.match(ownerDoc,/owner-line/);
     assert.match(ownerDoc,/editor-line/);
-    assert.match(editorDoc,/owner-line/);
-    assert.match(editorDoc,/editor-line/);
+    assert.match(ownerDoc,/again/);
+    const shareError=await owner.evaluate(()=>[...sharedEditingSessions.values()].map(session=>session.error).filter(Boolean).join(' | '));
+    assert.equal(shareError,'');
     console.log('PASS live document inserts without reopening the file');
   }finally{
     await browser.close();

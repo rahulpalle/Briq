@@ -291,6 +291,10 @@ async function applyOfficeRemote(session,ops){
   if(!ops.length)return;
   session.applying=true;
   try{
+    if(ops.some(op=>op.kind==='doc-text') && !session.docCrdt){
+      const current=await officeRequest('live-snapshot');
+      if(current)seedOfficeSnapshot(session,current);
+    }
     const translated=[];
     for(const op of ops){
       if(op.kind!=='doc-text'){translated.push(op);continue;}
@@ -305,15 +309,13 @@ async function applyOfficeRemote(session,ops){
         session.docCrdt.apply(op);
       }
     }
-    await officeRequest('live-apply',{ops:translated});
+    const applied=await officeRequest('live-apply',{ops:translated});
+    if(!applied)throw Error('The live edit could not be applied.');
     const snapshot=await officeRequest('live-snapshot');
     if(snapshot?.module==='scalc'){
       session.officeCells=Object.fromEntries((snapshot.cells || []).map(cell=>[cell.sheet+'!'+cell.address,cell.value]));
     }else if(snapshot?.module==='swriter'){
       if(!session.docCrdt){session.docCrdt=createTextCrdt(snapshot.text || '');session.docCrdt.kind='doc-text';}
-      else{
-        for(const op of ops)if(op.kind==='doc-text')session.docCrdt.apply(op);
-      }
       session.docText=snapshot.text || '';
     }else if(snapshot?.shapes)session.officeShapes=snapshot.shapes;
   }finally{session.applying=false;}
@@ -467,7 +469,7 @@ async function startLiveSession(file,user,remote){
           }
         }
       }
-      const holdRemote=!navigator.onLine || Boolean(sharedHold?.liveHold || (sharedHold?.pending && sharedHold?.error));
+      const holdRemote=!navigator.onLine || Boolean(sharedHold?.liveHold);
       const ops=holdRemote || session.alignCheckpoint?[]:session.pending.splice(0,40);
       session.inFlight=ops;
       const query={since:session.seq};
