@@ -996,7 +996,7 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 }
 .message-list-entry[data-unread] .message-section-row>strong{font-weight:650}
 .message-list-entry .message-section-row>span:not(.message-list-meta):not(.comm-avatar){
-  grid-column:3;color:var(--faint)
+  grid-column:3;margin-inline:12px 14px;color:var(--faint)
 }
 .message-list-entry[data-unread] .message-section-row>span:not(.message-list-meta):not(.comm-avatar){color:var(--text-soft)}
 .message-list-entry .message-list-meta{
@@ -1009,6 +1009,7 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
     grid-template-columns:var(--message-avatar-size) clamp(42px,22cqi,94px) minmax(0,1fr) auto;
     gap:6px;padding-inline:6px 4px
   }
+  .message-list-entry .message-section-row>span:not(.message-list-meta):not(.comm-avatar){margin-inline:5px 7px}
 }
 .message-list-markers{display:flex;align-items:center;justify-content:flex-end;gap:5px;overflow:visible!important}
 .message-list-markers>span{display:flex;flex:0 0 auto;overflow:visible!important}
