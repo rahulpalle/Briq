@@ -497,13 +497,13 @@
           <button type="button" id="billing-analytics-tab" role="tab" aria-controls="billing-analytics" aria-selected="false" tabindex="-1">Analytics</button>
         </div>
         <div id="billing-overview" role="tabpanel" aria-labelledby="billing-overview-tab">
-          <div class="billing-subscription-heading">
-            <h4>Subscription and invoices</h4>
+          <h4>Subscription and invoices</h4>
+          <div class="billing-current-plan-row">
+            <div id="settings-billing-plan" role="group" aria-label="Current plan" hidden>
+              <strong id="settings-billing-plan-name"></strong>
+              <span id="settings-billing-plan-price"></span>
+            </div>
             <button id="billing-view-plans" type="button" aria-expanded="false" aria-controls="billing-plans" hidden>View plans</button>
-          </div>
-          <div id="settings-billing-plan" class="billing-plan-summary" hidden>
-            <div><strong id="settings-billing-plan-name"></strong><small>Current plan</small></div>
-            <span id="settings-billing-plan-price"></span>
           </div>
           <p id="settings-billing-status" role="status"></p>
           <button id="settings-billing-portal" type="button" hidden>Manage billing</button>

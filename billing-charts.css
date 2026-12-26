@@ -3,8 +3,6 @@
 #settings-dialog .settings-panels .billing-view-tabs button[aria-selected=false]:hover{background:var(--hover);color:var(--text)}
 #settings-dialog .settings-panels .billing-view-tabs button[aria-selected=true]{background:var(--selected,var(--chrome-selected));color:var(--text)}
 .billing-plan-summary:not([hidden]){display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--raised,var(--chrome));font-size:14px}
-.billing-plan-summary strong{font-size:16px;font-weight:650}
-.billing-plan-summary small{display:block;margin-top:2px;color:var(--muted)}
 .billing-chart-section{margin-block:22px}
 .billing-chart-section .settings-section-heading h4,.billing-chart-section>h4{margin:0}
 .billing-chart-section .settings-hint{margin:5px 0 12px}
@@ -42,10 +40,18 @@
 .billing-chart-tooltip dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .billing-chart-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
-.billing-subscription-heading,.billing-plans-heading {
+.billing-current-plan-row:has(> :not([hidden])) {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding-block:12px;border-top:1px solid var(--divider,var(--line));
+}
+#settings-billing-plan:not([hidden]) {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+#settings-billing-plan-name {font-size:15px;font-weight:550}
+#settings-billing-plan-price {color:var(--muted);font-size:13px}
+#settings-dialog .settings-panels #billing-view-plans {margin:0 0 0 auto;flex:none}
+.billing-plans-heading {
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;
 }
-#settings-dialog :is(.billing-subscription-heading,.billing-plans-heading) h4 {margin:0}
+#settings-dialog .billing-plans-heading h4 {margin:0}
 #billing-plans {margin-block:20px;container-type:inline-size}
 .billing-plan-audiences {display:flex;gap:3px;padding:3px;border-radius:999px;background:var(--hover)}
 #settings-dialog .settings-panels .billing-plan-audiences button {margin:0;padding:5px 10px;background:transparent;color:var(--muted)}
