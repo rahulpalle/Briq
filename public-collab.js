@@ -1023,10 +1023,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const at=content.value.split(/\s/).at(-1);
       if(at?.startsWith('@')){
         const term=at.slice(1).toLowerCase();
-        const hits=[{id:'channel',name:'channel'},{id:'here',name:'here'},...people].filter(person=>person.name.toLowerCase().includes(term) || person.id.includes(term)).slice(0,6);
+        const hits=[{id:'scout',name:'Scout'},{id:'channel',name:'channel'},{id:'here',name:'here'},...people].filter(person=>person.name.toLowerCase().includes(term) || person.id.includes(term)).slice(0,6);
         suggest.hidden=!hits.length;suggest.replaceChildren(...hits.map(person=>button('@'+(person.name || person.id),()=>{
-          content.value=content.value.replace(/@\S*$/,'@'+(person.id==='channel'||person.id==='here'?person.id:person.id)+' ');
+          content.value=content.value.replace(/@\S*$/,'@'+(person.id==='scout'?'scout':person.id==='channel'||person.id==='here'?person.id:person.id)+' ');
           draft.text=content.value;suggest.hidden=true;content.focus();
+          content.dispatchEvent(new Event('input',{bubbles:true}));
         })));
       }else suggest.hidden=true;
     };

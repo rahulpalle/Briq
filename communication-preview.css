@@ -812,7 +812,8 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .slack-message:hover .slack-message-actions,.slack-message:focus-within .slack-message-actions{opacity:1}
 .slack-mention{color:var(--text);background:var(--hover);border-radius:4px;padding:0 3px}
 .slack-composer{flex:none;margin-top:auto;padding:8px 10px 6px;border:1px solid var(--line);border-radius:10px;background:var(--bg);gap:6px}
-.slack-composer>label:first-child{font-size:0;gap:0}
+.slack-composer>label:has(textarea){font-size:0;gap:0}
+.slack-composer .scout-mention{margin:2px 2px 0}
 .slack-composer textarea{width:100%;min-height:44px;max-height:140px;border:0;background:transparent;padding:4px 2px;resize:none;font:14px/1.5 var(--briq-font,Inter,sans-serif);color:var(--text)}
 .slack-composer label:has(.slack-file){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .slack-composer .slack-emoji{display:none}
