@@ -1803,7 +1803,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     panel.append(element('p',fmt(low)+' to '+fmt(high),'tool-domain'));
     host.append(panel);
   }
-  function compareStatistics(host,choices,baseline){
+  function compareStatistics(host,choices,baseline,batchCases){
     const panel=element('section','','simulation-panel');
     panel.append(element('h3','Statistical analysis'),element('p',
       'These intervals estimate sampling uncertainty under the simulated assumptions. They do not establish that an effect will occur in observed data.','tool-domain'));
@@ -1817,25 +1817,36 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     power.append(new Option('80% power','.8'),new Option('90% power','.9'));
     const confidence=element('select');confidence.ariaLabel='Comparison confidence level';
     confidence.append(...[90,95,99].map(level=>new Option(level+'% confidence',String(level))));confidence.value='95';
+    const scope=element('select');scope.ariaLabel='Statistical comparison scope';
+    scope.append(new Option('Selected chart cases','selected'));
+    if(batchCases.length>choices.length){
+      scope.append(new Option('All '+batchCases.length+' saved batch cases','batch'));
+      controls.append(scope);
+    }
     controls.append(metric,label,confidence,power);
     const output=element('div');
-    const candidates=[baseline,...choices.filter(item=>item.id!==baseline.id)];
-    const older=candidates.filter(item=>item.mode==='monte'&&item.templateId&&!item.analysis?.pathOutcomes);
+    const candidates=()=>[baseline,...(scope.value==='batch'?batchCases:choices).filter(item=>item.id!==baseline.id)];
+    const missingPaths=item=>item.mode==='monte'&&item.templateId&&!item.analysis?.pathOutcomes;
     const reconstructed=new Map();
-    if(older.length){
+    if([baseline,...choices,...batchCases].some(missingPaths)){
+      const rebuildStatus=element('p','','tool-domain');rebuildStatus.setAttribute('role','status');rebuildStatus.hidden=true;
       const rebuild=workspaceTools.action('Rebuild missing path data',async()=>{
         rebuild.disabled=true;
+        rebuildStatus.hidden=true;
         rebuild.textContent='Rebuilding from saved inputs…';
         try{
-          for(const item of older){
+          for(const item of candidates().filter(item=>missingPaths(item)&&!reconstructed.has(item.id))){
             if(!panel.isConnected)return;
             reconstructed.set(item.id,await analyze(item));
           }
-          rebuild.replaceWith(element('p','Path data was rebuilt for this comparison. Saved results remain unchanged.','tool-domain'));
+          rebuild.disabled=false;
+          rebuild.textContent='Rebuild missing path data';
+          rebuildStatus.textContent='Path data was rebuilt for this comparison. Saved results remain unchanged.';
+          rebuildStatus.hidden=false;
           draw();
         }catch(error){rebuild.disabled=false;rebuild.textContent='Retry rebuilding path data';workspaceAlert(error.message);}
       },'chart');
-      panel.append(rebuild);
+      panel.append(rebuild,rebuildStatus);
     }
     const evidence=item=>reconstructed.get(item.id)||item.analysis;
     function draw(){
@@ -1849,7 +1860,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       const risk=metric.value==='risk',units=risk?'percentage points':first.unit;
       const level=Number(confidence.value),coverage=level/100;
       const results=[],omitted=[],pairedSeries=[];
-      for(const item of candidates.slice(1)){
+      for(const item of candidates().slice(1)){
         const next=evidence(item),name=item.caseName||item.name;
         if(!next?.pathOutcomes||next.trials<2||item.periods!==baseline.periods||
           (risk&&(item.threshold!==baseline.threshold||next.above!==first.above))){
@@ -1869,7 +1880,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
           (simulationStatistics.moments(a).variance+simulationStatistics.moments(b).variance)/2;
         const required=simulationStatistics.planning({effect:delta/scale,deviation:Math.sqrt(deviations),power:Number(power.value),paired,confidence:coverage});
         results.push({...result,name,n,m,required,estimate:result.estimate*scale,low:result.low*scale,high:result.high*scale});
-        if(paired)pairedSeries.push({name,xLabel:'Paired difference ('+units+')',yLabel:'Share of pairs (%)',
+        if(paired&&pairedSeries.length<8)pairedSeries.push({name,xLabel:'Paired difference ('+units+')',yLabel:'Share of pairs (%)',
           points:simulationStatistics.ecdf(b.map((value,i)=>(value-a[i])*scale))});
       }
       if(omitted.length)output.append(element('p','No valid test for '+omitted.join(', ')+
@@ -1878,7 +1889,13 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       const estimable=results.map((result,index)=>({p:result.p,index})).filter(row=>Number.isFinite(row.p));
       const corrected=simulationStatistics.holm(estimable.map(row=>row.p));
       const adjusted=new Map(estimable.map((row,index)=>[row.index,corrected[index]]));
-      intervalChart(output,'Effect size and '+level+'% intervals ('+units+')',results,delta);
+      if(scope.value==='batch'){
+        const significant=corrected.filter(p=>p<1-coverage).length;
+        output.append(element('p',results.length+' of '+(batchCases.length-1)+' cases tested against '+(baseline.caseName||baseline.name)+
+          ' · '+significant+' with Holm-adjusted p below '+fmt(1-coverage)+'.'));
+      }
+      intervalChart(output,'Effect size and '+level+'% intervals ('+units+')',results.slice(0,8),delta);
+      if(results.length>8)output.append(element('p','Charts show up to eight cases. The table and CSV include all tested cases.','tool-domain'));
       const columns=['Case','Method','Baseline / case paths',...(risk?['Baseline risk','Case risk','Pairs improving / worsening']:[]),
         'Difference',level+'% interval','Raw p','Holm-adjusted p','Practical threshold','Estimated paths for target power'];
       const data=results.map((row,i)=>{
@@ -2259,7 +2276,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
             })),true);
         }
         compareByPeriod(results,choices,baseline);
-        compareStatistics(results,choices,baseline);
+        compareStatistics(results,choices,baseline,batch.value?matches:[]);
         analysisData(results,'Comparison data by period',['Run','Period','P10','Median','P90','Cumulative threshold risk'],
           summaries.flatMap((summary,i)=>summary.trace.map((row,period)=>[
             choices[i].caseName || choices[i].name,period,...row.map(value=>fmt(value)),
