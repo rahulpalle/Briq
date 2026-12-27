@@ -25,10 +25,11 @@ async function harness(t,overrides){
   const store=overrides?overrides(plain):plain;
   const service=createSimulationJobs({store,secret:'server-test-secret',body:async req=>req.payload,
     json:(res,value)=>{res.value=value;},background:promise=>active.push(promise)});
-  async function call(action,{owner=ACCOUNT,id,method='GET',payload,secret}={}){
+  async function call(action,{owner=ACCOUNT,id,method='GET',payload,secret,params={}}={}){
     const url=new URL('/api/collab',ORIGIN);
     url.searchParams.set('action',action);
     if(id)url.searchParams.set('id',id);
+    for(const [name,value] of Object.entries(params))url.searchParams.set(name,value);
     const req={headers:{host:'briq.example',origin:ORIGIN,...(secret?{authorization:'Bearer '+secret}:{})},method,payload};
     const res={statusCode:200};
     await service.handler(req,res,url,owner);
@@ -141,7 +142,7 @@ test('cancellation is terminal and leaves completed case results available',asyn
 });
 
 test('24 hosted cases checkpoint using the management version without browser traffic',async t=>{
-  const {call,active}=await harness(t,plain=>simulationBlobCas({
+  const {call,active,plain}=await harness(t,plain=>simulationBlobCas({
     ...plain,
     async head(path){
       const entry=await plain.read(path);
@@ -155,7 +156,7 @@ test('24 hosted cases checkpoint using the management version without browser tr
   const batch=fixture();
   batch.snapshots=Array.from({length:24},(_,index)=>({
     ...batch.snapshots[1],id:randomUUID(),name:'Case '+(index+1),mode:'monte',
-    settings:{...batch.snapshots[1].settings,outflow:80+index}
+    settings:{...batch.snapshots[1].settings,outflow:80+index},scenarioUpdated:1700000000000
   }));
   const response=await call('submit',{method:'POST',payload:batch});
   assert.equal(response.statusCode,202);
@@ -164,4 +165,39 @@ test('24 hosted cases checkpoint using the management version without browser tr
   const {job}=(await call('job',{id:batch.id})).value;
   assert.equal(job.status,'completed');
   assert.deepEqual(job.results.map(row=>row.id),batch.snapshots.map(row=>row.id));
+  const saved=(await plain.read('simulation-jobs/'+ACCOUNT+'/'+batch.id)).value;
+  assert(saved.results.every(row=>row.stored&&!row.analysis));
+  const summary=(await call('job',{id:batch.id,params:{view:'summary'}})).value.job;
+  assert.equal(summary.done,24);
+  assert.equal(summary.results,undefined);
+  assert.equal(summary.snapshots[0].scenarioUpdated,1700000000000);
+  const ids=[];
+  let offset=0;
+  do{
+    const page=(await call('results',{id:batch.id,params:{offset}})).value;
+    assert.equal(page.total,24);
+    assert.equal(page.results.length,4);
+    assert(page.results.every(row=>row.analysis?.pathOutcomes.length===10));
+    ids.push(...page.results.map(row=>row.id));
+    offset=page.next;
+  }while(offset!==null);
+  assert.deepEqual(ids,batch.snapshots.map(row=>row.id));
+  await assert.rejects(call('results',{id:batch.id,owner:randomUUID()}),{status:404});
+  await assert.rejects(call('results',{id:batch.id,params:{offset:-1}}),{status:400});
+});
+
+
+test('older inline results remain available through result pages',async t=>{
+  const {call,plain,active}=await harness(t);
+  const batch=fixture();
+  await call('submit',{method:'POST',payload:batch});
+  await Promise.all(active);
+  const {job}=(await call('job',{id:batch.id})).value;
+  const path='simulation-jobs/'+ACCOUNT+'/'+batch.id;
+  const {value}=await plain.read(path);
+  await plain.write(path,{...value,resultStorage:undefined,results:job.results});
+  const page=(await call('results',{id:batch.id,params:{offset:1,limit:1}})).value;
+  assert.deepEqual(page.results,[job.results[1]]);
+  assert.equal(page.total,2);
+  assert.equal(page.next,null);
 });

@@ -257,11 +257,23 @@ const simulationStatistics=(()=>{
     const z=power===.9?1.281551566:0.841621234;
     return Math.max(2,Math.ceil((paired?1:2)*(((intervalQuantiles[confidence]||intervalQuantiles['0.95'])[0]+z)*deviation/effect)**2));
   }
+  function adverseTail(values,above,percentages=[1,5,10]){
+    const sorted=values.slice().sort((a,b)=>above?b-a:a-b);
+    if(sorted.length<2)return [];
+    return percentages.map(percentage=>{
+      const weight=sorted.length*percentage/100;
+      const whole=Math.floor(weight),fraction=weight-whole;
+      const boundary=sorted[Math.ceil(weight)-1];
+      const total=sorted.slice(0,whole).reduce((sum,value)=>sum+value,0)+
+        (fraction?fraction*sorted[whole]:0);
+      return {percentage,cutoff:boundary,average:total/weight,paths:Math.ceil(weight)};
+    });
+  }
   function ecdf(values){
     const sorted=values.slice().sort((a,b)=>a-b);
     return sorted.map((x,i)=>({x,y:100*(i+1)/sorted.length})).filter((point,i)=>i===sorted.length-1||point.x!==sorted[i+1]);
   }
-  return {moments,means,proportions,wilson,holm,planning,ecdf};
+  return {moments,means,proportions,wilson,holm,planning,ecdf,adverseTail};
 })();
 // Aggregate path behavior while paths are available during the run.
 function simulationThresholdStats(periods,threshold,above){
@@ -797,7 +809,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
   const inputs=simulationLegacyInputs;
   const compute=source=>source.templateId?series(source):simulationLegacySeries(source);
   function run(source,kind='run'){
-    return record(kind,{name:source.name,scenarioId:source.scenarioId || source.id,...(source.templateId?normalize(source):inputs(source)),description:source.description || '',assumptionNotes:source.assumptionNotes||'',segment:source.segment||'',derivedFrom:source.derivedFrom,caseName:source.caseName,batchId:source.batchId,batchName:source.batchName});
+    return record(kind,{name:source.name,scenarioId:source.scenarioId || source.id,scenarioUpdated:source.scenarioUpdated || source.updated,...(source.templateId?normalize(source):inputs(source)),description:source.description || '',assumptionNotes:source.assumptionNotes||'',segment:source.segment||'',derivedFrom:source.derivedFrom,caseName:source.caseName,batchId:source.batchId,batchName:source.batchName});
   }
   function editor(saved,template,duplicate=false){
     const before=store.read();
@@ -983,8 +995,9 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
   const serverJobs=typeof location!=='undefined'&&/^https?:$/.test(location.protocol);
   const pendingTransitions=new Set(),runDestinations=new Set(),forecastViews=new Map();
   let jobPoll=null,discoveredJobs=false,pollingJobs=false,lastJobDiscovery=0;
-  async function jobsRequest(action,id,method='GET',payload,cursor,since){
-    const query=new URLSearchParams({space:'simulations',action});
+  async function jobsRequest(action,id,method='GET',payload,cursor,since,offset){
+    const query=new URLSearchParams({space:'simulations',action,view:'summary'});
+    if(Number.isInteger(offset))query.set('offset',String(offset));
     if(id)query.set('id',id);
     if(cursor)query.set('cursor',cursor);
     if(Number.isInteger(since))query.set('since',String(since));
@@ -994,6 +1007,24 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     if(!response.ok)throw Error(result?.error || (response.status===401?'Sign in to run simulations in the background.':
       'The simulation service is unavailable. Retry from Queue.'));
     return result;
+  }
+  async function serverResultRows(id,count,start=0){
+    const results=[];
+    let offset=start;
+    while(offset<count){
+      const page=await jobsRequest('results',id,'GET',null,null,null,offset);
+      if(!page.results.length)throw Error('Saved results are still syncing. Refresh the report to retry.');
+      results.push(...page.results.slice(0,count-offset));
+      offset+=page.results.length;
+    }
+    return results;
+  }
+  async function syncJobResults(job){
+    const previous=store.read().find(item=>item.id===job.id);
+    if(previous?.serverRevision>=job.revision)return true;
+    const offset=Array.isArray(previous?.importedResults)?Math.min(previous.importedResults.length,job.done):0;
+    const results=await serverResultRows(job.id,job.done,offset);
+    return saveServerJob({...job,results});
   }
   function saveServerJob(job){
     const before=store.read(),old=before.find(item=>item.id===job.id);
@@ -1013,7 +1044,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     if(ok&&job.status==='completed'&&runDestinations.delete(job.id)&&view==='Simulations'){
       const current=workspaceTools.selection('Simulations');
       if(current?.section==='reports'&&current.id===job.id)
-        workspaceTools.go('runs',job.results.length===1?job.results[0].id:null);
+        workspaceTools.go('runs',job.count===1?job.snapshots[0].id:null);
     }
     return ok;
   }
@@ -1030,7 +1061,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
           for(const entry of page.jobs){
             if((cached.get(entry.id)??-1)>=entry.revision)continue;
             const {job}=await jobsRequest('job',entry.id);
-            saveServerJob(job);
+            await syncJobResults(job);
           }
           cursor=page.cursor;
         }while(cursor);
@@ -1039,7 +1070,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         const live=store.read().filter(item=>item.server&&['queued','running'].includes(item.status));
         await Promise.allSettled(live.map(async item=>{
           const {job}=await jobsRequest('job',item.id,'GET',null,null,item.serverRevision);
-          if(job)saveServerJob(job);
+          if(job)await syncJobResults(job);
         }));
       }
     }catch{/* Existing local results remain available during a connection or sign-in outage. */}
@@ -1049,7 +1080,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     try{
       const {job}=await jobsRequest('job',id);
       const before=store.read(),known=new Set(before.map(item=>item.id));
-      const missing=job.results.filter(item=>!known.has(item.id));
+      const missing=(await serverResultRows(id,job.done)).filter(item=>!known.has(item.id));
       if(missing.length)cacheHostedRows(missing);
     }catch(error){workspaceAlert(error.message);}
   }
@@ -1081,7 +1112,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         return null;
       }
       const {job}=await jobsRequest(command,id,'POST',snapshot);
-      if(!saveServerJob(job))throw Error('The server accepted the run, but this tab could not sync its progress. Refresh Queue.');
+      if(!await syncJobResults(job))throw Error('The server accepted the run, but this tab could not sync its progress. Refresh Queue.');
       return job;
     }catch(error){
       workspaceAlert(error.message);
@@ -1568,6 +1599,54 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     }
     host.append(panel);
   }
+  function sensitivitySweep(host,item){
+    const project=byId.get(item.templateId);
+    if(!project||item.mode!=='monte'||item.fixtureText)return;
+    const fields=models[project.kind].fields.filter(([key])=>key!=='periods');
+    if(!fields.length)return;
+    const panel=element('section','','simulation-panel');
+    const selector=element('select');selector.ariaLabel='Sensitivity sweep input';
+    selector.append(...fields.map(([key,label])=>new Option(label,key)));
+    const controls=element('div','','simulation-template-controls'),output=element('div');
+    const span=element('select');span.ariaLabel='Sensitivity sweep range';
+    span.append(...[10,25,50].map(number=>new Option('±'+number+'%',String(number))));
+    const run=workspaceTools.action('Run sensitivity sweep',async()=>{
+      selector.disabled=span.disabled=run.disabled=true;
+      output.textContent='Running sensitivity sweep…';
+      try{
+        const [key,label,min=-Infinity,max=Infinity]=fields.find(([key])=>key===selector.value);
+        const baseline=item.settings[key],range=Number(span.value)/100,step=(Math.abs(baseline)||1)*range;
+        const integer=['lead','disruption','ramp','fundMonth','peak','cases'].includes(key)||
+          project.kind==='events'&&['servers','arrivals'].includes(key)||project.kind==='share'&&key==='response';
+        const distance=integer?Math.max(2,Math.round(step)):step;
+        const values=[...new Set([-1,-.5,0,.5,1].map(offset=>{
+          const value=baseline+distance*offset;
+          return Math.max(min,Math.min(max,integer?Math.round(value):value));
+        }))];
+        const rows=[];
+        for(const value of values){
+          if(!panel.isConnected)return;
+          const result=await analyze({...item,samples:Math.min(item.samples,200),settings:{...item.settings,[key]:value}});
+          const [tail]=simulationStatistics.adverseTail(result.pathOutcomes.map(path=>path[0]),result.above,[5]);
+          rows.push({value,median:result.end[1],tail:tail.average,risk:100*result.breached/result.trials});
+        }
+        output.replaceChildren();
+        const data=(name,yLabel,field)=>({name,xLabel:label,yLabel,points:rows.map(row=>({x:row.value,y:row[field]}))});
+        chartBuilder(output,[
+          data('Worst 5% average','Ending value ('+models[project.kind].unit+')','tail'),
+          data('Median ending value','Ending value ('+models[project.kind].unit+')','median'),
+          data('Threshold crossing risk','Paths crossing (%)','risk')
+        ],'Sensitivity response curves');
+        analysisData(output,'Sensitivity sweep results',[label,'Median ending value','Worst 5% average','Crossing risk'],
+          rows.map(row=>[fmt(row.value)+(row.value===baseline?' (saved)':''),fmt(row.median),fmt(row.tail),fmt(row.risk)+'%']),true);
+      }catch(error){output.textContent=error.message;}
+      finally{selector.disabled=span.disabled=run.disabled=false;}
+    },'sliders');
+    controls.append(selector,span,run);
+    panel.append(element('h3','Sensitivity response sweep'),element('p',
+      'Vary one saved input across up to five values. Each point uses the same seed and up to 200 paths. Saved overrides and other inputs carry forward.','tool-domain'),controls,output);
+    host.append(panel);
+  }
   function sensitivityGrid(host,item){
     const model=models[byId.get(item.templateId).kind];
     const candidates=model.fields.filter(([key])=>key!=='periods');
@@ -1780,6 +1859,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     }
     sensitivityPanel(sensitivity,item);
     sensitivityGrid(sensitivity,item);
+    sensitivitySweep(sensitivity,item);
     for(const [name,section] of [['Charts',panels],['Sensitivity',sensitivity],['Assumptions',assumptions]]){
       links.append(workspaceTools.action(name,()=>{
         if(section===assumptions)assumptions.open=true;
@@ -2058,9 +2138,25 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     }
     host.append(panel);
   }
+  function tailRiskPanel(host,analysis){
+    if(analysis.pathOutcomes?.length<2||!analysis.pathOutcomes)return;
+    const endpoints=analysis.pathOutcomes.map(row=>row[0]);
+    const rows=simulationStatistics.adverseTail(endpoints,analysis.above,[1,2,5,10,15,20,25]);
+    const panel=element('section','','simulation-panel');
+    panel.append(element('h3','Tail risk'),element('p',
+      (analysis.above?'Higher':'Lower')+' endings are adverse for this model. The tail average is the empirical expected shortfall expressed as an ending value.','tool-domain'));
+    const data=(name,key)=>({name,xLabel:'Worst share of endings (%)',yLabel:'Ending value ('+analysis.unit+')',
+      points:rows.map(row=>({x:row.percentage,y:row[key],label:'Worst '+row.percentage+'%'}))});
+    chartBuilder(panel,[data('Tail average','average'),data('Tail cutoff','cutoff')],'Tail risk curve');
+    analysisData(panel,'Tail risk statistics',['Adverse share','Paths contributing','Tail cutoff','Tail average'],
+      rows.map(row=>[row.percentage+'%',fmt(row.paths),fmt(row.cutoff),fmt(row.average)]),true);
+    if(rows[0].paths<20)panel.append(element('p','The worst 1% uses '+fmt(rows[0].paths)+' paths. Small tails are sensitive to the sampled paths.','tool-domain'));
+    host.append(panel);
+  }
   function numericOutcomeAnalysis(host,item,analysis){
     const tuples=analysis.pathOutcomes;
     if(!tuples?.length)return;
+    tailRiskPanel(host,analysis);
     const panel=element('section','','simulation-panel');
     panel.append(element('h3','Path outcomes and downside'));
     const endpoints=tuples.map(row=>row[0]),summary=simulationStatistics.moments(endpoints);
@@ -2975,6 +3071,86 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     toolRow(host,'simulation',batch.name,status+' · '+done+' of '+batch.snapshots.length+' saved'+(batch.error?' · '+batch.error:''),
       ()=>go('reports',batch.id),...controls);
   }
+  function inputSnapshot(item,modelVersion){
+    const {id,scenarioId,scenarioUpdated,name,description,assumptionNotes,segment,caseName}=item;
+    const parameters=item.templateId?normalize(item):inputs(item);
+    return {id,scenarioId,scenarioUpdated:scenarioUpdated??null,name,caseName,description,assumptionNotes,segment,
+      modelVersion:modelVersion??item.analysis?.version??null,parameters};
+  }
+  function downloadInputSnapshots(name,cases,batch){
+    const manifest={format:'briq-simulation-inputs',schema:1,batchId:batch?.id??null,
+      capturedAt:batch?.created??null,cases};
+    downloadFile(name+' inputs.json','application/json',JSON.stringify(manifest,null,2));
+  }
+  function savedInputsPanel(host,report,batch){
+    if(!report.cases.length)return;
+    const panel=element('details','','simulation-panel');
+    panel.append(element('summary','Saved input snapshots ('+fmt(report.cases.length)+')'));
+    const selector=element('select');selector.ariaLabel='Saved input case';
+    selector.append(...report.cases.map(({snapshot},index)=>new Option(snapshot.caseName||snapshot.name,String(index))));
+    const selected=()=>report.cases[Number(selector.value)];
+    const controls=element('div','','simulation-template-controls'),details=element('div');
+    controls.append(selector,
+      workspaceTools.action('Download input snapshots',()=>downloadInputSnapshots(report.name,
+        report.cases.map(item=>inputSnapshot(item.snapshot,item.modelVersion)),batch),'sheetDownload'),
+      workspaceTools.action('Use inputs in new scenario',()=>editor(selected().snapshot,null,true),'plus'));
+    function draw(){
+      const {snapshot,assumptions,modelVersion}=selected();
+      const model=byId.get(snapshot.templateId);
+      const provenance=[['Scenario revision',snapshot.scenarioUpdated?time({updated:snapshot.scenarioUpdated}):'Unavailable'],
+        ['Scenario ID',snapshot.scenarioId||'—'],['Case ID',snapshot.id],['Model',model?.name||'Custom balance model'],
+        ['Saved analysis version',modelVersion??'—']];
+      if(snapshot.mode==='monte')provenance.push(['Paths',fmt(snapshot.samples)]);
+      details.replaceChildren(dataTable(['Field','Value'],[...provenance,...Object.entries(assumptions)],'Saved input snapshot'));
+    }
+    selector.onchange=draw;
+    panel.append(element('p','Inputs are frozen for each case. Create a new scenario from a snapshot to try changes.','tool-domain'),controls,details);
+    draw();
+    host.append(panel);
+  }
+  function serverResultsPanel(host,batch){
+    if(!batch?.server||!batch.done)return;
+    const panel=element('details','','simulation-panel');
+    panel.append(element('summary','Server results ('+fmt(batch.done)+')'));
+    const output=element('div'),controls=element('div','','tool-controls');
+    const range=element('span');range.setAttribute('aria-live','polite');
+    const limit=4;
+    let offset=0,next=null,loaded=false;
+    const previous=workspaceTools.action('Previous cases',()=>void load(Math.max(0,offset-limit)));
+    const forward=workspaceTools.action('Next cases',()=>void load(next));
+    controls.append(previous,range,forward);
+    panel.append(element('p','Browse completed cases from the server four at a time.','tool-domain'),output,controls);
+    async function load(start){
+      previous.disabled=forward.disabled=true;
+      range.textContent='Loading cases…';
+      try{
+        const page=await jobsRequest('results',batch.id,'GET',null,null,null,start);
+        if(!panel.isConnected)return;
+        offset=page.offset;next=page.next;loaded=true;
+        const items=page.results.map(item=>{
+          const result=resultSummary(item);
+          const [tail]=simulationStatistics.adverseTail(result.pathOutcomes?.map(row=>row[0])||[],result.above,[5]);
+          return {item,result,tail};
+        });
+        output.replaceChildren(dataTable(['Case','Ending median','Crossing risk','Worst 5% average'],
+          items.map(({item,result,tail})=>[item.caseName||item.name,fmt(result.end[1])+' '+result.unit,
+            result.trials?fmt(100*result.breached/result.trials)+'%':'—',tail?fmt(tail.average)+' '+result.unit:'—']),'Server simulation results'));
+        const actions=element('div','','tool-controls');
+        items.forEach(({item})=>actions.append(workspaceTools.action('Open '+(item.caseName||item.name),()=>{
+          if(!store.read().some(row=>row.id===item.id))cacheHostedRows([item]);
+          workspaceTools.go('runs',item.id);
+        },'play')));
+        output.append(actions);
+        range.textContent=fmt(offset+1)+'–'+fmt(offset+items.length)+' of '+fmt(page.total)+' completed cases';
+        previous.disabled=offset===0;forward.disabled=next===null;
+      }catch(error){
+        range.textContent=error.message;
+        output.replaceChildren(workspaceTools.action('Retry results page',()=>void load(start),'refresh'));
+      }
+    }
+    panel.addEventListener('toggle',()=>{if(panel.open&&!loaded)void load(0);});
+    host.append(panel);
+  }
   function renderReports(page,id,rows){
     const {heading,action,empty,toolRow,go}=workspaceTools;
     const batches=ofKind(rows,'experimentBatch'),reports=ofKind(rows,'simulationReport'),runs=ofKind(rows,'run');
@@ -3022,6 +3198,8 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       page.append(timing);
     }
     if(batch&&batch.status!=='completed')renderBatchRow(page,batch,runs);
+    serverResultsPanel(page,batch);
+    savedInputsPanel(page,report,batch);
     if(!done.length)return;
     const overview=element('section','','simulation-panel');
     overview.append(element('h3','Executive summary'));
@@ -3112,7 +3290,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
           if(batches.length>1)go('queue');
           else if(jobs.length){
             const [job]=jobs;
-            if(job.status==='completed'&&job.results.length===1)go('runs',job.results[0].id);
+            if(job.status==='completed'&&job.count===1)go('runs',job.snapshots[0].id);
             else{runDestinations.add(job.id);go('reports',job.id);}
           }
         }
@@ -3260,7 +3438,8 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         action('Export CSV',()=>exportRun(item),'sheetDownload'),action('Run again',()=>runNow([item]),'play'),removeButton(item));
       if(!trace){
         const tools=element('div','','tool-controls');
-        tools.append(action('Ask Scout',()=>openScoutReview([item]),'scout'));
+        tools.append(action('Ask Scout',()=>openScoutReview([item]),'scout'),
+          action('Download input snapshot',()=>downloadInputSnapshots(item.name,[inputSnapshot(item)]),'sheetDownload'));
         tools.append(action(item.baseline?'Clear baseline':'Set as baseline',()=>{
           const changed=rows.map(row=>row===item?{...row,baseline:!item.baseline}:row.kind==='run' && row.templateId===item.templateId && row.baseline?{...row,baseline:false}:row);
           store.saveChanges(rows,changed);

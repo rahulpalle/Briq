@@ -94,3 +94,12 @@ test('comparison confidence changes interval width and sample planning without c
   const planning={effect:.5,deviation:1,power:.8};
   assert(stats.planning({...planning,confidence:.99})>stats.planning({...planning,confidence:.9}));
 });
+
+
+test('adverse tail selects model direction and weights fractional boundary paths',()=>{
+  const values=[0,10,20,30,40];
+  assert.deepEqual(stats.adverseTail(values,false,[30]),[{percentage:30,cutoff:10,average:5/1.5,paths:2}]);
+  assert.deepEqual(stats.adverseTail(values,true,[30]),[{percentage:30,cutoff:30,average:55/1.5,paths:2}]);
+  assert.deepEqual(stats.adverseTail(values,true,[1]),[{percentage:1,cutoff:40,average:40,paths:1}]);
+  assert.deepEqual(stats.adverseTail([20],false),[]);
+});

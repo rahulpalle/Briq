@@ -3,7 +3,7 @@ import {BlobPreconditionFailedError} from '@vercel/blob';
 import engine from '../simulations.js';
 
 const root='collab-v1/';
-const jobs='simulation-jobs/', pending='simulation-pending/', schedules='simulation-schedules/';
+const jobs='simulation-jobs/', results='simulation-results/', pending='simulation-pending/', schedules='simulation-schedules/';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const validOwner=owner=>owner==='local'||uuid.test(owner);
 const leaseMs=65_000, sliceMs=36_000;
@@ -19,6 +19,7 @@ function snapshot(input,ids){
     const model=input.templateId?simulationModels.normalize(input):simulationLegacyInputs(input);
     return {...model,id:input.id,kind:'run',name:String(input.name||'Scenario').slice(0,220),
       scenarioId:uuid.test(input.scenarioId)?input.scenarioId:null,
+      scenarioUpdated:Number.isSafeInteger(input.scenarioUpdated)&&input.scenarioUpdated>0?input.scenarioUpdated:null,
       description:String(input.description||'').slice(0,1200),
       assumptionNotes:String(input.assumptionNotes||'').slice(0,2400),
       segment:String(input.segment||'').slice(0,100),
@@ -37,17 +38,17 @@ function validateBatch(data){
   check(snapshots.reduce((sum,item)=>sum+(item.periods+1)*(item.mode==='monte'?item.samples:1)*(item.templateId==='discrete-event-service-queue'?200:1),0)<=12_100_000,422,
     'This batch exceeds the simulation budget. Split it into smaller batches.');
   const now=Date.now();
-  return {id:data.id,kind:'experimentBatch',snapshots,results:[],status:'queued',created:now,updated:now,revision:0,
+  return {id:data.id,kind:'experimentBatch',snapshots,results:[],resultStorage:1,status:'queued',created:now,updated:now,revision:0,
     name:String(data.name||'Simulation batch').slice(0,220),notes:String(data.notes||'').slice(0,1200),
     experimentId:uuid.test(data.experimentId)?data.experimentId:null,
     baselineScenario:uuid.test(data.baselineScenario)?data.baselineScenario:null,
     version:Number.isSafeInteger(data.version)&&data.version>0?data.version:1,attempts:0,
     scheduleId:uuid.test(data.scheduleId)?data.scheduleId:null};
 }
-function publicJob(job,detail=false){
+function publicJob(job,detail=false,includeResults=false){
   const {lease,results,snapshots,attempts,...info}=job;
   return {...info,count:snapshots.length,done:results.length,server:true,
-    ...(detail?{snapshots,results}:{}),
+    ...(detail?{snapshots}:{}),...(includeResults?{results}:{}),
     recovering:job.status==='running'&&lease?.until<=Date.now()};
 }
 function schedulerAllowed(req,secret){
@@ -57,6 +58,19 @@ function schedulerAllowed(req,secret){
 export function createSimulationJobs({store,body,json,background,secret=process.env.CRON_SECRET,local=false,afterSlice}){
   const working=new Map();
   const key=(owner,id)=>jobs+owner+'/'+id, marker=(owner,id)=>pending+owner+'/'+id;
+  const resultKey=(owner,id,caseId)=>results+owner+'/'+id+'/'+caseId;
+  async function readResults(owner,job,offset=0,limit=job.results.length){
+    return Promise.all(job.results.slice(offset,offset+limit).map(async result=>{
+      if(!result.stored)return result;
+      const entry=await store.read(resultKey(owner,job.id,result.id));
+      check(entry,503,'A saved case could not be read. Retry the results page.');
+      return entry.value;
+    }));
+  }
+  async function jobResponse(url,owner,job){
+    if(url.searchParams.get('view')==='summary')return publicJob(job,true);
+    return publicJob({...job,results:await readResults(owner,job)},true,true);
+  }
   async function update(path,transform){
     for(let i=0;i<6;i++){
       try{
@@ -85,14 +99,20 @@ export function createSimulationJobs({store,body,json,background,secret=process.
       if(!job||job.lease?.token!==token)return;
       while(job.results.length<job.snapshots.length && Date.now()-started<sliceMs){
         const item=job.snapshots[job.results.length];
-        let result;
-        try{
-          const analysis=item.templateId?await simulationModels.analyze(item):(simulationLegacySeries(item),undefined);
-          result={...item,updated:Date.now(),analysis};
-        }catch(error){
-          await update(path,current=>current.lease?.token===token?{status:'failed',lease:null,error:String(error.message).slice(0,240)}:null);
-          return;
+        const stored=job.resultStorage===1;
+        const resultPath=resultKey(owner,id,item.id);
+        let result=stored?(await store.read(resultPath))?.value:null;
+        if(!result){
+          try{
+            const analysis=item.templateId?await simulationModels.analyze(item):(simulationLegacySeries(item),undefined);
+            result={...item,updated:Date.now(),analysis};
+          }catch(error){
+            await update(path,current=>current.lease?.token===token?{status:'failed',lease:null,error:String(error.message).slice(0,240)}:null);
+            return;
+          }
+          if(stored)result=await store.insert(resultPath,result);
         }
+        if(stored)result={id:item.id,updated:result.updated,stored:true};
         job=await update(path,current=>{
           if(current.lease?.token!==token||current.status!=='running')return null;
           const results=[...current.results,result],finished=results.length===current.snapshots.length;
@@ -200,6 +220,17 @@ export function createSimulationJobs({store,body,json,background,secret=process.
       return json(res,{jobs:entries.filter(Boolean).map(entry=>publicJob(entry.value)),
         cursor:page.hasMore?page.cursor:null});
     }
+    if(req.method==='GET'&&action==='results'){
+      check(uuid.test(id),400,'Invalid simulation job.');
+      const offset=Number(url.searchParams.get('offset')??0),limit=Number(url.searchParams.get('limit')??4);
+      check(Number.isInteger(offset)&&offset>=0&&offset<=30&&Number.isInteger(limit)&&limit>=1&&limit<=5,
+        400,'Choose a valid result page.');
+      const job=(await store.read(key(owner,id)))?.value;
+      check(job,404,'Simulation job unavailable.');
+      const page=await readResults(owner,job,offset,limit);
+      const next=offset+page.length;
+      return json(res,{results:page,offset,total:job.results.length,next:next<job.results.length?next:null});
+    }
     if(req.method==='GET'&&action==='job'){
       check(uuid.test(id),400,'Invalid simulation job.');
       const job=(await store.read(key(owner,id)))?.value;
@@ -207,7 +238,7 @@ export function createSimulationJobs({store,body,json,background,secret=process.
       if(!terminal.has(job.status)&&!(job.lease?.until>Date.now()))schedule(owner,id);
       const since=url.searchParams.get('since');
       if(since!==null && Number(since)===job.revision)return json(res,{unchanged:true});
-      return json(res,{job:publicJob(job,true)});
+      return json(res,{job:await jobResponse(url,owner,job)});
     }
     check(req.method==='POST'&&req.headers.origin&&new URL(req.headers.origin).host===req.headers.host&&
       req.headers['sec-fetch-site']!=='cross-site',403,'Open this action in Briq.');
@@ -248,7 +279,7 @@ export function createSimulationJobs({store,body,json,background,secret=process.
         schedule(owner,job.id);
       }
       res.statusCode=202;
-      return json(res,{job:publicJob(job,true)});
+      return json(res,{job:await jobResponse(url,owner,job)});
     }
     check(uuid.test(id),400,'Invalid simulation job.');
     const path=key(owner,id);
@@ -256,12 +287,12 @@ export function createSimulationJobs({store,body,json,background,secret=process.
     check(existing,404,'Simulation job unavailable.');
     if(action==='pause'){
       const job=await update(path,job=>terminal.has(job.status)?null:{status:'paused',lease:null});
-      return json(res,{job:publicJob(job||(await store.read(path)).value,true)});
+      return json(res,{job:await jobResponse(url,owner,job||(await store.read(path)).value)});
     }
     if(action==='cancel'){
       const job=await update(path,job=>['completed','cancelled'].includes(job.status)?null:{status:'cancelled',lease:null});
       if(job)await store.del(marker(owner,id));
-      return json(res,{job:publicJob(job||(await store.read(path)).value,true)});
+      return json(res,{job:await jobResponse(url,owner,job||(await store.read(path)).value)});
     }
     check(action==='resume',404,'Unknown simulation action.');
     const job=await update(path,job=>['paused','failed'].includes(job.status)?{status:'queued',lease:null,error:null,attempts:0}:null)
@@ -271,7 +302,7 @@ export function createSimulationJobs({store,body,json,background,secret=process.
       schedule(owner,id);
     }
     res.statusCode=202;
-    return json(res,{job:publicJob(job,true)});
+    return json(res,{job:await jobResponse(url,owner,job)});
   }
   return {handler,recover};
 }
