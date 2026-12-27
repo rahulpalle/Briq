@@ -78,6 +78,13 @@
 .billing-plan-card li::before {content:"✓";color:var(--muted)}
 .billing-plan-card-actions {margin-top:auto}
 #settings-dialog .settings-panels .billing-plan-card-actions button {width:100%;margin:0;font-size:12px}
+#settings-dialog .settings-panels .billing-plan-card-actions .billing-plan-current {
+  background:color-mix(in srgb,var(--text) 17%,var(--chrome));color:var(--text);opacity:1;
+}
+#settings-dialog .settings-panels .billing-plan-card-actions .billing-plan-upgrade {
+  background:#fff;color:#171717;border-color:var(--line);opacity:1;
+}
+#settings-dialog .settings-panels .billing-plan-card-actions .billing-plan-upgrade:enabled:hover {background:#ededed}
 .billing-plan-annual {display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;position:relative;cursor:pointer}
 .billing-plan-annual input {position:absolute;opacity:0;inset:0;margin:0;width:100%;height:100%;cursor:pointer}
 .billing-plan-switch {display:block;width:24px;height:14px;border-radius:99px;background:var(--selected);pointer-events:none}

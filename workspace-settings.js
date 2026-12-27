@@ -467,9 +467,9 @@ const briqPlans={
     {name:'Free',rate:0,description:'A shared workspace for teams getting started.',
       features:['Shared team workspace','Docs, sheets, and slides','Team tasks and live meetings','Starter Scout allowance']},
     {name:'Pro',rate:25,description:'For teams that need shared capacity and admin controls.',
-      features:['Everything in Enterprise Free','Workspace member management','Higher Scout allowance per seat','Meeting recordings and transcripts','Centralized seat billing']},
+      features:['Everything in Teams Free','Workspace member management','Higher Scout allowance per seat','Meeting recordings and transcripts','Centralized seat billing']},
     {name:'Max',rate:125,description:'For organizations with heavier Scout and recording usage.',
-      features:['Everything in Enterprise Pro','Highest Scout allowance per seat','More space for recordings and files']}
+      features:['Everything in Teams Pro','Highest Scout allowance per seat','More space for recordings and files']}
   ]
 };
 const annualPlanDiscount=.2;
@@ -481,16 +481,21 @@ function renderBillingPlans(){
   const cards=$('billing-plan-cards'),portal=$('settings-billing-portal');
   const perSeat=planAudience==='enterprise';
   const canManage=!portal.hidden;
-  const audienceLabel=perSeat?'Enterprise':'Individual';
+  const audienceLabel=perSeat?'Teams':'Individual';
+  const plans=briqPlans[planAudience];
+  const currentPlan=currentBriqPlan?.audience===planAudience
+    ? plans.find(plan=>plan.name===currentBriqPlan.name)
+    : undefined;
   $('billing-plan-availability').textContent=canManage?'Manage your subscription through the billing portal.':
     'Paid plan changes aren’t available in this workspace yet.';
   function showAnnualNote(){
-    $('billing-annual-preview').hidden=!briqPlans[planAudience].some(plan=>plan.rate &&
+    $('billing-annual-preview').hidden=!plans.some(plan=>plan.rate &&
       annualPlanSelections.has(planAudience+':'+plan.name));
   }
-  cards.replaceChildren(...briqPlans[planAudience].map(plan=>{
+  cards.replaceChildren(...plans.map(plan=>{
     const key=planAudience+':'+plan.name;
-    const current=currentBriqPlan?.name===plan.name && currentBriqPlan.audience===planAudience;
+    const current=plan===currentPlan;
+    const upgrade=plan.rate>(currentPlan?.rate??0);
     const article=element('article','','billing-plan-card');
     article.setAttribute('aria-label',audienceLabel+' '+plan.name);
     const head=element('div','','billing-plan-card-heading');
@@ -522,7 +527,14 @@ function renderBillingPlans(){
     updatePrice();
     const features=element('ul');
     for(const feature of plan.features)features.append(element('li',feature));
-    const select=button(current?'Current plan':canManage?'Manage in billing portal':'Choose '+plan.name,()=>portal.click());
+    const label=current?'Current':upgrade?'Upgrade':canManage?'Manage in billing portal':'Choose '+plan.name;
+    const select=button(label,()=>portal.click());
+    if(current){
+      select.classList.add('billing-plan-current');
+      select.setAttribute('aria-current','true');
+    }else if(upgrade){
+      select.classList.add('billing-plan-upgrade');
+    }
     select.disabled=current || !canManage;
     const actions=element('div','','billing-plan-card-actions');
     actions.append(select);
