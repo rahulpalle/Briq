@@ -1972,22 +1972,43 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     panel.append(element('h3','Statistical analysis'),element('p',
       'These intervals estimate sampling uncertainty under the simulated assumptions. They do not establish that an effect will occur in observed data.','tool-domain'));
     const controls=element('div','','simulation-template-controls');
-    const metric=element('select');metric.ariaLabel='Statistical outcome';
-    metric.append(new Option('Ending mean difference','mean'),new Option('Threshold risk difference (percentage points)','risk'));
+    const outcome=element('fieldset','','simulation-outcome');
+    const segments=element('div','','simulation-outcome-options');
+    const outcomeName='statistical-outcome-'+crypto.randomUUID();
+    function outcomeOption(title,description,checked=false){
+      const input=element('input');input.type='radio';input.name=outcomeName;input.checked=checked;
+      input.ariaLabel=description;
+      const label=element('label');
+      label.append(input,element('span',title));
+      segments.append(label);
+      return input;
+    }
+    outcomeOption('Ending mean','Ending mean difference',true);
+    const riskOption=outcomeOption('Threshold risk','Threshold risk difference (percentage points)');
+    outcome.append(element('legend','Statistical outcome'),segments);
+    controls.append(outcome);
+    const advanced=element('details','','simulation-statistics-advanced');
+    const settings=element('div','','simulation-statistics-settings simulation-template-controls');
+    function setting(title,input){
+      const label=element('label');
+      label.append(element('span',title),input);
+      settings.append(label);
+    }
     const minimum=element('input');minimum.type='number';minimum.min='0';minimum.step='any';minimum.value='0';
-    minimum.ariaLabel='Minimum meaningful difference';
-    const label=element('label','Minimum meaningful difference');label.append(minimum);
-    const power=element('select');power.ariaLabel='Power target';
+    const power=element('select');
     power.append(new Option('80% power','.8'),new Option('90% power','.9'));
     const confidence=element('select');confidence.ariaLabel='Comparison confidence level';
     confidence.append(...[90,95,99].map(level=>new Option(level+'% confidence',String(level))));confidence.value='95';
+    setting('Confidence level',confidence);
+    setting('Power target',power);
+    setting('Minimum meaningful difference',minimum);
+    advanced.append(element('summary','Advanced', 'simulation-statistics-summary'),settings);
     const scope=element('select');scope.ariaLabel='Statistical comparison scope';
     scope.append(new Option('Selected chart cases','selected'));
     if(batchCases.length>choices.length){
       scope.append(new Option('All '+batchCases.length+' saved batch cases','batch'));
       controls.append(scope);
     }
-    controls.append(metric,label,confidence,power);
     const output=element('div');
     const candidates=()=>[baseline,...(scope.value==='batch'?batchCases:choices).filter(item=>item.id!==baseline.id)];
     const missingPaths=item=>item.mode==='monte'&&item.templateId&&!item.analysis?.pathOutcomes;
@@ -2016,12 +2037,21 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     function draw(){
       output.replaceChildren();
       const first=evidence(baseline),delta=minimum.valueAsNumber;
-      if(!Number.isFinite(delta)||delta<0){output.append(element('p','Enter a nonnegative meaningful difference.'));return;}
-      if(metric.value==='risk'&&delta>100){output.append(element('p','Use a risk difference from 0 to 100 percentage points.'));return;}
+      const risk=riskOption.checked;
+      if(!Number.isFinite(delta)||delta<0){
+        advanced.open=true;
+        output.append(element('p','Enter a nonnegative meaningful difference.'));
+        return;
+      }
+      if(risk&&delta>100){
+        advanced.open=true;
+        output.append(element('p','Use a risk difference from 0 to 100 percentage points.'));
+        return;
+      }
       if(!first?.pathOutcomes||first.trials<2){
         output.append(element('p','Choose a Monte Carlo baseline with retained or rebuilt path data.'));return;
       }
-      const risk=metric.value==='risk',units=risk?'percentage points':first.unit;
+      const units=risk?'percentage points':first.unit;
       const level=Number(confidence.value),coverage=level/100;
       const results=[],omitted=[],pairedSeries=[];
       for(const item of candidates().slice(1)){
@@ -2084,7 +2114,8 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       if(pairedSeries.length)chartBuilder(output,pairedSeries,'Distribution of paired differences');
     }
     controls.addEventListener('change',draw);
-    panel.append(controls,output);
+    settings.addEventListener('change',draw);
+    panel.append(controls,advanced,output);
     host.append(panel);
     draw();
   }

@@ -69,6 +69,21 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
   min-width:0;width:auto;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--control);color:var(--text);
 }
 .simulation-template-controls input {flex:0 1 240px}
+.simulation-outcome {min-width:0;border:0;padding:0;margin:0}
+.simulation-outcome legend {padding:0;margin-bottom:5px;color:var(--muted);font-size:13px}
+.simulation-outcome-options {display:flex;flex-wrap:wrap;gap:2px;width:fit-content;padding:3px;border-radius:9px;background:var(--control)}
+.simulation-outcome-options label {position:relative;display:grid;cursor:pointer}
+.simulation-outcome-options input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.simulation-outcome-options span {padding:5px 10px;border-radius:6px;color:var(--muted);font-size:13px}
+.simulation-outcome-options label:hover span {color:var(--text);background:var(--chrome-hover)}
+.simulation-outcome-options input:checked+span {color:var(--text);background:var(--chrome-selected)}
+.simulation-outcome-options input:focus-visible+span {outline:2px solid var(--text);outline-offset:-2px}
+.simulation-outcome+select {align-self:flex-end}
+.simulation-statistics-advanced {margin-block:12px;padding-block:8px;border-block:1px solid var(--line)}
+.simulation-statistics-summary {width:fit-content;font-size:13px;color:var(--text)}
+.simulation-statistics-settings {margin-block:10px 2px;align-items:end}
+.simulation-statistics-settings label {display:grid;gap:5px;min-width:0;max-width:100%;color:var(--muted);font-size:13px}
+.simulation-statistics-settings input {width:100%;box-sizing:border-box}
 .simulation-template-group {margin-top:14px}
 .simulation-template-group h3 {margin:0;font-size:13px;font-weight:600;color:var(--muted);padding:6px 2px}
 .simulation-form .simulation-inputs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
