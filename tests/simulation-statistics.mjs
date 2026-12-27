@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import engine from '../simulations.js';
 
-const {simulationModels:models,simulationStatistics:stats}=engine;
+const {simulationModels:models,simulationStatistics:stats,simulationComparisonPrompt}=engine;
 const close=(actual,expected,epsilon=1e-6)=>assert(Math.abs(actual-expected)<epsilon,String(actual));
 
 test('known paired and Welch results, Wilson coverage and Holm correction',()=>{
@@ -102,4 +102,20 @@ test('adverse tail selects model direction and weights fractional boundary paths
   assert.deepEqual(stats.adverseTail(values,true,[30]),[{percentage:30,cutoff:30,average:55/1.5,paths:2}]);
   assert.deepEqual(stats.adverseTail(values,true,[1]),[{percentage:1,cutoff:40,average:40,paths:1}]);
   assert.deepEqual(stats.adverseTail([20],false),[]);
+});
+
+
+test('Scout risk evidence fits the composer limit with five cases and full sweeps',()=>{
+  const names=Array.from({length:5},(_,i)=>'Case '+i+' '.repeat(78)+'overflow');
+  const tails=names.map((name,index)=>({name,horizon:240,threshold:13,above:false,unit:'units'.repeat(16),paths:2000,
+    risk:index*20,adverse:[{percentage:1,average:-25},{percentage:5,cutoff:-5,average:-15}],
+    adverseOutliers:8,worstEnding:-35}));
+  const sensitivity={input:'Input'.repeat(16),compareRisk:true,series:names.map(name=>({name,samples:200,savedInput:80.5,
+    points:[-10,-5,0,5,10].map(shift=>({shift,value:80.5+shift,risk:53.75223,tail:-1.234567e200}))}))};
+  const prompt=simulationComparisonPrompt({tails,sensitivity});
+  assert(prompt.length<=4000);
+  const {cases,sweep}=JSON.parse(prompt.split('\n\n')[1]);
+  assert.equal(cases.length,5);
+  assert.equal(cases[4][11],8);
+  assert.equal(sweep.rows[4][3].length,5);
 });
