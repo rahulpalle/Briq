@@ -2372,50 +2372,54 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     const chosen=changed.find(([key])=>key===driver)||changed[0]||fields.find(([key])=>key===driver)||fields[0];
     if(!chosen)return evidence;
     const [key,label,min=-Infinity,max=Infinity]=chosen;
-    const center=modeled[0].item.settings[key];
     const integer=['lead','disruption','ramp','fundMonth','peak','cases'].includes(key)||
       project.kind==='events'&&['servers','arrivals'].includes(key)||project.kind==='share'&&key==='response';
-    const width=integer?Math.max(2,Math.round(Math.abs(center)*.1)):Math.abs(center)*.1||1;
-    const values=[...new Set([-1,-.5,0,.5,1].map(offset=>{
-      const value=center+width*offset;
-      return Math.max(min,Math.min(max,integer?Math.round(value):value));
-    }))];
+    const shifts=[-10,-5,0,5,10];
+    const formatShift=value=>(value>0?'+':'')+fmt(value)+'%';
     const sensitivity=element('section','','simulation-panel'),output=element('div');
     const compareRisk=tail.every(row=>row.threshold===tail[0].threshold&&row.horizon===tail[0].horizon);
     const run=workspaceTools.action('Run comparison sensitivity',async()=>{
       run.disabled=true;
-      output.textContent='Testing the same input values across the selected cases…';
+      output.textContent='Testing the same input shifts across the selected cases…';
       try{
         const series=[];
         for(const {item,name} of modeled){
           const samples=Math.min(item.samples,200),points=[];
-          for(const value of values){
+          const savedInput=item.settings[key],span=Math.abs(savedInput)*.1||1;
+          const width=integer?Math.max(2,Math.round(span)):span;
+          const evaluated=new Map();
+          for(const shift of shifts){
             if(!sensitivity.isConnected)return;
-            const outcome=await analyze({...item,samples,settings:{...item.settings,[key]:value}});
-            const [adverse]=simulationStatistics.adverseTail(outcome.pathOutcomes.map(path=>path[0]),outcome.above,[5]);
-            points.push({value,median:outcome.end[1],tail:adverse.average,risk:100*outcome.breached/outcome.trials});
+            const shifted=savedInput+width*shift/10;
+            const value=Math.max(min,Math.min(max,integer?Math.round(shifted):shifted));
+            if(!evaluated.has(value)){
+              const outcome=await analyze({...item,samples,settings:{...item.settings,[key]:value}});
+              const [adverse]=simulationStatistics.adverseTail(outcome.pathOutcomes.map(path=>path[0]),outcome.above,[5]);
+              evaluated.set(value,{median:outcome.end[1],tail:adverse.average,risk:100*outcome.breached/outcome.trials});
+            }
+            points.push({shift,value,...evaluated.get(value)});
           }
-          series.push({name,samples,savedInput:item.settings[key],points});
+          series.push({name,samples,savedInput,points});
         }
-        evidence.sensitivity={input:label,values,compareRisk,series};
+        evidence.sensitivity={input:label,shifts,compareRisk,series};
         output.replaceChildren();
         const title='Sensitivity of worst 5% endings';
         const draw=(heading,metric,axis)=>{
           const card=element('div');
           card.append(element('h4',heading));
           plot(card,series.map(row=>({name:row.name,trace:row.points.map(point=>Array(3).fill(point[metric]))})),
-            undefined,false,axis,{title:heading,values,format:fmt});
+            undefined,false,axis,{title:heading,values:shifts,format:formatShift});
           output.append(card);
         };
         draw(title,'tail');
         if(compareRisk)draw('Sensitivity of threshold crossing risk (%)','risk',[0,100]);
-        analysisData(output,'Sensitivity by case',['Case',label,'Ending median','Worst 5% average','Crossing risk'],
-          series.flatMap(row=>row.points.map(point=>[row.name,fmt(point.value),fmt(point.median),fmt(point.tail),fmt(point.risk)+'%'])),true);
+        analysisData(output,'Sensitivity by case',['Case','Input shift',label,'Ending median','Worst 5% average','Crossing risk'],
+          series.flatMap(row=>row.points.map(point=>[row.name,formatShift(point.shift),fmt(point.value),fmt(point.median),fmt(point.tail),fmt(point.risk)+'%'])),true);
       }catch(error){output.textContent=error.message;}
       finally{run.disabled=false;}
     },'sliders');
     sensitivity.append(element('h3','Sensitivity comparison'),element('p',
-      'Compare '+label.toLowerCase()+' across the same input values. Each case keeps its saved seed and other assumptions and uses up to 200 paths per point.','tool-domain'),
+      'Shift '+label.toLowerCase()+' by up to ±10% from each case’s saved value, using up to 200 paths per point. The table shows actual inputs after rounding, bounds, or steps from zero.','tool-domain'),
       run,output);
     host.append(sensitivity);
     return evidence;
