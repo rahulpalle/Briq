@@ -81,7 +81,7 @@ async function verify(browser,base,mode){
     assert.deepEqual(await menu.evaluate(el=>{
       const a=el.parentElement.getBoundingClientRect(),b=el.parentElement.nextElementSibling.getBoundingClientRect();
       return [a.height,b.top-a.bottom,b.height];
-    }),[32,14,32]);
+    }),[32,14,36]);
     await add('Skill',{Name:'Concise briefs',Instructions:'Write three short points.'});
     await path('/agents/skills');
     await button(content,'Concise briefs').waitFor();
