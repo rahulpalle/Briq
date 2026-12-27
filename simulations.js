@@ -1480,6 +1480,17 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     analysisData(host,traceView?'Simulation period trace':'Period-by-period results',['Period','P10','Median','P90',...(risk?['Cumulative threshold risk']:[])],
       trace.map((row,period)=>[period,...row.map(display),...(risk?[fmt(risk[period]*100)+'%']:[])]),traceView || trace.length<=24);
   }
+  const simulationChartPainters=new WeakMap();
+  if(typeof window!=='undefined')window.addEventListener('synchronous-theme',()=>{
+    for(const chart of document.querySelectorAll('canvas.simulation-chart')){
+      const paint=simulationChartPainters.get(chart);
+      if(paint)requestAnimationFrame(paint);
+    }
+  });
+  function paintSimulationChart(chart,paint){
+    simulationChartPainters.set(chart,paint);
+    requestAnimationFrame(paint);
+  }
   function plot(host,lines,threshold,band=false,axis=null,horizontal=null){
     if(!lines.length)return;
     const chart=element('canvas','','simulation-chart');
@@ -1496,7 +1507,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     });
     if(threshold!==undefined)legend.append(element('small','– – Threshold '+fmt(threshold)));
     host.append(legend);
-    requestAnimationFrame(()=>{
+    paintSimulationChart(chart,()=>{
       if(!chart.isConnected)return;
       const width=chart.clientWidth,height=chart.clientHeight,scale=window.devicePixelRatio || 1;
       chart.width=width*scale;chart.height=height*scale;
@@ -1536,7 +1547,15 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       if(threshold!==undefined){
         ctx.setLineDash([4,4]);line([[left,y(threshold)],[right,y(threshold)]],muted);ctx.setLineDash([]);
       }
-      lines.forEach((item,i)=>line(item.trace.map((row,k)=>[x(k),y(row[1])]),swatches[i],2));
+      lines.forEach((item,i)=>{
+        const points=item.trace.map((row,k)=>[x(k),y(row[1])]);
+        if(points.length===1){
+          ctx.fillStyle=swatches[i];
+          ctx.beginPath();
+          ctx.arc(points[0][0],points[0][1],3,0,Math.PI*2);
+          ctx.fill();
+        }else line(points,swatches[i],2);
+      });
       ctx.fillStyle=muted;
       if(positions){
         const indices=[...new Set([0,Math.floor(positions.length/2),positions.length-1])];
@@ -3017,7 +3036,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     const chart=element('canvas','','simulation-chart simulation-custom-chart');
     chart.setAttribute('role','img');chart.ariaLabel=title;
     host.append(chart);
-    requestAnimationFrame(()=>{
+    paintSimulationChart(chart,()=>{
       if(!chart.isConnected)return;
       const width=chart.clientWidth,height=chart.clientHeight,dpr=devicePixelRatio||1;
       chart.width=width*dpr;chart.height=height*dpr;
@@ -3248,7 +3267,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         if(!last||observations.length!==last.observations.length||observations.some(row=>previous.get(row.label)!==row.value))
           newActuals.push(record('forecastActuals',{forecastId:item.id,observations,sourceSnapshot:source}));
         changed.set(watch.id,{...watch,source,lastStatus:above.length?
-          'Above alert limit in '+fmt(above.length)+' observed periods':'Within alert limit',updated:Date.now()});
+          'Above alert limit in '+fmt(above.length)+' observed period'+(above.length===1?'':'s'):'Within alert limit',updated:Date.now()});
         if(changedPeriods.length){
           const worst=changedPeriods.reduce((a,b)=>Math.abs(a.error)>Math.abs(b.error)?a:b);
           notifications.push({item,source,period:worst.label,error:Math.abs(worst.error),limit:watch.limit});
@@ -3325,7 +3344,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
           store.saveChanges(before,before.map(row=>row.id===watch.id?{...row,enabled:false,updated:Date.now()}:row));
         },'close'));
       report.append(element('p',watch.source.fileName+' · '+watch.source.worksheet+' · '+watch.lastStatus+
-        ' · Briq checks for updates while the workspace is open.','tool-domain'));
+        ' · Briq checks for updates while the workspace is visible.','tool-domain'));
     }
     report.prepend(element('h3','Forecast versus actuals'));
     report.append(controls);
@@ -3340,7 +3359,9 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       const entry=saved[Number(picker.value)],actual=entry.observations;
       const mapped=compareForecastActuals(fitted,actual);
       const line=(name,values)=>({name,trace:values.map(value=>[value,value,value])});
-      plot(body,[line('Base forecast',mapped.map(row=>row.prediction.base)),line('Observed actuals',mapped.map(row=>row.value))]);
+      plot(body,[line('Base forecast',mapped.map(row=>row.prediction.base)),line('Observed actuals',mapped.map(row=>row.value))],
+        undefined,false,null,{title:'Forecast and actual observations by period',values:mapped.map((_,index)=>index),
+          format:index=>mapped[index].label});
       const errors=mapped.map(row=>row.error),missed=mapped.filter(row=>!row.covered);
       const bias=simulationStatistics.moments(errors).mean,mae=simulationStatistics.moments(errors.map(Math.abs)).mean;
       body.append(element('p','MAE '+fmt(mae)+' · Bias '+fmt(bias)+' · '+(mapped.length-missed.length)+' of '+mapped.length+' actuals inside the original bands.'));
