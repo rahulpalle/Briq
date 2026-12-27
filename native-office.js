@@ -1229,7 +1229,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       return new Promise(resolve=>{
         const finish=value=>{clearTimeout(timer);source.removeEventListener('message',read);resolve(value);};
         function read(event){const data=event.data;if(data?.kind===kind+'-result' && data.id===id)finish(data.error?null:data);}
-        const timer=setTimeout(()=>finish(null),4000);
+        const timer=setTimeout(()=>finish(null),8000);
         source.addEventListener('message',read);
         source.start?.();
         source.postMessage({kind,id,...payload});
