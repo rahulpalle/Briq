@@ -715,7 +715,59 @@ const simulationModels=(()=>{
 const simulationCommonJS=typeof module==='object' && !!module.exports;
 const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope?null:(()=>{
   const workerURL=typeof document==='undefined'?null:document.currentScript?.src;
-  const store=toolRecords('simulations');
+  const savedRecords=toolRecords('simulations');
+  const hostedOverflow=new Map();
+  const notifyRecords=()=>window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:savedRecords.key}));
+  const store={
+    ...savedRecords,
+    read(){
+      const rows=new Map(savedRecords.read().map(item=>[item.id,item]));
+      for(const [id,item] of hostedOverflow){
+        const saved=rows.get(id);
+        if(!saved||(item.serverRevision??-1)>(saved.serverRevision??-1))rows.set(id,item);
+      }
+      return [...rows.values()];
+    },
+    saveChanges(before,after){
+      if(!hostedOverflow.size)return savedRecords.saveChanges(before,after);
+      const old=new Map(before.map(item=>[item.id,item]));
+      const updated=new Map(after.map(item=>[item.id,item]));
+      const changed=[...new Set([...old.keys(),...updated.keys()])].filter(id=>old.get(id)!==updated.get(id));
+      const current=savedRecords.read();
+      const revised=new Map(current.map(item=>[item.id,item]));
+      for(const id of changed){
+        if(!hostedOverflow.has(id)&&JSON.stringify(revised.get(id))!==JSON.stringify(old.get(id))){
+          workspaceAlert('This item changed in another tab. Reopen the latest version before saving.');
+          return false;
+        }
+        if(updated.has(id))revised.set(id,updated.get(id));
+        else revised.delete(id);
+      }
+      if(!savedRecords.saveChanges(current,[...revised.values()]))return false;
+      for(const id of changed)hostedOverflow.delete(id);
+      if(changed.length)notifyRecords();
+      return true;
+    }
+  };
+  function cacheHostedRows(rows){
+    try{
+      const latest=savedRecords.read(),updated=new Map(latest.map(item=>[item.id,item]));
+      for(const [id,item] of hostedOverflow){
+        const saved=updated.get(id);
+        if(!saved||(item.serverRevision??-1)>(saved.serverRevision??-1))updated.set(id,item);
+      }
+      for(const item of rows)updated.set(item.id,item);
+      workspaceStorage.setItem(savedRecords.key,JSON.stringify([...updated.values()]));
+      hostedOverflow.clear();
+    }catch(error){
+      if(error.name!=='QuotaExceededError')throw error;
+      // These rows already have a durable server copy. Keep every value
+      // available in this tab and fetch it again on the next visit.
+      for(const item of rows)hostedOverflow.set(item.id,item);
+    }
+    notifyRecords();
+    return true;
+  }
   const tool={
     icon:'simulation',detail:'scenario',store,createMenu,details:['runs','traces','suites','forecast','metrics','experiments','reports'],
     sections:[
@@ -952,7 +1004,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     for(const item of results)imported.add(item.id);
     const snapshots=old?.snapshots?.length>job.snapshots.length?old.snapshots:job.snapshots;
     const next={...old,...state,snapshots,serverRevision:revision,importedResults:[...imported]};
-    const ok=store.saveChanges(before,[...before.filter(item=>item.id!==job.id),next,...additions]);
+    const ok=cacheHostedRows([next,...additions]);
     if(ok&&['completed','failed'].includes(job.status)&&old?.status!==job.status&&
       (old||Date.now()-job.updated<86400000)&&!(job.status==='completed'&&job.muteSuccess)&&typeof briqPreferences!=='undefined'){
       briqPreferences.activityNotice('simulation:'+job.id+':'+job.status,job.status==='completed'?'Simulation complete':'Simulation failed',
@@ -998,7 +1050,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       const {job}=await jobsRequest('job',id);
       const before=store.read(),known=new Set(before.map(item=>item.id));
       const missing=job.results.filter(item=>!known.has(item.id));
-      if(missing.length)store.saveChanges(before,[...before,...missing]);
+      if(missing.length)cacheHostedRows(missing);
     }catch(error){workspaceAlert(error.message);}
   }
   function watchServerJobs(){
