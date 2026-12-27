@@ -156,3 +156,22 @@ For the meeting check, choose **Start meeting** in the signed-in workspace. Choo
 `npm run test:hosted-meeting` checks the guest path and two-way WebRTC media with two isolated Chrome profiles and synthetic devices. With `BETA_TEST_REQUIRE_RELAY=1`, `SYNCHRONOUS_TURN_URLS` and `SYNCHRONOUS_TURN_SECRET`, the test forces both profiles through the relay and verifies the selected candidate pair.
 
 Set `BETA_TEST_MEETING_ORIGIN` to the deployed HTTPS origin and provide `BETA_QA_EMAIL` and `BETA_QA_INVITE` for a fresh disposable organizer to run the same browser check against the public host. Use `BETA_TEST_REQUIRE_RELAY=1` to verify its configured relay. The test creates a meeting and exercises both public entry and private admission.
+
+### Simulation background jobs
+
+The authenticated workspace API stores experiment snapshots and completed case
+results in the private collaboration store. The hosted worker starts as soon as
+the queue submission is accepted. Keep the existing `CRON_SECRET` configured so
+the scheduler can resume interrupted jobs. Recovery defaults to 08:00 UTC daily.
+Deployments with more frequent cron support can set the build environment
+variable `SYNCHRONOUS_SIMULATION_RECOVERY_CRON` to a shorter interval.
+
+The local workspace server uses the collaboration data directory and checks for
+interrupted jobs while the server is running. Closing the browser does not stop
+the worker. If the server itself stops, the next worker resumes from the last
+saved case. Protect and back up this directory along with the workspace data.
+
+Recurring simulation schedules use UTC and the saved experiment version,
+including its frozen data and assumptions. They are evaluated on a scheduler
+tick. A missed interval is coalesced into one run, rather than replaying every
+missed interval. Previous results remain available if a schedule is paused.

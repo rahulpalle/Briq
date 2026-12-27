@@ -60,3 +60,64 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
 @container tool (max-width:560px){.tool-results{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .tool-row.agent-memory strong{white-space:normal;overflow-wrap:anywhere}
+
+.simulation-template-controls,.simulation-progress,.simulation-compare-checks {
+  display:flex;align-items:center;gap:9px 13px;flex-wrap:wrap;margin-block:10px;
+}
+.simulation-template-controls input,.simulation-template-controls select,.simulation-comparison select,
+.tool-page select[aria-label="Simulation model"] {
+  min-width:0;width:auto;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--control);color:var(--text);
+}
+.simulation-template-controls input {flex:0 1 240px}
+.simulation-template-group {margin-top:14px}
+.simulation-template-group h3 {margin:0;font-size:13px;font-weight:600;color:var(--muted);padding:6px 2px}
+.simulation-form .simulation-inputs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.simulation-form .simulation-inputs label[hidden] {display:none}
+.simulation-form textarea {resize:vertical}
+.simulation-progress {padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.simulation-progress p {margin:0}
+.simulation-progress progress {width:min(175px,100%);accent-color:var(--text)}
+.simulation-panel {padding:14px;border:1px solid var(--line);border-radius:9px;margin-block:12px}
+.simulation-panel :is(h3,p) {margin:0 0 6px}
+.simulation-panel summary {cursor:pointer}
+.simulation-panel ul {padding-inline-start:18px;margin-bottom:0}
+.simulation-panel li+li {margin-top:5px}
+.simulation-chart {display:block;width:100%;height:230px}
+.simulation-legend {display:flex;gap:7px 13px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.simulation-legend span::before {content:'';display:inline-block;width:8px;height:8px;margin-inline-end:5px;border-radius:50%;background:var(--simulation-color)}
+.simulation-compare-checks label {display:flex;align-items:center;gap:4px;cursor:pointer}
+.simulation-compare-checks input {accent-color:var(--text)}
+@media(max-width:470px){.simulation-form .simulation-inputs {grid-template-columns:1fr}}
+.simulation-analysis-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.simulation-histogram {display:flex;align-items:flex-end;gap:3px;height:192px;margin:12px 0 4px;border-bottom:1px solid var(--line)}
+.simulation-histogram>div {flex:1;height:var(--bucket-height);background:#6196ed;min-width:0;border-radius:3px 3px 0 0}
+.simulation-chart-bounds {display:flex;justify-content:space-between;margin-bottom:9px;color:var(--muted)}
+.simulation-sensitivity-bars {display:grid;gap:8px;margin:14px 0}
+.simulation-sensitivity-bars>div {display:grid;grid-template-columns:minmax(85px,30%) 1fr auto;gap:8px;align-items:center}
+.simulation-sensitivity-bars>div>span:nth-child(2) {width:var(--impact);height:10px;border-radius:3px;background:#6196ed}
+@container tool (max-width:700px){.simulation-analysis-grid {grid-template-columns:1fr}}
+.simulation-box-row {display:grid;grid-template-columns:minmax(100px,25%) minmax(0,1fr);align-items:center;gap:10px;margin-block:10px}
+.simulation-box-track {position:relative;height:26px;background:var(--control);border-radius:4px}
+.simulation-box-track>span {position:absolute;top:50%;translate:0 -50%;background:#6196ed}
+.simulation-box-track>span:nth-child(1) {height:2px;min-width:1px}
+.simulation-box-track>span:nth-child(2) {height:14px;min-width:1px;border-radius:2px;opacity:.85}
+.simulation-box-track>span:nth-child(3) {height:19px;width:2px;background:var(--text)}
+.simulation-compare-checks input[type="checkbox"] {flex:none;width:14px;height:14px;margin:0}
+.simulation-risk-chart {height:208px}
+.simulation-view-tabs {display:flex;align-items:center;gap:5px;margin:12px 0 18px;border-bottom:1px solid var(--line)}
+.simulation-view-tabs .tool-action {background:transparent;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
+.simulation-view-tabs .tool-action[aria-pressed=true] {color:var(--text);border-bottom-color:var(--text)}
+.simulation-custom-chart {height:260px}
+.simulation-template-controls input[aria-label="Chart title"] {flex:1 1 180px}
+.simulation-data {margin-block:12px;min-width:0}
+.simulation-data summary {cursor:pointer;margin-block:6px;font-weight:600}
+.simulation-data-pagination {align-items:center;flex-wrap:wrap}
+.simulation-data-pagination span {color:var(--muted);font-size:12px}
+.simulation-heatmap td {font-variant-numeric:tabular-nums}
+.simulation-issues {border-inline-start:3px solid #ce7350;padding-inline-start:12px;margin-block:14px}
+.simulation-issues h4 {margin:0 0 6px}
+.simulation-view-tabs {flex-wrap:wrap}
+.simulation-stat-track {overflow:hidden}
+.simulation-stat-track>span:nth-child(1) {height:3px}
+.simulation-stat-track>span:nth-child(2) {width:9px;height:9px;border-radius:50%;translate:-50% -50%}
+.simulation-stat-track>i {position:absolute;top:0;bottom:0;width:1px;background:var(--muted);opacity:.65}

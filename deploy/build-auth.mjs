@@ -23,7 +23,14 @@ export async function buildAuth(root,output,files){
   await writeFile(join(entry,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false}));
   const collab=join(output,'functions/api/collab.func');
   await build({entryPoints:[join(root,'deploy/auth-server.cjs')],outfile:join(collab,'auth.cjs'),platform:'node',format:'cjs',bundle:true,target:'node22'});
-  await writeFile(join(collab,'index.cjs'),"module.exports=require('./auth.cjs').protectedApi(require('./handler.cjs').default);");
+  await writeFile(join(collab,'index.cjs'),`const handler=require('./handler.cjs').default;
+const protectedHandler=require('./auth.cjs').protectedApi(handler);
+module.exports=(req,res)=>{
+  const url=new URL(req.url,'https://briq.sh');
+  const scheduler=url.pathname==='/api/simulation-recovery'||url.searchParams.get('space')==='simulations' &&
+    ['recover','continue'].includes(url.searchParams.get('action'));
+  return req.method==='GET' && scheduler ? handler(req,res) : protectedHandler(req,res);
+};`);
   const refresh=join(output,'functions/api/sheet-refresh.func');
   await build({entryPoints:[join(root,'deploy/auth-server.cjs')],outfile:join(refresh,'auth.cjs'),platform:'node',format:'cjs',bundle:true,target:'node22'});
   await writeFile(join(refresh,'index.cjs'),`const handler=require('./handler.cjs').default;

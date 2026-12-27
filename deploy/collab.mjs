@@ -1,4 +1,5 @@
 import {waitUntil} from '@vercel/functions';
+import {createSimulationJobs} from './simulation-jobs.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
 import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
@@ -159,6 +160,17 @@ async function login(req,res,data,action,auth=legacyAuth){
 }
 
 export function createCollabApi(store=blobStore, options={}){
+  const simulationJobs=createSimulationJobs({store,body,json,local:Boolean(options.local),
+    background:options.local?()=>{}:waitUntil,
+    afterSlice:options.local?null:async(owner,id)=>{
+      const secret=process.env.CRON_SECRET,host=process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      if(!secret||!host||!/^[a-z0-9-]+\.vercel\.app$/i.test(host))return;
+      const query=new URLSearchParams({space:'simulations',action:'continue',owner,id});
+      const response=await fetch('https://'+host+'/api/collab?'+query,{
+        redirect:'error',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+secret}
+      });
+      if(response.status!==202)throw Error('Could not continue the simulation slice.');
+    }});
   const authCookie=options.cookie || '__Host-synchronous-chat';
   const localAuth={read:store.read.bind(store),write:store.write.bind(store),insert:store.insert.bind(store),meter:store.meter.bind(store),cookie:authCookie,secure:options.secure,local:Boolean(options.local)};
   const read=path=>store.read(path);
@@ -833,6 +845,10 @@ export function createCollabApi(store=blobStore, options={}){
     res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
     try{
       const url=new URL(req.url,'https://local.invalid'),action=url.searchParams.get('action'),id=url.searchParams.get('room') || '';
+      if(url.searchParams.get('space')==='simulations'||url.pathname==='/api/simulation-recovery'){
+        if(url.pathname==='/api/simulation-recovery')url.searchParams.set('action','recover');
+        return await simulationJobs.handler(req,res,url,req.briqAccountId||req.workspaceAccount||(options.local?'local':null));
+      }
       if(!workspaceAls.getStore()){
         const requestedWorkspace=url.searchParams.get('workspace') || defaultWorkspaceId;
         check(workspacePattern.test(requestedWorkspace),400,'Choose a valid workspace.');

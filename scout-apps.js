@@ -59,9 +59,10 @@ async function scoutAppAction(args,request,scope){
       if(matches.length!==1)throw Error('Open one matching scenario and choose This page, or use Entire workspace and give a unique scenario name.');
       const source=matches[0];
       item=simulations.run(source,operation);
-      const result=simulations.compute(source);
+      if(operation==='run' && item.templateId)item.analysis=await simulations.analyze(item);
+      const finalValue=item.analysis?.end[1] ?? simulations.compute(source).at(-1);
       target={type:'Simulations',section:operation==='run'?'runs':'queue',id:operation==='run'?item.id:null,scenarioId:source.id};
-      reply=operation==='run'?'Ran “'+source.name+'” for '+source.periods+' periods. Final value '+result.at(-1).toLocaleString(undefined,{maximumFractionDigits:4})+'.':
+      reply=operation==='run'?'Ran “'+source.name+'” for '+source.periods+' periods. Final value '+finalValue.toLocaleString(undefined,{maximumFractionDigits:4})+'.':
         'Added “'+source.name+'” to the simulation queue.';
     }else{
       const [initial=100,inflow=0,outflow=0,rate=0,periods=12]=inputs;

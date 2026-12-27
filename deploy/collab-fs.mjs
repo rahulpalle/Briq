@@ -1,6 +1,6 @@
 import {mkdir, readFile, writeFile, readdir, stat, unlink, rm, rename} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 
 function safe(path){
   const clean=String(path || '').replace(/^\/+/, '');
@@ -17,7 +17,7 @@ export function createFsCollabStore(directory){
       try{
         const text=await readFile(file(path),'utf8');
         if(!text){await new Promise(resolve=>setTimeout(resolve,15));continue;}
-        return {value:JSON.parse(text),etag:String((await stat(file(path))).mtimeMs)};
+        return {value:JSON.parse(text),etag:createHash('sha256').update(text).digest('hex')};
       }catch(error){
         if(error.code==='ENOENT')return null;
         if(attempt<2 && error instanceof SyntaxError){await new Promise(resolve=>setTimeout(resolve,15));continue;}
@@ -49,10 +49,11 @@ export function createFsCollabStore(directory){
     const previous=writes.get(path) || Promise.resolve();
     let release;
     const current=new Promise(resolve=>{release=resolve;});
-    writes.set(path,previous.then(()=>current));
+    const tail=previous.then(()=>current);
+    writes.set(path,tail);
     await previous;
     try{return await run();}
-    finally{release();if(writes.get(path)===current)writes.delete(path);}
+    finally{release();if(writes.get(path)===tail)writes.delete(path);}
   }
   return {
     clientUpload:false,
@@ -67,10 +68,12 @@ export function createFsCollabStore(directory){
       });
     },
     async insert(path,value){
-      const existing=await readJson(path);
-      if(existing)return existing.value;
-      await writeJson(path,value);
-      return value;
+      return withWriteLock(path,async()=>{
+        const existing=await readJson(path);
+        if(existing)return existing.value;
+        await writeJson(path,value);
+        return value;
+      });
     },
     async meter(){},
     async list(prefix,{limit=1000,cursor}={}){

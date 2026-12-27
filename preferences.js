@@ -351,11 +351,12 @@ const briqPreferences = (() => {
     meetings:['Meetings','Changes while away to meetings starting within 15 minutes.'],
     messages:['Messages','New messages and mentions in Briq.'],
     reminders:['Automation reminders','Daily reminders and tasks scheduled for startup.'],
-    sync:['Workspace sync','When changes cannot be synced.']
+    sync:['Workspace sync','When changes cannot be synced.'],
+    simulation:['Simulations','When a server simulation completes or fails.']
   };
   function channel(id){
     if(id==='reminders' && get('reminders')===false)return 'Off';
-    return get('alerts')?.[id] || (id==='reminders'||id==='sync'||id==='responses'||id==='messages'?'In app':'Off');
+    return get('alerts')?.[id] || (id==='reminders'||id==='sync'||id==='responses'||id==='messages'||id==='simulation'?'In app':'Off');
   }
   function setupNotifications(){
     if(window===top)window.scoutInbox=createScoutInbox(key+'.scoutHistory',()=>channel('responses'),notify,unreadActivityCount);
@@ -505,7 +506,7 @@ const briqPreferences = (() => {
   function activityNotice(id,name,text,target,open){
     const owner=activityOwner();
     if(owner)return owner.activityNotice(id,name,text,target,open);
-    const category={Messages:'messages',Calendar:'calendar',Meetings:'meetings',Task:'reminders'}[target.type];
+    const category={Messages:'messages',Calendar:'calendar',Meetings:'meetings',Task:'reminders',Simulation:'simulation'}[target.type];
     if(seenActivity.has(id) || category && channel(category)==='Off')return;
     seenActivity.add(id);
     if(seenActivity.size>500)seenActivity.delete(seenActivity.values().next().value);
@@ -513,7 +514,7 @@ const briqPreferences = (() => {
     alerts.unshift(alert);
     if(alerts.length>100)alerts.pop();
     refreshAlerts();
-    if(category==='messages')notify(category,text,channel(category),()=>{
+    if(category==='messages'||category==='simulation')notify(category,text,channel(category),()=>{
       alert.seen=true;
       if(open)open();else openAlert(target);
       refreshAlerts();
