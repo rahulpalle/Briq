@@ -1,11 +1,12 @@
 /* Shared sizes for navigation and workspace actions in both themes. */
 .workspace-shell{
-  --nav-row-height:36px;
+  --nav-row-height:32px;
+  --nav-control-height:28px;
   --row-radius:999px;
   --menu-radius:16px;
-  --nav-icon-size:16px;
-  --nav-label-size:14px;
-  --nav-ink:#c4c4c4;
+  --nav-icon-size:14px;
+  --nav-label-size:12px;
+  --nav-ink:var(--muted);
   --toolbar-size:32px;
   --toolbar-inset:8px;
   --page-inset:16px;
@@ -22,7 +23,7 @@
 }
 :root{--workspace-header-height:44px}
 body.workspace-shell{
-  --sidebar-divider:1px solid var(--divider,color-mix(in srgb,var(--line) 45%,var(--bg)));
+  --sidebar-divider:1px solid var(--frame-line,var(--divider));
   --rail-width:48px;
   --assistant-width:min(288px,40vw);
   --chat-bottom-inset:max(16px,env(safe-area-inset-bottom));
@@ -75,7 +76,7 @@ body.workspace-shell.preview-scout{grid-template-columns:var(--sidebar-track) mi
 .preview-rail #new .create-label{display:none}
 .sidebar .preview-context>.preview-create{position:relative;inset:auto;z-index:auto;flex:none;margin:1px 0 7px}
 .sidebar .preview-rail .preview-create #new.active{background:var(--raised);color:var(--text)}
-.sidebar .preview-context>.preview-create #new{display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 9px;border:0;border-radius:999px;background:var(--raised);color:var(--text-soft);font:inherit;font-size:13px;font-weight:500}
+.sidebar .preview-context>.preview-create #new{display:flex;align-items:center;gap:8px;width:100%;height:var(--nav-control-height);padding:0 9px;border:0;border-radius:999px;background:var(--raised);color:var(--text-soft);font:inherit;font-size:13px;font-weight:500}
 .sidebar .preview-context>.preview-create #new:is(:hover,:focus-visible,[aria-expanded="true"]){background:var(--selected);color:var(--text)}
 .sidebar .preview-create #new-menu{position:absolute;top:0;left:calc(100% + 5px);z-index:20;background:var(--control)}
 .sidebar .preview-create #new-menu button{display:flex;width:100%;height:auto;padding:6px 9px}
@@ -552,7 +553,7 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .section-new{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:8px 10px;border:0;border-radius:999px;background:var(--raised);color:inherit;font:inherit}.section-new span{flex:1;text-align:left}.section-new svg{width:15px;height:15px}.section-new[hidden]{display:none}
 
 .mini-month{padding:6px;min-width:0;margin-block-end:var(--sidebar-group-gap)}.mini-month header{display:flex;align-items:center;gap:2px}
-.mini-month-picker{position:relative;display:inline-flex;align-items:center;gap:8px;margin-inline-end:auto;white-space:nowrap;font-size:12px;font-weight:600}
+.mini-month-picker{position:relative;display:inline-flex;align-items:center;gap:8px;margin-inline-end:auto;white-space:nowrap;font-size:12px;font-weight:500}
 .section-new::after,.mini-month-picker::after{flex:none;content:"";width:4px;height:4px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg)}
 .mini-month-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;color-scheme:inherit}
 .mini-month-picker:has(select:focus-visible){outline:1px solid currentColor;outline-offset:2px}
@@ -560,7 +561,7 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .mini-month div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;justify-items:center;row-gap:2px}
 .mini-month button,.mini-month small{
   display:grid;place-items:center;box-sizing:border-box;border:0;background:none;color:inherit;
-  padding:0;font:inherit;font-size:12px;line-height:1;font-variant-numeric:tabular-nums;
+  padding:0;font:inherit;font-size:11px;line-height:1;font-variant-numeric:tabular-nums;
 }
 .mini-month small{height:24px;font-size:11px;color:var(--muted)}
 .mini-month div>button{width:min(24px,100%);height:auto;aspect-ratio:1;min-width:0;min-height:0}
@@ -1240,8 +1241,8 @@ body.workspace-shell{font-size:14px;line-height:1.45}
 .workspace-shell :is(.preview-context,.global-tab-bar,.split-pane-nav,.workspace-page-header,.library-toolbar,.calendar-workbar,.call-hub,.plugin-section,#settings-dialog) button{
   letter-spacing:-.015em
 }
-.workspace-shell .preview-context .section-choices>button{font-size:var(--ui-label-size);font-weight:400}
-.workspace-shell .preview-context>.preview-create #new,
+.workspace-shell .preview-context .section-choices>button{font-size:var(--nav-label-size);font-weight:400}
+.workspace-shell .preview-context>.preview-create #new{font-size:var(--nav-label-size)}
 .workspace-shell .library-toolbar .library-button{font-size:var(--ui-label-size);font-weight:500}
 
 .workspace-shell .preview-rail button.briq-logo svg {
@@ -1647,13 +1648,13 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 /* Align sidebar labels without changing nested history indentation. */
 :is(#contextual-browser,#rail-flyout) [data-nav-group] :is(.section-disclosure>summary,.sidebar-create-choices>button,.provider-check,button:has(>.context-item-label)),
 .workspace-shell #assistant-library :is(.scout-library-new,.scout-history-link,.scout-history-section>summary){
-  min-height:var(--nav-row-height);font-size:var(--nav-label-size);font-weight:400;line-height:20px;gap:10px;
+  min-height:var(--nav-row-height);font-size:var(--nav-label-size);font-weight:400;line-height:18px;gap:8px;
 }
 :is(#contextual-browser,#rail-flyout) [data-nav-group] .sidebar-create-choices>:is(button,.provider-check){
   padding-inline:var(--ui-inset);
 }
 .workspace-shell :is(.context-head h2,#rail-flyout>header h2,.scout-library-bar h2){
-  font-size:var(--nav-label-size);line-height:22px;font-weight:550;
+  font-size:14px;line-height:22px;font-weight:550;
 }
 .workspace-shell .global-tab-bar .home-chat-controls :is(.closable-tab,.assistant-tab,.empty-chat-tab,.closable-tab>button:first-child){
   height:var(--toolbar-size);font-size:var(--ui-label-size);line-height:18px;
@@ -1804,7 +1805,7 @@ body.workspace-shell :is(.context-head,#rail-flyout>header,.scout-library-bar) h
   color:var(--text);
 }
 body.workspace-shell #rail-flyout .mini-month button[aria-pressed=true]{background:var(--selected)}
-html[data-theme=light] .workspace-shell{--nav-ink:var(--muted)}
+
 body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library)
   :is(.context-item-label,.section-disclosure>summary>span,.sidebar-create-choices>button,.provider-check,.scout-history-link){
   font-size:var(--nav-label-size);font-weight:400;
@@ -1815,7 +1816,7 @@ body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) .o
 body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library)
   :is(.sidebar-create-action,.sidebar-create-menu>summary,.section-disclosure>summary[aria-label^="All "],
       .section-new,.scout-library-new){
-  box-sizing:border-box;min-height:32px;padding-block:6px;font-size:var(--nav-label-size);
+  box-sizing:border-box;min-height:var(--nav-control-height);padding-block:5px;font-size:var(--nav-label-size);line-height:18px;
 }
 /* Closed disclosures point down. Open ones point up. */
 body.workspace-shell :is(#contextual-browser,#rail-flyout) [data-nav-group] .section-disclosure>summary>svg:last-child{
@@ -1986,7 +1987,7 @@ body.workspace-shell :is(#workspace-path .space-accounts-trigger,
   padding-inline-start:var(--account-icon-inset);
 }
 body.workspace-shell .message-list-entry > .message-section-row {
-  padding-inline-start:var(--account-icon-inset);
+  padding-inline-start:calc(var(--account-icon-inset) + 8px - var(--message-avatar-size) / 2);
 }
 
 /* Align sidebar content at 16px without moving the row backgrounds. */
@@ -2076,4 +2077,41 @@ body.workspace-shell .drive-task-controls:has(>.task-create-options:popover-open
 }
 body.workspace-shell .calendar-workbar :is(.calendar-create:has(+.library-popup:popover-open),.calendar-view-picker:has(select:open) .calendar-view-label)::after {
   transform:translateY(1px) rotate(225deg);
+}
+
+html[data-theme=light] .mini-month {--today-ink:#000}
+/* Keep today's marker independent of the date being browsed. */
+body.workspace-shell .mini-month-picker > span {color:var(--text)}
+html[data-theme=light] body.workspace-shell .mini-month-picker > span {color:#000}
+body.workspace-shell .mini-month button[aria-current="date"] {
+  background:var(--selected);
+  box-shadow:none;
+  border-radius:50%;
+  --sidebar-ink:var(--today-ink,#fff) !important;
+  color:var(--today-ink,#fff);
+  font-weight:400;
+}
+
+/* Soften only structural boundaries on dark surfaces. */
+html[data-theme="dark"] body.workspace-shell {
+  --frame-line:color-mix(in srgb,var(--divider) 38%,var(--bg));
+}
+
+/* Retain compact labels inside the existing toolbar hit areas. */
+body.workspace-shell :is(.messages-toolbar .mail-toolbar-menu-trigger,
+  .messages-toolbar .messages-new,#collection-actions .drive-controls>.space-new,
+  #contextual-browser .section-nav-empty,#rail-flyout .section-nav-empty) {
+  font-size:12px;
+}
+
+body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) {
+  --sidebar-group-gap:12px;
+}
+:is(#contextual-browser,#rail-flyout) .mini-month div {row-gap:0}
+:is(#contextual-browser,#rail-flyout) .mini-month small {height:22px}
+:is(#contextual-browser,#rail-flyout) [data-nav-group] .sidebar-create-choices > button > svg:first-child {
+  width:var(--nav-icon-size);height:var(--nav-icon-size);
+}
+@media (pointer:coarse) {
+  .workspace-shell {--nav-row-height:36px;--nav-control-height:32px}
 }
