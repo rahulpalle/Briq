@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createFsCollabStore} from '../deploy/collab-fs.mjs';
 import {createSimulationJobs} from '../deploy/simulation-jobs.mjs';
+import {simulationBlobCas} from '../deploy/simulation-blob-cas.mjs';
 
 const ACCOUNT='97f33cb4-f568-4a89-bcc5-3d2744246255';
 const ORIGIN='https://briq.example';
@@ -137,4 +138,30 @@ test('cancellation is terminal and leaves completed case results available',asyn
     assert.equal(resumed.status,'cancelled');
     assert.equal(resumed.results.length,1);
   }finally{release();}
+});
+
+test('24 hosted cases checkpoint using the management version without browser traffic',async t=>{
+  const {call,active}=await harness(t,plain=>simulationBlobCas({
+    ...plain,
+    async head(path){
+      const entry=await plain.read(path);
+      return entry&&{etag:entry.etag};
+    },
+    async read(path){
+      const entry=await plain.read(path);
+      return entry&&{...entry,etag:'"'+entry.etag+'"'};
+    }
+  }));
+  const batch=fixture();
+  batch.snapshots=Array.from({length:24},(_,index)=>({
+    ...batch.snapshots[1],id:randomUUID(),name:'Case '+(index+1),mode:'monte',
+    settings:{...batch.snapshots[1].settings,outflow:80+index}
+  }));
+  const response=await call('submit',{method:'POST',payload:batch});
+  assert.equal(response.statusCode,202);
+  assert.equal(response.value.job.status,'queued');
+  await Promise.all(active);
+  const {job}=(await call('job',{id:batch.id})).value;
+  assert.equal(job.status,'completed');
+  assert.deepEqual(job.results.map(row=>row.id),batch.snapshots.map(row=>row.id));
 });

@@ -215,11 +215,17 @@ const simulationStatistics=(()=>{
     }
     return Math.min(1,p);
   }
-  function proportions(base,other,paired=false){
+  const intervalQuantiles={
+    '0.9':[1.64485362695,1.95996398454],
+    '0.95':[1.95996398454,2.2414027276],
+    '0.99':[2.57582930355,2.80703376834]
+  };
+  function proportions(base,other,paired=false,confidence=.95){
     const n=base.length,m=other.length;
     if(n<2||m<2||paired&&n!==m)return null;
     const count=values=>values.reduce((sum,value)=>sum+Number(value),0);
-    const x=count(base),y=count(other),a=wilson(x,n),b=wilson(y,m);
+    const [z,pairedZ]=intervalQuantiles[confidence]||intervalQuantiles['0.95'];
+    const x=count(base),y=count(other),a=wilson(x,n,z),b=wilson(y,m,z);
     const estimate=b.estimate-a.estimate;
     if(paired){
       let worse=0,better=0;
@@ -229,7 +235,7 @@ const simulationStatistics=(()=>{
       }
       const discordant=worse+better,k=Math.min(worse,better);
       const p=discordant?Math.min(1,2*beta(discordant-k,k+1,.5)):1;
-      const w=wilson(worse,n,2.2414027276),v=wilson(better,n,2.2414027276);
+      const w=wilson(worse,n,pairedZ),v=wilson(better,n,pairedZ);
       return {estimate,p,low:w.low-v.high,high:w.high-v.low,a,b,paired,n,m,better,worse};
     }
     const low=estimate-Math.hypot(b.estimate-b.low,a.high-a.estimate);
@@ -246,10 +252,10 @@ const simulationStatistics=(()=>{
     }
     return adjusted;
   }
-  function planning({effect,deviation,power=.8,paired=false}){
+  function planning({effect,deviation,power=.8,paired=false,confidence=.95}){
     if(!(effect>0)||!(deviation>0))return null;
     const z=power===.9?1.281551566:0.841621234;
-    return Math.max(2,Math.ceil((paired?1:2)*((1.959963985+z)*deviation/effect)**2));
+    return Math.max(2,Math.ceil((paired?1:2)*(((intervalQuantiles[confidence]||intervalQuantiles['0.95'])[0]+z)*deviation/effect)**2));
   }
   function ecdf(values){
     const sorted=values.slice().sort((a,b)=>a-b);
@@ -1809,7 +1815,9 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     const label=element('label','Minimum meaningful difference');label.append(minimum);
     const power=element('select');power.ariaLabel='Power target';
     power.append(new Option('80% power','.8'),new Option('90% power','.9'));
-    controls.append(metric,label,power);
+    const confidence=element('select');confidence.ariaLabel='Comparison confidence level';
+    confidence.append(...[90,95,99].map(level=>new Option(level+'% confidence',String(level))));confidence.value='95';
+    controls.append(metric,label,confidence,power);
     const output=element('div');
     const candidates=[baseline,...choices.filter(item=>item.id!==baseline.id)];
     const older=candidates.filter(item=>item.mode==='monte'&&item.templateId&&!item.analysis?.pathOutcomes);
@@ -1839,6 +1847,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         output.append(element('p','Choose a Monte Carlo baseline with retained or rebuilt path data.'));return;
       }
       const risk=metric.value==='risk',units=risk?'percentage points':first.unit;
+      const level=Number(confidence.value),coverage=level/100;
       const results=[],omitted=[],pairedSeries=[];
       for(const item of candidates.slice(1)){
         const next=evidence(item),name=item.caseName||item.name;
@@ -1853,12 +1862,12 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         const n=paired?Math.min(first.trials,next.trials):first.trials,m=paired?n:next.trials;
         const values=(source,size)=>source.pathOutcomes.slice(0,size).map(row=>risk?Number(row[1]>=0):row[0]);
         const a=values(first,n),b=values(next,m);
-        const result=risk?simulationStatistics.proportions(a,b,paired):simulationStatistics.means(a,b,paired);
+        const result=risk?simulationStatistics.proportions(a,b,paired,coverage):simulationStatistics.means(a,b,paired,coverage);
         if(!result)continue;
         const scale=risk?100:1;
         const deviations=paired?simulationStatistics.moments(b.map((value,i)=>value-a[i])).variance:
           (simulationStatistics.moments(a).variance+simulationStatistics.moments(b).variance)/2;
-        const required=simulationStatistics.planning({effect:delta/scale,deviation:Math.sqrt(deviations),power:Number(power.value),paired});
+        const required=simulationStatistics.planning({effect:delta/scale,deviation:Math.sqrt(deviations),power:Number(power.value),paired,confidence:coverage});
         results.push({...result,name,n,m,required,estimate:result.estimate*scale,low:result.low*scale,high:result.high*scale});
         if(paired)pairedSeries.push({name,xLabel:'Paired difference ('+units+')',yLabel:'Share of pairs (%)',
           points:simulationStatistics.ecdf(b.map((value,i)=>(value-a[i])*scale))});
@@ -1869,18 +1878,28 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       const estimable=results.map((result,index)=>({p:result.p,index})).filter(row=>Number.isFinite(row.p));
       const corrected=simulationStatistics.holm(estimable.map(row=>row.p));
       const adjusted=new Map(estimable.map((row,index)=>[row.index,corrected[index]]));
-      intervalChart(output,'Effect size and 95% intervals ('+units+')',results,delta);
-      analysisData(output,'Statistical comparison results',
-        ['Case','Method','Baseline / case paths','Difference','95% interval','Raw p','Holm-adjusted p','Practical threshold','Estimated paths for target power'],
-        results.map((row,i)=>{
-          const practical=delta>0?(row.low>delta?'Above positive threshold':row.high<-delta?'Below negative threshold':
-            row.low>=-delta&&row.high<=delta?'Entirely inside the threshold':'Interval crosses a threshold'):'Set a threshold';
-          const p=value=>!Number.isFinite(value)?'—':value<.0001?'<0.0001':fmt(value);
-          return [row.name,row.paired?(risk?'Paired exact McNemar':'Paired t'):(risk?'Fisher exact':'Welch t'),
-            row.n+' / '+row.m,fmt(row.estimate),fmt(row.low)+' to '+fmt(row.high),p(row.p),p(adjusted.get(i)),practical,
-            row.required?(fmt(row.required)+(row.paired?' pairs':' per case')):'—'];
-        }),true);
-      output.append(element('p','Intervals are individual 95% intervals. Holm adjustment applies to p-values for the displayed outcome. Risk intervals use Wilson-based methods. A zero-variance mean comparison has no p-value. Power estimates use observed run variance and a normal approximation.','tool-domain'));
+      intervalChart(output,'Effect size and '+level+'% intervals ('+units+')',results,delta);
+      const columns=['Case','Method','Baseline / case paths',...(risk?['Baseline risk','Case risk','Pairs improving / worsening']:[]),
+        'Difference',level+'% interval','Raw p','Holm-adjusted p','Practical threshold','Estimated paths for target power'];
+      const data=results.map((row,i)=>{
+        const practical=delta>0?(row.low>delta?'Above positive threshold':row.high<-delta?'Below negative threshold':
+          row.low>=-delta&&row.high<=delta?'Entirely inside the threshold':'Interval crosses a threshold'):'Set a threshold';
+        const p=value=>!Number.isFinite(value)?'—':value<.0001?'<0.0001':fmt(value);
+        const riskData=risk?[fmt(row.a.estimate*100)+'%',fmt(row.b.estimate*100)+'%',row.paired?fmt(row.better)+' / '+fmt(row.worse):'—']:[];
+        return [row.name,row.paired?(risk?'Paired exact McNemar':'Paired t'):(risk?'Fisher exact':'Welch t'),
+          row.n+' / '+row.m,...riskData,fmt(row.estimate),fmt(row.low)+' to '+fmt(row.high),p(row.p),p(adjusted.get(i)),practical,
+          row.required?(fmt(row.required)+(row.paired?' pairs':' per case')):'—'];
+      });
+      analysisData(output,'Statistical comparison results',columns,data,true);
+      output.append(workspaceTools.action('Export comparison statistics',()=>{
+        const escape=value=>{
+          const text=String(value??'');
+          return '"'+(/^[=+@-]/.test(text)&&!/^[-+]?[0-9,.]+$/.test(text)?"'":'')+text.replaceAll('"','""')+'"';
+        };
+        downloadFile('Simulation comparison statistics.csv','text/csv;charset=utf-8',
+          [columns,...data].map(row=>row.map(escape).join(',')).join('\n'));
+      },'sheetDownload'));
+      output.append(element('p','These are individual '+level+'% intervals. Holm adjustment applies to p-values for the displayed outcome. Risk intervals use Wilson-based methods. A zero-variance mean comparison has no p-value. Power estimates use observed run variance and a normal approximation.','tool-domain'));
       if(pairedSeries.length)chartBuilder(output,pairedSeries,'Distribution of paired differences');
     }
     controls.addEventListener('change',draw);

@@ -1,5 +1,6 @@
 import {waitUntil} from '@vercel/functions';
 import {createSimulationJobs} from './simulation-jobs.mjs';
+import {simulationBlobCas} from './simulation-blob-cas.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
 import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
@@ -160,11 +161,14 @@ async function login(req,res,data,action,auth=legacyAuth){
 }
 
 export function createCollabApi(store=blobStore, options={}){
-  const simulationJobs=createSimulationJobs({store,body,json,local:Boolean(options.local),
+  const simulationJobs=createSimulationJobs({store:store===blobStore?simulationBlobCas(store):store,body,json,local:Boolean(options.local),
     background:options.local?()=>{}:waitUntil,
     afterSlice:options.local?null:async(owner,id)=>{
-      const secret=process.env.CRON_SECRET,host=process.env.VERCEL_PROJECT_PRODUCTION_URL;
-      if(!secret||!host||!/^[a-z0-9-]+\.vercel\.app$/i.test(host))return;
+      const secret=process.env.CRON_SECRET;
+      if(!secret||process.env.VERCEL_ENV&&process.env.VERCEL_ENV!=='production')return;
+      const configured=process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      const host=['briq.sh','www.briq.sh'].includes(configured)?'www.briq.sh':
+        configured==='synchronousoffice.vercel.app'?configured:'www.briq.sh';
       const query=new URLSearchParams({space:'simulations',action:'continue',owner,id});
       const response=await fetch('https://'+host+'/api/collab?'+query,{
         redirect:'error',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+secret}

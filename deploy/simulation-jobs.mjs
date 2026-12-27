@@ -59,13 +59,15 @@ export function createSimulationJobs({store,body,json,background,secret=process.
   const key=(owner,id)=>jobs+owner+'/'+id, marker=(owner,id)=>pending+owner+'/'+id;
   async function update(path,transform){
     for(let i=0;i<6;i++){
-      const current=await store.read(path);
-      if(!current)return null;
-      const change=transform(current.value);
-      if(!change)return null;
-      const next={...current.value,...change,updated:Date.now(),revision:current.value.revision+1};
-      try{await store.write(path,next,{ifMatch:current.etag});return next;}
-      catch(error){if(error.status!==412&&!(error instanceof BlobPreconditionFailedError))throw error;}
+      try{
+        const current=await (store.readForUpdate||store.read).call(store,path);
+        if(!current)return null;
+        const change=transform(current.value);
+        if(!change)return null;
+        const next={...current.value,...change,updated:Date.now(),revision:current.value.revision+1};
+        await store.write(path,next,{ifMatch:current.etag});
+        return next;
+      }catch(error){if(error.status!==412&&!(error instanceof BlobPreconditionFailedError))throw error;}
     }
     throw Object.assign(Error('The run changed. Retry the action.'),{status:409});
   }

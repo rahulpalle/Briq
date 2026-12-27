@@ -84,3 +84,13 @@ test('correlated inputs use repeatable draws and timed overrides change only the
   assert(result.pathOutcomes.some(row=>Math.abs(row[0]-50)>1));
   for(const [index,row] of result.pathOutcomes.entries())assert.equal(row[0],models.replayPath(inverse,index).at(-1));
 });
+
+test('comparison confidence changes interval width and sample planning without changing the p-value',()=>{
+  const base=[10,14,18,22,26,30],other=[11,16,22,23,30,36];
+  const narrow=stats.means(base,other,true,.9);
+  const wide=stats.means(base,other,true,.99);
+  assert.equal(narrow.p,wide.p);
+  assert(wide.high-wide.low>narrow.high-narrow.low);
+  const planning={effect:.5,deviation:1,power:.8};
+  assert(stats.planning({...planning,confidence:.99})>stats.planning({...planning,confidence:.9}));
+});
