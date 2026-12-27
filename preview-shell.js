@@ -734,7 +734,8 @@ function renderStarters(centered){
     delete starters.dataset.thread;
     return;
   }
-  homeHeading.textContent=files.find(f=>f.id===homeChatFolderId && !f.trash)?.name || 'How can I help you today?';
+  const agent=chatAgent(id);
+  homeHeading.textContent=agent?'Chat with '+agent.name:files.find(f=>f.id===homeChatFolderId && !f.trash)?.name || 'How can I help you today?';
   const attached=[...assistantAttachments.values()].filter(source=>source.plugin).map(source=>source.name);
   const source=JSON.stringify(attached);
   if(starters.dataset.thread===id && starters.dataset.source===source)return;
@@ -1279,7 +1280,7 @@ function creationGroups(){
     ['Skills','skill','Give Scout instructions for a recurring task.',[['New skill','skill',()=>openScoutSkills(undefined,true)]]],
     ['Code','code','Save a code snippet or track an issue.',tool('Code'),'Code'],
     ['Simulations','simulation','Create a scenario or group scenarios into a suite.',tool('Simulations'),'Simulations'],
-    ['Bots','agents','Open an agent or create a workflow.',tool('Agents'),'Agents'],
+    ['Bots','agents','Create an agent, workflow, or skill.',tool('Agents'),'Agents'],
     ['Plugins','plug','Connect the apps you use to Briq.',[['Browse plugins','plug',()=>openPage('view=Plugins')]]]
   ].map(([name,icon,description,actions,route])=>({name,icon,description,actions,route}));
 }

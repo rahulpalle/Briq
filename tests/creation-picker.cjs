@@ -46,7 +46,7 @@ const assert=require('node:assert/strict');
       });
       assert(above>=11.9 && Math.abs(above-below)<1,'Fade spacing '+above+' / '+below);
     };
-    const counts={Browser:1,Chat:1,Mail:4,Messages:3,Calendar:4,Meetings:2,Tasks:1,Space:11,Contacts:1,CRM:5,Organizations:1,Skills:1,Code:2,Simulations:2,Agents:4,Plugins:1};
+    const counts={Browser:1,Chat:1,Mail:4,Messages:3,Calendar:4,Meetings:2,Tasks:1,Space:11,Contacts:1,CRM:5,Organizations:1,Skills:1,Code:2,Simulations:2,Bots:5,Plugins:1};
     assert.deepEqual(await categories.allTextContents(),Object.keys(counts));
     const checkColor=async name=>{
       const colors=await dialog.locator('.creation-art').evaluate((art,name)=>{
@@ -55,7 +55,7 @@ const assert=require('node:assert/strict');
         ref.dataset.type=({Browser:'Search',Chat:'Chat'})[name] || 'Page';
         ref.dataset.glyph=({Browser:'globe',Chat:'scout',Mail:'mail',Messages:'message',Calendar:'calendar',
           Meetings:'video',Tasks:'form',Space:'folder',Contacts:'profile',CRM:'people',Organizations:'building',
-          Skills:'skill',Code:'code',Simulations:'simulation',Agents:'agents',Plugins:'plug'})[name];
+          Skills:'skill',Code:'code',Simulations:'simulation',Bots:'agents',Plugins:'plug'})[name];
         document.body.append(ref);
         const color=getComputedStyle(ref).color;
         ref.remove();
