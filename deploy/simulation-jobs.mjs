@@ -19,6 +19,8 @@ function snapshot(input,ids){
     const model=input.templateId?simulationModels.normalize(input):simulationLegacyInputs(input);
     return {...model,id:input.id,kind:'run',name:String(input.name||'Scenario').slice(0,220),
       scenarioId:uuid.test(input.scenarioId)?input.scenarioId:null,
+      decisionQuestion:String(input.decisionQuestion||'').slice(0,360),
+      parentRunId:uuid.test(input.parentRunId)?input.parentRunId:undefined,
       scenarioUpdated:Number.isSafeInteger(input.scenarioUpdated)&&input.scenarioUpdated>0?input.scenarioUpdated:null,
       description:String(input.description||'').slice(0,1200),
       assumptionNotes:String(input.assumptionNotes||'').slice(0,2400),

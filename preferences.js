@@ -352,7 +352,7 @@ const briqPreferences = (() => {
     messages:['Messages','New messages and mentions in Briq.'],
     reminders:['Automation reminders','Daily reminders and tasks scheduled for startup.'],
     sync:['Workspace sync','When changes cannot be synced.'],
-    simulation:['Simulations','When a server simulation completes or fails.']
+    simulation:['Simulations','When a server simulation completes or fails, or a watched forecast exceeds its alert limit.']
   };
   function channel(id){
     if(id==='reminders' && get('reminders')===false)return 'Off';

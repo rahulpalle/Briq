@@ -40,6 +40,8 @@ async function harness(t,overrides){
 test('accepted work finishes without browser traffic and repeated submissions keep the same cases',async t=>{
   const {active,call}=await harness(t);
   const batch=fixture();
+  const parentRunId=randomUUID();
+  batch.snapshots[1]={...batch.snapshots[1],parentRunId,decisionQuestion:'Will inventory cover the next delivery?'};
   const response=await call('submit',{method:'POST',payload:batch});
   assert.equal(response.statusCode,202);
   assert.equal(response.value.job.status,'queued');
@@ -50,6 +52,8 @@ test('accepted work finishes without browser traffic and repeated submissions ke
   assert.equal(job.results.length,2);
   assert.deepEqual(job.results.map(row=>row.id),batch.snapshots.map(row=>row.id));
   assert.equal(job.results[1].analysis.end[1],380);
+  assert.equal(job.snapshots[1].decisionQuestion,batch.snapshots[1].decisionQuestion);
+  assert.equal(job.results[1].parentRunId,parentRunId);
   await assert.rejects(call('job',{id:batch.id,owner:randomUUID()}),{status:404});
 });
 test('pause preserves saved cases and resume processes only the remaining cases',async t=>{

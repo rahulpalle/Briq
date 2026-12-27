@@ -104,7 +104,7 @@ const simulationForecasts=(()=>{
       finalEvaluation={rows:finalRows,mae,baselineMae,rmse:Math.sqrt(mean(finalRows.map(row=>row.error**2))),
         coverage:100*finalRows.filter(row=>row.inside).length/finalRows.length};
     }
-    return {selected:selected.key,label:selected.label,method,horizon,season,coverage,holdout:selectionEnd-first,
+    return {version:1,selected:selected.key,label:selected.label,method,horizon,season,coverage,holdout:selectionEnd-first,
       observations,validation:selected.records,selectionEnd,finalEvaluation,cadence:cadenceInfo,
       models:backtests.map(({key,label,mae,rmse})=>({key,label,mae,rmse})),future};
   }
@@ -825,15 +825,62 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
   const time=row=>new Date(row.updated).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   const ofKind=(rows,kind)=>rows.filter(r=>r.kind===kind);
   const record=(kind,values)=>({id:crypto.randomUUID(),kind,...values,updated:Date.now()});
-  function createMenu(){return [['Scenario','simulation',()=>editor()],['From template','layout',()=>workspaceTools.go('templates')],['Forecast data','chart',()=>workspaceTools.go('forecast')],['Suite','grid',()=>suiteEditor()],['Experiment','simulation',()=>experimentEditor()]];}
+  function suggestedSimulation(question){
+    const intent=[
+      [/inventory|stock|reorder|warehouse/, 'inventory-forecast'],
+      [/supplier|supply chain|lead time/, 'supplier-disruption'],
+      [/fundrais|funding delay/, 'fundraising-delay'],
+      [/cash|runway|burn|reserve/, 'cash-runway-and-burn'],
+      [/price|pricing|discount|churn/, 'pricing-and-packaging'],
+      [/staff|support|tickets|backlog/, 'support-staffing'],
+      [/traffic|latency|uptime/, 'peak-traffic-and-latency'],
+      [/agent|workflow|sandbox/, 'agent-workflow-sandbox'],
+      [/conversion|marketing|acquisition|\bcac\b/, 'cac-scaling']
+    ];
+    return intent.find(([pattern])=>pattern.test(question.toLowerCase()))?.[1]||'';
+  }
+  function guidedSimulation(){
+    toolDialog('Start with a question','Review template inputs',form=>{
+      const question=field('What decision are you testing?','textarea','',form);
+      question.required=true;question.maxLength=360;question.rows=3;
+      question.placeholder='Will we run out of stock before the next delivery?';
+      const chooser=field('Simulation template','select','',form);
+      chooser.append(new Option('Choose a template',''),...templates.map(item=>new Option(item.name,item.id)));
+      const note=element('p','','tool-domain');note.setAttribute('role','status');
+      let chosen=false;
+      function update(){
+        const suggested=byId.get(suggestedSimulation(question.value));
+        if(!chosen)chooser.value=suggested?.id||'';
+        const template=byId.get(chooser.value);
+        note.textContent=template?template.description+' Review its sample assumptions before running.':
+          'Choose a template or ask Scout which inputs you’ll need.';
+      }
+      chooser.onchange=()=>{chosen=true;update();};question.oninput=update;update();
+      const choices=element('div','','tool-controls');
+      const open=action=>{
+        document.getElementById('file-action-dialog').close();
+        action();
+      };
+      choices.append(workspaceTools.action('Ask Scout to plan',()=>open(()=>scoutDraft(
+        'Help me plan one Briq simulation for this decision question. Recommend a template, explain why, and ask for missing inputs, units, time horizon, and what outcome would change my decision. Use sample assumptions only if clearly labeled. Wait for my answers before proposing final inputs.\n\n'+
+        JSON.stringify({question:question.value,templates:templates.map(item=>item.name)}))),'scout'),
+        workspaceTools.action('Try sample data',()=>open(()=>openForecastEditor()),'chart'));
+      form.append(note,choices);
+      return ()=>({question:question.value.trim(),template:byId.get(chooser.value)});
+    },({question,template})=>{
+      if(!question||!template)throw Error('Add your decision question and choose a template.');
+      setTimeout(()=>editor(null,{...template,decisionQuestion:question}),0);
+    });
+  }
+  function createMenu(){return [['Start with a question','scout',guidedSimulation],['Scenario','simulation',()=>editor()],['From template','layout',()=>workspaceTools.go('templates')],['Forecast data','chart',()=>workspaceTools.go('forecast')],['Suite','grid',()=>suiteEditor()],['Experiment','simulation',()=>experimentEditor()]];}
   const inputs=simulationLegacyInputs;
   const compute=source=>source.templateId?series(source):simulationLegacySeries(source);
   function run(source,kind='run'){
-    return record(kind,{name:source.name,scenarioId:source.scenarioId || source.id,scenarioUpdated:source.scenarioUpdated || source.updated,...(source.templateId?normalize(source):inputs(source)),description:source.description || '',assumptionNotes:source.assumptionNotes||'',segment:source.segment||'',derivedFrom:source.derivedFrom,caseName:source.caseName,batchId:source.batchId,batchName:source.batchName});
+    return record(kind,{name:source.name,decisionQuestion:source.decisionQuestion,parentRunId:source.parentRunId,scenarioId:source.scenarioId || source.id,scenarioUpdated:source.scenarioUpdated || source.updated,...(source.templateId?normalize(source):inputs(source)),description:source.description || '',assumptionNotes:source.assumptionNotes||'',segment:source.segment||'',derivedFrom:source.derivedFrom,caseName:source.caseName,batchId:source.batchId,batchName:source.batchName});
   }
   function editor(saved,template,duplicate=false){
     const before=store.read();
-    const source=saved || (template?{templateId:template.id,name:template.name,description:template.description,settings:template.settings,
+    const source=saved || (template?{templateId:template.id,name:template.name,decisionQuestion:template.decisionQuestion,description:template.description,settings:template.settings,
       mode:template.mode,threshold:template.threshold,variation:template.variation,samples:300,seed:42,fixtureText:template.fixtureText}:
       {initial:100,inflow:0,outflow:0,rate:0,periods:12});
     const editing=saved && !duplicate, project=byId.get(source.templateId);
@@ -935,7 +982,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       if(!values.name)throw Error('Enter a scenario name.');
       const details=project?normalize(values):inputs(values);
       compute(values);
-      const item=record('scenario',{...(editing?saved:{}),...values,...details,...(duplicate&&saved?{derivedFrom:saved.id}:{})});
+      const item=record('scenario',{...(editing?saved:{}),...values,...details,decisionQuestion:source.decisionQuestion,...(duplicate&&saved?{derivedFrom:saved.id}:{})});
       if(!store.saveChanges(before,editing?before.map(row=>row.id===item.id?item:row):[...before,item]))return false;
       workspaceTools.go('scenario',item.id);
     });
@@ -1014,7 +1061,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
   }
   const serverJobs=typeof location!=='undefined'&&/^https?:$/.test(location.protocol);
   const pendingTransitions=new Set(),runDestinations=new Set(),forecastViews=new Map();
-  let jobPoll=null,discoveredJobs=false,pollingJobs=false,lastJobDiscovery=0;
+  let jobPoll=null,discoveredJobs=false,pollingJobs=false,lastJobDiscovery=0,lastForecastCheck=0;
   async function jobsRequest(action,id,method='GET',payload,cursor,since,offset){
     const query=new URLSearchParams({space:'simulations',action,view:'summary'});
     if(Number.isInteger(offset))query.set('offset',String(offset));
@@ -1108,7 +1155,9 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     if(!serverJobs || jobPoll)return;
     jobPoll=window.setInterval(()=>{
       if(document.visibilityState==='hidden')return;
-      const discover=Date.now()-lastJobDiscovery>60000;
+      const now=Date.now();
+      if(now-lastForecastCheck>30000){lastForecastCheck=now;checkForecastWatches();}
+      const discover=now-lastJobDiscovery>60000;
       if(view==='Simulations'||discover||store.read().some(item=>item.server&&['queued','running'].includes(item.status)))
         void syncServerJobs(discover||!discoveredJobs&&view==='Simulations');
     },2500);
@@ -1534,7 +1583,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     charts.append(histogram,risk);
     host.append(charts);
   }
-  function sensitivityPanel(page,item){
+  function sensitivityPanel(page,item,onDriver){
     if(!item.templateId || item.fixtureText)return;
     const project=byId.get(item.templateId),model=models[project.kind],settings=item.settings;
     const panel=element('section','','simulation-panel');
@@ -1544,7 +1593,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       readout.textContent='Testing one input at a time…';
       try{
         const candidates=model.fields.filter(([key])=>key!=='periods' && settings[key]!==0);
-        if(!candidates.length){readout.textContent='Sensitivity requires at least one nonzero assumption.';return;}
+        if(!candidates.length){readout.textContent='Sensitivity requires at least one nonzero assumption.';onDriver?.(null);return;}
         const snapshot={...item,samples:Math.min(item.samples,200)};
         const reference=await analyze(snapshot);
         const rows=[];
@@ -1559,6 +1608,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
           rows.push({label,low,high,changes,impact:Math.max(...changes.map(Math.abs))});
         }
         rows.sort((a,b)=>b.impact-a.impact);
+        onDriver?.(rows[0],reference.unit);
         const largest=Math.max(1,rows[0].impact);
         const bars=element('div','','simulation-sensitivity-bars');
         for(const item of rows){
@@ -1576,11 +1626,12 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         signed.querySelector('p').replaceWith(help);
         readout.append(signed,dataTable(['Assumption','Lower input','Higher input','Ending change (lower)','Ending change (higher)'],
           rows.map(item=>[item.label,fmt(item.low),fmt(item.high),...item.changes.map(value=>formatResult(value,reference.unit))]),'Sensitivity results'));
-      }catch(error){readout.textContent=error.message;}
+      }catch(error){readout.textContent=error.message;onDriver?.(null);}
       finally{run.disabled=false;}
     },'sliders');
     panel.append(element('h3','Sensitivity'),element('p','Vary each nonzero input by about ±10% using the same seed. Monte Carlo sensitivity uses up to 200 samples per variation.','tool-domain'),run,readout);
     page.append(panel);
+    return run;
   }
   function analysisChart(host,title,points,xLabel,yLabel,kind='line'){
     const panel=element('section','','simulation-panel');
@@ -1765,7 +1816,106 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     panel.append(controls,output);
     host.append(panel);
   }
-  function showAnalysis(page,item,traceOnly){
+  function runDecisionSummary(host,item,source){
+    const outcome=resultSummary(item);
+    if(outcome.fixtures)return;
+    const panel=element('section','','simulation-panel');
+    panel.append(element('h3','Decision summary'));
+    if(item.decisionQuestion)panel.append(element('p',item.decisionQuestion));
+    const [lower,median,upper]=outcome.end;
+    panel.append(element('p',outcome.trials>1?
+      'Median ending value '+fmt(median)+' '+outcome.unit+' after '+item.periods+' periods. The middle 80% of paths end between '+fmt(lower)+' and '+fmt(upper)+' '+outcome.unit+'.':
+      'The saved inputs produce an ending value of '+fmt(median)+' '+outcome.unit+' after '+item.periods+' periods.'));
+    if(outcome.trials>1){
+      const risk=simulationStatistics.wilson(outcome.breached,outcome.trials);
+      panel.append(element('p',fmt(100*risk.estimate)+'% of '+fmt(outcome.trials)+' paths crossed '+fmt(item.threshold)+' '+outcome.unit+
+        ' (95% sampling interval '+fmt(100*risk.low)+'–'+fmt(100*risk.high)+'%).'+
+        (Number.isFinite(outcome.firstCrossing)?' The median first crossing among breached paths was period '+outcome.firstCrossing+'.':''),
+        'tool-domain'));
+      const [tail]=simulationStatistics.adverseTail(outcome.pathOutcomes?.map(row=>row[0])||[],outcome.above,[5]);
+      if(tail)panel.append(element('p','The worst 5% averaged '+fmt(tail.average)+' '+outcome.unit+' at the end. The interval reflects sampling under the saved assumptions.'));
+      if(outcome.trials<200||outcome.breached<10)
+        panel.append(element('p','This estimate has limited evidence for rare crossings. Use more paths before relying on the tail.','simulation-issues'));
+    }
+    if(source){
+      const changes=assumptionChanges(source,item);
+      if(changes.length)panel.append(element('p','Changes from the source run: '+changes.slice(0,3).map(([name,from,to])=>
+        name+' '+from+' → '+to).join(' · ')));
+      panel.append(workspaceTools.action('Open source run',()=>workspaceTools.go('runs',source.id),'back'));
+    }
+    const driver=element('p','','tool-domain');
+    driver.setAttribute('aria-live','polite');
+    host.append(panel);
+    return {
+      panel,driver,
+      renderDriver(row,unit){
+        driver.textContent=row?'Largest tested driver: '+row.label+' moved the ending median by up to '+fmt(row.impact)+' '+unit+'.':
+          'No input driver was calculated. Open Sensitivity for details.';
+      }
+    };
+  }
+  function decisionBrief(items,title,rows){
+    toolDialog('Create decision brief','Create Briq Doc',form=>{
+      const name=field('Document name','input',(title+' · Decision brief').slice(0,140),form);name.required=true;name.maxLength=140;
+      const decision=field('Decision or recommendation','textarea','',form);decision.maxLength=2400;decision.rows=4;
+      const followUp=field('Follow-up or owner','textarea','',form);followUp.maxLength=1200;followUp.rows=3;
+      return ()=>({name:name.value.trim(),decision:decision.value.trim(),followUp:followUp.value.trim()});
+    },({name,decision,followUp})=>{
+      if(!name)throw Error('Enter a document name.');
+      const node=element('div');
+      node.append(element('h1',name),element('h2','Decision'),element('p',decision||'Add the decision here.'),
+        element('h2','Follow-up'),element('p',followUp||'Add an owner or next step here.'));
+      for(const item of items){
+        const forecast=item.kind==='forecast'?item.outcome:null;
+        const result=forecast?{trace:forecast.future.map(row=>[row.bear,row.base,row.bull]),
+          end:[forecast.future.at(-1).bear,forecast.future.at(-1).base,forecast.future.at(-1).bull],
+          unit:item.measureUnit||item.measure}:resultSummary(item);
+        const canvas=document.createElement('canvas');
+        canvas.width=600;canvas.height=160;
+        const ctx=canvas.getContext('2d'),values=result.trace.map(point=>point[1]);
+        const low=Math.min(...values),high=Math.max(...values);
+        node.append(element('h2',item.caseName||item.name));
+        const link=element('a',forecast?'Open original forecast':'Open original run');
+        link.href=new URL('/simulations/'+(forecast?'forecast':'runs')+'/'+encodeURIComponent(item.id),location.origin).href;
+        const inputRevision=item.sourceSnapshot?.updated||item.scenarioUpdated;
+        const revision=inputRevision?' · Input revision '+time({updated:inputRevision}):'';
+        const version=forecast?' · '+forecast.label+(forecast.version?' · Forecast version '+forecast.version:''):
+          item.analysis?.version?' · Analysis version '+item.analysis.version:'';
+        const provenance=element('p',time(item)+revision+version+' · ');provenance.append(link);node.append(provenance);
+        node.append(element('p','Ending median '+fmt(result.end[1])+' '+result.unit+
+          (result.trials>1?' · '+fmt(100*result.breached/result.trials)+'% crossed the saved threshold':'')));
+        if(ctx&&values.length>1){
+          ctx.fillStyle='#f4f5f7';ctx.fillRect(0,0,600,160);
+          ctx.strokeStyle='#306cc9';ctx.lineWidth=3;ctx.beginPath();
+          values.forEach((value,index)=>{
+            const x=16+568*index/(values.length-1),y=139-118*(value-low)/((high-low)||1);
+            if(index)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+          });
+          ctx.stroke();
+          const chart=element('img');chart.src=canvas.toDataURL('image/png');chart.alt='Median ending value by period for '+item.name;
+          node.append(chart);
+        }
+        const assumptions=element('ul');
+        const inputs=forecast?[
+          ['Model',forecast.label],['Forecast periods',forecast.horizon],['Nominal coverage',forecast.coverage+'%'],
+          ['Observations',forecast.observations.length],['Last observation',forecast.observations.at(-1).label],
+          ...(item.sourceSnapshot?[['Source',item.sourceSnapshot.fileName+' · '+item.sourceSnapshot.worksheet]]:[])
+        ]:runInputs(item);
+        for(const [label,value] of inputs)if(value!==undefined)assumptions.append(element('li',label+': '+value));
+        node.append(element('h3','Saved assumptions'),assumptions);
+        const reviews=rows.filter(row=>row.kind==='simulationReview'&&row.runId===item.id);
+        if(reviews.length){
+          const log=element('ul');
+          for(const review of reviews)log.append(element('li',[review.summary,review.status,review.owner,review.notes].filter(Boolean).join(' · ')));
+          node.append(element('h3','Decision and review log'),log);
+        }
+      }
+      const file=create('Doc',name,{html:node.innerHTML});
+      if(!save([...files,file]))return false;
+      setTimeout(()=>openWorkspaceFile(file),0);
+    });
+  }
+  function showAnalysis(page,item,traceOnly,decision){
     const analysis=item.analysis,trace=analysis.trace;
     const probability=analysis.breached/analysis.trials*100;
     const label=analysis.metric+' ('+analysis.unit+')';
@@ -1889,7 +2039,12 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       },'chart');
       panels.append(rebuild);
     }
-    sensitivityPanel(sensitivity,item);
+    const testDriver=sensitivityPanel(sensitivity,item,decision?.renderDriver);
+    if(decision&&testDriver){
+      decision.panel.append(workspaceTools.action('Test which input matters most',()=>{
+        if(!testDriver.disabled){decision.driver.textContent='Testing input sensitivity…';testDriver.click();}
+      },'sliders'),decision.driver);
+    }
     sensitivityGrid(sensitivity,item);
     sensitivitySweep(sensitivity,item);
     for(const [name,section] of [['Charts',panels],['Sensitivity',sensitivity],['Assumptions',assumptions]]){
@@ -2471,7 +2626,47 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     host.append(sensitivity);
     return evidence;
   }
-  function renderComparison(page,runs){
+  function comparisonChecks(host,choices,baseline,execute){
+    if(choices.length<2)return;
+    const reference=resultSummary(baseline),warnings=[];
+    for(const item of choices.filter(item=>item!==baseline)){
+      const result=resultSummary(item),issues=[];
+      if(item.periods!==baseline.periods)issues.push('Horizon '+item.periods+' vs '+baseline.periods);
+      if(item.threshold!==baseline.threshold)issues.push('Threshold '+fmt(item.threshold)+' vs '+fmt(baseline.threshold));
+      if(result.unit!==reference.unit)issues.push('Units '+result.unit+' vs '+reference.unit);
+      if(item.mode!==baseline.mode)issues.push('Different simulation methods');
+      if(item.mode==='monte'&&(item.samples!==baseline.samples||item.seed!==baseline.seed))issues.push('Different sample counts or seeds');
+      if(issues.length)warnings.push({item,issues});
+    }
+    const panel=element('details','','simulation-panel');panel.open=warnings.length>0;
+    panel.append(element('summary','Comparison checks'+(warnings.length?' · '+warnings.length+' cases to review':'')));
+    if(!warnings.length)panel.append(element('p','Selected runs match the checked horizon, threshold, units, and sampling fields. Review changed assumptions below.','tool-domain'));
+    else{
+      panel.append(element('p','Resolve differences in horizons, thresholds, and units before using the results to rank risk.','simulation-issues'),
+        dataTable(['Case','Check'],warnings.map(({item,issues})=>[item.caseName||item.name,issues.join(' · ')]),'Comparison checks'));
+      const candidates=warnings.map(row=>row.item).filter(item=>item.mode===baseline.mode&&item.templateId&&!item.fixtureText&&
+        (item.threshold!==baseline.threshold||item.periods!==baseline.periods)&&resultSummary(item).unit===reference.unit);
+      if(candidates.length)panel.append(workspaceTools.action('Match baseline and rerun',()=>{
+        toolDialog('Match the baseline','Run matched cases',form=>{
+          form.append(element('p','Use the baseline horizon ('+baseline.periods+') and threshold ('+fmt(baseline.threshold)+'). This creates a new batch including a copy of the baseline.'),
+            element('p',candidates.map(item=>item.caseName||item.name).join(', ')));
+          return ()=>true;
+        },()=>{
+          const batchId=crypto.randomUUID(),batchName=(baseline.name+' · Matched comparison').slice(0,210);
+          const snapshots=[baseline,...candidates].map((item,index)=>{
+            const compatible={...item,name:index?item.name+' · matched':item.name,parentRunId:item.id,batchId,batchName,
+              caseName:index?item.caseName||'Case '+index:'Base',
+              settings:{...item.settings,periods:baseline.periods},threshold:baseline.threshold};
+            normalize(compatible);
+            return compatible;
+          });
+          queueMicrotask(()=>void execute(snapshots));
+        });
+      },'sliders'));
+    }
+    host.append(panel);
+  }
+  function renderComparison(page,runs,execute){
     const {empty,action,go}=workspaceTools;
     if(runs.length<2){empty(page,'chart','Two runs needed','Run scenarios with the same template to compare outcomes.',action('Scenarios',()=>go()));return;}
     const group=element('select');
@@ -2507,12 +2702,14 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         results.replaceChildren();
         const choices=[baseline,...matches.filter(item=>item!==baseline)].filter(item=>selected.has(item.id));
         if(!choices.length)return;
+        comparisonChecks(results,choices,baseline,execute);
         const summaries=choices.map(item=>({...resultSummary(item),name:item.name+' · '+time(item)}));
         plot(results,summaries);
         const base=resultSummary(baseline);
         const baseRate=base.trials?base.breached/base.trials*100:null;
         let riskEvidence;
-        results.append(action('Ask Scout',()=>openScoutReview(choices,riskEvidence),'scout'));
+        results.append(action('Ask Scout',()=>openScoutReview(choices,riskEvidence),'scout'),
+          action('Create decision brief',()=>decisionBrief(choices,'Simulation comparison',store.read()),'doc'));
         const shared=Math.min(base.trace.length,...summaries.map(summary=>summary.trace.length))-1;
         results.append(dataTable(['Run','Periods','Median ending value','Change vs baseline at period '+shared,'P10–P90','Crossed threshold','Risk change (pp)'],summaries.map((summary,i)=>[
           summary.name,choices[i].periods,formatResult(summary.end[1],summary.unit)+' '+summary.unit,
@@ -2641,6 +2838,75 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       return {label,value:Number(raw)};
     });
   }
+  function csvText(rows,width=rows[0]?.length||0){
+    const cell=value=>'"'+String(value??'').replaceAll('"','""')+'"';
+    return rows.map(row=>Array.from({length:width},(_,i)=>cell(row[i])).join(',')).join('\n');
+  }
+  function worksheetSnapshot(source){
+    const file=files.find(item=>item.id===source.fileId&&item.type==='Sheet'&&!item.trash);
+    const sheet=file&&(workbookSheets(file.content)||[]).find(item=>!item.hidden&&item.name===source.worksheet);
+    const end=source.followEnd?sheet?.rows.length:source.last;
+    if(!sheet||!Array.isArray(sheet.rows)||end>sheet.rows.length||end<=source.first||end-source.first>10000)
+      throw Error('The saved worksheet or range is unavailable.');
+    const rows=sheet.rows.slice(source.first-1,end);
+    let width=rows[0].length;
+    while(width&&!String(rows[0][width-1]??'').trim())width--;
+    if(width<2)throw Error('The header must name at least two columns.');
+    const csv=csvText(rows,width);
+    if(csv.length>3_000_000)throw Error('Load a smaller worksheet range.');
+    return {csv,source:{...source,fileName:file.name,updated:file.updated,last:end}};
+  }
+  function forecastImportChecks(host,csv,period,measure,unit=''){
+    host.replaceChildren();
+    host.append(element('h4','Import preview and checks'));
+    try{
+      const headers=forecastColumns(csv);
+      const x=headers.indexOf(period),y=headers.indexOf(measure);
+      if(x<0||y<0||x===y)throw Error('Choose different columns for the period and measure.');
+      const data=parseCSV(csv.replace(/^\uFEFF/,''));
+      const first=data.findIndex(row=>row.some(cell=>cell.trim()));
+      const rows=data.slice(first+1).map((row,index)=>({row,index:first+index+2})).filter(({row})=>row.some(cell=>cell.trim()));
+      const seen=new Map(),clean=[],problems=[],currency=new Set();
+      rows.forEach(({row,index})=>{
+        const label=row[x]?.trim(),value=row[y]?.trim();
+        if(row.length!==headers.length||!label||!value||!Number.isFinite(Number(value)))
+          problems.push([index,label||'—','Enter a period and a numeric measure with one value per column.']);
+        else clean.push({label,value:Number(value),index});
+        if(label){
+          if(seen.has(label))problems.push([index,label,'Duplicate period. First appears in record '+seen.get(label)+'.']);
+          else seen.set(label,index);
+        }
+        for(const marker of (value||'').match(/\b(?:USD|CAD|EUR|GBP|JPY|AUD|INR)\b|[$€£¥₹]/gi)||[])currency.add(marker.toUpperCase());
+      });
+      const declared=[...String(unit||measure).matchAll(/\b(?:USD|CAD|EUR|GBP|JPY|AUD|INR)\b/gi)].map(match=>match[0].toUpperCase());
+      if(declared.length>1&&new Set(declared).size>1||currency.size>1)
+        problems.push(['Header or measure',measure,'Mixed currency markers. Convert values to one unit before importing.']);
+      let cadenceError='';
+      if(clean.length===rows.length&&clean.length>=2){
+        try{simulationForecasts.cadence(clean);}
+        catch(error){cadenceError=error.message;}
+      }
+      const count=clean.length;
+      host.append(element('p',fmt(rows.length)+' records · '+fmt(count)+' with numeric values · '+fmt(problems.length)+' issues'+
+        (unit?' · Unit '+unit:'')));
+      if(count<8)host.append(element('p','A forecast needs at least eight observations.','tool-domain'));
+      if(cadenceError)host.append(element('p',cadenceError,'simulation-issues'));
+      if(problems.length)analysisData(host,'Records to fix',['Record','Period or measure','Issue'],problems,true);
+      if(count>=8){
+        const values=clean.map(row=>row.value).sort((a,b)=>a-b);
+        const quartile=fraction=>values[Math.floor((values.length-1)*fraction)];
+        const spread=quartile(.75)-quartile(.25),low=quartile(.25)-1.5*spread,high=quartile(.75)+1.5*spread;
+        const unusual=clean.filter(row=>row.value<low||row.value>high);
+        if(unusual.length)analysisData(host,'Unusual values to review',['Record','Period','Value'],
+          unusual.map(row=>[row.index,row.label,fmt(row.value)]),false);
+      }
+      host.append(dataTable(['Record',period,measure],rows.slice(0,6).map(({row,index})=>[index,row[x]||'—',row[y]||'—']),'First imported records'));
+      return {problems,cadenceError};
+    }catch(error){
+      host.append(element('p',error.message,'simulation-issues'));
+      return {problems:[[0,'',error.message]],cadenceError:''};
+    }
+  }
   function sheetSnapshotPicker(host,onLoad){
     const entries=[];
     for(const file of files){
@@ -2664,65 +2930,84 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end<=start||end>source.sheet.rows.length||end-start>10000){
         status.textContent='Choose a valid header row and a range of up to 10,000 observations.';return;
       }
-      const rows=source.sheet.rows.slice(start-1,end);
-      let width=rows[0].length;
-      while(width && String(rows[0][width-1]??'').trim()==='')width--;
-      if(width<2){status.textContent='The header must name at least two columns.';return;}
-      const cell=value=>'"'+String(value??'').replaceAll('"','""')+'"';
-      const csv=rows.map(row=>Array.from({length:width},(_,i)=>cell(row[i])).join(',')).join('\n');
-      if(csv.length>3000000){status.textContent='Load a smaller worksheet range.';return;}
-      onLoad(csv,{fileId:source.file.id,fileName:source.file.name,worksheet:source.sheet.name,updated:source.file.updated,first:start,last:end});
+      try{
+        const snapshot=worksheetSnapshot({fileId:source.file.id,worksheet:source.sheet.name,first:start,last:end,followEnd:!last.value});
+        onLoad(snapshot.csv,snapshot.source);
+      }catch(error){status.textContent=error.message;return;}
       status.textContent='Worksheet values copied. Select the period and measure, then review the snapshot.';
     },'sheet'),status);
     host.append(controls);
   }
-  function openForecastEditor(){
+  function openForecastEditor(previous){
+    previous=previous?.kind==='forecast'?previous:null;
     const rows=store.read();
     toolDialog('Forecast data','Create forecast',form=>{
       form.classList.add('simulation-form');
-      const name=field('Forecast name','input','Revenue forecast',form);name.required=true;name.maxLength=120;
-      const csv=field('CSV data','textarea',forecastSample,form);csv.rows=6;csv.required=true;
+      const name=field('Forecast name','input',previous?.name||'Revenue forecast',form);name.required=true;name.maxLength=120;
+      const csv=field('CSV data','textarea',previous?csvText([[previous.periodColumn||'Period',previous.measure],
+        ...previous.outcome.observations.map(row=>[row.label,row.value])]):forecastSample,form);csv.rows=6;csv.required=true;
       const upload=field('Upload CSV','input','',form);upload.type='file';upload.accept='.csv,text/csv';
       const error=element('small');error.setAttribute('role','status');
       const options=element('div','','simulation-inputs');form.append(error,options);
       const x=field('Period column','select','',options),y=field('Measure column','select','',options);
+      const unit=field('Measure unit (optional)','input',previous?.measureUnit||'',options);unit.maxLength=60;
+      const diagnostics=element('section','','simulation-panel');
+      const inspect=()=>forecastImportChecks(diagnostics,csv.value,x.value,y.value,unit.value.trim());
       function populate(){
         try{
           const fields=forecastColumns(csv.value);
-          const previousX=x.value,previousY=y.value;
+          const previousX=x.value||previous?.periodColumn,previousY=y.value||previous?.measure;
           x.replaceChildren(...fields.map(value=>new Option(value,value)));
           y.replaceChildren(...fields.map(value=>new Option(value,value)));
-          x.value=fields.includes(previousX)?previousX:fields[0];
-          y.value=fields.includes(previousY)?previousY:fields[1];
+          x.value=fields.includes(previousX)?previousX:fields.find(value=>/^(date|period|month|week|day|timestamp)$/i.test(value))||fields[0];
+          const measures=fields.filter(value=>value!==x.value);
+          y.value=measures.includes(previousY)?previousY:measures[0];
           error.textContent='';
         }catch(problem){error.textContent=problem.message;}
+        inspect();
       }
+      let inputTimer,sourceSnapshot=previous?.sourceSnapshot||null;
       upload.onchange=async()=>{
         const file=upload.files[0];if(!file)return;
         if(file.size>3_000_000){error.textContent='Use a CSV under 3 MB.';return;}
-        try{csv.value=await file.text();populate();}catch{error.textContent='The CSV could not be read.';}
+        try{csv.value=await file.text();sourceSnapshot=null;populate();}catch{error.textContent='The CSV could not be read.';}
       };
-      let inputTimer,sourceSnapshot=null;
+      const shortcuts=element('div','','tool-controls');
+      shortcuts.append(workspaceTools.action('Use sample data',()=>{csv.value=forecastSample;sourceSnapshot=null;populate();},'sheet'));
+      if(previous?.sourceSnapshot)shortcuts.append(workspaceTools.action('Load latest source revision',()=>{
+        try{
+          const snapshot=worksheetSnapshot(previous.sourceSnapshot);
+          csv.value=snapshot.csv;sourceSnapshot=snapshot.source;populate();
+        }catch(problem){error.textContent=problem.message;}
+      },'refresh'));
+      form.append(shortcuts);
       sheetSnapshotPicker(form,(value,source)=>{csv.value=value;sourceSnapshot=source;populate();});
-      upload.addEventListener('change',()=>{sourceSnapshot=null;});
+      x.onchange=()=>{if(x.value===y.value)y.value=[...y.options].find(option=>option.value!==x.value)?.value||'';inspect();};
+      y.onchange=unit.onchange=inspect;
       csv.oninput=()=>{sourceSnapshot=null;clearTimeout(inputTimer);inputTimer=setTimeout(populate,150);};
       csv.onchange=populate;populate();
       const method=field('Model','select','',options);
       method.append(new Option('Auto-select by backtest error','auto'),
         ...Object.entries(simulationForecasts.names).map(([value,label])=>new Option(label,value)));
-      const horizon=field('Forecast periods','input','12',options);
+      if(previous)method.value=previous.outcome.method||'auto';
+      const horizon=field('Forecast periods','input',previous?.outcome.horizon||12,options);
       horizon.type='number';horizon.min=1;horizon.max=120;horizon.required=true;
-      const season=field('Seasonal cycle','input','12',options);
+      const season=field('Seasonal cycle','input',previous?.outcome.season||12,options);
       season.type='number';season.min=2;season.max=365;season.required=true;
       const coverage=field('Interval coverage','select','',options);
       coverage.append(...[80,90,95].map(value=>new Option(value+'%',value)));
-      form.append(element('p','Use a sequence with one observation per equally spaced period. Auto tests eligible models on recent held-out values.','tool-domain'));
-      return ()=>({name:name.value.trim(),measure:y.value,periodColumn:x.value,csv:csv.value,sourceSnapshot,
-        options:{horizon:horizon.valueAsNumber,season:season.valueAsNumber,coverage:Number(coverage.value),method:method.value}});
-    },({name,measure,periodColumn,csv,options,sourceSnapshot})=>{
+      if(previous)coverage.value=String(previous.outcome.coverage);
+      form.append(diagnostics,element('p','Use a sequence with one observation per equally spaced period. Auto tests eligible models on recent held-out values.','tool-domain'));
+      return ()=>{
+        const checks=inspect();
+        if(checks.problems.length||checks.cadenceError)throw Error('Resolve the issues in Import preview and checks before creating the forecast.');
+        return {name:name.value.trim(),measure:y.value,measureUnit:unit.value.trim(),periodColumn:x.value,csv:csv.value,sourceSnapshot,
+          options:{horizon:horizon.valueAsNumber,season:season.valueAsNumber,coverage:Number(coverage.value),method:method.value}};
+      };
+    },({name,measure,measureUnit,periodColumn,csv,options,sourceSnapshot})=>{
       if(!name)throw Error('Enter a forecast name.');
       const fitted=simulationForecasts.fit(forecastColumns(csv,periodColumn,measure),options);
-      const item=record('forecast',{name,measure,periodColumn,sourceSnapshot,outcome:fitted});
+      const item=record('forecast',{name,measure,measureUnit,periodColumn,sourceSnapshot,parentForecastId:previous?.id,outcome:fitted});
       if(store.saveChanges(rows,[...rows,item]))workspaceTools.go('forecast',item.id);
     });
   }
@@ -2902,8 +3187,10 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       return;
     }
     const rows=evaluation.rows;
-    plot(panel,[['Actual',rows.map(row=>row.actual)],['Predicted',rows.map(row=>row.predicted)]]
-      .map(([name,values])=>({name,trace:values.map(value=>[value,value,value])})));
+    const lines=[['Actual',rows.map(row=>row.actual)],['Predicted',rows.map(row=>row.predicted)]];
+    const lastTraining=fitted.observations[fitted.selectionEnd-1]?.value;
+    if(Number.isFinite(lastTraining))lines.push(['Last-value baseline',rows.map(()=>lastTraining)]);
+    plot(panel,lines.map(([name,values])=>({name,trace:values.map(value=>[value,value,value])})));
     panel.append(element('p','These '+rows.length+' observations were reserved before model selection. Predictions were made from one origin without updating the model during the test.','tool-domain'));
     const improvement=evaluation.baselineMae-evaluation.mae;
     const summary=element('p','Final MAE '+fmt(evaluation.mae)+' · RMSE '+fmt(evaluation.rmse)+' · Last-value baseline MAE '+
@@ -2922,38 +3209,126 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       rows.map(row=>[row.label,fmt(row.actual),fmt(row.predicted),fmt(row.error),fmt(row.lower),fmt(row.upper),row.inside?'Inside':'Outside']),true);
     host.append(panel);
   }
+  function actualObservations(item,csv,period,measure){
+    const fitted=item.outcome;
+    const observations=forecastColumns(csv,period,measure);
+    if(!observations.length||observations.length>fitted.future.length)
+      throw Error('Use 1–'+fitted.future.length+' observations.');
+    const historical=fitted.cadence||simulationForecasts.cadence(fitted.observations);
+    const sequence=simulationForecasts.cadence([...fitted.observations.slice(-12),...observations]);
+    if(sequence.unit!==historical.unit||Math.abs(sequence.spacing-historical.spacing)>Math.abs(historical.spacing)*1e-8)
+      throw Error('Observed periods must continue the original forecast cadence.');
+    return observations;
+  }
+  function compareForecastActuals(fitted,observations){
+    return observations.map((row,index)=>{
+      const prediction=fitted.future[index];
+      return {...row,prediction,error:row.value-prediction.base,covered:row.value>=prediction.bear&&row.value<=prediction.bull};
+    });
+  }
+  const lastActualsCheck=new Map();
+  function checkForecastWatches(onlyId){
+    const rows=store.read(),changed=new Map(),newActuals=[],notifications=[];
+    for(const watch of rows.filter(row=>row.kind==='forecastWatch'&&row.enabled&&(!onlyId||row.forecastId===onlyId))){
+      const item=rows.find(row=>row.id===watch.forecastId&&row.kind==='forecast');
+      if(!item)continue;
+      const file=files.find(entry=>entry.id===watch.source.fileId&&!entry.trash);
+      if(!onlyId&&(!file||lastActualsCheck.get(watch.id)===file.updated||watch.source.updated===file.updated))continue;
+      if(file)lastActualsCheck.set(watch.id,file.updated);
+      try{
+        const {csv,source}=worksheetSnapshot(watch.source);
+        const observations=actualObservations(item,csv,watch.period,watch.measure);
+        const last=rows.filter(row=>row.kind==='forecastActuals'&&row.forecastId===item.id&&row.sourceSnapshot?.fileId===source.fileId&&
+          row.sourceSnapshot.worksheet===source.worksheet&&row.sourceSnapshot.first===source.first)
+          .sort((a,b)=>b.updated-a.updated)[0];
+        const previous=new Map(last?.observations.map(row=>[row.label,row.value])||[]);
+        const measured=compareForecastActuals(item.outcome,observations);
+        const above=measured.filter(row=>Math.abs(row.error)>watch.limit);
+        const changedPeriods=above.filter(row=>watch.lastStatus==='Source connected'||previous.get(row.label)!==row.value);
+        if(!last||observations.length!==last.observations.length||observations.some(row=>previous.get(row.label)!==row.value))
+          newActuals.push(record('forecastActuals',{forecastId:item.id,observations,sourceSnapshot:source}));
+        changed.set(watch.id,{...watch,source,lastStatus:above.length?
+          'Above alert limit in '+fmt(above.length)+' observed periods':'Within alert limit',updated:Date.now()});
+        if(changedPeriods.length){
+          const worst=changedPeriods.reduce((a,b)=>Math.abs(a.error)>Math.abs(b.error)?a:b);
+          notifications.push({item,source,period:worst.label,error:Math.abs(worst.error),limit:watch.limit});
+        }
+      }catch(error){
+        if(onlyId)workspaceAlert(error.message);
+        else changed.set(watch.id,{...watch,lastStatus:error.message,updated:Date.now()});
+      }
+    }
+    if(!changed.size||!store.saveChanges(rows,[...rows.map(row=>changed.get(row.id)||row),...newActuals]))return;
+    for(const {item,source,period,error,limit} of notifications)
+      if(typeof briqPreferences!=='undefined')briqPreferences.activityNotice('forecast:'+item.id+':'+source.updated,'Forecast drift',
+        item.name+' · Period '+period+' absolute error '+fmt(error)+' exceeded '+fmt(limit),{type:'Simulation',id:item.id},
+        ()=>workspaceTools.go('forecast',item.id));
+  }
   function forecastActuals(host,item){
     const fitted=item.outcome,rows=store.read();
     const saved=rows.filter(row=>row.kind==='forecastActuals'&&row.forecastId===item.id).sort((a,b)=>b.updated-a.updated);
+    const watch=rows.find(row=>row.kind==='forecastWatch'&&row.forecastId===item.id);
     const report=element('section','','simulation-panel');
     const attach=workspaceTools.action('Add observed actuals',()=>{
       toolDialog('Add observed actuals','Save actuals',form=>{
         const csv=field('Actuals CSV','textarea','Period,Actual\n',form);csv.rows=6;
         const upload=field('Upload actuals CSV','input','',form);upload.type='file';upload.accept='.csv,text/csv';
         const status=element('p','','tool-domain');
+        const watchLabel=element('label');const watchBox=element('input');watchBox.type='checkbox';watchBox.disabled=true;
+        watchLabel.append(watchBox,element('span',' Monitor this worksheet for new actuals'));
+        const limit=field('Alert when absolute error exceeds','input',watch?.limit??'',form);
+        limit.type='number';limit.min='0';limit.step='any';limit.disabled=true;
+        watchBox.onchange=()=>{limit.disabled=!watchBox.checked;limit.required=watchBox.checked;};
+        let linked=null;
+        function unlink(){
+          linked=null;watchBox.checked=false;watchBox.disabled=true;watchBox.onchange();
+        }
         form.append(status,element('p','Provide the first future period and each subsequent observed period in order. Use the same units and spacing as the original forecast.','tool-domain'));
+        sheetSnapshotPicker(form,(text,source)=>{
+          csv.value=text;linked=source;watchBox.disabled=false;
+          watchBox.checked=Boolean(watch?.enabled&&watch.source.fileId===source.fileId&&watch.source.worksheet===source.worksheet);
+          watchBox.onchange();
+        });
+        form.append(watchLabel,limit.closest('label'));
+        csv.oninput=unlink;
         upload.onchange=async()=>{
           const file=upload.files[0];
           if(!file)return;
-          if(file.size>150000){status.textContent='Choose a CSV smaller than 150 KB.';return;}
-          try{csv.value=await file.text();}catch{status.textContent='Could not read this CSV.';}
+          if(file.size>150000){status.textContent='Use a CSV smaller than 150 KB.';return;}
+          try{csv.value=await file.text();unlink();}catch{status.textContent='The CSV could not be read.';}
         };
-        return ()=>csv.value;
-      },csv=>{
-        const header=forecastColumns(csv);
-        const observations=forecastColumns(csv,...header.slice(0,2));
-        if(!observations.length||observations.length>fitted.future.length)throw Error('Use 1–'+fitted.future.length+' observations.');
-        const historical=fitted.cadence||simulationForecasts.cadence(fitted.observations);
-        const sequence=simulationForecasts.cadence([...fitted.observations.slice(-12),...observations]);
-        if(sequence.unit!==historical.unit||Math.abs(sequence.spacing-historical.spacing)>historical.spacing*1e-8)
-          throw Error('Observed periods must continue the original forecast cadence.');
-        const before=store.read(),recorded=record('forecastActuals',{forecastId:item.id,observations});
-        if(!store.saveChanges(before,[...before,recorded]))return false;
+        return ()=>({text:csv.value,linked,watch:watchBox.checked,limit:limit.valueAsNumber});
+      },config=>{
+        const columns=forecastColumns(config.text);
+        const period=columns.includes(item.periodColumn)?item.periodColumn:columns[0];
+        const measure=columns.includes(item.measure)&&item.measure!==period?item.measure:columns.find(name=>name!==period);
+        const observations=actualObservations(item,config.text,period,measure);
+        const before=store.read(),entry=record('forecastActuals',{forecastId:item.id,observations,sourceSnapshot:config.linked});
+        const next=[...before,entry];
+        if(config.watch){
+          if(!config.linked||!Number.isFinite(config.limit)||config.limit<0)throw Error('Choose a worksheet and a nonnegative alert limit.');
+          const settings=record('forecastWatch',{forecastId:item.id,source:config.linked,period,measure,limit:config.limit,
+            enabled:true,lastStatus:'Source connected'});
+          const existing=before.find(item=>item.kind==='forecastWatch'&&item.forecastId===entry.forecastId);
+          if(existing)next[next.indexOf(existing)]={...settings,id:existing.id};
+          else next.push(settings);
+        }
+        if(!store.saveChanges(before,next))return false;
       });
     },'plus');
     const controls=element('div','','tool-controls');
     controls.append(attach);
-    report.append(element('h3','Forecast versus actuals'),controls);
+    if(watch?.enabled){
+      controls.append(workspaceTools.action('Check linked sheet',()=>checkForecastWatches(item.id),'refresh'),
+        workspaceTools.action('Stop monitoring',()=>{
+          const before=store.read();
+          store.saveChanges(before,before.map(row=>row.id===watch.id?{...row,enabled:false,updated:Date.now()}:row));
+        },'close'));
+      report.append(element('p',watch.source.fileName+' · '+watch.source.worksheet+' · '+watch.lastStatus+
+        ' · Briq checks for updates while the workspace is open.','tool-domain'));
+    }
+    report.prepend(element('h3','Forecast versus actuals'));
+    report.append(controls);
     host.append(report);
     if(!saved.length){report.append(element('p','Attach actuals as they become available. The original forecast stays frozen.'));return;}
     const picker=element('select');picker.ariaLabel='Actuals revision';
@@ -2963,10 +3338,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     function draw(){
       body.replaceChildren();
       const entry=saved[Number(picker.value)],actual=entry.observations;
-      const mapped=actual.map((row,i)=>{
-        const prediction=fitted.future[i],error=row.value-prediction.base;
-        return {...row,error,prediction,covered:row.value>=prediction.bear&&row.value<=prediction.bull};
-      });
+      const mapped=compareForecastActuals(fitted,actual);
       const line=(name,values)=>({name,trace:values.map(value=>[value,value,value])});
       plot(body,[line('Base forecast',mapped.map(row=>row.prediction.base)),line('Observed actuals',mapped.map(row=>row.value))]);
       const errors=mapped.map(row=>row.error),missed=mapped.filter(row=>!row.covered);
@@ -2998,6 +3370,111 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       compute(replay);
       queueMicrotask(()=>void runNow([replay]));
     });
+  }
+  function copyRunInput(item,key,value){
+    return item.templateId?{...item,settings:{...item.settings,[key]:value}}:{...item,[key]:value};
+  }
+  function whatIfRun(item,execute){
+    const model=models[byId.get(item.templateId)?.kind];
+    const fields=(model?.fields||[...variables,...parameters]).filter(([id])=>id!=='periods');
+    if(!fields.length)return;
+    toolDialog('Test a what-if case','Run what-if case',form=>{
+      form.append(element('p','Change one or two assumptions from this saved run. Briq saves the result as a new case.','tool-domain'));
+      const controls=element('div','','simulation-inputs');
+      const fieldsFor=(label,optional)=>{
+        const select=field(label,'select','',controls);
+        if(optional)select.append(new Option('None',''));
+        select.append(...fields.map(([key,name])=>new Option(name,key)));
+        const value=field(optional?'New second value':'New first value','input','',controls);value.type='number';value.step='any';
+        const sync=()=>{
+          value.disabled=!select.value;
+          value.value=select.value?(item.settings||item)[select.value]:'';
+        };
+        select.onchange=sync;sync();
+        return [select,value];
+      };
+      const changes=[fieldsFor('First assumption',false),fieldsFor('Second assumption',true)];
+      const title=field('Case name','input',(item.name+' · What if').slice(0,120),form);
+      title.required=true;title.maxLength=120;
+      form.append(controls);
+      return ()=>({title:title.value.trim(),changes:changes.filter(([select])=>select.value)
+        .map(([select,value])=>[select.value,value.valueAsNumber])});
+    },({title,changes})=>{
+      if(!title||new Set(changes.map(([key])=>key)).size!==changes.length||changes.some(([,value])=>!Number.isFinite(value)))
+        throw Error('Name the case and enter a value for each distinct assumption.');
+      if(!changes.some(([key,value])=>(item.settings||item)[key]!==value))throw Error('Change at least one assumption to run a new case.');
+      const copy=changes.reduce((source,[key,value])=>copyRunInput(source,key,value),{...item,name:title,parentRunId:item.id,
+        caseName:undefined,batchId:undefined,batchName:undefined});
+      if(copy.templateId)normalize(copy);else inputs(copy);
+      queueMicrotask(()=>void execute([copy]));
+    });
+  }
+  function goalSearch(item,execute){
+    if(!item.templateId||item.fixtureText)return;
+    const kind=byId.get(item.templateId).kind,model=models[kind],defaultKey=caseDrivers[kind]?.[0];
+    const candidates=simulationModels.eventFields(model);
+    if(!candidates.length)return;
+    toolDialog('Find an input that meets a goal','Close',form=>{
+      const controls=element('div','','simulation-inputs'),output=element('div');
+      output.setAttribute('aria-live','polite');
+      const choose=field('Input to vary','select','',controls);
+      choose.append(...candidates.map(([key,label])=>new Option(label,key)));
+      if(candidates.some(([key])=>key===defaultKey))choose.value=defaultKey;
+      const objective=field('Goal','select','',controls);
+      objective.append(new Option('Ending median at least','min'),new Option('Ending median at most','max'));
+      if(item.mode==='monte')objective.append(new Option('Threshold crossing risk at most (%)','risk'));
+      const lower=field('Lowest input to test','input','',controls),upper=field('Highest input to test','input','',controls);
+      const target=field('Goal value','input',item.threshold,controls);
+      for(const control of [lower,upper,target]){control.type='number';control.step='any';}
+      function defaults(){
+        const [, ,min=-Infinity,max=Infinity]=candidates.find(([key])=>key===choose.value);
+        const saved=item.settings[choose.value],span=Math.abs(saved)*.5||1;
+        lower.value=Math.max(min,saved-span);upper.value=Math.min(max,saved+span);
+      }
+      choose.onchange=defaults;defaults();
+      objective.onchange=()=>{target.value=objective.value==='risk'?5:item.threshold;};
+      const search=workspaceTools.action('Test input range',async()=>{
+        const start=lower.valueAsNumber,end=upper.valueAsNumber,wanted=target.valueAsNumber,kind=objective.value,key=choose.value;
+        const [,label]=candidates.find(([id])=>id===key);
+        if(![start,end,wanted].every(Number.isFinite)||start>=end||(kind==='risk'&&(wanted<0||wanted>100))){
+          output.textContent='Enter a lower and higher input and a valid goal.';return;
+        }
+        const integer=['lead','disruption','ramp','fundMonth','peak','cases'].includes(key)||
+          model===models.events&&['servers','arrivals'].includes(key)||model===models.share&&key==='response';
+        const values=[...new Set(Array.from({length:9},(_,index)=>{
+          const value=start+(end-start)*index/8;
+          return integer?Math.round(value):value;
+        }))];
+        search.disabled=true;output.textContent='Testing candidate values…';
+        try{
+          const saved=item.settings[key],rows=[];
+          for(const value of values){
+            if(!form.isConnected)return;
+            const draft=copyRunInput({...item,samples:Math.min(item.samples,200)},key,value);
+            const result=await analyze(draft),median=result.end[1];
+            const risk=result.trials>1?simulationStatistics.wilson(result.breached,result.trials):null;
+            rows.push({value,outcome:kind==='risk'?risk.estimate*100:median,
+              check:kind==='risk'?risk.high*100:median});
+          }
+          const eligible=rows.filter(row=>kind==='min'?row.check>=wanted:row.check<=wanted);
+          const closest=eligible.sort((a,b)=>Math.abs(a.value-saved)-Math.abs(b.value-saved))[0];
+          output.replaceChildren(element('p',closest?
+            'Closest tested value to the saved input that meets the goal: '+fmt(closest.value)+'.':
+            'None of the tested inputs meets the goal. Widen the range or revise the goal.'));
+          if(kind==='risk')output.append(element('p','Risk goals use the upper end of a Wilson 95% interval from up to 200 paths. Run a full case to confirm.','tool-domain'));
+          analysisData(output,'Goal search results',[label,'Estimated outcome',kind==='risk'?'Upper 95% risk bound (%)':'Meets goal'],
+            rows.map(row=>[fmt(row.value),fmt(row.outcome),kind==='risk'?fmt(row.check):eligible.includes(row)?'Yes':'No']),true);
+          if(closest)output.append(workspaceTools.action('Run this candidate',()=>{
+            document.getElementById('file-action-dialog').close();
+            void execute([copyRunInput({...item,name:item.name+' · Goal candidate',parentRunId:item.id,
+              caseName:undefined,batchId:undefined,batchName:undefined},key,closest.value)]);
+          },'play'));
+        }catch(error){output.textContent=error.message;}
+        finally{search.disabled=false;}
+      },'sliders');
+      form.append(element('p','Test up to nine values while keeping the other saved assumptions fixed.','tool-domain'),controls,search,output);
+      return ()=>null;
+    },()=>{});
   }
   function scenarioPreflight(item,start){
     if(!item.templateId||item.fixtureText){void start(item);return;}
@@ -3047,13 +3524,17 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     const {heading,action,go}=workspaceTools;
     const fitted=item.outcome,ending=fitted.future.at(-1);
     const backtest=fitted.models.find(model=>model.key===fitted.selected);
-    heading(page,item.name,action('Forecasts',()=>go('forecast'),'back'),action('Export CSV',()=>{
+    heading(page,item.name,action('Forecasts',()=>go('forecast'),'back'),
+      action('Rerun with fresh data',()=>openForecastEditor(item),'refresh'),
+      action('Create decision brief',()=>decisionBrief([item],item.name,store.read()),'doc'),action('Export CSV',()=>{
       const rows=[['Horizon','Bear','Base','Bull'],...fitted.future.map(row=>[row.period,row.bear,row.base,row.bull])];
       downloadFile(item.name+' forecast.csv','text/csv;charset=utf-8',rows.map(row=>row.join(',')).join('\n'));
     },'sheetDownload'),action('Ask Scout',()=>scoutDraft('Explain this saved time-series forecast and its validation. Discuss assumptions, uncertainty, and what else to test. Do not invent data.\n\n'+JSON.stringify({
       name:item.name,measure:item.measure,model:fitted.label,holdout:fitted.holdout,mae:backtest.mae,
       rmse:backtest.rmse,ending,nominalForecastInterval:fitted.coverage,finalEvaluation:fitted.finalEvaluation,diagnostics:simulationForecasts.diagnostics(fitted)
     },null,2)),'scout'));
+    const original=item.parentForecastId&&store.read().find(row=>row.id===item.parentForecastId&&row.kind==='forecast');
+    if(original)page.append(action('Open previous forecast revision',()=>go('forecast',original.id),'back'));
     const results=element('div','','tool-results');
     for(const [name,value] of [['Selected model',fitted.label],['Ending base case',fmt(ending.base)],['Validation MAE',fmt(backtest.mae)],['Ending bear to bull',fmt(ending.bear)+' to '+fmt(ending.bull)]]){
       const cell=element('div');cell.append(element('small',name),element('strong',value));results.append(cell);
@@ -3073,13 +3554,22 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         findings.append(element('h3','Key findings'),
           element('p','The base forecast ends at '+fmt(ending.base)+' after '+fitted.future.length+' periods. The change from the latest observation is '+fmt(change)+'.'),
           element('p',fitted.label+' had a mean absolute error of '+fmt(backtest.mae)+' across '+fitted.holdout+' validation observations. The final forecast interval spans '+fmt(ending.bear)+' to '+fmt(ending.bull)+'.'));
-        content.append(overview,findings,
+        const holdout=fitted.finalEvaluation;
+        const evaluation=holdout?[
+          'Independent test error '+fmt(holdout.mae)+' vs '+fmt(holdout.baselineMae)+' for carrying forward the last value.',
+          holdout.baselineMae>holdout.mae?'The forecast beat that baseline on average.':
+            holdout.baselineMae<holdout.mae?'The last value performed better on this held-out data.':'Both methods had the same average error.'
+        ].join(' '):'An independent test needs at least 12 historical observations.';
+        findings.append(element('p',evaluation,holdout&&holdout.mae>holdout.baselineMae?'simulation-issues':'tool-domain'));
+        content.append(findings,overview,
           dataTable(['Future period','Bear','Base','Bull'],fitted.future.map(row=>[row.period,fmt(row.bear),fmt(row.base),fmt(row.bull)]),'Forecast scenarios'));
         const data=element('section','','simulation-panel');
         data.append(element('h3','Source data'));
         if(item.sourceSnapshot){
           const source=item.sourceSnapshot;
           data.append(element('p',source.fileName+' · '+source.worksheet+' · Rows '+source.first+'–'+source.last+' · Saved revision '+time({updated:source.updated})));
+          const current=files.find(file=>file.id===source.fileId&&!file.trash);
+          if(current&&current.updated>source.updated)data.append(element('p','The worksheet has a newer revision. Rerun with fresh data to update the forecast.','simulation-issues'));
         }
         try{
           const {count,first,last,spacing,unit}=fitted.cadence||simulationForecasts.cadence(fitted.observations);
@@ -3087,6 +3577,14 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
         }catch(error){
           data.append(element('p','Saved forecast uses uneven or invalid periods. '+error.message,'simulation-issues'));
         }
+        const latestPeriod=fitted.observations.at(-1).label,frequency=fitted.cadence;
+        if(frequency&&/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/.test(latestPeriod)){
+          const date=Date.parse(latestPeriod.length===7?latestPeriod+'-01':latestPeriod);
+          const interval=frequency.spacing*(frequency.unit==='month'?31:1)*86400000;
+          if(Number.isFinite(date)&&Date.now()-date>2*interval)
+            data.append(element('p','The latest observation is more than two expected periods old. Check that these data are current enough for this decision.','simulation-issues'));
+        }
+        if(item.measureUnit)data.append(element('p','Measure unit '+item.measureUnit,'tool-domain'));
         const values=fitted.observations.map(row=>row.value);
         data.append(element('p','Observed range '+fmt(Math.min(...values))+' to '+fmt(Math.max(...values))+' · '+fmt(fitted.holdout)+
           ' model-selection observations · '+(fitted.finalEvaluation?.rows.length||0)+' independent test observations.'));
@@ -3228,9 +3726,9 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       ()=>go('reports',batch.id),...controls);
   }
   function inputSnapshot(item,modelVersion){
-    const {id,scenarioId,scenarioUpdated,name,description,assumptionNotes,segment,caseName}=item;
+    const {id,scenarioId,scenarioUpdated,name,description,assumptionNotes,segment,caseName,decisionQuestion,parentRunId}=item;
     const parameters=item.templateId?normalize(item):inputs(item);
-    return {id,scenarioId,scenarioUpdated:scenarioUpdated??null,name,caseName,description,assumptionNotes,segment,
+    return {id,scenarioId,scenarioUpdated:scenarioUpdated??null,name,caseName,description,assumptionNotes,segment,decisionQuestion,parentRunId,
       modelVersion:modelVersion??item.analysis?.version??null,parameters};
   }
   function downloadInputSnapshots(name,cases,batch){
@@ -3501,8 +3999,8 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       control.setAttribute('aria-pressed',String(!!item[key]));
       return control;
     };
-    const showResults=(item,trace)=>{
-      if(item.analysis){showAnalysis(page,item,trace);return;}
+    const showResults=(item,trace,decision)=>{
+      if(item.analysis){showAnalysis(page,item,trace,decision);return;}
       const values=compute(item);
       const results=element('div','','tool-results');
       for(const [name,value] of [['Final value',values.at(-1)],['Change',values.at(-1)-item.initial],['Minimum',Math.min(...values)],['Maximum',Math.max(...values)]]){
@@ -3595,15 +4093,19 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       if(!trace){
         const tools=element('div','','tool-controls');
         tools.append(action('Ask Scout',()=>openScoutReview([item]),'scout'),
-          action('Download input snapshot',()=>downloadInputSnapshots(item.name,[inputSnapshot(item)]),'sheetDownload'));
+          action('Download input snapshot',()=>downloadInputSnapshots(item.name,[inputSnapshot(item)]),'sheetDownload'),
+          action('Create decision brief',()=>decisionBrief([item],item.name,rows),'doc'));
         tools.append(action(item.baseline?'Clear baseline':'Set as baseline',()=>{
           const changed=rows.map(row=>row===item?{...row,baseline:!item.baseline}:row.kind==='run' && row.templateId===item.templateId && row.baseline?{...row,baseline:false}:row);
           store.saveChanges(rows,changed);
         },'pin'));
+        if(!item.fixtureText)tools.append(action('What if?',()=>whatIfRun(item,runNow),'sliders'));
+        if(item.templateId&&!item.fixtureText)tools.append(action('Find an input that meets a goal',()=>goalSearch(item,runNow),'find'));
         page.append(tools);
       }
       page.append(element('p',time(item)+' · '+describe(item),'tool-domain'));
-      showResults(item,trace);
+      const decision=!trace?runDecisionSummary(page,item,runs.find(run=>run.id===item.parentRunId)):null;
+      showResults(item,trace,decision);
       if(!trace)decisionReviews(page,item,rows);
       return;
     }
@@ -3613,7 +4115,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       if(queue.length)controls.push(action('Run queue',()=>runNow(queue,true),'play'));
       if(serverJobs)controls.push(action('Refresh server jobs',()=>void syncServerJobs(true),'refresh'));
     }
-    else if(!key)controls.push(action('Browse templates',()=>go('templates'),'layout'),add);
+    else if(!key)controls.push(action('Start with a question',guidedSimulation,'scout'),action('Browse templates',()=>go('templates'),'layout'),add);
     else if(!scenarios.length && key!=='templates' && key!=='compare')controls.push(add);
     heading(page,section[1],...controls);
     if(['','pinned','starred'].includes(key)){
@@ -3624,7 +4126,7 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       page.append(filters);
     }
     if(key==='templates'){renderTemplates(page,editor);return;}
-    if(key==='compare'){renderComparison(page,runs);studyPlanner(page);return;}
+    if(key==='compare'){renderComparison(page,runs,runNow);studyPlanner(page);return;}
     if(key==='queue'){
       const batches=ofKind(rows,'experimentBatch').filter(batch=>!['completed','cancelled'].includes(batch.status));
       if(!queue.length&&!batches.length)return empty(page,'libraryList','Queue is empty','Open a scenario or experiment to add it to the queue.',action('Scenarios',()=>go()));
