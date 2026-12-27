@@ -1707,17 +1707,17 @@ function renderMeetings(host) {
   let requestNumber = 0;
   const status = element('div','','calendar-warning');status.setAttribute('role','status');
   let account='all';
-  const accountsMenu=libraryPopup('Accounts','profile','start');
-  const accountLabel=element('span','Accounts');
+  const accountsMenu=mailToolbarMenu('Accounts','profile','start');
+  const accountLabel=accountsMenu.trigger.querySelector('span');
+  const accountsHeading=accountsMenu.panel.querySelector('.mail-menu-heading');
   accountsMenu.trigger.classList.add('meeting-action','meeting-accounts');
-  accountsMenu.trigger.append(accountLabel,outlineIcon('chevronDown'));
   function fillAccounts(connected={}){
     const options=[['all','All accounts'],['local',window.briqIdentity?.email || window.betaAccount?.email || 'Briq']];
     for(const [id,label] of Object.entries(calendarNames)){
       if(connected[id]?.connected)options.push([id,connected[id].email || label]);
     }
     if(!options.some(([id])=>id===account))account='all';
-    accountsMenu.panel.replaceChildren(...options.map(([id,label])=>{
+    accountsMenu.panel.replaceChildren(accountsHeading,...options.map(([id,label])=>{
       const option=button(label,()=>{
         accountsMenu.panel.hidePopover();
         account=id;

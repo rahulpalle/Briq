@@ -716,22 +716,22 @@ function renderAllTasks(host){
   controls.classList.add('drive-task-controls','drive-controls');
   const search=element('input');search.type='search';search.placeholder='Search tasks';search.ariaLabel=search.placeholder;
   const searchRow=toolbarSearch(search);
-  const accounts=libraryPopup('Accounts','profile','start'),create=libraryPopup('New','plus');
-  const accountsLabel=element('span','Accounts');
-  accounts.trigger.append(accountsLabel,outlineIcon('next'));
+  const accounts=mailToolbarMenu('Accounts','profile','start'),create=libraryPopup('New','plus');
+  const accountsLabel=accounts.trigger.querySelector('span');
   create.trigger.append(element('span','New'),outlineIcon('next'));
   for(const popup of [accounts,create]){
     popup.trigger.classList.add('task-menu-trigger');
     popup.panel.classList.add('task-toolbar-menu');
   }
   create.trigger.classList.add('page-create');
+  create.panel.classList.add('task-create-options');
   const accountButtons=new Map();
-  for(const [id,label,domain] of [['','All inboxes'],...taskAccounts]){
+  for(const [id,label,domain] of [['','All tasks'],...taskAccounts]){
     const choice=button(label,()=>{
       accounts.panel.hidePopover();
       changeTaskNavigation(taskListScope,id);
     });
-    choice.prepend(domain?taskAccountIcon(domain):outlineIcon('mail'));
+    choice.prepend(domain?taskAccountIcon(domain):outlineIcon('form'));
     accountButtons.set(id,choice);
     accounts.panel.append(choice);
   }

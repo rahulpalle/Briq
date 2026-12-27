@@ -233,7 +233,7 @@ body:not(.meeting-compact) #tiles:has(>.tile:nth-child(2)):not(:has(>.tile:is(.p
 #side{overflow:auto}
 #toolbar,.pair,#social,footer button{gap:6px}
 footer{padding:6px 0 12px}
-footer button{padding:0 11px;border-radius:9px;display:flex}
+footer button{padding:0 11px;border-radius:999px;display:flex}
 #call-info button,footer button{background:transparent;color:var(--nav-icon)}
 :is(#call-info button,#room-controls button,#social button):is(:hover,:focus-visible,:active,[aria-pressed=true],[aria-expanded=true]){
   background:var(--raised);color:var(--text);
@@ -243,11 +243,12 @@ footer button{padding:0 11px;border-radius:9px;display:flex}
 #social:empty{display:none}
 #people-button:after{content:attr(data-count)}
 #toolbar{width:fit-content;max-width:100%;justify-self:center;padding:6px;border-radius:14px}
-.pair{gap:0;border-radius:9px;background:var(--hover)}
+.pair{gap:0;border-radius:999px;background:var(--hover)}
 .pair:has(#record[hidden]){display:none}
 .pair:is(:hover,:has(:focus-visible,[aria-expanded=true])){background:var(--raised)}
 .pair:is(:hover,:has(:focus-visible,[aria-expanded=true])) button,#media-controls button[aria-pressed=true]{color:var(--text)}
-.pair button+button{min-width:30px;padding:0 6px;border-radius:0;height:29px}
+.pair button+button{min-width:30px;padding:0 6px;height:29px}
+.pair>button,#compact-bar>button{border-radius:999px}
 /* Preserve the original icon slots and button widths on compact screens. */
 footer button svg{width:18px;height:18px;margin-inline:1.5px}
 .pair button+button svg{width:12px;height:12px;margin-inline:2px}

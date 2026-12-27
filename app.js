@@ -237,6 +237,7 @@ function outlineIcon(name) {
   svg.setAttribute('class', 'outline-icon');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
+  if (name === 'more') svg.classList.add('menu-more-icon');
   if (name === 'scout') {
     const symbolRef = document.createElementNS(ns, 'use');
     symbolRef.setAttribute('href', '#home-icon-scout');
@@ -372,8 +373,8 @@ function actionTrigger(file) {
   actions.setAttribute('aria-controls', 'file-menu');
   actions.setAttribute('aria-expanded', 'false');
   actions.title = 'File actions';
-  const dots = element('span', '', 'action-dots');
-  dots.setAttribute('aria-hidden', 'true');
+  const dots = outlineIcon('more');
+  dots.classList.add('action-dots');
   actions.append(dots);
   return actions;
 }

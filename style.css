@@ -15,7 +15,7 @@
 .icon-button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .actions-cell{width:1%;text-align:right}
 .file-actions{width:30px;height:30px;background:transparent}
-.action-dots{width:3px;height:3px;border-radius:50%;background:currentColor;box-shadow:-5px 0 currentColor,5px 0 currentColor}
+.action-dots{width:16px;height:16px;color:var(--nav-icon)}
 .file-menu{position:fixed;inset:auto;margin:0;min-width:154px;color:var(--text);border-color:var(--line-strong)}
 .file-menu button{white-space:nowrap}
 .dialog-content .setting{display:flex;align-items:center;gap:8px;margin:0}

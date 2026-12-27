@@ -13,8 +13,8 @@
 @container preferences (width > 560px){
   :is(#settings-dialog,#contextual-browser) .settings-tabs:not(.filtered) .pref-group-start{margin-top:12px}
 }
-:is(#settings-dialog,#contextual-browser) .settings-tabs button{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--muted)}
-:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true]{background:var(--hover);color:var(--muted)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button{padding:6px var(--ui-inset);min-height:var(--nav-row-height);border-radius:999px;font-size:var(--ui-label-size);line-height:20px;color:var(--muted)}
+:is(#settings-dialog,#contextual-browser) .settings-tabs button[aria-selected=true]{background:var(--selected);color:var(--text)}
 :is(#settings-dialog,#contextual-browser .pref-nav) [hidden]{display:none!important}
 #settings-dialog .settings-panels{padding:28px 5cqw 50px;overscroll-behavior:contain}
 #settings-dialog .settings-panels>section{max-width:745px}
@@ -205,18 +205,19 @@ html[data-theme="light"] #workspace-notifications .scout-notice .workspace-tab-i
 }
 #workspace-notifications #notifications-close,
 #notifications-actions button {
-  padding:6px 8px;font-size:12px;background:transparent;color:var(--muted);border:0;border-radius:7px
+  padding:6px 8px;font-size:13px;background:transparent;color:var(--muted);border:0;border-radius:999px
 }
 #workspace-notifications #notifications-close {
-  margin-inline-end:3px;width:28px;min-height:28px;padding:0;font-size:19px;line-height:1
+  margin-inline-end:3px;width:var(--toolbar-size);min-height:var(--toolbar-size);padding:0;border-radius:50%;font-size:19px;line-height:1
 }
 #notifications-actions:not([hidden]) {
   display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0 0
 }
-#workspace-notifications #notifications-close:hover,#notifications-actions button:not(:disabled):hover {
+#workspace-notifications #notifications-close:is(:hover,:focus-visible),
+#notifications-actions button:not(:disabled):is(:hover,:focus-visible) {
   color:var(--text);background:var(--line-strong)
 }
-#notifications-actions button {width:auto;flex:0 0 auto;margin:0}
+#notifications-actions button {width:auto;min-height:30px;flex:0 0 auto;margin:0;padding-inline:10px}
 #notifications-actions #notifications-read {margin-inline-start:auto;text-align:end;justify-content:end}
 #notifications-actions button:disabled {opacity:.5}
 .pref-toast .scout-toast-link{margin:0;background:transparent;color:var(--text);font-size:13px;padding:0}

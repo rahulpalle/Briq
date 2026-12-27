@@ -4,7 +4,7 @@
 .crm-toolbar select,.crm-detail select{max-width:100%;border:1px solid var(--line);border-radius:6px;padding:5px;background:var(--control);color:var(--text-soft);font:inherit}
 .crm-page .crm-toolbar select{width:auto;min-width:0;margin-right:auto;font-weight:600}
 .crm-toolbar>button{min-width:28px;min-height:30px;padding:5px;background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:5px}
-.crm-toolbar button.crm-create{background:var(--hover);border-radius:7px;padding-inline:9px}.crm-toolbar svg,.crm-detail button svg{width:16px;height:16px;flex:none}
+.crm-toolbar button.crm-create{background:var(--hover);border-radius:999px;padding-inline:9px}.crm-toolbar svg,.crm-detail button svg{width:16px;height:16px;flex:none}
 .crm-workspace,.crm-list,.crm-detail{min-width:0}
 .crm-workspace.has-selection{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
 .crm-workspace.has-selection .crm-detail{border-left:1px solid var(--divider,var(--line));padding-left:18px}
@@ -26,3 +26,7 @@
 @container crm (max-width:310px){.crm-toolbar{gap:3px}.crm-toolbar .crm-create span{display:none}.crm-detail dl{grid-template-columns:minmax(0,1fr);gap:2px}.crm-detail dd{margin-bottom:8px}}
 
 .crm-layout{display:inline-flex;align-items:center;gap:2px}.crm-layout button{display:grid;place-items:center;border:0;background:transparent;border-radius:6px;padding:6px;min-width:28px;min-height:28px}.crm-layout button[aria-pressed=true]{background:var(--hover)}.crm-stage:has([draggable=true]) .crm-entry{cursor:grab}.crm-stage.is-drop-target{background:var(--raised);border-color:var(--faint)}
+
+.crm-toolbar > button:not(.crm-create):not(:has(>span)),
+.crm-toolbar .crm-layout button{border-radius:50%}
+.crm-toolbar > .library-popup > button{border-radius:999px}

@@ -26,7 +26,7 @@
 .call-hub .call-hub-actions>.agenda-choices>button,
 .call-hub-actions>button.meeting-action:not(.library-popup button){
   display:inline-flex;align-items:center;gap:6px;width:auto;height:30px;padding:0 9px;
-  background:var(--hover);color:var(--muted);border:0;border-radius:7px
+  background:var(--hover);color:var(--muted);border:0;border-radius:999px
 }
 .call-hub-actions>button.meeting-action:not(.library-popup button):is(:hover,:focus-visible){background:var(--selected);color:var(--text-soft)}
 .call-hub>.library-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:3px;overflow:visible}
@@ -42,7 +42,7 @@
 .calendar-grid :is(.fc-timeGridWeek-view,.fc-timeGridDay-view) .fc-col-header-cell-cushion{display:inline-grid;justify-items:center;gap:3px;padding:7px 0}
 .calendar-weekday{font-size:13px;font-weight:400;color:var(--muted)}
 .calendar-date-number{display:grid;place-items:center;min-width:28px;height:28px;border-radius:5px;font-size:13px;font-weight:500}
-.fc-day-today .calendar-date-number,.calendar-grid .fc-day-today .fc-daygrid-day-number{background:var(--hover);color:var(--text);border-radius:5px}
+.fc-day-today .calendar-date-number,.calendar-grid .fc-day-today .fc-daygrid-day-number{background:var(--hover);color:var(--text);border-radius:999px}
 .calendar-grid .fc .fc-timegrid-divider{padding:0;background:transparent}
 @container (max-width:260px){
   .scheduled-agenda .agenda-nav{flex-wrap:wrap}
@@ -98,7 +98,7 @@ body:not(.context-closed) .activity-local-scopes{display:none}
 #local-workspace .fc .fc-timegrid-slot-minor{border-top-color:transparent}#local-workspace .fc .fc-timegrid-event{border-radius:5px;border-inline-start-width:3px;border-color:transparent}#local-workspace .fc .fc-col-header-cell{font-weight:500}#local-workspace .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion{color:var(--text)}
 
 .calendar-workbar .calendar-view-picker,.calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){
-  background:var(--hover);color:var(--muted);border:0;border-radius:7px;padding:0 8px;line-height:18px
+  background:var(--hover);color:var(--muted);border:0;border-radius:999px;padding:0 8px;line-height:18px
 }
 .calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){
   display:inline-flex;align-items:center;justify-content:center;gap:var(--calendar-control-gap);width:auto;flex:none
@@ -118,7 +118,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-workbar .calendar-search-row>.toolbar-more::before{content:none}
 
 .content.calendar-content{padding-inline:0}
-.calendar-content .calendar-workbar{padding-inline:8px}
+.calendar-content .calendar-workbar{padding:var(--toolbar-inset) var(--toolbar-inset) var(--toolbar-bottom)}
 .calendar-workbar .calendar-search-row>button:not(.calendar-create,.calendar-connect){
   box-sizing:border-box;width:27px;min-width:27px;height:28px;flex:none;padding:0;
   display:inline-grid;place-items:center
@@ -138,7 +138,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-grid .fc-timegrid-event .fc-event-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .calendar-surface .fc td.fc-timegrid-slot-label{vertical-align:top;border-top-color:transparent}
-.calendar-surface .fc .fc-timegrid-slot-label-frame{transform:translateY(-50%)}
+.calendar-surface .fc .fc-timegrid-slot-label-frame{transform:none}
 .calendar-surface .fc td[data-time="00:00:00"] .fc-timegrid-slot-label-frame{transform:none}
 
 .calendar-workbar .calendar-controls>button,
@@ -158,9 +158,9 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 
 .calendar-workbar .calendar-controls{
   display:inline-flex;align-items:center;flex:none;flex-wrap:nowrap;gap:var(--calendar-control-gap);
-  height:28px;margin:0;padding-inline:8px;border-radius:7px;background:var(--hover)
+  height:28px;margin:0;padding-inline:8px;border-radius:999px;background:var(--hover)
 }
-.calendar-workbar .calendar-controls>button{color:var(--muted);background:transparent;padding-block:0;line-height:18px}
+.calendar-workbar .calendar-controls>button{color:var(--muted);background:transparent;padding-block:0;line-height:18px;border-radius:999px}
 .calendar-workbar .calendar-controls>button:not(.ribbon-tool){display:inline-flex;align-items:center;justify-content:center;padding-inline:0}
 .calendar-workbar .calendar-create::after,.calendar-workbar .calendar-view-label::after{box-sizing:border-box;width:7px;height:7px;margin-inline:0 1px;flex:none;transform:translateY(-2px) rotate(45deg)}
 .calendar-workbar .calendar-controls>button:is(:hover,:focus-visible){background:var(--selected)}
@@ -387,7 +387,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
   min-height:41px;padding-inline-start:9px;line-height:19px;
 }
 .meeting-list:not(.record-grid) .meeting-name{font-size:13px;line-height:19px}
-.meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:calc(50% - 16px);right:3px}
+.meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:calc(50% - 16px);right:0}
 .meeting-agenda .meeting-entry:is(:hover,:focus-within,:has(.meeting-row-menu:popover-open)){background:var(--raised)}
 .meeting-agenda .meeting-disclosure{position:absolute;top:6px;right:0;display:grid;place-items:center;width:var(--meeting-menu-size);height:32px;border:0;background:transparent;color:var(--muted);padding:0;border-radius:7px}
 .meeting-disclosure svg{width:16px;height:16px}
@@ -587,5 +587,25 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
   .meeting-list:not(.record-grid) .meeting-snippet{grid-area:2/1;white-space:nowrap;font-size:13px;color:var(--faint)}
   .meeting-list:not(.record-grid) .meeting-count{grid-area:2/2;justify-self:end}
   .meeting-list:not(.record-grid) .meeting-length{grid-area:2/3;min-width:60px}
-  .meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:auto;bottom:4.5px;right:3px}
+  .meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:auto;bottom:4.5px;right:0}
+}
+
+:is(.calendar-workbar .calendar-search-row,.call-hub-actions) > .library-popup > button{
+  border-radius:999px;
+}
+
+.workspace-shell .calendar-workbar :is(.calendar-controls,.calendar-controls>button,.calendar-view-label){
+  height:var(--toolbar-size);font-size:var(--ui-label-size);line-height:18px;
+}
+.calendar-workbar .calendar-controls{gap:2px;padding-inline:var(--ui-inset) 2px}
+.workspace-shell .calendar-workbar .calendar-controls>.ribbon-tool{width:28px;height:28px;border-radius:50%}
+
+/* Let a narrow event use its second line when there is room. */
+.calendar-grid .fc-timegrid-event {container-type:size}
+@container (max-width:200px) and (min-height:36px) {
+  .calendar-grid .fc-timegrid-event .fc-event-main-frame {
+    flex-direction:column;align-items:stretch;gap:1px;
+  }
+  .calendar-grid .fc-timegrid-event .fc-event-title-container {flex:0 0 auto}
+  .calendar-grid .fc-timegrid-event .fc-event-time {overflow:hidden;text-overflow:ellipsis}
 }

@@ -2730,7 +2730,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
     send.textContent='Send';
     const split=element('div','','compose-send-group');
     const menu=element('div','','compose-send-menu');menu.hidden=true;
-    const toggle=button('▾',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});toggle.setAttribute('aria-label','Send options');toggle.setAttribute('aria-expanded','false');
+    const toggle=button('',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});toggle.append(outlineIcon('chevronDown'));toggle.setAttribute('aria-label','Send options');toggle.setAttribute('aria-expanded','false');
     let day=new Date();
     day.setDate(day.getDate()+1);
     const date=element('input');

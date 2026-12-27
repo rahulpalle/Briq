@@ -55,13 +55,9 @@ function showRoute(route, sectionTitle = null){
 window.showTabRoute=showRoute;
 const logo=buttonFor('Briq Browser','home',null);
 logo.classList.add('briq-logo');
-logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" style="fill:currentColor;stroke:none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <g fill="currentColor" transform="translate(16 16) scale(1.2) translate(-16 -15.75)">
-    <path d="m16 3 10 5-10 5L6 8Z"/>
-    <path d="m5 10 4 2v3l-4-2Zm6 3 5 2.5 5-2.5v3l-5 2.5-5-2.5Zm12-1 4-2v3l-4 2Z"/>
-    <path d="m5 15 10 5v3L5 18Zm12 5 10-5v3l-10 5Z"/>
-    <path d="m5 20 4 2v3l-4-2Zm6 3 5 2.5 5-2.5v3l-5 2.5-5-2.5Zm12-1 4-2v3l-4 2Z"/>
-  </g>
+// Fit the mark to whole pixel bounds at 24px, including on standard-density screens.
+logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" shape-rendering="geometricPrecision">
+  <path d="M12 1C6 1 2 5.55 2 11.45C2 17.75 7.45 23 13.4 23C17.9 23 22 20.45 22 16.7C22 13.6 19.55 11.7 19.25 8.45C18.95 4.1 17.15 1 12 1Z"/>
 </svg>`;
 rail.prepend(logo);
 const moreContent=document.createElement('div');
@@ -575,7 +571,7 @@ function renderToolsNavigation(ui,page=view){
       const choice=create.item(label,icon,()=>sourceTaskDialog(null,label==='Task'?undefined:label));
       choice.closest('details').classList.add('sidebar-create-menu','task-sidebar-menu');
     }
-    const accounts=ui.disclosure('All inboxes','mail');
+    const accounts=ui.disclosure('All tasks','form');
     for(const [id,label,domain] of taskAccounts){
       const choice=accounts.item(label,null,()=>changeTaskNavigation(taskListScope,id===taskAccountScope?'':id),id===taskAccountScope);
       choice.prepend(taskAccountIcon(domain));

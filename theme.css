@@ -175,7 +175,38 @@ body:not(.menu-editor) dialog.workspace-dialog {
 }
 body.workspace-shell .library-popup[popover] {color:var(--text-soft);border-radius:9px}
 body.workspace-shell .library-popup[popover] button:not(.danger,:disabled):hover {background:var(--line)}
+/* Shared dropdown indicator. Keep list boxes and custom device pickers intact. */
+:root {
+  --dropdown-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 9 7 7 7-7' fill='none' stroke='%2388888d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+body:has(#device-row) select:not([multiple],[size],#device-row select) {
+  appearance:none;
+  padding-inline-end:26px;
+  background-image:var(--dropdown-chevron);
+  background-repeat:no-repeat;
+  background-size:12px;
+  background-position:right 8px center;
+}
+@supports not ((appearance:base-select) and selector(select::picker-icon)) {
+  body.workspace-shell select:not([multiple],[size],.task-compose select,.mini-month-picker select) {
+    appearance:none;
+    background-image:var(--dropdown-chevron) !important;
+    background-position:right 8px center !important;
+    background-size:12px !important;
+    background-repeat:no-repeat !important;
+    padding-inline-end:26px !important;
+  }
+}
 @supports (appearance:base-select){
+  body.workspace-shell select:not([multiple],[size])::picker-icon {
+    content:"";
+    align-self:center;
+    flex:none;
+    width:12px;
+    height:12px;
+    background:var(--nav-icon,currentColor);
+    mask:var(--dropdown-chevron) center/contain no-repeat;
+  }
   body.workspace-shell select:not([multiple],[size]),
   body.workspace-shell select:not([multiple],[size])::picker(select) {appearance:base-select}
   body.workspace-shell select:not([multiple],[size])::picker(select){
@@ -278,3 +309,27 @@ html .briq-empty-panel>button {margin-top:16px}
   --floating-fill:var(--bg);
 }
 .messages-start-empty .briq-empty-art ~ p[role="status"] {margin-top:12px}
+
+/* Dropdown choices share one emphasis rule across workspace and meeting menus.
+   The connected heading repeats the trigger and keeps its original contrast. */
+body :is(.library-popup:not(.meeting-join-popup,.mail-address-panel,.editor-share-menu),
+  .meeting-providers,.sidebar-create-choices,.catalog-popover,.assistant-add-menu,.scout-choice-menu,
+  .file-menu,.compose-send-menu,.worksheet-menu,.sheet-command-menu,
+  .space-filter-screen,.drive-view-options,.profile-menu,[role="menu"],[role="listbox"],
+  #new-menu,#popup:not(.reaction-picker),#extras)
+  :is(button,a,[role="menuitem"],[role="option"],label:has(>input:is([type=checkbox],[type=radio]))):not(:disabled,[aria-disabled=true],.mail-menu-heading,.danger,.destructive) {
+  --choice-ink: var(--nav-ink,var(--muted));
+  color: var(--choice-ink) !important;
+
+  &:is(:hover,:focus-visible,:active,[aria-current]:not([aria-current=false]),
+    [aria-selected=true],[aria-pressed=true],[aria-checked=true],[aria-expanded=true],
+    .selected,.is-selected,:has(>input:is(:checked,:focus-visible))) {
+    --choice-ink: var(--text);
+  }
+
+  & :is(.context-item-label,.outline-icon) {
+    color: var(--choice-ink) !important;
+  }
+}
+select option {color:var(--muted)}
+select option:is(:checked,:hover,:focus-visible) {color:var(--text)}

@@ -637,6 +637,17 @@ function renderHomeNavigation(ui, browse = false) {
   chatSection('Starred', 'star', favorites.filter(chat => chat.starred), 5);
   chatSection('Recents', 'recent', chats, 8);
   if(browse)return;
+  const projectSection = ui.disclosure('Projects', 'project');
+  const projects = live.filter(file => isContainer(file) && file.tasks?.length)
+    .sort((a, b) => libraryCollator.compare(a.name, b.name));
+  for (const project of projects) {
+    const row = projectSection.item(project.name, null, () => {
+      projectSectionById.set(project.id, 'Tasks');
+      openWorkspaceFile(project);
+    }, project.id === folder);
+    row.dataset.navFile = project.id;
+  }
+  if (!projects.length) projectSection.empty('Folders with tasks appear here.');
   const folderSection = ui.disclosure('Folders', 'folder');
   for (const record of folders) folderRow(folderSection,record);
   if (!folders.length) folderSection.empty('No folders yet.');
@@ -728,7 +739,7 @@ function renderSpaceNavigation(ui, contextual = false) {
     createMenu.item(types[type][1],types[type][0],()=>createFile(type));
   }
   createMenu.item('Import','import',chooseWorkspaceImport);
-  const inboxes=ui.disclosure('All inboxes','mail');
+  const inboxes=ui.disclosure('All files','folder');
   const hidden=hiddenSpaceSources();
   for(const [id,label,logo] of spaceSources){
     const box=inboxes.checkbox(label,logo,!hidden.has(id),checked=>{

@@ -71,10 +71,10 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
 .simulation-template-controls input {flex:0 1 240px}
 .simulation-outcome {min-width:0;border:0;padding:0;margin:0}
 .simulation-outcome legend {padding:0;margin-bottom:5px;color:var(--muted);font-size:13px}
-.simulation-outcome-options {display:flex;flex-wrap:wrap;gap:2px;width:fit-content;padding:3px;border-radius:9px;background:var(--control)}
+.simulation-outcome-options {display:flex;flex-wrap:wrap;gap:2px;width:fit-content;padding:3px;border-radius:999px;background:var(--control)}
 .simulation-outcome-options label {position:relative;display:grid;cursor:pointer}
 .simulation-outcome-options input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.simulation-outcome-options span {padding:5px 10px;border-radius:6px;color:var(--muted);font-size:13px}
+.simulation-outcome-options span {padding:5px 10px;border-radius:999px;color:var(--muted);font-size:13px}
 .simulation-outcome-options label:hover span {color:var(--text);background:var(--chrome-hover)}
 .simulation-outcome-options input:checked+span {color:var(--text);background:var(--chrome-selected)}
 .simulation-outcome-options input:focus-visible+span {outline:2px solid var(--text);outline-offset:-2px}
@@ -120,8 +120,9 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
 .simulation-compare-checks input[type="checkbox"] {flex:none;width:14px;height:14px;margin:0}
 .simulation-risk-chart {height:208px}
 .simulation-view-tabs {display:flex;align-items:center;gap:5px;margin:12px 0 18px;border-bottom:1px solid var(--line)}
-.simulation-view-tabs .tool-action {background:transparent;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
-.simulation-view-tabs .tool-action[aria-pressed=true] {color:var(--text);border-bottom-color:var(--text)}
+.simulation-view-tabs .tool-action {background:transparent;border-radius:999px;color:var(--muted)}
+.simulation-view-tabs .tool-action:is(:hover,:focus-visible) {background:var(--hover);color:var(--text)}
+.simulation-view-tabs .tool-action[aria-pressed=true] {background:var(--selected);color:var(--text)}
 .simulation-custom-chart {height:260px}
 .simulation-template-controls input[aria-label="Chart title"] {flex:1 1 180px}
 .simulation-data {margin-block:12px;min-width:0}
@@ -136,3 +137,12 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
 .simulation-stat-track>span:nth-child(1) {height:3px}
 .simulation-stat-track>span:nth-child(2) {width:9px;height:9px;border-radius:50%;translate:-50% -50%}
 .simulation-stat-track>i {position:absolute;top:0;bottom:0;width:1px;background:var(--muted);opacity:.65}
+
+/* Tool navigation uses rounded actions without changing the report and data surfaces. */
+.tool-page .tool-header > :is(.tool-action,.library-button):not(.toolbar-more){
+  border-radius:999px;
+}
+.tool-page .tool-header > :is(.toolbar-more,.ribbon-tool):not(:has(>span)){
+  border-radius:50%;
+}
+.tool-header > .library-popup > button{border-radius:999px}
