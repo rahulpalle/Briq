@@ -131,6 +131,24 @@ function textDiffOps(crdt,next,user){
   return ops;
 }
 
+function translateDocOp(crdt,op){
+  const payload=op.payload || {};
+  if(payload.op==='insert'){
+    crdt.apply(op);
+    const first=payload.ids?.[0];
+    const index=first?Math.max(0,crdt.indexOf(first)-1):crdt.indexOf(payload.after || 'start');
+    return [{...op,payload:{...payload,index}}];
+  }
+  if(payload.op==='delete'){
+    const translated=[];
+    const indexes=(payload.ids || []).map(id=>crdt.indexOf(id)-1).filter(index=>index>=0).sort((a,b)=>b-a);
+    for(const index of indexes)translated.push({...op,id:op.id+'-'+index,payload:{op:'delete',index,length:1}});
+    crdt.apply(op);
+    return translated;
+  }
+  return [];
+}
+
 function noteSurface(){
   return document.querySelector('.note-writing-area');
 }
@@ -351,18 +369,18 @@ async function applyOfficeRemote(session,ops){
     for(const op of ops){
       if(op.kind!=='doc-text'){translated.push(op);continue;}
       if(!session.docCrdt){session.docCrdt=createTextCrdt('');session.docCrdt.kind='doc-text';}
-      const payload=op.payload || {};
-      if(payload.op==='insert'){
-        translated.push({...op,payload:{...payload,index:session.docCrdt.indexOf(payload.after || 'start')}});
-        session.docCrdt.apply(op);
-      }else if(payload.op==='delete'){
-        const indexes=(payload.ids || []).map(id=>session.docCrdt.indexOf(id)-1).filter(index=>index>=0).sort((a,b)=>b-a);
-        for(const index of indexes)translated.push({...op,id:op.id+'-'+index,payload:{op:'delete',index,length:1}});
-        session.docCrdt.apply(op);
-      }
+      translated.push(...translateDocOp(session.docCrdt,op));
     }
     const applied=await officeRequest('live-apply',{ops:translated});
-    if(!applied)throw Error('The live edit could not be applied.');
+    if(!applied){
+      const current=await officeRequest('live-snapshot');
+      if(current?.module==='swriter'){
+        session.docCrdt=createTextCrdt(current.text || '');
+        session.docCrdt.kind='doc-text';
+        session.docText=current.text || '';
+      }
+      throw Error('The live edit could not be applied.');
+    }
     const snapshot=await officeRequest('live-snapshot');
     if(snapshot?.module==='scalc'){
       session.officeCells=Object.fromEntries((snapshot.cells || []).map(cell=>[cell.sheet+'!'+cell.address,cell.value]));
@@ -497,7 +515,7 @@ async function startLiveSession(file,user,remote){
     fileId:file.id,id:remote.id,user,role:remote.role,seq:0,pending:[],people:[],
     presence:{color:liveColor(user),typing:false,view:{},pointer:null},
     applying:false,closed:false,caughtUp:false,alignCheckpoint:false,appliedCheckpoint:0,seen:new Set(),
-    inFlight:[],failed:false,events:new AbortController(),overlays:new Map(),typingUntil:0,pointerUntil:0
+    inFlight:[],retryOps:[],failed:false,events:new AbortController(),overlays:new Map(),typingUntil:0,pointerUntil:0
   };
   session.queueOps=ops=>{
     if(session.role==='viewer')return;
@@ -526,22 +544,20 @@ async function startLiveSession(file,user,remote){
       if(sharedHold?.live!==session){stopLiveSession(file.id);return;}
       const waitingForEditor=officeDefaults[file.type] && !session.editorReady;
       const presenceOnly=editsPaused() || waitingForEditor;
-      if(!presenceOnly && session.alignCheckpoint){
+      if(!presenceOnly && session.alignCheckpoint && file.type==='Note'){
         session.pending.length=0;
-        if(file.type==='Note'){
-          const current=files.find(item=>item.id===session.fileId);
-          const input=noteSurface();
-          const text=current?.content ?? input?.value ?? '';
-          reseedNoteLive(session,text);
-          if(input && input.value!==text){
-            session.applying=true;
-            input.value=text;
-            session.applying=false;
-          }
+        const current=files.find(item=>item.id===session.fileId);
+        const input=noteSurface();
+        const text=current?.content ?? input?.value ?? '';
+        reseedNoteLive(session,text);
+        if(input && input.value!==text){
+          session.applying=true;
+          input.value=text;
+          session.applying=false;
         }
       }
       const holdRemote=!navigator.onLine || Boolean(sharedHold?.liveHold);
-      const ops=presenceOnly || holdRemote || session.alignCheckpoint?[]:session.pending.splice(0,40);
+      const ops=presenceOnly || holdRemote || (session.alignCheckpoint && file.type==='Note')?[]:session.pending.splice(0,40);
       session.inFlight=ops;
       const query={since:session.seq};
       session.presence.typing=performance.now()<session.typingUntil;
@@ -578,6 +594,8 @@ async function startLiveSession(file,user,remote){
       }
       session.caughtUp=true;
       const remoteOps=[];
+      const officeOps=[...(session.retryOps || [])];
+      session.retryOps=[];
       if(!holdRemote){
         for(const op of live.ops || []){
           session.seq=Math.max(session.seq,op.seq);
@@ -586,12 +604,18 @@ async function startLiveSession(file,user,remote){
           remoteOps.push(op);
         }
       }
-      const officeOps=[];
       for(const op of remoteOps){
         if(op.kind.startsWith('note-'))applyNoteRemote(session,op);
         else officeOps.push(op);
       }
-      if(officeOps.length)await applyOfficeRemote(session,officeOps);
+      if(officeOps.length){
+        try{await applyOfficeRemote(session,officeOps);}
+        catch(error){
+          session.retryOps=officeOps;
+          for(const op of officeOps)session.seen.delete(op.id);
+          throw error;
+        }
+      }
       if(remoteOps.length)activeEditor?.scheduleSave?.();
       if(!session.closed)renderLiveOverlays(session,session.people.filter(person=>person.user!==session.user));
     }catch(error){

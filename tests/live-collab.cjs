@@ -192,6 +192,8 @@ const {chromium}=require('playwright');
     await editor.locator('.office-frame').waitFor({state:'attached',timeout:90000});
     await editor.waitForFunction(()=>['Saved','Unsaved','Unsaved changes'].includes(document.querySelector('.office-status')?.textContent || ''),null,{timeout:90000});
     for(const page of [owner,editor])await closeBrowserTab(page);
+    await owner.waitForFunction(()=>[...sharedEditingSessions.values()][0]?.live?.officeReady,null,{timeout:20000});
+    await editor.waitForFunction(()=>[...sharedEditingSessions.values()][0]?.live?.officeReady,null,{timeout:20000});
     await owner.bringToFront();
     await owner.frameLocator('.office-frame').locator('#qtcanvas').click();
     await owner.keyboard.press('Control+End');
@@ -231,6 +233,62 @@ const {chromium}=require('playwright');
     const shareError=await owner.evaluate(()=>[...sharedEditingSessions.values()].map(session=>session.error).filter(Boolean).join(' | '));
     assert.equal(shareError,'');
     console.log('PASS live document inserts without reopening the file');
+
+    const concurrentName='Concurrent memo';
+    await owner.evaluate(title=>{
+      const doc={...create('Doc',title,'Agenda'),parent:null};
+      save([...files,doc]);
+    },concurrentName);
+    await owner.goto(base+'/docs');
+    const closeConcurrentBrowser=owner.getByRole('button',{name:'Close Browser tab'});
+    if(await closeConcurrentBrowser.count())await closeConcurrentBrowser.click();
+    await owner.evaluate(title=>manageShare(files.find(file=>file.name===title && !file.trash)),concurrentName);
+    const concurrentDialog=owner.locator('dialog.access-dialog');
+    await concurrentDialog.getByLabel('Restricted link').waitFor();
+    const concurrentLink=await concurrentDialog.getByLabel('Restricted link').inputValue();
+    await concurrentDialog.getByLabel('Username',{exact:true}).fill('editoruser');
+    await concurrentDialog.getByLabel('Access',{exact:true}).selectOption('editor');
+    await btn(concurrentDialog,'Invite').click();
+    await concurrentDialog.getByLabel('Role for editoruser').waitFor();
+    await owner.goto(concurrentLink);await btn(owner,'Open in editor').click();
+    await owner.locator('.office-frame').waitFor({state:'attached',timeout:90000});
+    await owner.waitForFunction(()=>['Saved','Unsaved','Unsaved changes'].includes(document.querySelector('.office-status')?.textContent || ''),null,{timeout:90000});
+    await editor.goto(concurrentLink);await btn(editor,'Open in editor').click();
+    await editor.locator('.office-frame').waitFor({state:'attached',timeout:90000});
+    await editor.waitForFunction(()=>['Saved','Unsaved','Unsaved changes'].includes(document.querySelector('.office-status')?.textContent || ''),null,{timeout:90000});
+    for(const page of [owner,editor])await closeBrowserTab(page);
+    await owner.waitForFunction(()=>[...sharedEditingSessions.values()][0]?.live?.officeReady,null,{timeout:20000});
+    await editor.waitForFunction(()=>[...sharedEditingSessions.values()][0]?.live?.officeReady,null,{timeout:20000});
+    async function typeAtEnd(page,text){
+      await page.bringToFront();
+      await page.frameLocator('.office-frame').locator('#qtcanvas').click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(text,{delay:30});
+    }
+    await Promise.all([typeAtEnd(owner,' AAAA'),typeAtEnd(editor,' BBBB')]);
+    for(let i=0;i<50;i++){
+      ownerDoc=await docText(owner);editorDoc=await docText(editor);
+      if(ownerDoc===editorDoc && ownerDoc.includes('AAAA') && ownerDoc.includes('BBBB'))break;
+      await owner.waitForTimeout(500);
+    }
+    assert.equal(ownerDoc,editorDoc);
+    await owner.waitForTimeout(6000);
+    await Promise.all([typeAtEnd(owner,' CCCC'),typeAtEnd(editor,' DDDD')]);
+    for(let i=0;i<50;i++){
+      ownerDoc=await docText(owner);editorDoc=await docText(editor);
+      if(ownerDoc===editorDoc && ownerDoc.includes('CCCC') && ownerDoc.includes('DDDD'))break;
+      await owner.waitForTimeout(500);
+    }
+    assert.equal(ownerDoc,editorDoc);
+    assert.match(ownerDoc,/AAAA/);
+    assert.match(ownerDoc,/BBBB/);
+    assert.match(ownerDoc,/CCCC/);
+    assert.match(ownerDoc,/DDDD/);
+    const concurrentError=await owner.evaluate(()=>[...sharedEditingSessions.values()].map(session=>session.error).filter(Boolean).join(' | '));
+    const editorError=await editor.evaluate(()=>[...sharedEditingSessions.values()].map(session=>session.error).filter(Boolean).join(' | '));
+    assert.equal(concurrentError,'');
+    assert.equal(editorError,'');
+    console.log('PASS concurrent document inserts stay aligned after autosave');
   }finally{
     await browser.close();
     await new Promise(resolve=>server.close(resolve));

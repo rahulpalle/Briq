@@ -115,7 +115,21 @@ async function mergeOfficeCopies(base,local,remote){
       }else if(eq(data[0],data[1]) || eq(data[1],data[2]))chosen=data[2];
       else if(eq(data[0],data[2]))chosen=data[1];
       else if(name==='word/document.xml' && data.every(Boolean)){
-        chosen=bytes.encode(serialize(mergeNode(...data.map(d=>xmlDoc(d).documentElement),'the same paragraph')));
+        const docs=data.map(xmlDoc);
+        const visible=doc=>[...doc.getElementsByTagNameNS('*','p')].map(p=>[...p.getElementsByTagNameNS('*','t')].map(node=>node.textContent || '').join('')).join('\n');
+        try{
+          chosen=bytes.encode(serialize(mergeNode(...docs.map(d=>d.documentElement),'the same paragraph')));
+        }catch(error){
+          if(!error.mergeConflict)throw error;
+          const texts=docs.map(visible);
+          if(texts[1]===texts[2])chosen=data[2]??data[1];
+          else{
+            const merged=sharedSequence([...texts[0]],[...texts[1]],[...texts[2]],(a,b)=>a===b,'the same paragraph').join('');
+            if(merged===texts[2])chosen=data[2];
+            else if(merged===texts[1])chosen=data[1];
+            else throw error;
+          }
+        }
       }else sharedConflict(name);
     }
     if(name==='xl/workbook.xml' && chosen){
