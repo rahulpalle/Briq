@@ -25,9 +25,9 @@ async function scoutJobCall(action,body,id){
   if(!response.ok)throw Object.assign(Error(result.error || 'Could not check Scout task.'),{status:response.status});
   return result;
 }
-async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId){
+async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,agent){
   if(model==='local')throw Error('Choose a connected model for background work.');
-  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context});
+  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,...agent});
   scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now()});
   return id;
 }
@@ -96,9 +96,10 @@ async function scoutPollWork(){
             if(!existing)edits.push({after:note});
           }
           if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,
+            ...(result.steps?.length?{agentSteps:result.steps}:{}),
             ...(latest.agentRun && result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
           syncAssistantConversation();
-          if(latest.agentRun==='scheduled')agentTools.delivered(latest.id,result.state==='done');
+          if(latest.agentRun==='scheduled' || latest.agentRun==='event')agentTools.delivered(latest.id,result.state==='done');
         }
         scoutPendingChange(item.id);
       };

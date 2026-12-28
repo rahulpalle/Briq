@@ -93,7 +93,7 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
   const label = container?.name || 'Entire workspace';
   const agentRun = assistantAgentRuns.get(assistantThreadId)?.mode===mode;
   return {label,mode,readRoot:container?.id,parent:project?.id || container?.id,item:active,items,
-    text:includeText?[agentRun ? agentTools.overview(container,items) : container?.tasks?.length ? assistantFileText(container) : '',
+    text:includeText?[agentRun ? agentTools.overview(container,items,assistantAgentRuns.get(assistantThreadId).history) : container?.tasks?.length ? assistantFileText(container) : '',
       ...items.map(file=>file.name+' · '+file.type),active ? assistantFileText(active) : ''].filter(Boolean).join('\n'):''};
 }
 

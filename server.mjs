@@ -12,7 +12,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
 
-const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
+const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','agent-events.js','agent-automation.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
   'shared-edit-merge.js','file-access.js','live-collab.js','scout-board.js','scout-finance.js','scout-file-edit.js','scout-drafts.js', 'scout-agent.js','scout-changes.js','scout-editors.js','scout-review.js','scout-work.js','scout-notifications.js','scout-memory.js','scout-connectors.js','financial-planning.js',
   'messages.js', 'public-collab.js', 'whiteboards.js', 'office-connections.js', 'query-data.js', 'vendor/query/worker.js', 'slide-media.js', 'vendor/mail/postal-mime-4.2.1.js', 'vendor/mail/LICENSE.txt', 'vendor/mail/icloud.jpeg', 'vendor/mail/yahoo.jpeg', 'vendor/mail/proton.jpeg',
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',
@@ -38,11 +38,12 @@ export function createWorkspaceHandler({
   reportSources=createReportSources(reportSourceConfig), scheduledReportSource,
   meetingNetworkConfig=meetingNetwork(),
   meetingArchiveDirectory=process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',
-  collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab'
+  collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab',
+  agentScheduler=false
 } = {}) {
   const assistant=createScoutHandler({apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
     secure:workspaceOrigin?.startsWith('https:')});
-  const collab=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false}).handler;
+  const collab=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler}).handler;
   const calendars = createCalendarProviders({...calendarOptions,workspaceOrigin});
   const meetings = createMeetingService({...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory,apiKey,transcribeFetch:queryModel});
   const remoteMeetings=meetingOrigin ? new URL(meetingOrigin) : null;
@@ -190,7 +191,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (origin) {
     createServer(publicShareHandler(origin,shareService)).listen(Number(process.env.SYNCHRONOUS_SHARE_PORT || 8082),'127.0.0.1');
   }
-  createServer(createWorkspaceHandler({shareService})).listen(port, '127.0.0.1', () => {
+  createServer(createWorkspaceHandler({shareService,agentScheduler:true})).listen(port, '127.0.0.1', () => {
     console.log('Synchronous: http://127.0.0.1:' + port);
   });
 }

@@ -1280,7 +1280,7 @@ function creationGroups(){
     ['Skills','skill','Give Scout instructions for a recurring task.',[['New skill','skill',()=>openScoutSkills(undefined,true)]]],
     ['Code','code','Save a code snippet or track an issue.',tool('Code'),'Code'],
     ['Simulations','simulation','Create a scenario or group scenarios into a suite.',tool('Simulations'),'Simulations'],
-    ['Bots','agents','Create an agent, workflow, or skill.',tool('Agents'),'Agents'],
+    ['Bots','agents','Create an agent, skill, or reminder.',tool('Agents'),'Agents'],
     ['Plugins','plug','Connect the apps you use to Briq.',[['Browse plugins','plug',()=>openPage('view=Plugins')]]]
   ].map(([name,icon,description,actions,route])=>({name,icon,description,actions,route}));
 }

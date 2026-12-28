@@ -1,5 +1,6 @@
 import {waitUntil} from '@vercel/functions';
 import {createSimulationJobs} from './simulation-jobs.mjs';
+import {createAgentSchedules} from './agent-schedules.mjs';
 import {simulationBlobCas} from './simulation-blob-cas.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
@@ -175,6 +176,14 @@ export function createCollabApi(store=blobStore, options={}){
       });
       if(response.status!==202)throw Error('Could not continue the simulation slice.');
     }});
+  const agentSchedules=createAgentSchedules({store:store===blobStore?simulationBlobCas(store):store,body,json,local:Boolean(options.local),
+    background:options.local?task=>{task.catch(()=>{});}:waitUntil,
+    scout:()=>options.scout || scout,
+    usage:owner=>{
+      if(options.local)return undefined;
+      try{return scoutAccountUsage(workspaceFileStore(),owner);}catch{return undefined;}
+    }});
+  if(options.agentScheduler)agentSchedules.startLocal();
   const authCookie=options.cookie || '__Host-synchronous-chat';
   const localAuth={read:store.read.bind(store),write:store.write.bind(store),insert:store.insert.bind(store),meter:store.meter.bind(store),cookie:authCookie,secure:options.secure,local:Boolean(options.local)};
   const read=path=>store.read(path);
@@ -852,6 +861,10 @@ export function createCollabApi(store=blobStore, options={}){
       if(url.searchParams.get('space')==='simulations'||url.pathname==='/api/simulation-recovery'){
         if(url.pathname==='/api/simulation-recovery')url.searchParams.set('action','recover');
         return await simulationJobs.handler(req,res,url,req.briqAccountId||req.workspaceAccount||(options.local?'local':null));
+      }
+      if(url.searchParams.get('space')==='agents'||url.pathname==='/api/agent-schedules'){
+        if(url.pathname==='/api/agent-schedules')url.searchParams.set('action','dispatch');
+        return await agentSchedules.handler(req,res,url,req.briqAccountId||req.workspaceAccount||(options.local?'local':null));
       }
       if(!workspaceAls.getStore()){
         const requestedWorkspace=url.searchParams.get('workspace') || defaultWorkspaceId;

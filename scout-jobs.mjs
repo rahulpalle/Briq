@@ -1,5 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
+import {cleanWorkspace,cleanMemory,runAgent} from './agent-runtime.mjs';
 
 // In the local server, jobs outlive the browser tab but not the server process.
 // On the hosted service use the authenticated workspace store with revision checks.
@@ -45,7 +46,7 @@ export function scoutJobs(){
       if(raw===undefined){
         const chunks=[];let size=0;
         for await(const part of req){
-          size+=part.length;if(size>240000)throw Error();
+          size+=part.length;if(size>1200000)throw Error();
           chunks.push(part);
         }
         raw=Buffer.concat(chunks);
@@ -78,6 +79,14 @@ export function scoutJobs(){
     async function work(){
       let result;
       try{
+        if(data.workspace && typeof data.workspace==='object'){
+          const changes=Array.isArray(data.changes)?data.changes.filter(item=>typeof item==='string').slice(0,40).map(item=>item.slice(0,300)):[];
+          const {text,steps}=await runAgent({scout:run,owner:req.workspaceAccount,cookie:req.headers.cookie,usage:req.scoutAccountUsage,
+            model,reasoningEffort,prompt,workspace:cleanWorkspace(data.workspace),memory:cleanMemory(data.memory),changes,
+            reason:typeof data.reason==='string'?data.reason.slice(0,2000):'',timeZone:typeof data.timeZone==='string'?data.timeZone.slice(0,80):'UTC'});
+          if(await active())await store.write(key(id),{state:'done',text,steps,at},{ttlDays:7,ifMatch:job.etag});
+          return;
+        }
         const draft=await pass();
         if(!await active() || Date.now()-at>150000)return;
         const final=await pass(draft);

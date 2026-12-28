@@ -98,7 +98,7 @@ await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<s
 for (const name of ['apple-touch-icon.png','favicon-32.png','favicon.ico','privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
-  version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'},{path:'/api/simulation-recovery',schedule:process.env.SYNCHRONOUS_SIMULATION_RECOVERY_CRON||'0 8 * * *'}],routes:[
+  version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'},{path:'/api/simulation-recovery',schedule:process.env.SYNCHRONOUS_SIMULATION_RECOVERY_CRON||'0 8 * * *'},{path:'/api/agent-schedules',schedule:process.env.SYNCHRONOUS_AGENT_CRON||'0 12 * * *'}],routes:[
     ...(meetingsEnabled ? [
       {src:'^/join/([A-Za-z0-9_-]{22})$',dest:'/api/workspace-entry?page=call.html&meeting=$1'},
       {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
@@ -113,6 +113,7 @@ await writeFile(join(output,'config.json'),JSON.stringify({
     {src:'/office/runtime/soffice\\.(?:dark|light)\\.wasm$',headers:{'Content-Encoding':'br','Content-Type':'application/wasm'},continue:true},
     {src:'/office/runtime/soffice\\.data$',headers:{'Content-Encoding':'br','Content-Type':'application/octet-stream'},continue:true},
     {src:'^/api/simulation-recovery$',dest:'/api/collab?space=simulations&action=recover'},
+    {src:'^/api/agent-schedules$',dest:'/api/collab?space=agents&action=dispatch'},
     ...authRoutes,{handle:'filesystem'},
     {src:'^/((?:[^/.]+/)*[^/.]+)$',dest:'/api/workspace-entry?page=index.html'}
   ]

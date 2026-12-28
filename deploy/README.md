@@ -175,3 +175,13 @@ Recurring simulation schedules use UTC and the saved experiment version,
 including its frozen data and assumptions. They are evaluated on a scheduler
 tick. A missed interval is coalesced into one run, rather than replaying every
 missed interval. Previous results remain available if a schedule is paused.
+
+### Background agents
+
+Agents with **Run when Briq is closed** store their instructions and a copy of
+the workspace content they can read in the private collaboration store. The
+scheduler at `/api/agent-schedules` uses `CRON_SECRET` and runs daily at 12:00 UTC
+by default. Deployments with more frequent cron support can set the build
+environment variable `SYNCHRONOUS_AGENT_CRON`, for example `*/15 * * * *`.
+While Briq is open, the workspace also checks its own agents every 30 seconds.
+The local and hosted beta servers check agents on their own while running.

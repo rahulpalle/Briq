@@ -146,3 +146,15 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
   border-radius:50%;
 }
 .tool-header > .library-popup > button{border-radius:999px}
+.agent-templates{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:12px}
+.tool-page .agent-template{display:flex;align-items:flex-start;gap:10px;padding:12px;text-align:left;color:var(--text);background:transparent;border:1px solid var(--divider,var(--line));border-radius:8px}
+.tool-page .agent-template:hover{background:var(--chrome-hover)}
+.agent-template .outline-icon{margin-top:2px}
+.agent-template strong,.agent-template small{display:block}
+.agent-template strong{font-weight:500}
+.agent-template small{margin-top:4px;line-height:1.4}
+.agent-help{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:6px 0 4px;font-size:13px;color:var(--muted)}
+#file-action-body .agent-help-button{padding:4px 10px;font-size:13px;background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text);border:1px solid color-mix(in srgb,var(--text) 18%,transparent);border-radius:7px;cursor:pointer}
+#file-action-body .agent-help-button:hover{background:var(--chrome-hover)}
+#file-action-body .agent-form textarea{min-height:72px;height:auto}
+.agent-note{font-size:13px;color:var(--muted);line-height:1.45}
