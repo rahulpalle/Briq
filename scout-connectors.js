@@ -25,7 +25,7 @@ async function scoutFileConnector(action,request){
     throw Error('Choose a file from the current connected search results.');
   const {item}=result,importing=operation==='import_cloud_file';
   const name=item.name || item.title;
-  await scoutApprove(request,(importing?'Save a new copy of “'+name+'” in Briq':'Read “'+name+'” with Scout')+' from '+(result.account || provider)+'?',importing?'Import copy':'Read file',{allowAuto:!importing});
+  await scoutApprove(request,(importing?'Save a new copy of “'+name+'” in Briq':'Read “'+name+'” with Scout')+' from '+(result.account || provider)+'?',importing?'Import copy':'Read file');
   scoutCheckRequest(request);
   if(provider==='onenote'){
     const {html}=await oneNoteRequest('content?id='+encodeURIComponent(item.id));

@@ -82,11 +82,7 @@ async function main(){
     await begin('Say hi to Aadi Katyal');
     await card.getByRole('button',{name:'Allow once',exact:true}).waitFor();
     assert.equal(await card.locator('.scout-draft-pane').count(),0);
-    await click('Cancel');
-    await page.evaluate(()=>window.testRun);
-    await page.locator('#assistant-approval').click();
-    await page.locator('#assistant-approval-menu label').filter({hasText:'Approve for me'}).click();
-    await begin('Say hi to Aadi Katyal');
+    await click('Allow once');
     await card.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
     assert.doesNotMatch(await card.innerText(),/fixture-(direct|member)-id/);
     assert.ok(await card.locator('.scout-draft-pane').evaluate(pane=>pane.nextElementSibling.textContent==='Awaiting approval'));

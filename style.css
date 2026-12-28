@@ -591,16 +591,13 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-menu-heading{margin:0;padding:5px 10px;color:var(--muted);font-size:12px;font-weight:400;line-height:1.4}
 .assistant-add-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:transparent;font-size:12px;overflow-wrap:anywhere}
 .assistant-add-menu button:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--selected)}
+.assistant-add-menu button[aria-pressed=true]::after{content:'';flex:none;width:5px;height:9px;margin-inline-start:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .assistant-add-menu .outline-icon{width:15px;height:15px;color:var(--nav-icon-hover)}
 .scout-choice-menu :is(button,label){position:relative;display:flex;align-items:center;gap:8px;min-height:32px;padding:6px 10px;border-radius:7px;font-size:12px;cursor:pointer}
 .scout-choice-menu :is(button:focus-visible,label:has(:focus-visible)){outline:none;background:var(--line-strong)}
 .scout-choice-menu label:is(:hover,:has(:checked)):not(:has(:disabled)){background:var(--selected)}
 .scout-choice-menu label:has(:disabled){color:var(--muted);cursor:default}
-.assistant-add-menu button[aria-pressed=true]::after,
-.scout-choice-menu label:has(:checked)::after{
-  content:"";flex:none;width:8px;height:8px;margin-inline-start:auto;background:currentColor;
-  mask:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l3 3 5-6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
+.scout-choice-menu label:has(:checked)::after{content:'';flex:none;width:5px;height:9px;margin-inline-start:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .scout-choice-menu input[type=radio]{position:absolute;width:1px;height:1px;margin:0;opacity:0}
 #assistant-mic[aria-pressed=true]{background:var(--line-strong)}
 @media(max-width:840px){

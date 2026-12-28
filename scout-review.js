@@ -104,7 +104,7 @@ async function scoutControl(action,request,scope){
   scoutCheckRequest(request);
   if(action.operation==='list'){
     if(request.approvedRoot!==target.root || request.approvedEditor!==target.editor || request.approvedUrl!==target.url){
-      await scoutApprove(request,'Let Scout see visible control labels in the current Briq page for this request?', 'Show controls',{allowAuto:true});
+      await scoutApprove(request,'Let Scout see visible control labels in the current Briq page for this request?', 'Show controls');
       scoutCheckRequest(request);
       request.approvedRoot=target.root;request.approvedEditor=target.editor;request.approvedUrl=target.url;
     }
