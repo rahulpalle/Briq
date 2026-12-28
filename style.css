@@ -1031,7 +1031,7 @@ body.meeting-call-open{overflow:hidden}
 .library-card-open .file-icon{justify-self:center;display:grid;place-items:center;margin:0;width:16px;height:16px;color:var(--nav-icon)}
 .library-card-open .file-icon svg{width:16px;height:16px}
 .library-filename{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.library-card .library-filename{font-size:13px;font-weight:600}
+.library-card .library-filename{font-size:13px;font-weight:500}
 .library-card-header .file-actions{position:relative;z-index:2;width:var(--card-icon-column);height:var(--card-icon-column)}
 .library-card .action-dots{transform:rotate(90deg)}
 .library-card-preview{position:relative;container-type:size;flex:none;width:calc(100% - 14px);display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);place-items:center;min-width:0;margin:0 7px;aspect-ratio:3/2;overflow:hidden;border:1px solid var(--hover);border-radius:4px;background:var(--bg);color:var(--text);pointer-events:none;user-select:none}

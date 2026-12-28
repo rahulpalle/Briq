@@ -71,25 +71,68 @@ function searchPluginIcon(app){
   return icon;
 }
 
+function pickerSearchControls(input,onSubmit){
+  const Recognition=window.SpeechRecognition || window.webkitSpeechRecognition;
+  let listening=null;
+  const mic=button('',()=>{
+    if(listening){listening.stop();return;}
+    const session=new Recognition();
+    listening=session;
+    session.lang=briqPreferences.get('dictation') || document.documentElement.lang || 'en';
+    session.onresult=event=>{
+      if(listening!==session)return;
+      input.value=[input.value.trim(),event.results[0][0].transcript].filter(Boolean).join(' ');
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+    };
+    session.onend=()=>{
+      if(listening===session)listening=null;
+      if(!listening)mic.setAttribute('aria-pressed','false');
+    };
+    session.onerror=event=>{mic.title='Dictation failed: '+event.error};
+    try{session.start();mic.setAttribute('aria-pressed','true')}
+    catch{session.onend();mic.title='Microphone unavailable'}
+  },'icon-button search-tab-control');
+  mic.disabled=!Recognition;
+  mic.ariaLabel='Dictate search';
+  mic.title=Recognition?'Dictate search':'Dictation unavailable in this browser';
+  mic.setAttribute('aria-pressed','false');
+  mic.append(outlineIcon('microphone'));
+  const submit=button('',onSubmit,'icon-button search-tab-control');
+  submit.title=submit.ariaLabel='Submit search';
+  submit.append(outlineIcon('send'));
+  function stopDictation(){
+    if(!listening)return;
+    const session=listening;
+    listening=null;
+    mic.setAttribute('aria-pressed','false');
+    session.abort();
+  }
+  return {mic,submit,stopDictation};
+}
+
 function initializeWorkspaceSearch() {
   const dialog = $('search-box');
   const input = $('search');
   const list = $('search-results');
   const trigger = $('search-toggle');
   const sort = $('search-sort');
-  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Tasks','Pages'];
+  const extraCategories=['Contacts','Tasks','Skills','Code','Simulations','Organizations','Bots'];
+  const sources=['Web','Space','Plugins','Mail','Messages','Calendar','Meetings','Pages',...extraCategories];
   const categories=element('div','','search-categories');
   categories.setAttribute('role','group');
   categories.ariaLabel='Search categories';
-  const icons={All:'find',Space:'folder',Mail:'mail',Messages:'message',Calendar:'calendar',Meetings:'video',Plugins:'plug'};
+  const icons={All:'find',Space:'folder',Mail:'mail',Messages:'message',Calendar:'calendar',Meetings:'video',Contacts:'profile',Tasks:'form',Skills:'skill',Code:'code',Simulations:'simulation',Organizations:'building',Bots:'agents',Plugins:'plug'};
   let category='All';
-  for(const name of ['All','Web','Space','Mail','Messages','Calendar','Meetings','Plugins']){
+  for(const name of ['All','Web','Space','Mail','Messages','Contacts','Calendar','Meetings','Tasks','Skills','Code','Simulations','Organizations','Bots','Plugins']){
     const choice=button(name,()=>{
       category=name;
       if(tabHost)workspaceNavigation.changed();
       list.scrollTop=0;
-      draw();
+      if(!tabHost)queryConnected();else draw();
     });
+    choice.title=choice.ariaLabel=name;
+    choice.replaceChildren(element('span',name));
     if(icons[name])choice.prepend(outlineIcon(icons[name]));
     categories.append(choice);
   }
@@ -191,15 +234,14 @@ function initializeWorkspaceSearch() {
   const sidebar=element('div','','search-sidebar');
   sidebar.id='search-sidebar';
   const heading=element('div','','creation-sidebar-head');
-  const collapse=button('',()=>setSidebar(sidebar.hidden));
+  const collapse=button('',()=>setSidebar(dialog.classList.contains('compact-sidebar')));
   collapse.append(outlineIcon('sidebar'));
   collapse.setAttribute('aria-controls',sidebar.id);
   function setSidebar(visible){
-    sidebar.hidden=!visible;
+    dialog.classList.toggle('compact-sidebar',!visible);
     collapse.title=collapse.ariaLabel=visible?'Collapse sidebar':'Show sidebar';
     collapse.setAttribute('aria-expanded',String(visible));
-    if(visible)heading.append(collapse);
-    else field.prepend(collapse);
+    if(dialog.open)categories.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
     if(dialog.open)collapse.focus({preventScroll:true});
   }
   heading.append(element('h2','Search'),collapse);
@@ -227,12 +269,29 @@ function initializeWorkspaceSearch() {
     const term=filtered?parsed.term:parsed.raw;
     const searchMail=parsed.typeOnly && parsed.scope('email');
     const searchMessages=parsed.typeOnly && (parsed.scope('message') || parsed.scope('channel'));
-    const usesConnected=!parsed.invalidFilter && (searchMail||searchMessages) && term.length>=2;
+    const usesConnected=!extraCategories.includes(category) && !parsed.invalidFilter && (searchMail||searchMessages) && term.length>=2;
     const limits=filtered && !usesConnected && (searchMail||searchMessages)
       ? 'Showing saved items. Add two or more search characters to include connected sources.'
       : '';
     searchNote=parsed.invalidFilter ? 'Unrecognized filter searched as local text.' : usesConnected ? 'Checking connected sources…' : limits;
     draw();
+    if(category==='Contacts' && !window.betaAccount && (workspaceHasServer || workspaceStaticPreview)){
+      const controller=new AbortController();
+      request=controller;
+      const {signal}=controller;
+      timer=setTimeout(async()=>{
+        try{
+          const session=await collabRequest('session',{},null,signal);
+          if(signal.aborted || !session.user || !dialog.open)return;
+          const key='briq.messageContacts.'+JSON.stringify([session.workspace || currentMessagesWorkspace(),session.user]);
+          const contacts=JSON.parse(workspaceStorage.getItem(key)||'[]');
+          connectedResults=contacts.filter(c=>parsed.matches({kind:'contact'},[c.name,c.email,c.id]))
+            .map(c=>({key:'contact:'+c.id,name:c.name||c.email||c.id,type:'Contact',glyph:'profile',section:'Contacts',
+              open:()=>openMessageSearchResult({contactId:c.id})}));
+          draw();
+        }catch{if(!signal.aborted){searchNote='Message contacts unavailable.';draw();}}
+      },150);
+    }
     if (!usesConnected) return;
     if (term.length>160) {searchNote='Connected search supports up to 160 characters.';draw();return;}
     const controller=new AbortController(), signal=controller.signal;
@@ -318,20 +377,23 @@ function initializeWorkspaceSearch() {
       for (const kind of Object.keys(officeDefaults)) available.push(...betaLibraryFiles(kind));
     }
     for (const file of available) {
+      if(extraCategories.includes(category) && !(category==='Code' && file.type==='Snippet'))continue;
       if (query && !parsed.matches({kind:file.type,tags:[...(file.tags||[]),...(file.note?.labels||[])]},text=>file.sharedDocument?file.name.toLowerCase().includes(text):fileMatchesQuery(file,text))) continue;
       results.push({
-        file, name:file.name, type:file.type,
+        file, name:file.name, type:file.type,section:category==='Code'?category:null,
         glyph:file.type==='Chat'&&!file.assistantChat?'message':types[file.type][0], time:libraryFileTime(file),
         open:() => file.sharedDocument ? betaOpenShared(file) : openWorkspaceFile(file)
       });
     }
-    if (query) {
+    if (category==='Tasks' || (query && !extraCategories.includes(category))) {
       const profileName=$('sidebar-profile-name')?.textContent.trim().toLowerCase();
       const myNames=[window.betaAccount?.email,window.betaAccount?.user?.email,profileName].filter(n=>typeof n==='string' && n && !['guest','user'].includes(n)).map(n=>n.toLowerCase());
       for(const project of available.filter(f=>f.type==='Folder'))for(const task of project.tasks||[]){
         if(parsed.matches({kind:'task',status:(task.status||'To do').toLowerCase(),priority:task.priority?.toLowerCase(),assignee:task.assignee?.toLowerCase(),myNames},[task.title,task.assignee,task.description,project.name]))
           results.push({name:task.title,excerpt:task.description,type:'Task · '+project.name,glyph:'form',time:project.updated,open:()=>projectTaskDialog(project,task)});
       }
+    }
+    if(query && !extraCategories.includes(category)){
       for (const item of JSON.parse(workspaceStorage.getItem(messageDraftsKey) || '[]')) {
         if (parsed.matches({kind:'message'},[item.email,item.message]))
           results.push({name:item.message,type:'Message draft · '+item.email,glyph:'draft',time:item.sent,open:()=>openMessageSearchResult({id:item.email,local:true})});
@@ -347,7 +409,32 @@ function initializeWorkspaceSearch() {
           time:record.updated || (record.when ? calendarDate(record.when).getTime() : 0),open:() => editRecord(record)});
       }
     }
-    if(query) results.push(...connectedResults);
+    if(extraCategories.includes(category)){
+      const add=(item,type,open,fields=[])=>{
+        if(!parsed.matches({kind:type.toLowerCase()},[item.name,...fields]))return;
+        results.push({key:type+':'+item.id,name:item.name,type,section:category,glyph:icons[category],time:item.updated||0,open});
+      };
+      try{
+        if(category==='Contacts' || category==='Organizations'){
+          for(const item of crmRead()){
+            if(category==='Contacts' && item.kind==='person')add(item,'Contact',()=>crmNavigate('person',item.id),[item.email,item.phone]);
+            if(category==='Organizations' && item.kind==='company')add(item,'Organization',()=>navigate('Organizations',null,null,null,{section:'company',id:item.id}));
+          }
+        }else if(category==='Skills'){
+          for(const item of scoutSkills())add(item,'Skill',()=>agentTools.openSkill(item),[item.instructions]);
+        }else if(category==='Bots'){
+          for(const item of agentTools.tool.store.read())add(item,'Workflow',()=>agentTools.openWorkflow(item),[item.prompt]);
+          add({id:'scout',name:'Scout'},'Bot',()=>openScoutHome());
+        }else if(category==='Simulations'){
+          const destinations={scenario:'scenario',run:'runs',forecast:'forecast',suite:'suites',experiment:'experiments'};
+          for(const item of simulations.store.read()){
+            const section=destinations[item.kind];
+            if(section && item.name)add(item,'Simulation',()=>navigate('Simulations',null,null,null,{section,id:item.id}));
+          }
+        }
+      }catch{searchNote='Unable to read saved '+category.toLowerCase()+'.';}
+    }
+    if(query || category==='Contacts') results.push(...connectedResults);
     scope.textContent=searchNote;scope.hidden=!searchNote;
     const ascending = query && oldestFirst;
     results.sort((a,b) => (ascending ? a.time-b.time : b.time-a.time) || libraryCollator.compare(a.name,b.name));
@@ -357,7 +444,7 @@ function initializeWorkspaceSearch() {
           results.push({name:app.name,type:'Plugin',app,glyph:'plug',open:() => openPluginDetail(app)});
       }
     }
-    if(!tabHost && query && !parsed.filters.length){
+    if(!tabHost && !extraCategories.includes(category) && query && !parsed.filters.length){
       const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Simulations','simulation'],['Agents','agents'],['Trash','trash'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
       const term=query.replace(/^open\s+/, '').trim();
       for(const [name,glyph] of destinations){
@@ -365,7 +452,7 @@ function initializeWorkspaceSearch() {
         if([name,label].some(value=>value.toLowerCase().includes(term))) results.push({key:'page:'+name,name:'Open '+label,type:'Page',glyph,open:()=>navigate(name)});
       }
     }
-    const shown = query ? results : results.slice(0,6);
+    const shown = query || extraCategories.includes(category) ? results : results.slice(0,6);
     $('search-summary').textContent = !shown.length ? (query ? (searchNote==='Checking connected sources…' ? 'Searching…' : 'No matching workspace items.') : 'No recent files.')
       : query ? results.length + (results.length === 1 ? ' result' : ' results') : 'Recent files';
     sort.hidden = true;
@@ -391,9 +478,11 @@ function initializeWorkspaceSearch() {
       },'workspace-search-result');
       action.dataset.searchKey=searchKey;
       const file=item.file;
-      const icon=item.app ? searchPluginIcon(item.app) : workspaceTabIcon(file?.type || 'Page',item.glyph);
+      const icon=tabHost
+        ? (item.app ? searchPluginIcon(item.app) : workspaceTabIcon(file?.type || 'Page',item.glyph))
+        : outlineIcon(item.glyph==='scout' ? 'message' : item.glyph);
       icon.classList.add('result-icon');
-      const section=file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space');
+      const section=item.section || (file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space'));
       sections.get(section).push(row);
       if(grouped){
         const page=item.type==='Page'?item.key.slice(5):section==='Mail'?'Email':section;
@@ -403,7 +492,7 @@ function initializeWorkspaceSearch() {
         action.append(icon,element('span',item.name,'result-title'),element('small',destination.href,'result-location'));
       }else{
         const label=file?.type || ({Plugins:'Plugin',Pages:'Page',Meetings:'Meeting',Tasks:'Task'}[section] || section);
-        action.append(icon,element('span',item.name),element('small',label));
+        action.append(icon,element('span',item.name),element('small',label,'sr-only'));
       }
       warmOfficeOnIntent(action,item.file);
       row.append(action);
@@ -462,7 +551,7 @@ function initializeWorkspaceSearch() {
       const count=list.querySelectorAll('.workspace-search-result').length;
       $('search-summary').textContent=count+' '+(count===1?'result':'results');
       if(!list.childElementCount)list.append(element('li','No matching results.','search-category-empty'));
-      scope.hidden=!['Mail','Messages'].includes(category)||!searchNote;
+      scope.hidden=!(extraCategories.includes(category)||['Mail','Messages'].includes(category))||!searchNote;
     }
     const restoreKey = pendingSelection?.key ?? activeKey;
     const match = restoreKey && Array.from(list.querySelectorAll('[data-search-key]')).find(row=>row.dataset.searchKey===restoreKey);
@@ -481,7 +570,7 @@ function initializeWorkspaceSearch() {
   function open(origin = document.activeElement, token, tabMode=null) {
     if(tabHost) close();
     category='All';
-    for(const choice of categories.children)choice.hidden=tabMode ? choice.textContent==='Calendar' : choice.textContent==='Web';
+    for(const choice of categories.children)choice.hidden=tabMode ? choice.textContent==='Calendar' || extraCategories.includes(choice.textContent) : choice.textContent==='Web';
     expandedSections.clear();
     if (dialog.open || document.querySelector('dialog:modal')) return;
     setSidebar(true);
@@ -514,7 +603,7 @@ function initializeWorkspaceSearch() {
   function close() {
     if (!dialog.open) return;
     closeMenus();
-    if(listening){const session=listening;listening=null;session.abort();}
+    stopDictation();
     if(tabHost)workspaceNavigation.rememberTab();
     clearTimeout(timer);request?.abort();dialog.close();
     if(tabHost){
@@ -565,35 +654,7 @@ function initializeWorkspaceSearch() {
     }
     list.querySelector('button,a')?.click();
   }
-  const Recognition=window.SpeechRecognition || window.webkitSpeechRecognition;
-  let listening=null;
-  const mic=button('',()=>{
-    if(listening){listening.stop();return;}
-    const session=new Recognition();
-    listening=session;
-    session.lang=briqPreferences.get('dictation') || document.documentElement.lang || 'en';
-    session.onresult=event=>{
-      if(listening!==session)return;
-      input.value=[input.value.trim(),event.results[0][0].transcript].filter(Boolean).join(' ');
-      input.dispatchEvent(new Event('input'));
-      input.focus();
-    };
-    session.onend=()=>{
-      if(listening===session)listening=null;
-      if(!listening)mic.setAttribute('aria-pressed','false');
-    };
-    session.onerror=event=>{mic.title='Dictation failed: '+event.error};
-    try{session.start();mic.setAttribute('aria-pressed','true')}
-    catch{session.onend();mic.title='Microphone unavailable'}
-  },'icon-button search-tab-control');
-  mic.disabled=!Recognition;
-  mic.ariaLabel='Dictate search';
-  mic.title=Recognition?'Dictate search':'Dictation unavailable in this browser';
-  mic.setAttribute('aria-pressed','false');
-  mic.append(outlineIcon('microphone'));
-  const submit=button('',submitSearch,'icon-button search-tab-control');
-  submit.title=submit.ariaLabel='Submit search';
-  submit.append(outlineIcon('send'));
+  const {mic,submit,stopDictation}=pickerSearchControls(input,submitSearch);
   $('search-close').before(mic,submit);
   $('search-close').append(outlineIcon('close'));
   $('search-close').onclick = dismiss;

@@ -121,7 +121,7 @@ async function verifyWorkspace(browser, url, width, signIn) {
     await button('Schedule meeting',page.locator('.call-hub-actions')).click();
     await record.getByLabel('Title',{exact:true}).fill('Pilot review');
     await record.getByLabel('Start',{exact:true}).fill('2031-09-18T11:00');
-    await record.getByLabel('Notes',{exact:true}).fill('Review the export.');
+    await record.getByLabel('Brief',{exact:true}).fill('Review the export.');
     await button('Save',record).click();
     await record.waitFor({state:'hidden'});
     await navigate('Scheduled');

@@ -386,7 +386,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       returnList=null;
       query=search.value='';
       mode='section';pane=label;sectionKey=null;activeTag=position?.tag || '';
-      contactDetailId=null;contactScroll=0;
+      contactDetailId=position?.contactId || null;contactScroll=0;
       updateMessageNavigation();paintSection();
       restoreConversationList(inboxHost().querySelector('.message-conversation-list'),position);
       changed();
@@ -406,6 +406,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       contact:()=>compose('contact'),
       section:showSection,
       thread:row=>{
+        if(row.contactId)return showSection('Contacts',row);
         const target=rooms.find(item=>item.id===row.id) || row.room;
         if(target)open(target);
       },

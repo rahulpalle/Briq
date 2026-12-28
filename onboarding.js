@@ -148,7 +148,19 @@ form.addEventListener('click',event=>{
 });
 document.addEventListener('keydown',event=>{
  const picker=form.querySelector('.profile-picker details[open]');
- if(picker && event.key==='Escape'){picker.open=false;picker.querySelector('summary').focus();}
+ if(!picker || !picker.contains(event.target))return;
+ if(event.key==='Escape'){
+   picker.open=false;
+   picker.querySelector('summary').focus();
+   return;
+ }
+ const options=[...picker.querySelectorAll('.profile-options button:enabled')];
+ if(!options.length || !['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+ event.preventDefault();
+ const current=options.indexOf(event.target);
+ const last=options.length-1;
+ const next={Home:0,End:last,ArrowDown:current===last?0:current+1,ArrowUp:current<=0?last:current-1};
+ options[next[event.key]].focus();
 });
 document.addEventListener('click',event=>{
  const picker=form.querySelector('.profile-picker details[open]');

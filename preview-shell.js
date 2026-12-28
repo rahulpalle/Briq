@@ -1328,43 +1328,51 @@ function openCreationPicker(){
   dialog.id='creation-picker';
   dialog.ariaLabel='New';
   const header=element('div','','creation-controls');
+  const field=element('div','','sidebar-filter-bar');
+  field.hidden=true;
   const search=element('input');
   search.type='search';
   search.placeholder='Search';
   search.id='creation-filter';
   search.ariaLabel='Search creation options';
-  search.hidden=true;
+  field.append(outlineIcon('find'),search);
   header.append(buttonFor('Close','close',()=>dialog.close()));
+  const find=buttonFor('Search categories','find',()=>showFilter(field.hidden));
+  find.autofocus=true;
+  find.setAttribute('aria-controls',search.id);
+  find.setAttribute('aria-expanded','false');
+  function showFilter(open){
+    field.hidden=!open;
+    find.setAttribute('aria-expanded',String(open));
+    if(open){
+      search.focus();
+      return;
+    }
+    if(search.value){
+      const selected=current?.group;
+      search.value='';
+      filter();
+      const restored=results.find(result=>result.group===selected);
+      if(restored)select(restored);
+    }
+    find.focus({preventScroll:true});
+  }
   const sidebar=element('div','','creation-sidebar');
   sidebar.id='creation-sidebar';
   const heading=element('div','','creation-sidebar-head');
-  function showFilter(visible){
-    search.hidden=!visible;
-    find.setAttribute('aria-expanded',String(visible));
-    if(visible)search.focus();
-    else{search.value='';filter();find.focus();}
-  }
-  const find=buttonFor('Search categories','find',()=>showFilter(search.hidden));
-  find.setAttribute('aria-controls',search.id);
-  find.setAttribute('aria-expanded','false');
-  find.autofocus=true;
   const collapse=buttonFor('Collapse sidebar','sidebar',()=>{
-    sidebar.hidden=!sidebar.hidden;
-    dialog.classList.toggle('creation-collapsed',sidebar.hidden);
-    collapse.title=collapse.ariaLabel=sidebar.hidden?'Show sidebar':'Collapse sidebar';
-    collapse.setAttribute('aria-expanded',String(!sidebar.hidden));
-    if(sidebar.hidden)header.prepend(collapse);
-    else{
-      heading.append(collapse);
-      current?.button.scrollIntoView({block:'nearest'});
-    }
+    if(!field.hidden)showFilter(false);
+    const compact=dialog.classList.toggle('compact-sidebar');
+    collapse.title=collapse.ariaLabel=compact?'Show sidebar':'Collapse sidebar';
+    collapse.setAttribute('aria-expanded',String(!compact));
+    current?.button.scrollIntoView({block:'nearest'});
     collapse.focus({preventScroll:true});
   });
   collapse.setAttribute('aria-controls',sidebar.id);
   collapse.setAttribute('aria-expanded','true');
   heading.append(element('h2','New'),find,collapse);
   const list=element('div','','creation-categories');
-  sidebar.append(heading,search,list);
+  sidebar.append(heading,field,list);
   list.setAttribute('role','group');
   list.ariaLabel='Categories';
   const preview=element('section','','creation-preview');
@@ -1447,6 +1455,7 @@ function openCreationPicker(){
         if(!match && !query.split(/\s+/).every(word=>(group.name+' '+action[0]).toLowerCase().includes(word)))continue;
         const result={group,action};
         const row=button('',()=>select(result));
+        row.title=row.ariaLabel=match?group.name:action[0]+' · '+group.name;
         row.append(outlineIcon(match?group.icon:action[1]),element('span',match?group.name:action[0]));
         if(!match)row.append(element('small',group.name));
         list.append(row);
@@ -1466,11 +1475,11 @@ function openCreationPicker(){
   search.oninput=filter;
   dialog.addEventListener('keydown',event=>{
     event.stopPropagation();
-    if(event.key==='Escape' && event.target===search && menu.hidden){
+    if(event.key==='Escape' && field.contains(event.target) && menu.hidden){
       event.preventDefault();showFilter(false);return;
     }
     if(event.target!==search && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length===1 && event.key!==' ' && menu.hidden){
-      if(sidebar.hidden)collapse.click();
+      if(dialog.classList.contains('compact-sidebar'))collapse.click();
       showFilter(true);
       return;
     }

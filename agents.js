@@ -501,5 +501,8 @@ const agentTools=(()=>{
     setInterval(runSchedules,30000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)void runSchedules();});
   });
-  return {tool,render,observes,runsChanged,overview,delivered,runSchedules};
+  return {tool,render,observes,runsChanged,overview,delivered,runSchedules,
+    openSkill(item){navigate('Agents',null,null,null,{section:'skills'});skillEditor(item);},
+    openWorkflow(item){navigate('Agents');workflow(item);}
+  };
 })();
