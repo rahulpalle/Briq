@@ -379,6 +379,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
 .reading-meeting>.meeting-reader-header{display:flex;align-items:center;gap:16px;position:sticky;top:var(--meeting-top,0px);z-index:3;background:var(--bg);color:var(--muted);font-size:13px;padding:4px 0 12px}
 .meeting-reader-header h2{font-size:17px;font-weight:600;color:var(--text);flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meeting-reader-header button{display:grid;place-items:center;background:transparent;color:inherit;border:0;border-radius:7px;padding:7px}
+.meeting-reader-header button[title="Back to meetings"]{border-radius:50%}
 .meeting-reader-header button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
 .meeting-reader-header svg{width:16px;height:16px}
 .meeting-reader-header button svg{width:18px;height:18px}

@@ -131,7 +131,7 @@ function mergeChangedRecords(previous, next, latest) {
   }
   return [...current.values()];
 }
-function persistRecords(key, previous, next) {
+function persistRecords(key, previous, next, {onQuota}={}) {
   try {
     const stored = JSON.parse(workspaceStorage.getItem(key) ?? 'null') ?? previous;
     const latest = key==='synchronous.files' ? folderRecords(stored) : stored;
@@ -139,7 +139,8 @@ function persistRecords(key, previous, next) {
     workspaceStorage.setItem(key,JSON.stringify(merged));
     return merged;
   } catch (error) {
-    workspaceAlert(error.message || 'The workspace could not save this change.');
+    if(error.name==='QuotaExceededError' && onQuota)return onQuota();
+    workspaceAlert(error.name==='QuotaExceededError' ? 'Browser storage is full. Free up space and try saving again.' : error.message || 'The workspace could not save this change.');
     return null;
   }
 }

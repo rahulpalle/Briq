@@ -1273,3 +1273,23 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 .compose-sheet .compose-send-group > button[aria-label="Send options"] > svg {
   display:block;width:12px;height:12px;stroke-width:1.5;
 }
+
+/* Voice and video invitations use the same neutral surfaces as Messages. */
+.message-call-card,.incoming-call{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;color:var(--text);font-size:13px}
+.message-call-card{width:min(260px,55vw);padding:5px 2px}
+.message-call-glyph,.incoming-call .comm-avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--bg);color:var(--text-soft)}
+.message-call-glyph svg{width:17px;height:17px}
+:is(.message-call-card,.incoming-call)>div{display:grid;gap:4px;min-width:0}
+:is(.message-call-card,.incoming-call)>div strong{font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--text)}
+:is(.message-call-card,.incoming-call)>div span{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
+.incoming-call{position:fixed;top:16px;right:16px;width:min(322px,100vw - 32px);box-sizing:border-box;z-index:1500;padding:16px;gap:14px 10px;grid-template-columns:1fr 1fr;border-radius:20px;background:var(--raised);box-shadow:0 8px 36px #0003}
+.incoming-call .comm-avatar{position:absolute;left:16px;top:16px;width:42px;height:42px;font-size:14px;font-weight:500}
+.incoming-call>div{grid-column:1/-1;padding-left:54px;min-height:42px;align-content:center}
+.incoming-call>div strong{font-size:15px}
+.incoming-call>div span svg{vertical-align:-2px;width:14px;height:14px;margin-right:6px}
+:is(.message-call-card,.incoming-call)>button{display:inline-flex;align-items:center;justify-content:center;min-width:58px;height:32px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-weight:500;cursor:pointer;background:var(--text);color:var(--bg)}
+.incoming-call>button{height:36px}
+.incoming-call>.message-call-decline{color:var(--text);background:var(--selected)}
+:is(.message-call-card,.incoming-call)>button:hover{opacity:.84}
+.message-call-card>button:disabled{background:transparent;color:var(--muted);cursor:default}
+@media(max-width:500px){.message-call-card{grid-template-columns:1fr auto;gap:6px}.message-call-glyph{display:none}}

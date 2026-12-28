@@ -98,7 +98,7 @@ for(const group of ['Browse',...Object.keys(groups)]){
   const button=group==='More'?buttonFor(group,icon,null):registerApp(group,group==='Browse'?'Home':workspaceViewLabel(group),icon,()=>{
     if(group==='Browse')return openWorkspaceHome();
     // Reuse a blank Chat tab when leaving the dashboard. Keep named threads separate.
-    if(group==='Home' && activeTabFrame()?.hasAttribute('data-browser-view') && !document.body.classList.contains('tab-body-split')){
+    if(group==='Home' && !viewingCallTab() && activeTabFrame()?.hasAttribute('data-browser-view') && !document.body.classList.contains('tab-body-split')){
       const chat=orderedTabs().find(tab=>{
         const frame=liveBodies.get(tab);
         if(!frame?.hidden)return false;
@@ -212,9 +212,42 @@ function groupSidebarChoices(body){
     menu.append(choices);
   }
 }
+// Sidebar navigation in the call's tab must keep that tab and its call iframe.
+function showHomeInPlace(filter){
+  const embedded=window.name==='briq-split-tab';
+  const tab=currentTabButton();
+  workspaceNavigation.rememberTab();
+  if(searchPage.hidden){
+    workspaceSearch.close();
+    if(embedded)window.restoreTabSearch(new URLSearchParams('splitSearch='));
+    else if(tab){
+      delete tab.dataset.query;
+      delete tab.dataset.submitted;
+      workspaceSearch.openTab(tab,searchPage);
+      if(searchPage.hidden)return;
+      currentPageSlot=slotOf(tab);
+      pageTabs.set(currentPageSlot,{...workspaceTabLocation(),params:'splitSearch=',open:()=>showHomeInPlace(filter)});
+      renderPageTabLabels(orderedTabs());
+    }
+    workspaceNavigation.changed();
+    syncRailSelection();
+    updateTabNavigation();
+    document.dispatchEvent(new Event('workspace-tab-rendered'));
+  }
+  window.showHubFilter(filter);
+}
+window.showHomeInPlace=showHomeInPlace;
+function viewingCallTab(){
+  return !!document.querySelector('#meeting-call-stage[data-active]:not([hidden],[data-outside-tab])');
+}
 function openWorkspaceHome(filter='Hub'){
   if($('settings-dialog').open)window.hideSettingsPage?.(true);
   const current=activeTabFrame();
+  if(viewingCallTab()){
+    (current?.contentWindow || window).showHomeInPlace(filter);
+    openContextSidebar();
+    return;
+  }
   const tab=current?.hasAttribute('data-browser-view') ? null :
     orderedTabs().find(tab=>liveBodies.get(tab)?.hasAttribute('data-browser-view'));
   if(tab)showBodies(tab);
@@ -1249,6 +1282,7 @@ function positionChatTabs(){
   // The first real chat replaces the visible New chat placeholder in the strip.
   if(!hadChatTabs && tabs.length && placeholder && !placeholder.hidden && !tabPositions.has(tabs[0].id)){
     tabPositions.set(tabs[0].id,Number(placeholder.style.order));
+    window.replaceMeetingTab?.(placeholder.querySelector('.empty-chat-tab'),tabs[0]);
   }
   hadChatTabs=tabs.length>0;
   for(const tab of tabs)positionTab(tab.parentElement,tab.id);
@@ -1710,7 +1744,8 @@ homeChats.addEventListener('click',event=>{
   if(!tab)return;
   if(liveBodies.has(tab)){event.stopImmediatePropagation();showBodies(tab);return;}
   const key=slotOf(tab), page=pageTabs.get(key);
-  const alreadyMounted=page && key===currentPageSlot && searchPage.hidden && !activeEditor && !isFullPageScout();
+  const alreadyMounted=page && key===currentPageSlot && (page.type==='Search'
+    ? !searchPage.hidden : searchPage.hidden && !activeEditor && !isFullPageScout());
   if(primaryBody || secondaryBody)showBodies(null);
   if(alreadyMounted){event.stopImmediatePropagation();return;}
   currentPageSlot=key;
@@ -2187,7 +2222,7 @@ function syncPageTab(group,title){
 function renderPageTabLabels(tabs){
   for(const tab of tabs){
     const key=slotOf(tab),page=pageTabs.get(key);
-    tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && searchPage.hidden));
+    tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && (searchPage.hidden || page.type==='Search')));
     const caption=page && pageTitle(tab,page.title);
     if(page && (tab.title!==caption || tab.dataset.pageGlyph!==page.glyph || tab.querySelector('.workspace-tab-icon')?.dataset.type!==page.type)){
       tab.textContent=caption;
@@ -2304,7 +2339,10 @@ new MutationObserver(sync).observe($('assistant-panel'),{attributes:true,attribu
 // app's label and selection instead of replacing them with the prompt.
 new MutationObserver(()=>{
   if(isFullPageScout())sync();
-  else if(!primaryBody && !secondaryBody)renderPageTabLabels(orderedTabs());
+  else if(!primaryBody && !secondaryBody){
+    renderPageTabLabels(orderedTabs());
+    window.syncMeetingCallStage?.();
+  }
 }).observe(chatTabs,{childList:true});
 sync();
 window.activeMeetingWorkspaceTab=()=>{

@@ -737,6 +737,90 @@ function meetingArchiveReader(record){
     return zip ? response.blob() : response.json();
   };
 }
+// Attendance is written automatically during a call. If localStorage fills up,
+// keep only the pending change in a separate, account-scoped IndexedDB store.
+const attendanceBackup=(()=>{
+  const identity=window.briqIdentity || window.betaAccount;
+  const account=identity?.id || identity?.email || 'local';
+  let database,reported=false;
+  function open(){
+    return database ||= new Promise((resolve,reject)=>{
+      const request=indexedDB.open('briq.meeting-history.'+account,1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('updates',{keyPath:'id'});
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+    });
+  }
+  async function write(update){
+    const db=await open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('updates','readwrite');
+      tx.oncomplete=resolve;
+      tx.onabort=()=>reject(tx.error);
+      update(tx.objectStore('updates'));
+    });
+  }
+  function warn(){
+    if(reported)return;
+    reported=true;
+    const notice=element('div','Browser storage is full. Meeting history could not be saved.','pref-toast');
+    notice.role='status';
+    document.body.append(notice);
+    setTimeout(()=>notice.remove(),8000);
+  }
+  function defer(record,existing){
+    const {id,url,meetingStats}=record;
+    // Never duplicate the organizer key or an entire calendar entry.
+    const entry={id,url,meetingStats,...(!existing && {create:{id,url,type:'meeting',title:record.title,when:record.when,allDay:false}})};
+    write(store=>{
+      const read=store.get(id);
+      read.onsuccess=()=>{
+        const old=read.result;
+        if(old && (old.meetingStats.startedAt>meetingStats.startedAt ||
+            old.meetingStats.startedAt===meetingStats.startedAt && !old.meetingStats.pending && meetingStats.pending))return;
+        store.put(entry);
+      };
+    }).catch(warn);
+    return null;
+  }
+  function restore(){
+    if(document.hidden)return;
+    write(store=>{
+      const read=store.getAll();
+      read.onsuccess=()=>{
+        if(!read.result.length)return;
+        const latest=JSON.parse(workspaceStorage.getItem(recordsKey) || '[]');
+        const records=new Map(latest.map(r=>[r.id,r]));
+        for(const {id,url,meetingStats,create} of read.result){
+          const current=records.get(id) || create;
+          const old=current?.meetingStats;
+          if(!current || current.url!==url || current.trash ||
+             old && (old.startedAt>meetingStats.startedAt || old.startedAt===meetingStats.startedAt &&
+                (!old.pending || meetingStats.pending && old.sampledAt>meetingStats.sampledAt)))continue;
+          records.set(id,{...current,meetingStats});
+        }
+        const next=[...records.values()];
+        // Leave the pending updates intact if localStorage still has no room.
+        try{workspaceStorage.setItem(recordsKey,JSON.stringify(next));}catch{return;}
+        workspaceRecords=next;
+        store.clear();
+        for(const r of next)if(r.type==='meeting' && r.meetingStats?.pending)checkMeetingCompletion(r);
+        document.querySelector('.call-hub')?.navigation?.updateFilters();
+      };
+    }).catch(()=>{});
+  }
+  if(window===top){
+    window.addEventListener('load',restore);
+    window.addEventListener('focus',restore);
+    window.addEventListener('storage',e=>{if(e.newValue===null)restore();});
+  }
+  return {defer,restore};
+})();
+function persistAttendance(record){
+  const existing=workspaceRecords.find(r=>r.id===record.id);
+  const next=existing?workspaceRecords.map(r=>r===existing?record:r):[...workspaceRecords,record];
+  return persistRecords(recordsKey,workspaceRecords,next,{onQuota:()=>attendanceBackup.defer(record,existing)});
+}
 // An organizer leaving is only a checkpoint. Guests can keep the room alive.
 function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   if(!meetingLinks.encode(room) || !Number.isSafeInteger(startedAt) || startedAt<=0 || startedAt>Date.now()+60000)return;
@@ -755,8 +839,7 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
   const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',
     when,allDay:false,url:meetingLinks.invite(room)}),
     meetingStats:{room,startedAt,created:when,pending:true,attendanceToken:token,legacyAttendance:!token}};
-  const next=existing?workspaceRecords.map(r=>r===existing?record:r):[...workspaceRecords,record];
-  const saved=persistRecords(recordsKey,workspaceRecords,next);
+  const saved=persistAttendance(record);
   if(!saved)return;
   workspaceRecords=saved;
   if(Array.isArray(participants) && participants.length<=8 && participants.every(name=>typeof name==='string')){
@@ -778,7 +861,7 @@ function saveMeetingCompletion(record,session,summary={}){
   const meetingStats={room:stats.room,archiveRun:session.id || previous.archiveRun,startedAt,endedAt,participantCount,
     participants,created:session.created || new Date(endedAt).toISOString(),organizerId:previous.organizerId,
     attendanceToken:previous.attendanceToken};
-  const saved=persistRecords(recordsKey,workspaceRecords,workspaceRecords.map(r=>r===record?{...r,meetingStats}:r));
+  const saved=persistAttendance({...record,meetingStats});
   if(!saved)return false;
   workspaceRecords=saved;
   liveMeetings.delete(record.id);
@@ -1002,6 +1085,7 @@ function meetingCallStage() {
   return document.getElementById('meeting-call-stage');
 }
 function meetingCallOpen() {
+  if(window.name==='briq-split-tab' && window.parent.meetingCallOpen)return window.parent.meetingCallOpen();
   const stage = meetingCallStage();
   return Boolean(stage && !stage.hidden);
 }
@@ -1126,7 +1210,10 @@ function fitMeetingCallStage(stage=meetingCallStage()) {
   stage.style.width = '';
   stage.style.height = '';
 }
-let meetingOwnerTab, meetingOwnerRoute;
+let meetingOwnerTab;
+window.replaceMeetingTab=(oldTab,replacement)=>{
+  if(oldTab && meetingOwnerTab===oldTab)meetingOwnerTab=replacement;
+};
 function syncMeetingTabIndicator(stage){
   const button=stage?.hasAttribute('data-active') && !stage.hidden
     ? window.meetingTabButton?.(meetingOwnerTab) : null;
@@ -1146,16 +1233,14 @@ function syncMeetingCallStage() {
   const activeTab=window.activeMeetingWorkspaceTab?.();
   const activeDocument=activeTab?.matches('iframe.live-tab-body') ? activeTab.contentDocument : document;
   const route=activeDocument?.body?.dataset.route;
-  const meetingPage=route==='Meetings';
+  const meetingPage=route==='Meetings' && !activeDocument.querySelector('.tab-search-page:not([hidden])');
   // A newly opened Meetings page must never inherit a detached owner's call.
   const ownerButton=window.meetingTabButton?.(meetingOwnerTab);
   const otherTab=activeTab!==meetingOwnerTab &&
     (!ownerButton || window.meetingTabButton?.(activeTab)!==ownerButton);
-  // Preserve the view, media connection and pending admission while away.
-  if(!otherTab && meetingPage)meetingOwnerRoute='Meetings';
-  const outside=otherTab || route!==meetingOwnerRoute;
-  stage.toggleAttribute('data-outside-tab',outside);
-  if(outside){
+  // A sidebar change replaces the page in this tab. Only switching tabs hides the call.
+  stage.toggleAttribute('data-outside-tab',otherTab);
+  if(otherTab){
     stopCompactCallDrag(stage);
     document.body.classList.remove('meeting-call-open','meeting-call-compact-open');
     return;
@@ -1179,7 +1264,9 @@ function expandMeetingCall() {
   const owner=window.restoreMeetingWorkspaceTab?.(meetingOwnerTab) || window;
   meetingOwnerTab=window.activeMeetingWorkspaceTab?.();
   meetingCallStage().removeAttribute('data-minimized');
-  if(owner.document.body.dataset.route!=='Meetings')owner.navigate('Meetings');
+  if(owner.document.body.dataset.route!=='Meetings' || owner.document.querySelector('.tab-search-page:not([hidden])')){
+    (owner.showTabRoute || owner.navigate)('Meetings');
+  }
   syncMeetingCallStage();
 }
 function minimizeMeetingCall(stage,barOnly=false){
@@ -1192,7 +1279,11 @@ function showWorkspaceMeetingExit(details,reason,href){
   const meeting={...details,title:record?.title || details.title};
   meetingExit.show(meeting,reason,()=>{
     const target=href || (record?.meetingArchiveAccess ? organizerMeetingLink(record) : '/call.html#'+details.room);
-    if(view!=='Meetings')navigate('Meetings');
+    const tab=window.activeMeetingWorkspaceTab?.();
+    const doc=tab?.matches('iframe.live-tab-body') ? tab.contentDocument : document;
+    if(doc?.body?.dataset.route!=='Meetings' || doc.querySelector('.tab-search-page:not([hidden])')){
+      (window.showTabRoute || navigate)('Meetings');
+    }
     openNativeMeeting(target);
   });
 }
@@ -1224,6 +1315,8 @@ function closeNativeMeeting() {
   if(pendingMeetingTabClose)queueMicrotask(pendingMeetingTabClose);
   pendingMeetingTabClose=undefined;
   meetingOwnerTab = undefined;
+  stage.messageInvitation=null;
+  stage.directJoin=null;
   frame.src = 'about:blank';
   stage.hidden = true;
   window.cachedMeetingScoutContext=undefined;
@@ -1286,6 +1379,10 @@ function ensureMeetingCallStage() {
     delete stage.dataset.miniAspect;
     fitMeetingCallStage(stage);
     syncDisplay();
+    if(stage.directJoin && !stage.hidden && new URL(frame.src).origin===location.origin){
+      frame.contentWindow.postMessage({type:'briq-direct-join',room:stage.directJoin},location.origin);
+      stage.directJoin=null;
+    }
   });
   addEventListener('synchronous-theme',syncDisplay);
   frame.title = 'Video meeting';
@@ -1369,8 +1466,7 @@ function ensureMeetingCallStage() {
         meetingStats.participants=participants;
       }
       meetingStats.organizerId=(window.briqIdentity || window.betaAccount)?.id;
-      const next=workspaceRecords.map(item=>item===record?{...item,meetingStats}:item);
-      const saved=persistRecords(recordsKey,workspaceRecords,next);
+      const saved=persistAttendance({...record,meetingStats});
       if(!saved)return;
       workspaceRecords=saved;
       const navigation=document.querySelector('.call-hub')?.navigation;
@@ -1382,6 +1478,12 @@ function ensureMeetingCallStage() {
       return;
     }
     if(event.data.type==='briq-meeting-active'){
+      if(event.data.active===true && stage.messageInvitation && !stage.hidden &&
+        event.origin===location.origin && event.data.room===stage.dataset.room){
+        const invitation=stage.messageInvitation;
+        stage.messageInvitation=null;
+        void sendMessageCall(invitation);
+      }
       stage.toggleAttribute('data-active',event.data.active===true);
       syncMeetingTabIndicator(stage);
       bar.hidden=event.data.active===true;
@@ -1423,11 +1525,11 @@ function ensureMeetingCallStage() {
   });
   return stage;
 }
-function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{messageCall}={}) {
+function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{messageCall,invitation,directJoin}={}) {
   const target = nativeCallUrl(href);
   if (!target) return false;
   // A workspace tab can close while the call is live. Keep the call's iframe in the parent.
-  if(window.name==='briq-split-tab' && window.parent.openNativeMeeting)return window.parent.openNativeMeeting(target.href,window.frameElement,{messageCall});
+  if(window.name==='briq-split-tab' && window.parent.openNativeMeeting)return window.parent.openNativeMeeting(target.href,window.frameElement,{messageCall,invitation,directJoin});
   const room=target.hash.slice(1).split('~')[0];
   const current=meetingCallStage();
   if(current?.hasAttribute('data-active')){
@@ -1441,6 +1543,8 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{mess
   const stage = ensureMeetingCallStage();
   const frame = stage.querySelector('iframe');
   stage.dataset.room=room;
+  stage.messageInvitation=invitation;
+  stage.directJoin=directJoin ? room : null;
   if(!workspaceRecords.some(item=>item.type==='meeting' && meetingRoomId(item.url)===room)){
     const stored=workspaceStorage.getItem(recordsKey);
     if(stored)workspaceRecords=JSON.parse(stored);
@@ -1459,7 +1563,7 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{mess
   if(!window.briqMeetingOrigin)loadSynchronousMeetingOrigin().then(()=>{
     if(stage.hidden || stage.hasAttribute('data-active') || stage.dataset.room!==room || frame.dataset.meetingOrigin!==target.origin)return;
     const next=meetingPageOrigin(target.origin) === target.origin
-      ? target.href : new URL('/call.html' + target.hash, location.origin).href;
+      ? target.href : new URL(framePath, location.origin).href;
     if(frame.src!==next)frame.src=next;
   }).catch(()=>{});
   if(target.origin===location.origin || target.origin===window.briqMeetingOrigin){
@@ -1467,7 +1571,6 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{mess
   }else delete stage.dataset.code;
   stage.removeAttribute('data-minimized');
   meetingOwnerTab = owner;
-  meetingOwnerRoute=(owner?.matches('iframe.live-tab-body') ? owner.contentDocument : document)?.body?.dataset.route;
   stage.hidden = false;
   workspaceNavigation.changed();
   syncMeetingCallStage();
@@ -1809,7 +1912,7 @@ function renderMeetings(host) {
   const join=actions.querySelector('[aria-label="Join a meeting"]');
   join.append(element('span','Join'));
   const [more,menu]=toolbarMore('More meeting actions', [
-    ['Refresh meetings',()=>{refresh();importFinishedMeetingArchives().catch(()=>{});}],
+    ['Refresh meetings',()=>{attendanceBackup.restore();refresh();importFinishedMeetingArchives().catch(()=>{});}],
     ['Export agenda',()=>chartExportCsv('Meeting agenda',[
       ['Meeting','Start','End','Location'],...visibleMeetings().map(r=>[r.title,r.when,r.end,r.location])])],
     ['Open calendar',()=>navigate('Calendar')]

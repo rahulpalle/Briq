@@ -465,7 +465,7 @@ body.meeting-compact:not(.embedded-meeting) main:has(#side:not([hidden])){height
 html[data-theme='light'] #live-title{color:#000}
 #live-title::placeholder{color:inherit;opacity:1}
 #live-title:focus::placeholder{color:transparent}
-#leave-workspace{background:transparent;color:var(--muted);padding:7px;border:0}
+#leave-workspace{border-radius:50%;width:32px;height:32px;box-sizing:border-box;background:transparent;color:var(--muted);padding:7px;border:0}
 #leave-workspace:hover{background:var(--hover);color:var(--text)}
 #leave-workspace svg{display:block;width:18px;height:18px}
 header:has(#live-title:not([hidden])) .room-indicators{flex:0 1 auto}

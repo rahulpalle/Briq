@@ -1531,6 +1531,19 @@ function showCallExit(details,reason){
   if(window.parent===window)showStandaloneExit(details,reason);
   else window.parent.postMessage({type:'briq-meeting-exit',details,reason},'*');
 }
+// A keepalive leave can be lost during navigation. Only retry for the exact
+// participant this tab just left, never for another active organizer session.
+const departedHostKey='briq.departedHost.'+room;
+function departedHost(){
+  try{
+    const proof=JSON.parse(sessionStorage.getItem(departedHostKey));
+    if(proof?.id && proof.token && Date.now()-proof.at<120000)return proof;
+    sessionStorage.removeItem(departedHostKey);
+  }catch{}
+}
+function forgetDepartedHost(id){
+  try{if(departedHost()?.id===id)sessionStorage.removeItem(departedHostKey);}catch{}
+}
 function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   const exitGeneration=++generation;
   if(waitingTicket)request('cancel-admission',{},waitingTicket,{keepalive:true}).catch(()=>{});
@@ -1568,7 +1581,11 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
     reportDeparture(0,meeting);
     if(notify)showCallExit(details,'ended');
   }else if(previous){
+    if(organizer){
+      try{sessionStorage.setItem(departedHostKey,JSON.stringify({id:previous.id,token:previous.token,at:Date.now()}));}catch{}
+    }
     request('leave',{},previous,{keepalive:true}).then(async result=>{
+      if(organizer)forgetDepartedHost(previous.id);
       let {participants,meeting:completed}=result;
       if(!Number.isSafeInteger(participants)){
         const presence=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)}).catch(()=>null);
@@ -1784,7 +1801,21 @@ byId('join').onsubmit = async event => {
     if (!validRoom || !window.RTCPeerConnection) throw Error('Use a valid meeting link and a browser with WebRTC.');
     say(organizer?'Starting meeting…':'Joining meeting…');
     const joinData={attendanceId:meetingAttendanceId(),name:byId('name').value,hostKey,start:organizer,access:byId('access-public').getAttribute('aria-pressed')==='true'?'public':'private'};
-    const joinRoom=()=>request('join',joinData,undefined,{signal:AbortSignal.timeout(15000)});
+    const joinRoom=async()=>{
+      const start=()=>request('join',joinData,undefined,{signal:AbortSignal.timeout(15000)});
+      try{return await start();}
+      catch(error){
+        const previous=organizer && error.status===409 && departedHost();
+        if(!previous || generation!==epoch || !/already have a host session/i.test(error.message))throw error;
+        // Retry the authenticated leave before joining. A 403 here means the
+        // old participant already expired or the original leave won the race.
+        try{await request('leave',{},previous,{signal:AbortSignal.timeout(5000)});}
+        catch(retry){if(retry.status!==403)throw retry;}
+        forgetDepartedHost(previous.id);
+        if(generation!==epoch)throw error;
+        return start();
+      }
+    };
     let joined;
     try{joined=await joinRoom();}
     catch(error){
@@ -2375,7 +2406,13 @@ if (window.parent !== window) {
   if(!parentHasBack)document.querySelector('header').hidden=false;
 
   addEventListener('message',event=>{
-    if(event.source!==window.parent || event.data?.type!=='briq-meeting-display')return;
+    if(event.source!==window.parent)return;
+    if(event.data?.type==='briq-direct-join' && event.origin===location.origin && event.data.room===room){
+      if(!session && (organizer || signedInParticipant || byId('name').value.trim()))byId('join').requestSubmit();
+      else byId('name').focus();
+      return;
+    }
+    if(event.data?.type!=='briq-meeting-display')return;
     const {theme,title,displayName,signedIn}=event.data;
     signedInParticipant=signedIn===true;
     const name=byId('name');
@@ -2592,7 +2629,7 @@ function setCallView(active){
   document.querySelector('footer').hidden=!active;
   if(window.parent!==window){
     byId('leave-workspace').hidden=!active;
-    window.parent.postMessage({type:'briq-meeting-active',active},'*');
+    window.parent.postMessage({type:'briq-meeting-active',active,room},'*');
   }
   document.querySelector('header').hidden=!active && byId('leave-workspace').hidden;
   byId('call-info').hidden=!active;

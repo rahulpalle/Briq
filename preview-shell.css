@@ -2399,6 +2399,17 @@ html:not(.custom-palette) body.workspace-shell {
   }
 }
 
+/* On the dark flyout the normal sidebar button fill matches the menu itself. */
+html:not([data-theme=light]):not(.custom-palette) body.workspace-shell #rail-flyout
+  :is(.sidebar-create-action,.sidebar-create-menu>summary,.section-new,.section-disclosure>summary[aria-label^="All "]) {
+  background-color:var(--line);
+  --menu-hover:color-mix(in srgb,var(--line),var(--line-strong));
+  &:is(:hover,:focus-visible) {background-color:var(--menu-hover)}
+  &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
+    background-color:var(--line-strong);
+  }
+}
+
 /* Keep the picker controls aligned with the workspace sidebar. */
 #creation-picker .creation-categories button,
 #search-box #search-sidebar .search-categories button {font-size:12px}
@@ -2424,8 +2435,8 @@ html:not(.custom-palette) body.workspace-shell {
 }
 
 /* Keep the normal icon slot so the tab label stays aligned. */
-.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"]{
+.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon{
   background:#ef4444;
   clip-path:circle(4px at center);
 }
-.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"] > *{display:none!important}
+.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon > *{display:none!important}

@@ -288,6 +288,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     return request('presence',{}, {state:doNotDisturb()?'dnd':document.hidden?'away':'active'});
   }
   function startLiveUpdates(){
+    (window.name==='briq-split-tab'?window.parent:window).startIncomingCalls?.();
     void sync();
     const beat=()=>sendPresence().catch(()=>{});
     beat();const presenceTimer=setInterval(beat,20000);
@@ -810,9 +811,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const call={url:link};
       await reserveScheduledRoom(call,signal);
       if(signal.aborted || room?.id!==item.id || meetingCallOpen())return;
-      await request('send',{room:item.id},{id:crypto.randomUUID(),message:link});
-      if(!signal.aborted && room?.id===item.id)openNativeMeeting(organizerMeetingLink(call),undefined,{messageCall:media});
-      void sync();
+      const invitation={workspace:workspaceId,conversation:item.id,id:crypto.randomUUID(),media,room:meetingRoomId(link)};
+      if(!openNativeMeeting(organizerMeetingLink(call),undefined,{messageCall:media,invitation,directJoin:true}))
+        throw Error('Could not start the call.');
     }finally{startingCall=false;}
   }
   function populateConversationMenu(menu,item){
@@ -1375,6 +1376,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const bubble=element('div','','slack-message-content');
       if(m.quote)bubble.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
+      else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
       else if(m.message){const p=element('p');p.innerHTML=slackMarkdown(m.message);bubble.append(p);}
       for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});a.download=f.name;bubble.append(a);}
       const reactions=element('div','','slack-reactions');
@@ -1383,7 +1385,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       }
       const actions=element('div','','slack-message-actions');
       if(!chatLayout)actions.append(button('Reply',()=>openThread(m)),button('React',()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji:'👍'}).then(sync)));
-      if(!chatLayout && own && !m.deleted){
+      if(!chatLayout && own && !m.deleted && !m.call){
         actions.append(button('Edit',async()=>{const next=prompt('Edit message',m.message);if(next!=null){await request('edit',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,message:next});await sync();}}));
         actions.append(button('Delete',async()=>{await request('delete',{room:conversation.id},{id:crypto.randomUUID(),target:m.id});await sync();}));
       }
@@ -1395,7 +1397,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         menu.trigger.setAttribute('aria-haspopup','true');
         menu.trigger.classList.add('message-options-trigger');
         const files=m.files || (m.file?[m.file]:[]);
-        const text=[m.message,...files.map(file=>file.name)].filter(Boolean).join('\n');
+        const text=[m.call?meetingLinks.invite(m.call.room):m.message,...files.map(file=>file.name)].filter(Boolean).join('\n');
         function option(label,action){
           return button(label,async()=>{
             menu.panel.hidePopover();
@@ -1673,18 +1675,162 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       }
     }catch(error){errorText(error);}
   },{signal});
+  window.addEventListener('briq-call-invited',()=>{if(user)void sync();},{signal});
   async function sync(){
     clearTimeout(timer);if(!user)return;
     const version=generation,ticket=++syncIndex;
     try{
       const historyRequest=mode==='thread' && room?request('history',{room:room.id,...(historySince?{since:historySince}:{})}):null;
-      await refreshLists();
-      if(historyRequest){
-        const page=await historyRequest;
-        if(version===generation && ticket===syncIndex)threadPaint?.(page);
-      }
+      // Both requests can abort together when a caller navigates away.
+      const [page]=await Promise.all([historyRequest,refreshLists()]);
+      if(page && !signal.aborted && version===generation && ticket===syncIndex)threadPaint?.(page);
     }catch(e){if(e.status===401)boot();else errorText(e);}
     finally{if(!signal.aborted && !document.hidden && user)timer=setTimeout(sync,mode==='thread'?2500:6000);}
   }
   boot();
 }
+
+// Send only after the parent has received the matching live-session event.
+async function sendMessageCall({workspace,conversation,id,room,media}){
+  try{
+    await collabRequest('send',{workspace,room:conversation},{id,call:{room,media}});
+    for(const target of [window,...Array.from(document.querySelectorAll('iframe.live-tab-body'),f=>f.contentWindow)])
+      target?.dispatchEvent(new Event('briq-call-invited'));
+  }catch{
+    workspaceAlert('Your call opened, but the invitation could not be confirmed. Check Messages before calling again.');
+  }
+}
+
+function callWorkspace(){
+  return window.name==='briq-split-tab'?window.parent:window;
+}
+async function callIsLive(room){
+  if(!meetingLinks.encode(room))return false;
+  const response=await fetch('/api/meetings/'+room+'/role',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error('Could not check this call. Try again.');
+  return (await response.json()).participants>0;
+}
+async function joinMessageCall(call,control){
+  const host=callWorkspace();
+  const current=host.document.querySelector('#meeting-call-stage:not([hidden])');
+  if(current){
+    if(current.dataset.room===call.room)return host.expandMeetingCall();
+    return workspaceAlert('Leave your current meeting before joining another.');
+  }
+  control.disabled=true;
+  try{
+    if(!await callIsLive(call.room)){
+      control.textContent='Ended';
+      host.incomingCalls?.stop(call.id);
+      return;
+    }
+    if(!control.isConnected || meetingCallOpen())return;
+    host.incomingCalls?.answer(call.id);
+    const link=new URL('/call.html#'+call.room,location.origin).href;
+    openNativeMeeting(link,undefined,{directJoin:true});
+  }catch(error){workspaceAlert(error.message);}
+  finally{if(control.textContent!=='Ended')control.disabled=false;}
+}
+function messageCallCard(call,own,author,id){
+  const card=element('div','','message-call-card');
+  const video=call.media==='video';
+  const glyph=element('span','','message-call-glyph');
+  glyph.append(outlineIcon(video?'video':'phone'));
+  const copy=element('div');
+  copy.append(element('strong',video?'Video call':'Audio call'),element('span',own?'You started a call':author));
+  const join=button('Join',()=>joinMessageCall({...call,id},join),'message-call-join');
+  card.append(glyph,copy,join);
+  return card;
+}
+
+// The top workspace owns the ring even when Messages is in a split pane.
+function startIncomingCalls(){
+  if(window!==top || window.incomingCalls || !workspaceHasProviderAPI)return;
+  let current,card,timer,ringTimer,expiry,audio,busy=false;
+  let handled;
+  function stop(id){
+    if(!current || current.id!==id)return;
+    clearInterval(ringTimer);
+    clearTimeout(expiry);
+    card?.remove();
+    current=card=null;
+    if(audio){audio.close().catch(()=>{});audio=null;}
+  }
+  function answer(id){
+    if(!id)return;
+    handled=id;
+    stop(id);
+    void collabRequest('answer-call',{},{id}).catch(()=>{});
+  }
+  window.incomingCalls={stop,answer};
+  // A short alert tone only. Browsers may block playback until interaction.
+  function ring(){
+    try{
+      audio ||= new AudioContext();
+      if(audio.state==='suspended'){
+        void audio.resume().catch(()=>{});
+        return;
+      }
+      const now=audio.currentTime;
+      const tone=audio.createOscillator(),level=audio.createGain();
+      tone.frequency.value=480;
+      level.gain.setValueAtTime(0,now);
+      level.gain.linearRampToValueAtTime(.075,now+.025);
+      level.gain.setValueAtTime(.075,now+.38);
+      level.gain.linearRampToValueAtTime(0,now+.48);
+      tone.connect(level).connect(audio.destination);
+      tone.start();tone.stop(now+.5);
+    }catch{}
+  }
+  function show(call){
+    current=call;
+    card=element('section','','incoming-call');
+    card.setAttribute('role','region');
+    card.setAttribute('aria-label','Incoming call');
+    card.setAttribute('aria-live','polite');
+    const avatar=element('span',call.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(),'comm-avatar');
+    const description=element('div');
+    const kind=element('span',call.media==='video'?'Incoming video call':'Incoming audio call');
+    kind.prepend(outlineIcon(call.media==='video'?'video':'phone'));
+    description.append(element('strong',call.name),kind);
+    const decline=button('Decline',()=>answer(call.id),'message-call-decline');
+    const join=button('Join',()=>joinMessageCall(call,join),'message-call-join');
+    card.append(avatar,description,decline,join);
+    document.body.append(card);
+    ring();
+    ringTimer=setInterval(ring,2700);
+    expiry=setTimeout(()=>stop(call.id),Math.min(35000,call.remaining));
+  }
+  async function check(){
+    if(busy)return;
+    busy=true;
+    clearTimeout(timer);
+    const workspace=currentMessagesWorkspace();
+    try{
+      if(meetingCallOpen() || briqPreferences.get('alerts')?.messages==='Off'){
+        stop(current?.id);
+        return;
+      }
+      const {call}=await collabRequest('incoming-call',{workspace},null,AbortSignal.timeout(5000));
+      if(current && current.id!==call?.id)stop(current.id);
+      if(!call || handled===call.id || workspace!==currentMessagesWorkspace())return;
+      const muted=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
+      if(muted[call.conversation]?.muted || workspaceStorage.getItem('briq.messagePresence.'+call.recipient)==='dnd' ||
+        !await callIsLive(call.room) || meetingCallOpen()){
+        stop(call.id);
+        return;
+      }
+      if(!current && handled!==call.id && workspace===currentMessagesWorkspace())show(call);
+    }catch(error){
+      if([401,403,404].includes(error.status))stop(current?.id);
+    }finally{
+      busy=false;
+      timer=setTimeout(check,current?2300:4500);
+    }
+  }
+  window.addEventListener('pagehide',()=>{clearTimeout(timer);stop(current?.id);});
+  window.addEventListener('focus',check);
+  window.addEventListener('briq-organization-changed',check);
+  void check();
+}
+if(window===top && (window.briqIdentity || window.betaAccount))window.addEventListener('load',startIncomingCalls);

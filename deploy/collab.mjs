@@ -731,11 +731,33 @@ export function createCollabApi(store=blobStore, options={}){
     ]);
     return {room:summary(room,user,last,{people,...await unreadFor(user,room,last,reads,loaded.items)}),items,before:loaded.before,typing,people,since:last?.sent || room.created};
   }
+  // A ringing call is an authenticated, short-lived pointer to a direct
+  // conversation. Never accept a caller name, recipient or URL from the client.
+  const ringKey=user=>'incoming-calls/'+workspaceId()+'/'+user;
+  async function incomingCall(user){
+    const ring=(await read(ringKey(user)))?.value;
+    if(!ring || ring.expires<=Date.now())return {call:null};
+    const room=await openRoom(user,ring.conversation);
+    const party=await directContact(user,room);
+    if((await read('answered-calls/'+sha(ring.id+'|'+user)))?.value)return {call:null};
+    await checkDirectMessaging(user,room);
+    const person=await profile(party.other);
+    return {call:{...ring,name:person.name || party.member,recipient:user,remaining:ring.expires-Date.now()}};
+  }
   async function append(user,id,data){
     const room=await openRoom(user,id);
     await checkDirectMessaging(user,room);
     check(idPattern.test(data.id),400,'Invalid send request.');
-    const message=String(data.message || '').trim();
+    let call;
+    if(data.call!=null){
+      const {room:meeting,media}=data.call;
+      check(typeof meeting==='string' && uuidPattern.test(meeting) && meeting[14]==='4' &&
+        ['audio','video'].includes(media) && !data.scout && room.kind!=='board' &&
+        !data.file && !data.files && !data.uploaded && !data.replyTo,400,'Invalid call invitation.');
+      call={room:meeting,media};
+      await meter('call-'+user,40);
+    }
+    const message=call ? (call.media==='video'?'Video call':'Audio call') : String(data.message || '').trim();
     const scout=data.scout===true;
     const shape=room.kind==='board'?checkedShape(data.shape):null;
     const base='rooms/'+id+'/',key=user+'-'+data.id;
@@ -758,7 +780,7 @@ export function createCollabApi(store=blobStore, options={}){
     });
     const files=prepared || uploads.map(u=>u.file),file=files[0];
     const mentions=parseMentions(message,room.members);
-    const signature=sha(JSON.stringify({message,file,...(files.length>1?{files}:{}),shape,reply:data.replyTo || null,scout}));
+    const signature=sha(JSON.stringify({message,call,file,...(files.length>1?{files}:{}),shape,reply:data.replyTo || null,scout}));
     await meter('send-'+user,400);
     const receipt=await insert(base+'requests/'+key,{signature,started:Date.now(),prepared});
     check(receipt.signature===signature,409,'This send request was already used.');
@@ -770,11 +792,15 @@ export function createCollabApi(store=blobStore, options={}){
     }
     if(prepared && store.setTtl)await Promise.all(prepared.map(f=>store.setTtl(base+'files/'+f.key,{ttlDays:null})));
     const quote=data.replyTo?await sentEvent(room,data.replyTo):null;
-    const event={type:'message',id:key,author:scout?'scout':user,sent:receipt.started,message,file,...(files.length>1?{files}:{}),shape,mentions,
+    const event={type:'message',id:key,author:scout?'scout':user,sent:receipt.started,message,call,file,...(files.length>1?{files}:{}),shape,mentions,
       threadId:quote?(quote.threadId || quote.id):undefined,
       quote:quote?{id:quote.id,author:quote.author,message:quote.message || quote.file?.name}:undefined,
       ...(scout?{scout:true}:{})};
     await insert(base+'events/'+eventName(key,receipt.started),event);
+    if(call && room.kind==='direct' && Date.now()-receipt.started<35000){
+      const {other}=await directContact(user,room);
+      await write(ringKey(other),{...call,id:key,conversation:id,expires:receipt.started+35000},{ttlDays:1});
+    }
     const beat=(await read('presence/'+user))?.value;
     if(!beat || Date.now()-beat.at>=45000)await write('presence/'+user,{user,state:'active',at:Date.now()});
     return {ok:true,id:key};
@@ -997,6 +1023,13 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='prepare-files')return json(res,await prepareFiles(user,id,data));
         if(action==='member')return json(res,await changeGroupMember(user,id,data,req));
         if(action==='send')return json(res,await append(user,id,data));
+        if(action==='answer-call'){
+          const ring=(await read(ringKey(user)))?.value;
+          if(ring && ring.id===data.id && ring.expires>Date.now()){
+            await insert('answered-calls/'+sha(ring.id+'|'+user),{at:Date.now()},{ttlDays:1});
+          }
+          return json(res,{ok:true});
+        }
         if(action==='conversation-block'){
           check(typeof data.blocked==='boolean',400,'Choose whether to block this contact.');
           const {key}=await directContact(user,await openRoom(user,id));
@@ -1025,6 +1058,7 @@ export function createCollabApi(store=blobStore, options={}){
           return json(res,{user,name:info?.name,email:info?.email,briq:Boolean(req.briqAccountId),workspace:workspaceId(),workspaces:user?await listWorkspaces(user):[]});
         }
         check(user,401,'Sign in to your workspace account.');
+        if(action==='incoming-call')return json(res,await incomingCall(user));
         if(!workspace)await ensureWorkspace(user,req);
         if(action==='bootstrap'){
           const roomId=url.searchParams.get('room') || '';
