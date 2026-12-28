@@ -51,10 +51,13 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   const context=JSON.stringify({page:scope?.label,text:scope?.text?.slice(0,6000),
     sources:sources.map(s=>({name:s.name,text:s.text?.slice(0,12000)})),memories:scoutRecall(request.project,prompt)});
   if(context.length>40000)throw Error('Choose fewer sources for this background task.');
+  const agent=chatAgent(id);
+  const assignment=agent?chatAgentPrompt(agent,chatSkills(id),match[1]):match[1];
+  if(assignment.length>12000)throw Error('Shorten this task or the agent’s instructions before running it in the background.');
   await scoutApprove(request,'Draft and review this assignment using a snapshot of '+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
     '? The result will return to this chat when Briq is open. No external actions will run.','Run in background');
   if(request.scopeMode!==assistantReadingMode())throw Error('The reading scope changed. Retry the task.');
-  await scoutQueueJob(id,request,match[1],context,null,request.project,request.promptId);
+  await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId);
   request.background=true;
   return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
 }
@@ -92,8 +95,10 @@ async function scoutPollWork(){
             links.push({id:note.id,name:note.name});
             if(!existing)edits.push({after:note});
           }
-          if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal}))throw Error('Could not deliver the task.');
+          if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,
+            ...(latest.agentRun && result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
           syncAssistantConversation();
+          if(latest.agentRun==='scheduled')agentTools.delivered(latest.id,result.state==='done');
         }
         scoutPendingChange(item.id);
       };

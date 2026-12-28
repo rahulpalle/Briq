@@ -40,7 +40,7 @@ const workspaceTools=(()=>{
     const options=createOptions(page);
     for(const option of options)menu.item(...option).closest('details').classList.add('sidebar-create-menu');
     for(const [key,label,icon,group] of tool.sections){
-      const row=ui.item(label,icon,()=>go(key),page===view && (section===key || (page==='Simulations' && !key && section===tool.detail)));
+      const row=ui.item(label,icon,()=>go(key),page===view && (section===key || (page==='Simulations' && !key && section===tool.detail) || (page==='Agents' && key==='agents' && section===tool.detail)));
       if(group)row.classList.add('tool-group-start');
     }
     if(tool.createMenu)return;
@@ -261,7 +261,7 @@ const workspaceTools=(()=>{
     try{
       if(view==='Code')renderCode(page);
       else if(view==='Simulations')simulations.render(page,section,id);
-      else if(view==='Agents')agentTools.render(page,section);
+      else if(view==='Agents')agentTools.render(page,section,id);
       else renderOrganizations(page);
     }catch(error){page.replaceChildren(element('p','Unable to open '+view+'. '+error.message));}
     window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:view}));

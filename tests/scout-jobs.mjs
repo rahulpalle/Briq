@@ -96,6 +96,10 @@ test('Hosted Scout routes keep drafts private and deliver the verified result ac
     }
     assert.equal(String(url),'https://api.openai.com/v1/responses');
     assert.equal(payload.tools,undefined);
+    if(count){
+      assert.match(payload.input.at(-1).content,/Original assignment:\nWrite a plan/);
+      assert.match(payload.input.at(-1).content,/Draft:\nDraft/);
+    }
     return Response.json({output:[{content:[{type:'output_text',text:count++?'Verified result':'Draft'}]}]});
   });
   const {default:handler}=await import('../deploy/collab.mjs');

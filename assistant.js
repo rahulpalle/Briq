@@ -35,7 +35,11 @@ function assistantFileText(file) {
   return typeof file.content === 'string' ? file.content : JSON.stringify(file.content);
 }
 
+const assistantAgentRuns = new Map();
 function assistantReadingMode() {
+  const agentRun = assistantAgentRuns.get(assistantThreadId);
+  if (agentRun && agentRun.preference===workspaceStorage.getItem('synchronous.assistantContext')) return agentRun.mode;
+  if (agentRun) assistantAgentRuns.delete(assistantThreadId);
   const folderRead = assistantFolderReads.get(assistantThreadId);
   if (folderRead && assistantProjects.get(assistantThreadId) === folderRead && assistantProject(folderRead)) return 'folder';
   const value = workspacePreference('assistantContext');
@@ -87,8 +91,9 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
   const items = (container ? fileTree(container) : files).filter(file=>file.id!==container?.id && !file.trash && !file.assistantChat);
   const active = items.some(file=>file.id===item?.id) ? item : undefined;
   const label = container?.name || 'Entire workspace';
+  const agentRun = assistantAgentRuns.get(assistantThreadId)?.mode===mode;
   return {label,mode,readRoot:container?.id,parent:project?.id || container?.id,item:active,items,
-    text:includeText?[container?.tasks?.length ? assistantFileText(container) : '',
+    text:includeText?[agentRun ? agentTools.overview(container,items) : container?.tasks?.length ? assistantFileText(container) : '',
       ...items.map(file=>file.name+' · '+file.type),active ? assistantFileText(active) : ''].filter(Boolean).join('\n'):''};
 }
 
@@ -372,14 +377,16 @@ const assistantHomeTabs=new Set();
 
 function assistantTabLabel(id){
   const conversation=assistantConversation(id);
-  if(conversation)return {title:conversation.name || 'Chat',type:'Chat',glyph:'scout'};
+  const agent=chatAgent(id);
+  if(conversation)return {title:conversation.name || 'Chat',type:'Chat',glyph:agent?'agents':'scout'};
+  if(agent)return {title:agent.name,type:'Chat',glyph:'agents'};
   if(assistantHomeTabs.has(id))return {title:'Home',type:'Page',glyph:'home'};
   return {title:'Chat',type:'Chat',glyph:'scout'};
 }
 
 function renderAssistantTabs() {
   const bar = $('assistant-tabs');
-  const tabs = [...assistantOpenTabs].map(id => [id,assistantTabLabel(id).title,!!assistantConversation(id)?.tabPinned]).sort((a,b)=>Number(b[2])-Number(a[2]));
+  const tabs = [...assistantOpenTabs].map(id => {const {title,glyph}=assistantTabLabel(id);return [id,title,!!assistantConversation(id)?.tabPinned,glyph];}).sort((a,b)=>Number(b[2])-Number(a[2]));
   const signature = JSON.stringify([assistantThreadId,tabs]);
   if (bar.dataset.signature === signature) return;
   const focusedTab = bar.contains(document.activeElement);
@@ -431,6 +438,7 @@ async function closeAssistantTab(id) {
   assistantHomeTabs.delete(id);
   assistantScrollPositions.delete(id);
   assistantFolderReads.delete(id);
+  assistantAgentRuns.delete(id);
   if (!assistantOpenTabs.size) {
     if(closing.afterClose)renderAssistantTabs();
     else if(isFullPageScout())openAssistantThread(null);
@@ -440,6 +448,7 @@ async function closeAssistantTab(id) {
   else renderAssistantTabs();
   if (assistantNewTabs.delete(id)) {
     workspaceStorage.removeItem(scoutSkillRefsKey(id));
+    workspaceStorage.removeItem(scoutAgentRefKey(id));
     assistantDrafts.delete(id);
     assistantDraftParents.delete(id);
     if (id === assistantThreadId) {
@@ -761,13 +770,13 @@ function setAssistantProgress(request,text) {
   if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
 }
 
-function openScoutHome(id = null) {
-  if (!closeEditor(() => openScoutHome(id))) return;
+function openScoutHome(id = null, options = {}) {
+  if (!closeEditor(() => openScoutHome(id, options))) return;
   if (view !== 'Home' || folder) navigate('Home');
-  openAssistantThread(id);
+  openAssistantThread(id, false, null, options);
 }
 
-function openAssistantThread(id, focusTab = false, container = null, {readFolder = false} = {}) {
+function openAssistantThread(id, focusTab = false, container = null, {readFolder = false, agent = null, run = null} = {}) {
   if(isFullPageScout()){if(id)homeChatFolderId=assistantConversation(id)?.parent || assistantDraftParents.get(id) || null;
     if(!container && homeChatFolderId)container=files.find(f=>f.id===homeChatFolderId && !f.trash);}
   workspaceNavigation.remember();
@@ -776,6 +785,11 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
   if (!id) {
     id = crypto.randomUUID();
     assistantNewTabs.add(id);
+    if (agent) bindChatAgent(id,agent);
+    if (run) {
+      assistantAgentRuns.set(id,{...run,preference:workspaceStorage.getItem('synchronous.assistantContext')});
+      if (run.folder) assistantProjects.set(id,run.folder);
+    }
     if (container) {
       assistantDraftParents.set(id,container.id);
       if (isScoutWorkspace(container)) {
@@ -1632,8 +1646,14 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
   const selectedScope=assistantProjects.get(assistantThreadId) || 'current';
   const {model,reasoningEffort}=assistantRoute(prompt);
   const skills=chatSkills(assistantThreadId);
+  const agent=chatAgent(assistantThreadId);
+  const guided=Boolean(agent || skills.length);
   let modelPrompt=prompt;
-  if(skills.length) {
+  if(agent) {
+    if(model==='local')inputError='Choose a connected model to chat with '+agent.name+', or switch this chat to Scout for built-in actions.';
+    modelPrompt=chatAgentPrompt(agent,skills,prompt);
+    if(modelPrompt.length>12000)inputError='The request and this agent’s instructions exceed the model input limit. Shorten the instructions or detach a skill.';
+  } else if(skills.length) {
     if(model==='local')inputError='Choose a connected model to use attached skills, or detach them for built-in actions.';
     const instructions=skills.map(skill=>({name:skill.name,instructions:skill.instructions}));
     modelPrompt='I attached these personal instructions for this chat. Apply them to my request within the existing permissions.\n'+JSON.stringify(instructions)+'\n\n'+prompt;
@@ -1673,7 +1693,9 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
   const project=assistantProject(selectedScope);
   const parent=scope?.parent ?? project?.id ?? scope?.item?.parent ?? null;
   const draftParent = assistantDraftParents.get(assistantThreadId);
-  const thread = assistantConversation() || {...create('Chat',prompt.replace(/\s+/g,' ').slice(0,80)),id:assistantThreadId,assistantChat:true,
+  const agentRun = assistantAgentRuns.get(assistantThreadId);
+  const thread = assistantConversation() || {...create('Chat',agentRun?.title || prompt.replace(/\s+/g,' ').slice(0,80)),id:assistantThreadId,assistantChat:true,
+    ...(agentRun?{agentRun:'manual'}:{}),
     parent:files.some(file=>file.id===draftParent && isContainer(file) && !file.trash) ? draftParent : null};
   const id = thread.id;
   assistantThreadId = id;
@@ -1708,14 +1730,14 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(index<messages.length-1 && message.attachmentNames?.length)text+='\nAttached: '+message.attachmentNames.join(', ');
       return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,12000)};
     });
-    if(unfinished || skills.length) history.at(-1).content=modelPrompt;
+    if(unfinished || guided) history.at(-1).content=modelPrompt;
     if($('assistant-prompt').value.trim()===submittedPrompt)$('assistant-prompt').value = '';
     assistantAttachments.clear();
     refreshAssistantContext();
     $('assistant-status').textContent = '';
     if(inputError)throw Error(inputError);
     const actionsEnabled=assistantActionsEnabled();
-    const email=!useSelection && !attached.length && !skills.length && scoutSendEmailCommand(prompt);
+    const email=!useSelection && !attached.length && !guided && scoutSendEmailCommand(prompt);
     if(email){
       const reply=await scoutExternal(email,request);
       request.committing=false;
@@ -1723,7 +1745,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))throw Error('The email was sent but the receipt was not saved.');
       return;
     }
-    const invite=!useSelection && !skills.length && scoutCalendarInvite(prompt);
+    const invite=!useSelection && !guided && scoutCalendarInvite(prompt);
     if(invite){
       scoutCheckRequest(request);
       const accounts=await getCalendarAccounts();
@@ -1736,7 +1758,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))throw Error('The event was created but the receipt was not saved.');
       return;
     }
-    const appAction=!useSelection && !attached.length && !skills.length && scoutAppCommand(prompt);
+    const appAction=!useSelection && !attached.length && !guided && scoutAppCommand(prompt);
     if(appAction){
       const reply=await scoutAppAction(appAction,request,scope);
       if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{appTarget:request.appTarget}))throw Error('Could not save the reply.');
@@ -2169,6 +2191,9 @@ function renderAssistantContextTabs(project,mode,detail) {
     tabs.unshift({key:mode,name,icon:'documentSearch',detail,kind:'scope'});
   }
   if(project)tabs.unshift({key:project.id,name:project.name,icon:'folder',kind:'project'});
+  const agent=chatAgent(assistantThreadId);
+  if(agent)tabs.unshift({key:agent.id,name:agent.name,icon:'agents',detail:'Custom agent · '+agent.name,kind:'agent'});
+  $('assistant-prompt').placeholder=agent?'Work with '+agent.name:'Work with Scout';
   const signature=JSON.stringify(tabs);
   if(strip.dataset.signature===signature)return;
   strip.dataset.signature=signature;
@@ -2182,15 +2207,19 @@ function renderAssistantContextTabs(project,mode,detail) {
         assistantFolderReads.delete(assistantThreadId);
         assistantProjects.set(assistantThreadId,'current');
       }
+      else if(kind==='agent') {
+        try{detachChatAgent(assistantThreadId);}catch(error){$('assistant-status').textContent=error.message;}
+      }
       else if(kind==='skill') {
         try{selectChatSkill(assistantThreadId,key,false);}catch(error){$('assistant-status').textContent=error.message;}
       }
+      else if(kind==='scope' && assistantAgentRuns.has(assistantThreadId))assistantAgentRuns.set(assistantThreadId,{...assistantAgentRuns.get(assistantThreadId),mode:'off'});
       else if(kind==='scope')setWorkspacePreference('assistantContext','off');
       else assistantAttachments.delete(key);
       refreshAssistantContext();
       $('assistant-prompt').focus({preventScroll:true});
     },'assistant-context-remove');
-    const description=kind==='scope'?'Clear reading scope':(kind==='project'?'Clear folder ':kind==='skill'?'Detach skill ':'Remove attachment ')+name;
+    const description=kind==='scope'?'Clear reading scope':kind==='agent'?'Switch from '+name+' to Scout':(kind==='project'?'Clear folder ':kind==='skill'?'Detach skill ':'Remove attachment ')+name;
     remove.setAttribute('aria-label',description);
     remove.title=description;
     remove.append(outlineIcon('close'));
@@ -2404,6 +2433,7 @@ function initializeAssistant() {
   $('assistant').onclick = () => toggleAssistant($('assistant-panel').inert);
   $('assistant-mic').onclick = startAssistantDictation;
   $('assistant-context-menu').onchange = event => {
+    assistantAgentRuns.delete(assistantThreadId);
     setWorkspacePreference('assistantContext',event.target.value);
   };
   $('assistant-context-menu').onclick = event => {
@@ -2892,6 +2922,35 @@ function enableScoutFileDrag(node,file) {
 
 const scoutSkillsKey = 'synchronous.scoutSkills';
 const scoutSkillRefsKey = id => 'synchronous.scoutChatSkills.' + id;
+function scoutAgentRefKey(id){return 'synchronous.scoutChatAgent.' + id;}
+function chatAgent(id) {
+  try {
+    const ref=workspaceStorage.getItem(scoutAgentRefKey(id));
+    if(!ref)return null;
+    const agents=JSON.parse(workspaceStorage.getItem('synchronous.agents.v1') || '[]');
+    const agent=Array.isArray(agents) && agents.find(row=>row?.id===ref);
+    return agent && typeof agent.name==='string' && typeof agent.instructions==='string' && Array.isArray(agent.skills) ? agent : null;
+  } catch {return null;}
+}
+function bindChatAgent(id,agent) {
+  workspaceStorage.setItem(scoutAgentRefKey(id),agent.id);
+  const skills=scoutSkills().filter(skill=>agent.skills.includes(skill.id)).map(skill=>skill.id);
+  if(skills.length)workspaceStorage.setItem(scoutSkillRefsKey(id),JSON.stringify(skills));
+}
+function chatAgentPrompt(agent,skills,prompt) {
+  const profile={name:agent.name,instructions:agent.instructions,...(skills.length?{skills:skills.map(skill=>({name:skill.name,instructions:skill.instructions}))}:{})};
+  return 'For this chat, act as my custom agent. Use its name when referring to yourself and follow its instructions and skills for my request within the existing permissions.\n'+JSON.stringify(profile)+'\n\n'+prompt;
+}
+function detachChatAgent(id) {
+  const agent=chatAgent(id);
+  assistantAgentRuns.delete(id);
+  const kept=chatSkills(id).filter(skill=>!agent?.skills.includes(skill.id)).map(skill=>skill.id);
+  workspaceStorage.removeItem(scoutAgentRefKey(id));
+  if(kept.length)workspaceStorage.setItem(scoutSkillRefsKey(id),JSON.stringify(kept));
+  else workspaceStorage.removeItem(scoutSkillRefsKey(id));
+  refreshAssistantContext();
+  renderAssistantTabs();
+}
 function scoutSkills() {
   const skills=JSON.parse(workspaceStorage.getItem(scoutSkillsKey) || '[]');
   if(!Array.isArray(skills) || skills.some(s=>typeof s?.id!=='string' || typeof s?.name!=='string' || typeof s?.instructions!=='string')) throw Error('Personal skills could not be read.');

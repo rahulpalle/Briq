@@ -60,7 +60,7 @@ export function scoutJobs(){
       return reply(200,{state:'cancelled'});
     }
     const {prompt,context,model,reasoningEffort}=data || {};
-    if(typeof prompt!=='string' || !prompt.trim() || prompt.length>4000 || typeof context!=='string' ||
+    if(typeof prompt!=='string' || !prompt.trim() || prompt.length>12000 || typeof context!=='string' ||
       context.length>40000 || typeof model!=='string' || model.length>160 || model==='local')
       return reply(400,{error:'Choose a connected model and a smaller background task.'});
     const id=randomUUID(),at=Date.now(),job=await store.write(key(id),{state:'working',at},{ttlDays:7});
