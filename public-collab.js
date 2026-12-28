@@ -201,6 +201,7 @@ function slackMarkdown(text){
 function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const surface=element('section','','comm-page slack-messages');
+  const callCards=watchMessageCalls(signal);
   const status=element('p','','messages-status');status.setAttribute('role','status');
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
@@ -1317,6 +1318,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         entries.push(thinking);
       }
       target.replaceChildren(...entries);
+      for(const control of target.querySelectorAll('.message-call-join'))callCards.observe(control);
       if(target===log){
         if(!finder.bar.hidden)finder.refresh();
         else if(chatLayout && atBottom)history.scrollTop=history.scrollHeight;
@@ -1679,6 +1681,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function sync(){
     clearTimeout(timer);if(!user)return;
     const version=generation,ticket=++syncIndex;
+    if(mode==='thread')callCards.refresh();
     try{
       const historyRequest=mode==='thread' && room?request('history',{room:room.id,...(historySince?{since:historySince}:{})}):null;
       // Both requests can abort together when a caller navigates away.
@@ -1704,11 +1707,56 @@ async function sendMessageCall({workspace,conversation,id,room,media}){
 function callWorkspace(){
   return window.name==='briq-split-tab'?window.parent:window;
 }
-async function callIsLive(room){
+async function callIsLive(room,signal){
   if(!meetingLinks.encode(room))return false;
-  const response=await fetch('/api/meetings/'+room+'/role',{cache:'no-store',signal:AbortSignal.timeout(5000)});
-  if(!response.ok)throw Error('Could not check this call. Try again.');
-  return (await response.json()).participants>0;
+  const timeout=AbortSignal.timeout(5000);
+  const response=await fetch('/api/meetings/'+room+'/role',{cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
+  const count=response.ok?(await response.json()).participants:null;
+  if(!Number.isInteger(count) || count<0)throw Error('Could not check this call. Try again.');
+  return count>0;
+}
+
+// Check visible invitations as they scroll into view, then on the usual Messages sync.
+function watchMessageCalls(signal){
+  const nextCheck=new Map(),pending=new Map();
+  async function check(control){
+    if(signal.aborted || document.hidden || !control.isConnected)return;
+    const room=control.dataset.room;
+    if(!pending.has(room))pending.set(room,callIsLive(room,signal).finally(()=>pending.delete(room)));
+    try{
+      const live=await pending.get(room);
+      if(signal.aborted || !control.isConnected || !nextCheck.has(control))return;
+      // Back off on historical invitations, but allow a host to reopen the room.
+      nextCheck.set(control,live?0:performance.now()+15000);
+      const label=live?'Join':'Ended';
+      if(control.textContent!==label){
+        control.textContent=label;
+        control.disabled=!live;
+      }
+    }catch{
+      // Preserve the last confirmed status until the next successful check.
+      if(!signal.aborted && control.textContent==='Checking…')control.textContent='Unavailable';
+    }
+  }
+  const observer=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(isIntersecting && target.isConnected){
+        nextCheck.set(target,0);
+        void check(target);
+      }else{
+        nextCheck.delete(target);
+        if(!target.isConnected)observer.unobserve(target);
+      }
+    }
+  });
+  signal.addEventListener('abort',()=>{observer.disconnect();nextCheck.clear();},{once:true});
+  return {
+    observe:control=>observer.observe(control),
+    refresh(){
+      const now=performance.now();
+      for(const [control,due] of nextCheck)if(now>=due)void check(control);
+    }
+  };
 }
 async function joinMessageCall(call,control){
   const host=callWorkspace();
@@ -1738,7 +1786,9 @@ function messageCallCard(call,own,author,id){
   glyph.append(outlineIcon(video?'video':'phone'));
   const copy=element('div');
   copy.append(element('strong',video?'Video call':'Audio call'),element('span',own?'You started a call':author));
-  const join=button('Join',()=>joinMessageCall({...call,id},join),'message-call-join');
+  const join=button('Checking…',()=>joinMessageCall({...call,id},join),'message-call-join');
+  join.dataset.room=call.room;
+  join.disabled=true;
   card.append(glyph,copy,join);
   return card;
 }

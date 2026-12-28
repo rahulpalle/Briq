@@ -163,10 +163,30 @@ const workspaceDashboard=(()=>{
       dot.setAttribute('fill','currentColor');dot.setAttribute('stroke','none');grip.append(dot);
     }
     const [more,options]=toolbarMore('Home options',[['Refresh Home',reload],['Reset layout',()=>setLayout([...defaults])]]);
-    const find=iconButton('Search files or enter a URL','find',search);
+    const toolbar=element('div','','hub-toolbar'),input=element('input');
+    input.type='search';
+    input.placeholder='Search Home';
+    input.setAttribute('aria-label',input.placeholder);
+    const searchRow=toolbarSearch(input),find=pageSearchToggle(searchRow);
+    find.classList.add('icon-button');
+    const empty=element('p','No matches on Home','hub-empty');
+    empty.setAttribute('role','status');
+    function filterWidgets(){
+      const query=input.value.trim().toLowerCase();
+      let found=false;
+      for(const card of grid.querySelectorAll('.hub-card')){
+        const match=!query || [...card.querySelectorAll('.hub-title,.hub-content,.hub-line,.hub-plugins button')]
+          .some(part=>(part.title || part.textContent).toLowerCase().includes(query));
+        card.hidden=!match;
+        if(match)found=true;
+      }
+      empty.hidden=!query || found || !grid.querySelector('.hub-card');
+    }
+    input.oninput=()=>{filterWidgets();host.scrollTop=0;};
     head.append(accountMenu.trigger,accountMenu.panel,create.trigger,customize,reorder,find,more,create.panel,options);
-    root.append(head,grid);host.prepend(root);
-    active={root,grid,dialog,accountMenu,reorder,find,focus,visit,returnToHub,rooms:[],mail:[],drafts:[],shared:[],events:[],pending:true};
+    toolbar.append(head,searchRow);
+    root.append(toolbar,grid,empty);host.prepend(root);
+    active={root,grid,dialog,accountMenu,reorder,find,filterWidgets,focus,visit,returnToHub,rooms:[],mail:[],drafts:[],shared:[],events:[],pending:true};
     root.hidden=!visible;dialog.classList.toggle('hub-resting',visible);
     layout=settings();
     $('file-action-dialog')?.addEventListener('close',reload);
@@ -335,6 +355,7 @@ const workspaceDashboard=(()=>{
       renderWidget(body,id,now);
       if(!body.childElementCount)body.append(element('p',active.failures.has(id)?'Could not load '+id.toLowerCase():active.pending?'Loading…':filter==='Hub'?({Review:'No tasks to review',Shared:'No shared files yet',Scheduled:'Nothing scheduled'}[id]||'No '+id.toLowerCase()+' yet'):'No matching items','hub-empty'));
     }
+    active.filterWidgets();
     if(!visible.length)grid.append(button(layout.length?'No matching widgets · Show Hub':'Add a widget',()=>{if(!layout.length)return chooseWidget();filter='Hub';sources.clear();notify();draw();},'hub-empty'));
   }
   function renderChecklist(body){
