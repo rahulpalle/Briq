@@ -121,7 +121,7 @@ async function main(){
     await trigger.click();
     await frame.locator('#assistant-prompt').waitFor();
     await send(frame,'Create issue "Review sidebar"');
-    await frame.getByText(/Created issue/).waitFor();
+    await frame.locator('#assistant-thread').getByText(/Created issue/).waitFor();
     assert.equal((await issues()).length,2);
     await page.evaluate(()=>synchronousTheme.set('dark'));
     await send(frame,'Create a folder and add a deadline to the report');
@@ -170,8 +170,9 @@ async function main(){
     assert.equal(await report(),'First\nSecond\nLaunch moved to Friday.\nFourth');
     console.log('PASS mixed batch cancellation, auto and ask across tabs, sensitive access and stopping a pending review');
     await frame.locator('#assistant-add-icon').click();
-    await frame.locator('#assistant-document-context').click();
-    await frame.locator('#assistant-context-menu label').filter({hasText:'No workspace'}).click();
+    assert.equal(await frame.locator('#assistant-add').getByText('Reading scope').count(),0);
+    await frame.locator('#assistant-add-icon').click();
+    await frame.locator('#assistant-prompt').evaluate(()=>setWorkspacePreference('assistantContext','off'));
     assert.equal(await frame.locator('#assistant-prompt').evaluate(()=>assistantReadingMode()),'off');
     await choose(frame,auto);
     console.log('PASS shield, manual approval, delegated action, revocation, protected access and reading scope');

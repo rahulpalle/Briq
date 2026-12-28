@@ -150,7 +150,7 @@ function applyWorkspacePreference(name) {
     case 'sidebarCollapsed':if(!narrowSidebar.matches && !activeEditor)restoreSidebar();break;
     case 'sidebarMotion':document.body.classList.toggle('without-sidebar-motion',value==='off');break;
     case 'defaultFileView':if(!activeEditor)render();break;
-    case 'assistantContext':control.checked=assistantReadingMode()!=='off';refreshAssistantContext();break;
+    case 'assistantContext':control.value=value==='selection'?value:assistantReadingMode();refreshAssistantContext();break;
     case 'assistantModel':renderAssistantModelControls();refreshAssistantContext();break;
     case 'assistantEffort':
     case 'assistantEffortAuto':renderAssistantModelControls();break;
@@ -160,7 +160,7 @@ function applyWorkspacePreference(name) {
 function setWorkspacePreference(name,value) {
   try {
     workspaceStorage.setItem('synchronous.'+name,value);
-    if(name==='assistantContext')assistantFolderReads.clear();
+    if(name==='assistantContext'){assistantAgentRuns.delete(assistantThreadId);assistantFolderReads.clear();}
     applyWorkspacePreference(name);
     $('settings-status').textContent='';
   }

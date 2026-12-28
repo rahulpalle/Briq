@@ -182,7 +182,7 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-workbar .calendar-controls>button{color:var(--muted);background:transparent;padding-block:0;line-height:18px;border-radius:999px}
 .calendar-workbar .calendar-controls>button:not(.ribbon-tool){display:inline-flex;align-items:center;justify-content:center;padding-inline:0}
 .calendar-workbar .calendar-create::after,.calendar-workbar .calendar-view-label::after{box-sizing:border-box;width:7px;height:7px;margin-inline:0 1px;flex:none;transform:translateY(-2px) rotate(45deg)}
-.calendar-workbar .calendar-controls>button:is(:hover,:focus-visible){background:var(--selected)}
+.calendar-workbar .calendar-controls>button:hover{background:var(--selected)}
 @container calendar-pane (max-width:360px){
   .calendar-workbar .calendar-controls,.calendar-workbar .calendar-view-picker,
   .calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){display:none}
@@ -596,7 +596,7 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
   .meeting-list:not(.record-grid) .meeting-description,
   html:not(.hide-previews) .meeting-agenda .meeting-list:not(.record-grid) .meeting-name:has(.meeting-snippet),
   .meeting-list:not(.record-grid) .meeting-name{display:contents}
-  .meeting-list:not(.record-grid) .meeting-subject{grid-area:1/1;white-space:nowrap;font-size:13px;font-weight:600}
+  .meeting-list:not(.record-grid) .meeting-subject{grid-area:1/1;white-space:nowrap;font-size:13px;font-weight:500}
   .meeting-list:not(.record-grid) .meeting-live-badge{grid-area:2/1;justify-self:end}
   .meeting-list:not(.record-grid) .meeting-live-badge:has(+.meeting-tag-dots){grid-row:1}
   .meeting-list:not(.record-grid) .meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-description:not(:has(.meeting-tag-dots)) .meeting-snippet,
@@ -617,8 +617,8 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
 .workspace-shell .calendar-workbar :is(.calendar-controls,.calendar-controls>button,.calendar-view-label){
   height:var(--toolbar-size);font-size:var(--ui-label-size);line-height:18px;
 }
-.calendar-workbar .calendar-controls{gap:2px;padding-inline:var(--ui-inset) 2px}
-.workspace-shell .calendar-workbar .calendar-controls>.ribbon-tool{width:28px;height:28px;border-radius:50%}
+.calendar-workbar .calendar-controls{gap:2px;padding-inline:var(--ui-inset) 0}
+.workspace-shell .calendar-workbar .calendar-controls>.ribbon-tool{width:var(--toolbar-size);height:var(--toolbar-size);border-radius:50%}
 
 /* Let a narrow event use its second line when there is room. */
 @container (max-width:120px) and (min-height:36px) {
@@ -633,3 +633,46 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
 .calendar-content .calendar-surface {margin-inline:var(--page-inset)}
 .calendar-surface .fc .fc-timegrid-slot-label-frame {text-align:start}
 .calendar-surface .fc .fc-timegrid-slot-label-cushion {padding-inline:0 8px}
+
+/* Match the mail composer while keeping scheduling fields in the record form. */
+#file-action-dialog:has(.meeting-compose) {
+  width:min(620px,94vw);max-height:94dvh;border:0;border-radius:16px;
+  background:var(--hover);color:var(--text);padding:0;
+}
+#file-action-dialog:has(.meeting-compose) .dialog-top {
+  display:flex;justify-content:space-between;align-items:center;padding:10px 16px;
+  background:var(--line);border:0;font-size:14px;
+}
+#file-action-dialog:has(.meeting-compose) .dialog-top button {
+  border:0;background:transparent;color:var(--muted);border-radius:50%;width:32px;height:32px;padding:0;
+}
+#file-action-dialog #file-action-body:has(.meeting-compose) {padding:0 16px 14px}
+#file-action-dialog .meeting-compose>label {
+  display:grid;grid-template-columns:98px minmax(0,1fr);align-items:center;
+  min-height:40px;margin:0;border-bottom:1px solid var(--line-strong);font-size:13px;
+  color:var(--muted);font-weight:400;
+}
+#file-action-dialog .meeting-compose label :is(input:not([type=checkbox]),select,textarea) {
+  border:0;border-radius:0;background-color:transparent;box-shadow:none;outline:none;
+  font:inherit;color:var(--text);padding:9px 0;margin:0;min-width:0;width:100%;box-sizing:border-box;
+}
+#file-action-dialog .meeting-compose label select {padding-right:20px}
+#file-action-dialog .meeting-compose option {background:var(--surface)}
+#file-action-dialog .meeting-compose textarea {min-height:58px;height:58px;resize:vertical}
+#file-action-dialog .meeting-compose input[type=checkbox] {justify-self:start;margin:0}
+#file-action-dialog .meeting-compose small {grid-column:2;padding-bottom:6px}
+#file-action-dialog .meeting-compose :is(.actions,.meeting-compose-tools) {
+  display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap;
+  margin:0;padding:12px 0 0;border:0;
+}
+#file-action-dialog .meeting-compose button {
+  font-size:13px;min-height:32px;padding:0 13px;background:var(--line);
+  color:var(--text);border:0;border-radius:999px;
+}
+#file-action-dialog .meeting-compose button.primary {background:var(--accent);color:var(--accent-ink)}
+#file-action-dialog:has(.meeting-compose) button:not(.primary):hover {background:var(--selected)}
+.meeting-compose-tools output:not(:empty) {flex-basis:100%;font-size:12px;color:var(--muted)}
+@media(max-width:480px){
+  #file-action-dialog .meeting-compose>label {grid-template-columns:88px minmax(0,1fr)}
+  #file-action-dialog .meeting-compose label:has(input[type=datetime-local]) {grid-template-columns:minmax(0,1fr);padding-top:8px}
+}

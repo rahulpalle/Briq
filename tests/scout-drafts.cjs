@@ -30,7 +30,7 @@ async function main(){
   let browser;
   try{
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
-    const page=await browser.newPage({viewport:{width:1200,height:800},deviceScaleFactor:2});
+    const page=await browser.newPage({viewport:{width:1200,height:800},deviceScaleFactor:2,reducedMotion:"reduce"});
     page.setDefaultTimeout(12000);
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
@@ -82,7 +82,11 @@ async function main(){
     await begin('Say hi to Aadi Katyal');
     await card.getByRole('button',{name:'Allow once',exact:true}).waitFor();
     assert.equal(await card.locator('.scout-draft-pane').count(),0);
-    await click('Allow once');
+    await click('Cancel');
+    await page.evaluate(()=>window.testRun);
+    await page.locator('#assistant-approval').click();
+    await page.locator('#assistant-approval-menu label').filter({hasText:'Approve for me'}).click();
+    await begin('Say hi to Aadi Katyal');
     await card.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
     assert.doesNotMatch(await card.innerText(),/fixture-(direct|member)-id/);
     assert.ok(await card.locator('.scout-draft-pane').evaluate(pane=>pane.nextElementSibling.textContent==='Awaiting approval'));
@@ -172,6 +176,11 @@ async function main(){
     await page.evaluate(()=>synchronousTheme.set('dark'));
 
     await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
+    await begin('Draft an email to first@example.test about Internal draft: Please review.');
+    await page.evaluate(()=>window.testRun);
+    assert.ok(await page.evaluate(()=>workspaceRecords.some(record=>record.type==='draft' && record.title==='Internal draft')));
+    await page.locator('#assistant-approval').click();
+    await page.locator('#assistant-approval-menu label').filter({hasText:'Ask for approval'}).click();
     await begin('Draft an email to first@example.test about Team sync: Please review.');
     await click('Edit');
     await card.getByLabel('Subject',{exact:true}).fill('Updated team sync');

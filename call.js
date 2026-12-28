@@ -10,8 +10,12 @@ if(hostKey){
 }
 const validRoom = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(room);
 // Resolve the recipient's workspace session only on the workspace origin.
-if(window.top===window && location.hostname==='meet.briq.sh' && validRoom && !hostKey){
-  location.replace('https://www.briq.sh/join/'+meetingLinks.encode(room));
+const meetingHost=location.hostname==='meet.briq.sh';
+const directInvite=location.pathname==='/call.html' && document.querySelector('meta[name="briq-meeting-origin"]');
+const resolvingInvite=window.top===window && validRoom && !hostKey && Boolean(meetingHost || directInvite);
+if(resolvingInvite){
+  const workspace=meetingHost ? 'https://www.briq.sh' : location.origin;
+  location.replace(workspace+'/join/'+meetingLinks.encode(room));
 }
 let session, sharing, polling, generation = 0, hand = false, selectedPanel = '';
 let transcriptionEnabled=false;
@@ -52,7 +56,24 @@ const say = message => {
   byId('join-status').hidden=!inLobby || !message;
 };
 let organizer=Boolean(hostKey);
+// Avoid flashing the guest field before the workspace sends the display name.
+let signedInParticipant=false;
+if(window.parent!==window){
+  try{signedInParticipant=Boolean(window.parent.briqIdentity?.id || window.parent.betaAccount?.id);}catch{}
+}
+function syncNameField(){
+  const name=byId('name');
+  const guest=!resolvingInvite && !organizer && !signedInParticipant;
+  name.hidden=!guest || Boolean(session) || !waitingScreen.hidden;
+  name.required=guest;
+  name.readOnly=!guest;
+  if(!guest && !name.value.trim()){
+    name.value=organizer?'Host':'Participant';
+    preview.querySelector('.initial').textContent=initials(name.value);
+  }
+}
 function showJoinRole(){
+  syncNameField();
   byId('join-title').textContent=organizer?'Ready to start?':'Ready to join?';
   byId('join-submit').textContent=organizer?'Start meeting':'Join now';
   byId('meeting-access').hidden=!organizer;
@@ -1513,7 +1534,8 @@ function showCallExit(details,reason){
 function leave({meeting,notify=false,ended=false,unloading=false}={}) {
   const exitGeneration=++generation;
   if(waitingTicket)request('cancel-admission',{},waitingTicket,{keepalive:true}).catch(()=>{});
-  waitingTicket=null;byId('cancel-wait').hidden=true;
+  resetWaitingScreen();
+  byId('join-submit').disabled=false;
   renderWaitingRoom([]);
   if (recording && recording.state !== 'inactive') recording.stop();
   selectedReaction='';
@@ -1684,26 +1706,104 @@ async function startMessageCallMedia(joined){
   if(session===joined && unavailable.length)say('Could not turn on your '+unavailable.join(' or ')+'. Check access in your browser.');
 }
 
+const waitingScreen=byId('waiting-screen');
+byId('waiting-settings').append(meetingIcon('settings'));
+byId('cancel-wait').append(meetingIcon('leave'));
+
+function showWaitingScreen(title,detail){
+  if(waitingScreen.hidden){
+    byId('join').hidden=true;
+    byId('name').hidden=true;
+    const label=document.createElement('span');
+    label.id='waiting-label';
+    label.textContent=byId('meeting-code').textContent.trim() || 'Waiting room';
+    preview.append(label);
+    byId('waiting-copy').after(byId('join-status'));
+    byId('waiting-controls').prepend(byId('preview-tools'));
+    byId('waiting-devices').append(byId('device-row'));
+    waitingScreen.hidden=false;
+    say('');
+  }
+  const dots=document.createElement('span');
+  dots.textContent='…';
+  byId('waiting-title').replaceChildren(title,dots);
+  byId('compact-title').textContent=waitingTicket?'Waiting for admission…':'Waiting for host…';
+  byId('waiting-detail').textContent=detail;
+}
+function resetWaitingScreen(restoreWindow=false){
+  waitingTicket=null;
+  if(waitingScreen.hidden)return;
+  byId('waiting-devices').hidePopover();
+  byId('popup').hidePopover();
+  byId('waiting-label').remove();
+  byId('compact-menu').hidePopover();
+  byId('compact-title').textContent=byId('meeting-code').textContent || 'Untitled meeting';
+  if(restoreWindow && compactRequested)byId('compact-title').click();
+  byId('open-local-meetings').before(byId('join-status'));
+  preview.append(byId('preview-tools'));
+  byId('setup').append(byId('device-row'));
+  waitingScreen.hidden=true;
+  byId('join').hidden=false;
+  syncNameField();
+}
+async function pollWaitingRoom(action,epoch){
+  let retries=0;
+  while(generation===epoch){
+    await new Promise(resolve=>setTimeout(resolve,action==='role'?2000:900));
+    if(generation!==epoch)return;
+    try{
+      const result=await request(action,undefined,action==='role'?undefined:waitingTicket,{signal:AbortSignal.timeout(5000)});
+      if(generation!==epoch)return result;
+      if(action==='role' && result.completed && !result.participants)throw Error('This meeting has ended.');
+      if(action==='role'?result.participants>0:!result.waiting)return result;
+      if(retries)byId('waiting-detail').textContent=waitingDetail(action);
+      retries=0;
+    }catch(error){
+      if(generation!==epoch)return;
+      if(error.status===403 && error.message==='The waiting session has ended.'){
+        const info=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)});
+        if(!info.participants)throw Error('This meeting has ended.');
+      }
+      if(!(error instanceof TypeError || error.name==='TimeoutError' || error.status>=500) || ++retries>3)throw error;
+      byId('waiting-detail').textContent='Reconnecting…';
+    }
+  }
+}
+function waitingDetail(action){
+  return action==='role'?'We’ll connect you when the meeting starts.':'You’ll join automatically once admitted.';
+}
+
 byId('join').onsubmit = async event => {
   event.preventDefault();
   resumeSpeakingContext();
-  const button = byId('join-submit'); button.disabled = true;
+  const button = byId('join-submit');
+  if(button.disabled || session)return;
+  button.disabled=true;
   const epoch=generation;
   try {
     if (!validRoom || !window.RTCPeerConnection) throw Error('Use a valid meeting link and a browser with WebRTC.');
     say(organizer?'Starting meeting…':'Joining meeting…');
-    let joined=await request('join',{attendanceId:meetingAttendanceId(),name:byId('name').value,hostKey,start:organizer,access:byId('access-public').getAttribute('aria-pressed')==='true'?'public':'private'},undefined,{signal:AbortSignal.timeout(15000)});
+    const joinData={attendanceId:meetingAttendanceId(),name:byId('name').value,hostKey,start:organizer,access:byId('access-public').getAttribute('aria-pressed')==='true'?'public':'private'};
+    const joinRoom=()=>request('join',joinData,undefined,{signal:AbortSignal.timeout(15000)});
+    let joined;
+    try{joined=await joinRoom();}
+    catch(error){
+      if(generation!==epoch)return;
+      if(error.status!==403 || error.message!=='The organizer needs to start this meeting first.')throw error;
+      showWaitingScreen('Waiting for the host to start',waitingDetail('role'));
+      await pollWaitingRoom('role',epoch);
+      if(generation!==epoch)return;
+      joined=await joinRoom();
+    }
     if(generation!==epoch && joined.waiting){
       await request('cancel-admission',{},joined);
       return;
     }
-    if(joined.waiting) {
-      waitingTicket=joined;byId('cancel-wait').hidden=false;say('Waiting for the host to admit you…');
-      while(joined.waiting && generation===epoch) {
-        await new Promise(resolve=>setTimeout(resolve,900));
-        if(generation!==epoch)return;
-        joined=await request('admission',undefined,waitingTicket);
-      }
+    if(joined.waiting){
+      waitingTicket=joined;
+      showWaitingScreen('Waiting for the host to admit you',waitingDetail('admission'));
+      joined=await pollWaitingRoom('admission',epoch);
+      if(!joined)return;
     }
     if(generation!==epoch) {
       if(joined.id && !joined.waiting)await request('leave',{},joined);
@@ -1724,7 +1824,8 @@ byId('join').onsubmit = async event => {
     const serverCaptions=await serverCaptionsAvailable(joined);
     if(generation!==epoch){await request('leave',{},joined);return;}
     openaiCaptions=serverCaptions;
-    session=joined;session.name ||= byId('name').value.trim();waitingTicket=null;byId('cancel-wait').hidden=true;
+    byId('stage').classList.toggle('waiting-entry',!waitingScreen.hidden);
+    session=joined;session.name ||= byId('name').value.trim();resetWaitingScreen();
     if(pendingRecording?.owner!==joined)pendingRecording=null;
     byId('export-meeting').hidden=false;
     byId('messages').replaceChildren();
@@ -1762,11 +1863,20 @@ byId('join').onsubmit = async event => {
     if(session===joined){listen(joined);void startMessageCallMedia(joined);}
   } catch (error) {
     if(generation!==epoch)return;
+    if(waitingTicket)request('cancel-admission',{},waitingTicket).catch(()=>{});
+    resetWaitingScreen(true);
     if(session)leave();
     say(error instanceof TypeError?'Could not connect to the meeting. Try joining again.':error.message);
-  } finally { waitingTicket=null;byId('cancel-wait').hidden=true;button.disabled=false; }
+  } finally { if(generation===epoch){resetWaitingScreen();button.disabled=false;} }
 };
-byId('cancel-wait').onclick=()=>{leave();say('Join request cancelled.');};
+byId('cancel-wait').onclick=()=>{
+  ++generation;
+  if(waitingTicket)request('cancel-admission',{},waitingTicket,{keepalive:true}).catch(()=>{});
+  resetWaitingScreen(true);
+  byId('join-submit').disabled=false;
+  byId('join-submit').focus({preventScroll:true});
+  say('Join request cancelled.');
+};
 for(const [id,key] of [['chat-add','plus'],['chat-mic','microphone'],['chat-send','send']]){
   byId(id).append(meetingIcon(key));
 }
@@ -2266,12 +2376,14 @@ if (window.parent !== window) {
 
   addEventListener('message',event=>{
     if(event.source!==window.parent || event.data?.type!=='briq-meeting-display')return;
-    const {theme,title,displayName}=event.data;
+    const {theme,title,displayName,signedIn}=event.data;
+    signedInParticipant=signedIn===true;
     const name=byId('name');
     if(!session && !name.dataset.edited && typeof displayName==='string' && displayName.trim()){
       name.value=displayName.trim().slice(0,80);
       preview.querySelector('.initial').textContent=initials(name.value);
     }
+    syncNameField();
     if(theme==='dark'||theme==='light'){
       const root=document.documentElement;
       const paint=()=>{root.dataset.theme=theme;root.style.colorScheme=theme};
@@ -2282,7 +2394,7 @@ if (window.parent !== window) {
         paint();
       }
     }
-    byId('compact-title').textContent=title || 'Untitled meeting';
+    if(waitingScreen.hidden)byId('compact-title').textContent=title || 'Untitled meeting';
     titleField.hidden=!event.data.editable;
     if(document.activeElement!==titleField){
       titleField.defaultValue=titleField.value=title && !['Instant meeting','Untitled meeting'].includes(title)?title:'';
@@ -2320,9 +2432,9 @@ if (!validRoom || location.protocol==='file:') {
 } else {
   async function refreshLobby(){
     try {
-      if(organizer || session || waitingTicket || document.hidden)return;
+      if(organizer || session || byId('join-submit').disabled || document.hidden)return;
       const info=await request('role',undefined,undefined,{signal:AbortSignal.timeout(5000)});
-      if(session || waitingTicket)return;
+      if(session || byId('join-submit').disabled)return;
       if(info.host && !organizer){organizer=true;showJoinRole();}
     } catch {
       // The next check can still discover that this account owns the meeting.
@@ -2504,7 +2616,7 @@ function setCallView(active){
     renderDuration();
     durationTimer=setInterval(renderDuration,1000);
   }
-  byId('name').hidden=active;
+  syncNameField();
   byId('compact-menu').hidePopover();
   if(active)byId('clock').after(byId('lobby-mode'),byId('invite'),byId('chat-button'),byId('more'));
   else byId('invite-team').after(byId('invite'));
@@ -2536,7 +2648,17 @@ function setupMeetingUI(){
     try { name.value=localStorage.getItem('synchronous.displayName') || ''; } catch {}
   }
   const identity=()=>preview.querySelector('.initial').textContent=initials(name.value);
-  name.oninput=()=>{name.dataset.edited='true';identity();};
+  name.oninvalid=event=>{
+    event.preventDefault();
+    name.setAttribute('aria-invalid','true');
+    say('Enter your name to join.');
+    name.focus();
+  };
+  name.oninput=()=>{
+    name.dataset.edited='true';
+    if(name.hasAttribute('aria-invalid')){name.removeAttribute('aria-invalid');say('');}
+    identity();
+  };
   identity();
   byId('clock').prepend(meetingIcon('recent'));
   byId('close-panel').replaceChildren(meetingIcon('close'));
@@ -2682,7 +2804,31 @@ function setupMeetingUI(){
       syncCompactView();
     }
   }
-  const viewItems=()=>['Fullscreen','Window','Miniplayer','Minimize'].map(mode=>[mode,()=>setView(mode)]);
+  addEventListener('message',async event=>{
+    if(window.parent===window || event.source!==window.parent || event.data?.type!=='briq-close-meeting-tab')return;
+    if(!session)return closeMeetingView();
+    if(!await leaveMeeting())window.parent.postMessage({type:'briq-meeting-close-canceled'},event.origin);
+  });
+  async function closeMeetingView(){
+    if(session){
+      // The workspace closes the frame when it receives the normal exit notice.
+      if(!await leaveMeeting() || window.parent!==window)return;
+    }else{
+      leave();
+      if(window.parent!==window){
+        window.parent.postMessage({type:'briq-meeting-closed'},'*');
+        return;
+      }
+    }
+    location.replace('/meetings');
+  }
+  const viewItems=()=>[
+    ...['Fullscreen','Window','Miniplayer','Minimize'].map(mode=>[mode,()=>setView(mode)]),
+    ['Close',closeMeetingView]
+  ];
+  const waitingView=byId('waiting-view');
+  waitingView.append(meetingIcon('fullscreen'));
+  waitingView.onclick=()=>menu(waitingView,viewItems());
   const back=byId('leave-workspace');
   back.onclick=()=>{
     if(session)return setView('Miniplayer');
@@ -2795,13 +2941,14 @@ function setupMeetingUI(){
     }else{
       item('audio',byId('audio').title,click('audio'),click('audio-options'));
       item('video',byId('video').title,click('video'),click('video-options'));
-      item('invite','Invite teammates',click('invite-team'));
+      if(waitingScreen.hidden)item('invite','Invite teammates',click('invite-team'));
     }
-    item('link','Copy link',copyInvite);
+    if(waitingScreen.hidden)item('link','Copy link',copyInvite);
     if(session)item('picture','Backgrounds',click('backgrounds'),click('backgrounds-options'));
     else item('picture','Backgrounds',click('picture'));
     item('fullscreen','Fullscreen',fullscreen,displayOptions);
     item('back','Open meeting',restore);
+    if(!waitingScreen.hidden)item('leave','Cancel request',click('cancel-wait'));
     if(session){
       if(roomInfo.host===session.id)item('leave','End meeting for everyone',click('end-meeting'));
       item('leave','Leave meeting',click('leave'));

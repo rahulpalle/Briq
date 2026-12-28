@@ -472,7 +472,7 @@ const agentTools=(()=>{
     const items=savedAgents();
     const item=items.find(row=>row.id===id);
     if(!item)return empty(page,'agents','Agent unavailable','This agent may have been removed.',action('All agents',()=>workspaceTools.go()));
-    heading(page,item.name,...(item.task?[action('Run',()=>runAgent(item),'play')]:[]),action('Chat',()=>chatWithAgent(item),'message'),
+    heading(page,item.name,...(item.task?[action('Run',()=>runAgent(item),'play')]:[]),action('Chat',()=>chatWithAgent(item),'composeChat'),
       action('Edit',()=>agentEditor(item),'draft'),action('Delete',()=>removeAgent(item,items),'trash'));
     if(item.description)page.append(element('p',item.description,'tool-domain'));
     const chats=agentChats(item);
@@ -557,7 +557,7 @@ const agentTools=(()=>{
       const items=savedAgents();
       for(const item of items){
         toolRow(list,'agents',item.name,agentSummary(item),()=>workspaceTools.go('agent',item.id),
-          item.task?action('Run',()=>runAgent(item),'play'):action('Chat',()=>chatWithAgent(item),'message'));
+          item.task?action('Run',()=>runAgent(item),'play'):action('Chat',()=>chatWithAgent(item),'composeChat'));
       }
       page.append(list);
       const workflows=store.read();
@@ -661,5 +661,8 @@ const agentTools=(()=>{
     });
   }
   return {tool,render,observes,runsChanged,overview,delivered,runSchedules,source:agentSource,route:agentRoute,prompt:agentPrompt,runTitle,
-    find:id=>savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null};
+    find:id=>savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
+    openSkill(item){navigate('Agents',null,null,null,{section:'skills'});skillEditor(item);},
+    openWorkflow(item){navigate('Agents');workflow(item);}
+  };
 })();

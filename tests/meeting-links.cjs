@@ -35,6 +35,7 @@ const {join}=require('node:path');
       return page;
     }
     const host=await client();
+    await host.addInitScript(()=>{if(window===top)localStorage.setItem('synchronous.displayName','Rahul Palle')});
     await host.goto(origin+'/meetings');
     const tools=host.locator('.call-hub-actions');
     await tools.getByRole('button',{name:'New meeting options'}).click();
@@ -45,13 +46,24 @@ const {join}=require('node:path');
     await meetingName.fill('Invite verification');
     await meetingName.press('Enter');
     assert.equal(await frame.getByText(/participants? in the call/).count(),0);
-    await frame.locator('#name').fill('Rahul Palle');
+    assert(await frame.locator('#name').isHidden());
+    assert.equal(await frame.locator('#name').inputValue(),'Rahul Palle');
     await frame.getByRole('button',{name:'Copy link',exact:true}).click();
     const link=await frame.locator('body').evaluate(()=>window.copied);
     assert.match(link,/\/join\/[\w-]{22}$/);
     const code=link.split('/').pop();
     const path=origin+'/meetings/'+code;
     assert.equal(host.url(),path);
+    // Reproduce the hosted call.html metadata and the legacy standalone URL.
+    const direct=origin+'/call.html#'+await host.evaluate(url=>meetingLinks.fromPath(new URL(url)),link);
+    async function openDirect(page){
+      await page.route('**/call.html',async route=>{
+        const response=await route.fetch();
+        const body=(await response.text()).replace('<head>','<head><meta name="briq-meeting-origin" content="'+origin+'">');
+        await route.fulfill({response,body});
+      },{times:1});
+      await page.goto(direct);
+    }
     const observer=await client();
     await observer.addInitScript(({link,origin})=>{
       if(window!==top || location.origin!==origin || localStorage.getItem('synchronous.records'))return;
@@ -77,14 +89,29 @@ const {join}=require('node:path');
         abort(){window.testSpeech=null;}
       };
     });
-    await guest.goto(link);
+    await openDirect(guest);
+    await guest.waitForURL(link);
+    await guest.locator('#name').waitFor();
     await guest.getByText('Ready to join?',{exact:true}).waitFor();
     assert.equal(await guest.getByText(/participants? in the call/).count(),0);
     assert.equal(await guest.getAttribute('#name','placeholder'),'Enter name');
     assert.equal(await guest.locator('#preview .initial').isVisible(),false);
+    await guest.click('#join-submit');
+    await guest.getByText('Enter your name to join.').waitFor();
     await guest.fill('#name','Alex Morgan');
     assert.equal(await guest.locator('#preview .initial').textContent(),'AM');
     await guest.click('#join-submit');
+    await guest.locator('#waiting-screen').waitFor();
+    assert.equal(await guest.locator('#join').isVisible(),false);
+    assert.equal(await guest.locator('#stage').isVisible(),false);
+    for(const id of ['audio','video','picture','waiting-settings','cancel-wait']){
+      assert(await guest.locator('#waiting-controls #'+id).isVisible());
+    }
+    await guest.locator('#cancel-wait').click();
+    await guest.locator('#join-submit').waitFor();
+    assert.equal(await guest.inputValue('#name'),'Alex Morgan');
+    await guest.click('#join-submit');
+    await guest.locator('#waiting-screen').waitFor();
     await frame.locator('#lobby-mode').click();
     await frame.getByRole('button',{name:'Admit Alex Morgan'}).click();
     await host.keyboard.press('Escape');
@@ -114,7 +141,9 @@ const {join}=require('node:path');
     await observer.waitForFunction(before=>document.querySelector('.meeting-length[data-live-start]').textContent!==before,observerElapsed);
     const workspace=await client();
     await workspace.context().addCookies([{name:'test-workspace-session',value:'1',url:origin}]);
-    await workspace.goto(link);
+    await workspace.addInitScript(()=>{if(window===top)window.briqIdentity={id:'invite-guest',name:'Taylor Chen'}});
+    await openDirect(workspace);
+    await workspace.waitForURL(path);
     const lobby=workspace.frameLocator('#meeting-call-frame');
     await lobby.getByText('Ready to join?').waitFor();
     assert.equal(await lobby.getByText(/participants? in the call/).count(),0);
@@ -124,8 +153,9 @@ const {join}=require('node:path');
     assert.equal(workspace.url(),path);
     await workspace.locator(".sidebar").waitFor();
     await workspace.locator(".global-tab-bar").waitFor();
-    await lobby.locator('#name').fill('Taylor Chen');
-    await lobby.locator('#name').blur();
+    await lobby.locator('#name').filter({visible:false}).waitFor({state:'attached'});
+    assert.equal(await lobby.locator('#name').inputValue(),'Taylor Chen');
+
     if(process.env.PROOF)for(const theme of ['light','dark']){
       for(const [role,page] of [['host',host],['guest',guest],['workspace',workspace]]){
         await page.evaluate(t=>window.synchronousTheme.set(t),theme);
@@ -166,10 +196,17 @@ const {join}=require('node:path');
     assert.equal(await rejoined.getByText(/Cannot read properties of null/).count(),0);
     await rejoined.getByRole('button',{name:'Dismiss meeting notice'}).click();
     assert.equal(await rejoined.locator('.meeting-exit-notice').count(),0);
+    const liveTab=workspace.locator('.global-tab-bar [data-live-meeting-tab]');
+    assert.equal(await liveTab.count(),0);
     await lobby.locator('#join-submit').click();
+    await lobby.locator('#waiting-screen').waitFor();
+    assert.equal(await liveTab.count(),0);
     await frame.locator('#lobby-mode').click();
     await frame.getByRole('button',{name:'Admit Taylor Chen'}).click();
     await host.keyboard.press('Escape');
+    await liveTab.waitFor();
+    assert.equal(await liveTab.count(),1);
+    assert.match(await liveTab.locator('.workspace-tab-icon').evaluate(icon=>getComputedStyle(icon).clipPath),/^circle/);
     const row=workspace.locator('.meeting-entry-title');
     const workspaceExit=workspace.getByRole('region',{name:'Meeting exit'});
     const hostExit=host.getByRole('region',{name:'Meeting exit'});
@@ -188,7 +225,8 @@ const {join}=require('node:path');
     assert.equal(await workspace.locator('#meeting-call-frame:visible').count(),0);
     await workspaceExit.getByRole('button',{name:'Rejoin meeting',exact:true}).click();
     await lobby.getByText('Ready to join?',{exact:true}).waitFor();
-    await lobby.locator('#name').fill('Taylor Chen');
+    await lobby.locator('#name').filter({visible:false}).waitFor({state:'attached'});
+    assert.equal(await lobby.locator('#name').inputValue(),'Taylor Chen');
     await lobby.locator('#join-submit').click();
     if(!await frame.locator('#waiting-menu').evaluate(el=>el.matches(':popover-open')))await frame.locator('#lobby-mode').click();
     await frame.getByRole('button',{name:'Admit Taylor Chen'}).click();
@@ -197,6 +235,7 @@ const {join}=require('node:path');
 
     await frame.getByRole('button',{name:'Leave meeting',exact:true}).click();
     await hostExit.getByText('You have left this meeting',{exact:true}).waitFor();
+    assert.equal(await host.locator('[data-live-meeting-tab]').count(),0);
     await hostExit.getByText('Invite verification',{exact:true}).waitFor();
     assert(await hostExit.getByRole('button',{name:'Rejoin meeting',exact:true}).isVisible());
     assert(await hostExit.evaluate(el=>{
@@ -209,7 +248,8 @@ const {join}=require('node:path');
     assert.equal(await workspaceExit.count(),0);
     const endedAt=startedAt+12*60000;
     Date.now=()=>endedAt;
-    await lobby.getByRole('button',{name:'Leave meeting',exact:true}).click();
+    await lobby.locator('#fullscreen-options').click();
+    await lobby.locator('#popup').getByText('Close',{exact:true}).click();
     await workspaceExit.getByText('This meeting has ended.',{exact:true}).waitFor();
     assert.equal(await workspaceExit.getByRole('button',{name:'Rejoin meeting'}).count(),0);
     await workspaceExit.getByRole('button',{name:'Dismiss meeting notice'}).waitFor();
@@ -242,7 +282,8 @@ const {join}=require('node:path');
     await tools.getByRole('button',{name:'New meeting options'}).click();
     await tools.getByRole('button',{name:'New meeting',exact:true}).click();
     await frame.getByText('Ready to start?').waitFor();
-    await frame.locator('#name').fill('Rahul Palle');
+    assert(await frame.locator('#name').isHidden());
+    assert.equal(await frame.locator('#name').inputValue(),'Rahul Palle');
     await frame.getByRole('button',{name:'Copy link',exact:true}).click();
     const finalInvite=await frame.locator('body').evaluate(()=>window.copied);
     await frame.getByRole('button',{name:'Start meeting',exact:true}).click();

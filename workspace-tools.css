@@ -45,7 +45,7 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
 #file-action-body .tool-checklist label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;padding:5px}
 #file-action-body .tool-checklist input{width:16px;height:16px;flex:none;accent-color:var(--text)}
 .tool-preview{border:1px solid var(--line);border-radius:8px;padding:18px;overflow:auto}
-.tool-page .tool-terminal input{background:var(--control);color:var(--text);border:1px solid var(--line);padding:10px;border-radius:8px;width:100%;box-sizing:border-box;margin-top:6px;font:13px/1.6 ui-monospace,monospace}
+.tool-page .tool-terminal input{width:100%;margin-top:6px;font:13px/1.6 ui-monospace,monospace}
 .tool-page .tool-code{white-space:pre-wrap;overflow-wrap:anywhere}
 .tool-added{background:color-mix(in srgb,#20b36b 19%,transparent)}
 .tool-removed{background:color-mix(in srgb,#d4424a 17%,transparent)}

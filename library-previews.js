@@ -623,7 +623,7 @@ function renderHomeNavigation(ui, browse = false) {
     for (const file of records.slice(0, limit)) {
       if(isContainer(file)){folderRow(section,file);continue;}
       const kind = file.assistantChat ? 'Scout chat' : 'Workspace chat';
-      const row = section.item(file.name, file.assistantChat ? 'scout' : 'message', () => {
+      const row = section.item(file.name, 'composeChat', () => {
         const saved = files.find(item => item.id === file.id && !item.trash);
         if (saved) openWorkspaceFile(saved);
       }, current === file.id);
@@ -654,7 +654,7 @@ function renderHomeNavigation(ui, browse = false) {
   if (folders.length > 5) libraryNavRoute(ui,'All folders','folder','Folders',folderSection);
   const chatList = ui.disclosure('Chats', 'draft');
   for (const chat of chats) libraryNavFile(chatList,chat,chat.id===current);
-  libraryNavRoute(ui,'All saved chats','scout','Chats',chatList);
+  libraryNavRoute(ui,'All saved chats','composeChat','Chats',chatList);
 }
 
 const spaceSources=[
@@ -698,11 +698,7 @@ function syncSpaceAccountsPath(show){
   if(existing)return;
   const {trigger,panel}=mailToolbarMenu('Accounts','profile','start');
   trigger.classList.add('space-accounts-trigger');
-  const add=button('Add account',()=>{
-    panel.hidePopover();openWorkspaceSettings('connections');
-  });
-  add.prepend(outlineIcon('plus'));
-  panel.append(add);
+  const add=addSourceAction(panel,'Space');
   panel.addEventListener('beforetoggle',event=>{
     if(event.newState!=='open')return;
     const hidden=hiddenSpaceSources();
@@ -710,11 +706,7 @@ function syncSpaceAccountsPath(show){
     for(const [id,label,logo] of spaceSources){
       if(hidden.has(id))continue;
       const text=element('span',id==='briq'?(window.briqIdentity || window.betaAccount)?.email || label:label);
-      const item=button('',()=>{
-        panel.hidePopover();
-        if(id==='briq')openWorkspaceSettings('profile');
-        else browseCloudFiles(id);
-      },'mail-account-choice');
+      const item=pickSource(element('button','','mail-account-choice'),[id]);
       const image=element('img');
       image.src=logo;image.alt='';
       item.append(image,text);
@@ -726,6 +718,10 @@ function syncSpaceAccountsPath(show){
       }
     }
     panel.replaceChildren(panel.firstElementChild,...choices,add);
+  });
+  const pickSource=accountPicker(panel,()=>library.spaceAccounts,selection=>{
+    library.spaceAccounts=selection;
+    render();
   });
   path.append(trigger,panel);
 }
@@ -747,12 +743,15 @@ function renderSpaceNavigation(ui, contextual = false) {
       if(checked)next.delete(id);else next.add(id);
       workspaceStorage.setItem(spaceSourcesKey,JSON.stringify([...next]));
       for(const input of document.querySelectorAll('input[data-space-source="'+id+'"]'))input.checked=checked;
-      if(!activeEditor && ['Recent','Starred'].includes(view))render();
+      if(isSpaceLibraryPage()){
+        library.spaceAccounts=null;
+        render();
+      }
     });
     box.dataset.spaceSource=id;
     box.closest('details').classList.add('mail-inboxes','space-inboxes');
   }
-  inboxes.item('Add account','plus',()=>openWorkspaceSettings('connections'));
+  addSourceAction(inboxes,'Space');
   const overview = view === 'Recent' && !library.spaceSection && !folder && !activeEditor;
   ui.item('Library','space',()=>ui.go('Recent','Space'),overview && railTabTitle !== 'Recents');
   const live = files.filter(file => !file.trash);

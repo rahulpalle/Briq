@@ -400,7 +400,7 @@ function renderCrm(host){
   if(current.fileId){
     const file=files.find(item=>item.id===current.fileId&&!item.trash);
     const linked=element('section','','crm-relations');linked.append(element('h3','Linked file'));
-    if(file){const open=button(file.name,()=>openWorkspaceFile(file));open.prepend(outlineIcon(types[file.type]?.[0] || 'doc'));linked.append(open);}
+    if(file){const open=button(file.name,()=>openWorkspaceFile(file));open.prepend(workspaceFileIcon(file.type));linked.append(open);}
     else linked.append(element('small','File unavailable'));
     detail.append(linked);
   }

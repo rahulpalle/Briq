@@ -778,14 +778,17 @@ async function editRecord(record, occurrence = null) {
   }
   const dialog = $('file-action-dialog');
   const email = record.type === 'draft';
-  $('file-action-title').textContent = record.appointmentSchedule ? 'Appointment schedule' : { draft: 'Email draft', meeting: 'Meeting', event: 'Calendar event' }[record.type];
+  const scheduling = record.type === 'meeting' && !record.id && !record.appointmentSchedule;
+  $('file-action-title').textContent = record.appointmentSchedule ? 'Appointment schedule' : { draft: 'Email draft', meeting: scheduling ? 'Schedule meeting' : 'Meeting', event: 'Calendar event' }[record.type];
   const form = element('form');
   if (record.type === 'event' && !record.appointmentSchedule) form.classList.add('calendar-event-form');
   $('file-action-body').replaceChildren(form);
   const title = field(email ? 'Subject' : 'Title', 'input', record.title ?? '', form);
   title.required = !email;
   const newEvent = form.classList.contains('calendar-event-form') && !record.id && !occurrence;
-  title.autofocus = newEvent;
+  title.autofocus = newEvent || scheduling;
+  if (scheduling) form.classList.add('meeting-compose');
+  const brief = scheduling ? field('Brief', 'textarea', record.body ?? '', form) : null;
   let refreshTiming, addRoom;
   const allDay = email ? null : field('All day', 'input', '', form);
   if (allDay) { allDay.type = 'checkbox'; allDay.checked = Boolean(record.allDay); }
@@ -794,8 +797,14 @@ async function editRecord(record, occurrence = null) {
   extra.type = email ? 'email' : allDay.checked ? 'date' : 'datetime-local';
   extra.value = (email ? record.recipient : record.when) ?? '';
   extra.required = !email;
-  const end = email ? null : field('End (exclusive for all-day events)', 'input', '', form);
+  const end = email ? null : field(scheduling ? 'End' : 'End (exclusive for all-day events)', 'input', '', form);
   if (end) {
+    if (scheduling) {
+      const hint = element('small', 'End date is exclusive');
+      hint.hidden = !allDay.checked;
+      end.parentElement.append(hint);
+      allDay.addEventListener('change', () => { hint.hidden = !allDay.checked; });
+    }
     end.type = extra.type;
     end.value = record.end ?? '';
     end.oninput = extra.oninput = () => end.setCustomValidity('');
@@ -810,12 +819,13 @@ async function editRecord(record, occurrence = null) {
   }
   const locationField = email ? null : field('Location', 'input', record.location || '', form);
   const guests = email ? null : field('Guests', 'input', (record.guests || []).join(', '), form);
+  if (scheduling) locationField.parentElement.before(guests.parentElement);
   let availability, reminder;
   if (guests) {
-    guests.type = 'email'; guests.multiple = true; guests.placeholder = 'name@example.com, colleague@example.com';
+    guests.type = 'email'; guests.multiple = true; guests.placeholder = scheduling ? 'Add email addresses' : 'name@example.com, colleague@example.com';
     availability = field('Show as', 'select', '', form);
     availability.add(new Option('Busy','busy')); availability.add(new Option('Free','free')); availability.value = record.availability || 'busy';
-    reminder = field('Calendar invite reminder', 'select', '', form);
+    reminder = field(scheduling ? 'Reminder' : 'Calendar invite reminder', 'select', '', form);
     reminder.add(new Option('None',''));
     for (const minutes of [...new Set([0,5,10,15,30,60,1440,...(record.reminder != null ? [record.reminder] : [])])].sort((a,b) => a-b))
       reminder.add(new Option(minutes === 0 ? 'At start' : minutes + ' minutes before', String(minutes)));
@@ -841,15 +851,15 @@ async function editRecord(record, occurrence = null) {
     repeat.value = record.repeat || '';
     label.append(repeat); form.append(label);
   }
-  const body = field(email ? 'Message' : newEvent ? 'Description' : 'Notes', 'textarea', record.body ?? '', form);
-  const meetingLink = !email ? field(newEvent ? 'Meetings' : 'Video meeting URL', 'input', '', form) : null;
+  const body = brief || field(email ? 'Message' : newEvent ? 'Description' : 'Notes', 'textarea', record.body ?? '', form);
+  const meetingLink = !email ? field(scheduling ? 'Meeting URL' : newEvent ? 'Meetings' : 'Video meeting URL', 'input', '', form) : null;
   if (meetingLink) {
     meetingLink.type = 'url';
     meetingLink.value = record.url ?? '';
     meetingLink.placeholder = 'https://';
     meetingLink.oninput = () => meetingLink.setCustomValidity('');
     if (workspaceHasServer) {
-      addRoom = button(newEvent ? 'Add meeting' : 'Add Synchronous meeting', async () => {
+      addRoom = button(scheduling ? 'Create link' : newEvent ? 'Add meeting' : 'Add Synchronous meeting', async () => {
         addRoom.disabled=true;
         try {
           const link=await createSynchronousRoom();
@@ -862,6 +872,12 @@ async function editRecord(record, occurrence = null) {
       });
       form.append(addRoom);
     }
+  }
+  if (scheduling) {
+    const tools = element('div', '', 'meeting-compose-tools');
+    tools.append(...form.querySelectorAll(':scope > button, :scope > output'));
+    form.append(tools);
+    meetingLink.placeholder = workspaceHasServer ? 'Leave blank to create a Briq link' : 'https://';
   }
   if (newEvent) {
     meetingLink.placeholder = 'Paste a meeting link';

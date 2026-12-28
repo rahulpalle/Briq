@@ -1,6 +1,6 @@
 
 const types = {
-  Space: ['space', 'Space'], Chat: ['scout', 'Chats'],
+  Space: ['space', 'Space'], Chat: ['composeChat', 'Chats'],
   Doc: ['doc', 'Docs'], Slide: ['slide', 'Slides'], Sheet: ['sheet', 'Sheets'], Chart: ['chart', 'Charts'],
   Note: ['note', 'Notes'], PDF: ['doc', 'PDFs'], Database: ['sheet', 'Databases'], Snippet: ['note','Snippets'],
   Form: ['form', 'Forms'], Drawing: ['drawing', 'Drawings'], Folder: ['folder', 'Folders']
@@ -188,7 +188,7 @@ const previewIconShapes={"home":[["path",{"d":"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 
 const filledTabPaths = {
   globe:'M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 1 0 0-21ZM3.7 11h3a18 18 0 0 1 1.6-6.4A8.5 8.5 0 0 0 3.7 11Zm0 2a8.5 8.5 0 0 0 4.6 6.4A18 18 0 0 1 6.7 13Zm5 0c.3 4 1.8 7.2 3.3 7.2s3-3.2 3.3-7.2Zm6.6-2c-.3-4-1.8-7.2-3.3-7.2S9 7 8.7 11Zm2 0h3a8.5 8.5 0 0 0-4.6-6.4 18 18 0 0 1 1.6 6.4Zm0 2a18 18 0 0 1-1.6 6.4 8.5 8.5 0 0 0 4.6-6.4Z',
   mail:'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 3v2l8 5 8-5V7l-8 5Z',
-  home:'M2 10 12 2l10 8v10a2 2 0 0 1-2 2h-5v-8H9v8H4a2 2 0 0 1-2-2Z',
+  home:'M12 2.33Q12.9 2.33 13.6 2.92L20 8.25Q21 9.08 21 10.4V18.8A2.2 2.2 0 0 1 18.8 21H14.5V15.9A2.5 2.5 0 0 0 9.5 15.9V21H5.2A2.2 2.2 0 0 1 3 18.8V10.4Q3 9.08 4 8.25L10.4 2.92Q11.1 2.33 12 2.33Z',
   folder:'M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
   message:'M12 2a10 10 0 0 0-8.7 15L2 22l5-1.3A10 10 0 1 0 12 2Z',
   calendar:'M7 2h2v3h6V2h2v3h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2Zm-2 8v2h14v-2Zm3 5v3h3v-3Zm5 0v3h3v-3Z',
@@ -207,16 +207,39 @@ const filledTabPaths = {
 filledTabPaths.note=filledTabPaths.pdf=filledTabPaths.doc;
 filledTabPaths.chat=filledTabPaths.message;
 
+// Filled app identities are shared by tabs, cards, menus and notifications.
+const appGlyphColors={calendar:'#f5a342',mail:'#68b4fa',message:'#65c993',video:'#ef91b8',form:'#b897ed'};
+const twoToneIcons={
+  doc:`<path d="M6 2h8l5.5 5.5V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#4782ed"/>
+          <path d="M14 2v4.3a1.2 1.2 0 0 0 1.2 1.2h4.3Z" fill="#bddcff"/>
+          <path d="M8 11.5h7m-7 3.2h7m-7 3.2h4" stroke="#bddcff" stroke-width="1.4" stroke-linecap="round"/>`,
+  note:`<path d="M5 2.5h14a2.5 2.5 0 0 1 2.5 2.5v10.3l-6.2 6.2H5A2.5 2.5 0 0 1 2.5 19V5A2.5 2.5 0 0 1 5 2.5Z" fill="#ffda67"/>
+          <path d="M15.3 21.5v-4.2a2 2 0 0 1 2-2h4.2Z" fill="#b88019"/>
+          <path d="M7 8h10m-10 4h7" stroke="#b88019" stroke-width="1.5" stroke-linecap="round"/>`,
+  folder:`<path d="M2 6a2.5 2.5 0 0 1 2.5-2.5h4.8l2.4 2.4h7.8A2.5 2.5 0 0 1 22 8.4v8.7H2Z" fill="#ed9022"/>
+          <path d="M2 9h20l-.8 9.1a2.5 2.5 0 0 1-2.5 2.2H5.2a2.5 2.5 0 0 1-2.5-2.2Z" fill="#ffd061"/>`,
+  deadline:`<path fill="#ff857c" d="M4 4Q9 1 13 3.6T21 3V14Q17 16.5 12 14T4 15Z"/>
+          <rect x="3" y="2" width="2.3" height="20" rx="1.15" fill="#ffb1a9"/>`,
+  calendar:`<rect x="3" y="4" width="18" height="17" rx="3" fill="#ffca67"/><path fill="#dc791c" d="M3 10V7q0-3 3-3h1V2h2v2h6V2h2v2h1q3 0 3 3v3ZM7 13h4v4H7zm6 0h4v4h-4z"/>`,
+  video:`<rect x="2" y="5" width="14" height="14" rx="2" fill="#f49abf"/><path fill="#cc517e" d="M16 10l6-4v12l-6-4Z"/>`,
+  plug:`<path fill="#9662d8" d="M7 2h2.5v6H7zm7.5 0H17v6h-2.5zM11 17h2v5h-2z"/><path fill="#caafff" d="M4 7h16v2H18v4a6 6 0 0 1-12 0V9H4Z"/>`,
+};
+const appArtwork=new Set([...Object.keys(twoToneIcons),'sheet','slide','scheduled','draft','activity']);
 function workspaceTabIcon(type,glyph=types[type]?.[0] || 'globe'){
-  const icon=outlineIcon(glyph);
-  if(filledTabPaths[glyph]){
+  const artwork=appArtwork.has(glyph) && !['PDF','Snippet','Database','Space'].includes(type);
+  const icon=artwork ? workspaceAppIcon(glyph) : outlineIcon(glyph);
+  if(artwork){
+    icon.classList.add('outline-icon');
+    icon.style.stroke='none';
+  }else if(filledTabPaths[glyph]){
     const path=document.createElementNS(icon.namespaceURI,'path');
     path.setAttribute('d',filledTabPaths[glyph]);
     path.setAttribute('fill-rule','evenodd');
     path.setAttribute('fill','currentColor');
     path.setAttribute('stroke','none');
     icon.replaceChildren(path);
-  } else if(glyph!=='scout') {
+    if(appGlyphColors[glyph] && type!=='Status')icon.style.color=appGlyphColors[glyph];
+  }else if(glyph!=='scout' && glyph!=='composeChat'){
     icon.setAttribute('stroke-width','2.6');
   }
   icon.classList.add('workspace-tab-icon');
@@ -225,18 +248,39 @@ function workspaceTabIcon(type,glyph=types[type]?.[0] || 'globe'){
   return icon;
 }
 
+// Inset the hollow center so selecting Home leaves the exterior unchanged.
+const homeInset='M12 3.83Q12.36 3.83 12.64 4.07L19.04 9.4Q19.5 9.78 19.5 10.4V18.8A.7.7 0 0 1 18.8 19.5H16V15.9A4 4 0 0 0 8 15.9V19.5H5.2A.7.7 0 0 1 4.5 18.8V10.4Q4.5 9.78 4.96 9.4L11.36 4.07Q11.64 3.83 12 3.83Z';
 function labelWorkspaceTab(tab,type,glyph){
+  if(type==='Chat')glyph='composeChat';
   const title=tab.textContent;
-  tab.replaceChildren(workspaceTabIcon(type,glyph),element('span',title,'workspace-tab-label'));
+  const icon=workspaceTabIcon(type,glyph);
+  if(glyph==='home'){
+    const solid=document.createElementNS(icon.namespaceURI,'path');
+    solid.classList.add('tab-selected-glyph');
+    solid.setAttribute('fill-rule','evenodd');
+    solid.setAttribute('d',filledTabPaths.home);
+    icon.replaceChildren(...outlineIcon(glyph).children,solid);
+  }
+  tab.replaceChildren(icon,element('span',title,'workspace-tab-label'));
   tab.title=title;
 }
 function outlineIcon(name) {
+  const compose=name==='composeChat';
+  if(compose)name='draft';
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   const path = document.createElementNS(ns, 'path');
   svg.setAttribute('class', 'outline-icon');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
+  if(name==='home'){
+    path.setAttribute('d',filledTabPaths.home+' '+homeInset);
+    path.setAttribute('fill-rule','evenodd');
+    path.setAttribute('fill','currentColor');
+    path.setAttribute('stroke','none');
+    svg.append(path);
+    return svg;
+  }
   if (name === 'more') svg.classList.add('menu-more-icon');
   if (name === 'scout') {
     const symbolRef = document.createElementNS(ns, 'use');
@@ -246,6 +290,7 @@ function outlineIcon(name) {
   }
   if (iconPaths[name]) path.setAttribute('d', iconPaths[name]);
   if(previewIconShapes[name]){for(const [tag,attrs] of previewIconShapes[name]){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);svg.append(node)}}else svg.append(path);
+  if(compose)svg.lastElementChild.classList.add('chat-pencil');
   return svg;
 }
 function creationIcon(name) {
@@ -316,9 +361,15 @@ function insertText(control,text) {
   control.dispatchEvent(new Event('input',{bubbles:true}));
 }
 
+function workspaceFileIcon(type) {
+  const glyph=types[type]?.[0] || 'doc';
+  return ['Doc','Slide','Sheet','Folder','Note','Chat'].includes(type)
+    ? workspaceTabIcon(type,glyph) : outlineIcon(glyph);
+}
+
 function icon(type) {
   const node = element('span', '', 'file-icon');
-  node.append(outlineIcon(types[type][0]));
+  node.append(workspaceFileIcon(type));
   node.setAttribute('aria-hidden', 'true');
   return node;
 }
@@ -592,7 +643,7 @@ function createActivityTooltip(target) {
   }
   return {show:showActivityTooltip,hide};
 }
-function renderActivityHeatmap(target) {
+function renderActivityHeatmap(target, onRange) {
   const {show:showActivityTooltip,hide:hideActivityTooltip}=createActivityTooltip(target);
   const calendar=element('div','','home-activity-grid');
   calendar.setAttribute('role','group');
@@ -624,6 +675,7 @@ function renderActivityHeatmap(target) {
     }
     const secondWeekEnd=new Date(firstDay);
     secondWeekEnd.setDate(firstDay.getDate()+13);
+    let total=0;
     const dots=[];
     for(let index=0;index<daysShown;index++){
       const day=new Date(firstDay);
@@ -631,6 +683,7 @@ function renderActivityHeatmap(target) {
       const column=2+Math.floor(index/7);
       const count=Number(counts[activityDateKey(day)]) || 0;
       const upcoming=day>today;
+      if(!upcoming)total+=count;
       const label=upcoming ? dayFormat.format(day)+' · Upcoming' :
         count+' '+(count===1?'commit':'commits')+' on '+dayFormat.format(day);
       const dot=button('',()=>showActivityTooltip(dot,label),'home-activity-dot');
@@ -668,6 +721,7 @@ function renderActivityHeatmap(target) {
         calendar.append(month);
       }
     }
+    onRange?.(total,firstDay,today);
   });
   observer.observe(calendar);
   target.append(calendar);
@@ -945,11 +999,22 @@ function homeNotificationText() {
 }
 
 function workspaceAppIcon(name) {
-  if (!$('home-icon-' + name)) return outlineIcon(name);
+  if(['mail','message'].includes(name)){
+    const icon=workspaceTabIcon('Page',name);
+    icon.classList.add('home-app-icon');
+    return icon;
+  }
+  if (!Object.hasOwn(twoToneIcons,name) && !$('home-icon-' + name)) return outlineIcon(name);
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('class', 'home-app-icon');
+  if(name==='activity')icon.classList.add('hub-activity-icon');
   icon.setAttribute('viewBox', '0 0 24 24');
   icon.setAttribute('aria-hidden', 'true');
+  if(Object.hasOwn(twoToneIcons,name)){
+    icon.style.stroke='none';
+    icon.innerHTML=twoToneIcons[name];
+    return icon;
+  }
   const artwork = document.createElementNS(icon.namespaceURI, 'use');
   artwork.setAttribute('href', '#home-icon-' + name);
   icon.append(artwork);
@@ -999,7 +1064,7 @@ function buildWorkspaceNav(){
   $('nav').replaceChildren();
   const providerLinks = providerViews.map(label => [label, connectors[label]]);
   const groups = [
-    [['Home', 'home'], ['Activity', 'chart'], ['Plugins', 'plug']],
+    [['Home', 'draft'], ['Activity', 'chart'], ['Plugins', 'plug']],
     [['Recent', 'recent'], ['Shared','link'], ['Scheduled', 'calendar'], ['Starred', 'star'], ['Drafts', 'draft']],
     [...providerLinks, ['Messages', 'message']],
     sidebarTypes.map(type => [types[type][1], types[type][0]]),
@@ -1083,11 +1148,15 @@ function render() {
     void prepareVisibleOfficeFiles();
   }
   if (kind==='Chart') chartLibrary('plot').catch(()=>{});
-  const hiddenSources=['Recent','Starred'].includes(view) ? hiddenSpaceSources() : null;
+  const hiddenSources=isSpaceLibraryPage() ? hiddenSpaceSources() : null;
   const pinned=library.spaceSection==='pinned';
   const matches = files.filter(file => {
+    if (hiddenSources) {
+      const source=spaceFileSource(file);
+      if (hiddenSources.has(source) || (library.spaceAccounts?.size && !library.spaceAccounts.has(source))) return false;
+    }
     if (view === 'Trash') return trashViews.matches(file);
-    if (file.trash || hiddenSources?.has(spaceFileSource(file))) return false;
+    if (file.trash) return false;
     if(pinned)return file.tabPinned;
     if(library.spaceSection==='tags')return workspaceFileTags(file).length>0;
     if (view === 'Starred') return file.starred;
@@ -1095,7 +1164,8 @@ function render() {
     if (view === 'Home') return file.parent === folder;
     return file.type === kind;
   });
-  if (window.betaAccount && officeDefaults[kind]) matches.push(...betaLibraryFiles(kind));
+  if (window.betaAccount && officeDefaults[kind] && !hiddenSources?.has('briq') &&
+      (!library.spaceAccounts?.size || library.spaceAccounts.has('briq'))) matches.push(...betaLibraryFiles(kind));
   if (current) {
     const parentName = files.find(file => file.id === current.parent)?.name || 'Folders';
     const up=button('',()=>navigate(current.parent?'Home':'Folders',current.parent),'folder folder-parent');
@@ -1264,7 +1334,7 @@ function drivePreviewBody(file) {
     }
     for(const child of children){
       const item=file.trash?element('div','','drive-child'):button('',()=>openWorkspaceFile(child),'drive-child');
-      item.append(outlineIcon(types[child.type]?.[0]||'doc'),element('span',child.name));body.append(item);
+      item.append(workspaceFileIcon(child.type),element('span',child.name));body.append(item);
     }
     if(!children.length && !tasks)body.append(element('p','Empty folder.'));
   } else if(file.type==='Chat' && Array.isArray(file.content)){
@@ -1426,7 +1496,7 @@ function driveFileKind(file) {
   return file.type==='Chat'?(file.assistantChat?'Scout conversation':'Workspace chat'):file.type;
 }
 function spaceFileType(file,kind){
-  const glyph=file.type==='Chat' && !file.assistantChat?'message':types[file.type]?.[0] || 'doc';
+  const glyph=types[file.type]?.[0] || 'doc';
   const label=file.type || kind;
   const type=element('span','','space-file-kind');
   type.title=label;
@@ -1589,7 +1659,7 @@ function browseLibrary(shown,host,flat=false){
     const meta=element('div','','drive-metadata');
     const kind=driveFileKind(file),stamp=libraryFileTime(file);
     const verb=file.trash?'Deleted':view==='Recent' && libraryPreviews.openedTime(file.id)>=(file.updated||0)?'Opened':'Updated';
-    meta.append(outlineIcon(file.type==='Chat'&&!file.assistantChat?'message':types[file.type]?.[0]||'doc'),element('span',kind),element('span',verb+' '+date.format(stamp)));
+    meta.append(outlineIcon(types[file.type]?.[0]||'doc'),element('span',kind),element('span',verb+' '+date.format(stamp)));
     if(file.trash && !isContainer(file))meta.append(element('span','Restores to '+driveFolderPath(file.parent,true)));
     detail.replaceChildren(backButton,head,element('h1',file.name),meta);
     if(workspaceFileTags(file).length){
@@ -1629,7 +1699,7 @@ function browseLibrary(shown,host,flat=false){
     const {row,name:b}=flat?spaceFileRow(file,activate):{name:button('',activate)};
     if(!flat){
       b.title=file.name;
-      b.append(outlineIcon(file.type==='Chat'&&!file.assistantChat?'message':types[file.type]?.[0]||'doc'),element('span',file.name));
+      b.append(outlineIcon(types[file.type]?.[0]||'doc'),element('span',file.name));
     }
     if(!flat && file.starred)b.append(element('span','★','drive-star'));
     b.onkeydown=e=>{
@@ -1711,12 +1781,12 @@ function libraryFileEntry(file, useGrid, customPreview) {
   if (useGrid) {
     if (file.type === 'Chat') nameLabel.append(element('small', kind, 'file-location'));
     open.title = file.name;
-    open.append(file.type === 'Chat' && !file.assistantChat ? outlineIcon('message') : icon(file.type), nameLabel);
+    open.append(icon(file.type), nameLabel);
     const header = element('div', '', 'library-card-header');
     header.append(open, actions);
     entry.append(header, customPreview || libraryPreviews.card(file), libraryPreviews.footer(file));
   } else {
-    open.append(file.type === 'Chat' && !file.assistantChat ? outlineIcon('message') : icon(file.type),nameLabel);
+    open.append(icon(file.type),nameLabel);
     const name = element('td'), tools = element('td', '', 'actions-cell');
     name.append(open);
     if (preview) name.append(element('small', messageText(preview).replace(/\s+/g,' ').slice(0,120), 'chat-preview'));
@@ -2679,7 +2749,7 @@ function importMenuOption(label,action){
 }
 const newScoutChat=button('',()=>{toggleMenu(false);openScoutHome()});
 newScoutChat.dataset.createType='Scout';
-newScoutChat.append(outlineIcon('scout'),'New Scout chat');
+newScoutChat.append(outlineIcon('composeChat'),'New Scout chat');
 $('new-menu').replaceChildren(
   importMenuOption('Import Files',()=>chooseWorkspaceImport()),
   importMenuOption('Import Folders',()=>chooseWorkspaceImport(true)),

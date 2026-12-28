@@ -123,6 +123,14 @@ function openMessageSearchResult(row) {
   else deferredMessageAction=visit;
 }
 
+const messageProviderKey='briq.hiddenMessageProviders';
+const messageProviders=[
+  ['Microsoft Teams','teams.microsoft.com','teams'],['Google Chat','chat.google.com','googlechat'],
+  ['Discord','discord.com','discord'],['Slack','slack.com','slack']
+];
+function hiddenMessageProviders(){
+  return new Set(JSON.parse(workspaceStorage.getItem(messageProviderKey) || '[]'));
+}
 const messageBookmarksKey='briq.messageBookmarks';
 const messageSections=[
   ['Feed','conversationStack','conversations'],
@@ -135,7 +143,9 @@ const messageSections=[
 function messageSectionRows(label,rows){
   const saved=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
   const folder=label==='Archived' || label==='Trash' ? label : undefined;
-  rows=rows.filter(row=>saved[row.id]?.folder===folder);
+  const hidden=hiddenMessageProviders();
+  const excluded=new Set(messageProviders.filter(([,domain])=>hidden.has(domain)).flat().map(value=>value.toLowerCase()));
+  rows=rows.filter(row=>saved[row.id]?.folder===folder && !excluded.has(row.provider?.toLowerCase?.()));
   switch(label){
     case 'Pinned': case 'Starred': return rows.filter(r=>saved[r.id]?.[label]);
     case 'Channels': return rows.filter(r=>r.kind==='channel');
@@ -199,21 +209,21 @@ function renderMessagesNavigation(ui) {
   create.item('Message', 'chat', () => invoke(controller => controller.compose()));
   create.item('Contact', 'people', () => invoke(controller => controller.contact()));
   const providers=ui.disclosure('All messages','conversationStack');
-  const preferenceKey='briq.hiddenMessageProviders';
   let all;
-  for(const [name,domain] of [['Microsoft Teams','teams.microsoft.com'],['Google Chat','chat.google.com'],['Discord','discord.com'],['Slack','slack.com']]){
-    const readHidden=()=>new Set(JSON.parse(workspaceStorage.getItem(preferenceKey)||'[]'));
-    const box=providers.checkbox(name,workspaceAppIcons[domain],!readHidden().has(domain),checked=>{
-      const hidden=readHidden();
+  for(const [name,domain] of messageProviders){
+    const box=providers.checkbox(name,workspaceAppIcons[domain],!hiddenMessageProviders().has(domain),checked=>{
+      const hidden=hiddenMessageProviders();
       if(checked)hidden.delete(domain);else hidden.add(domain);
-      workspaceStorage.setItem(preferenceKey,JSON.stringify([...hidden]));
+      workspaceStorage.setItem(messageProviderKey,JSON.stringify([...hidden]));
       for(const input of document.querySelectorAll('input[data-message-provider]')){
         if(input.dataset.messageProvider===domain)input.checked=checked;
       }
+      current?.refreshProviders?.();
     });
     box.dataset.messageProvider=domain;
     all=box.closest('details');
   }
+  addSourceAction(providers,'Messages');
   all.classList.add('all-messages-row');
   all.querySelector('summary').addEventListener('click',()=>{
     if(current && (state.current || state.composing || state.section))invoke(controller=>controller.all());

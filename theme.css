@@ -49,7 +49,7 @@
   --divider:color-mix(in srgb,var(--line) 45%,var(--bg));
   --line-strong:#383838;
   --text:#fff;
-  --text-soft:#eee;
+  --text-soft:#dedede;
   --muted:#aaa;
   --faint:#888;
   --accent:#fff;
@@ -86,7 +86,7 @@ html[data-theme='light']{
   --divider:#ededee;
   --line-strong:#d6d6da;
   --text:#141414;
-  --text-soft:#222226;
+  --text-soft:#303033;
   --muted:#5c5c62;
   --faint:#6e6e74;
   --accent:#141414;
@@ -297,7 +297,7 @@ html .briq-empty-panel {
   width:100%; min-height:min(52dvh,460px); color:var(--muted); font-size:13px; line-height:1.5;
 }
 html .briq-empty-panel strong, .upcoming-empty .briq-empty-art + h2 {
-  font-size:17px; font-weight:600; line-height:1.5; letter-spacing:-.03em; color:var(--text); margin:0 0 8px;
+  font-size:17px; font-weight:600; line-height:1.5; letter-spacing:-.03em; color:var(--text-soft); margin:0 0 8px;
 }
 .upcoming-empty .briq-empty-art ~ p {font-size:13px; line-height:1.5; color:var(--muted); margin:0}
 #workspace-notifications .briq-empty-panel,#assistant-attach-dialog .briq-empty-panel {min-height:0}
@@ -317,6 +317,11 @@ body :is(.library-popup:not(.meeting-join-popup,.mail-address-panel,.editor-shar
   .space-filter-screen,.drive-view-options,.profile-menu,[role="menu"],[role="listbox"],
   #new-menu,#popup:not(.reaction-picker),#extras)
   :is(button,a,[role="menuitem"],[role="option"],label:has(>input:is([type=checkbox],[type=radio]))):not(:disabled,[aria-disabled=true],.mail-menu-heading,.danger,.destructive) {
+  html:not(.custom-palette):has(>body.workspace-shell) & {
+    &:hover {background-color:var(--menu-hover)}
+    &:is([aria-selected=true],[aria-pressed=true],[aria-checked=true],[aria-current=page],
+        .selected,.is-selected,:has(>input:checked)) {background-color:var(--selected)}
+  }
   --choice-ink: var(--nav-ink,var(--muted));
   color: var(--choice-ink) !important;
 

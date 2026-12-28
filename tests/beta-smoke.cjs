@@ -121,7 +121,7 @@ async function verifyWorkspace(browser, url, width, signIn) {
     await button('Schedule meeting',page.locator('.call-hub-actions')).click();
     await record.getByLabel('Title',{exact:true}).fill('Pilot review');
     await record.getByLabel('Start',{exact:true}).fill('2031-09-18T11:00');
-    await record.getByLabel('Notes',{exact:true}).fill('Review the export.');
+    await record.getByLabel('Brief',{exact:true}).fill('Review the export.');
     await button('Save',record).click();
     await record.waitFor({state:'hidden'});
     await navigate('Scheduled');
@@ -218,8 +218,7 @@ async function verifyWorkspace(browser, url, width, signIn) {
     await button('Download responses as CSV').click();
     assert.match((await csv).suggestedFilename(),/responses\.csv$/);
     await button('Scout').click();
-    await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();
-    await page.getByRole('radio',{name:'This page',exact:true}).check();
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','page'));
     const prompt=page.locator('#assistant-prompt');
     await prompt.fill('Summarize this file');
     await prompt.press('Enter');

@@ -67,7 +67,7 @@ async function main() {
     const schedule=hub.locator('#file-action-dialog');
     await schedule.getByLabel('Title',{exact:true}).fill('Archive pilot');
     await schedule.getByLabel('Start',{exact:true}).fill('2099-06-01T09:30');
-    await schedule.getByLabel('Video meeting URL',{exact:true}).fill(url);
+    await schedule.getByLabel('Meeting URL',{exact:true}).fill(url);
     await schedule.getByRole('button',{name:'Save',exact:true}).click();
     await schedule.waitFor({state:'hidden'});
     await hub.locator('.meeting-entry-title').filter({hasText:'Archive pilot'}).click();

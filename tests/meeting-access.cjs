@@ -33,14 +33,14 @@ const {join}=require('node:path');
      }
      await route.fulfill({response,json});
    });
+   await host.addInitScript(()=>{if(window===top)localStorage.setItem('synchronous.displayName','Rahul Palle')});
    await host.goto(origin+'/meetings');
    const tools=host.locator('.call-hub-actions');
    await tools.getByRole('button',{name:'New meeting options'}).click();
    await tools.getByRole('button',{name:'New meeting',exact:true}).click();
    const frame=host.frameLocator('#meeting-call-frame');
    await frame.getByText('Ready to start?').waitFor();
-   await frame.locator('#name').fill('Rahul Palle');
-   await frame.locator('#name').blur();
+   await frame.locator('#name').waitFor({state:'hidden'});
    assert.equal(await frame.getByText(/participants? in the call/).count(),0);
    await host.mouse.move(1,1);
    const checkSpacing=async()=>assert(await frame.locator('#meeting-access-help').evaluate(help=>{
@@ -95,10 +95,15 @@ const {join}=require('node:path');
    }
    await frame.locator('#leave-workspace').click();
    await mini.waitFor();
+   const owner=await host.locator('[data-live-meeting-tab]').elementHandle();
    for(const section of ['Space','Calendar','Meetings']){
-     await host.getByRole('navigation',{name:'Apps'}).getByRole('button',{name:section,exact:true}).click();
-     await mini.waitFor();
+     await host.evaluate(section=>openSavedWorkspacePage({params:'view='+section}),section);
+     await mini.waitFor({state:'hidden'});
+     assert.equal(await host.locator('[data-live-meeting-tab]').count(),1);
+     assert(await owner.evaluate(tab=>tab.hasAttribute('data-live-meeting-tab')));
      assert.equal(await callDocument.evaluate(()=>session.id),participant);
+     await owner.click();
+     await mini.waitFor();
    }
    const compactShot=async name=>{
      if(process.env.PROOF)await mini.screenshot({path:join(process.env.PROOF,'mini-'+name+'-'+theme+'.png')});
@@ -194,7 +199,7 @@ const {join}=require('node:path');
    await shot('toolbar');
    await frame.locator('#fullscreen-options').click();
    await frame.locator('#popup').getByText('Fullscreen').waitFor();
-   assert.deepEqual(await frame.locator('#popup button').allTextContents(),['Fullscreen','Window','Miniplayer','Minimize']);
+   assert.deepEqual(await frame.locator('#popup button').allTextContents(),['Fullscreen','Window','Miniplayer','Minimize','Close']);
    await shot('fullscreen');
    await frame.locator('#popup').getByText('Fullscreen',{exact:true}).click();
    await host.waitForFunction(()=>document.fullscreenElement);
@@ -286,7 +291,7 @@ const {join}=require('node:path');
    await full.click();
    await host.locator('.meeting-player').waitFor();
    await full.waitFor({state:'hidden'});
-   await host.locator('.meeting-reader-header > button').click();
+   await host.getByRole('button',{name:'Back to meetings',exact:true}).click();
    await disclosure.click();
    await host.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.testLink=text}}}));
    await host.getByRole('button',{name:'Share meeting'}).click();
@@ -294,7 +299,7 @@ const {join}=require('node:path');
    await row.click();
    await host.locator('.meeting-sections .meeting-section-heading').filter({hasText:'Transcript'}).waitFor();
    await row.waitFor({state:'hidden'});
-   const back=host.locator('.meeting-reader-header > button');
+   const back=host.getByRole('button',{name:'Back to meetings',exact:true});
    await back.waitFor();
    await search.waitFor({state:'hidden'});
    const sections=host.locator('.meeting-sections');

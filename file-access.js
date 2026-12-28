@@ -175,7 +175,7 @@ function renderSharedLibrary(target){
       const title=element('span',item.name,'drive-shared-title');
       const details=[driveFileKind(item),item.role==='owner'?'Shared by you':item.owner?'From '+item.owner:'',local?driveFolderPath(local.parent):''].filter(Boolean);
       title.append(element('small',details.join(' · ')));
-      row.append(outlineIcon(types[item.type]?.[0] || 'doc'),title,element('small',item.role?item.role[0].toUpperCase()+item.role.slice(1):'Working copy'));
+      row.append(workspaceFileIcon(item.type),title,element('small',item.role?item.role[0].toUpperCase()+item.role.slice(1):'Working copy'));
       return row;
     }));
     status.textContent=loading?'Loading shared files…':matches.length?'':items.length?'No matching shared files.':'No shared files yet.';

@@ -119,15 +119,12 @@ function renderCalendarNavigation(ui) {
       for(const input of document.querySelectorAll('input[data-calendar-provider]')){
         if(input.dataset.calendarProvider===id)input.checked=checked;
       }
-      if(checked && id !== 'apple') getCalendarAccounts().then(accounts => {
-        if (accounts[id]?.configured && !accounts[id].connected) calendarAccounts();
-      }).catch(() => {});
       if(current){calendarState.source='all';render()}
       notifyCalendarNavigation();
     });
     box.dataset.calendarProvider=id;
   }
-  sources.item('Add calendar','plus',calendarAccounts);
+  addSourceAction(sources,'Calendar');
   const eventsRow=ui.item('Events','calendar',() => {
     openCalendar({});
     if (view === 'Calendar') restoreCalendarScroll(0);

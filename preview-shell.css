@@ -1,7 +1,7 @@
 /* Shared sizes for navigation and workspace actions in both themes. */
 .workspace-shell{
   --nav-row-height:32px;
-  --nav-control-height:28px;
+  --nav-control-height:var(--toolbar-size);
   --row-radius:999px;
   --menu-radius:16px;
   --nav-icon-size:14px;
@@ -200,7 +200,7 @@ main:has(.space-accounts-path) .space-file-row{
 .space-file-row>.space-file-name{
   display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   padding:10px 9px 10px var(--account-icon-inset);border:0;border-radius:var(--row-radius);background:transparent;color:var(--text);
-  text-align:start;font-size:13px;font-weight:600;
+  text-align:start;font-size:13px;font-weight:500;
 }
 .space-file-row>.space-file-name>span{display:block}
 body.workspace-shell .space-file-row>button.space-file-name:is(:hover,:focus,[aria-pressed=true]){background:transparent!important}
@@ -387,9 +387,10 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
   box-sizing:border-box;
   border:calc((44px - var(--rail-button-size)) / 2) solid transparent;
   border-block-width:calc((var(--rail-step) - var(--rail-button-size)) / 2);
+  background-clip:padding-box;
   border-radius:50%;
 }
-.preview-account>button:is(:hover,:focus-visible,[aria-expanded="true"],[aria-current="page"]){background:var(--raised);background-clip:padding-box}
+.preview-account>button:is(:hover,:focus-visible,[aria-expanded="true"],[aria-current="page"]){background-color:var(--raised)}
 .rail-hover-label{
   position:absolute;
   left:calc(100% + 6px);
@@ -675,7 +676,32 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 .provider-check{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:32px;box-sizing:border-box;font-size:13px;cursor:pointer;border-radius:999px}
 .provider-check:is(:hover,:focus-within){background:var(--selected)}
 .provider-check img{width:16px;height:16px;object-fit:contain}
-.provider-check input{margin:0 0 0 auto;width:14px;height:14px;accent-color:var(--accent)}
+.provider-check input,
+.library-popup[popover].mail-toolbar-menu button[data-account-key]::after{
+  appearance:none; box-sizing:border-box; flex:none; margin:0 0 0 auto;
+  width:12px; height:12px; padding:0; cursor:pointer;
+  border:1px solid transparent; border-radius:50%;
+  background:color-mix(in srgb, var(--text) 16%, transparent);
+}
+.provider-check input{margin-inline-end:-4px;}
+.library-popup[popover].mail-toolbar-menu button[data-account-key]::after{
+  content:""; transform:none; margin-inline-end:0;
+}
+.provider-check input:checked,
+.library-popup[popover].mail-toolbar-menu button[data-account-key][aria-pressed=true]::after{
+  border-color:transparent;
+  background:color-mix(in srgb, var(--text) 26%, transparent) center/8px 8px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l3 3 5-6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme=dark] .provider-check input:checked,
+html[data-theme=dark] .library-popup[popover].mail-toolbar-menu button[data-account-key][aria-pressed=true]::after{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l3 3 5-6' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+@media (forced-colors:active){
+  .provider-check input{appearance:auto}
+  .library-popup[popover].mail-toolbar-menu button[data-account-key][aria-pressed=true]::after{
+    content:"✓"; line-height:10px; text-align:center; border-color:ButtonText;
+  }
+}
 
 :is(.preview-context,#rail-flyout) .provider-check{color:var(--muted)}
 :is(.preview-context,#rail-flyout) .mail-inboxes>summary{padding-inline:10px;gap:10px}
@@ -715,7 +741,7 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 :is(.preview-context,#rail-flyout) [data-nav-group="Mail"] :is(.sidebar-create-action,.mail-inboxes>summary):is(:hover,:focus-visible){background:var(--mail-action-hover)}
 
 
-:is([data-nav-group="Home"],[data-nav-group="Space"],[data-nav-group="Browse"],[data-nav-group="More"])>.sidebar-create-menu{margin-block-end:var(--sidebar-group-gap)}
+:is([data-nav-group="Home"],[data-nav-group="Space"],[data-nav-group="More"])>.sidebar-create-menu{margin-block-end:var(--sidebar-group-gap)}
 
 [data-nav-group="Calendar"]{--calendar-action-fill:var(--hover);--calendar-action-hover:var(--selected)}
 #rail-flyout [data-nav-group="Calendar"]{--calendar-action-fill:var(--line-strong);--calendar-action-hover:var(--line-strong)}
@@ -755,13 +781,14 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 
 .global-tab-bar .closable-tab{position:relative;display:flex;align-items:center;flex:none}
 .global-tab-bar .closable-tab>button:first-child{padding-inline-end:27px}
-.global-tab-bar .closable-tab>.tab-dismiss{position:absolute;right:4px;display:grid;place-items:center;width:18px;height:18px;padding:2px;border:0;border-radius:4px;background:transparent;color:var(--muted);opacity:0}
+.global-tab-bar .closable-tab>.tab-dismiss{position:absolute;right:4px;display:grid;place-items:center;width:18px;height:18px;padding:2px;border:0;border-radius:50%;background:transparent;color:var(--muted);opacity:0}
 .global-tab-bar .closable-tab:is(:hover,:focus-within)>.tab-dismiss{opacity:1}
-.global-tab-bar :is(.assistant-tab,.closable-tab)>:is(.assistant-tab-close,.tab-dismiss){background:transparent}
+.global-tab-bar :is(.assistant-tab,.closable-tab)>:is(.assistant-tab-close,.tab-dismiss){background:transparent;border-radius:50%}
+.global-tab-bar .assistant-tab>.assistant-tab-close{width:24px;margin-inline-end:1px}
 .global-tab-bar .closable-tab>.tab-dismiss:hover{color:var(--text)}
 .global-tab-bar .tab-dismiss svg{width:12px;height:12px}
 
-#search-box:not(.tab-launcher) .search-tab-control,#search-box.tab-launcher #search-close{display:none}
+#search-box.tab-launcher #search-close{display:none}
 #search-box.tab-launcher .search-tab-control{display:inline-grid;place-items:center;flex:none}
 #search-box.tab-launcher .search-tab-control[aria-pressed=true]{background:var(--line-strong);color:var(--text)}
 
@@ -779,7 +806,13 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .workspace-tab-label{font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon{width:14px;height:14px;flex:none}
 :root .workspace-tab-icon{color:#83b6ff}
-:root .workspace-tab-icon:is([data-type=Chat],[data-type=Form]){color:#ba99ef}
+:root .workspace-tab-icon[data-glyph="composeChat"]{color:inherit}
+:is(.preview-rail button[aria-current="page"],.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true]) > svg > .chat-pencil{fill:currentColor}
+.workspace-tab-icon .tab-selected-glyph{display:none;fill:currentColor;stroke:none}
+:is(.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true])>.workspace-tab-icon:has(.tab-selected-glyph)>:not(.tab-selected-glyph){display:none}
+:is(.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true])>.workspace-tab-icon .tab-selected-glyph{display:inline}
+:root .workspace-tab-icon[data-type=Form]{color:#ba99ef}
+#creation-picker .creation-art[data-glyph="composeChat"]{color:var(--text)}
 :root .workspace-tab-icon:is([data-type=Sheet],[data-type=Database]){color:#78cc99}
 :root .workspace-tab-icon:is([data-type=Slide],[data-type=Note]){color:#efbd69}
 :root .workspace-tab-icon:is([data-type=Drawing],[data-type=PDF]){color:#ef929c}
@@ -959,9 +992,14 @@ body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{widt
 .global-tab-bar .home-chat-controls button[data-page-current]{color:var(--nav-emphasis,var(--text))}
 
 /* The workspace owns selection across chat, file and search tabs. */
-.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab,.empty-chat-tab){border-radius:8px;background:transparent}
-.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab)>button{background:transparent}
-.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab:has(>[data-workspace-selected]),.closable-tab:has(>[data-workspace-selected]),.empty-chat-tab[data-workspace-selected]){background:var(--hover);border-radius:999px}
+.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab){border-radius:999px;background:transparent}
+.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab):hover{background:var(--row-hover)}
+/* Paint the tab as one pill, including the close control. */
+.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab)>button:first-child{background:transparent!important}
+.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab)>:is(.assistant-tab-close,.tab-dismiss):hover{
+  background:var(--selected);color:var(--text)
+}
+.global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab:has(>[data-workspace-selected]),.closable-tab:has(>[data-workspace-selected])){background:var(--hover)}
 
 @media(max-width:540px){
   body:is(.assistant-open:not(.preview-scout,.embedded-scout-drawer),:has(>#scout-chat-drawer:not([hidden]))) .global-tab-bar{
@@ -1014,7 +1052,7 @@ body:not(.tab-body-split) > .live-tab-body[data-sheet-editor] + .new-tab-loading
 .tab-body-split .live-tab-body[data-side=right]{left:calc(var(--live-left) + var(--pane-half))}
 body.workspace-shell.tab-body-split>main{width:50%;min-width:0;max-width:50%;justify-self:start;box-sizing:border-box;margin-inline:0}
 body.workspace-shell.tab-body-split.native-body-right>main{justify-self:end}
-.split-close{position:fixed;top:calc(var(--shell-top-row) + 4px);left:calc(var(--live-left) + var(--pane-half) - 13px);z-index:10;background:var(--hover);color:var(--muted);border:0;border-radius:6px;width:26px;height:26px}
+.split-close{position:fixed;top:calc(var(--shell-top-row) + 4px);left:calc(var(--live-left) + var(--pane-half) - 13px);z-index:10;background:var(--hover);color:var(--muted);border:0;border-radius:50%;width:26px;height:26px}
 .live-tab-body[hidden],.split-close[hidden],body:not(.tab-body-split)>.split-close{display:none}
 body.workspace-shell.embedded-split-tab{--sidebar-track:0px;padding:0}
 .embedded-split-tab>.sidebar,.embedded-split-tab .global-tab-bar,.embedded-split-tab>.preview-account{display:none}
@@ -1143,25 +1181,36 @@ html:has(>body.workspace-shell),
 #search-box:not(.tab-launcher) .search-categories button[aria-pressed=true] {background:var(--selected);color:var(--text)}
 #search-box:not(.tab-launcher) #search::-webkit-search-cancel-button {display:none}
 #search-box:not(.tab-launcher) #search-results .workspace-search-result {
-  display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:10px; text-align:start;
+  color:var(--muted);
+  display:grid; grid-template-columns:17px minmax(0,1fr) auto; gap:10px; text-align:start; font-size:13px;
+}
+#search-box:not(.tab-launcher) #search-results .workspace-search-result:is(:focus-visible,:active,[aria-selected=true]) {
+  color:var(--text);
+}
+#search-box:not(.tab-launcher) #search-results .workspace-search-result:hover {
+  color:#fff;
+  background:var(--hover);
+}
+html[data-theme=light] #search-box:not(.tab-launcher) #search-results .workspace-search-result:hover {
+  color:#000;
 }
 #search-box:not(.tab-launcher) .workspace-search-result .result-icon {
   width:18px; height:18px; padding:0; justify-self:start;
+  color:var(--muted);fill:none;stroke:currentColor;stroke-width:1.5;
 }
 
-.preview-context .sidebar-filter-bar {
+:is(.preview-context,.creation-sidebar) .sidebar-filter-bar {
   display:flex; align-items:center; gap:10px; margin:0 0 6px;
-  font-size:13px; line-height:20px; padding:0 10px; border-radius:999px; background:var(--selected); color:var(--muted);
+  font-size:13px; line-height:20px; padding:0 10px; border-radius:999px; background:var(--hover); color:var(--muted);
 }
-.preview-context .sidebar-filter-bar:has(input[hidden]) {display:none}
+:is(.preview-context,.creation-sidebar) .sidebar-filter-bar:has(input[hidden]) {display:none}
 .preview-context:has(.sidebar-filter-bar input:not([hidden])) button[title="Search sidebar"] {background:var(--hover);color:var(--text-soft)}
-.preview-context .sidebar-filter-bar:focus-within {background:var(--line-strong)}
-.preview-context .sidebar-filter-bar svg {width:15px;height:15px;flex:none}
-.preview-context .sidebar-filter-bar input[type=search] {
+:is(.preview-context,.creation-sidebar) .sidebar-filter-bar svg {width:15px;height:15px;flex:none}
+:is(.preview-context,.creation-sidebar) .sidebar-filter-bar input[type=search] {
   appearance:none; flex:1; min-width:0; height:32px; margin:0; padding:0;
   font:inherit; color:var(--text); background:transparent; border:0; outline:none; box-shadow:none;
 }
-.preview-context .sidebar-filter-bar input::placeholder {color:var(--muted)}
+:is(.preview-context,.creation-sidebar) .sidebar-filter-bar input::placeholder {color:var(--muted)}
 
 .workspace-shell .workspace-page-header > .topbar:has(> #file-path:not([hidden])):has(> .editor-file-actions) {
   padding-inline-end:8px;
@@ -1207,7 +1256,7 @@ html:has(>body.workspace-shell),
 .workspace-shell .global-tab-bar>#assistant :is(svg,use){color:inherit}
 body:is(.assistant-open:not(.preview-scout,.embedded-scout-drawer),:has(>#scout-chat-drawer:not([hidden]))) .global-tab-bar>#assistant[aria-expanded=true]{background:color-mix(in srgb,currentColor 18%,var(--bg))}
 
-:root .workspace-tab-icon[data-glyph="home"] {color:#d7ccff}
+:root .workspace-tab-icon[data-glyph="home"] {color:inherit}
 :root .workspace-tab-icon[data-type="Doc"] {color:#ffbd85}
 
 :is(.global-tab-bar,.split-pane-nav) .workspace-tab-label {color:var(--muted)}
@@ -1243,7 +1292,7 @@ body.workspace-shell{font-size:14px;line-height:1.45}
 }
 .workspace-shell .preview-context .section-choices>button{font-size:var(--nav-label-size);font-weight:400}
 .workspace-shell .preview-context>.preview-create #new{font-size:var(--nav-label-size)}
-.workspace-shell .library-toolbar .library-button{font-size:var(--ui-label-size);font-weight:500}
+.workspace-shell .library-toolbar .library-button{font-size:var(--ui-label-size);font-weight:400}
 
 .workspace-shell .preview-rail button.briq-logo svg {
   display:block;
@@ -1447,9 +1496,20 @@ dialog.sidebar-customizer[open]{display:flex;flex-direction:column}
 }
 .sidebar-app-list:has(.dragging) *{cursor:grabbing}
 
+/* Keep both halves of each picker on one header centerline. */
+:is(#creation-picker,#search-box:not(.tab-launcher)) {
+  --picker-header-height:52px;
+}
+#search-box:not(.tab-launcher) {
+  --picker-heading-inset:20px;
+  --search-inset:14px;
+  --search-padding:13px;
+  --search-gap:10px;
+}
+
 /* Match workspace Search to the New picker without changing Browser search. */
 body.workspace-shell dialog#search-box:not(.tab-launcher)[open]{
-  display:grid;grid-template:auto auto auto minmax(0,1fr) / auto minmax(0,1fr);
+  display:grid;grid-template:var(--picker-header-height) auto auto minmax(0,1fr) / auto minmax(0,1fr);
   width:min(840px,94vw);height:min(600px,90dvh);max-height:90dvh;max-width:none;
   border-radius:18px;color:var(--text);background-color:#181818!important;
   box-shadow:0 0 0 1px var(--line),var(--floating-shadow)!important;
@@ -1462,11 +1522,11 @@ html[data-theme=light] body.workspace-shell dialog#search-box:not(.tab-launcher)
 }
 #search-box:not(.tab-launcher) #search{font-size:15px;box-shadow:none}
 #search-box:not(.tab-launcher) #search-close{border-radius:50%}
-#search-box:not(.tab-launcher) .workspace-search-meta{padding:14px 18px 6px}
+#search-box:not(.tab-launcher) .workspace-search-meta{padding:14px 18px 6px calc(var(--search-inset) + var(--search-padding))}
 #search-box:not(.tab-launcher) .workspace-search-meta{grid-row:2}
 #search-box:not(.tab-launcher) .search-coverage{grid-row:3}
-#search-box:not(.tab-launcher) #search-results{grid-row:4;padding:0 8px 10px}
-#search-box:not(.tab-launcher) #search-results .workspace-search-result{border-radius:20px;padding:8px 12px 8px 10px;min-height:40px}
+#search-box:not(.tab-launcher) #search-results{grid-row:4;padding:0 8px 10px var(--search-inset)}
+#search-box:not(.tab-launcher) #search-results .workspace-search-result{border-radius:20px;padding:8px 12px 8px var(--search-padding);column-gap:var(--search-gap);min-height:40px}
 
 #search-box.tab-launcher :is(.search-sidebar,.search-categories svg){display:none}
 #search-box:not(.tab-launcher) .search-sidebar{
@@ -1483,11 +1543,17 @@ html[data-theme=light] body.workspace-shell dialog#search-box:not(.tab-launcher)
 }
 #search-box:not(.tab-launcher) button[aria-controls=search-sidebar]:hover{background:var(--hover);color:var(--text)}
 @media(max-width:620px){
+  #search-box:not(.tab-launcher){
+    --picker-heading-inset:15px;
+    --search-inset:6px;
+    --search-padding:8px;
+    --search-gap:7px;
+  }
   #search-box:not(.tab-launcher) .search-sidebar{width:125px}
   #search-box:not(.tab-launcher) .search-categories{padding-inline:5px}
   #search-box:not(.tab-launcher) .search-categories button{padding-inline:6px;gap:6px;font-size:12px}
   #search-box:not(.tab-launcher) .workspace-search-field{gap:5px;padding-inline:8px}
-  #search-box:not(.tab-launcher) #search-results .workspace-search-result{grid-template-columns:18px 1fr;gap:2px 7px}
+  #search-box:not(.tab-launcher) #search-results .workspace-search-result{grid-template-columns:17px minmax(0,1fr);row-gap:2px}
   #search-box:not(.tab-launcher) .workspace-search-result small{grid-column:2;margin:0}
 }
 
@@ -1495,7 +1561,7 @@ html[data-theme=light] body.workspace-shell dialog#search-box:not(.tab-launcher)
 body.workspace-shell dialog#creation-picker[open]{
   position:fixed;inset:0;margin:auto;padding:0;width:min(840px,94vw);height:min(600px,90dvh);
   max-width:none;max-height:none;border-radius:18px;overflow:hidden;color:var(--text);
-  display:grid;grid-template:minmax(0,1fr) / 28% minmax(0,1fr);
+  display:grid;grid-template:var(--picker-header-height) minmax(0,1fr) / 28% minmax(0,1fr);
   --picker-surface:#181818;
   background-color:var(--picker-surface)!important;box-shadow:0 0 0 1px var(--line),var(--floating-shadow)!important;
 }
@@ -1504,22 +1570,16 @@ html[data-theme=light] body.workspace-shell dialog#creation-picker[open]{
   --tile-rim:#00000019;--tile-shadow:#0002;
 }
 #creation-picker::backdrop{background:rgb(0 0 0 / 52%)}
-#creation-picker .creation-controls{position:absolute;inset:8px 10px auto;display:flex;justify-content:flex-end;z-index:2;pointer-events:none}
-#creation-picker .creation-controls button{pointer-events:auto}
-#creation-picker .creation-controls button[aria-controls]{margin-right:auto}
-#creation-picker #creation-filter{flex:none;min-width:0;width:calc(100% - 20px);margin:0 10px 6px;border:0;border-radius:999px;background:var(--hover);box-shadow:none;padding:8px 12px;font:inherit;color:var(--text)}
-#creation-picker #creation-filter:focus{outline:1px solid var(--line-strong);outline-offset:0}
 #creation-picker #creation-filter::-webkit-search-cancel-button{display:none}
 #creation-picker button{display:flex;align-items:center;gap:10px;border:0;padding:0 12px;min-height:34px;border-radius:8px;background:transparent;color:var(--text-soft);font:inherit;text-align:left}
 #creation-picker [hidden]{display:none}
 #creation-picker button:is(:hover,:focus-visible){color:var(--text);background:var(--hover)}
 #creation-picker .outline-icon{flex:none;width:17px;height:17px}
 #creation-picker .outline-icon:not(.workspace-tab-icon){color:var(--nav-icon,var(--muted))}
-#creation-picker .creation-controls button{padding:0 8px;border-radius:50%}
-#creation-picker .creation-sidebar{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:var(--sidebar-divider)}
+#creation-picker .creation-sidebar{grid-area:1 / 1 / -1 / 2;display:flex;flex-direction:column;min-width:0;min-height:0;border-right:var(--sidebar-divider)}
 #creation-picker .creation-sidebar[hidden]{display:none}
-:is(#creation-picker,#search-box) .creation-sidebar-head{display:flex;align-items:center;flex:none;height:44px;padding:0 10px 0 22px}
-:is(#creation-picker,#search-box) .creation-sidebar-head h2{flex:1;margin:0;font-size:14px;font-weight:650;letter-spacing:-.02em}
+:is(#creation-picker,#search-box) .creation-sidebar-head{display:flex;align-items:center;flex:none;height:var(--picker-header-height);padding:0 10px 0 var(--picker-heading-inset,22px)}
+:is(#creation-picker,#search-box) .creation-sidebar-head h2{flex:1;margin:0;font-size:14px;font-weight:550;letter-spacing:-.02em}
 :is(#creation-picker,#search-box) .creation-sidebar-head button{padding:0;justify-content:center;width:32px;min-height:32px;border-radius:50%}
 :is(#creation-picker,#search-box) .creation-sidebar-head svg{width:16px;height:16px}
 #creation-picker .creation-categories{display:flex;flex-direction:column;flex:1;gap:1px;overflow:auto;overscroll-behavior:contain;padding:0 10px 5px}
@@ -1592,8 +1652,8 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 #creation-picker .creation-options button:is(:hover,:focus-visible){background:var(--raised)}
 #creation-picker .creation-options :is(button,.outline-icon){color:var(--text)}
 @media(max-width:620px){
-  body.workspace-shell dialog#creation-picker[open]{grid-template:minmax(0,1fr) / 38% minmax(0,1fr);font-size:13px}
-  :is(#creation-picker,#search-box) .creation-sidebar-head{padding:0 5px 0 11px}
+  body.workspace-shell dialog#creation-picker[open]{grid-template:var(--picker-header-height) minmax(0,1fr) / 38% minmax(0,1fr);font-size:13px}
+  :is(#creation-picker,#search-box) .creation-sidebar-head{padding:0 5px 0 var(--picker-heading-inset,11px)}
   :is(#creation-picker,#search-box) .creation-sidebar-head button{width:28px;min-height:28px}
   #creation-picker .creation-categories{padding:0 6px 6px}
   #creation-picker .creation-categories button{gap:6px;padding:5px;flex-wrap:wrap;min-height:32px;flex:0 0 auto}
@@ -1660,7 +1720,8 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .workspace-shell .library-popup[popover] > button{
   border-radius:var(--row-radius);
 }
-.workspace-shell .preview-rail > button:is(:hover,:focus-visible,[aria-current="page"]),
+/* Keep the clip circular while the hover background fades out. */
+.workspace-shell .preview-rail > button,
 .workspace-shell :is(.context-head button,.global-tab-bar>button,.global-tab-bar .home-tab-navigation button,
 .global-tab-bar #assistant-new,.preview-sections,.rail-flyout-actions button,
 .library-toolbar :is(.ribbon-tool,.library-button):not(:has(>span),.page-create,.space-new),
@@ -1724,7 +1785,7 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .drive-task-controls .task-menu-trigger,.library-toolbar .page-create:has(>span),.crm-toolbar .crm-create,
 .tool-page .tool-header>.tool-action,.catalog-toolbar .page-create:has(>span)){
   box-sizing:border-box;min-height:var(--toolbar-size);height:auto;padding:0 var(--ui-inset);
-  font-size:var(--ui-label-size);font-weight:500;line-height:18px;letter-spacing:-.015em;
+  font-size:12px;font-weight:400;line-height:18px;letter-spacing:-.015em;
   gap:var(--ui-gap);border-radius:999px;
 }
 .workspace-shell :is(#collection-actions .space-list-toolbar>button:not(.space-new),
@@ -1872,7 +1933,7 @@ body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) .o
 body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library)
   :is(.sidebar-create-action,.sidebar-create-menu>summary,.section-disclosure>summary[aria-label^="All "],
       .section-new,.scout-library-new){
-  box-sizing:border-box;min-height:var(--nav-control-height);padding-block:5px;font-size:var(--nav-label-size);line-height:18px;
+  box-sizing:border-box;min-height:var(--nav-control-height);display:flex;align-items:center;padding-block:5px;font-size:var(--nav-label-size);line-height:18px;
 }
 /* Closed disclosures point down. Open ones point up. */
 body.workspace-shell :is(#contextual-browser,#rail-flyout) [data-nav-group] .section-disclosure>summary>svg:last-child{
@@ -1902,8 +1963,9 @@ body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library)
 body.workspace-shell :is(#workspace-path .space-accounts-trigger,#collection-actions .space-new,
   .messages-toolbar .mail-toolbar-menu-trigger,.messages-toolbar .messages-new,
   .drive-task-controls .task-menu-trigger,.call-hub-actions>.meeting-action,
-  .calendar-workbar .calendar-create,.library-toolbar .page-create,.crm-toolbar .crm-create):not(:disabled){
-  color:var(--text)!important;
+  .calendar-workbar .calendar-create,.library-toolbar .page-create,.crm-toolbar .crm-create,
+  .tool-header>.tool-action,.calendar-workbar .calendar-view-label,.calendar-workbar .calendar-controls>button:first-child):not(:disabled){
+  color:var(--text-soft)!important;
 }
 
 /* One continuous highlight behind each row, including the initials. */
@@ -2073,11 +2135,11 @@ body.workspace-shell :is(#contextual-browser #new,.sidebar-create-action,.sideba
 /* Light rail flyouts keep the menu surface lighter than hover and selection. */
 html[data-theme="light"] #rail-flyout [data-nav-group] {
   --line-strong:#eeeef0;
-  --selected:#dedee2;
+  --selected:#e8e8ea;
 }
 html[data-theme="light"] body.workspace-shell #rail-flyout [data-nav-group]
   :is(button:not(:disabled),summary,.provider-check):is(:hover,:focus-visible):not([aria-current="page"],[aria-pressed="true"],details[open]:has(>.sidebar-create-choices)>summary) {
-  background-color:#e6e6e9;
+  background-color:var(--menu-hover,#e6e6e9);
 }
 
 /* Put trailing menus on the same centerline as the navigation button. */
@@ -2109,11 +2171,15 @@ body.workspace-shell #assistant-library .scout-library-create[open] summary svg:
 body.workspace-shell .drive-task-controls>.task-menu-trigger>svg:last-child {
   transform:none;
 }
-body.workspace-shell :is(.meeting-accounts,.task-menu-trigger,.mail-toolbar-menu-trigger,.space-accounts-trigger,.tool-header>.tool-action)>svg,
+body.workspace-shell :is(.meeting-accounts,.task-menu-trigger,.mail-toolbar-menu-trigger,.space-accounts-trigger,.tool-header>.tool-action)>svg {color:inherit}
 body.workspace-shell .calendar-workbar :is(.calendar-controls>button,.calendar-view-label) {
   color:var(--text);
 }
 body.workspace-shell #local-workspace>.tool-page {padding-block-start:4px}
+html[data-theme="light"]:not(.custom-palette) body.workspace-shell :is(.preview-rail,#contextual-browser,.calendar-workbar,.call-hub-actions,.comm-header,.drive-task-controls,.tool-header,.crm-toolbar,#collection-actions) {
+  --hover:#f0f0f1;
+  --selected:#e8e8ea;
+}
 html[data-theme="light"] body.workspace-shell .preview-rail button[aria-current="page"] {
   background:var(--selected);
 }
@@ -2121,7 +2187,7 @@ html[data-theme="dark"] .task-row-status {
   background:color-mix(in srgb,var(--task-status-color) 24%,var(--bg));
 }
 body.workspace-shell .message-list-entry:not([data-unread],.is-open,:hover,:focus-within,:has(:popover-open)) {
-  background:color-mix(in srgb,var(--text) 4%,transparent);
+  background:var(--read-fill,color-mix(in srgb,var(--text) 4%,transparent));
 }
 
 /* Separate popovers keep the opener visible while the menu is open. */
@@ -2152,12 +2218,11 @@ body.workspace-shell .mini-month button[aria-current="date"] {
 html[data-theme="dark"] body.workspace-shell {
   --frame-line:color-mix(in srgb,var(--divider) 38%,var(--bg));
 }
-
-/* Retain compact labels inside the existing toolbar hit areas. */
-body.workspace-shell :is(.messages-toolbar .mail-toolbar-menu-trigger,
-  .messages-toolbar .messages-new,#collection-actions .drive-controls>.space-new,
-  #contextual-browser .section-nav-empty,#rail-flyout .section-nav-empty) {
-  font-size:12px;
+html[data-theme="dark"] body.workspace-shell > :is(.sidebar,.preview-account) {
+  --sidebar-divider:1px solid var(--divider);
+}
+html[data-theme="dark"] body.workspace-shell .calendar-surface .calendar-grid {
+  --frame-line:var(--divider);
 }
 
 body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) {
@@ -2169,7 +2234,198 @@ body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) {
   width:var(--nav-icon-size);height:var(--nav-icon-size);
 }
 @media (pointer:coarse) {
-  .workspace-shell {--nav-row-height:36px;--nav-control-height:32px}
+  .workspace-shell {--nav-row-height:36px}
 }
 
-body.workspace-shell dialog#creation-picker.creation-collapsed[open]{grid-template-columns:minmax(0,1fr)}
+/* The same category buttons stay mounted when either picker becomes an icon rail. */
+body.workspace-shell dialog:is(#creation-picker,#search-box:not(.tab-launcher)).compact-sidebar[open] {
+  grid-template-columns:48px minmax(0,1fr);
+}
+:is(#creation-picker,#search-box:not(.tab-launcher)).compact-sidebar :is(.search-sidebar,.creation-sidebar) {
+  width:auto;min-width:0;
+}
+:is(#creation-picker,#search-box:not(.tab-launcher)).compact-sidebar .creation-sidebar-head {
+  justify-content:center;padding:0;
+}
+:is(#creation-picker,#search-box:not(.tab-launcher)).compact-sidebar :is(.creation-sidebar-head h2,[aria-controls=creation-filter],.creation-categories span,.creation-categories small,.search-categories span) {
+  display:none;
+}
+:is(#creation-picker,#search-box:not(.tab-launcher)).compact-sidebar :is(.creation-categories,.search-categories) {
+  align-items:center;padding:0 0 4px;gap:0;scrollbar-width:none;
+}
+:is(#creation-picker,#search-box:not(.tab-launcher)).compact-sidebar :is(.creation-sidebar-head,.creation-categories,.search-categories) button:not([hidden],[aria-controls=creation-filter]) {
+  display:flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;
+  border-radius:50%;padding:0;gap:0;
+}
+
+body.workspace-shell :is(.meeting-empty,.empty-meeting-actions,.comm-empty-actions,.crm-empty,.briq-empty-panel)>button {
+  border-radius:999px;
+}
+body.workspace-shell .meeting-empty>button {
+  background:var(--hover);color:var(--text);border:0;padding:0 14px;min-height:32px;font-size:12px;
+}
+body.workspace-shell .meeting-empty>button:hover {background:var(--selected)}
+
+body.workspace-shell .calendar-workbar :is(.calendar-view-label,.calendar-controls>button:first-child) {font-size:12px;font-weight:400}
+
+body.workspace-shell :is(.preview-rail,#contextual-browser,#rail-flyout,.global-tab-bar,
+  .calendar-workbar,.call-hub-actions,.comm-header,.drive-task-controls,.tool-header,
+  .crm-toolbar,#collection-actions,.library-popup,#creation-picker,#search-box,#file-action-dialog)
+  :is(button,summary):focus {
+  outline:none;
+}
+
+/* Workspace search remains above its results. */
+#search-box:not(.tab-launcher)>.workspace-search-field {
+  grid-area:1 / 2 / 2 / 3;position:relative;box-sizing:border-box;min-width:0;
+  align-self:center;height:40px;margin:0 52px 0 var(--search-inset);padding:0 4px 0 var(--search-padding);
+  gap:4px;border:0;border-radius:999px;background:var(--hover);color:var(--muted);
+}
+#search-box:not(.tab-launcher)>.workspace-search-field>svg {
+  margin-inline-end:calc(var(--search-gap) - 4px);
+}
+#search-box:not(.tab-launcher)>.workspace-search-field #search {
+  flex:1;min-width:0;width:0;margin:0;padding:0 4px 0 0;background:transparent;border:0;
+  color:var(--text);font:inherit;font-size:13px;outline:0;box-shadow:none;
+}
+#search-box:not(.tab-launcher)>.workspace-search-field>button {
+  display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:32px;
+  padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);
+}
+#search-box:not(.tab-launcher)>.workspace-search-field>button:last-child {
+  position:absolute;right:-42px;top:50%;transform:translateY(-50%);
+}
+#search-box:not(.tab-launcher)>.workspace-search-field>button:is(:hover,[aria-pressed=true]){
+  background:var(--selected);color:var(--text);
+}
+#search-box:not(.tab-launcher)>.workspace-search-field>button svg {color:inherit}
+@media(max-width:620px){
+  #search-box:not(.tab-launcher)>.workspace-search-field {
+    margin-inline-end:36px;padding-inline-end:2px;gap:0;
+  }
+  #search-box:not(.tab-launcher)>.workspace-search-field>button:last-child{right:-34px}
+  #search-box:not(.tab-launcher)>.workspace-search-field>svg {margin-inline-end:var(--search-gap)}
+}
+@media(max-width:360px){
+  #search-box:not(.tab-launcher) .search-sidebar{width:112px}
+  #search-box:not(.tab-launcher)>.workspace-search-field #search{
+    padding-inline-end:2px;font-size:12px;
+  }
+}
+
+#creation-picker .creation-controls {
+  display:flex;align-items:center;justify-content:flex-end;padding-inline:10px;
+}
+#creation-picker .creation-controls button {
+  flex:none;justify-content:center;padding:0;width:32px;height:32px;min-height:32px;border-radius:50%;
+}
+#creation-picker .creation-sidebar-head button[aria-expanded=true][aria-controls=creation-filter] {background:var(--selected)}
+#creation-picker .sidebar-filter-bar {margin-inline:10px;flex:none}
+@media(max-width:620px){
+  #creation-picker .sidebar-filter-bar {margin-inline:6px;padding-inline:6px;gap:6px}
+}
+
+/* Match primary list text to Space without changing row metrics. */
+body.workspace-shell :is(
+  .library-card-open > .library-filename, .task-inline .preview-task-row strong,
+  .mailbox-row .mail-sender-name, .mailbox-row .mail-summary strong,
+  .message-list-entry .message-section-row > strong,
+  .meeting-list .meeting-subject, .tool-row .tool-open strong,
+  .tool-row > .tool-action:not(:disabled), .tool-empty h3,
+  .crm-entry > strong, .plugin-identity > strong
+) {
+  color:var(--text-soft);
+}
+
+/* Neutral workspace surfaces. --hover is also used as a resting button fill. */
+html:not(.custom-palette) body.workspace-shell {
+  --row-hover:#181818;
+  --button-hover:#242424;
+  --menu-hover:#242424;
+  --read-fill:#101010;
+  --profile-fill:#292929;
+  --profile-ink:#ededed;
+}
+html[data-theme=light]:not(.custom-palette) body.workspace-shell {
+  --row-hover:#f5f5f6;
+  --button-hover:#ededf0;
+  --menu-hover:#ededef;
+  --read-fill:#fafafa;
+  --hover:#f0f0f1;
+  --selected:#e8e8ea;
+  --profile-fill:#ededee;
+  --profile-ink:#363638;
+}
+html[data-theme=light]:not(.custom-palette) .preview-account .rail-dial {
+  --faint:#909094;
+  --muted:#66666a;
+}
+html:not(.custom-palette) body.workspace-shell {
+  & .preview-account .sidebar-profile-avatar {
+    background-color:var(--profile-fill);
+    color:var(--profile-ink);
+  }
+  & .mail-list-item:has(>.read-message):not(:hover,:focus-within,:has(:popover-open)) {
+    background-color:var(--read-fill);
+  }
+  & .preview-rail button[data-preview-open]:not([aria-current=page]) {
+    background-color:var(--row-hover);
+  }
+  & :is(#contextual-browser,#rail-flyout,.preview-rail,#assistant-library,
+    .global-tab-bar,.search-sidebar,.creation-sidebar,.context-head) :is(button,summary):not(:disabled),
+  & .preview-account>button,
+  & :is(.toolbar-more,.ribbon-tool,.library-button.icon-button):not(:disabled),
+  & :is(.mail-list-item,.message-list-entry,.message-contact-entry,.task-inline,.meeting-entry,
+    .space-file-row,.space-grid-card,.workspace-search-result,.tool-row,.crm-entry,.plugin-row) {
+    &:hover {background-color:var(--row-hover)}
+    &:is(.sidebar-create-choices *,#rail-flyout *):hover {background-color:var(--menu-hover)}
+    &:is([aria-current=page],[aria-selected=true],[aria-pressed=true],[aria-expanded=true]:not([data-preview-open]),
+      [data-workspace-selected],.is-open,.selected,
+      details[data-chosen][open]>summary,.task-inline:has(.preview-task-row[aria-pressed=true])) {
+      background-color:var(--selected);
+    }
+  }
+  & :is(#contextual-browser,#rail-flyout,#assistant-library) :is(.sidebar-create-action,
+    .sidebar-create-menu>summary,.section-new,.scout-library-new,.section-disclosure>summary[aria-label^="All "]),
+  & :is(#workspace-path .space-accounts-trigger,#collection-actions .space-new,.mail-toolbar-menu-trigger,
+    .messages-new,.task-menu-trigger,.meeting-accounts,.call-hub-actions>.meeting-action,
+    .calendar-create,.calendar-view-label,.calendar-controls>button,.library-toolbar .page-create,
+    .crm-create,.tool-header>.tool-action):not(:disabled) {
+    background-color:var(--hover);
+    &:hover {background-color:var(--button-hover)}
+    &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
+      background-color:var(--selected);
+    }
+  }
+}
+
+/* Keep the picker controls aligned with the workspace sidebar. */
+#creation-picker .creation-categories button,
+#search-box #search-sidebar .search-categories button {font-size:12px}
+#creation-picker .creation-categories button svg,
+#search-box:not(.tab-launcher) .search-categories button svg {width:14px;height:14px}
+#search-box:not(.tab-launcher) :is(.workspace-search-field,.workspace-search-result) .outline-icon {
+  width:17px;height:17px;
+}
+
+/* Keep the native clear action and use the same grey as navigation icons. */
+@media (forced-colors:none) {
+  body.workspace-shell input[type=search]::-webkit-search-cancel-button {
+    -webkit-appearance:none;
+    width:16px;
+    height:16px;
+    cursor:pointer;
+    background-color:var(--nav-icon);
+    mask:center / 16px 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+  body.workspace-shell :is(#search-box #search-close,button[aria-label^="Close "][aria-label$=" search" i]) .outline-icon {
+    color:var(--nav-icon);
+  }
+}
+
+/* Keep the normal icon slot so the tab label stays aligned. */
+.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"]{
+  background:#ef4444;
+  clip-path:circle(4px at center);
+}
+.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"] > *{display:none!important}

@@ -77,3 +77,118 @@ dialog.workspace-dialog::backdrop{background:var(--overlay)}
     }
   }
 }
+
+/* Form dialogs use the same neutral layers as New Email. Keep search, menus,
+   rich composers and the editor command palette on their own control styles. */
+@media (forced-colors: none) {
+  /* Resolve these on the root before individual composers redefine their layers. */
+  :root {
+    --form-header:var(--line);
+    --form-edge:var(--line-strong);
+  }
+  html[data-theme="light"]:not(.custom-palette) {
+    --form-header:var(--hover);
+    --form-edge:var(--line);
+  }
+
+  dialog:is(#file-action-dialog,.workspace-dialog,.db-dialog,.report-dialog,
+            .office-file-dialog,.slide-library-dialog):not(.command-palette):not(:has(.compose-sheet,.mail-tag-sheet)):has(
+    input:not([type=hidden],[type=file],[type=checkbox],[type=radio],[type=color],[type=range],[type=search]),textarea,select
+  ), dialog.workspace-dialog:has(> form > p:first-child + div:last-child) {
+    color:var(--text-soft);
+    background-color:var(--floating-fill);
+    border:0;
+    border-radius:14px;
+
+    & > .dialog-top strong {font-weight:600}
+    & > .dialog-top, &.workspace-dialog > form:has(> p:first-child) > p:first-child {
+      box-sizing:border-box;
+      padding:10px 16px;
+      min-height:44px;
+      background:var(--form-header);
+      color:var(--text-soft);
+      border:0;
+      font-size:14px;
+      font-weight:600;
+      line-height:24px;
+    }
+
+    & > .dialog-top button[aria-label="Close"] {
+      width:32px;
+      height:32px;
+      padding:0;
+      border:0;
+      background:transparent;
+      color:var(--muted);
+      border-radius:50%;
+    }
+    & > .dialog-top button[aria-label="Close"]:hover {background:var(--form-edge);color:var(--text)}
+
+    /* Task and meeting labels already draw a separator across the entire row. */
+    & :is(input,textarea,select):not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image],[type=search],
+      select[multiple],select[size],.task-compose :is(input,select),.meeting-compose :is(input,select,textarea)) {
+      box-sizing:border-box;
+      min-width:0;
+      max-width:100%;
+      background-color:transparent;
+      color:var(--text-soft);
+      font-size:14px;
+      border:0;
+      border-bottom:1px solid var(--form-edge);
+      border-radius:0;
+      padding:8px 0;
+      box-shadow:none;
+      &:is(select) {padding-inline-end:26px}
+      &:focus {outline:none;border-bottom-color:color-mix(in srgb,var(--form-edge),var(--muted) 55%)}
+      &:user-invalid {border-bottom-color:var(--danger)}
+      &:disabled {opacity:.6}
+    }
+    & select option {background-color:var(--floating-fill);color:var(--text-soft)}
+    & label:has(> :is(input,textarea,select):not([type=checkbox],[type=radio],[type=color],[type=range],[type=file])) {
+      color:var(--muted);
+      font-size:13px;
+    }
+    & :is(.meeting-compose,.task-compose)>label :is(input,select,textarea):not([type=checkbox],[type=radio]) {
+      color:var(--text-soft);
+      font-size:14px;
+    }
+    & .meeting-compose>label:focus-within {border-color:var(--muted)}
+
+    & :is(.dialog-actions,.db-dialog-actions,form>.actions)>button:not(.danger,.db-delete,.icon-button,[aria-pressed]),
+    &.workspace-dialog > form:has(> p:first-child) > div:last-child > button {
+      border:0;
+      background:transparent;
+      color:var(--text-soft);
+      font-size:13px;
+      padding:7px 12px;
+      border-radius:8px;
+      &:is(.primary,[type=submit]) {background:var(--form-edge);font-weight:600}
+      &:enabled:is(:hover,:focus-visible) {background:var(--form-edge);color:var(--text)}
+      &:is(.primary,[type=submit]):enabled:is(:hover,:focus-visible) {
+        background:color-mix(in srgb,var(--form-edge),var(--text) 9%);
+      }
+    }
+  }
+
+  /* Shared prompts, alerts and confirmations. */
+  dialog.workspace-dialog:has(> form > p:first-child + :is(input:not([type=color]),div:last-child)) {
+    & > form > div:last-child > button:focus-visible {outline:none}
+    padding:0;
+    & > form > input {width:calc(100% - 32px);margin:12px 16px 0}
+    & > form > div:last-child {margin:18px 16px 14px;flex-wrap:wrap}
+  }
+
+  #file-action-dialog > #file-action-body:not(:has(.compose-sheet,.mail-tag-sheet,.meeting-compose,.task-compose)):has(> form :is(input,textarea,select)) {
+    padding:14px 16px;
+    & > form > label:first-child {margin-top:0}
+    & :is(.actions,.dialog-actions) {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    & > form > button[type=button]:not(.icon-button,.danger,[aria-pressed]),
+    & .tool-controls > button:not(.primary,.danger,[aria-pressed]) {
+      background:var(--form-header);
+      color:var(--text-soft);
+      border:0;
+      border-radius:8px;
+      &:enabled:hover {background:var(--form-edge)}
+    }
+  }
+}

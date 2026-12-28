@@ -6,7 +6,7 @@ function renderRailChoices(group, ui) {
     case 'Briq':
       ui.item('New','draft',ui.openNew);
       ui.item('Search','find',ui.search);
-      route('Home', 'home');
+      route('Chat', 'draft', 'Home');
       route('Space', 'folder', 'Recent');
       route('Mail', 'mail', 'Email');
       route('Messages', 'message');
@@ -14,7 +14,6 @@ function renderRailChoices(group, ui) {
       route('Meetings', 'video');
       break;
     case 'New': {
-      ui.item('Browser','globe',ui.newTab);
       const original = $('new-menu');
       const addOption = button => {
         const type = button.dataset.createType;
@@ -33,7 +32,7 @@ function renderRailChoices(group, ui) {
     case 'Search':
       ui.item('Search', 'find', ui.search);
       break;
-    case 'Browse':
+    case 'Browse': return workspaceDashboard.navigation(ui);
     case 'Home': {
       const menu=ui.disclosure('New','plus');
       const chat=menu.item('Chat','draft',()=>openScoutHome());
@@ -42,7 +41,7 @@ function renderRailChoices(group, ui) {
         const name=(await workspacePrompt('New folder name'))?.trim();
         if(name)save([...files,{...create('Folder',name),parent:null}]);
       });
-      return renderHomeNavigation(ui,group==='Browse');
+      return renderHomeNavigation(ui);
     }
     case 'Space': return renderSpaceNavigation(ui, true);
     case 'Mail': return renderMailNavigation(ui);
@@ -70,6 +69,7 @@ function renderMailNavigation(ui) {
     ['yahoo','Yahoo Mail',yahooIcon]
   ]){
     const box=inboxes.checkbox(label,logo,!hiddenMailProviders.has(id),checked=>{
+      mailAccountFilter.clear();
       if(checked)hiddenMailProviders.delete(id);else hiddenMailProviders.add(id);
       workspaceStorage.setItem('briq.hiddenMailProviders',JSON.stringify([...hiddenMailProviders]));
       for(const input of document.querySelectorAll('input[data-mail-provider]')){
@@ -80,7 +80,7 @@ function renderMailNavigation(ui) {
     box.dataset.mailProvider=id;
     box.closest('details').classList.add('mail-inboxes');
   }
-  inboxes.item('Add email', 'plus', openMailConnections);
+  addSourceAction(inboxes,'Mail');
   const folders = [
     ['inbox','Inbox','mail'], ['pinned','Pinned','pin'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
     ['sent','Sent','sentMail'], ['scheduled','Scheduled','scheduledMail'],

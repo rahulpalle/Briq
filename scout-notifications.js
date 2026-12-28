@@ -72,11 +72,11 @@ function noticeButton({state,title,detail,at,unread,type,hint,open}){
   const entry=button('',open,'scout-notice');
   entry.dataset.state=state;
   if(unread)entry.setAttribute('aria-description','Unread');
-  const glyphs={Calendar:'calendar',Meetings:'video',Email:'mail',Messages:'message',Task:'checkboxField',
-    Reminder:'recent',Sync:'storage',Plugin:'plug',Settings:'settings',Chat:'message'};
+  const glyphs={Calendar:'calendar',Meetings:'video',Email:'mail',Messages:'message',Task:'form',
+    Reminder:'recent',Sync:'storage',Plugin:'plug',Settings:'settings',Chat:'composeChat'};
   const statusIcons={failed:'spamMail',partial:'sheetDetails',review:'checkboxField',ended:'video'};
   const icon=type ? workspaceTabIcon(type,glyphs[type]) : statusIcons[state] ?
-    workspaceTabIcon('Status',statusIcons[state]) : workspaceTabIcon('Chat','message');
+    workspaceTabIcon('Status',statusIcons[state]) : workspaceTabIcon('Status','scout');
   icon.setAttribute('aria-hidden','true');
   const when=new Date(at);
   const today=when.toDateString()===new Date().toDateString();

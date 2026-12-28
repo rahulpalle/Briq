@@ -192,7 +192,7 @@
 .mail-list-item{--mail-column-gap:clamp(12px,2cqi,24px);position:relative;min-width:0;display:flex;align-items:center;gap:var(--mail-column-gap);border-radius:7px}
 .mail-list-item:has(>.read-message),.message-list-entry:not([data-unread]){background:color-mix(in srgb,var(--text) 7%,transparent)}
 .mailbox-row.read-message .mail-sender-name{color:var(--text);font-weight:400}
-.mailbox-row.unread-message :is(.mail-sender-name,.mail-summary strong){color:var(--text);font-weight:600}
+.mailbox-row.unread-message :is(.mail-sender-name,.mail-summary strong){color:var(--text);font-weight:500}
 .mail-list-item:is(:hover,:focus-within,:has([aria-pressed=true].mailbox-row)),
 .message-list-entry:is(:hover,:focus-within,.is-open){background:var(--raised)}
 .comm-connected-mail .mail-list-item .mailbox-row{flex:1;min-width:0;display:grid;grid-template-columns:clamp(96px,18cqi,215px) minmax(0,1fr);align-items:center;gap:var(--mail-column-gap);padding-inline-end:clamp(0px,calc(6cqi - 30px),40px);text-align:left}
@@ -206,7 +206,7 @@
 .mail-summary>*{min-width:0;overflow:hidden;text-overflow:ellipsis}
 html:not(.hide-snippets) .mail-summary:has(.mail-snippet) strong{max-width:60%}
 .mailbox-row>.mail-sender,.mailbox-row.unread-message>.mail-sender{font-weight:400}
-.mail-summary .mail-snippet{flex:1;min-width:0;color:var(--faint);font-weight:400}
+.mail-summary .mail-snippet{flex:1;min-width:0;color:var(--muted);font-weight:400}
 .mail-row-actions{display:flex;align-items:center;gap:4px;flex:none;margin-inline-end:0}
 .mail-list-item .mail-row-actions button{width:24px;height:26px;padding:4px;border:0;background:transparent;color:var(--muted)}
 .mail-list-item .mail-row-actions button:hover{color:var(--text);background:var(--selected)}
@@ -497,7 +497,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-sheet .compose-send-menu small {display:block;font-size:12px}
 
 .library-popup[popover].mail-toolbar-menu {
-  --floating-fill:var(--hover);
+  --floating-fill:inherit;
   --floating-shadow:none;
   box-sizing:border-box;
   padding:0 4px 5px;
@@ -998,7 +998,7 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .message-list-entry .message-section-row>strong{
   grid-column:2;color:var(--text);font-weight:400
 }
-.message-list-entry[data-unread] .message-section-row>strong{font-weight:600}
+.message-list-entry[data-unread] .message-section-row>strong{font-weight:500}
 .message-list-entry .message-section-row>span:not(.message-list-meta):not(.comm-avatar){
   grid-column:3;margin-inline:12px 14px;color:var(--muted)
 }

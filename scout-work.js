@@ -55,7 +55,7 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   const assignment=agent?chatAgentPrompt(agent,chatSkills(id),match[1]):match[1];
   if(assignment.length>12000)throw Error('Shorten this task or the agent’s instructions before running it in the background.');
   await scoutApprove(request,'Draft and review this assignment using a snapshot of '+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
-    '? The result will return to this chat when Briq is open. No external actions will run.','Run in background');
+    '? The result will return to this chat when Briq is open. No external actions will run.','Run in background',{allowAuto:true});
   if(request.scopeMode!==assistantReadingMode())throw Error('The reading scope changed. Retry the task.');
   await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId);
   request.background=true;

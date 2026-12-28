@@ -120,10 +120,11 @@ const { chromium } = require('playwright');
       for(const name of ['Personal','Work','New organization']){
         assert.equal(await accountOptions.getByRole('button',{name,exact:true}).count(),0);
       }
-      const addAccount=accountOptions.getByRole('button',{name:'Add account',exact:true});
+      const addAccount=accountOptions.getByRole('button',{name:'Add messages',exact:true});
       await addAccount.locator('svg').waitFor();
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'accounts-'+theme+'.png')});
       await addAccount.click();
+      await page.getByRole('button',{name:'Manage connections',exact:true}).click();
       await page.locator('#settings-dialog').waitFor();
       await page.locator('#settings-providers').waitFor();
       await page.goto(origin + '/messages',{waitUntil:'domcontentloaded',timeout:45000});
@@ -309,6 +310,7 @@ const { chromium } = require('playwright');
         await page.close();
         continue;
       }
+      await page.addInitScript(()=>{if(window===top)localStorage.setItem('synchronous.displayName','Rahul Palle')});
       await page.goto(origin + '/meetings');
       const tools = page.locator('.call-hub-actions');
       await tools.getByRole('button', { name: 'New meeting options' }).click();
@@ -316,8 +318,7 @@ const { chromium } = require('playwright');
       const stage = page.locator('#meeting-call-stage');
       const frame = page.frameLocator('#meeting-call-frame');
       await frame.getByText('Ready to start?', { exact: true }).waitFor();
-      await frame.locator('#name').fill('Rahul Palle');
-      await frame.locator('#name').blur();
+      await frame.locator('#name').waitFor({state:'hidden'});
       assert.equal(await frame.getByText(/participants? in the call/).count(),0);
       await frame.locator('#access-public').click();
       const invalid = await frame.locator('#join').evaluate(form=>Array.from(form.elements).filter(el=>el.validity && !el.validity.valid).map(el=>el.id));

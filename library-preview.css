@@ -138,7 +138,7 @@ main:has(.drive-task-controls) .topbar #workspace-path{display:none}
 .task-inline:is(:hover,:focus-within,:has(.preview-task-row[aria-pressed=true])){background:var(--surface)}
 .task-inline .preview-task-row{display:block;min-width:0;padding:5px 0 5px 8px;border:0;background:transparent;text-align:left;color:var(--text)}
 .task-inline .preview-task-row strong,.task-row-description{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.task-inline .preview-task-row strong{font-weight:600}
+.task-inline .preview-task-row strong{font-size:12px;font-weight:500}
 .task-row-description,.task-row-due{color:var(--muted);min-width:0}
 .task-inline .task-row-project{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 0;border:0;background:none;text-align:start;color:var(--muted)}
 .task-inline .task-row-project:hover{background:transparent;color:var(--muted)}

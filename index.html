@@ -18,9 +18,9 @@
 <meta name="twitter:title" content="Briq">
 <meta name="twitter:image" content="https://www.briq.sh/vendor/briq-share.png?v=3">
 
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
-<link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=5">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=7">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=7">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=7">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/billing-charts.css">
 <link rel="stylesheet" href="/workspace-dialog.css"><script src="/workspace-dialog.js" defer></script>
@@ -93,6 +93,8 @@
 <script src="/financial-planning.js" defer></script>
 <script src="/scout-finance.js" defer></script>
 <script src="/scout-board.js" defer></script>
+<link rel="stylesheet" href="/dashboard.css">
+<script src="/dashboard.js" defer></script>
 <script src="/workspace-search.js" defer></script>
 <script src="/workspace-navigation.js" defer></script>
 <script src="/library-previews.js" defer></script>
@@ -213,10 +215,15 @@
           <path d="m8 11 2.4 2.4L16 8" fill="none" stroke="#382266" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </symbol>
         <symbol id="home-icon-scheduled" viewBox="0 0 24 24">
-          <path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="#b9a8ff" opacity=".4"/>
-          <path d="M5 9h6m-6 4h4m-4 3h3" fill="none" stroke="#dfd5ff" stroke-width="1.5" stroke-linecap="round"/>
-          <circle cx="16.5" cy="13.5" r="4.5" fill="#b9a8ff"/>
-          <path d="M16.5 11v2.5H19" fill="none" stroke="#38246d" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="2" y="4" width="18" height="17" rx="3" fill="#b9a8ff"/>
+          <path d="M2 9h18" stroke="#63528f" stroke-width="1.6"/>
+          <path d="M7 2v4m8-4v4" stroke="#dfd5ff" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="16.8" cy="16.6" r="6.3" stroke="#483872" stroke-width="1.4" fill="#dfd5ff"/>
+          <path d="M17 13v3.7l2.5 1.3" stroke="#483872" stroke-width="1.65" stroke-linecap="round" fill="none"/>
+        </symbol>
+        <symbol id="home-icon-deadline" viewBox="0 0 24 24">
+          <path fill="#ff857c" d="M4 4Q9 1 13 3.6T21 3V14Q17 16.5 12 14T4 15Z"/>
+          <rect x="3" y="2" width="2.3" height="20" rx="1.15" fill="#ffb1a9"/>
         </symbol>
         <symbol id="home-icon-calendar" viewBox="0 0 24 24">
           <rect x="3" y="4" width="18" height="18" rx="3.5" fill="#ffd9df"/>
@@ -367,16 +374,6 @@
           <button id="assistant-add-folder" type="button">Folder</button>
           <button id="assistant-add-skill" type="button">Skill</button>
           <button id="assistant-add-plugin" type="button">Plugins</button>
-          <button id="assistant-document-context" type="button" aria-describedby="assistant-context" aria-controls="assistant-context-menu">Reading scope</button>
-        </div>
-        <div hidden id="assistant-context-menu" class="assistant-add-menu assistant-context-options scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-read-heading">
-          <h3 class="scout-menu-heading" id="assistant-read-heading">Read</h3>
-          <label><input type="radio" name="assistant-reading-scope" value="page">This page</label>
-          <label><input type="radio" name="assistant-reading-scope" value="selection" aria-label="Use current Office selection">Selection only</label>
-          <label><input type="radio" name="assistant-reading-scope" value="tabs">Open files</label>
-          <label><input type="radio" name="assistant-reading-scope" value="folder">This folder</label>
-          <label><input type="radio" name="assistant-reading-scope" value="workspace">Entire workspace</label>
-          <label><input type="radio" name="assistant-reading-scope" value="off" checked>No workspace</label>
         </div>
       </details>
       <input id="assistant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.pdf,.txt,.md,.csv,.json,.tsv,.log,.docx,.pptx,.xlsx,.ods,.odt,.odp,.sync,.syncfile" multiple hidden>
@@ -393,7 +390,7 @@
         <div class="assistant-add-menu scout-popup scout-choice-menu" role="group" aria-labelledby="assistant-approval-heading">
           <h3 class="scout-menu-heading" id="assistant-approval-heading">Approvals</h3>
           <label title="Review edits to existing items in chat. New items are created immediately."><input type="radio" name="assistant-approval" value="ask" checked>Ask for approval</label>
-          <label title="Approve edits to existing items until you change this setting. Sensitive actions still require confirmation."><input type="radio" name="assistant-approval" value="auto">Approve for me</label>
+          <label title="Allow reads, edits and drafts until you change this setting. Review final actions before sending, sharing or deleting."><input type="radio" name="assistant-approval" value="auto">Approve for me</label>
         </div>
       </details>
       <span class="sr-only" id="assistant-approval-mode"></span>
@@ -648,7 +645,14 @@
             <p id="settings-connection-status" role="status"></p>
           </form>
         </details>
-        <label class="setting"><span>Include workspace context<small>Choose what Scout can read from the document icon in the chat composer.</small></span><input id="settings-context" type="checkbox" aria-label="Include workspace context"></label>
+        <label class="setting"><span>Workspace context<small>Choose what Scout can read.</small></span><select id="settings-context" aria-label="Workspace context">
+          <option value="off">No workspace</option>
+          <option value="page">This page</option>
+          <option value="selection">Selection only</option>
+          <option value="tabs">Open files</option>
+          <option value="folder">This folder</option>
+          <option value="workspace">Entire workspace</option>
+        </select></label>
         <label class="setting"><span>Allow workspace actions<small>Create files, organize folders, schedule events, and prepare drafts.</small></span><input id="settings-actions" type="checkbox" aria-label="Allow workspace actions"></label>
       </section>
       <section id="settings-plugins" role="tabpanel" aria-labelledby="settings-tab-plugins" hidden>

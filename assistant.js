@@ -215,16 +215,9 @@ function refreshAssistantContext() {
   $('assistant-projects').dataset.scoped = String(Boolean(project));
   $('assistant-projects').title = project?.name || 'No space selected';
   const mode = scope?.mode || 'off';
-  const contextMenu = $('assistant-context-menu');
-  const containingFolder=assistantReadingContainer(project,item || scoutCurrentEditor()?.readFile());
-  const folderOption=contextMenu.querySelector('[value=folder]');
-  folderOption.disabled=!containingFolder;
-  folderOption.parentElement.title=containingFolder?.name || 'Open or select a folder to use this scope';
-  contextMenu.querySelector('[value='+mode+']').checked = true;
   const detail = mode==='selection' ? 'Selection only · Highlight text, select cells, or select a slide text box' :
     mode==='off' ? 'Workspace context is off' : (mode==='folder'?'Folder: ':mode==='page'?'Page: ':'')+scope.label;
   $('assistant-context').textContent = detail;
-  $('assistant-document-context').title = 'Reading scope · '+detail;
   renderAssistantContextTabs(project,mode,detail);
 }
 
@@ -378,10 +371,10 @@ const assistantHomeTabs=new Set();
 function assistantTabLabel(id){
   const conversation=assistantConversation(id);
   const agent=chatAgent(id);
-  if(conversation)return {title:conversation.name || 'Chat',type:'Chat',glyph:agent?'agents':'scout'};
-  if(agent)return {title:agent.name,type:'Chat',glyph:'agents'};
-  if(assistantHomeTabs.has(id))return {title:'Home',type:'Page',glyph:'home'};
-  return {title:'Chat',type:'Chat',glyph:'scout'};
+  if(conversation)return {title:conversation.name || 'Chat',type:'Chat',glyph:'composeChat'};
+  if(agent)return {title:agent.name,type:'Chat',glyph:'composeChat'};
+  if(assistantHomeTabs.has(id))return {title:'Chat',type:'Page',glyph:'composeChat'};
+  return {title:'Chat',type:'Chat',glyph:'composeChat'};
 }
 
 function renderAssistantTabs() {
@@ -1358,11 +1351,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   }
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
   let result;
-  let rounds=0,corrections=0;
+  let rounds=0,corrections=0,extensions=0;
   for(let remaining=5;;){
     request.signal.throwIfAborted();
     if(++rounds>14){
-      await scoutApprove(request,'Scout has used 14 steps. Continue this assignment for up to 14 more steps?'+(plan?'\n'+plan.remaining.join('\n'):''),'Continue');
+      if(request.autoApprove && scoutAutoApproval()){
+        if(++extensions>1)throw Error('Scout reached 28 steps. Review progress before starting another request.');
+      }else await scoutApprove(request,'Scout has used 14 steps. Continue this assignment for up to 14 more steps?'+(plan?'\n'+plan.remaining.join('\n'):''),'Continue');
       rounds=1;remaining=5;
     }
     if(steps.length && request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
@@ -1920,7 +1915,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
         for(const action of actions){
           if(action.action!=='draft_email'){reviewed.push(action);continue;}
           const draft=scoutEmailDraft(action);
-          const {to,subject,body}=await scoutApprove(request,draft.summary(draft.values),'Save draft',{draft});
+          const {to,subject,body}=await scoutApprove(request,draft.summary(draft.values),'Save draft',{draft,allowAuto:true});
           scoutCheckRequest(request);
           reviewed.push({...action,to,subject,body});
         }
@@ -2338,6 +2333,7 @@ function initializeScoutApprovals(){
   window.addEventListener('storage',event=>{
     if(!event.key || event.key===scoutApprovalKey)refresh();
   });
+  menu.addEventListener('toggle',()=>{if(menu.open)refresh();});
   window.addEventListener('pageshow',refresh);
   refresh();
 }
@@ -2412,35 +2408,12 @@ function initializeAssistant() {
   $('assistant-add-icon').append(outlineIcon('plus'));
   $('assistant-projects').prepend(outlineIcon('folder'));
   initializeScoutApprovals();
-  const add=$('assistant-add'),choices=add.querySelector('.assistant-add-menu');
-  const reading=$('assistant-context-menu');
-  $('assistant-document-context').prepend(outlineIcon('documentSearch'));
-  $('assistant-document-context').onclick=()=>{
-    choices.hidden=true;
-    reading.hidden=false;
-    reading.querySelector(':checked')?.focus({preventScroll:true});
-  };
-  add.addEventListener('toggle',()=>{
-    if(!add.open){
-      reading.hidden=true;
-      choices.hidden=false;
-    }
-  });
   $('assistant-mic').append(outlineIcon('microphone'));
   $('assistant-send').append(outlineIcon('send'));
   $('assistant-stop').append(outlineIcon('stop'));
   $('assistant-stop').onclick=()=>{const r=assistantRequests.get(assistantThreadId);if(r && !r.committing)r.abort();};
   $('assistant').onclick = () => toggleAssistant($('assistant-panel').inert);
   $('assistant-mic').onclick = startAssistantDictation;
-  $('assistant-context-menu').onchange = event => {
-    assistantAgentRuns.delete(assistantThreadId);
-    setWorkspacePreference('assistantContext',event.target.value);
-  };
-  $('assistant-context-menu').onclick = event => {
-    if(event.target.name!=='assistant-reading-scope' || !event.detail)return;
-    add.open=false;
-    $('assistant-add-icon').focus({preventScroll:true});
-  };
   document.addEventListener('click',event=>{
     const openMenu=$('assistant-form').querySelector('details[open]');
     if(openMenu && !event.composedPath().includes(openMenu))openMenu.open=false;

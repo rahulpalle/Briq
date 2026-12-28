@@ -210,6 +210,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   const drafts=new Map();
   let returnList=null;
   const messageEmoji=['👍','🎉','❤️','😂','😮'];
+  // Other inboxes are read separately. Never put their rooms in the active workspace cache.
+  let messageAccounts=null, otherRooms=[], inboxRevision=0, pendingConversation=null, pickMessageAccount;
   let accountsMenu, activeTag='',activeContact=null,startingCall=false;
   let contactDetailId=null,contactScroll=0,contactClockTimer;
   signal.addEventListener('abort',()=>clearTimeout(contactClockTimer));
@@ -378,15 +380,20 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       presenceAction.textContent=doNotDisturb()?'Turn off Do not disturb':'Turn on Do not disturb';
     });
     more.panel.addEventListener('click',e=>{if(e.target.closest('button'))more.panel.hidePopover();});
-    accountsMenu=mailToolbarMenu('Accounts','conversationStack','start',()=>inbox());
-    accountsMenu.panel.firstElementChild.ariaLabel='Show all messages';
+    accountsMenu=mailToolbarMenu('Accounts','conversationStack','start');
+    pickMessageAccount=accountPicker(accountsMenu.panel,()=>messageAccounts || [workspaceId],selection=>{
+      messageAccounts=selection;
+      otherRooms=[];
+      if(mode==='section')paintSection();
+      void loadOtherInboxes();
+    });
     messagesToolbar(tabs,tools,searchRow,more,null,()=>compose('direct'),()=>compose('channel'),accountsMenu);
     showSection=(label,position=null)=>{
       closeConversation();
       returnList=null;
       query=search.value='';
       mode='section';pane=label;sectionKey=null;activeTag=position?.tag || '';
-      contactDetailId=null;contactScroll=0;
+      contactDetailId=position?.contactId || null;contactScroll=0;
       updateMessageNavigation();paintSection();
       restoreConversationList(inboxHost().querySelector('.message-conversation-list'),position);
       changed();
@@ -400,12 +407,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     inboxPane.append(toolbar,searchRow,inboxList);
     shell.append(inboxPane,main,thread);surface.append(shell,status);
     registerMessageNavigation({
+      refreshProviders:()=>{if(mode==='section')paintSection();},
       all:()=>{inbox();void refreshLists().catch(errorText);},
       compose:()=>compose('direct'),
       channel:()=>compose('channel'),
       contact:()=>compose('contact'),
       section:showSection,
       thread:row=>{
+        if(row.contactId)return showSection('Contacts',row);
         const target=rooms.find(item=>item.id===row.id) || row.room;
         if(target)open(target);
       },
@@ -934,8 +943,28 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
     }catch{}
   }
+  async function loadOtherInboxes(){
+    const revision=++inboxRevision;
+    if(!messageAccounts || signal.aborted)return;
+    const others=workspaces.filter(w=>w.id!==workspaceId && (!messageAccounts.size || messageAccounts.has(w.id)));
+    const pages=await Promise.all(others.map(async w=>{
+      try{
+        const page=await request('inbox',{workspace:w.id});
+        if(page.workspace && page.workspace!==w.id)throw Error('Workspace mismatch');
+        return (page.rooms || []).filter(item=>item.kind!=='board').map(item=>({...item,inboxWorkspace:w.id,inboxLabel:w.name}));
+      }catch{
+        if(!signal.aborted && revision===inboxRevision)status.textContent='Could not load messages from '+w.name+'.';
+        return [];
+      }
+    }));
+    if(signal.aborted || revision!==inboxRevision)return;
+    otherRooms=pages.flat();
+    if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
+  }
   async function refreshLists(){
+    const requested=workspaceId;
     const inboxPage=await request('inbox');
+    if(requested!==workspaceId || signal.aborted)return;
     rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
     briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
@@ -945,6 +974,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     else if(pane==='mentions')void showMentions();
     else if(mode==='inbox')inbox();
     void refreshExtras();
+    if(messageAccounts)void loadOtherInboxes();
   }
   function paintSidebar(){
     const current=workspaces.find(item=>item.id===workspaceId);
@@ -961,22 +991,16 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const menu=accountsMenu?.panel;
     if(menu && menu.dataset.options!==menuKey){
       menu.dataset.options=menuKey;
-      const choices=workspaces.filter(workspace=>
-        workspace.id!=='default' && !['personal','work'].includes(workspace.kind)
-      ).map(workspace=>{
-        const option=button(workspace.name,()=>{
-          menu.hidePopover();
-          if(workspace.id!==workspaceId)openMessagesOrganization(workspace.id);
-        });
+      const primary=workspaces.find(w=>w.kind==='personal') || workspaces.find(w=>w.id==='default') || current || {id:workspaceId};
+      const choices=workspaces.filter(w=>w.id!==primary.id).map(w=>{
+        const option=pickMessageAccount(element('button',w.name),[w.id]);
         option.prepend(outlineIcon('conversationStack'));
-        option.setAttribute('aria-pressed',String(workspace.id===workspaceId));
         return option;
       });
-      const account=button(accountLabel,()=>{menu.hidePopover();inbox();},'mail-account-choice');
+      const account=pickMessageAccount(element('button',accountLabel,'mail-account-choice'),[primary.id]);
       account.prepend(outlineIcon('profile'));
-      const add=button('Add account',()=>{menu.hidePopover();openWorkspaceSettings('connections');});
-      add.prepend(outlineIcon('plus'));
-      menu.replaceChildren(menu.firstElementChild,account,...choices,add);
+      menu.replaceChildren(menu.firstElementChild,account,...choices);
+      addSourceAction(menu,'Messages');
     }
     const invite=surface.querySelector('button[data-invite]');
     if(invite)invite.hidden=current?.kind==='personal' || String(workspaceId).startsWith('personal-');
@@ -1001,7 +1025,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       contactRows.set(person.id,{...contactRows.get(person.id),...person});
     }
     let rows=contacts?[...contactRows.values()].sort((a,b)=>(a.name || a.id).localeCompare(b.name || b.id)):
-      messageSectionRows(pane,rooms);
+      messageSectionRows(pane,[...(!messageAccounts?.size || messageAccounts.has(workspaceId)?rooms:[]),...otherRooms]);
     if(pane==='Invites'){
       const personal=String(workspaceId).startsWith('personal-') || workspaces.find(item=>item.id===workspaceId)?.kind==='personal';
       main.replaceChildren(communicationEmpty('people','Invites',personal
@@ -1068,7 +1092,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }
     for(const item of rows){
       const row=button('',()=>open(item),'message-section-row');
-      const name=conversationName(item);
+      const name=item.inboxWorkspace ? item.inboxLabel+' · '+(item.name || item.id) : conversationName(item);
       row.setAttribute('aria-label',name);
       if(room && item.id===room.id)row.setAttribute('aria-current','true');
       if(useConversationRows){
@@ -1117,8 +1141,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const menu=libraryPopup('Actions for '+name,'more');
         const repaint=()=>queueMicrotask(()=>{sectionKey=null;paintSection();});
         menu.panel.append(button('Open conversation',()=>open(item)));
-        populateConversationMenu(menu,item);
-        menu.panel.append(...messageFolderActions(item.id,repaint));
+        if(!item.inboxWorkspace){
+          populateConversationMenu(menu,item);
+          menu.panel.append(...messageFolderActions(item.id,repaint));
+        }
         menu.panel.addEventListener('click',event=>{
           if(event.target.closest('button') && menu.panel.matches(':popover-open'))menu.panel.hidePopover();
         });
@@ -1194,6 +1220,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     showSection('Feed');
   }
   function open(item){
+    if(item.inboxWorkspace && item.inboxWorkspace!==workspaceId){
+      pendingConversation={workspace:item.inboxWorkspace,id:item.id};
+      openMessagesOrganization(item.inboxWorkspace);
+      return;
+    }
     stopDictation?.();
     if(mode==='section'){
       returnSection=pane;
@@ -1625,11 +1656,22 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   window.addEventListener('briq-organization-changed',async event=>{
     const next=event.detail?.id;
     if(!user || !next || next===workspaceId)return;
+    const pending=pendingConversation;
+    pendingConversation=null;
+    if(pending?.workspace!==next)messageAccounts=null;
+    inboxRevision++;
+    otherRooms=[];
     setMessagesWorkspace(next);
     workspaceId=next;room=null;threadRoot=null;activeContact=null;mode='inbox';pane='inbox';
     rooms=[];people=[];listsReady=false;restoreInboxCache();
     if(listsReady)inbox();
-    try{await refreshLists();}catch(error){errorText(error);}
+    try{
+      await refreshLists();
+      if(pending?.workspace===next && workspaceId===next && !signal.aborted){
+        const target=rooms.find(item=>item.id===pending.id);
+        if(target)open(target);
+      }
+    }catch(error){errorText(error);}
   },{signal});
   async function sync(){
     clearTimeout(timer);if(!user)return;

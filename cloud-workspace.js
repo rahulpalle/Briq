@@ -180,6 +180,7 @@ function browseCloudFiles(key='drive', options={}) {
 const mailProviders = ['gmail', 'outlook'];
 const mailFolders = {inbox:'Inbox', pinned:'Pinned', sent:'Sent', drafts:'Drafts', trash:'Trash',starred:'Starred',scheduled:'Scheduled',important:'Important',shared:'Shared',archive:'Archives',all:'All mail',spam:'Spam',tags:'Tags'};
 let selectedMailFolder = 'inbox';
+let mailAccountFilter=new Set();
 let selectedMailMessage = null;
 let pendingMailAccounts;
 const hiddenMailProviders=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMailProviders') || '[]'));
@@ -192,6 +193,7 @@ function getMailSelection() {
 
 function selectMailLocation(folder = 'inbox', provider = null, message = null, connection = null) {
   if (!Object.hasOwn(mailFolders, folder) || (provider !== null && !mailProviders.includes(provider))) return false;
+  if(provider)mailAccountFilter.clear();
   selectedMailMessage = message;
   activeMailbox = provider;
   activeMailConnection = provider ? mailConnectionId(connection) : null;
@@ -686,6 +688,67 @@ function mailSenderLabel(item,message={}) {
 }
 
 // Keep the toolbar layout fixed while the open menu expands over its trigger.
+// Stage account changes while the popover is open. A refresh can replace its trigger.
+function accountPicker(panel,read,apply){
+  let selected,changed=false;
+  function paintChoice(item){
+    const keys=JSON.parse(item.dataset.accountKey);
+    const checked=keys.length ? keys.every(key=>selected.has(key)) : !selected.size;
+    item.setAttribute('aria-pressed',String(checked));
+  }
+  function paint(){
+    panel.querySelectorAll('button[data-account-key]').forEach(paintChoice);
+  }
+  panel.addEventListener('beforetoggle',event=>{
+    if(event.newState==='open'){
+      selected=new Set(read());
+      changed=false;
+      paint();
+    }
+  });
+  panel.addEventListener('toggle',event=>{
+    if(event.newState!=='closed' || !changed || !panel.isConnected)return;
+    changed=false;
+    apply(selected);
+  });
+  return (item,keys)=>{
+    item.type='button';
+    item.dataset.accountKey=JSON.stringify(keys);
+    if(panel.matches(':popover-open') && selected)paintChoice(item);
+    item.addEventListener('click',()=>{
+      if(!keys.length)selected.clear();
+      else {
+        const remove=keys.every(key=>selected.has(key));
+        for(const key of keys)remove ? selected.delete(key) : selected.add(key);
+      }
+      changed=true;
+      paint();
+    });
+    return item;
+  };
+}
+
+// Sidebar filters and account popovers share their final action.
+function addSourceAction(menu,page){
+  const actions={
+    Mail:['Add email',()=>openMailConnections()],
+    Calendar:['Add calendar',()=>calendarAccounts()],
+    Space:['Add drive',()=>openWorkspaceSettings('connections')],
+    Messages:['Add messages',()=>showSourceApps('Add messages',messageProviders.map(([,domain])=>domain))],
+    Meetings:['Add meetings',()=>calendarAccounts()],
+    Tasks:['Add tasks',()=>showSourceApps('Add tasks',taskAccounts.map(([, ,domain])=>domain))]
+  };
+  const [label,open]=actions[page];
+  if(menu.item)return menu.item(label,'plus',open);
+  const action=button(label,()=>{
+    menu.hidePopover();
+    open();
+  });
+  action.prepend(outlineIcon('plus'));
+  menu.append(action);
+  return action;
+}
+
 function mailToolbarMenu(label,icon,align,onHeading){
   const {trigger,panel}=libraryPopup(label==='New'?'New email options':label,icon,align);
   trigger.classList.add('mail-toolbar-menu-trigger');
@@ -829,7 +892,10 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     if (mailAccountStamp(next) !== mailAccountStamp(known)) render();
   });
   const connection = activeMailConnection;
-  const sources = accounts.filter(account => account.connected && (provider ? account.provider === provider : !hiddenMailProviders.has(account.provider)) && (!connection || account.connectionId === connection));
+  const mailboxKey=account=>account.connectionId || account.provider;
+  const sources=accounts.filter(account=>account.connected && (provider
+    ? account.provider===provider && (!connection || account.connectionId===connection)
+    : mailAccountFilter.size ? mailAccountFilter.has(mailboxKey(account)) : !hiddenMailProviders.has(account.provider)));
 
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
@@ -840,26 +906,25 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   for (const account of accounts) {
     if (account.connected || account.provider === provider) mailboxes.push({key:account.connectionId || account.provider, label:account.email || cloudApps[account.provider], provider:account.provider, connection:account.connectionId || null});
   }
-  const accountMenu=mailToolbarMenu('Accounts','mail','start',provider?()=>openMailFolder(folder,null,null,null):null);
-  for(const choice of mailboxes){
-    const item=button(choice.label,()=>{
-      accountMenu.panel.hidePopover();
-      openMailFolder(folder, choice.provider, null, choice.connection);
+  const accountMenu=mailToolbarMenu('Accounts','mail','start');
+  const pickMailbox=accountPicker(accountMenu.panel,
+    ()=>provider?sources.map(mailboxKey):mailAccountFilter,selection=>{
+      mailAccountFilter=selection;
+      selectedMailMessage=null;
+      if(provider){openMailFolder(folder);return;}
+      root.remove();
+      renderMailbox(null,host,tag,folder);
     });
+  for(const choice of mailboxes){
+    const keys=choice.key==='gmail' && gmailAccounts.length>1 ? gmailAccounts.map(mailboxKey) : [choice.key];
+    const item=pickMailbox(element('button',choice.label),keys);
     if(choice.provider){
       const logo=element('img');logo.alt='';logo.src=workspaceAppIcons[choice.provider==='gmail'?'mail.google.com':'outlook.cloud.microsoft'];
       item.classList.add('mail-account-choice');item.replaceChildren(logo,element('span',choice.label));
     }
-    const sole = !connection && sources.length === 1 ? sources[0].connectionId || null : null;
-    const pressed = provider === choice.provider && (connection || sole) === choice.connection;
-    item.setAttribute('aria-pressed', String(pressed));
     accountMenu.panel.append(item);
   }
-  const addEmail=button('Add email',()=>{
-    accountMenu.panel.hidePopover();openMailConnections();
-  });
-  addEmail.prepend(outlineIcon('plus'));
-  accountMenu.panel.append(addEmail);
+  addSourceAction(accountMenu.panel,'Mail');
   const folderSetting=element('label','Folder','mail-location-setting');
   folderSetting.append(folders);
   display.append(folderSetting);

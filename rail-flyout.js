@@ -4,7 +4,7 @@ function railPopupWidth(left, constrainToSidebar) {
   return Math.max(1,Math.floor(right-left-6))+'px';
 }
 // The same panel serves pointer previews and keyboard navigation in the app rail.
-function installRailFlyout(rail, { render, moreContent, newButton, searchButton, logo, openNew, openBrowser }) {
+function installRailFlyout(rail, { render, moreContent, newButton, searchButton, logo, openNew }) {
   const panel = document.createElement('section');
   panel.id = 'rail-flyout';
   panel.popover = 'manual';
@@ -76,7 +76,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
       anchor = trigger;
       const name = triggers.get(trigger);
       panel.dataset.section = name;
-      title.textContent = name;
+      title.textContent = name==='Browse'?'Home':name==='Home'?'Chat':name;
       actions.replaceChildren();
       content.replaceChildren();
       moreContent.hidden = name !== 'More';
@@ -136,7 +136,8 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
     if (trigger === newButton) {
       trigger.onclick = () => { close(); openNew(); };
     } else if (trigger === logo) {
-      trigger.onclick = () => { close(); openBrowser(); };
+      // Keep the hover shortcuts, but a click must not open a pending preview or navigate.
+      trigger.addEventListener('click', cancelTimer);
     } else if (name === 'More' || name === 'New') {
       trigger.onclick = () => anchor === trigger && pinned ? close(true) : open(trigger, true);
     } else {
@@ -219,8 +220,12 @@ function installSidebarCustomizer(rail, apps, moreContent, changed) {
         if(byId.has(row?.id) && typeof row.visible==='boolean')order.set(row.id,row.visible);
       }
     }catch{}
+    // Existing sidebar preferences predate the separate Home shortcut.
+    const addHome=byId.has('Browse') && !order.has('Browse');
     for(const app of apps)if(!order.has(app.id))order.set(app.id,app.primary);
-    return Array.from(order,([id,visible])=>({id,visible}));
+    const rows=Array.from(order,([id,visible])=>({id,visible}));
+    if(addHome)rows.unshift(...rows.splice(rows.findIndex(row=>row.id==='Browse'),1));
+    return rows;
   }
 
   let rows=read();
