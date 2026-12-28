@@ -64,6 +64,12 @@
   const fadeMs=320;
   let fadeTimer=0;
   const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function crossfade(update){
+    // A newer theme switch may supersede the snapshot before it starts.
+    document.startViewTransition(update).ready.catch(error=>{
+      if(error.name!=='AbortError')throw error;
+    });
+  }
   const canCrossfade=()=>window===top && typeof document.startViewTransition==='function' && !reduceMotion();
   const fade=()=>{
     if(reduceMotion())return;
@@ -107,7 +113,7 @@
     if(canCrossfade() && document.documentElement.dataset.theme!==resolved(next)){
       const theme=resolved(next);
       window.synchronousTheme={preference:next,theme,set,follow,fade,fonts,setAppearance};
-      document.startViewTransition(()=>commit(next,true));
+      crossfade(()=>commit(next,true));
       return theme;
     }
     return commit(next,false);
@@ -146,7 +152,7 @@
   media.addEventListener('change',()=>{
     if(read()!=='system')return;
     if(canCrossfade() && document.documentElement.dataset.theme!==resolved('system')){
-      document.startViewTransition(()=>{apply('system',true);syncFrames('system',true);});
+      crossfade(()=>{apply('system',true);syncFrames('system',true);});
     }else{apply('system');syncFrames('system');}
   });
   window.addEventListener('storage',event=>{
