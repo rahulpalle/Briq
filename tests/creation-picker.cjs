@@ -154,7 +154,10 @@ const assert=require('node:assert/strict');
     await options.click();
     await menu.getByText('Message',{exact:true}).click();
     await page.frameLocator('iframe.live-tab-body[data-nav-active]').getByText('New message',{exact:true}).filter({visible:true}).first().waitFor();
+    const beforeLogoClick=page.url();
     await page.locator('.briq-logo').click();
+    assert.equal(page.url(),beforeLogoClick);
+    await page.locator('.preview-rail [data-group="Browse"]').click();
     await page.waitForURL('**/browser');
     await page.frameLocator('iframe.live-tab-body[data-nav-active]').locator('#search').waitFor();
     for(const mode of ['light','dark']){

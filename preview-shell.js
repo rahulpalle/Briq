@@ -54,7 +54,7 @@ function showRoute(route, sectionTitle = null){
   sync();
 }
 window.showTabRoute=showRoute;
-const logo=buttonFor('Briq Home','home',null);
+const logo=buttonFor('Briq','home',null);
 logo.classList.add('briq-logo');
 // Fit the mark to whole pixel bounds at 24px, including on standard-density screens.
 logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" shape-rendering="geometricPrecision">
@@ -228,7 +228,6 @@ window.openWorkspaceHome=openWorkspaceHome;
 const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
   openNew:openCreationPicker,
-  openBrowser:openWorkspaceHome,
   render(group,content,actions,close,trigger){
     const tools=Object.hasOwn(morePageIcons,group) && group!=='Skills';
     const ui=sectionControls(group,content,actions,run=>{
