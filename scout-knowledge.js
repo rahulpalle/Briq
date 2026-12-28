@@ -1,0 +1,108 @@
+// Search only records supplied by the caller. No ambient account or provider access.
+const scoutKnowledge=(()=>{
+  const ignore=new Set('a an the me my our their its for of at with into about and or is are in on can could would you please this that it to from find which what where when why how show search files documents workspace using give make create get check'.split(' '));
+  const normalize=value=>String(value||'').normalize('NFKC').toLowerCase();
+  const tokens=value=>normalize(value).match(/[\p{L}\p{N}]+/gu)||[];
+  function terms(query){
+    const words=[...new Set(tokens(query))];
+    const meaningful=words.filter(w=>!ignore.has(w));
+    return (meaningful.length?meaningful:words).slice(0,32);
+  }
+  // Do not parse binary data or execute formulas to build a search index.
+  function preview(file){
+    if(file.officeBlob || file.officeExcerpt)return file.officeExcerpt || '';
+    if(file.type==='Folder')return (file.tasks||[]).map(t=>[t.title,t.assignee,t.due,t.status,t.description].join(' ')).join('\n');
+    if(file.type==='Note')return [file.content,...(file.note?.items||[]).map(t=>t.text)].join('\n');
+    if(file.type==='Snippet')return typeof file.content==='string'?file.content:'';
+    const value=file.content;
+    if(typeof value==='string')return value;
+    if(file.type==='Doc'&&typeof value?.html==='string')
+      return value.html.replace(/<[^>]{1,2048}>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&');
+    const table=rows=>rows.slice(0,1000).map(row=>Array.isArray(row)?row.filter(v=>['number','string'].includes(typeof v)).join(' '):typeof row==='string'?row:'').join('\n');
+    if(file.type==='Sheet'&&Array.isArray(value?.worksheets))
+      return value.worksheets.slice(0,24).map(s=>[s.name,table(s.rows)].join('\n')).join('\n');
+    if(file.type==='Database'&&Array.isArray(value?.records))
+      return table(value.records.slice(0,1000).map(r=>Object.values(r.values||{})));
+    if(file.type==='Form')return [value?.description,...(value?.fields||[]).map(f=>f.label),...(value?.questions||[])].join('\n');
+    if(file.type==='Chart'&&Array.isArray(value?.rows))return table(value.rows);
+    if(['Sheet','Slide','Database'].includes(file.type)&&Array.isArray(value))return table(value);
+    return '';
+  }
+  function rank(files,query,{contents=true}={}){
+    const words=terms(query),phrase=normalize(query).trim();
+    const matches=[],freq=new Map();
+    for(const file of files){
+      if(!file||file.trash||file.assistantChat)continue;
+      const name=normalize(file.name),title=new Set(tokens(name));
+      const hits=new Map();
+      for(const word of words)if(title.has(word))hits.set(word,5);
+      if(contents && hits.size<words.length){
+        const text=normalize(preview(file).slice(0,96000));
+        for(const word of words)if(!hits.has(word)&&text.includes(word))hits.set(word,1);
+      }
+      for(const word of hits.keys())freq.set(word,(freq.get(word)||0)+1);
+      matches.push({file,hits,score:phrase && name===phrase?10000:0});
+    }
+    for(const row of matches){
+      for(const [word,weight] of row.hits)row.score+=weight*Math.log(1+matches.length/freq.get(word));
+      if(row.hits.size && row.hits.size===words.length)row.score+=12;
+    }
+    return matches.sort((a,b)=>b.score-a.score || (b.score && (Number(b.file.updated)||0)-(Number(a.file.updated)||0)));
+  }
+  function search(files,query,offset=0){
+    if(typeof query!=='string'||!query.trim()||query.length>240||!Number.isSafeInteger(offset)||offset<0)
+      throw Error('Use a short search and a nonnegative result offset.');
+    const matches=rank(files,query).filter(row=>row.score>0);
+    const items=matches.slice(offset,offset+8).map(({file})=>({
+      id:file.id,name:file.name,type:file.type,updated:file.updated,
+      excerpt:excerpt(preview(file),query,500)
+    }));
+    return {items,total:matches.length,next:offset+items.length<matches.length?offset+items.length:null};
+  }
+  // Preserve the source header, then select non-overlapping passages in document order.
+  function excerpt(text,query,limit){
+    if(text.length<=limit)return text;
+    if(limit<120)return text.slice(0,limit);
+    const words=terms(query);
+    const header=Math.min(450,Math.floor(limit/5)),gap='\n[…]\n';
+    const width=Math.min(900,limit-header-2*gap.length);
+    const rows=[],stride=Math.max(1,Math.floor(width/2));
+    // Overlap candidates so a key phrase split at an interval boundary is still readable.
+    for(let at=header;at<text.length;at+=stride){
+      const part=normalize(text.slice(at,at+width));
+      const score=words.reduce((n,w)=>n+Number(part.includes(w)),0);
+      if(score)rows.push({at,score});
+    }
+    if(!rows.length)return text.slice(0,limit-gap.length)+gap;
+    const picks=[],count=Math.floor((limit-header-gap.length)/(width+gap.length));
+    for(const row of rows.sort((a,b)=>b.score-a.score)){
+      if(picks.every(other=>Math.abs(other.at-row.at)>=width))picks.push(row);
+      if(picks.length>=count)break;
+    }
+    picks.sort((a,b)=>a.at-b.at);
+    let out=text.slice(0,header),last=header;
+    for(const {at} of picks){
+      if(last!==at)out+=gap;
+      out+=text.slice(at,at+width);
+      last=at+width;
+    }
+    return last<text.length?out+gap:out;
+  }
+  function taskReport(projects,query,today){
+    const date=day=>/^\d{4}-\d\d-\d\d$/.test(day)?day:'';
+    const overdue=/\b(overdue|past due|late)\b/i.test(query);
+    const dueToday=/\btoday\b/i.test(query);
+    const upcoming=/\bupcoming\b/i.test(query);
+    const owner=/\bassigned to ([^?.!]+?)(?: today)?[?.!]?$/i.exec(query)?.[1].trim();
+    const entries=projects.flatMap(p=>(p.tasks||[]).filter(t=>{
+      if(t.status==='Done')return false;
+      if(owner && normalize(t.assignee)!==normalize(owner))return false;
+      const due=date(t.due);
+      if(overdue||dueToday||upcoming)return due&&((overdue&&due<today)||(dueToday&&due===today)||(upcoming&&due>today));
+      return true;
+    }).map(t=>({p,t})));
+    return entries.sort((a,b)=>(date(a.t.due)||'9999').localeCompare(date(b.t.due)||'9999'));
+  }
+  return {terms,rank,search,excerpt,taskReport};
+})();
+if(typeof module!=='undefined' && module.exports)module.exports=scoutKnowledge;

@@ -6,10 +6,11 @@ function scoutMemories(){
 }
 function scoutRecall(project,query){
   if(workspacePreference('assistantMemory')!=='true')return [];
-  const terms=new Set(query.toLowerCase().match(/[\p{L}\d]{3,}/gu));
-  const score=item=>(item.project?2:0)+item.text.toLowerCase().split(/\s+/).filter(t=>terms.has(t)).length;
-  return scoutMemories().filter(item=>!item.project || item.project===project)
-    .sort((a,b)=>score(b)-score(a) || b.at-a.at).slice(0,8).map(item=>item.text);
+  const eligible=scoutMemories().filter(item=>item && typeof item.text==='string' && (!item.project || item.project===project));
+  const ranked=scoutKnowledge.rank(eligible.map(item=>({name:item.text,updated:item.at,item})),query,{contents:false});
+  const weight=row=>row.score+(row.file.item.project?2:0);
+  const ordered=ranked.sort((a,b)=>weight(b)-weight(a)||b.file.updated-a.file.updated);
+  return [...new Set(ordered.map(row=>row.file.name))].slice(0,8);
 }
 async function scoutMemoryCommand(prompt,project,request){
   const save=/^(?:please )?remember (?:that |this:\s*|for this (project|folder):?\s+)(.+)$/is.exec(prompt);

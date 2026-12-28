@@ -1,5 +1,5 @@
 // Queue receipts live with the account, so delivery also runs after a reload.
-// Only the server handles the two model passes. It never receives write access.
+// The background model passes run without workspace tools.
 const scoutPendingKey='synchronous.scoutPending';
 function scoutPending(){
   let items;
@@ -25,9 +25,9 @@ async function scoutJobCall(action,body,id){
   if(!response.ok)throw Object.assign(Error(result.error || 'Could not check Scout task.'),{status:response.status});
   return result;
 }
-async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId){
+async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,independentReview=false){
   if(model==='local')throw Error('Choose a connected model for background work.');
-  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context});
+  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview});
   scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now()});
   return id;
 }
@@ -47,17 +47,30 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   if(scope?.mode==='selection' || attached.some(a=>a.image || a.plugin))
     throw Error('Use saved text or file sources for background work.');
   if(model==='local')throw Error('Choose a connected model for background work.');
-  const sources=await assistantSources(match[1],scope,attached,request);
-  const context=JSON.stringify({page:scope?.label,text:scope?.text?.slice(0,6000),
-    sources:sources.map(s=>({name:s.name,text:s.text?.slice(0,12000)})),memories:scoutRecall(request.project,prompt)});
+  const independentReview=/^independent review\s*:\s*\S/i.test(match[1]);
+  const task=match[1].replace(/^independent review\s*:\s*(?=\S)/i,'');
+  const selected=attached.slice();
+  if(!selected.length && ['folder','workspace'].includes(scope?.mode)){
+    const matches=scoutKnowledge.rank(scope.items.filter(f=>!isContainer(f)),task).filter(r=>r.score>0);
+    for(const {file} of matches.slice(0,5))selected.push({name:file.name,file});
+  }
+  const sources=await assistantSources(task,scope,selected,request);
+  const budget=Math.min(12000,Math.floor(26000/Math.max(1,sources.length)));
+  const context=JSON.stringify({page:scope?.label,text:scoutKnowledge.excerpt(scope?.text||'',task,5500),
+    sources:sources.map(s=>({name:s.name,text:scoutKnowledge.excerpt(s.text||'',task,budget)})),memories:scoutRecall(request.project,task)});
   if(context.length>40000)throw Error('Choose fewer sources for this background task.');
   const agent=chatAgent(id);
-  const assignment=agent?chatAgentPrompt(agent,chatSkills(id),match[1]):match[1];
+  const assignment=agent?chatAgentPrompt(agent,chatSkills(id),task):task;
   if(assignment.length>12000)throw Error('Shorten this task or the agent’s instructions before running it in the background.');
-  await scoutApprove(request,'Draft and review this assignment using a snapshot of '+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
+  await scoutApprove(request,(independentReview?'Run two independent analyses and a final review using a snapshot of ':'Draft and review this assignment using a snapshot of ')+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
     '? The result will return to this chat when Briq is open. No external actions will run.','Run in background',{allowAuto:true});
   if(request.scopeMode!==assistantReadingMode())throw Error('The reading scope changed. Retry the task.');
-  await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId);
+  if(scope?.readRoot){
+    const root=assistantProject(scope.readRoot);
+    const allowed=new Set(root?fileTree(root).filter(f=>!f.trash).map(f=>f.id):[]);
+    if(!root || selected.some(s=>s.file && !attached.includes(s) && !allowed.has(s.file.id)))throw Error('The selected folder changed. Retry the task.');
+  }
+  await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId,independentReview);
   request.background=true;
   return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
 }

@@ -185,17 +185,19 @@ const agentTools=(()=>{
     const context={localDate:calendarTime(new Date(),false),page:source.label,text:'',sources:[],memories:scoutRecall(source.folder || null,item.task)};
     if(source.mode==='off')return JSON.stringify(context);
     const folder=source.folder && assistantProject(source.folder);
+    if(source.folder&&!folder)throw Error('The scheduled folder is no longer available.');
     const items=(folder?fileTree(folder):files).filter(file=>file.id!==folder?.id && !file.trash && !file.assistantChat);
     context.text=[overview(folder,items),...items.map(file=>file.name+' · '+file.type)].join('\n').slice(0,12000);
-    const task=item.task.toLowerCase();
-    const candidates=items.filter(file=>!isContainer(file)).sort((a,b)=>
-      Number(task.includes(b.name.toLowerCase()))-Number(task.includes(a.name.toLowerCase())) || b.updated-a.updated).slice(0,6);
+    const candidates=scoutKnowledge.rank(items.filter(file=>!isContainer(file)),item.task)
+      .sort((a,b)=>b.score-a.score || b.file.updated-a.file.updated).slice(0,6).map(row=>row.file);
     const request=new AbortController();
     for(const file of candidates){
       let text='';
       try{[{text}]=await assistantSources('',null,[{name:file.name,file}],request);}catch{continue;}
       if(!text)continue;
-      context.sources.push({name:file.name,text:text.slice(0,4000)});
+      if(folder && (!assistantProject(folder.id)||!fileTree(assistantProject(folder.id)).some(f=>f.id===file.id&&!f.trash)))
+        throw Error('The scheduled folder changed during the read.');
+      context.sources.push({id:file.id,name:file.name,text:scoutKnowledge.excerpt(text,item.task,4000)});
       if(JSON.stringify(context).length>38000){context.sources.pop();break;}
     }
     while(JSON.stringify(context).length>40000)context.text=context.text.slice(0,Math.floor(context.text.length*.8));
@@ -502,6 +504,7 @@ const agentTools=(()=>{
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)void runSchedules();});
   });
   return {tool,render,observes,runsChanged,overview,delivered,runSchedules,
+    directory:()=>savedAgents().map(({id,name,updated,schedule})=>({id,name,updated,repeat:schedule?.repeat||'manual'})),
     openSkill(item){navigate('Agents',null,null,null,{section:'skills'});skillEditor(item);},
     openWorkflow(item){navigate('Agents');workflow(item);}
   };

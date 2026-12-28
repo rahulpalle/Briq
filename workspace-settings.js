@@ -31,9 +31,28 @@ function resolvedAssistantModel() {
   return (connected.find(option=>option.value.startsWith('personal:')) || connected[0])?.value || 'local';
 }
 
+// A busy model can cool down for a minute in this tab. Never switch vendors
+// or mix a personal connection with workspace credentials.
+const scoutBusyUntil=new Map();
+function scoutRouteOptions(model,select,complex){
+  const provider=id=>/^claude-/.test(id)?'anthropic':/^gemini-/.test(id)?'google':
+    /^(?:gpt-|o[134](?:-|$))/.test(id)?'openai':null;
+  const family=provider(model);
+  if(!family || select.value!==':auto')return [model];
+  const options=[...select.options].filter(o=>!o.disabled&&provider(o.value)===family).map(o=>o.value);
+  const capacity=id=>/-(?:mini|nano|flash)(?:-|$)/.test(id)?0:
+    /-(?:opus|pro)(?:-|$)/.test(id)||reasoningLevelsByModel[id]?.includes('xhigh')?2:1;
+  const ready=options.filter(id=>!(scoutBusyUntil.get(id)>Date.now()));
+  if(!ready.length)return [model];
+  return complex?ready.sort((a,b)=>capacity(b)-capacity(a)):ready;
+}
+
 function assistantRoute(prompt) {
   const select=$('settings-model');
-  const model=resolvedAssistantModel();
+  const complex=prompt.length>1800 || assistantAttachments.size>=3 ||
+    /\b(deep research|in depth|thoroughly|comprehensive|multi-step|reconcile|audit|debug|root cause|sensitivity analysis|forecast scenarios|cross-check)\b/i.test(prompt) ||
+    (prompt.match(/\b(?:compare|analy[sz]e|calculate|extract|draft|build|create|schedule|verify|summari[sz]e|update|review)\b/gi)||[]).length>=3;
+  const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,complex);
   const auto=select.value===':auto';
   const automatic=auto || workspacePreference('assistantEffortAuto')==='true';
   const id=model.replace(/^personal:/,'');
@@ -43,13 +62,13 @@ function assistantRoute(prompt) {
   const preferred=Number(workspacePreference('assistantEffort'));
   let index=Number.isInteger(preferred)?Math.max(0,Math.min(2,preferred)):1;
   if(automatic){
-    if(prompt.length>1800 || /\b(deep research|in depth|thoroughly|comprehensive|multi-step)\b/i.test(prompt))index=2;
+    if(complex)index=2;
     else if(!prompt.trim() || prompt.length>200 || assistantAttachments.size || /\b(analy[sz]e|compare|research|plan|review|create|schedule|build|edit|convert|summari[sz]e)\b/i.test(prompt))index=1;
     else index=0;
   }
   index=Math.min(index,Math.max(0,levels.length-1));
   const reasoningEffort=levels[index]?.[0];
-  return {model,auto,automatic,levels,index,reasoningEffort,native:supported.includes(reasoningEffort)};
+  return {model,fallbackModel,auto,automatic,levels,index,reasoningEffort,native:supported.includes(reasoningEffort)};
 }
 
 function renderAssistantModelControls() {

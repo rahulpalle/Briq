@@ -14,6 +14,79 @@ function scoutAppCommand(prompt){
     return {operation:text.split(' ')[0].toLowerCase(),name:'',notes:'',inputs:[]};
 }
 
+// Read plain summaries only. Never serialize raw CRM contacts, agent prompts,
+// simulation attachments, deployment settings or credentials into model context.
+function scoutBusinessRecords({source,query,offset},scope,{status}={}){
+  if(scope?.mode!=='workspace'||assistantReadingMode()!=='workspace')throw Error('Choose Entire workspace to read business records.');
+  if(typeof query!=='string'||query.length>160||!Number.isSafeInteger(offset)||offset<0)throw Error('Invalid business lookup.');
+  let records;
+  if(source==='deals'){
+    records=crmRead().filter(r=>r.kind==='deal'&&!r.trash).map(({id,name,stage,currency,amount,updated})=>
+      ({id,name,stage,currency:currency||'USD',amount:amount===''||amount==null?null:Number(amount),updated}));
+  }else if(source==='issues'){
+    records=codeTools.store.read().filter(r=>r.kind==='issue'&&!r.trash).map(({id,name,closed,updated})=>({id,name,status:closed?'closed':'open',updated}));
+  }else if(source==='agents'){
+    records=agentTools.directory();
+  }else if(source==='simulations'){
+    records=simulations.store.read().filter(r=>!r.trash&&['scenario','run','queue'].includes(r.kind)).map(r=>{
+      const {id,name,kind,updated,templateId,scenarioId,periods}=r;
+      const summary={id,name,kind,updated,templateId,scenarioId,periods};
+      if(kind==='run'){
+        if(Number.isFinite(r.analysis?.end?.[1]))summary.median=r.analysis.end[1];
+        else if(!templateId)try{summary.finalValue=simulations.compute(r).at(-1);}catch{summary.unavailable=true;}
+      }
+      return summary;
+    });
+  }else throw Error('Unknown business source.');
+  const term=query.trim().toLowerCase();
+  const rows=records.filter(r=>!status || (status==='scheduled'?r.repeat!=='manual':r.kind===status||r.status===status))
+    .filter(r=>!term||[r.name,r.id,r.kind,r.stage,r.status,r.repeat].some(v=>String(v||'').toLowerCase().includes(term)))
+    .sort((a,b)=>(b.updated||0)-(a.updated||0));
+  const items=rows.slice(offset,offset+8);
+  const result={source,items,total:rows.length,next:offset+items.length<rows.length?offset+items.length:null};
+  if(source==='deals'){
+    const groups=new Map();
+    for(const {stage,currency,amount} of rows){
+      const key=JSON.stringify([stage,currency]);
+      if(!groups.has(key))groups.set(key,{stage,currency,count:0,missing:0,amount:0});
+      const group=groups.get(key);
+      group.count++;
+      if(!Number.isFinite(amount))group.missing++;
+      else group.amount+=Math.round(amount*100);
+    }
+    result.byStage=[...groups.values()].map(g=>({...g,amount:g.amount/100}));
+  }
+  return result;
+}
+
+function scoutBusinessSummary(message,scope){
+  const ask=message.replace(/^(?:please )?(?:show|list|summari[sz]e|check)(?: me)? (?:the |our |my )?/,'');
+  const source=/^(?:sales |deal |crm )?pipeline(?: summary| by stage)?$|^deal totals(?: by stage(?: and currency)?)?$/.test(ask)?'deals':
+    /^(?:open )?(?:code )?issues$/.test(ask)?'issues':
+    /^(?:recent |latest )?simulation runs$/.test(ask)?'simulations':
+    /^(?:agent schedules|scheduled agents)$/.test(ask)?'agents':null;
+  if(!source)return;
+  if(scope?.mode!=='workspace')return 'Select Entire workspace in Settings → Chat → Workspace context to read those records.';
+  const status=source==='issues'&&ask.startsWith('open ')?'open':source==='simulations'?'run':source==='agents'?'scheduled':null;
+  const report=scoutBusinessRecords({source,query:'',offset:0},scope,{status});
+  if(source==='deals'){
+    const groups=report.byStage.map(({stage,currency,count,missing,amount})=>{
+      const label=stage+' · '+count+(count===1?' deal':' deals');
+      const total=missing===count?'No amounts recorded':new Intl.NumberFormat(undefined,{style:'currency',currency,currencyDisplay:'code'}).format(amount);
+      return label+' · '+total+(missing?' · '+missing+' missing amount'+(missing===1?'':'s'):'');
+    });
+    return groups.join('\n')||'No saved deals.';
+  }
+  const rows=report.items.map(row=>{
+    if(source==='agents')return [row.name,row.repeat];
+    if(source==='issues')return [row.name,row.status];
+    const value=row.median!=null?'median '+row.median:row.finalValue!=null?'final value '+row.finalValue:'result unavailable';
+    return [row.name,value];
+  });
+  const label={issues:'issues',simulations:'simulation runs',agents:'scheduled agents'}[source];
+  return rows.length?'Showing '+rows.length+' of '+report.total+' '+label+'\n'+rows.map(row=>row.join(' · ')).join('\n'):'No matching '+label+'.';
+}
+
 async function scoutAppAction(args,request,scope){
   scoutCheckRequest(request);
   const {operation,notes='',inputs=[]}=args;
@@ -75,6 +148,9 @@ async function scoutAppAction(args,request,scope){
     commit=()=>store.saveChanges(before,[...before,item]);
   }else throw Error('Unsupported workspace action.');
   if(!await commit())throw Error('The workspace could not save this change.');
+  const stored=target.type==='CRM'?crmRead():(target.type==='Code'?codeTools:simulations).store.read();
+  if(!stored.some(row=>row.id===created.id && row.kind===created.kind && row.name===created.name))
+    throw Error('Could not verify the saved record. Check '+target.type+' before retrying.');
   if(operation==='scenario')(request.createdScenarios??=new Set()).add(id);
   request.applied=true;
   const kind=created.kind[0].toUpperCase()+created.kind.slice(1);

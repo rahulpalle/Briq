@@ -66,10 +66,11 @@ export function scoutJobs(){
     const id=randomUUID(),at=Date.now(),job=await store.write(key(id),{state:'working',at},{ttlDays:7});
     const active=async()=>(await store.read(key(id)))?.etag===job.etag;
     // No request credentials, raw inputs, or executable actions are persisted.
-    async function pass(draft){
-      const body={model,reasoningEffort,context,messages:[{role:'user',content:prompt}]};
+    async function pass(draft,role){
+      const question=role?role+'\n\nAssignment:\n'+prompt:prompt;
+      const body={model,reasoningEffort,context,messages:[{role:'user',content:question}]};
       if(draft)body.messages.push({role:'assistant',content:draft.slice(0,12000)},
-        {role:'user',content:'Check the draft against the original assignment and sources. Correct mistakes and return the finished deliverable only.'});
+        {role:'user',content:'Check the draft against the original assignment and sources. Resolve disagreements from evidence, flag remaining uncertainty and correct mistakes. Cite relevant source names. Return the finished deliverable only.'});
       const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
       const result=await run(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
       if(!result?.value?.text)throw Error(result?.value?.error || 'No draft was produced.');
@@ -78,7 +79,15 @@ export function scoutJobs(){
     async function work(){
       let result;
       try{
-        const draft=await pass();
+        let draft;
+        if(data.independentReview===true){
+          if(prompt.length>11500)throw Error('Shorten the independent review assignment.');
+          const [evidence,risks]=await Promise.all([
+            pass(null,'Analyze the evidence. Answer the question with source names, numbers and supporting passages. Flag missing facts.'),
+            pass(null,'Independently check the assumptions, recompute important numbers and identify contradictions and material risks. Cite the evidence.')
+          ]);
+          draft='Evidence analysis\n'+evidence.slice(0,5800)+'\n\nIndependent check\n'+risks.slice(0,5800);
+        }else draft=await pass();
         if(!await active() || Date.now()-at>150000)return;
         const final=await pass(draft);
         result={state:'done',text:final};
