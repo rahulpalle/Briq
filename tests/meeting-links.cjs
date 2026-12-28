@@ -54,6 +54,16 @@ const {join}=require('node:path');
     const code=link.split('/').pop();
     const path=origin+'/meetings/'+code;
     assert.equal(host.url(),path);
+    // Reproduce the hosted call.html metadata and the legacy standalone URL.
+    const direct=origin+'/call.html#'+await host.evaluate(url=>meetingLinks.fromPath(new URL(url)),link);
+    async function openDirect(page){
+      await page.route('**/call.html',async route=>{
+        const response=await route.fetch();
+        const body=(await response.text()).replace('<head>','<head><meta name="briq-meeting-origin" content="'+origin+'">');
+        await route.fulfill({response,body});
+      },{times:1});
+      await page.goto(direct);
+    }
     const observer=await client();
     await observer.addInitScript(({link,origin})=>{
       if(window!==top || location.origin!==origin || localStorage.getItem('synchronous.records'))return;
@@ -79,7 +89,9 @@ const {join}=require('node:path');
         abort(){window.testSpeech=null;}
       };
     });
-    await guest.goto(link);
+    await openDirect(guest);
+    await guest.waitForURL(link);
+    await guest.locator('#name').waitFor();
     await guest.getByText('Ready to join?',{exact:true}).waitFor();
     assert.equal(await guest.getByText(/participants? in the call/).count(),0);
     assert.equal(await guest.getAttribute('#name','placeholder'),'Enter name');
@@ -130,7 +142,8 @@ const {join}=require('node:path');
     const workspace=await client();
     await workspace.context().addCookies([{name:'test-workspace-session',value:'1',url:origin}]);
     await workspace.addInitScript(()=>{if(window===top)window.briqIdentity={id:'invite-guest',name:'Taylor Chen'}});
-    await workspace.goto(link);
+    await openDirect(workspace);
+    await workspace.waitForURL(path);
     const lobby=workspace.frameLocator('#meeting-call-frame');
     await lobby.getByText('Ready to join?').waitFor();
     assert.equal(await lobby.getByText(/participants? in the call/).count(),0);

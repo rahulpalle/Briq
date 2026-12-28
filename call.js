@@ -10,8 +10,12 @@ if(hostKey){
 }
 const validRoom = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(room);
 // Resolve the recipient's workspace session only on the workspace origin.
-if(window.top===window && location.hostname==='meet.briq.sh' && validRoom && !hostKey){
-  location.replace('https://www.briq.sh/join/'+meetingLinks.encode(room));
+const meetingHost=location.hostname==='meet.briq.sh';
+const directInvite=location.pathname==='/call.html' && document.querySelector('meta[name="briq-meeting-origin"]');
+const resolvingInvite=window.top===window && validRoom && !hostKey && Boolean(meetingHost || directInvite);
+if(resolvingInvite){
+  const workspace=meetingHost ? 'https://www.briq.sh' : location.origin;
+  location.replace(workspace+'/join/'+meetingLinks.encode(room));
 }
 let session, sharing, polling, generation = 0, hand = false, selectedPanel = '';
 let transcriptionEnabled=false;
@@ -52,10 +56,14 @@ const say = message => {
   byId('join-status').hidden=!inLobby || !message;
 };
 let organizer=Boolean(hostKey);
+// Avoid flashing the guest field before the workspace sends the display name.
 let signedInParticipant=false;
+if(window.parent!==window){
+  try{signedInParticipant=Boolean(window.parent.briqIdentity?.id || window.parent.betaAccount?.id);}catch{}
+}
 function syncNameField(){
   const name=byId('name');
-  const guest=!organizer && !signedInParticipant;
+  const guest=!resolvingInvite && !organizer && !signedInParticipant;
   name.hidden=!guest || Boolean(session) || !waitingScreen.hidden;
   name.required=guest;
   name.readOnly=!guest;
