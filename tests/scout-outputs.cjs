@@ -9,10 +9,14 @@ async function main(){
   const proof=process.env.SCOUT_PROOF;
   if(proof)await mkdir(proof,{recursive:true});
   const errors=[],requests=[];
-  let text,actions;
+  let text,actions,continueTask=false;
   const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
     requests.push(JSON.parse(options.body));
-    if(actions)return Response.json({output:[{type:'function_call',name:'run_workspace_actions',arguments:JSON.stringify({actions})}]});
+    if(actions){
+      const args=JSON.stringify({actions,continueTask});
+      actions=null;
+      return Response.json({output:[{type:'function_call',name:'run_workspace_actions',arguments:args}]});
+    }
     return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
   }}));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -123,12 +127,40 @@ async function main(){
     actions=[file('Doc','Launch plan','Launch plan\n\nCheck the support rota before Friday.'),
       file('Slide','Sales review',[['Regional highlights','East led with 32 sales.']]),
       file('Form','Feedback',['How was your experience?']),{action:'create_note',name:'Follow up',destination:'',text:'Check the rollout on Friday.'}];
-    await send('Create a Doc, slide deck, feedback form and note.');
+    continueTask=true;
+    text='## Launch checklist\n- [x] Confirm the release date\n- [x] Review the launch copy\n- [ ] Check the support rota';
+    await send('Create a Doc, slide deck, feedback form and note. Show a launch checklist here too.');
     await check(0,'Launch plan','.grid-doc-page');
     await check(1,'Sales review','.mini-slide');
     await check(2,'Feedback','.grid-form-page');
     await check(3,'Follow up','.grid-note-page');
-    if(proof)await reply.screenshot({path:join(proof,'generated-group.png')});
+    const expand=cards.locator('.scout-file-expand');
+    const roundControls=async (controls,count,fill)=>{
+      assert.equal(await controls.count(),count);
+      const matches=await controls.evaluateAll((els,fill)=>els.every(el=>{
+        const style=getComputedStyle(el);
+        return style.width===style.height && style.borderRadius==='50%' &&
+          style.backgroundColor===style.getPropertyValue(fill).trim();
+      }),fill);
+      assert.ok(matches,'Expected circular controls with '+fill);
+    };
+    for(const theme of ['light','dark']){
+      await page.mouse.move(1,1);
+      await page.evaluate(t=>synchronousTheme.set(t),theme);
+      await roundControls(checks,3,'--selected');
+      await roundControls(expand,4,'--selected');
+      if(proof)await reply.screenshot({path:join(proof,'scout-controls-'+theme+'.png')});
+      await expand.first().hover();
+      await roundControls(expand.first(),1,'--line-strong');
+      await checks.nth(1).press('Tab');
+      assert.ok(await checks.last().evaluate(el=>el.matches(':focus-visible')));
+      await roundControls(checks.last(),1,'--line-strong');
+      await checks.last().press('Space');
+      assert.ok(await checks.last().isChecked());
+      await checks.last().press('Space');
+      assert.ok(!await checks.last().isChecked());
+      await checks.last().blur();
+    }
     await page.reload({waitUntil:'domcontentloaded'});
     await page.setViewportSize({width:390,height:785});
     await check(0,'Launch plan','.grid-doc-page');

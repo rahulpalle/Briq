@@ -28,9 +28,9 @@
 .scout-file-card::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line)}
 .scout-file-card:hover{background:var(--chrome-selected)}
 .scout-file-open{display:block;overflow:hidden;width:100%;border-radius:inherit;text-align:left}
-.scout-file-expand{position:absolute;right:7px;top:7px;background:rgb(0 0 0 / .66);color:white;width:27px;height:27px}
+.scout-file-expand{position:absolute;right:7px;top:7px;background:var(--selected);width:27px;height:27px}
 .scout-file-expand .outline-icon{width:16px;height:16px}
-.scout-file-open:is(:hover,:focus-visible) .scout-file-expand{background:rgb(0 0 0 / .85)}
+.scout-file-open:is(:hover,:focus-visible) .scout-file-expand{background:var(--line-strong);color:var(--text)}
 .scout-file-footer{height:56px;padding:8px 11px;line-height:1.45;font-size:11.5px;color:var(--muted)}
 .scout-file-card:has(>button.scout-file-footer) .scout-file-open{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .scout-file-card>button.scout-file-footer{width:100%;text-align:left;background:none;border:0;border-radius:0 0 14px 14px}
