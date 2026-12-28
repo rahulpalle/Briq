@@ -60,7 +60,7 @@ body.workspace-shell{
 
 .preview-context h2{margin:4px 7px 18px;font-size:15px}.preview-context button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;font-size:13px;padding:7px 8px;line-height:1.3}.preview-context small{display:block;margin:20px 8px 6px;color:var(--faint)}.preview-context svg{height:15px;width:15px}
 .sidebar #nav,.sidebar .sidebar-heading,.sidebar .new,.preview-sections{display:none}.sidebar .new-wrap{position:absolute;top:12px;left:44px;z-index:15}.sidebar #new-menu{min-width:160px}.sidebar-footer{padding:6px}
-body.workspace-shell.preview-scout{grid-template-columns:var(--sidebar-track) minmax(0,1fr);grid-template-rows:44px minmax(0,1fr);height:100dvh;overflow:hidden}
+body.workspace-shell.preview-scout{grid-template-columns:var(--sidebar-track) minmax(0,1fr) 0px;grid-template-rows:44px minmax(0,1fr);height:100dvh;overflow:hidden}
 .preview-scout>.sidebar{grid-column:1;grid-row:1/3}.preview-scout>main{grid-column:2;grid-row:1;height:44px;min-height:0;overflow:hidden}.preview-scout .assistant-slot{grid-column:2;grid-row:2;height:100%;position:relative}.preview-scout #workspace-content{display:none}
 .preview-scout #assistant-panel{width:100%;height:100%;background:var(--bg);max-width:none}.preview-scout #assistant-form,.preview-scout #assistant-response{max-width:780px;width:100%;margin-inline:auto}
 @media(max-width:760px){body.workspace-shell{--sidebar-track:var(--rail-width)}.workspace-shell>.sidebar{padding:0}.sidebar .preview-context,.sidebar .sidebar-footer{display:none}.preview-sections{display:inline-grid;padding:4px;font-size:12px}body.workspace-shell:has(>.sidebar.peek){--sidebar-track:calc(var(--rail-width) + var(--context-track))}body.workspace-shell>.sidebar.peek{padding-left:var(--rail-width)}.sidebar.peek .preview-context{display:flex}}
@@ -344,7 +344,7 @@ body.workspace-shell.context-closed>.sidebar{padding-left:0;border-right:0}
 
 /* Home hosts the same conversation element used by Scout on other pages. */
 .scout-home-page,.scout-home-title{display:none}
-body.workspace-shell.preview-scout{grid-template-columns:var(--sidebar-track) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+body.workspace-shell.preview-scout{grid-template-columns:var(--sidebar-track) minmax(0,1fr) 0px;grid-template-rows:minmax(0,1fr)}
 body.preview-scout>.sidebar{grid-row:1}
 body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
 .preview-scout .scout-home-page{display:flex;flex:1;min-height:0}
@@ -364,12 +364,24 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) #assistant-status:empty{display:none}
 @media(min-width:481px){.home-chat-controls .assistant-tab{max-width:min(260px,36vw)}}
 /* Reveal a full-width panel behind the fixed app rail as the grid track moves. */
-.context-viewport{position:absolute;inset:0 0 0 var(--rail-width);overflow:clip;display:flex;justify-content:flex-end}
+.context-viewport{position:absolute;inset:0 0 0 var(--rail-width);background:var(--bg);overflow:clip;display:flex;justify-content:flex-end}
 .context-viewport>.preview-context{flex:0 0 calc(var(--context-track) - 1px)}
 @media(prefers-reduced-motion:no-preference){
   body.workspace-shell.sidebar-initialized:has(>.sidebar .context-viewport){
     transition:grid-template-columns 240ms var(--sidebar-ease)
   }
+  /* Fixed tab surfaces sit outside the grid. Move their edges with its tracks. */
+  body.workspace-shell.sidebar-initialized:not(.without-sidebar-motion) > :is(.live-tab-body,.new-tab-loading-cover,.split-pane-nav,.split-close),
+  body.workspace-shell.sidebar-initialized.tab-body-split:not(.without-sidebar-motion) .workspace-page-header>.global-tab-bar{
+    transition-property:left,right,width;
+    transition-duration:240ms;
+    transition-timing-function:var(--sidebar-ease);
+  }
+  body.workspace-shell.preview-scout.sidebar-initialized:not(.without-sidebar-motion)>#scout-chat-drawer{
+    transition:translate 240ms var(--sidebar-ease),display 240ms allow-discrete;
+    @starting-style{translate:100% 0}
+  }
+  #scout-chat-drawer[hidden]{translate:100% 0;pointer-events:none}
   .sidebar .context-viewport>.preview-context:not([hidden]){display:flex}
   @media(max-width:760px){
     .sidebar:not(.peek)>.context-viewport{visibility:hidden;pointer-events:none;transition:visibility 0s 240ms}
@@ -942,11 +954,11 @@ html[data-theme=light] .workspace-search-result .plugin-icon.light-mark img{box-
 }
 .workspace-shell .scout-library-bar .icon-button>svg{width:16px;height:16px}
 
-.workspace-shell .assistant-slot>#assistant-panel{background:var(--bg)}
+.workspace-shell>.assistant-slot,.workspace-shell .assistant-slot>#assistant-panel{background:var(--bg)}
 #scout-chat-drawer{position:fixed;inset:0 0 0 auto;width:min(var(--assistant-width,360px),100%);height:100dvh;border:0;border-inline-start:var(--sidebar-divider);background:var(--bg);z-index:8}
 body.workspace-shell.preview-scout:has(>#scout-chat-drawer:not([hidden])){grid-template-columns:var(--sidebar-track) minmax(0,1fr) var(--assistant-width)}
 body.workspace-shell.embedded-scout-drawer{display:block;padding:0}
-.embedded-scout-drawer>.sidebar,.embedded-scout-drawer>main,.embedded-scout-drawer>.preview-account{display:none}
+body.workspace-shell.embedded-scout-drawer>:is(.sidebar,main,.preview-account){display:none!important}
 body.workspace-shell.embedded-scout-drawer>.assistant-slot{border-top:0;position:fixed;inset:0;width:100%;height:100dvh}
 body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{width:100%;height:100%}
 
@@ -1251,6 +1263,26 @@ body:is(.assistant-open:not(.preview-scout,.embedded-scout-drawer),:has(>#scout-
 .global-tab-bar [data-workspace-selected] > .workspace-tab-label,
 .split-pane-nav .pane-tab-group > button[aria-pressed="true"] > .workspace-tab-label {color:var(--text)}
 
+/* Follow the actual animated workspace column instead of running a second
+   animation for the active tab. Older browsers keep the timed fallback. */
+@supports (left:anchor(--workspace-column left)) and (width:anchor-size(--workspace-column width)){
+  body.workspace-shell:not(.tab-body-split)>main{anchor-name:--workspace-column}
+  body.workspace-shell.sidebar-initialized:not(.tab-body-split)>:is(.live-tab-body,.new-tab-loading-cover){
+    left:anchor(--workspace-column left,var(--live-left));
+    right:auto;
+    width:anchor-size(--workspace-column width,var(--live-width));
+    transition:none;
+  }
+}
+
+/* A single live tab owns the whole page below the tab bar. Keep the
+   underlying page laid out for tab restoration, but never paint it through
+   a gap while the iframe and Scout resize on separate compositor frames. */
+body.workspace-shell:not(.tab-body-split):has(> .live-tab-body:not([hidden]))
+  > main > :is(#workspace-content,.scout-home-page) {
+  clip-path:inset(50%);
+  pointer-events:none;
+}
 body.workspace-shell:not(.tab-body-split):has(> .live-tab-body:not([hidden]))
   > main > .workspace-page-header > .topbar {display:none!important}
 

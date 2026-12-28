@@ -121,7 +121,7 @@ async function main(){
     await trigger.click();
     await frame.locator('#assistant-prompt').waitFor();
     await send(frame,'Create issue "Review sidebar"');
-    await frame.getByText(/Created issue/).waitFor();
+    await frame.locator('#assistant-thread').getByText(/Created issue/).waitFor();
     assert.equal((await issues()).length,2);
     await page.evaluate(()=>synchronousTheme.set('dark'));
     await send(frame,'Create a folder and add a deadline to the report');
