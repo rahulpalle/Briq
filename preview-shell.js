@@ -1,4 +1,4 @@
-(()=>{
+function startWorkspaceShell(){
 const groups={Home:['Home'],Space:spaceLibraryViews,Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
@@ -212,12 +212,12 @@ function groupSidebarChoices(body){
     menu.append(choices);
   }
 }
-// Home belongs to the current workspace tab, including its history and any call.
-function nativeHomeTab(){
+function nativeWorkspaceTab(){
   // Split panes hide their original buttons from the main tab strip.
   if(document.body.classList.contains('tab-body-split'))return splitItems.find(tab=>!liveBodies.has(tab));
   return currentTabButton();
 }
+// Home belongs to the current workspace tab, including its history and any call.
 function showHomeInPlace(filter='Hub',onOpen){
   if(!closeEditor(()=>showHomeInPlace(filter,onOpen)))return;
   workspaceNavigation.rememberTab();
@@ -242,7 +242,7 @@ function openWorkspaceHome(filter='Hub',savedPage){
   const current=activeTabFrame();
   const owner=current?.contentWindow || window;
   const applySavedTitle=savedPage && (()=>{
-    const tab=current ? [...liveBodies].find(([,frame])=>frame===current)?.[0] : nativeHomeTab();
+    const tab=current ? [...liveBodies].find(([,frame])=>frame===current)?.[0] : nativeWorkspaceTab();
     if(!tab)return;
     setSavedPage(tab,savedPage);
     updateLocationLabel(tab,owner.workspaceTabLocation());
@@ -2127,6 +2127,7 @@ function displaySplit(selected){
     heading.append(add);
   });
   if(!orderedTabs().length)createLauncherTab(true);
+  window.syncMeetingCallStage?.();
 }
 function paneAt(event){
   const bounds=splitHeaders.map(header=>header.getBoundingClientRect());
@@ -2159,6 +2160,7 @@ function placeInPane(tab,index){
   next[index]=tab;
   displaySplit(next);
   for(const [item,frame] of liveBodies)frame.toggleAttribute('data-nav-active',item===tab);
+  window.syncMeetingCallStage?.();
 }
 function showSplitPicker(menu,active) {
   const tabs = orderedTabs();
@@ -2345,8 +2347,7 @@ new MutationObserver(()=>{
 sync();
 window.activeMeetingWorkspaceTab=()=>{
   if(window!==top)return window.frameElement;
-  const tabs=orderedTabs();
-  return activeTabFrame() || tabs[selectedIndex(tabs)] || currentTabButton();
+  return activeTabFrame() || nativeWorkspaceTab();
 };
 // Buttons may be rebuilt while the call iframe stays mounted in the shell.
 window.meetingTabButton=owner=>{
@@ -2357,6 +2358,17 @@ window.meetingTabButton=owner=>{
   if(owner.isConnected)return owner;
   return orderedTabs().find(tab=>slotOf(tab)===slotOf(owner));
 };
+// The split strip has its own buttons. Mark the visible copy of the owner
+// and leave every other tab (including another Meetings page) untouched.
+window.meetingIndicatorButton=owner=>{
+  const tab=window.meetingTabButton(owner);
+  if(!tab || !document.body.classList.contains('tab-body-split'))return tab;
+  for(const [side,items] of paneTabs.entries()){
+    const index=items.indexOf(tab);
+    if(index>=0)return splitHeaders[side].querySelectorAll('.pane-tab-group>button:first-child')[index];
+  }
+  return tab;
+};
 window.restoreMeetingWorkspaceTab=owner=>{
   const match=[...liveBodies].find(([,frame])=>frame===owner);
   if(match){
@@ -2364,6 +2376,8 @@ window.restoreMeetingWorkspaceTab=owner=>{
     return owner.contentWindow;
   }
   if(primaryBody || secondaryBody)showBodies(null);
+  const tab=window.meetingTabButton(owner);
+  if(tab && currentTabButton()!==tab)tab.click();
   return window;
 };
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
@@ -2371,7 +2385,7 @@ window.restoreTabSearch=(params,position)=>{
   // Only embedded workspaces use an internal launcher button. At the top
   // level a launcher belongs to a different workspace tab with its own frame.
   const native=window===top;
-  const tab=native ? nativeHomeTab() : launcherTabs.querySelector('.launcher-tab') || createLauncherTab(true);
+  const tab=native ? nativeWorkspaceTab() : launcherTabs.querySelector('.launcher-tab') || createLauncherTab(true);
   if(!tab)return;
   launcherDestinations.delete(tab);
   tab.dataset.query=params.get('splitSearch')||'';
@@ -2812,4 +2826,6 @@ if(embeddedScout){
     }
   }).observe(chatPanel,{attributes:true,attributeFilter:['inert']});
 }
-})();
+}
+if(workspaceReady)workspaceReady.then(startWorkspaceShell);
+else startWorkspaceShell();

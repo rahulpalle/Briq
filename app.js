@@ -28,11 +28,15 @@ function folderRecords(records) {
   return records.some(record=>record.type==='Project') ? records.map(record=>
     record.type==='Project'?{...record,type:'Folder'}:record) : records;
 }
-const storedFiles=JSON.parse(workspaceStorage.getItem('synchronous.files') ?? 'null');
-let files=folderRecords(storedFiles ?? seeds);
-if (!storedFiles || storedFiles!==files) {
-  try { workspaceStorage.setItem('synchronous.files',JSON.stringify(files)); } catch {}
+let files=[];
+function loadWorkspaceFiles(){
+  const stored=JSON.parse(workspaceStorage.getItem('synchronous.files') ?? 'null');
+  files=folderRecords(stored ?? seeds);
+  if (!stored || stored!==files) {
+    try { workspaceStorage.setItem('synchronous.files',JSON.stringify(files)); } catch {}
+  }
 }
+if(!workspaceStorage.filesReady)loadWorkspaceFiles();
 let view = 'Home';
 let folder = null;
 const librarySorts = [
@@ -139,8 +143,8 @@ function persistRecords(key, previous, next, {onQuota}={}) {
     workspaceStorage.setItem(key,JSON.stringify(merged));
     return merged;
   } catch (error) {
-    if(error.name==='QuotaExceededError' && onQuota)return onQuota();
-    workspaceAlert(error.name==='QuotaExceededError' ? 'Browser storage is full. Free up space and try saving again.' : error.message || 'The workspace could not save this change.');
+    if(isStorageQuota(error) && onQuota)return onQuota();
+    workspaceAlert(isStorageQuota(error) ? fileStorageWarning : error.message || 'The workspace could not save this change.');
     return null;
   }
 }
@@ -2880,40 +2884,45 @@ window.addEventListener('storage',event => {
   else return;
   render();
 });
-initializeRecovery();
-initializeAssistant();
-const connectedKey = /^#account-(drive|onedrive|gmail|outlook)$/.exec(location.hash)?.[1];
-if (connectedKey) {
-  let previous;
-  try {previous=JSON.parse(sessionStorage.getItem('synchronous.cloudReturn'));} catch {}
-  sessionStorage.removeItem('synchronous.cloudReturn');
-  const views = ['Folders','Docs','Sheets','Slides','Drawings'];
-  view = driveService(connectedKey) ? (views.includes(previous?.view) ? previous.view : 'Folders') : 'Email';
-  if (!driveService(connectedKey)) activeMailbox=connectedKey;
-  history.replaceState(null,'',location.pathname + location.search);
-}
-if (['#calendar-connected','#calendar-auth-cancelled','#notes-account'].includes(location.hash)) {
-  view = location.hash === '#notes-account' ? 'Notes' : 'Calendar';
-  history.replaceState(null,'',location.pathname + location.search);
-}
-placePageSearch($('plugin-catalog').querySelector('.catalog-toolbar')).id = 'plugin-search-toggle';
-if (restoreCalendarLink()) view = 'Calendar';
 const linkedLibraries=new Map(['Docs','Sheets','Slides','Drawings','Messages','Meetings'].map(name=>['#'+name.toLowerCase(),name]));
-if(linkedLibraries.has(location.hash))view=linkedLibraries.get(location.hash);
-buildWorkspaceNav();
-if (canRunOffice) prepareOfficeEngine();
-workspaceNavigation.initialize();
-openFinancialPlanLink();
-window.addEventListener('hashchange',openFinancialPlanLink);
-if(['#settings-connections','#settings-billing','#settings-storage'].includes(location.hash)){
-  const section=location.hash.slice('#settings-'.length);
-  history.replaceState(null,'',location.pathname+location.search);
-  openWorkspaceSettings(section);
+function startWorkspace(){
+  if(workspaceStorage.filesReady)loadWorkspaceFiles();
+  initializeRecovery();
+  initializeAssistant();
+  const connectedKey = /^#account-(drive|onedrive|gmail|outlook)$/.exec(location.hash)?.[1];
+  if (connectedKey) {
+    let previous;
+    try {previous=JSON.parse(sessionStorage.getItem('synchronous.cloudReturn'));} catch {}
+    sessionStorage.removeItem('synchronous.cloudReturn');
+    const views = ['Folders','Docs','Sheets','Slides','Drawings'];
+    view = driveService(connectedKey) ? (views.includes(previous?.view) ? previous.view : 'Folders') : 'Email';
+    if (!driveService(connectedKey)) activeMailbox=connectedKey;
+    history.replaceState(null,'',location.pathname + location.search);
+  }
+  if (['#calendar-connected','#calendar-auth-cancelled','#notes-account'].includes(location.hash)) {
+    view = location.hash === '#notes-account' ? 'Notes' : 'Calendar';
+    history.replaceState(null,'',location.pathname + location.search);
+  }
+  placePageSearch($('plugin-catalog').querySelector('.catalog-toolbar')).id = 'plugin-search-toggle';
+  if (restoreCalendarLink()) view = 'Calendar';
+  if(linkedLibraries.has(location.hash))view=linkedLibraries.get(location.hash);
+  buildWorkspaceNav();
+  if (canRunOffice) prepareOfficeEngine();
+  workspaceNavigation.initialize();
+  openFinancialPlanLink();
+  window.addEventListener('hashchange',openFinancialPlanLink);
+  if(['#settings-connections','#settings-billing','#settings-storage'].includes(location.hash)){
+    const section=location.hash.slice('#settings-'.length);
+    history.replaceState(null,'',location.pathname+location.search);
+    openWorkspaceSettings(section);
+  }
+  if (connectedKey && driveService(connectedKey)) browseCloudFiles(connectedKey);
+  if (location.protocol !== 'file:') {
+    openTransferredOfficeFile();
+  }
 }
-if (connectedKey && driveService(connectedKey)) browseCloudFiles(connectedKey);
-if (location.protocol !== 'file:') {
-  openTransferredOfficeFile();
-}
-
+// Resolve the file manifest before restoring routes to a chat or editor.
+const workspaceReady=workspaceStorage.filesReady?.then(startWorkspace);
+if(!workspaceReady)startWorkspace();
 window.addEventListener('pageshow',scheduleWorkspacePreload);
 document.addEventListener('visibilitychange',scheduleWorkspacePreload);

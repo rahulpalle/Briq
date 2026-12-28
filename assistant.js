@@ -1781,7 +1781,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
 }
 
 const internalScoutError=error=>error instanceof ReferenceError || error instanceof TypeError || error instanceof SyntaxError;
-const scoutErrorMessage=error=>internalScoutError(error)?'Something went wrong. Try again.':error.message;
+const scoutErrorMessage=error=>isStorageQuota(error)?fileStorageWarning:internalScoutError(error)?'Something went wrong. Try again.':error.message;
 
 async function sendAssistantMessage(value) {
   $('assistant-model-menu').open=false;
@@ -1945,6 +1945,16 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.label || '',attachmentNames:attached.map(s=>s.name),
       sources:attached.map(s=>s.file?{name:s.name,fileId:s.file.id}:s.image || s.matrix && JSON.stringify(s.matrix).length>24000?{name:s.name,reattach:true}:{name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin})})) {
       throw Error('Scout couldn’t save your message. Check workspace sync and try again.');
+    }
+    // Keep the draft until the overflow store confirms the write. No tools or
+    // external actions should run for an unsaved request.
+    const saving=workspaceStorage.flushFiles?.();
+    if(saving){
+      try{await saving;}
+      catch{
+        request.promptId=null;
+        throw Error(fileStorageWarning);
+      }
     }
     assistantNewTabs.delete(id);
     assistantHomeTabs.delete(id);
@@ -2431,6 +2441,10 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       refreshAssistantContext();
     } else if(!request.cancelled)assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
   } finally {
+    const saving=workspaceStorage.flushFiles?.();
+    if(saving)try{await saving;}catch{
+      if(assistantThreadId===id)$('assistant-status').textContent=fileStorageWarning;
+    }
     assistantRequests.delete(id);
     scoutRequestFinished(request);
     syncAssistantConversation();

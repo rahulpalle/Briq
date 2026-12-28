@@ -2629,7 +2629,9 @@ function setCallView(active){
   document.querySelector('footer').hidden=!active;
   if(window.parent!==window){
     byId('leave-workspace').hidden=!active;
-    window.parent.postMessage({type:'briq-meeting-active',active,room},'*');
+    // A preview or waiting ticket has no admitted participant in this room.
+    const joined=Boolean(active && session?.id && !session.waiting && !byId('stage').hidden);
+    window.parent.postMessage({type:'briq-meeting-active',active:joined,room},'*');
   }
   document.querySelector('header').hidden=!active && byId('leave-workspace').hidden;
   byId('call-info').hidden=!active;

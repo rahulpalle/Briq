@@ -1215,8 +1215,8 @@ window.replaceMeetingTab=(oldTab,replacement)=>{
   if(oldTab && meetingOwnerTab===oldTab)meetingOwnerTab=replacement;
 };
 function syncMeetingTabIndicator(stage){
-  const button=stage?.hasAttribute('data-active') && !stage.hidden
-    ? window.meetingTabButton?.(meetingOwnerTab) : null;
+  const button=stage?.hasAttribute('data-active') && !stage.hidden && stage.dataset.room
+    ? window.meetingIndicatorButton?.(meetingOwnerTab) : null;
   for(const tab of document.querySelectorAll('[data-live-meeting-tab]')){
     if(tab!==button)tab.removeAttribute('data-live-meeting-tab');
   }
@@ -1262,7 +1262,6 @@ function expandMeetingCall() {
   if (!meetingCallOpen()) return;
   if($('settings-dialog').open)window.hideSettingsPage?.(true);
   const owner=window.restoreMeetingWorkspaceTab?.(meetingOwnerTab) || window;
-  meetingOwnerTab=window.activeMeetingWorkspaceTab?.();
   meetingCallStage().removeAttribute('data-minimized');
   if(owner.document.body.dataset.route!=='Meetings' || owner.document.querySelector('.tab-search-page:not([hidden])')){
     (owner.showTabRoute || owner.navigate)('Meetings');
@@ -1478,8 +1477,10 @@ function ensureMeetingCallStage() {
       return;
     }
     if(event.data.type==='briq-meeting-active'){
-      if(event.data.active===true && stage.messageInvitation && !stage.hidden &&
-        event.origin===location.origin && event.data.room===stage.dataset.room){
+      // A previous iframe navigation can still have a queued state message.
+      if(stage.hidden || !stage.dataset.room || event.data.room!==stage.dataset.room ||
+        typeof event.data.active!=='boolean')return;
+      if(event.data.active && stage.messageInvitation && event.origin===location.origin){
         const invitation=stage.messageInvitation;
         stage.messageInvitation=null;
         void sendMessageCall(invitation);
