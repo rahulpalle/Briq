@@ -976,7 +976,9 @@ async function editRecord(record, occurrence = null) {
     const status=element('small');
     status.setAttribute('role','alert');
     function drawFiles(){
-      list.replaceChildren(...attachments.map((file,index)=>button(file.name+' ×',()=>{
+      list.replaceChildren(...attachments.map((file,index)=>scoutAttachmentViews.fileChip({
+        ...file,load:()=>new Blob([Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))],{type:file.type})
+      },()=>{
         attachments.splice(index,1);drawFiles();scheduleDraft();
       })));
     }

@@ -1156,29 +1156,29 @@ function downloadMeetingBlob(name,blob) {
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function showAsset(asset) {
+function showAsset(asset,initial=false) {
   if(assets.has(asset.id))return;
   assets.set(asset.id,asset);
-  const item=document.createElement('li'), title=document.createElement('strong'), details=document.createElement('small');
-  const download=document.createElement('button');
-  title.textContent=asset.name;
-  details.textContent=asset.by+' · '+Math.max(1,Math.round(asset.size/1024))+' KB';
-  download.type='button';
-  download.textContent='Download';
-  download.setAttribute('aria-label','Download '+asset.name);
-  download.onclick=async()=>{
-    if(!session || download.disabled)return;
-    download.disabled=true;
-    const owner=session;
-    try{
-      const response=await meetingResponse('assets/'+asset.id,owner);
-      const file=await response.blob();
-      if(session===owner)downloadMeetingBlob(asset.name,file);
-    }catch(error){byId('asset-status').textContent=error.message;}
-    finally{download.disabled=false;}
+  const owner=session;
+  const load=async()=>{
+    if(!owner || session!==owner)throw Error('Meeting ended');
+    const blob=await (await meetingResponse('assets/'+asset.id,owner)).blob();
+    if(session!==owner)throw Error('Meeting ended');
+    return blob;
   };
-  item.append(title,details,download);
-  byId('asset-list').append(item);
+  const log=byId('messages'),at=new Date();
+  const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<24;
+  for(const host of [byId('asset-list'),log]){
+    const row=document.createElement('li'),sender=document.createElement('strong');
+    sender.textContent=asset.by;
+    row.className='meeting-attachment';
+    row.dataset.at=String(at.getTime());
+    row.dataset.time=chatTime.format(at);
+    row.append(sender,meetingAttachments.card(asset,load));
+    host.append(row);
+  }
+  if(bottom)log.scrollTop=log.scrollHeight;
+  if(!initial && selectedPanel!=='chat' && selectedPanel!=='assets')byId('chat-button').setAttribute('data-unread','');
 }
 async function playRemoteMedia(member) {
   try {
@@ -1561,6 +1561,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
     if(unloading)meetingExit.remember({...details,unloadedAt:Date.now()});
     else meetingExit.forget(room);
   }
+  meetingAttachments.close();
   session=null;
   activeSpeakerTile=null;
   openaiCaptions=false;
@@ -1865,10 +1866,11 @@ byId('join').onsubmit = async event => {
     meetingScoutHistory=[];
     meetingScoutBusy=false;
     meetingScoutPending=null;
+    meetingAttachments.close();
     assets.clear();
     byId('asset-list').replaceChildren();
     byId('asset-status').textContent='';
-    for(const asset of joined.assets || [])showAsset(asset);
+    for(const asset of joined.assets || [])showAsset(asset,true);
     byId('export-chat').hidden=byId('export-transcript').hidden=true;
     byId('notes-text').value='';
     savedNotes={text:'',revision:0};
@@ -2243,6 +2245,13 @@ byId('typed-caption').onsubmit=async event=>{
     if(input.value.trim()===text)input.value='';
   }catch(error){say(error.message);}
 };
+byId('asset-upload').onreset=()=>byId('asset-draft').replaceChildren();
+byId('asset-file').onchange=event=>{
+  const file=event.target.files[0];
+  const draft=byId('asset-draft');
+  draft.replaceChildren();
+  if(file?.size && file.size<=8*1024*1024)draft.append(meetingAttachments.card(file,()=>file,()=>byId('asset-upload').reset()));
+};
 byId('asset-upload').onsubmit=async event=>{
   event.preventDefault();
   const form=event.currentTarget, submit=event.submitter, owner=session;
@@ -2332,7 +2341,7 @@ byId('notes-form').onsubmit=async event=>{
   catch(error){if(session===owner)byId('notes-status').textContent=error.message;}
 };
 for(const [action,log] of [['chat','messages'],['transcript','transcript-lines']]){
-  byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].filter(line=>!line.classList.contains('scout-thinking')).map(line=>{
+  byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].filter(line=>!line.matches('.scout-thinking,.meeting-attachment')).map(line=>{
     const [speaker,time,text]=line.children;
     return '['+time.dateTime+'] '+speaker.textContent+': '+text.textContent;
   }).join('\n'));

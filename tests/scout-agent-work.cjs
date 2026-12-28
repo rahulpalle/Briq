@@ -141,7 +141,7 @@ async function main(){
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'approved.png')});
     await bell.click();
     await target.getByRole('button',{name:'View changes',exact:true}).last().click();
-    await target.locator('button[data-scout-file]').filter({hasText:'Open Reviewed proposal'}).click();
+    await target.locator('button[data-scout-file][aria-label="Open Reviewed proposal"]').click();
     await page.waitForFunction(()=>scoutCurrentEditor()?.routeFile?.id===files.find(f=>f.name==='Reviewed proposal').id);
     assert.equal(await page.locator('#assistant-prompt').inputValue(),'Unsent draft in a different chat');
     await page.goto(base+'/recent');

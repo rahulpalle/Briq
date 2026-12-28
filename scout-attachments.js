@@ -64,22 +64,13 @@ const scoutAttachmentViews=(()=>{
     return {type,size:s.original?.size};
   }
   function versions(messages){
-    return messages.flatMap(m=>Array.isArray(m.attachmentInfo)?m.attachmentInfo.map((item,i)=>{
+    return messages.flatMap(m=>Array.isArray(m.attachmentNames)?m.attachmentNames.map((item,i)=>{
       const id=m.sources?.[i]?.fileId;
       const file=id && scoutStoredFile(id);
       return file && [file.name,file.updated,file.officeBlob];
     }):[]);
   }
 
-  function describe(item){
-    const format={Sheet:'Spreadsheet',Doc:'Document',Slide:'Presentation',PDF:'PDF',Image:item.ext.toUpperCase()+' image',
-      Video:'Video',Text:'Text file',Snippet:'Markdown'}[item.type] || item.type;
-    const bytes=item.size;
-    if(item.missing)return format+' · Preview only';
-    if(!Number.isFinite(bytes))return format;
-    const size=bytes<1024?bytes+' B':bytes<1048576?Math.round(bytes/1024)+' KB':(bytes/1048576).toFixed(1)+' MB';
-    return format+' · '+size;
-  }
   function fileIcon(type){
     if(type==='PDF')return element('span','PDF','scout-pdf-icon');
     if(type==='Image'){
@@ -112,6 +103,7 @@ const scoutAttachmentViews=(()=>{
       if(data!=null)return new Blob([data],{type:mime});
       return;
     }
+    if(item.source.load)return item.source.load();
     return item.key?uploaded(item.key):item.source.original;
   }
   function download(item){
@@ -128,7 +120,8 @@ const scoutAttachmentViews=(()=>{
         }
         downloadFile(name,data.type || 'application/octet-stream',data);
       }catch{
-        $('assistant-status').textContent='The original file is unavailable on this device.';
+        control.title='The original file is unavailable on this device.';
+        if(item.key)$('assistant-status').textContent=control.title;
       }finally{control.disabled=false;}
     });
     control.classList.add('scout-file-download');
@@ -139,7 +132,9 @@ const scoutAttachmentViews=(()=>{
   async function worksheet(item,file,blob,full){
     const rows=full?100:8,cols=full?24:5;
     let values=item.source.matrix || [],styles,grid,range;
-    if(blob && ['xlsx','xls','ods'].includes(item.ext)){
+    if(blob && !values.length && ['csv','tsv'].includes(item.ext)){
+      values=parseCSV(await blob.slice(0,512*1024).text(),item.ext==='tsv'?'\t':',').slice(0,rows);
+    }else if(blob && ['xlsx','xls','ods'].includes(item.ext)){
       const lib=await chartLibrary('workbook');
       const book=lib.read(await blob.arrayBuffer(),{type:'array',cellStyles:true,sheetRows:rows});
       const name=book.SheetNames.find((_,i)=>!book.Workbook?.Sheets?.[i]?.Hidden);
@@ -150,31 +145,7 @@ const scoutAttachmentViews=(()=>{
       values=file.responseSourceForm?await linkedFormRows(file):libraryPreviews.sheetPreviewValues(file,rows,cols);
       if(!file.officeBlob && file.content)styles=workbookSheets(file.content).find(sheet=>!sheet.hidden)?.styles;
     }
-    const height=Math.min(rows,Math.max(full?8:6,range?range.r+1:values.length));
-    const width=Math.min(cols,Math.max(4,range?range.c+1:Math.max(0,...values.slice(0,rows).map(row=>row?.length || 0))));
-    const table=element('span','','scout-worksheet');
-    table.style.setProperty('--cols',width);
-    table.style.setProperty('--rows',height);
-    for(let r=-1;r<height;r++){
-      for(let c=-1;c<width;c++){
-        if(r<0 || c<0){
-          table.append(element('span',c<0?(r<0?'':String(r+1)):columnName(c),'scout-axis'));
-          continue;
-        }
-        const address=columnName(c)+(r+1),cell=grid?.[address],style=styles?.[address];
-        const value=grid?cell?.w ?? cell?.v ?? (cell?.f?'='+cell.f:''):values[r]?.[c];
-        const node=element('span',String(value ?? '').slice(0,256));
-        const fill=style?.fill || (cell?.s?.fgColor?.rgb && '#'+cell.s.fgColor.rgb.slice(-6));
-        if(/^#[0-9a-f]{6}$/i.test(fill))node.style.backgroundColor=fill;
-        if(/^#[0-9a-f]{6}$/i.test(style?.color))node.style.color=style.color;
-        if(style?.bold || r===0)node.style.fontWeight='650';
-        if(style?.italic)node.style.fontStyle='italic';
-        if(style?.align)node.style.textAlign=style.align;
-        else if(cell?.t==='n' || /^-?[$€£]?\d[\d.,%]*$/.test(value))node.style.textAlign='right';
-        table.append(node);
-      }
-    }
-    return table;
+    return attachmentCardsUI.worksheet({values,grid,range,styles,rows,cols});
   }
 
   async function paint(item,target,full=false){
@@ -185,6 +156,7 @@ const scoutAttachmentViews=(()=>{
     if(!shared && (!file || file.officeBlob)){
       blob=await original(item).catch(()=>null);
       if(blob)item.size=blob.size;
+      else if(source.load)throw Error('Preview unavailable');
       else if(!file){
         item.missing=true;
         target.closest('.scout-file-card,.scout-file-viewer')?.querySelector('.scout-file-download')?.remove();
@@ -206,6 +178,9 @@ const scoutAttachmentViews=(()=>{
       video.playsInline=true;
       video.preload='metadata';
       video.src=URL.createObjectURL(blob);
+      const release=()=>URL.revokeObjectURL(video.src);
+      video.addEventListener('loadedmetadata',release,{once:true});
+      video.addEventListener('error',release,{once:true});
       target.replaceChildren(video);
       return;
     }else if(blob && file?.officeBlob){
@@ -215,7 +190,7 @@ const scoutAttachmentViews=(()=>{
     }else if(blob && Object.hasOwn(scoutOfficeUploads,ext)){
       preview=await libraryPreviews.packagePage(blob,{type,ext},signal,false);
     }else if(blob && type==='Text' && !['sync','syncfile'].includes(ext)){
-      preview=element('pre',await blob.slice(0,full?blob.size:1800).text());
+      preview=element('pre',await blob.slice(0,full?Math.min(blob.size,512*1024):1800).text());
     }
     if(!preview && source.text && !source.reattach && !source.fileId && !['Image','Video'].includes(type))
       preview=element('pre',source.text);
@@ -255,7 +230,7 @@ const scoutAttachmentViews=(()=>{
     return bar;
   }
   function canDownload(item){
-    if(!item.source.fileId)return !item.missing && !!(item.key || item.source.original);
+    if(!item.source.fileId)return !item.missing && !!(item.key || item.source.original || item.source.load);
     const file=scoutStoredFile(item.source.fileId);
     return file && !file.sharedDocument && !existingSharedId(file);
   }
@@ -292,7 +267,7 @@ const scoutAttachmentViews=(()=>{
     const same=popover?.anchor===anchor;
     closePopover();
     if(same)return;
-    const rect=anchor.closest('.assistant-context-tab').getBoundingClientRect();
+    const rect=anchor.closest('.assistant-context-tab,.attachment-chip').getBoundingClientRect();
     if(rect.top<165)return expand(item);
     const panel=element('div','','scout-file-peek');
     const controller=new AbortController();
@@ -306,7 +281,9 @@ const scoutAttachmentViews=(()=>{
     panel.setAttribute('aria-label','Preview '+item.name);
     panel.style.bottom=(innerHeight-rect.top+8)+'px';
     panel.style.maxHeight=(rect.top-16)+'px';
-    document.body.append(panel);
+    const parent=anchor.closest('dialog[open]') || document.body;
+    parent.append(panel);
+    if(parent!==document.body)parent.addEventListener('close',closePopover,{signal:controller.signal});
     panel.showPopover();
     panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+'px';
     anchor.setAttribute('aria-expanded','true');
@@ -324,12 +301,16 @@ const scoutAttachmentViews=(()=>{
       }
     },{capture:true,signal});
     window.addEventListener('resize',closePopover,{signal});
-    $('assistant-attachments').addEventListener('scroll',closePopover,{signal});
+    $('assistant-attachments')?.addEventListener('scroll',closePopover,{signal});
     bar.querySelector('button').focus({preventScroll:true});
     void render(item,target);
   }
   function chip(source){
     const item=attachment({...source,fileId:source.file?.id},info(source));
+    return previewButton(item);
+  }
+  function previewButton(item){
+    const {source}=item;
     const control=button('',()=>peek(control,item),'scout-file-chip');
     control.setAttribute('aria-label','Preview '+item.name);
     control.setAttribute('aria-expanded','false');
@@ -345,65 +326,54 @@ const scoutAttachmentViews=(()=>{
     return control;
   }
 
-  // Rebuilding the conversation can replace many cards at once. Only read
-  // visible files and limit simultaneous PDF and workbook decoding.
-  const waiting=new WeakMap(),queue=[];
-  let active=0;
-  function drain(){
-    while(queue.length && active<2){
-      const target=queue.shift();
-      if(!target.isConnected)continue;
-      const {item,detail}=waiting.get(target);
-      active++;
-      render(item,target).finally(()=>{
-        detail.textContent=describe(item);
-        active--;
-        drain();
-      });
-    }
-  }
-  const observer=new IntersectionObserver(entries=>{
-    for(const {target,isIntersecting} of entries)if(isIntersecting){
-      observer.unobserve(target);
-      queue.push(target);
-    }
-    drain();
-  },{rootMargin:'100px'});
   function reset(){
-    observer.disconnect();
-    queue.length=0;
     clearMedia($('assistant-thread'));
   }
+  function makeCard(item,{open,label,href,tools=false}={}){
+    let save;
+    if(href){
+      save=element('a','','scout-file-action scout-file-download');
+      save.href=href;
+      save.download=item.name;
+      save.title='Download '+item.name;
+      save.setAttribute('aria-label',item.name);
+      save.append(outlineIcon('export'));
+    }else if(!tools && canDownload(item))save=download(item);
+    return attachmentCardsUI.card(item,{open:open || (()=>expand(item)),label,download:save,
+      icon:fileIcon(item.type),expand:outlineIcon('expandPreview'),render:item.size>20*1024*1024?null:render});
+  }
+  function fromPart(part){
+    const file=part.file;
+    const name=part.name || file?.name || 'Attachment';
+    const type=file?.type || attachmentCardsUI.kind(name,part.type);
+    return attachment({name,fileId:file?.id,load:part.load,original:part instanceof Blob?part:undefined},{type,size:part.size});
+  }
+  function fileCard(part,options){
+    return makeCard(fromPart(part),options);
+  }
+  function fileChip(part,remove){
+    const item=fromPart(part);
+    const chip=element('span','','attachment-chip');
+    chip.append(previewButton(item));
+    if(remove)chip.append(iconButton('Remove '+item.name,'close',remove));
+    return chip;
+  }
   function cards(entry,thread,message,names){
-    if(!Array.isArray(message.attachmentInfo))return names;
+    if(!names.length)return names;
     const grid=element('div','','scout-file-grid');
     const labels=names.filter((name,index)=>{
-      const metadata=message.attachmentInfo[index],source=message.sources?.[index];
-      if(typeof name!=='string' || !metadata || !source || source.plugin || source.name!==name || index>=4)return true;
-      const item=attachment(source,metadata,[thread,message.id,index]);
-      const card=element('div','','scout-file-card');
-      const open=button('',()=>expand(item),'scout-file-open');
-      open.setAttribute('aria-label','Preview '+name);
-      open.title=name;
-      const target=surface(item);
-      target.setAttribute('aria-hidden','true');
-      const icon=element('span','','scout-file-expand');
-      icon.append(outlineIcon('expandPreview'));
-      const footer=element('span','','scout-file-footer');
-      const detail=element('span',describe(item));
-      const label=element('span');
-      label.append(element('strong',name),detail);
-      footer.append(fileIcon(item.type),label);
-      open.append(target,icon,footer);
-      card.append(open);
-      if(canDownload(item))card.append(download(item));
-      grid.append(card);
-      waiting.set(target,{item,detail});
-      observer.observe(target);
+      const source=message.sources?.[index];
+      if(typeof name!=='string' || !source || source.plugin || source.name!==name || index>=4)return true;
+      // Older conversations may have a saved file ID or excerpt but no upload cache.
+      const stored=message.attachmentInfo?.[index];
+      const metadata=stored || {type:scoutStoredFile(source.fileId)?.type || source.fileType ||
+        (source.matrix?'Sheet':attachmentCardsUI.kind(name)),missing:!source.fileId};
+      const item=attachment(source,metadata,stored?[thread,message.id,index]:undefined);
+      grid.append(makeCard(item));
       return false;
     });
     if(grid.childElementCount)entry.prepend(grid);
     return labels;
   }
-  return {info,versions,remember,forget,chip,closePopover,cards,reset};
+  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard};
 })();

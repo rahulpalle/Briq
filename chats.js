@@ -13,11 +13,13 @@ function chatEditor(file,surface,form) {
     const row=element('li');
     const label=element('small',message.role==='assistant'?'Scout':message.author||'You');
     row.append(label,element('p',typeof message==='string'?message:message.text||''));
+    const cards=element('div','','attachment-group');
     for(const link of message.links || []) {
       const target=files.find(f=>f.id===link.id && !f.trash);
-      if (target) row.append(ribbonTool('Open '+target.name,types[target.type][0],()=>openWorkspaceFile(target),true));
+      if(target)cards.append(scoutAttachmentViews.fileCard({file:target},{label:'Open '+target.name,open:()=>openWorkspaceFile(target)}));
       else row.append(element('small',link.name+' · unavailable'));
     }
+    if(cards.childElementCount)row.append(cards);
     return row;
   }
   messages.replaceChildren(...list.map(messageRow));
@@ -27,9 +29,11 @@ function chatEditor(file,surface,form) {
   const draft=field('Message','textarea',file.chatDraft?.text || '',composer);draft.placeholder='Write a message…';draft.rows=2;
   const chips=element('div','','chat-attachments');composer.append(chips);
   function showAttachments() {
-    chips.replaceChildren(...attached.map(link=>ribbonTool('Remove '+link.name,'close',()=>{
-      attached=attached.filter(a=>a.id!==link.id);showAttachments();
-    },true)));
+    chips.replaceChildren(...attached.map(link=>{
+      const target=files.find(f=>f.id===link.id && !f.trash);
+      const remove=()=>{attached=attached.filter(a=>a.id!==link.id);showAttachments();};
+      return target?scoutAttachmentViews.fileChip({file:target},remove):button('Remove '+link.name,remove);
+    }));
     form.dispatchEvent(new Event('input',{bubbles:true}));
   }
   function chooseFile() {

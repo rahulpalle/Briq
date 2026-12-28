@@ -51,11 +51,26 @@ const {chromium}=require('playwright');
     await openConversation(alex,'Channels',/^general/);
     const sam=await enter('sam');
     const kim=await enter('kim');
-    await alex.locator('.slack-composer').getByLabel('Message',{exact:true}).fill('Hello from Alex');
+    const composer=alex.locator('.slack-composer');
+    const csv=Buffer.from('Region,January,February\nEast,32,47\nWest,24,31');
+    await composer.locator('input[type=file]').setInputFiles({name:'Regional sales.csv',mimeType:'text/csv',buffer:csv});
+    await composer.getByLabel('Preview Regional sales.csv').click();
+    await alex.locator('.scout-file-peek .scout-worksheet').waitFor();
+    await alex.keyboard.press('Escape');
+    await composer.getByLabel('Message',{exact:true}).fill('Hello from Alex');
     await alex.locator('.slack-composer').getByRole('button',{name:'Send',exact:true}).click();
     await alex.getByRole('log').getByText('Hello from Alex').waitFor();
     await sam.getByRole('log').getByText('Hello from Alex').waitFor();
     const alexMessage=sam.locator('.slack-message').filter({hasText:'Hello from Alex'});
+    await alexMessage.locator('.scout-worksheet').waitFor();
+    if(process.env.SCOUT_PROOF)for(const theme of ['light','dark']){
+      await sam.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await sam.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
+      await alexMessage.screenshot({animations:'disabled',path:join(process.env.SCOUT_PROOF,'messages-'+theme+'.png')});
+    }
+    await alexMessage.getByLabel('Preview Regional sales.csv').click();
+    assert.match(await sam.locator('.scout-file-viewer .scout-worksheet').innerText(),/East/);
+    await sam.keyboard.press('Escape');
     await alexMessage.hover();
     await alexMessage.getByRole('button',{name:'Message options'}).click();
     await sam.getByRole('button',{name:'Reply',exact:true}).click();

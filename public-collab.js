@@ -1404,7 +1404,16 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
       else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
       else if(m.message){const p=element('p');p.innerHTML=slackMarkdown(m.message);bubble.append(p);}
-      for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});a.download=f.name;bubble.append(a);}
+      const attachments=element('div','','attachment-group');
+      if(!m.deleted)for(const f of m.files || (m.file?[m.file]:[])){
+        const href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});
+        const load=async()=>{
+          const response=await fetch(href,{credentials:'same-origin',cache:'no-store',signal});
+          if(!response.ok)throw Error('Attachment unavailable');
+          return response.blob();
+        };
+        attachments.append(scoutAttachmentViews.fileCard({...f,load},{href}));
+      }
       const reactions=element('div','','slack-reactions');
       for(const [emoji,authors] of Object.entries(m.reactions || {})){
         reactions.append(button(emoji+' '+authors.length,()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji,remove:authors.includes(user)}).then(sync)));
@@ -1468,7 +1477,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         });
         meta.append(menu.trigger,menu.panel);
       }
-      body.append(bubble);
+      if(attachments.childElementCount)body.append(attachments);
+      if(bubble.childElementCount)body.append(bubble);
       if(reactions.childElementCount)body.append(reactions);
       if(actions.childElementCount)body.append(actions);
       if(conversation.kind==='direct' && !own)li.append(meta);
@@ -1534,7 +1544,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const suggest=element('div','','slack-suggest');suggest.hidden=true;
     submit.type='submit';
     function updateAttachments(){
-      fileInfo.textContent=draft.files.map(f=>f.name).join(', ');
+      fileInfo.replaceChildren(...draft.files.map((part,index)=>scoutAttachmentViews.fileChip(part,()=>{
+        if(submit.disabled)return;
+        draft.files.splice(index,1);
+        draft.id=crypto.randomUUID();
+        updateAttachments();
+      })));
       form.toggleAttribute('data-files',draft.files.length>0);
     }
     if(['direct','channel'].includes(item.kind)){
@@ -1595,17 +1610,20 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       mic.ariaLabel=mic.title='Dictate message';
       mic.setAttribute('aria-pressed','false');
       mic.append(outlineIcon('microphone'));
-      actions.append(attach,picker.trigger,fileInfo,submit,mic,picker.panel);
+      actions.append(attach,picker.trigger,element('span'),submit,mic,picker.panel);
       form.append(suggest,actions);
     }else{
       const emoji=element('div','','slack-emoji');
       for(const mark of marks)emoji.append(button(mark,()=>{content.value+=mark;draft.text=content.value;}));
-      actions.append(attach,fileInfo,submit);
+      actions.append(attach,element('span'),submit);
       form.append(emoji,suggest,actions);
     }
+    fileInfo.className='message-file-chips';
+    form.prepend(fileInfo);
     updateAttachments();
     file.onchange=()=>{
       draft.files=[...file.files];
+      file.value='';
       draft.id=crypto.randomUUID();
       updateAttachments();
     };
@@ -1639,7 +1657,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         await request('send',{room:item.id},{id:draft.id,message:draft.text,...payload,replyTo:replyTo || draft.reply?.id || null});
         Object.assign(draft,{text:'',files:[],reply:null,id:crypto.randomUUID()});content.value=file.value='';updateAttachments();
         await after();
-      }catch(e){errorText(e);}finally{submit.disabled=content.disabled=file.disabled=false;}
+      }catch(e){updateAttachments();errorText(e);}finally{submit.disabled=content.disabled=file.disabled=false;}
     };
     return form;
   }

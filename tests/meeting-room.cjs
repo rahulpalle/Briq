@@ -38,7 +38,8 @@ async function main() {
         };
       });
       await page.goto(address);
-      await page.getByLabel('Your name').fill(name);
+      if(address.includes('~'))assert.equal(await page.getByLabel('Your name').isHidden(),true);
+      else await page.getByLabel('Your name').fill(name);
       await button(page,address.includes('~')?'Start meeting':'Join now').click();
       if(!address.includes('~')){
         await host.click('#lobby-mode');
@@ -80,15 +81,26 @@ async function main() {
     await hostTile.getByRole('img',{name:'Camera off'}).waitFor();
     assert.equal(await hostTile.locator('.badge').textContent(),'Host (you)');
     await button(host,'More options').click();await button(host,'Assets').click();
-    await host.getByLabel('Meeting document',{exact:true}).setInputFiles({
+    const pick=host.getByLabel('Meeting document',{exact:true});
+    await pick.setInputFiles({name:'Totals.csv',mimeType:'text/csv',buffer:Buffer.from('City,Sales\nBoston,320')});
+    await host.locator('#asset-draft .scout-worksheet').getByText('Boston').waitFor();
+    await button(host,'Remove Totals.csv').click();
+    assert.equal(await host.locator('#asset-draft .scout-file-card').count(),0);
+    await pick.setInputFiles({
       name:'Agenda.txt',mimeType:'text/plain',buffer:Buffer.from('Review the launch plan.')
     });
+    await host.locator('#asset-draft .scout-file-preview pre').waitFor();
     await button(host,'Upload document').click();
     await button(host,'Download Agenda.txt').waitFor();
     const assetId=await host.evaluate(()=>assets.keys().next().value);
     const privateUrl=url.replace('/call.html#','/api/meetings/')+'/assets/'+assetId;
     assert.equal((await host.request.get(privateUrl)).status(),403);
     await button(host,'Meeting chat').click();
+    await host.locator('#messages .meeting-attachment .scout-file-open').click();
+    await host.locator('.scout-file-viewer pre').waitFor();
+    await host.keyboard.press('Escape');
+    await host.locator('#message').focus();
+    if(process.env.SCOUT_PROOF)await host.locator('#messages .meeting-attachment').screenshot({path:joinPath(process.env.SCOUT_PROOF,'meeting-chat.png')});
     await host.getByLabel('Message',{exact:true}).fill('Bring the figures.');
     await button(host,'Send').click();
     await host.getByText('Bring the figures.',{exact:true}).waitFor();
@@ -140,10 +152,11 @@ async function main() {
     await host.locator('#chat-button[data-unread]').waitFor();
     await button(host,'Meeting chat').click();
     await host.getByText('Ready.',{exact:true}).waitFor();
-    const chatAlignment=page=>page.locator('#messages li').evaluateAll(lines=>lines.map(line=>getComputedStyle(line).textAlign));
+    await guest.locator('#messages .meeting-attachment .scout-file-preview pre').waitFor();
+    const chatAlignment=page=>page.locator('#messages li:not(.meeting-attachment)').evaluateAll(lines=>lines.map(line=>getComputedStyle(line).textAlign));
     assert.deepEqual(await chatAlignment(host),['right','left']);
     assert.deepEqual(await chatAlignment(guest),['left','right']);
-    const firstChat=host.locator('#messages li').first();
+    const firstChat=host.locator('#messages li:not(.meeting-attachment)').first();
     await firstChat.locator('button').hover();
     assert.equal(await firstChat.locator('time').isVisible(),true);
     await host.locator('#message').hover();
@@ -377,7 +390,8 @@ async function main() {
     assert.equal(await guestExit.getByRole('button',{name:'Rejoin meeting'}).count(),0);
     await guestExit.getByRole('button',{name:'Dismiss meeting notice'}).click();
     for(const [label,content] of [['chat','Ready.'],['transcript','Friday is confirmed.'],['notes','Decision: ship Friday.']]){
-      const pending=guest.waitForEvent('download');
+      await button(guest,'Download '+label).waitFor();
+      const pending=guest.waitForEvent('download',{timeout:15000});
       await button(guest,'Download '+label).click();
       assert.ok((await readFile(await (await pending).path(),'utf8')).includes(content));
     }
@@ -469,7 +483,7 @@ async function main() {
     await hub.getByText('Saved automatically.',{exact:true}).waitFor();
     await hub.locator('.meeting-transcript-review').getByText(/Saved transcript line/).waitFor();
     await button(hub,'Followup.txt').click();
-    await hub.getByText('One more item.',{exact:true}).waitFor();
+    await hub.locator('pre:not(.scout-file-preview pre)').filter({hasText:'One more item.'}).waitFor();
     await button(hub,'Play recording 1').click();
     const player=hub.locator('video[aria-label="Recording 1"]');
     await player.waitFor();
@@ -485,7 +499,7 @@ async function main() {
     await preview.waitFor({timeout:90000});
     assert.equal(await preview.evaluate(async frame=>(await (await fetch(frame.src)).blob()).slice(0,5).text()),'%PDF-');
     await button(hub,'Followup.txt').click();
-    await hub.getByText('One more item.',{exact:true}).waitFor();
+    await hub.locator('pre:not(.scout-file-preview pre)').filter({hasText:'One more item.'}).waitFor();
     assert.equal(await preview.count(),0);
     assert.equal(await player.count(),1);
     const archivePath=url.replace('/call.html#','/api/meetings/')+'/archive';

@@ -163,6 +163,15 @@ async function main(){
     await send('Summarize the regions.');
     await cards.getByText('North',{exact:true}).waitFor();
     assert.ok((await download(cards,'Sales.xlsx')).length>100);
+    await page.evaluate(()=>{
+      const chat=assistantConversation();
+      const legacy={...chat,content:chat.content.map(({attachmentInfo,...item})=>item)};
+      save(files.map(f=>f.id===chat.id?legacy:f));
+      openAssistantThread(null);
+      openAssistantThread(chat.id);
+    });
+    await cards.getByText('North',{exact:true}).waitFor();
+    console.log('PASS legacy workspace attachments retain previews without new upload metadata.');
     await page.setViewportSize({width:390,height:795});
     await cards.locator('.scout-file-open').click();
     await viewer.getByText('North',{exact:true}).waitFor();
@@ -209,6 +218,27 @@ async function main(){
     assert.equal(await cards.locator('.scout-file-download').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS drawer preview, deletion scoped to one chat, and unavailable originals.');
+
+    await page.setViewportSize({width:1100,height:820});
+    await page.evaluate(()=>{
+      const sheet=create('Sheet','Inventory',[['Item','Count'],['Folders','38'],['Markers','24']]);
+      const links=[{id:sheet.id,name:sheet.name}];
+      const chat=create('Chat','Planning',[{text:'Quarterly inventory',links}]);
+      chat.chatDraft={text:'Check these',links};
+      save([...files,sheet,chat]);
+      openWorkspaceFile(chat);
+    });
+    const chat=page.frameLocator('iframe.live-tab-body[data-nav-active]');
+    const example=chat.locator('.comm-chat-history .scout-file-card');
+    await example.getByText('Markers',{exact:true}).waitFor();
+    await chat.locator('.chat-attachments').getByLabel('Preview Inventory').click();
+    await chat.locator('.scout-file-peek').getByText('Folders',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await chat.locator('.chat-attachments').getByLabel('Remove Inventory').click();
+    assert.equal(await example.count(),1);
+    assert.equal(await chat.locator('.chat-attachments .attachment-chip').count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS workspace chat preview, draft inspection and independent removal.');
   }finally{await browser.close();server.closeAllConnections();server.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

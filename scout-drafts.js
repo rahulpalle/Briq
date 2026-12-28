@@ -52,7 +52,7 @@ function scoutDraftPane(draft,onChange){
         const list=element('div','','scout-draft-attachments');
         for(const file of value){
           const line=element('div');
-          line.append(workspaceAppIcon(types[file.type]?.[0] || 'doc'),element('span',file.name));
+          line.append(scoutAttachmentViews.fileChip({name:file.name,load:()=>{file.check();return file.export();}}));
           list.append(line);
         }
         target.append(list);

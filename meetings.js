@@ -114,7 +114,9 @@ function meetingSections(record){
   if(!record.provider){
     for(const file of local){
       const target=file.type==='Note' && !file.meetingArchiveKey ? slots.notes : slots.artifacts;
-      target.parentElement.append(button(file.name,()=>openWorkspaceFile(file)));
+      const cards=element('div','','attachment-group');
+      cards.append(scoutAttachmentViews.fileCard({file},{label:file.name,open:()=>openWorkspaceFile(file)}));
+      target.parentElement.append(cards);
     }
   }else slots.notes.textContent=record.remote?.description || '';
   return slots;
@@ -547,18 +549,24 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
               element('h4','Transcript'),transcriptView,
               element('h4','Chat'),element('pre',saved.chat || 'No messages'));
             if(!material && saved.files?.length){
-              const list=element('div','','meeting-preview-actions'),viewer=element('div');
+              const list=element('div','','attachment-group'),viewer=element('div');
               const show=meetingPreviewSlot(viewer,previews);
               let archive;
               for(const file of saved.files){
-                const open=button(file.name,()=>show(open,'Opening '+file.name+'…',async(region,signal,setSource)=>{
-                  archive ||= await (await read(sessionPath,signal)).blob();
-                  const zip=await readOfficeArchive(archive,{onlyMember:file.path});
+                const load=async()=>{
+                  archive??=read(sessionPath).then(response=>response.blob()).catch(error=>{archive=null;throw error;});
+                  const zip=await readOfficeArchive(await archive,{onlyMember:file.path});
                   const asset=await zip.read(file.path,file.size);
                   if(!asset)throw Error('Could not open '+file.name+'.');
-                  await previewMeetingFile(file.name,asset,region,signal,setSource);
-                }));
-                list.append(open);
+                  return asset;
+                };
+                const card=scoutAttachmentViews.fileCard({...file,load},{label:file.name,open:event=>
+                  show(event.currentTarget,'Opening '+file.name+'…',async(region,signal,setSource)=>{
+                    const asset=await load();
+                    signal.throwIfAborted();
+                    await previewMeetingFile(file.name,asset,region,signal,setSource);
+                  })});
+                list.append(card);
               }
               if(current)slots.artifacts.replaceChildren(list,viewer);
               else attachments.replaceChildren(element('h4','Assets'),list,viewer);
