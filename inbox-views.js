@@ -142,7 +142,7 @@ function drawWorkspaceActivity(page,analytics) {
     subject.append(phrase);
     const context=[type,event.change,event.priorName?'Previously '+event.priorName:''].filter(Boolean);
     if(context.length)subject.append(element('small',context.join(' · ')));
-    row.append(outlineIcon(types[type]?.[0] || 'doc'),subject,element('time',new Date(event.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})));
+    row.append(workspaceFileIcon(type),subject,element('time',new Date(event.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})));
     feed.append(row);
   }
   if(!logs.length)feed.append(element('p','File and folder changes will appear here.','inbox-empty'));

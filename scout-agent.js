@@ -42,7 +42,7 @@ function scoutCheckVersion(editor,request){
 async function scoutCheckpoint(editor,request){
   scoutCheckRequest(request);
   if(!editor?.saveForInsertion || !editor.dirty() && !editor.isNew())return;
-  if(!autosaveEnabled())await scoutApprove(request,'Save your current changes to “'+editor.readFile().name+'” before Scout edits it?', 'Save and continue');
+  if(!autosaveEnabled())await scoutApprove(request,'Save your current changes to “'+editor.readFile().name+'” before Scout edits it?', 'Save and continue',{allowAuto:true});
   scoutCheckRequest(request);
   scoutCheckVersion(editor,request);
   await editor.saveForInsertion();
@@ -295,7 +295,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
 async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary,draft}={}){
   request.signal.throwIfAborted();
   // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
-  if(!draft && allowAuto && request.autoApprove && scoutAutoApproval())return;
+  if(allowAuto && request.autoApprove && scoutAutoApproval())return draft?.validate(draft.values);
   const approved=request.thread && assistantRequests.get(request.thread.id)===request
     ? await scoutReviewInChat(detail,action,label,{request,summary,draft}) : await workspaceConfirm(draft?scoutDraftDetail(draft):detail,action);
   request.signal.throwIfAborted();
@@ -305,7 +305,7 @@ async function scoutApprove(request,detail,action,{allowAuto=false,label='Review
   }
   if(draft)return approved===true?draft.validate(draft.values):approved;
 }
-// Only edits to existing workspace items are eligible for delegation.
+// Existing-item edits can be delegated independently of final send reviews.
 async function scoutApproveChange(request,detail,summary){
   scoutCheckRequest(request);
   await scoutApprove(request,detail,'Approve',{allowAuto:true,label:'Review changes',summary});
@@ -316,7 +316,7 @@ async function scoutInspect({source,start,end,id},request,scope){
   if(source==='meeting_materials'){
     const record=request.events.get(id);
     if(!record || record.type!=='meeting')throw Error('Find this meeting on your Briq calendar first.');
-    await scoutApprove(request,'Read saved notes and the latest available transcript for “'+record.title+'” with Scout?', 'Read materials');
+    await scoutApprove(request,'Read saved notes and the latest available transcript for “'+record.title+'” with Scout?', 'Read materials',{allowAuto:true});
     const notes=files.filter(f=>f.meetingId===id && !f.trash && f.type==='Note').map(noteText);
     const room=meetingRoomId(record.url);
     if(room && record.meetingArchiveAccess){
@@ -338,7 +338,7 @@ async function scoutInspect({source,start,end,id},request,scope){
     if(!workspaceStaticPreview && !workspaceHasServer)throw Error('Messages is unavailable in this workspace.');
     const room=request.rooms.get(id);
     if(id && !room)throw Error('Look up the conversation first.');
-    await scoutApprove(request,room?'Read the latest messages from “'+room.name+'” with Scout?':'Show Scout your Briq conversation names and participants?', 'Allow once');
+    await scoutApprove(request,room?'Read the latest messages from “'+room.name+'” with Scout?':'Show Scout your Briq conversation names and participants?', 'Allow once',{allowAuto:true});
     if(room){
       const {items}=await collabRequest('history',{room:id},undefined,signal);
       return items.slice(-25).map(({author,message})=>({author,message}));
@@ -355,7 +355,7 @@ async function scoutInspect({source,start,end,id},request,scope){
   if(!(until>from) || until-from>32*86400000)throw Error('Choose a date range of up to 31 days.');
   if(source==='calendar'){
     if(scope?.mode!=='workspace' && !(scope?.mode==='page' && ['Meetings','Calendar','Scheduled'].includes(view)))
-      await scoutApprove(request,'Read Briq calendar titles and availability from '+start+' until '+end+' with Scout?', 'Allow once');
+      await scoutApprove(request,'Read Briq calendar titles and availability from '+start+' until '+end+' with Scout?', 'Allow once',{allowAuto:true});
     const events=[];
     for(const record of workspaceRecords){
       if(!['meeting','event'].includes(record.type))continue;
@@ -368,7 +368,7 @@ async function scoutInspect({source,start,end,id},request,scope){
   }
   const account=(await getCalendarAccounts())[source];
   if(!account?.connected)throw Error('Connect '+calendarNames[source]+' first.');
-  await scoutApprove(request,'Read '+calendarNames[source]+' titles and availability from '+start+' until '+end+' with Scout?', 'Allow once');
+  await scoutApprove(request,'Read '+calendarNames[source]+' titles and availability from '+start+' until '+end+' with Scout?', 'Allow once',{allowAuto:true});
   const range=new URLSearchParams({start:from.toISOString(),end:until.toISOString()});
   const {events}=await cloudCalendarRequest(source+'/events?'+range);
   return events.map(event=>{
@@ -402,8 +402,8 @@ async function scoutMailSenders(provider,id,request){
 async function scoutExternal(a,request,included){
   scoutCheckRequest(request);
   const {operation,provider,id,subject,body,to}=a;
-  const confirm=async(detail,label,draft)=>{
-    const approved=await scoutApprove(request,detail,label,{draft});
+  const confirm=async(detail,label,draft,allowAuto=false)=>{
+    const approved=await scoutApprove(request,detail,label,{draft,allowAuto});
     scoutCheckRequest(request);
     request.committing=true;
     request.externalAttempt=true;
@@ -477,7 +477,7 @@ async function scoutExternal(a,request,included){
     }
     const preview=scoutEmailDraft({to,subject,body,sender:senderOptions?'':labels[0],senderOptions,
       attachment:attachments[0]?.name,send,connected:true});
-    const final=await confirm(preview.summary(preview.values),send?'Send email':'Save draft',preview);
+    const final=await confirm(preview.summary(preview.values),send?'Send email':'Save draft',preview,!send);
     const {provider:destination,connectionId}=senders[senderOptions?Number(final.sender):0];
     const draft=await accountRequest(destination,'draft',{
       connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false

@@ -623,7 +623,7 @@ function renderHomeNavigation(ui, browse = false) {
     for (const file of records.slice(0, limit)) {
       if(isContainer(file)){folderRow(section,file);continue;}
       const kind = file.assistantChat ? 'Scout chat' : 'Workspace chat';
-      const row = section.item(file.name, file.assistantChat ? 'scout' : 'message', () => {
+      const row = section.item(file.name, 'composeChat', () => {
         const saved = files.find(item => item.id === file.id && !item.trash);
         if (saved) openWorkspaceFile(saved);
       }, current === file.id);
@@ -654,7 +654,7 @@ function renderHomeNavigation(ui, browse = false) {
   if (folders.length > 5) libraryNavRoute(ui,'All folders','folder','Folders',folderSection);
   const chatList = ui.disclosure('Chats', 'draft');
   for (const chat of chats) libraryNavFile(chatList,chat,chat.id===current);
-  libraryNavRoute(ui,'All saved chats','scout','Chats',chatList);
+  libraryNavRoute(ui,'All saved chats','composeChat','Chats',chatList);
 }
 
 const spaceSources=[

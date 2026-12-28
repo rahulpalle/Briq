@@ -76,7 +76,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
       anchor = trigger;
       const name = triggers.get(trigger);
       panel.dataset.section = name;
-      title.textContent = name;
+      title.textContent = name==='Browse'?'Home':name==='Home'?'Chat':name;
       actions.replaceChildren();
       content.replaceChildren();
       moreContent.hidden = name !== 'More';
@@ -219,8 +219,12 @@ function installSidebarCustomizer(rail, apps, moreContent, changed) {
         if(byId.has(row?.id) && typeof row.visible==='boolean')order.set(row.id,row.visible);
       }
     }catch{}
+    // Existing sidebar preferences predate the separate Home shortcut.
+    const addHome=byId.has('Browse') && !order.has('Browse');
     for(const app of apps)if(!order.has(app.id))order.set(app.id,app.primary);
-    return Array.from(order,([id,visible])=>({id,visible}));
+    const rows=Array.from(order,([id,visible])=>({id,visible}));
+    if(addHome)rows.unshift(...rows.splice(rows.findIndex(row=>row.id==='Browse'),1));
+    return rows;
   }
 
   let rows=read();

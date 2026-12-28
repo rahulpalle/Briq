@@ -14,9 +14,10 @@ rail.append(createWrap,$('search-toggle'));
 $('new').ariaLabel='New';
 $('new').setAttribute('aria-haspopup','dialog');
 $('new').replaceChildren(outlineIcon('plus'),element('span','New','create-label'));
-// Solid rail glyphs retain the doorway, envelope fold and calendar marks as cutouts.
+// Solid rail glyphs retain the pencil, envelope fold and calendar marks as cutouts.
 const railIcons = {
-  Home: ['home', 'M3 10.4c0-.8.4-1.6 1-2.1l6.4-5.4a2.5 2.5 0 0 1 3.2 0L20 8.3c.6.5 1 1.3 1 2.1v8.4a2.2 2.2 0 0 1-2.2 2.2h-4.3v-5.1a2.5 2.5 0 0 0-5 0V21H5.2A2.2 2.2 0 0 1 3 18.8Z'],
+  Browse: ['home', filledTabPaths.home],
+  Home: ['composeChat'],
   Space: ['folder', 'M2 6a2.5 2.5 0 0 1 2.5-2.5h3.3c.8 0 1.6.4 2.1 1l1.1 1.4c.3.4.7.6 1.2.6h7.3A2.5 2.5 0 0 1 22 9H2Zm0 4.6h20v7.8a2.6 2.6 0 0 1-2.6 2.6H4.6A2.6 2.6 0 0 1 2 18.4Z'],
   Mail: ['mail', 'M4.5 4h15A2.5 2.5 0 0 1 22 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5v-11A2.5 2.5 0 0 1 4.5 4Zm-.8 2.2v2l7.1 4.7a2.2 2.2 0 0 0 2.4 0l7.1-4.7v-2L12 11.7Z'],
   Messages: ['message', 'M12 2a10 10 0 1 1-4.4 19L3 22.3a1 1 0 0 1-1.2-1.3L3.2 17A10 10 0 0 1 12 2Z'],
@@ -53,7 +54,7 @@ function showRoute(route, sectionTitle = null){
   sync();
 }
 window.showTabRoute=showRoute;
-const logo=buttonFor('Briq Browser','home',null);
+const logo=buttonFor('Briq Home','home',null);
 logo.classList.add('briq-logo');
 // Fit the mark to whole pixel bounds at 24px, including on standard-density screens.
 logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" shape-rendering="geometricPrecision">
@@ -92,17 +93,34 @@ function showRailNotifications(group){
   popover.showPopover({source:trigger});
   popover.focus({preventScroll:true});
 }
-for(const group of Object.keys(groups)){
+for(const group of ['Browse',...Object.keys(groups)]){
   const [icon,solidPath]=railIcons[group];
-  const button=group==='More'?buttonFor(group,icon,null):registerApp(group,group,icon,()=>{
+  const button=group==='More'?buttonFor(group,icon,null):registerApp(group,group==='Browse'?'Home':workspaceViewLabel(group),icon,()=>{
+    if(group==='Browse')return openWorkspaceHome();
+    // Reuse a blank Chat tab when leaving the dashboard. Keep named threads separate.
+    if(group==='Home' && activeTabFrame()?.hasAttribute('data-browser-view') && !document.body.classList.contains('tab-body-split')){
+      const chat=orderedTabs().find(tab=>{
+        const frame=liveBodies.get(tab);
+        if(!frame?.hidden)return false;
+        const page=frame.contentWindow?.workspaceTabLocation?.();
+        return page?.type==='Page' && page.glyph==='composeChat';
+      });
+      if(chat){
+        showBodies(chat);
+        openContextSidebar();
+        return;
+      }
+    }
     showRoute(groups[group][0],group==='Space' || group==='Mail' ? group : null);
     openContextSidebar();
   },{primary:true});
-  const svg=button.firstElementChild;
-  const solid=document.createElementNS(svg.namespaceURI,'path');
-  solid.classList.add('rail-selected-glyph');
-  solid.setAttribute('d',solidPath);
-  svg.append(solid);
+  if(solidPath){
+    const svg=button.firstElementChild;
+    const solid=document.createElementNS(svg.namespaceURI,'path');
+    solid.classList.add('rail-selected-glyph');
+    solid.setAttribute('d',solidPath);
+    svg.append(solid);
+  }
   button.dataset.group=group;
   rail.append(button);
 }
@@ -170,11 +188,11 @@ function sectionControls(group, body, actions, activate) {
     section:label=>body.append(element('h3',label)),
     empty:text=>body.append(element('p',text,'section-nav-empty')),
     go:showRoute, search:()=>$('search-toggle').click(), notifications:()=>showRailNotifications(group),
-    openNew:openCreationPicker, newTab:()=>createLauncherTab(), newChat:()=>openScoutHome()
+    openNew:openCreationPicker, newChat:()=>openScoutHome()
   };
 }
 function groupSidebarChoices(body){
-  if(['Home','Browse'].includes(body.dataset.navGroup)){
+  if(body.dataset.navGroup==='Home'){
     const records=new Map(files.map(file=>[file.id,file]));
     for(const section of body.querySelectorAll('.section-disclosure:not(.sidebar-create-menu)')){
       section.classList.add('history-disclosure');
@@ -194,14 +212,23 @@ function groupSidebarChoices(body){
     menu.append(choices);
   }
 }
+function openWorkspaceHome(filter='Hub'){
+  if($('settings-dialog').open)window.hideSettingsPage?.(true);
+  const current=activeTabFrame();
+  const tab=current?.hasAttribute('data-browser-view') ? null :
+    orderedTabs().find(tab=>liveBodies.get(tab)?.hasAttribute('data-browser-view'));
+  if(tab)showBodies(tab);
+  const frame=tab?liveBodies.get(tab):current?.hasAttribute('data-browser-view')?current:liveBodies.get(createLauncherTab());
+  const select=()=>frame.contentWindow.showHubFilter?.(filter);
+  if(frame.contentWindow.showHubFilter)select();
+  else frame.addEventListener('load',select,{once:true});
+  openContextSidebar();
+}
+window.openWorkspaceHome=openWorkspaceHome;
 const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
   openNew:openCreationPicker,
-  openBrowser(){
-    const browser=orderedTabs().find(tab=>liveBodies.get(tab)?.hasAttribute('data-browser-view'));
-    if(browser)showBodies(browser);
-    else createLauncherTab();
-  },
+  openBrowser:openWorkspaceHome,
   render(group,content,actions,close,trigger){
     const tools=Object.hasOwn(morePageIcons,group) && group!=='Skills';
     const ui=sectionControls(group,content,actions,run=>{
@@ -213,7 +240,8 @@ const closeFlyout=installRailFlyout(rail,{
       run();
     });
     const target=activeTabFrame()?.contentWindow || window;
-    if(group==='Skills'){
+    if(group==='Browse')workspaceDashboard.shortcuts(ui,openWorkspaceHome);
+    else if(group==='Skills'){
       ui.item('Personal skills','skill',()=>trigger.click());
       ui.item('New skill','plus',()=>openScoutSkills(undefined,true));
     }else if(tools)(target.renderToolsNavigation || renderToolsNavigation)(ui,group);
@@ -632,7 +660,7 @@ function renderContext(group){
     contextFilter.hidden=true;
     contextFilter.value='';
   }
-  contextTitle.textContent=frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : types[activeEditor?.type]?.[1] || group;
+  contextTitle.textContent=group==='Browse' ? 'Home' : group==='Home' ? 'Chat' : frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : types[activeEditor?.type]?.[1] || group;
   contextBody.ariaLabel=contextTitle.textContent+' navigation';
   contextFilter.placeholder='Search';
   contextBody.replaceChildren();
@@ -1257,8 +1285,7 @@ function creationGroups(){
   const workspaceFiles=fileKinds.map(type=>['New '+(names[type] || type.toLowerCase()),types[type][0],
     ()=>openWorkspaceFile(create(type),true,{blank:type!=='Chat'})]);
   return [
-    ['Browser','globe','Search files or enter a URL.',[['New tab','globe',()=>createLauncherTab()]]],
-    ['Chat','scout','Start a conversation with Scout.',[['New chat','scout',()=>openPage('chat=new')]]],
+    ['Chat','composeChat','Start a conversation with Scout.',[['New chat','composeChat',()=>openPage('chat=new')]]],
     ['Mail','mail','Compose, schedule, or organize your email.',mailCreateActions().map(([label,run])=>[
       label==='Schedule'?'Schedule email':'New '+label.toLowerCase(),
       {Email:'mail',Schedule:'calendar',Draft:'draft',Tag:'tag'}[label],run]),'Email'],
@@ -1433,17 +1460,18 @@ function openCreationPicker(){
     const {group}=current;
     title.textContent=group.name;
     description.textContent=group.description;
-    // The outline and both background layers inherit the workspace tab palette.
-    art.dataset.type=group.name==='Browser'?'Search':group.name==='Chat'?'Chat':'Page';
+    const appIcon=glyph=>appArtwork.has(glyph)||appGlyphColors[glyph]
+      ? workspaceTabIcon('Page',glyph) : outlineIcon(glyph);
+    art.dataset.type=group.name==='Chat'?'Chat':'Page';
     art.dataset.glyph=group.icon;
-    art.replaceChildren(fade,outlineIcon(group.icon));
+    art.replaceChildren(fade,appIcon(group.icon));
     repaint();
     expand(false);
     menu.replaceChildren();
     for(const option of group.actions){
       const label=option[0].replace(/^New (.)/,(_,letter)=>letter.toUpperCase());
       const row=button(label,()=>launch(option));
-      row.prepend(outlineIcon(option[1]));
+      row.prepend(appIcon(option[1]));
       row.title=label;
       menu.append(row);
     }
@@ -1523,8 +1551,8 @@ newChat.addEventListener('click',event=>{
 },true);
 function createLauncherTab(background=false, editorSession=null, restored=null){
   const standalone=window.parent===window;
-  const tab=button('Browser',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
-  labelWorkspaceTab(tab,'Search');
+  const tab=button('Home',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
+  labelWorkspaceTab(tab,'Search','home');
   newChat.before(launcherTabs);
   const group=closableTab(tab,'new',()=>{
     const frame=liveBodies.get(tab);
@@ -1566,7 +1594,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
 }
 document.addEventListener('click',event=>{
   if(searchPage.hidden || searchPage.contains(event.target) || $('settings-dialog').open)return;
-  if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new,.home-tab-navigation'))return;
+  if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new,.home-tab-navigation,.preview-context:has([data-nav-group=Browse])'))return;
   if(event.target.closest('.home-chat-controls button,.preview-rail [data-group],.preview-context button,#rail-flyout button'))workspaceSearch.close();
 },true);
 chatTabs.addEventListener('click',event=>{
@@ -1835,12 +1863,14 @@ if(window.parent===window){
   });
 }
 function workspacePageTabAppearance(route,group,plugin=false) {
+  if(route==='Scheduled')return {type:'Page',glyph:'scheduled'};
   const type=sidebarTypes.find(kind=>types[kind][1]===route);
   if(type && type!=='Chat')return {type,glyph:types[type][0]};
+  if(route==='Home')return {type:'Page',glyph:'composeChat'};
   return {type:'Page',glyph:plugin?'plug':morePageIcons[route] || railIcons[group]?.[0] || 'globe'};
 }
 function workspaceTabLocation(){
-  if(!searchPage.hidden)return {title:'Browser',type:'Search',glyph:'globe'};
+  if(!searchPage.hidden)return {title:'Home',type:'Search',glyph:'home'};
   if(activeEditor){
     const type=activeEditor.type;
     return {title:$('file-path').querySelector('input')?.value || activeEditor.routeFile?.name || types[type][1],type,glyph:types[type][0]};
@@ -1917,7 +1947,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
           const activeGroup=location.type==='Search' ? 'Browse' :
             doc.querySelector('.preview-rail')?.dataset.section;
           // A restored frame may initially have only the group name. More uses the page title.
-          const title=activeGroup==='More' ? doc.body.dataset.route : activeGroup;
+          const title=activeGroup==='Browse'?'Home':activeGroup==='Home'?'Chat':activeGroup==='More' ? doc.body.dataset.route : activeGroup;
           if(activeGroup && contextTitle.textContent!==title)renderContext(activeGroup);
         }
         frame.toggleAttribute('data-sheet-editor',location.type==='Sheet');
@@ -2189,7 +2219,7 @@ function syncRailSelection(){
     return trigger && !trigger.hidden ? trigger : null;
   };
   let current=visible(shortcut) || visible(destination) || more;
-  if(newTab)current=logo;
+  if(newTab)current=visible('Browse') || more;
   if(searching)current=search;
   if($('settings-dialog').open)current=profile;
   if(more.hasAttribute('data-flyout-pinned'))current=more;
@@ -2225,14 +2255,14 @@ if(centered){
   if(wasCentered&&restored!==true&&!chatPanel.inert)toggleAssistant(false);
 }
 document.body.dataset.route=view;
-const parentLabel=group==='More'?'':group;
+const parentLabel=group==='More'?'':workspaceViewLabel(group);
 if(group==='Mail'&&view==='Email'){
   const selection=getMailSelection();
   const mailTitle={pinned:'Pinned',inbox:selection.provider ? cloudApps[selection.provider] : 'All inboxes',sent:'Sent',trash:'Trash',drafts:'Drafts'};
   $('crumb').textContent=mailTitle[selection.folder] || mailFolders[selection.folder] || 'All inboxes';
 }
 const crumbLabel=$('crumb').textContent;
-$('workspace-path').classList.toggle('home-breadcrumb',crumbLabel==='Home');
+$('workspace-path').classList.toggle('home-breadcrumb',group==='Home' && crumbLabel==='Chat');
 const parent=$('workspace-path').querySelector('.preview-parent') || element('span','','preview-parent');
 parent.textContent=parentLabel;
 parent.hidden=!parentLabel || crumbLabel===parentLabel || (view==='Email'&&parentLabel==='Mail');
@@ -2531,14 +2561,15 @@ if(window.parent===window){
       else if(existing && inPane)createLiveBody(tab,record.params,record.draftId,true,null,record);
       if(existing && !liveBodies.has(tab))workspaceNavigation.restoreTrail(record.trail,slotOf(tab));
       if(existing)return tab;
-      tab.textContent=record.type==='Search' && record.title==='New tab' ? 'Browser' : record.title;
+      const legacyChat=record.type==='Page' && record.glyph==='home' && record.title==='Home';
+      tab.textContent=legacyChat?'Chat':record.type==='Search' && ['New tab','Dashboard'].includes(record.title) ? 'Home' : record.title;
       const params=new URLSearchParams(record.params);
       const route=params.get('view');
       const group=Object.keys(groups).find(name=>groups[name].includes(route));
       const appearance=record.type==='Page' && route
         ? workspacePageTabAppearance(route,group,params.has('plugin'))
-        : {type:record.type || 'Page',glyph:record.glyph};
-      labelWorkspaceTab(tab,appearance.type,appearance.glyph);
+        : {type:record.type || 'Page',glyph:record.type==='Search'?'home':record.glyph};
+      labelWorkspaceTab(tab,appearance.type,legacyChat?'composeChat':appearance.glyph);
       return tab;
     }
     if(!layout.panes && !layout.top.some(record=>record.placeholder)){

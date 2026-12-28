@@ -112,15 +112,15 @@ async function run(){
     await openSettings();await section('preferences');await settings.getByLabel('Compact file rows').check();
     await page.locator('#settings-view').selectOption('grid');await page.locator('#settings-sidebar').selectOption('true');
     await page.evaluate(()=>setWorkspacePreference('sidebarMotion','off'));
-    await section('assistant');await page.locator('#settings-context').uncheck();
+    await section('assistant');await page.locator('#settings-context').selectOption('off');
     await page.locator('#settings-actions').uncheck();await b('Close settings').click();
     if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
-    assert.equal(await page.locator('#assistant-context-menu [value=off]').isChecked(),true);
+    assert.equal(await page.locator('#settings-context').inputValue(),'off');
     await send('Create project "Denied"');await page.locator('#assistant-status').filter({hasText:'Enable workspace actions'}).waitFor();
     await openSettings();await section('connections');
     await b('Connect Google Drive',settings).waitFor();assert.match(await page.locator('#settings-providers').innerText(),/Server setup required/);
     await b('Refresh',settings).click();await b('Connect Gmail',settings).waitFor();
-    await section('assistant');await page.locator('#settings-actions').check();await page.locator('#settings-context').check();
+    await section('assistant');await page.locator('#settings-actions').check();await page.locator('#settings-context').selectOption('page');
     await page.locator('#settings-personal-model summary').click();await page.getByLabel('Model ID',{exact:true}).fill(model);
     await page.getByLabel('API key',{exact:true}).fill('wrong-password');await b('Connect model').click();await page.locator('#settings-connection-status').filter({hasText:'could not verify'}).waitFor();
     await page.getByLabel('API key',{exact:true}).fill(fakeKey);await b('Connect model').click();await b('Disconnect model').waitFor();
@@ -129,7 +129,7 @@ async function run(){
     const info=await page.evaluate(async()=>{await betaFlush();const p=files.find(f=>f.name==='Launch'),note=files.find(f=>f.name==='Launch notes');save([...files,create('Note','Top secret','private outside scope')]);await betaFlush();return {id:note.id,project:p.id,inside:note.parent===p.id};});
     sourceId=info.id;assert.equal(info.inside,true);
     await page.locator('#assistant-projects').click();await b('Launch',page.locator('#assistant-workspace')).click();
-    await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();await page.getByRole('radio',{name:'This folder'}).check();
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','folder'));
     await send('Create tasks from the notes in this project');await answer('Added “Verify milestone” to Launch.');
     assert.equal(lookups,1);assert.equal(sawPrivate,false);
     const keyLeak=await page.evaluate(async key=>JSON.stringify(await(await betaRequest('/beta/state')).json()).includes(key),fakeKey);assert.equal(keyLeak,false);

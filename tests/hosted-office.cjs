@@ -35,8 +35,7 @@ const {ready,dismissIntro,insert}=require('./office-session.cjs');
     const button=(p,name)=>p.getByRole('button',{name,exact:true});
     async function scoutEdit(page,prompt){
       await button(page,'Scout').click();
-      await page.locator('#assistant-add-icon').click();await page.locator('#assistant-document-context').click();
-      await page.getByRole('radio',{name:'Use current Office selection'}).check();
+      await page.evaluate(()=>setWorkspacePreference('assistantContext','selection'));
       const input=page.locator('#assistant-prompt');
       await input.fill(prompt);await input.press('Enter');
       await page.locator('.scout-review').filter({hasText:'Replace the selection'}).getByText('Approve',{exact:true}).click();

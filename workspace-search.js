@@ -381,7 +381,7 @@ function initializeWorkspaceSearch() {
       if (query && !parsed.matches({kind:file.type,tags:[...(file.tags||[]),...(file.note?.labels||[])]},text=>file.sharedDocument?file.name.toLowerCase().includes(text):fileMatchesQuery(file,text))) continue;
       results.push({
         file, name:file.name, type:file.type,section:category==='Code'?category:null,
-        glyph:file.type==='Chat'&&!file.assistantChat?'message':types[file.type][0], time:libraryFileTime(file),
+        glyph:types[file.type][0], time:libraryFileTime(file),
         open:() => file.sharedDocument ? betaOpenShared(file) : openWorkspaceFile(file)
       });
     }
@@ -445,11 +445,12 @@ function initializeWorkspaceSearch() {
       }
     }
     if(!tabHost && !extraCategories.includes(category) && query && !parsed.filters.length){
-      const destinations=[['Home','home'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Simulations','simulation'],['Agents','agents'],['Trash','trash'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
+      const destinations=[['Home','composeChat'],['Email','mail'],['Calendar','calendar'],['Messages','message'],['Meetings','video'],['Tasks','form'],['CRM','people'],['Code','code'],['Organizations','building'],['Simulations','simulation'],['Agents','agents'],['Trash','trash'],['Databases','sheet'],['Snippets','note'],['Folders','folder'],['PDFs','doc'],['Drafts','draft'],['Shared','link'],['Starred','star']];
       const term=query.replace(/^open\s+/, '').trim();
+      if('home'.includes(term))results.push({key:'page:Browse',name:'Open Home',type:'Page',glyph:'home',open:()=>window.top.openWorkspaceHome()});
       for(const [name,glyph] of destinations){
         const label=workspaceViewLabel(name);
-        if([name,label].some(value=>value.toLowerCase().includes(term))) results.push({key:'page:'+name,name:'Open '+label,type:'Page',glyph,open:()=>navigate(name)});
+        if((name==='Home'?[label]:[name,label]).some(value=>value.toLowerCase().includes(term))) results.push({key:'page:'+name,name:'Open '+label,type:'Page',glyph,open:()=>navigate(name)});
       }
     }
     const shown = query || extraCategories.includes(category) ? results : results.slice(0,6);
@@ -480,7 +481,7 @@ function initializeWorkspaceSearch() {
       const file=item.file;
       const icon=tabHost
         ? (item.app ? searchPluginIcon(item.app) : workspaceTabIcon(file?.type || 'Page',item.glyph))
-        : outlineIcon(item.glyph==='scout' ? 'message' : item.glyph);
+        : outlineIcon(item.glyph);
       icon.classList.add('result-icon');
       const section=item.section || (file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space'));
       sections.get(section).push(row);
@@ -593,7 +594,13 @@ function initializeWorkspaceSearch() {
       input.value=origin.dataset.query || '';
       submittedQuery=origin.dataset.submitted ? input.value : '';
       dialog.show();
-      input.focus();
+      workspaceDashboard.mount(tabHost,dialog,()=>input.focus(),item=>{
+        const tab=returnFocus;
+        close();
+        item.open();
+        tab?.dispatchEvent(new CustomEvent('tab-destination',{detail:item}));
+      },!input.value && !origin.dataset.submitted,returnToHub);
+      if(input.value || origin.dataset.submitted)input.focus();
     }else dialog.showModal();
     list.scrollTop=0;
     queryConnected();
@@ -609,6 +616,7 @@ function initializeWorkspaceSearch() {
     if(tabHost){
       returnFocus.dataset.query=input.value;
       returnFocus.removeAttribute('aria-current');
+      workspaceDashboard.unmount();
       tabHost.hidden=true;
       dialogAnchor.after(dialog);
       tabHost=null;
@@ -618,7 +626,17 @@ function initializeWorkspaceSearch() {
     returnFocus = null;
   }
 
+  function returnToHub(){
+    if(!tabHost || !workspaceDashboard.hideSearch())return false;
+    input.value=submittedQuery='';
+    delete returnFocus.dataset.submitted;
+    delete returnFocus.dataset.query;
+    dialog.classList.remove('submitted-search');
+    workspaceNavigation.changed();
+    return true;
+  }
   function dismiss(){
+    if(returnToHub())return;
     if(returnToken)visits.delete(returnToken);
     workspaceNavigation.setSearchReturn(null);
     close();
@@ -659,7 +677,7 @@ function initializeWorkspaceSearch() {
   $('search-close').append(outlineIcon('close'));
   $('search-close').onclick = dismiss;
   trigger.setAttribute('aria-keyshortcuts','Control+K Meta+K /');
-  trigger.onclick = () => open(trigger);
+  trigger.onclick = () => tabHost ? workspaceDashboard.search() : open(trigger);
   sort.onclick = () => { oldestFirst = !oldestFirst; draw(); };
   function showSearchCaret(){input.classList.remove('browser-search-submitted-caret');}
   input.addEventListener('pointerdown',showSearchCaret);
@@ -707,7 +725,9 @@ function initializeWorkspaceSearch() {
     const shortcut=(event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase()==='k';
     const slash=event.key==='/' && !event.metaKey && !event.ctrlKey;
     if ((!shortcut && !slash) || event.defaultPrevented || event.isComposing || event.altKey) return;
-    if (event.target.isContentEditable || event.target.closest('input,textarea,select,[role="textbox"]') || document.querySelector('dialog[open]')) return;
+    if (event.target.isContentEditable || event.target.closest('input,textarea,select,[role="textbox"]') || document.querySelector('dialog:modal')) return;
+    if(tabHost){event.preventDefault();workspaceDashboard.search();return;}
+    if(document.querySelector('dialog[open]'))return;
     event.preventDefault();
     open();
   });
@@ -715,6 +735,7 @@ function initializeWorkspaceSearch() {
     if(!tabHost || !saved)return;
     category=saved.category;
     input.value=saved.query;
+    if(saved.query)workspaceDashboard.search();
     oldestFirst=saved.oldestFirst;
     queryConnected();
     workspaceNavigation.restoreScroll(saved.scroll,list);

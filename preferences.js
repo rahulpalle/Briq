@@ -71,7 +71,7 @@ const briqPreferences = (() => {
   const groups=[
     ['Account',['account','Account','profile'],['usage','Usage','usage'],['storage','Storage','storage'],['billing','Billing','project'],['security','Password','signaturePen']],
     ['Preferences',['general','General','settings'],['appearance','Appearance','textColor'],['notifications','Notifications','bell'],['voice','Voice','microphone'],['memory','Personalization','brain'],['plugins','Plugins','plug'],['connections','Connections','link'],['automations','Automations','activity'],['triggers','Triggers','scheduledMail']],
-    ['Apps',['assistant','Chat','scout'],['preferences','Space','folder'],['meetings','Meetings','video'],['calendar','Calendar','calendar'],['messages','Messages','message'],['mail','Mail','mail'],['browser','Browser','globe'],['sms','SMS','message']]
+    ['Apps',['assistant','Chat','composeChat'],['preferences','Space','folder'],['meetings','Meetings','video'],['calendar','Calendar','calendar'],['messages','Messages','message'],['mail','Mail','mail'],['browser','Browser','globe'],['sms','SMS','message']]
   ];
   function setup(node){
     dialog=node;tabs=node.querySelector('.settings-tabs');panels=node.querySelector('.settings-panels');
@@ -503,6 +503,34 @@ const briqPreferences = (() => {
     if(window.scoutInbox)window.scoutInbox.refresh();
     else if($('workspace-notifications')?.matches(':popover-open'))renderAlerts();
   }
+  // Server discovery can replay a day's worth of jobs when the results cache
+  // overflows. Keep receipts separate from that cache and from the visible bell.
+  function claimSimulationNotice(id){
+    const storageKey=key+'.simulationReceipts';
+    const now=Date.now();
+    const stores=[];
+    for(const area of ['localStorage','sessionStorage']){
+      try{
+        const storage=window[area];
+        let receipts;
+        try{receipts=JSON.parse(storage.getItem(storageKey));}catch{}
+        if(!receipts || typeof receipts!=='object' || Array.isArray(receipts))receipts={};
+        for(const [job,at] of Object.entries(receipts)){
+          if(!Number.isFinite(at) || now-at>=86400000)delete receipts[job];
+        }
+        if(Object.hasOwn(receipts,id))return false;
+        receipts[id]=now;
+        stores.push({storage,receipts});
+      }catch{/* Storage access may be disabled. */}
+    }
+    for(const {storage,receipts} of stores){
+      try{
+        storage.setItem(storageKey,JSON.stringify(receipts));
+        return true;
+      }catch{/* A full workspace can still use per-tab session storage. */}
+    }
+    return true; // The in-memory guard still applies when storage is disabled.
+  }
   function activityNotice(id,name,text,target,open){
     const owner=activityOwner();
     if(owner)return owner.activityNotice(id,name,text,target,open);
@@ -510,6 +538,18 @@ const briqPreferences = (() => {
     if(seenActivity.has(id) || category && channel(category)==='Off')return;
     seenActivity.add(id);
     if(seenActivity.size>500)seenActivity.delete(seenActivity.values().next().value);
+    if(category==='simulation' && id.startsWith('simulation:')){
+      const claim=()=>claimSimulationNotice(id);
+      const deliver=claimed=>{
+        if(claimed)publishActivity(id,name,text,target,open,category);
+      };
+      // Serialize simultaneous discoveries from separate tabs of the same account.
+      if(window.navigator?.locks)return navigator.locks.request(key+'.simulationReceipts',claim).catch(claim).then(deliver);
+      return deliver(claim());
+    }
+    publishActivity(id,name,text,target,open,category);
+  }
+  function publishActivity(id,name,text,target,open,category){
     const alert={id,name,text,at:Date.now(),target,open,seen:false};
     alerts.unshift(alert);
     if(alerts.length>100)alerts.pop();
