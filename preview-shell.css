@@ -387,9 +387,10 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
   box-sizing:border-box;
   border:calc((44px - var(--rail-button-size)) / 2) solid transparent;
   border-block-width:calc((var(--rail-step) - var(--rail-button-size)) / 2);
+  background-clip:padding-box;
   border-radius:50%;
 }
-.preview-account>button:is(:hover,:focus-visible,[aria-expanded="true"],[aria-current="page"]){background:var(--raised);background-clip:padding-box}
+.preview-account>button:is(:hover,:focus-visible,[aria-expanded="true"],[aria-current="page"]){background-color:var(--raised)}
 .rail-hover-label{
   position:absolute;
   left:calc(100% + 6px);
@@ -1683,7 +1684,8 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
 .workspace-shell .library-popup[popover] > button{
   border-radius:var(--row-radius);
 }
-.workspace-shell .preview-rail > button:is(:hover,:focus-visible,[aria-current="page"]),
+/* Keep the clip circular while the hover background fades out. */
+.workspace-shell .preview-rail > button,
 .workspace-shell :is(.context-head button,.global-tab-bar>button,.global-tab-bar .home-tab-navigation button,
 .global-tab-bar #assistant-new,.preview-sections,.rail-flyout-actions button,
 .library-toolbar :is(.ribbon-tool,.library-button):not(:has(>span),.page-create,.space-new),
@@ -2097,11 +2099,11 @@ body.workspace-shell :is(#contextual-browser #new,.sidebar-create-action,.sideba
 /* Light rail flyouts keep the menu surface lighter than hover and selection. */
 html[data-theme="light"] #rail-flyout [data-nav-group] {
   --line-strong:#eeeef0;
-  --selected:#dedee2;
+  --selected:#e8e8ea;
 }
 html[data-theme="light"] body.workspace-shell #rail-flyout [data-nav-group]
   :is(button:not(:disabled),summary,.provider-check):is(:hover,:focus-visible):not([aria-current="page"],[aria-pressed="true"],details[open]:has(>.sidebar-create-choices)>summary) {
-  background-color:#e6e6e9;
+  background-color:var(--menu-hover,#e6e6e9);
 }
 
 /* Put trailing menus on the same centerline as the navigation button. */
@@ -2139,8 +2141,8 @@ body.workspace-shell .calendar-workbar :is(.calendar-controls>button,.calendar-v
 }
 body.workspace-shell #local-workspace>.tool-page {padding-block-start:4px}
 html[data-theme="light"]:not(.custom-palette) body.workspace-shell :is(.preview-rail,#contextual-browser,.calendar-workbar,.call-hub-actions,.comm-header,.drive-task-controls,.tool-header,.crm-toolbar,#collection-actions) {
-  --hover:#eeeef0;
-  --selected:#dedee2;
+  --hover:#f0f0f1;
+  --selected:#e8e8ea;
 }
 html[data-theme="light"] body.workspace-shell .preview-rail button[aria-current="page"] {
   background:var(--selected);
@@ -2149,7 +2151,7 @@ html[data-theme="dark"] .task-row-status {
   background:color-mix(in srgb,var(--task-status-color) 24%,var(--bg));
 }
 body.workspace-shell .message-list-entry:not([data-unread],.is-open,:hover,:focus-within,:has(:popover-open)) {
-  background:color-mix(in srgb,var(--text) 4%,transparent);
+  background:var(--read-fill,color-mix(in srgb,var(--text) 4%,transparent));
 }
 
 /* Separate popovers keep the opener visible while the menu is open. */
@@ -2291,4 +2293,66 @@ body.workspace-shell :is(
   .crm-entry > strong, .plugin-identity > strong
 ) {
   color:var(--text-soft);
+}
+
+/* Neutral workspace surfaces. --hover is also used as a resting button fill. */
+html:not(.custom-palette) body.workspace-shell {
+  --row-hover:#181818;
+  --button-hover:#242424;
+  --menu-hover:#242424;
+  --read-fill:#101010;
+  --profile-fill:#292929;
+  --profile-ink:#ededed;
+}
+html[data-theme=light]:not(.custom-palette) body.workspace-shell {
+  --row-hover:#f5f5f6;
+  --button-hover:#ededf0;
+  --menu-hover:#ededef;
+  --read-fill:#fafafa;
+  --hover:#f0f0f1;
+  --selected:#e8e8ea;
+  --profile-fill:#ededee;
+  --profile-ink:#363638;
+}
+html[data-theme=light]:not(.custom-palette) .preview-account .rail-dial {
+  --faint:#909094;
+  --muted:#66666a;
+}
+html:not(.custom-palette) body.workspace-shell {
+  & .preview-account .sidebar-profile-avatar {
+    background-color:var(--profile-fill);
+    color:var(--profile-ink);
+  }
+  & .mail-list-item:has(>.read-message):not(:hover,:focus-within,:has(:popover-open)) {
+    background-color:var(--read-fill);
+  }
+  & .preview-rail button[data-preview-open]:not([aria-current=page]) {
+    background-color:var(--row-hover);
+  }
+  & :is(#contextual-browser,#rail-flyout,.preview-rail,#assistant-library,
+    .global-tab-bar,.search-sidebar,.creation-sidebar,.context-head) :is(button,summary):not(:disabled),
+  & .preview-account>button,
+  & :is(.toolbar-more,.ribbon-tool,.library-button.icon-button):not(:disabled),
+  & :is(.mail-list-item,.message-list-entry,.message-contact-entry,.task-inline,.meeting-entry,
+    .space-file-row,.space-grid-card,.workspace-search-result,.tool-row,.crm-entry,.plugin-row) {
+    &:hover {background-color:var(--row-hover)}
+    &:is(.sidebar-create-choices *,#rail-flyout *):hover {background-color:var(--menu-hover)}
+    &:is([aria-current=page],[aria-selected=true],[aria-pressed=true],[aria-expanded=true]:not([data-preview-open]),
+      [data-workspace-selected],.is-open,.selected,
+      details[data-chosen][open]>summary,.task-inline:has(.preview-task-row[aria-pressed=true])) {
+      background-color:var(--selected);
+    }
+  }
+  & :is(#contextual-browser,#rail-flyout,#assistant-library) :is(.sidebar-create-action,
+    .sidebar-create-menu>summary,.section-new,.scout-library-new,.section-disclosure>summary[aria-label^="All "]),
+  & :is(#workspace-path .space-accounts-trigger,#collection-actions .space-new,.mail-toolbar-menu-trigger,
+    .messages-new,.task-menu-trigger,.meeting-accounts,.call-hub-actions>.meeting-action,
+    .calendar-create,.calendar-view-label,.calendar-controls>button,.library-toolbar .page-create,
+    .crm-create,.tool-header>.tool-action):not(:disabled) {
+    background-color:var(--hover);
+    &:hover {background-color:var(--button-hover)}
+    &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
+      background-color:var(--selected);
+    }
+  }
 }

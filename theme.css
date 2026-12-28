@@ -317,6 +317,11 @@ body :is(.library-popup:not(.meeting-join-popup,.mail-address-panel,.editor-shar
   .space-filter-screen,.drive-view-options,.profile-menu,[role="menu"],[role="listbox"],
   #new-menu,#popup:not(.reaction-picker),#extras)
   :is(button,a,[role="menuitem"],[role="option"],label:has(>input:is([type=checkbox],[type=radio]))):not(:disabled,[aria-disabled=true],.mail-menu-heading,.danger,.destructive) {
+  html:not(.custom-palette):has(>body.workspace-shell) & {
+    &:hover {background-color:var(--menu-hover)}
+    &:is([aria-selected=true],[aria-pressed=true],[aria-checked=true],[aria-current=page],
+        .selected,.is-selected,:has(>input:checked)) {background-color:var(--selected)}
+  }
   --choice-ink: var(--nav-ink,var(--muted));
   color: var(--choice-ink) !important;
 

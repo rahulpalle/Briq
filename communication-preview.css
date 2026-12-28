@@ -497,7 +497,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .compose-sheet .compose-send-menu small {display:block;font-size:12px}
 
 .library-popup[popover].mail-toolbar-menu {
-  --floating-fill:var(--hover);
+  --floating-fill:inherit;
   --floating-shadow:none;
   box-sizing:border-box;
   padding:0 4px 5px;
