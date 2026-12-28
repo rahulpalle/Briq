@@ -1481,15 +1481,41 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
       trace.map((row,period)=>[period,...row.map(display),...(risk?[fmt(risk[period]*100)+'%']:[])]),traceView || trace.length<=24);
   }
   const simulationChartPainters=new WeakMap();
-  if(typeof window!=='undefined')window.addEventListener('synchronous-theme',()=>{
+  function repaintSimulationCharts(){
     for(const chart of document.querySelectorAll('canvas.simulation-chart')){
       const paint=simulationChartPainters.get(chart);
       if(paint)requestAnimationFrame(paint);
     }
-  });
-  function paintSimulationChart(chart,paint){
+  }
+  if(typeof window!=='undefined'){
+    window.addEventListener('synchronous-theme',repaintSimulationCharts);
+    if(!window.ResizeObserver)window.addEventListener('resize',repaintSimulationCharts);
+    // Moving between displays can change pixel density without changing layout.
+    function watchDensity(){
+      const query=window.matchMedia?.('(resolution: '+window.devicePixelRatio+'dppx)');
+      query?.addEventListener?.('change',()=>{
+        watchDensity();
+        repaintSimulationCharts();
+      },{once:true});
+    }
+    watchDensity();
+  }
+  function paintSimulationChart(chart,draw){
+    function paint(){
+      if(!chart.isConnected)return;
+      const width=chart.clientWidth,height=chart.clientHeight,scale=window.devicePixelRatio||1;
+      if(!width||!height)return;
+      chart.width=Math.round(width*scale);
+      chart.height=Math.round(height*scale);
+      const ctx=chart.getContext('2d');
+      if(!ctx)return;
+      ctx.scale(chart.width/width,chart.height/height);
+      draw(ctx,width,height);
+    }
     simulationChartPainters.set(chart,paint);
-    requestAnimationFrame(paint);
+    // Observe each plot independently, including sidebar changes and reopened details.
+    if(window.ResizeObserver)new ResizeObserver(paint).observe(chart);
+    else requestAnimationFrame(paint);
   }
   function plot(host,lines,threshold,band=false,axis=null,horizontal=null){
     if(!lines.length)return;
@@ -1507,13 +1533,8 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     });
     if(threshold!==undefined)legend.append(element('small','– – Threshold '+fmt(threshold)));
     host.append(legend);
-    paintSimulationChart(chart,()=>{
-      if(!chart.isConnected)return;
-      const width=chart.clientWidth,height=chart.clientHeight,scale=window.devicePixelRatio || 1;
-      chart.width=width*scale;chart.height=height*scale;
-      const ctx=chart.getContext('2d');
-      if(!ctx || width<100)return;
-      ctx.scale(scale,scale);
+    paintSimulationChart(chart,(ctx,width,height)=>{
+      if(width<100)return;
       const colors=getComputedStyle(chart);
       const muted=colors.getPropertyValue('--muted').trim();
       const grid=colors.getPropertyValue('--line').trim();
@@ -3036,12 +3057,8 @@ const simulations=simulationCommonJS || typeof WorkerGlobalScope!=='undefined' &
     const chart=element('canvas','','simulation-chart simulation-custom-chart');
     chart.setAttribute('role','img');chart.ariaLabel=title;
     host.append(chart);
-    paintSimulationChart(chart,()=>{
-      if(!chart.isConnected)return;
-      const width=chart.clientWidth,height=chart.clientHeight,dpr=devicePixelRatio||1;
-      chart.width=width*dpr;chart.height=height*dpr;
-      const ctx=chart.getContext('2d');if(!ctx || width<110)return;
-      ctx.scale(dpr,dpr);
+    paintSimulationChart(chart,(ctx,width,height)=>{
+      if(width<110)return;
       const styles=getComputedStyle(chart),muted=styles.getPropertyValue('--muted').trim();
       const left=63,right=width-15,top=10,bottom=height-47;
       let loX=Infinity,hiX=-Infinity,loY=kind==='bar'||kind==='area'?0:Infinity,hiY=kind==='bar'||kind==='area'?0:-Infinity;

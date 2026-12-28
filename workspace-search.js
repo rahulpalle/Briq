@@ -81,6 +81,7 @@ function initializeWorkspaceSearch() {
   const categories=element('div','','search-categories');
   categories.setAttribute('role','group');
   categories.ariaLabel='Search categories';
+  const icons={All:'find',Space:'folder',Mail:'mail',Messages:'message',Calendar:'calendar',Meetings:'video',Plugins:'plug'};
   let category='All';
   for(const name of ['All','Web','Space','Mail','Messages','Calendar','Meetings','Plugins']){
     const choice=button(name,()=>{
@@ -89,6 +90,7 @@ function initializeWorkspaceSearch() {
       list.scrollTop=0;
       draw();
     });
+    if(icons[name])choice.prepend(outlineIcon(icons[name]));
     categories.append(choice);
   }
   const field=dialog.querySelector('.workspace-search-field');
@@ -186,7 +188,23 @@ function initializeWorkspaceSearch() {
   });
   shortcuts.classList.add('search-create-shortcuts');
 
-  sort.parentElement.before(categories);
+  const sidebar=element('div','','search-sidebar');
+  sidebar.id='search-sidebar';
+  const heading=element('div','','creation-sidebar-head');
+  const collapse=button('',()=>setSidebar(sidebar.hidden));
+  collapse.append(outlineIcon('sidebar'));
+  collapse.setAttribute('aria-controls',sidebar.id);
+  function setSidebar(visible){
+    sidebar.hidden=!visible;
+    collapse.title=collapse.ariaLabel=visible?'Collapse sidebar':'Show sidebar';
+    collapse.setAttribute('aria-expanded',String(visible));
+    if(visible)heading.append(collapse);
+    else field.prepend(collapse);
+    if(dialog.open)collapse.focus({preventScroll:true});
+  }
+  heading.append(element('h2','Search'),collapse);
+  sidebar.append(heading,categories);
+  sort.parentElement.before(sidebar);
   sort.append(outlineIcon('sort'));
   let returnFocus,returnToken,pendingSelection;
   const visits=new Map();
@@ -466,11 +484,14 @@ function initializeWorkspaceSearch() {
     for(const choice of categories.children)choice.hidden=tabMode ? choice.textContent==='Calendar' : choice.textContent==='Web';
     expandedSections.clear();
     if (dialog.open || document.querySelector('dialog:modal')) return;
+    setSidebar(true);
+    if(tabMode)sort.parentElement.before(categories);
+    else sidebar.append(categories);
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));
     dialog.classList.toggle('submitted-search',Boolean(tabMode && origin.dataset.submitted));
     input.classList.remove('browser-search-submitted-caret');
     input.type=tabMode?'text':'search';
-    input.placeholder=tabMode?'Search files or enter a URL':'Search workspace…';
+    input.placeholder=tabMode?'Search files or enter a URL':'Search…';
     returnFocus = origin;
     returnToken=token;
     pendingSelection=visits.get(token);

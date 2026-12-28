@@ -116,7 +116,9 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
       if (anchor !== trigger || !panel.matches(':popover-open')) timer = setTimeout(() => open(trigger), 140);
     });
     trigger.addEventListener('pointerleave', hoverOut);
-    trigger.addEventListener('focus', () => {
+    trigger.addEventListener('focus', event => {
+      // Restoring focus after Search closes should not reopen the hover preview.
+      if (trigger === searchButton && event.relatedTarget?.closest?.('#search-box')) return;
       if (returningFocus || (name === 'New' && !rail.contains(trigger))) return;
       // Native popovers can restore focus while their top-layer transition is in progress.
       cancelTimer();

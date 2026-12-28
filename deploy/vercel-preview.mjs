@@ -95,7 +95,7 @@ if(!html.includes(storageScript))throw Error('The workspace storage script is mi
 const openingScript='<script src="/office-opening.js"';
 const workspaceHtml=html.replace(openingScript,'<script data-lightwasm="/office/runtime/'+binaries.find(b=>b.key==='lightwasm').url+'" data-wasm="/office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
 await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="/preview-mode.js" defer></script>\n'+storageScript));
-for (const name of ['privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
+for (const name of ['apple-touch-icon.png','favicon-32.png','favicon.ico','privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'},{path:'/api/simulation-recovery',schedule:process.env.SYNCHRONOUS_SIMULATION_RECOVERY_CRON||'0 8 * * *'}],routes:[

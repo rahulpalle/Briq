@@ -18,6 +18,25 @@ function enterAfterLogin(user){
   document.cookie='__Host-briq-login='+user.id+'; Path=/; Secure; SameSite=Lax; Max-Age=90';
   location.replace('/');
 }
+function addPasswordToggle(input){
+  const label=input.closest('label');
+  const wrap=document.createElement('div');
+  wrap.className='password-field';
+  label.after(wrap);
+  const toggle=document.createElement('button');
+  toggle.type='button';
+  toggle.className='password-toggle';
+  toggle.ariaLabel='Show password';
+  toggle.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>';
+  toggle.onmousedown=e=>e.preventDefault();
+  toggle.onclick=()=>{
+    const reveal=input.type==='password';
+    input.type=reveal?'text':'password';
+    toggle.ariaLabel=reveal?'Hide password':'Show password';
+    toggle.classList.toggle('revealed',reveal);
+  };
+  wrap.append(label,toggle);
+}
 function render(){
   const view=location.hash.slice(1)||'welcome';
   document.body.dataset.view=view;
@@ -41,9 +60,10 @@ function render(){
   status.textContent='';
   const formElement=screen.querySelector('form');
   if(!formElement)return;
+  formElement.querySelectorAll('input[type="password"]').forEach(addPasswordToggle);
   formElement.onsubmit=async event=>{
     event.preventDefault();
-    const submit=formElement.querySelector('button');
+    const submit=formElement.querySelector('button.primary');
     if(submit.disabled)return;
     submit.disabled=true;
     const fields=new FormData(formElement);

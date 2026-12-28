@@ -11,8 +11,8 @@ h1{margin:0 0 21px;text-align:center;font-size:23px;line-height:1.2;letter-spaci
 a{color:inherit} form,.stack{display:grid;gap:12px}
 label{display:grid;gap:6px;font-size:13px;font-weight:550}
 input,button,.action{font:inherit}
-input{width:100%;height:43px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:0 12px}
-button,.action{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:43px;border-radius:8px;border:1px solid var(--line);background:var(--raised);color:var(--text);font-size:14px;font-weight:570;cursor:pointer;text-decoration:none}
+input{width:100%;height:43px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);padding:0 16px}
+button,.action{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:43px;border-radius:999px;border:1px solid var(--line);background:var(--raised);color:var(--text);font-size:14px;font-weight:570;cursor:pointer;text-decoration:none}
 .primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .action:hover,button:hover{filter:brightness(1.13)}:focus-visible{outline:2px solid var(--muted);outline-offset:3px}
 .forgot{justify-self:end;font-size:12px;color:var(--muted)}.divider{display:flex;align-items:center;gap:12px;margin:20px 0;color:var(--faint);font-size:12px}.divider:before,.divider:after{content:'';flex:1;height:1px;background:var(--selected)}
@@ -52,3 +52,17 @@ body:is([data-view=signup], [data-view=login]) label { line-height: var(--label-
 body:is([data-view=signup], [data-view=login]) form .primary { margin-top: calc(var(--label-height) + var(--label-gap)); }
 .login-password { position: relative; }
 .login-password .forgot { position: absolute; inset: 100% 0 auto auto; line-height: calc(var(--field-gap) + var(--label-height) + var(--label-gap)); }
+
+.password-field{position:relative}
+.password-field input{padding-inline-end:48px}
+.password-field .password-toggle{
+  position:absolute;right:3px;bottom:3px;width:37px;height:37px;min-height:0;
+  background:transparent;color:var(--muted);padding:0
+}
+.password-toggle:not(.revealed) .slash{display:none}
+.password-toggle:hover{color:var(--text);background:var(--hover)}
+body[data-view] input:focus-visible{outline:1px solid var(--muted);outline-offset:1px}
+@media(pointer:coarse){
+  input{font-size:16px;scroll-margin-block:20px}
+  form .primary{scroll-margin-bottom:24px}
+}

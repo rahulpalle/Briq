@@ -1,5 +1,5 @@
 .calendar-content .calendar-surface{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
-.calendar-surface .calendar-grid{flex:1;min-width:0;height:100%;--fc-border-color:var(--divider,color-mix(in srgb,var(--line) 34%,var(--bg)));--fc-today-bg-color:transparent;--fc-neutral-bg-color:var(--surface);--fc-now-indicator-color:var(--accent)}
+.calendar-surface .calendar-grid{flex:1;min-width:0;height:100%;--fc-border-color:var(--frame-line,var(--divider));--fc-today-bg-color:transparent;--fc-neutral-bg-color:var(--surface);--fc-now-indicator-color:var(--accent)}
 .workspace-shell .calendar-content #local-workspace{height:calc(100dvh - 54px);min-height:230px}
 .calendar-surface .fc-scroller {scrollbar-width:none}
 .calendar-surface .fc-timegrid-slot{height:32px}
@@ -95,7 +95,7 @@ body:not(.context-closed) .activity-local-scopes{display:none}
 
 .availability-hours{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.availability-hours label,.availability-hours input{min-width:0}.availability-hours~textarea[readonly]{font:inherit;line-height:1.5}
 
-#local-workspace .fc .fc-timegrid-slot-minor{border-top-color:transparent}#local-workspace .fc .fc-timegrid-event{border-radius:5px;border-inline-start-width:3px;border-color:transparent}#local-workspace .fc .fc-col-header-cell{font-weight:500}#local-workspace .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion{color:var(--text)}
+#local-workspace .fc .fc-timegrid-slot-minor{border-top-color:transparent}#local-workspace .fc .fc-col-header-cell{font-weight:500}#local-workspace .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion{color:var(--text)}
 
 .calendar-workbar .calendar-view-picker,.calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){
   background:var(--hover);color:var(--muted);border:0;border-radius:999px;padding:0 8px;line-height:18px
@@ -132,13 +132,32 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 
 .calendar-grid .fc-view-harness:has(>.fc-timeGridWeek-view){overflow-x:auto}
 .calendar-grid .fc-timeGridWeek-view{min-width:570px}
-.calendar-grid .fc-timegrid-event .fc-event-main-frame{display:flex;flex-direction:row;align-items:baseline;gap:3px;white-space:nowrap}
-.calendar-grid .fc-timegrid-event .fc-event-time{flex:none;white-space:nowrap;word-spacing:-1px}
+/* Keep the full duration available for drag and resize. Paint just the label. */
+.calendar-grid .fc-timegrid-event {
+  container-type:size;
+  border:0;background:transparent;box-shadow:none;
+}
+.calendar-grid .fc-timegrid-event .fc-event-main {padding:0}
+.calendar-grid .fc-timegrid-event .fc-event-main-frame {
+  display:flex;flex-direction:row;align-items:baseline;gap:5px;white-space:nowrap;
+  box-sizing:border-box;width:fit-content;max-width:100%;height:auto;max-height:100%;
+  padding:clamp(0px, calc(50cqh - 8px), 4px) 8px;line-height:15px;
+  background:var(--fc-event-bg-color);border-radius:999px;overflow:hidden;
+}
+.calendar-grid .fc-timegrid-event-short .fc-event-time::after {content:none}
+.calendar-grid .fc-timegrid-event:is(:focus-visible,.fc-event-mirror,.fc-event-selected) {
+  outline:1px solid var(--muted);outline-offset:-1px;
+}
+.calendar-grid .fc-event-time {color:var(--muted);font-weight:400}
+.calendar-grid .fc-timegrid-event .fc-event-time {
+  flex:none;max-width:55%;white-space:nowrap;word-spacing:-1px;
+  overflow:hidden;text-overflow:ellipsis;
+}
 .calendar-grid .fc-timegrid-event .fc-event-title-container{order:-1;flex:0 1 auto;min-width:0}
 .calendar-grid .fc-timegrid-event .fc-event-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .calendar-surface .fc td.fc-timegrid-slot-label{vertical-align:top;border-top-color:transparent}
-.calendar-surface .fc .fc-timegrid-slot-label-frame{transform:none}
+.calendar-surface .fc .fc-timegrid-slot-label-frame{transform:translateY(-50%)}
 .calendar-surface .fc td[data-time="00:00:00"] .fc-timegrid-slot-label-frame{transform:none}
 
 .calendar-workbar .calendar-controls>button,
@@ -288,6 +307,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
 .meeting-agenda .meeting-archives summary:hover{color:var(--text)}
 .meeting-agenda .meeting-archives details[open] summary{margin-bottom:10px}
 .meeting-agenda .call-inspector :is(button,a){display:inline-flex;align-items:center;padding:6px 10px;font-size:13px;border:0;border-radius:7px;background:var(--hover);color:var(--text);text-decoration:none}
+.meeting-agenda .call-inspector .meeting-detail-actions :is(button,a){border-radius:999px;padding-inline:12px}
 .meeting-agenda .call-inspector :is(button,a):hover{background:var(--selected)}
 .meeting-agenda .record-grid .meeting-entry{background:var(--raised)}
 .meeting-agenda .record-grid .meeting-entry-title{grid-template-columns:auto 1fr auto;gap:8px;padding:4px;font-size:12px}
@@ -343,7 +363,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
   box-shadow:0 4px 16px #0002
 }
 .playback-volume input[type=range]{writing-mode:vertical-lr;direction:rtl;width:16px;height:104px;margin:0}
-.meeting-agenda .call-inspector .playback-bar button,.playback-bar summary{display:grid;place-items:center;min-width:30px;height:30px;padding:4px;color:inherit;background:transparent;border-radius:7px;cursor:pointer;list-style:none}
+.meeting-agenda .call-inspector .playback-bar button,.playback-bar summary{display:grid;place-items:center;min-width:30px;height:30px;padding:4px;color:inherit;background:transparent;border-radius:999px;cursor:pointer;list-style:none}
 .playback-bar summary::-webkit-details-marker{display:none}
 .playback-bar svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .playback-main>span{white-space:nowrap}
@@ -425,10 +445,10 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 .meeting-review-materials{min-width:0;font-size:13px}
 .meeting-review-tabs{
   display:inline-flex;gap:2px;max-width:100%;padding:3px;overflow-x:auto;scrollbar-width:none;
-  border:1px solid var(--line);border-radius:10px;background:var(--raised)
+  border:1px solid var(--line);border-radius:999px;background:var(--raised)
 }
 .meeting-agenda .call-inspector .meeting-review-tabs [role=tab]{
-  flex:none;padding:5px 8px;border-radius:7px;background:transparent;color:var(--muted);white-space:nowrap
+  flex:none;padding:5px 8px;border-radius:999px;background:transparent;color:var(--muted);white-space:nowrap
 }
 .meeting-agenda .call-inspector .meeting-review-tabs [role=tab]:is(:hover,[aria-selected=true]){
   background:var(--selected);color:var(--text)
@@ -601,11 +621,15 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
 .workspace-shell .calendar-workbar .calendar-controls>.ribbon-tool{width:28px;height:28px;border-radius:50%}
 
 /* Let a narrow event use its second line when there is room. */
-.calendar-grid .fc-timegrid-event {container-type:size}
-@container (max-width:200px) and (min-height:36px) {
+@container (max-width:120px) and (min-height:36px) {
   .calendar-grid .fc-timegrid-event .fc-event-main-frame {
-    flex-direction:column;align-items:stretch;gap:1px;
+    flex-direction:column;align-items:stretch;gap:0;padding-block:2px;border-radius:10px;
   }
   .calendar-grid .fc-timegrid-event .fc-event-title-container {flex:0 0 auto}
-  .calendar-grid .fc-timegrid-event .fc-event-time {overflow:hidden;text-overflow:ellipsis}
+  .calendar-grid .fc-timegrid-event .fc-event-time {max-width:100%}
 }
+
+/* Use the month heading's inset for the grid and its hour labels. */
+.calendar-content .calendar-surface {margin-inline:var(--page-inset)}
+.calendar-surface .fc .fc-timegrid-slot-label-frame {text-align:start}
+.calendar-surface .fc .fc-timegrid-slot-label-cushion {padding-inline:0 8px}

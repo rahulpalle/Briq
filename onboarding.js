@@ -1,5 +1,5 @@
 const steps=['Welcome','Profile','Apps','Plan'];
-const descriptions=['Choose your workspace color.','Choose your account details.','Select the tools you already use.','Choose the plan that best fits your needs.'];
+const descriptions=['Choose your workspace color.','Choose your account details.','Select the tools you use, or continue without choosing any.','Choose the plan that best fits your needs.'];
 const $=q=>document.querySelector(q), form=$('form'), status=$('#status');
 import {createBrowserClient} from '@supabase/ssr';
 import {projectUrl,publishableKey} from './deploy/auth-project.mjs';
@@ -31,7 +31,7 @@ const providers=Object.fromEntries(Object.values(catalog).flat());
 const apps=Object.keys(providers);
 const groups=Object.fromEntries(Object.entries(catalog).map(([name,entries])=>[name,entries.map(([app])=>app)]));
 let group='Inbox';
-const colors={White:'#fff',Red:'#fa635e',Orange:'#ff9c55',Yellow:'#ffd65a',Green:'#67ce91',Blue:'#68aaff',Purple:'#b394ff',Pink:'#fc96c8'};
+const colors={get White(){return lightTheme()?'#000':'#fff'},Red:'#fa635e',Orange:'#ff9c55',Yellow:'#ffd65a',Green:'#67ce91',Blue:'#68aaff',Purple:'#b394ff',Pink:'#fc96c8'};
 const oldColors={Pearl:'White',Iris:'Purple',Coral:'Red',Amber:'Yellow',Mint:'Green',Sky:'Blue'};
 const plans={Free:0,Student:10,Pro:20,Max:100};
 function appTile(app,index,action,selected){
@@ -66,7 +66,47 @@ if (state && /^\d+$/.test(state.age)) {
   save();
 }
 function save(){localStorage.setItem(draftKey,JSON.stringify(state));}
+// Keep the existing White preference as the theme-aware neutral option.
+function lightTheme(){return document.documentElement.dataset.theme==='light';}
+function colorLabel(name){
+ return name==='White' && lightTheme()?'Black':name;
+}
+window.addEventListener('synchronous-theme',()=>{if(state.step===0)render();});
+let lookupTimer, lookupId=0;
+const validName=/^[a-zA-Z0-9_]{3,32}$/;
+async function available(candidate){
+ const {data,error}=await client.rpc('briq_username_available',{candidate}).abortSignal(AbortSignal.timeout(8000));
+ if(error || typeof data!=='boolean')throw new Error('Username check unavailable');
+ return data;
+}
+function checkUsername(submitting=false){
+ clearTimeout(lookupTimer);
+ const id=++lookupId;
+ const input=form.elements.username;
+ const feedback=$('#username-feedback');
+ const value=input.value;
+ input.removeAttribute('aria-invalid');
+ feedback.textContent='Use 3–32 letters, numbers or underscores.';
+ if(!validName.test(value))return;
+ feedback.textContent='Checking availability…';
+ const check=async()=>{
+   let free;
+   try{free=await available(value);}catch{free=null;}
+   if(id!==lookupId || !input.isConnected || input.value!==value)return;
+   feedback.textContent=free===null?'Could not check username. Select Continue to retry.':
+     free?'Username available.':'Username taken. Try another.';
+   if(free===false)input.setAttribute('aria-invalid','true');
+   if(submitting){
+     if(free)move(2);
+     else input.focus();
+   }
+ };
+ if(submitting)return check();
+ lookupTimer=setTimeout(check,350);
+}
 function render(){
+ clearTimeout(lookupTimer);
+ lookupId++;
  const i=state.step;
  $('#progress').hidden=false;
  $('#dots').innerHTML=steps.map((_,n)=>'<i class="'+(n<=i?'filled':'')+'"></i>').join('');
@@ -78,18 +118,19 @@ function render(){
  const color=Object.hasOwn(colors,state.color)?state.color:(oldColors[state.color] || 'White');
  document.documentElement.style.setProperty('--accent',colors[color]);
  let content='';
- if(i===0)content='<div class="color-preview"><span class="logo-well"><span class="accent-mark"></span></span><strong>'+color+'</strong></div><div class="swatches" role="group" aria-label="Workspace color">'+Object.entries(colors).map(([name,hex])=>'<button type="button" data-action="color-'+name+'" aria-label="'+name+'" aria-pressed="'+(color===name)+'" style="--swatch:'+hex+'">'+(color===name?'✓':'')+'</button>').join('')+'</div>';
- if(i===1)content=field('Full name','name','text',state.name)+field('Username','username','text',state.username,'pattern="[a-zA-Z0-9_]{3,32}" title="3–32 letters, numbers or underscores"')+'<div class="pair">'+
+ if(i===0)content='<div class="color-preview"><span class="logo-well"><span class="accent-mark"></span></span><strong>'+colorLabel(color)+'</strong></div><div class="swatches" role="group" aria-label="Workspace color">'+Object.entries(colors).map(([name,hex])=>'<button type="button" data-action="color-'+name+'" aria-label="'+colorLabel(name)+'" aria-pressed="'+(color===name)+'" style="--swatch:'+hex+'">'+(color===name?'✓':'')+'</button>').join('')+'</div>';
+ if(i===1)content=field('Full name','name','text',state.name)+field('Username','username','text',state.username,'aria-describedby="username-feedback" autocapitalize="none" spellcheck="false" autocomplete="username" pattern="[a-zA-Z0-9_]{3,32}" title="3–32 letters, numbers or underscores"')+'<small id="username-feedback" role="status"></small><div class="pair">'+
    select('Account','accountType',['Individual','Enterprise'])+
    select('Gender','gender',['Woman','Man','Nonbinary','Self-described','Prefer not to say'])+
    select('Age range','age',ageBands.map(([,label])=>label))+'</div>';
  if(i===2)content='<div class="group-tabs">'+Object.keys(groups).map((name,k)=>'<button type="button" data-action="group'+k+'" aria-pressed="'+(name===group)+'">'+name+'</button>').join('')+'</div><div class="tiles">'+groups[group].map(app=>appTile(app,apps.indexOf(app),'app',state.apps.includes(app))).join('')+'</div>';
  if(i===3)content='<div class="plan-list">'+Object.entries(plans).map(([name,price])=>choice('plan-'+name,name,'$'+price+' / month',state.plan===name)).join('')+'</div>';
  form.innerHTML=content+'<div class="nav"><button class="primary">Continue</button></div>';
+ if(i===1)checkUsername();
 }
 $('#back').onclick=()=>{if(state?.step>0)move(state.step-1);};
 function move(step){state.step=step;save();render();window.scrollTo(0,0);}
-form.oninput=e=>{if(state?.step===1 && e.target.name){state[e.target.name]=e.target.value;save();}};
+form.oninput=e=>{if(state?.step===1 && e.target.name){state[e.target.name]=e.target.value;save();if(e.target.name==='username')checkUsername();}};
 form.addEventListener('toggle',event=>{
  const picker=event.target;
  if(!picker.matches('.profile-picker details[open]'))return;
@@ -121,9 +162,17 @@ form.onclick=e=>{const action=e.target.closest('[data-action]')?.dataset.action;
  if(action.startsWith('color-'))state.color=action.slice(6);
  save();render();};
 form.onsubmit=async e=>{e.preventDefault();
+ if(state.step===1){
+   const next=form.querySelector('.primary');
+   next.disabled=true;
+   try{await checkUsername(true);}finally{next.disabled=false;}
+   return;
+ }
  if(state.step<3){move(state.step+1);return;}
  const submit=form.querySelector('.primary');
  submit.disabled=true;
+ $('#back').disabled=true;
+ form.querySelectorAll('.choice').forEach(choice=>choice.disabled=true);
  try{
    const {data,error}=await client.auth.getUser();
    if(error || data.user?.id!==identity.id){location.replace('/');return;}
@@ -135,6 +184,15 @@ form.onsubmit=async e=>{e.preventDefault();
    if(result.error)throw result.error;
    localStorage.removeItem(draftKey);
    location.replace('/');
- }catch{status.textContent='Could not save your account details. Please try again.';submit.disabled=false;}
+ }catch{
+   // A competing save can claim a previously available name.
+   const free=await available(state.username).catch(()=>null);
+   if(free===false){move(1);form.elements.username.focus();}
+   else status.textContent='Could not save your account details. Please try again.';
+ }finally{
+   $('#back').disabled=false;
+   submit.disabled=false;
+   form.querySelectorAll('.choice').forEach(choice=>choice.disabled=false);
+ }
 };
 render();

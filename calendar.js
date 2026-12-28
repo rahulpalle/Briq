@@ -1015,8 +1015,12 @@ function renderMiniMonth(mini,selectedDay,onSelect){
     const header=element('header');header.append(picker,prev,next);const grid=element('div');
     for(const day of 'SMTWTFS')grid.append(element('small',day));
     for(let i=0;i<cursor.getDay();i++)grid.append(element('span'));
+    const today=localDayKey(new Date());
     for(let day=1;day<=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();day++){
-      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>{selectedDay=date;drawMonth();onSelect(date)});b.ariaLabel=date.toDateString();b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(selectedDay)));grid.append(b);
+      const date=new Date(cursor.getFullYear(),cursor.getMonth(),day);const b=button(String(day),()=>{selectedDay=date;drawMonth();onSelect(date)});b.ariaLabel=date.toDateString();
+      if(localDayKey(date)===today)b.setAttribute('aria-current','date');
+      b.setAttribute('aria-pressed',String(localDayKey(date)===localDayKey(selectedDay)));
+      grid.append(b);
     }mini.replaceChildren(header,grid);
   }drawMonth();
 }
