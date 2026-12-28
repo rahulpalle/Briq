@@ -177,6 +177,34 @@ function openFileConnector(app) {
   browseCloudFiles(connector.account, {kind:connector.kind, title:app.name});
   return true;
 }
+function showSourceApps(title,domains){
+  const {dialog,body}=mailDialog(title);
+  body.classList.add('mailbox-picker');
+  for(const domain of domains){
+    const app=pluginApps.find(entry=>entry.domain===domain);
+    if(!app)continue;
+    const added=addedPlugins.has(app.name);
+    const row=button('',()=>{
+      dialog.close();
+      if(added)openPluginDetail(app);
+      else confirmPluginAdd(app);
+    },'mailbox-choice');
+    const icon=element('img');
+    icon.src=pluginLogo(app);
+    icon.alt='';
+    const label=element('span',app.name);
+    label.append(element('small',pluginStatus(app)));
+    row.append(icon,label,outlineIcon(added?'next':'plus'));
+    body.append(row);
+  }
+  const manage=button('',()=>{
+    dialog.close();
+    openWorkspaceSettings('connections');
+  },'mailbox-choice');
+  manage.append(outlineIcon('profile'),element('span','Manage connections'),outlineIcon('next'));
+  body.append(manage);
+}
+
 function confirmPluginAdd(app) {
   const file = fileConnectors.get(app.name);
   const key = file?.account || pluginAccountKeys.get(app.name);

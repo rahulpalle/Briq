@@ -1083,11 +1083,15 @@ function render() {
     void prepareVisibleOfficeFiles();
   }
   if (kind==='Chart') chartLibrary('plot').catch(()=>{});
-  const hiddenSources=['Recent','Starred'].includes(view) ? hiddenSpaceSources() : null;
+  const hiddenSources=isSpaceLibraryPage() ? hiddenSpaceSources() : null;
   const pinned=library.spaceSection==='pinned';
   const matches = files.filter(file => {
+    if (hiddenSources) {
+      const source=spaceFileSource(file);
+      if (hiddenSources.has(source) || (library.spaceAccounts?.size && !library.spaceAccounts.has(source))) return false;
+    }
     if (view === 'Trash') return trashViews.matches(file);
-    if (file.trash || hiddenSources?.has(spaceFileSource(file))) return false;
+    if (file.trash) return false;
     if(pinned)return file.tabPinned;
     if(library.spaceSection==='tags')return workspaceFileTags(file).length>0;
     if (view === 'Starred') return file.starred;
@@ -1095,7 +1099,8 @@ function render() {
     if (view === 'Home') return file.parent === folder;
     return file.type === kind;
   });
-  if (window.betaAccount && officeDefaults[kind]) matches.push(...betaLibraryFiles(kind));
+  if (window.betaAccount && officeDefaults[kind] && !hiddenSources?.has('briq') &&
+      (!library.spaceAccounts?.size || library.spaceAccounts.has('briq'))) matches.push(...betaLibraryFiles(kind));
   if (current) {
     const parentName = files.find(file => file.id === current.parent)?.name || 'Folders';
     const up=button('',()=>navigate(current.parent?'Home':'Folders',current.parent),'folder folder-parent');

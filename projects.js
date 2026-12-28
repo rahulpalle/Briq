@@ -490,7 +490,7 @@ function sourceTaskDialog(source, bucket) {
       const task={id:crypto.randomUUID(),title:title.value.trim(),description:'',...content,assignee:owner.value.trim(),due:due.value,priority:priority.value,status:'To do',workedAt:Date.now(),...(destination && {bucket:destination}),source,fileId:source?.kind==='file'?source.id:null};
       const next={...p,updated:Date.now(),tasks:[...(p.tasks||[]),task]};
       if(!save(project.value?files.map(f=>f.id===p.id?next:f):[...files,next]))return false;
-      if(destination || !source){taskListScope=destination || 'Stream';taskAccountScope='';}
+      if(destination || !source){taskListScope=destination || 'Stream';taskAccountScope=new Set();}
       dialog.close();navigate('Tasks');
       return true;
     });
@@ -517,7 +517,7 @@ const taskAccounts=[
   ['jira','Jira','atlassian.com'],['monday','Monday','monday.com']
 ];
 const taskListViews=[...taskNavigation.map(([name])=>name),'Open','My tasks','Today','Upcoming','All'];
-let taskListScope='Stream',taskAccountScope='';
+let taskListScope='Stream',taskAccountScope=new Set();
 
 function taskAccountIcon(domain){
   const icon=element('img','','task-account-icon');
@@ -725,16 +725,13 @@ function renderAllTasks(host){
   }
   create.trigger.classList.add('page-create');
   create.panel.classList.add('task-create-options');
-  const accountButtons=new Map();
+  const pickTaskAccount=accountPicker(accounts.panel,()=>taskAccountScope,selection=>changeTaskNavigation(taskListScope,selection));
   for(const [id,label,domain] of [['','All tasks'],...taskAccounts]){
-    const choice=button(label,()=>{
-      accounts.panel.hidePopover();
-      changeTaskNavigation(taskListScope,id);
-    });
+    const choice=pickTaskAccount(element('button',label),id?[id]:[]);
     choice.prepend(domain?taskAccountIcon(domain):outlineIcon('form'));
-    accountButtons.set(id,choice);
     accounts.panel.append(choice);
   }
+  addSourceAction(accounts.panel,'Tasks');
   for(const [label,icon] of taskCreateChoices){
     const choice=button(label,()=>{
       create.panel.hidePopover();
@@ -764,7 +761,7 @@ function renderAllTasks(host){
     const localToday=new Date().toDateString();
     const entries=files.filter(p=>!p.trash&&p.type==='Folder').flatMap(project=>(project.tasks||[]).map(task=>({project,task}))).filter(({project,task})=>{
       const query=search.value.trim().toLowerCase();
-      if(taskAccountScope && task.provider!==taskAccountScope)return false;
+      if(taskAccountScope.size && !taskAccountScope.has(task.provider))return false;
       if(query && ![task.title,task.description,task.assignee,project.name].some(text=>text?.toLowerCase().includes(query)))return false;
       if(taskListScope==='Trash')return Boolean(task.trash);
       if(task.trash)return false;
@@ -809,7 +806,7 @@ function renderAllTasks(host){
     if(!entries.length){
       const titles={Today:'No tasks due today','My tasks':'No tasks assigned to you',Upcoming:'No upcoming tasks',Completed:'No completed tasks',Open:'No open tasks'};
       const noTasks=!files.some(file=>!file.trash && file.type==='Folder' && file.tasks?.length);
-      const empty=noTasks && !search.value.trim() && !taskAccountScope && ['Stream','Open','All'].includes(taskListScope)
+      const empty=noTasks && !search.value.trim() && !taskAccountScope.size && ['Stream','Open','All'].includes(taskListScope)
         ? emptyPanel('form','No tasks yet','Add a task to keep track of your work.')
         : driveEmptyState('form',search.value.trim()?'No matching tasks':titles[taskListScope] || 'No tasks yet');
       if(search.value.trim())empty.append(button('Clear search',()=>{search.value='';draw();search.focus()}));
@@ -918,8 +915,7 @@ function renderAllTasks(host){
   function updateTaskNavigation(){
     taskTrail.length=0;
     filter.value=taskListScope;
-    accountsLabel.textContent=taskAccounts.find(([id])=>id===taskAccountScope)?.[1] || 'Accounts';
-    for(const [id,choice] of accountButtons)choice.setAttribute('aria-pressed',String(id===taskAccountScope));
+    accountsLabel.textContent=taskAccountScope.size ? 'Accounts ('+taskAccountScope.size+')' : 'Accounts';
     draw();
   }
   filter.onchange=()=>changeTaskNavigation(filter.value,taskAccountScope);

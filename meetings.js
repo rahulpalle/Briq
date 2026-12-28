@@ -1686,6 +1686,7 @@ function renderMeetingsNavigation(ui) {
     });
     input.dataset.meetingService=name;
   }
+  addSourceAction(periods,'Meetings');
   for(const [id,label,icon] of [
     ['all','Directory','directory'],
     ['live','Live','video'],
@@ -1706,34 +1707,28 @@ function renderMeetings(host) {
   const sources = new Map();
   let requestNumber = 0;
   const status = element('div','','calendar-warning');status.setAttribute('role','status');
-  let account='all';
+  let meetingAccounts=new Set();
   const accountsMenu=mailToolbarMenu('Accounts','profile','start');
   const accountLabel=accountsMenu.trigger.querySelector('span');
   const accountsHeading=accountsMenu.panel.querySelector('.mail-menu-heading');
   accountsMenu.trigger.classList.add('meeting-action','meeting-accounts');
+  const pickMeetingAccount=accountPicker(accountsMenu.panel,()=>meetingAccounts,selection=>{
+    meetingAccounts=selection;
+    accountLabel.textContent=selection.size ? 'Accounts ('+selection.size+')' : 'Accounts';
+    selected=key='';
+    draw();
+  });
   function fillAccounts(connected={}){
     const options=[['all','All accounts'],['local',window.briqIdentity?.email || window.betaAccount?.email || 'Briq']];
     for(const [id,label] of Object.entries(calendarNames)){
       if(connected[id]?.connected)options.push([id,connected[id].email || label]);
     }
-    if(!options.some(([id])=>id===account))account='all';
     accountsMenu.panel.replaceChildren(accountsHeading,...options.map(([id,label])=>{
-      const option=button(label,()=>{
-        accountsMenu.panel.hidePopover();
-        account=id;
-        accountLabel.textContent=id==='all'?'Accounts':label;
-        fillAccounts(connected);
-        selected=key='';
-        draw();
-      });
-      option.setAttribute('aria-pressed',String(id===account));
-      if(id===account)accountLabel.textContent=id==='all'?'Accounts':label;
+      const option=pickMeetingAccount(element('button',label),id==='all'?[]:[id]);
       if(calendarNames[id])option.title=calendarNames[id];
       return option;
     }));
-    if(workspaceHasProviderAPI)accountsMenu.panel.append(button('Manage accounts',()=>{
-      accountsMenu.panel.hidePopover();calendarAccounts();
-    }));
+    addSourceAction(accountsMenu.panel,'Meetings');
   }
   fillAccounts();
   loadSynchronousMeetingOrigin().catch(()=>{});
@@ -2348,7 +2343,7 @@ function renderMeetings(host) {
         return false;
       }));
     const query = search.value.trim().toLowerCase();
-    return [...records,...remote].filter(record=>account==='all' || (record.provider || 'local')===account).filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.meetingTags || []),...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
+    return [...records,...remote].filter(record=>!meetingAccounts.size || meetingAccounts.has(record.provider || 'local')).filter(matchesMeetingServices).sort((a,b) => sort===3 ? libraryCollator.compare(a.title,b.title) : (sort===1 || (!sort && period==='upcoming') ? 1 : -1) * (calendarDate(a.when) - calendarDate(b.when))).filter(record => [record.title,record.location,record.body,...(record.meetingTags || []),...(record.guests || [])].some(value => value?.toLowerCase().includes(query)));
   }
   function isMaterialView(){return ['recordings','transcripts','notes'].includes(period);}
   let releasePreview;

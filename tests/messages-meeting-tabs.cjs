@@ -120,10 +120,11 @@ const { chromium } = require('playwright');
       for(const name of ['Personal','Work','New organization']){
         assert.equal(await accountOptions.getByRole('button',{name,exact:true}).count(),0);
       }
-      const addAccount=accountOptions.getByRole('button',{name:'Add account',exact:true});
+      const addAccount=accountOptions.getByRole('button',{name:'Add messages',exact:true});
       await addAccount.locator('svg').waitFor();
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'accounts-'+theme+'.png')});
       await addAccount.click();
+      await page.getByRole('button',{name:'Manage connections',exact:true}).click();
       await page.locator('#settings-dialog').waitFor();
       await page.locator('#settings-providers').waitFor();
       await page.goto(origin + '/messages',{waitUntil:'domcontentloaded',timeout:45000});

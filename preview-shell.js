@@ -573,10 +573,13 @@ function renderToolsNavigation(ui,page=view){
     }
     const accounts=ui.disclosure('All tasks','form');
     for(const [id,label,domain] of taskAccounts){
-      const choice=accounts.item(label,null,()=>changeTaskNavigation(taskListScope,id===taskAccountScope?'':id),id===taskAccountScope);
-      choice.prepend(taskAccountIcon(domain));
-      choice.closest('details').classList.add('sidebar-create-menu','task-sidebar-menu','task-inboxes');
+      const input=accounts.checkbox(label,workspaceAppIcons[domain],taskAccountScope.has(id),checked=>{
+        if(checked)taskAccountScope.add(id);else taskAccountScope.delete(id);
+        $('local-workspace').querySelector('.drive-task-controls')?.dispatchEvent(new Event('task-navigation'));
+      });
+      input.closest('details').classList.add('sidebar-create-menu','task-sidebar-menu','task-inboxes');
     }
+    addSourceAction(accounts,'Tasks');
     taskNavigation.forEach(([label,icon])=>{
       if(label==='Archive'){
         for(const [name,section,glyph] of [['Teams','teams','people'],['Organizations','','building'],['Projects','projects','project']]){

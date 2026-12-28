@@ -676,7 +676,32 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 .provider-check{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:32px;box-sizing:border-box;font-size:13px;cursor:pointer;border-radius:999px}
 .provider-check:is(:hover,:focus-within){background:var(--selected)}
 .provider-check img{width:16px;height:16px;object-fit:contain}
-.provider-check input{margin:0 0 0 auto;width:14px;height:14px;accent-color:var(--accent)}
+.provider-check input,
+.library-popup[popover].mail-toolbar-menu button[data-account-key]::after{
+  appearance:none; box-sizing:border-box; flex:none; margin:0 0 0 auto;
+  width:12px; height:12px; padding:0; cursor:pointer;
+  border:1px solid transparent; border-radius:50%;
+  background:color-mix(in srgb, var(--text) 16%, transparent);
+}
+.provider-check input{margin-inline-end:-4px;}
+.library-popup[popover].mail-toolbar-menu button[data-account-key]::after{
+  content:""; transform:none; margin-inline-end:0;
+}
+.provider-check input:checked,
+.library-popup[popover].mail-toolbar-menu button[data-account-key][aria-pressed=true]::after{
+  border-color:transparent;
+  background:color-mix(in srgb, var(--text) 26%, transparent) center/8px 8px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l3 3 5-6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme=dark] .provider-check input:checked,
+html[data-theme=dark] .library-popup[popover].mail-toolbar-menu button[data-account-key][aria-pressed=true]::after{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l3 3 5-6' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+@media (forced-colors:active){
+  .provider-check input{appearance:auto}
+  .library-popup[popover].mail-toolbar-menu button[data-account-key][aria-pressed=true]::after{
+    content:"✓"; line-height:10px; text-align:center; border-color:ButtonText;
+  }
+}
 
 :is(.preview-context,#rail-flyout) .provider-check{color:var(--muted)}
 :is(.preview-context,#rail-flyout) .mail-inboxes>summary{padding-inline:10px;gap:10px}
@@ -1145,7 +1170,7 @@ html:has(>body.workspace-shell),
 #search-box:not(.tab-launcher) #search::-webkit-search-cancel-button {display:none}
 #search-box:not(.tab-launcher) #search-results .workspace-search-result {
   color:var(--muted);
-  display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:10px; text-align:start;
+  display:grid; grid-template-columns:17px minmax(0,1fr) auto; gap:10px; text-align:start; font-size:13px;
 }
 #search-box:not(.tab-launcher) #search-results .workspace-search-result:is(:focus-visible,:active,[aria-selected=true]) {
   color:var(--text);
@@ -1164,11 +1189,10 @@ html[data-theme=light] #search-box:not(.tab-launcher) #search-results .workspace
 
 :is(.preview-context,.creation-sidebar) .sidebar-filter-bar {
   display:flex; align-items:center; gap:10px; margin:0 0 6px;
-  font-size:13px; line-height:20px; padding:0 10px; border-radius:999px; background:var(--selected); color:var(--muted);
+  font-size:13px; line-height:20px; padding:0 10px; border-radius:999px; background:var(--hover); color:var(--muted);
 }
 :is(.preview-context,.creation-sidebar) .sidebar-filter-bar:has(input[hidden]) {display:none}
 .preview-context:has(.sidebar-filter-bar input:not([hidden])) button[title="Search sidebar"] {background:var(--hover);color:var(--text-soft)}
-:is(.preview-context,.creation-sidebar) .sidebar-filter-bar:focus-within {background:var(--line-strong)}
 :is(.preview-context,.creation-sidebar) .sidebar-filter-bar svg {width:15px;height:15px;flex:none}
 :is(.preview-context,.creation-sidebar) .sidebar-filter-bar input[type=search] {
   appearance:none; flex:1; min-width:0; height:32px; margin:0; padding:0;
@@ -1517,7 +1541,7 @@ html[data-theme=light] body.workspace-shell dialog#search-box:not(.tab-launcher)
   #search-box:not(.tab-launcher) .search-categories{padding-inline:5px}
   #search-box:not(.tab-launcher) .search-categories button{padding-inline:6px;gap:6px;font-size:12px}
   #search-box:not(.tab-launcher) .workspace-search-field{gap:5px;padding-inline:8px}
-  #search-box:not(.tab-launcher) #search-results .workspace-search-result{grid-template-columns:18px minmax(0,1fr);row-gap:2px}
+  #search-box:not(.tab-launcher) #search-results .workspace-search-result{grid-template-columns:17px minmax(0,1fr);row-gap:2px}
   #search-box:not(.tab-launcher) .workspace-search-result small{grid-column:2;margin:0}
 }
 
@@ -1543,7 +1567,7 @@ html[data-theme=light] body.workspace-shell dialog#creation-picker[open]{
 #creation-picker .creation-sidebar{grid-area:1 / 1 / -1 / 2;display:flex;flex-direction:column;min-width:0;min-height:0;border-right:var(--sidebar-divider)}
 #creation-picker .creation-sidebar[hidden]{display:none}
 :is(#creation-picker,#search-box) .creation-sidebar-head{display:flex;align-items:center;flex:none;height:var(--picker-header-height);padding:0 10px 0 var(--picker-heading-inset,22px)}
-:is(#creation-picker,#search-box) .creation-sidebar-head h2{flex:1;margin:0;font-size:14px;font-weight:650;letter-spacing:-.02em}
+:is(#creation-picker,#search-box) .creation-sidebar-head h2{flex:1;margin:0;font-size:14px;font-weight:550;letter-spacing:-.02em}
 :is(#creation-picker,#search-box) .creation-sidebar-head button{padding:0;justify-content:center;width:32px;min-height:32px;border-radius:50%}
 :is(#creation-picker,#search-box) .creation-sidebar-head svg{width:16px;height:16px}
 #creation-picker .creation-categories{display:flex;flex-direction:column;flex:1;gap:1px;overflow:auto;overscroll-behavior:contain;padding:0 10px 5px}
@@ -2244,7 +2268,7 @@ body.workspace-shell :is(.preview-rail,#contextual-browser,#rail-flyout,.global-
 }
 #search-box:not(.tab-launcher)>.workspace-search-field #search {
   flex:1;min-width:0;width:0;margin:0;padding:0 4px 0 0;background:transparent;border:0;
-  color:var(--text);font:inherit;font-size:14px;outline:0;box-shadow:none;
+  color:var(--text);font:inherit;font-size:13px;outline:0;box-shadow:none;
 }
 #search-box:not(.tab-launcher)>.workspace-search-field>button {
   display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:32px;
@@ -2354,5 +2378,29 @@ html:not(.custom-palette) body.workspace-shell {
     &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
       background-color:var(--selected);
     }
+  }
+}
+
+/* Keep the picker controls aligned with the workspace sidebar. */
+#creation-picker .creation-categories button,
+#search-box #search-sidebar .search-categories button {font-size:12px}
+#creation-picker .creation-categories button svg,
+#search-box:not(.tab-launcher) .search-categories button svg {width:14px;height:14px}
+#search-box:not(.tab-launcher) :is(.workspace-search-field,.workspace-search-result) .outline-icon {
+  width:17px;height:17px;
+}
+
+/* Keep the native clear action and use the same grey as navigation icons. */
+@media (forced-colors:none) {
+  body.workspace-shell input[type=search]::-webkit-search-cancel-button {
+    -webkit-appearance:none;
+    width:16px;
+    height:16px;
+    cursor:pointer;
+    background-color:var(--nav-icon);
+    mask:center / 16px 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+  body.workspace-shell :is(#search-box #search-close,button[aria-label^="Close "][aria-label$=" search" i]) .outline-icon {
+    color:var(--nav-icon);
   }
 }

@@ -70,6 +70,7 @@ function renderMailNavigation(ui) {
     ['yahoo','Yahoo Mail',yahooIcon]
   ]){
     const box=inboxes.checkbox(label,logo,!hiddenMailProviders.has(id),checked=>{
+      mailAccountFilter.clear();
       if(checked)hiddenMailProviders.delete(id);else hiddenMailProviders.add(id);
       workspaceStorage.setItem('briq.hiddenMailProviders',JSON.stringify([...hiddenMailProviders]));
       for(const input of document.querySelectorAll('input[data-mail-provider]')){
@@ -80,7 +81,7 @@ function renderMailNavigation(ui) {
     box.dataset.mailProvider=id;
     box.closest('details').classList.add('mail-inboxes');
   }
-  inboxes.item('Add email', 'plus', openMailConnections);
+  addSourceAction(inboxes,'Mail');
   const folders = [
     ['inbox','Inbox','mail'], ['pinned','Pinned','pin'], ['starred','Starred','star'], ['drafts','Drafts','draft'],
     ['sent','Sent','sentMail'], ['scheduled','Scheduled','scheduledMail'],
