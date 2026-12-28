@@ -30,7 +30,7 @@ async function verify(browser, base, mode) {
   await forward.click();
   await route('/mail');
   await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await route('/browser');
+  await route('/home');
   const settings=page.locator('#settings-dialog');
   async function checkSettings(path){
     await page.locator('#sidebar-profile').click();
@@ -56,7 +56,7 @@ async function verify(browser, base, mode) {
     await back.click();
     await route(path);
   }
-  await checkSettings('/browser');
+  await checkSettings('/home');
   const menu = page.getByRole('button',{name:'Selected tab actions'});
   const action = name => page.locator(':popover-open').getByRole('button',{name,exact:true});
   await menu.click();
@@ -85,7 +85,7 @@ async function verify(browser, base, mode) {
   await back.click();
   await route('/meetings');
   await back.click();
-  await route('/browser');
+  await route('/home');
   await forward.click();
   await route('/meetings');
   await rail('Mail');
@@ -97,14 +97,14 @@ async function verify(browser, base, mode) {
   await page.reload();
   await settings.waitFor();
   assert.equal(page.url(),base+'/settings');
-  await page.goto(base+'/browser');
+  await page.goto(base+'/home');
   await page.locator('#sidebar-profile').click();
   await page.getByRole('button',{name:'Settings',exact:true}).first().click();
   await route('/settings');
   await page.reload();
   await settings.waitFor();
   await back.click();
-  await route('/browser');
+  await route('/home');
   await forward.click();
   await route('/settings');
   await page.goto(base+'/?file=sample-6');
@@ -138,7 +138,7 @@ async function verify(browser, base, mode) {
   await forward.click();
   await route('/mail');
   await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await route('/browser');
+  await route('/home');
   await rail('Meetings');
   await route('/meetings');
   await page.locator('#sidebar-profile').click();
@@ -170,7 +170,7 @@ async function verify(browser, base, mode) {
   await back.click();
   await route('/meetings');
   await back.click();
-  await route('/browser');
+  await route('/home');
   const browserTab=page.frameLocator('iframe.live-tab-body[data-nav-active]');
   const search=browserTab.locator('#search');
   const category=browserTab.locator('.search-categories [aria-pressed=true]');
@@ -178,7 +178,7 @@ async function verify(browser, base, mode) {
   await search.press('Enter');
   await browserTab.locator('.search-categories').getByText('Plugins',{exact:true}).click();
   const searchURL=page.url();
-  await reloadAt('/browser');
+  await reloadAt('/home');
   assert.equal(await search.inputValue(),'Notion');
   assert.equal(await category.innerText(),'Plugins');
   assert.equal(page.url(),searchURL);

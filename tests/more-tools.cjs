@@ -155,7 +155,7 @@ async function verify(browser,base,mode){
     await side('People');
     await check('CRM','/crm/person');
     await page.locator('#assistant-new').click({modifiers:['Shift']});
-    await page.waitForURL(base+'/browser');
+    await page.waitForURL(base+'/home');
     await more('Organizations');
     await side('Orchard Labs');
     await check('Organizations',orgPath);
