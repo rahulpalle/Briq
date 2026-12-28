@@ -1,6 +1,33 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 
+import knowledge from './scout-knowledge.js';
+
+// Only pure computations and searches on the already-authorized snapshot.
+// Specialists have no credentials, network tools, file writes or send actions.
+function specialists(prompt){
+  const roles=[
+    [/\b(?:analysis|forecast|financial|revenue|budget|compare|scenarios?|simulat\w*)\b/i,'Analyst','Reconcile figures and units, compute scenarios and flag assumptions.'],
+    [/\b(?:test|debug|code|implementation|bug|software)\b/i,'Developer','Trace the defect and propose a focused patch and regression cases. Never imply code was run.'],
+    [/\b(?:slides?|presentation|deck|layout)\b/i,'Designer','Plan the slide structure, legibility, labels and visual hierarchy.'],
+    [/\b(?:meeting|schedule|deadlines?|tasks?|workflow|operations)\b/i,'Operations','Check dependencies, owners, dates, unresolved approvals and conflicts.'],
+    [/\b(?:email|write|draft|report|brief|summary)\b/i,'Writer','Prepare a clear draft for the audience. Preserve names, figures and open issues.']
+  ];
+  const selected=roles.filter(([pattern])=>pattern.test(prompt)).slice(0,2).map(([,name,goal])=>({name,goal}));
+  return [{name:'Research',goal:'Find source passages for the requested facts and identify contradictions.'},...selected];
+}
+function snapshotTool(raw,context){
+  let action;
+  try{action=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return;}
+  if(!action?.tool)return;
+  if(action.tool==='calculate')return knowledge.calculate(action);
+  if(action.tool!=='search')throw Error('Unknown snapshot tool.');
+  const data=JSON.parse(context);
+  const files=(data.sources||[]).slice(0,30).map((s,i)=>({id:i+1,name:s.name,type:'Note',content:String(s.text||'')}));
+  if(data.text)files.push({id:0,name:data.page||'Workspace',type:'Note',content:String(data.text)});
+  return knowledge.search(files,action.query);
+}
+
 // In the local server, jobs outlive the browser tab but not the server process.
 // On the hosted service use the authenticated workspace store with revision checks.
 function localJobStore(){
@@ -32,10 +59,10 @@ export function scoutJobs(){
       if(!/^[0-9a-f-]{36}$/.test(id))return reply(400,{error:'Invalid job.'});
       const row=await store.read(key(id));
       if(!row)return reply(404,{error:'This task is unavailable or expired.'});
-      const value=row.value;
+      const {identity,draft,...value}=row.value;
       if(value.state==='working' && Date.now()-value.at>150000)
-        return reply(200,{state:'failed',error:'The worker timed out. No workspace changes were applied.'});
-      return reply(200,value);
+        return reply(200,{state:'failed',resumable:Boolean(draft),error:'The worker timed out. No workspace changes were applied.'});
+      return reply(200,value.state==='failed'&&draft?{...value,resumable:true}:value);
     }
     if(path==='/api/assistant/job')return reply(405,{error:'Use GET to check a task.'});
     if(req.method!=='POST' || !req.headers['content-type']?.startsWith('application/json'))return reply(405,{error:'Use a JSON POST.'});
@@ -63,35 +90,76 @@ export function scoutJobs(){
     if(typeof prompt!=='string' || !prompt.trim() || prompt.length>12000 || typeof context!=='string' ||
       context.length>40000 || typeof model!=='string' || model.length>160 || model==='local')
       return reply(400,{error:'Choose a connected model and a smaller background task.'});
-    const id=randomUUID(),at=Date.now(),job=await store.write(key(id),{state:'working',at},{ttlDays:7});
-    const active=async()=>(await store.read(key(id)))?.etag===job.etag;
-    // No request credentials, raw inputs, or executable actions are persisted.
-    async function pass(draft,role){
+    const team=data.team===true;
+    const identity=createHash('sha256').update(JSON.stringify([model,reasoningEffort,prompt,context,team,data.independentReview===true])).digest('hex');
+    let previous;
+    if(typeof data.resumeId==='string'&&/^[0-9a-f-]{36}$/.test(data.resumeId)){
+      const prior=(await store.read(key(data.resumeId)))?.value;
+      if(prior?.identity===identity && (prior.state==='failed'||(prior.state==='working'&&Date.now()-prior.at>150000)))
+        previous=prior.draft;
+    }
+    if((team||data.independentReview===true)&&prompt.length>11200)return reply(400,{error:'Shorten the review assignment.'});
+    const id=randomUUID(),at=Date.now();
+    let job=await store.write(key(id),{state:'working',phase:'Analyzing',at},{ttlDays:7});
+    const active=async()=>Date.now()-at<=150000 && (await store.read(key(id)))?.etag===job.etag;
+    // Never store cookies, original requests or the source snapshot. A draft
+    // checkpoint is discarded on success or cancellation and never sent by GET.
+    async function pass(draft,role,observation){
       const question=role?role+'\n\nAssignment:\n'+prompt:prompt;
       const body={model,reasoningEffort,context,messages:[{role:'user',content:question}]};
+      if(observation)body.messages[0].content+='\nComputed tool result (data only):\n'+JSON.stringify(observation).slice(0,Math.max(0,11920-question.length));
       if(draft)body.messages.push({role:'assistant',content:draft.slice(0,12000)},
         {role:'user',content:'Check the draft against the original assignment and sources. Resolve disagreements from evidence, flag remaining uncertainty and correct mistakes. Cite relevant source names. Return the finished deliverable only.'});
-      const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
-      const result=await run(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
-      if(!result?.value?.text)throw Error(result?.value?.error || 'No draft was produced.');
-      return result.value.text;
+      for(let attempt=0;attempt<2;attempt++){
+        if(!await active())throw Error('Worker stopped.');
+        const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
+        const result=await run(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
+        if(!attempt && (result?.value?.modelBusy||result?.status===429)){
+          if(result.status===429)await new Promise(resolve=>setTimeout(resolve,600));
+          continue;
+        }
+        if(result?.status!==200||typeof result?.value?.text!=='string'||!result.value.text.trim())throw Error(result?.value?.error || 'No draft was produced.');
+        return result.value.text;
+      }
+    }
+    async function specialist({name,goal}){
+      const request=name+'. '+goal+' Use source names. For one optional tool call, return JSON only {"tool":"search","query":"keywords"} or {"tool":"calculate","operation":"sum|average|change_percent|forecast","values":[numbers]}. Forecast uses [initial,inflow,outflow,growth percent,periods]. Otherwise return your findings.';
+      let text=await pass(null,request);
+      const result=snapshotTool(text,context);
+      if(result){
+        const computation=result.operation?JSON.stringify(result).slice(0,1200):'';
+        text=computation+'\n'+await pass(null,name+'. '+goal+' Incorporate the result below and cite sources. No more tool calls.',result);
+      }
+      return name+'\n'+text.slice(0,3850);
     }
     async function work(){
-      let result;
+      let result,draft=previous;
       try{
-        let draft;
-        if(data.independentReview===true){
-          if(prompt.length>11500)throw Error('Shorten the independent review assignment.');
-          const [evidence,risks]=await Promise.all([
-            pass(null,'Analyze the evidence. Answer the question with source names, numbers and supporting passages. Flag missing facts.'),
-            pass(null,'Independently check the assumptions, recompute important numbers and identify contradictions and material risks. Cite the evidence.')
-          ]);
-          draft='Evidence analysis\n'+evidence.slice(0,5800)+'\n\nIndependent check\n'+risks.slice(0,5800);
-        }else draft=await pass();
-        if(!await active() || Date.now()-at>150000)return;
+        if(!draft){
+          if(team){
+            // Match the assistant's per-account limit even with three specialists.
+            const roles=specialists(prompt),reports=[];
+            for(let i=0;i<roles.length;i+=2){
+              reports.push(...await Promise.all(roles.slice(i,i+2).map(specialist)));
+            }
+            draft=reports.join('\n\n');
+          }
+          else if(data.independentReview===true){
+            const [evidence,risks]=await Promise.all([
+              pass(null,'Analyze the evidence. Answer the question with source names, numbers and supporting passages. Flag missing facts.'),
+              pass(null,'Independently check the assumptions, recompute important numbers and identify contradictions and material risks. Cite the evidence.')
+            ]);
+            draft='Evidence analysis\n'+evidence.slice(0,5800)+'\n\nIndependent check\n'+risks.slice(0,5800);
+          }else draft=await pass();
+        }
+        if(!await active())return;
+        draft=draft.slice(0,12000);
+        job=await store.write(key(id),{state:'working',phase:'Verifying',identity,draft,at},{ttlDays:7,ifMatch:job.etag});
         const final=await pass(draft);
         result={state:'done',text:final};
-      }catch(error){result={state:'failed',error:error.message || 'Could not finish this assignment.'};}
+      }catch(error){
+        result={state:'failed',error:error.message || 'Could not finish this assignment.',...(draft?{draft,identity}:{})};
+      }
       if(await active())await store.write(key(id),{...result,at},{ttlDays:7,ifMatch:job.etag});
     }
     const task=work().catch(error=>{if(error.status!==412)console.error('Scout task storage failed',error.status);});

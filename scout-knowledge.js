@@ -8,6 +8,23 @@ const scoutKnowledge=(()=>{
     const meaningful=words.filter(w=>!ignore.has(w));
     return (meaningful.length?meaningful:words).slice(0,32);
   }
+  // Expand only established business concepts, never file names used as action targets.
+  const concepts=new Map();
+  for(const group of [
+    'client clients customer customers account accounts','income revenue sales turnover',
+    'spend spending expenses costs expenditure','policy policies guidelines handbook',
+    'staff employees personnel teammates','owner assignee responsible ownership',
+    'renew renewal renewals extension','deadline deadlines due','late overdue delayed',
+    'proposal proposals quote quotes estimate','incident outage disruption',
+    'roadmap milestones timeline','forecast projections outlook','meeting minutes transcript',
+    'decision decisions resolution approved','deal deals opportunity opportunities pipeline',
+    'onboarding orientation induction','procedure process runbook workflow',
+    'pto vacation holiday leave','retention churn attrition','budget budgets budgeting'
+  ]){
+    const family=group.split(' ');
+    for(const word of family)concepts.set(word,family);
+  }
+  const related=(word,set)=>concepts.get(word)?.some(t=>set.has(t));
   // Do not parse binary data or execute formulas to build a search index.
   function preview(file){
     if(file.officeBlob || file.officeExcerpt)return file.officeExcerpt || '';
@@ -35,17 +52,25 @@ const scoutKnowledge=(()=>{
       if(!file||file.trash||file.assistantChat)continue;
       const name=normalize(file.name),title=new Set(tokens(name));
       const hits=new Map();
-      for(const word of words)if(title.has(word))hits.set(word,5);
-      if(contents && hits.size<words.length){
+      for(const word of words){
+        if(title.has(word))hits.set(word,5);
+        else if(related(word,title))hits.set(word,1.4);
+      }
+      if(contents && words.some(w=>hits.get(w)!==5)){
         const text=normalize(preview(file).slice(0,96000));
-        for(const word of words)if(!hits.has(word)&&text.includes(word))hits.set(word,1);
+        let body;
+        for(const word of words){
+          if(hits.get(word)===5)continue;
+          if(text.includes(word))hits.set(word,Math.max(hits.get(word)||0,1));
+          else if(!hits.has(word)&&concepts.has(word)&&related(word,body??=new Set(tokens(text))))hits.set(word,0.35);
+        }
       }
       for(const word of hits.keys())freq.set(word,(freq.get(word)||0)+1);
       matches.push({file,hits,score:phrase && name===phrase?10000:0});
     }
     for(const row of matches){
       for(const [word,weight] of row.hits)row.score+=weight*Math.log(1+matches.length/freq.get(word));
-      if(row.hits.size && row.hits.size===words.length)row.score+=12;
+      if(row.hits.size && row.hits.size===words.length)row.score+=[...row.hits.values()].every(w=>w===1||w===5)?12:2;
     }
     return matches.sort((a,b)=>b.score-a.score || (b.score && (Number(b.file.updated)||0)-(Number(a.file.updated)||0)));
   }
@@ -70,7 +95,8 @@ const scoutKnowledge=(()=>{
     // Overlap candidates so a key phrase split at an interval boundary is still readable.
     for(let at=header;at<text.length;at+=stride){
       const part=normalize(text.slice(at,at+width));
-      const score=words.reduce((n,w)=>n+Number(part.includes(w)),0);
+      let body;
+      const score=words.reduce((n,w)=>n+(part.includes(w)?1:concepts.has(w)&&related(w,body??=new Set(tokens(part)))?0.35:0),0);
       if(score)rows.push({at,score});
     }
     if(!rows.length)return text.slice(0,limit-gap.length)+gap;
@@ -103,6 +129,26 @@ const scoutKnowledge=(()=>{
     }).map(t=>({p,t})));
     return entries.sort((a,b)=>(date(a.t.due)||'9999').localeCompare(date(b.t.due)||'9999'));
   }
-  return {terms,rank,search,excerpt,taskReport};
+  // Deterministic math for model-requested checks. No expression evaluation.
+  function calculate({operation,values}){
+    if(!Array.isArray(values)||!values.length||values.length>200||!values.every(Number.isFinite))
+      throw Error('Use 1–200 finite numeric inputs.');
+    let result;
+    if(operation==='sum'||operation==='average'){
+      result=values.reduce((sum,n)=>sum+n,0)/(operation==='average'?values.length:1);
+    }else if(operation==='change_percent'){
+      if(values.length!==2||!values[0])throw Error('Provide a nonzero baseline and the new value.');
+      result=(values[1]-values[0])/Math.abs(values[0])*100;
+    }else if(operation==='forecast'){
+      const [initial,added,removed,rate,periods]=values;
+      if(values.length!==5||!Number.isInteger(periods)||periods<1||periods>120||rate< -100)
+        throw Error('Supply initial balance, periodic inflow, outflow, growth percent and 1–120 whole periods.');
+      result=[initial];
+      for(let i=0;i<periods;i++)result.push(result.at(-1)*(1+rate/100)+added-removed);
+    }else throw Error('Unsupported calculation.');
+    if(![result].flat().every(Number.isFinite))throw Error('Calculation overflow.');
+    return {operation,values,result};
+  }
+  return {terms,rank,search,excerpt,taskReport,calculate};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutKnowledge;

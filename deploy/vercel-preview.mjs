@@ -16,7 +16,8 @@ const fn=join(output,'functions','api','collab.func');
 await mkdir(fn,{recursive:true});
 await build({entryPoints:[join(root,'deploy','collab.mjs')],outfile:join(fn,'handler.cjs'),platform:'node',target:'node22',format:'cjs',bundle:true});
 await writeFile(join(fn,'index.cjs'),"module.exports=require('./handler.cjs').default;\n");
-await writeFile(join(fn,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:60}));
+// Scout uses this handler for up to 150 seconds of background work plus result storage.
+await writeFile(join(fn,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:180}));
 
 const refresh=join(output,'functions','api','sheet-refresh.func');
 await mkdir(refresh,{recursive:true});

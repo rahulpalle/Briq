@@ -21,8 +21,15 @@ function scoutBusinessRecords({source,query,offset},scope,{status}={}){
   if(typeof query!=='string'||query.length>160||!Number.isSafeInteger(offset)||offset<0)throw Error('Invalid business lookup.');
   let records;
   if(source==='deals'){
-    records=crmRead().filter(r=>r.kind==='deal'&&!r.trash).map(({id,name,stage,currency,amount,updated})=>
-      ({id,name,stage,currency:currency||'USD',amount:amount===''||amount==null?null:Number(amount),updated}));
+    records=crmRead().filter(r=>r.kind==='deal'&&!r.trash).map(({id,name,stage,currency,amount,updated,companyId,personId,closeDate})=>
+      ({id,name,stage,companyId,personId,closeDate,currency:currency||'USD',amount:amount===''||amount==null?null:Number(amount),updated}));
+  }else if(['companies','people','calls'].includes(source)){
+    const kind={companies:'company',people:'person',calls:'call'}[source];
+    records=crmRead().filter(r=>r.kind===kind&&!r.trash).map(({id,name,companyId,personId,when,updated})=>
+      ({id,name,companyId,personId,when,updated}));
+  }else if(source==='tasks'){
+    records=files.filter(f=>f.type==='Folder'&&!f.trash&&!f.assistantChat).flatMap(p=>
+      (p.tasks||[]).map(({id,title,assignee,due,status})=>({id,name:title,project:p.name,projectId:p.id,assignee,due,status,updated:p.updated})));
   }else if(source==='issues'){
     records=codeTools.store.read().filter(r=>r.kind==='issue'&&!r.trash).map(({id,name,closed,updated})=>({id,name,status:closed?'closed':'open',updated}));
   }else if(source==='agents'){
@@ -40,7 +47,7 @@ function scoutBusinessRecords({source,query,offset},scope,{status}={}){
   }else throw Error('Unknown business source.');
   const term=query.trim().toLowerCase();
   const rows=records.filter(r=>!status || (status==='scheduled'?r.repeat!=='manual':r.kind===status||r.status===status))
-    .filter(r=>!term||[r.name,r.id,r.kind,r.stage,r.status,r.repeat].some(v=>String(v||'').toLowerCase().includes(term)))
+    .filter(r=>!term||[r.name,r.id,r.kind,r.stage,r.status,r.repeat,r.project,r.assignee,r.companyId,r.personId].some(v=>String(v||'').toLowerCase().includes(term)))
     .sort((a,b)=>(b.updated||0)-(a.updated||0));
   const items=rows.slice(offset,offset+8);
   const result={source,items,total:rows.length,next:offset+items.length<rows.length?offset+items.length:null};
@@ -158,4 +165,64 @@ async function scoutAppAction(args,request,scope){
   request.appTarget=target;
   if(window.betaAccount)await betaFlush();
   return reply;
+}
+
+// Build a read-only exception report from the user's existing Briq records.
+// Scheduled runs have their own explicit grant. No model receives this report.
+function scoutExceptionReport(today=localDayKey(new Date())){
+  const projects=files.filter(f=>f.type==='Folder'&&!f.trash&&!f.assistantChat);
+  const overdue=scoutKnowledge.taskReport(projects,'overdue tasks',today);
+  const deals=crmRead().filter(r=>r.kind==='deal'&&!r.trash&&!['Won','Lost'].includes(r.stage));
+  const automation=agentTools.directory().filter(r=>r.status==='Needs attention'||r.status==='Stopped');
+  const issues=codeTools.store.read().filter(r=>r.kind==='issue'&&!r.trash&&!r.closed);
+  const findings=[
+    ['Overdue tasks',overdue.map(({p,t})=>[p.name,t.title,t.assignee||'Unassigned',t.due].join(' · '))],
+    ['Open deals past close',deals.filter(r=>r.closeDate&&r.closeDate<today).map(r=>r.name+' · '+r.closeDate)],
+    ['Deals missing amounts',deals.filter(r=>r.amount===''||r.amount==null).map(r=>r.name)],
+    ['Agent runs to check',automation.map(r=>r.name+' · '+r.status)],
+    ['Open code issues',issues.map(r=>r.name)]
+  ];
+  return ['Workspace exceptions · '+today,...findings.map(([label,rows])=>
+    label+' ('+rows.length+')'+(rows.length?'\n'+rows.slice(0,12).map(r=>'• '+r).join('\n')+(rows.length>12?'\n… '+(rows.length-12)+' more':''):''))].join('\n\n');
+}
+
+async function scoutMonitorCommand(prompt,request,scope){
+  if(/^(?:show |run |check )?(?:my |our )?(?:business |workspace )?(?:exception report|business exceptions|workspace exceptions)[.?!]?$/i.test(prompt)){
+    if(scope?.mode!=='workspace'||assistantReadingMode()!=='workspace')throw Error('Choose Entire workspace for the exception report.');
+    return scoutExceptionReport();
+  }
+  const match=/^(?:schedule|prepare|create|run) (?:a |an )?(daily |weekday )?(?:business |workspace )?exception report at (\d\d?)(?::(\d\d))? *(am|pm)?(?: (?:on |every )?(weekdays?|workdays?|daily|day))?[.!]?$/i.exec(prompt);
+  if(!match)return;
+  if(!match[1]&&!match[5])throw Error('Specify daily or weekdays to schedule this report.');
+  if(scope?.mode!=='workspace'||assistantReadingMode()!=='workspace')throw Error('Choose Entire workspace to schedule this report.');
+  const hour=Number(match[2]),minutes=Number(match[3]||0);
+  if((match[4]?(hour<1||hour>12):hour>23)||minutes>59)throw Error('Specify a valid local time.');
+  const time=[match[4]?hour%12+(/pm/i.test(match[4])?12:0):hour,minutes].map(n=>String(n).padStart(2,'0')).join(':');
+  return agentTools.scheduleExceptions(request,/week|workday/i.test(prompt)?'weekdays':'daily',time);
+}
+
+// Only an inspected, unchanged deal can be advanced. Never accept a name as an ID.
+async function scoutMoveDeal({id,stage},request){
+  scoutCheckRequest(request);
+  const entry=request.deals?.get(id);
+  if(request.scopeMode!=='workspace'||!entry||!crmStages.includes(stage))throw Error('Inspect the deal in Entire workspace and choose a valid stage first.');
+  const before=crmRead(),row=before.find(r=>r.kind==='deal'&&r.id===id&&!r.trash);
+  const matches=r=>r&&['id','name','stage','updated','closeDate','companyId','personId'].every(k=>r[k]===entry[k])&&
+    (r.currency||'USD')===entry.currency&&(r.amount===''||r.amount==null?null:Number(r.amount))===entry.amount;
+  if(!matches(row))throw Error('The deal changed. Check the pipeline again.');
+  if(stage===row.stage)return 'Already in '+stage+'. No changes made.';
+  const detail='Move “'+row.name+'” from '+row.stage+' to '+stage+'? '+crmDealValue(row);
+  // Closing a deal can affect reporting and always needs an explicit decision.
+  if(['Won','Lost'].includes(stage)||['Won','Lost'].includes(row.stage))await scoutApprove(request,detail,'Update deal');
+  else await scoutApproveChange(request,detail,row.name);
+  scoutCheckRequest(request);
+  if(!sameScoutValue(row,crmRead().find(d=>d.id===id)))throw Error('This deal changed during review.');
+  const updated={...row,stage,updated:Date.now()};
+  await crmCommit(before,before.map(d=>d.id===id?updated:d));
+  request.applied=true;
+  request.deals.delete(id);
+  window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:crmStorageKey()}));
+  if(!sameScoutValue(updated,crmRead().find(d=>d.id===id)))throw Error('Check CRM before retrying. Could not verify the stage.');
+  request.appTarget={type:'CRM',section:'deal',id};
+  return 'Verified “'+updated.name+'” in '+stage+'.';
 }

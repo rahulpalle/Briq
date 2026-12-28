@@ -1,5 +1,5 @@
 // Queue receipts live with the account, so delivery also runs after a reload.
-// The background model passes run without workspace tools.
+// Background work has read-only snapshot tools. Writes require local proposal review.
 const scoutPendingKey='synchronous.scoutPending';
 function scoutPending(){
   let items;
@@ -25,9 +25,9 @@ async function scoutJobCall(action,body,id){
   if(!response.ok)throw Object.assign(Error(result.error || 'Could not check Scout task.'),{status:response.status});
   return result;
 }
-async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,independentReview=false){
+async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,independentReview=false,team=false,resumeId){
   if(model==='local')throw Error('Choose a connected model for background work.');
-  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview});
+  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId});
   scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now()});
   return id;
 }
@@ -47,8 +47,9 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   if(scope?.mode==='selection' || attached.some(a=>a.image || a.plugin))
     throw Error('Use saved text or file sources for background work.');
   if(model==='local')throw Error('Choose a connected model for background work.');
+  const team=/^team\s*:\s*\S/i.test(match[1]);
   const independentReview=/^independent review\s*:\s*\S/i.test(match[1]);
-  const task=match[1].replace(/^independent review\s*:\s*(?=\S)/i,'');
+  const task=match[1].replace(/^(?:independent review|team)\s*:\s*(?=\S)/i,'');
   const selected=attached.slice();
   if(!selected.length && ['folder','workspace'].includes(scope?.mode)){
     const matches=scoutKnowledge.rank(scope.items.filter(f=>!isContainer(f)),task).filter(r=>r.score>0);
@@ -62,7 +63,7 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   const agent=chatAgent(id);
   const assignment=agent?chatAgentPrompt(agent,chatSkills(id),task):task;
   if(assignment.length>12000)throw Error('Shorten this task or the agent’s instructions before running it in the background.');
-  await scoutApprove(request,(independentReview?'Run two independent analyses and a final review using a snapshot of ':'Draft and review this assignment using a snapshot of ')+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
+  await scoutApprove(request,(team?'Run up to three specialists with read-only snapshot tools and a final review (up to seven model calls) using ':independentReview?'Run two independent analyses and a final review using a snapshot of ':'Draft and review this assignment using a snapshot of ')+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
     '? The result will return to this chat when Briq is open. No external actions will run.','Run in background',{allowAuto:true});
   if(request.scopeMode!==assistantReadingMode())throw Error('The reading scope changed. Retry the task.');
   if(scope?.readRoot){
@@ -70,7 +71,9 @@ async function scoutWorkCommand(prompt,request,scope,attached){
     const allowed=new Set(root?fileTree(root).filter(f=>!f.trash).map(f=>f.id):[]);
     if(!root || selected.some(s=>s.file && !attached.includes(s) && !allowed.has(s.file.id)))throw Error('The selected folder changed. Retry the task.');
   }
-  await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId,independentReview);
+  const recent=request.thread.content.findLast(m=>m.role==='assistant');
+  const resumeId=recent?.resumeJob;
+  await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId,independentReview,team,resumeId);
   request.background=true;
   return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
 }
@@ -93,12 +96,16 @@ async function scoutPollWork(){
           if(error.status!==404 && Date.now()-item.at<7*86400000)throw error;
           result={state:'failed',error:error.message};
         }
-        if(result.state==='working')return;
+        if(result.state==='working'){
+          if(result.phase && result.phase!==item.phase && scoutPending().some(row=>row.id===item.id))
+            scoutPendingChange(item.id,{...item,phase:result.phase});
+          return;
+        }
         const latest=assistantConversation(item.thread);
         if(!latest)return;
         if(!latest.content.some(m=>m.scoutJob===item.id)){
           const {text,proposal}=result.state==='done'?scoutDeliverables(result.text,item):
-            {text:result.error || 'Cancelled the background task.'};
+            {text:(result.error || 'Cancelled the background task.')+(result.resumable?' Repeat the same background request with unchanged sources to resume verification.':'')};
           const links=[],edits=[];
           if(result.state==='done' && item.meeting && assistantActionsEnabled()){
             const existing=files.find(f=>f.scoutJob===item.id);
@@ -108,10 +115,15 @@ async function scoutPollWork(){
             links.push({id:note.id,name:note.name});
             if(!existing)edits.push({after:note});
           }
-          if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,
+          if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,...(result.resumable?{resumeJob:item.id}:{}),
             ...(latest.agentRun && result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
           syncAssistantConversation();
           if(latest.agentRun==='scheduled')agentTools.delivered(latest.id,result.state==='done');
+          else if(!scoutChatVisible(latest.id)||document.hidden){
+            const receipt=assistantConversation(latest.id)?.content.find(m=>m.scoutJob===item.id);
+            if(receipt)briqPreferences.notify('reminders',result.state==='done'?'Scout finished a background task.':'A Scout task needs attention.',undefined,
+              ()=>window.showScoutReceipt?window.showScoutReceipt(latest.id,receipt.id):openScoutHome(latest.id));
+          }
         }
         scoutPendingChange(item.id);
       };
@@ -216,22 +228,23 @@ function scoutDeliverables(raw,item){
   try{bundle=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return {text:raw};}
   if(!bundle || typeof bundle.text!=='string' || !bundle.text.trim() ||
     !Array.isArray(bundle.files) || !Array.isArray(bundle.tasks))return {text:raw};
-  const proposal={files:item.meeting?[]:bundle.files,tasks:bundle.tasks,project:item.project || null};
-  const count=proposal.files.length+proposal.tasks.length;
+  const proposal={files:item.meeting?[]:bundle.files,tasks:bundle.tasks,drafts:item.meeting?[]:bundle.drafts??[],project:item.project || null};
+  if(!Array.isArray(proposal.drafts))return {text:raw};
+  const count=proposal.files.length+proposal.tasks.length+proposal.drafts.length;
   if(!count)return {text:bundle.text};
   try{
     scoutProposalPlan(proposal,item.id);
     return {text:bundle.text,proposal};
   }catch(error){
     return {incomplete:true,text:bundle.text+'\n\nCould not prepare these suggestions for approval. '+error.message+'\n'+
-      JSON.stringify({files:proposal.files,tasks:proposal.tasks})};
+      JSON.stringify({files:proposal.files,tasks:proposal.tasks,drafts:proposal.drafts})};
   }
 }
 function scoutProposalPlan(proposal,id){
   const parent=proposal.project,folder=parent && scoutStoredFile(parent);
   if(parent && (folder?.type!=='Folder' || existingSharedId(folder) || folder.sharedDocument))
     throw Error('Select a private project first.');
-  if(proposal.files.length+proposal.tasks.length>10)throw Error('Request up to ten files and tasks at a time.');
+  if(proposal.files.length+proposal.tasks.length+(proposal.drafts?.length||0)>10)throw Error('Request up to ten files, tasks and drafts at a time.');
   const actions=[],preview=['Save to '+(folder?.name || 'Home')+'?'];
   for(const {type,name,content} of proposal.files){
     if(!['Note','Doc','Snippet','Sheet','Slide','Chart','Form'].includes(type) ||
@@ -241,6 +254,14 @@ function scoutProposalPlan(proposal,id){
     const text=type==='Note'?content:JSON.stringify(content);
     actions.push(type==='Note'?{action:'create_note',name,text}:{action:'write_file',fileType:type,name,text});
     preview.push(type+' “'+name+'”\n'+(typeof content==='string'?content:text));
+  }
+  for(const draft of proposal.drafts||[]){
+    const {to,subject,body}=draft;
+    if(![to,subject,body].every(v=>typeof v==='string')||!subject.trim()||!body.trim()||
+      /[\r\n]/.test(to+subject)||Object.keys(draft).some(k=>!['to','subject','body'].includes(k)))
+      throw Error('Invalid email draft. No mail was sent.');
+    actions.push({action:'draft_email',to,subject,body});
+    preview.push('Unsent local draft · '+(to||'No recipient')+'\n'+subject+'\n'+body);
   }
   if(proposal.tasks.length){
     const target=parent || 'Scout follow-up '+id.slice(0,8);
@@ -257,12 +278,13 @@ function scoutProposalPlan(proposal,id){
 }
 function scoutProposalButton(entry,message){
   const threadId=assistantThreadId;
-  const review=button('Review files and tasks',async()=>{
+  const label=message.proposal.drafts?.length?'Review suggested work':'Review files and tasks';
+  const review=button(label,async()=>{
     review.disabled=true;
     try{
       if(!assistantActionsEnabled())throw Error('Enable workspace actions to save these suggestions.');
       const {preview}=scoutProposalPlan(message.proposal,message.scoutJob);
-      if(!await scoutReviewInChat(preview,'Save to workspace','Review files and tasks',{anchor:review}))return;
+      if(!await scoutReviewInChat(preview,'Save to workspace',label,{anchor:review}))return;
       scoutSyncFiles();
       const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
       if(!assistantActionsEnabled() || threadId!==assistantThreadId || !current?.proposal ||
@@ -273,7 +295,8 @@ function scoutProposalButton(entry,message){
         text:current.text+'\n\n'+checked.plan.text};
       scoutAttachChanges(saved,scoutPlanEdits(checked.plan));
       const updated={...thread,updated:Date.now(),content:thread.content.map(row=>row.id===message.id?saved:row)};
-      if(!save(checked.plan.files.map(f=>f.id===threadId?updated:f)))return;
+      commitScoutRecords(checked.plan.files.map(f=>f.id===threadId?updated:f),
+        [...workspaceRecords,...checked.plan.records],checked.plan.records.length);
       render();syncAssistantConversation();
       if(window.betaAccount)await betaFlush();
     }catch(error){await workspaceAlert(error.message);}

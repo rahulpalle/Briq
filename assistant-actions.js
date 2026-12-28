@@ -449,12 +449,12 @@ function scoutPlanEdits(plan){
   return edits;
 }
 
-function commitAssistantActions(plan, thread, webCitations) {
+function commitAssistantActions(plan, thread, webCitations, checkpoint) {
   for(const [id,{owner,editor,version}] of plan.openEdits){
     if(owner.scoutEditorHere()!==editor || scoutOwner(id)!==owner || editor.scoutVersion?.()!==version)
       throw Error('This file changed while Scout was preparing your request.');
   }
-  const message={id:crypto.randomUUID(),role:'assistant',at:Date.now(),text:plan.text,links:plan.links,...(webCitations?{webCitations}:{})};
+  const message={id:crypto.randomUUID(),role:'assistant',at:Date.now(),text:plan.text,links:plan.links,checkpoint,...(webCitations?{webCitations}:{})};
   if(plan.cancelled?.length && !plan.links.length){
     message.notificationTarget={type:'Calendar',provider:'local',day:plan.cancelled[0].when.slice(0,10)};
   }

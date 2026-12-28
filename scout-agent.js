@@ -358,7 +358,7 @@ async function scoutInspect({source,start,end,id},request,scope){
       await scoutApprove(request,'Read Briq calendar titles and availability from '+start+' until '+end+' with Scout?', 'Allow once',{allowAuto:true});
     const events=[];
     for(const record of workspaceRecords){
-      if(!['meeting','event'].includes(record.type))continue;
+      if(!['meeting','event'].includes(record.type)||record.trash||!visibleCalendarRecord(record))continue;
       for(const {item} of calendarOccurrences(record,from,until)){
         events.push({...scoutEventRef(record),when:item.when,end:item.end});
         request.events.set(record.id,record);
@@ -415,6 +415,12 @@ async function scoutExternal(a,request,included){
     const preview=scoutMessageDraft(id,body,request.rooms);
     const final=await confirm(preview.summary(preview.values),'Send message',preview);
     const room=request.rooms.get(final.roomId);
+    const {rooms}=await collabRequest('inbox',{},undefined,request.signal);
+    const current=rooms?.find(r=>r.id===final.roomId&&r.kind!=='board');
+    const identities=r=>JSON.stringify([...(r.members||[])].sort());
+    if(!current||current.kind!==room.kind||current.name!==room.name||identities(current)!==identities(room))
+      throw Error('The conversation or its participants changed. Nothing was sent. Review the recipients again.');
+    scoutCheckRequest(request);
     await collabRequest('send',{room:final.roomId},{id:crypto.randomUUID(),message:final.body,replyTo:null});
     request.notificationTarget={type:'Messages',roomId:final.roomId};
     return 'Sent the message to “'+room.name+'”.';

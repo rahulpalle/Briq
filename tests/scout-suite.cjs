@@ -296,7 +296,10 @@ async function main(){
       workspaceConfirm=async message=>{prompts.push(message);return true;};
       pluginAccounts.gmail={connected:true,email:'test@example.test'};
       accountRequest=async(p,a,d)=>{replies.push({p,a,d});return a==='draft'?{id:'draftID'}:{ok:true};};
-      collabRequest=async(a,q,d)=>{replies.push({a,q,d});return {ok:true};};
+      collabRequest=async(a,q,d)=>{
+        if(a==='inbox')return {rooms:[{id:'room',name:'Team',members:['Test']}]};
+        replies.push({a,q,d});return {ok:true};
+      };
       cloudCalendarRequest=async(path,method,data)=>{
         if(path==='status')return {microsoft:{connected:true,email:'organizer@example.test'}};
         if(!method)return {events:[{id:'eventID',title:'Planning',guests:[],editable:true,etag:'current',start:'2030-01-01T12:00:00Z'}]};
@@ -319,6 +322,13 @@ async function main(){
         if(replies.at(-1).d.etag!=='current')throw Error('Missing calendar version');
       }
       if(prompts.length!==7 || replies.map(r=>r.a).join()!=='draft,send,star,send,PATCH,DELETE')throw Error('Incorrect request sequence');
+      for(const rooms of [[],[{id:'room',name:'Team',members:['Test','Another']}]]){
+        collabRequest=async action=>{if(action==='inbox')return {rooms};throw Error('Unexpected post');};
+        let blocked=false;
+        try{await scoutExternal({operation:'send_message',id:'room',body:'Update'},request,allowed);}
+        catch(e){blocked=e.message.includes('Nothing was sent');}
+        if(!blocked)throw Error('Revoked room access or membership change did not block posting.');
+      }
     },ids[1]);
     console.log('PASS simulated mailbox attachments, star, chat send and Microsoft reschedule/cancel with review');
     assert.deepEqual(errors,[]);

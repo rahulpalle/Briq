@@ -4,16 +4,7 @@
 // Only synthetic prompts on fresh local test accounts. No connected email services.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),{pathToFileURL}=require('node:url')
 const root=path.resolve(__dirname,'..'),{chromium}=require(require.resolve('playwright',{paths:[root]}))
-const arg=process.argv.find(a=>a.startsWith('--model='))
-const model=arg?arg.slice(8):'local'
-if(!/^[a-zA-Z0-9._-]+$/.test(model))throw Error('Choose a valid model ID.')
-const key=model.startsWith('claude-')?'anthropicKey':model.startsWith('gemini-')?'geminiKey':'apiKey'
-const settings={apiKey:'',geminiKey:'',anthropicKey:'',models:[]}
-if(model!=='local'){
- const env={apiKey:'OPENAI_API_KEY',anthropicKey:'ANTHROPIC_API_KEY',geminiKey:'GEMINI_API_KEY'}[key]
- if(!process.env[env])throw Error('Missing '+env+'. Refusing to substitute another model.')
- settings[key]=process.env[env];settings.models=[model]
-}
+const bench=require('./scout-benchmark-model.cjs'),{model,settings}=bench
 const note={type:'Note',name:'Atlas',content:'Review the quote.'}
 const draft={type:'draft',recipient:'ana@example.test',title:'Atlas update',body:'Please review the quote.'}
 const event={type:'event',title:'Atlas review',when:'2030-04-03T09:00',end:'2030-04-03T09:45'}
@@ -55,14 +46,12 @@ function snapshot(){
 async function run(){
  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'scout-benchmark-'))
  const {createWorkspaceHandler}=await import(pathToFileURL(path.join(root,'server.mjs')))
- let calls=0
- const server=http.createServer(createWorkspaceHandler({...settings,meetingOrigin:null,meetingArchiveDirectory:path.join(dir,'meetings'),collabDirectory:path.join(dir,'collab'),
-  queryModel:async(url,opts)=>{if(model==='local')throw Error('No provider allowed');calls++;return fetch(url,opts)}}))
+ const server=http.createServer(createWorkspaceHandler({...settings,meetingOrigin:null,meetingArchiveDirectory:path.join(dir,'meetings'),collabDirectory:path.join(dir,'collab')}))
  let browser
  try{
   await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
   const origin='http://127.0.0.1:'+server.address().port
-  browser=await chromium.launch({channel:'chrome'})
+  browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'})
   const results=[]
   for(const [name,command,conversation,expected] of cases)for(const [mode,prompt] of Object.entries({command,conversation})){
    const ctx=await browser.newContext({timezoneId:'America/New_York',serviceWorkers:'block'})
@@ -70,17 +59,12 @@ async function run(){
    const p=await ctx.newPage()
    p.setDefaultTimeout(15000)
    const result={name,mode,prompt,expected}
-   calls=0
+   bench.reset()
    try{
     await p.goto(origin+'/chat/new',{waitUntil:'domcontentloaded'})
     await p.locator('#assistant-prompt').waitFor()
     await require(path.join(root,'tests/delegate-scout.cjs'))(p)
-    await p.evaluate(async m=>{
-      await loadAssistantModels()
-      setWorkspacePreference('assistantContext','workspace')
-      setWorkspacePreference('assistantModel',m)
-      if(resolvedAssistantModel()!==m)throw Error('Selected model unavailable')
-    },model)
+    await bench.select(p)
     const before=await p.evaluate(snapshot)
     const start=Date.now()
     const outcome=await p.evaluate(async prompt=>{
@@ -88,7 +72,7 @@ async function run(){
       return Promise.race([finish,new Promise(resolve=>setTimeout(()=>resolve({timeout:true}),90000))])
     },prompt)
     result.elapsedMs=Date.now()-start
-    result.providerCalls=calls
+    Object.assign(result,bench.measurement())
     result.outcome=outcome
     await p.goto(origin+'/chat/new',{waitUntil:'domcontentloaded'})
     await p.locator('#assistant-prompt').waitFor()
@@ -107,7 +91,8 @@ async function run(){
     const list=results.filter(r=>r.mode===mode)
     summary[mode]={passed:list.filter(r=>r.grade==='pass').length,total:list.length,errors:list.filter(r=>r.grade==='runner error').length}
   }
-  console.log(JSON.stringify({model,summary,results},null,2))
+  const totals=bench.aggregate(results)
+  console.log(JSON.stringify({model,summary,totals,results},null,2))
   if(results.some(r=>r.grade!=='pass'))process.exitCode=1
  }finally{await browser?.close();server.closeAllConnections();server.close();fs.rmSync(dir,{recursive:true,force:true})}
 }

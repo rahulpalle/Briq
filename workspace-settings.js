@@ -44,13 +44,13 @@ function scoutRouteOptions(model,select,complex){
     /-(?:opus|pro)(?:-|$)/.test(id)||reasoningLevelsByModel[id]?.includes('xhigh')?2:1;
   const ready=options.filter(id=>!(scoutBusyUntil.get(id)>Date.now()));
   if(!ready.length)return [model];
-  return complex?ready.sort((a,b)=>capacity(b)-capacity(a)):ready;
+  return complex?ready.sort((a,b)=>capacity(b)-capacity(a)):ready.sort((a,b)=>capacity(a)-capacity(b));
 }
 
 function assistantRoute(prompt) {
   const select=$('settings-model');
   const complex=prompt.length>1800 || assistantAttachments.size>=3 ||
-    /\b(deep research|in depth|thoroughly|comprehensive|multi-step|reconcile|audit|debug|root cause|sensitivity analysis|forecast scenarios|cross-check)\b/i.test(prompt) ||
+    /\b(deep research|in depth|board (?:pack|meeting)|independent review|due diligence|thoroughly|comprehensive|multi-step|reconcile|audit|debug|root cause|sensitivity analysis|forecast scenarios|cross-check)\b/i.test(prompt) ||
     (prompt.match(/\b(?:compare|analy[sz]e|calculate|extract|draft|build|create|schedule|verify|summari[sz]e|update|review)\b/gi)||[]).length>=3;
   const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,complex);
   const auto=select.value===':auto';
