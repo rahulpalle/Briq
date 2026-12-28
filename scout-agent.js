@@ -216,6 +216,13 @@ function scoutAutoApproval(){
   try{return workspaceStorage.getItem(scoutApprovalKey)==='auto';}
   catch{return false;}
 }
+function scoutReviewCommand(text){
+  const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
+  const cancel=/^(?:cancel(?: it)?|stop|no|don['’]?t send(?: it)?|do not send(?: it)?)$/.test(command);
+  const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
+  return cancel?'cancel':send?'send':'revise';
+}
+
 // The pending decision belongs to the live request, never to a saved message.
 // Re-rendering the thread can reattach it, but replaying history cannot run it.
 function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
@@ -257,9 +264,13 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
   card.append(heading,message,controls);
   const indicator='review:'+id;
   return new Promise(resolve=>{
+    let revision;
     function finish(approved){
       if(request){
         if(request.review!==card)return;
+        revision?.abort();
+        delete request.respondToReview;
+        delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
         window.removeEventListener('pagehide',abort);
@@ -271,18 +282,50 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
       resolve(approved);
     }
     const abort=()=>finish(false);
-    controls.append(button('Cancel',()=>finish(false)),button(action,()=>{
+    const approve=button(action,()=>{
       if(assistantThreadId!==id || (request && assistantRequests.get(id)!==request) || !card.isConnected)return;
       if(!preview){finish(true);return;}
       const approved=preview.read();
       if(approved)finish(approved);
-    },'scout-approve'));
+    },'scout-approve');
+    controls.append(button('Cancel',()=>finish(false)),approve);
     if(anchor){
       anchor.after(card);
       card.scrollIntoView({block:'nearest'});
       return;
     }
     request.review=card;
+    const messageDraft=action==='Send message' && !!preview;
+    request.canRevise=text=>messageDraft && !revision && scoutReviewCommand(text)==='revise';
+    request.respondToReview=(text,typed)=>{
+      if(assistantThreadId!==id || assistantRequests.get(id)!==request || request.review!==card || !card.isConnected)return false;
+      const command=scoutReviewCommand(text);
+      if(command==='cancel' && typed){finish(false);return true;}
+      if(revision)return false;
+      if(typed && messageDraft && command==='send'){
+        approve.click();
+        return true;
+      }
+      if(!request.canRevise(text))return false;
+      revision=new AbortController();
+      const {signal}=revision;
+      approve.disabled=preview.pane.inert=true;
+      renderAssistantQueue();
+      heading.lastChild.textContent='Revising message…';
+      const issue=card.querySelector('.scout-draft-error');
+      issue.textContent='';
+      preview.revise(text,request,signal).catch(error=>{
+        if(!signal.aborted)issue.textContent=error.name==='TimeoutError'?'The revision timed out. Try again.':scoutErrorMessage(error);
+      }).finally(()=>{
+        if(signal.aborted)return;
+        revision=null;
+        heading.lastChild.textContent='Awaiting approval';
+        approve.disabled=preview.pane.inert=false;
+        if(assistantThreadId===id)renderAssistantQueue();
+      });
+      return true;
+    };
+    renderAssistantQueue();
     request.signal.addEventListener('abort',abort,{once:true});
     window.addEventListener('pagehide',abort,{once:true});
     briqPreferences.setActivity('Scout',indicator,1);

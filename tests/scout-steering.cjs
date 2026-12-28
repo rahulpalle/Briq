@@ -1,0 +1,200 @@
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {join}=require('node:path');
+const {chromium}=require('playwright');
+
+async function main(){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const rooms=[{id:'room-a',name:'Aadi Katyal',members:['person-a'],kind:'direct'},
+    {id:'room-b',name:'Sam Lee',members:['person-b'],kind:'direct'}];
+  const reply=text=>Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+  const tool=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});
+  const calls=[],errors=[];
+  const original='Prepare an agenda for the design review';
+  const hold=Promise.withResolvers(),draftReady=Promise.withResolvers(),drawerHold=Promise.withResolvers();
+  const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
+    const data=JSON.parse(options.body);
+    const input=data.input.at(-1).content;
+    const prompt=input.split('\n\nUser request:').at(-1).trim();
+    const context=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
+    calls.push({prompt,input,context});
+    if(prompt==='Stop before answering'){
+      const {signal}=options;
+      signal.throwIfAborted();
+      await new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+    }
+    if(prompt==='Prepare a team summary')await drawerHold.promise;
+    if(prompt===original){
+      await hold.promise;
+      return reply('Obsolete response');
+    }
+    if(prompt==='Draft a message for Aadi Katyal'){
+      await draftReady.promise;
+      if(!context.steps.length)return tool('inspect_suite',{source:'messages',id:'',start:'',end:''});
+      return tool('connected_action',{operation:'send_message',id:rooms[0].id,body:'Hey Aadi, does 5:00 PM work for you?'});
+    }
+    if(prompt.endsWith('Make it more formal')){
+      assert.equal(context.draft,'Hey Aadi, does 5:00 PM work for you?');
+      assert.equal(data.tools?.length || 0,0);
+      return reply('Hello Aadi, would 5:00 PM be convenient for you?');
+    }
+    return reply('Done with '+prompt);
+  }}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
+  const page=await browser.newPage({viewport:{width:1240,height:880},deviceScaleFactor:1.5,reducedMotion:'reduce'});
+  page.setDefaultTimeout(16000);
+  page.on('pageerror',e=>errors.push(e.stack));
+  await page.route('https://**/*',r=>r.abort());
+  await page.addInitScript(()=>{
+    if(navigator.connection)Object.defineProperty(navigator.connection,'saveData',{value:true});
+  });
+  const shot=async (name,locator)=>{
+    if(!process.env.SCOUT_PROOF)return;
+    await page.mouse.move(0,0);
+    for(const theme of ['dark','light']){
+      await page.evaluate(value=>synchronousTheme.set(value),theme);
+      const options={path:join(process.env.SCOUT_PROOF,name+'-'+theme+'.png'),animations:'disabled',caret:'hide'};
+      if(name==='draft'){
+        const pane=await locator.boundingBox(),composer=await page.locator('.assistant-compose-area').boundingBox();
+        await page.screenshot({...options,clip:{x:composer.x-12,y:pane.y-12,width:composer.width+24,height:composer.y+composer.height-pane.y+24}});
+      }else await locator.screenshot(options);
+    }
+  };
+  try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new',{waitUntil:'domcontentloaded',timeout:45000});
+    await page.evaluate(async rooms=>{
+      await loadAssistantModels();
+      setWorkspacePreference('assistantActions','true');
+      setWorkspacePreference('assistantContext','workspace');
+      setWorkspacePreference('assistantModel','fixture');
+      workspaceStorage.setItem(scoutApprovalKey,'auto');
+      window.writes=[];
+      collabRequest=async(action,query,payload)=>{
+        if(action==='inbox')return {rooms};
+        if(action==='send')writes.push({query,payload});
+        return {ok:true};
+      };
+    },rooms);
+    const prompt=page.locator('#assistant-prompt');
+    const send=async question=>{await prompt.fill(question);await prompt.press('Enter');};
+    const queue=page.locator('#assistant-queue'),rows=queue.locator('.scout-queued');
+    const review=page.locator('.scout-review');
+    const writes=()=>page.evaluate(()=>window.writes);
+    const idle=()=>page.waitForFunction(()=>!assistantSubmitting.size && !assistantRequests.size);
+    await send(original);
+    await page.waitForFunction(()=>assistantRequests.get(assistantThreadId)?.steer!==undefined);
+    await send('Keep the agenda to three points');
+    await page.locator('#assistant-file').setInputFiles({name:'agenda.txt',mimeType:'text/plain',buffer:Buffer.from('Budget and staffing')});
+    await send('Then list the open decisions');
+    await send('Discard this');
+    await rows.last().getByRole('button',{name:'Queued message options'}).click();
+    await page.getByRole('button',{name:'Move to front'}).click();
+    await rows.first().getByText('Discard this').click();
+    assert.equal(await prompt.inputValue(),'Discard this');
+    await send('Discard this edit');
+    await rows.last().getByRole('button',{name:'Remove queued message'}).click();
+    assert.equal(await rows.count(),2);
+    assert.equal(await prompt.inputValue(),'');
+    await shot('queue',page.locator('.assistant-compose-area'));
+    const chat=await page.evaluate(()=>{const id=assistantThreadId;openAssistantThread(null);return id;});
+    assert.ok(await queue.isHidden());
+    await page.evaluate(id=>openAssistantThread(id),chat);
+    assert.equal(await rows.count(),2);
+    await prompt.fill('Still typing a separate draft');
+    await rows.first().getByRole('button',{name:'Steer',exact:true}).click();
+    await page.getByText('Done with Then list the open decisions',{exact:true}).waitFor();
+    hold.resolve();
+    await idle();
+    assert.equal(await prompt.inputValue(),'Still typing a separate draft');
+    assert.ok(await queue.isHidden());
+    assert.deepEqual(calls.map(c=>c.prompt),[original,'Keep the agenda to three points','Then list the open decisions']);
+    assert.ok(calls[1].input.includes(original));
+    assert.match(calls[1].input,/Current task and prior directions/);
+    assert.doesNotMatch(calls[2].input,/Current task and prior directions/);
+    assert.deepEqual(calls[1].context.attachments,[]);
+    assert.deepEqual(calls[2].context.attachments,[{name:'agenda.txt',text:'Budget and staffing'}]);
+    assert.equal(await page.getByText('Obsolete response').count(),0);
+    assert.equal(await page.locator('.assistant-user').count(),3);
+    console.log('PASS steering supersedes only the inference, preserves context, queue order and unsent text');
+    await send('Draft a message for Aadi Katyal');
+    await send('send it');
+    await send('Change recipient to Sam Lee');
+    await rows.getByText('send it').waitFor();
+    draftReady.resolve();
+    await review.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    assert.deepEqual(await writes(),[]);
+    assert.ok(await rows.first().getByRole('button',{name:'Steer',exact:true}).isDisabled());
+    await rows.first().getByRole('button',{name:'Remove queued message'}).click();
+    console.log('PASS a queued send command cannot approve a later draft');
+    const avatar=review.locator('.scout-recipient-avatar');
+    assert.equal(await avatar.innerText(),'AK');
+    await rows.getByRole('button',{name:'Steer',exact:true}).click();
+    await review.getByText('Send to Sam Lee',{exact:true}).waitFor();
+    assert.equal(await avatar.innerText(),'SL');
+    await send('Change recipient to Aadi Katyal');
+    assert.equal(await avatar.innerText(),'AK');
+    await review.getByRole('button',{name:'Edit',exact:true}).click();
+    await review.getByLabel('To',{exact:true}).selectOption('room-b');
+    assert.equal(await avatar.innerText(),'SL');
+    await review.getByRole('button',{name:'Cancel edit'}).click();
+    assert.equal(await avatar.innerText(),'AK');
+    await send('Make it more formal');
+    await review.getByText('Hello Aadi, would 5:00 PM be convenient for you?',{exact:true}).waitFor();
+    assert.deepEqual(await writes(),[]);
+    await prompt.fill('send it');
+    await shot('draft',review);
+    await prompt.press('Enter');
+    await idle();
+    assert.equal((await writes()).length,1);
+    assert.equal((await writes())[0].query.room,'room-a');
+    assert.equal((await writes())[0].payload.message,'Hello Aadi, would 5:00 PM be convenient for you?');
+    assert.ok(await review.isHidden());
+    await send('Draft a message for Aadi Katyal');
+    await avatar.waitFor();
+    await send('Cancel');
+    await idle();
+    assert.equal((await writes()).length,1);
+    console.log('PASS recipient avatar, instruction-based revision, typed send and cancel with simulated delivery');
+    await page.evaluate(()=>{openAssistantThread(null);setWorkspacePreference('assistantContext','off');refreshAssistantContext();});
+    await send('Stop before answering');
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    await send('Only answer if I resume');
+    await rows.waitFor();
+    await shot('follow-up',page.locator('.assistant-compose-area'));
+    await page.locator('#assistant-stop').click();
+    await idle();
+    assert.ok(await rows.getByRole('button',{name:'Send',exact:true}).isVisible());
+    assert.ok(!calls.some(c=>c.prompt==='Only answer if I resume'));
+    await rows.getByRole('button',{name:'Remove queued message'}).click();
+    console.log('PASS Stop prevents the next follow-up from running and leaves it available');
+    await page.locator('.global-tab-bar #assistant').click();
+    const drawer=page.frameLocator('#scout-chat-drawer');
+    const field=drawer.locator('#assistant-prompt');
+    await field.waitFor();
+    await field.evaluate(async()=>{await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');});
+    await field.fill('Prepare a team summary');
+    await field.press('Enter');
+    await field.fill('Keep the summary under fifty words and include next steps.');
+    await field.press('Enter');
+    const drawerRow=drawer.locator('.scout-queued');
+    await drawerRow.waitFor();
+    assert.ok(await drawerRow.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shot('drawer',drawer.locator('.assistant-compose-area'));
+    await drawerRow.getByRole('button',{name:'Steer',exact:true}).click();
+    await drawer.locator('#assistant-thread').getByText('Done with Keep the summary under fifty words and include next steps.',{exact:true}).waitFor();
+    assert.ok(await drawerRow.isHidden());
+    assert.deepEqual(errors,[]);
+    console.log('PASS narrow drawer steering and queue layout');
+  }catch(error){
+    const drawer=page.frameLocator('#scout-chat-drawer').locator('#assistant-panel');
+    const panel=await drawer.isVisible()?drawer:page.locator('#assistant-panel');
+    console.log(errors,await panel.innerText().then(text=>text.slice(-730)),calls.map(c=>c.prompt));
+    throw error;
+  }finally{
+    hold.resolve();draftReady.resolve();drawerHold.resolve();
+    await browser.close();
+    server.closeAllConnections();server.close();
+  }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

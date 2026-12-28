@@ -38,6 +38,15 @@ function scoutDraftPane(draft,onChange){
       const value=values[key] ?? '';
       const caption=element('span',label,body?'scout-draft-body-label':'scout-draft-field-label');
       row.append(caption);
+      let target=row;
+      if(key==='roomId'){
+        target=element('div','','scout-draft-recipient');
+        const avatar=element('span',taskAssigneeInitials(fieldText(field,value)),'scout-recipient-avatar');
+        avatar.setAttribute('aria-hidden','true');
+        target.append(avatar);
+        target.onchange=event=>{avatar.textContent=taskAssigneeInitials(fieldText(field,event.target.value));};
+        row.append(target);
+      }
       if(editable){
         const input=element(options?'select':body?'textarea':'input');
         input.setAttribute('aria-label',label);
@@ -49,9 +58,9 @@ function scoutDraftPane(draft,onChange){
           error.textContent='';
           onChange(draft.summary(current()));
         });
-        row.append(input);
+        target.append(input);
         inputs.set(key,input);
-      }else row.append(element('div',fieldText(field,value) || '—','scout-draft-value'));
+      }else target.append(element('div',fieldText(field,value) || '—','scout-draft-value'));
       fields.append(row);
     }
     onChange(draft.summary(values));
@@ -66,8 +75,37 @@ function scoutDraftPane(draft,onChange){
       return null;
     }
   }
+  // Directions can replace the preview. Only the existing approval path can send it.
+  async function revise(direction,request,signal){
+    const next={...current()};
+    const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(direction);
+    const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(direction);
+    if(changeTo){
+      const options=draft.fields.find(field=>field.key==='roomId').options;
+      const matches=options.filter(option=>option.label.toLowerCase()===changeTo[1].trim().toLowerCase());
+      if(matches.length!==1)throw Error('Choose the recipient from Edit before sending.');
+      next.roomId=matches[0].value;
+    }else if(replace){
+      next.body=replace[1].trim().replace(/^["“]([\s\S]*)["”]$/,'$1');
+    }else{
+      const response=await fetch(scoutEndpoint(),{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
+        body:JSON.stringify({model:request.model,reasoningEffort:request.reasoningEffort,
+          reviseMessage:true,allowActions:false,
+          context:JSON.stringify({draft:next.body,recipient:draft.summary(next)}),
+          messages:[{role:'user',content:direction}]})
+      });
+      const result=await response.json();
+      if(!response.ok || !result.text?.trim())throw Error('Could not revise this message. Try again or use Edit.');
+      next.body=result.text.trim();
+    }
+    signal.throwIfAborted();
+    values={...next,...draft.validate(next)};
+    show(false);
+  }
   show(false);
-  return {pane,read};
+  return {pane,read,revise};
 }
 
 function scoutMessageDraft(roomId,body,rooms){

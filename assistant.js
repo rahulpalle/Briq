@@ -1,6 +1,7 @@
 let assistantAttachments = new Map();
 const assistantUploadQueues = new WeakMap();
 const assistantSubmitting=new Map();
+const assistantQueues=new Map();
 const scoutWorkspaceDragType = 'application/x-synchronous-workspace-file';
 let scoutDraggedFile;
 let assistantThreadId = crypto.randomUUID();
@@ -419,7 +420,7 @@ function renderAssistantTabs() {
 
 async function closeAssistantTab(id) {
   const draft = id === assistantThreadId ? {prompt:$('assistant-prompt').value,attachments:assistantAttachments} : assistantDrafts.get(id);
-  if (assistantNewTabs.has(id) && (draft?.prompt.trim() || draft?.attachments.size || assistantUploadQueues.has(draft?.attachments) || chatSkills(id).length) &&
+  if ((assistantQueues.has(id) || assistantNewTabs.has(id) && (draft?.prompt.trim() || draft?.attachments.size || assistantUploadQueues.has(draft?.attachments) || chatSkills(id).length)) &&
       !await workspaceConfirm('Discard this unsent chat?', 'Discard')) return;
   if (!assistantOpenTabs.has(id)) return;
   const closing={id};
@@ -427,6 +428,7 @@ async function closeAssistantTab(id) {
   const tabs = [...assistantOpenTabs];
   const replacement = tabs[tabs.indexOf(id)+1] || tabs[tabs.indexOf(id)-1];
   assistantOpenTabs.delete(id);
+  assistantQueues.delete(id);
   assistantSubmitting.get(id)?.resume?.resolve();
   assistantHomeTabs.delete(id);
   assistantScrollPositions.delete(id);
@@ -589,6 +591,7 @@ function syncAssistantConversation() {
   for (const id of assistantOpenTabs) {
     if (!assistantNewTabs.has(id) && !assistantConversation(id)) {
       assistantOpenTabs.delete(id);
+      assistantQueues.delete(id);
       assistantSubmitting.get(id)?.resume?.resolve();
     }
   }
@@ -702,17 +705,19 @@ function syncAssistantConversation() {
     }));
     history.scrollTop = assistantScrollPositions.get(assistantThreadId) ?? history.scrollHeight;
   }
-  const busy=!!request;
   renderAssistantProgress(history,request);
+  renderAssistantQueue();
   updateAssistantSend();
-  $('assistant-send').hidden=busy;
-  $('assistant-stop').hidden=!busy;
-  $('assistant-stop').disabled=busy && request.committing===true;
 }
 
 function updateAssistantSend(){
-  $('assistant-send').disabled=assistantRequests.has(assistantThreadId) || assistantSubmitting.has(assistantThreadId) ||
-    (assistantUploadQueues.has(assistantAttachments) && !$('assistant-prompt').value.trim());
+  const request=assistantRequests.get(assistantThreadId);
+  const text=$('assistant-prompt').value.trim();
+  const stopping=!!request && !text;
+  $('assistant-send').hidden=stopping;
+  $('assistant-send').disabled=!text && (stopping || assistantSubmitting.has(assistantThreadId) || assistantUploadQueues.has(assistantAttachments));
+  $('assistant-stop').hidden=!stopping;
+  $('assistant-stop').disabled=!!request?.committing;
 }
 
 function isScoutResumePrompt(text) {
@@ -853,12 +858,21 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
   if (focusTab) $('assistant-tab-'+id)?.focus({preventScroll:true});
 }
 
+function scoutTurnSources(attachments){
+  return attachments.map(s=>s.file?{name:s.name,fileId:s.file.id}:
+    s.image || s.matrix && JSON.stringify(s.matrix).length>24000?{name:s.name,reattach:true}:
+    {name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin});
+}
+
 function writeAssistantMessage(thread, role, text, {edits,finalAnswer,...details} = {}) {
   const message = {id:crypto.randomUUID(),role,text,links:[],at:Date.now(),...details};
+  // A partial reply may already contain receipts for completed work. Keep the
+  // direction above that reply, which Scout will continue updating in place.
+  const replyIndex=details.directionFor?thread.content.findIndex(m=>m.replyTo===details.directionFor):-1;
   const updated = role==='assistant'?scoutReplyThread(thread,message,edits,finalAnswer):
-    {...thread,updated:Date.now(),content:[...thread.content,message]};
+    {...thread,updated:Date.now(),content:replyIndex<0?[...thread.content,message]:thread.content.toSpliced(replyIndex,0,message)};
   const saved=save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
-  if(saved && role==='user')scoutRequestStarted(thread.id,message.id);
+  if(saved && role==='user' && !details.directionFor)scoutRequestStarted(thread.id,message.id);
   return saved;
 }
 
@@ -1369,7 +1383,7 @@ async function scoutTestSnippet(file,{entry,tests},signal){
 async function assistantModelReply({model,artifactType,history,scope,sources,request,selection}) {
   const visible=(scope?.item && scope.mode==='page' ? [scope.item] : scope?.items || [])
     .filter(f=>!f.trash && !f.assistantChat);
-  const question=history.at(-1).content;
+  let question=history.at(-1).content;
   const ranked=scoutKnowledge.rank(visible,question,{contents:false}).map(row=>row.file);
   const fileTargets=new Map();
   const included=new Map();
@@ -1441,7 +1455,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     steps.push({action,result:result.length>12000?result.slice(0,12000)+' [truncated]':result});
     while(steps.length>1 && JSON.stringify(steps).length>27000)steps.shift();
   };
-  async function query(allowRead,webQuery){
+  async function query(allowRead,webQuery,signal=request.signal){
     const usedSources=[];
     const context={page:scope && {name:scope.label.slice(0,300),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
       ...(completed.length?{completed}:{}),
@@ -1472,7 +1486,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     try {
       const payload={timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
-        {model,reasoningEffort,artifactType,suiteAgent:!selection,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
+        {model,reasoningEffort,artifactType,steerCount:steerCount || undefined,suiteAgent:!selection,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean).slice(0,4)})};
       let bytes=new Blob([JSON.stringify(payload)]).size;
       while(bytes>512000 && payload.messages.length>1){
@@ -1483,7 +1497,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       let response;
       for(let attempt=0;attempt<2;attempt++){
         try{
-          response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal:request.signal});
+          response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
           if(attempt || ![408,502,503,504].includes(response.status))break;
           const busy=response.status===503 && (await response.clone().json().catch(()=>null))?.modelBusy;
           if(busy && rounds===1 && !steps.length && !webQuery && request.fallbackModel &&
@@ -1495,12 +1509,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           }
           await response.body?.cancel();
         }catch(error){
-          request.signal.throwIfAborted();
+          signal.throwIfAborted();
           if(attempt || !(error instanceof TypeError))throw error;
         }
         setAssistantProgress(request,'Reconnecting');
         await new Promise(resolve=>setTimeout(resolve,450));
-        request.signal.throwIfAborted();
+        signal.throwIfAborted();
       }
       if(response.status===401)throw Error('Sign in to Briq again to continue this chat.');
       const result=await response.json().catch(()=>{
@@ -1518,7 +1532,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   }
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
   let result;
-  let rounds=0,corrections=0,extensions=0;
+  let rounds=0,corrections=0,extensions=0,steerCount=0;
   for(let remaining=5;;){
     request.signal.throwIfAborted();
     if(++rounds>14){
@@ -1532,7 +1546,56 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const canRead=remaining>0 && [...included.keys()].some(id=>!readIds.has(id));
     request.awaitingReply=true;
     if(rounds===10||request.checkpoint&&rounds===1)adaptEffort();
-    result=await query(canRead);
+    // Only interrupt inference. Keep the verified files, tool receipts and replay guards
+    // from this run, and never interrupt a write or retry an external action.
+    const inference=new AbortController();
+    const id=request.thread.id;
+    let direction;
+    request.steer=entry=>{
+      if(request.signal.aborted || request.committing || direction || assistantThreadId!==id)return false;
+      const added=[...entry.attachments.values()];
+      if(entry.mode!==request.scopeMode || entry.project!==request.scopeProject || entry.project!==assistantProjects.get(id) ||
+        (['page','selection'].includes(entry.mode) && (entry.editor!==request.scopeEditor || entry.editor!==scoutCurrentEditor())) ||
+        (selection && added.length) || added.some(s=>s.plugin) ||
+        [...sources,...added].filter(s=>s.image).length+Number(!!reviewImage)>4){
+        $('assistant-status').textContent='This follow-up needs its own context. It will run next.';
+        return false;
+      }
+      const thread=assistantConversation(id);
+      if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
+        directionFor:request.promptId,scopeId:entry.project,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
+      })){
+        $('assistant-status').textContent='Could not save the direction. It is still queued.';
+        return false;
+      }
+      direction=entry;
+      inference.abort();
+      return true;
+    };
+    if(assistantThreadId===id)renderAssistantQueue();
+    try{
+      result=await query(canRead,undefined,AbortSignal.any([inference.signal,request.signal]));
+    }catch(error){
+      if(!direction)throw error;
+    }finally{
+      delete request.steer;
+      if(assistantThreadId===id)renderAssistantQueue();
+    }
+    if(direction){
+      request.signal.throwIfAborted();
+      await workspaceStorage.flushFiles?.();
+      steerCount++;
+      question=direction.prompt;
+      history.push({role:'user',content:question});
+      if(history.length>80)history.shift();
+      if(direction.attachments.size){
+        const added=await assistantSources(question,null,[...direction.attachments.values()],request);
+        sources=[...sources,...added];
+      }
+      plan=undefined;
+      request.autoApprove=request.autoApprove && direction.autoApprove && scoutAutoApproval();
+      continue;
+    }
     request.awaitingReply=false;
     request.signal.throwIfAborted();
     if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
@@ -1783,25 +1846,151 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
 const internalScoutError=error=>error instanceof ReferenceError || error instanceof TypeError || error instanceof SyntaxError;
 const scoutErrorMessage=error=>isStorageQuota(error)?fileStorageWarning:internalScoutError(error)?'Something went wrong. Try again.':error.message;
 
-async function sendAssistantMessage(value) {
+// Follow-ups live with their originating chat and keep their own attachments.
+function captureScoutTurn(prompt){
+  const attachments=assistantAttachments;
+  const entry={prompt,attachments,upload:assistantUploadQueues.get(attachments),
+    autoApprove:scoutAutoApproval(),mode:scoutComposerAsk?'page':assistantReadingMode(),
+    editor:scoutCurrentEditor(),project:assistantProjects.get(assistantThreadId)};
+  assistantAttachments=new Map();
+  if(attachments.size)refreshAssistantContext();
+  return entry;
+}
+
+function queueScoutTurn(prompt){
+  const id=assistantThreadId;
+  const queue=assistantQueues.get(id) || [];
+  const entry=captureScoutTurn(prompt);
+  queue.push(entry);
+  assistantQueues.set(id,queue);
+  $('assistant-prompt').value='';
+  $('assistant-status').textContent='';
+  updateAssistantSend();
+  renderAssistantQueue();
+  const panel=$('assistant-queue');
+  panel.scrollTop=panel.scrollHeight;
+  if(entry.upload)entry.upload.done.promise.then(error=>{
+    entry.inputError=error;
+    entry.upload=null;
+    if(assistantThreadId===id)renderAssistantQueue();
+  });
+}
+
+function removeScoutTurn(id,entry){
+  const queue=assistantQueues.get(id);
+  if(!queue?.includes(entry))return;
+  queue.splice(queue.indexOf(entry),1);
+  if(!queue.length)assistantQueues.delete(id);
+  if(id===assistantThreadId)renderAssistantQueue();
+}
+
+function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0]){
+  if(!entry || id!==assistantThreadId || !assistantOpenTabs.has(id) || assistantRequests.has(id) ||
+    assistantSubmitting.has(id) || !assistantQueues.get(id)?.includes(entry))return;
+  removeScoutTurn(id,entry);
+  void sendAssistantMessage(entry.prompt,entry);
+}
+
+function renderAssistantQueue(){
+  const panel=$('assistant-queue'),id=assistantThreadId;
+  const queue=assistantQueues.get(id);
+  panel.hidden=!queue?.length;
+  panel.replaceChildren();
+  if(panel.hidden)return;
+  const pending=assistantRequests.get(id) || assistantSubmitting.get(id);
+  for(const entry of queue){
+    const row=element('div','','scout-queued');
+    const edit=()=>{
+      if(id!==assistantThreadId || !queue.includes(entry))return;
+      if($('assistant-prompt').value.trim() || assistantAttachments.size || assistantUploadQueues.has(assistantAttachments)){
+        $('assistant-status').textContent='Finish or clear your current draft before editing a queued message.';
+        return;
+      }
+      removeScoutTurn(id,entry);
+      assistantAttachments=entry.attachments;
+      refreshAssistantContext();
+      scoutEditPrompt(id,entry.prompt);
+    };
+    const text=button('',edit,'scout-queued-text');
+    text.title=entry.prompt;
+    text.setAttribute('aria-label','Edit queued message: '+entry.prompt);
+    text.append(outlineIcon('scoutQueued'));
+    for(const source of [...entry.attachments.values()].slice(0,2)){
+      if(source.image){
+        const thumb=element('img');
+        thumb.src=source.image;thumb.alt=source.name;
+        text.append(thumb);
+      }else{
+        const icon=outlineIcon(types[source.file?.type || source.fileType]?.[0] || 'doc');
+        icon.setAttribute('aria-label',source.name);
+        text.append(icon);
+      }
+    }
+    text.append(element('span',entry.prompt));
+    const steer=button(pending?'Steer':'Send',()=>{
+      if(id!==assistantThreadId || !queue.includes(entry))return;
+      if(!pending)return sendQueuedTurn(id,entry);
+      if(assistantRequests.get(id)!==pending)return;
+      if(pending.steer?.(entry) || (!entry.attachments.size && pending.respondToReview?.(entry.prompt,false)))
+        removeScoutTurn(id,entry);
+    },'scout-steer');
+    steer.prepend(outlineIcon(pending?'scoutSteer':'send'));
+    steer.disabled=!!pending && (!!entry.upload || !!entry.inputError || !(pending.steer || !entry.attachments.size && pending.canRevise?.(entry.prompt)));
+    steer.title=steer.disabled?'Waiting for a step that can take directions':pending?'Apply to the current response':'Send queued message';
+    const discard=button('',()=>removeScoutTurn(id,entry));
+    discard.ariaLabel=discard.title='Remove queued message';
+    discard.append(outlineIcon('trash'));
+    const actions=[['Edit message',edit]];
+    if(queue[0]!==entry)actions.push(['Move to front',()=>{
+      queue.splice(queue.indexOf(entry),1);
+      queue.unshift(entry);
+      renderAssistantQueue();
+    }]);
+    row.append(text,steer,discard,...toolbarMore('Queued message options',actions));
+    panel.append(row);
+  }
+}
+
+function submitScoutPrompt(){
+  const input=$('assistant-prompt'),text=input.value.trim();
+  if(!text || text.length>4000)return sendAssistantMessage(input.value);
+  const request=assistantRequests.get(assistantThreadId);
+  // Only a fresh composer submission can approve a live draft. Queued text never authorizes a send.
+  if(request?.respondToReview && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
+    if(request.respondToReview(text,true)){
+      input.value='';
+      $('assistant-status').textContent='';
+      updateAssistantSend();
+      return;
+    }
+    if(request.review?.querySelector('.scout-draft-pane[inert]')){
+      $('assistant-status').textContent='Review the revised message before giving another direction.';
+      return;
+    }
+  }
+  return sendAssistantMessage(input.value);
+}
+
+async function sendAssistantMessage(value,queued=null) {
   $('assistant-model-menu').open=false;
   const thread=assistantThreadId;
   if(!value.trim())return;
-  const pending=assistantRequests.get(thread) || assistantSubmitting.get(thread);
-  if(pending){
-    if($('assistant-prompt').value.trim()===value.trim() && pending.prompt!==value.trim()){
-      pending.nextPrompt=value.trim();
-      $('assistant-status').textContent='Queued after the current response.';
-    }
+  if(value.trim().length>4000){
+    $('assistant-status').textContent='Use a message of 4,000 characters or fewer.';
     return;
   }
-  const submission={prompt:value.trim(),autoApprove:scoutAutoApproval()};
-  const readingMode=scoutComposerAsk ? 'page' : assistantReadingMode(),editor=scoutCurrentEditor();
+  const pending=assistantRequests.get(thread) || assistantSubmitting.get(thread);
+  if(pending){
+    if(!queued && $('assistant-prompt').value.trim()===value.trim() && (pending.saved || pending.prompt!==value.trim()))
+      queueScoutTurn(value.trim());
+    return;
+  }
+  const submission=queued || captureScoutTurn(value.trim());
+  const {mode:readingMode,editor,upload}=submission;
   assistantSubmitting.set(thread,submission);
-  $('assistant-send').disabled=true;
+  updateAssistantSend();
   try {
-    let inputError;
-    const upload=assistantUploadQueues.get(assistantAttachments);
+    let inputError=submission.inputError;
     if(upload){
       $('assistant-status').textContent='Reading your attachments before sending…';
       inputError=await upload.done.promise;
@@ -1815,28 +2004,39 @@ async function sendAssistantMessage(value) {
       await (pendingAssistantModels || loadAssistantModels());
     }
     // A different chat owns the composer after a tab switch. Keep this send
-    // with its own draft until we can read that chat's attachments again.
+    // with the original chat until its scope can be resolved again.
     while(assistantThreadId!==thread && assistantOpenTabs.has(thread)){
       submission.resume=Promise.withResolvers();
       await submission.resume.promise;
     }
     if(!assistantOpenTabs.has(thread))return;
     const activeMode=scoutComposerAsk ? 'page' : assistantReadingMode();
-    if(activeMode!==readingMode || (readingMode==='page' && editor!==scoutCurrentEditor()))
+    if(activeMode!==readingMode || submission.project!==assistantProjects.get(thread) || (['page','selection'].includes(readingMode) && editor!==scoutCurrentEditor()))
       inputError='The page or reading scope changed before I could start. Which file should I use?';
     assistantSubmitting.delete(thread);
-    await runAssistantMessage(value,submission.nextPrompt,inputError,submission.autoApprove);
+    await runAssistantMessage(value,submission,inputError,!!queued);
   }
   catch(error){
     if(assistantThreadId===thread)$('assistant-status').textContent=scoutErrorMessage(error);
   }finally{
     if(assistantSubmitting.get(thread)===submission)assistantSubmitting.delete(thread);
+    // Restore an unsaved submission without overwriting a newer draft.
+    if(!submission.saved && assistantOpenTabs.has(thread)){
+      const here=assistantThreadId===thread;
+      const draft=here?{prompt:$('assistant-prompt').value,attachments:assistantAttachments}:assistantDrafts.get(thread);
+      if(!queued && draft?.prompt.trim()===submission.prompt && !draft.attachments.size && !assistantUploadQueues.has(draft.attachments)){
+        for(const [key,source] of submission.attachments)draft.attachments.set(key,source);
+        if(here)refreshAssistantContext();
+      }else{
+        assistantQueues.set(thread,[submission,...(assistantQueues.get(thread)||[])]);
+        if(here)renderAssistantQueue();
+      }
+    }
     if(assistantThreadId===thread)updateAssistantSend();
   }
 }
 
-async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false) {
-  if(assistantUploadQueues.has(assistantAttachments))return;
+async function runAssistantMessage(value,submission,inputError,queued) {
   const submittedPrompt = value.trim();
   const conversation=assistantConversation();
   const priorMessages=conversation?.content || [];
@@ -1852,7 +2052,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
   const readingMode = scoutComposerAsk ? 'page' : assistantReadingMode();
   const useSelection=readingMode==='selection';
   let scope = scoutComposerAsk ? assistantScope(undefined,'page') : assistantScope();
-  const attached = [...assistantAttachments.values()].map(source=>({...source}));
+  const attached = [...submission.attachments.values()].map(source=>({...source}));
   if(unfinished?.sources?.length && !attached.length){
     for(const source of unfinished.sources){
       const file=source.fileId && files.find(file=>file.id===source.fileId && !file.trash);
@@ -1925,12 +2125,13 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
   const request=new AbortController();
   request.thread=thread;
   request.prompt=submittedPrompt;
-  request.autoApprove=autoApprove;
-  request.nextPrompt=nextPrompt;
+  request.autoApprove=submission.autoApprove && scoutAutoApproval();
   request.model=model;
   request.fallbackModel=fallbackModel;
   request.reasoningEffort=reasoningEffort;
   request.scopeMode=readingMode;
+  request.scopeProject=selectedScope;
+  request.scopeEditor=contextEditor;
   request.project=project?.id || scope?.readRoot || null;
   request.destination=parent;
   request.versions=new Map();
@@ -1943,7 +2144,7 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
   assistantRequests.set(id,request);
   try {
     if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.label || '',attachmentNames:attached.map(s=>s.name),
-      sources:attached.map(s=>s.file?{name:s.name,fileId:s.file.id}:s.image || s.matrix && JSON.stringify(s.matrix).length>24000?{name:s.name,reattach:true}:{name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin})})) {
+      sources:scoutTurnSources(attached)})) {
       throw Error('Scout couldn’t save your message. Check workspace sync and try again.');
     }
     // Keep the draft until the overflow store confirms the write. No tools or
@@ -1965,10 +2166,13 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,12000)};
     });
     if(unfinished || guided) history.at(-1).content=modelPrompt;
-    if($('assistant-prompt').value.trim()===submittedPrompt)$('assistant-prompt').value = '';
-    assistantAttachments.clear();
-    refreshAssistantContext();
-    $('assistant-status').textContent = '';
+    submission.saved=request.saved=true;
+    if(assistantThreadId===id){
+      if(!queued && $('assistant-prompt').value.trim()===submittedPrompt)$('assistant-prompt').value='';
+      refreshAssistantContext();
+      updateAssistantSend();
+      $('assistant-status').textContent='';
+    }else if(!queued && assistantDrafts.get(id)?.prompt.trim()===submittedPrompt)assistantDrafts.get(id).prompt='';
     if(inputError)throw Error(inputError);
     if(resume){
       request.outputs=scoutCheckOutputs(resume.point,scope,request);
@@ -2424,8 +2628,8 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
       if(assistantThreadId===id){
         const timedOut=request.signal.reason?.name==='TimeoutError';
         $('assistant-status').textContent=inChat?'':timedOut?'Scout timed out before replying.':'Stopped.';
-        if(timedOut){
-          $('assistant-prompt').value ||= prompt;
+        if(timedOut && !$('assistant-prompt').value.trim() && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
+          $('assistant-prompt').value=prompt;
           for(const source of attached)assistantAttachments.set(source.key,source);
           refreshAssistantContext();
         }
@@ -2434,22 +2638,26 @@ async function runAssistantMessage(value,nextPrompt,inputError,autoApprove=false
     }
     if (assistantThreadId === id) {
       $('assistant-status').textContent = inChat || request.cancelled ? '' : error.name === 'TimeoutError' ? 'The model request timed out.' : message;
-      if(!request.nextPrompt && !request.cancelled){
+      if(request.saved && !assistantQueues.has(id) && !request.cancelled && !$('assistant-prompt').value.trim() && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
         if(request.awaitingReply)$('assistant-prompt').value ||= prompt;
         for (const source of attached) assistantAttachments.set(source.key,source);
       }
       refreshAssistantContext();
-    } else if(!request.cancelled)assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
+    } else if(request.saved && !request.cancelled && assistantOpenTabs.has(id)){
+      const draft=assistantDrafts.get(id);
+      if(!draft?.prompt.trim() && !draft?.attachments.size && !assistantUploadQueues.has(draft?.attachments))
+        assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
+    }
   } finally {
     const saving=workspaceStorage.flushFiles?.();
     if(saving)try{await saving;}catch{
+      request.outcome ||= 'failed';
       if(assistantThreadId===id)$('assistant-status').textContent=fileStorageWarning;
     }
     assistantRequests.delete(id);
     scoutRequestFinished(request);
     syncAssistantConversation();
-    if(request.nextPrompt && !request.signal.aborted && assistantThreadId===id && $('assistant-prompt').value.trim()===request.nextPrompt)
-      sendAssistantMessage(request.nextPrompt);
+    if(!request.signal.aborted && !request.outcome)sendQueuedTurn(id);
   }
 }
 
@@ -2702,13 +2910,13 @@ function initializeAssistant() {
   });
   $('assistant-form').onsubmit = event => {
     event.preventDefault();
-    sendAssistantMessage($('assistant-prompt').value);
+    submitScoutPrompt();
   };
   $('assistant-prompt').addEventListener('input',updateAssistantSend);
   $('assistant-prompt').onkeydown = event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      sendAssistantMessage($('assistant-prompt').value);
+      if(!event.repeat)submitScoutPrompt();
     }
   };
   initializeAssistantAttachments();
