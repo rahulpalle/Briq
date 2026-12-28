@@ -139,6 +139,30 @@ async function collabRequest(action,query={},data,signal) {
   if(!response.ok)throw Object.assign(Error(result.error || 'Request failed.'),{status:response.status});
   return result;
 }
+// Both Messages and approved Scout drafts use the same room-private upload plan.
+async function uploadMessageFiles(room,id,files,{signal,workspace=currentMessagesWorkspace(),onUpload}={}){
+  if(files.length>8 || files.reduce((total,f)=>total+f.size,0)>64*1024*1024)
+    throw Error('Choose up to eight files totaling 64 MB.');
+  const descriptors=[];
+  for(const f of files){
+    const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+    descriptors.push({name:f.name,size:f.size,digest:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')});
+  }
+  const {uploads}=await collabRequest('prepare-files',{room,workspace},{id,files:descriptors},signal);
+  if(uploads?.length!==files.length)throw Error('The file upload could not be prepared.');
+  for(const [index,upload] of uploads.entries())if(!upload.ready){
+    const f=files[index];
+    onUpload?.(f);
+    if(upload.local){
+      const response=await fetch(collabUrl('upload',{workspace,room,key:upload.key}),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:f,signal});
+      if(!response.ok)throw Error('The file could not be uploaded.');
+    }else{
+      const {put}=await import('/upload-client.js');
+      await put(upload.pathname,f,{access:'private',token:upload.token,contentType:'application/octet-stream',multipart:f.size>8*1024*1024,abortSignal:signal});
+    }
+  }
+}
+
 function collabLogin(host,done,title='Messages account',request=collabRequest,mode) {
   const local=!window.synchronousStaticPreview;
   const form=element('form','','messages-compose collab-auth');
@@ -1609,20 +1633,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       try{
         let payload={};
         if(draft.files.length){
-          const descriptors=[];
-          for(const f of draft.files){const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
-            descriptors.push({name:f.name,size:f.size,digest:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')});}
-          const {uploads}=await request('prepare-files',{room:item.id},{id:draft.id,files:descriptors});
-          for(const [index,upload] of uploads.entries())if(!upload.ready){
-            const f=draft.files[index];fileInfo.textContent='Uploading '+f.name;
-            if(upload.local){
-              const response=await fetch(collabUrl('upload',{room:item.id,key:upload.key}),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:f,signal});
-              if(!response.ok)throw Error('The file could not be uploaded.');
-            }else{
-              const {put}=await import('/upload-client.js');
-              await put(upload.pathname,f,{access:'private',token:upload.token,contentType:'application/octet-stream',multipart:f.size>8*1024*1024,abortSignal:signal});
-            }
-          }
+          await uploadMessageFiles(item.id,draft.id,draft.files,{signal,onUpload:f=>{fileInfo.textContent='Uploading '+f.name;}});
           payload={uploaded:true};
         }
         await request('send',{room:item.id},{id:draft.id,message:draft.text,...payload,replyTo:replyTo || draft.reply?.id || null});

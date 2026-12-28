@@ -482,9 +482,13 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-draft-row{display:grid;grid-template-columns:75px minmax(0,1fr);align-items:baseline;gap:6px;border-bottom:1px solid var(--line-strong);min-height:36px;padding:6px 0;box-sizing:border-box}
 .scout-draft-field-label{font-size:12px;color:var(--muted)}
 .scout-draft-value{min-width:0;overflow-wrap:anywhere}
+.scout-draft-attachments{min-width:0;padding:5px 0}
+.scout-draft-attachments>div{display:flex;align-items:center;gap:8px;min-height:24px;overflow-wrap:anywhere}
+.scout-draft-attachments svg{flex:none;width:16px;height:16px}
+.scout-draft-row:has(.scout-draft-attachments):last-child{border-bottom:0}
 .scout-draft-recipient{display:flex;align-items:center;gap:8px;min-width:0}
 .scout-recipient-avatar{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:var(--selected);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text-soft);font-size:10px;font-weight:550}
-.scout-draft-row:has(.scout-draft-recipient){align-items:center}
+.scout-draft-row:has(.scout-draft-recipient,.scout-draft-attachments){align-items:center}
 .scout-draft-body{display:block;padding:9px 0;min-height:62px}
 .scout-draft-body .scout-draft-value{white-space:pre-wrap;max-height:36dvh;overflow:auto}
 .scout-draft-body-label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
@@ -1174,7 +1178,7 @@ html[data-theme='light'] .library-card-preview[data-type=Doc]>img{filter:graysca
 .assistant-composer:focus-within{border-color:var(--line-strong)}
 .scout-drop-active .assistant-composer{outline:2px dashed var(--muted);outline-offset:-2px;background:var(--chrome-selected)}
 .assistant-composer-actions [data-scoped="true"]{background:var(--line);color:var(--text-soft)}
-.assistant-composer-actions details[open]>summary.icon-button{background:var(--line);color:var(--text-soft)}
+.assistant-composer-actions details[open]:not(#assistant-approval-menu)>summary.icon-button{background:var(--line);color:var(--text-soft)}
 .assistant-panel :is(.assistant-header,.assistant-composer-actions) :is(.icon-button,[role=tab]):focus-visible,
 #assistant-model-trigger:focus-visible{
   outline:none;background:var(--line-strong);color:var(--text)

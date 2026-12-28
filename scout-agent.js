@@ -386,7 +386,8 @@ async function scoutInspect({source,start,end,id},request,scope){
       const {items}=await collabRequest('history',{room:id},undefined,signal);
       return items.slice(-25).map(({author,message})=>({author,message}));
     }
-    const {rooms}=await collabRequest('inbox',{},undefined,signal);
+    request.messagesWorkspace=currentMessagesWorkspace();
+    const {rooms}=await collabRequest('inbox',{workspace:request.messagesWorkspace},undefined,signal);
     return rooms.filter(r=>r.kind!=='board').slice(0,40).map(({id,name,members,kind})=>{
       const info={id,name,members,kind};
       request.rooms.set(id,info);
@@ -442,31 +443,121 @@ async function scoutMailSenders(provider,id,request){
   return senders;
 }
 
-async function scoutExternal(a,request,included){
+// Resolve a copy locally. Only safe export formats are supported here, never
+// the raw workspace record (which can contain private sync or sharing fields).
+function scoutMessageFilePicker(request,available){
+  const normalize=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const accessible=()=>available().filter(file=>!isContainer(file) && !file.assistantChat);
+  function locate(key,direction){
+    const candidates=accessible();
+    const uploads=candidates.filter(file=>file.original && file.name===key);
+    if(uploads.length>1)throw Error('More than one upload has that name. Choose one file to attach.');
+    const exact=uploads[0] || candidates.find(file=>file.id===key);
+    if(exact)return exact;
+    const term=normalize(key.replace(/\.(?:pptx?|odp|docx?|odt|rtf|xlsx?|ods|odg|pdf|txt|md)$/i,''));
+    if(!term)throw Error('Choose a file to attach.');
+    const matches=list=>{
+      const same=list.filter(f=>normalize(f.name)===term);
+      if(same.length)return same;
+      const title=term.replace(/ (?:slide deck|slides|presentation|deck)$/,'');
+      return list.filter(f=>(title===term || f.type==='Slide') && (' '+normalize(f.name)+' ').includes(' '+title+' '));
+    };
+    let found=matches(candidates);
+    // With the default blank chat, resolve only a filename explicitly supplied
+    // by the user. Do not send a file index to the model or expand a chosen scope.
+    if(!found.length && (request.scopeMode==='off' || request.scopeMode==='page' && request.scopeProject==='current') &&
+      workspaceStorage.getItem('synchronous.assistantContext')===null &&
+      (' '+normalize(direction)+' ').includes(' '+term+' ')){
+      found=matches(files.filter(f=>!f.trash && !isContainer(f) && !f.assistantChat));
+    }
+    if(found.length>1)throw Error('More than one file matches. Choose the exact file to attach.');
+    if(!found.length)throw Error('I couldn’t find that file in this chat or its workspace context. Choose the file in Scout and try again.');
+    return found[0];
+  }
+  return (value,direction=request.prompt)=>{
+    if(value==null || value==='')return [];
+    if(typeof value!=='string')throw Error('Choose a saved file to attach.');
+    const refs=available().some(f=>f.name===value)?[value]:value.split(',').map(key=>key.trim());
+    if(refs.length>8)throw Error('Choose up to eight files.');
+    const selected=new Map();
+    for(const key of refs){
+      const file=locate(key,direction);
+      const {id,name,type,updated,officeBlob}=file;
+      if(file.original instanceof File){
+        if(name.length>200)throw Error('Shorten the filename to 200 characters or fewer.');
+        selected.set(id,{id,type,name,check:()=>scoutCheckRequest(request),export:()=>file.original});
+        continue;
+      }
+      const format=nativeExport[type];
+      const ext=officeBlob?file.officeExtension:format?.[1] || ({Note:'txt',Snippet:'md'})[type];
+      if(!ext || file.responseSourceForm || (officeBlob && !format && type!=='PDF'))throw Error('Choose a saved document, slide deck, sheet, drawing, PDF, note or snippet.');
+      const suffix='.'+ext;
+      const base=name.toLowerCase().endsWith(suffix)?name.slice(0,-suffix.length):name;
+      const filename=base.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200-suffix.length)+suffix;
+      const check=()=>{
+        scoutCheckRequest(request);
+        const current=locate(key,direction);
+        if(current.id!==id || current.name!==name || current.type!==type || current.updated!==updated ||
+          current.officeBlob!==officeBlob || scoutEditors().some(({editor})=>editor.routeFile?.id===id && editor.dirty()))
+          throw Error('Save and review the latest version of “'+name+'” before sending.');
+      };
+      check();
+      selected.set(id,{id,type,name:filename,check,async export(){
+        check();
+        const data=officeBlob?await savedOfficeBlob(file):format?format[3](file):exportFormat(file)[3];
+        return new File([data],filename);
+      }});
+    }
+    return [...selected.values()];
+  };
+}
+
+async function scoutExternal(a,request,included,messageFiles){
   scoutCheckRequest(request);
   const {operation,provider,id,subject,body,to}=a;
   const confirm=async(detail,label,draft,allowAuto=false)=>{
     const approved=await scoutApprove(request,detail,label,{draft,allowAuto});
     scoutCheckRequest(request);
     request.committing=true;
-    request.externalAttempt=true;
+    if(operation!=='send_message')request.externalAttempt=true;
     return approved;
   };
   if(['start_live_notes','stop_live_notes'].includes(operation))return scoutLiveMeeting(a,request);
   if(operation==='send_message'){
-    if(!request.rooms.has(id) || !body?.trim())throw Error('Choose a conversation and provide the message.');
-    const preview=scoutMessageDraft(id,body,request.rooms);
+    if(!request.rooms.has(id))throw Error('Choose a conversation first.');
+    const workspace=request.messagesWorkspace || currentMessagesWorkspace();
+    const pick=scoutMessageFilePicker(request,messageFiles || (()=>files.filter(f=>!f.trash && included?.has(f.id))));
+    const attachments=pick(a.attachment);
+    if(!body?.trim() && !attachments.length)throw Error('Provide a message or attach a file.');
+    const preview=scoutMessageDraft(id,body || '',request.rooms,attachments,pick);
     const final=await confirm(preview.summary(preview.values),'Send message',preview);
     const room=request.rooms.get(final.roomId);
-    const {rooms}=await collabRequest('inbox',{},undefined,request.signal);
-    const current=rooms?.find(r=>r.id===final.roomId&&r.kind!=='board');
-    const identities=r=>JSON.stringify([...(r.members||[])].sort());
-    if(!current||current.kind!==room.kind||current.name!==room.name||identities(current)!==identities(room))
-      throw Error('The conversation or its participants changed. Nothing was sent. Review the recipients again.');
-    scoutCheckRequest(request);
-    await collabRequest('send',{room:final.roomId},{id:crypto.randomUUID(),message:final.body,replyTo:null});
+    const query={room:final.roomId,workspace};
+    const verify=async()=>{
+      const {rooms}=await collabRequest('inbox',{workspace},undefined,request.signal);
+      const current=rooms?.find(r=>r.id===final.roomId&&r.kind!=='board');
+      const identities=r=>JSON.stringify([...(r.members||[])].sort());
+      if(currentMessagesWorkspace()!==workspace || !current || current.kind!==room.kind || current.name!==room.name || identities(current)!==identities(room))
+        throw Error('The conversation or its participants changed. Nothing was sent. Review the recipients again.');
+      scoutCheckRequest(request);
+      for(const file of final.files)file.check();
+    };
+    const payload={id:crypto.randomUUID(),message:final.body,replyTo:null};
+    if(final.files.length){
+      setAssistantProgress(request,'Preparing attachments');
+      const uploads=[];
+      for(const file of final.files)uploads.push(await file.export());
+      await verify();
+      await uploadMessageFiles(final.roomId,payload.id,uploads,{workspace,signal:request.signal,
+        onUpload:file=>setAssistantProgress(request,'Uploading '+file.name)});
+      payload.uploaded=true;
+    }
+    await verify();
+    request.externalAttempt=true;
+    await collabRequest('send',query,payload);
     request.notificationTarget={type:'Messages',roomId:final.roomId};
-    return 'Sent the message to “'+room.name+'”.';
+    const what=final.files.length?final.files.map(file=>file.name).join(', '):'the message';
+    return 'Sent '+what+' to “'+room.name+'”.';
   }
   if(['create_event','move_event','cancel_event'].includes(operation)){
     if(!['google','microsoft'].includes(provider))throw Error('Choose a connected calendar.');

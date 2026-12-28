@@ -36,6 +36,7 @@ function scoutDraftPane(draft,onChange){
       const body=kind==='body';
       const row=element(editable?'label':'div',null,body?'scout-draft-body':'scout-draft-row');
       const value=values[key] ?? '';
+      if((kind==='files' && !value.length) || (body && !editable && !value && values.files?.length))continue;
       const caption=element('span',label,body?'scout-draft-body-label':'scout-draft-field-label');
       row.append(caption);
       let target=row;
@@ -47,7 +48,15 @@ function scoutDraftPane(draft,onChange){
         target.onchange=event=>{avatar.textContent=taskAssigneeInitials(fieldText(field,event.target.value));};
         row.append(target);
       }
-      if(editable){
+      if(kind==='files'){
+        const list=element('div','','scout-draft-attachments');
+        for(const file of value){
+          const line=element('div');
+          line.append(workspaceAppIcon(types[file.type]?.[0] || 'doc'),element('span',file.name));
+          list.append(line);
+        }
+        target.append(list);
+      }else if(editable){
         const input=element(options?'select':body?'textarea':'input');
         input.setAttribute('aria-label',label);
         if(options)input.append(...options.map(option=>new Option(option.label,option.value)));
@@ -80,7 +89,16 @@ function scoutDraftPane(draft,onChange){
     const next={...current()};
     const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(direction);
     const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(direction);
-    if(changeTo){
+    const attach=/^(?:please )?(attach|add (?:the )?file|replace (?:the )?attachments? with)\s+(?:the )?(.+?)\s*[.!]?$/i.exec(direction);
+    if(attach && draft.pick){
+      const added=draft.pick(attach[2],direction);
+      const files=attach[1].toLowerCase().startsWith('replace')?added:[...next.files,...added];
+      next.files=[...new Map(files.map(file=>[file.id,file])).values()];
+    }else if(draft.pick && /^(?:remove|drop) (?:the |all )?(?:attachments?|files?)[.!]?$/i.test(direction)){
+      next.files=[];
+    }else if(next.files?.length && /^(?:(?:send )?(?:just|only) (?:the )?(?:attachments?|files?|deck)|remove (?:the )?(?:text|message))[.!]?$/i.test(direction)){
+      next.body='';
+    }else if(changeTo){
       const options=draft.fields.find(field=>field.key==='roomId').options;
       const matches=options.filter(option=>option.label.toLowerCase()===changeTo[1].trim().toLowerCase());
       if(matches.length!==1)throw Error('Choose the recipient from Edit before sending.');
@@ -108,22 +126,24 @@ function scoutDraftPane(draft,onChange){
   return {pane,read,revise};
 }
 
-function scoutMessageDraft(roomId,body,rooms){
+function scoutMessageDraft(roomId,body,rooms,files=[],pick){
   const names=[...rooms.entries()].map(([value,room])=>({value,label:room.name || 'Conversation'}));
   const options=names.map(option=>{
     const matches=names.filter(room=>room.label===option.label);
     return matches.length>1?{...option,label:option.label+' · '+(matches.indexOf(option)+1)}:option;
   });
-  const values={roomId,body};
+  const values={roomId,body,files};
   return {
-    title:'Message draft',values,
-    fields:[{key:'roomId',label:'To',options},{key:'body',label:'Message',kind:'body',limit:4000}],
+    title:'Message draft',values,pick,
+    fields:[{key:'roomId',label:'To',options},{key:'files',label:'Files',kind:'files',readOnly:true},
+      {key:'body',label:'Message',kind:'body',limit:4000}],
     summary:values=>'Send to '+(options.find(option=>option.value===values.roomId)?.label || 'this conversation'),
     validate:values=>{
       if(!rooms.has(values.roomId))throw Error('Choose a conversation from the list.');
       const message=values.body.trim();
-      if(!message || message.length>4000)throw Error('Enter a message of up to 4,000 characters.');
-      return {roomId:values.roomId,body:message};
+      if((!message && !values.files.length) || message.length>4000)throw Error('Attach a file or enter a message of up to 4,000 characters.');
+      if(values.files.length>8)throw Error('Choose up to eight files.');
+      return {roomId:values.roomId,body:message,files:values.files};
     }
   };
 }
@@ -180,7 +200,8 @@ function scoutEventDraft({title='',to='',body='',calendar,when,video}){
 function scoutDraftDetail(draft){
   const fields=draft.fields.map(({key,label,options})=>{
     const value=draft.values[key] ?? '';
+    if(key==='files')return value.length?label+': '+value.map(file=>file.name).join(', '):'';
     return label+': '+(options?.find(option=>option.value===value)?.label ?? value);
   });
-  return [draft.summary(draft.values),...fields].join('\n');
+  return [draft.summary(draft.values),...fields.filter(Boolean)].join('\n');
 }

@@ -1434,6 +1434,14 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const allowed=root && new Set(fileTree(root).map(f=>f.id));
     return visible.map(f=>current.get(f.id)).filter(f=>f&&(!allowed||allowed.has(f.id)));
   };
+  // A Messages attachment may come from this chat, a listed workspace file,
+  // or an output created earlier in this run. Recheck the scope before upload.
+  const messageFiles=()=>{
+    const ids=new Set([...receipts,...sources.filter(s=>s.key && s.file).map(s=>s.file.id),...(request.outputs||[]).map(row=>row.id)]);
+    for(const file of scopedFiles())if(included.has(file.id))ids.add(file.id);
+    const uploads=sources.filter(s=>s.original).map(s=>({id:s.key,name:s.name,type:s.fileType,original:s.original}));
+    return [...uploads,...files.filter(file=>!file.trash && ids.has(file.id))];
+  };
   let reviewImage,plan=request.checkpoint?.plan;
   if(request.checkpoint){
     for(const row of request.outputs){
@@ -1715,7 +1723,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         if(summary.message && !result.external.continueTask)return file?{completed:true}:{text:summary.message};
         continue;
       }
-      const text=await scoutExternal(result.external,request,included);
+      const text=await scoutExternal(result.external,request,included,messageFiles);
       request.committing=false;
       request.applied=true;
       if(!result.external.continueTask)return {text};
@@ -2709,13 +2717,13 @@ function renderAssistantContextTabs(project,mode,detail) {
     return tab;
   }));
 }
-function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,workbook}={}, target=assistantAttachments) {
+function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,workbook,original}={}, target=assistantAttachments) {
   const key=file?.id || 'upload:'+name;
   let notice='';
   if(target.size>=4 && !target.has(key)){
     notice='Attach up to four files per message.';
   }else{
-    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,uploadId:matrix?crypto.randomUUID():undefined});
+    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,original,uploadId:matrix?crypto.randomUUID():undefined});
     if(text.length>12000)notice='Attached the first 12,000 characters of '+name+'.';
     if(target===assistantAttachments)refreshAssistantContext();
   }
@@ -2801,7 +2809,6 @@ function initializeScoutApprovals(){
     const label=radio.parentElement.textContent;
     $('assistant-approval-mode').textContent=label;
     trigger.title='Scout approvals · '+label;
-    trigger.dataset.scoped=String(mode==='auto');
   }
   menu.addEventListener('change',event=>{
     try{
@@ -3348,7 +3355,8 @@ async function attachScoutUploads(selection) {
       if(target===assistantAttachments)$('assistant-status').textContent='Reading '+file.name+'…';
       try{
         const source=await readScoutUpload(file);
-        const notice=addAssistantAttachment(file.name,source.text,source,target);
+        // Keep the original only in this composer turn, separate from the excerpt given to Scout.
+        const notice=addAssistantAttachment(file.name,source.text,{...source,original:file},target);
         if(notice)notices.add(notice);
       }catch(error){
         failed=true;
