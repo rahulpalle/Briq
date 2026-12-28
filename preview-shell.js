@@ -1326,14 +1326,44 @@ function openCreationPicker(){
   const dialog=element('dialog');
   dialog.id='creation-picker';
   dialog.ariaLabel='New';
-  const header=element('div','','workspace-search-field');
+  const header=element('div','','creation-controls');
   const search=element('input');
   search.type='search';
-  search.placeholder='Search workspace…';
+  search.placeholder='Search';
+  search.id='creation-filter';
   search.ariaLabel='Search creation options';
-  search.autofocus=true;
-  header.append(outlineIcon('find'),search,buttonFor('Close','close',()=>dialog.close()));
+  search.hidden=true;
+  header.append(buttonFor('Close','close',()=>dialog.close()));
+  const sidebar=element('div','','creation-sidebar');
+  sidebar.id='creation-sidebar';
+  const heading=element('div','','creation-sidebar-head');
+  function showFilter(visible){
+    search.hidden=!visible;
+    find.setAttribute('aria-expanded',String(visible));
+    if(visible)search.focus();
+    else{search.value='';filter();find.focus();}
+  }
+  const find=buttonFor('Search categories','find',()=>showFilter(search.hidden));
+  find.setAttribute('aria-controls',search.id);
+  find.setAttribute('aria-expanded','false');
+  find.autofocus=true;
+  const collapse=buttonFor('Collapse sidebar','sidebar',()=>{
+    sidebar.hidden=!sidebar.hidden;
+    dialog.classList.toggle('creation-collapsed',sidebar.hidden);
+    collapse.title=collapse.ariaLabel=sidebar.hidden?'Show sidebar':'Collapse sidebar';
+    collapse.setAttribute('aria-expanded',String(!sidebar.hidden));
+    if(sidebar.hidden)header.prepend(collapse);
+    else{
+      heading.append(collapse);
+      current?.button.scrollIntoView({block:'nearest'});
+    }
+    collapse.focus({preventScroll:true});
+  });
+  collapse.setAttribute('aria-controls',sidebar.id);
+  collapse.setAttribute('aria-expanded','true');
+  heading.append(element('h2','New'),find,collapse);
   const list=element('div','','creation-categories');
+  sidebar.append(heading,search,list);
   list.setAttribute('role','group');
   list.ariaLabel='Categories';
   const preview=element('section','','creation-preview');
@@ -1356,7 +1386,7 @@ function openCreationPicker(){
   const empty=element('p','No matching actions');
   empty.setAttribute('role','status');
   preview.append(card,empty);
-  dialog.append(header,list,preview);
+  dialog.append(header,sidebar,preview);
   document.body.append(dialog);
   let current,results;
   function launch(action){
@@ -1435,6 +1465,14 @@ function openCreationPicker(){
   search.oninput=filter;
   dialog.addEventListener('keydown',event=>{
     event.stopPropagation();
+    if(event.key==='Escape' && event.target===search && menu.hidden){
+      event.preventDefault();showFilter(false);return;
+    }
+    if(event.target!==search && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length===1 && event.key!==' ' && menu.hidden){
+      if(sidebar.hidden)collapse.click();
+      showFilter(true);
+      return;
+    }
     if(event.key==='Escape' && !menu.hidden){
       event.preventDefault();expand(false);toggle.focus();return;
     }

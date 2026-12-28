@@ -307,6 +307,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
 .meeting-agenda .meeting-archives summary:hover{color:var(--text)}
 .meeting-agenda .meeting-archives details[open] summary{margin-bottom:10px}
 .meeting-agenda .call-inspector :is(button,a){display:inline-flex;align-items:center;padding:6px 10px;font-size:13px;border:0;border-radius:7px;background:var(--hover);color:var(--text);text-decoration:none}
+.meeting-agenda .call-inspector .meeting-detail-actions :is(button,a){border-radius:999px;padding-inline:12px}
 .meeting-agenda .call-inspector :is(button,a):hover{background:var(--selected)}
 .meeting-agenda .record-grid .meeting-entry{background:var(--raised)}
 .meeting-agenda .record-grid .meeting-entry-title{grid-template-columns:auto 1fr auto;gap:8px;padding:4px;font-size:12px}
@@ -362,7 +363,7 @@ html[data-theme='light'] .meeting-agenda .meeting-detail-actions .join-meeting:h
   box-shadow:0 4px 16px #0002
 }
 .playback-volume input[type=range]{writing-mode:vertical-lr;direction:rtl;width:16px;height:104px;margin:0}
-.meeting-agenda .call-inspector .playback-bar button,.playback-bar summary{display:grid;place-items:center;min-width:30px;height:30px;padding:4px;color:inherit;background:transparent;border-radius:7px;cursor:pointer;list-style:none}
+.meeting-agenda .call-inspector .playback-bar button,.playback-bar summary{display:grid;place-items:center;min-width:30px;height:30px;padding:4px;color:inherit;background:transparent;border-radius:999px;cursor:pointer;list-style:none}
 .playback-bar summary::-webkit-details-marker{display:none}
 .playback-bar svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .playback-main>span{white-space:nowrap}
@@ -444,10 +445,10 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 .meeting-review-materials{min-width:0;font-size:13px}
 .meeting-review-tabs{
   display:inline-flex;gap:2px;max-width:100%;padding:3px;overflow-x:auto;scrollbar-width:none;
-  border:1px solid var(--line);border-radius:10px;background:var(--raised)
+  border:1px solid var(--line);border-radius:999px;background:var(--raised)
 }
 .meeting-agenda .call-inspector .meeting-review-tabs [role=tab]{
-  flex:none;padding:5px 8px;border-radius:7px;background:transparent;color:var(--muted);white-space:nowrap
+  flex:none;padding:5px 8px;border-radius:999px;background:transparent;color:var(--muted);white-space:nowrap
 }
 .meeting-agenda .call-inspector .meeting-review-tabs [role=tab]:is(:hover,[aria-selected=true]){
   background:var(--selected);color:var(--text)
