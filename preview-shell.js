@@ -1829,6 +1829,8 @@ function syncParentTabLocation(href, push=false, source=null){
   try{next=new URL(href || frame.contentWindow.location.href);}catch{return;}
   if(next.origin!==location.origin)return;
   const target=next.pathname+next.search+next.hash;
+  const page=frame.contentWindow.workspaceTabLocation?.();
+  if(page?.title && document.title!==page.title+' — Briq')document.title=page.title+' — Briq';
   if(location.pathname+location.search+location.hash===target)return;
   const sameRoute=window.workspaceRoute && workspaceRoute.paramsFromLocation(location).toString()===workspaceRoute.paramsFromLocation(next).toString();
   history[sameRoute?'replaceState':'pushState']({...history.state,settingsPage:null},'',target);

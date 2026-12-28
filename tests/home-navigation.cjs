@@ -31,6 +31,9 @@ const {createServer}=require('node:http');
           const doc=frame?frame.contentDocument:document;
           return !!doc?.querySelector('.workspace-hub .hub-customize')?.getClientRects().length;
         });
+        await page.waitForFunction(()=>document.title==='Home — Briq');
+        const closeLabel=await selected.evaluate(tab=>tab.parentElement.querySelector('.assistant-tab-close')?.getAttribute('aria-label'));
+        if(closeLabel!==undefined)assert.equal(closeLabel,'Close tab: Home');
         assert.equal(await count(),tabs);
         if(original){
           // Closing the editor rebuilds the file strip with the same file slot.

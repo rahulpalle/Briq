@@ -268,6 +268,8 @@ function labelWorkspaceTab(tab,type,glyph){
   }
   tab.replaceChildren(icon,element('span',title,'workspace-tab-label'));
   tab.title=title;
+  const close=tab.parentElement?.querySelector(':scope > .assistant-tab-close');
+  if(close)close.setAttribute('aria-label','Close tab: '+title);
 }
 function outlineIcon(name) {
   const compose=name==='composeChat';

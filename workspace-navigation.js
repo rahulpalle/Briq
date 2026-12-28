@@ -401,7 +401,9 @@ const workspaceNavigation = (() => {
     if(!tabOwnsLocation)recordPage(replace || savedDraft);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
-    document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
+    // Home replaces the page in this slot, but the previous page's crumb stays mounted.
+    if(!tabOwnsLocation)document.title = (params.has('splitSearch') ? 'Home' :
+      fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
   }
 
   function setSearchReturn(token){
@@ -576,6 +578,7 @@ const workspaceNavigation = (() => {
       restoring=false;
       // Browser mounts in preview-shell after navigation initializes. Keep
       // its URL until the launcher can take over from the Home shell.
+      if(params.has('splitSearch') && !nativeParams)document.title='Home — Briq';
       if (nativeParams || params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
       if(onStep)window.parent.refreshWorkspaceArrows?.();
