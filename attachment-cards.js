@@ -84,6 +84,49 @@ const attachmentCardsUI=(()=>{
     }
     return card;
   }
+  // Preview nodes only. Neutral paper and ink inherit the app palette. Keep
+  // authored colors where they remain legible, including over tinted cells.
+  function rgb(color){
+    const match=/^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+    return match && match.slice(1).map(Number);
+  }
+  const neutral=channels=>Math.max(...channels)-Math.min(...channels)<20;
+  function luminance(channels){
+    return channels.reduce((sum,v,i)=>{
+      const n=v/255;
+      return sum+[.2126,.7152,.0722][i]*(n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+    },0);
+  }
+  function previewColors(el,backdrop,cell=false){
+    const style=el.style;
+    let fill=rgb(style.backgroundColor);
+    const ink=rgb(style.color);
+    if(fill && !backdrop && neutral(fill)){
+      // Keep a shaded cell distinct from the sheet without forcing a fixed gray.
+      if(cell && fill[0]<245)style.backgroundColor='var(--hover)';
+      else style.removeProperty('background-color');
+      fill=null;
+    }
+    const background=fill || backdrop;
+    if(background){
+      const light=luminance(background)+.05;
+      const text=ink && luminance(ink)+.05;
+      if(!text || Math.max(light/text,text/light)<4.5)
+        style.color=light>=.23?'#000':'#fff';
+    }else if(ink){
+      if(neutral(ink))style.removeProperty('color');
+      else{
+        const light=luminance(ink);
+        const accent=style.color;
+        style.color='light-dark('+(light<.17?accent:'var(--text-soft)')+', '+(light>.22?accent:'var(--text-soft)')+')';
+      }
+    }
+    return background;
+  }
+  function themeSlide(page){
+    const background=previewColors(page);
+    for(const box of page.children)previewColors(box,background);
+  }
   function worksheet({values,grid,range,styles,rows,cols}){
     const cellNode=(tag,text,cls)=>node(tag,cls,text);
     // Previews are capped at 24 columns.
@@ -105,6 +148,7 @@ const attachmentCardsUI=(()=>{
         const fill=style?.fill || (cell?.s?.fgColor?.rgb && '#'+cell.s.fgColor.rgb.slice(-6));
         if(/^#[0-9a-f]{6}$/i.test(fill))node.style.backgroundColor=fill;
         if(/^#[0-9a-f]{6}$/i.test(style?.color))node.style.color=style.color;
+        if(fill || style?.color)previewColors(node,null,true);
         if(style?.bold || r===0)node.style.fontWeight='650';
         if(style?.italic)node.style.fontStyle='italic';
         if(style?.align)node.style.textAlign=style.align;
@@ -114,5 +158,5 @@ const attachmentCardsUI=(()=>{
     }
     return table;
   }
-  return {card,kind,worksheet};
+  return {card,kind,worksheet,themeSlide};
 })();

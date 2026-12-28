@@ -99,6 +99,15 @@ async function main(){
     const positions=await cards.evaluateAll(list=>list.map(el=>el.getBoundingClientRect().toJSON()));
     assert.equal(positions[0].y,positions[1].y);
     assert.ok(positions[1].x>positions[0].x && positions[2].y>positions[0].y);
+    for(const theme of ['dark','light']){
+      await page.evaluate(value=>synchronousTheme.set(value),theme);
+      const heading=cards.first().getByText('Category',{exact:true});
+      assert.deepEqual(await heading.evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).color]),
+        ['rgb(217, 246, 224)','rgb(0, 0, 0)']);
+      const slide=cards.nth(2).locator('.grid-slide-scene');
+      assert.equal(await slide.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(21, 44, 101)');
+      assert.equal(await slide.getByText('Product strategy',{exact:true}).evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)');
+    }
     await shot('sent-files',page.locator('.scout-file-grid'),page.locator('.scout-user-bubble'));
     assert.deepEqual(await download(cards.first(),'Q2 Budget.xlsx'),Buffer.from(bytes));
     await cards.nth(3).locator('.scout-file-open').click();

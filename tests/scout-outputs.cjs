@@ -106,6 +106,34 @@ async function main(){
     await send('Save a chart file named Regional sales and a spreadsheet named Sales data.');
     const cards=reply.locator('.scout-file-card');
     const viewer=page.locator('.scout-file-viewer');
+    const checkPalette=async (container,selector)=>{
+      const mismatches=await container.locator(selector).first().evaluate(content=>{
+        const preview=content.closest('.scout-file-preview');
+        const palette=getComputedStyle(document.body);
+        const errors=[];
+        function match(el,property,token){
+          const value=getComputedStyle(el)[property];
+          const expected=palette.getPropertyValue(token).trim();
+          if(value!==expected)errors.push([el.className,property,value,expected]);
+        }
+        match(preview,'backgroundColor','--surface');
+        match(content.closest('.grid-report-page') || content,'color','--text-soft');
+        if(content.matches('.scout-worksheet')){
+          match(content,'backgroundColor','--surface');
+          const axis=content.querySelector('.scout-axis');
+          match(axis,'color','--muted');
+          match(axis,'backgroundColor','--hover');
+          match(axis,'borderBottomColor','--line-strong');
+        }
+        if(content.matches('.mini-slide'))match(content,'backgroundColor','--surface');
+        if(content.matches('.grid-doc-page')){
+          const paper=preview.querySelector('.grid-paper');
+          if(getComputedStyle(paper).backgroundColor!=='rgba(0, 0, 0, 0)')match(paper,'backgroundColor','--surface');
+        }
+        return errors;
+      });
+      assert.deepEqual(mismatches,[]);
+    };
     const check=async (index,name,selector)=>{
       const card=cards.nth(index);
       await card.scrollIntoViewIfNeeded();
@@ -114,6 +142,11 @@ async function main(){
       await card.getByRole('button',{name:'Preview '+name,exact:true}).click();
       await viewer.locator(selector).first().waitFor();
       assert.ok(await viewer.getByText('Open in editor').isVisible());
+      for(const theme of ['dark','light']){
+        await page.evaluate(t=>synchronousTheme.set(t),theme);
+        await checkPalette(viewer,selector);
+        await checkPalette(card,selector);
+      }
       await viewer.getByRole('button',{name:'Close preview'}).click();
       assert.ok(await prompt.isVisible());
     };
