@@ -186,7 +186,7 @@ async function main(){
       const input=owner.locator('#assistant-prompt');
       await input.waitFor();
       await send(owner,'Write a detailed checklist for this project');
-      await owner.locator('.assistant-assistant').filter({hasText:'55. Review'}).waitFor();
+      await owner.locator('.assistant-assistant ol li:nth-child(55)').filter({hasText:'Review the next milestone.'}).last().waitFor();
       await input.fill('Unsent follow-up');
       const scroll=await input.evaluate(el=>{
         el.setSelectionRange(3,7);
@@ -201,7 +201,7 @@ async function main(){
       const id=await input.evaluate(()=>assistantThreadId);
       await page.reload();
       await input.waitFor();
-      await owner.locator('.assistant-assistant').filter({hasText:'55. Review'}).waitFor();
+      await owner.locator('.assistant-assistant ol li:nth-child(55)').filter({hasText:'Review the next milestone.'}).last().waitFor();
       assert.equal(await trigger.getAttribute('aria-expanded'),'true');
       assert.equal(page.url(),url);
       assert.equal(await input.evaluate(()=>assistantThreadId),id);

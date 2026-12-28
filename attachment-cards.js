@@ -44,7 +44,7 @@ const attachmentCardsUI=(()=>{
       });
     }
   }
-  function card(item,{open,label,icon,expand,download,render}){
+  function card(item,{open,openFile,label,icon,expand,download,render}){
     const card=node('div','scout-file-card');
     const control=node('button','scout-file-open');
     control.type='button';
@@ -57,12 +57,20 @@ const attachmentCardsUI=(()=>{
     target.append(icon.cloneNode(true));
     const action=node('span','scout-file-expand');
     action.append(expand);
-    const footer=node('span','scout-file-footer');
+    const footer=node(openFile?'button':'span','scout-file-footer');
+    if(openFile){
+      footer.type='button';
+      footer.onclick=openFile;
+      footer.title='Open in editor';
+      footer.setAttribute('aria-label','Open '+item.name);
+    }
     const detail=node('small','',describe(item)),text=node('span');
     text.append(node('strong','',item.name),detail);
     footer.append(icon,text);
-    control.append(target,action,footer);
+    control.append(target,action);
     card.append(control);
+    if(openFile)card.append(footer);
+    else control.append(footer);
     if(download)card.append(download);
     if(render && item.type!=='File'){
       pending.set(target,{item,detail,render});

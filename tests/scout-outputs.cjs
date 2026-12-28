@@ -1,0 +1,140 @@
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {mkdir}=require('node:fs/promises');
+const {join}=require('node:path');
+const {chromium}=require('playwright');
+
+async function main(){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const proof=process.env.SCOUT_PROOF;
+  if(proof)await mkdir(proof,{recursive:true});
+  const errors=[],requests=[];
+  let text,actions;
+  const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
+    requests.push(JSON.parse(options.body));
+    if(actions)return Response.json({output:[{type:'function_call',name:'run_workspace_actions',arguments:JSON.stringify({actions})}]});
+    return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+  }}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+  try{
+    const page=await browser.newPage({viewport:{width:1320,height:1000},reducedMotion:'reduce',deviceScaleFactor:1.5});
+    page.setDefaultTimeout(12000);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('https://**/*',r=>r.abort());
+    await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new',{waitUntil:'domcontentloaded'});
+    await page.evaluate(async()=>{
+      await loadAssistantModels();
+      setWorkspacePreference('assistantContext','off');
+      setWorkspacePreference('assistantModel','fixture');
+    });
+    const prompt=page.locator('#assistant-prompt');
+    const send=async text=>{
+      await prompt.fill(text);
+      await prompt.press('Enter');
+      await page.waitForFunction(()=>!assistantSubmitting.size && !assistantRequests.size && !$('assistant-prompt').value);
+      assert.deepEqual(errors,[]);
+    };
+    const anchored=await page.evaluate(()=>{
+      const host=document.createElement('div'),link=document.createElement('a');
+      const table='| Item | Price |\n| --- | --- |\n| A | 12 |';
+      scoutInline.append(host,table+'\n\n## Takeaway\nCheck the total.','table',[{after:table.length,link}]);
+      return [link.previousElementSibling?.className,link.nextElementSibling?.textContent,host.querySelector('td:last-child').textContent];
+    });
+    assert.deepEqual(anchored,['scout-data','Takeaway','12']);
+    const routing=await page.evaluate(()=>[
+      'Create a presentation outline', 'Create a Doc without changing the original',
+      'Write a short report on retention', 'Create a migration checklist', 'Draft a reply here',
+      'How do I make a spreadsheet?', 'Write a function to parse totals', 'Summarize the attached PDF',
+      'Create a doc called Brief, but do not save or change anything',
+      'Create a chart file named Sales', 'Save the plan in a new Doc', 'Draft an email to ana@example.test',
+      'Summarize the deal and send it to Alex', 'Schedule a meeting to discuss the plan',
+      'Add milestones to the brief and write out the whole plan', 'Make a spreadsheet of costs',
+      'Show a summary here then create a deck', 'Make a chart from the attached spreadsheet'
+    ].map(scoutInline.intent));
+    assert.deepEqual(routing,['answer',null,'answer','checklist','draft','answer','code','answer','answer',
+      null,null,null,null,null,null,null,null,'chart']);
+    const reply=page.locator('.assistant-assistant').last();
+    const snapshot=()=>page.evaluate(()=>files.filter(f=>!f.assistantChat).map(f=>[f.id,f.updated]));
+    const before=await snapshot();
+    const ask=async (question,output)=>{
+      text=output;
+      await send(question);
+      const request=requests.at(-1);
+      assert.match(request.instructions,/Choose the output/);
+      assert.match(request.instructions,/No file changes/);
+      assert.ok(request.tools.some(t=>t.name==='inspect_suite'));
+      assert.ok(!request.tools.some(t=>['run_workspace_actions','compose_workspace_file','connected_action','edit_workspace_file'].includes(t.name)));
+    };
+    await ask('Write the revised outline','## Revised outline\n1. Audience\n2. Launch timeline');
+    await ask('Create a pilot brief','## Pilot brief\nEvaluate the new onboarding flow.');
+    await ask('Write a short report on retention','## Retention\nRepeat visits increased.\n\n1. Compare weekly cohorts\n2. Check cancellations');
+    assert.equal(await reply.locator('ol li').count(),2);
+    assert.equal(await reply.locator('h4').innerText(),'Retention');
+    await ask('Create a launch checklist','## Launch checklist\n- [x] Confirm the release date\n- [ ] Review the launch copy\n- [ ] Check the support rota');
+    const checks=reply.getByRole('checkbox');
+    await checks.nth(1).check();
+    assert.ok(await checks.first().isChecked());
+    assert.match(await checks.nth(2).getAttribute('type'),/checkbox/);
+    if(proof)await reply.screenshot({path:join(proof,'checklist.png')});
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>window.copied=s}}));
+    await ask('Draft a reply here','```draft\nThanks, I can make Friday.\n```');
+    await reply.getByRole('button',{name:'Copy draft'}).click();
+    assert.equal(await page.evaluate(()=>window.copied),'Thanks, I can make Friday.');
+    await ask('Show me a code snippet','```html\n<img src=x onerror=alert(1)>\n| Column | Value |\n| --- | --- |\n| A | 1 |\n```');
+    assert.equal(await reply.locator('img,table').count(),0);
+    await reply.getByRole('button',{name:'Copy code'}).click();
+    assert.match(await page.evaluate(()=>window.copied),/^<img src=x/);
+    await ask('Summarize our weekly sales','## Weekly sales\n```chart\n| Week | Revenue |\n| --- | --- |\n| 1 | 32 |\n| 2 | 55 |\n```\nSales increased.');
+    await reply.locator('.scout-plot-area polyline').waitFor();
+    assert.deepEqual(await snapshot(),before);
+    console.log('PASS inline drafts, checklist, code, lists and model-selected interactive plot without workspace changes');
+    const data=[['Region','Sales'],['East',32],['West',24],['South',13],['North',26]];
+    const file=(fileType,name,content)=>({action:'write_file',fileType,name,destination:'',text:JSON.stringify(content)});
+    const summary='East led with 32 sales. North followed with 26.';
+    await ask('Summarize this week in one sentence',summary);
+    actions=[file('Doc','Weekly sales',summary)];
+    await send('Save that as a Doc named Weekly sales');
+    assert.ok(JSON.stringify(requests.at(-1).input).includes(summary));
+    assert.ok(requests.at(-1).tools.some(t=>t.name==='run_workspace_actions'));
+    await reply.locator('.grid-doc-page').filter({hasText:summary}).waitFor();
+    actions=[file('Chart','Regional sales',data),file('Sheet','Sales data',data)];
+    await send('Save a chart file named Regional sales and a spreadsheet named Sales data.');
+    const cards=reply.locator('.scout-file-card');
+    const viewer=page.locator('.scout-file-viewer');
+    const check=async (index,name,selector)=>{
+      const card=cards.nth(index);
+      await card.scrollIntoViewIfNeeded();
+      await card.locator(selector).first().waitFor();
+      assert.ok(await card.getByRole('button',{name:'Open '+name,exact:true}).isVisible());
+      await card.getByRole('button',{name:'Preview '+name,exact:true}).click();
+      await viewer.locator(selector).first().waitFor();
+      assert.ok(await viewer.getByText('Open in editor').isVisible());
+      await viewer.getByRole('button',{name:'Close preview'}).click();
+      assert.ok(await prompt.isVisible());
+    };
+    await check(0,'Regional sales','.grid-report-page img');
+    await check(1,'Sales data','.scout-worksheet');
+    assert.match(await cards.nth(1).innerText(),/East/);
+    for(const theme of ['dark','light']){
+      await page.evaluate(t=>synchronousTheme.set(t),theme);
+      if(proof)await reply.screenshot({path:join(proof,'generated-'+theme+'.png')});
+    }
+    actions=[file('Doc','Launch plan','Launch plan\n\nCheck the support rota before Friday.'),
+      file('Slide','Sales review',[['Regional highlights','East led with 32 sales.']]),
+      file('Form','Feedback',['How was your experience?']),{action:'create_note',name:'Follow up',destination:'',text:'Check the rollout on Friday.'}];
+    await send('Create a Doc, slide deck, feedback form and note.');
+    await check(0,'Launch plan','.grid-doc-page');
+    await check(1,'Sales review','.mini-slide');
+    await check(2,'Feedback','.grid-form-page');
+    await check(3,'Follow up','.grid-note-page');
+    if(proof)await reply.screenshot({path:join(proof,'generated-group.png')});
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.setViewportSize({width:390,height:785});
+    await check(0,'Launch plan','.grid-doc-page');
+    assert.ok(await cards.first().evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+    assert.deepEqual(errors,[]);
+    console.log('PASS six generated file previews, independent editor actions, reload and narrow layout');
+  }finally{await browser.close();server.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

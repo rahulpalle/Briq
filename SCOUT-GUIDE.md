@@ -19,6 +19,22 @@ Scout can edit a file you have open, build a project from a brief, and prepare f
 
 Open the **bell**. Choose the folder to see its task board, the checkbox to open one task, or the envelope to inspect the unsent draft. The meeting entry opens its saved details. Scheduling a local meeting alone sends no invitations.
 
+## When Scout answers in chat
+
+Scout chooses a format based on what you want to do next. Mentioning an attached file gives Scout a source. Ask to save, export, edit or send something when you want a workspace action.
+
+| What you need | Example | What to expect |
+|---|---|---|
+| Understand or decide | `Should we move the launch?` | A recommendation with reasons, evidence and tradeoffs |
+| Follow a process | `Walk me through onboarding` | Numbered steps, with headings for longer answers |
+| Track a few steps as you read | `Give me a preflight checklist` | Checkboxes for this view only. Ticking one leaves Tasks unchanged. |
+| Reuse wording or code | `Suggest a reply here` or `Show a SQL example` | Copyable draft or code block. Copying does not send or execute it. |
+| Inspect a result | `Calculate the change` or `Compare costs by month` | A short calculation, sortable comparison or interactive plot when the data supports it |
+| Keep a deliverable | `Save that plan in a Doc` | A saved file with a preview. Click the preview to inspect it, the filename to open it or the download button for a copy. |
+| Get both | `Summarize the findings here and save the data in a Sheet` | A chat answer and a separate saved result |
+
+Use **chat only** for a preview without workspace changes. For edits, name the file to update. A preview shows part of a file, such as the first slide or the top of a worksheet. Open the editor for the complete file. If a preview is unavailable, use the filename to open the original.
+
 ## Choose what Scout can see
 
 | Context | What it supplies | When to use it |

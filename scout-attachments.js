@@ -210,7 +210,17 @@ const scoutAttachmentViews=(()=>{
     preview.append(fileIcon(item.type));
     return preview;
   }
+  // The plot is an SVG snapshot with theme-specific axes. Repaint only
+  // chart previews that have already been loaded, including an open viewer.
+  const chartPreviews=new WeakMap();
+  window.addEventListener('synchronous-theme',()=>{
+    for(const target of document.querySelectorAll('.scout-file-preview[data-type="Chart"]')){
+      const cached=chartPreviews.get(target);
+      if(cached)void render(cached.item,target,cached.full);
+    }
+  });
   function render(item,target,full=false){
+    if(item.type==='Chart')chartPreviews.set(target,{item,full});
     return paint(item,target,full).catch(()=>{
       target.replaceChildren(element('span',item.missing?'Original unavailable on this device':'Preview unavailable','scout-file-unavailable'));
     });
@@ -234,11 +244,12 @@ const scoutAttachmentViews=(()=>{
     const file=scoutStoredFile(item.source.fileId);
     return file && !file.sharedDocument && !existingSharedId(file);
   }
-  function expand(item){
+  function expand(item,openFile){
     closePopover();
     const dialog=element('dialog','','scout-file-viewer');
     dialog.setAttribute('aria-label','Preview '+item.name);
     const bar=header(item),target=surface(item);
+    if(openFile)bar.append(button('Open in editor',()=>{dialog.close();openFile();},'scout-file-editor'));
     if(canDownload(item))bar.append(download(item));
     bar.append(iconButton('Close preview','close',()=>dialog.close()));
     dialog.append(bar,target);
@@ -329,7 +340,7 @@ const scoutAttachmentViews=(()=>{
   function reset(){
     clearMedia($('assistant-thread'));
   }
-  function makeCard(item,{open,label,href,tools=false}={}){
+  function makeCard(item,{open,openFile,label,href,tools=false}={}){
     let save;
     if(href){
       save=element('a','','scout-file-action scout-file-download');
@@ -339,7 +350,7 @@ const scoutAttachmentViews=(()=>{
       save.setAttribute('aria-label',item.name);
       save.append(outlineIcon('export'));
     }else if(!tools && canDownload(item))save=download(item);
-    return attachmentCardsUI.card(item,{open:open || (()=>expand(item)),label,download:save,
+    return attachmentCardsUI.card(item,{open:open || (()=>expand(item,openFile)),openFile,label,download:save,
       icon:fileIcon(item.type),expand:outlineIcon('expandPreview'),render:item.size>20*1024*1024?null:render});
   }
   function fromPart(part){

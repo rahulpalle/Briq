@@ -555,7 +555,21 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .assistant-message>strong{font-size:12px;font-weight:400;color:var(--muted)}
 .assistant-message p{margin:3px 0 0;white-space:pre-wrap;font-size:13px}
 .scout-rich-reply{white-space:pre-wrap;font-size:13px;line-height:1.6;min-width:0}
-.scout-rich-reply>strong:first-child{font-weight:600;font-size:15px}
+.scout-rich-reply>p:first-child>strong:only-child,.scout-rich-reply h4{font-weight:600;font-size:15px}
+.scout-rich-reply h4{margin:14px 0 4px}
+.scout-rich-reply :is(ol,ul){margin:7px 0 12px;padding-left:1.6em}
+.scout-rich-reply li+li{margin-top:5px}
+.scout-rich-reply .scout-local-checks{list-style:none;padding:0}
+.scout-local-checks label{display:flex;align-items:flex-start;gap:9px;cursor:pointer;line-height:1.65}
+.scout-local-checks input[type=checkbox]{appearance:none;position:relative;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:50%;padding:0;background:var(--selected);height:15px;width:15px;flex:none;margin:3px 0 0;cursor:pointer}
+.scout-local-checks input:checked::after{content:"";position:absolute;top:50%;left:50%;box-sizing:content-box;width:4px;height:7px;border:solid var(--text-soft);border-width:0 1.5px 1.5px 0;transform:translate(-50%,-60%) rotate(45deg)}
+.scout-local-checks input:checked+span{text-decoration:line-through;color:var(--muted)}
+.scout-snippet{margin:12px 0;background:var(--surface);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.scout-snippet-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--text-soft);font-size:12px;font-weight:500;line-height:1.4;padding:8px 10px 8px 15px;border-bottom:1px solid var(--line)}
+.scout-snippet-bar button{background:var(--selected);border-radius:99px;padding:5px 10px;color:var(--text);border:0;font-size:12px}
+.scout-snippet-bar button:hover{background:var(--chrome-selected)}
+.scout-snippet pre,.scout-draft-text>div:last-child{margin:0;padding:13px 15px}
+.scout-snippet pre{font:12.5px/1.6 ui-monospace,monospace;max-height:420px;white-space:pre;overflow:auto;tab-size:4}
 .scout-data{display:block;width:100%;min-width:0;margin:12px 0;overflow:hidden;white-space:normal;line-height:1.4;background:var(--surface);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line)}
 .scout-data-tools,.scout-plot-key{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .scout-data-tools{justify-content:flex-end;padding:9px 10px}

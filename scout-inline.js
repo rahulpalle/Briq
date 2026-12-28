@@ -1,19 +1,40 @@
 // The answer stays portable Markdown in history. Controls are rebuilt from the
 // displayed data and never execute model-supplied markup or chart options.
 const scoutInline=(()=>{
+  const isData=kind=>['chart','bar','table'].includes(kind);
   function intent(prompt){
-    const text=prompt.toLowerCase().replace(/\b(?:do not|don't|without|no|don’t)\s+(?:creating |create |saving |save |making |make |a |any |new )*(?:files?|documents?|spreadsheets?|sheets?)\b/g,'');
-    // Distinguish a source ("plot from this workbook") from a destination
-    // ("put this chart in the workbook"), including multi-step requests.
-    const destination=text.replace(/\bopen tasks\b/g,'tasks').replace(/\b(?:from|using|based on|of)\s+(?:the |this |my |our |attached )*(?:data (?:in|from) (?:the |this )?)?(?:[\w.-]+\.(?:xlsx|pdf|csv)|spreadsheet|workbook|file|sheet|pdf)\b/g,'');
-    if(/\b(?:apply|revise|replace|reorder|organize|copy|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|email|insert|append|write to|edit|update|rename|open|move|schedule|add to|named|called|blank|empty|dashboard|slide deck|presentation|pivot table|create_table|xlsx|docx|pptx|pdf)\b/.test(destination) ||
-      /\b(?:format|change|sort)\s+(?:my|this|the|that|our|a)\b/.test(text) ||
-      /\b(?:create|make|build|generate|new|into|as|to|in|add|produce|draft|write)\b[^.?!]{0,55}\b(?:files?|spreadsheet|sheet|workbook|doc|document|slides?|note|report|form|tasks?|folders?|event|meeting)\b/.test(destination) ||
-      /\b(?:how (?:do|can|to|would)|what is (?:a|an)|explain how|write (?:the )?code)\b/.test(text))return null;
-    if(/\b(?:line|bar|column|pie|scatter|area)?\s*(?:chart|graph|plot|visuali[sz]e|visuali[sz]ation|trendline)s?\b/.test(text) &&
-      !/\b(?:explain|summari[sz]e|describe|read|analy[sz]e|review)\b.*\b(?:chart|graph)s?\b/.test(text))return /\b(?:bar|column)\b/.test(text)?'bar':'chart';
+    // Protect clear display-only requests from the local command shortcuts as
+    // well as model writes. Leave ambiguous and mixed requests to the agent.
+    const text=prompt.toLowerCase().replaceAll('’',"'").replace(/["“][^"”\n]+["”]/g,'…').trim();
+    if(/^(?:(?:run |work )?(?:in (?:the )?)?background(?: task)?\s*:|(?:please )?(?:remember|forget|edit memory)\b|(?:schedule|prepare|create|run)\b.*\bexception report at\b)/.test(text))return null;
+    const noFile=/\b(?:no (?:new |separate )?(?:changes?|edits?|file|doc(?:ument)?|spreadsheet|sheet)s?\b|(?:do not|don't|without|never)\s+(?:creat(?:e|ing)|sav(?:e|ing)|mak(?:e|ing)|writ(?:e|ing)|export(?:ing)?|(?:edit(?:ing)?|chang(?:e|ing)|modify(?:ing)?)(?! (?:the |my |this )?(?:source|original)))\b)/.test(text);
+    const inChat=/\b(?:chat only|inline|(?:right |directly |here )?in (?:this |the )?chat|(?:just )?(?:show|paste|display|preview|reply|answer|write|draft)(?: me| this| it| that| the result)* here)\b/.test(text);
+    const explain=/^(?:(?:please|can you|could you|tell me)\s+)*(?:how (?:do|can|to|would|should)|explain how|walk me through how)\b/.test(text);
+    // A source is not a destination, e.g. "make a summary from this PDF".
+    const destination=text.replace(/\bopen tasks\b/g,'items').replace(/\b(?:from|using|based on|of|about|for)\s+(?:a |an |the |this |my |our |attached )*(?:data (?:in|from) (?:the |this )?)?(?:[\w.-]+\.(?:xlsx|pdf|csv)|spreadsheet|workbook|file|sheet|pdf|doc(?:ument)?|presentation|slide deck|deck|report|note|task)s?\b/g,'');
+    const action=/\b(?:apply|revise|replace|reorder|organize|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|insert|append|write to|edit|update|rename|open|move|schedule|add to|add it to|create_table)\b/.test(destination) ||
+      /\badd\b[^.?!]{1,80}\b(?:to|into|in)\b/.test(text) ||
+      /\b(?:format|change|sort|copy)\s+(?:my|this|the|that|our|a)\b/.test(text) ||
+      /\b(?:then|and|also)\s+(?:create|build|make|email|message|add|set|put)\b/.test(text);
+    const chatOnly=/\b(?:chat only|only in (?:this |the )?chat|preview only)\b/.test(text) ||
+      /\b(?:do not send|don't send|without sending)\b/.test(text) && !/\b(?:save|store|schedule|export)\b/.test(text);
+    if(action && !noFile && !explain && !chatOnly)return null;
+    const reading=/^(?:(?:please|can you|could you)\s+)*(?:summari[sz]e|explain|describe|analy[sz]e)\b/.test(text) &&
+      !/\b(?:into|as|in|to)\s+(?:an? |new |the |my )*(?:doc(?:ument)?|files?|reports?|deck|slides?|presentation|spreadsheet|sheet|note|pdf|workbook|space)\b/.test(text);
+    const outline=/\b(?:presentation|slide deck|deck|report|memo|document) outline\b/.test(text) && !/\b(?:into|as|in) (?:a |an |the )?(?:file|doc|deck|presentation|slides?)\b/.test(text);
+    const displayOnly=noFile || inChat || explain || reading || chatOnly || outline;
+    if(!displayOnly && (/\b(?:named|called|blank|empty|dashboard|pivot table|xlsx|docx|pptx|pdf|downloadable|editable|as a file)\b/.test(destination) ||
+      /\b(?:create|make|build|generate|new|into|as|to|in|add|produce|draft|write|prepare|put together)\b[^.?!]{0,75}\b(?:files?|spreadsheet|sheet|workbook|doc|document|slides?|deck|presentation|note|form|tasks?|folders?|event|meeting|survey|questionnaire|space)\b/.test(destination) ||
+      /\b(?:draft|prepare|write|create)\b.*\b(?:email|message|reply)\b.*\b(?:to|for)\s+\S/.test(text)))return null;
+    if(/\b(?:code snippet|code sample|sample code|regular expression|regex|sql query|write (?:the |some |a )?(?:code|function|script)|example (?:in|of) (?:python|javascript|sql))\b/.test(text))return 'code';
+    if(explain || /\b(?:explain|summari[sz]e|describe|read|analy[sz]e|review)\b.*\b(?:chart|graph|table)s?\b/.test(text))return 'answer';
+    if(/\b(?:chart|graph|plot|visuali[sz]e|visuali[sz]ation|trendline)s?\b/.test(text))return /\b(?:bar|column)\b/.test(text)?'bar':'chart';
     if(/\b(?:tables?|tabulate|tabular|side[ -]by[ -]side|comparison matrix)\b/.test(text))return 'table';
     if(/\bcompare\b/.test(text) && /\bover (?:the (?:last |next )?)?\d+ (?:years?|months?|weeks?|days?)\b/.test(text))return 'chart';
+    if(/\bcheck[ -]?lists?\b/.test(text))return 'checklist';
+    if(/\b(?:draft|write|rewrite|compose|suggest|give me|show me|make)\b.*\b(?:reply|response|wording|copy|blurb|template|memo|email|message|announcement|letter)\b/.test(text))return 'draft';
+    if(displayOnly || /\b(?:summari[sz]e|brainstorm|outline|calculate|break down|pros and cons|step by step)\b/.test(text) ||
+      /\b(?:write|draft|make|create|prepare|generate|give me|suggest)\b.*\b(?:brief|summary|report|plan|steps|ideas|examples?|recommendations?|agenda|itinerary|timeline|strategy|list)\b/.test(text))return 'answer';
     return null;
   }
   function markdown(rows){
@@ -61,28 +82,129 @@ const scoutInline=(()=>{
   function split(line){
     return line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(v=>v.trim().replaceAll('\\|','|').replace(/^\*\*(.+)\*\*$/,'$1'));
   }
-  function append(host,text,kind){
-    // Ignore code fences, incomplete rows and oversized tables.
-    const lines=text.split('\n');
-    let start=0,fenced=false;
-    for(let i=0;i<lines.length-2;i++){
-      if(/^\s*```/.test(lines[i]))fenced=!fenced;
-      if(fenced || !lines[i].includes('|') || !/^\s*\|?\s*:?-{2,}/.test(lines[i+1]))continue;
-      const header=split(lines[i]),rules=split(lines[i+1]);
-      if(header.length<2 || header.length>30 || header.length!==rules.length || !rules.every(v=>/^:?-{2,}:?$/.test(v)))continue;
-      const data=[];
-      let end=i+2;
-      while(end<lines.length && lines[end].includes('|')){
-        const row=split(lines[end]);
-        if(row.length!==header.length)break;
-        data.push(row);end++;
-      }
-      if(!data.length || data.length>300)continue;
-      if(i>start)appendScoutText(host,lines.slice(start,i).join('\n').trimEnd());
-      host.append(widget(header,data,kind));
-      start=end;i=end-1;
+  function rich(text,kind){
+    return kind==='draft' || text.includes('|') || /^\s*(?:```|#{1,4}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
+  }
+  function snippet(language,source){
+    const draft=language.toLowerCase()==='draft';
+    const box=element('div','','scout-snippet'+(draft?' scout-draft-text':''));
+    const bar=element('div','','scout-snippet-bar');
+    const copy=button('Copy',async()=>{
+      try{await navigator.clipboard.writeText(source);copy.textContent='Copied';}
+      catch{copy.textContent='Select text to copy';}
+      setTimeout(()=>copy.textContent='Copy',1800);
+    });
+    copy.setAttribute('aria-label',draft?'Copy draft':'Copy code');
+    bar.append(element('span',draft?'Draft':language || 'Code'),copy);
+    const body=element(draft?'div':'pre',source);
+    box.append(bar,body);
+    return box;
+  }
+  // Only parse known blocks. All model-supplied content is text, including
+  // fenced HTML. Malformed and oversized tables stay readable as text.
+  function readTable(lines,i,kind){
+    if(!lines[i].includes('|') || !/^\s*\|?\s*:?-{2,}/.test(lines[i+1] || ''))return;
+    const header=split(lines[i]),rules=split(lines[i+1]);
+    if(header.length<2 || header.length>30 || header.length!==rules.length || !rules.every(v=>/^:?-{2,}:?$/.test(v)))return;
+    const data=[];
+    let end=i+2;
+    while(end<lines.length && lines[end].includes('|')){
+      const row=split(lines[end]);
+      if(row.length!==header.length)break;
+      data.push(row);end++;
+      if(data.length>300)return;
     }
-    if(start<lines.length)appendScoutText(host,lines.slice(start).join('\n'));
+    if(data.length)return {end,node:widget(header,data,kind)};
+  }
+  function append(host,text,kind,sources=[]){
+    // Keep source links next to their block without putting a citation inside
+    // a chart value, a checklist label or the text copied from a code sample.
+    let cursor=0,sourceIndex=0,lineIndex=0;
+    function cite(end){
+      if(sourceIndex===sources.length)return;
+      while(lineIndex<end)cursor+=lines[lineIndex++].length+1;
+      while(sourceIndex<sources.length && sources[sourceIndex].after<cursor)
+        host.append(sources[sourceIndex++].link);
+    }
+    const lines=text.split('\n');
+    if(kind==='draft' && !/^\s*```/m.test(text)){
+      host.append(snippet('draft',text.trim()));
+      cite(lines.length);
+      return;
+    }
+
+    let start=0;
+    function prose(end){
+      const part=lines.slice(start,end).join('\n').trim();
+      if(part){
+        const p=element('p');
+        appendScoutText(p,part);
+        host.append(p);
+      }
+      cite(end);
+    }
+    const listItem=/^\s*(?:(\d+)[.)]|[-+*])\s+(?:\[([ xX])\]\s+)?(.+)$/;
+    for(let i=0;i<lines.length;){
+      const line=lines[i],fence=line.match(/^\s*```\s*([^`]*)$/);
+      if(fence){
+        let end=i+1;
+        while(end<lines.length && !/^\s*```\s*$/.test(lines[end]))end++;
+        if(end===lines.length)break;
+        prose(i);
+        const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
+        const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
+        host.append(plot && plot.end===end?plot.node:snippet(language,source));
+        start=i=end+1;
+        cite(start);
+        continue;
+      }
+      const table=readTable(lines,i,kind);
+      if(table){
+        prose(i);
+        host.append(table.node);
+        start=i=table.end;
+        cite(start);
+        continue;
+      }
+      const heading=line.match(/^\s*#{1,4}\s+(.+)/);
+      if(heading){
+        prose(i);
+        const h=element('h4');
+        appendScoutText(h,heading[1]);
+        host.append(h);
+        start=++i;
+        cite(start);
+        continue;
+      }
+      let item=line.match(listItem);
+      if(!item){i++;continue;}
+      prose(i);
+      const ordered=!!item[1],check=item[2]!==undefined;
+      const list=element(ordered?'ol':'ul');
+      if(ordered)list.start=Number(item[1]);
+      if(check){
+        list.className='scout-local-checks';
+        list.setAttribute('aria-label','Checklist for this view only');
+        list.title='For this view only. Does not change Tasks.';
+      }
+      while(item && !!item[1]===ordered && (item[2]!==undefined)===check){
+        const li=element('li');
+        if(check){
+          const label=element('label'),box=element('input'),text=element('span');
+          box.type='checkbox';
+          box.checked=item[2]!==' ';
+          appendScoutText(text,item[3]);
+          label.append(box,text);
+          li.append(label);
+        }else appendScoutText(li,item[3]);
+        list.append(li);
+        item=lines[++i]?.match(listItem);
+      }
+      host.append(list);
+      start=i;
+      cite(start);
+    }
+    prose(lines.length);
   }
   function widget(header,rows,kind){
     const root=element('span','','scout-data');
@@ -252,5 +374,5 @@ const scoutInline=(()=>{
       e.preventDefault();e.stopPropagation();select?.(next[e.key],e.key!=='Escape');
     };
   }
-  return {intent,append,growth,fromSource,markdown};
+  return {intent,isData,rich,append,growth,fromSource,markdown};
 })();

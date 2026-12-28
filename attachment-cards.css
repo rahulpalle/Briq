@@ -32,6 +32,11 @@
 .scout-file-expand .outline-icon{width:16px;height:16px}
 .scout-file-open:is(:hover,:focus-visible) .scout-file-expand{background:rgb(0 0 0 / .85)}
 .scout-file-footer{height:56px;padding:8px 11px;line-height:1.45;font-size:11.5px;color:var(--muted)}
+.scout-file-card:has(>button.scout-file-footer) .scout-file-open{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.scout-file-card>button.scout-file-footer{width:100%;text-align:left;background:none;border:0;border-radius:0 0 14px 14px}
+.scout-file-card>button.scout-file-footer:is(:hover,:focus-visible) strong{text-decoration:underline;text-underline-offset:3px}
+.scout-file-editor{flex:none;border:0;background:var(--selected);color:var(--text);font-size:12px;border-radius:999px;padding:7px 12px}
+.scout-file-editor:hover{background:var(--hover)}
 .scout-file-card:has(.scout-file-download) .scout-file-footer{padding-right:42px}
 .scout-file-footer small{margin:0;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:inherit}
 .scout-file-footer strong{font-weight:600;color:var(--text);font-size:13px}
