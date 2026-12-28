@@ -1282,7 +1282,8 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 :is(.message-call-card,.incoming-call)>div{display:grid;gap:4px;min-width:0}
 :is(.message-call-card,.incoming-call)>div strong{font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--text)}
 :is(.message-call-card,.incoming-call)>div span{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
-.incoming-call{position:fixed;top:16px;right:16px;width:min(322px,100vw - 32px);box-sizing:border-box;z-index:1500;padding:16px;gap:14px 10px;grid-template-columns:1fr 1fr;border-radius:20px;background:var(--raised);box-shadow:0 8px 36px #0003}
+/* Keep the tab strip and the row of page actions below it accessible while ringing. */
+.incoming-call{position:fixed;top:calc(2 * var(--shell-top-row,0px) + var(--toolbar-inset,16px));right:16px;width:min(322px,100vw - 32px);box-sizing:border-box;z-index:1500;padding:16px;gap:14px 10px;grid-template-columns:1fr 1fr;border-radius:20px;background:var(--raised);box-shadow:0 8px 36px #0003}
 .incoming-call .comm-avatar{position:absolute;left:16px;top:16px;width:42px;height:42px;font-size:14px;font-weight:500}
 .incoming-call>div{grid-column:1/-1;padding-left:54px;min-height:42px;align-content:center}
 .incoming-call>div strong{font-size:15px}

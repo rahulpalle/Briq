@@ -63,7 +63,22 @@ const {chromium}=require('playwright');
         assert.match(await prompt.innerText(),/alex/i);
         assert.match(await card.innerText(),embedded?/Video call/:/Audio call/);
         await receiver.mouse.move(1,1);
+        const tabs=await receiver.locator('.global-tab-bar').boundingBox();
+        const tools=await receiver.locator('.slack-main .message-conversation-shortcuts').boundingBox();
+        const popup=await prompt.boundingBox();
+        assert.ok(popup.y>=tabs.y+tabs.height,'Incoming call must clear the tab bar');
+        assert.ok(popup.y>=tools.y+tools.height,'Incoming call must clear conversation controls');
+        assert.ok(await receiver.locator('#notifications-toggle').evaluate(bell=>{
+          const {left,top,width,height}=bell.getBoundingClientRect();
+          return bell.contains(document.elementFromPoint(left+width/2,top+height/2));
+        }),'Notifications must remain clickable while ringing');
+        if(process.env.PROOF)await receiver.locator('.pref-toast').waitFor({state:'hidden'});
         await shot(receiver,'ring');
+        if(process.env.PROOF){
+          const message=await card.boundingBox();
+          await shot(receiver,'navigation',{clip:{x:tabs.x,y:0,width:receiver.viewportSize().width-tabs.x,
+            height:Math.max(popup.y+popup.height,message.y+message.height)+24}});
+        }
         await shot(prompt,'incoming');
         await shot(card,'card');
         await receiver.evaluate(()=>{
