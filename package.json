@@ -9,7 +9,7 @@
     "start": "node server.mjs",
     "pretest": "npm run office:install",
     "test:scout": "node --test tests/scout-quality.cjs tests/scout-integrity.cjs tests/scout-specialists.mjs tests/scout-providers.mjs tests/scout-jobs.mjs && node tests/scout-intelligence.cjs && node tests/scout-phases.cjs && node tests/scout-boardroom.cjs",
-    "test:scout:agent": "node tests/scout-agent-work.cjs && node tests/scout-steering.cjs && node tests/scout-drafts.cjs && node tests/scout-message-files.cjs && node tests/scout-changes.cjs",
+    "test:scout:agent": "node tests/scout-agent-work.cjs && node tests/scout-steering.cjs && node tests/scout-drafts.cjs && node tests/scout-message-files.cjs && node tests/scout-attachments.cjs && node tests/scout-changes.cjs",
     "test:scout:release": "npm run test:scout && npm run test:scout:agent && npm run benchmark:scout && npm run benchmark:scout -- --variations && npm run benchmark:scout:workflows",
     "benchmark:scout:workflows": "node tests/scout-workflows.cjs",
     "benchmark:scout": "node tests/scout-benchmark.cjs",

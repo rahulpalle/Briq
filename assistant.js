@@ -610,7 +610,7 @@ function syncAssistantConversation() {
   // until the final text and all changes can appear together.
   const content = thread?.content || [];
   const messages = request?.promptId ? content.filter(m=>m.replyTo!==request.promptId) : content;
-  const signature = JSON.stringify([assistantThreadId,messages,messages.flatMap(m=>scoutResultLinks(m).map(l=>l.record?
+  const signature = JSON.stringify([assistantThreadId,messages,scoutAttachmentViews.versions(messages),messages.flatMap(m=>scoutResultLinks(m).map(l=>l.record?
     workspaceRecords.find(r=>r.id===l.id)?.title:files.find(f=>f.id===l.id && !f.trash)?.name))]);
   if (history._signature !== signature) {
     const previous=history.dataset.renderedThread;
@@ -621,6 +621,7 @@ function syncAssistantConversation() {
     history.dataset.renderedThread=assistantThreadId;
     history._signature = signature;
     const sentAt=new Map(messages.filter(m=>m.role==='user').map(m=>[m.id,m.at]));
+    scoutAttachmentViews.reset();
     history.replaceChildren(...messages.map((message,index) => {
       const role = message.role === 'assistant' ? 'assistant' : 'user';
       const entry = element('article','','assistant-message assistant-'+role);
@@ -656,7 +657,8 @@ function syncAssistantConversation() {
         const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:message.sharedFileId}) || ('/?sharedFile='+encodeURIComponent(message.sharedFileId)), location.origin);
         const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;bubble.append(link);
       }
-      const detail=[message.contextLabel,...(Array.isArray(message.attachmentNames)?message.attachmentNames:[])].filter(Boolean);
+      const names=Array.isArray(message.attachmentNames)?message.attachmentNames:[];
+      const detail=[message.contextLabel,...(role==='user'?scoutAttachmentViews.cards(entry,thread.id,message,names):names)].filter(Boolean);
       for (const link of scoutResultLinks(message)) {
         const target = link.record ? workspaceRecords.find(r=>r.id===link.id) : files.find(file => file.id === link.id && !file.trash);
         if (target) {
@@ -864,14 +866,17 @@ function scoutTurnSources(attachments){
     {name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin});
 }
 
-function writeAssistantMessage(thread, role, text, {edits,finalAnswer,...details} = {}) {
+function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachments,...details} = {}) {
   const message = {id:crypto.randomUUID(),role,text,links:[],at:Date.now(),...details};
+  // Only files explicitly attached to this turn get cards. Context reused by Scout stays text-only.
+  if(attachments?.some(s=>!s.plugin))message.attachmentInfo=attachments.map(scoutAttachmentViews.info);
   // A partial reply may already contain receipts for completed work. Keep the
   // direction above that reply, which Scout will continue updating in place.
   const replyIndex=details.directionFor?thread.content.findIndex(m=>m.replyTo===details.directionFor):-1;
   const updated = role==='assistant'?scoutReplyThread(thread,message,edits,finalAnswer):
     {...thread,updated:Date.now(),content:replyIndex<0?[...thread.content,message]:thread.content.toSpliced(replyIndex,0,message)};
   const saved=save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
+  if(saved && message.attachmentInfo)scoutAttachmentViews.remember(thread.id,message.id,attachments);
   if(saved && role==='user' && !details.directionFor)scoutRequestStarted(thread.id,message.id);
   return saved;
 }
@@ -1590,7 +1595,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
       const thread=assistantConversation(id);
       if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
-        directionFor:request.promptId,scopeId:entry.project,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
+        directionFor:request.promptId,scopeId:entry.project,attachments:added,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
       })){
         $('assistant-status').textContent='Could not save the direction. It is still queued.';
         return false;
@@ -2225,7 +2230,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   assistantRequests.set(id,request);
   try {
     if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.label || '',attachmentNames:attached.map(s=>s.name),
-      sources:scoutTurnSources(attached)})) {
+      attachments:[...submission.attachments.values()],sources:scoutTurnSources(attached)})) {
       throw Error('Scout couldn’t save your message. Check workspace sync and try again.');
     }
     // Keep the draft until the overflow store confirms the write. No tools or
@@ -2769,8 +2774,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
 
 function renderAssistantContextTabs(project,mode,detail) {
   const strip=$('assistant-attachments');
-  const tabs=[...assistantAttachments.values()].map(({key,name,file,fileType,matrix,image,plugin})=>({
-    key,name,icon:types[file?.type || fileType]?.[0] || (plugin?'plug':image?'picture':matrix?'sheet':'doc')
+  const tabs=[...assistantAttachments.values()].map(({key,name,file,fileType,matrix,image,plugin,previewId})=>({
+    key,name,previewId,icon:types[file?.type || fileType]?.[0] || (plugin?'plug':image?'picture':matrix?'sheet':'doc')
   }));
   for(const skill of chatSkills(assistantThreadId)) tabs.push({key:skill.id,name:skill.name,icon:'skill',detail:'Personal skill · '+skill.name,kind:'skill'});
   if(mode!=='off'){
@@ -2783,6 +2788,7 @@ function renderAssistantContextTabs(project,mode,detail) {
   $('assistant-prompt').placeholder=agent?'Work with '+agent.name:'Work with Scout';
   const signature=JSON.stringify(tabs);
   if(strip.dataset.signature===signature)return;
+  scoutAttachmentViews.closePopover();
   strip.dataset.signature=signature;
   strip.hidden=!tabs.length;
   strip.replaceChildren(...tabs.map(({key,name,icon,detail,kind})=>{
@@ -2811,7 +2817,9 @@ function renderAssistantContextTabs(project,mode,detail) {
     remove.title=description;
     remove.append(outlineIcon('close'));
     const app=icon==='plug' && pluginApps.find(app=>app.name===name);
-    tab.append(app?pluginIcon(app):workspaceAppIcon(icon),label,remove);
+    const source=!kind && assistantAttachments.get(key);
+    if(source && !source.plugin)tab.append(scoutAttachmentViews.chip(source),remove);
+    else tab.append(app?pluginIcon(app):workspaceAppIcon(icon),label,remove);
     return tab;
   }));
 }
@@ -2821,7 +2829,7 @@ function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,w
   if(target.size>=4 && !target.has(key)){
     notice='Attach up to four files per message.';
   }else{
-    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,original,uploadId:matrix?crypto.randomUUID():undefined});
+    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,original,previewId:crypto.randomUUID(),uploadId:matrix?crypto.randomUUID():undefined});
     if(text.length>12000)notice='Attached the first 12,000 characters of '+name+'.';
     if(target===assistantAttachments)refreshAssistantContext();
   }
@@ -3453,7 +3461,7 @@ async function attachScoutUploads(selection) {
       if(target===assistantAttachments)$('assistant-status').textContent='Reading '+file.name+'…';
       try{
         const source=await readScoutUpload(file);
-        // Keep the original only in this composer turn, separate from the excerpt given to Scout.
+        // The model sees only the excerpt. Preview and download bytes stay separate from chat text.
         const notice=addAssistantAttachment(file.name,source.text,{...source,original:file},target);
         if(notice)notices.add(notice);
       }catch(error){

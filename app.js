@@ -153,6 +153,10 @@ function save(next, {background=false,sharedRefresh=false,userInitiated=!backgro
   if (!merged) return false;
   const previous=files;
   files = merged;
+  if(previous.length>merged.length){
+    const remaining=new Set(merged.map(f=>f.id));
+    for(const file of previous)if(file.assistantChat && !remaining.has(file.id))scoutAttachmentViews.forget(file.id);
+  }
   if(typeof briqPreferences!=='undefined')queueMicrotask(()=>briqPreferences.updateTaskActivity());
   if(!sharedRefresh){
     const previousById=new Map(previous.map(file=>[file.id,file]));

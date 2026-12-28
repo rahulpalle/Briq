@@ -91,15 +91,15 @@ const libraryPreviews = (() => {
   const sheetPreviewRows = 12;
   const sheetPreviewColumns = 8;
 
-  function sheetPreviewValues(file) {
+  function sheetPreviewValues(file,rowCount=sheetPreviewRows,columnCount=sheetPreviewColumns) {
     if (file.officeBlob) return file.officeSheetPreview || [];
     const sheets=(file.content ? workbookSheets(file.content) : null) || [];
     const first=sheets.find(sheet=>!sheet.hidden);
     if (!first?.rows?.length) return [];
-    const hasFormula=first.rows.slice(0,sheetPreviewRows).some(row=>
-      row.slice(0,sheetPreviewColumns).some(value=>typeof value==='string' && value.startsWith('=')));
+    const hasFormula=first.rows.slice(0,rowCount).some(row=>
+      row.slice(0,columnCount).some(value=>typeof value==='string' && value.startsWith('=')));
     const rows=hasFormula ? evaluateSheet(first.rows,sheets,first.name) : first.rows;
-    return rows.slice(0,sheetPreviewRows).map((row,r)=>row.slice(0,sheetPreviewColumns)
+    return rows.slice(0,rowCount).map((row,r)=>row.slice(0,columnCount)
       .map((value,c)=>formattedCell(String(value ?? ''),first.styles?.[columnName(c)+(r+1)]?.format)));
   }
 
@@ -577,7 +577,7 @@ const libraryPreviews = (() => {
     return localPage(file,spaceGrid);
   }
 
-  return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues};
+  return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues,load,packagePage};
 })();
 
 
