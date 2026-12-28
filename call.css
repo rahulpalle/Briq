@@ -159,9 +159,14 @@ button{border:none}
 #preview .initial:empty{display:none}
 #setup .badge,#setup .tile-indicators,.tile:has(video.on) .initial{display:none}
 #name,#preview-tools{position:absolute;z-index:3;background:none;border:0}
-#name{left:2%;top:4%;font-weight:600;font-size:clamp(15px,1.55vw,25px);width:85%}
-.tile:has(video.on) #name,.tile:has(video.on) #preview-tools{background:color-mix(in srgb,var(--bg) 74%,transparent)}
-#preview-tools{bottom:7%;display:flex;gap:clamp(5px,1.6vw,30px);border-radius:10px}
+#preview #name{
+  left:14px;top:14px;width:min(260px,calc(100% - 28px));padding:0 15px;height:38px;
+  border-radius:999px;background:var(--control);color:var(--text);font-size:14px;font-weight:450;
+}
+#preview #name::placeholder{color:var(--muted)}
+@media(forced-colors:none){#preview #name:focus{outline:none;box-shadow:none}}
+.tile:has(video.on) #preview-tools{background:color-mix(in srgb,var(--bg) 74%,transparent)}
+#preview-tools{bottom:7%;display:flex;gap:clamp(5px,1.6vw,30px);border-radius:999px}
 #preview-tools button,#links button{background:transparent;padding:10px}
 #preview-tools button:hover,#links button:hover{background:var(--hover)}
 #preview-tools button[aria-pressed=true] .device-slash{display:none}
@@ -191,11 +196,12 @@ button{border:none}
 #join:has(#meeting-access:not([hidden])) #join-title{line-height:1.05}
 #meeting-access:not([hidden]){display:grid;gap:inherit;align-content:center}
 #meeting-access-help{font-size:.85em;margin:0;text-align:center;color:var(--muted)}
-#meeting-access [role=group]{display:flex;gap:4px;background:var(--surface);padding:4px;border-radius:12px}
+#meeting-access [role=group]{display:flex;gap:4px;background:var(--surface);padding:4px;border-radius:999px}
 #meeting-access button{flex:1;background:transparent;color:var(--muted);font-size:14px;min-height:36px}
 #meeting-access button:is(:hover,[aria-pressed=true]){color:var(--text);background:var(--hover)}
 #meeting-access button[aria-pressed=true]{background:var(--line)}
 #meeting-access svg{width:16px;height:16px}
+#lobby button,#lobby #device-row select{border-radius:999px}
 #join-submit{font-size:1.25em;font-weight:650;padding:15px}
 #join-submit:hover{background:var(--accent-hover)}
 #links{justify-content:space-around}
@@ -480,3 +486,50 @@ body.meeting-bar-only #stage:not(:has(#side:not([hidden]))){display:none}
 body.meeting-bar-only #popup{top:auto!important;bottom:42px;right:6px;left:auto!important;max-height:calc(100dvh - 48px)}
 body.meeting-bar-only:not(.embedded-meeting) main:has(#stage):has(#side[hidden]){height:40px}
 body.meeting-bar-only:not(.embedded-meeting) #popup{right:18px;bottom:56px;max-height:calc(100dvh - 64px)}
+
+/* Guests keep their local preview until admission. */
+#lobby:has(#waiting-screen:not([hidden])){
+  width:100%;max-width:none;padding:0;gap:16px;align-content:stretch;
+  grid-template-columns:100%;grid-template-rows:minmax(160px,1fr) auto;
+}
+#lobby:has(#waiting-screen:not([hidden])) #setup{height:100%;position:relative}
+#lobby:has(#waiting-screen:not([hidden])) #preview{
+  position:absolute;inset:0;height:100%;max-height:none;aspect-ratio:auto;
+}
+#waiting-screen{display:grid;justify-items:center;gap:16px;text-align:center}
+#waiting-title{font-size:clamp(18px,1.6vw,24px);font-weight:550;letter-spacing:-.03em;margin:0}
+#waiting-detail{margin:4px 0 0;font-size:14px;color:var(--muted)}
+#waiting-controls,#waiting-controls #preview-tools{
+  position:static;display:flex;align-items:center;gap:6px;
+}
+#waiting-controls :is(button,#preview-tools button){
+  display:grid;place-items:center;width:42px;height:42px;padding:0;border:0;
+  border-radius:50%;background:var(--surface);color:var(--text);
+}
+#waiting-controls :is(button,#preview-tools button):hover{background:var(--hover)}
+#waiting-controls :is(svg,#preview-tools svg){width:19px;height:19px}
+#waiting-controls button#cancel-wait{color:#e34237}
+#waiting-controls #cancel-wait svg{fill:currentColor}
+#waiting-controls button#cancel-wait:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+#waiting-devices{inset:auto 0 80px;margin-inline:auto;max-width:calc(100% - 24px);width:300px;padding:14px;border:0;border-radius:14px;background:var(--floating-fill);color:var(--text)}
+#waiting-devices #device-row{grid-template-columns:1fr;margin:0;gap:6px}
+@media(prefers-reduced-motion:no-preference){
+  #waiting-title span{animation:waiting-pulse 1.6s ease-in-out infinite alternate}
+  @keyframes waiting-pulse{from{opacity:.25}to{opacity:1}}
+  #waiting-screen:not([hidden]),#stage.waiting-entry #tiles{animation:meeting-enter .18s ease-out}
+  @keyframes meeting-enter{from{opacity:.8}to{opacity:1}}
+}
+
+#waiting-label{position:absolute;top:14px;left:14px;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 10px;border-radius:12px;font-size:13px;color:var(--text-soft);background:var(--surface)}
+#waiting-controls #preview-tools{z-index:auto}
+#waiting-controls #preview-tools button[aria-pressed=true]{background:var(--selected)}
+#waiting-screen #join-status{font-size:13px;margin:0}
+
+/* In compact views the title bar carries the admission status and view menu. */
+.meeting-compact #lobby:has(#waiting-screen:not([hidden])){grid-template-rows:1fr;overflow:hidden}
+.meeting-compact :is(#waiting-screen,#waiting-label){display:none}
+.meeting-compact #lobby:has(#waiting-screen:not([hidden])) #preview{border-radius:8px}
+@media(max-width:330px){
+  #waiting-controls,#waiting-controls #preview-tools{gap:3px}
+  #waiting-controls :is(button,#preview-tools button){width:36px;height:36px}
+}

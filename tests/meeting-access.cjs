@@ -33,14 +33,14 @@ const {join}=require('node:path');
      }
      await route.fulfill({response,json});
    });
+   await host.addInitScript(()=>{if(window===top)localStorage.setItem('synchronous.displayName','Rahul Palle')});
    await host.goto(origin+'/meetings');
    const tools=host.locator('.call-hub-actions');
    await tools.getByRole('button',{name:'New meeting options'}).click();
    await tools.getByRole('button',{name:'New meeting',exact:true}).click();
    const frame=host.frameLocator('#meeting-call-frame');
    await frame.getByText('Ready to start?').waitFor();
-   await frame.locator('#name').fill('Rahul Palle');
-   await frame.locator('#name').blur();
+   await frame.locator('#name').waitFor({state:'hidden'});
    assert.equal(await frame.getByText(/participants? in the call/).count(),0);
    await host.mouse.move(1,1);
    const checkSpacing=async()=>assert(await frame.locator('#meeting-access-help').evaluate(help=>{
@@ -194,7 +194,7 @@ const {join}=require('node:path');
    await shot('toolbar');
    await frame.locator('#fullscreen-options').click();
    await frame.locator('#popup').getByText('Fullscreen').waitFor();
-   assert.deepEqual(await frame.locator('#popup button').allTextContents(),['Fullscreen','Window','Miniplayer','Minimize']);
+   assert.deepEqual(await frame.locator('#popup button').allTextContents(),['Fullscreen','Window','Miniplayer','Minimize','Close']);
    await shot('fullscreen');
    await frame.locator('#popup').getByText('Fullscreen',{exact:true}).click();
    await host.waitForFunction(()=>document.fullscreenElement);

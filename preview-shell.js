@@ -1130,7 +1130,9 @@ pageHeader.after(searchPage);
 const launcherTabs=element('div','','launcher-tabs');
 function closableTab(tab,label,close){
   const group=element('div','','closable-tab');
-  const dismiss=buttonFor('Close '+label+' tab','close',close);
+  const dismiss=buttonFor('Close '+label+' tab','close',event=>{
+    if(!window.closeMeetingForTab?.(tab,()=>dismiss.click()))close(event);
+  });
   dismiss.classList.add('tab-dismiss');
   group.append(tab,dismiss);
   return group;
@@ -2309,6 +2311,15 @@ window.activeMeetingWorkspaceTab=()=>{
   if(window!==top)return window.frameElement;
   const tabs=orderedTabs();
   return activeTabFrame() || tabs[selectedIndex(tabs)] || currentTabButton();
+};
+// Buttons may be rebuilt while the call iframe stays mounted in the shell.
+window.meetingTabButton=owner=>{
+  if(!owner)return;
+  if(owner.matches('iframe.live-tab-body')){
+    return [...liveBodies].find(([,frame])=>frame===owner)?.[0];
+  }
+  if(owner.isConnected)return owner;
+  return orderedTabs().find(tab=>slotOf(tab)===slotOf(owner));
 };
 window.restoreMeetingWorkspaceTab=owner=>{
   const match=[...liveBodies].find(([,frame])=>frame===owner);

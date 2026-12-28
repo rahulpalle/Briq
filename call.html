@@ -12,9 +12,9 @@
 <meta name="twitter:title" content="Briq">
 <meta name="twitter:image" content="https://www.briq.sh/vendor/briq-share.png?v=3">
 
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6">
-<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=6">
-<link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=6">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=7">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=7">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=7">
 <script src="/theme.js"></script><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/call.css"><link rel="stylesheet" href="/meeting-exit.css"><link rel="stylesheet" href="/workspace-dialog.css"><script src="/workspace-dialog.js" defer></script>
 <script src="/zip-store.js" defer></script><script src="/meeting-transcript.js" defer></script><script src="/meeting-speech.js" defer></script><script src="/call-recorder.js" defer></script><script src="/workspace-icons.js" defer></script><script src="/meeting-links.js" defer></script><script src="/meeting-exit.js" defer></script><script src="/call.js" defer></script></head>
 <body><main>
@@ -39,7 +39,7 @@
   <button type="button" id="leave-workspace" hidden>Back to meetings</button>
 </header>
 <section id="lobby"><div id="setup"><div id="preview" class="tile"><video id="local-video" muted autoplay playsinline></video><span class="initial"></span>
-<input id="name" form="join" placeholder="Enter name" aria-label="Your name" maxlength="80" autocomplete="name" required>
+<input id="name" form="join" placeholder="Enter name" aria-label="Your name" maxlength="80" autocomplete="name" aria-describedby="join-status" hidden>
 <div id="preview-tools"></div></div>
 <div id="device-row">
 <label><select aria-label="Microphone device" id="mics"><option value="">Mic</option></select></label>
@@ -55,8 +55,20 @@
 <button type="button" id="access-public" aria-pressed="false">Public</button>
 </div></div><button id="join-submit" class="primary">Join now</button><div id="links"><button type="button" id="invite-team">Invite teammates</button><button type="button" id="invite">Copy link</button></div>
 <div hidden><button type="button" id="test-sound">Test speaker</button><label class="meeting-check"><input type="checkbox" id="mirror" checked>Mirror my camera</label></div>
-<button type="button" id="cancel-wait" hidden>Cancel request</button><p id="join-status" role="status" hidden></p>
-<a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form></section>
+<p id="join-status" role="status" hidden></p>
+<a id="open-local-meetings" href="http://127.0.0.1:8080/#meetings" hidden>Open local workspace</a></form>
+<section id="waiting-screen" aria-label="Waiting room" hidden>
+  <div id="waiting-copy" role="status">
+    <h1 id="waiting-title"></h1>
+    <p id="waiting-detail"></p>
+  </div>
+  <div id="waiting-controls">
+    <button type="button" id="waiting-settings" popovertarget="waiting-devices" aria-label="Device settings" title="Device settings"></button>
+    <button type="button" id="waiting-view" title="View options" aria-label="View options" aria-haspopup="menu" aria-controls="popup"></button>
+    <button type="button" id="cancel-wait" title="Cancel request" aria-label="Cancel request"></button>
+  </div>
+  <div id="waiting-devices" popover aria-label="Device settings"></div>
+</section></section>
 <section id="stage" hidden>
   <div class="meeting-video"><div id="tiles"></div><p id="live-caption" role="status" hidden><strong id="caption-speaker"></strong> <span id="caption-words"></span></p></div>
   <aside id="side" aria-labelledby="side-title" hidden>

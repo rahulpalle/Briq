@@ -1012,9 +1012,10 @@ function postMeetingCallState(stage=meetingCallStage()) {
   if (!target || ![location.origin, meetingOrigin].includes(target.origin)) return;
   const room = target.hash.slice(1).split('~')[0];
   const title = workspaceRecords.find(item => item.type === 'meeting' && meetingRoomId(item.url) === room)?.title;
-  const displayName = workspaceStorage.getItem('synchronous.displayName') || window.briqIdentity?.name || '';
+  const account=window.briqIdentity || window.betaAccount;
+  const displayName = workspaceStorage.getItem('synchronous.displayName')?.trim() || account?.name?.trim() || '';
   const compact = stage.classList.contains('meeting-call-compact');
-  frame.contentWindow.postMessage({type:'briq-meeting-display', displayName, theme:document.documentElement.dataset.theme, title,editable:Boolean(stage.querySelector('#meeting-call-title').dataset.record)}, target.origin);
+  frame.contentWindow.postMessage({type:'briq-meeting-display', displayName,signedIn:Boolean(account?.id), theme:document.documentElement.dataset.theme, title,editable:Boolean(stage.querySelector('#meeting-call-title').dataset.record)}, target.origin);
   frame.contentWindow.postMessage({type:'briq-meeting-compact', compact,barOnly:stage.dataset.minimized==='bar'}, target.origin);
 }
 let compactCallPosition=null, compactCallDrag=null, compactCallMove=null, compactCallMoveFrame=0;
@@ -1125,18 +1126,41 @@ function fitMeetingCallStage(stage=meetingCallStage()) {
   stage.style.width = '';
   stage.style.height = '';
 }
-let meetingOwnerTab;
+let meetingOwnerTab, meetingOwnerRoute;
+function syncMeetingTabIndicator(stage){
+  const button=stage?.hasAttribute('data-active') && !stage.hidden
+    ? window.meetingTabButton?.(meetingOwnerTab) : null;
+  for(const tab of document.querySelectorAll('[data-live-meeting-tab]')){
+    if(tab!==button)tab.removeAttribute('data-live-meeting-tab');
+  }
+  if(button)button.toggleAttribute('data-live-meeting-tab',true);
+}
 function syncMeetingCallStage() {
   if(window.name==='briq-split-tab' && window.parent.syncMeetingCallStage)return window.parent.syncMeetingCallStage();
   const stage = meetingCallStage();
+  syncMeetingTabIndicator(stage);
   if (!stage || stage.hidden) {
     document.body.classList.remove('meeting-call-open', 'meeting-call-compact-open');
     return;
   }
   const activeTab=window.activeMeetingWorkspaceTab?.();
   const activeDocument=activeTab?.matches('iframe.live-tab-body') ? activeTab.contentDocument : document;
-  const meetingPage=activeDocument?.body?.dataset.route==='Meetings';
-  const compact = !meetingPage || activeTab !== meetingOwnerTab || stage.hasAttribute('data-minimized') || $('settings-dialog').open;
+  const route=activeDocument?.body?.dataset.route;
+  const meetingPage=route==='Meetings';
+  // A newly opened Meetings page must never inherit a detached owner's call.
+  const ownerButton=window.meetingTabButton?.(meetingOwnerTab);
+  const otherTab=activeTab!==meetingOwnerTab &&
+    (!ownerButton || window.meetingTabButton?.(activeTab)!==ownerButton);
+  // Preserve the view, media connection and pending admission while away.
+  if(!otherTab && meetingPage)meetingOwnerRoute='Meetings';
+  const outside=otherTab || route!==meetingOwnerRoute;
+  stage.toggleAttribute('data-outside-tab',outside);
+  if(outside){
+    stopCompactCallDrag(stage);
+    document.body.classList.remove('meeting-call-open','meeting-call-compact-open');
+    return;
+  }
+  const compact = !meetingPage || stage.hasAttribute('data-minimized') || $('settings-dialog').open;
   stage.classList.toggle('meeting-call-compact', compact);
   document.body.classList.toggle('meeting-call-open', !compact);
   document.body.classList.toggle('meeting-call-compact-open', compact);
@@ -1178,10 +1202,27 @@ function restoreMeetingExitNotice(){
     if(!meetingCallOpen())showWorkspaceMeetingExit(reloadedMeeting,reason);
   });
 }
+let pendingMeetingTabClose;
+window.closeMeetingForTab=(tab,dismiss)=>{
+  const stage=meetingCallStage();
+  if(!stage || stage.hidden || window.meetingTabButton?.(meetingOwnerTab)!==tab)return false;
+  if(!stage.hasAttribute('data-active')){
+    closeNativeMeeting();
+    return false;
+  }
+  if(!pendingMeetingTabClose){
+    pendingMeetingTabClose=dismiss;
+    const frame=stage.querySelector('iframe');
+    frame.contentWindow.postMessage({type:'briq-close-meeting-tab'},new URL(frame.src).origin);
+  }
+  return true;
+};
 function closeNativeMeeting() {
   const stage = meetingCallStage();
   if (!stage) return;
   const frame = stage.querySelector('iframe');
+  if(pendingMeetingTabClose)queueMicrotask(pendingMeetingTabClose);
+  pendingMeetingTabClose=undefined;
   meetingOwnerTab = undefined;
   frame.src = 'about:blank';
   stage.hidden = true;
@@ -1189,6 +1230,8 @@ function closeNativeMeeting() {
   stage.querySelector('.meeting-call-bar').hidden=false;
   stage.classList.remove('meeting-call-compact');
   delete stage.dataset.active;
+  delete stage.dataset.outsideTab;
+  syncMeetingTabIndicator(stage);
   delete stage.dataset.room;
   delete stage.dataset.panel;
   delete stage.dataset.code;
@@ -1260,17 +1303,22 @@ function ensureMeetingCallStage() {
   new MutationObserver(syncMeetingCallStage).observe($('settings-dialog'),{attributeFilter:['open']});
   addEventListener('resize',fit);
   addEventListener('message', event => {
-    if (!['briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture','briq-meeting-scout','briq-meeting-scout-context','briq-meeting-drag'].includes(event.data?.type)) return;
+    if (!['briq-meeting-close-canceled','briq-meeting-live','briq-meeting-admitted','briq-meeting-departed','briq-meeting-exit','briq-meeting-progress','briq-meeting-finished','briq-meeting-active','briq-meeting-title','briq-meeting-closed','briq-meeting-expand','briq-meeting-minimize','briq-meeting-panel','briq-meeting-mini-picture','briq-meeting-scout','briq-meeting-scout-context','briq-meeting-drag'].includes(event.data?.type)) return;
     const current = document.getElementById('meeting-call-frame');
     if (!current || event.source !== current.contentWindow) return;
     try { if (event.origin !== new URL(current.src).origin) return; } catch { return; }
+    if(event.data.type==='briq-meeting-close-canceled'){
+      pendingMeetingTabClose=undefined;
+      return;
+    }
     if(event.data.type==='briq-meeting-exit'){
       const {details,reason}=event.data;
       const target=nativeCallUrl(current.src);
       if(stage.hidden || !target || !details || target.hash.slice(1).split('~')[0]!==details.room ||
         !['left','ended','unavailable'].includes(reason))return;
+      const closingTab=Boolean(pendingMeetingTabClose);
       closeNativeMeeting();
-      showWorkspaceMeetingExit(details,reason,target.href);
+      if(!closingTab)showWorkspaceMeetingExit(details,reason,target.href);
       return;
     }
     if(event.data.type==='briq-meeting-live' || event.data.type==='briq-meeting-departed'){
@@ -1335,6 +1383,7 @@ function ensureMeetingCallStage() {
     }
     if(event.data.type==='briq-meeting-active'){
       stage.toggleAttribute('data-active',event.data.active===true);
+      syncMeetingTabIndicator(stage);
       bar.hidden=event.data.active===true;
       return;
     }
@@ -1418,6 +1467,7 @@ function openNativeMeeting(href,owner=window.activeMeetingWorkspaceTab?.(),{mess
   }else delete stage.dataset.code;
   stage.removeAttribute('data-minimized');
   meetingOwnerTab = owner;
+  meetingOwnerRoute=(owner?.matches('iframe.live-tab-body') ? owner.contentDocument : document)?.body?.dataset.route;
   stage.hidden = false;
   workspaceNavigation.changed();
   syncMeetingCallStage();

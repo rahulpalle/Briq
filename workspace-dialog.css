@@ -94,14 +94,14 @@ dialog.workspace-dialog::backdrop{background:var(--overlay)}
   dialog:is(#file-action-dialog,.workspace-dialog,.db-dialog,.report-dialog,
             .office-file-dialog,.slide-library-dialog):not(.command-palette):not(:has(.compose-sheet,.mail-tag-sheet)):has(
     input:not([type=hidden],[type=file],[type=checkbox],[type=radio],[type=color],[type=range],[type=search]),textarea,select
-  ) {
+  ), dialog.workspace-dialog:has(> form > p:first-child + div:last-child) {
     color:var(--text-soft);
     background-color:var(--floating-fill);
     border:0;
     border-radius:14px;
 
     & > .dialog-top strong {font-weight:600}
-    & > .dialog-top, &.workspace-dialog > form:has(> input) > p:first-child {
+    & > .dialog-top, &.workspace-dialog > form:has(> p:first-child) > p:first-child {
       box-sizing:border-box;
       padding:10px 16px;
       min-height:44px;
@@ -155,7 +155,7 @@ dialog.workspace-dialog::backdrop{background:var(--overlay)}
     & .meeting-compose>label:focus-within {border-color:var(--muted)}
 
     & :is(.dialog-actions,.db-dialog-actions,form>.actions)>button:not(.danger,.db-delete,.icon-button,[aria-pressed]),
-    &.workspace-dialog > form:has(> input) > div:last-child > button {
+    &.workspace-dialog > form:has(> p:first-child) > div:last-child > button {
       border:0;
       background:transparent;
       color:var(--text-soft);
@@ -170,8 +170,9 @@ dialog.workspace-dialog::backdrop{background:var(--overlay)}
     }
   }
 
-  /* Plain text prompts are shared by folders, tabs and Office editors. */
-  dialog.workspace-dialog:has(> form > p:first-child + input:not([type=color])) {
+  /* Shared prompts, alerts and confirmations. */
+  dialog.workspace-dialog:has(> form > p:first-child + :is(input:not([type=color]),div:last-child)) {
+    & > form > div:last-child > button:focus-visible {outline:none}
     padding:0;
     & > form > input {width:calc(100% - 32px);margin:12px 16px 0}
     & > form > div:last-child {margin:18px 16px 14px;flex-wrap:wrap}

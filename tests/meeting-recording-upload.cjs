@@ -104,7 +104,7 @@ function waitForMeeting(child,log){
     await tools.getByRole('button',{name:'New meeting',exact:true}).click();
     const frame=host.frameLocator('#meeting-call-frame');
     await frame.getByText('Ready to start?').waitFor();
-    await frame.locator('#name').fill('Host');
+    await frame.locator('#name').waitFor({state:'hidden'});
     await frame.locator('#join-submit').click();
     await frame.locator('#lobby').waitFor({state:'hidden'});
     await frame.locator('#video').click();

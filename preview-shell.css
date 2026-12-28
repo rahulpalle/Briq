@@ -2422,3 +2422,10 @@ html:not(.custom-palette) body.workspace-shell {
     color:var(--nav-icon);
   }
 }
+
+/* Keep the normal icon slot so the tab label stays aligned. */
+.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"]{
+  background:#ef4444;
+  clip-path:circle(4px at center);
+}
+.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"] > *{display:none!important}
