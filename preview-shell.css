@@ -2206,6 +2206,12 @@ body.workspace-shell .mini-month button[aria-current="date"] {
 html[data-theme="dark"] body.workspace-shell {
   --frame-line:color-mix(in srgb,var(--divider) 38%,var(--bg));
 }
+html[data-theme="dark"] body.workspace-shell > :is(.sidebar,.preview-account) {
+  --sidebar-divider:1px solid var(--divider);
+}
+html[data-theme="dark"] body.workspace-shell .calendar-surface .calendar-grid {
+  --frame-line:var(--divider);
+}
 
 body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) {
   --sidebar-group-gap:12px;
