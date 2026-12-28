@@ -58,10 +58,14 @@ async function run(){
     for(let first=0;first<n;first+=4){
       const ctx=await browser.newContext({timezoneId:'UTC'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
-      const p=await ctx.newPage();
-      p.on('pageerror',e=>errors.push(e.message));
-      const open=async()=>{await p.goto(origin+'/chat/new',{waitUntil:'domcontentloaded'});await p.locator('#assistant-prompt').waitFor();};
-      await open();
+      const open=async()=>{
+        const page=await ctx.newPage();
+        page.on('pageerror',e=>errors.push(e.message));
+        await page.goto(origin+'/chat/new',{waitUntil:'domcontentloaded',timeout:90000});
+        await page.locator('#assistant-prompt').waitFor();
+        return page;
+      };
+      const p=await open();
       await require('./delegate-scout.cjs')(p);
       await bench.select(p);
       await p.evaluate(firstIndex=>{
@@ -96,8 +100,11 @@ async function run(){
         batch.push({item,added});
         before=after;
       }
-      await open();
-      const saved=await p.evaluate(snapshot);
+      // Reopen in a fresh tab in the same profile. No in-memory state from
+      // the submitting page can satisfy the persistence check.
+      await p.close();
+      const reopened=await open();
+      const saved=await reopened.evaluate(snapshot);
       for(const {item,added} of batch){
         item.persisted=added.every(a=>saved.some(s=>s.id===a.id&&JSON.stringify(s)===JSON.stringify(a)));
         item.pass&&=item.persisted;

@@ -20,6 +20,44 @@ async function main(){
       }
       const ctx=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
       requests.push({ctx,input});
+      if(input.endsWith('Write the revised outline') || input.endsWith('Keep returning an invalid action')){
+        if(!ctx.steps.length || input.endsWith('invalid action'))return call('run_workspace_actions',{
+          actions:[{action:'create_note',text:'Incomplete'}],continueTask:false});
+        assert.equal(ctx.steps.at(-1).action,'Rejected tool arguments');
+        assert.match(ctx.steps.at(-1).result,/name/);
+        return call('run_workspace_actions',{actions:[{action:'create_note',name:'Corrected outline',text:'First decision'}],continueTask:false});
+      }
+      if(input.endsWith('Build the handoff package')){
+        const text='Ship in June';
+        if(ctx.steps.length)assert.match(ctx.steps.at(-1).result,/write_file/);
+        return call('run_workspace_actions',{actions:[
+          {action:'create_note',name:'Package summary',text},
+          {action:'write_file',fileType:'Doc',name:'Handoff instructions',text:ctx.steps.length?JSON.stringify(text):text}
+        ],continueTask:false});
+      }
+      if(input.endsWith('Create a pilot brief')){
+        if(!ctx.steps.length)return call('work_plan',{remaining:['Save the brief'],check:'Verify saved file'});
+        if(ctx.steps.length===1)return answer('I created your document.');
+        assert.equal(ctx.steps.at(-1).action,'Missing file receipt');
+        return call('compose_workspace_file',{title:'Verified pilot',sections:[{heading:'Goal',body:'Test the workflow.'}],continueTask:false});
+      }
+      if(input.endsWith('Send the outline to the team'))return answer('I sent the outline to the team.');
+      if(input.includes('Prepare the summary package')){
+        if(!ctx.completed)return call('compose_workspace_file',{title:'Blueprint',fileType:'Doc',
+          sections:[{heading:'Plan',body:'Ship a trial on Friday.'}],continueTask:true});
+        if(!input.includes('Resume the assignment'))return Response.json({error:{message:'Unavailable'}},{status:400});
+        assert.equal(ctx.completed[0].action,'Reopened saved output');
+        const saved=JSON.parse(ctx.completed[0].summary);
+        if(!ctx.attachments.length)return call('read_workspace_files',{ids:[saved.id]});
+        assert.match(ctx.attachments[0].text,/Ship a trial on Friday/);
+        return call('compose_workspace_file',{title:'Companion',fileType:'Note',
+          sections:[{heading:'Milestone',body:'Friday'}],continueTask:false});
+      }
+      if(input.endsWith('Run overlapping batches')){
+        const event={action:'schedule_event',title:'Review results',start:'2031-05-04T12:00',end:'2031-05-04T13:00'};
+        if(!ctx.completed)return call('run_workspace_actions',{actions:[event],continueTask:true});
+        return call('run_workspace_actions',{actions:[{action:'create_note',name:'Unwanted',text:'Repeated batch'},event],continueTask:false});
+      }
       if(input.includes('Prepare interrupted')){
         const name=input.includes('stale')?'Stale':input.includes('duplicate')?'Duplicate':'Atlas';
         const write=()=>call('run_workspace_actions',{actions:[{action:'create_note',name,text:'Approved plan',destination:''}],continueTask:true});
@@ -80,6 +118,37 @@ async function main(){
       assert.ok(saved[1]?.keys?.length,JSON.stringify({saved,result,errors}));
       return saved[0];
     };
+    await ask('Write the revised outline');
+    assert.equal(await count('Corrected outline'),1);
+    await ask('Create a pilot brief');
+    assert.equal(await count('Verified pilot'),1);
+    console.log('PASS a plan and an unverified creation claim trigger a real save');
+    await ask('Build the handoff package');
+    assert.equal(await count('Package summary'),1);
+    assert.equal(await count('Handoff instructions'),1);
+    let started=requests.length;
+    assert.match(await ask('Keep returning an invalid action'),/invalid action plan/);
+    assert.equal(requests.length-started,2);
+    started=requests.length;
+    assert.match(await ask('Send the outline to the team'),/couldn’t verify a send/);
+    assert.equal(requests.length-started,2);
+    assert.equal(requests.at(-1).ctx.steps.at(-1).action,'Missing delivery receipt');
+    console.log('PASS malformed actions repaired before writing, bounded failure and unverified delivery claims blocked');
+
+    await p.evaluate(()=>openAssistantThread(null));
+    assert.match(await ask('Run overlapping batches'),/repeating a saved action/);
+    assert.equal(await p.evaluate(()=>workspaceRecords.filter(r=>r.title==='Review results').length),1);
+    assert.equal(await count('Unwanted'),0);
+    console.log('PASS overlapping calendar batch rejected without partial writes');
+
+    await p.evaluate(()=>openAssistantThread(null));
+    assert.match(await ask('Prepare the summary package'),/Saved progress/);
+    await open(await p.evaluate(()=>assistantThreadId));
+    const resumedDraft=await ask('Continue');
+    assert.equal(await count('Blueprint'),1);
+    assert.equal(await count('Companion'),1,resumedDraft);
+    console.log('PASS interrupted composed file resumes, reads the saved document and creates a second output once');
+    await p.evaluate(()=>openAssistantThread(null));
     const id=await interrupt('board work');
     await open(id);
     const resumed=await ask('Continue');

@@ -112,15 +112,19 @@ Specialized planning workflows can build a financial project with a model, repor
 
 **Meeting notes.** You can supply text directly, or ask Scout to read available meeting materials and extract decisions and owners. Live notes require an organizer-owned Briq meeting with archive access, the meeting service and explicit approval. Participants must opt in to sharing captions. Ask a connected model to start or stop notes for the named meeting. Scout can save shared captions to a linked Note and use a connected model to summarize them and suggest follow-up tasks. Gaps in shared captions remain gaps in the notes. Scout cannot silently listen, join arbitrary external meetings, or reconstruct missing audio.
 
-**Mail.** A local draft stays in Briq until you act on it. To work in Gmail or Outlook, connect the account and attach the mailbox plugin. A compatible model can search mail, prepare a provider draft, send, star or unstar, archive or unarchive, move to trash, and mark read or unread. Search can follow pages of results across connected accounts and discard duplicates. Review the sender, recipient, subject, body and any attachment. Sending supports one saved Office attachment up to 2 MiB. If delivery is uncertain, check Sent and Drafts before asking again.
+**Mail.** A local draft stays in Briq until you act on it. To work in Gmail or Outlook, connect the account and attach the mailbox plugin. A compatible model can search mail, prepare a provider draft, send, star or unstar, archive or unarchive, move to trash, and mark read or unread. Search can follow pages of results across connected accounts and discard duplicates. Review the sender, recipient, subject, body and files. A connected model can attach up to eight files totaling 2 MiB. Ask for just the files to leave the email body empty. If delivery is uncertain, check Sent and Drafts before asking again.
 
-**Messages.** Where hosted Briq Messages is available, Scout can ask to see conversations, read recent history and send an approved message to an identified conversation. It can list up to 40 conversations and read up to 25 recent messages in the selected one. The local preview does not provide a live hosted Messages account.
+**Messages.** In hosted Briq Messages, Scout can search conversations by name or member, page through 40 at a time and read up to 25 recent messages in a selected conversation. Review the recipient and any files before sending. In a pending message preview, you can type a revision, `attach the launch deck`, `remove the attachments`, `cancel` or `send it`. The last command approves the visible message. A queued message cannot approve a draft.
+
+**Files in Mail and Messages.** Try `Create a three-slide pilot update from the selected brief, then message Sam just the deck.` A connected model can use the saved deck directly. Scout sends an exported copy. The original file’s sharing permissions stay the same. You can also name a saved file or use a supported upload. Check the filenames in the preview. If a name is ambiguous, select the exact file. If a file changes during review, check the new version before trying again.
 
 **Drive and plugins.** Attach a connected Google Drive, OneDrive or Microsoft OneNote account to search it. Scout can read supported content, import an Office copy into Briq, copy OneNote text into a Note, or create a OneNote page after review. Editing an imported copy leaves the provider original alone. A catalog shortcut can be added or removed without connecting the provider. A logo in the catalog alone gives Scout no access to the service.
 
 **Sharing.** In a signed-in workspace with file roles, name a single file, recipient and role. For example, `Share this file with teammate@example.test as viewer`. Review the grant before accepting. Viewer and editor are distinct. Sharing requires adequate rights, and a previously shared version may need refreshing.
 
 ## Longer assignments and review
+
+**Steer a request.** Send a follow-up while Scout is working to queue it in this chat. Choose **Steer** to change the current request while Scout is thinking. A follow-up that needs different context waits for its own turn. Review any steps already saved. Steering does not undo earlier changes. Keep the chat open for queued items.
 
 **Interactive work.** A connected model can plan, read sources, create or edit multiple items, check results and ask for corrections. In **Ask for approval**, Scout asks before each additional block of 14 model steps. **Approve for me** allows up to 28 steps, or up to 42 when Scout has saved progress and has remaining planned work. Keep the originating Briq tab open during ordinary work. You can switch to another Briq tab and check the bell.
 
@@ -185,6 +189,7 @@ Run these from the Briq checkout with Node, dependencies and Chrome installed. F
 | Command | What it tests |
 | --- | --- |
 | `npm run test:scout` | 1,000 generated component cases plus simulated provider, job and browser integration tests |
+| `npm run test:scout:agent` | Browser checks for multi-step work, steering, draft approval, attachments, delivery, previews and undo |
 | `npm run benchmark:scout` | 16 requests in clean workspaces, graded against the saved items after reopening |
 | `npm run benchmark:scout -- --variations` | 12 additional requests, including invalid and negated commands |
 | `npm run benchmark:scout:workflows` | 1,000 generated browser workflows across ten groups, including saved results, recovery and scope checks |

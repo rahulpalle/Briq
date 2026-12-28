@@ -325,7 +325,8 @@ async function main(){
       for(const rooms of [[],[{id:'room',name:'Team',members:['Test','Another']}]]){
         collabRequest=async action=>{if(action==='inbox')return {rooms};throw Error('Unexpected post');};
         let blocked=false;
-        try{await scoutExternal({operation:'send_message',id:'room',body:'Update'},request,allowed);}
+        // Use a new message so duplicate suppression cannot mask the membership check.
+        try{await scoutExternal({operation:'send_message',id:'room',body:'Follow-up'},request,allowed);}
         catch(e){blocked=e.message.includes('Nothing was sent');}
         if(!blocked)throw Error('Revoked room access or membership change did not block posting.');
       }

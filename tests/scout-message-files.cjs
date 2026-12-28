@@ -17,6 +17,25 @@ async function main(){
     const [context,prompt]=input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:\n');
     const data=JSON.parse(context);
     assert.match(request.instructions,/real file attachments/);
+    if(prompt.includes('Orion')){
+      const compose=request.tools.find(t=>t.name==='compose_workspace_file');
+      assert.ok(compose.parameters.required.includes('continueTask'));
+      if(!data.steps.length)return call('compose_workspace_file',{title:'Orion',sections:[
+        {heading:'Next steps',body:'Run the pilot in June.'}],continueTask:true});
+      const output=JSON.parse(data.completed[0].summary).outputs[0];
+      assert.equal(output.type,'Slide');
+      assert.equal(output.name,'Orion');
+      assert.ok(data.files.some(f=>f.id===output.id));
+      if(data.steps.length===1)return call('inspect_suite',{source:'messages',id:'',start:'',end:''});
+      if(data.steps.length===2)return call('connected_action',{operation:'send_message',id:room,attachment:output.id,body:'',continueTask:true});
+      assert.equal(data.completed.at(-1).action,'Completed send_message');
+      // The model tries to send the same file again under its title, with different field order.
+      return call('connected_action',{id:room,body:'',attachment:'Orion',operation:'send_message',continueTask:false});
+    }
+    if(prompt.includes('unconfirmed')){
+      if(!data.steps.length)return call('inspect_suite',{source:'messages',id:'',start:'',end:''});
+      return call('connected_action',{operation:'send_message',id:room,body:'Test receipt'});
+    }
     if(!data.steps.length)return call('inspect_suite',{source:'messages',id:'',start:'',end:''});
     const attachment=prompt.includes('current upload')?'notes.txt':prompt.includes('both')?deck+','+note:prompt.includes('by name')?'NVIDIA':prompt.includes('without a file')?'':deck;
     if(!prompt.includes('current upload') && !prompt.includes('by name') && !prompt.includes('unavailable'))assert.ok(data.files.find(f=>f.id===deck));
@@ -179,6 +198,75 @@ async function main(){
     assert.equal((await history()).length,3);
     assert.deepEqual(errors,[]);
     console.log('PASS failed upload blocks the accompanying message');
+
+    await page.unroute(/\/api\/collab\?action=upload&/);
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
+    await type('Create an Orion slide deck, send just that file to Aadi and confirm.');
+    await review.getByText('Orion.pptx',{exact:true}).waitFor();
+    assert.equal((await history()).length,3);
+    assert.equal(await page.evaluate(()=>files.filter(f=>f.name==='Orion' && f.type==='Slide').length),1);
+    await type('send it');
+    await idle();
+    const delivered=await history();
+    assert.equal(delivered.length,4);
+    const orion=delivered.at(-1);
+    assert.equal(orion.message,'');
+    assert.equal(orion.file.name,'Orion.pptx');
+    const detail=await recipient.evaluate(async({room,file})=>{
+      const response=await fetch(collabUrl('file',{room,key:file.key,name:file.name}));
+      const zip=await readOfficeArchive(await response.blob());
+      return (await zip.read('ppt/slides/slide2.xml',1024*1024)).text();
+    },{room,file:orion.file});
+    assert.match(detail,/Run the pilot in June/);
+    const last=()=>page.evaluate(()=>assistantConversation().content.at(-1).text);
+    assert.match(await last(),/repeating/);
+    assert.equal(actions.filter(a=>a==='send').length,4);
+    console.log('PASS compose → saved ID → approved delivery → reopened content, replay by alias blocked');
+
+    await page.route(/\/api\/collab\?action=send&/,route=>route.fulfill({json:{ok:false}}));
+    await type('Send an unconfirmed message to Aadi');
+    await review.getByText('Test receipt',{exact:true}).waitFor();
+    await type('send it');
+    await idle();
+    assert.match(await last(),/did not confirm/);
+    assert.doesNotMatch(await last(),/Sent the message/);
+    assert.equal((await history()).length,4);
+    assert.deepEqual(errors,[]);
+    console.log('PASS missing send confirmation never reported as success');
+
+    const pages=await page.evaluate(async()=>{
+      const rooms=Array.from({length:87},(_,i)=>({id:'r'+i,name:'Room '+i,kind:'group',members:['member'+i]}));
+      rooms.push({id:'board',name:'Room 84',kind:'board'});
+      const prior=collabRequest,original=currentMessagesWorkspace();
+      const req=Object.assign(new AbortController(),{rooms:new Map(),autoApprove:true});
+      const inspect=(params={})=>scoutInspect({source:'messages',...params},req);
+      let reads=0;
+      try{
+        collabRequest=async action=>{
+          if(action==='inbox')return {rooms};
+          reads++;
+          return {items:[]};
+        };
+        const first=await inspect();
+        const second=await inspect({offset:first.next});
+        const third=await inspect({offset:second.next});
+        const matches=await inspect({query:'room 84'});
+        setMessagesWorkspace('different-workspace');
+        let error;
+        try{await inspect({id:'r84'});}catch(e){error=e.message;}
+        return {sizes:[first,second,third].map(p=>p.rooms.length),next:third.next,
+          ids:matches.map(r=>r.id),error,reads};
+      }finally{
+        collabRequest=prior;
+        setMessagesWorkspace(original);
+      }
+    });
+    assert.deepEqual(pages.sizes,[40,40,7]);
+    assert.equal(pages.next,null);
+    assert.deepEqual(pages.ids,['r84']);
+    assert.equal(pages.reads,0);
+    assert.match(pages.error,/workspace changed/);
+    console.log('PASS recipient search past 40 conversations, pagination, board exclusion and workspace isolation');
   }catch(error){
     console.error(errors,actions.slice(-18),await page?.locator('#assistant-panel').innerText().then(t=>t.slice(-650)));
     throw error;

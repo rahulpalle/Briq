@@ -91,7 +91,7 @@ async function main(){
       changes:['Chart data','Overview (with charts)'].map(name=>({name,action:'Created'}))
     })),'Created “Chart data” and “Overview (with charts)”.');
     const results=last.locator(':scope > [data-scout-file]:visible');
-    assert.deepEqual(await results.allTextContents(),notes.map(([name])=>'Open '+name));
+    assert.deepEqual(await results.allInnerTexts(),notes.map(([name])=>'Open '+name));
     await capture(last,'collapsed-dark');
     await view.click();
     assert.equal(await card.locator('.scout-change-row:visible').count(),3);
@@ -198,7 +198,7 @@ async function main(){
     await side.getByText('Created 2 files').waitFor();
     const response=frame.locator('.assistant-assistant').last();
     assert.equal(await response.locator('p').innerText(),'Created “Launch data” and “Launch charts”.');
-    assert.deepEqual(await response.locator(':scope > [data-scout-file]:visible').allTextContents(),['Open Launch data','Open Launch charts']);
+    assert.deepEqual(await response.locator(':scope > [data-scout-file]:visible').allInnerTexts(),['Open Launch data','Open Launch charts']);
     assert.ok(await side.evaluate(card=>{
       const undo=card.querySelector('.scout-undo'), view=card.querySelector('.scout-view-changes');
       return undo.offsetTop===view.offsetTop && getComputedStyle(view).borderWidth==='0px' && getComputedStyle(card).borderWidth==='0px';

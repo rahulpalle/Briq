@@ -148,15 +148,15 @@ function scoutMessageDraft(roomId,body,rooms,files=[],pick){
   };
 }
 
-function scoutEmailDraft({to='',subject='',body='',sender='',senderOptions=null,attachment='',send=false,connected=false}){
-  const values={to,subject,body,sender,attachment};
+function scoutEmailDraft({to='',subject='',body='',sender='',senderOptions=null,files=[],send=false,connected=false}){
+  const values={to,subject,body,sender,files};
   const fields=[
     ...(senderOptions?[{key:'sender',label:'From',options:[{value:'',label:'Choose a mailbox'},...senderOptions]}]:
       sender?[{key:'sender',label:'From',readOnly:true}]:[]),
     {key:'to',label:'To',limit:connected?undefined:300},
     {key:'subject',label:'Subject',limit:connected?998:300},
     {key:'body',label:'Message',kind:'body',limit:12000},
-    ...(attachment?[{key:'attachment',label:'Attachment',readOnly:true}]:[])
+    ...(files.length?[{key:'files',label:'Files',kind:'files',readOnly:true}]:[])
   ];
   return {
     title:send?'Email preview':'Email draft',values,fields,
@@ -169,7 +169,7 @@ function scoutEmailDraft({to='',subject='',body='',sender='',senderOptions=null,
       const recipients=scoutRecipients(to);
       if(recipients.length>100 || (connected && !recipients.length) || (!connected && to.length>300))throw Error('Enter the recipients as a comma-separated list of email addresses.');
       if(!subject || /[\r\n]/.test(subject) || subject.length>(connected?998:300))throw Error('Enter a single-line subject.');
-      if(values.body.length>12000 || (connected && !values.body.trim()))throw Error('Enter an email message of up to 12,000 characters.');
+      if(values.body.length>12000 || (connected && !files.length && !values.body.trim()))throw Error('Enter an email message of up to 12,000 characters.');
       return {to:recipients.join(connected?', ':','),subject,body:values.body,recipients,sender:values.sender};
     }
   };

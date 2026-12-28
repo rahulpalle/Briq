@@ -1380,6 +1380,21 @@ async function scoutTestSnippet(file,{entry,tests},signal){
   }finally{worker.terminate();}
 }
 
+// Check explicit completion claims against this turn's receipts. A plan,
+// a draft preview and a conversation lookup are not delivery confirmations.
+function scoutMissingReceipt(question,text,request,deliveryConfirmed){
+  const response=text.trim().replace(/^done[.!,: —-]+\s*/i,'');
+  const send=/^(?:(?:please|then|also|and|now|can you|could you|would you)\s+)*(?:send|message|email)\b|(?:,|\band|\bthen)\s+(?:send|email|message)\b/i;
+  if(!deliveryConfirmed && send.test(question.trim()) &&
+    /^(?:i(?:['’]ve| have)? (?:just )?(?:sent|emailed|messaged)\b|(?:message|email|file) sent\b|sent[.!])/i.test(response))
+    return {name:'Missing delivery receipt',detail:'No message or email was sent in this turn.',
+      error:'I couldn’t verify a send in this turn. Check the conversation or Sent folder before retrying.'};
+  if(!request.applied && !request.outputs?.length && assistantArtifactType(question) &&
+    /^(?:i(?:['’]ve| have)? (?:just )?)?(?:saved|created|exported)\b/i.test(response))
+    return {name:'Missing file receipt',detail:'No new file was saved in this turn.',
+      error:'I couldn’t verify a saved file for this request. No new file was confirmed.'};
+}
+
 async function assistantModelReply({model,artifactType,history,scope,sources,request,selection}) {
   const visible=(scope?.item && scope.mode==='page' ? [scope.item] : scope?.items || [])
     .filter(f=>!f.trash && !f.assistantChat);
@@ -1434,7 +1449,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const allowed=root && new Set(fileTree(root).map(f=>f.id));
     return visible.map(f=>current.get(f.id)).filter(f=>f&&(!allowed||allowed.has(f.id)));
   };
-  // A Messages attachment may come from this chat, a listed workspace file,
+  // A Mail or Messages attachment may come from this chat, a listed workspace file,
   // or an output created earlier in this run. Recheck the scope before upload.
   const messageFiles=()=>{
     const ids=new Set([...receipts,...sources.filter(s=>s.key && s.file).map(s=>s.file.id),...(request.outputs||[]).map(row=>row.id)]);
@@ -1507,6 +1522,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         try{
           response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
           if(attempt || ![408,502,503,504].includes(response.status))break;
+          if(response.status===502 && (await response.clone().json().catch(()=>null))?.rejectedTool)break;
           const busy=response.status===503 && (await response.clone().json().catch(()=>null))?.modelBusy;
           if(busy && rounds===1 && !steps.length && !webQuery && request.fallbackModel &&
             $('settings-model').value===':auto' && [...$('settings-model').options].some(o=>!o.disabled&&o.value===request.fallbackModel)){
@@ -1529,6 +1545,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         request.signal.throwIfAborted();
         throw Error('Scout couldn’t read the server response. Please retry.');
       });
+      if(response.status===502 && result.rejectedTool && !selection && !webQuery)return result;
       if(!response.ok)throw Object.assign(Error(result.error || 'The model request failed.'),{status:response.status});
       if((result.actions || result.draft) && !allowActions && !artifactType)throw Error('Ask Scout directly to make this change.');
       return result;
@@ -1541,6 +1558,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
   let result;
   let rounds=0,corrections=0,extensions=0,steerCount=0;
+  const rejected=new Set();
+  let deliveryConfirmed=false;
   for(let remaining=5;;){
     request.signal.throwIfAborted();
     if(++rounds>14){
@@ -1598,15 +1617,44 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(history.length>80)history.shift();
       if(direction.attachments.size){
         const added=await assistantSources(question,null,[...direction.attachments.values()],request);
-        sources=[...sources,...added];
+        for(const source of added){
+          const file=source.file;
+          if(!file)continue;
+          included.set(file.id,{id:file.id,type:file.type,name:file.name});
+          if(scoutEditableFile(file))fileTargets.set(file.id,file);
+          readIds.add(file.id);
+        }
+        sources.push(...added);
       }
       plan=undefined;
+      artifactType=assistantArtifactType(question);
+      scoutEndCheckpoint(request);
       request.autoApprove=request.autoApprove && direction.autoApprove && scoutAutoApproval();
       continue;
     }
     request.awaitingReply=false;
     request.signal.throwIfAborted();
     if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+    // A malformed populated file can be corrected before *any* part of
+    // the batch reaches an approval, calendar reservation or other write.
+    for(const action of result.actions || []){
+      if(action.action!=='write_file')continue;
+      try{JSON.parse(action.text);}
+      catch{
+        result={error:'Scout could not prepare valid file content.',rejectedTool:{
+          name:'run_workspace_actions',hint:'Encode the write_file text as valid JSON for '+action.fileType+'. Resubmit the entire unexecuted batch.'}};
+        break;
+      }
+    }
+    if(result.rejectedTool){
+      const {name,hint}=result.rejectedTool;
+      const key=JSON.stringify([name,hint]);
+      if(rejected.has(key) || rejected.size>=2)throw Error(result.error);
+      rejected.add(key);
+      adaptEffort();
+      recordStep('Rejected tool arguments',{name,hint,executed:false});
+      continue;
+    }
     reviewImage=undefined;
     if(result.agentStep){
       const {name,args}=result.agentStep;
@@ -1701,9 +1749,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       recordStep(result.inspect,value);
       continue;
     }
-    if(result.external || result.actions || result.fileEdit){
+    if(result.external || result.actions || result.fileEdit || result.draft){
       if(!allowActions || selection)throw Error('Workspace actions are disabled.');
-      const key=JSON.stringify(result.external || result.actions || result.fileEdit,(key,value)=>key==='continueTask'?undefined:value);
+      if(request.checkpoint)scoutCheckOutputs(request.checkpoint,scope,request);
+    }
+    if(result.external || result.fileEdit){
+      const [key]=await scoutActionKeys([result.external || result.fileEdit]);
       if(applied.has(key))throw Error('Stopped before repeating an action.');
       applied.add(key);
     }
@@ -1724,6 +1775,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         continue;
       }
       const text=await scoutExternal(result.external,request,included,messageFiles);
+      if(['send_email','send_message'].includes(result.external.operation))deliveryConfirmed=true;
       request.committing=false;
       request.applied=true;
       if(!result.external.continueTask)return {text};
@@ -1732,11 +1784,25 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       recordStep('Completed '+result.external.operation,text);
       continue;
     }
-    if(result.actions){
-      const keys=await scoutActionKeys(result.actions);
-      if(keys.some(key=>request.checkpoint?.keys.includes(key)))throw Error('Stopped before repeating a saved action.');
+    if(result.actions || result.draft){
+      // Check each write, including a repeated step inside a different batch.
+      const keys=await scoutActionKeys(result.actions || [{fileType:result.artifactType,title:result.draft.title.trim(),sections:result.draft.sections}]);
+      if(new Set(keys).size!==keys.length || keys.some(key=>request.checkpoint?.keys.includes(key) || applied.has(key)))
+        throw Error('Stopped before repeating a saved action.');
+      for(const key of keys)applied.add(key);
       request.continuing=result.continueTask?{keys,plan}:null;
       if(!request.continuing)scoutEndCheckpoint(request);
+    }
+    if(result.draft && result.continueTask){
+      const file=await request.buildFile(result.artifactType,question,sources,result.draft,request.continuing);
+      request.continuing=null;
+      const row={id:file.id,name:file.name,type:file.type};
+      included.set(file.id,row);
+      if(scoutEditableFile(file))fileTargets.set(file.id,file);
+      (request.outputs??=[]).push(row);
+      recordStep('Completed workspace actions',{outputs:[row]});
+      artifactType=null;
+      continue;
     }
     if(result.actions && result.continueTask){
       const plan=await request.execute(result.actions);
@@ -1822,6 +1888,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       continue;
     }
     if(!result.readFiles){
+      const missing=!selection && result.text && scoutMissingReceipt(question,result.text,request,deliveryConfirmed);
+      if(missing){
+        if(rejected.has(missing.name))throw Error(missing.error);
+        rejected.add(missing.name);
+        recordStep(missing.name,{detail:missing.detail,check:'Perform only the requested action with the appropriate review or explain the blocker. Never repeat a completed action.'});
+        continue;
+      }
       if(request.checkpoint&&result.text)scoutCheckOutputs(request.checkpoint,scope,request);
       break;
     }
@@ -2366,6 +2439,47 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(assistantThreadId===id)$('assistant-status').textContent='';
       return;
     }
+    // Only local, versioned writes without connector effects qualify for resumption.
+    function progressPoint(continuing,records,links){
+      const keys=[...(request.checkpoint?.keys||[]),...(continuing?.keys||[])];
+      if(continuing && ['workspace','folder'].includes(scope?.mode) && !guided && !attached.length &&
+        !request.externalAttempt && !request.appEdits?.length && !request.noResume && links.length && keys.length<=96){
+        const ids=new Set([...(request.checkpoint?.outputs||[]),...links].map(r=>r.id));
+        const outputs=records.filter(f=>ids.has(f.id)).map(({id,updated})=>({id,updated}));
+        if(outputs.length===ids.size && outputs.every(o=>Number.isFinite(o.updated)))
+          return {prompt:request.checkpoint?.prompt||request.promptId,mode:scope.mode,root:scope.readRoot||null,
+            project:request.project,keys,outputs,plan:continuing.plan};
+      }
+      request.noResume=true;
+    }
+    request.buildFile=async(type,instruction,inputs,draft,continuing)=>{
+      scoutCheckRequest(request);
+      if(parent && !isContainer(scoutStoredFile(parent) || {}))throw Error('The selected folder is no longer available.');
+      setAssistantProgress(request,sampleFinancialDashboard?'Building the financial dashboard':
+        ({Doc:'Creating the document',Slide:'Creating the slide deck',Sheet:'Building the spreadsheet',Chart:'Building the chart',Form:'Creating the form',Note:'Writing the note'})[type]);
+      request.committing=true;
+      syncAssistantConversation();
+      request.artifactId=crypto.randomUUID();
+      const result=await assistantBuildArtifact(type,instruction,inputs,parent,draft,request.artifactId,sampleFinancialDashboard);
+      await workspaceStorage.flushFiles?.();
+      const file=scoutStoredFile(request.artifactId);
+      const saved=JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]').find(row=>row.id===request.artifactId);
+      if(!file || file.type!==type || file.name!==result.name || file.updated!==result.updated || !sameScoutValue(saved,file))
+        throw Error('Scout could not verify the saved file. Check the workspace before continuing.');
+      if(continuing){
+        const links=[{id:file.id,name:file.name}];
+        const checkpoint=progressPoint(continuing,files,links);
+        if(!writeAssistantMessage(assistantConversation(id),'assistant','Created '+file.name+'.',{links,edits:[{after:file}],checkpoint}))
+          throw Error('The file was saved but Scout could not record its progress.');
+        request.checkpoint=checkpoint;
+        request.applied=true;
+        (request.createdIds??=new Set()).add(file.id);
+        await workspaceStorage.flushFiles?.();
+        request.committing=false;
+        delete request.artifactId;
+      }
+      return file;
+    };
     request.execute=async actions=>{
       scoutCheckRequest(request);
       if(actions.some(action=>action.action==='draft_email')){
@@ -2437,19 +2551,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       }
       const continuing=request.continuing;
       request.continuing=null;
-      const keys=[...(request.checkpoint?.keys||[]),...(continuing?.keys||[])];
-      // Only local, versioned writes without connector effects qualify for resumption.
-      let checkpoint;
-      if(continuing && ['workspace','folder'].includes(scope?.mode) && !guided && !attached.length &&
-        !request.externalAttempt && !request.appEdits?.length && !request.noResume && !plan.records.length &&
-        !plan.calendar.size && !plan.openFile && plan.links.length && keys.length<=96){
-        const ids=new Set([...(request.checkpoint?.outputs||[]),...plan.links].map(r=>r.id));
-        const outputs=plan.files.filter(f=>ids.has(f.id)).map(({id,updated})=>({id,updated}));
-        if(outputs.length===ids.size && outputs.every(o=>Number.isFinite(o.updated)))
-          checkpoint={prompt:request.checkpoint?.prompt||request.promptId,mode:scope.mode,root:scope.readRoot||null,
-            project:request.project,keys,outputs,plan:continuing.plan};
-      }
-      if(!checkpoint)request.noResume=true;
+      const checkpoint=progressPoint(continuing,plan.files,
+        plan.records.length || plan.calendar.size || plan.openFile ? [] : plan.links);
       request.committing=true;
       commitAssistantActions(plan,assistantConversation(id),request.webCitations,checkpoint);
       request.checkpoint=checkpoint;
@@ -2576,12 +2679,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       reply=scope?entries.map(({p,t})=>[p.name,t.title,t.assignee,t.due].filter(Boolean).join(' · ')).join('\n')||'No matching open tasks in this context.':'Choose a folder or the entire workspace in Read to see outstanding tasks.';
       taskLinks=[...new Map(entries.flatMap(({p,t})=>[{id:p.id},...(t.source?.kind==='record'?[{id:t.source.id,record:true}]:t.fileId?[{id:t.fileId}]:[])]).map(x=>[x.id,x])).values()];
     }else if(artifactType) {
-      scoutCheckRequest(request);
-      setAssistantProgress(request,sampleFinancialDashboard?'Building the financial dashboard':
-        ({Doc:'Creating the document',Slide:'Creating the slide deck',Sheet:'Building the spreadsheet',Chart:'Building the chart',Form:'Creating the form',Note:'Writing the note'})[artifactType]);
-      request.committing=true;syncAssistantConversation();
-      request.artifactId=crypto.randomUUID();
-      artifact=await assistantBuildArtifact(artifactType,prompt,sources,parent,draft,request.artifactId,sampleFinancialDashboard);
+      artifact=await request.buildFile(artifactType,prompt,sources,draft);
       reply='Created '+artifact.name+(sampleFinancialDashboard ? ' with 12 months of sample financial data and editable charts.' : '.');
     } else if(model==='local'){
       request.awaitingReply=true;
