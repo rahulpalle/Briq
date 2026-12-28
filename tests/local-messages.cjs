@@ -62,7 +62,7 @@ const {chromium}=require('playwright');
     await sam.locator('.slack-thread .slack-composer').getByLabel('Message',{exact:true}).fill('Hello from Sam');
     await sam.locator('.slack-thread .slack-composer').getByRole('button',{name:'Send',exact:true}).click();
     await sam.locator('.slack-thread').getByText('Hello from Sam').waitFor();
-    await alex.getByRole('button',{name:/repl(y|ies)/}).waitFor();
+    await alex.locator('.slack-message').filter({hasText:'Hello from Alex'}).getByRole('button',{name:'1 reply',exact:true}).waitFor();
     await alex.getByRole('button',{name:'Back to conversations',exact:true}).click();
     await alex.locator('.messages-new').click();
     await alex.locator('.library-popup:visible').getByText('Messages',{exact:true}).click();

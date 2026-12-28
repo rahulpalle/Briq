@@ -363,6 +363,19 @@ document.addEventListener('keydown', event => {
 });
 var Module = {
   canvas,
+  printErr(...args) {
+    // The embedded Qt build writes geometry and its window hookup diagnostic
+    // to stderr even on successful opens. Keep all other engine errors intact.
+    const [line]=args;
+    if(args.length===1 && typeof line==='string' && (
+      line==='QObject::connect(QWindow, QtFrame): invalid nullptr parameter' ||
+      /^QRect\(0,0 \d+x\d+\) \d+(?:\.\d+)?$/.test(line)
+    )) {
+      console.debug(line);
+      return;
+    }
+    console.error(...args);
+  },
   preRun: [() => {
     FS.mkdirTree('/ui');
     if (interfaceFont) {
