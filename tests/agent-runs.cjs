@@ -76,6 +76,25 @@ const {chromium}=require('playwright');
     await button(content,'Scheduled status update').click();
     await button(page.locator('#assistant-attachments'),'Switch from Status reporter to Scout').waitFor();
 
+    // Agents due together run one after another.
+    await page.evaluate(async()=>{
+      const [agent]=JSON.parse(workspaceStorage.getItem('synchronous.agents.v1'));
+      const extra=['One','Two'].map(name=>({...agent,id:crypto.randomUUID(),name}));
+      workspaceStorage.setItem('synchronous.agents.v1',JSON.stringify([agent,...extra]));
+      await agentTools.runSchedules();
+      await agentTools.runSchedules();
+    });
+    assert.equal(await page.evaluate(()=>files.filter(f=>f.agentRun==='scheduled').length),2);
+    await page.waitForFunction(()=>!scoutPending().length,null,{timeout:20000});
+    await page.evaluate(()=>agentTools.runSchedules());
+    assert.equal(await page.evaluate(()=>files.filter(f=>f.agentRun==='scheduled').length),3);
+    await page.waitForFunction(()=>!scoutPending().length,null,{timeout:20000});
+    await page.evaluate(()=>{
+      const [agent]=JSON.parse(workspaceStorage.getItem('synchronous.agents.v1'));
+      workspaceStorage.setItem('synchronous.agents.v1',JSON.stringify([agent]));
+      save(files.filter(f=>!/^(One|Two) · /.test(f.name)));
+    });
+
     await page.goto(detail);
     await button(content,'Pause schedule').click();
     await button(content,'Resume schedule').waitFor();

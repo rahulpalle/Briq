@@ -246,6 +246,8 @@ const agentTools=(()=>{
     const check=async()=>{
       const now=new Date();
       for(const item of savedAgents()){
+        // One scheduled run at a time keeps room for the user's own Scout requests.
+        if(scoutPending().some(job=>Date.now()-job.at<180000 && assistantConversation(job.thread)?.agentRun==='scheduled'))return;
         const days=scheduledDays();
         if(!dueToday(item,now,days))continue;
         const live=new Set(savedAgents().map(row=>row.id));
