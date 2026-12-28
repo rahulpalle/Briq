@@ -297,7 +297,7 @@ html .briq-empty-panel {
   width:100%; min-height:min(52dvh,460px); color:var(--muted); font-size:13px; line-height:1.5;
 }
 html .briq-empty-panel strong, .upcoming-empty .briq-empty-art + h2 {
-  font-size:17px; font-weight:600; line-height:1.5; letter-spacing:-.03em; color:var(--text); margin:0 0 8px;
+  font-size:17px; font-weight:600; line-height:1.5; letter-spacing:-.03em; color:var(--text-soft); margin:0 0 8px;
 }
 .upcoming-empty .briq-empty-art ~ p {font-size:13px; line-height:1.5; color:var(--muted); margin:0}
 #workspace-notifications .briq-empty-panel,#assistant-attach-dialog .briq-empty-panel {min-height:0}
