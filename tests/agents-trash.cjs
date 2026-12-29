@@ -83,7 +83,9 @@ async function verify(browser,base,mode){
       return [a.height,b.top-a.bottom,b.height];
     }),[32,12,32]);
     await add('Skill',{Name:'Concise briefs',Instructions:'Write three short points.'});
-    await path('/agents/skills');
+    await page.waitForURL(url=>url.pathname.startsWith('/agents/skills/'));
+    await content.getByRole('heading',{name:'Concise briefs'}).waitFor();
+    await side('Skills','/agents/skills');
     await button(content,'Concise briefs').waitFor();
     assert.equal(await page.evaluate(()=>scoutSkills()[0].name),'Concise briefs');
     await side('Agents','/agents');

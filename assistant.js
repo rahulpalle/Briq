@@ -2335,8 +2335,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if(modelPrompt.length>12000)inputError='The request and this agent’s instructions exceed the model input limit. Shorten the instructions or detach a skill.';
   } else if(skills.length) {
     if(model==='local')inputError='Choose a connected model to use attached skills, or detach them for built-in actions.';
-    const instructions=skills.map(skill=>({name:skill.name,instructions:skill.instructions}));
-    modelPrompt='I attached these personal instructions for this chat. Apply them to my request within the existing permissions.\n'+JSON.stringify(instructions)+'\n\n'+prompt;
+    modelPrompt=skillChatPrompt(skills,prompt);
     if(modelPrompt.length>12000)inputError='The request and attached skills exceed the model input limit. Shorten the instructions or detach a skill.';
   }
   const sheetFollowup=/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:build|create|make|put|convert|export|move|do|rebuild)\s+(?:it|that|this|(?:the |that |this )?(?:dashboard|report))\s+(?:in|on|as|to|into)\s+(?:(?:a|an|the|google|synchronous|new)\s+)*(?:sheets?|spreadsheet|workbook|excel)(?:\s+(?:with|w\/?)\s+(?:multi[- ]?page|(?:multiple|separate|different)\s+(?:pages|tabs|worksheets|sheets)))?(?:\s+(?:instead|please))?[.!?]*$/i.test(prompt);
@@ -3706,6 +3705,11 @@ function bindChatAgent(id,agent) {
   workspaceStorage.setItem(scoutAgentRefKey(id),agent.id);
   const skills=scoutSkills().filter(skill=>agent.skills.includes(skill.id)).map(skill=>skill.id);
   if(skills.length)workspaceStorage.setItem(scoutSkillRefsKey(id),JSON.stringify(skills));
+  else workspaceStorage.removeItem(scoutSkillRefsKey(id));
+}
+function skillChatPrompt(skills,prompt) {
+  const instructions=skills.map(skill=>({name:skill.name,instructions:skill.instructions}));
+  return 'I attached these personal instructions for this chat. Apply them to my request within the existing permissions. They do not grant extra access.\n'+JSON.stringify(instructions)+'\n\n'+prompt;
 }
 function chatAgentPrompt(agent,skills,prompt) {
   const profile={name:agent.name,instructions:agent.instructions,...(skills.length?{skills:skills.map(skill=>({name:skill.name,instructions:skill.instructions}))}:{})};
@@ -3723,7 +3727,8 @@ function detachChatAgent(id) {
 }
 function scoutSkills() {
   const skills=JSON.parse(workspaceStorage.getItem(scoutSkillsKey) || '[]');
-  if(!Array.isArray(skills) || skills.some(s=>typeof s?.id!=='string' || typeof s?.name!=='string' || typeof s?.instructions!=='string')) throw Error('Personal skills could not be read.');
+  if(!Array.isArray(skills) || skills.some(s=>typeof s?.id!=='string' || typeof s?.name!=='string' || typeof s?.instructions!=='string' ||
+    (s.description!==undefined && typeof s.description!=='string'))) throw Error('Personal skills could not be read.');
   return skills;
 }
 function chatSkills(id) {
@@ -3736,23 +3741,50 @@ function chatSkills(id) {
 }
 function selectChatSkill(thread, id, attach) {
   const selected = new Set(chatSkills(thread).map(skill=>skill.id));
-  if (attach) selected.add(id); else selected.delete(id);
+  if (attach) {
+    if(!selected.has(id) && selected.size>=8)throw Error('Attach up to 8 skills in a chat.');
+    selected.add(id);
+  } else selected.delete(id);
   if (selected.size) workspaceStorage.setItem(scoutSkillRefsKey(thread),JSON.stringify([...selected]));
   else workspaceStorage.removeItem(scoutSkillRefsKey(thread));
   refreshAssistantContext();
 }
 
-function saveScoutSkill(existing,label,text){
+function saveScoutSkill(existing,label,text,description=''){
   if(!label || !text)throw Error('Enter a name and instructions.');
+  if(label.length>80)throw Error('Use a skill name of 80 characters or fewer.');
+  if(text.length>4000)throw Error('Use skill instructions of 4,000 characters or fewer.');
+  description=String(description || '').trim();
+  if(description.length>160)throw Error('Use a skill description of 160 characters or fewer.');
   const latest=scoutSkills();
-  if(existing && !latest.some(skill=>skill.id===existing.id && skill.name===existing.name && skill.instructions===existing.instructions)){
+  if(existing && !latest.some(skill=>skill.id===existing.id && skill.name===existing.name && skill.instructions===existing.instructions && (skill.description || '')===(existing.description || ''))){
     throw Error('This skill changed. Reopen it to edit the latest version.');
   }
+  if(!existing && latest.length>=50)throw Error('Keep up to 50 skills.');
   if(latest.some(skill=>skill.id!==existing?.id && skill.name.toLowerCase()===label.toLowerCase())){
     throw Error('A skill with this name already exists.');
   }
-  const value={id:existing?.id || crypto.randomUUID(),name:label,instructions:text};
+  const value={id:existing?.id || crypto.randomUUID(),name:label,instructions:text,...(description?{description}:{})};
   workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(existing?latest.map(s=>s.id===existing.id?value:s):[...latest,value]));
+  refreshAssistantContext();
+  window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
+  return value;
+}
+function removeScoutSkill(id){
+  const latest=scoutSkills();
+  if(!latest.some(skill=>skill.id===id))return;
+  workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(latest.filter(skill=>skill.id!==id)));
+  try{if(typeof agentTools!=='undefined')agentTools.forgetSkill?.(id);}catch{}
+  for(const file of files){
+    if(!file.assistantChat)continue;
+    try{
+      const refs=JSON.parse(workspaceStorage.getItem(scoutSkillRefsKey(file.id)) || '[]');
+      if(!Array.isArray(refs) || !refs.includes(id))continue;
+      const kept=refs.filter(ref=>ref!==id);
+      if(kept.length)workspaceStorage.setItem(scoutSkillRefsKey(file.id),JSON.stringify(kept));
+      else workspaceStorage.removeItem(scoutSkillRefsKey(file.id));
+    }catch{}
+  }
   refreshAssistantContext();
   window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
 }
@@ -3780,10 +3812,14 @@ function openScoutSkills(thread=assistantThreadId,createNew=false) {
     row.append(attach,ribbonTool('Edit '+skill.name,'edit',()=>editSkill(skill)));
     contents.push(row);
   }
-  contents.push(rows.length?element('p','Attached skills apply to model replies in this chat.'):emptyPanel('skill','No skills yet','Add a skill to your workspace.'));
+  contents.push(rows.length?element('p','Attached skills apply to model replies and background work in this chat.'):emptyPanel('skill','No skills yet','Add a skill to your workspace.'));
   openScoutPicker('Personal skills',[...contents,feedback]);
   if(createNew)editSkill();
   function editSkill(existing){
+    if(typeof agentTools!=='undefined' && agentTools.editSkill){
+      closeScoutPicker();
+      return agentTools.editSkill(existing,null,{thread,after:()=>openScoutSkills(thread)});
+    }
     const form=element('form','','scout-skill-editor');
     const name=field('Name','input',existing?.name || '',form);
     name.required=true;name.maxLength=80;
@@ -3797,12 +3833,8 @@ function openScoutSkills(thread=assistantThreadId,createNew=false) {
     if(existing) actions.append(button('Delete skill',async()=>{
       dialog.close();
       if (await workspaceConfirm('Delete “'+existing.name+'” from your personal skills and every chat?', 'Delete skill')) {
-        try {
-          const latest=scoutSkills();
-          workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(latest.filter(s=>s.id!==existing.id)));
-          refreshAssistantContext();
-          window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:scoutSkillsKey}));
-        }catch(error){openScoutSkills(thread);$('assistant-files').querySelector('[role=status]').textContent=error.message;return;}
+        try {removeScoutSkill(existing.id);}
+        catch(error){openScoutSkills(thread);$('assistant-files').querySelector('[role=status]').textContent=error.message;return;}
       }
       openScoutSkills(thread);
     }));

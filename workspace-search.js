@@ -421,7 +421,7 @@ function initializeWorkspaceSearch() {
             if(category==='Organizations' && item.kind==='company')add(item,'Organization',()=>navigate('Organizations',null,null,null,{section:'company',id:item.id}));
           }
         }else if(category==='Skills'){
-          for(const item of scoutSkills())add(item,'Skill',()=>agentTools.openSkill(item),[item.instructions]);
+          for(const item of scoutSkills())add(item,'Skill',()=>agentTools.openSkill(item),[item.description,item.instructions]);
         }else if(category==='Bots'){
           for(const item of agentTools.tool.store.read())add(item,'Workflow',()=>agentTools.openWorkflow(item),[item.prompt]);
           add({id:'scout',name:'Scout'},'Bot',()=>openScoutHome());
