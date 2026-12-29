@@ -12,11 +12,25 @@ async function main(){
   if(proof)await mkdir(proof,{recursive:true});
   const call=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});
   let room,deck,note;
+  const chartNames=['10-Year Growth of $10,000 at 10%','10-Year Growth Comparison'];
+  const growth=rates=>[['Year',...rates.map(r=>r+'% return')],...Array.from({length:11},(_,year)=>
+    [year,...rates.map(rate=>Number((10000*(1+rate/100)**year).toFixed(2)))])];
+  const charts=chartNames.map((name,i)=>({action:'write_file',fileType:'Chart',name,destination:'',
+    text:JSON.stringify(growth(i?[10,15,20]:[10]))}));
   const server=createServer(createWorkspaceHandler({collabDirectory:directory,apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
     const request=JSON.parse(options.body),input=request.input.at(-1).content;
     const [context,prompt]=input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:\n');
     const data=JSON.parse(context);
     assert.match(request.instructions,/real file attachments/);
+    if(prompt.includes('chart and report')){
+      if(!data.steps.length)return call('run_workspace_actions',{actions:[{...charts[0],name:'Growth'},
+        {...charts[1],name:'Regional report',text:JSON.stringify([['Region','Sales','Cost'],['East',40,16],['West',50,25]])}],continueTask:true});
+      if(data.steps.length===1)return call('inspect_suite',{source:'messages',query:'Aadi',id:'',start:'',end:''});
+      const outputs=JSON.parse(data.completed[0].summary).outputs;
+      assert.deepEqual(outputs.map(f=>f.name),['Growth','Regional report']);
+      return call('connected_action',{operation:'send_message',attachment:outputs.map(f=>f.id).join(','),body:'',id:room,continueTask:false});
+    }
+    if(prompt.includes('growth chart files'))return call('run_workspace_actions',{actions:charts,continueTask:false});
     if(prompt.includes('Orion')){
       const compose=request.tools.find(t=>t.name==='compose_workspace_file');
       assert.ok(compose.parameters.required.includes('continueTask'));
@@ -233,6 +247,114 @@ async function main(){
     assert.equal((await history()).length,4);
     assert.deepEqual(errors,[]);
     console.log('PASS missing send confirmation never reported as success');
+    await page.unroute(/\/api\/collab\?action=send&/);
+    await page.setViewportSize({width:1260,height:1190});
+    await page.evaluate(()=>{
+      const distractors=['Operating plan','Untitled doc'].map(name=>create('Doc',name,'Private'));
+      save([...files,...distractors]);
+      writeAssistantMessage(assistantConversation(),'assistant','Created two documents.',{links:distractors.map(({name,id})=>({name,id}))});
+    });
+    await type('Save two growth chart files for a ten year comparison');
+    await idle();
+    const result=await page.evaluate(names=>{
+      const charts=names.map(name=>files.find(f=>f.name===name && f.type==='Chart'));
+      const inspect=report=>{
+        const visual=report.pages[0].visuals[0],points=chartGroups(report,visual,report.rows);
+        return [validChartReport(report),visual.kind,visual.x,visual.y,visual.series,points.filter(p=>p.x==='10').map(p=>[p.series,p.value])];
+      };
+      return charts.map(file=>inspect(file.content));
+    },chartNames);
+    assert.deepEqual(result,[
+      [true,'line','Year','10% return','',[['',25937.42]]],
+      [true,'line','Year','Value','Series',[['10% return',25937.42],['15% return',40455.58],['20% return',61917.36]]]
+    ]);
+    const cards=page.locator('#assistant-thread .scout-file-card .grid-report-page img');
+    await cards.nth(1).waitFor();
+    const before=actions.filter(a=>a==='prepare-files').length;
+    await type('send these over to aadi');
+    for(const name of chartNames)await review.getByText(name+'.png',{exact:true}).waitFor();
+    assert.doesNotMatch(await review.innerText(),/Operating plan|Untitled doc/);
+    assert.match(await review.innerText(),/Aadi Katyal/);
+    if(proof)for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await cards.nth(1).waitFor();
+      await cards.evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+      const first=await page.locator('#assistant-thread .scout-file-card').filter({hasText:chartNames[0]}).first().boundingBox();
+      const send=await review.getByRole('button',{name:'Send message'}).boundingBox();
+      const form=await page.locator('.assistant-compose-area').boundingBox();
+      await page.screenshot({path:join(proof,'chart-delivery-'+theme+'.png'),animations:'disabled',caret:'hide',
+        clip:{x:form.x-10,y:first.y-66,width:form.width+20,height:send.y+send.height-first.y+90}});
+    }
+    await type('Cancel');
+    await idle();
+    assert.equal(actions.filter(a=>a==='prepare-files').length,before);
+    assert.equal((await history()).length,4);
+    console.log('PASS correct growth values and series, last reply only, no upload on cancel');
+
+    // Restore the original faulty chart bindings and a clarification from an old chat.
+    const restored=await page.evaluate(actions=>{
+      const legacy=actions.map(action=>{
+        const file=files.find(f=>f.name===action.name);
+        const report=Object.assign(newChartReport(),chartDataset(JSON.parse(action.text)));
+        report.source.name='Data supplied or generated for this request';
+        report.pages[0].visuals=chartMeasures(report).map(y=>({...newReportVisual(report),y}));
+        return {...file,content:report};
+      });
+      save(files.map(file=>legacy.find(replacement=>replacement.id===file.id) || file));
+      const links=legacy.map(({name,id})=>({name,id}));
+      writeAssistantMessage(assistantConversation(),'assistant','Created two charts.',{links});
+      writeAssistantMessage(assistantConversation(),'user','send these over to aadi');
+      writeAssistantMessage(assistantConversation(),'assistant','Which should I send to Aadi Katyal, the investment graphs, Operating plan and Untitled doc, or both?');
+      const history=assistantConversation().content;
+      const failed=[...history,{role:'user',text:'both'},{role:'assistant',text:'Could not find file',retryable:true}];
+      const retry=scoutFileFollowup('send these over to aadi',failed);
+      const cancelled=[...history,{role:'user',text:'both'},{role:'assistant',text:'Cancelled.'}];
+      if(retry?.ids.join()!==links.map(l=>l.id).join() || scoutFileFollowup('both',cancelled))
+        throw Error('Incorrect attachment scope on retry or cancellation.');
+      const report=legacy[1].content,corrected=chartReportView(report);
+      const initial=report.pages[0].visuals[0].y;
+      const edited=structuredClone(report);
+      edited.pages[0].visuals[0].title='Custom title';
+      return [initial,corrected.pages[0].visuals[0].y,chartReportView(edited)===edited];
+    },charts);
+    assert.deepEqual(restored,['Year','Value',true]);
+    await type('both');
+    for(const name of chartNames)await review.getByText(name+'.png',{exact:true}).waitFor();
+    assert.equal((await history()).length,4);
+    await review.getByRole('button',{name:'Send message'}).click();
+    await idle();
+    const received=(await history()).at(-1);
+    assert.deepEqual(received.files.map(f=>f.name),chartNames.map(name=>name+'.png'));
+    const sizes=await recipient.evaluate(async({room,files})=>Promise.all(files.map(async file=>{
+      const response=await fetch(collabUrl('file',{room,key:file.key,name:file.name}));
+      const data=await response.blob(),bitmap=await createImageBitmap(data);
+      const result=[bitmap.width,bitmap.height,data.size];
+      bitmap.close();
+      return result;
+    })),{room,files:received.files});
+    assert.ok(sizes.every(([w,h,size])=>w>=900 && h>=450 && size>10000));
+    assert.notEqual(sizes[0][2],sizes[1][2]);
+    assert.deepEqual(errors,[]);
+    console.log('PASS older charts, clarification and both → reviewed IDs → two distinct PNGs decoded by recipient');
+
+    await type('Create a chart and report and send both files to Aadi.');
+    await review.getByText('Growth.png',{exact:true}).waitFor();
+    await review.getByText('Regional report.pptx',{exact:true}).waitFor();
+    assert.equal((await history()).length,5);
+    await type('send it');
+    await idle();
+    const combined=(await history()).at(-1);
+    assert.deepEqual(combined.files.map(f=>f.name),['Growth.png','Regional report.pptx']);
+    const slides=await recipient.evaluate(async({room,file})=>{
+      const response=await fetch(collabUrl('file',{room,key:file.key,name:file.name}));
+      const zip=await readOfficeArchive(await response.blob());
+      return Promise.all([2,3].map(async i=>(await zip.read('ppt/slides/slide'+i+'.xml',1024*1024)).text()));
+    },{room,file:combined.files[1]});
+    assert.match(slides[0],/Sales/);
+    assert.match(slides[1],/Cost/);
+    assert.doesNotMatch(await last(),/Some changes may have been saved|Choose a saved/);
+    assert.deepEqual(errors,[]);
+    console.log('PASS one request creates and sends a single plot and a complete multi-visual report after approval');
 
     const pages=await page.evaluate(async()=>{
       const rooms=Array.from({length:87},(_,i)=>({id:'r'+i,name:'Room '+i,kind:'group',members:['member'+i]}));
@@ -267,6 +389,19 @@ async function main(){
     assert.equal(pages.reads,0);
     assert.match(pages.error,/workspace changed/);
     console.log('PASS recipient search past 40 conversations, pagination, board exclusion and workspace isolation');
+
+    await page.getByRole('button',{name:'Preview '+chartNames[1],exact:true}).last().click();
+    const viewer=page.locator('.scout-file-viewer');
+    await viewer.locator('.grid-report-page img').waitFor();
+    await viewer.getByRole('button',{name:'Open in editor'}).click();
+    await page.waitForFunction(()=>{
+      const docs=[document,...Array.from(document.querySelectorAll('iframe.live-tab-body'),frame=>frame.contentDocument)];
+      return docs.some(doc=>doc?.querySelector('.report-plot svg') &&
+        ['10% return','15% return','20% return'].every(label=>doc.querySelector('.report-plot').textContent.includes(label)) &&
+        !doc.querySelector('.report-editor').textContent.includes('Sum of Year by Year'));
+    });
+    assert.deepEqual(errors,[]);
+    console.log('PASS reopening an older report from Scout shows all three series in the chart editor');
   }catch(error){
     console.error(errors,actions.slice(-18),await page?.locator('#assistant-panel').innerText().then(t=>t.slice(-650)));
     throw error;

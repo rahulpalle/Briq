@@ -196,6 +196,7 @@ const libraryPreviews = (() => {
   }
 
   async function reportPage(report,spaceGrid) {
+    report=chartReportView(report);
     const page = report?.pages?.[0];
     const visual = page?.visuals?.[0];
     if (!visual) return sheetPage([report?.columns || [],...(report?.rows || []).slice(0,5)]);

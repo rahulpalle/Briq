@@ -36,7 +36,7 @@ function forgetReportSchedule(fileId){
 }
 function chartEditor(file,surface,options={}) {
   surface.classList.add('report-editor');
-  let report=structuredClone(file.content),pageId=report.pages[0].id,visualId=report.pages[0].visuals[0]?.id;
+  let report=structuredClone(chartReportView(file.content)),pageId=report.pages[0].id,visualId=report.pages[0].visuals[0]?.id;
   let inspectorOpen=false;
   let mode='Report',cross=null,dataPage=0,dataSearch='',disposed=false,renderId=0,dialog=null;
   let refreshTimer,refreshRequest,refreshStatus='';

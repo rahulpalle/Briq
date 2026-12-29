@@ -162,6 +162,62 @@ function newReportVisual(report,kind='column') {
     ...(report.brandPalette?{appearance:{brandPalette:structuredClone(report.brandPalette)}}:{}),wide:false};
   return Object.assign(visual,reportKindBindings(report,visual,kind,measures));
 }
+const scoutChartSource='Data supplied or generated for this request';
+
+// Year and other numeric categories belong on the horizontal axis. Use the
+// report's reversible preparation step to keep comparable series on one plot.
+function scoutChartReport(report,{all=true,title=''}={}){
+  const measures=chartMeasures(report),columns=report.columns;
+  const time=columns.find(name=>/^(?:years?|months?|weeks?|days?|quarters?|periods?|date|time)(?:\s+(?:number|index|elapsed))?$/i.test(name));
+  const x=time || columns.find(name=>!measures.includes(name)) || columns[0];
+  let fields=measures.filter(name=>name!==x),series='';
+  const xi=columns.indexOf(x);
+  const repeated=time && new Set(report.rows.map(row=>row[xi])).size<report.rows.length;
+  if(repeated){
+    const group=columns.find(name=>name!==x && (!measures.includes(name) || /^(?:annual )?(?:return )?(?:rate|scenario|series)(?:\s*\(%\))?$/i.test(name)));
+    if(group && fields.some(name=>name!==group)){
+      series=group;
+      fields=fields.filter(name=>name!==group);
+    }
+  }
+  if(time && !repeated && fields.length>1 && fields.length===columns.length-1 &&
+      fields.length<=12 && report.rows.length*fields.length<=10000){
+    const prepBase={columns,rows:report.rows};
+    const preparation=[{operation:'Unpivot columns',field:'',fields,match:'Series',value:'Value'}];
+    try{
+      report={...report,...prepareReportData(prepBase,preparation),prepBase,preparation};
+      fields=['Value'];
+      series='Series';
+    }catch(error){
+      // Large labels can exceed the data limit when expanded. Keep separate plots.
+      if(!error.message.includes('2 MB'))throw error;
+    }
+  }
+  const base=newReportVisual(report,time?'line':'column');
+  const visuals=fields.length?fields.slice(0,all?6:1).map(y=>({
+    ...base,id:crypto.randomUUID(),x,y,series,...(time?{title:fields.length===1 && title || y+' by '+x}:{})
+  })):[{...base,x,y:'',aggregate:'Count'}];
+  return {...report,pages:[{...report.pages[0],visuals}]};
+}
+
+// Only reinterpret the exact old Scout defaults. Leave edited reports and
+// their stored snapshots alone, including custom titles, filters and bindings.
+function chartReportView(report){
+  const page=report?.pages?.[0],first=page?.visuals?.[0];
+  if(report?.source?.name!==scoutChartSource || !first || first.x!==first.y ||
+     report.pages.length!==1 || page.filterField || page.filters?.length ||
+     report.preparation?.length || report.calculations?.length || report.measures?.length ||
+     report.bookmarks?.length || report.source.sheetId || report.source.url)return report;
+  const fields=chartMeasures(report).slice(0,6),base=newReportVisual(report);
+  if(fields.length<2 || fields.length!==page.visuals.length || !page.visuals.every((v,i)=>{
+    const expected={...base,id:v.id,y:fields[i]};
+    return Object.keys(v).length===Object.keys(expected).length && Object.keys(expected).every(k=>v[k]===expected[k]);
+  }))return report;
+  const view=scoutChartReport(report);
+  view.pages[0].visuals.forEach((v,i)=>{v.id=page.visuals[i].id;});
+  return view;
+}
+
 function validChartReport(report) {
   const str=v=>typeof v==='string';
   const unique=items=>new Set(items.map(i=>i.id)).size===items.length;
@@ -650,6 +706,7 @@ const reportFormats = {
 };
 function chartFormat(n,format='Number') {return n==null?'—':(reportFormats[format] || reportFormats.Number).format(n);}
 function chartReportText(report) {
+  report=chartReportView(report);
   return report.pages.map(page=>{
     const rows=chartFilteredRows(report,page);
     return [page.name,...page.visuals.map(v=>chartTitle(v,report)+'\n'+chartGroups(report,v,rows).slice(0,100).map(p=>[p.x,p.series,chartFormat(p.value,v.format)].filter(Boolean).join(' · ')).join('\n'))].join('\n\n');

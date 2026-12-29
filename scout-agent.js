@@ -460,6 +460,55 @@ async function scoutMailSenders(provider,id,request){
   return senders;
 }
 
+async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scope){
+  scoutCheckRequest(request);
+  const available=()=>{
+    const scoped=scope?.mode==='tabs' || scope?.mode==='folder' || scope?.mode==='page' && scope.parent;
+    const current=scoped && assistantScope(request.scopeProject,scope.mode,false);
+    const allowed=scoped && new Set([current?.item,...(current?.items || [])].map(file=>file?.id));
+    return ids.map(id=>{
+      const file=scoutStoredFile(id);
+      if(!file || file.assistantChat || isContainer(file) || (allowed && !allowed.has(id)))
+        throw Error('A file from the previous reply is no longer available in this context. Choose the files to send.');
+      return file;
+    });
+  };
+  const selected=available().filter(file=>!chartsOnly || file.type==='Chart');
+  if(!selected.length)return 'Which chart would you like to send?';
+  if(count && selected.length!==count)return 'Which '+(count===2?'two files':'file')+' should I send to '+recipient+'?';
+  const inbox=await scoutInspect({source:'messages',query:recipient},request,scope);
+  const term=recipient.toLowerCase();
+  const matches=(inbox.rooms || inbox).filter(room=>room.kind==='direct' && room.name &&
+    (room.name.toLowerCase()===term || room.name.toLowerCase().startsWith(term+' ')));
+  if(inbox.next || matches.length!==1)return 'Which conversation should I use for '+recipient+'? Please give the full name.';
+  return scoutExternal({operation:'send_message',id:matches[0].id,body:'',
+    attachment:selected.map(file=>file.id).join(',')},request,null,available);
+}
+
+// Send a portable rendering of the visible, filtered data. Reports with more
+// than one figure need a slide per figure so none are silently left out.
+function scoutChartAttachment(file){
+  const report=chartReportView(file.content);
+  const figures=report.pages.flatMap(page=>{
+    const rows=chartFilteredRows(report,page);
+    return page.visuals.flatMap(v=>{
+      const measure=report.measures?.find(m=>m.id===v.measure);
+      const shape={...v,title:chartTitle(v,report),y:measure?.name || v.y};
+      return reportOfficeFigures(shape,chartGroups(report,v,rows),chartFacets(report,v,rows));
+    });
+  });
+  if(!figures.length)throw Error('Add a visual to “'+file.name+'” before sending it.');
+  if(figures.length===1 && figures[0].imageSource){
+    return {ext:'png',mime:'image/png',async render(){
+      return (await renderOfficeChartImage(figures[0].imageSource)).bytes;
+    }};
+  }
+  return {ext:'pptx',mime:'application/vnd.openxmlformats-officedocument.presentationml.presentation',render(){
+    const deck={type:'Slide',name:file.name,content:[[file.name,'','cover']]};
+    return insertOfficeVisuals(deck,chartInsertFigures(figures,'image'),nativeExport.Slide[3](deck));
+  }};
+}
+
 // Resolve a copy locally. Only safe export formats are supported here, never
 // the raw workspace record (which can contain private sync or sharing fields).
 function scoutAttachmentPicker(request,available){
@@ -471,7 +520,7 @@ function scoutAttachmentPicker(request,available){
     if(uploads.length>1)throw Error('More than one upload has that name. Choose one file to attach.');
     const exact=uploads[0] || candidates.find(file=>file.id===key);
     if(exact)return exact;
-    const term=normalize(key.replace(/\.(?:pptx?|odp|docx?|odt|rtf|xlsx?|ods|odg|pdf|txt|md)$/i,''));
+    const term=normalize(key.replace(/\.(?:pptx?|odp|docx?|odt|rtf|xlsx?|ods|odg|pdf|txt|md|png)$/i,''));
     if(!term)throw Error('Choose a file to attach.');
     const matches=list=>{
       const same=list.filter(f=>normalize(f.name)===term);
@@ -494,7 +543,8 @@ function scoutAttachmentPicker(request,available){
   return (value,direction=request.prompt || '')=>{
     if(value==null || value==='')return [];
     if(typeof value!=='string')throw Error('Choose a saved file to attach.');
-    const refs=available().some(f=>f.name===value)?[value]:value.split(',').map(key=>key.trim());
+    const single=available().some(f=>f.name===value || f.type==='Chart' && f.name+'.png'===value);
+    const refs=single?[value]:value.split(',').map(key=>key.trim());
     if(refs.length>8)throw Error('Choose up to eight files.');
     const selected=new Map();
     for(const key of refs){
@@ -506,8 +556,9 @@ function scoutAttachmentPicker(request,available){
         continue;
       }
       const format=nativeExport[type];
-      const ext=officeBlob?file.officeExtension:format?.[1] || ({Note:'txt',Snippet:'md'})[type];
-      if(!ext || file.responseSourceForm || (officeBlob && !format && type!=='PDF'))throw Error('Choose a saved document, slide deck, sheet, drawing, PDF, note or snippet.');
+      const chart=type==='Chart' && !officeBlob ? scoutChartAttachment(file) : null;
+      const ext=officeBlob?file.officeExtension:chart?.ext || format?.[1] || ({Note:'txt',Snippet:'md'})[type];
+      if(!ext || file.responseSourceForm || (officeBlob && !format && type!=='PDF'))throw Error('Choose a saved document, slide deck, sheet, chart, drawing, PDF, note or snippet.');
       const suffix='.'+ext;
       const base=name.toLowerCase().endsWith(suffix)?name.slice(0,-suffix.length):name;
       const filename=base.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200-suffix.length)+suffix;
@@ -521,8 +572,9 @@ function scoutAttachmentPicker(request,available){
       check();
       selected.set(id,{id,type,name:filename,check,async export(){
         check();
-        const data=officeBlob?await savedOfficeBlob(file):format?format[3](file):exportFormat(file)[3];
-        return new File([data],filename);
+        const data=chart?await chart.render():officeBlob?await savedOfficeBlob(file):format?format[3](file):exportFormat(file)[3];
+        check();
+        return new File([data],filename,chart?{type:chart.mime}:undefined);
       }});
     }
     return [...selected.values()];

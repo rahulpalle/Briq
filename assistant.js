@@ -505,6 +505,40 @@ function scoutResultLinks(message) {
   return [...links.values()];
 }
 
+function scoutReplyFileIds(message){
+  if(message?.role!=='assistant' || message.undone || message.scoutJob)return [];
+  return scoutResultLinks(message).filter(link=>!link.record && link.id).map(link=>link.id);
+}
+
+// Keep the files shown together in a reply together. A one-word answer to a
+// file clarification can refer back one turn, never to a workspace search.
+function scoutFileFollowup(prompt,history){
+  const isBoth=text=>/^both(?: of (?:them|those|these)| files| charts| graphs)?(?: please)?[.!]*$/i.test(text);
+  const both=isBoth(prompt);
+  // Older threads can end with a failed file lookup after the clarification.
+  // Don't cross a cancellation, a delivery receipt or an unrelated request.
+  const last=history.at(-1),failed=history.at(-2);
+  if(last?.retryable && !last.notificationTarget && failed?.role==='user' &&
+     !failed.attachmentNames?.length && (isBoth(failed.text) || failed.text===prompt) &&
+     !scoutReplyFileIds(last).length)history=history.slice(0,-2);
+  let reply=history.at(-1);
+  if(reply?.role==='assistant' && !reply.notificationTarget && !scoutReplyFileIds(reply).length &&
+     /\b(?:which|both)\b.*\?/is.test(reply.text)){
+    const previous=history.at(-2);
+    if(previous?.role!=='user' || previous.attachmentNames?.length || (!both && previous.text!==prompt))return;
+    prompt=previous.text;
+    reply=history.at(-3);
+  }else if(both){
+    return;
+  }
+  const ids=scoutReplyFileIds(reply);
+  if(!ids.length)return;
+  const match=/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:send|message|forward)\s+(these|those|them|both|it|this|that)(?:\s+(?:of them|files?|attachments?|charts?|graphs?))?\s+(?:over\s+)?to\s+([\p{L}\p{M}'’-]+(?:\s+[\p{L}\p{M}'’-]+){0,3})[.!?]*$/iu.exec(prompt);
+  if(!match || /\b(?:and|or|with|via|except|without|instead|but|if|unless)\b/i.test(match[2]))return;
+  const count=both || /^both$/i.test(match[1])?2:/^(it|this|that)$/i.test(match[1])?1:null;
+  return {ids,recipient:match[2],count,chartsOnly:/\b(?:charts?|graphs?)\s+(?:over\s+)?to\b/i.test(prompt)};
+}
+
 async function scoutEditPrompt(threadId,text) {
   const prompt=$('assistant-prompt');
   if(assistantThreadId!==threadId)return;
@@ -1256,11 +1290,11 @@ async function assistantBuildArtifact(type, prompt, sources, parent, draft, id, 
     if (!matrix && /\.csv$/i.test(source.name)) matrix=parseCSV(source.text);
     if (!matrix && /\.tsv$/i.test(source.name)) matrix=source.text.trim().split(/\r?\n/).map(row=>row.split('\t'));
     if(matrix?.length) tables.set(source,matrix);
-    let report=file?.type==='Chart' ? file.content : null;
+    let report=file?.type==='Chart' ? chartReportView(file.content) : null;
     if(matrix?.length>1 && ['Slide','Doc','Chart'].includes(type)) {
       report=Object.assign(newChartReport(),chartDataset(matrix));
       report.source={name:source.name,...(file?.id && tab?{sheetId:file.id,tab}:{})};
-      report.pages[0].visuals.push(newReportVisual(report));
+      report=scoutChartReport(report,{all:false});
     }
     if(report) {
       reports.push(report);
@@ -1433,8 +1467,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const included=new Map();
   let manifestLength=0;
   // A chat can refer back to its own file links even after its current page changes.
+  const lastReplyIds=scoutReplyFileIds(request.thread?.content?.at(-1));
   const receipts=((!scope && workspaceStorage.getItem('synchronous.assistantContext')===null) || (scope?.mode==='page' && !scope.parent)) && !selection
-    ? (request.thread?.content || []).filter(m=>m.role==='assistant').flatMap(m=>(m.links || []).filter(l=>!l.record).map(l=>l.id)).reverse() : [];
+    ? [...lastReplyIds,...(request.thread?.content || []).slice(0,-1).filter(m=>m.role==='assistant' && !m.undone)
+      .flatMap(m=>(m.links || []).filter(l=>!l.record).map(l=>l.id)).reverse()] : [];
   const editors=scoutEditors();
   const openIds=new Set(editors.map(({editor})=>editor.routeFile?.id));
   const records=new Map(files.filter(f=>!f.trash).map(f=>[f.id,f]));
@@ -1510,6 +1546,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   async function query(allowRead,webQuery,signal=request.signal){
     const usedSources=[];
     const context={page:scope && {name:scope.label.slice(0,300),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
+      ...(lastReplyIds.length && lastReplyIds.length<=8 && lastReplyIds.every(id=>included.has(id))?{lastReplyFileIds:lastReplyIds}:{}),
       ...(completed.length?{completed}:{}),
       ...(selection ? {selection:selection.kind==='text'?{text:selection.text}:{rows:selection.rows}} : {}),
       localDate:calendarTime(new Date(),true),attachments:[],steps,mailboxes:[...request.mailProviders],
@@ -2330,6 +2367,15 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     const actionsEnabled=assistantActionsEnabled();
     const directCommand=!inlineKind && !useSelection && !guided;
+    const followup=directCommand && !attached.length && !unfinished && scoutFileFollowup(prompt,priorMessages);
+    if(followup){
+      const reply=await scoutSendReplyFiles(followup,request,scope);
+      request.committing=false;
+      request.applied=!!request.notificationTarget;
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',reply,{notificationTarget:request.notificationTarget}))
+        throw Error('Could not save the reply. Check Messages before trying again.');
+      return;
+    }
     const email=directCommand && !attached.length && scoutSendEmailCommand(prompt);
     if(email){
       const reply=await scoutExternal(email,request);

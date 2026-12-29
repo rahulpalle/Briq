@@ -8,7 +8,7 @@ async function scoutRenderPage(file,page,signal){
   let pages=1;
   if(file.type==='Chart'){
     // The report editor uses SVG. Render the same saved data, filters and measures as its image export.
-    const report=file.content;
+    const report=chartReportView(file.content);
     const plots=report.pages.flatMap(tab=>tab.visuals.map(visual=>({tab,visual})));
     pages=plots.length;
     if(!plots[page-1])throw Error('This report has '+pages+' visuals.');

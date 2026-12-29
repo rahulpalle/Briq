@@ -216,7 +216,7 @@ function assistantCalendarValue(input) {
   return value;
 }
 
-function assistantWrittenContent(type,text) {
+function assistantWrittenContent(type,text,name='') {
   let content;
   try { content=JSON.parse(text); } catch { throw Error('Scout returned invalid file content.'); }
   if(['Doc','Snippet'].includes(type) && typeof content==='string' && content.trim())return content;
@@ -231,10 +231,8 @@ function assistantWrittenContent(type,text) {
     if(type==='Sheet')return content.map(row=>row.map(String));
     if(type==='Chart'){
       const report=Object.assign(newChartReport(),chartDataset(content));
-      report.source.name='Data supplied or generated for this request';
-      const metrics=chartMeasures(report).slice(0,6);
-      report.pages[0].visuals.push(...(metrics.length ? metrics.map(y=>({...newReportVisual(report),y})) : [newReportVisual(report)]));
-      return report;
+      report.source.name=scoutChartSource;
+      return scoutChartReport(report,{title:name});
     }
   }
   throw Error('Scout returned content that does not fit the requested file type.');
@@ -309,7 +307,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
       const type=a.fileType || {create_folder:'Folder',create_note:'Note'}[a.action];
       const parent=destination(a.destination),name=a.name.trim();
       checkName(name,parent,type);
-      const content=a.action==='write_file' ? assistantWrittenContent(type,a.text) : a.text;
+      const content=a.action==='write_file' ? assistantWrittenContent(type,a.text,name) : a.text;
       keep({...create(type,name,content),parent},'Created '+type.toLowerCase()+' “'+name+'”.');
     } else if(a.action==='open_file'){
       if(/^(?:workspace|workspace root|workspace home)$/i.test(a.file.trim())){
