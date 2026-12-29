@@ -391,7 +391,7 @@ async function mailBodyRead(account,id,draft=false) {
   if (!draft && message.body?.length < 1000000) rememberMail(box.bodies,id,message,20);
   return {...message};
 }
-async function mailPage(account,folder,term,cursor) {
+async function mailPage(account,folder,term,cursor,{tagScan=false}={}) {
   const box=mailBoxCache(account);
   const params=new URLSearchParams({folder,q:term});
   if (cursor) params.set('cursor',cursor);
@@ -400,6 +400,13 @@ async function mailPage(account,folder,term,cursor) {
   const page={...result,items:result.items?.slice()};
   if (!Array.isArray(page.items) || page.items.some(item=>!item || typeof item.id!=='string') ||
       (page.next && page.next===cursor)) throw Error('Incomplete mail list');
+  if(folder==='inbox' && mailSession.boxes.get(mailBoxKey(account))===box){
+    try{mailTagCriteria.apply(account,page.items);}
+    catch(error){
+      // A storage failure should neither hide the inbox nor advance the scan.
+      if(tagScan)throw error;
+    }
+  }
   return page;
 }
 // Retain summaries only, scoped to the current account session.
@@ -441,6 +448,7 @@ async function refreshMailActivity(accounts){
   }
   const ticket=++mailActivityTicket;
   const active=(accounts || await getMailAccounts()).filter(account=>account.connected && !hiddenMailProviders.has(account.provider));
+  mailTagCriteria.sync(active);
   const results=await Promise.allSettled(active.map(account=>{
     const path='inbox-unread'+(account.connectionId?'?connection='+encodeURIComponent(account.connectionId):'');
     return accountRequest(account.provider,path);
@@ -542,10 +550,11 @@ function snoozeMail(choose){
 }
 function messageTags(account,id){
   const key='briq.mail.messageTags.'+JSON.stringify([mailBoxKey(account),id]);
-  const read=()=>JSON.parse(workspaceStorage.getItem(key) || '[]');
+  const read=()=>JSON.parse(mailTagStorage.getItem(key) || '[]');
   function set(name,enabled){
     const other=read().filter(tag=>tag!==name);
-    workspaceStorage.setItem(key,JSON.stringify(enabled?[...other,name]:other));
+    if(!enabled)mailTagCriteria.removed(account,id,name);
+    mailTagStorage.setItem(key,JSON.stringify(enabled?[...other,name]:other));
   }
   return {read,set};
 }
@@ -573,10 +582,10 @@ function mailTagEditor(account,id,header){
 }
 
 function readMailTags(){
-  return JSON.parse(workspaceStorage.getItem('briq.mail.tags') || '[]');
+  return JSON.parse(mailTagStorage.getItem('briq.mail.tags') || '[]');
 }
 function mailTagColor(name){
-  return workspaceStorage.getItem('briq.mail.tagColor.'+name) || '#808080';
+  return mailTagStorage.getItem('briq.mail.tagColor.'+name) || '#808080';
 }
 function showMailTagColor(item,name){
   const dot=element('span','','mail-tag-dot');
@@ -797,31 +806,32 @@ function mailNewMenu(refresh){
 function mailTagAssignments(){
   const prefix='briq.mail.messageTags.';
   const entries=[];
-  const keys=typeof workspaceStorage.keys==='function'?workspaceStorage.keys():Object.keys(workspaceStorage);
+  const keys=typeof mailTagStorage.keys==='function'?mailTagStorage.keys():Object.keys(mailTagStorage);
   for(const key of keys){
     if(!key?.startsWith(prefix))continue;
     const [box,id]=JSON.parse(key.slice(prefix.length));
-    entries.push({key,box,id,tags:JSON.parse(workspaceStorage.getItem(key))});
+    entries.push({key,box,id,tags:JSON.parse(mailTagStorage.getItem(key))});
   }
   return entries;
 }
 function saveMailTag(original,name,color){
   const names=readMailTags();
   if(original && original!==name){
+    mailTagCriteria.move(original,name);
     for(const entry of mailTagAssignments()){
       if(!entry.tags.includes(original))continue;
       const tags=entry.tags.map(tag=>tag===original?name:tag).filter(Boolean);
-      workspaceStorage.setItem(entry.key,JSON.stringify(tags));
+      mailTagStorage.setItem(entry.key,JSON.stringify(tags));
     }
-    workspaceStorage.removeItem('briq.mail.tagColor.'+original);
-    workspaceStorage.removeItem('briq.mail.tagUpdated.'+original);
+    mailTagStorage.removeItem('briq.mail.tagColor.'+original);
+    mailTagStorage.removeItem('briq.mail.tagUpdated.'+original);
   }
   if(name){
-    workspaceStorage.setItem('briq.mail.tagColor.'+name,color);
-    workspaceStorage.setItem('briq.mail.tagUpdated.'+name,new Date().toISOString());
+    mailTagStorage.setItem('briq.mail.tagColor.'+name,color);
+    mailTagStorage.setItem('briq.mail.tagUpdated.'+name,new Date().toISOString());
   }
   const next=original?names.map(tag=>tag===original?name:tag).filter(Boolean):[...names,name];
-  workspaceStorage.setItem('briq.mail.tags',JSON.stringify(next));
+  mailTagStorage.setItem('briq.mail.tags',JSON.stringify(next));
   document.querySelectorAll('.mail-tags-list').forEach(list=>list.dispatchEvent(new Event('mail-tags-changed')));
 }
 
@@ -854,9 +864,13 @@ function renderMailTags(root,search,sources,newButton,open){
       link.ariaLabel='View emails tagged '+name;
       showMailTagColor(link,name);
       const count=counts.get(name)||0;
-      link.append(element('span',name,'mail-tag-label'),element('span',count+(count===1?' email':' emails'),'mail-tag-count'));
+      const title=element('span',name,'mail-tag-label');
+      const rule=mailTagCriteria.read(name);
+      if(rule)title.append(element('span',rule.conditions.length+(rule.conditions.length===1?' condition':' conditions'),'mail-rule-count'));
+      link.append(title,element('span',count+(count===1?' email':' emails'),'mail-tag-count'));
       const [more,menu]=toolbarMore('Actions for '+name,[
         ['View emails',()=>open(name)],
+        ['Criteria',()=>mailTagCriteria.open(name)],
         ['Edit tag',()=>openMailTagDialog(null,name)],
         ['Delete tag',async()=>{
           if(await workspaceConfirm('Delete “'+name+'” from all emails? The emails will be kept.','Delete tag'))saveMailTag(name,null);
@@ -869,6 +883,7 @@ function renderMailTags(root,search,sources,newButton,open){
     columns.observe(newButton.parentElement);
   }
   list.addEventListener('mail-tags-changed',draw);
+  list.addEventListener('mail-criteria-applied',draw);
   search.addEventListener('input',draw);
   root.append(list);
   draw();
@@ -1571,6 +1586,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   tools.append(create.trigger,create.panel,pageSearchToggle(search),more,menu);
   header.append(locations,accountMenu.panel,tools);
   root.append(header,search);
+  if(folder==='tags')mailTagCriteria.sync(sources,true);
   if(directory){
     renderMailTags(root,search,sources,create.trigger,name=>{
       root.remove();
@@ -1579,6 +1595,17 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     mailboxReady();
     return;
   }
+  list.addEventListener('mail-criteria-applied',({detail})=>{
+    if(!tag && folder!=='inbox')return;
+    // Merge arriving summaries without resetting the reader, page or search.
+    if(!term)for(const {account,item,names} of detail){
+      if(tag && !names.includes(tag))continue;
+      if(!sources.some(source=>mailBoxKey(source)===mailBoxKey(account)))continue;
+      const key=account.provider+'/'+(account.connectionId || '')+'/'+item.id;
+      if(!messages.has(key))addPage(account,{items:[item]});
+    }
+    if(!selected && !loading && !list.querySelector(':popover-open'))draw();
+  });
   if (!sources.length) {
     mailboxReady();
     if(!provider && accounts.some(account=>account.connected)){
