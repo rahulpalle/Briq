@@ -9,7 +9,6 @@ window.installScoutVoice=function(logo){
   dialog.id='scout-voice'
   dialog.ariaLabel='Voice call with Scout'
   dialog.innerHTML=`<header><button class="voice-back" title="Back to workspace" aria-label="Back to workspace">${icon('M20 12H4m7-7-7 7 7 7')}</button><button class="voice-key" title="Type a message" aria-label="Type a message">${icon('M3 5h18v14H3z M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8')}</button>
-    <button class="voice-chat" title="Show chat" aria-label="Show chat">${icon('M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5.5A9 9 0 1 1 21 11Z')}</button>
     <button class="voice-restore" title="Restore window" aria-label="Restore Scout window"><span class="voice-orb" aria-hidden="true"></span></button><time>00:00</time></header>
     <div class="voice-stage"><div class="voice-glow"><i></i><i></i><i></i></div></div>
     <footer><div class="voice-caption" aria-live="polite"></div><output></output>
@@ -265,7 +264,6 @@ window.installScoutVoice=function(logo){
   }
   mute.onclick=()=>{if(active.stream||active.opening)micOff(active);else connect(active)}
   el('.voice-stage').onclick=()=>{if(active?.player){interrupt(active);listen(active,'')}}
-  el('.voice-chat').onclick=()=>{setView('Minimize');active.chat.show()}
   el('.voice-key').onclick=()=>keyboard(form.hidden)
   form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text&&active&&(!active.busy||active.player)){input.value='';turn(active,{text})}}
   el('.end-voice').onclick=end

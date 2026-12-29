@@ -48,6 +48,15 @@ const {chromium}=require('playwright');
     await page.click('#scout-voice-launch');
     const ready=page.locator('#scout-voice[data-state=Listening]');
     await ready.waitFor();
+    assert.deepEqual(await ready.locator('header button:visible').evaluateAll(buttons=>buttons.map(b=>b.ariaLabel)),['Back to workspace','Type a message']);
+    if(process.env.SCOUT_PROOF){
+      await page.setViewportSize({width:805,height:875});
+      await page.mouse.move(400,180);
+      for(const theme of ['light','dark']){
+        await page.evaluate(t=>synchronousTheme.set(t),theme);
+        await ready.screenshot({path:process.env.SCOUT_PROOF+'/'+theme+'-call-header.png',animations:'disabled'});
+      }
+    }
     await page.evaluate(()=>testSpeech());
     await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='37');
     await ready.waitFor();
