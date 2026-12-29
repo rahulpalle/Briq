@@ -898,15 +898,15 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .slack-typing::before,.slack-typing::after{content:"";position:absolute;background:inherit;border-radius:50%}
 .slack-typing::before{width:10px;height:10px;left:-2px;bottom:-1px}
 .slack-typing::after{width:5px;height:5px;left:-7px;bottom:-5px}
-.slack-typing>span{width:7px;height:7px;background:currentColor;border-radius:50%}
+.slack-typing>span{width:7px;height:7px;background:currentColor;border-radius:50%;opacity:.42}
 @media (prefers-reduced-motion:no-preference){
   .slack-typing>span{animation:message-typing 1.2s ease-in-out infinite}
   .slack-typing>span:nth-child(2){animation-delay:.16s}
   .slack-typing>span:nth-child(3){animation-delay:.32s}
 }
 @keyframes message-typing{
-  0%,50%,100%{opacity:.45;transform:translateY(0)}
-  25%{opacity:1;transform:translateY(-3px)}
+  0%,50%,100%{opacity:.32}
+  25%{opacity:.52}
 }
 .slack-inbox{display:grid;gap:8px;padding-top:8px;overflow:auto;min-height:0}
 .slack-browse-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--divider,var(--raised))}
@@ -1367,8 +1367,10 @@ body.workspace-shell .library-popup[popover].mail-toolbar-menu{border-radius:16p
 
 /* The open heading replaces the toolbar label in place. */
 body.workspace-shell .library-popup[popover].mail-toolbar-menu .mail-menu-heading {
-  font-weight:500;
-  color:var(--text);
+  --ui-label-size:var(--nav-label-size);
+  font-size:var(--ui-label-size);
+  font-weight:400;
+  color:var(--text-soft);
   gap:var(--ui-gap);
   padding-inline:6px;
 }
