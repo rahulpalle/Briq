@@ -257,6 +257,7 @@ const workspaceNavigation = (() => {
 
   function snapshot() {
     return {base:baseParams().toString(),library:{...library},scroll:scroller().scrollTop,
+      spaceSidebar:spaceSidebarState(),
       draftChat:assistantNewTabs.has(assistantThreadId) ? assistantThreadId : null,
       catalog:view==='Plugins' ? {query:$('plugin-search').value,category:pluginCategory,
         sort:pluginSort,limit:pluginPageLimit,resultsKey:pluginResultsKey} : null};
@@ -474,6 +475,7 @@ const workspaceNavigation = (() => {
     const previous = entry;
     restoring = true;
     const fileId=params.get('file'), chat=params.get('chat'), shared=params.get('shared') || params.get('sharedFile'), edit=params.get('edit');
+    const spaceSidebar=state?.spaceSidebar ?? (initial ? window.frameElement?.briqRestore?.state?.spaceSidebar : undefined);
     const manage=!!params.get('sharedFile');
     const file=files.find(f=>f.id===fileId && !f.trash);
     const requestedType=params.get('new');
@@ -548,12 +550,12 @@ const workspaceNavigation = (() => {
             if (!state?.base) navigate(types[item.type][1]);
             betaOpenShared(item);
           }).catch(error=>{if(location.href===target)workspaceAlert(error.message);});
-        } else if (file) openWorkspaceFile(file,false,{nativeFileTab:true});
+        } else if (file) openWorkspaceFile(file,false,{nativeFileTab:true,spaceSidebar});
         else if (fileId || shared || edit) missing=true;
         else if (Object.hasOwn(types,newType)) {
           const draft=create(newType);
           if(onStep && state.draftId)draft.id=state.draftId;
-          openWorkspaceFile(draft,true,{blank:true,nativeFileTab:true});
+          openWorkspaceFile(draft,true,{blank:true,nativeFileTab:true,spaceSidebar});
         }
       }
       if (chat==='new') {
@@ -561,7 +563,7 @@ const workspaceNavigation = (() => {
         openAssistantThread(draft || (initial ? assistantThreadId : null));
       } else if (chat && assistantConversation(chat)) {
         if (initial && assistantNewTabs.delete(assistantThreadId)) assistantOpenTabs.delete(assistantThreadId);
-        openAssistantThread(chat);
+        openAssistantThread(chat,false,null,{spaceSidebar});
       } else if(isFullPageScout() && !chat && !fileId && !newType && !edit && !shared) {
         const draft=assistantNewTabs.has(state?.draftChat)?state.draftChat:null;
         openAssistantThread(homeChatFolderId && assistantDraftParents.get(draft)!==homeChatFolderId ? null : draft || (assistantNewTabs.has(assistantThreadId)?assistantThreadId:null));

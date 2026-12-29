@@ -594,8 +594,7 @@ function libraryNavFile(ui, file, selected = false) {
   return button;
 }
 
-function libraryNavRoute(ui, label, icon, destination, container = ui) {
-  const selected = view === destination && !folder && !activeEditor;
+function libraryNavRoute(ui, label, icon, destination, container = ui, selected = view === destination && !folder && !activeEditor) {
   const button = container.item(label, icon, () => ui.go(destination), selected);
   button.dataset.navRoute = destination;
 }
@@ -725,7 +724,15 @@ function syncSpaceAccountsPath(show){
   });
   path.append(trigger,panel);
 }
-function renderSpaceNavigation(ui, contextual = false) {
+// A file owns the right pane. Keep the source selection in the tab, never in
+// the file or its shareable URL. A file's parent can differ from this folder.
+function spaceSidebarState(){
+  if(activeEditor?.spaceSidebar)return activeEditor.spaceSidebar;
+  if(isFullPageScout())return spaceChatOrigin;
+  if(!folder && !library.spaceSection && !spaceLibraryViews.includes(view))return;
+  return {view,folder,section:library.spaceSection,recents:railTabTitle==='Recents'};
+}
+function renderSpaceNavigation(ui) {
   const createMenu=ui.disclosure('New','plus');
   const createFile=type=>$('new-menu').querySelector('[data-create-type="'+type+'"]').click();
   createMenu.item('Chat',types.Chat[0],()=>createFile('Chat'));
@@ -752,37 +759,27 @@ function renderSpaceNavigation(ui, contextual = false) {
     box.closest('details').classList.add('mail-inboxes','space-inboxes');
   }
   addSourceAction(inboxes,'Space');
-  const overview = view === 'Recent' && !library.spaceSection && !folder && !activeEditor;
-  ui.item('Library','space',()=>ui.go('Recent','Space'),overview && railTabTitle !== 'Recents');
-  const live = files.filter(file => !file.trash);
-  const byId = new Map(live.map(file => [file.id, file]));
-  const routeFile = contextual && activeEditor?.routeFile;
-  const currentEditor = routeFile && (byId.get(routeFile.id) || {
-    ...routeFile, name:$('file-path').querySelector('input')?.value, parent:folder
-  });
-  const parentId = contextual ? (currentEditor ? currentEditor.parent : folder) : null;
-  const parent = byId.get(parentId);
-  const selectedId = currentEditor?.id || parent?.id;
-  const type = currentEditor?.type || (contextual && sidebarTypes.find(key => types[key][1] === view));
-  if (currentEditor || parent) {
+  const source = spaceSidebarState() || {};
+  const overview = source.view === 'Recent' && !source.section && !source.folder;
+  ui.item('Library','space',()=>ui.go('Recent','Space'),overview && !source.recents);
+  if (source.folder) {
+    const byId = new Map(files.filter(file=>!file.trash).map(file=>[file.id,file]));
     ui.section('Location');
-    if (type) libraryNavRoute(ui, 'All ' + (type==='PDF'?'PDFs':types[type][1].toLowerCase()), types[type][0], types[type][1]);
     const trail = [], seen = new Set();
-    for (let at = parent; at && !seen.has(at.id); at = byId.get(at.parent)) {
+    for (let at = byId.get(source.folder); at && !seen.has(at.id); at = byId.get(at.parent)) {
       seen.add(at.id);
       trail.push(at);
     }
-    for (const item of trail.reverse()) libraryNavFile(ui, item, item.id === selectedId);
-    if (currentEditor) libraryNavFile(ui, currentEditor, true);
+    for (const item of trail.reverse()) libraryNavFile(ui, item, item.id === source.folder);
   }
-  ui.item('Pinned','pin',()=>openSpaceSection('pinned'),library.spaceSection==='pinned' && !folder && !activeEditor);
+  ui.item('Pinned','pin',()=>openSpaceSection('pinned'),source.section==='pinned');
   for (const [label, icon, destination] of [
     ['Starred', 'star', 'Starred'],
     ['Shared', 'link', 'Shared']
-  ]) libraryNavRoute(ui, label, icon, destination);
-  ui.item('Recents','recent',()=>ui.go('Recent','Recents'),overview && railTabTitle === 'Recents');
+  ]) libraryNavRoute(ui, label, icon, destination, ui, source.view===destination && !source.folder);
+  ui.item('Recents','recent',()=>ui.go('Recent','Recents'),overview && source.recents);
   for(const [label,icon,section] of [['Archived','archive','archived'],['Deleted','trash','deleted'],['Tags','tag','tags']]){
-    const row=ui.item(label,icon,()=>openSpaceSection(section),library.spaceSection===section && !folder && !activeEditor);
+    const row=ui.item(label,icon,()=>openSpaceSection(section),source.section===section);
     row.dataset.spaceSection=section;
   }
 }

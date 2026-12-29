@@ -21,6 +21,14 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=7">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=7">
 <link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=7">
+</head>
+<body class="workspace-shell">
+<!-- Allow the themed startup ring to paint before the full workspace styles arrive. -->
+<div id="workspace-startup" role="status" aria-label="Loading workspace">
+  <svg class="briq-loading-ring" aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" fill="none">
+    <circle cx="20" cy="20" r="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="49 8"/>
+  </svg>
+</div>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/attachment-cards.css">
 <link rel="stylesheet" href="/billing-charts.css">
@@ -125,8 +133,7 @@
 <link rel="stylesheet" href="/workspace-tools.css">
 <script defer src="/rail-choices.js"></script>
 <script defer src="/rail-flyout.js"></script>
-<script defer src="/preview-shell.js"></script><link rel="stylesheet" href="/preferences.css"></head>
-<body class="workspace-shell">
+<script defer src="/preview-shell.js"></script><link rel="stylesheet" href="/preferences.css">
 <aside class="sidebar">
   <div class="sidebar-heading"><a class="brand" id="brand" href="/">Briq</a><button class="icon-button" id="sidebar-toggle" aria-label="Collapse sidebar" aria-controls="nav" aria-expanded="true"></button></div>
   <div class="new-wrap"><button class="new" id="new" aria-expanded="false">New</button><div id="new-menu" class="menu" hidden></div></div>

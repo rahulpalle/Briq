@@ -129,7 +129,21 @@ html{background:var(--bg);color:var(--text)}
     animation-duration:320ms;animation-timing-function:ease-in-out;mix-blend-mode:normal;
   }
 }
-html[data-workspace-startup] body.workspace-shell{opacity:0;pointer-events:none}
+/* Keep the ring visible while the workspace underneath restores its tabs. */
+html[data-workspace-startup] body.workspace-shell{pointer-events:none}
+#workspace-startup{display:none}
+html[data-workspace-startup] #workspace-startup{
+  position:fixed;inset:0;z-index:1000;display:grid;place-items:center;
+  background:var(--bg);
+}
+.briq-loading-ring{
+  display:block;flex:none;color:var(--text-soft);opacity:.8;
+  animation:briq-loading-turn .85s linear infinite;
+}
+@keyframes briq-loading-turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){
+  .briq-loading-ring{animation:none}
+}
 html[data-theme='light'] .brand img,
 html[data-theme='light'] img[src*='briq-mark']{filter:invert(1)}
 

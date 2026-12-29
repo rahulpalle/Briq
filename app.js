@@ -2367,7 +2367,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     const link=existingSharedId(file);
     if(link)return openSharedFile(link);
   }
-  if (file.type === 'Chat' && file.assistantChat) return openScoutHome(file.id);
+  if (file.type === 'Chat' && file.assistantChat) return openScoutHome(file.id,{spaceSidebar:options.spaceSidebar || spaceSidebarState()});
   const linkedResponses=file.type==='Sheet' && Boolean(file.responseSourceForm);
   if (location.protocol === 'file:' && nativeExport[file.type] && !file.officeBlob && !linkedResponses) {
     if (closeEditor(() => transferLocalOfficeFile(file))) transferLocalOfficeFile(file);
@@ -2474,7 +2474,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     name.readOnly=true;
     activeEditor={type:file.type,trigger,form,readFile:()=>file,isNew:()=>false,dirty:()=>false,
       dispose:linkedResponseSheet(file,surface,actions)};
-    showFileEditor(form,file);
+    showFileEditor(form,file,options.spaceSidebar);
     return;
   }
   if (useOffice) {
@@ -2488,7 +2488,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
       body.replaceChildren();
       throw error;
     }
-    showFileEditor(window.betaAccount && isNew ? name : form,file);
+    showFileEditor(window.betaAccount && isNew ? name : form,file,options.spaceSidebar);
     return;
   }
   let content = () => file.content;
@@ -2639,9 +2639,10 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
       saved=snapshot();showStatus(savedMessage);
     },saveForInsertion:async()=>{if(!persist())throw Error('Could not save the current file.');return file;}, isNew:()=>isNew, dirty, scheduleSave, saveBeforeLeave,
     dispose() { clearTimeout(autosaveTimer);actions.remove();if(typeof stopLiveSession==='function')stopLiveSession(file.id);dispose?.(); }};
-  showFileEditor(isNew ? name : form,file);
+  showFileEditor(isNew ? name : form,file,options.spaceSidebar);
 }
-function showFileEditor(focusTarget,file) {
+function showFileEditor(focusTarget,file,spaceSidebar) {
+  activeEditor.spaceSidebar=spaceSidebar || spaceSidebarState();
   activeEditor.routeFile={id:file.id,type:file.type,sharedDocument:file.sharedDocument};
   workspaceNavigation.changed();
   $('editor').closest('main').classList.toggle('full-height-editor',Boolean($('editor-body').querySelector('.office-surface,.report-editor,.pdf-reader')));
@@ -2650,7 +2651,7 @@ function showFileEditor(focusTarget,file) {
   $('editor').hidden = false;
   startMountedSharedLive(file);
   if (narrowSidebar.matches) mobileSidebarCollapsed = true;
-  setSidebarCollapsed(true);
+  if (narrowSidebar.matches || !activeEditor.spaceSidebar) setSidebarCollapsed(true);
   refreshAssistantContext();
   focusTarget.focus();
 }

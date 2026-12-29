@@ -5,6 +5,7 @@ const assistantQueues=new Map();
 const scoutWorkspaceDragType = 'application/x-synchronous-workspace-file';
 let scoutDraggedFile;
 let assistantThreadId = crypto.randomUUID();
+let spaceChatOrigin;
 const assistantOpenTabs = new Set([assistantThreadId]);
 const assistantNewTabs = new Set([assistantThreadId]);
 const assistantRequests = new Map();
@@ -842,11 +843,12 @@ function openScoutHome(id = null, options = {}) {
   openAssistantThread(id, false, null, options);
 }
 
-function openAssistantThread(id, focusTab = false, container = null, {readFolder = false, agent = null, run = null} = {}) {
+function openAssistantThread(id, focusTab = false, container = null, {readFolder = false, agent = null, run = null, spaceSidebar} = {}) {
   if(isFullPageScout()){if(id)homeChatFolderId=assistantConversation(id)?.parent || assistantDraftParents.get(id) || null;
     if(!container && homeChatFolderId)container=files.find(f=>f.id===homeChatFolderId && !f.trash);}
   workspaceNavigation.remember();
   if (id && !assistantNewTabs.has(id) && !assistantConversation(id)) return;
+  if(isFullPageScout())spaceChatOrigin=spaceSidebar;
   if (id && assistantConversation(id)) libraryPreviews.recordOpen(id);
   if (!id) {
     id = crypto.randomUUID();

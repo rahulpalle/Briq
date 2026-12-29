@@ -376,6 +376,7 @@ function dismissRailDetail(){
 }
 function watchFrameDetailDismiss(frame){
   const bind=()=>{
+    if(frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-same-origin'))return;
     try{
       const doc=frame.contentDocument;
       if(!doc || doc.__railDetailDismiss)return;
@@ -687,7 +688,7 @@ function renderContext(group){
     contextFilter.hidden=true;
     contextFilter.value='';
   }
-  contextTitle.textContent=group==='Browse' ? 'Home' : group==='Home' ? 'Chat' : frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : types[activeEditor?.type]?.[1] || group;
+  contextTitle.textContent=group==='Browse' ? 'Home' : group==='Home' ? 'Chat' : frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : group;
   contextBody.ariaLabel=contextTitle.textContent+' navigation';
   contextFilter.placeholder='Search';
   contextBody.replaceChildren();
@@ -1652,7 +1653,7 @@ function visitSpace(key){
   if(target.id){
     if(activeEditor?.routeFile?.id===target.id)return;
     const file=files.find(f=>f.id===target.id&&!f.trash);
-    if(file)openWorkspaceFile(file,false,{nativeFileTab:true});
+    if(file)openWorkspaceFile(file,false,{nativeFileTab:true,spaceSidebar:target.spaceSidebar});
   }
   else showRoute(types[target.type][1]);
 }
@@ -1664,7 +1665,7 @@ function renderSpaceTabs(group){
   homeChats.classList.toggle('showing-file',editing);
   if(editing){
     const label=id?files.find(f=>f.id===id)?.name || $('file-path').querySelector('input')?.value || types[type][1]:types[type][1];
-    spaceTabs.set(key,{id,type,label});
+    spaceTabs.set(key,{id,type,label,spaceSidebar:activeEditor.spaceSidebar});
   }
   for(const [k,t] of spaceTabs)if(t.id && k!==key && k!==currentPageSlot && !pageTabs.has(k) && !files.some(f=>f.id===t.id&&!f.trash))spaceTabs.delete(k);
   fileStrip.hidden=!spaceTabs.size;
@@ -2015,8 +2016,8 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
   liveBodies.set(tab,frame);
   if(params === null){
     const cover=element('div','','new-tab-loading-cover');
-    cover.setAttribute('aria-hidden','true');
-    cover.append(element('span','','office-loading-brick'));
+    cover.setAttribute('role','status');
+    cover.append(workspaceLoadingRing(),element('span','Loading tab…','sr-only'));
     document.body.append(frame,cover);
     frame.addEventListener('load',()=>cover.remove(),{once:true});
   }else document.body.append(frame);
@@ -2239,12 +2240,13 @@ function renderPageTabLabels(tabs){
   }
 }
 function syncRailSelection(){
-  const group=activeEditor||folder||library.spaceSection?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
+  const fromSpaceChat=isFullPageScout() && spaceChatOrigin;
+  const group=activeEditor||folder||library.spaceSection||fromSpaceChat?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
   const activeFrame=activeTabFrame();
   // The active app's navigation stays the same when its shortcut is hidden or moved.
   const frameRail=activeFrame?.contentDocument?.querySelector('.preview-rail');
   const destination=frameRail?.dataset.section || activeFrame?.briqRestore?.railGroup || group;
-  const shortcut=frameRail?.dataset.page || (activeEditor || folder || (view==='Recent' && railTabTitle!=='Recents') ? group : view);
+  const shortcut=frameRail?.dataset.page || (activeEditor || folder || fromSpaceChat || (view==='Recent' && railTabTitle!=='Recents') ? group : view);
   const search=$('search-toggle');
   const searching=$('search-box').open && !$('search-box').classList.contains('tab-launcher');
   const newTab=frameRail ? frameRail.hasAttribute('data-launcher') : !searchPage.hidden;
@@ -2452,6 +2454,7 @@ function restoreNotePreviews(offsets){
   }
 }
 window.captureSplitBody=()=>({
+  spaceSidebar:spaceSidebarState(),
   search:workspaceSearch.tabPosition(),
   notePreviews:notePreviewOffsets(),
   messages:captureMessagePosition?.(),
@@ -2809,7 +2812,7 @@ if(window.parent===window){
         return true;
       }
     }
-    createLauncherTab(false,{file,isNew,options});
+    createLauncherTab(false,{file,isNew,options:{...options,spaceSidebar:spaceSidebarState()}});
     return true;
   };
 }

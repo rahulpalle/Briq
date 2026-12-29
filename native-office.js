@@ -13,10 +13,11 @@ function copiedOfficeDrawing(token) {
   return token && token===lastOfficeDrawing?.token ? lastOfficeDrawing.bytes : undefined;
 }
 const canRunOffice = Boolean(window.betaAccount) || window.crossOriginIsolated && typeof SharedArrayBuffer === 'function' && typeof WebAssembly === 'object';
+function workspaceLoadingRing() {
+  return document.querySelector('#workspace-startup .briq-loading-ring').cloneNode(true);
+}
 function showOfficeOpening(notice, label) {
-  const brick = element('span', '', 'office-loading-brick');
-  brick.setAttribute('aria-hidden', 'true');
-  notice.replaceChildren(brick, element('span', label, 'sr-only'));
+  notice.replaceChildren(workspaceLoadingRing(), element('span', label, 'sr-only'));
   notice.hidden = false;
 }
 // The frame stays in one DOM slot for its lifetime. Its browsing context and workers survive activation on WebKit too.

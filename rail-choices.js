@@ -43,7 +43,7 @@ function renderRailChoices(group, ui) {
       });
       return renderHomeNavigation(ui);
     }
-    case 'Space': return renderSpaceNavigation(ui, true);
+    case 'Space': return renderSpaceNavigation(ui);
     case 'Mail': return renderMailNavigation(ui);
     case 'Messages': return renderMessagesNavigation(ui);
     case 'Calendar': return renderCalendarNavigation(ui);
