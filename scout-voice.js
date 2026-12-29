@@ -9,10 +9,11 @@ window.installScoutVoice=function(logo){
   dialog.id='scout-voice'
   dialog.ariaLabel='Voice call with Scout'
   dialog.innerHTML=`<header><button class="voice-back" title="Back to workspace" aria-label="Back to workspace">${icon('M20 12H4m7-7-7 7 7 7')}</button><button class="voice-key" title="Type a message" aria-label="Type a message">${icon('M3 5h18v14H3z M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8')}</button>
+    <button class="voice-chat" title="Show chat" aria-label="Show chat">${icon('M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5.5A9 9 0 1 1 21 11Z')}</button>
     <button class="voice-restore" title="Restore window" aria-label="Restore Scout window"><span class="voice-orb" aria-hidden="true"></span></button><time>00:00</time></header>
     <div class="voice-stage"><div class="voice-glow"><i></i><i></i><i></i></div></div>
     <footer><div class="voice-caption" aria-live="polite"></div><output></output>
-    <form hidden><input placeholder="Talk to Scout…" aria-label="Message Scout" maxlength="600" autocomplete="off"><button aria-label="Send">${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
+    <form hidden><input placeholder="Talk to Scout…" aria-label="Message Scout" maxlength="4000" autocomplete="off"><button aria-label="Send">${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
     <div class="voice-buttons"><button class="voice-mic"></button>
     <div class="voice-view">
       <button class="voice-full" title="Fullscreen" aria-label="Fullscreen"></button>
@@ -26,6 +27,7 @@ window.installScoutVoice=function(logo){
   let active
   function setState(state,line){
     dialog.dataset.state=state
+    el('form button').disabled=state==='Thinking'||state==='Review in chat'
     el('output').textContent=state==='Speaking'?'Speaking · Tap to interrupt':state
     if(line!==undefined){caption.textContent=line;caption.hidden=!line;caption.scrollTop=0}
   }
@@ -122,25 +124,14 @@ window.installScoutVoice=function(logo){
     if(notice)keyboard(true)
   }
   async function request(payload,signal){
-    const hosted=window.synchronousStaticPreview
-    let url=hosted?scoutEndpoint('voice'):'/api/scout-voice'
-    if(hosted && payload.turns){
-      const messages=payload.turns
-      const prompt=messages.at(-1).content
-      const {model,reasoningEffort}=assistantRoute(prompt)
-      if(model==='local')return {text:localAssistantReply(prompt,null,[])}
-      url=scoutEndpoint()
-      payload={model,reasoningEffort,messages,sharedReply:true,suiteAgent:false,
-        allowActions:false,allowRead:false,allowFileEdit:false,connectedApps:[],
-        context:JSON.stringify({localDate:new Date().toLocaleString(),page:{name:'Scout voice call',text:'Answer briefly in plain conversational language for spoken playback.'}})}
-    }
+    const url=window.synchronousStaticPreview?scoutEndpoint('voice'):'/api/scout-voice'
     const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal})
     if(!response.ok)throw Error('Voice service unavailable')
     return response.json()
   }
   function interrupt(c){
     c.request?.abort();c.request=null
-    if(c.player){c.player.onended=null;c.player.stop();c.player.disconnect();c.player=null}
+    if(c.player){c.player.stop();c.player=null}
   }
   async function turn(c,data){
     interrupt(c)
@@ -155,22 +146,37 @@ window.installScoutVoice=function(logo){
       if(!current())return
       if(!text)return listen(c,'')
       setState('Thinking',text)
-      const turns=[...c.turns,{role:'user',content:text}].slice(-7)
-      if(/^(hello|hi|hey|what time is it|what day is it)( scout)?[.!?]*$/i.test(text))answer=localAssistantReply(text,null,[])
-      else answer=(await request({turns},signal)).text
+      answer=await c.chat.send(text,signal,(thread,prompt)=>{
+        if(!current())return
+        setView('Minimize')
+        setState('Review in chat','')
+        window.showScoutReceipt(thread,prompt)
+      })
       if(!current())return
       if(!answer)throw Error('Empty reply')
-      c.turns=[...turns,{role:'assistant',content:answer.slice(0,12000)}]
+      answer=answer.replace(/\*\*([^*]+)\*\*/g,'$1')
       setState('Thinking',answer)
-      const {sound}=await request({speak:answer.slice(0,1200)},signal)
-      if(!current())return
-      const audio=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
-      if(!current())return
-      const player=c.player=c.ctx.createBufferSource()
-      player.buffer=audio;player.connect(c.out)
-      player.onended=()=>{player.disconnect();if(current()){c.player=null;listen(c)}}
-      player.start()
-      setState('Speaking',answer)
+      // Keep structured results in the chat and split long speech at word boundaries.
+      let rest=answer.replace(/```[\s\S]*?```/g,'See code in chat.').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1').trim()
+      while(rest && current()){
+        const limit=window.synchronousStaticPreview?1200:700
+        const space=rest.lastIndexOf(' ',limit)
+        const cut=rest.length<=limit?rest.length:space>limit/2?space:limit
+        const {sound}=await request({speak:rest.slice(0,cut)},signal)
+        rest=rest.slice(cut).trimStart()
+        if(!current())return
+        const audio=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+        if(!current())return
+        const player=c.player=c.ctx.createBufferSource()
+        player.buffer=audio;player.connect(c.out)
+        setState('Speaking')
+        await new Promise(resolve=>{
+          player.onended=()=>{player.disconnect();resolve()}
+          player.start()
+        })
+        if(current())c.player=null
+      }
+      if(current())listen(c)
     }catch{
       if(current()){listen(c,answer||'I couldn’t answer. Please try again.');keyboard(true)}
     }
@@ -239,13 +245,18 @@ window.installScoutVoice=function(logo){
     if(!c)return
     active=null;c.attempt++;cancelAnimationFrame(c.animation)
     interrupt(c);release(c);c.capture?.disconnect();c.ctx.close()
-    input.value='';caption.textContent='';c.turns=[]
+    input.value='';caption.textContent=''
     toggleViews(false);exitFull();dialog.close();launcher.focus()
   }
   launcher.onclick=()=>{
     if(active)return setView("Window")
     const ctx=new AudioContext({sampleRate:16000})
-    const c=active={ctx,turns:[],attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser()}
+    const drawer=document.querySelector('#scout-chat-drawer:not([hidden])')
+    const frame=document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])')
+    const pane=frame?.contentDocument?.defaultView
+    const owner=drawer?.contentDocument?.defaultView || (pane?.isFullPageScout?.()?pane:window)
+    const chat=owner.createScoutVoiceSession?.() || createScoutVoiceSession()
+    const c=active={ctx,chat,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser()}
     c.in.fftSize=c.out.fftSize=512
     c.out.connect(ctx.destination)
     ctx.resume()
@@ -254,8 +265,9 @@ window.installScoutVoice=function(logo){
   }
   mute.onclick=()=>{if(active.stream||active.opening)micOff(active);else connect(active)}
   el('.voice-stage').onclick=()=>{if(active?.player){interrupt(active);listen(active,'')}}
+  el('.voice-chat').onclick=()=>{setView('Minimize');active.chat.show()}
   el('.voice-key').onclick=()=>keyboard(form.hidden)
-  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text&&active){input.value='';turn(active,{text})}}
+  form.onsubmit=e=>{e.preventDefault();const text=input.value.trim();if(text&&active&&(!active.busy||active.player)){input.value='';turn(active,{text})}}
   el('.end-voice').onclick=end
   dialog.oncancel=e=>{e.preventDefault();end()}
   dialog.addEventListener('keydown',e=>{

@@ -383,7 +383,7 @@ async function main(){
     await rows.getByRole('button',{name:'Remove queued message'}).click();
     console.log('PASS Stop prevents the next follow-up from running and leaves it available');
     await page.locator('.global-tab-bar #assistant').click();
-    const drawer=page.frameLocator('#scout-chat-drawer');
+    const drawer=page.frameLocator('.live-tab-body[data-side=right]:visible');
     const field=drawer.locator('#assistant-prompt');
     await field.waitFor();
     await field.evaluate(async()=>{
@@ -423,9 +423,9 @@ async function main(){
     await drawerReview.getByRole('button',{name:'Cancel',exact:true}).click();
     await drawerReview.waitFor({state:'detached'});
     assert.deepEqual(errors,[]);
-    console.log('PASS narrow drawer steering, queue layout and an independent prompt during approval');
+    console.log('PASS split pane steering, queue layout and an independent prompt during approval');
   }catch(error){
-    const drawer=page.frameLocator('#scout-chat-drawer').locator('#assistant-panel');
+    const drawer=page.frameLocator('.live-tab-body[data-side=right]:visible').locator('#assistant-panel');
     const panel=await drawer.isVisible()?drawer:page.locator('#assistant-panel');
     console.log(errors,await panel.innerText().then(text=>text.slice(-730)),calls.map(c=>c.prompt));
     throw error;

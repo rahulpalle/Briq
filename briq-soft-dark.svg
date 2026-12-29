@@ -2,7 +2,7 @@
 <defs>
 <clipPath id="darkclip"><circle cx="200" cy="200" r="200"/></clipPath>
 <linearGradient id="darkbase" x1=".75" y1=".06" x2=".3" y2="1">
-<stop offset="0" stop-color="#101010"/><stop offset="0.38" stop-color="#1c1c1c"/><stop offset="0.74" stop-color="#313131"/><stop offset="1" stop-color="#151515"/>
+<stop offset="0" stop-color="#202020"/><stop offset="0.38" stop-color="#242424"/><stop offset="0.74" stop-color="#313131"/><stop offset="1" stop-color="#202020"/>
 </linearGradient>
 <linearGradient id="darklight" x1="0" y1="0" x2="1" y2=".12">
 <stop stop-color="white" stop-opacity=".4"/><stop offset=".31" stop-color="white"/><stop offset=".68" stop-color="white" stop-opacity=".42"/><stop offset="1" stop-color="white" stop-opacity="0"/>

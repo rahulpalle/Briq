@@ -322,12 +322,13 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
     const abort=()=>finish(false);
     const claim=()=>assistantThreadId===id && card.isConnected &&
       (!request || (request.review===card && resumeScoutReview(request)));
-    const approve=button(sending?'Send':action,()=>{
+    const approveLabel=sending?'Send':action==='Create event'?'Create':action;
+    const approve=button(approveLabel,()=>{
       const approved=preview?preview.read():true;
       if(approved && claim())finish(approved);
     },'scout-approve');
     const cancel=button('Cancel',()=>{if(claim())finish(false);});
-    if(sending)approve.setAttribute('aria-label',action);
+    if(approveLabel!==action)approve.setAttribute('aria-label',action);
     controls.append(cancel,approve);
     if(anchor){
       anchor.after(card);
@@ -335,6 +336,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       return;
     }
     request.review=card;
+    request.submission?.voice?.onReview(id,request.promptId);
     request.setReviewBusy=busy=>{
       cancel.disabled=busy;
       approve.disabled=busy || !!revision;

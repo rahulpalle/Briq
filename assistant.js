@@ -1143,9 +1143,9 @@ function localAssistantReply(prompt, scope, attachments) {
   if(/^(?:how are you|how are you doing|how's it going)$/.test(message))return 'I’m here and ready to help. What are you working on?';
   const read=/^(?:(?:please|can (?:you|u)|could you|would you)\s+)*(?:summari[sz]e\b|(?:give me )?(?:an? )?(?:summary|overview)\b|(?:read|describe|show me)\b.*\b(?:this|file|sheet|document|page|attachment|screen)\b|what(?: is|['’]s| do you see| can you see| does)\b.*\b(?:this|file|page|sheet|screen|attachment|document)\b)/i.test(prompt);
   if (!read) {
-    throw Error('Scout needs a connected model for this question. '+(workspaceStaticPreview
+    throw Object.assign(Error('Scout needs a connected model for this question. '+(workspaceStaticPreview
       ? 'Check the available models in Settings → Chat, then retry.'
-      : 'Connect a model in Settings → Chat, then retry.'));
+      : 'Connect a model in Settings → Chat, then retry.')),{code:'SCOUT_MODEL_REQUIRED'});
   }
   const sections = [];
   const pageName=scope?.pageLabel || scope?.label;
@@ -2368,11 +2368,16 @@ const internalScoutError=error=>error instanceof ReferenceError || error instanc
 const scoutErrorMessage=error=>isStorageQuota(error)?fileStorageWarning:internalScoutError(error)?'Something went wrong. Try again.':error.message;
 
 // Follow-ups live with their originating chat and keep their own attachments.
-function captureScoutTurn(prompt){
+function captureScoutTurn(prompt,voice=null){
   const attachments=assistantAttachments;
   const entry={prompt,attachments,upload:assistantUploadQueues.get(attachments),
     autoApprove:scoutAutoApproval(),mode:assistantReadingMode(),
     editor:scoutCurrentEditor(),project:assistantProjects.get(assistantThreadId)};
+  if(voice){
+    entry.voice=voice;
+    if(!entry.upload)entry.attachments=new Map(attachments);
+    return entry;
+  }
   assistantAttachments=new Map();
   if(attachments.size)refreshAssistantContext();
   return entry;
@@ -2563,6 +2568,46 @@ function submitScoutPrompt(){
   return sendAssistantMessage(input.value);
 }
 
+// Keep the call bound to one conversation, even when a compact call loses focus.
+// A spoken turn can use the chat's attachments without consuming its unsent draft.
+function createScoutVoiceSession(){
+  let id=scoutChatVisible(assistantThreadId)?assistantThreadId:null;
+  let promptId;
+  function show(){
+    if(!id){
+      openAssistantThread(null);
+      id=assistantThreadId;
+    }else if(assistantConversation(id)){
+      scoutHost().showScoutReceipt(id,promptId);
+    }else if(assistantNewTabs.has(id)){
+      openAssistantThread(id);
+    }
+  }
+  async function send(prompt,signal,onReview){
+    if(!id)show();
+    if(id!==assistantThreadId || !assistantOpenTabs.has(id))
+      return 'Return to the original chat to continue this call.';
+    if(assistantRequests.has(id) || assistantSubmitting.has(id) || assistantQueues.has(id))
+      return 'Scout is already working in this chat. Finish or stop that request first.';
+    const submission=captureScoutTurn(prompt,{signal,onReview});
+    const stop=()=>{
+      const request=assistantRequests.get(id);
+      if(request?.submission===submission && !request.committing)request.abort();
+    };
+    signal.addEventListener('abort',stop,{once:true});
+    try{
+      await sendAssistantMessage(prompt,submission);
+      signal.throwIfAborted();
+      promptId=submission.voice.promptId;
+      const reply=promptId && assistantConversation(id)?.content.find(m=>m.replyTo===promptId);
+      return reply?.text || (reply?.links?.length?'See the result in chat.':'Check the chat for the status of this request.');
+    }finally{
+      signal.removeEventListener('abort',stop);
+    }
+  }
+  return {send,show};
+}
+
 async function sendAssistantMessage(value,queued=null) {
   $('assistant-model-menu').open=false;
   const thread=assistantThreadId;
@@ -2587,6 +2632,7 @@ async function sendAssistantMessage(value,queued=null) {
     if(upload){
       $('assistant-status').textContent='Reading your attachments before sending…';
       inputError=await upload.done.promise;
+      if(submission.voice)submission.attachments=new Map(submission.attachments);
       if(!assistantOpenTabs.has(thread))return;
     }
     // Another window can connect a model after this drawer loaded. Resolve Auto
@@ -2598,6 +2644,7 @@ async function sendAssistantMessage(value,queued=null) {
     }
     // A different chat owns the composer after a tab switch. Keep this send
     // with the original chat until its scope can be resolved again.
+    if(submission.voice && (submission.voice.signal.aborted || assistantThreadId!==thread))return;
     while(assistantThreadId!==thread && assistantOpenTabs.has(thread)){
       submission.resume=Promise.withResolvers();
       await submission.resume.promise;
@@ -2614,7 +2661,7 @@ async function sendAssistantMessage(value,queued=null) {
   }finally{
     if(assistantSubmitting.get(thread)===submission)assistantSubmitting.delete(thread);
     // Restore an unsaved submission without overwriting a newer draft.
-    if(!submission.saved && assistantOpenTabs.has(thread)){
+    if(!submission.voice && !submission.saved && assistantOpenTabs.has(thread)){
       const here=assistantThreadId===thread;
       const draft=here?{prompt:$('assistant-prompt').value,attachments:assistantAttachments}:assistantDrafts.get(thread);
       if(!queued && draft?.prompt.trim()===submission.prompt && !draft.attachments.size && !assistantUploadQueues.has(draft.attachments)){
@@ -2750,6 +2797,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       attachments:[...submission.attachments.values()],sources:scoutTurnSources(attached)})) {
       throw Error('Scout couldn’t save your message. Check workspace sync and try again.');
     }
+    if(submission.voice)submission.voice.promptId=request.promptId;
     // Keep the draft until the overflow store confirms the write. No tools or
     // external actions should run for an unsaved request.
     const saving=workspaceStorage.flushFiles?.();
@@ -2776,6 +2824,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       updateAssistantSend();
       $('assistant-status').textContent='';
     }else if(!queued && assistantDrafts.get(id)?.prompt.trim()===submittedPrompt)assistantDrafts.get(id).prompt='';
+    request.signal.throwIfAborted();
     if(inputError)throw Error(inputError);
     request.inlineKind=inlineKind;
     if(!attached.length && !useSelection && !resume && !guided){
@@ -3239,7 +3288,16 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       request.awaitingReply=true;
       const reads=sources.filter(source=>source.key || source.file?.id===scope?.item?.id && !attached.length);
       const table=scoutInline.isData(inlineKind) && (chartSource || reads.length===1) && scoutInline.fromSource(chartSource || reads[0]);
-      reply=table || localAssistantReply(prompt,scope,reads.map(s=>[s.name,s.text]));
+      try{
+        reply=table || localAssistantReply(prompt,scope,reads.map(s=>[s.name,s.text]));
+      }catch(error){
+        // The loopback voice demo has a separate offline model for general questions.
+        if(error.code!=='SCOUT_MODEL_REQUIRED' || !submission.voice || workspaceStaticPreview || !window.scoutVoiceEnabled)throw error;
+        const response=await fetch('/api/scout-voice',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({turns:history}),signal:request.signal});
+        reply=response.ok && (await response.json()).text;
+        if(!reply)throw error;
+      }
       request.awaitingReply=false;
     }
     const latest = assistantConversation(id);
@@ -3348,6 +3406,7 @@ function renderAssistantContextTabs(project) {
   const signature=JSON.stringify(tabs);
   if(strip.dataset.signature===signature)return;
   scoutAttachmentViews.closePopover();
+  scoutInline.renderPastePreviews($('assistant-form'),assistantAttachments.values());
   strip.dataset.signature=signature;
   strip.hidden=!tabs.length;
   strip.replaceChildren(...tabs.map(({key,name,icon,detail,kind})=>{
@@ -3973,7 +4032,7 @@ async function readScoutUpload(file) {
   }
   const type=Object.hasOwn(scoutOfficeUploads,ext)?scoutOfficeUploads[ext]:undefined;
   const portable=ext==='sync' || ext==='syncfile';
-  if(!type && !portable && !['txt','md','csv','tsv','json','log'].includes(ext))
+  if(!type && !portable && !['txt','md','markdown','csv','tsv','json','log'].includes(ext))
     throw Error(file.name+' has an unsupported file type.');
   if(file.size>(type || portable ? 16*1024*1024 : 256*1024))
     throw Error(file.name+' exceeds the '+(type || portable?'16 MB':'256 KB')+' attachment limit.');
@@ -4286,6 +4345,7 @@ function initializeAssistantAttachments() {
     };
   }
   const panel=$('assistant-panel');
+  $('assistant-prompt').addEventListener('paste',scoutInline.pasteStructured);
   const overlay=element('div','','scout-drop-overlay');
   const pill=element('span','Drop to attach');
   pill.prepend(outlineIcon('paperclip'));

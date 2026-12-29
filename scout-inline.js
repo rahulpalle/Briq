@@ -97,7 +97,7 @@ const scoutInline=(()=>{
 
   const compact=(n,prefix='',suffix='')=>prefix+new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n)+suffix;
   function number(value){
-    const clean=value.trim().replaceAll(',','').replace(/^[€$£]/,'').replace(/%$/,'');
+    const clean=value.trim().replace(/^−/,'-').replaceAll(',','').replace(/^[€$£]/,'').replace(/%$/,'');
     return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(clean) && Number.isFinite(+clean) && Math.abs(+clean)<=1e100?+clean:NaN;
   }
   function split(line){
@@ -110,8 +110,13 @@ const scoutInline=(()=>{
     if(language.toLowerCase()==='draft')return scoutDraftPreview(source,context);
     const box=element('div','','scout-snippet');
     const bar=element('div','','scout-snippet-bar');
-    const copy=scoutCopyButton('Copy code',()=>source);
-    bar.append(element('span',language || 'Code'),copy);
+    const md=/^(md|markdown)$/i.test(language);
+    const copy=md?scoutIconButton('Copy Markdown','scoutCopy',()=>{
+      const pre=element('pre',source);
+      pre.dataset.briqMarkdown='true';
+      return copyFormatted(copy,source,pre.outerHTML);
+    }):scoutCopyButton('Copy code',()=>source);
+    bar.append(element('span',md?'Markdown':language || 'Code'),copy);
     const body=element('pre',source);
     box.append(bar,body);
     return box;
@@ -169,7 +174,8 @@ const scoutInline=(()=>{
         prose(i);
         const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
         const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
-        host.append(plot && plot.end===end?plot.node:snippet(language,source,context));
+        if(plot && plot.end===end)appendData(host,plot.node);
+        else host.append(snippet(language,source,context));
         start=i=end+1;
         cite(start);
         continue;
@@ -177,7 +183,7 @@ const scoutInline=(()=>{
       const table=readTable(lines,i,kind);
       if(table){
         prose(i);
-        host.append(table.node);
+        appendData(host,table.node);
         start=i=table.end;
         cite(start);
         continue;
@@ -240,6 +246,155 @@ const scoutInline=(()=>{
     }
     prose(lines.length);
   }
+  // Move a standalone caption into the toolbar. Keep surrounding prose intact.
+  function appendData(host,node){
+    const before=host.lastElementChild;
+    const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
+      before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
+    const title=node.querySelector('.scout-data-title');
+    if(caption && before.textContent.trim() && !before.querySelector('a')){
+      title.textContent=before.textContent.trim();
+      before.remove();
+    }
+    title.title=title.textContent;
+    host.append(node);
+  }
+
+  function tableClipboard(sheet,title){
+    // Clone only the rendered cells, never the sort controls or Markdown syntax.
+    const table=sheet.cloneNode(true);
+    table.dataset.briqTable=title;
+    table.setAttribute('aria-label',title);
+    table.style.cssText='border-collapse:collapse;font:14px Arial,sans-serif';
+    for(const th of table.querySelectorAll('th')){
+      th.textContent=th.textContent;
+      th.removeAttribute('aria-sort');
+    }
+    for(const cell of table.querySelectorAll('th,td')){
+      cell.style.cssText='text-align:left;vertical-align:top;padding:8px 12px;border:1px solid #d4d4d4;color:#202020;background:#fff';
+      if(cell.tagName==='TH')cell.style.cssText+=';font-weight:bold;background:#f2f2f2';
+    }
+    const text=Array.from(table.rows,row=>Array.from(row.cells,c=>c.textContent.replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+    return {text,html:table.outerHTML};
+  }
+
+  function copyFormatted(control,text,html){
+    if(!window.ClipboardItem || !navigator.clipboard?.write)return scoutCopyText(control,text);
+    return scoutCopy(control,()=>navigator.clipboard.write([new ClipboardItem({
+      'text/html':new Blob([html],{type:'text/html'}),
+      'text/plain':new Blob([text],{type:'text/plain'})
+    })]).catch(()=>navigator.clipboard.writeText(text)));
+  }
+
+  const pastedTables=new WeakMap();
+  function largePaste(text){
+    return text.length>=2000 || text.split(/\r\n?|\n/,20).length===20;
+  }
+  function pasteStructured(event){
+    const data=event.clipboardData;
+    if(!data)return;
+    // A copied file can also carry a plain-text or HTML preview. Keep the original.
+    if(data.files.length){
+      event.preventDefault();
+      const names=new Set([...assistantAttachments.values()].map(item=>item.name));
+      const files=Array.from(data.files,file=>{
+        const stem=file.name.replace(/\.[^.]+$/,'');
+        let name=file.name;
+        for(let i=2;names.has(name);i++)name=stem+' ('+i+')'+file.name.slice(stem.length);
+        names.add(name);
+        return name===file.name?file:new File([file],name,{type:file.type,lastModified:file.lastModified});
+      });
+      return attachScoutUploads(files);
+    }
+    const html=data.getData('text/html');
+    const explicit=data.getData('text/markdown');
+    const plain=explicit || data.getData('text/plain');
+    // Keep pasted HTML inert. Rebuild cells from text and safe web links only.
+    const fragment=document.createElement('template');
+    if(html.length<=4000000 && /<table\b|data-briq-markdown/i.test(html))fragment.innerHTML=html;
+    function attach(text,title,table,matrix,links=[]){
+      if(!text)return;
+      const base=title.replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').trim().slice(0,100)||'Markdown';
+      const ext=matrix?'.tsv':'.md';
+      let name=base+ext;
+      for(let n=2;assistantAttachments.has('upload:'+name);n++)name=base+' ('+n+')'+ext;
+      event.preventDefault();
+      const original=new File([text],name,{type:matrix?'text/tab-separated-values':'text/markdown'});
+      if(table)pastedTables.set(original,table);
+      attachScoutUploads([{name,readAttachment:()=>({matrix,text:[text,...links].join('\n'),original})}]);
+    }
+    const table=fragment.content.querySelector('table');
+    const width=table?.rows[0]?.cells.length;
+    const standalone=table && (table.hasAttribute('data-briq-table') ||
+      (fragment.content.querySelectorAll('table').length===1 && fragment.content.textContent.trim()===table.textContent.trim()));
+    if(!standalone || table.rows.length<2 || table.rows.length>301 || width<2 || width>30 ||
+      table.querySelector('table,[rowspan],[colspan]') || Array.from(table.rows).some(row=>row.cells.length!==width)){
+      if(explicit || fragment.content.querySelector('pre[data-briq-markdown]')){
+        return attach(plain,plain.match(/^#{1,6} +(.+)/m)?.[1] || 'Markdown');
+      }
+      if(!largePaste(plain))return;
+      if(plain.includes('\t') && plain.length<=512*1024){
+        const rows=plain.replace(/\r?\n$/,'').split(/\r?\n/).map(line=>line.split('\t'));
+        if(rows.length>1 && rows[0].length>1 && rows.every(row=>row.length===rows[0].length)){
+          return attach(plain,'Pasted table',null,rows);
+        }
+      }
+      return;
+    }
+    const matrix=Array.from(table.rows,row=>Array.from(row.cells,c=>c.textContent.replace(/[\t\r\n]+/g,' ')));
+    const sheet=element('table'),links=[];
+    function copyContent(target,node){
+      if(node.nodeType===3){target.append(node.data);return;}
+      if(!node.matches?.('a,b,strong,i,em,code,s,br,u')){target.append(node.textContent);return;}
+      const part=element(node.localName);
+      if(node.localName==='a'){
+        const href=node.getAttribute('href');
+        if(!/^https?:\/\//i.test(href)){target.append(node.textContent);return;}
+        part.href=href;
+        part.target='_blank';
+        part.rel='noopener noreferrer';
+        links.push(node.textContent+' '+href);
+      }
+      for(const child of node.childNodes)copyContent(part,child);
+      target.append(part);
+    }
+    for(const row of table.rows){
+      const tr=sheet.insertRow();
+      for(const cell of row.cells){
+        const dest=element(cell.localName);
+        for(const child of cell.childNodes)copyContent(dest,child);
+        tr.append(dest);
+      }
+    }
+    const title=table.dataset.briqTable?.trim() || table.caption?.textContent.trim() || 'Table';
+    attach(matrix.map(row=>row.join('\t')).join('\n'),title,sheet,matrix,links);
+  }
+
+  function renderPastePreviews(form,attachments){
+    form.querySelector('.scout-markdown-stack')?.remove();
+    const stack=element('div','','scout-markdown-stack');
+    for(const item of attachments){
+      if(largePaste(item.text || ''))continue;
+      const sheet=pastedTables.get(item.original);
+      if(!sheet && (!item.original || !/\.(md|markdown)$/i.test(item.name)))continue;
+      const row=element('div','','scout-markdown-preview');
+      const label=sheet?'table':'Markdown';
+      const body=sheet?element('div','','scout-data'):element('pre',item.text);
+      if(sheet)body.append(sheet);
+      body.tabIndex=0;
+      const toggle=scoutIconButton('Expand '+label,'expandPreview',()=>{
+        const expanded=row.classList.toggle('expanded');
+        toggle.setAttribute('aria-expanded',String(expanded));
+        setScoutButtonIcon(toggle,(expanded?'Collapse ':'Expand ')+label,expanded?'contract':'expandPreview');
+      });
+      toggle.setAttribute('aria-expanded','false');
+      row.append(body,toggle);
+      stack.append(row);
+      if(!sheet && item.original.size>item.text.length)item.original.text().then(source=>body.textContent=source);
+    }
+    if(stack.childElementCount)form.prepend(stack);
+  }
+
   const chartViews=new WeakMap();
   function widget(header,rows,kind){
     const root=element('span','','scout-data');
@@ -254,15 +409,23 @@ const scoutInline=(()=>{
     const chronological=/^(?:year|date|month|day|quarter|week|time|period|age|hour|yr)s?\b/i.test(header[0]);
     let chart=canChart && numeric.length===columns.length && ['chart','bar'].includes(kind);
     const mode=kind==='bar' || !chronological && rows.some(r=>Number.isNaN(number(r[0])))?'bar':'line';
+    const axis=header[0].trim();
+    const metric=(numeric.length===1?numeric[0].name:header[1]).trim();
+    const fallback=axis && metric && (header.length===2 || numeric.length===1)
+      ? metric+' by '+axis : axis?'Comparison by '+axis:'Data table';
+    bar.append(element('span',fallback,'scout-data-title'));
     const toggle=button('',()=>{chart=!chart;show();},'icon-button');
     const copy=scoutIconButton('Copy table','scoutCopy',()=>{
-      if(!chart)return scoutCopyText(copy,[header,...sorted].map(row=>row.join('\t')).join('\n'));
+      if(!chart){
+        const {text,html}=tableClipboard(body.querySelector('table'),bar.firstElementChild.textContent);
+        return copyFormatted(copy,text,html);
+      }
       // Start the clipboard write within the click, before PNG encoding finishes.
       return scoutCopy(copy,()=>navigator.clipboard.write([new ClipboardItem({
         'image/png':chartSnapshot(root).render()
       })]));
     });
-    enableScoutChatDrag(body,()=>{
+    function attachment(){
       const matrix=[header,...(chart?rows:sorted)].map(row=>row.slice());
       const text=matrix.map(row=>row.join('\t')).join('\n');
       if(!chart){
@@ -276,7 +439,9 @@ const scoutInline=(()=>{
         const description=title+' ('+view.mode+' chart). Visible series: '+view.shown.map(s=>s.name).join(', ');
         return {original,matrix,text:description+'\n'+text,fileType:'Chart'};
       }};
-    });
+    }
+    enableScoutChatDrag(body,attachment);
+    enableScoutChatDrag(bar,attachment);
     if(canChart && numeric.length===columns.length)bar.append(toggle);
     bar.append(copy);
     root.append(bar,body);
@@ -467,11 +632,7 @@ const scoutInline=(()=>{
   function chartSnapshot(node){
     const view=chartViews.get(node)?.();
     if(!view)return;
-    const before=node.previousElementSibling;
-    const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
-      before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
-    const fallback=view.shown.length===1?view.shown[0].name+' by '+view.axis:'Comparison by '+view.axis;
-    const title=(caption && before.textContent.trim() || fallback).replace(/\s+/g,' ').slice(0,120);
+    const title=node.querySelector('.scout-data-title').textContent.replace(/\s+/g,' ').slice(0,120);
     const theme=chartThemeTokens();
     return {title,view,render:()=>chartImage(view,title,theme)};
   }
@@ -509,5 +670,5 @@ const scoutInline=(()=>{
     frame.setAttribute('height',top+h+60);
     return reportPng(new XMLSerializer().serializeToString(frame));
   }
-  return {intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
+  return {pasteStructured,renderPastePreviews,intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
 })();

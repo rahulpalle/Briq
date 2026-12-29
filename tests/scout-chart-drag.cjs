@@ -71,6 +71,16 @@ async function main(){
         if(proof && both)await writeFile(proof+'/'+theme+'-clipboard.png',Buffer.from(result.bytes));
       }
       await copy(true);
+      await prompt.focus();
+      await page.keyboard.press(process.platform==='darwin'?'Meta+v':'Control+v');
+      await page.locator('.assistant-context-tab').waitFor();
+      const pngName=await page.evaluate(()=>[...assistantAttachments.values()][0].name);
+      assert.equal(await page.evaluate(()=>[...assistantAttachments.values()][0].original.type),'image/png');
+      await action('Preview '+pngName).click();
+      await page.locator('.scout-file-peek img,.scout-file-peek canvas').first().waitFor();
+      await shot('pasted-graph');
+      await page.keyboard.press('Escape');
+      await action('Remove attachment '+pngName).click();
       await action('View table').click();
       await action('Copy table').click();
       await page.waitForFunction(()=>document.querySelector('[aria-label="Copy table"] svg')?.isEqualNode(outlineIcon('checkmark')));
@@ -92,7 +102,10 @@ async function main(){
       await page.mouse.up();
       await page.locator('.scout-drop-overlay').waitFor({state:'hidden'});
       assert.equal(await page.locator('.assistant-context-tab').count(),0);
-      await area.dragTo(prompt);
+      const heading=page.locator('.scout-data-title');
+      assert.equal(await heading.textContent(),title);
+      if(proof)await page.locator('.scout-data').screenshot({path:proof+'/'+theme+'-titled-chart.png'});
+      await heading.dragTo(prompt);
       await action('Remove attachment '+title+'.png').waitFor();
       assert.deepEqual(await page.evaluate(()=>[...assistantAttachments.values()][0].matrix),data);
       assert.match(await page.evaluate(()=>[...assistantAttachments.values()][0].text),/Visible series: QQQ \(%\)\n/);
@@ -117,6 +130,8 @@ async function main(){
       await page.keyboard.press('Escape');
       await prompt.drop({files:{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('original notes 42')}});
       await action('Remove attachment notes.txt').waitFor();
+      await page.mouse.move(1,1);
+      await shot('files');
       await prompt.press('Enter');
       await page.getByText('Comparison complete.',{exact:true}).waitFor();
       assert.ok(sent.attachments.some(a=>a.id===id && a.text.includes('48')));

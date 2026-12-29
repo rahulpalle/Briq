@@ -63,7 +63,7 @@ async function main(){
     const action=name=>toolbar.getByRole('button',{name,exact:true});
     const checkIcon=async (name,glyph)=>assert.ok(await action(name).evaluate((el,glyph)=>
       el.querySelector('svg')?.isEqualNode(outlineIcon(glyph)) && el.title===el.getAttribute('aria-label'),glyph),name);
-    assert.equal(await toolbar.textContent(),'');
+    assert.match(await toolbar.textContent(),/^Compound growth/);
     await checkIcon('View table','sheet');
     await checkIcon('Copy chart','scoutCopy');
     await action('View table').click();
@@ -79,11 +79,11 @@ async function main(){
     assert.equal(copied.split('\n').length,27);
     assert.equal(copied.split('\n')[1].split('\t')[0],'25');
     await checkIcon('Copy table','checkmark');
-    assert.equal(await toolbar.textContent(),'');
+    assert.match(await toolbar.textContent(),/^Compound growth/);
     await action('View chart').press('Enter');
     await chart.waitFor();
     await page.waitForFunction(()=>document.querySelector('.scout-data-tools [aria-label="Copy chart"] svg')?.isEqualNode(outlineIcon('scoutCopy')));
-    assert.equal(await toolbar.textContent(),'');
+    assert.match(await toolbar.textContent(),/^Compound growth/);
     await send('Make a chart of regional sales, East 32 and West 24');
     assert.equal(await page.locator('.scout-plot-area rect').count(),2);
     assert.ok(requests.at(-1).instructions.includes('No file changes'));
@@ -91,7 +91,7 @@ async function main(){
     await send('Compare East and West sales side by side in a table');
     const comparison=page.locator('.scout-data').last();
     assert.equal(await comparison.locator('table').count(),1);
-    assert.equal(await comparison.locator('.scout-data-tools').textContent(),'');
+    assert.equal(await comparison.locator('.scout-data-title').textContent(),'Regional sales');
     assert.equal(await comparison.getByRole('button',{name:'View chart'}).count(),1);
     if(proof)await comparison.screenshot({path:join(proof,'table.png')});
     assert.equal(await page.locator('.assistant-file-link').count(),0);

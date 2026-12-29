@@ -628,7 +628,9 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-snippet pre{font:12.5px/1.6 ui-monospace,monospace;max-height:420px;white-space:pre;overflow:auto;tab-size:4}
 .scout-data{display:block;width:100%;min-width:0;margin:12px 0;overflow:hidden;white-space:normal;line-height:1.4;background:var(--surface);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line)}
 .scout-data-tools,.scout-plot-key{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
-.scout-data-tools{justify-content:flex-end;padding:9px 10px}
+.scout-data-tools{flex-wrap:nowrap;padding:9px 10px 9px 13px;cursor:grab;user-select:none}
+.scout-data-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:var(--text)}
+.scout-data-tools button{flex:none;cursor:pointer}
 .scout-data button{padding:5px 9px;font-size:12px;font-weight:500;background:transparent;border:0;border-radius:99px;color:var(--text-soft)}
 .scout-data button:is(:hover,:focus-visible){color:var(--text);background:var(--chrome-selected)}
 .scout-data-body{display:block;max-height:360px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -687,7 +689,7 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .assistant-context-tab :is(.home-app-icon,.outline-icon){width:14px;height:14px;flex:none}
 .assistant-context-remove{display:grid;place-items:center;width:21px;height:21px;flex:none;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}
 .assistant-context-remove:hover,.assistant-context-remove:focus-visible{background:var(--line-strong);color:var(--text)}
-#assistant-queue:not([hidden]){max-height:min(25dvh,160px);overflow:auto;background:var(--raised);border:1px solid var(--selected);border-radius:16px 16px 0 0;padding:4px 6px 17px;margin-bottom:-15px;scrollbar-width:thin}
+#assistant-queue:not([hidden]){max-height:min(25dvh,160px);overflow:auto;background:var(--raised);border:1px solid var(--selected);border-radius:16px 16px 0 0;padding:4px 6px 17px;margin-inline:13px;margin-bottom:-15px;scrollbar-width:thin}
 #assistant-queue:not([hidden]):has(+ .assistant-attachments:not([hidden])){margin-bottom:6px;padding-bottom:4px;border-radius:16px}
 #assistant-queue:not([hidden])~.assistant-composer{position:relative;border-color:var(--line-strong)}
 .scout-queued{display:flex;align-items:center;gap:4px;min-height:36px;color:var(--muted);font-size:13px}
@@ -700,6 +702,15 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-queued-text .outline-icon{color:var(--muted)}
 @container (max-width:360px){.scout-queued{gap:0;font-size:12px}.scout-queued>.scout-steer svg,.scout-queued-text img~img{display:none}}
 .assistant-compose-area{position:relative;margin:4px clamp(5px,calc(5cqw - 5px),10px) clamp(6px,3cqw,10px)}
+.scout-markdown-stack{max-height:38dvh;overflow:auto}
+.scout-markdown-preview{display:flex;align-items:flex-start;gap:4px;padding:4px}
+.scout-markdown-preview pre{flex:1;min-width:0;max-height:min(128px,20dvh);overflow:auto;background:var(--bg);border-radius:12px;padding:10px 12px;margin:0;white-space:pre;font:12.5px/1.6 ui-monospace,monospace;tab-size:4}
+.scout-markdown-preview .scout-data{flex:1;margin:0;max-height:min(190px,24dvh);overflow:auto;border-radius:12px}
+.scout-markdown-preview .scout-data th{padding:8px 12px;font-weight:600}
+.scout-markdown-preview .scout-data a{color:inherit;text-decoration:underline}
+.scout-markdown-preview.expanded :is(pre,.scout-data){max-height:35dvh}
+.scout-markdown-preview .icon-button{width:28px;height:28px;flex:none;color:var(--muted)}
+.scout-markdown-preview svg{width:16px;height:16px}
 .assistant-composer{margin:0;padding:clamp(5px,3cqw,9px);border:1px solid transparent;border-radius:15px;background:var(--raised)}
 .assistant-attachments:not([hidden]) + .assistant-composer{border-top-left-radius:0;border-color:var(--line-strong)}
 .assistant-composer textarea{min-height:50px;max-height:145px;border:0;padding:6px;background:transparent;font-size:13px}
