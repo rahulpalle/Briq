@@ -2,11 +2,17 @@
   "name": "synchronous-workspace",
   "private": true,
   "scripts": {
+    "build:scout-worker": "esbuild deploy/scout-snippet-worker.mjs --bundle --platform=browser --minify --outfile=vendor/scout/worker.js",
     "build:query-worker": "esbuild deploy/query-browser.cjs --bundle --platform=browser --minify --outfile=vendor/query/worker.js",
     "office:install": "node office/install.mjs",
     "prestart": "npm run office:install",
     "start": "node server.mjs",
     "pretest": "npm run office:install",
+    "test:scout": "node --test tests/scout-quality.cjs tests/scout-integrity.cjs tests/scout-specialists.mjs tests/scout-providers.mjs tests/scout-jobs.mjs && node tests/scout-intelligence.cjs && node tests/scout-phases.cjs && node tests/scout-boardroom.cjs",
+    "test:scout:agent": "node tests/scout-agent-work.cjs && node tests/scout-steering.cjs && node tests/scout-drafts.cjs && node tests/scout-message-files.cjs && node tests/scout-attachments.cjs && node tests/scout-inline.cjs && node tests/scout-outputs.cjs && node tests/scout-changes.cjs",
+    "test:scout:release": "npm run test:scout && npm run test:scout:agent && npm run benchmark:scout && npm run benchmark:scout -- --variations && npm run benchmark:scout:workflows",
+    "benchmark:scout:workflows": "node tests/scout-workflows.cjs",
+    "benchmark:scout": "node tests/scout-benchmark.cjs",
     "test:assistant": "node tests/assistant-actions-settings.cjs && node tests/assistant-artifacts.cjs && node tests/assistant-selection.cjs",
     "test:autosave": "node tests/autosave.cjs",
     "test:office-bars": "node tests/docs-sheets-toolbar.cjs",
@@ -33,8 +39,10 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "esbuild": "0.28.2",
-    "playwright": "1.62.1"
+    "playwright": "1.62.1",
+    "quickjs-emscripten-core": "0.32.0"
   },
   "dependencies": {
     "@microsoft/powerquery-parser": "^6.1.0",

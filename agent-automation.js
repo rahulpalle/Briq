@@ -133,13 +133,20 @@ const agentAutomation=(()=>{
         description:String(task.description || '').slice(0,400)}))).slice(0,300);
       if(!folder)workspace.events=calendarEvents(items);
       const task=item.task.toLowerCase();
-      const candidates=items.filter(file=>!isContainer(file)).sort((a,b)=>
-        Number(task.includes(b.name.toLowerCase()))-Number(task.includes(a.name.toLowerCase())) || b.updated-a.updated).slice(0,80);
+      const readable=items.filter(file=>!isContainer(file));
+      const named=(a,b)=>Number(task.includes(b.name.toLowerCase()))-Number(task.includes(a.name.toLowerCase()));
+      const candidates=(readable.length>80?scoutKnowledge.rank(readable,item.task)
+        .sort((a,b)=>named(a.file,b.file) || b.score-a.score || b.file.updated-a.file.updated).map(row=>row.file):
+        readable.sort((a,b)=>named(a,b) || b.updated-a.updated)).slice(0,80);
       let budget=240000;
       for(const file of candidates){
         const text=budget>0?(await fileText(file)).slice(0,budget):'';
         budget-=text.length;
         workspace.files.push({id:file.id,name:file.name,type:file.type,folder:names.get(file.parent) || '',created:file.created || file.updated || 0,updated:file.updated || 0,text});
+      }
+      if(source.folder){
+        const current=assistantProject(source.folder),allowed=new Set(current?fileTree(current).filter(file=>!file.trash).map(file=>file.id):[]);
+        if(!current || workspace.files.some(file=>!allowed.has(file.id)))throw Error('The scheduled folder changed during the read.');
       }
     }
     if(!forServer && item.access?.includes('calendar'))workspace.events=[...workspace.events,...await calendarSource()].sort((a,b)=>a.startAt-b.startAt).slice(0,200);

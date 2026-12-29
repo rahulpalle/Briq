@@ -65,9 +65,10 @@
   let fadeTimer=0;
   const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   function crossfade(update){
-    // A newer theme switch may supersede the snapshot before it starts.
+    // The browser can skip the animation on resize, timeout or a newer switch.
+    // The theme update still runs even when the snapshot is skipped.
     document.startViewTransition(update).ready.catch(error=>{
-      if(error.name!=='AbortError')throw error;
+      if(!['AbortError','InvalidStateError','TimeoutError'].includes(error.name))throw error;
     });
   }
   const canCrossfade=()=>window===top && typeof document.startViewTransition==='function' && !reduceMotion();

@@ -75,6 +75,7 @@ const libraryPreviews = (() => {
       const spaceGrid=Boolean(host.closest('.space-grid-card'));
       load(file,lifecycle.signal,spaceGrid).then(preview => {
         if (ticket !== generation || !host.isConnected) return;
+        if(spaceGrid && file.type==='Slide')attachmentCardsUI.themeSlide(preview);
         host.replaceChildren(preview || emptyPage(file));
       }).catch(() => {
         if (ticket === generation && host.isConnected && !host.childElementCount)
@@ -91,15 +92,15 @@ const libraryPreviews = (() => {
   const sheetPreviewRows = 12;
   const sheetPreviewColumns = 8;
 
-  function sheetPreviewValues(file) {
+  function sheetPreviewValues(file,rowCount=sheetPreviewRows,columnCount=sheetPreviewColumns) {
     if (file.officeBlob) return file.officeSheetPreview || [];
     const sheets=(file.content ? workbookSheets(file.content) : null) || [];
     const first=sheets.find(sheet=>!sheet.hidden);
     if (!first?.rows?.length) return [];
-    const hasFormula=first.rows.slice(0,sheetPreviewRows).some(row=>
-      row.slice(0,sheetPreviewColumns).some(value=>typeof value==='string' && value.startsWith('=')));
+    const hasFormula=first.rows.slice(0,rowCount).some(row=>
+      row.slice(0,columnCount).some(value=>typeof value==='string' && value.startsWith('=')));
     const rows=hasFormula ? evaluateSheet(first.rows,sheets,first.name) : first.rows;
-    return rows.slice(0,sheetPreviewRows).map((row,r)=>row.slice(0,sheetPreviewColumns)
+    return rows.slice(0,rowCount).map((row,r)=>row.slice(0,columnCount)
       .map((value,c)=>formattedCell(String(value ?? ''),first.styles?.[columnName(c)+(r+1)]?.format)));
   }
 
@@ -370,7 +371,6 @@ const libraryPreviews = (() => {
         if (ink) box.style.color='#'+ink;
         const neutralFill=fill && isNeutral(fill);
         if(neutralFill)box.classList.add('grid-slide-neutral-fill');
-        if((!fill || neutralFill) && ink && isNeutral(ink))box.classList.add('grid-slide-neutral-ink');
         const points=Number(run?.getAttribute('sz'))/100 || 20;
         box.style.fontSize=Math.min(18,points*12700/width*100)+'cqw';
         if (run?.getAttribute('b')==='1') box.style.fontWeight='700';
@@ -577,7 +577,7 @@ const libraryPreviews = (() => {
     return localPage(file,spaceGrid);
   }
 
-  return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues};
+  return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues,load,packagePage};
 })();
 
 

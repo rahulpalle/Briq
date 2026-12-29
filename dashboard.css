@@ -4,7 +4,12 @@
   padding:0 var(--page-inset,16px) 28px;--hub-gap:14px;
 }
 .hub-head,.hub-card header,.hub-title,.hub-line,.hub-task,.hub-call,.hub-recordings,.hub-picker header,.hub-picker label{display:flex;align-items:center;gap:8px;min-width:0}
-.hub-head{position:sticky;top:0;z-index:2;background:var(--bg);min-height:48px;gap:4px;margin-bottom:6px}
+.hub-toolbar{position:sticky;top:0;z-index:2;background:var(--bg);margin-bottom:6px;display:flow-root}
+.hub-head{min-height:48px;gap:4px}
+.hub-toolbar .page-search-row{box-sizing:border-box;border:0;border-radius:999px;padding-inline:12px;background:var(--hover);color:var(--muted)}
+.hub-toolbar .page-search-row input::placeholder{color:var(--muted)}
+.hub-head .icon-button[aria-expanded=true]{background:var(--hover);color:var(--text)}
+.hub-card[hidden]{display:none}
 .workspace-hub .hub-head .mail-toolbar-menu-trigger{margin-right:auto;flex:none;border-radius:999px;outline:none}
 .workspace-hub .icon-button,.workspace-hub .toolbar-more,.hub-picker .icon-button{width:32px;height:32px;padding:0;border-radius:50%;flex:none;display:grid;place-items:center}
 .workspace-hub .icon-button[aria-pressed=true],.workspace-hub .icon-button:hover,.workspace-hub .toolbar-more:hover{background:var(--hover);color:var(--text)}

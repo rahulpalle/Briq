@@ -1,4 +1,4 @@
-(()=>{
+function startWorkspaceShell(){
 const groups={Home:['Home'],Space:spaceLibraryViews,Mail:['Email','Drafts'],Messages:['Messages'],Calendar:['Calendar','Scheduled'],Meetings:['Meetings'],More:['Tasks','CRM','Code','Organizations','Simulations','Agents','Plugins','Trash']};
 const rail=document.createElement('div');rail.className='preview-rail';rail.setAttribute('role','navigation');rail.ariaLabel='Apps';
 const sidebar=document.querySelector('aside.sidebar');sidebar.prepend(rail);
@@ -98,7 +98,7 @@ for(const group of ['Browse',...Object.keys(groups)]){
   const button=group==='More'?buttonFor(group,icon,null):registerApp(group,group==='Browse'?'Home':workspaceViewLabel(group),icon,()=>{
     if(group==='Browse')return openWorkspaceHome();
     // Reuse a blank Chat tab when leaving the dashboard. Keep named threads separate.
-    if(group==='Home' && activeTabFrame()?.hasAttribute('data-browser-view') && !document.body.classList.contains('tab-body-split')){
+    if(group==='Home' && !viewingCallTab() && activeTabFrame()?.hasAttribute('data-browser-view') && !document.body.classList.contains('tab-body-split')){
       const chat=orderedTabs().find(tab=>{
         const frame=liveBodies.get(tab);
         if(!frame?.hidden)return false;
@@ -212,16 +212,44 @@ function groupSidebarChoices(body){
     menu.append(choices);
   }
 }
-function openWorkspaceHome(filter='Hub'){
+function nativeWorkspaceTab(){
+  // Split panes hide their original buttons from the main tab strip.
+  if(document.body.classList.contains('tab-body-split'))return splitItems.find(tab=>!liveBodies.has(tab));
+  return currentTabButton();
+}
+// Home belongs to the current workspace tab, including its history and any call.
+function showHomeInPlace(filter='Hub',onOpen){
+  if(!closeEditor(()=>showHomeInPlace(filter,onOpen)))return;
+  workspaceNavigation.rememberTab();
+  if(searchPage.hidden){
+    workspaceSearch.close();
+    window.restoreTabSearch(new URLSearchParams('splitSearch='));
+    if(searchPage.hidden)return;
+    workspaceNavigation.changed();
+    syncRailSelection();
+    updateTabNavigation();
+    document.dispatchEvent(new Event('workspace-tab-rendered'));
+  }
+  window.showHubFilter(filter);
+  onOpen?.();
+}
+window.showHomeInPlace=showHomeInPlace;
+function viewingCallTab(){
+  return !!document.querySelector('#meeting-call-stage[data-active]:not([hidden],[data-outside-tab])');
+}
+function openWorkspaceHome(filter='Hub',savedPage){
   if($('settings-dialog').open)window.hideSettingsPage?.(true);
   const current=activeTabFrame();
-  const tab=current?.hasAttribute('data-browser-view') ? null :
-    orderedTabs().find(tab=>liveBodies.get(tab)?.hasAttribute('data-browser-view'));
-  if(tab)showBodies(tab);
-  const frame=tab?liveBodies.get(tab):current?.hasAttribute('data-browser-view')?current:liveBodies.get(createLauncherTab());
-  const select=()=>frame.contentWindow.showHubFilter?.(filter);
-  if(frame.contentWindow.showHubFilter)select();
-  else frame.addEventListener('load',select,{once:true});
+  const owner=current?.contentWindow || window;
+  const applySavedTitle=savedPage && (()=>{
+    const tab=current ? [...liveBodies].find(([,frame])=>frame===current)?.[0] : nativeWorkspaceTab();
+    if(!tab)return;
+    setSavedPage(tab,savedPage);
+    updateLocationLabel(tab,owner.workspaceTabLocation());
+  });
+  const show=()=>owner.showHomeInPlace?.(filter,applySavedTitle);
+  if(current && !current.contentWindow.showHomeInPlace)current.addEventListener('load',show,{once:true});
+  else show();
   openContextSidebar();
 }
 window.openWorkspaceHome=openWorkspaceHome;
@@ -965,13 +993,15 @@ for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggl
 });
 const {savedPagesKey,readSavedPages}=trashViews;
 window.openSavedWorkspacePage=row=>openPage(row.params,row);
+function setSavedPage(tab,row){
+  tab.dataset.savedPageId=row.id;
+  tab.dataset.pageAlias=row.title;
+  tab.dataset.aliasTitle=row.originalTitle;
+}
 function openPage(params,savedPage){
+  if(savedPage && params==='splitSearch=')return openWorkspaceHome('Hub',savedPage);
   const next=createLauncherTab(true,null,{params});
-  if(savedPage){
-    next.dataset.savedPageId=savedPage.id;
-    next.dataset.pageAlias=savedPage.title;
-    next.dataset.aliasTitle=savedPage.originalTitle;
-  }
+  if(savedPage)setSavedPage(next,savedPage);
   showBodies(next);
 }
 function chooseTabOption(label,choices){
@@ -1249,6 +1279,7 @@ function positionChatTabs(){
   // The first real chat replaces the visible New chat placeholder in the strip.
   if(!hadChatTabs && tabs.length && placeholder && !placeholder.hidden && !tabPositions.has(tabs[0].id)){
     tabPositions.set(tabs[0].id,Number(placeholder.style.order));
+    window.replaceMeetingTab?.(placeholder.querySelector('.empty-chat-tab'),tabs[0]);
   }
   hadChatTabs=tabs.length>0;
   for(const tab of tabs)positionTab(tab.parentElement,tab.id);
@@ -1590,12 +1621,13 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
   });
   group.style.order=++lastTabPosition;
   launcherTabs.append(group);
-  if(standalone)createLiveBody(tab,restored?.params ?? null,restored?.draftId,background,editorSession,restored);else selectSearchTab(tab);
+  if(standalone)createLiveBody(tab,restored?.params ?? null,restored?.draftId,background,editorSession,restored);
+  else if(!background)selectSearchTab(tab);
   return tab;
 }
 document.addEventListener('click',event=>{
   if(searchPage.hidden || searchPage.contains(event.target) || $('settings-dialog').open)return;
-  if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new,.home-tab-navigation,.preview-context:has([data-nav-group=Browse])'))return;
+  if(event.target.closest('.launcher-tabs,.tab-dismiss,#assistant-new,.home-tab-navigation,.preview-rail [data-group=Browse],.preview-context:has([data-nav-group=Browse])'))return;
   if(event.target.closest('.home-chat-controls button,.preview-rail [data-group],.preview-context button,#rail-flyout button'))workspaceSearch.close();
 },true);
 chatTabs.addEventListener('click',event=>{
@@ -1710,7 +1742,8 @@ homeChats.addEventListener('click',event=>{
   if(!tab)return;
   if(liveBodies.has(tab)){event.stopImmediatePropagation();showBodies(tab);return;}
   const key=slotOf(tab), page=pageTabs.get(key);
-  const alreadyMounted=page && key===currentPageSlot && searchPage.hidden && !activeEditor && !isFullPageScout();
+  const alreadyMounted=page && key===currentPageSlot && (page.type==='Search'
+    ? !searchPage.hidden : searchPage.hidden && !activeEditor && !isFullPageScout());
   if(primaryBody || secondaryBody)showBodies(null);
   if(alreadyMounted){event.stopImmediatePropagation();return;}
   currentPageSlot=key;
@@ -1796,6 +1829,8 @@ function syncParentTabLocation(href, push=false, source=null){
   try{next=new URL(href || frame.contentWindow.location.href);}catch{return;}
   if(next.origin!==location.origin)return;
   const target=next.pathname+next.search+next.hash;
+  const page=frame.contentWindow.workspaceTabLocation?.();
+  if(page?.title && document.title!==page.title+' — Briq')document.title=page.title+' — Briq';
   if(location.pathname+location.search+location.hash===target)return;
   const sameRoute=window.workspaceRoute && workspaceRoute.paramsFromLocation(location).toString()===workspaceRoute.paramsFromLocation(next).toString();
   history[sameRoute?'replaceState':'pushState']({...history.state,settingsPage:null},'',target);
@@ -1819,7 +1854,7 @@ if(window.parent===window){
   };
   window.hideSettingsPage=(navigating=false)=>{
     if(!settingsPage)return null;
-    const from=settingsPage?.from || '/browser';
+    const from=settingsPage?.from || '/home';
     settingsPage=null;
     dialog.close();
     if(!navigating && history.state?.settingsPage)history.replaceState({...history.state,settingsPage:null},'',from);
@@ -2094,6 +2129,7 @@ function displaySplit(selected){
     heading.append(add);
   });
   if(!orderedTabs().length)createLauncherTab(true);
+  window.syncMeetingCallStage?.();
 }
 function paneAt(event){
   const bounds=splitHeaders.map(header=>header.getBoundingClientRect());
@@ -2126,6 +2162,7 @@ function placeInPane(tab,index){
   next[index]=tab;
   displaySplit(next);
   for(const [item,frame] of liveBodies)frame.toggleAttribute('data-nav-active',item===tab);
+  window.syncMeetingCallStage?.();
 }
 function showSplitPicker(menu,active) {
   const tabs = orderedTabs();
@@ -2187,7 +2224,7 @@ function syncPageTab(group,title){
 function renderPageTabLabels(tabs){
   for(const tab of tabs){
     const key=slotOf(tab),page=pageTabs.get(key);
-    tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && searchPage.hidden));
+    tab.toggleAttribute('data-page-current',Boolean(page && key===currentPageSlot && (searchPage.hidden || page.type==='Search')));
     const caption=page && pageTitle(tab,page.title);
     if(page && (tab.title!==caption || tab.dataset.pageGlyph!==page.glyph || tab.querySelector('.workspace-tab-icon')?.dataset.type!==page.type)){
       tab.textContent=caption;
@@ -2304,13 +2341,15 @@ new MutationObserver(sync).observe($('assistant-panel'),{attributes:true,attribu
 // app's label and selection instead of replacing them with the prompt.
 new MutationObserver(()=>{
   if(isFullPageScout())sync();
-  else if(!primaryBody && !secondaryBody)renderPageTabLabels(orderedTabs());
+  else if(!primaryBody && !secondaryBody){
+    renderPageTabLabels(orderedTabs());
+    window.syncMeetingCallStage?.();
+  }
 }).observe(chatTabs,{childList:true});
 sync();
 window.activeMeetingWorkspaceTab=()=>{
   if(window!==top)return window.frameElement;
-  const tabs=orderedTabs();
-  return activeTabFrame() || tabs[selectedIndex(tabs)] || currentTabButton();
+  return activeTabFrame() || nativeWorkspaceTab();
 };
 // Buttons may be rebuilt while the call iframe stays mounted in the shell.
 window.meetingTabButton=owner=>{
@@ -2321,6 +2360,17 @@ window.meetingTabButton=owner=>{
   if(owner.isConnected)return owner;
   return orderedTabs().find(tab=>slotOf(tab)===slotOf(owner));
 };
+// The split strip has its own buttons. Mark the visible copy of the owner
+// and leave every other tab (including another Meetings page) untouched.
+window.meetingIndicatorButton=owner=>{
+  const tab=window.meetingTabButton(owner);
+  if(!tab || !document.body.classList.contains('tab-body-split'))return tab;
+  for(const [side,items] of paneTabs.entries()){
+    const index=items.indexOf(tab);
+    if(index>=0)return splitHeaders[side].querySelectorAll('.pane-tab-group>button:first-child')[index];
+  }
+  return tab;
+};
 window.restoreMeetingWorkspaceTab=owner=>{
   const match=[...liveBodies].find(([,frame])=>frame===owner);
   if(match){
@@ -2328,17 +2378,29 @@ window.restoreMeetingWorkspaceTab=owner=>{
     return owner.contentWindow;
   }
   if(primaryBody || secondaryBody)showBodies(null);
+  const tab=window.meetingTabButton(owner);
+  if(tab && currentTabButton()!==tab)tab.click();
   return window;
 };
 window.workspaceHistorySlot=()=>window!==top?'frame':currentPageSlot || 'main';
 window.restoreTabSearch=(params,position)=>{
-  const tab=launcherTabs.querySelector('.launcher-tab');
-  if(!tab){createLauncherTab();return}
+  // Only embedded workspaces use an internal launcher button. At the top
+  // level a launcher belongs to a different workspace tab with its own frame.
+  const native=window===top;
+  const tab=native ? nativeWorkspaceTab() : launcherTabs.querySelector('.launcher-tab') || createLauncherTab(true);
+  if(!tab)return;
   launcherDestinations.delete(tab);
   tab.dataset.query=params.get('splitSearch')||'';
   if(params.has('submitted'))tab.dataset.submitted='true';
   else delete tab.dataset.submitted;
-  selectSearchTab(tab);
+  if(native){
+    workspaceSearch.openTab(tab,searchPage);
+    if(searchPage.hidden)return;
+    currentPageSlot=slotOf(tab);
+    pageTabs.set(currentPageSlot,{...workspaceTabLocation(),params:params.toString(),open:()=>window.restoreTabSearch(params,position)});
+    if(document.body.classList.contains('tab-body-split'))updateLocationLabel(tab,workspaceTabLocation());
+    else renderPageTabLabels(orderedTabs());
+  }else selectSearchTab(tab);
   workspaceSearch.restorePosition(position);
 };
 workspaceNavigation.recordPage();
@@ -2362,16 +2424,8 @@ if (window.parent !== window && window.name === 'briq-split-tab') {
   if(session)openWorkspaceFile(session.file,session.isNew,session.options);
   const params = window.workspaceRoute?.paramsFromLocation(location) || new URLSearchParams(location.search);
   if (params.has('splitSearch')) {
-    createLauncherTab();
+    window.restoreTabSearch(params);
     workspaceNavigation.recordPage(true);
-    const tab = launcherTabs.querySelector('[aria-current]');
-    if (tab && (params.get('splitSearch') || params.has('submitted'))) {
-      workspaceSearch.close();
-      tab.dataset.query = params.get('splitSearch');
-      if (params.has('submitted')) tab.dataset.submitted = 'true';
-      selectSearchTab(tab);
-      workspaceNavigation.recordPage(true);
-    }
   }
 }
 // Snapshot the live controls separately from the saved file. Restoring a layout
@@ -2592,7 +2646,11 @@ if(window.parent===window){
     }else{
       const selected=deferredSharedTab?null:top[layout.selected];
       if(selected && liveBodies.has(selected))showBodies(selected);
-      else if(selected)currentPageSlot=slotOf(selected);
+      else if(selected){
+        currentPageSlot=slotOf(selected);
+        const params=new URLSearchParams(layout.top[layout.selected].params);
+        if(params.has('splitSearch'))window.restoreTabSearch(params);
+      }
       updateTabNavigation();
     }
   }else if(!emptyLayout && launchParams.has('splitSearch')){
@@ -2770,4 +2828,6 @@ if(embeddedScout){
     }
   }).observe(chatPanel,{attributes:true,attributeFilter:['inert']});
 }
-})();
+}
+if(workspaceReady)workspaceReady.then(startWorkspaceShell);
+else startWorkspaceShell();

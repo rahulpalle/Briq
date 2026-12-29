@@ -36,10 +36,70 @@ function assistantActionTool() {
     parameters:{type:'object',additionalProperties:false,required:['actions'],properties:{actions:{type:'array',items:{anyOf:choices}}}}};
 }
 
+// Normalize only complete, unambiguous phrases. Quoted values are opaque
+// tokens until the ordinary action parser restores them and validates the plan.
+function scoutCommandPhrases(encoded,strings){
+  const polite=/^(?:(?:please|pls|plz|(?:can|could|would) (?:you|u))\s+)+/i;
+  const clean=encoded.replace(polite,'').replace(/^i need (?:two|three|four|several|\d+) things(?: for [^.!?\n]+)?[.:]\s+(?=save |create |make |block |draft )/i,'');
+  const sentences=clean.replace(/\uE000(\d+)\uE001(?=\s+(?:Create|Make|Block|Give|Save|Draft|Add|Leave|Schedule|Put|Set up|Start)\s)/g,(token,n)=>/[.!?]$/.test(strings[n])?token+'.':token);
+  const steps=sentences.split(/[.!?]\s+(?=(?:(?:then|please) )?(?:create|make|block|give|save|draft|add|leave|schedule|put|set up|start|just)\s)/i);
+  const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+  const normalizeDate=(_,month,day,year)=>year+'-'+String(months.indexOf(month.slice(0,3).toLowerCase())+1).padStart(2,'0')+'-'+day.padStart(2,'0');
+  const date=/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) (\d\d?)(?:st|nd|rd|th)?,? (\d{4})\b/gi;
+  const normalized=[];
+  let project;
+  for(const [i,step] of steps.entries()){
+    let line=step.trim().replace(i?/^then /i:polite,'').replace(polite,'').replace(/[.!?]$/,'');
+    if(!line)return encoded;
+    if(i && /^just (?:a |an )?(?:calendar )?event$/i.test(line) && /^schedule event /i.test(normalized.at(-1)))continue;
+    if(/^(?:block|schedule|give|add (?:a )?task|set (?:the )?(?:due date|deadline))\b/i.test(line))line=line.replace(date,normalizeDate);
+    let m;
+    if((m=/^(?:save|put|store) (\uE000\d+\uE001) (?:as|in|into) (?:a )?(?:new )?note (?:called|named|titled) (.+)$/i.exec(line))){
+      line='create note '+m[2]+': '+m[1];
+    }else if((m=/^(?:save|put|create|make) (?:a )?(?:new )?note (?:called|named|titled) (.+?) (?:containing|saying|that says|with (?:the )?text) (\uE000\d+\uE001)(?: (?:inside|in|under) (a new |the |a )?folder (?:called |named )?(.+))?$/i.exec(line))){
+      if(m[4]){
+        if(!/^a new $/i.test(m[3] || ''))return encoded;
+        normalized.push('create folder '+m[4]);
+      }
+      line='create note '+m[1]+': '+m[2]+(m[4]?', then move '+m[1]+' to '+m[4]:'');
+    }else if((m=/^set up (.+?) as a project (?:and )?(?:put|add) (?:these |the )?(?:\d+ |two |three |four )?(?:items|tasks) (?:on|to) (?:its|the) task list:\s*(.+)$/i.exec(line))){
+      line='create project '+m[1]+' with tasks '+m[2];
+    }else if((m=/^(?:start|set up|create|make) (?:a )?(?:new )?project (?:called |named )?(\uE000\d+\uE001|[\p{L}\d_-]+)$/iu.exec(line))){
+      project=m[1];
+      line='create project '+project;
+    }else if(project && (m=/^give (.+?) (?:one|a|the) task[,:]? (\uE000\d+\uE001),? due (today|tomorrow|\d{4}-\d\d-\d\d)$/i.exec(line))){
+      line='add task '+m[2]+' to '+project+' assigned to '+m[1]+' due '+m[3];
+    }else if((m=/^block (\d+) (minutes?|mins?|hours?|hrs?)(?: (?:on|in) my calendar)? for (.+?) (?:starting )?at (\d{1,2}(?::\d\d)?\s*(?:am|pm)?) (?:on )?(today|tomorrow|\d{4}-\d\d-\d\d)$/i.exec(line))){
+      const duration=Number(m[1])*(/^h/i.test(m[2])?60:1);
+      const [hour,minute]=assistantClockTime(m[4]).split(':').map(Number);
+      const end=hour*60+minute+duration;
+      if(!duration||end>=1440||minute>59)throw Error('Choose a valid duration within the same day.');
+      line='schedule event '+m[3]+' '+m[5]+' at '+m[4]+' to '+Math.floor(end/60)+':'+String(end%60).padStart(2,'0');
+    }else if((m=/^block (today|tomorrow|\d{4}-\d\d-\d\d) from (\d{1,2}(?::\d\d)?\s*(?:am|pm)?) (?:to|until) (\d{1,2}(?::\d\d)?\s*(am|pm)?) as (?:an? )?(?:calendar )?(event|meeting) (?:called |named )?(.+)$/i.exec(line))){
+      let start=m[2];
+      if(m[4] && !/[ap]m/i.test(start)){
+        start+=m[4];
+        if(assistantClockTime(start)>=assistantClockTime(m[3]))throw Error('Specify AM or PM for both times.');
+      }
+      line='schedule '+m[5]+' '+m[6]+' '+m[1]+' at '+start+' to '+m[3];
+    }else if((m=/^(?:leave|save|prepare|write) (?:an? )?(?:unsent )?(?:email )?draft to (\S+@\S+) (?:titled|about|with subject) (.+?) (?:saying|that says|containing) (\uE000\d+\uE001)$/i.exec(line))){
+      line='draft an email to '+m[1]+' about '+m[2]+': '+m[3];
+    }
+    normalized.push(line);
+  }
+  return normalized.join(', then ');
+}
+
 function assistantLocalActions(prompt) {
   // Protect quoted names and content while separating independent commands.
+  if(/^(?:please )?open tasks(?:[?.!]|$| (?:assigned to|due|today|in)\b)/i.test(prompt.trim()))return null;
   const strings=[];
-  const encoded=prompt.trim().replace(/"([^"\n]*)"|“([^”\n]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
+  if(/[\uE000\uE001]/.test(prompt))return null;
+  let protectedText=prompt.trim().replace(/"([^"\n]*)"|“([^”\n]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
+  // A trailing "don't send" qualifies an unsent draft, never a send operation.
+  if(/\bdraft\b/i.test(protectedText))protectedText=protectedText.replace(/[.,;]?\s+(?:please )?(?:do not|don['’]t|never) send(?: it| this| the email)?[.!]?$/i,'');
+  if(/["“”]/.test(protectedText) || /\b(?:don['’]t|do not|never|unless|instead of|without asking|only if)\b/i.test(protectedText))return null;
+  const encoded=scoutCommandPhrases(protectedText,strings);
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);
   const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|reschedule|cancel|draft)';
   const steps=encoded.split(new RegExp('(?:[;\\n]+\\s*(?:then\\s+)?|,?\\s+(?:and\\s+then|then)\\s+)(?='+verb+'\\b)','i'));
@@ -109,6 +169,7 @@ function assistantClockTime(text) {
   const [,hours,minutes,period]=/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(text.trim());
   if(period && (+hours<1 || +hours>12))throw Error('Use a time between 1 and 12 with AM or PM.');
   const hour=period ? +hours%12+(period.toLowerCase()==='pm'?12:0) : +hours;
+  if(hour>23 || +minutes>59)throw Error('Use a valid hour and minute.');
   return String(hour).padStart(2,'0')+':'+(minutes || '00');
 }
 
@@ -376,7 +437,7 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
   return {files:next,records,calendar,cancelled,createdIds,editedIds,openEdits,openFile,links:[...links.values()],preview,summary,text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
 }
 
-if(typeof module!=='undefined' && module.exports) module.exports={assistantActionTool,validateAssistantActions};
+if(typeof module!=='undefined' && module.exports) module.exports={assistantActionTool,validateAssistantActions,assistantLocalActions};
 
 function scoutPlanEdits(plan){
   const before=new Map(files.map(file=>[file.id,file]));
@@ -388,12 +449,12 @@ function scoutPlanEdits(plan){
   return edits;
 }
 
-function commitAssistantActions(plan, thread, webCitations) {
+function commitAssistantActions(plan, thread, webCitations, checkpoint) {
   for(const [id,{owner,editor,version}] of plan.openEdits){
     if(owner.scoutEditorHere()!==editor || scoutOwner(id)!==owner || editor.scoutVersion?.()!==version)
       throw Error('This file changed while Scout was preparing your request.');
   }
-  const message={id:crypto.randomUUID(),role:'assistant',at:Date.now(),text:plan.text,links:plan.links,...(webCitations?{webCitations}:{})};
+  const message={id:crypto.randomUUID(),role:'assistant',at:Date.now(),text:plan.text,links:plan.links,checkpoint,...(webCitations?{webCitations}:{})};
   if(plan.cancelled?.length && !plan.links.length){
     message.notificationTarget={type:'Calendar',provider:'local',day:plan.cancelled[0].when.slice(0,10)};
   }
@@ -415,10 +476,20 @@ function commitScoutRecords(withReply,nextRecords,recordsChanged){
   const previousRecords=workspaceStorage.getItem(recordsKey);
   const mergedRecords=mergeChangedRecords(workspaceRecords,nextRecords,JSON.parse(previousRecords || '[]'));
   const fileData=JSON.stringify(mergedFiles);
-  if(recordsChanged)workspaceStorage.setItem(recordsKey,JSON.stringify(mergedRecords));
-  try { workspaceStorage.setItem(fileKey,fileData); }
-  catch(error){
-    if(recordsChanged){
+  const recordData=recordsChanged?JSON.stringify(mergedRecords):null;
+  const previousFiles=workspaceStorage.getItem(fileKey);
+  try{
+    if(recordsChanged)workspaceStorage.setItem(recordsKey,recordData);
+    workspaceStorage.setItem(fileKey,fileData);
+    if(workspaceStorage.getItem(fileKey)!==fileData || (recordsChanged && workspaceStorage.getItem(recordsKey)!==recordData))
+      throw Error('The saved changes could not be verified. Refresh the workspace and check before retrying.');
+  }catch(error){
+    // Restore only our own writes. A newer value from another tab must survive.
+    if(workspaceStorage.getItem(fileKey)===fileData && previousFiles!==fileData){
+      if(previousFiles===null)workspaceStorage.removeItem(fileKey);
+      else workspaceStorage.setItem(fileKey,previousFiles);
+    }
+    if(recordsChanged && workspaceStorage.getItem(recordsKey)===recordData){
       if(previousRecords===null)workspaceStorage.removeItem(recordsKey);
       else workspaceStorage.setItem(recordsKey,previousRecords);
     }

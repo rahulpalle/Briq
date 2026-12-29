@@ -139,6 +139,30 @@ async function collabRequest(action,query={},data,signal) {
   if(!response.ok)throw Object.assign(Error(result.error || 'Request failed.'),{status:response.status});
   return result;
 }
+// Both Messages and approved Scout drafts use the same room-private upload plan.
+async function uploadMessageFiles(room,id,files,{signal,workspace=currentMessagesWorkspace(),onUpload}={}){
+  if(files.length>8 || files.reduce((total,f)=>total+f.size,0)>64*1024*1024)
+    throw Error('Choose up to eight files totaling 64 MB.');
+  const descriptors=[];
+  for(const f of files){
+    const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+    descriptors.push({name:f.name,size:f.size,digest:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')});
+  }
+  const {uploads}=await collabRequest('prepare-files',{room,workspace},{id,files:descriptors},signal);
+  if(uploads?.length!==files.length)throw Error('The file upload could not be prepared.');
+  for(const [index,upload] of uploads.entries())if(!upload.ready){
+    const f=files[index];
+    onUpload?.(f);
+    if(upload.local){
+      const response=await fetch(collabUrl('upload',{workspace,room,key:upload.key}),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:f,signal});
+      if(!response.ok)throw Error('The file could not be uploaded.');
+    }else{
+      const {put}=await import('/upload-client.js');
+      await put(upload.pathname,f,{access:'private',token:upload.token,contentType:'application/octet-stream',multipart:f.size>8*1024*1024,abortSignal:signal});
+    }
+  }
+}
+
 function collabLogin(host,done,title='Messages account',request=collabRequest,mode) {
   const local=!window.synchronousStaticPreview;
   const form=element('form','','messages-compose collab-auth');
@@ -201,6 +225,7 @@ function slackMarkdown(text){
 function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const surface=element('section','','comm-page slack-messages');
+  const callCards=watchMessageCalls(signal);
   const status=element('p','','messages-status');status.setAttribute('role','status');
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
@@ -288,6 +313,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     return request('presence',{}, {state:doNotDisturb()?'dnd':document.hidden?'away':'active'});
   }
   function startLiveUpdates(){
+    (window.name==='briq-split-tab'?window.parent:window).startIncomingCalls?.();
     void sync();
     const beat=()=>sendPresence().catch(()=>{});
     beat();const presenceTimer=setInterval(beat,20000);
@@ -810,9 +836,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const call={url:link};
       await reserveScheduledRoom(call,signal);
       if(signal.aborted || room?.id!==item.id || meetingCallOpen())return;
-      await request('send',{room:item.id},{id:crypto.randomUUID(),message:link});
-      if(!signal.aborted && room?.id===item.id)openNativeMeeting(organizerMeetingLink(call),undefined,{messageCall:media});
-      void sync();
+      const invitation={workspace:workspaceId,conversation:item.id,id:crypto.randomUUID(),media,room:meetingRoomId(link)};
+      if(!openNativeMeeting(organizerMeetingLink(call),undefined,{messageCall:media,invitation,directJoin:true}))
+        throw Error('Could not start the call.');
     }finally{startingCall=false;}
   }
   function populateConversationMenu(menu,item){
@@ -1316,6 +1342,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         entries.push(thinking);
       }
       target.replaceChildren(...entries);
+      for(const control of target.querySelectorAll('.message-call-join'))callCards.observe(control);
       if(target===log){
         if(!finder.bar.hidden)finder.refresh();
         else if(chatLayout && atBottom)history.scrollTop=history.scrollHeight;
@@ -1375,15 +1402,25 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const bubble=element('div','','slack-message-content');
       if(m.quote)bubble.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
+      else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
       else if(m.message){const p=element('p');p.innerHTML=slackMarkdown(m.message);bubble.append(p);}
-      for(const f of m.files || (m.file?[m.file]:[])){const a=element('a',f.name);a.href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});a.download=f.name;bubble.append(a);}
+      const attachments=element('div','','attachment-group');
+      if(!m.deleted)for(const f of m.files || (m.file?[m.file]:[])){
+        const href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});
+        const load=async()=>{
+          const response=await fetch(href,{credentials:'same-origin',cache:'no-store',signal});
+          if(!response.ok)throw Error('Attachment unavailable');
+          return response.blob();
+        };
+        attachments.append(scoutAttachmentViews.fileCard({...f,load},{href}));
+      }
       const reactions=element('div','','slack-reactions');
       for(const [emoji,authors] of Object.entries(m.reactions || {})){
         reactions.append(button(emoji+' '+authors.length,()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji,remove:authors.includes(user)}).then(sync)));
       }
       const actions=element('div','','slack-message-actions');
       if(!chatLayout)actions.append(button('Reply',()=>openThread(m)),button('React',()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji:'👍'}).then(sync)));
-      if(!chatLayout && own && !m.deleted){
+      if(!chatLayout && own && !m.deleted && !m.call){
         actions.append(button('Edit',async()=>{const next=prompt('Edit message',m.message);if(next!=null){await request('edit',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,message:next});await sync();}}));
         actions.append(button('Delete',async()=>{await request('delete',{room:conversation.id},{id:crypto.randomUUID(),target:m.id});await sync();}));
       }
@@ -1395,7 +1432,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         menu.trigger.setAttribute('aria-haspopup','true');
         menu.trigger.classList.add('message-options-trigger');
         const files=m.files || (m.file?[m.file]:[]);
-        const text=[m.message,...files.map(file=>file.name)].filter(Boolean).join('\n');
+        const text=[m.call?meetingLinks.invite(m.call.room):m.message,...files.map(file=>file.name)].filter(Boolean).join('\n');
         function option(label,action){
           return button(label,async()=>{
             menu.panel.hidePopover();
@@ -1440,7 +1477,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         });
         meta.append(menu.trigger,menu.panel);
       }
-      body.append(bubble);
+      if(attachments.childElementCount)body.append(attachments);
+      if(bubble.childElementCount)body.append(bubble);
       if(reactions.childElementCount)body.append(reactions);
       if(actions.childElementCount)body.append(actions);
       if(conversation.kind==='direct' && !own)li.append(meta);
@@ -1506,7 +1544,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const suggest=element('div','','slack-suggest');suggest.hidden=true;
     submit.type='submit';
     function updateAttachments(){
-      fileInfo.textContent=draft.files.map(f=>f.name).join(', ');
+      fileInfo.replaceChildren(...draft.files.map((part,index)=>scoutAttachmentViews.fileChip(part,()=>{
+        if(submit.disabled)return;
+        draft.files.splice(index,1);
+        draft.id=crypto.randomUUID();
+        updateAttachments();
+      })));
       form.toggleAttribute('data-files',draft.files.length>0);
     }
     if(['direct','channel'].includes(item.kind)){
@@ -1567,17 +1610,20 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       mic.ariaLabel=mic.title='Dictate message';
       mic.setAttribute('aria-pressed','false');
       mic.append(outlineIcon('microphone'));
-      actions.append(attach,picker.trigger,fileInfo,submit,mic,picker.panel);
+      actions.append(attach,picker.trigger,element('span'),submit,mic,picker.panel);
       form.append(suggest,actions);
     }else{
       const emoji=element('div','','slack-emoji');
       for(const mark of marks)emoji.append(button(mark,()=>{content.value+=mark;draft.text=content.value;}));
-      actions.append(attach,fileInfo,submit);
+      actions.append(attach,element('span'),submit);
       form.append(emoji,suggest,actions);
     }
+    fileInfo.className='message-file-chips';
+    form.prepend(fileInfo);
     updateAttachments();
     file.onchange=()=>{
       draft.files=[...file.files];
+      file.value='';
       draft.id=crypto.randomUUID();
       updateAttachments();
     };
@@ -1605,26 +1651,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       try{
         let payload={};
         if(draft.files.length){
-          const descriptors=[];
-          for(const f of draft.files){const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
-            descriptors.push({name:f.name,size:f.size,digest:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')});}
-          const {uploads}=await request('prepare-files',{room:item.id},{id:draft.id,files:descriptors});
-          for(const [index,upload] of uploads.entries())if(!upload.ready){
-            const f=draft.files[index];fileInfo.textContent='Uploading '+f.name;
-            if(upload.local){
-              const response=await fetch(collabUrl('upload',{room:item.id,key:upload.key}),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:f,signal});
-              if(!response.ok)throw Error('The file could not be uploaded.');
-            }else{
-              const {put}=await import('/upload-client.js');
-              await put(upload.pathname,f,{access:'private',token:upload.token,contentType:'application/octet-stream',multipart:f.size>8*1024*1024,abortSignal:signal});
-            }
-          }
+          await uploadMessageFiles(item.id,draft.id,draft.files,{signal,onUpload:f=>{fileInfo.textContent='Uploading '+f.name;}});
           payload={uploaded:true};
         }
         await request('send',{room:item.id},{id:draft.id,message:draft.text,...payload,replyTo:replyTo || draft.reply?.id || null});
         Object.assign(draft,{text:'',files:[],reply:null,id:crypto.randomUUID()});content.value=file.value='';updateAttachments();
         await after();
-      }catch(e){errorText(e);}finally{submit.disabled=content.disabled=file.disabled=false;}
+      }catch(e){updateAttachments();errorText(e);}finally{submit.disabled=content.disabled=file.disabled=false;}
     };
     return form;
   }
@@ -1673,18 +1706,210 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       }
     }catch(error){errorText(error);}
   },{signal});
+  window.addEventListener('briq-call-invited',()=>{if(user)void sync();},{signal});
   async function sync(){
     clearTimeout(timer);if(!user)return;
     const version=generation,ticket=++syncIndex;
+    if(mode==='thread')callCards.refresh();
     try{
       const historyRequest=mode==='thread' && room?request('history',{room:room.id,...(historySince?{since:historySince}:{})}):null;
-      await refreshLists();
-      if(historyRequest){
-        const page=await historyRequest;
-        if(version===generation && ticket===syncIndex)threadPaint?.(page);
-      }
+      // Both requests can abort together when a caller navigates away.
+      const [page]=await Promise.all([historyRequest,refreshLists()]);
+      if(page && !signal.aborted && version===generation && ticket===syncIndex)threadPaint?.(page);
     }catch(e){if(e.status===401)boot();else errorText(e);}
     finally{if(!signal.aborted && !document.hidden && user)timer=setTimeout(sync,mode==='thread'?2500:6000);}
   }
   boot();
 }
+
+// Send only after the parent has received the matching live-session event.
+async function sendMessageCall({workspace,conversation,id,room,media}){
+  try{
+    await collabRequest('send',{workspace,room:conversation},{id,call:{room,media}});
+    for(const target of [window,...Array.from(document.querySelectorAll('iframe.live-tab-body'),f=>f.contentWindow)])
+      target?.dispatchEvent(new Event('briq-call-invited'));
+  }catch{
+    workspaceAlert('Your call opened, but the invitation could not be confirmed. Check Messages before calling again.');
+  }
+}
+
+function callWorkspace(){
+  return window.name==='briq-split-tab'?window.parent:window;
+}
+async function callIsLive(room,signal){
+  if(!meetingLinks.encode(room))return false;
+  const timeout=AbortSignal.timeout(5000);
+  const response=await fetch('/api/meetings/'+room+'/role',{cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
+  const count=response.ok?(await response.json()).participants:null;
+  if(!Number.isInteger(count) || count<0)throw Error('Could not check this call. Try again.');
+  return count>0;
+}
+
+// Check visible invitations as they scroll into view, then on the usual Messages sync.
+function watchMessageCalls(signal){
+  const nextCheck=new Map(),pending=new Map();
+  async function check(control){
+    if(signal.aborted || document.hidden || !control.isConnected)return;
+    const room=control.dataset.room;
+    if(!pending.has(room))pending.set(room,callIsLive(room,signal).finally(()=>pending.delete(room)));
+    try{
+      const live=await pending.get(room);
+      if(signal.aborted || !control.isConnected || !nextCheck.has(control))return;
+      // Back off on historical invitations, but allow a host to reopen the room.
+      nextCheck.set(control,live?0:performance.now()+15000);
+      const label=live?'Join':'Ended';
+      if(control.textContent!==label){
+        control.textContent=label;
+        control.disabled=!live;
+      }
+    }catch{
+      // Preserve the last confirmed status until the next successful check.
+      if(!signal.aborted && control.textContent==='Checking…')control.textContent='Unavailable';
+    }
+  }
+  const observer=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(isIntersecting && target.isConnected){
+        nextCheck.set(target,0);
+        void check(target);
+      }else{
+        nextCheck.delete(target);
+        if(!target.isConnected)observer.unobserve(target);
+      }
+    }
+  });
+  signal.addEventListener('abort',()=>{observer.disconnect();nextCheck.clear();},{once:true});
+  return {
+    observe:control=>observer.observe(control),
+    refresh(){
+      const now=performance.now();
+      for(const [control,due] of nextCheck)if(now>=due)void check(control);
+    }
+  };
+}
+async function joinMessageCall(call,control){
+  const host=callWorkspace();
+  const current=host.document.querySelector('#meeting-call-stage:not([hidden])');
+  if(current){
+    if(current.dataset.room===call.room)return host.expandMeetingCall();
+    return workspaceAlert('Leave your current meeting before joining another.');
+  }
+  control.disabled=true;
+  try{
+    if(!await callIsLive(call.room)){
+      control.textContent='Ended';
+      host.incomingCalls?.stop(call.id);
+      return;
+    }
+    if(!control.isConnected || meetingCallOpen())return;
+    host.incomingCalls?.answer(call.id);
+    const link=new URL('/call.html#'+call.room,location.origin).href;
+    openNativeMeeting(link,undefined,{directJoin:true});
+  }catch(error){workspaceAlert(error.message);}
+  finally{if(control.textContent!=='Ended')control.disabled=false;}
+}
+function messageCallCard(call,own,author,id){
+  const card=element('div','','message-call-card');
+  const video=call.media==='video';
+  const glyph=element('span','','message-call-glyph');
+  glyph.append(outlineIcon(video?'video':'phone'));
+  const copy=element('div');
+  copy.append(element('strong',video?'Video call':'Audio call'),element('span',own?'You started a call':author));
+  const join=button('Checking…',()=>joinMessageCall({...call,id},join),'message-call-join');
+  join.dataset.room=call.room;
+  join.disabled=true;
+  card.append(glyph,copy,join);
+  return card;
+}
+
+// The top workspace owns the ring even when Messages is in a split pane.
+function startIncomingCalls(){
+  if(window!==top || window.incomingCalls || !workspaceHasProviderAPI)return;
+  let current,card,timer,ringTimer,expiry,audio,busy=false;
+  let handled;
+  function stop(id){
+    if(!current || current.id!==id)return;
+    clearInterval(ringTimer);
+    clearTimeout(expiry);
+    card?.remove();
+    current=card=null;
+    if(audio){audio.close().catch(()=>{});audio=null;}
+  }
+  function answer(id){
+    if(!id)return;
+    handled=id;
+    stop(id);
+    void collabRequest('answer-call',{},{id}).catch(()=>{});
+  }
+  window.incomingCalls={stop,answer};
+  // A short alert tone only. Browsers may block playback until interaction.
+  function ring(){
+    try{
+      audio ||= new AudioContext();
+      if(audio.state==='suspended'){
+        void audio.resume().catch(()=>{});
+        return;
+      }
+      const now=audio.currentTime;
+      const tone=audio.createOscillator(),level=audio.createGain();
+      tone.frequency.value=480;
+      level.gain.setValueAtTime(0,now);
+      level.gain.linearRampToValueAtTime(.075,now+.025);
+      level.gain.setValueAtTime(.075,now+.38);
+      level.gain.linearRampToValueAtTime(0,now+.48);
+      tone.connect(level).connect(audio.destination);
+      tone.start();tone.stop(now+.5);
+    }catch{}
+  }
+  function show(call){
+    current=call;
+    card=element('section','','incoming-call');
+    card.setAttribute('role','region');
+    card.setAttribute('aria-label','Incoming call');
+    card.setAttribute('aria-live','polite');
+    const avatar=element('span',call.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(),'comm-avatar');
+    const description=element('div');
+    const kind=element('span',call.media==='video'?'Incoming video call':'Incoming audio call');
+    kind.prepend(outlineIcon(call.media==='video'?'video':'phone'));
+    description.append(element('strong',call.name),kind);
+    const decline=button('Decline',()=>answer(call.id),'message-call-decline');
+    const join=button('Join',()=>joinMessageCall(call,join),'message-call-join');
+    card.append(avatar,description,decline,join);
+    document.body.append(card);
+    ring();
+    ringTimer=setInterval(ring,2700);
+    expiry=setTimeout(()=>stop(call.id),Math.min(35000,call.remaining));
+  }
+  async function check(){
+    if(busy)return;
+    busy=true;
+    clearTimeout(timer);
+    const workspace=currentMessagesWorkspace();
+    try{
+      if(meetingCallOpen() || briqPreferences.get('alerts')?.messages==='Off'){
+        stop(current?.id);
+        return;
+      }
+      const {call}=await collabRequest('incoming-call',{workspace},null,AbortSignal.timeout(5000));
+      if(current && current.id!==call?.id)stop(current.id);
+      if(!call || handled===call.id || workspace!==currentMessagesWorkspace())return;
+      const muted=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
+      if(muted[call.conversation]?.muted || workspaceStorage.getItem('briq.messagePresence.'+call.recipient)==='dnd' ||
+        !await callIsLive(call.room) || meetingCallOpen()){
+        stop(call.id);
+        return;
+      }
+      if(!current && handled!==call.id && workspace===currentMessagesWorkspace())show(call);
+    }catch(error){
+      if([401,403,404].includes(error.status))stop(current?.id);
+    }finally{
+      busy=false;
+      timer=setTimeout(check,current?2300:4500);
+    }
+  }
+  window.addEventListener('pagehide',()=>{clearTimeout(timer);stop(current?.id);});
+  window.addEventListener('focus',check);
+  window.addEventListener('briq-organization-changed',check);
+  void check();
+}
+if(window===top && (window.briqIdentity || window.betaAccount))window.addEventListener('load',startIncomingCalls);

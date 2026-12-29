@@ -24,7 +24,7 @@ const workspaceRoute = (() => {
     const [first,second,third,fourth] = parts;
     if(first==='meetings' && !third && meetingLinks.decode(second))params.set('meetingCode',second);
     if (first==='settings') { params.set('settings','1'); return params; }
-    if (first==='browser') { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
+    if (first==='browser' || (first==='home' && !second)) { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
     if(first==='space' && spaceSections.has(second)){
       params.set('view',spaceSectionView(second));
       params.set('spaceSection',second);
@@ -86,7 +86,7 @@ const workspaceRoute = (() => {
 
   function pathFromParams(params) {
     if (params.has('settings')) return '/settings';
-    if (params.has('splitSearch')) return '/browser';
+    if (params.has('splitSearch')) return '/home';
     if (params.has('sharedFile')) return '/share/'+encode(params.get('sharedFile'))+'/file';
     if (params.has('shared')) return '/share/'+encode(params.get('shared'));
     if (params.has('edit')) return '/edit/'+encode(params.get('edit'));
@@ -401,7 +401,9 @@ const workspaceNavigation = (() => {
     if(!tabOwnsLocation)recordPage(replace || savedDraft);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
-    document.title = (fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
+    // Home replaces the page in this slot, but the previous page's crumb stays mounted.
+    if(!tabOwnsLocation)document.title = (params.has('splitSearch') ? 'Home' :
+      fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
   }
 
   function setSearchReturn(token){
@@ -567,7 +569,8 @@ const workspaceNavigation = (() => {
         if (!$('assistant-panel').inert) toggleAssistant(false);
         if (chat) missing=true;
       }
-      if(onStep && params.has('splitSearch'))window.restoreTabSearch?.(params,state.detail?.search);
+      if(!initial && params.has('splitSearch') && (onStep || !document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])')))
+        window.restoreTabSearch?.(params,state?.detail?.search);
       window.dispatchEvent(new CustomEvent('workspace-route-restored'));
       const savedState={...state};
       delete savedState.detail;
@@ -575,6 +578,7 @@ const workspaceNavigation = (() => {
       restoring=false;
       // Browser mounts in preview-shell after navigation initializes. Keep
       // its URL until the launcher can take over from the Home shell.
+      if(params.has('splitSearch') && !nativeParams)document.title='Home — Briq';
       if (nativeParams || params.has('splitSearch') || (edit && window.betaAccount && !sameEditor && !missing)) history.replaceState({...history.state,[key]:entry},'');
       else commit(true);
       if(onStep)window.parent.refreshWorkspaceArrows?.();

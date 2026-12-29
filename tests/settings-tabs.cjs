@@ -10,7 +10,7 @@ const {createServer}=require('node:http');
   try{
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
     const base='http://127.0.0.1:'+server.address().port;
-    for(const route of ['/browser','/','/mail','/chat/new','/settings']){
+    for(const route of ['/home','/','/mail','/chat/new','/settings']){
       const page=await browser.newPage({viewport:{width:1340,height:830}});
       page.setDefaultTimeout(4500);
       page.setDefaultNavigationTimeout(20000);
@@ -21,7 +21,7 @@ const {createServer}=require('node:http');
         await tabs.first().waitFor();
         assert.equal(await tabs.count(),1,route+' '+page.url());
       };
-      if(route==='/')await page.waitForURL(base+'/browser');
+      if(route==='/')await page.waitForURL(base+'/home');
       await oneTab();
       if(route==='/chat/new')await page.locator('#assistant-prompt').fill('Keep this draft');
       if(route!='/settings'){
@@ -86,7 +86,7 @@ const {createServer}=require('node:http');
       await checkSelection(false);
       await oneTab();
       if(route==='/chat/new')assert.equal(await page.locator('#assistant-prompt').inputValue(),'Keep this draft');
-      else assert.equal(page.url(),base+(route==='/mail'?'/mail':'/browser'));
+      else assert.equal(page.url(),base+(route==='/mail'?'/mail':'/home'));
       await forward.click();
       await settings.waitFor();
       await checkSelection(true);

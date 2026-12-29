@@ -10,7 +10,7 @@ async function verify(browser,base,mode,width){
   page.setDefaultNavigationTimeout(30000);
   await page.route('https://**/*',route=>route.abort());
   await page.addInitScript(value=>window===top && localStorage.setItem('synchronous.theme',value),mode);
-  await page.goto(base+'/browser',{waitUntil:'domcontentloaded',timeout:90000});
+  await page.goto(base+'/home',{waitUntil:'domcontentloaded',timeout:90000});
   const active='iframe.live-tab-body[data-nav-active][data-browser-view]';
   const frame=page.locator(active);
   const search=page.frameLocator(active).locator('#search');
@@ -127,7 +127,7 @@ async function verify(browser,base,mode,width){
   await page.waitForURL(url=>url.pathname.startsWith('/calendar'));
   await frame.waitFor({state:'detached'});
   await close();
-  await page.waitForURL(base+'/browser');
+  await page.waitForURL(base+'/home');
   assert.equal(await search.inputValue(),'');
   assert.equal(await original.evaluate(el=>el.isConnected),false);
   assert.deepEqual(errors,[]);

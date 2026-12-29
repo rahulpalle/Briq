@@ -382,11 +382,10 @@ function taskComposeContent(form,actions,task){
   tools.remove();
   function draw(){
     list.replaceChildren(...attachments.map((file,index)=>{
-      const remove=button(file.name+' ×',()=>{
+      const part=file.key?{...file,load:()=>readOfficeRevision(file.key)}:file;
+      return scoutAttachmentViews.fileChip(part,()=>{
         attachments.splice(index,1);status.textContent='';draw();
       });
-      remove.setAttribute('aria-label','Remove '+file.name);
-      return remove;
     }));
   }
   upload.onchange=()=>{

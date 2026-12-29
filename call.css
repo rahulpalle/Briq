@@ -465,7 +465,7 @@ body.meeting-compact:not(.embedded-meeting) main:has(#side:not([hidden])){height
 html[data-theme='light'] #live-title{color:#000}
 #live-title::placeholder{color:inherit;opacity:1}
 #live-title:focus::placeholder{color:transparent}
-#leave-workspace{background:transparent;color:var(--muted);padding:7px;border:0}
+#leave-workspace{border-radius:50%;width:32px;height:32px;box-sizing:border-box;background:transparent;color:var(--muted);padding:7px;border:0}
 #leave-workspace:hover{background:var(--hover);color:var(--text)}
 #leave-workspace svg{display:block;width:18px;height:18px}
 header:has(#live-title:not([hidden])) .room-indicators{flex:0 1 auto}
@@ -533,3 +533,17 @@ body.meeting-bar-only:not(.embedded-meeting) #popup{right:18px;bottom:56px;max-h
   #waiting-controls,#waiting-controls #preview-tools{gap:3px}
   #waiting-controls :is(button,#preview-tools button){width:36px;height:36px}
 }
+
+/* Use the same attachment layout in chat, Assets and the upload draft. */
+#asset-list li.meeting-attachment,#messages li.meeting-attachment{display:block;min-width:0}
+.meeting-attachment .scout-file-card,#asset-draft .scout-file-card{margin-top:6px;width:min(100%,282px)}
+:is(#asset-draft,#asset-list,#messages) .scout-file-card .scout-file-open{width:100%;background:transparent;border:0;border-radius:inherit;box-shadow:none;margin:0;padding:0;text-align:left}
+:is(#asset-draft,#asset-list,#messages) .scout-file-card .scout-file-download,.scout-file-head button.scout-file-action{display:grid;place-items:center;width:30px;height:30px;min-height:0;margin:0;padding:0;border:0;background:transparent;border-radius:50%;color:var(--text-soft)}
+:is(#asset-draft,#asset-list,#messages) .scout-file-card .scout-file-download:hover,.scout-file-head button.scout-file-action:hover{background:var(--hover)}
+#messages .scout-file-card strong{display:block;white-space:nowrap;margin:0;font-weight:600}
+.scout-file-preview.library-card-preview{display:grid;place-items:center;overflow:hidden;container-type:inline-size;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);color:var(--text)}
+.scout-file-viewer .scout-file-preview.library-card-preview{overflow:auto}
+:is(.scout-file-card,.scout-file-viewer) .outline-icon{stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none;width:18px;height:18px;flex:none}
+:is(.scout-file-card,.scout-file-viewer) .home-app-icon{width:22px;height:22px;stroke:none;flex:none}
+.meeting-preview-pages{grid-area:1/1;align-self:end;background:var(--raised);padding:6px;display:flex;align-items:center;gap:10px;border-radius:999px}
+.meeting-preview-pages>button{border-radius:999px}

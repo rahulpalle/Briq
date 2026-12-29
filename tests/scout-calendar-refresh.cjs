@@ -52,9 +52,21 @@ async function verify(browser,base,mode,width){
   assert.equal(posts.length,1);
   if(process.env.SCREENSHOTS)await page.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-disconnected.png'});
   await trigger.click();
-  await trigger.hover();
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.global-tab-bar #assistant')).backgroundColor==='rgba(0, 0, 0, 0)');
   assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+  const hoverColor=async control=>{
+    await control.hover();
+    return control.evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      await Promise.all(el.getAnimations().map(animation=>animation.finished));
+      return getComputedStyle(el).backgroundColor;
+    });
+  };
+  const bell=page.locator('.global-tab-bar #notifications-toggle');
+  const reference=await hoverColor(bell);
+  assert.notEqual(reference,'rgba(0, 0, 0, 0)');
+  assert.equal(await hoverColor(trigger),reference);
+  await page.mouse.move(0,0);
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.global-tab-bar #assistant')).backgroundColor==='rgba(0, 0, 0, 0)');
   assert.deepEqual(errors,[]);
   console.log(mode,'scout calendar verified');
   await page.close();

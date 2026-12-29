@@ -18,7 +18,7 @@ async function verify(browser, base, mode) {
   };
   await page.addInitScript(value=>window===top && localStorage.setItem('synchronous.theme',value),mode);
 
-  await page.goto(base+'/browser');
+  await page.goto(base+'/home');
   const settings=page.locator('#settings-dialog');
   async function openSettings(){
     await page.locator('#sidebar-profile').click();
@@ -40,12 +40,12 @@ async function verify(browser, base, mode) {
   await rail('Mail');
   await check('/mail');
   await step(back,'/settings');
-  await step(back,'/browser');
+  await step(back,'/home');
   await step(forward,'/settings');
   await step(forward,'/mail');
   await step(back,'/settings');
   await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await check('/browser');
+  await check('/home');
   await rail('Meetings');
   await check('/meetings');
   await rail('Messages');
@@ -62,7 +62,7 @@ async function verify(browser, base, mode) {
   await check('/meetings');
   await step(forward,'/messages');
   await step(back,'/meetings');
-  await step(back,'/browser');
+  await step(back,'/home');
   await tabs.nth(0).click();
   await check('/mail');
   await step(back,'/settings');
@@ -107,7 +107,7 @@ async function verify(browser, base, mode) {
   await check('/mail');
   await openSettings();
   await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await check('/browser');
+  await check('/home');
   await rail('Calendar');
   await check('/calendar');
   await page.locator('.home-chat-controls [data-page-current]').click();
@@ -118,7 +118,7 @@ async function verify(browser, base, mode) {
   await check('/messages');
   await step(back,'/settings');
   await step(back,'/mail');
-  for(const start of ['/browser','/messages']){
+  for(const start of ['/home','/messages']){
     await page.goto(base+start);
     await openSettings();
     await rail('Mail');

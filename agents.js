@@ -370,6 +370,7 @@ const agentTools=(()=>{
         return {
           id:existing?.id || crypto.randomUUID(),name:name.value.trim(),description:description.value.trim(),
           instructions:instructions.value.trim() || (auto?'Carry out the task carefully and report the result clearly.':''),skills:selected(),
+          ...(existing?.monitor && job===existing.task && source.value===existing.source && !trigger && !extra.length && !linked.length && !quiet.checked && !background.checked?{monitor:existing.monitor}:{}),
           ...(job?{task:job,source:source.value}:{}),...(schedule?{schedule}:{}),...(trigger?{trigger}:{}),
           ...(extra.length?{access:extra}:{}),...(linked.length?{apps:linked}:{}),...(automated && background.checked?{background:true}:{}),
           ...(automated && quiet.checked?{quiet:true}:{}),...(chosen?{template:chosen}:{}),
@@ -434,6 +435,58 @@ const agentTools=(()=>{
     }
     return [lines.join('\n').slice(0,6000),history].filter(Boolean).join('\n\n');
   }
+  function directory(){
+    const latest=new Map();
+    for(const thread of files){
+      if(!thread.agentRun||thread.trash||!thread.assistantChat)continue;
+      const ref=workspaceStorage.getItem(scoutAgentRefKey(thread.id));
+      if(ref&&(!latest.has(ref)||latest.get(ref).updated<thread.updated))latest.set(ref,thread);
+    }
+    return savedAgents().map(({id,name,updated,schedule,trigger})=>{
+      const run=latest.get(id);
+      return {id,name,updated,repeat:schedule?.repeat||trigger?.event||'manual',paused:Boolean((schedule||trigger)?.paused),
+        status:run?runStatus(run):'No runs',lastRun:run?.updated};
+    });
+  }
+  async function createReviewedAgent(request,scope,{name,task,repeat,time}){
+    scoutCheckRequest(request);
+    if(typeof name!=='string'||!name.trim()||name.length>80||/[\r\n]/.test(name)||name.trim().toLowerCase()==='scout'||
+      typeof task!=='string'||!task.trim()||task.length>3000)throw Error('Provide a short agent name and a task.');
+    const items=savedAgents(),source=scope?.mode==='workspace'?'workspace':scope?.mode==='folder'?scope.readRoot:'';
+    if(items.length>=50||items.some(item=>item.name.toLowerCase()===name.trim().toLowerCase()))throw Error('Check the agent limit and use a unique name.');
+    const item={id:crypto.randomUUID(),name:name.trim(),description:'',skills:[],task:task.trim(),source,
+      instructions:'Follow the task, cite the material used, and flag missing evidence.',updated:Date.now()};
+    if(repeat!=='manual'){
+      if(!['weekdays','daily'].includes(repeat)||typeof time!=='string')throw Error('Choose daily or weekdays with a local time.');
+      item.schedule={repeat,time,day:1,since:Date.now()};
+      if(!validSchedule(item.schedule))throw Error('Use a local time in HH:MM format.');
+    }
+    const reads=agentSource(item).label;
+    const when=item.schedule?scheduleLabel(item.schedule)+' while Briq is open. Scheduled drafts use your connected model and can consume credits.':'Runs only when you choose Run.';
+    await scoutApprove(request,['Create “'+item.name+'”?',item.task,'Reads from · '+reads,when].join('\n\n'),'Create agent');
+    scoutCheckRequest(request);
+    if(reads!==agentSource(item).label||!sameScoutValue(items,savedAgents()))throw Error('The agents or source changed. Review again.');
+    if(!agentsStore.saveChanges(items,[...items,item])||!savedAgents().some(a=>sameScoutValue(a,item)))
+      throw Error('Could not verify the agent. Check Agents before retrying.');
+    request.applied=true;
+    return {id:item.id,name:item.name,reads,when};
+  }
+  async function scheduleExceptions(request,repeat,time){
+    scoutCheckRequest(request);
+    const before=savedAgents(),name='Workspace exceptions';
+    if(before.some(a=>a.name.toLowerCase()===name.toLowerCase()))throw Error('This report already exists. Manage it in Agents.');
+    if(before.length>=50)throw Error('Keep up to 50 agents.');
+    const details='Review overdue tasks, deals, agent runs and code issues locally, '+(repeat==='daily'?'daily':'weekdays')+' at '+time+' while Briq is open. Results stay in your workspace. Pause or remove it in Agents.';
+    await scoutApprove(request,details,'Schedule report');
+    scoutCheckRequest(request);
+    if(!sameScoutValue(before,savedAgents()))throw Error('Your agents changed. Check them and try again.');
+    const item={id:crypto.randomUUID(),name,description:details,instructions:'Report exceptions. Do not change records.',
+      task:'Show workspace exceptions',source:'workspace',skills:[],monitor:'exceptions',
+      schedule:{repeat,time,day:1,since:Date.now()},updated:Date.now()};
+    if(!agentsStore.saveChanges(before,[...before,item])||!savedAgents().some(a=>a.id===item.id))
+      throw Error('Check Agents before retrying. Could not verify the schedule.');
+    return 'Scheduled “'+name+'”. '+details;
+  }
   const agentPrompt=item=>chatAgentPrompt(item,attachedSkills(item),item.task);
   async function scheduledRun(item,event){
     const thread={...create('Chat',runTitle(item)),assistantChat:true,agentRun:event?'event':'scheduled',parent:null,
@@ -444,12 +497,18 @@ const agentTools=(()=>{
     if(!save([...files,thread]))return;
     try{
       const source=agentSource(item);
+      if(item.monitor==='exceptions'&&source.mode==='workspace'&&item.task==='Show workspace exceptions'){
+        if(!writeAssistantMessage(assistantConversation(thread.id),'assistant',scoutExceptionReport(),{replyTo:promptId,finalAnswer:true}))
+          throw Error('Could not deliver the exception report.');
+        delivered(thread.id,true);
+        return;
+      }
       const route=await agentRoute(item);
       if(route.model==='local')throw Error('Choose a connected model in Settings → Chat so '+item.name+' can run on schedule.');
       const assignment=agentPrompt(item);
       if(assignment.length>12000)throw Error('Shorten this agent’s task, instructions, or skills before its next run.');
       const workspace=event?.workspace || await agentAutomation.snapshot(item,source);
-      await scoutQueueJob(thread.id,route,assignment,'',null,source.folder || null,promptId,{missed:agentAutomation.hosted(item) && item.linked?'Background runs were unavailable, so nothing was sent or archived automatically.':undefined,workspace,quiet:item.quiet===true,...(item.apps?.length?{apps:item.apps.map(app=>app.id)}:{}),
+      await scoutQueueJob(thread.id,route,assignment,'',null,source.folder || null,promptId,false,false,undefined,{missed:agentAutomation.hosted(item) && item.linked?'Background runs were unavailable, so nothing was sent or archived automatically.':undefined,workspace,quiet:item.quiet===true,...(item.apps?.length?{apps:item.apps.map(app=>app.id)}:{}),
         memory:agentAutomation.memory(item),changes:agentAutomation.changes(item,workspace),
         reason:event?.reason || 'Scheduled run',timeZone:agentAutomation.zone()});
       agentAutomation.remember(item,workspace);
@@ -1008,7 +1067,7 @@ const agentTools=(()=>{
       description='Save details that Scout can use in future chats.';
       if(!enabled)hint('Memory is off. Saved memories will stay here until you enable it or remove them.');
       for(const item of scoutMemories()){
-        const label=item.project?scoutStoredFile(item.project)?.name || 'Folder':'All chats';
+        const label=scoutMemoryLabel(item);
         const entry=row(item.text,label,null,action('Forget',async()=>{
           if(!await workspaceConfirm('Forget “'+item.text+'”?','Forget'))return;
           const keep=scoutMemories().filter(r=>r.at!==item.at || r.project!==item.project || r.text!==item.text);
@@ -1027,7 +1086,7 @@ const agentTools=(()=>{
         if(!thread || active.some(e=>e.id===job.thread && e.message===job.promptId))continue;
         const prompt=thread.content.find(m=>m.id===job.promptId);
         active.push({id:job.thread,message:job.promptId,label:thread.name,at:prompt?.at || job.at,
-          status:job.live?'Taking notes':job.id?'Background task':'Running'});
+          status:job.live?'Taking notes':job.id?job.phase||'Background task':'Running'});
       }
       for(const thread of threads.values()){
         const agent=chatAgent(thread.id);
@@ -1061,6 +1120,7 @@ const agentTools=(()=>{
   return {tool,render,observes,unlinkApp,runsChanged,overview,delivered,quietRun,runSchedules,source:agentSource,route:agentRoute,prompt:agentPrompt,runTitle,
     find:id=>savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
     ranOn(id,day){const days=scheduledDays();if(/^\d{4}-\d{2}-\d{2}$/.test(day) && !(days[id]>=day))workspaceStorage.setItem(scheduleKey,JSON.stringify({...days,[id]:day}));},
+    directory,scheduleExceptions,createReviewedAgent,
     openSkill(item){navigate('Agents',null,null,null,{section:'skills'});skillEditor(item);},
     openWorkflow(item){navigate('Agents');workflow(item);}
   };

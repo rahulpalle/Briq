@@ -1,0 +1,383 @@
+// The answer stays portable Markdown in history. Controls are rebuilt from the
+// displayed data and never execute model-supplied markup or chart options.
+const scoutInline=(()=>{
+  const isData=kind=>['chart','bar','table'].includes(kind);
+  function intent(prompt){
+    // Protect clear display-only requests from the local command shortcuts as
+    // well as model writes. Leave ambiguous and mixed requests to the agent.
+    const text=prompt.toLowerCase().replaceAll('’',"'").replace(/["“][^"”\n]+["”]/g,'…').trim();
+    if(/^(?:(?:run |work )?(?:in (?:the )?)?background(?: task)?\s*:|(?:please )?(?:remember|forget|edit memory)\b|(?:schedule|prepare|create|run)\b.*\bexception report at\b)/.test(text))return null;
+    const noFile=/\b(?:no (?:new |separate )?(?:changes?|edits?|file|doc(?:ument)?|spreadsheet|sheet)s?\b|(?:do not|don't|without|never)\s+(?:creat(?:e|ing)|sav(?:e|ing)|mak(?:e|ing)|writ(?:e|ing)|export(?:ing)?|(?:edit(?:ing)?|chang(?:e|ing)|modify(?:ing)?)(?! (?:the |my |this )?(?:source|original)))\b)/.test(text);
+    const inChat=/\b(?:chat only|inline|(?:right |directly |here )?in (?:this |the )?chat|(?:just )?(?:show|paste|display|preview|reply|answer|write|draft)(?: me| this| it| that| the result)* here)\b/.test(text);
+    const explain=/^(?:(?:please|can you|could you|tell me)\s+)*(?:how (?:do|can|to|would|should)|explain how|walk me through how)\b/.test(text);
+    // A source is not a destination, e.g. "make a summary from this PDF".
+    const destination=text.replace(/\bopen tasks\b/g,'items').replace(/\b(?:from|using|based on|of|about|for)\s+(?:a |an |the |this |my |our |attached )*(?:data (?:in|from) (?:the |this )?)?(?:[\w.-]+\.(?:xlsx|pdf|csv)|spreadsheet|workbook|file|sheet|pdf|doc(?:ument)?|presentation|slide deck|deck|report|note|task)s?\b/g,'');
+    const action=/\b(?:apply|revise|replace|reorder|organize|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|insert|append|write to|edit|update|rename|open|move|schedule|add to|add it to|create_table)\b/.test(destination) ||
+      /\badd\b[^.?!]{1,80}\b(?:to|into|in)\b/.test(text) ||
+      /\b(?:format|change|sort|copy)\s+(?:my|this|the|that|our|a)\b/.test(text) ||
+      /\b(?:then|and|also)\s+(?:create|build|make|email|message|add|set|put)\b/.test(text);
+    const previewOnly=/\b(?:chat only|only in (?:this |the )?chat|preview only)\b/.test(text);
+    // An addressed, titled unsent draft belongs in Drafts unless the user only wants a preview.
+    if(/^(?:(?:please|can you|could you|would you) )*(?:prepare|write|leave|save) (?:an? )?unsent (?:email )?draft to \S+@\S+ (?:titled|about|with subject)\b/.test(text)){
+      return noFile || inChat || previewOnly ? 'draft' : null;
+    }
+    const chatOnly=previewOnly ||
+      /\b(?:do not send|don't send|without sending)\b/.test(text) && !/\b(?:save|store|schedule|export)\b/.test(text);
+    if(action && !noFile && !explain && !chatOnly)return null;
+    const reading=/^(?:(?:please|can you|could you)\s+)*(?:summari[sz]e|explain|describe|analy[sz]e)\b/.test(text) &&
+      !/\b(?:into|as|in|to)\s+(?:an? |new |the |my )*(?:doc(?:ument)?|files?|reports?|deck|slides?|presentation|spreadsheet|sheet|note|pdf|workbook|space)\b/.test(text);
+    const outline=/\b(?:presentation|slide deck|deck|report|memo|document) outline\b/.test(text) && !/\b(?:into|as|in) (?:a |an |the )?(?:file|doc|deck|presentation|slides?)\b/.test(text);
+    const displayOnly=noFile || inChat || explain || reading || chatOnly || outline;
+    if(!displayOnly && (/\b(?:named|called|blank|empty|dashboard|pivot table|xlsx|docx|pptx|pdf|downloadable|editable|as a file)\b/.test(destination) ||
+      /\b(?:create|make|build|generate|new|into|as|to|in|add|produce|draft|write|prepare|put together)\b[^.?!]{0,75}\b(?:files?|spreadsheet|sheet|workbook|doc|document|slides?|deck|presentation|note|form|tasks?|folders?|event|meeting|survey|questionnaire|space)\b/.test(destination) ||
+      /\b(?:draft|prepare|write|create)\b.*\b(?:email|message|reply)\b.*\b(?:to|for)\s+\S/.test(text)))return null;
+    if(/\b(?:code snippet|code sample|sample code|regular expression|regex|sql query|write (?:the |some |a )?(?:code|function|script)|example (?:in|of) (?:python|javascript|sql))\b/.test(text))return 'code';
+    if(explain || /\b(?:explain|summari[sz]e|describe|read|analy[sz]e|review)\b.*\b(?:chart|graph|table)s?\b/.test(text))return 'answer';
+    if(/\b(?:chart|graph|plot|visuali[sz]e|visuali[sz]ation|trendline)s?\b/.test(text))return /\b(?:bar|column)\b/.test(text)?'bar':'chart';
+    if(/\b(?:tables?|tabulate|tabular|side[ -]by[ -]side|comparison matrix)\b/.test(text))return 'table';
+    if(/\bcompare\b/.test(text) && /\bover (?:the (?:last |next )?)?\d+ (?:years?|months?|weeks?|days?)\b/.test(text))return 'chart';
+    if(/\bcheck[ -]?lists?\b/.test(text))return 'checklist';
+    if(/\b(?:draft|write|rewrite|compose|suggest|give me|show me|make)\b.*\b(?:reply|response|wording|copy|blurb|template|memo|email|message|announcement|letter)\b/.test(text))return 'draft';
+    if(displayOnly || /\b(?:summari[sz]e|brainstorm|outline|calculate|break down|pros and cons|step by step)\b/.test(text) ||
+      /\b(?:write|draft|make|create|prepare|generate|give me|suggest)\b.*\b(?:brief|summary|report|plan|steps|ideas|examples?|recommendations?|agenda|itinerary|timeline|strategy|list)\b/.test(text))return 'answer';
+    return null;
+  }
+  function markdown(rows){
+    const lines=rows.map(row=>'| '+row.map(x=>String(x??'').replace(/\r?\n/g,' ').replaceAll('|','\\|')).join(' | ')+' |');
+    lines.splice(1,0,'|'+rows[0].map(()=>' --- ').join('|')+'|');
+    return lines.join('\n');
+  }
+  // A simple fixed-rate projection has an exact answer. Leave more complex
+  // cash flows, compounding periods and assumptions to the connected model.
+  function growth(prompt,kind){
+    const text=prompt.toLowerCase().replace(/(\d),(?=\d{3}\b)/g,'$1').replace(/\b(?:perecnt|perec[e]?nt|per[e]?c[e]?nt|per cent|percent)\b/g,'%');
+    if(!kind || /[€£¥₹]|\b(?:eur|gbp|inr|yen|euros?|pounds?|rupees?)\b/.test(text) || !/\b(?:compound\w*|annual (?:growth|return|interest)|cagr)\b/.test(text) ||
+       /\b(?:monthly|quarterly|daily|weekly|semi[- ]?annual(?:ly)?|continuous(?:ly)?|every|per month|start date|contributions?|deposits?|withdraw\w*|fees?|inflation|tax\w*|additional|payments?|contribute\w*|add|extra)\b/.test(text))return;
+    const years=text.match(/\b(\d{1,3})[\s-]*(?:years?|yrs?)\b/);
+    const base=text.match(/(?:\$\s*|\b(?:starting|start|initial|principal|invest(?:ing)?|of|on|from|with)\s+(?:(?:at|with|of)\s+)?\$?\s*|\b(?=[\d.]+\s*(?:k|m|b|million|thousand|billion)\b))(\d+(?:\.\d+)?)\s*(thousand|million|billion|k|m|b)?\b/);
+    if(!years || !base || +years[1]<1 || +years[1]>100)return;
+    const amount=+base[1]*(({k:1e3,thousand:1e3,m:1e6,million:1e6,b:1e9,billion:1e9})[base[2]] || 1);
+    const rest=text.replace(years[0],' ').replace(base[0],' ');
+    if(!amount || !rest.includes('%') || /\$|\b(?:million|billion|thousand)\b/.test(rest))return;
+    if(/\b\d+(?:\.\d+)?\s*(?:years?|months?|days?|times?|k|b|m)\b/.test(rest))return;
+    const rates=Array.from(rest.matchAll(/-?\d+(?:\.\d+)?/g),m=>Number(m[0]));
+    if(!rates.length || rates.length>8 || rates.some(v=>v<=-100 || v>100) || new Set(rates).size!==rates.length)return;
+    const values=Array.from({length:+years[1]+1},(_,t)=>rates.map(rate=>amount*(1+rate/100)**t));
+    if(values.some(row=>row.some(v=>!Number.isFinite(v)||v>Number.MAX_SAFE_INTEGER)))return;
+    if(values.length*rates.length>510)return;
+    const title='Compound growth of '+compact(amount,'$')+' over '+years[1]+' years';
+    const rows=[['Year',...rates.map(r=>r+'% annual return')],...values.map((row,i)=>[i,...row.map(v=>'$'+v.toFixed(2))])];
+    return '**'+title+'**\n\n'+markdown(rows)+'\n\nAssumes annual compounding with no additional deposits or withdrawals.';
+  }
+  function fromSource(source){
+    const data=source?.matrix || (source?.file?.type==='Sheet' && libraryPreviews.sheetPreviewValues(source.file,101,12));
+    if(!data?.[0]?.length || data.length<2)return;
+    const width=Math.min(12,data[0].length),count=Math.min(100,data.length-1,Math.floor(9500/(width*10)));
+    const rows=data.slice(0,count+1).map(row=>Array.from({length:width},(_,i)=>String(row[i]??'').slice(0,160)));
+    let output=markdown(rows);
+    while(output.length>11200 && rows.length>2){rows.pop();output=markdown(rows);}
+    return '**'+source.name+'**\n\n'+output+'\n\nShowing the first '+(rows.length-1)+' rows and '+width+' columns.';
+  }
+
+  const compact=(n,prefix='',suffix='')=>prefix+new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n)+suffix;
+  function number(value){
+    const clean=value.trim().replaceAll(',','').replace(/^[€$£]/,'').replace(/%$/,'');
+    return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(clean) && Number.isFinite(+clean) && Math.abs(+clean)<=1e100?+clean:NaN;
+  }
+  function split(line){
+    return line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(v=>v.trim().replaceAll('\\|','|').replace(/^\*\*(.+)\*\*$/,'$1'));
+  }
+  function rich(text,kind){
+    return kind==='draft' || text.includes('|') || /^\s*(?:```|#{1,4}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
+  }
+  function snippet(language,source){
+    const draft=language.toLowerCase()==='draft';
+    const box=element('div','','scout-snippet'+(draft?' scout-draft-text':''));
+    const bar=element('div','','scout-snippet-bar');
+    const copy=button('Copy',async()=>{
+      try{await navigator.clipboard.writeText(source);copy.textContent='Copied';}
+      catch{copy.textContent='Select text to copy';}
+      setTimeout(()=>copy.textContent='Copy',1800);
+    });
+    copy.setAttribute('aria-label',draft?'Copy draft':'Copy code');
+    bar.append(element('span',draft?'Draft':language || 'Code'),copy);
+    const body=element(draft?'div':'pre',source);
+    box.append(bar,body);
+    return box;
+  }
+  // Only parse known blocks. All model-supplied content is text, including
+  // fenced HTML. Malformed and oversized tables stay readable as text.
+  function readTable(lines,i,kind){
+    if(!lines[i].includes('|') || !/^\s*\|?\s*:?-{2,}/.test(lines[i+1] || ''))return;
+    const header=split(lines[i]),rules=split(lines[i+1]);
+    if(header.length<2 || header.length>30 || header.length!==rules.length || !rules.every(v=>/^:?-{2,}:?$/.test(v)))return;
+    const data=[];
+    let end=i+2;
+    while(end<lines.length && lines[end].includes('|')){
+      const row=split(lines[end]);
+      if(row.length!==header.length)break;
+      data.push(row);end++;
+      if(data.length>300)return;
+    }
+    if(data.length)return {end,node:widget(header,data,kind)};
+  }
+  function append(host,text,kind,sources=[]){
+    // Keep source links next to their block without putting a citation inside
+    // a chart value, a checklist label or the text copied from a code sample.
+    let cursor=0,sourceIndex=0,lineIndex=0;
+    function cite(end){
+      if(sourceIndex===sources.length)return;
+      while(lineIndex<end)cursor+=lines[lineIndex++].length+1;
+      while(sourceIndex<sources.length && sources[sourceIndex].after<cursor)
+        host.append(sources[sourceIndex++].link);
+    }
+    const lines=text.split('\n');
+    if(kind==='draft' && !/^\s*```/m.test(text)){
+      host.append(snippet('draft',text.trim()));
+      cite(lines.length);
+      return;
+    }
+
+    let start=0;
+    function prose(end){
+      const part=lines.slice(start,end).join('\n').trim();
+      if(part){
+        const p=element('p');
+        appendScoutText(p,part);
+        host.append(p);
+      }
+      cite(end);
+    }
+    const listItem=/^\s*(?:(\d+)[.)]|[-+*])\s+(?:\[([ xX])\]\s+)?(.+)$/;
+    for(let i=0;i<lines.length;){
+      const line=lines[i],fence=line.match(/^\s*```\s*([^`]*)$/);
+      if(fence){
+        let end=i+1;
+        while(end<lines.length && !/^\s*```\s*$/.test(lines[end]))end++;
+        if(end===lines.length)break;
+        prose(i);
+        const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
+        const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
+        host.append(plot && plot.end===end?plot.node:snippet(language,source));
+        start=i=end+1;
+        cite(start);
+        continue;
+      }
+      const table=readTable(lines,i,kind);
+      if(table){
+        prose(i);
+        host.append(table.node);
+        start=i=table.end;
+        cite(start);
+        continue;
+      }
+      const heading=line.match(/^\s*#{1,4}\s+(.+)/);
+      if(heading){
+        prose(i);
+        const h=element('h4');
+        appendScoutText(h,heading[1]);
+        host.append(h);
+        start=++i;
+        cite(start);
+        continue;
+      }
+      let item=line.match(listItem);
+      if(!item){i++;continue;}
+      prose(i);
+      const ordered=!!item[1],check=item[2]!==undefined;
+      const list=element(ordered?'ol':'ul');
+      if(ordered)list.start=Number(item[1]);
+      if(check){
+        list.className='scout-local-checks';
+        list.setAttribute('aria-label','Checklist for this view only');
+        list.title='For this view only. Does not change Tasks.';
+      }
+      while(item && !!item[1]===ordered && (item[2]!==undefined)===check){
+        const li=element('li');
+        if(check){
+          const label=element('label'),box=element('input'),text=element('span');
+          box.type='checkbox';
+          box.checked=item[2]!==' ';
+          appendScoutText(text,item[3]);
+          label.append(box,text);
+          li.append(label);
+        }else appendScoutText(li,item[3]);
+        list.append(li);
+        item=lines[++i]?.match(listItem);
+      }
+      host.append(list);
+      start=i;
+      cite(start);
+    }
+    prose(lines.length);
+  }
+  function widget(header,rows,kind){
+    const root=element('span','','scout-data');
+    const bar=element('span','','scout-data-tools'),body=element('span','','scout-data-body');
+    const columns=header.slice(1).map((name,i)=>({name,values:rows.map(row=>number(row[i+1]))}));
+    const numeric=columns.filter(c=>c.values.every(Number.isFinite));
+    const canChart=numeric.length>0 && numeric.length<=8 && rows.length>1 && rows.length<=200;
+    const values=rows.flatMap(row=>row.slice(1).filter((_,i)=>numeric.includes(columns[i])));
+    const prefix=values[0]?.match(/^[€$£]/)?.[0] || '';
+    const unitPrefix=values.every(v=>v.startsWith(prefix))?prefix:'';
+    const unitSuffix=values.every(v=>v.endsWith('%'))?'%':'';
+    const chronological=/^(?:year|date|month|day|quarter|week|time|period|age|hour|yr)s?\b/i.test(header[0]);
+    let chart=canChart && numeric.length===columns.length && ['chart','bar'].includes(kind);
+    const mode=kind==='bar' || !chronological && rows.some(r=>Number.isNaN(number(r[0])))?'bar':'line';
+    const toggle=button('',()=>{chart=!chart;show();});
+    const copy=button('Copy table',async()=>{
+      try{await navigator.clipboard.writeText([header,...sorted].map(row=>row.join('\t')).join('\n'));copy.textContent='Copied';}
+      catch{copy.textContent='Select cells to copy';}
+      setTimeout(()=>copy.textContent='Copy table',1800);
+    });
+    if(canChart && numeric.length===columns.length)bar.append(toggle);
+    bar.append(copy);
+    root.append(bar,body);
+    let sorted=rows,column=-1,dir=1;
+    function table(){
+      const sheet=element('table'),head=sheet.createTHead().insertRow(),records=sheet.createTBody();
+      const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+      header.forEach((label,i)=>{
+        const th=element('th');
+        th.scope='col';
+        const sort=button(label,()=>{
+          dir=i===column?-dir:1;column=i;
+          const numbers=rows.every(row=>Number.isFinite(number(row[i])));
+          sorted=[...rows].sort((a,b)=>dir*(numbers?number(a[i])-number(b[i]):collator.compare(a[i],b[i])));
+          paint();
+        });
+        sort.title='Sort by '+label;
+        th.append(sort);head.append(th);
+      });
+      function paint(){
+        for(const [i,th] of Array.from(head.cells).entries())th.setAttribute('aria-sort',i===column?(dir===1?'ascending':'descending'):'none');
+        records.replaceChildren(...sorted.map(row=>{
+          const tr=element('tr');
+          for(const value of row)tr.append(element('td',value));
+          return tr;
+        }));
+      }
+      paint();
+      body.replaceChildren(sheet);
+    }
+    function show(){
+      toggle.textContent=chart?'View table':'View chart';
+      body.classList.toggle('is-plot',chart);
+      if(chart)plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix);
+      else table();
+    }
+    show();
+    return root;
+  }
+
+  function plot(body,axis,labels,series,mode,unitPrefix,unitSuffix){
+    const colors=['#4588ff','#f49236','#9669fa','#e354b8','#14b29d','#e2b637','#ef6767','#91a2ba'];
+    const legend=element('span','','scout-plot-key'),area=element('span','','scout-plot-area');
+    const tip=element('span','','scout-plot-tip');
+    tip.hidden=true;
+    const svg=(tag,attrs={})=>{
+      const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
+      return node;
+    };
+    const graph=svg('svg',{'aria-hidden':true});
+    area.tabIndex=0;
+    area.setAttribute('role','slider');
+    area.setAttribute('aria-label',axis+' values');
+    area.setAttribute('aria-valuemin','0');
+    area.setAttribute('aria-valuemax',String(labels.length-1));
+    area.append(graph,tip);
+    body.replaceChildren(legend,area,element('span',axis,'scout-plot-axis'));
+    const hidden=new Set();
+    series.forEach(({name},i)=>{
+      const control=button(name,()=>{
+        if(hidden.has(i))hidden.delete(i);
+        else if(hidden.size<series.length-1)hidden.add(i);
+        control.setAttribute('aria-pressed',String(!hidden.has(i)));
+        draw();
+      });
+      control.style.setProperty('--series',colors[i]);
+      control.setAttribute('aria-pressed','true');
+      legend.append(control);
+    });
+    let index=0,select,hover;
+    function draw(){
+      const w=area.clientWidth,h=area.clientHeight;
+      if(!w || !h)return;
+      graph.setAttribute('viewBox',[0,0,w,h].join(' '));
+      graph.replaceChildren();tip.hidden=true;
+      const shown=series.map((s,i)=>({...s,i})).filter(s=>!hidden.has(s.i));
+      const all=shown.flatMap(s=>s.values);
+      const lo=Math.min(0,...all),hi=Math.max(0,...all);
+      const unit=10**Math.max(-100,Math.floor(Math.log10((hi-lo || 1)/5)));
+      const step=[1,2,2.5,5,10].map(x=>x*unit).find(x=>x>=(hi-lo || 1)/5);
+      const min=Math.floor(lo/step)*step,max=Math.ceil(hi/step)*step || (lo<0?0:step*5);
+      const left=w<330?49:65,right=w-12,bottom=h-23,top=14;
+      const spacing=(right-left)/(labels.length-(mode==='bar'?0:1));
+      const x=i=>left+(i+(mode==='bar'?0.5:0))*spacing;
+      const y=n=>bottom-(bottom-top)*(n-min)/(max-min);
+      const text=(value,x,y,anchor)=>{
+        const t=svg('text',{x,y,'text-anchor':anchor});t.textContent=value;graph.append(t);
+      };
+      for(let n=0;n<=10 && min+step*n<=max+step*.001;n++){
+        const v=min+step*n;
+        graph.append(svg('line',{x1:left,x2:right,y1:y(v),y2:y(v),class:'scout-plot-grid'}));
+        text(compact(v,unitPrefix,unitSuffix),left-7,y(v)+4,'end');
+      }
+      const limit=Math.max(2,Math.floor((right-left)/Math.max(39,Math.min(94,Math.max(...labels.map(v=>v.length))*7+10))));
+      const stride=Math.ceil((labels.length-1)/(limit-1));
+      const ticks=[];
+      for(let i=0;i<labels.length-1;i+=stride)ticks.push(i);
+      if(ticks.length>1 && labels.length-1-ticks.at(-1)<stride*.7)ticks.pop();
+      ticks.push(labels.length-1);
+      for(const [i,k] of ticks.entries()){
+        const name=labels[k];
+        text(name.length>12?name.slice(0,10)+'…':name,x(k),h-5,i===ticks.length-1?'end':i===0?'start':'middle');
+      }
+      shown.forEach(({values,i},j)=>{
+        if(mode==='bar'){
+          const width=.78*spacing/shown.length;
+          values.forEach((v,k)=>graph.append(svg('rect',{x:x(k)-spacing*.39+j*width,y:Math.min(y(0),y(v)),width:Math.max(.5,width*.92),height:Math.abs(y(v)-y(0)),rx:2,fill:colors[i]})));
+        }else{
+          const points=values.map((v,k)=>x(k)+','+y(v)).join(' ');
+          graph.append(svg('polyline',{points,fill:'none',stroke:colors[i],'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round'}));
+          graph.append(svg('circle',{cx:right,cy:y(values.at(-1)),r:3,fill:colors[i]}));
+        }
+      });
+      const marks=svg('g');
+      graph.append(marks);
+      select=(k,visible=true)=>{
+        index=Math.max(0,Math.min(labels.length-1,k));
+        const pos=x(index);
+        const entries=shown.map(({i,name,values})=>{
+          const row=element('span','');
+          row.style.setProperty('--series',colors[i]);
+          row.append(element('span',name),element('strong',compact(values[index],unitPrefix,unitSuffix)));
+          return row;
+        });
+        tip.replaceChildren(element('strong',axis+' '+labels[index]),...entries);
+        area.setAttribute('aria-valuenow',String(index));
+        area.setAttribute('aria-valuetext',Array.from(tip.children,n=>n.innerText||n.textContent).join(', '));
+        marks.replaceChildren();
+        tip.hidden=!visible;
+        if(!visible)return;
+        marks.append(svg('line',{x1:pos,x2:pos,y1:top,y2:bottom,stroke:'currentColor',opacity:.45}));
+        if(mode==='line')for(const {values,i} of shown)marks.append(svg('circle',{cx:pos,cy:y(values[index]),r:4.5,fill:colors[i],stroke:'var(--bg)','stroke-width':1.7}));
+        tip.style.left=Math.max(4,Math.min(w-tip.offsetWidth-4,pos+tip.offsetWidth+16>w?pos-tip.offsetWidth-12:pos+12))+'px';
+      };
+      hover=event=>select(Math.round((event.clientX-graph.getBoundingClientRect().left-x(0))/spacing));
+      select(index,false);
+    }
+    const resize=new ResizeObserver(draw);
+    resize.observe(area);
+    area.onpointermove=area.onpointerdown=event=>hover?.(event);
+    area.onpointerleave=event=>{if(event.pointerType==='mouse')select?.(index,false);};
+    area.onblur=()=>select?.(index,false);
+    area.onkeydown=e=>{
+      const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:labels.length-1,Escape:index};
+      if(!Object.hasOwn(next,e.key))return;
+      e.preventDefault();e.stopPropagation();select?.(next[e.key],e.key!=='Escape');
+    };
+  }
+  return {intent,isData,rich,append,growth,fromSource,markdown};
+})();

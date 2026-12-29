@@ -120,7 +120,8 @@ async function main() {
     await failed.fulfill({status:503,json:{error:'Fixture unavailable.'}});
     const second=await retry.promise;
     await second.fulfill({status:503,json:{error:'Fixture unavailable.'}});
-    await page.locator('#assistant-status').filter({hasText:'Fixture unavailable.'}).waitFor();
+    // Failures are persisted in the owning conversation, even after tab changes.
+    await page.waitForFunction(()=>assistantConversation()?.content.at(-1)?.retryable===true);
     await page.locator('#assistant-thread .assistant-assistant').filter({hasText:'Fixture unavailable.'}).waitFor();
     assert.equal(await thinking.count(),0);
     const stopped=await pending('Explain another step.');

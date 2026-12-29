@@ -2090,7 +2090,7 @@ function attachmentCards(parts,loadBlob) {
     async function fetchFile(){
       return new File([await loadBlob(part)],name,{type:part.type || 'application/octet-stream'});
     }
-    return {name,ext,kind,page:1,size:part.size,load:()=>pending??=fetchFile().catch(error=>{pending=null;throw error})};
+    return {name,ext,kind,type:part.type,page:1,size:part.size,load:()=>pending??=fetchFile().catch(error=>{pending=null;throw error})};
   });
   function action(label,glyph,run,show=false,output=status){
     const control=button('',async()=>{
@@ -2159,37 +2159,10 @@ function attachmentCards(parts,loadBlob) {
   head.append(element('strong',items.length+(items.length===1?' attachment':' attachments')));
   head.append(items.length>1 ? action('Download all','export',downloadAll,true) : action('Download','export',()=>download(items[0]),true));
   head.append(action(items.length>1?'Save all':'Save','folder',()=>saveItems(items),true));
-  const queue=[];
-  let active=0;
-  function pump(){
-    while(active<3 && queue.length){
-      const target=queue.shift();
-      if(!target.isConnected)continue;
-      active++;
-      mailAttachmentPreview(items[target.dataset.index],target).catch(()=>{}).finally(()=>{active--;pump()});
-    }
-  }
-  const observer=new IntersectionObserver(entries=>{
-    for(const {target,isIntersecting} of entries)if(isIntersecting){
-      observer.unobserve(target);
-      queue.push(target);
-    }
-    pump();
-  });
   items.forEach((item,index)=>{
-    const card=element('div','','mail-file-card');
-    const open=button('',()=>openPreview(index),'mail-file-open');
-    open.title=item.name;
-    open.setAttribute('aria-label','Preview '+item.name);
-    const preview=element('span','','mail-file-thumb');
-    preview.dataset.index=index;
-    preview.append(outlineIcon(item.kind==='picture'?'picture':'doc'));
-    const footer=element('span','','mail-file-footer');
-    const badge=item.kind==='picture'?outlineIcon('picture'):item.kind==='pdf'?element('span','PDF','mail-file-pdf'):outlineIcon('doc');
-    const size=item.size;
-    const label=size==null?'':size<1024?size+' B':size<1048576?Math.round(size/1024)+' KB':(size/1048576).toFixed(1)+' MB';
-    footer.append(badge,element('span',item.name),element('small',label));
-    open.append(preview,footer);
+    const card=scoutAttachmentViews.fileCard(item,{open:()=>openPreview(index),tools:true});
+    card.classList.add('mail-file-card');
+    card.querySelector('.scout-file-open').classList.add('mail-file-open');
     const tools=element('div','','mail-file-tools');
     const more=libraryPopup('More actions for '+item.name,'more');
     more.panel.append(button('Preview',()=>openPreview(index)),button('Copy filename',async()=>{
@@ -2197,9 +2170,8 @@ function attachmentCards(parts,loadBlob) {
     }));
     more.panel.addEventListener('click',()=>more.panel.hidePopover());
     tools.append(action('Download '+item.name,'export',()=>download(item)),action('Save '+item.name+' to Space','folder',()=>saveItems([item])),more.trigger,more.panel);
-    card.append(open,tools);
+    card.append(tools);
     grid.append(card);
-    if(item.kind!=='file')observer.observe(preview);
   });
   return section;
 }
@@ -2765,7 +2737,7 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
   const attach=button('Attach files',()=>upload.click());
   const list=element('div');
   function drawAttachments() {
-    list.replaceChildren(...attachments.map((file,index)=>button(file.name+' ×',()=>{
+    list.replaceChildren(...attachments.map((file,index)=>scoutAttachmentViews.fileChip(file,()=>{
       attachments.splice(index,1);drawAttachments();persistRecovery();
     })));
   }

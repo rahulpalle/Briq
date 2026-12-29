@@ -39,6 +39,13 @@ async function check(browser,base){
   await cards.nth(2).locator('canvas').waitFor();
   await cards.nth(1).locator('img').waitFor();
   assert.equal(await cards.count(),3);
+  async function checkRound(controls,count){
+    assert.equal(await controls.count(),count);
+    assert.ok(await controls.evaluateAll(nodes=>nodes.every(el=>{
+      const s=getComputedStyle(el);
+      return el.offsetWidth>0 && el.offsetWidth===el.offsetHeight && s.borderRadius==='50%';
+    })));
+  }
   const summaries=page.locator('.mail-thread-history summary');
   const lastSummary=summaries.last();
   await lastSummary.waitFor();
@@ -70,11 +77,13 @@ async function check(browser,base){
     assert.equal(await chevron.evaluate(opacity),'1');
     assert.equal(await summaries.first().locator('.mail-thread-arrow').evaluate(opacity),'0');
     await cards.nth(1).hover();
+    await checkRound(cards.nth(1).locator('.scout-file-expand,.mail-file-tools>button'),4);
     await shot(mode);
   }
   await cards.first().locator('.mail-file-open').click();
   const viewer=page.locator('.mail-file-viewer');
   await viewer.locator('img').waitFor();
+  await checkRound(viewer.locator('.mail-file-action'),5);
   await page.keyboard.press('ArrowLeft');
   await viewer.locator('canvas').waitFor();
   await shot('viewer');

@@ -51,7 +51,20 @@ function paintWorksheetTab(tab,color){
   else tab.style.removeProperty('--worksheet-tab-ink');
 }
 
-function workspaceAlert(message) { return workspaceDialog(message); }
+function workspaceAlert(message) {
+  if(typeof isStorageQuota==='function' && (isStorageQuota(message) || message===fileStorageWarning)){
+    if(document.getElementById('workspace-save-warning'))return Promise.resolve();
+    const notice=document.createElement('div');
+    notice.id='workspace-save-warning';
+    notice.className='pref-toast';
+    notice.role='status';
+    notice.textContent=fileStorageWarning;
+    document.body.append(notice);
+    setTimeout(()=>notice.remove(),8000);
+    return Promise.resolve();
+  }
+  return workspaceDialog(message);
+}
 function workspaceConfirm(message, action) { return workspaceDialog(message, {action, cancel:true}); }
 function workspacePrompt(message, value = '') { return workspaceDialog(message, {value, cancel:true}); }
 

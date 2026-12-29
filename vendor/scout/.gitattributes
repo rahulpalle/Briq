@@ -1,0 +1,2 @@
+# Bundled QuickJS includes raw WebAssembly bytes in a template literal.
+worker.js binary

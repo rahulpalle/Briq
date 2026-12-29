@@ -19,11 +19,11 @@ async function verify(browser, base, mode) {
   const check=async path=>page.waitForURL(base+path);
   const prev=async path=>{await back.click();await check(path)};
   const next=async path=>{await forward.click();await check(path)};
-  await page.goto(base+'/browser');
+  await page.goto(base+'/home');
   for(const value of ['weekly','team']){
     await input.fill(value);
     await input.press('Enter');
-    await check('/browser?submitted=1&q='+value);
+    await check('/home?submitted=1&q='+value);
   }
   await rail('Meetings');
   for(const name of ['Past','Recordings'])await page.getByRole('button',{name,exact:true}).click();
@@ -34,18 +34,18 @@ async function verify(browser, base, mode) {
     await frame.getByText(label,{exact:true}).waitFor();
   }
   for(const value of ['team','weekly','']){
-    await prev('/browser'+(value?'?submitted=1&q='+value:''));
+    await prev('/home'+(value?'?submitted=1&q='+value:''));
     assert.equal(await input.inputValue(),value);
   }
-  await next('/browser?submitted=1&q=weekly');
+  await next('/home?submitted=1&q=weekly');
   assert.equal(await input.inputValue(),'weekly');
   await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await check('/browser');
+  await check('/home');
   await rail('Mail');
   await check('/mail');
   await page.locator('.launcher-tab').first().click();
-  await check('/browser?submitted=1&q=weekly');
-  await next('/browser?submitted=1&q=team');
+  await check('/home?submitted=1&q=weekly');
+  await next('/home?submitted=1&q=team');
   assert.equal(await input.inputValue(),'team');
   console.log(mode,'queries, meetings and tab switching passed');
   await page.goto(base+'/folder/sample-0');

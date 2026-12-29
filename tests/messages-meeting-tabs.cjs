@@ -23,6 +23,8 @@ const { chromium } = require('playwright');
       page.on('pageerror', error=>console.error(error.message));
       await page.addInitScript(mode => {
         if (window !== top) return;
+        // Avoid loading the unrelated Office engine on every navigation.
+        if(navigator.connection)Object.defineProperty(navigator.connection,'saveData',{value:true});
         localStorage.setItem('synchronous.theme', mode);
         window.SpeechRecognition = class {
           start() {
@@ -71,12 +73,22 @@ const { chromium } = require('playwright');
       await page.mouse.move(20,105);
       assert.equal(await unreadEntry.evaluate(row=>getComputedStyle(row).backgroundColor),'rgba(0, 0, 0, 0)');
       assert.equal(await readEntry.locator('strong').evaluate(label=>getComputedStyle(label).fontWeight),'400');
-      assert.equal(await unreadEntry.locator('strong').evaluate(label=>getComputedStyle(label).fontWeight),'600');
+      assert.equal(await unreadEntry.locator('strong').evaluate(label=>getComputedStyle(label).fontWeight),'500');
       await unreadEntry.hover();
-      await page.waitForFunction(theme=>{
-        const entry=document.querySelector('.message-list-entry[data-unread]');
-        return getComputedStyle(entry).backgroundColor===getComputedStyle(entry).getPropertyValue(theme==='dark'?'--raised':'--hover');
-      },theme);
+      const hoverColor=await unreadEntry.evaluate(entry=>{
+        // Resolve the theme token to the same color format as backgroundColor.
+        const probe=document.createElement('span');
+        probe.style.backgroundColor='var(--row-hover)';
+        entry.append(probe);
+        const color=getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      });
+      assert.notEqual(hoverColor,'rgba(0, 0, 0, 0)');
+      await page.waitForFunction(color=>{
+        const entry=document.querySelector('.message-list-entry[data-unread]:hover');
+        return entry && getComputedStyle(entry).backgroundColor===color;
+      },hoverColor);
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'messages-hover-'+theme+'.png'),animations:'disabled'});
       await page.mouse.move(20,105);
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png'),animations:'disabled'});
@@ -117,7 +129,8 @@ const { chromium } = require('playwright');
       await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
       const accountOptions=toolbar.getByRole('group',{name:'Accounts',exact:true});
       await accountOptions.getByRole('button',{name:'rahul@example.test',exact:true}).waitFor();
-      for(const name of ['Personal','Work','New organization']){
+      await accountOptions.getByRole('button',{name:'Work',exact:true,pressed:true}).waitFor();
+      for(const name of ['Personal','New organization']){
         assert.equal(await accountOptions.getByRole('button',{name,exact:true}).count(),0);
       }
       const addAccount=accountOptions.getByRole('button',{name:'Add messages',exact:true});
@@ -177,17 +190,14 @@ const { chromium } = require('playwright');
       await thread.locator('.slack-header .comm-avatar').getByText('AK', { exact: true }).waitFor();
       for(const width of [1280,450]){
         await page.setViewportSize({width,height:820});
-        await page.waitForFunction(()=>{
-          const main=document.querySelector('.conversation-open .slack-main');
-          if(!main)return false;
-          const {width}=main.getBoundingClientRect();
-          return width>0 && Math.abs(width-main.parentElement.getBoundingClientRect().width)<1;
-        });
-        const inboxBox=await page.locator('.slack-inbox-pane').boundingBox();
-        const conversationBox=await page.locator('.slack-main').boundingBox();
-        const shellBox=await page.locator('.slack-shell').boundingBox();
-        assert.equal(inboxBox,null);
-        assert(conversationBox && shellBox && Math.abs(conversationBox.width-shellBox.width)<1);
+        await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
+        const layout=await thread.locator('.slack-shell').evaluate(shell=>({
+          inbox:shell.querySelector('.slack-inbox-pane').getClientRects().length,
+          conversation:shell.querySelector('.slack-main').getBoundingClientRect().width,
+          shell:shell.getBoundingClientRect().width
+        }));
+        assert.equal(layout.inbox,0);
+        assert(layout.conversation>0 && Math.abs(layout.conversation-layout.shell)<1,JSON.stringify(layout));
         const back=thread.getByRole('button',{name:'Back to conversations'});
         await back.click();
         const restored=row.getByRole('button',{name:'Aadi Katyal',exact:true});

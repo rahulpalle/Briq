@@ -101,10 +101,18 @@ async function main(){
       assert.equal(status[0],'',JSON.stringify({prompt,status,calls}));
       return status[1];
     };
+    async function delegated(prompt){
+      let timer;
+      try{
+        await Promise.race([ask(prompt),new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('Delegated work stalled: '+prompt)),30000);
+        })]);
+        assert.equal(await page.locator('.scout-review').count(),0);
+      }finally{clearTimeout(timer);}
+    }
     await page.locator('.note-writing-area').fill('Original\nPending edits');
-    const reviewPlan=ask('Edit my brief and plan the review with slides, meeting notes and email');
-    await page.locator('.scout-review').getByRole('button',{name:'Save draft',exact:true}).click();
-    await reviewPlan;
+    // Delegated mode should save the unsent draft without a second prompt.
+    await delegated('Edit my brief and plan the review with slides, meeting notes and email');
     const state=await page.evaluate(id=>({
       text:scoutStoredFile(id).content,records:workspaceRecords,deck:files.find(f=>f.name==='Review deck'),notes:files.filter(f=>f.meetingId)
     }),ids[0]);
@@ -128,9 +136,7 @@ async function main(){
       return route.fulfill({json:summary?{notes:'Budget',transcript:'Send the forecast'}:
         {sessions:[{id:'old',created:'2029-12-01'},{id:'latest',created:'2030-01-02'}]}});
     });
-    const notes=ask('Add action items from the saved transcript of Team sync');
-    await page.locator('.scout-review button').last().click();
-    await notes;
+    await delegated('Add action items from the saved transcript of Team sync');
     assert.match(await page.evaluate(id=>files.find(f=>f.meetingId===id).content,meeting.id),/launch plan.*\nAction item: Send the forecast/);
     console.log('PASS approved transcript lookup and append to existing linked meeting notes');
     let invited=0;
@@ -141,6 +147,8 @@ async function main(){
       assert.equal(data.title,'Updated roadmap');
       invited++;return route.fulfill({json:{ok:true}});
     });
+    // The page can cache the disconnected status before Playwright installs the fixture.
+    await page.evaluate(()=>{calendarAccountsCache=null;});
     const invite='Prepare a Google calendar invitation for the roadmap';
     let op=ask(invite).catch(e=>e.message);
     await page.locator('.scout-review').getByRole('button',{name:'Cancel',exact:true}).click();
@@ -165,23 +173,36 @@ async function main(){
       openWorkspaceFile(scoutStoredFile(ids[1]));
     },ids);
     console.log('PASS Drawing and Slides native packages');
-    const frame=page.frameLocator('iframe.live-tab-body:not([hidden])');
-    await frame.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
-    const canvas=frame.frameLocator('.office-frame').locator('#qtcanvas');
+    // Office owns the prepared engine in the top window. Notes still use live tabs.
+    await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
+    const canvas=page.frameLocator('.office-frame').locator('#qtcanvas');
+    await page.waitForFunction(async()=>{
+      const editor=scoutCurrentEditor();
+      await editor.requestContext();
+      return editor.readFile().officeExcerpt.trim()==='Original';
+    });
+    await page.waitForTimeout(1800);
     await canvas.evaluate(el=>{el.focus();officeThread.postMessage({kind:'move-text-cursor',boundary:'end',extend:false})});
     await page.evaluate(()=>scoutCurrentEditor().requestContext());
-    await canvas.pressSequentially(' unsaved',{delay:50});
+    // Insert in one editor operation so key events cannot race the initial focus change.
+    await canvas.evaluate(()=>officeThread.postMessage({kind:'paste-content',parts:[{type:'text/plain',data:' unsaved'}],preferNative:false}));
     await page.waitForFunction(async()=>{
       const editor=scoutCurrentEditor();
       await editor.requestContext();
       return editor.dirty() && editor.readFile().officeExcerpt.includes('unsaved');
     },null,{timeout:15000,polling:100});
+    const beforeText=await page.evaluate(async()=>{
+      const editor=scoutCurrentEditor();
+      await editor.requestContext();
+      return editor.readFile().officeExcerpt;
+    });
+    assert.match(beforeText,/Original unsaved/);
     await ask('Please edit the open file by appending a final paragraph');
     const saved=await page.evaluate(id=>scoutStoredFile(id).officeExcerpt,ids[1]);
-    assert.match(saved,/Original/);assert.match(saved,/unsaved/);assert.match(saved,/Final paragraph/);
-    await frame.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
+    assert.ok(saved.includes(beforeText.trim()),JSON.stringify({beforeText,saved}));assert.match(saved,/Final paragraph/);
+    await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
     assert.match(await page.evaluate(async()=>{const e=scoutCurrentEditor();await e.requestContext();return e.readFile().officeExcerpt;}),/Final paragraph/);
-    console.log('PASS active nested native Doc, unsaved typing preserved and live editor refreshed');
+    console.log('PASS active native Doc, unsaved edits preserved and live editor refreshed');
     await page.evaluate(async id=>{
       const doc=scoutStoredFile(id);
       for(const type of ['Slide','Note','Sheet']){
@@ -222,6 +243,7 @@ async function main(){
       save([...files,note]);openWorkspaceFile(note);
       return note.id;
     });
+    const frame=page.frameLocator('iframe.live-tab-body[data-nav-active]');
     const noteBox=frame.locator('.note-writing-area');
     await noteBox.waitFor();
     await page.evaluate(id=>openWorkspaceFile(scoutStoredFile(id)),ids[0]);
@@ -274,7 +296,10 @@ async function main(){
       workspaceConfirm=async message=>{prompts.push(message);return true;};
       pluginAccounts.gmail={connected:true,email:'test@example.test'};
       accountRequest=async(p,a,d)=>{replies.push({p,a,d});return a==='draft'?{id:'draftID'}:{ok:true};};
-      collabRequest=async(a,q,d)=>{replies.push({a,q,d});return {ok:true};};
+      collabRequest=async(a,q,d)=>{
+        if(a==='inbox')return {rooms:[{id:'room',name:'Team',members:['Test']}]};
+        replies.push({a,q,d});return {ok:true};
+      };
       cloudCalendarRequest=async(path,method,data)=>{
         if(path==='status')return {microsoft:{connected:true,email:'organizer@example.test'}};
         if(!method)return {events:[{id:'eventID',title:'Planning',guests:[],editable:true,etag:'current',start:'2030-01-01T12:00:00Z'}]};
@@ -297,6 +322,14 @@ async function main(){
         if(replies.at(-1).d.etag!=='current')throw Error('Missing calendar version');
       }
       if(prompts.length!==7 || replies.map(r=>r.a).join()!=='draft,send,star,send,PATCH,DELETE')throw Error('Incorrect request sequence');
+      for(const rooms of [[],[{id:'room',name:'Team',members:['Test','Another']}]]){
+        collabRequest=async action=>{if(action==='inbox')return {rooms};throw Error('Unexpected post');};
+        let blocked=false;
+        // Use a new message so duplicate suppression cannot mask the membership check.
+        try{await scoutExternal({operation:'send_message',id:'room',body:'Follow-up'},request,allowed);}
+        catch(e){blocked=e.message.includes('Nothing was sent');}
+        if(!blocked)throw Error('Revoked room access or membership change did not block posting.');
+      }
     },ids[1]);
     console.log('PASS simulated mailbox attachments, star, chat send and Microsoft reschedule/cancel with review');
     assert.deepEqual(errors,[]);

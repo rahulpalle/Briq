@@ -26,6 +26,7 @@ function scoutReplyThread(thread,message,edits=[],finalAnswer=false){
     if(replace && !cites.length)delete message.webCitations;
     if(prefix && cites.length)message.webCitations=[...(previous.webCitations || []),...cites];
   }
+  if(finalAnswer)delete message.checkpoint;
   if(request?.appEdits?.length)edits=[...edits,...request.appEdits];
   if(edits.length)scoutAttachChanges(message,edits);
   return {...thread,updated:message.at,content:previous?

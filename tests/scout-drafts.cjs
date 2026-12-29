@@ -77,7 +77,39 @@ async function main(){
       ]);
       await shot('new-mail-'+theme,composeDialog);
     }
+    async function checkDraftPreview(){
+      const chip=composeDialog.getByRole('button',{name:'Preview Regional sales.csv'});
+      const preview=composeDialog.locator('.scout-file-peek');
+      const editor=composeDialog.locator('.compose-editor');
+      await editor.fill('Review the regional figures before Friday.');
+      await composeDialog.getByLabel('Attachment files').setInputFiles({
+        name:'Regional sales.csv',mimeType:'text/csv',buffer:Buffer.from('Region,Units\nEast,32')
+      });
+      for(const expanded of [false,true]){
+        await chip.click();
+        await preview.locator('.scout-worksheet').getByText('East',{exact:true}).waitFor();
+        if(expanded){
+          await preview.getByRole('button',{name:'Expand preview'}).click();
+          await page.locator('.scout-file-viewer .scout-worksheet').waitFor();
+        }
+        await page.keyboard.press('Escape');
+        await page.locator('.scout-file-peek,.scout-file-viewer').waitFor({state:'detached'});
+        assert.ok(await composeDialog.isVisible(),'Escape should leave the draft open');
+        assert.equal(await editor.innerText(),'Review the regional figures before Friday.');
+        assert.equal(await chip.getAttribute('aria-expanded'),'false');
+        if(!expanded)assert.ok(await chip.evaluate(el=>el===document.activeElement));
+      }
+    }
+    await checkDraftPreview();
     await composeDialog.getByRole('button',{name:'Close',exact:true}).click();
+    await page.evaluate(()=>sourceTaskDialog());
+    const taskName=composeDialog.getByPlaceholder('Task name',{exact:true});
+    await taskName.fill('Regional sales');
+    await checkDraftPreview();
+    assert.equal(await taskName.inputValue(),'Regional sales');
+    await page.keyboard.press('Escape');
+    await composeDialog.waitFor({state:'hidden'});
+    console.log('PASS Escape dismisses the attachment preview and preserves Mail and Task drafts');
     await page.evaluate(()=>synchronousTheme.set('dark'));
     await begin('Say hi to Aadi Katyal');
     await card.getByRole('button',{name:'Allow once',exact:true}).waitFor();
@@ -193,14 +225,15 @@ async function main(){
       record.title==='Updated team sync' && record.body==='Please review the revised agenda.')));
     assert.equal((await writes()).length,1);
 
-    const connectedDraft=(provider,operation)=>page.evaluate(({provider,operation})=>{
+    const connectedDraft=(provider,operation,ids=[])=>page.evaluate(({provider,operation,ids})=>{
       pluginAccounts[provider]={connected:true,email:'sender@example.test',connectionId:'fixture-mailbox'};
       const thread=assistantConversation();
       const request=Object.assign(new AbortController(),{thread,mailProviders:new Set([provider])});
       assistantRequests.set(thread.id,request);
-      window.testRun=scoutExternal({provider,operation,to:'first@example.test',subject:'Team sync',body:'Please review.'},request)
+      window.testRun=scoutExternal({provider,operation,to:'first@example.test',subject:'Team sync',body:ids.length?'':'Please review.',
+        attachment:ids.join(',')},request,new Set(ids))
         .catch(error=>error.message).finally(()=>assistantRequests.delete(thread.id));
-    },{provider,operation});
+    },{provider,operation,ids});
     await connectedDraft('outlook','draft_email');
     await click('Edit');
     await card.getByLabel('To',{exact:true}).fill('second@example.test');
@@ -324,6 +357,31 @@ async function main(){
     assert.equal(outlookSend[1].provider,'outlook');
     assert.equal(outlookSend[1].payload.connectionId,'fixture-outlook-connection');
     assert.equal(await page.evaluate(()=>workspaceRecords.filter(record=>record.type==='draft').length),priorDrafts);
+    const ids=await page.evaluate(()=>{
+      const list=[create('Note','Milestones','Pilot in June'),create('Doc','Next steps','Release in July')];
+      save([...files,...list]);
+      return list.map(f=>f.id);
+    });
+    const beforeFiles=(await writes()).length;
+    await connectedDraft('gmail','send_email',ids);
+    await card.getByText('Milestones.txt',{exact:true}).waitFor();
+    await card.getByText('Next steps.docx',{exact:true}).waitFor();
+    assert.equal((await writes()).length,beforeFiles);
+    await click('Send email');
+    assert.match(await page.evaluate(()=>window.testRun),/Sent/);
+    const sentFiles=(await writes()).slice(beforeFiles);
+    assert.deepEqual(sentFiles.map(w=>w.operation),['draft','send']);
+    const attached=sentFiles[0].payload.attachments;
+    assert.deepEqual(attached.map(f=>f.name),['Milestones.txt','Next steps.docx']);
+    assert.match(Buffer.from(attached[0].base64,'base64').toString(),/Pilot in June/);
+    assert.ok(attached[1].base64.startsWith('UEs'));
+    await connectedDraft('outlook','send_email',ids);
+    await card.getByText('Next steps.docx',{exact:true}).waitFor();
+    await page.evaluate(id=>save(files.map(f=>f.id===id?{...f,updated:f.updated+1}:f)),ids[1]);
+    await click('Send email');
+    assert.match(await page.evaluate(()=>window.testRun),/review the latest version/);
+    assert.equal((await writes()).length,beforeFiles+2);
+    console.log('PASS file-only email, reviewed multiple attachments and no provider write for a stale file');
     assert.deepEqual(errors,[]);
     console.log('PASS New Mail and Scout draft surfaces match in both themes, hover actions, and message authorization and edits, Briq and Outlook draft saves, Gmail and Outlook sending with explicit approval, and an edited Google Calendar invitation');
   }finally{await browser?.close();server.closeAllConnections();server.close();}

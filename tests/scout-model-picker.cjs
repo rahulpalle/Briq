@@ -200,7 +200,7 @@ async function main(){
     await theme('dark');
     await shot('drawer');
     createChart=true;
-    await prompt.fill('Make a chart of regional sales, East 32 and West 24');
+    await prompt.fill('Create a chart file named Regional sales with East 32 and West 24');
     await prompt.press('Enter');
     const chartLink=page.locator('#assistant-thread').getByRole('button',{name:'Open Regional sales'});
     await chartLink.first().waitFor();

@@ -16,6 +16,7 @@ const fn=join(output,'functions','api','collab.func');
 await mkdir(fn,{recursive:true});
 await build({entryPoints:[join(root,'deploy','collab.mjs')],outfile:join(fn,'handler.cjs'),platform:'node',target:'node22',format:'cjs',bundle:true});
 await writeFile(join(fn,'index.cjs'),"module.exports=require('./handler.cjs').default;\n");
+// Scout uses this handler for up to 150 seconds of background work plus result storage.
 await writeFile(join(fn,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:240}));
 // Vercel Schedules run every 15 minutes on every plan. `off` restores the daily cron job.
 const agentSchedule=process.env.SYNCHRONOUS_AGENT_SCHEDULE || '*/15 * * * *';
@@ -81,7 +82,7 @@ let inviteOrigin=null;
 if (meetingsEnabled) {
   const url=new URL(meetingOrigin);
   if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
-  for(const name of ['call.css','call.js','call-recorder.js','meeting-speech.js','camera-background.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
+  for(const name of ['call.css','call.js','meeting-attachments.js','call-recorder.js','meeting-speech.js','camera-background.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
     await cp(join(root,name),join(files,name));
   // Advertise short invitations only when their lobby and meeting client match this release.
   if(url.origin==='https://meet.briq.sh'){

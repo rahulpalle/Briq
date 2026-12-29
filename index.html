@@ -22,6 +22,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=7">
 <link rel="icon" type="image/svg+xml" sizes="any" href="/vendor/briq-tab.svg?v=7">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/attachment-cards.css">
 <link rel="stylesheet" href="/billing-charts.css">
 <link rel="stylesheet" href="/workspace-dialog.css"><script src="/workspace-dialog.js" defer></script>
 <script src="/account-storage.js" defer></script>
@@ -53,6 +54,7 @@
 <script src="/cloud-workspace.js" defer></script>
 <script src="/calendar.js" defer></script>
 <script src="/assistant-actions.js" defer></script>
+<script src="/scout-knowledge.js" defer></script>
 <script src="/scout-work.js" defer></script>
 <script src="/scout-memory.js" defer></script>
 <script src="/scout-connectors.js" defer></script>
@@ -65,6 +67,9 @@
 <script defer src="/preferences.js"></script>
 <script src="/billing-charts.js" defer></script>
 <script src="/workspace-settings.js" defer></script>
+<script src="/scout-inline.js" defer></script>
+<script src="/attachment-cards.js" defer></script>
+<script src="/scout-attachments.js" defer></script>
 <script src="/assistant.js" defer></script>
 <script src="/scout-notifications.js" defer></script>
 <script src="/native-office.js" defer></script>
@@ -360,6 +365,7 @@
     <header class="dialog-top"><strong id="assistant-attach-title">File</strong><button type="button" class="icon-button" aria-label="Close picker">×</button></header>
     <div id="assistant-files" class="dialog-content"></div>
   </dialog>
+  <div id="assistant-queue" role="region" aria-label="Queued messages" hidden></div>
   <div id="assistant-attachments" class="assistant-attachments" role="group" aria-label="Scout context and attachments" hidden></div>
   <form id="assistant-form" class="assistant-composer">
     <textarea id="assistant-prompt" aria-label="Message" placeholder="Work with Scout" rows="3" required></textarea>

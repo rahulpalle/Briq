@@ -59,6 +59,25 @@ test('Worker runs two tool-free passes, handles a failed review and returns only
   }
 });
 
+test('Independent review keeps two analyses separate until the final tool-free pass',async()=>{
+  const calls=[];
+  const {invoke,finish}=runner(async(req,res,path,reply)=>{
+    calls.push(req.body);
+    assert.equal(req.scoutDraft,true);
+    assert.equal(req.body.allowActions,undefined);
+    return reply(200,{text:['evidence report','risk report','verified answer'][calls.length-1]});
+  });
+  const {id}=await invoke('A','jobs',{...task,independentReview:true});
+  await finish();
+  assert.equal((await invoke('A','job',null,id)).text,'verified answer');
+  assert.equal(calls.length,3);
+  assert.match(calls[0].messages[0].content,/Analyze the evidence/);
+  assert.match(calls[1].messages[0].content,/Independently check/);
+  assert.equal(calls[1].messages.length,1);
+  assert.match(calls[2].messages[1].content,/evidence report[\s\S]+risk report/);
+  assert.ok(calls.every(c=>c.context===task.context));
+});
+
 test('Reject empty, malformed or unbounded requests before starting any work',async()=>{
   const {invoke,finish}=runner(()=>assert.fail('unexpected model call'));
   for(const input of [{},{...task,context:'x'.repeat(40001)},{...task,prompt:' '},{...task,model:'local'}])

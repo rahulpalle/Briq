@@ -216,6 +216,13 @@ function scoutAutoApproval(){
   try{return workspaceStorage.getItem(scoutApprovalKey)==='auto';}
   catch{return false;}
 }
+function scoutReviewCommand(text){
+  const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
+  const cancel=/^(?:cancel(?: it)?|stop|no|don['’]?t send(?: it)?|do not send(?: it)?)$/.test(command);
+  const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
+  return cancel?'cancel':send?'send':'revise';
+}
+
 // The pending decision belongs to the live request, never to a saved message.
 // Re-rendering the thread can reattach it, but replaying history cannot run it.
 function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
@@ -257,9 +264,13 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
   card.append(heading,message,controls);
   const indicator='review:'+id;
   return new Promise(resolve=>{
+    let revision;
     function finish(approved){
       if(request){
         if(request.review!==card)return;
+        revision?.abort();
+        delete request.respondToReview;
+        delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
         window.removeEventListener('pagehide',abort);
@@ -271,18 +282,50 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
       resolve(approved);
     }
     const abort=()=>finish(false);
-    controls.append(button('Cancel',()=>finish(false)),button(action,()=>{
+    const approve=button(action,()=>{
       if(assistantThreadId!==id || (request && assistantRequests.get(id)!==request) || !card.isConnected)return;
       if(!preview){finish(true);return;}
       const approved=preview.read();
       if(approved)finish(approved);
-    },'scout-approve'));
+    },'scout-approve');
+    controls.append(button('Cancel',()=>finish(false)),approve);
     if(anchor){
       anchor.after(card);
       card.scrollIntoView({block:'nearest'});
       return;
     }
     request.review=card;
+    const messageDraft=action==='Send message' && !!preview;
+    request.canRevise=text=>messageDraft && !revision && scoutReviewCommand(text)==='revise';
+    request.respondToReview=(text,typed)=>{
+      if(assistantThreadId!==id || assistantRequests.get(id)!==request || request.review!==card || !card.isConnected)return false;
+      const command=scoutReviewCommand(text);
+      if(command==='cancel' && typed){finish(false);return true;}
+      if(revision)return false;
+      if(typed && messageDraft && command==='send'){
+        approve.click();
+        return true;
+      }
+      if(!request.canRevise(text))return false;
+      revision=new AbortController();
+      const {signal}=revision;
+      approve.disabled=preview.pane.inert=true;
+      renderAssistantQueue();
+      heading.lastChild.textContent='Revising message…';
+      const issue=card.querySelector('.scout-draft-error');
+      issue.textContent='';
+      preview.revise(text,request,signal).catch(error=>{
+        if(!signal.aborted)issue.textContent=error.name==='TimeoutError'?'The revision timed out. Try again.':scoutErrorMessage(error);
+      }).finally(()=>{
+        if(signal.aborted)return;
+        revision=null;
+        heading.lastChild.textContent='Awaiting approval';
+        approve.disabled=preview.pane.inert=false;
+        if(assistantThreadId===id)renderAssistantQueue();
+      });
+      return true;
+    };
+    renderAssistantQueue();
     request.signal.addEventListener('abort',abort,{once:true});
     window.addEventListener('pagehide',abort,{once:true});
     briqPreferences.setActivity('Scout',indicator,1);
@@ -311,7 +354,7 @@ async function scoutApproveChange(request,detail,summary){
   await scoutApprove(request,detail,'Approve',{allowAuto:true,label:'Review changes',summary});
   scoutCheckRequest(request);
 }
-async function scoutInspect({source,start,end,id},request,scope){
+async function scoutInspect({source,start,end,id,query='',offset=0},request,scope){
   const signal=request.signal;
   if(source==='meeting_materials'){
     const record=request.events.get(id);
@@ -336,19 +379,36 @@ async function scoutInspect({source,start,end,id},request,scope){
   }
   if(source==='messages'){
     if(!workspaceStaticPreview && !workspaceHasServer)throw Error('Messages is unavailable in this workspace.');
+    const workspace=request.messagesWorkspace ?? currentMessagesWorkspace();
+    const checkWorkspace=()=>{
+      signal.throwIfAborted();
+      if(currentMessagesWorkspace()!==workspace)throw Error('Your Messages workspace changed. Ask again in the selected workspace.');
+    };
+    checkWorkspace();
+    if(typeof query!=='string' || query.length>300 || !Number.isSafeInteger(offset) || offset<0)
+      throw Error('Choose a valid conversation search and offset.');
     const room=request.rooms.get(id);
     if(id && !room)throw Error('Look up the conversation first.');
     await scoutApprove(request,room?'Read the latest messages from “'+room.name+'” with Scout?':'Show Scout your Briq conversation names and participants?', 'Allow once',{allowAuto:true});
+    checkWorkspace();
     if(room){
-      const {items}=await collabRequest('history',{room:id},undefined,signal);
+      const {items}=await collabRequest('history',{room:id,workspace},undefined,signal);
+      checkWorkspace();
       return items.slice(-25).map(({author,message})=>({author,message}));
     }
-    const {rooms}=await collabRequest('inbox',{},undefined,signal);
-    return rooms.filter(r=>r.kind!=='board').slice(0,40).map(({id,name,members,kind})=>{
+    request.messagesWorkspace=workspace;
+    const {rooms}=await collabRequest('inbox',{workspace},undefined,signal);
+    checkWorkspace();
+    const term=query.trim().toLowerCase();
+    const matches=rooms.filter(r=>r.kind!=='board' && (!term ||
+      [r.name,...(r.members || [])].some(name=>String(name).toLowerCase().includes(term))));
+    const page=matches.slice(offset,offset+40).map(({id,name,members,kind})=>{
       const info={id,name,members,kind};
       request.rooms.set(id,info);
       return info;
     });
+    const next=offset+page.length;
+    return offset || matches.length>page.length ? {rooms:page,total:matches.length,next:next<matches.length?next:null} : page;
   }
   if(!['calendar','google','microsoft'].includes(source))throw Error('Choose a supported calendar.');
   const from=calendarDate(assistantCalendarValue(start)),until=calendarDate(assistantCalendarValue(end));
@@ -358,7 +418,7 @@ async function scoutInspect({source,start,end,id},request,scope){
       await scoutApprove(request,'Read Briq calendar titles and availability from '+start+' until '+end+' with Scout?', 'Allow once',{allowAuto:true});
     const events=[];
     for(const record of workspaceRecords){
-      if(!['meeting','event'].includes(record.type))continue;
+      if(!['meeting','event'].includes(record.type)||record.trash||!visibleCalendarRecord(record))continue;
       for(const {item} of calendarOccurrences(record,from,until)){
         events.push({...scoutEventRef(record),when:item.when,end:item.end});
         request.events.set(record.id,record);
@@ -399,25 +459,133 @@ async function scoutMailSenders(provider,id,request){
   return senders;
 }
 
-async function scoutExternal(a,request,included){
+// Resolve a copy locally. Only safe export formats are supported here, never
+// the raw workspace record (which can contain private sync or sharing fields).
+function scoutAttachmentPicker(request,available){
+  const normalize=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const accessible=()=>available().filter(file=>!isContainer(file) && !file.assistantChat);
+  function locate(key,direction){
+    const candidates=accessible();
+    const uploads=candidates.filter(file=>file.original && file.name===key);
+    if(uploads.length>1)throw Error('More than one upload has that name. Choose one file to attach.');
+    const exact=uploads[0] || candidates.find(file=>file.id===key);
+    if(exact)return exact;
+    const term=normalize(key.replace(/\.(?:pptx?|odp|docx?|odt|rtf|xlsx?|ods|odg|pdf|txt|md)$/i,''));
+    if(!term)throw Error('Choose a file to attach.');
+    const matches=list=>{
+      const same=list.filter(f=>normalize(f.name)===term);
+      if(same.length)return same;
+      const title=term.replace(/ (?:slide deck|slides|presentation|deck)$/,'');
+      return list.filter(f=>(title===term || f.type==='Slide') && (' '+normalize(f.name)+' ').includes(' '+title+' '));
+    };
+    let found=matches(candidates);
+    // With the default blank chat, resolve only a filename explicitly supplied
+    // by the user. Do not send a file index to the model or expand a chosen scope.
+    if(!found.length && (request.scopeMode==='off' || request.scopeMode==='page' && request.scopeProject==='current') &&
+      workspaceStorage.getItem('synchronous.assistantContext')===null &&
+      (' '+normalize(direction)+' ').includes(' '+term+' ')){
+      found=matches(files.filter(f=>!f.trash && !isContainer(f) && !f.assistantChat));
+    }
+    if(found.length>1)throw Error('More than one file matches. Choose the exact file to attach.');
+    if(!found.length)throw Error('I couldn’t find that file in this chat or its workspace context. Choose the file in Scout and try again.');
+    return found[0];
+  }
+  return (value,direction=request.prompt || '')=>{
+    if(value==null || value==='')return [];
+    if(typeof value!=='string')throw Error('Choose a saved file to attach.');
+    const refs=available().some(f=>f.name===value)?[value]:value.split(',').map(key=>key.trim());
+    if(refs.length>8)throw Error('Choose up to eight files.');
+    const selected=new Map();
+    for(const key of refs){
+      const file=locate(key,direction);
+      const {id,name,type,updated,officeBlob}=file;
+      if(file.original instanceof File){
+        if(name.length>200)throw Error('Shorten the filename to 200 characters or fewer.');
+        selected.set(id,{id,type,name,check:()=>scoutCheckRequest(request),export:()=>file.original});
+        continue;
+      }
+      const format=nativeExport[type];
+      const ext=officeBlob?file.officeExtension:format?.[1] || ({Note:'txt',Snippet:'md'})[type];
+      if(!ext || file.responseSourceForm || (officeBlob && !format && type!=='PDF'))throw Error('Choose a saved document, slide deck, sheet, drawing, PDF, note or snippet.');
+      const suffix='.'+ext;
+      const base=name.toLowerCase().endsWith(suffix)?name.slice(0,-suffix.length):name;
+      const filename=base.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200-suffix.length)+suffix;
+      const check=()=>{
+        scoutCheckRequest(request);
+        const current=locate(key,direction);
+        if(current.id!==id || current.name!==name || current.type!==type || current.updated!==updated ||
+          current.officeBlob!==officeBlob || scoutEditors().some(({editor})=>editor.routeFile?.id===id && editor.dirty()))
+          throw Error('Save and review the latest version of “'+name+'” before sending.');
+      };
+      check();
+      selected.set(id,{id,type,name:filename,check,async export(){
+        check();
+        const data=officeBlob?await savedOfficeBlob(file):format?format[3](file):exportFormat(file)[3];
+        return new File([data],filename);
+      }});
+    }
+    return [...selected.values()];
+  };
+}
+
+async function scoutExternal(a,request,included,messageFiles){
   scoutCheckRequest(request);
   const {operation,provider,id,subject,body,to}=a;
   const confirm=async(detail,label,draft,allowAuto=false)=>{
     const approved=await scoutApprove(request,detail,label,{draft,allowAuto});
     scoutCheckRequest(request);
     request.committing=true;
-    request.externalAttempt=true;
+    if(!['send_message','send_email','draft_email'].includes(operation))request.externalAttempt=true;
     return approved;
   };
   if(['start_live_notes','stop_live_notes'].includes(operation))return scoutLiveMeeting(a,request);
+  const pickFiles=scoutAttachmentPicker(request,messageFiles || (()=>files.filter(f=>!f.trash && included?.has(f.id))));
   if(operation==='send_message'){
-    if(!request.rooms.has(id) || !body?.trim())throw Error('Choose a conversation and provide the message.');
-    const preview=scoutMessageDraft(id,body,request.rooms);
+    if(!request.rooms.has(id))throw Error('Choose a conversation first.');
+    const workspace=request.messagesWorkspace || currentMessagesWorkspace();
+    const attachments=pickFiles(a.attachment);
+    if(!body?.trim() && !attachments.length)throw Error('Provide a message or attach a file.');
+    const preview=scoutMessageDraft(id,body || '',request.rooms,attachments,pickFiles);
+    // Compare resolved recipients and file IDs, including any changes made during review.
+    const sent=request.sentMessages??=new Set();
+    const checkReplay=({roomId,body,files})=>{
+      const key=JSON.stringify([workspace,roomId,body.trim(),files.map(file=>file.id).sort()]);
+      if(sent.has(key))throw Error('Stopped before repeating a confirmed message.');
+      return key;
+    };
+    checkReplay(preview.values);
     const final=await confirm(preview.summary(preview.values),'Send message',preview);
+    const key=checkReplay(final);
     const room=request.rooms.get(final.roomId);
-    await collabRequest('send',{room:final.roomId},{id:crypto.randomUUID(),message:final.body,replyTo:null});
+    const query={room:final.roomId,workspace};
+    const verify=async()=>{
+      const {rooms}=await collabRequest('inbox',{workspace},undefined,request.signal);
+      const current=rooms?.find(r=>r.id===final.roomId&&r.kind!=='board');
+      const identities=r=>JSON.stringify([...(r.members||[])].sort());
+      if(currentMessagesWorkspace()!==workspace || !current || current.kind!==room.kind || current.name!==room.name || identities(current)!==identities(room))
+        throw Error('The conversation or its participants changed. Nothing was sent. Review the recipients again.');
+      scoutCheckRequest(request);
+      for(const file of final.files)file.check();
+    };
+    const payload={id:crypto.randomUUID(),message:final.body,replyTo:null};
+    if(final.files.length){
+      setAssistantProgress(request,'Preparing attachments');
+      const uploads=[];
+      for(const file of final.files)uploads.push(await file.export());
+      await verify();
+      await uploadMessageFiles(final.roomId,payload.id,uploads,{workspace,signal:request.signal,
+        onUpload:file=>setAssistantProgress(request,'Uploading '+file.name)});
+      payload.uploaded=true;
+    }
+    await verify();
+    request.externalAttempt=true;
+    const receipt=await collabRequest('send',query,payload);
+    if(receipt?.ok!==true || (receipt.id!=null && receipt.id!==payload.id && !String(receipt.id).endsWith('-'+payload.id)))
+      throw Error('Messages did not confirm this send. Check the conversation before retrying.');
+    sent.add(key);
     request.notificationTarget={type:'Messages',roomId:final.roomId};
-    return 'Sent the message to “'+room.name+'”.';
+    const what=final.files.length?final.files.map(file=>file.name).join(', '):'the message';
+    return 'Sent '+what+' to “'+room.name+'”.';
   }
   if(['create_event','move_event','cancel_event'].includes(operation)){
     if(!['google','microsoft'].includes(provider))throw Error('Choose a connected calendar.');
@@ -466,19 +634,22 @@ async function scoutExternal(a,request,included){
       value:String(index),label:account.email?account.email+' · '+cloudApps[account.provider]:labels[index]
     })):null;
     if(!send && senders.length>1)throw Error('Choose the sender mailbox by email address.');
-    const attachments=[];
-    if(a.attachment){
-      const f=included.has(a.attachment) && scoutStoredFile(a.attachment);
-      if(!f || !nativeExport[f.type] || scoutEditors().some(({editor})=>editor.routeFile?.id===f.id && editor.dirty()))
-        throw Error('Choose a saved Office file within the current scope.');
-      const blob=f.officeBlob?await savedOfficeBlob(f):nativeExport[f.type][3](f);
-      if(blob.size>2*1024*1024)throw Error('This attachment exceeds the mailbox limit of 2 MiB.');
-      attachments.push({name:f.name+'.'+(f.officeExtension || officeDefaults[f.type]),base64:await fileBase64(blob)});
-    }
+    const selected=pickFiles(a.attachment);
     const preview=scoutEmailDraft({to,subject,body,sender:senderOptions?'':labels[0],senderOptions,
-      attachment:attachments[0]?.name,send,connected:true});
+      files:selected,send,connected:true});
     const final=await confirm(preview.summary(preview.values),send?'Send email':'Save draft',preview,!send);
     const {provider:destination,connectionId}=senders[senderOptions?Number(final.sender):0];
+    const attachments=[];
+    let bytes=0;
+    for(const file of selected){
+      const blob=await file.export();
+      bytes+=blob.size;
+      if(bytes>2*1024*1024)throw Error('Choose attachments totaling up to 2 MiB. Nothing was sent.');
+      attachments.push({name:file.name,base64:await fileBase64(blob)});
+    }
+    scoutCheckRequest(request);
+    for(const file of selected)file.check();
+    request.externalAttempt=true;
     const draft=await accountRequest(destination,'draft',{
       connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false
     });

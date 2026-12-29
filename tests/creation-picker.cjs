@@ -12,7 +12,7 @@ const assert=require('node:assert/strict');
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('https://**/*',route=>route.abort());
-    await page.goto('http://127.0.0.1:'+server.address().port+'/browser');
+    await page.goto('http://127.0.0.1:'+server.address().port+'/home');
     const dialog=page.locator('#creation-picker');
     const search=dialog.locator('input');
     const button=name=>dialog.getByRole('button',{name,exact:true});
@@ -158,7 +158,7 @@ const assert=require('node:assert/strict');
     await page.locator('.briq-logo').click();
     assert.equal(page.url(),beforeLogoClick);
     await page.locator('.preview-rail [data-group="Browse"]').click();
-    await page.waitForURL('**/browser');
+    await page.waitForURL('**/home');
     await page.frameLocator('iframe.live-tab-body[data-nav-active]').locator('#search').waitFor();
     for(const mode of ['light','dark']){
       await page.evaluate(t=>window.synchronousTheme.set(t),mode);

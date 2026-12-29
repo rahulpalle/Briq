@@ -278,11 +278,10 @@ main:has(.space-accounts-path) #file-grid:has(.space-grid-card){
   grid-column:1/-1;width:100%;margin:0;aspect-ratio:16/9;border:0;border-radius:8px;background:var(--hover);
 }
 .space-grid-card .library-card-preview[data-type=Slide] :is(.grid-slide-scene,.mini-slide){
-  background:var(--hover)!important;color:var(--text-soft)!important;
+  background:var(--hover);color:var(--text-soft);
 }
 .space-grid-card .library-card-preview[data-type=Slide]>.mini-slide{height:100%}
-.space-grid-card .grid-slide-neutral-fill{background-color:var(--hover)!important}
-.space-grid-card .grid-slide-neutral-ink{color:var(--text-soft)!important}
+.space-grid-card .grid-slide-neutral-fill{background-color:var(--hover)}
 .space-grid-card .library-card-preview>.grid-sheet-page{
   height:100%;grid-template-rows:repeat(var(--preview-rows),minmax(0,1fr));background:var(--hover);
 }
@@ -2399,6 +2398,17 @@ html:not(.custom-palette) body.workspace-shell {
   }
 }
 
+/* On the dark flyout the normal sidebar button fill matches the menu itself. */
+html:not([data-theme=light]):not(.custom-palette) body.workspace-shell #rail-flyout
+  :is(.sidebar-create-action,.sidebar-create-menu>summary,.section-new,.section-disclosure>summary[aria-label^="All "]) {
+  background-color:var(--line);
+  --menu-hover:color-mix(in srgb,var(--line),var(--line-strong));
+  &:is(:hover,:focus-visible) {background-color:var(--menu-hover)}
+  &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
+    background-color:var(--line-strong);
+  }
+}
+
 /* Keep the picker controls aligned with the workspace sidebar. */
 #creation-picker .creation-categories button,
 #search-box #search-sidebar .search-categories button {font-size:12px}
@@ -2424,8 +2434,8 @@ html:not(.custom-palette) body.workspace-shell {
 }
 
 /* Keep the normal icon slot so the tab label stays aligned. */
-.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"]{
+:is(.global-tab-bar,.split-pane-nav) [data-live-meeting-tab] > .workspace-tab-icon{
   background:#ef4444;
   clip-path:circle(4px at center);
 }
-.global-tab-bar [data-live-meeting-tab] > .workspace-tab-icon[data-glyph="video"] > *{display:none!important}
+:is(.global-tab-bar,.split-pane-nav) [data-live-meeting-tab] > .workspace-tab-icon > *{display:none!important}
