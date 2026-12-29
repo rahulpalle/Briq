@@ -514,6 +514,24 @@ function scoutChartAttachment(file){
 
 // Resolve a copy locally. Only safe export formats are supported here, never
 // the raw workspace record (which can contain private sync or sharing fields).
+function workspaceMessageAttachment(file,check){
+  const {id,name,type,officeBlob}=file;
+  const format=nativeExport[type];
+  const chart=type==='Chart' && !officeBlob ? scoutChartAttachment(file) : null;
+  const ext=officeBlob?file.officeExtension:chart?.ext || format?.[1] || ({Note:'txt',Snippet:'md'})[type];
+  if(!ext || file.responseSourceForm || (officeBlob && !format && type!=='PDF'))throw Error('Choose a saved document, slide deck, sheet, chart, drawing, PDF, note or snippet.');
+  const suffix='.'+ext;
+  const base=name.toLowerCase().endsWith(suffix)?name.slice(0,-suffix.length):name;
+  const filename=base.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200-suffix.length)+suffix;
+  check();
+  return {id,type,name:filename,check,async export(){
+    check();
+    const data=chart?await chart.render():officeBlob?await savedOfficeBlob(file):format?format[3](file):exportFormat(file)[3];
+    check();
+    return new File([data],filename,chart?{type:chart.mime}:undefined);
+  }};
+}
+
 function scoutAttachmentPicker(request,available){
   const normalize=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const accessible=()=>available().filter(file=>!isContainer(file) && !file.assistantChat);
@@ -558,13 +576,6 @@ function scoutAttachmentPicker(request,available){
         selected.set(id,{id,type,name,check:()=>scoutCheckRequest(request),export:()=>file.original});
         continue;
       }
-      const format=nativeExport[type];
-      const chart=type==='Chart' && !officeBlob ? scoutChartAttachment(file) : null;
-      const ext=officeBlob?file.officeExtension:chart?.ext || format?.[1] || ({Note:'txt',Snippet:'md'})[type];
-      if(!ext || file.responseSourceForm || (officeBlob && !format && type!=='PDF'))throw Error('Choose a saved document, slide deck, sheet, chart, drawing, PDF, note or snippet.');
-      const suffix='.'+ext;
-      const base=name.toLowerCase().endsWith(suffix)?name.slice(0,-suffix.length):name;
-      const filename=base.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,200-suffix.length)+suffix;
       const check=()=>{
         scoutCheckRequest(request);
         const current=locate(key,direction);
@@ -572,13 +583,7 @@ function scoutAttachmentPicker(request,available){
           current.officeBlob!==officeBlob || scoutEditors().some(({editor})=>editor.routeFile?.id===id && editor.dirty()))
           throw Error('Save and review the latest version of “'+name+'” before sending.');
       };
-      check();
-      selected.set(id,{id,type,name:filename,check,async export(){
-        check();
-        const data=chart?await chart.render():officeBlob?await savedOfficeBlob(file):format?format[3](file):exportFormat(file)[3];
-        check();
-        return new File([data],filename,chart?{type:chart.mime}:undefined);
-      }});
+      selected.set(id,workspaceMessageAttachment(file,check));
     }
     return [...selected.values()];
   };

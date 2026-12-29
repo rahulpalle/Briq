@@ -139,7 +139,7 @@ header{padding:0;border:0;min-height:40px}
 #call-info{order:3;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin-inline-start:auto;font-variant-numeric:tabular-nums;font-weight:450}
 #call-attendance{display:flex;align-items:center;gap:4px}
 #clock{gap:7px;margin-inline:6px}
-#call-info button{height:35px;min-width:35px;padding:0 8px}
+#call-info button{border-radius:999px;height:35px;min-width:35px;padding:0 8px}
 #call-info button:not(#people-button) svg{width:18px;height:18px}
 footer button svg,#call-info svg,#close-panel svg,.chat-tools svg{stroke-width:1.65}
 #clock svg,#people-button svg{width:16px;height:16px}
@@ -250,6 +250,8 @@ footer button{padding:0 11px;border-radius:999px;display:flex}
 #people-button:after{content:attr(data-count)}
 #toolbar{width:fit-content;max-width:100%;justify-self:center;padding:6px;border-radius:14px}
 .pair{gap:0;border-radius:999px;background:var(--hover)}
+/* The two actions share one hover surface. */
+.pair>button{background:transparent!important}
 .pair:has(#record[hidden]){display:none}
 .pair:is(:hover,:has(:focus-visible,[aria-expanded=true])){background:var(--raised)}
 .pair:is(:hover,:has(:focus-visible,[aria-expanded=true])) button,#media-controls button[aria-pressed=true]{color:var(--text)}
@@ -281,8 +283,8 @@ footer button svg{width:18px;height:18px;margin-inline:1.5px}
 #lobby-mode[data-waiting]::after{content:attr(data-waiting);position:absolute;top:-3px;right:-3px;min-width:16px;line-height:16px;border-radius:10px;font-size:11px;background:var(--text);color:var(--bg)}
 #popup button,#extras button{background:transparent;justify-content:start;width:100%;text-align:left;min-height:38px}
 #extras button[aria-pressed=true]:after{content:'✓';margin-left:auto}
-#popup.reaction-picker:popover-open{display:flex;flex-wrap:wrap}
-#popup.reaction-picker button{width:40px;justify-content:center;font-size:20px;padding:0}
+#popup.reaction-picker:popover-open{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:min(264px,calc(100vw - 16px));justify-items:center;max-height:calc(100dvh - 72px);overflow:auto}
+#popup.reaction-picker button{width:38px;height:38px;border-radius:50%;justify-content:center;font-size:20px;padding:0}
 footer button:focus-visible,#call-info button:focus-visible{outline:none;text-decoration:underline;box-shadow:inset 0 -2px var(--muted)}
 footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
 #popup button:hover,#extras button:hover{background:var(--hover)}
@@ -472,7 +474,7 @@ header:has(#live-title:not([hidden])) .room-indicators{flex:0 1 auto}
 /* Match the workspace tab bar's right inset and action spacing in window view. */
 .embedded-meeting:not(.meeting-compact) header{margin-inline-end:calc(8px - var(--meeting-window-inset, 3vw))}
 .embedded-meeting:not(.meeting-compact) #call-info>button{
-  width:27px;min-width:27px;height:28px;padding:0
+  width:28px;min-width:28px;height:28px;padding:0
 }
 .embedded-meeting:not(.meeting-compact) #call-info>button svg{width:16px;height:16px}
 @media(max-width:510px){

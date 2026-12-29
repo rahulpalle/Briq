@@ -202,7 +202,7 @@ const {join}=require('node:path');
    await shot('toolbar');
    await frame.locator('#fullscreen-options').click();
    await frame.locator('#popup').getByText('Fullscreen').waitFor();
-   assert.deepEqual(await frame.locator('#popup button').allTextContents(),['Fullscreen','Window','Miniplayer','Minimize','Close']);
+   assert.deepEqual(await frame.locator('#popup button').allTextContents(),['Fullscreen','Window','Miniplayer','Minimize']);
    await shot('fullscreen');
    await frame.locator('#popup').getByText('Fullscreen',{exact:true}).click();
    await host.waitForFunction(()=>document.fullscreenElement);

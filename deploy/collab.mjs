@@ -697,11 +697,11 @@ export function createCollabApi(store=blobStore, options={}){
     }
     return [...messages.values()];
   }
-  async function typingState(roomId){
+  async function typingState(roomId,items){
     const rows=[];
     await Promise.all((await listAll('typing/'+roomId+'/')).map(async blob=>{
       const value=(await read(blob.pathname.replace(/^collab-v1\//,'')))?.value;
-      if(value?.until>Date.now())rows.push(value.user);
+      if(value?.until>Date.now() && !items.some(item=>item.author===value.user && item.sent>=value.started))rows.push(value.user);
     }));
     return rows;
   }
@@ -726,7 +726,7 @@ export function createCollabApi(store=blobStore, options={}){
     const last=items.at(-1);
     const [people,typing,reads]=await Promise.all([
       peopleMap([...room.members,...items.map(item=>item.author)]),
-      typingState(room.id),
+      typingState(room.id,items),
       readState(user)
     ]);
     return {room:summary(room,user,last,{people,...await unreadFor(user,room,last,reads,loaded.items)}),items,before:loaded.before,typing,people,since:last?.sent || room.created};
@@ -1048,7 +1048,12 @@ export function createCollabApi(store=blobStore, options={}){
           await write('presence/'+user,{user,state,at:Date.now()});
           return json(res,{ok:true});
         }
-        if(action==='typing'){await checkDirectMessaging(user,await openRoom(user,id));await write('typing/'+id+'/'+user,{user,until:Date.now()+4000});return json(res,{ok:true});}
+        if(action==='typing'){
+          await checkDirectMessaging(user,await openRoom(user,id));
+          const started=Date.now();
+          await write('typing/'+id+'/'+user,{user,started,until:data.active===false?0:started+4000});
+          return json(res,{ok:true});
+        }
         if(action==='topic'){const room=await openRoom(user,id);check(room.owner===user || room.createdBy===user,403,'Only the channel manager can set a topic.');room.topic=String(data.topic || '').slice(0,250);await write('rooms/'+id+'/head',room);return json(res,summary(room,user));}
       }else if(req.method==='GET'){
         const user=await currentUser();

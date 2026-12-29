@@ -644,8 +644,10 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .assistant-composer-actions>details{position:static;min-width:0;margin:0}
 .assistant-composer-actions .icon-button,.assistant-header .icon-button{width:30px;height:30px;background:transparent}
 .assistant-composer-actions .icon-button:hover,.assistant-header .icon-button:hover{background:var(--selected)}
-#assistant-send{border-radius:50%;background:var(--accent);color:var(--accent-ink)}
-#assistant-send:hover{background:var(--accent-hover)}
+#assistant-stop svg{display:none}
+#assistant-stop::before{content:"";width:9px;height:9px;border-radius:1.5px;background:currentColor}
+#assistant-send,#assistant-stop{border-radius:50%;background:var(--accent);color:var(--accent-ink)}
+#assistant-send:hover,#assistant-stop:hover{background:var(--accent-hover)}
 #assistant-status{color:var(--muted);font-size:12px;margin:0;padding:6px 12px;overflow-wrap:anywhere}
 #assistant-status:empty{display:none}
 .scout-popup{position:absolute;inset:auto 0 calc(100% + 6px);z-index:1;width:100%;max-width:100%;max-height:min(360px,calc(100dvh - var(--workspace-header-height) - 100% - 24px));margin:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:5px;border:1px solid var(--line);border-radius:13px;background:var(--raised);color:var(--text);box-shadow:0 5px 18px var(--shadow)}

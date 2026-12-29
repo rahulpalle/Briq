@@ -1197,7 +1197,13 @@ byId('enable-meeting-audio').onclick=()=>{
   }
 };
 // Transient visuals stay out of meeting state, chat, and the archive.
-const reactionChoices=['👍','❤️','👏','😂','🎉','👋'];
+const reactionChoices=[
+  '👍','❤️','👏','😂','🎉','👋',
+  '😮','😢','🤔','😍','😅','🤣',
+  '🙌','🙏','💯','🔥','🚀','✨',
+  '👌','✌️','🤞','💪','👀','👎',
+  '😊','😎','🥳','🤯','🫶','✅'
+];
 let selectedReaction='';
 function showReaction(tile,emoji){
   tile.querySelector('.reaction')?.remove();
@@ -2870,10 +2876,7 @@ function setupMeetingUI(){
     }
     location.replace('/meetings');
   }
-  const viewItems=()=>[
-    ...['Fullscreen','Window','Miniplayer','Minimize'].map(mode=>[mode,()=>setView(mode)]),
-    ['Close',closeMeetingView]
-  ];
+  const viewItems=()=>['Fullscreen','Window','Miniplayer','Minimize'].map(mode=>[mode,()=>setView(mode)]);
   const waitingView=byId('waiting-view');
   waitingView.append(meetingIcon('fullscreen'));
   waitingView.onclick=()=>menu(waitingView,viewItems());

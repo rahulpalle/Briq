@@ -888,9 +888,26 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .slack-composer:focus-within .slack-emoji{display:flex}
 .slack-composer .messages-compose-actions{justify-content:flex-end;gap:6px}
 .slack-composer .messages-compose-actions button{border:0;background:transparent}
-.slack-composer .messages-compose-actions button[type=submit],.slack-composer .messages-compose-actions button:last-child{background:var(--accent);color:var(--accent-ink);padding:6px 12px;border-radius:7px}
+.slack-composer .messages-compose-actions>button[type=submit]{background:var(--accent);color:var(--accent-ink);padding:6px 12px;border-radius:7px}
 .slack-suggest{display:flex;flex-wrap:wrap;gap:4px}
-.slack-typing{flex:none;min-height:18px;margin:0;color:var(--faint);font-size:12px}
+.slack-typing:not([hidden]){
+  position:relative;flex:none;align-self:flex-start;display:flex;align-items:center;justify-content:center;
+  width:49px;height:30px;gap:4px;margin:0 0 5px 46px;border-radius:999px;
+  background:var(--selected);color:var(--muted)
+}
+.slack-typing::before,.slack-typing::after{content:"";position:absolute;background:inherit;border-radius:50%}
+.slack-typing::before{width:10px;height:10px;left:-2px;bottom:-1px}
+.slack-typing::after{width:5px;height:5px;left:-7px;bottom:-5px}
+.slack-typing>span{width:7px;height:7px;background:currentColor;border-radius:50%}
+@media (prefers-reduced-motion:no-preference){
+  .slack-typing>span{animation:message-typing 1.2s ease-in-out infinite}
+  .slack-typing>span:nth-child(2){animation-delay:.16s}
+  .slack-typing>span:nth-child(3){animation-delay:.32s}
+}
+@keyframes message-typing{
+  0%,50%,100%{opacity:.45;transform:translateY(0)}
+  25%{opacity:1;transform:translateY(-3px)}
+}
 .slack-inbox{display:grid;gap:8px;padding-top:8px;overflow:auto;min-height:0}
 .slack-browse-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--divider,var(--raised))}
 .slack-compose-card{max-width:480px;padding-top:8px}
@@ -1151,20 +1168,32 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 
 
 .chat-conversation .slack-header-tools>.library-button svg{width:16px;height:16px}
-.chat-conversation .message-chat-composer{border:0;border-radius:18px;background:var(--raised);padding:8px 10px 6px}
-.chat-conversation .message-chat-composer textarea{min-height:28px;padding:3px 5px}
-.chat-conversation .message-chat-composer textarea:focus-visible{outline-offset:1px}
+.chat-conversation .message-chat-composer{border:1px solid var(--line);border-radius:16px;background:var(--raised);padding:9px;gap:0}
+.chat-conversation .message-chat-composer textarea{min-height:60px;padding:6px;font-size:13px}
+.chat-conversation .message-chat-composer textarea:focus{outline:none!important;box-shadow:none}
 .chat-conversation .message-chat-composer .messages-compose-actions{justify-content:flex-start;gap:4px}
 .chat-conversation .message-chat-composer .messages-compose-actions>button{
-  display:grid;place-items:center;min-width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--muted);border-radius:8px
+  display:grid;place-items:center;min-width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--muted);border-radius:50%
 }
 .chat-conversation .message-chat-composer .messages-compose-actions>button:is(:hover,[aria-pressed=true]){background:var(--selected);color:var(--text)}
 .chat-conversation .message-chat-composer .messages-compose-actions>button svg{width:17px;height:17px}
 .chat-conversation .message-chat-composer .messages-compose-actions>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-conversation .message-chat-composer .messages-compose-actions>button[type=submit]{background:var(--accent);color:var(--accent-ink)}
-.chat-conversation .message-chat-composer:not([data-files]):has(textarea:placeholder-shown) .messages-compose-actions>button[type=submit]{display:none}
-.chat-conversation .message-emoji-picker:popover-open{display:flex;gap:2px}
-.chat-conversation .message-emoji-picker button{flex:1;text-align:center;font-size:16px;padding:6px 3px}
+.chat-conversation .message-add-menu[popover]{border:0;border-radius:15px;background:var(--floating-fill,var(--raised));padding:6px;box-sizing:border-box}
+.chat-conversation .message-add-menu[popover]>button{min-height:33px;border-radius:999px;padding:6px 12px;background:transparent;color:var(--text-soft);overflow-wrap:anywhere}
+.chat-conversation .message-add-menu[popover]>button:is(:hover,:focus-visible){background:var(--selected);color:var(--text)}
+.chat-conversation .message-add-menu[popover]>button svg{width:15px;height:15px;flex:none}
+.chat-conversation .message-add-menu>span{display:block;padding:5px 10px;color:var(--muted);font-size:12px}
+.chat-conversation .message-emoji-picker:popover-open,.chat-conversation .message-reaction-options{
+  display:flex;align-items:center;justify-content:space-evenly;gap:2px
+}
+.chat-conversation :is(.message-emoji-picker[popover],.message-reaction-options)>button{
+  display:grid;place-items:center;flex:0 1 35px;min-width:0;min-height:0;aspect-ratio:1;
+  padding:0;border-radius:50%;font-size:16px;line-height:1;background:transparent
+}
+.chat-conversation :is(.message-emoji-picker[popover],.message-reaction-options)>button:is(:hover,:focus-visible,[aria-pressed=true]){
+  background:var(--selected)
+}
 
 .messages-toolbar .comm-tabs>.mail-toolbar-menu-trigger>svg:last-child{width:12px;height:12px}
 .messages-toolbar .mail-account-choice>svg{color:var(--muted)}
@@ -1176,8 +1205,6 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 }
 .chat-conversation .messages-bubble-meta>.message-options-trigger:is(:hover,[aria-expanded=true]){background:transparent;color:var(--text)}
 .chat-conversation .message-options-trigger svg{width:15px;height:15px}
-.chat-conversation .message-reaction-options{display:flex;gap:2px}
-.chat-conversation .message-reaction-options>button{flex:1;min-width:0;text-align:center;padding-inline:3px}
 
 .chat-conversation .slack-thread .slack-header{align-items:center;padding:3px 0 12px;border-bottom:1px solid var(--divider,var(--line))}
 .chat-conversation .slack-thread .slack-header-tools>.library-button{

@@ -1330,7 +1330,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     shortcuts.append(call,finder.trigger,menu.trigger,menu.panel);
     tools.append(shortcuts);
     heading.append(identity,tools);
-    const typing=element('p','','slack-typing');typing.hidden=true;
+    const typing=element('div','','slack-typing');
+    typing.hidden=true;
+    typing.setAttribute('role','status');
+    for(let i=0;i<3;i++)typing.append(element('span'));
     const rows=new Map();let painted='',since=0,paintThread=null;
     const draft=drafts.get(item.id) || {text:'',files:[],reply:null,id:crypto.randomUUID()};drafts.set(item.id,draft);
     const form=composer(item,draft,()=>sync());
@@ -1538,13 +1541,22 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       since=page.since || since;historySince=since;
       const key=JSON.stringify([...rows.values()].map(row=>[row.id,row.message,row.edited,row.deleted,row.reactions,row.threadId]));
       if(key!==painted){painted=key;paint(log,[...rows.values()],false);if(threadRoot)paintThread?.();}
-      typing.hidden=!page.typing?.filter(name=>name!==user).length;
-      typing.textContent=typing.hidden?'':page.typing.filter(name=>name!==user).map(displayName).join(', ')+' is typing';
+      const writers=(page.typing || []).filter(name=>name!==user).map(displayName);
+      const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<48;
+      typing.hidden=!writers.length;
+      if(writers.length){
+        const label=writers.join(', ')+(writers.length===1?' is typing':' are typing');
+        if(typing.title!==label){
+          typing.title=label;
+          typing.setAttribute('aria-label',label);
+        }
+        if(atBottom)history.scrollTop=history.scrollHeight;
+      }
       saveHistoryCache(item.id,page);
       request('read',{room:item.id},{at:Date.now(),thread:threadRoot || undefined}).catch(()=>{});
     };
     const cached=restoreHistoryCache(item.id);
-    if(cached?.items)threadPaint(cached);
+    if(cached?.items)threadPaint({...cached,typing:[]});
     else if(item.last)paint(log,[{id:item.id+'-preview',author:item.members?.find(member=>member!==user) || user,message:item.last,sent:item.updated || Date.now()}],false);
     paintSidebar();
     if(!listSectionOpen()){
@@ -1564,7 +1576,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const form=element('form','','messages-compose slack-composer');
     const content=field('Message','textarea',draft.text,form);content.maxLength=4000;content.placeholder=replyTo?'Reply in thread':'Message '+(item.kind==='channel'?'#'+(item.name || ''):item.name || '');
     const file=field('Attach files (64 MB total)','input','',form);file.type='file';file.multiple=true;file.classList.add('slack-file');
-    const fileInfo=element('span'),submit=element('button','Send'),attach=button('Attach',()=>file.click()),actions=element('div','','messages-compose-actions');
+    const fileInfo=element('span'),submit=element('button','Send'),actions=element('div','','messages-compose-actions');
     const marks=messageEmoji;
     const suggest=element('div','','slack-suggest');suggest.hidden=true;
     submit.type='submit';
@@ -1593,8 +1605,76 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
           content.dispatchEvent(new Event('input',{bubbles:true}));
         }));
       }
-      attach.replaceChildren(outlineIcon('plus'));
-      attach.ariaLabel=attach.title='Attach files';
+      const add=libraryPopup('Attach files','plus','start');
+      const menu=add.panel;
+      menu.classList.add('message-add-menu');
+      function upload(accept){
+        menu.hidePopover();
+        file.accept=accept;
+        file.click();
+      }
+      function choose(title,entries,onSelect){
+        const back=button('‹  '+title,showAdd);
+        menu.replaceChildren(back);
+        if(!entries.length)menu.append(element('span','No items available'));
+        for(const entry of entries)menu.append(button(entry.name,()=>onSelect(entry)));
+        menu.scrollTop=0;
+        back.focus();
+      }
+      function insertName(entry){
+        const {selectionStart:start,selectionEnd:end}=content;
+        if(content.value.length-(end-start)+entry.name.length>content.maxLength){
+          status.textContent='There is no room left for this name.';
+          return;
+        }
+        menu.hidePopover();
+        content.setRangeText(entry.name,start,end,'end');
+        content.dispatchEvent(new Event('input',{bubbles:true}));
+        content.focus();
+      }
+      const available=()=>files.filter(f=>!f.trash && !f.assistantChat && !f.responseSourceForm);
+      async function attachSaved(entry){
+        menu.hidePopover();
+        const {updated,name,officeBlob}=entry;
+        submit.disabled=true;
+        add.trigger.disabled=true;
+        try{
+          const part=await workspaceMessageAttachment(entry,()=>{
+            const current=available().find(f=>f.id===entry.id);
+            if(!current || current.updated!==updated || current.name!==name || current.officeBlob!==officeBlob ||
+              scoutEditors().some(({editor})=>editor.routeFile?.id===entry.id && editor.dirty()))
+              throw Error('Save and review the latest version before attaching this file.');
+          }).export();
+          if(form.isConnected)addFiles([part]);
+        }catch(error){errorText(error);}
+        finally{submit.disabled=false;add.trigger.disabled=false;}
+      }
+      function browse(folder){
+        choose(folder.name,available().filter(f=>f.parent===folder.id),f=>isContainer(f)?browse(f):attachSaved(f));
+      }
+      function showAdd(){
+        menu.replaceChildren(element('span','Add'));
+        for(const [label,icon,action] of [
+          ['Upload','import',()=>upload('')],
+          ['Image','picture',()=>upload('image/*')],
+          ['Video','video',()=>upload('video/*')],
+          ['File','doc',()=>choose('File',available().filter(f=>!isContainer(f)),attachSaved)],
+          ['Folder','folder',()=>choose('Folder',available().filter(isContainer),browse)],
+          ['Skill','skill',()=>choose('Insert skill name',scoutSkills(),insertName)],
+          ['Plugins','plug',()=>choose('Insert plugin name',pluginApps.filter(app=>addedPlugins.has(app.name)),insertName)]
+        ]){
+          const row=button(label,()=>{try{action();}catch(error){menu.hidePopover();errorText(error);}});
+          row.prepend(outlineIcon(icon));
+          menu.append(row);
+        }
+      }
+      menu.addEventListener('beforetoggle',event=>{
+        if(event.newState!=='open')return;
+        showAdd();
+        const rect=form.getBoundingClientRect();
+        Object.assign(menu.style,{width:rect.width+'px',left:rect.left+'px',top:'auto',
+          bottom:innerHeight-rect.top+6+'px',maxHeight:Math.max(64,rect.top-14)+'px'});
+      });
       submit.replaceChildren(outlineIcon('send'));
       submit.ariaLabel=submit.title='Send';
       const mic=button('',()=>{
@@ -1635,26 +1715,34 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       mic.ariaLabel=mic.title='Dictate message';
       mic.setAttribute('aria-pressed','false');
       mic.append(outlineIcon('microphone'));
-      actions.append(attach,picker.trigger,element('span'),submit,mic,picker.panel);
+      actions.append(add.trigger,picker.trigger,element('span'),mic,submit,picker.panel,menu);
       form.append(suggest,actions);
     }else{
       const emoji=element('div','','slack-emoji');
       for(const mark of marks)emoji.append(button(mark,()=>{content.value+=mark;draft.text=content.value;}));
-      actions.append(attach,element('span'),submit);
+      actions.append(button('Attach',()=>file.click()),element('span'),submit);
       form.append(emoji,suggest,actions);
     }
     fileInfo.className='message-file-chips';
     form.prepend(fileInfo);
     updateAttachments();
-    file.onchange=()=>{
-      draft.files=[...file.files];
-      file.value='';
+    function addFiles(parts){
+      const next=form.classList.contains('message-chat-composer')?[...draft.files,...parts]:[...parts];
+      if(next.length>8 || next.reduce((sum,f)=>sum+f.size,0)>64*1024*1024){
+        status.textContent='Choose up to eight files totaling 64 MB.';
+        return;
+      }
+      draft.files=next;
       draft.id=crypto.randomUUID();
       updateAttachments();
+    }
+    file.onchange=()=>{
+      if(file.files.length)addFiles(file.files);
+      file.value='';
     };
     content.oninput=()=>{
       draft.text=content.value;draft.id=crypto.randomUUID();
-      request('typing',{room:item.id},{}).catch(()=>{});
+      request('typing',{room:item.id},{active:!!draft.text.trim()}).catch(()=>{});
       const at=content.value.split(/\s/).at(-1);
       if(at?.startsWith('@')){
         const term=at.slice(1).toLowerCase();
