@@ -68,8 +68,7 @@
 .calendar-workbar .calendar-period{flex:1 1 auto;width:auto;min-width:0}
 .calendar-workbar .calendar-search-row{width:auto;flex:none;min-height:0;display:flex;gap:4px;padding:0;margin:0;border:0}
 .calendar-workbar .calendar-view-picker{margin-inline:0}
-.agenda-search-field{display:flex;align-items:center;box-sizing:border-box;width:100%;max-width:none;gap:7px;padding:5px 8px;margin:0 0 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
-.agenda-search-field input{min-width:0;flex:1;background:transparent;color:inherit;border:0}
+.agenda-search-field{width:100%;max-width:none;margin:0 0 7px}
 .agenda-search-field[hidden]{display:none}
 .scheduled-agenda .agenda-heading>.ribbon-tool,.call-hub-actions>button[aria-controls],.agenda-heading>.toolbar-more,.call-hub-actions>.toolbar-more{width:30px;height:30px;flex:none;display:inline-grid;place-items:center;padding:4px;border:0;background:transparent}
 .calendar-workbar .calendar-search-row>button{width:30px;height:30px;flex:none;padding:4px}

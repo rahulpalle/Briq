@@ -23,8 +23,8 @@ function conversationFind(log) {
   const bar = element('div', '', 'conversation-find');
   const input = element('input');
   input.type = 'search';
-  input.placeholder = 'Find in loaded messages';
-  input.setAttribute('aria-label', input.placeholder);
+  input.placeholder = 'Find messages';
+  input.setAttribute('aria-label', 'Find in loaded messages');
   const status = element('span', '', 'conversation-find-count');
   status.setAttribute('role','status');
   let selectedId = null;
@@ -70,7 +70,9 @@ function conversationFind(log) {
     if(event.key==='Escape') {event.stopPropagation();event.preventDefault();close(true);}
     else if(event.target===input && event.key==='Enter') {event.preventDefault();refresh(event.shiftKey?-1:1,true);}
   });
-  bar.append(input,status,previous,next,dismiss);
+  const field=toolbarSearch(input);
+  field.append(status);
+  bar.append(field,previous,next,dismiss);
   bar.hidden = true;
   return {trigger,bar,refresh,close};
 }

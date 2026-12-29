@@ -2070,9 +2070,8 @@ body.workspace-shell .drive-task-controls + .page-search-row:not([hidden]) {
   position:sticky;
   top:calc(var(--task-top) + var(--toolbar-inset) + var(--toolbar-size) + var(--task-gap));
   z-index:2;
-  margin-block:0;
-  padding-block-end:var(--list-inset);
-  background:var(--bg);
+  margin-block:0 var(--list-inset);
+  box-shadow:0 0 0 var(--list-inset) var(--bg);
 }
 body.workspace-shell .task-inline {
   scroll-margin-block-start:calc(var(--task-top) + var(--toolbar-inset) + var(--toolbar-size) + var(--task-gap));

@@ -351,3 +351,19 @@ body :is(.library-popup:not(.meeting-join-popup,.mail-address-panel,.editor-shar
 }
 select option {color:var(--muted)}
 select option:is(:checked,:hover,:focus-visible) {color:var(--text)}
+
+/* Standalone Find fields in editors, dialogs, connected apps and meeting
+   transcripts. Icon and sidebar searches already draw their own container. */
+body.workspace-shell input[type=search]:not(:where(.library-search,.catalog-search,.sidebar-filter-bar,.workspace-search-field) input),
+body.workspace-shell .note-find input,
+#transcript-search {
+  appearance:none;box-sizing:border-box;min-height:32px;padding:6px 12px;
+  border:0;border-radius:999px;background:var(--hover);color:var(--text);
+  font-family:inherit;font-size:13px;
+  &::placeholder {color:var(--muted);opacity:1}
+}
+body.workspace-shell :is(.pdf-find,.note-find,.account-search)>.ribbon-tool{
+  display:inline-grid;place-items:center;flex:none;width:var(--toolbar-size,32px);height:var(--toolbar-size,32px);
+  padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);
+  &:enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
+}

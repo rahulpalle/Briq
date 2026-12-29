@@ -2,7 +2,7 @@
 #file-section,.notes-board,.shared-drive,.task-browser { min-width:0; }
 #file-section > .file-library-controls,.notes-board,.shared-drive { margin:0; }
 .file-library-controls .file-library-toolbar { gap:4px;min-height:40px;padding:4px 2px;border-color:var(--raised); }
-.file-library-controls .file-library-toolbar .library-search { max-width:340px;border:0;background:var(--surface);border-radius:7px;min-height:28px; }
+.file-library-controls .file-library-toolbar .library-search { max-width:340px;min-height:28px; }
 .file-library-controls .library-display { margin-inline-start:auto; }
 #workspace-content .browse-library { grid-template-columns:minmax(0,1fr);min-height:0; }
 .browse-library .browse-items { border:0;max-height:none;padding:3px 0 8px; }

@@ -222,6 +222,30 @@ function slackMarkdown(text){
     .replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noreferrer">$1</a>')
     .replace(/@([a-z0-9._-]{2,80}|channel|here)/gi,'<span class="slack-mention">@$1</span>');
 }
+// A second workspace tab renders inside a narrower frame. Use the visible
+// shell's button centers even when the two viewports have different breakpoints.
+function alignConversationHeader(main,signal){
+  const frame=window.name==='briq-split-tab'?window.frameElement:null;
+  const nav=(frame?.ownerDocument || document).querySelector('.global-tab-bar');
+  const back=nav?.querySelector('.home-tab-navigation button'),more=nav?.querySelector('.toolbar-more');
+  if(!back || !more)return;
+  const observer=new ResizeObserver(()=>{
+    if(!main.offsetWidth || !back.offsetWidth || !more.offsetWidth)return;
+    const bounds=main.getBoundingClientRect(),offset=frame?.getBoundingClientRect().left || 0;
+    const first=back.getBoundingClientRect(),last=more.getBoundingClientRect();
+    const start=first.left+first.width/2-offset-bounds.left;
+    const end=bounds.right+offset-last.right+last.width/2;
+    for(const [side,center] of [['start',start],['end',end]]){
+      // A split pane can have one of the global buttons outside its bounds.
+      const key='--message-'+side;
+      if(center>0 && center<96)main.style.setProperty(key,center+'px');
+      else main.style.removeProperty(key);
+    }
+  });
+  for(const target of [main,back,more,nav.querySelector('.preview-sections')])if(target)observer.observe(target);
+  signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+}
+
 function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const surface=element('section','','comm-page slack-messages');
@@ -432,6 +456,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const thread=element('aside','','slack-thread');thread.hidden=true;
     inboxPane.append(toolbar,searchRow,inboxList);
     shell.append(inboxPane,main,thread);surface.append(shell,status);
+    alignConversationHeader(main,signal);
     registerMessageNavigation({
       refreshProviders:()=>{if(mode==='section')paintSection();},
       all:()=>{inbox();void refreshLists().catch(errorText);},
