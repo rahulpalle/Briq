@@ -487,6 +487,7 @@ const searchLogoOverrides = {
 
 // Catalog marks with predominantly dark or pale artwork. See tests/search-logos.cjs.
 const darkSearchMarks = new Set([
+  "Zoom",
   "Microsoft Loop", "Faved", "LinkAce", "linkding", "LinkWarden", "Slash", "Docspell",
   "Mayan EDMS", "Paperless-ngx", "PdfDing", "SeedDMS", "Stirling-PDF", "Colanode", "Atomic Server",
   "LibreKB", "SiYuan", "Jotty", "Memos", "Neverkin", "Overleaf", "Plainpad",

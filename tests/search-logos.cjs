@@ -20,6 +20,7 @@ const {createServer}=require('node:http');
       await page.goto(base+'/browser');
       await page.evaluate(mode=>window.synchronousTheme.set(mode),mode);
       const frame=page.frameLocator('iframe.live-tab-body[data-nav-active]');
+      await frame.locator('.hub-customize').press('Control+k');
       for(const view of ['browser','workspace']){
         if(view==='workspace')await page.locator('#search-toggle').click();
         const root=view==='workspace'?page:frame;
@@ -82,6 +83,18 @@ const {createServer}=require('node:http');
         if(view==='workspace')await page.keyboard.press('Escape');
       }
     }
+    await page.evaluate(() => {
+      const names = new Set(pluginApps.map(app => app.name));
+      if (names.size !== Object.values(pluginGroups).flat().length) throw Error('Missing or duplicate plugin');
+      for (const app of pluginApps) {
+        renderPluginDetail(app);
+        const detail = document.getElementById('plugin-detail');
+        const link = detail.querySelector('.plugin-launch');
+        if (link.protocol !== 'https:' || link.href !== new URL(app.url).href ||
+            detail.querySelector('h1').textContent !== app.name ||
+            detail.querySelectorAll('.plugin-example').length < 3) throw Error(app.name);
+      }
+    });
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.closeAllConnections();server.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
