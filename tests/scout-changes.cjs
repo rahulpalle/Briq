@@ -84,7 +84,8 @@ async function main(){
     const view=action(card,'View changes');
     assert.equal(await view.getAttribute('aria-expanded'),'false');
     assert.equal(await card.locator('.scout-change-row:visible').count(),0);
-    assert.match(await last.locator(':scope > strong').innerText(),/^Worked for /);
+    const elapsed=await page.evaluate(()=>{const [ask,reply]=assistantConversation().content;return reply.at-ask.at;});
+    assert.equal(await last.locator(':scope > strong').count(),elapsed>=3000?1:0);
     assert.equal(await page.evaluate(()=>scoutWorkLabel(1000,156000)),'Worked for 2m 35s');
     assert.equal(await page.evaluate(()=>scoutReplyBody({
       text:'Created sheet “Chart data”.\n\nCreated Overview (with charts).',
@@ -185,7 +186,7 @@ async function main(){
     console.log('PASS all-or-nothing stale undo and change history after refresh');
     await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
     await page.locator('.global-tab-bar #assistant').click();
-    const frame=page.frameLocator('#scout-chat-drawer');
+    const frame=page.frameLocator('.live-tab-body[data-side=right]:visible');
     await send(frame,'Append "Approved" to note "Launch brief"');
     const side=frame.locator('.scout-changes').last();
     await side.waitFor();
@@ -197,7 +198,7 @@ async function main(){
     await send(frame,'Create note "Launch data": "Draft" then create note "Launch charts": "Charts"');
     await side.getByText('Created 2 files').waitFor();
     const response=frame.locator('.assistant-assistant').last();
-    assert.equal(await response.locator('p').innerText(),'Created “Launch data” and “Launch charts”.');
+    assert.equal(await response.locator('p').innerText(),'I saved “Launch data” and “Launch charts”.');
     assert.deepEqual(await response.locator('[data-scout-file]:visible').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label') || n.innerText)),['Open Launch data','Open Launch charts']);
     assert.ok(await side.evaluate(card=>{
       const undo=card.querySelector('.scout-undo'), view=card.querySelector('.scout-view-changes');

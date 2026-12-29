@@ -1870,7 +1870,7 @@ function renderMeetings(host) {
   let requestNumber = 0;
   const status = element('div','','calendar-warning');status.setAttribute('role','status');
   let meetingAccounts=new Set();
-  const accountsMenu=mailToolbarMenu('Accounts','profile','start');
+  const accountsMenu=mailToolbarMenu('Accounts','video','start');
   const accountLabel=accountsMenu.trigger.querySelector('span');
   const accountsHeading=accountsMenu.panel.querySelector('.mail-menu-heading');
   accountsMenu.trigger.classList.add('meeting-action','meeting-accounts');

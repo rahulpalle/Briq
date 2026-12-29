@@ -6,6 +6,32 @@ const threadSize=100;
 
 export async function handleMessages(db,req,res,uri,viewer,countAttempt){
   const findAccount=email=>db.prepare('SELECT id FROM accounts WHERE email=?').get(email);
+  const sharing=()=>db.prepare('SELECT after_id FROM direct_read_sharing WHERE account=?').get(viewer);
+  if(uri.searchParams.has('read-receipts')){
+    if(req.method==='GET')return send(res,200,{enabled:Boolean(sharing())});
+    requireValue(req.method==='POST',405,'Method unavailable.');
+    const data=JSON.parse((await body(req,1024)).toString());
+    requireValue(typeof data?.enabled==='boolean',400,'Choose a read receipt setting.');
+    if(data.enabled){
+      // Only new messages qualify, even when the user turns sharing back on.
+      db.prepare('INSERT OR IGNORE INTO direct_read_sharing SELECT ?,COALESCE(MAX(id),0) FROM direct_messages').run(viewer);
+    }else db.prepare('DELETE FROM direct_read_sharing WHERE account=?').run(viewer);
+    return send(res,200,{enabled:Boolean(sharing())});
+  }
+  if(uri.searchParams.has('ack')){
+    requireValue(req.method==='POST',405,'Method unavailable.');
+    const data=JSON.parse((await body(req,1024)).toString());
+    requireValue(Number.isSafeInteger(data?.messageId) && data.messageId>0,400,'Choose a message.');
+    const now=Date.now();
+    const seen=data.seen===true && data.messageId>sharing()?.after_id;
+    const result=db.prepare(`
+      INSERT INTO direct_receipts(message,delivered,seen)
+      SELECT id,?,? FROM direct_messages WHERE id=? AND recipient=?
+      ON CONFLICT(message) DO UPDATE SET seen=COALESCE(direct_receipts.seen,excluded.seen)
+    `).run(now,seen?now:null,data.messageId,viewer);
+    requireValue(result.changes,404,'Message unavailable.');
+    return send(res,200,{ok:true});
+  }
   if(req.method==='GET'){
     if (uri.searchParams.has('q')) {
       const term=uri.searchParams.get('q').trim();
@@ -33,6 +59,12 @@ export async function handleMessages(db,req,res,uri,viewer,countAttempt){
         ORDER BY m.id DESC LIMIT ?
       `).all(viewer,viewer,before,viewer,peer.id,peer.id,viewer,threadSize+1);
       const next=rows.length>threadSize ? rows[threadSize-1].id : null;
+      if(rows[0]?.outgoing && !uri.searchParams.has('before')){
+        rows[0].receipt=db.prepare(`
+          SELECT r.delivered AS deliveredAt, CASE WHEN r.message>s.after_id THEN r.seen END AS readAt
+          FROM direct_receipts r LEFT JOIN direct_read_sharing s ON s.account=? WHERE r.message=?
+        `).get(peer.id,rows[0].id) || {};
+      }
       return send(res,200,{messages:rows.slice(0,threadSize).reverse(),next});
     }
     const conversations=db.prepare(`

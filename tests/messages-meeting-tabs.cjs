@@ -92,7 +92,7 @@ const { chromium } = require('playwright');
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'messages-hover-'+theme+'.png'),animations:'disabled'});
       await page.mouse.move(20,105);
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'feed-'+theme+'.png'),animations:'disabled'});
-      for(const width of [1280, 450]){
+      for(const width of [1280, 450, 344]){
         await page.setViewportSize({width,height:820});
         await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
         const inbox=await page.locator('.slack-inbox-pane').boundingBox();
@@ -105,7 +105,19 @@ const { chromium } = require('playwright');
           const dots=await entry.locator('button.toolbar-more > svg').boundingBox();
           const row=await entry.boundingBox();
           assert(time && dots && row, JSON.stringify({width,time,dots,row}));
-          assert(time.x+time.width<=dots.x+1, JSON.stringify({width,time,dots}));
+          if(width===1280){
+            assert(time.x+time.width<=dots.x+1, JSON.stringify({width,time,dots}));
+          }else{
+            const avatar=await entry.locator('.comm-avatar').boundingBox();
+            const name=await entry.locator('strong').boundingBox();
+            const preview=await entry.locator('.message-section-row > span:not(.comm-avatar,.message-list-meta)').boundingBox();
+            const center=b=>b.y+b.height/2;
+            assert(avatar.x+avatar.width<=name.x && name.x===preview.x);
+            assert(name.x+name.width<=time.x && preview.x+preview.width<=dots.x);
+            assert(Math.abs(center(name)-center(time))<1);
+            assert(Math.abs(center(preview)-center(dots))<1);
+            assert(Math.abs(center(avatar)-center(row))<1 && center(preview)>center(name));
+          }
         }
       }
       await page.setViewportSize({width:1280,height:820});
@@ -206,6 +218,7 @@ const { chromium } = require('playwright');
         await thread.locator('.slack-header .comm-avatar').getByText('AK',{exact:true}).waitFor();
       }
       await page.setViewportSize({width:1280,height:820});
+      await page.waitForFunction(()=>!document.getAnimations().some(animation=>animation.playState==='running' && animation.effect.getTiming().iterations!==Infinity));
       assert.equal(await thread.locator('.messages-toolbar').isVisible(),false);
       assert.deepEqual(await thread.locator('.message-conversation-shortcuts > button').evaluateAll(buttons=>
         buttons.map(button=>button.getAttribute('aria-label'))),['Call','Find in conversation','Conversation options']);
@@ -280,7 +293,9 @@ const { chromium } = require('playwright');
       if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, 'thread-' + theme + '.png') });
       const composer = thread.locator('.message-chat-composer');
       const box = composer.getByRole('textbox', { name: 'Message' });
-      assert.equal(await composer.evaluate(el => getComputedStyle(el).borderWidth), '0px');
+      assert.equal(await composer.evaluate(el => getComputedStyle(el).borderWidth), '1px');
+      await box.focus();
+      assert.equal(await box.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
       const attach = composer.getByRole('button', { name: 'Attach files', exact: true });
       const emoji = composer.getByRole('button', { name: 'Emoji', exact: true });
       const mic = composer.getByRole('button', { name: 'Dictate message' });
@@ -297,6 +312,7 @@ const { chromium } = require('playwright');
       await box.fill('');
       const fileChooser = page.waitForEvent('filechooser');
       await attach.click();
+      await composer.getByRole('button',{name:'Upload',exact:true}).click();
       await fileChooser;
       await thread.getByRole('button', { name: 'Conversation options' }).click();
       const menu = thread.getByRole('group', { name: 'Conversation options' });

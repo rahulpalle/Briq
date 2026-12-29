@@ -432,7 +432,54 @@ function prepareAssistantActions(actions,scope,attached,priorId,events=new Map()
     const topics=[...links.values()].map(link=>link.name);
     summary=topics.length===2?topics.join(' · '):topics[0]+' + '+(topics.length-1)+' more';
   }else if(!summary && actions.length>1)summary='Approve '+actions.length+' workspace actions.';
-  return {files:next,records,calendar,cancelled,createdIds,editedIds,openEdits,openFile,links:[...links.values()],preview,summary,text:lines.join('\n') || 'Here’s the workspace item you asked for.'};
+  // The review describes each proposed operation. The reply describes
+  // the resulting workspace, using only values from the validated batch.
+  const text=scoutWorkspaceOutcome(actions,lines,records,links,next);
+  return {files:next,records,calendar,cancelled,createdIds,editedIds,openEdits,openFile,links:[...links.values()],preview,summary,text};
+}
+
+function scoutWorkspaceOutcome(actions,lines,records,links,next){
+  const [first,...rest]=actions;
+  const items=[...links.values()];
+  if(first.action==='create_folder' && items.length===1 && rest.every(a=>a.action==='add_task')){
+    const folder=items[0].name;
+    if(!rest.length)return 'I created the **'+folder+'** folder.';
+    return 'I set up **'+folder+'** '+(rest.length===1?
+      'and added “'+rest[0].title.trim()+'” as the first task.':'with '+rest.length+' tasks.');
+  }
+  if(actions.every(a=>a.action==='add_task') && items.length===1){
+    return 'I added '+(rest.length?actions.length+' tasks':'“'+first.title.trim()+'”')+' to **'+items[0].name+'**.';
+  }
+  if(items.length===1 && rest.length===1 && rest[0].action==='move' &&
+      ['create_note','create_file','write_file'].includes(first.action)){
+    const file=next.find(f=>f.id===items[0].id);
+    const parent=next.find(f=>f.id===file.parent);
+    return 'I saved **'+file.name+'** in '+(parent?.name || 'Home')+'.';
+  }
+  if(actions.every(a=>['create_note','create_file','write_file','create_folder','draft_email','schedule_meeting','schedule_event'].includes(a.action))){
+    if(items.length===1){
+      const name=items[0].name;
+      const record=records[0];
+      if(record?.type==='draft')return 'I saved **'+name+'** as an email draft.';
+      if(record){
+        const {date,time}=scheduleTimeParts(record);
+        return 'I scheduled **'+name+'** for '+date+(record.allDay?' (all day)':' at '+time)+'.';
+      }
+      const file=next.find(row=>row.id===items[0].id);
+      return 'I saved **'+name+'** in '+(next.find(f=>f.id===file?.parent)?.name || 'Space')+'.';
+    }
+    const list=new Intl.ListFormat(undefined,{type:'conjunction'}).format(items.map(item=>'“'+item.name+'”'));
+    if(!records.length && items.length===2)return 'I saved '+list+'.';
+    const groups=[];
+    const count=(n,what,plural=what+'s')=>{if(n)groups.push(n+' '+(n===1?what:plural));};
+    count(items.length-records.length,'workspace item');
+    count(records.filter(r=>r.type==='draft').length,'email draft');
+    count(records.filter(r=>r.type!=='draft').length,'calendar entry','calendar entries');
+    return 'I saved '+new Intl.ListFormat(undefined).format(groups)+'.';
+  }
+  if(lines.length===1 && /^(?:Updated|Moved|Renamed|Starred|Unstarred|Marked|Removed) /.test(lines[0]))
+    return 'I '+lines[0][0].toLowerCase()+lines[0].slice(1);
+  return lines.join('\n') || 'Here’s the workspace item you asked for.';
 }
 
 if(typeof module!=='undefined' && module.exports) module.exports={assistantActionTool,validateAssistantActions,assistantLocalActions};

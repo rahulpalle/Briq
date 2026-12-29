@@ -36,6 +36,48 @@ const briqPreferences = (() => {
     input.onchange=()=>save(id,input.checked);
     return row(host,name,hint,input);
   }
+  // The recipient account controls disclosure across every device and workspace.
+  let refreshReadReceipts;
+  function setupReadReceipts(host){
+    const input=el('input'),feedback=el('small');
+    input.type='checkbox';
+    input.disabled=true;
+    feedback.setAttribute('role','status');
+    row(host,'Send read receipts','Let people know when you read new direct and group messages. Delivery confirmations stay on.',input);
+    input.previousElementSibling.append(feedback);
+    let saving=false,revision=0;
+    async function update(change){
+      if(saving)return;
+      const ticket=++revision;
+      saving=change;
+      input.disabled=true;
+      feedback.textContent=change?'Saving…':'';
+      try{
+        const data=change?{enabled:input.checked}:undefined;
+        let result;
+        if(window.betaAccount){
+          const response=await betaRequest('/beta/messages?read-receipts',data?
+            {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
+          result=await response.json();
+        }else{
+          if(!change)await ensureLocalMessagesSession();
+          result=await collabRequest('read-receipts',{},data);
+        }
+        if(ticket!==revision)return;
+        if(typeof result.enabled!=='boolean')throw Error('Read receipt settings are unavailable.');
+        input.checked=result.enabled;
+        input.disabled=false;
+        feedback.textContent='';
+      }catch(error){
+        if(ticket!==revision)return;
+        if(change)input.checked=!input.checked;
+        feedback.textContent=change?'Couldn’t save. Check your connection and try again.':'Couldn’t load read receipts. Reopen Messages settings to retry.';
+        input.disabled=!change;
+      }finally{if(ticket===revision)saving=false;}
+    }
+    input.onchange=()=>update(true);
+    refreshReadReceipts=()=>update(false);
+  }
   // Keep categories in the workspace sidebar even when it is collapsed.
   function placeNavigation(){
     const context=$('contextual-browser');
@@ -55,9 +97,8 @@ const briqPreferences = (() => {
     placeNavigation();
     const main=document.querySelector('main').getBoundingClientRect();
     const header=document.querySelector('.global-tab-bar')?.getBoundingClientRect();
-    const bounds=header && document.body.classList.contains('tab-body-split') && main.width<280 ? header : main;
-    const left=Math.max(0,bounds.left),top=Math.max(0,header?.bottom || main.top);
-    Object.assign(dialog.style,{left:left+'px',top:top+'px',width:Math.min(bounds.width,innerWidth-left)+'px',height:(innerHeight-top)+'px'});
+    const left=Math.max(0,main.left),top=Math.max(0,header?.bottom || main.top);
+    Object.assign(dialog.style,{left:left+'px',top:top+'px',width:Math.min(main.width,innerWidth-left)+'px',height:(innerHeight-top)+'px'});
   }
   function setSearch(expanded){
     search.hidden=!expanded;
@@ -160,6 +201,7 @@ const briqPreferences = (() => {
     toggle(panel('meetings'),'Date badges','Show the month and day beside each meeting.','dates');
     row(panel('calendar'),'Default invite reminder','For new local events.',selectBox(['None','5 min','10 min','15 min','30 min','60 min'],get('invite')||'None',v=>save('invite',v)));
     toggle(panel('messages'),'Conversation previews','Show the latest message in conversation lists.','previews');
+    setupReadReceipts(panel('messages'));
     toggle(panel('mail'),'Email previews','Show a snippet beside each subject.','snippets');
     for(const id of ['meetings','mail','calendar'])row(panel(id),'Connected accounts','',button('Manage',()=>go('connections')));
     row(panel('calendar'),'Start of week','Applies to the calendar grid.',selectBox(['Sunday','Monday','Saturday'],({0:'Sunday',1:'Monday',6:'Saturday'})[get('weekStart')||0],v=>{
@@ -213,6 +255,7 @@ const briqPreferences = (() => {
     $('settings-title').textContent=id==='profile'?'Profile':'Settings';
     if(id==='profile')profile();else clearProfileActivity();
     if(id==='account')accountDetails();
+    if(id==='messages')refreshReadReceipts();
     if(id==='appearance')appearance();
     if(id==='security' && panel('password').hidden && !panel('security').querySelector('p.local-note'))
       panel('security').append(el('p','Password changes and session management are available for signed-in password accounts.','local-note settings-hint'));
@@ -409,7 +452,7 @@ const briqPreferences = (() => {
       row(host,name,description,select);
     }
     host.append(note,el('h4','Delivery'));
-    toggle(host,'Notification badge','Show unread notification counts in the account menu.','bell');
+    toggle(host,'Notification badge','Show a dot on your profile and the unread count in the account menu.','bell');
     toggle(host,'Show banners','Display in-app alerts as they arrive.','banners');
     host.append(el('p',supported?'Desktop alerts use this browser while Briq is open. If unavailable, alerts appear in Briq.':'This browser supports in-app alerts only.','pref-note'));
     host.append(button('Send test notification',()=>notify('test','This is a test notification.',Object.keys(categories).some(id=>['Desktop','Both'].includes(channel(id)))?'Both':'In app')),
@@ -618,7 +661,10 @@ const briqPreferences = (() => {
     const workspace=currentMessagesWorkspace();
     try{
       const inbox=await collabRequest('inbox',{workspace});
-      if(workspace===currentMessagesWorkspace() && Array.isArray(inbox.rooms))updateMessageActivity(workspace,inbox.rooms);
+      if(workspace===currentMessagesWorkspace() && Array.isArray(inbox.rooms)){
+        acknowledgeInbox(workspace,inbox.rooms);
+        updateMessageActivity(workspace,inbox.rooms);
+      }
     }catch(error){if(error.status===401)setActivity('Messages',workspace,0);}
     finally{activitySync=false;}
   }

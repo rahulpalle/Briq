@@ -34,7 +34,7 @@ const workspaceDashboard=(()=>{
   const filters={Hub:'libraryGrid',Pinned:'pin',Starred:'star',Today:'sun',Upcoming:'calendar',Overdue:'recent',Read:'message',Unread:'mail'};
   const accountChoices=()=>[['local','Briq'],...accounts.map(a=>[accountId(a),a.email||a.provider])];
   function hubAccounts(){
-    const {trigger,panel}=mailToolbarMenu('Accounts','profile','start');
+    const {trigger,panel}=mailToolbarMenu('Accounts','home','start');
     const add=addSourceAction(panel,'Mail');
     panel.addEventListener('beforetoggle',event=>{if(event.newState==='open')refresh();});
     const pick=accountPicker(panel,()=>accountChoices().map(([key])=>key).filter(enabled),selection=>{
@@ -52,7 +52,7 @@ const workspaceDashboard=(()=>{
     }
     return {trigger,panel,refresh};
   }
-  let active,filter='Hub',layout,editing=false,dragged,accounts=[],sources=new Set();
+  let active,filter='Hub',layout,editing=false,accounts=[],sources=new Set();
   const enabled=id=>!sources.size || sources.has(id);
   const accountId=a=>a.provider+':'+(a.connectionId||a.email||'');
   const stamp=value=>new Date(value).getTime()||0;
@@ -75,9 +75,111 @@ const workspaceDashboard=(()=>{
     if(addedUsage)reload();else draw();
   }
   function move(id,to){
+    const {grid}=active;
+    const before=new Map([...grid.querySelectorAll('.hub-card:not([hidden])')].map(card=>[card.dataset.widget,card.getBoundingClientRect()]));
     const next=layout.filter(key=>key!==id);
     next.splice(to,0,id);
-    setLayout(next);
+    if(layout.indexOf(id)===to)draw();
+    else setLayout(next);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    for(const card of grid.children){
+      const from=before.get(card.dataset.widget);
+      if(!from || card.hidden)continue;
+      const end=card.getBoundingClientRect(),x=from.left-end.left,y=from.top-end.top;
+      if(Math.abs(x)+Math.abs(y)<.5)continue;
+      card.animate([{translate:x+'px '+y+'px'},{translate:'0 0'}],
+        {id:'widget-slide',duration:180,easing:'cubic-bezier(.2,.75,.25,1)'});
+    }
+  }
+  function beginWidgetDrag(event){
+    if(!editing || !event.isPrimary || event.button!==0 || active.cancelDrag)return;
+    const card=event.target.closest('.hub-card');
+    if(!card || event.target.closest('input,select,textarea,.icon-button,[contenteditable]'))return;
+    const state=active,{grid,root}=state,host=root.parentElement;
+    const {pointerId,clientX:startX,clientY:startY}=event;
+    const listeners=new AbortController(),options={signal:listeners.signal};
+    let slots,source,target,x,y,frame,origin;
+    const cancel=()=>finish(false);
+    state.cancelDrag=cancel;
+    function finish(commit){
+      listeners.abort();
+      cancelAnimationFrame(frame);
+      state.cancelDrag=null;
+      if(!slots)return;
+      if(grid.hasPointerCapture(pointerId))grid.releasePointerCapture(pointerId);
+      state.dragging=false;
+      if(state!==active)return;
+      const destination=slots[commit?target:source].node.dataset.widget;
+      move(card.dataset.widget,layout.indexOf(destination));
+    }
+    function track(e){
+      if(e.pointerId!==pointerId)return;
+      x=e.clientX;y=e.clientY;
+      if(!slots){
+        if(Math.hypot(x-startX,y-startY)<5)return;
+        if(!card.isConnected || card.hidden || !editing)return cancel();
+        grid.setPointerCapture(pointerId);
+        state.dragging=true;
+        const nodes=[...grid.querySelectorAll('.hub-card:not([hidden])')];
+        for(const node of nodes)for(const a of node.getAnimations())if(a.id==='widget-slide')a.cancel();
+        // Use the original grid slots for hit testing, independent of moving cards.
+        origin=grid.getBoundingClientRect();
+        slots=nodes.map(node=>({node,box:node.getBoundingClientRect()}));
+        source=target=nodes.indexOf(card);
+        card.classList.add('hub-dragging');
+      }
+      if(!frame)frame=requestAnimationFrame(position);
+    }
+    function position(){
+      frame=0;
+      const viewport=host.getBoundingClientRect(),bounds=grid.getBoundingClientRect();
+      const box=slots[source].box;
+      if(bounds.width!==origin.width || bounds.height!==origin.height)return cancel();
+      const left=Math.max(bounds.left,Math.min(bounds.right-box.width,x-startX+box.left));
+      const top=Math.max(bounds.top,Math.min(bounds.bottom-box.height,y-startY+box.top));
+      const dx=left-bounds.left+origin.left-box.left,dy=top-bounds.top+origin.top-box.top;
+      card.style.translate=dx+'px '+dy+'px';
+      let nearest=source,distance=Infinity;
+      slots.forEach(({box:slot},i)=>{
+        const d=(box.left+dx-slot.left)**2+(box.top+dy-slot.top)**2;
+        if(d<distance){nearest=i;distance=d;}
+      });
+      if(nearest!==target){
+        target=nearest;
+        const order=slots.slice();
+        order.splice(target,0,...order.splice(source,1));
+        order.forEach(({node,box},i)=>{
+          if(node===card)return;
+          const next=slots[i].box;
+          node.style.translate=(next.left-box.left)+'px '+(next.top-box.top)+'px';
+        });
+      }
+      const edge=Math.min(54,viewport.height/5);
+      const scroll=y<viewport.top+edge ? Math.max(-1,(y-viewport.top)/edge-1)
+        : Math.min(1,Math.max(0,1-(viewport.bottom-y)/edge));
+      if(scroll){
+        const start=host.scrollTop;
+        host.scrollTop+=scroll*12;
+        if(host.scrollTop!==start)frame=requestAnimationFrame(position);
+      }
+    }
+    window.addEventListener('pointermove',track,options);
+    window.addEventListener('pointerup',e=>{
+      if(e.pointerId!==pointerId)return;
+      if(slots){
+        x=e.clientX;y=e.clientY;
+        cancelAnimationFrame(frame);
+        position();
+      }
+      if(state.cancelDrag)finish(true);
+    },options);
+    window.addEventListener('pointercancel',e=>{if(e.pointerId===pointerId)cancel();},options);
+    grid.addEventListener('lostpointercapture',e=>{if(e.target===grid && e.pointerId===pointerId)cancel();},options);
+    window.addEventListener('blur',cancel,options);
+    window.addEventListener('resize',cancel,options);
+    window.addEventListener('keydown',e=>{
+      if(e.key==='Escape' && slots){e.preventDefault();e.stopPropagation();cancel();}
+    },{...options,capture:true});
   }
   function chooseWidget(){
     const dialog=element('dialog','','hub-picker');
@@ -144,6 +246,8 @@ const workspaceDashboard=(()=>{
   }
   function mount(host,dialog,focus,visit,visible,returnToHub){
     const root=element('div','','workspace-hub'),grid=element('div','','hub-grid');
+    grid.addEventListener('pointerdown',beginWidgetDrag);
+    grid.addEventListener('dragstart',e=>{if(editing)e.preventDefault();});
     const head=element('header','','hub-head'),accountMenu=hubAccounts();
     const create=libraryPopup('New','plus');
     create.trigger.classList.add('hub-new');
@@ -152,7 +256,9 @@ const workspaceDashboard=(()=>{
       const option=button(name,()=>{create.panel.hidePopover();run();});
       option.prepend(name==='Widget'?outlineIcon(glyph):workspaceTabIcon('Page',glyph));create.panel.append(option);
     }
-    const customize=button('Customize',chooseWidget,'hub-customize');
+    const customize=button('',chooseWidget,'hub-customize');
+    customize.ariaLabel=customize.title='Customize';
+    customize.append(outlineIcon('plus'),element('span','Customize'),outlineIcon('chevronDown'));
     customize.setAttribute('aria-haspopup','dialog');
     const reorder=iconButton('Rearrange widgets','grid',()=>{editing=!editing;draw();});
     const grip=reorder.firstChild;
@@ -195,6 +301,7 @@ const workspaceDashboard=(()=>{
   }
   function unmount(){
     if(!active)return;
+    active.cancelDrag?.();
     active.stopHeatmap?.();
     clearInterval(active.timer);
     $('file-action-dialog')?.removeEventListener('close',reload);
@@ -244,7 +351,10 @@ const workspaceDashboard=(()=>{
         sources=new Set(accountChoices().map(([key])=>key).filter(key=>sources.has(key)));
         if(state.accountMenu.panel.matches(':popover-open'))state.accountMenu.refresh();
         state.mail=data.mail;state.drafts=data.drafts;notify();}),
-      load('Messages',()=>collabRequest('inbox'),data=>{state.rooms=(data.rooms||[]).filter(r=>r.kind!=='board'&&!r.archived&&!r.trash).sort((a,b)=>stamp(b.updated)-stamp(a.updated));}),
+      load('Messages',()=>collabRequest('inbox'),data=>{
+        state.rooms=(data.rooms||[]).filter(r=>r.kind!=='board'&&!r.archived&&!r.trash).sort((a,b)=>stamp(b.updated)-stamp(a.updated));
+        acknowledgeInbox(currentMessagesWorkspace(),state.rooms);
+      }),
       load('Calendar',async()=>calendarUpcoming('all',await getCalendarAccounts()),data=>{state.events=data.events;}),
       layout.includes('Usage')&&load('Storage',()=>workspaceStorageSummary(),data=>{state.storage=data;}),
       layout.includes('Usage')&&load('Usage',()=>workspaceUsageSummary(7),data=>{state.usage=data;})
@@ -313,7 +423,7 @@ const workspaceDashboard=(()=>{
     active.visit({name:id,glyph,open:()=>window.showTabRoute(page)});
   }
   function draw(){
-    if(!active)return;
+    if(!active || active.dragging)return;
     const {grid,reorder}=active;
     const now=new Date();
     reorder.setAttribute('aria-pressed',String(editing));
@@ -335,17 +445,12 @@ const workspaceDashboard=(()=>{
       title.prepend(widgetIcon(id));if(color)card.style.setProperty('--tone',color);
       header.append(title);
       if(editing){
-        const index=layout.indexOf(id);
+        card.dataset.widget=id;
         const shift=(label,icon,step)=>{
           const target=layout.indexOf(visible[visible.indexOf(id)+step]);
           const b=iconButton(label+' '+id,icon,()=>move(id,target));b.disabled=target<0;return b;
         };
         header.append(shift('Move earlier','previous',-1),shift('Move later','next',1));
-        card.draggable=true;
-        card.ondragstart=e=>{dragged=id;e.dataTransfer.setData('text/plain',id);};
-        card.ondragover=e=>{if(dragged)e.preventDefault();};
-        card.ondragend=()=>{dragged=null;};
-        card.ondrop=e=>{if(dragged){e.preventDefault();move(dragged,index);dragged=null;}};
       }else{
         const [more,menu]=toolbarMore(id+' options',[[id==='Checklist'?'Add item':'Open '+id,()=>openPage(id)],['Rearrange widgets',()=>{editing=true;draw();}],['Remove widget',()=>setLayout(layout.filter(key=>key!==id))]]);
         header.append(more,menu);

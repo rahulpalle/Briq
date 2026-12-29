@@ -477,12 +477,15 @@ const agentTools=(()=>{
     }
     const reads=agentSource(item).label;
     const when=item.schedule?scheduleLabel(item.schedule)+' while Briq is open. Scheduled drafts use your connected model and can consume credits.':'Runs only when you choose Run.';
-    await scoutApprove(request,['Create “'+item.name+'”?',item.task,'Reads from · '+reads,when].join('\n\n'),'Create agent');
+    await scoutApprove(request,['Create “'+item.name+'”?',item.task,'Reads from · '+reads,when].join('\n\n'),'Create agent',{
+      label:'New agent',fields:[['Name',item.name],['Task',item.task],['Reads',reads],['Schedule',when]]
+    });
     scoutCheckRequest(request);
     if(reads!==agentSource(item).label||!sameScoutValue(items,savedAgents()))throw Error('The agents or source changed. Review again.');
     if(!agentsStore.saveChanges(items,[...items,item])||!savedAgents().some(a=>sameScoutValue(a,item)))
       throw Error('Could not verify the agent. Check Agents before retrying.');
     request.applied=true;
+    request.agentReceipt={id:item.id,name:item.name,task:item.task,when};
     return {id:item.id,name:item.name,reads,when};
   }
   async function scheduleExceptions(request,repeat,time){
@@ -491,7 +494,7 @@ const agentTools=(()=>{
     if(before.some(a=>a.name.toLowerCase()===name.toLowerCase()))throw Error('This report already exists. Manage it in Agents.');
     if(before.length>=50)throw Error('Keep up to 50 agents.');
     const details='Review overdue tasks, deals, agent runs and code issues locally, '+(repeat==='daily'?'daily':'weekdays')+' at '+time+' while Briq is open. Results stay in your workspace. Pause or remove it in Agents.';
-    await scoutApprove(request,details,'Schedule report');
+    await scoutApprove(request,details,'Schedule report',{label:'Schedule report',fields:[['Report',name],['Schedule',details]]});
     scoutCheckRequest(request);
     if(!sameScoutValue(before,savedAgents()))throw Error('Your agents changed. Check them and try again.');
     const item={id:crypto.randomUUID(),name,description:details,instructions:'Report exceptions. Do not change records.',
@@ -499,7 +502,8 @@ const agentTools=(()=>{
       schedule:{repeat,time,day:1,since:Date.now()},updated:Date.now()};
     if(!agentsStore.saveChanges(before,[...before,item])||!savedAgents().some(a=>a.id===item.id))
       throw Error('Check Agents before retrying. Could not verify the schedule.');
-    return 'Scheduled “'+name+'”. '+details;
+    request.agentReceipt={id:item.id,name:item.name,task:item.task,when:scheduleLabel(item.schedule)};
+    return 'I scheduled **'+name+'**. '+details;
   }
   const agentPrompt=item=>chatAgentPrompt(item,attachedSkills(item),item.task);
   async function scheduledRun(item,event){

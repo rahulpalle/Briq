@@ -218,30 +218,36 @@ async function verify(browser,base,colorScheme){
       const subject=summary.locator('strong'), preview=summary.locator('.mail-snippet');
       assert.match(await preview.innerText(),/^(Updates|Save(…| on))/);
       assert((await preview.boundingBox()).width>30);
-      assert.equal(await subject.evaluate(el=>getComputedStyle(el).color),colorScheme==='dark'?'rgb(255, 255, 255)':'rgb(20, 20, 20)');
+      const text=await subject.evaluate(el=>{
+        const row=el.closest('.mailbox-row');
+        const color=selector=>getComputedStyle(row.querySelector(selector)).color;
+        return {subject:getComputedStyle(el).color,sender:color('.mail-sender-name'),snippet:color('.mail-snippet')};
+      });
+      assert.equal(text.subject,width<=480?text.snippet:text.sender,JSON.stringify({width,text}));
     }
     assert.equal(await mailRow.locator('.mail-account:visible').count(),0);
     const icons=mailRow.locator('.mail-inbox-tags svg');
     const pin=await icons.first().boundingBox(),star=await icons.last().boundingBox();
     const subject=await mailRow.locator('.mail-summary').boundingBox();
-    assert(pin.x<star.x && star.x<(await dots.first().boundingBox()).x);
     const center=b=>b.y+b.height/2;
     const sender=await mailRow.locator('.mail-sender-name').boundingBox();
     const stamp=await mailRow.locator('time').boundingBox();
-    for(const marker of [pin,star,...await Promise.all((await dots.all()).map(dot=>dot.boundingBox()))]){
-      assert(Math.abs(center(marker)-center(stamp))<1,JSON.stringify({width,marker,stamp}));
-    }
     const actions=await mailRow.locator('.mail-row-actions').boundingBox();
     if(width<=480){
-      assert(Math.abs(center(sender)-center(pin))<2 && Math.abs(center(sender)-center(stamp))<2,JSON.stringify({sender,pin,stamp}));
+      assert.equal(pin,null);
+      assert.equal(star,null);
+      assert.equal(await dots.first().boundingBox(),null);
+      assert(Math.abs(center(sender)-center(stamp))<2,JSON.stringify({sender,stamp}));
       assert(Math.abs(center(subject)-center(actions))<2,JSON.stringify({subject,actions}));
-      for(const snippet of (await topRows.locator('.mail-snippet').all()).slice(0,2)){
-        const box=await snippet.boundingBox();
-        assert(box.x+box.width<=Math.max(star.x+star.width+5,box.x+66),JSON.stringify({width,box,star}));
+      assert(sender.x+sender.width+10<=stamp.x && subject.x+subject.width+10<=actions.x);
+    }else{
+      assert(pin.x<star.x && star.x<(await dots.first().boundingBox()).x);
+      for(const marker of [pin,star,...await Promise.all((await dots.all()).map(dot=>dot.boundingBox()))]){
+        assert(Math.abs(center(marker)-center(stamp))<1,JSON.stringify({width,marker,stamp}));
       }
-      assert(sender.x+sender.width<=pin.x && subject.x+subject.width<=actions.x);
-    }else assert(subject.x+subject.width<=pin.x,JSON.stringify({width,subject,pin}));
-    assert(await mailRow.locator('.mail-inbox-tags').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+      assert(subject.x+subject.width<=pin.x,JSON.stringify({width,subject,pin}));
+      assert(await mailRow.locator('.mail-inbox-tags').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    }
     if(process.env.SHOTS){
       const bounds=await mailRow.boundingBox();
       await page.mouse.move(width-12,12);
@@ -266,9 +272,10 @@ async function verify(browser,base,colorScheme){
     await go('Inbox');
     await page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="sample0"]').click();
     await page.locator('.comm-reader-actions .mail-reader-more').click();
-    await click('Add tag');
-    await page.getByPlaceholder('Tag name').fill('Travel');
-    await click('Add tag');
+    await page.locator(':popover-open').getByRole('button',{name:'Add tag',exact:true}).click();
+    const addTag=page.getByRole('dialog',{name:'Add tag'});
+    await addTag.getByPlaceholder('Tag name').fill('Travel');
+    await addTag.getByRole('button',{name:'Add tag',exact:true}).click();
     await page.getByRole('button',{name:'Remove tag Travel'}).waitFor();
   }
   await go('Tags');

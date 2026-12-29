@@ -19,7 +19,7 @@ const attachmentCardsUI=(()=>{
     return 'File';
   }
   function describe(item){
-    const format={Sheet:'Spreadsheet',Doc:'Document',Slide:'Presentation',PDF:'PDF',Image:item.ext.toUpperCase()+' image',
+    const format={Sheet:'Spreadsheet',Doc:'Document',Slide:'Presentation',PDF:'PDF',Image:item.ext?item.ext.toUpperCase()+' image':'Image',
       Video:'Video',Text:'Text file',Snippet:'Markdown'}[item.type] || item.type;
     const bytes=item.size;
     if(item.missing)return format+' · Preview only';
@@ -44,7 +44,7 @@ const attachmentCardsUI=(()=>{
       });
     }
   }
-  function card(item,{open,openFile,label,icon,expand,download,render}){
+  function card(item,{open,openFile,openTitle='Open in editor',label,icon,expand,download,render}){
     const card=node('div','scout-file-card');
     const control=node('button','scout-file-open');
     control.type='button';
@@ -61,7 +61,7 @@ const attachmentCardsUI=(()=>{
     if(openFile){
       footer.type='button';
       footer.onclick=openFile;
-      footer.title='Open in editor';
+      footer.title=openTitle;
       footer.setAttribute('aria-label','Open '+item.name);
     }
     const detail=node('small','',describe(item)),text=node('span');

@@ -273,8 +273,9 @@ function messagesToolbar(tabs,tools,searchRow,more,select,compose,channel,accoun
   }
   if(accounts)tabs.append(accounts.trigger,accounts.panel);
   else for(const name of views){
-    const tab=button(name,()=>selectView(name));
-    tab.dataset.name=name;tab.prepend(outlineIcon(name==='Read'?'message':'mail'));
+    const tab=button('',()=>selectView(name));
+    tab.dataset.name=tab.ariaLabel=tab.title=name;
+    tab.append(outlineIcon(name==='Read'?'message':'mail'),element('span',name));
     tab.setAttribute('aria-pressed',String(name==='Read'));tabs.append(tab);
   }
   const menu=libraryPopup('New','plus');
@@ -376,6 +377,17 @@ function renderMessages(host,localOnly=false,openImport=false){
   log.setAttribute('role','log');
   log.setAttribute('aria-label','Conversation');
   history.append(olderButton,log);
+  function acknowledgeBeta(messageId,seen=false){
+    const key='beta/'+window.betaAccount.id;
+    acknowledgeBatch(key,[messageId],seen,()=>fetchMessages('?ack',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({messageId,seen})}));
+  }
+  const checkRead=hosted && watchMessageVisibility(history,lifetime.signal,()=>{
+    const last=recent.at(-1);
+    if(!last || last.outgoing || thread.hidden || searchAnchor)return;
+    const message=log.querySelector('[data-source-message="'+last.id+'"]:not([data-find-key]) p');
+    if(message && messageVisible(message,history.getBoundingClientRect()))acknowledgeBeta(last.id,true);
+  });
   const form=element('form','','messages-compose');
   const replyDrafts=new Map();
   const quotePreview=element('div','','messages-reply-preview');
@@ -532,7 +544,13 @@ function renderMessages(host,localOnly=false,openImport=false){
       }
       meta.append(button('Create task',()=>sourceTaskDialog(source),'messages-reply'));row.append(meta);
       if(item.replyTo)row.append(quoteBlock(item.quoteOutgoing,item.quoteMessage));
-      row.append(element('p',item.message));return row;
+      row.append(element('p',item.message));
+      if(hosted && !searchAnchor && item===entries.at(-1) && item.outgoing && item.receipt){
+        const label=element('span',messageReceiptText(item.receipt),'message-receipt');
+        label.setAttribute('role','status');
+        row.append(label);
+      }
+      return row;
     }));
     if (!finder.bar.hidden) {finder.refresh();return;}
     if(searchAnchor) {
@@ -604,6 +622,7 @@ function renderMessages(host,localOnly=false,openImport=false){
       const [inbox,detail]=await Promise.all([fetchMessages(),email?fetchMessages('?'+new URLSearchParams({with:email,...(searchAnchor?{before:String(Number(searchAnchor)+1)}:{})})):null]);
       if(version!==refreshVersion || lifetime.signal.aborted)return;
       conversations=inbox.conversations;
+      for(const item of conversations)if(!item.outgoing)acknowledgeBeta(item.id);
       const incoming=latestInboxId!==undefined && conversations.find(item=>item.id>latestInboxId && item.outgoing===0);
       if(incoming){
         briqPreferences.notify('messages','You have a new direct message.',undefined,
@@ -613,7 +632,9 @@ function renderMessages(host,localOnly=false,openImport=false){
       drawInbox();
       if(detail){
         const firstLoad=!loaded;
-        const changed=recent.at(-1)?.id!==detail.messages.at(-1)?.id;
+        const last=detail.messages.at(-1);
+        const changed=recent.at(-1)?.id!==last?.id ||
+          messageReceiptText(recent.at(-1)?.receipt)!==messageReceiptText(last?.receipt);
         if(changed || firstLoad){
           if(older.length){
             const first=detail.messages[0]?.id || Infinity;
@@ -623,6 +644,7 @@ function renderMessages(host,localOnly=false,openImport=false){
           recent=detail.messages;
           drawHistory(firstLoad || atBottom);
         }
+        checkRead();
       }
       loaded=true;
       if(status.dataset.refreshError){status.textContent='';delete status.dataset.refreshError;}
@@ -681,7 +703,7 @@ function renderMessages(host,localOnly=false,openImport=false){
       sending=false;
       if(lifetime.signal.aborted)return;
       if(hosted)open(email,true);else showInbox(true);
-      status.textContent=hosted?'Sent.':'Draft saved.';
+      status.textContent=hosted?'':'Draft saved.';
     }catch(error){if(!lifetime.signal.aborted)status.textContent=error.message;}
     finally{sending=false;submit.disabled=false;content.readOnly=false;}
   }

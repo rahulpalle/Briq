@@ -1,3 +1,19 @@
+.workspace-shell .workspace-tab-context.library-popup[popover]{
+  width:min(224px,calc(100vw - 16px));max-height:calc(100dvh - 16px);box-sizing:border-box;
+  padding:6px;margin:0;overscroll-behavior:contain;
+}
+.workspace-shell .workspace-tab-context.library-popup[popover] > button{
+  color:var(--text);gap:10px;min-height:32px;padding:6px 10px;font-size:13px;font-weight:450;
+}
+.workspace-shell .workspace-tab-context.library-popup[popover] > button:enabled:is(:hover,:focus-visible){
+  background:var(--selected);outline:none;
+}
+.workspace-shell .workspace-tab-context.library-popup[popover] > button:disabled{
+  opacity:.43;cursor:default;background:transparent;
+}
+.workspace-tab-context .outline-icon{width:15px;height:15px;flex:none}
+.workspace-tab-context .outline-icon + .outline-icon{margin-left:auto}
+.workspace-tab-context hr{border:0;border-top:1px solid var(--line-strong);margin:5px 9px}
 /* Shared sizes for navigation and workspace actions in both themes. */
 .workspace-shell{
   --nav-row-height:32px;
@@ -11,6 +27,8 @@
   --toolbar-inset:8px;
   --page-inset:16px;
   --account-icon-inset:11px;
+  /* Shared right-hand space for the timestamp and menu in two-line lists. */
+  --compact-row-end:76px;
   --toolbar-gap:4px;
   --toolbar-bottom:12px;
   --list-inset:16px;
@@ -18,6 +36,7 @@
   --new-width:88px;
   --chip-height:30px;
   --ui-label-size:13px;
+  --ui-detail-size:11px;
   --ui-inset:10px;
   --ui-gap:6px;
 }
@@ -101,7 +120,7 @@ body.workspace-shell{padding-right:0}
 .preview-account{left:0;width:var(--rail-width);padding:0 0 11px;gap:0}
 .preview-account>button,.preview-account>#sidebar-profile{display:grid;place-items:center;width:44px;height:var(--rail-step);padding:0;margin:0;gap:0}
 .preview-account .rail-dial,.preview-account .sidebar-profile-avatar{display:grid;place-items:center;box-sizing:border-box;width:25px;height:25px;border-radius:50%;position:relative}
-.preview-account .sidebar-profile-avatar{font-size:9px;line-height:1;letter-spacing:normal;text-align:center;text-box:trim-both cap alphabetic}
+.preview-account .sidebar-profile-avatar{font-size:9px;line-height:10px;letter-spacing:normal;text-align:center;text-box:trim-both cap alphabetic}
 .rail-dial.storage{background:conic-gradient(var(--faint) var(--remaining,0%),var(--line-strong) 0);color:var(--muted)}
 .rail-dial.storage:before{content:"";position:absolute;inset:2px;border-radius:inherit;background:var(--bg)}
 .storage-bar{
@@ -134,7 +153,7 @@ body.workspace-shell{padding-right:0}
 .section-disclosure[open]>summary{margin-block-end:3px}
 :is(.preview-context,#rail-flyout) .section-disclosure>button{padding-inline-start:17px}
 .section-disclosure>button[hidden]{display:none}
-.file-location{display:block;font-size:11px;color:var(--faint)}
+.file-location{display:block;font-size:var(--ui-detail-size);font-weight:400;color:var(--muted)}
 .preview-source-message{outline:1px solid var(--faint)}.activity-page-panel>button:has(small){display:flex;width:100%;justify-content:space-between;gap:8px;text-align:left}.activity-page-panel>button small{color:var(--muted)}
 .browse-library{display:grid;grid-template-columns:minmax(145px,28%) minmax(0,1fr);min-height:440px;border-top:1px solid var(--divider,var(--raised));container-type:inline-size}
 .browse-items{padding:12px 8px 12px 0;border-right:1px solid var(--divider,var(--raised));min-width:0}
@@ -249,16 +268,32 @@ main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-op
 }
 .space-file-markers .mail-tag-dot{flex:none}
 @container workspace-page (max-width:536px){
-  main:has(.space-accounts-path) .space-file-row{position:relative;grid-template-columns:minmax(0,1fr) auto}
-  .space-file-row>.space-file-blurb{grid-area:2/1/3/3;padding-inline-start:var(--account-icon-inset);max-inline-size:calc(100% - 136px);padding-block-end:8px}
+  main:has(.space-accounts-path) .space-file-row{
+    position:relative;
+    grid-template-columns:max-content minmax(0,1fr) var(--compact-row-end);
+    grid-template-rows:19px 19px;row-gap:2px;padding-block:11px;
+  }
+  .space-file-row:has(>.space-file-blurb)>.space-file-name{
+    grid-area:1/2;padding:0;line-height:19px;
+  }
+  .space-file-row:has(>.space-file-blurb)>.space-file-name>span{max-inline-size:none}
+  .space-file-row:has(>.space-file-blurb) :is(.space-file-blurb,.space-file-kind,.space-file-time){
+    font-size:var(--ui-detail-size);font-weight:400;
+  }
+  .space-file-row>.space-file-blurb{grid-area:2/2;max-inline-size:none}
   .space-file-row:has(>.space-file-blurb)>.space-file-kind{
-    grid-area:2/1/3/3;justify-self:end;width:78px;margin-inline-end:32px;padding-block-end:8px;
+    grid-area:1/1/3/2;align-self:center;margin-inline:var(--account-icon-inset) 9px;
+  }
+  .space-file-row>.space-file-kind>.workspace-tab-icon{width:18px;height:18px}
+  :is(.space-file-row:has(>.space-file-blurb),.space-grid-details)>.space-file-kind>span{
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
   }
   main:has(.space-accounts-path) .space-file-meta{
-    grid-area:1/2/2/3;grid-template-columns:auto max-content;padding-inline:0 calc(14px - var(--space-end));
+    grid-area:1/3;grid-template-columns:auto max-content;padding-inline:0 9px;
   }
+  .space-file-meta>.space-file-markers{display:none}
   main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-options){
-    position:absolute;inset:auto 0 3px auto;
+    position:absolute;inset:auto 0 20.5px auto;translate:0 50%;
   }
 }
 @container(max-width:420px){
@@ -297,7 +332,7 @@ main:has(.space-accounts-path) #file-grid:has(.space-grid-card){
 .space-grid-card .file-actions{grid-column:2;justify-self:end;display:grid;place-items:center;color:var(--muted)}
 .space-grid-card .action-dots{transform:none}
 .space-grid-details{
-  min-height:23px;color:var(--muted);font-size:11px;
+  min-height:23px;color:var(--muted);font-size:var(--ui-detail-size);font-weight:400;
 }
 .space-grid-details .space-file-kind{font-size:inherit;gap:5px}
 .space-grid-details .space-file-kind>.workspace-tab-icon{width:13px;height:13px}
@@ -390,6 +425,24 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
   border-radius:50%;
 }
 .preview-account>button:is(:hover,:focus-visible,[aria-expanded="true"],[aria-current="page"]){background-color:var(--raised)}
+/* Mark keyboard focus beside the circle, independent of the button's hit area. */
+@media (forced-colors:none){
+  .preview-rail>button,.preview-rail .preview-create>button,.preview-account>button{position:relative}
+  .workspace-shell :is(.preview-rail>button,.preview-rail .preview-create>button,.preview-account>button):focus-visible{
+    outline:none;
+  }
+  .workspace-shell :is(.preview-rail>button,.preview-rail .preview-create>button,.preview-account>button):focus-visible::after{
+    content:"";
+    position:absolute;
+    inset-inline-start:-5px;
+    top:calc(50% - 8px);
+    width:3px;
+    height:16px;
+    border-radius:999px;
+    background:var(--text-soft);
+    pointer-events:none;
+  }
+}
 .rail-hover-label{
   position:absolute;
   left:calc(100% + 6px);
@@ -398,8 +451,7 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
   width:max-content;
   max-width:calc(100vw - 64px);
   margin:0;
-  padding:5px 12px;
-  border:1px solid var(--line);
+  padding:6px 13px;
   border-radius:999px;
   background:var(--raised);
   color:var(--text);
@@ -805,7 +857,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .global-tab-bar .home-chat-controls :is(.closable-tab>button:first-child,.assistant-tab>[role=tab]),
 .global-tab-bar .home-chat-controls:has(#assistant-tabs:empty) .empty-chat-tab{display:flex}
 .workspace-tab-label{font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-:is(.global-tab-bar,.split-pane-nav,.tab-transfer-preview) .workspace-tab-icon{width:14px;height:14px;flex:none}
+:is(.global-tab-bar,.split-pane-nav) .workspace-tab-icon{width:14px;height:14px;flex:none}
 :root .workspace-tab-icon{color:#83b6ff}
 :root .workspace-tab-icon[data-glyph="composeChat"]{color:inherit}
 :is(.preview-rail button[aria-current="page"],.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true]) > svg > .chat-pencil{fill:currentColor}
@@ -852,7 +904,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .submitted-search .workspace-search-result:is(:hover,:focus-visible){background:var(--hover,var(--selected))}
 .submitted-search .result-source{display:flex;align-items:center;gap:7px;margin:0;font-size:12px}
 .submitted-search .result-source :is(svg,.plugin-icon,img){width:16px;height:16px;object-fit:contain}
-.submitted-search .result-title{font-size:14px;line-height:20px;color:var(--text)}
+.submitted-search .result-title{font-size:var(--ui-label-size);font-weight:500;line-height:20px;color:var(--text-soft)}
 .submitted-search .result-excerpt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:1.5;color:var(--muted)}
 
 /* Put all visible tab types in one flex row so they shrink equally. */
@@ -886,7 +938,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .submitted-search .search-result-group .workspace-search-result{display:grid;grid-template-columns:20px minmax(0,1fr);gap:3px 9px;align-items:center;text-decoration:none;box-sizing:border-box}
 .search-result-group .workspace-search-result>:first-child{grid-column:1;grid-row:1;justify-self:center}
 .search-result-group :is(.result-title,.result-location,.result-excerpt){grid-column:2;min-width:0}
-.search-result-group .workspace-search-result .result-location{margin:0;font-size:12px;line-height:16px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-result-group .workspace-search-result .result-location{margin:0;font-size:var(--ui-detail-size);font-weight:400;line-height:16px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-search-result .plugin-icon,.workspace-search-result .plugin-icon img{display:block;width:18px;height:18px;padding:0;object-fit:contain}
 /* Keep original logo colors. Only lift low-contrast marks off the search surface. */
 .workspace-search-result .plugin-icon:is(.dark-mark,.light-mark){border-radius:4px}
@@ -1025,8 +1077,6 @@ body.workspace-shell.embedded-scout-drawer>.assistant-slot>#assistant-panel{widt
 }
 
 .global-tab-bar :is(.assistant-tab,.closable-tab){user-select:none;touch-action:pan-y}
-.global-tab-bar .home-chat-controls :is(.closable-tab,.assistant-tab).workspace-tab-dragging{z-index:3;background:var(--bg)!important;cursor:grabbing}
-.global-tab-bar .workspace-tab-dragging button{cursor:grabbing}
 
 body.workspace-shell{--live-left:var(--sidebar-track);--live-width:calc(100% - var(--live-left) - var(--live-right,0px))}
 body.workspace-shell.assistant-open:not(.preview-scout,.embedded-scout-drawer),
@@ -1080,9 +1130,6 @@ body.embedded-split-tab .workspace-page-header>.global-tab-bar{display:flex;posi
 .split-pane-nav>button:last-child{flex:none}
 
 .tab-body-split .global-tab-bar .home-chat-controls [data-in-split]{display:none}
-.tab-transfer-preview{position:fixed;top:0;left:0;z-index:1000;pointer-events:none;display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;box-sizing:border-box;overflow:hidden;white-space:nowrap;border-radius:8px;background:var(--surface);color:var(--text-soft);font-size:13px}
-.tab-transfer-preview svg{width:14px;height:14px;flex:none}
-.tab-in-transfer{opacity:0}
 
 .split-pane-nav .pane-tab-group{min-width:0;container-type:inline-size}
 @container (max-width:75px){
@@ -1200,12 +1247,12 @@ html[data-theme=light] #search-box:not(.tab-launcher) #search-results .workspace
   :root{--scout-ink:contrast-color(var(--bg))}
 }
 #settings-tab-assistant :is(svg,use){color:inherit}
-:root .workspace-tab-icon[data-glyph="scout"],use[href="#home-icon-scout"],#assistant{
+:root .workspace-tab-icon[data-glyph="scout"],use[href="#home-icon-scout"]{
   color:var(--scout-ink,var(--text))
 }
 .workspace-shell .global-tab-bar>#assistant>svg{width:16px;height:16px;transform:scaleX(-1)}
-.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]){color:var(--nav-icon)}
-.workspace-shell .global-tab-bar>#assistant:not([aria-expanded=true]):is(:hover,:focus-visible){color:var(--nav-icon-hover)}
+.workspace-shell .global-tab-bar>#assistant{color:var(--nav-icon)}
+.workspace-shell .global-tab-bar>#assistant:is(:hover,:focus-visible){color:var(--nav-icon-hover)}
 .workspace-shell .global-tab-bar>#assistant :is(svg,use){color:inherit}
 body:is(.assistant-open:not(.preview-scout,.embedded-scout-drawer),:has(>#scout-chat-drawer:not([hidden]))) .global-tab-bar>#assistant[aria-expanded=true]{background:color-mix(in srgb,currentColor 18%,var(--bg))}
 
@@ -1769,9 +1816,9 @@ html[data-theme=dark] #creation-picker .creation-art .outline-icon{color:oklch(f
   line-height:18px;box-sizing:border-box;border-radius:999px;
 }
 
-/* Let the action group wrap before the account label can be clipped. */
+/* Keep the account selector and the action group on the same line. */
 .workspace-shell .workspace-page-header > .topbar:has(>#workspace-path.space-accounts-path){
-  flex-wrap:wrap;height:auto;min-height:0;padding-block:var(--toolbar-inset) var(--toolbar-bottom);
+  flex-wrap:nowrap;height:auto;min-height:0;padding-block:var(--toolbar-inset) var(--toolbar-bottom);
 }
 .workspace-shell .workspace-page-header .topbar:has(>#collection-actions)>#workspace-path.space-accounts-path{flex:1 0 max-content;min-width:max-content}
 .workspace-shell .topbar:has(>.space-accounts-path)>#collection-actions{margin-inline-start:auto}
@@ -2039,15 +2086,6 @@ body.workspace-shell .slack-inbox-pane > .messages-toolbar {
 body.workspace-shell main:has(.space-accounts-path) .browse-library .browse-items:has(>.space-file-row) {
   padding-block-start:var(--toolbar-bottom);
 }
-body.workspace-shell .call-hub-actions.icon-only-actions > .meeting-accounts {
-  width:var(--accounts-width);
-}
-body.workspace-shell .call-hub-actions.icon-only-actions > .meeting-accounts > span {
-  display:block;
-}
-@container (max-width:300px) {
-  .call-hub .call-hub-actions.icon-only-actions {flex-wrap:wrap}
-}
 
 /* Align the first item in each list with the Accounts glyph. */
 body.workspace-shell :is(#workspace-path .space-accounts-trigger,
@@ -2056,8 +2094,67 @@ body.workspace-shell :is(#workspace-path .space-accounts-trigger,
   justify-content:flex-start;
   padding-inline-start:var(--account-icon-inset);
 }
+/* Use the pane width, including when two tabs share a wide window. */
+@container workspace-page (max-width:480px) {
+  body.workspace-shell :is(.hub-head,.messages-toolbar,.calendar-workbar,.topbar:has(>.space-accounts-path),
+    .call-hub-actions,.drive-task-controls){
+    --compact-menu-width:54px;
+    flex-wrap:nowrap;
+    gap:var(--toolbar-gap);
+  }
+  /* Only compress controls when a row runs out of room. Home and
+     Meetings measure the content inside their padded containers. */
+  body.workspace-shell .workspace-hub .hub-head,body.workspace-shell .call-hub .call-hub-actions{
+    --compact-menu-width:clamp(40px,50cqi - 56px,54px);
+  }
+  body.workspace-shell :is(.calendar-workbar,.topbar:has(>.space-accounts-path)){
+    --compact-menu-width:clamp(40px,50cqi - 66px,54px);
+    --toolbar-size:clamp(24px,25cqi - 36px,32px);
+  }
+  body.workspace-shell .topbar:has(>.space-accounts-path){
+    --page-inset:clamp(4px,50cqi - 128px,16px);
+  }
+  body.workspace-shell :is(.hub-head>.mail-toolbar-menu-trigger,.hub-head>.hub-customize,
+    .messages-toolbar .comm-tabs>.mail-toolbar-menu-trigger,.messages-toolbar .comm-tools>.messages-new,
+    #workspace-path .space-accounts-trigger,#collection-actions .space-list-toolbar>.space-new,
+    .call-hub-actions>.meeting-accounts,.call-hub-actions>.meeting-action.page-create,
+    .drive-task-controls .task-menu-trigger,
+    .calendar-workbar .calendar-search-row>.calendar-create){
+    width:var(--compact-menu-width);
+    padding-inline:0;
+    justify-content:center;
+    gap:4px;
+    flex:none;
+    & >span{display:none}
+    & >svg:first-child{width:16px;height:16px;flex:none}
+    & >svg:last-child{width:12px;height:12px;flex:none;stroke-width:1.5}
+  }
+  body.workspace-shell .call-hub-actions>.meeting-action:not(.meeting-accounts,.page-create){
+    min-width:0;width:var(--toolbar-size);padding:0;justify-content:center;
+    & >span{display:none}
+  }
+  body.workspace-shell :is(.messages-toolbar .comm-tools,#collection-actions .space-list-toolbar,
+    .calendar-workbar .calendar-search-row,.drive-task-controls .task-toolbar-actions){
+    gap:var(--toolbar-gap);
+    flex-wrap:nowrap;
+    flex:none;
+  }
+  /* Local drafts have Read and Unread instead of the account picker. */
+  body.workspace-shell .messages-toolbar .comm-tabs>button[data-name]{
+    width:var(--toolbar-size);
+    padding:0;
+    & >span{display:none}
+  }
+}
 body.workspace-shell .message-list-entry > .message-section-row {
   padding-inline-start:calc(var(--account-icon-inset) + 8px - var(--message-avatar-size) / 2);
+}
+@container (max-width:420px){
+  body.workspace-shell .message-list-entry > .message-section-row{padding-inline-start:10px}
+  body.workspace-shell .message-list-entry > .message-section-row > .comm-avatar{
+    background:color-mix(in srgb,var(--text) 11%,transparent);
+    color:var(--text-soft);
+  }
 }
 
 /* Align sidebar content at 16px without moving the row backgrounds. */
@@ -2431,6 +2528,21 @@ body.tab-body-split>.live-tab-body[data-side=right]+.new-tab-loading-cover{width
 .tab-body-split>.live-tab-body,.tab-body-split>.live-tab-body+.new-tab-loading-cover{top:var(--shell-top-row);height:calc(100dvh - var(--shell-top-row))}
 .tab-body-split>.split-pane-nav{gap:3px}
 .workspace-tab-viewport{display:flex;align-items:center;gap:3px;flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+.global-tab-bar .home-chat-controls :is(.closable-tab,.assistant-tab).workspace-tab-dragging{z-index:3;background:var(--bg)!important;cursor:grabbing}
+.global-tab-bar .workspace-tab-dragging button{cursor:grabbing}
+.split-pane-nav .workspace-tab-viewport{position:relative}
+.split-pane-nav .workspace-tab-viewport.drag-unclipped{overflow:visible}
+.tab-body-split>.split-pane-nav:has(.workspace-tab-dragging){z-index:16}
+.workspace-shell .workspace-tab-viewport .workspace-tab-dragging.pane-tab-group{
+  z-index:3;flex:none;width:var(--drag-width);margin:0;
+  background:var(--selected)!important;box-shadow:0 3px 12px var(--shadow);
+  pointer-events:none;transition:none;will-change:transform;
+}
+.workspace-tab-viewport .pane-tab-group.workspace-tab-floating{position:fixed;top:0;left:0}
+.tab-body-split:has(.workspace-tab-dragging) :is(.split-pane-nav,.workspace-splitter,.workspace-tab-viewport,.workspace-tab-viewport button){cursor:grabbing}
+.pane-tab-group.workspace-tab-dragging>.pane-dismiss{visibility:hidden!important}
+.pane-tab-group.workspace-tab-dragging>button:first-child{opacity:1!important;color:var(--text)!important}
+.pane-tab-group.workspace-tab-dragging .workspace-tab-icon{visibility:visible!important}
 .global-tab-bar .home-chat-controls .workspace-tab-viewport :is(.assistant-tab,.closable-tab){min-width:36px}
 body.tab-body-split>.split-pane-nav[data-side=left]{width:calc(var(--pane-half) - var(--toolbar-size) - 8px)}
 .tab-body-split .global-tab-bar>.left-pane-actions{
@@ -2451,6 +2563,8 @@ body.tab-body-split>.split-pane-nav[data-side=right]{width:calc(var(--right-pane
 .tab-body-split .pane-dismiss:hover,.tab-body-split .split-pane-nav>button:enabled:hover{background:var(--selected);color:var(--text)}
 .tab-body-split .split-pane-nav>button>svg{width:16px;height:16px}
 .tab-body-split #assistant[aria-expanded=true]{background:var(--hover)}
+/* Opening the right pane leaves the toggle's resting appearance unchanged. */
+.global-tab-bar>#assistant[aria-expanded=true]:not(:hover){background-color:transparent!important}
 @media(max-width:850px){
   .tab-body-split>.split-pane-nav{gap:1px;padding-inline:2px}
   .tab-body-split>.split-pane-nav>button{width:22px;padding:2px}

@@ -16,10 +16,16 @@ async function verify(browser, base, mode) {
     await page.waitForFunction(path=>location.pathname===path || location.pathname.startsWith(path+'/'),path);
     await page.waitForFunction(() => !!document.querySelector('[data-workspace-selected]'));
   };
+  const newHomeTab=async()=>{
+    await page.locator('#assistant-new').click({modifiers:['Shift']});
+    await route('/chat/new');
+    await rail('Browse');
+    await route('/home');
+  };
   await page.addInitScript(value=>window===top && localStorage.setItem('synchronous.theme',value),mode);
   await page.goto(base+'/chat/new');
   assert.equal(await page.locator('html').getAttribute('data-theme'),mode);
-  assert.equal(await page.locator('.briq-logo svg').first().evaluate(x=>getComputedStyle(x).color),
+  assert.equal(await page.locator('.briq-logo svg path').first().evaluate(x=>getComputedStyle(x).fill),
     mode==='dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
   await rail('Calendar');
   await route('/calendar');
@@ -29,8 +35,7 @@ async function verify(browser, base, mode) {
   await route('/calendar');
   await forward.click();
   await route('/mail');
-  await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await route('/home');
+  await newHomeTab();
   const settings=page.locator('#settings-dialog');
   async function checkSettings(path){
     await page.locator('#sidebar-profile').click();
@@ -132,13 +137,12 @@ async function verify(browser, base, mode) {
   assert.ok(await back.isEnabled(),'Calendar keeps its earlier chat');
   assert.ok(await forward.isEnabled(),'Calendar keeps its next Mail page');
   await back.click();
-  await page.waitForURL(base+'/');
+  await page.waitForURL(base+'/chat/new');
   await forward.click();
   await page.waitForURL(calendarURL);
   await forward.click();
   await route('/mail');
-  await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await route('/home');
+  await newHomeTab();
   await rail('Meetings');
   await route('/meetings');
   await page.locator('#sidebar-profile').click();
@@ -172,6 +176,7 @@ async function verify(browser, base, mode) {
   await back.click();
   await route('/home');
   const browserTab=page.frameLocator('iframe.live-tab-body[data-nav-active]');
+  await browserTab.locator('.workspace-hub .hub-customize').press('Control+k');
   const search=browserTab.locator('#search');
   const category=browserTab.locator('.search-categories [aria-pressed=true]');
   await search.fill('Notion');

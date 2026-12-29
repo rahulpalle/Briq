@@ -432,7 +432,9 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     }
     const more=element('div','','access-more');area.append(more);
     if(current.role!=='viewer' && !conflict){
-      action(live() && workingLink(live(),user)?.version!==current.contentVersion?'Open latest shared version':'Open in editor',openWorkingCopy,more,'access-quiet');
+      if(live() && workingLink(live(),user)?.version!==current.contentVersion)
+        action('Open latest shared version',openWorkingCopy,more,'access-quiet');
+      else openInIcon(action('Open in editor',openWorkingCopy,more));
     }
     if(conflict)more.append(element('p',sharedConflictMessage,'access-note'));
     if(conflict && live() && current.role!=='viewer')action('Keep a local copy and open shared changes',async()=>{
@@ -891,12 +893,14 @@ async function runScoutGrant(grant,scope,attached,request,id){
   if(!matches.length && ['this file','this'].includes(target))matches=attached.some(a=>a.file)?attached.filter(a=>a.file).map(a=>a.file):[scope?.item].filter(Boolean);
   if(matches.length!==1)throw Error('Name one file in the reading scope, or attach it and say “Share this file with name@example.com as viewer”.');
   const file=matches[0];
-  await scoutApprove(request,'Grant '+grant.member+' '+grant.role+' access to the shared version of '+file.name+'?', 'Grant access');
+  await scoutApprove(request,'Grant '+grant.member+' '+grant.role+' access to the shared version of '+file.name+'?', 'Grant access',{
+    label:'Share file',fields:[['To',grant.member],['File',file.name],['Access',grant.role],['Link','Restricted to people with access']]
+  });
   request.signal.throwIfAborted();
   if(!assistantActionsEnabled())throw Error('Workspace actions were turned off.');
   request.committing=true;syncAssistantConversation();
   const shared=await scoutGrantFile(file,grant,request.signal);
   const latest=assistantConversation(id);
-  if(latest)writeAssistantMessage(latest,'assistant','Granted '+grant.member+' '+grant.role+' access to '+file.name+'.',
+  if(latest)writeAssistantMessage(latest,'assistant','I gave '+grant.member+' '+grant.role+' access to **'+file.name+'**.',
     {links:[{id:file.id,name:file.name}],sharedFileId:shared.id});
 }

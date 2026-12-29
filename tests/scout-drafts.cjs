@@ -50,7 +50,7 @@ async function main(){
       };
       accountRequest=async(provider,operation,payload)=>{
         window.testWrites.push({provider,operation,payload});
-        return {ok:true,id:'fixture-draft'};
+        return {ok:true,id:'fixture-draft',messageId:operation==='send'?'sent-42':'draft-message'};
       };
     },rooms);
     const card=page.locator('#assistant-thread .scout-review');
@@ -119,9 +119,32 @@ async function main(){
     await page.locator('#assistant-approval').click();
     await page.locator('#assistant-approval-menu label').filter({hasText:'Approve for me'}).click();
     await begin('Say hi to Aadi Katyal');
-    await card.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    await card.getByText('Aadi Katyal',{exact:true}).waitFor();
     assert.doesNotMatch(await card.innerText(),/fixture-(direct|member)-id/);
-    assert.ok(await card.locator('.scout-draft-pane').evaluate(pane=>pane.nextElementSibling.textContent==='Awaiting approval'));
+    const checkActions=async action=>{
+      assert.doesNotMatch(await card.innerText(),/Awaiting approval|Send to /);
+      const pane=card.locator('.scout-draft-pane');
+      assert.deepEqual(await pane.locator('.scout-draft-header-actions button:visible').evaluateAll(
+        buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Copy draft','Edit']);
+      assert.deepEqual((await pane.locator('.scout-draft-field-label').allTextContents()).slice(0,2),['To','From']);
+      assert.deepEqual(await pane.locator('.scout-review-actions button').allTextContents(),['Cancel',action==='Save draft'?'Save draft':'Send']);
+      assert.ok(await pane.getByRole('button',{name:action,exact:true}).isVisible());
+      assert.ok(await pane.getByRole('button',{name:'Cancel',exact:true}).isVisible());
+      assert.equal(await card.locator(':scope > .scout-review-actions').count(),0);
+    };
+    const checkCopy=async expected=>{
+      await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{
+        configurable:true,value:{writeText:async text=>window.copiedDraft=text}
+      }));
+      await click('Copy draft');
+      assert.equal(await page.evaluate(()=>{
+        delete navigator.clipboard;
+        const text=window.copiedDraft;
+        delete window.copiedDraft;
+        return text;
+      }),expected);
+    };
+    await checkActions('Send message');
     assert.deepEqual(await writes(),[]);
     await shot('scout-message-preview');
     await click('Edit');
@@ -137,9 +160,12 @@ async function main(){
     await page.evaluate(()=>synchronousTheme.set('dark'));
     await card.getByLabel('To',{exact:true}).selectOption(rooms[1].id);
     await card.getByLabel('Message',{exact:true}).fill('Hi everyone!');
-    await card.getByText('Send to general',{exact:true}).waitFor();
+    assert.equal(await card.getByLabel('To',{exact:true}).locator('option:checked').innerText(),'general');
+    await checkCopy('Hi everyone!');
     await click('Cancel edit');
-    await card.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    await card.getByText('Aadi Katyal',{exact:true}).waitFor();
+    await checkCopy('Hi Aadi!');
+    assert.deepEqual(await writes(),[]);
     await click('Edit');
     await card.getByLabel('To',{exact:true}).selectOption(rooms[1].id);
     await card.getByLabel('Message',{exact:true}).fill('Hi everyone!');
@@ -150,11 +176,36 @@ async function main(){
     assert.equal(message.payload.message,'Hi everyone!');
     const userMessage=page.locator('#assistant-thread .assistant-user').last();
     const scoutReply=page.locator('#assistant-thread .assistant-assistant').last();
+    const delivery=scoutReply.locator('.scout-delivery');
+    const expanded=page.locator('.scout-delivery-viewer');
+    assert.equal(await delivery.count(),1);
+    assert.match(await delivery.innerText(),/Hi everyone!/);
+    await delivery.locator('.scout-file-open').click();
+    assert.match(await expanded.innerText(),/Hi everyone!/);
+    assert.ok(await expanded.getByText(rooms[1].name,{exact:true}).isVisible());
+    const checkOpenIcon=async label=>{
+      const open=expanded.getByRole('button',{name:label,exact:true});
+      assert.ok(await open.locator('svg.outline-icon').isVisible());
+      assert.equal(await open.textContent(),'');
+      assert.equal(await open.getAttribute('title'),label);
+      assert.equal(await open.locator('svg path').getAttribute('d'),await page.evaluate(()=>iconPaths.externalLink));
+      return open;
+    };
+    await checkOpenIcon('Open in Messages');
+    await shot('open-message',expanded);
+    await page.keyboard.press('Escape');
+    await expanded.waitFor({state:'detached'});
+    assert.equal(await page.evaluate(()=>assistantConversation().content.at(-1).deliveries[0].target.messageId),message.payload.id);
+    await page.locator('#assistant-prompt').focus();
+    await page.mouse.move(0,0);
+    await shot('sent-message',scoutReply);
     const userActions=userMessage.getByRole('group',{name:'Your message actions'});
     const replyActions=scoutReply.getByRole('group',{name:'Scout response actions'});
     const actionsInOrder=actions=>actions.locator(':scope > :not([hidden])').evaluateAll(nodes=>
       nodes.map(node=>node.getAttribute('aria-label') || node.tagName));
     const composer=page.locator('#assistant-prompt');
+    // Closing the preview restores focus to its button inside the reply.
+    await composer.focus();
     for(const theme of ['dark','light']){
       await page.evaluate(theme=>synchronousTheme.set(theme),theme);
       await composer.hover();
@@ -204,7 +255,7 @@ async function main(){
     await down.click();
     assert.equal(await down.getAttribute('aria-pressed'),'false');
     await replyActions.getByRole('button',{name:'Read aloud'}).click();
-    assert.match(await page.evaluate(()=>window.testRead),/Sent the message/);
+    assert.match(await page.evaluate(()=>window.testRead),/I sent the message/);
     await page.evaluate(()=>synchronousTheme.set('dark'));
 
     await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
@@ -255,12 +306,14 @@ async function main(){
     await page.evaluate(()=>synchronousTheme.set('dark'));
     await click('Done');
     await card.getByText('sender@example.test',{exact:true}).waitFor();
+    await checkActions('Save draft');
+    await shot('scout-email-save');
     await click('Save draft');
     await page.evaluate(()=>window.testRun);
     let actions=await writes();
     assert.equal(actions.length,2);
     assert.deepEqual(actions[1],{provider:'outlook',operation:'draft',payload:{
-      connectionId:'fixture-mailbox',attachments:[],to:['second@example.test'],subject:'Follow-up',body:'Please review the new agenda.',html:false
+      connectionId:'fixture-mailbox',attachments:[],to:['second@example.test'],subject:'Follow-up',body:'Please review the new agenda.',html:false,returnMessageId:true
     }});
 
     await connectedDraft('gmail','send_email');
@@ -324,6 +377,7 @@ async function main(){
     await begin(explicitSend);
     const sendButton=card.getByRole('button',{name:'Send email',exact:true});
     await sendButton.waitFor();
+    await checkActions('Send email');
     assert.equal(await card.getByRole('button',{name:'Save draft',exact:true}).count(),0);
     assert.equal((await writes()).length,priorWrites);
     await shot('scout-email-send-preview');
@@ -331,6 +385,7 @@ async function main(){
     await card.getByLabel('To',{exact:true}).fill('updated@example.test');
     await card.getByLabel('Message',{exact:true}).fill('Please review the updated agenda.');
     await click('Done');
+    await checkCopy('Subject: Team sync\n\nPlease review the updated agenda.');
     assert.equal((await writes()).length,priorWrites);
     await click('Send email');
     await page.evaluate(()=>window.testRun);
@@ -339,6 +394,23 @@ async function main(){
     assert.deepEqual(sent[0].payload.to,['updated@example.test']);
     assert.equal(sent[0].payload.body,'Please review the updated agenda.');
     assert.equal(sent[1].payload.connectionId,sender.connectionId);
+    assert.equal(await delivery.count(),1);
+    assert.doesNotMatch(await scoutReply.innerText(),/Review email|Nothing sent|View receipt|Undo/);
+    for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await page.mouse.move(0,0);
+      await shot('sent-email-'+theme,scoutReply);
+      await delivery.locator('.scout-file-open').click();
+      assert.match(await expanded.innerText(),/updated@example\.test/);
+      assert.match(await expanded.innerText(),/Please review the updated agenda/);
+      await shot('open-email-'+theme,expanded);
+      await page.evaluate(()=>{window.oldOpen=window.showNotificationTarget;window.showNotificationTarget=target=>(window.linked=target,true);});
+      const openMail=await checkOpenIcon('Open in Mail');
+      await openMail.click();
+      await expanded.waitFor({state:'detached'});
+      const link=await page.evaluate(()=>{window.showNotificationTarget=window.oldOpen;return window.linked;});
+      assert.deepEqual(link,{type:'Email',provider:sender.provider,connectionId:sender.connectionId,folder:'sent',messageId:'sent-42'});
+    }
 
     await page.evaluate(sender=>{
       setWorkspacePreference('assistantModel','fixture');
@@ -368,7 +440,7 @@ async function main(){
     await card.getByText('Next steps.docx',{exact:true}).waitFor();
     assert.equal((await writes()).length,beforeFiles);
     await click('Send email');
-    assert.match(await page.evaluate(()=>window.testRun),/Sent/);
+    assert.match(await page.evaluate(()=>window.testRun),/I sent/);
     const sentFiles=(await writes()).slice(beforeFiles);
     assert.deepEqual(sentFiles.map(w=>w.operation),['draft','send']);
     const attached=sentFiles[0].payload.attachments;
@@ -382,6 +454,13 @@ async function main(){
     assert.match(await page.evaluate(()=>window.testRun),/review the latest version/);
     assert.equal((await writes()).length,beforeFiles+2);
     console.log('PASS file-only email, reviewed multiple attachments and no provider write for a stale file');
+    // Exercise the real tab router as well as the modal's destination payload.
+    const savedEmail=page.locator('#assistant-thread .scout-delivery').filter({hasText:'updated@example.test'}).first();
+    await savedEmail.locator('.scout-file-footer').click();
+    await page.waitForFunction(()=>Array.from(window.frames).some(frame=>{
+      try{return frame.location.pathname==='/mail/sent/gmail/sent-42';}catch{return false;}
+    }));
+    console.log('PASS sent preview opens the specific message in the Sent mailbox');
     assert.deepEqual(errors,[]);
     console.log('PASS New Mail and Scout draft surfaces match in both themes, hover actions, and message authorization and edits, Briq and Outlook draft saves, Gmail and Outlook sending with explicit approval, and an edited Google Calendar invitation');
   }finally{await browser?.close();server.closeAllConnections();server.close();}

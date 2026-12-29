@@ -15,7 +15,12 @@ function unmountEditorNavigation() {
     outline.hidden=true;
     outline.innerHTML='<header>Document outline<button type="button" aria-label="Close outline">×</button></header><div class="outline-entries"></div>';
   }
-  document.getElementById('doc-labels')?.remove();
+  // Writer nests the permanent outline in its temporary tabs panel. A
+  // reused Office frame needs that node again when the next file opens.
+  const tabs=document.getElementById('doc-labels');
+  if(outline && tabs?.contains(outline))tabs.before(outline);
+  tabs?.remove();
+  document.getElementById('doc-comments')?.remove();
   const formula=document.getElementById('formula-strip');
   if (formula) {
     formula.hidden=true;

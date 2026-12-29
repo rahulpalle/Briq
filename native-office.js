@@ -509,7 +509,7 @@ async function convertWorkspaceOffice(blob, extension, format, signal) {
 function offerOfficeWindow(file) {
   const dialog = element('dialog','','office-file-dialog office-window-dialog');
   dialog.setAttribute('aria-label','New window');
-  const link = element('a','Open in new tab');
+  const link = openInIcon(element('a','Open in new tab'));
   const address = new URL(window.workspaceRoute?.hrefFromParams({file:file.id}) || ('/?file='+encodeURIComponent(file.id)), location.origin);
   link.href = address.href;
   link.target = '_blank';

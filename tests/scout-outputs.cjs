@@ -224,7 +224,10 @@ async function main(){
       assert.ok(await card.getByRole('button',{name:'Open '+name,exact:true}).isVisible());
       await card.getByRole('button',{name:'Preview '+name,exact:true}).click();
       await viewer.locator(selector).first().waitFor();
-      assert.ok(await viewer.getByText('Open in editor').isVisible());
+      const open=viewer.getByRole('button',{name:'Open in editor',exact:true});
+      assert.ok(await open.locator('svg.outline-icon').isVisible());
+      assert.equal(await open.textContent(),'');
+      assert.equal(await open.getAttribute('title'),'Open in editor');
       for(const theme of ['dark','light']){
         await page.evaluate(t=>synchronousTheme.set(t),theme);
         await checkPalette(viewer,selector);

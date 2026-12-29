@@ -166,7 +166,7 @@ function browseCloudFiles(key='drive', options={}) {
               });
               row.append(copy);
             }
-            const link=providerLink(item.web,'Open original');if(link)row.append(link);
+            const link=providerLink(item.web,'Open original');if(link)row.append(openInIcon(link));
           }
           results.append(row);
         }

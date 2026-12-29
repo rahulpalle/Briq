@@ -438,7 +438,9 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     const original = replyId && google ? await read(gmail+'/messages/'+replyId+'?format=metadata') : null;
     const dto = google ? {message:{raw:googleMime(data,original),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:data.html===true?'HTML':'Text',content:data.body},...Object.fromEntries([['toRecipients',data.to],['ccRecipients',data.cc],['bccRecipients',data.bcc]].map(([key,list])=>[key,(list || []).map(address=>({emailAddress:{address}}))]))};
     const endpoint = google ? gmail+'/drafts' : replyId ? graph+'/messages/'+replyId+'/createReply' : graph+'/messages';
-    const result = await read(endpoint,'POST',replyId && !google ? {message:dto} : dto);
+    // A regular Outlook id changes when a draft moves to Sent Items.
+    const result = await read(endpoint,'POST',replyId && !google ? {message:dto} : dto,
+      !google && data.returnMessageId ? {Prefer:'IdType="ImmutableId"'} : undefined);
     if(!google && attachments.length) {
       try {
         for(const file of attachments) await read(graph+'/messages/'+idPart(result.id)+'/attachments','POST',{
@@ -446,12 +448,12 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
         });
       } catch {fail(502,'Outlook created the draft, but an attachment could not be added. Open the draft in Outlook to finish it.');}
     }
-    return json(200,{id:result.id});
+    return json(200,{id:result.id,...(data.returnMessageId?{messageId:google?result.message?.id:result.id}:{})});
   }
   if (action==='send') {
     const id=idPart(data.id);
-    await read(google ? gmail+'/drafts/send' : graph+'/messages/'+id+'/send','POST',google ? {id:data.id} : undefined);
-    return json(200,{ok:true});
+    const result=await read(google ? gmail+'/drafts/send' : graph+'/messages/'+id+'/send','POST',google ? {id:data.id} : undefined);
+    return json(200,{ok:true,...(data.returnMessageId?{messageId:google?result.id:data.id}:{})});
   }
   fail(405,'Unknown mailbox action.');
 }

@@ -696,7 +696,7 @@ function syncSpaceAccountsPath(show){
     return;
   }
   if(existing)return;
-  const {trigger,panel}=mailToolbarMenu('Accounts','profile','start');
+  const {trigger,panel}=mailToolbarMenu('Accounts','folder','start');
   trigger.classList.add('space-accounts-trigger');
   const add=addSourceAction(panel,'Space');
   panel.addEventListener('beforetoggle',event=>{

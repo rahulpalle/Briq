@@ -30,7 +30,10 @@ async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
   const page=await browser.newPage({viewport:{width:1280,height:850}});page.setDefaultTimeout(12000);
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>{
+    errors.push(e.stack || e.message);
+    console.error(errors.at(-1));
+  });
   const button=(name,root=page)=>root.getByRole('button',{name,exact:true});
   const report=async(group,name)=>{
     await button(group,page.locator('.file-bar-menus')).click();
@@ -99,7 +102,7 @@ async function main(){
     await restoreGrouping.evaluate(restore=>restore());
     await restoreGrouping.dispose();
     await prompt.press('Enter');
-    const artifact=page.locator('#assistant-thread .assistant-file-link');await artifact.waitFor();
+    await page.locator('#assistant-thread .assistant-assistant .scout-file-footer[data-scout-file]').last().waitFor();
     assert.equal(await page.evaluate(async()=>{
       const link=assistantConversation().content.at(-1).links[0];
       const slide=files.find(file=>file.id===link.id);
@@ -120,14 +123,14 @@ async function main(){
     await page.evaluate(()=>openWorkspaceFile(files.find(f=>f.name==='Mock Financial Dashboard'),false,{nativeFileTab:true}));
     await page.getByText('Monthly revenue',{exact:true}).first().waitFor();
     await page.evaluate(()=>openAssistantThread(null));await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
-    await chooseModel('test-author');await page.locator('#assistant-prompt').fill('Draft a memo about milestones');await page.locator('#assistant-send').click();
+    await chooseModel('test-author');await page.locator('#assistant-prompt').fill('Create a document with a memo about milestones and save it in my workspace.');await page.locator('#assistant-send').click();
     await button('Open Independent draft').waitFor();assert.equal(modelCalls,1);
     await prompt.fill('I need a project handoff. Put a brief, presentation, tracker, dashboard, and feedback form in a new Handoff folder and open it.');
     await prompt.press('Enter');
     const handoff=page.locator('#assistant-thread .scout-changes').filter({hasText:'Handoff feedback'});
     await button('View changes',handoff).click();
     await handoff.locator('.scout-more-changes').click();
-    await button('Open Handoff feedback',page.locator('#assistant-thread')).waitFor();
+    await button('Open Handoff feedback',handoff).waitFor();
     await page.waitForFunction(()=>files.some(file=>file.id===folder && file.name==='Handoff'));
     assert.deepEqual(await page.evaluate(()=>files.filter(file=>file.parent===folder).map(file=>file.type).sort()),
       ['Chart','Doc','Form','Sheet','Slide']);
@@ -169,8 +172,10 @@ async function main(){
       else assert.match(result.main,/id="257"/);
       if(process.env.OFFICE_QA_ARTIFACTS)await writeFile(join(process.env.OFFICE_QA_ARTIFACTS,result.name+(result.name==='Market brief'?'.docx':'.pptx')),Buffer.from(result.bytes));
     }
-    const home=page.locator('.office-frame:not([data-opening])');
     for(const [library,name] of [['Docs','Market brief'],['Slides','Market review']]){
+      // The previous editor may still be mounted while its last save finishes.
+      const title=library==='Docs'?'Writer editor':'Impress editor';
+      const home=page.locator('.office-frame[title="'+title+'"]:not([data-opening])');
       await page.evaluate(name=>openWorkspaceFile(files.find(f=>f.name===name),false,{nativeFileTab:true}),name);
       await home.waitFor({timeout:90000});
       if(library==='Docs'){
@@ -179,11 +184,17 @@ async function main(){
         await picker.getByLabel('Visual',{exact:true}).waitFor();
         await button('Insert',picker).click();await picker.waitFor({state:'hidden',timeout:90000});
         await home.waitFor({timeout:90000});
+        const reopened=page.frameLocator('.office-frame:not([data-opening])');
+        assert.equal(await reopened.locator('#document-outline').count(),1);
+        assert.equal(await reopened.locator('#doc-comments').count(),1);
       }
+      await page.waitForFunction(()=>document.querySelector('.editor-file-actions [aria-label="Export"]:enabled'));
       await page.evaluate(()=>document.querySelector('.editor-file-actions [aria-label="Export"]').click());
-      await page.getByLabel('Export format',{exact:true}).selectOption('pdf');
-      const downloaded=page.waitForEvent('download',{timeout:60000});await button('Download',page.locator('.office-file-dialog')).click();
-      const file=await downloaded;assert.equal(await file.failure(),null);
+      const dialog=page.locator('.office-file-dialog');
+      assert.equal(await dialog.getByLabel('File name',{exact:true}).inputValue(),name);
+      await dialog.getByLabel('Export format',{exact:true}).selectOption('pdf');
+      const [file]=await Promise.all([page.waitForEvent('download',{timeout:60000}),button('Download',page.locator('.office-file-dialog')).click()]);
+      assert.equal(await file.failure(),null);
       const stream=await file.createReadStream(),chunks=[];for await(const chunk of stream)chunks.push(chunk);
       const pdf=Buffer.concat(chunks);assert.equal(pdf.subarray(0,4).toString(),'%PDF');
       if(process.env.OFFICE_QA_ARTIFACTS)await writeFile(join(process.env.OFFICE_QA_ARTIFACTS,name+'.pdf'),pdf);

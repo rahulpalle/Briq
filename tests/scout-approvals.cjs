@@ -32,7 +32,7 @@ async function main(){
   try{
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
     const context=await browser.newContext({viewport:{width:1220,height:815},deviceScaleFactor:process.env.SCOUT_PROOF?2:1,reducedMotion:'reduce'});
-    // Keep the repeated drawer reloads independent of background Office downloads.
+    // Keep the repeated split view reloads independent of background Office downloads.
     await context.addInitScript(()=>{
       if(navigator.connection)Object.defineProperty(navigator.connection,'saveData',{value:true});
     });
@@ -43,7 +43,8 @@ async function main(){
     page.on('pageerror',e=>{console.log(e.message);errors.push(e.message)});
     await page.route('https://**/*',r=>r.abort());
     const trigger=page.locator('.global-tab-bar #assistant');
-    const frame=page.frameLocator('#scout-chat-drawer');
+    const rightPane='.live-tab-body[data-side=right]:visible';
+    const frame=page.frameLocator(rightPane);
     const send=async(owner,prompt)=>{
       const field=owner.locator('#assistant-prompt');
       await field.fill(prompt);
@@ -103,7 +104,7 @@ async function main(){
     await page.getByText('Finished Propose an issue',{exact:true}).waitFor();
     assert.deepEqual(await issues(),['Propose an issue']);
     await send(page,'Create a blank sheet named "QA new"');
-    await page.getByText('Created sheet “QA new”.',{exact:true}).waitFor();
+    await page.getByText('I saved QA new in Space.',{exact:true}).waitFor();
     await send(page,'Start the QA report');
     await page.locator('#assistant-send').waitFor();
     assert.equal(await report(),'First\nSecond');
@@ -133,8 +134,9 @@ async function main(){
     await review(frame).locator('summary').waitFor();
     await shot('edit-dark');
     await reviewShot(frame,'topics-sidebar-dark');
-    await trigger.click();
-    await trigger.click();
+    // Changing focus between panes must leave a review pending.
+    await page.locator('#assistant-prompt').click();
+    await frame.locator('#assistant-prompt').click();
     await decide(frame,'Cancel');
     assert.match(await frame.locator('.assistant-assistant').last().innerText(),/Cancelled/);
     assert.equal(await frame.locator('#assistant-prompt').inputValue(),'');
@@ -186,7 +188,7 @@ async function main(){
       await page.evaluate(()=>synchronousTheme.set('dark'));
       if(path==='/settings')await page.locator('#settings-tab-appearance').click();
       await trigger.click();
-      const owner=path==='/mail'?page:frame;
+      const owner=frame;
       const input=owner.locator('#assistant-prompt');
       await input.waitFor();
       await send(owner,'Write a detailed checklist for this project');
@@ -223,7 +225,7 @@ async function main(){
       await trigger.click();
       await page.reload();
       await page.locator('#assistant[aria-expanded=false]').waitFor();
-      assert.equal(await page.locator('#scout-chat-drawer:visible,.assistant-slot #assistant-panel:visible').count(),0);
+      assert.equal(await page.locator('.split-pane-nav:visible,.workspace-splitter:visible').count(),0);
       console.log('PASS open and closed reload, conversation, scroll, selection and position',path);
     }
     await page.setViewportSize({width:540,height:815});
@@ -233,23 +235,21 @@ async function main(){
     await left.waitFor();
     await trigger.click();
     const input=frame.locator('#assistant-prompt');
-    await frame.locator('body.embedded-scout-drawer.assistant-open').waitFor();
+    await frame.locator('body.embedded-split-tab').waitFor();
     await input.fill('Narrow layout draft');
-    await frame.locator('#assistant-history-toggle').click();
-    await frame.locator('#assistant-library summary').filter({hasText:'Chats'}).click();
-    assert.equal(await input.inputValue(),'Narrow layout draft');
-    const panel=page.locator('#scout-chat-drawer');
+    const panel=page.locator(rightPane);
     const before=await panel.boundingBox();
     await page.reload();
-    await left.waitFor();
-    await frame.locator('#assistant-library').waitFor();
-    assert.deepEqual(await panel.boundingBox(),before);
-    assert.equal(await frame.locator('#assistant-library details[open]>summary').filter({hasText:'Chats'}).count(),1);
-    assert.equal(await input.inputValue(),'Narrow layout draft');
-    await frame.locator('#assistant-history-toggle').click();
     await input.waitFor();
+    // Match the available split width before comparing the pane bounds.
+    if(!await left.isVisible())await page.locator('.global-tab-bar .preview-sections').click();
+    await left.waitFor();
+    assert.deepEqual(await panel.boundingBox(),before);
     assert.equal(await input.inputValue(),'Narrow layout draft');
-    console.log('PASS narrow drawer position, open navigation, expanded chat history and draft');
+    await left.locator('summary[aria-label="Chats"]').click();
+    assert.equal(await left.locator('details[open]>summary[aria-label="Chats"]').count(),1);
+    assert.equal(await input.inputValue(),'Narrow layout draft');
+    console.log('PASS narrow split position, sidebar chat history and draft');
     assert.deepEqual(errors,[]);
   }finally{
     await browser?.close();

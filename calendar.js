@@ -18,31 +18,36 @@ function calendarNewEvent(start = new Date(), end = null, allDay = false, title 
   editRecord({type:'event',title,allDay,when:calendarTime(start,allDay),end:end ? calendarTime(end,allDay) : ''});
 }
 
+function scheduleTimeParts(record) {
+  const start = calendarDate(record.when || record.start);
+  const finish = record.end ? calendarDate(record.end) : null;
+  const sameDate = finish && localDayKey(start) === localDayKey(finish);
+  let date = start.toLocaleDateString(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric'});
+  let time = 'All day';
+  if (record.allDay) {
+    if (finish && +finish > +start) {
+      const inclusive = new Date(finish); inclusive.setDate(inclusive.getDate()-1);
+      if (+inclusive > +start) date += ' – '+inclusive.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+    }
+  } else {
+    time = agendaClock(start);
+    if (finish) time += ' – '+(sameDate ? agendaClock(finish) : finish.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+  }
+  return {start,date,time};
+}
+
 function scheduleDetails(record, edit) {
   const dialog = $('file-action-dialog'), body = $('file-action-body');
   const provider = record.provider;
   const origin = calendarNames[provider] || 'Local calendar';
-  const start = calendarDate(record.when || record.start);
-  const finish = record.end ? calendarDate(record.end) : null;
   const heading = $('file-action-title');
   heading.textContent = record.title || 'Untitled event';
   const details = element('dl', '', 'schedule-detail');
   function field(label, value) {
     if (value) details.append(element('dt', label), element('dd', value));
   }
-  const sameDate = finish && localDayKey(start) === localDayKey(finish);
-  let when = start.toLocaleDateString(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric'});
-  if (record.allDay) {
-    if (finish && +finish > +start) {
-      const inclusive = new Date(finish); inclusive.setDate(inclusive.getDate()-1);
-      if (+inclusive > +start) when += ' – '+inclusive.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
-    }
-    when += ' · All day';
-  } else {
-    when += ' · '+agendaClock(start);
-    if (finish) when += ' – '+(sameDate ? agendaClock(finish) : finish.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
-  }
-  field('When',when);
+  const {date,time}=scheduleTimeParts(record);
+  field('When',date+' · '+time);
   field('Calendar',origin);
   field('Location',record.location);
   field('Guests',(record.guests || []).join(', '));
@@ -619,7 +624,8 @@ function renderMonthCalendar(host) {
   const next = ribbonTool('Next period','next',() => calendar.next());
   controls.setAttribute('role','group');
   controls.setAttribute('aria-label','Calendar navigation');
-  controls.append(button('Today',() => {calendarState.miniSelection=null;calendar.today();syncDate();notifyCalendarNavigation();}),previous,next);
+  const today=button('Today',() => {calendarState.miniSelection=null;calendar.today();syncDate();notifyCalendarNavigation();});
+  controls.append(today,previous,next);
   const search = element('input');
   search.type = 'search'; search.placeholder = 'Search this calendar'; search.setAttribute('aria-label',search.placeholder);
   search.value = calendarState.search || '';
@@ -669,12 +675,10 @@ function renderMonthCalendar(host) {
       }]
     ]);
   const compactNavigation = element('div', '', 'calendar-compact-navigation');
-  for (const control of controls.children) {
-    compactNavigation.append(button(control.title || control.textContent, () => {
-      morePanel.hidePopover();
-      control.click();
-    }));
-  }
+  compactNavigation.append(button('Today',()=>{
+    morePanel.hidePopover();
+    today.click();
+  }));
   morePanel.prepend(compactNavigation,agendaToggle);
   const share=ribbonTool('Share calendar link','link',()=>{
     if(morePanel.matches(':popover-open'))morePanel.hidePopover();
@@ -693,12 +697,8 @@ function renderMonthCalendar(host) {
   for(const [id,label] of Object.entries(calendarViews)) compactView.add(new Option(label,id));
   compactView.onchange=()=>{morePanel.hidePopover();calendar.changeView(compactView.value);};
   compactNavigation.append(compactView);
-  for(const [label,run] of createActions) compactNavigation.append(button('New '+label.toLowerCase(),()=>{
-    morePanel.hidePopover();
-    run();
-  }));
   create.classList.add('calendar-create');
-  create.replaceChildren(outlineIcon('plus'),element('span','New'));
+  create.replaceChildren(outlineIcon('plus'),element('span','New'),outlineIcon('chevronDown'));
   searchRow.append(controls,viewPicker,create,createMenu,find,more,morePanel);
   toolbar.classList.add('calendar-workbar');
   toolbar.append(searchRow);

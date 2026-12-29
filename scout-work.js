@@ -261,7 +261,8 @@ async function scoutAgentOutcome(result,item){
   let delivery,agentMemory;
   if(sent){
     delivery={state:sent.state,label:sent.label};
-    if(sent.body && !text.includes(sent.body.trim().slice(0,200)))text+='\n\nMessage for '+sent.label+':\n'+(sent.kind==='email' && sent.subject?sent.subject+'\n\n':'')+sent.body;
+    if(sent.state==='sent' && sent.destination)delivery.preview=scoutActivity.automated(sent);
+    if(!delivery.preview && sent.body && !text.includes(sent.body.trim().slice(0,200)))text+='\n\nMessage for '+sent.label+':\n'+(sent.kind==='email' && sent.subject?sent.subject+'\n\n':'')+sent.body;
     if(sent.body)agentMemory=(original===sent.body?original:original+'\n\n'+sent.body).slice(0,2500);
     if(sent.state==='sent')notes.push('Sent to '+sent.label+'.');
     if(sent.state==='review' && sent.note)notes.push('Held for your review. '+sent.note);
@@ -274,9 +275,11 @@ async function scoutAgentOutcome(result,item){
 }
 function scoutDeliveryDraft(item){
   const email=item.kind==='email';
+  const from=item.from || (email?'':scoutMessageSender());
   return {
-    title:email?'Email preview':'Message preview',values:{to:item.label,from:item.from,subject:item.subject,body:item.body},
-    fields:[...(item.from?[{key:'from',label:'From',readOnly:true}]:[]),{key:'to',label:'To',readOnly:true},
+    title:email?'Email draft':'Message draft',values:{to:item.label,from,subject:item.subject,body:item.body},
+    fields:[{key:'to',label:'To',kind:email?undefined:'person',readOnly:true},
+      ...(from?[{key:'from',label:'From',kind:email?undefined:'person',readOnly:true}]:[]),
       ...(email?[{key:'subject',label:'Subject',limit:200}]:[]),{key:'body',label:'Message',kind:'body',limit:item.limit}],
     summary:()=>'Send to '+item.label,
     validate:values=>{
@@ -361,13 +364,13 @@ function scoutSendPlan(send){
     throw Error('Messages can be email or a Briq conversation.');
   });
 }
-async function scoutReviewSend(send,anchor,sentSoFar){
+async function scoutReviewSend(send,anchor,sentSoFar,receipts={}){
   const notes=[];
-  try{await scoutReviewEach(send,anchor,notes);}
+  try{await scoutReviewEach(send,anchor,notes,receipts);}
   catch(error){if(notes.length)await sentSoFar?.(notes);throw notes.length?Error(error.message.replace(' No message was sent.','')+' '+notes.join(' ')):error;}
   return notes;
 }
-async function scoutReviewEach(send,anchor,notes){
+async function scoutReviewEach(send,anchor,notes,receipts){
   for(const item of scoutSendPlan(send)){
     if(item.kind==='email'){
       const senders=(await getMailAccounts()).filter(account=>account.connected);
@@ -383,14 +386,16 @@ async function scoutReviewEach(send,anchor,notes){
       if(!approved)throw Error('Cancelled. No message was sent.');
       const final=approved===true?preview.validate(preview.values):approved;
       const {provider,connectionId}=senders[senderOptions?Number(final.sender):0];
-      const message={connectionId,to:final.recipients,subject:final.subject,body:final.body,html:false};
+      const message={connectionId,to:final.recipients,subject:final.subject,body:final.body,html:false,returnMessageId:true};
       const reply=home>=0 && senders[home].provider===provider && senders[home].connectionId===connectionId && final.recipients.some(to=>to.toLowerCase()===item.thread.to);
       let draft;
       // Keep the reply in its thread. If the original email is gone, send it on its own.
       if(reply)try{draft=await accountRequest(provider,'draft',{...message,replyTo:item.thread.id.slice(cut+1)});}catch(error){if(![400,404,410].includes(error.status))throw error;}
       draft ||= await accountRequest(provider,'draft',message);
       if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
-      if(!(await accountRequest(provider,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+      const receipt=await accountRequest(provider,'send',{id:draft.id,connectionId,returnMessageId:true});
+      if(!receipt.ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+      scoutActivity.record(receipts,{type:'Email',provider,connectionId,folder:'sent',messageId:receipt.messageId},final,labels[senderOptions?Number(final.sender):0]);
       notes.push('Sent “'+final.subject+'”.');
     }else{
       if(!workspaceStaticPreview && !workspaceHasServer)throw Error('Messages is unavailable in this workspace.');
@@ -402,7 +407,11 @@ async function scoutReviewEach(send,anchor,notes){
       const approved=await scoutReviewInChat(preview.summary(preview.values),'Send message','Review message',{anchor,draft:preview});
       if(!approved)throw Error('Cancelled. No message was sent.');
       const final=approved===true?preview.validate(preview.values):approved;
-      await collabRequest('send',{room:final.roomId},{id:crypto.randomUUID(),message:final.body,replyTo:null});
+      const id=crypto.randomUUID(),workspace=currentMessagesWorkspace();
+      const receipt=await collabRequest('send',{room:final.roomId,workspace},{id,message:final.body,replyTo:null});
+      if(receipt?.ok!==true || (receipt.id && receipt.id!==id && !String(receipt.id).endsWith('-'+id)))
+        throw Error('Messages did not confirm this send. Check the conversation before retrying.');
+      scoutActivity.record(receipts,{type:'Messages',roomId:final.roomId,workspace,messageId:receipt.id || id},final,preview.values.from,matches[0].name);
       notes.push('Sent the message to “'+matches[0].name+'”.');
     }
   }
@@ -509,12 +518,13 @@ function scoutProposalButton(entry,message){
   const label=kinds>1?'Review results':send.length || delivery?(message.agentDelivery?.state==='failed'?'Review and retry':'Review and send'):
     crm.length?'Review CRM changes':archive.length?'Review emails to archive':saveLabel;
   // Record finished external steps so a later cancellation cannot repeat them.
+  const receipts={deliveries:[...(message.deliveries || [])]};
   const progress=(change,notes,delivered)=>{
     const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
     if(!current?.proposal)return;
     const rest={...change(current.proposal)};
     const left=[rest.files,rest.tasks,rest.drafts,rest.send,rest.crm,rest.archive].some(list=>list?.length) || rest.delivery;
-    const saved={...current,proposal:left?rest:undefined,...(delivered?{agentDelivery:delivered}:{}),text:current.text+'\n\n'+notes.join('\n')};
+    const saved={...current,...receipts,proposal:left?rest:undefined,...(delivered?{agentDelivery:delivered}:{}),text:current.text+'\n\n'+notes.join('\n')};
     if(save(files.map(file=>file.id===threadId?{...thread,content:thread.content.map(row=>row.id===message.id?saved:row)}:file))){render();syncAssistantConversation();}
   };
   const review=button(label,async()=>{
@@ -570,6 +580,7 @@ function scoutProposalButton(entry,message){
           const outcome=await agentAutomation.request('send',{id:delivery.id,...approvedDelivery});
           done.push('Sent to '+outcome.label+'.');
           delivered={state:'sent',label:outcome.label};
+          if(outcome.destination)delivered.preview=scoutActivity.automated({...outcome,from:delivery.from});
         }catch(error){
           if(error.status===404 || error.status===409){done.push(error.message);delivered={state:'unknown',label:delivery.label};remember();}
           else if(done.length)progress(rest=>({...rest,archive:[]}),done);
@@ -577,13 +588,13 @@ function scoutProposalButton(entry,message){
         }
       }
       if(send.length){
-        try{done.push(...await scoutReviewSend(send,review,sent=>{done.push(...sent);}));}
+        try{done.push(...await scoutReviewSend(send,review,sent=>{done.push(...sent);},receipts));}
         catch(error){remember();throw error;}
       }
       notes.push(...done);
       const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
       if(!current?.proposal || JSON.stringify(current.proposal)!==JSON.stringify(message.proposal))throw Error('The proposal changed. Reopen this chat.');
-      const saved={...current,proposal:undefined,links:[...current.links,...links],...(delivered?{agentDelivery:delivered}:{}),
+      const saved={...current,...receipts,proposal:undefined,links:[...current.links,...links],...(delivered?{agentDelivery:delivered}:{}),
         text:current.text+'\n\n'+notes.filter(Boolean).join('\n')};
       if(plan)scoutAttachChanges(saved,scoutPlanEdits(plan));
       if(crmChanges?.changes){

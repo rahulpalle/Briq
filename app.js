@@ -304,6 +304,15 @@ function outlineIcon(name) {
   if(compose)svg.lastElementChild.classList.add('chat-pencil');
   return svg;
 }
+// Preserve each destination's accessible name and native button/link behavior.
+function openInIcon(control) {
+  const label = control.textContent;
+  control.title = label;
+  control.setAttribute('aria-label', label);
+  control.classList.add('icon-button', 'open-in-icon');
+  control.replaceChildren(outlineIcon('externalLink'));
+  return control;
+}
 function creationIcon(name) {
   const svg = outlineIcon(name);
   svg.classList.add('creation-icon');
@@ -2017,7 +2026,7 @@ function spaceToolbarMenus(bar,search,more,menu,filters,layouts){
   bar.classList.toggle('space-list-toolbar',spacePage);
   const create=libraryPopup('New','plus');
   create.trigger.classList.add('space-new');
-  create.trigger.append('New',outlineIcon('chevronDown'));
+  create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
   for(const type of ['Chat','Folder','Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
     create.panel.append(button(type,()=>{
       create.panel.hidePopover();

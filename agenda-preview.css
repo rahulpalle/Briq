@@ -8,6 +8,8 @@
 .day-itinerary{flex:none;max-height:35%;padding:8px 12px;overflow:auto;min-width:0;border-bottom:1px solid var(--divider,var(--line));font-size:13px}
 .day-itinerary h3,.agenda-empty h3{font-size:15px;font-weight:530}.day-itinerary small,.day-itinerary p,.itinerary-event time{color:var(--faint)}.itinerary-items{margin:18px 0}
 .itinerary-event{display:grid;gap:3px;text-align:left;width:100%;min-width:0;overflow-wrap:anywhere;padding:7px;background:transparent;border:0}
+.itinerary-event>span{font-size:var(--ui-label-size);font-weight:500}
+.itinerary-event>time{font-size:var(--ui-detail-size);font-weight:400;color:var(--muted)}
 .day-itinerary>.ribbon-tool,.agenda-heading>.ribbon-tool{width:auto;display:inline-flex;gap:6px;align-items:center;padding:6px 8px;border-radius:6px;background:var(--raised);border:1px solid var(--line)}
 .scheduled-agenda,.call-hub{container-type:inline-size;min-width:0;padding:clamp(6px,2vw,20px);max-width:1300px;margin-inline:auto}
 .agenda-heading,.call-hub-actions,.agenda-nav,.agenda-choices{display:flex;align-items:center;gap:6px}
@@ -85,7 +87,10 @@
 .schedule-detail dt{color:var(--muted)}.schedule-detail dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-soft)}
 .call-inspector .schedule-detail{font-size:12px}
 .task-row-fields{display:flex;flex-wrap:wrap;justify-content:end;gap:4px 12px}.task-row-fields small{color:var(--muted)}
-.activity-entry{min-width:0;overflow-wrap:anywhere}.activity-entry>small{display:block;color:var(--faint)}.activity-phrase strong{font-weight:500}
+.activity-entry{min-width:0;overflow-wrap:anywhere}
+.activity-entry>small{display:block}
+.activity-phrase strong,.activity-entry:has(>small) .activity-phrase{font-weight:500}
+.activity-entry>small,.activity-entry:has(>small)+time{font-size:var(--ui-detail-size);font-weight:400;color:var(--muted)}
 .activity-feed .inbox-row{grid-template-columns:18px minmax(0,1fr) auto}
 body:not(.context-closed) .activity-local-scopes{display:none}
 .plugin-state{display:block;font-size:11px;font-weight:400;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
@@ -103,6 +108,7 @@ body:not(.context-closed) .activity-local-scopes{display:none}
   display:inline-flex;align-items:center;justify-content:center;gap:var(--calendar-control-gap);width:auto;flex:none
 }
 .calendar-create::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg)}
+.calendar-create>svg:last-child{display:none}
 .calendar-workbar .calendar-view-picker{display:flex;align-items:center;flex:0 1 auto;min-width:32px;box-sizing:border-box}
 .calendar-workbar .calendar-view-label{font-size:inherit;width:100%;min-width:0;gap:var(--calendar-control-gap);justify-content:center;position:relative}
 .calendar-full-view-name{flex:none;width:max-content}
@@ -182,12 +188,19 @@ main:has(>#workspace-content.calendar-content:not([hidden]),>#workspace-content:
 .calendar-workbar .calendar-controls>button:not(.ribbon-tool){display:inline-flex;align-items:center;justify-content:center;padding-inline:0}
 .calendar-workbar .calendar-create::after,.calendar-workbar .calendar-view-label::after{box-sizing:border-box;width:7px;height:7px;margin-inline:0 1px;flex:none;transform:translateY(-2px) rotate(45deg)}
 .calendar-workbar .calendar-controls>button:hover{background:var(--selected)}
-@container calendar-pane (max-width:360px){
-  .calendar-workbar .calendar-controls,.calendar-workbar .calendar-view-picker,
-  .calendar-workbar .calendar-search-row>:is(.calendar-create,.calendar-connect){display:none}
+@container calendar-pane (max-width:480px){
+  .calendar-workbar .calendar-controls>button:not(.ribbon-tool),.calendar-workbar .calendar-view-picker{display:none}
+  .calendar-create::after{content:none}
+  .calendar-create>svg:last-child{display:block}
+  .calendar-create:has(+.library-popup:popover-open)>svg:last-child{transform:rotate(180deg)}
+  .calendar-workbar .calendar-controls{padding-inline:0;gap:0}
   .calendar-workbar .calendar-period h2 time:first-child{position:absolute;visibility:hidden}
   .calendar-workbar .calendar-period h2 .calendar-short-date{display:inline;white-space:nowrap}
   .calendar-compact-navigation{display:grid}
+  .calendar-toolbar.calendar-workbar{
+    --page-inset:clamp(4px,50cqi - 134px,16px);
+    --calendar-toolbar-text-size:clamp(12px,4cqi + 1.6px,14px);
+  }
 }
 .call-hub-actions>.agenda-choices{margin-inline-end:auto}
 
@@ -596,7 +609,7 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
   .meeting-list:not(.record-grid) .meeting-description,
   html:not(.hide-previews) .meeting-agenda .meeting-list:not(.record-grid) .meeting-name:has(.meeting-snippet),
   .meeting-list:not(.record-grid) .meeting-name{display:contents}
-  .meeting-list:not(.record-grid) .meeting-subject{grid-area:1/1;white-space:nowrap;font-size:13px;font-weight:500}
+  .meeting-list:not(.record-grid) .meeting-subject{grid-area:1/1;white-space:nowrap;font-size:var(--ui-label-size);font-weight:500}
   .meeting-list:not(.record-grid) .meeting-live-badge{grid-area:2/1;justify-self:end}
   .meeting-list:not(.record-grid) .meeting-live-badge:has(+.meeting-tag-dots){grid-row:1}
   .meeting-list:not(.record-grid) .meeting-entry-title:has(>.meeting-length[data-live-start]) .meeting-description:not(:has(.meeting-tag-dots)) .meeting-snippet,
@@ -604,10 +617,19 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
   .meeting-list:not(.record-grid) .meeting-description .meeting-tag-dots{display:none}
   .meeting-list:not(.record-grid) time>.meeting-tag-dots{display:flex;gap:7px;margin:0}
   .meeting-list:not(.record-grid) .meeting-entry-title time{display:flex;align-items:center;gap:8px;grid-area:1/2/2/-1;justify-self:end}
-  .meeting-list:not(.record-grid) .meeting-snippet{grid-area:2/1;white-space:nowrap;font-size:13px;color:var(--faint)}
+  .meeting-list:not(.record-grid) .meeting-entry-title :is(time,.meeting-snippet,.meeting-count,.meeting-length,.meeting-subject>small){
+    font-size:var(--ui-detail-size);font-weight:400;color:var(--muted);
+  }
+  .meeting-list:not(.record-grid) .meeting-snippet{grid-area:2/1;white-space:nowrap}
   .meeting-list:not(.record-grid) .meeting-count{grid-area:2/2;justify-self:end}
   .meeting-list:not(.record-grid) .meeting-length{grid-area:2/3;min-width:60px}
   .meeting-agenda .meeting-list:not(.record-grid) .meeting-disclosure{top:auto;bottom:4.5px;right:0}
+}
+@container (max-width:340px){
+  .meeting-agenda .meeting-list:not(.record-grid) .meeting-entry-title:has(.meeting-description){
+    grid-template-columns:minmax(0,1fr) minmax(calc(var(--compact-row-end) - 9px - 12px),max-content);
+  }
+  .meeting-list:not(.record-grid) .meeting-entry-title>:is(.meeting-count,.meeting-length){display:none}
 }
 
 :is(.calendar-workbar .calendar-search-row,.call-hub-actions) > .library-popup > button{
@@ -617,7 +639,9 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
 .workspace-shell .calendar-workbar :is(.calendar-controls,.calendar-controls>button,.calendar-view-label){
   height:var(--toolbar-size);font-size:var(--ui-label-size);line-height:18px;
 }
-.calendar-workbar .calendar-controls{gap:2px;padding-inline:var(--ui-inset) 0}
+@container calendar-pane (width > 480px){
+  .calendar-workbar .calendar-controls{gap:2px;padding-inline:var(--ui-inset) 0}
+}
 .workspace-shell .calendar-workbar .calendar-controls>.ribbon-tool{width:var(--toolbar-size);height:var(--toolbar-size);border-radius:50%}
 
 /* Let a narrow event use its second line when there is room. */

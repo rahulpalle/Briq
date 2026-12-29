@@ -507,10 +507,11 @@ function visitTaskSource(source){
 }
 const taskNavigation=[
   ['Stream','form'],['Pinned','pin'],['Starred','star'],
-  ['Queue','recent'],['Active','play'],['Completed','checkboxField'],['Backlog','folder'],
+  ['Queue','recent'],['Active','play'],['Completed','checkboxField'],['Backlog','taskBacklog'],
   ['Archive','archive'],['Trash','trash'],['Tags','tag']
 ];
-const taskCreateChoices=[['Task','form'],['Backlog','folder'],['Queue','recent']];
+const taskIcons={...Object.fromEntries(taskNavigation),Unstarted:'taskUnstarted'};
+const taskCreateChoices=[['Task','form'],['Backlog',taskIcons.Backlog],['Queue',taskIcons.Queue]];
 const taskAccounts=[
   ['google-tasks','Google Tasks','tasks.google.com'],['linear','Linear','linear.app'],
   ['jira','Jira','atlassian.com'],['monday','Monday','monday.com']
@@ -886,8 +887,12 @@ function renderAllTasks(host){
         [task.trash?'Restore from trash':'Move to trash',()=>updateTask(current=>({trash:!current.trash}),'Task options')]
       ]);
       if(task.source)popup.append(button('Open source',()=>{popup.hidePopover();visitTaskSource(task.source)}));
-      const status=element('span',statusLabel,'task-row-status');
+      const status=element('span','','task-row-status');
       status.dataset.status=statusLabel;
+      status.title=statusLabel;
+      status.append(outlineIcon(taskIcons[statusLabel]),element('span',statusLabel));
+      const context=element('div','','task-row-context');
+      context.append(folderLink,status);
       const workedDate=new Date(task.workedAt);
       const worked=Number.isFinite(task.workedAt) && task.workedAt>0 && Number.isFinite(workedDate.getTime())
         ? element('time',workedDate.toDateString()===localToday?agendaClock(workedDate):dateFormat.format(workedDate),'task-row-worked')
@@ -903,7 +908,7 @@ function renderAllTasks(host){
       metadata.append(assignee,worked,options,popup);
       const rowActions=element('div','','task-row-actions');
       rowActions.append(tools,metadata);
-      row.append(title,description,folderLink,status,due,rowActions);
+      row.append(title,description,context,due,rowActions);
       feed.append(row);
     }
     if(focus){

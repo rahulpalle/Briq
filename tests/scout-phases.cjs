@@ -252,6 +252,7 @@ async function main(){
     console.log('PASS interleaved mailbox pages, hidden cursors and deduplication');
     pending=ask('Save a new manual agent to check milestones');
     await approve('Create agent');await pending;
+    await p.locator('.assistant-assistant').last().getByRole('button',{name:'Open Delivery review'}).waitFor();
     const created=await p.evaluate(()=>agentTools.directory().find(a=>a.name==='Delivery review'));
     assert.equal(created.repeat,'manual');
     assert.equal(created.status,'No runs');

@@ -250,7 +250,7 @@ const scoutAttachmentViews=(()=>{
     const dialog=element('dialog','','scout-file-viewer');
     dialog.setAttribute('aria-label','Preview '+item.name);
     const bar=header(item),target=surface(item);
-    if(openFile)bar.append(button('Open in editor',()=>{dialog.close();openFile();},'scout-file-editor'));
+    if(openFile)bar.append(openInIcon(button('Open in editor',()=>{dialog.close();openFile();})));
     if(canDownload(item))bar.append(download(item));
     bar.append(iconButton('Close preview','close',()=>dialog.close()));
     dialog.append(bar,target);
@@ -378,6 +378,68 @@ const scoutAttachmentViews=(()=>{
   function fileCard(part,options){
     return makeCard(fromPart(part),options);
   }
+  // Calendar entries, drafts and projects are live workspace items. Reuse the
+  // attachment layout without treating them as downloadable files.
+  function schedulePreview(record){
+    const {start,date,time}=scheduleTimeParts(record);
+    const page=element('span','','scout-schedule-preview');
+    const week=element('span','','scout-schedule-week');
+    const offset=(start.getDay()-Number(briqPreferences.get('weekStart') || 0)+7)%7;
+    for(let i=0;i<7;i++){
+      const day=new Date(start);
+      day.setDate(start.getDate()+i-offset);
+      const cell=element('span','',i===offset?'scout-schedule-selected':'');
+      cell.append(element('span',day.toLocaleDateString(undefined,{weekday:'short'})),element('span',day.getDate()));
+      week.append(cell);
+    }
+    page.append(element('span',date,'scout-result-heading'),week,element('span',time,'scout-schedule-time'));
+    return {page,label:date+' · '+time};
+  }
+  function resultCard(target,link,open,preview=open){
+    if(!link.record && !isContainer(target))return fileCard({file:target},{openFile:open});
+    let name=target.title || target.name,type,icon,label;
+    let page=element('span','','scout-result-page');
+    if(link.record && target.type!=='draft'){
+      const meeting=target.type==='meeting';
+      type=meeting?'Meeting':'Calendar event';
+      if(target.provider)type+=' · '+calendarNames[target.provider];
+      icon=meeting?'video':'calendar';
+      ({page,label}=schedulePreview(target));
+    }else if(link.record){
+      type='Email draft';
+      icon='mail';
+      page.append(element('span',target.recipient?'To '+target.recipient:'No recipient','scout-result-heading'),
+        element('span',target.body?.slice(0,320) || 'No message','scout-result-body'));
+    }else{
+      const tasks=target.tasks || [];
+      const task=link.taskId && tasks.find(t=>t.id===link.taskId);
+      if(task){
+        type='Task · '+target.name;
+        icon='form';
+        name=task.title;
+        page.append(element('span',task.status || 'To do','scout-result-heading'));
+        if(task.assignee)page.append(element('span',task.assignee));
+        if(task.due)page.append(element('span','Due '+calendarDate(task.due).toLocaleDateString(undefined,{dateStyle:'medium'})));
+      }else{
+        type=target.type;
+        icon=types[type][0];
+        if(tasks.length){
+          const done=tasks.filter(t=>t.status==='Done').length;
+          page.append(element('span',tasks.length===1?(done?'Task complete':'To do'):done+' of '+tasks.length+' tasks complete','scout-result-heading'));
+          for(const task of tasks.slice(0,3))page.append(element('span',(task.status==='Done'?'✓ ':'○ ')+task.title));
+        }else{
+          const children=files.filter(f=>f.parent===target.id && !f.trash);
+          page.append(element('span',children.length?children.length+(children.length===1?' item':' items'):'Empty folder','scout-result-heading'));
+          for(const file of children.slice(0,3))page.append(element('span',file.name));
+        }
+      }
+    }
+    const card=attachmentCardsUI.card({name,type},{open:preview,openFile:open,openTitle:'Open '+name,
+      icon:workspaceAppIcon(icon),expand:outlineIcon('expandPreview')});
+    card.querySelector('.scout-file-preview').replaceChildren(page);
+    if(label)card.querySelector('.scout-file-open').setAttribute('aria-description',label);
+    return card;
+  }
   function fileChip(part,remove){
     const item=fromPart(part);
     const chip=element('span','','attachment-chip');
@@ -402,5 +464,5 @@ const scoutAttachmentViews=(()=>{
     if(grid.childElementCount)entry.prepend(grid);
     return labels;
   }
-  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard};
+  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard,resultCard};
 })();

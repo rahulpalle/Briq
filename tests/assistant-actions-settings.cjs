@@ -46,6 +46,10 @@ async function run(){
       await target.getByRole('button',{name:'Settings',exact:true}).first().click();
     };
     const section=id=>page.locator('#settings-tab-'+id).click();
+    const closeSettings=async()=>{
+      await page.goBack();
+      await settings.waitFor({state:'hidden'});
+    };
     const send=async text=>{await page.locator('#assistant-prompt').fill(text);await page.locator('#assistant-prompt').press('Enter');};
     const answer=async text=>{
       try{await page.locator('#assistant-thread .assistant-assistant').filter({hasText:text}).last().waitFor();}
@@ -61,8 +65,8 @@ async function run(){
     await send('hi');
     await answer('How can I help you today?');
     await send('Explain how ocean currents work');
-    await page.locator('#assistant-status').filter({hasText:'needs a connected model'}).waitFor();
-    assert.equal(await page.locator('#assistant-prompt').inputValue(),'Explain how ocean currents work');
+    await answer('needs a connected model');
+    assert.ok(await page.locator('#assistant-thread .assistant-user').filter({hasText:'Explain how ocean currents work'}).isVisible());
     await send('Create project "Launch", then add task "Review budget" to "Launch" assigned to "Mina" due 2026-12-15, then mark "Review budget" done in "Launch"');
     await answer('Marked “Review budget” Done in Launch.');
     await send('Open project Launch');
@@ -74,28 +78,28 @@ async function run(){
     await send('Assign "Review budget" to "Taylor" in "Launch", then set due date for "Review budget" to 2026-12-17 in "Launch"');await answer('Updated “Review budget” in Launch.');
     assert.deepEqual(await page.evaluate(()=>{const task=files.find(f=>f.name==='Launch').tasks[0];return [task.assignee,task.due,task.status];}),['Taylor','2026-12-17','Done']);
     await send('Create note "Source": "milestone evidence", then schedule "Review" tomorrow at 9:00 to 10:00, then draft an email to sam@example.com about "Review plan": "Review the draft."');
-    await answer('Saved email draft “Review plan”.');
+    await answer('I saved 1 workspace item, 1 email draft');
     await b('View changes',page.locator('#assistant-thread')).last().click();
-    await b('Open Review plan',page.locator('#assistant-thread')).click();
+    await b('Open Review plan',page.locator('#assistant-thread .attachment-group')).click();
     assert.equal(await page.getByLabel('To',{exact:true}).inputValue(),'sam@example.com');
-    assert.equal(await page.locator('#file-action-dialog').getByLabel('Message',{exact:true}).inputValue(),'Review the draft.');
+    assert.equal(await page.locator('#file-action-dialog').getByRole('textbox',{name:'Message',exact:true}).innerText(),'Review the draft.');
     await b('Close',page.locator('#file-action-dialog')).click();
-    await b('Open Review',page.locator('#assistant-thread')).click();
+    await b('Open Review',page.locator('#assistant-thread .attachment-group')).click();
     assert.match(await page.getByLabel('Start',{exact:true}).inputValue(),/T09:00$/);await b('Close',page.locator('#file-action-dialog')).click();
     await send('Create folder "Never committed", then move "missing" to "Never committed"');
-    await page.locator('#assistant-status').filter({hasText:'Could not find'}).waitFor();
+    await answer('Could not find');
     assert.equal(await page.evaluate(()=>files.some(f=>f.name==='Never committed')),false);
     await page.locator('.preview-rail [data-group="Home"]').click();
     await send('Create a project named Beta with tasks Contacts, Invitations and Review, then schedule a meeting "Beta review" tomorrow at 1 pm to 2 pm');
     await answer('Scheduled “Beta review”');
     assert.deepEqual(await page.evaluate(()=>files.find(f=>f.name==='Beta').tasks.map(t=>t.title)),['Contacts','Invitations','Review']);
     assert.match(await page.evaluate(()=>workspaceRecords.find(r=>r.type==='meeting' && r.title==='Beta review').when),/T13:00$/);
-    assert.match(await page.evaluate(()=>workspaceRecords.find(r=>r.type==='meeting' && r.title==='Beta review').url),/\/call\.html#[a-f0-9-]{36}$/i);
+    assert.match(await page.evaluate(()=>workspaceRecords.find(r=>r.type==='meeting' && r.title==='Beta review').url),/\/join\/[A-Za-z0-9_-]{22}$/);
     await send('Create folder "Archive", then create note "Checklist", then move "Checklist" into the folder "Archive"');await answer('Moved “Checklist”');
     assert.equal(await page.evaluate(()=>files.find(f=>f.name==='Checklist').parent===files.find(f=>f.name==='Archive').id),true);
-    await send('Create a drawing named "Flow", then move "Flow" into "Archive"');await answer('Moved “Flow”');
+    await send('Create a drawing named "Flow", then move "Flow" into "Archive"');await answer('I saved Flow in Archive');
     assert.equal(await page.evaluate(()=>files.find(f=>f.name==='Flow').type),'Drawing');
-    await send('Move "Source" into "Launch"');await answer('Moved “Source”');
+    await send('Move "Source" into "Launch"');await answer('I moved “Source”');
     await send('Rename "Source" to "Launch notes", then star "Launch notes"');await answer('Starred “Launch notes”');
     await b('Open Launch notes',page.locator('#assistant-thread')).last().click();
     const note=page.frameLocator('iframe.live-tab-body[data-nav-active]').locator('.note-writing-area');
@@ -104,7 +108,7 @@ async function run(){
     const drawer=page.frameLocator('#scout-chat-drawer');
     await drawer.locator('#assistant-prompt').fill('Append "Ready for review" to this note');
     await drawer.locator('#assistant-prompt').press('Enter');
-    try{await drawer.locator('.assistant-assistant').filter({hasText:'Updated “Launch notes”'}).waitFor();}
+    try{await drawer.locator('.assistant-assistant').filter({hasText:'I updated “Launch notes”'}).waitFor();}
     catch(error){throw Error('Note edit failed: '+await drawer.locator('#assistant-status').innerText()+' '+(await drawer.locator('#assistant-thread').innerText()).slice(-240)+' '+errors.join(' '),{cause:error});}
     assert.match(await note.inputValue(),/Ready for review/);
     await page.evaluate(()=>betaFlush());await page.goto(origin+'/recent');
@@ -113,10 +117,10 @@ async function run(){
     await page.locator('#settings-view').selectOption('grid');await page.locator('#settings-sidebar').selectOption('true');
     await page.evaluate(()=>setWorkspacePreference('sidebarMotion','off'));
     await section('assistant');await page.locator('#settings-context').selectOption('off');
-    await page.locator('#settings-actions').uncheck();await b('Close settings').click();
+    await page.locator('#settings-actions').uncheck();await closeSettings();
     if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
     assert.equal(await page.locator('#settings-context').inputValue(),'off');
-    await send('Create project "Denied"');await page.locator('#assistant-status').filter({hasText:'Enable workspace actions'}).waitFor();
+    await send('Create project "Denied"');await answer('Enable workspace actions');
     await openSettings();await section('connections');
     await b('Connect Google Drive',settings).waitFor();assert.match(await page.locator('#settings-providers').innerText(),/Server setup required/);
     await b('Refresh',settings).click();await b('Connect Gmail',settings).waitFor();
@@ -125,12 +129,12 @@ async function run(){
     await page.getByLabel('API key',{exact:true}).fill('wrong-password');await b('Connect model').click();await page.locator('#settings-connection-status').filter({hasText:'could not verify'}).waitFor();
     await page.getByLabel('API key',{exact:true}).fill(fakeKey);await b('Connect model').click();await b('Disconnect model').waitFor();
     assert.equal(await page.evaluate(()=>resolvedAssistantModel()),'personal:'+model);
-    await b('Close settings').click();
+    await closeSettings();
     const info=await page.evaluate(async()=>{await betaFlush();const p=files.find(f=>f.name==='Launch'),note=files.find(f=>f.name==='Launch notes');save([...files,create('Note','Top secret','private outside scope')]);await betaFlush();return {id:note.id,project:p.id,inside:note.parent===p.id};});
     sourceId=info.id;assert.equal(info.inside,true);
     await page.locator('#assistant-projects').click();await b('Launch',page.locator('#assistant-workspace')).click();
     await page.evaluate(()=>setWorkspacePreference('assistantContext','folder'));
-    await send('Create tasks from the notes in this project');await answer('Added “Verify milestone” to Launch.');
+    await send('Create tasks from the notes in this project');await answer('I added “Verify milestone” to Launch.');
     assert.equal(lookups,1);assert.equal(sawPrivate,false);
     const keyLeak=await page.evaluate(async key=>JSON.stringify(await(await betaRequest('/beta/state')).json()).includes(key),fakeKey);assert.equal(keyLeak,false);
     await page.evaluate(()=>betaFlush());await page.reload();await openSettings();await section('preferences');
@@ -155,7 +159,7 @@ async function run(){
     assert.equal(Number(await meter.getAttribute('value')),stored.used);
     assert.match(await meter.getAttribute('aria-valuetext'),/of 10 GB used/);
     await section('assistant');await page.waitForFunction(()=>document.querySelector('#settings-model').value.startsWith('personal:'));
-    await b('Close settings').click();
+    await closeSettings();
     if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
     delay=true;await send('Tell me about the current workspace');await b('Stop response').waitFor();await waiting.promise;await b('Stop response').click();await page.locator('#assistant-status').filter({hasText:'Stopped.'}).waitFor();
     await Promise.race([interrupted.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Provider request continued after Stop')),5000).unref())]);

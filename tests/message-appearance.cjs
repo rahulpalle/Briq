@@ -81,7 +81,7 @@ const {chromium}=require('playwright');
           return r?.left+r?.width/2;
         };
         return Math.abs(mid(document,'.global-tab-bar .home-tab-navigation button')-dx-mid(doc,'.chat-header-back'))<1 &&
-          Math.abs(mid(document,'.global-tab-bar .toolbar-more')-dx-mid(doc,'.message-conversation-shortcuts .library-button'))<1;
+          Math.abs(mid(document,'.global-tab-bar .toolbar-more:not([hidden])')-dx-mid(doc,'.message-conversation-shortcuts .library-button'))<1;
       });
     }
     for(const theme of ['light','dark']){

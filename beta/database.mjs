@@ -27,6 +27,13 @@ export function openBetaDatabase(directory) {
     );
     CREATE INDEX IF NOT EXISTS dm_outbox ON direct_messages(sender,recipient,id);
     CREATE INDEX IF NOT EXISTS dm_inbox ON direct_messages(recipient,sender,id);
+    CREATE TABLE IF NOT EXISTS direct_read_sharing(
+      account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, after_id INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS direct_receipts(
+      message INTEGER PRIMARY KEY REFERENCES direct_messages(id) ON DELETE CASCADE,
+      delivered INTEGER NOT NULL, seen INTEGER
+    );
     CREATE TABLE IF NOT EXISTS state(account TEXT REFERENCES accounts(id),key TEXT,value TEXT NOT NULL,PRIMARY KEY(account,key));
     CREATE TABLE IF NOT EXISTS state_versions(account TEXT PRIMARY KEY REFERENCES accounts(id),revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS blobs(account TEXT REFERENCES accounts(id),key TEXT,data BLOB NOT NULL,PRIMARY KEY(account,key));

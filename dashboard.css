@@ -16,12 +16,19 @@
 .hub-head :is(.hub-new,.hub-customize,.mail-toolbar-menu-trigger):hover{background:var(--button-hover)}
 .hub-head :is(.hub-new,.mail-toolbar-menu-trigger) svg:first-child{width:16px;height:16px}
 .hub-head :is(.hub-new,.mail-toolbar-menu-trigger) svg:last-child{width:12px;height:12px}
+.hub-head .hub-customize>svg{display:none;width:16px;height:16px}
 .hub-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--hub-gap);grid-auto-rows:clamp(218px,calc((100dvh - 184px) / 3),265px)}
 .hub-card{background:color-mix(in srgb,var(--bg) 50%,var(--hover));border:0;border-radius:16px;padding:15px;box-sizing:border-box}
 .hub-card{display:flex;flex-direction:column;min-width:0;container-type:inline-size}
 .hub-card header{margin:-4px -6px 8px 0;gap:1px}
 .hub-card header .icon-button:disabled{opacity:.35}
-.hub-grid.reordering .hub-card{cursor:grab;background:var(--hover)}
+.hub-grid.reordering .hub-card{cursor:grab;background:var(--hover);user-select:none}
+.hub-grid.reordering .hub-card header{touch-action:none}
+.hub-grid.reordering .hub-dragging{position:relative;z-index:1;pointer-events:none}
+.hub-grid.reordering:has(.hub-dragging){cursor:grabbing}
+@media (prefers-reduced-motion:no-preference){
+  .hub-grid.reordering .hub-card:not(.hub-dragging){transition:translate 180ms cubic-bezier(.2,.75,.25,1)}
+}
 .hub-card :is(.hub-title,.hub-line,.hub-recordings),.hub-week button,.hub-empty{background:transparent;color:inherit;border:0;text-align:left;padding:0;font:inherit}
 .hub-card .hub-title{margin-right:auto;font-size:14px;font-weight:550;letter-spacing:-.015em;line-height:20px}
 .hub-title svg,.hub-picker label svg{width:17px;height:17px;flex:none}
@@ -62,8 +69,6 @@
 @container (width < 750px){.hub-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (width < 500px){
   .hub-grid{grid-template-columns:minmax(0,1fr)}
-  .hub-head{flex-wrap:wrap;padding-block:10px}
-  .hub-head .hub-new{margin-left:0}
 }
 .tab-search-page #search-box.tab-launcher #search-close{display:grid;place-items:center;border-radius:50%;flex:none}
 .hub-content :is(.home-activity-grid,.hub-plugins){
@@ -76,9 +81,12 @@
 .hub-picker{padding:16px;border:1px solid var(--line);border-radius:18px;max-height:85dvh;overflow:auto}
 .hub-picker input[type=checkbox]{appearance:none;position:relative;box-sizing:border-box;padding:0;margin:0 3px 0 auto;width:15px;height:15px;border-radius:50%;background:var(--selected);border:1px solid var(--line-strong);display:grid;place-items:center;cursor:pointer}
 .hub-picker input[type=checkbox]:checked::after{content:"";position:absolute;top:50%;left:50%;box-sizing:content-box;width:4px;height:7px;border:solid var(--text-soft);border-width:0 1.5px 1.5px 0;transform:translate(-50%,-60%) rotate(45deg)}
-@container (width < 330px){
-  .hub-head{gap:2px}
-  .hub-head :is(.hub-new,.hub-customize,.mail-toolbar-menu-trigger){padding-inline:8px}
+@container workspace-page (max-width:480px){
+  .hub-head .hub-new,.hub-head .hub-customize>span{display:none}
+  .workspace-hub .hub-head>button{height:var(--toolbar-size);min-width:0}
+  .workspace-hub .hub-head>button:not(.mail-toolbar-menu-trigger,.hub-customize){width:var(--toolbar-size)}
+  .hub-head .hub-customize>svg{display:block}
+  body:has(>.hub-picker[open]) .hub-customize>svg:last-child{transform:rotate(180deg)}
 }
 .hub-content>.hub-empty:only-child{margin-bottom:auto;padding-top:8px}
 .hub-checklist{justify-content:flex-start}

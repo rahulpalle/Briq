@@ -517,9 +517,27 @@ function scoutReplyBody(message) {
     'Created '+names.map(name=>'“'+name+'”').join(' and ')+'.';
 }
 
-function scoutResultVersion(id) {
-  const file=files.find(f=>f.id===id && !f.trash);
-  return file && [file.name,file.updated,file.officeBlob];
+function scoutResultTarget(link) {
+  if(link.record)return workspaceRecords.find(r=>r.id===link.id && !r.trash);
+  const file=scoutStoredFile(link.id);
+  if(link.taskId && !file?.tasks?.some(task=>task.id===link.taskId))return null;
+  return file;
+}
+
+function scoutResultVersion(link) {
+  const target=scoutResultTarget(link);
+  if(!target)return null;
+  if(link.record)return [target.type,target.title,target.when,target.end,target.allDay,target.recipient,
+    target.type==='draft' && target.body?.slice(0,320)];
+  const version=[target.name,target.updated,target.officeBlob];
+  if(link.taskId){
+    const task=target.tasks.find(t=>t.id===link.taskId);
+    version.push(task.title,task.status,task.assignee,task.due);
+  }else if(isContainer(target) && !target.tasks?.length){
+    const children=files.filter(f=>f.parent===link.id && !f.trash);
+    version.push(children.length,children.slice(0,3).map(f=>f.name));
+  }
+  return version;
 }
 
 function scoutResultLinks(message) {
@@ -709,8 +727,8 @@ function syncAssistantConversation() {
   // until the final text and all changes can appear together.
   const content = thread?.content || [];
   const messages = content.filter(m=>!m.replyTo || (m.replyTo!==request?.promptId && !assistantHeldReviews.has(m.replyTo)));
-  const signature = JSON.stringify([assistantThreadId,messages,scoutAttachmentViews.versions(messages),messages.flatMap(m=>scoutResultLinks(m).map(l=>l.record?
-    workspaceRecords.find(r=>r.id===l.id)?.title:scoutResultVersion(l.id)))]);
+  const signature = JSON.stringify([assistantThreadId,messages,scoutAttachmentViews.versions(messages),
+    briqPreferences.get('weekStart'),messages.flatMap(m=>scoutResultLinks(m).map(scoutResultVersion))]);
   if (history._signature !== signature) {
     const previous=history.dataset.renderedThread;
     if(previous && assistantOpenTabs.has(previous)){
@@ -730,10 +748,20 @@ function syncAssistantConversation() {
         const prior=messages[index-1];
         const start=message.replyTo?sentAt.get(message.replyTo):prior?.role==='user'?prior.at:null;
         const label=scoutWorkLabel(start,message.at);
-        if(label && (message.at-start>=3000 || message.links?.length || message.changes?.length || message.notificationTarget))
+        if(message.activity && !message.retryable && !message.checkpoint){
+          const count=message.activity.steps?.length || 0;
+          const text=(count && !message.activity.partial?'Completed '+count+' step'+(count===1?'':'s')+' in ':'Worked for ')+scoutRuns.duration(message.activity.ms);
+          const summary=element('details','','scout-milestones scout-run-summary');
+          const heading=element('summary',text);
+          if(count && !message.activity.partial)heading.prepend(outlineIcon('checkmark'));
+          const list=element('ol');
+          for(const step of message.activity.steps || [])list.append(element('li',step));
+          summary.append(heading,list);
+          entry.append(count?summary:element('strong',text));
+        }else if(label && message.at-start>=3000)
           entry.append(element('strong',label));
       }
-      if(role==='assistant' && Array.isArray(message.milestones) && message.milestones.length>1)
+      if(role==='assistant' && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
       const body=scoutReplyBody(message);
       const rich=role==='assistant' && scoutInline.rich(body,message.inlineKind);
@@ -778,56 +806,66 @@ function syncAssistantConversation() {
       const names=Array.isArray(message.attachmentNames)?message.attachmentNames:[];
       const detail=[message.contextLabel==='Entire workspace'?'':message.contextLabel,
         ...(role==='user'?scoutAttachmentViews.cards(entry,thread.id,message,names):names)].filter(Boolean);
+      let results;
+      function addResult(card){
+        if(!results){
+          results=element('div','','attachment-group');
+          entry.append(results);
+        }
+        results.append(card);
+      }
       for (const link of scoutResultLinks(message)) {
-        const target = link.record ? workspaceRecords.find(r=>r.id===link.id) : files.find(file => file.id === link.id && !file.trash);
+        const target=scoutResultTarget(link);
         if (target) {
-          const openTarget=()=>{
+          const openTarget=(preview=false)=>{
+            const current=scoutResultTarget(link);
+            if(!current)return;
             // The embedded drawer has no workspace canvas. Reveal its results in the host tab strip.
-            if(window.frameElement?.id==='scout-chat-drawer'){
-              const destination=link.record?{recordId:link.id}:{fileId:link.id};
+            if(window.frameElement?.id==='scout-chat-drawer' || link.taskId || link.showTasks){
+              const destination=link.record?{recordId:link.id,preview}:
+                {fileId:link.id,taskId:link.taskId,showTasks:link.showTasks};
               if(!scoutHost().showNotificationTarget?.(destination))
                 $('assistant-status').textContent='I couldn’t open this item. Check that it’s still available.';
               return;
             }
-            if (link.record) {
-              const current = workspaceRecords.find(record => record.id === link.id);
-              if (current) editRecord(current);
-              return;
-            }
-            const current = files.find(file => file.id === link.id && !file.trash);
-            if (!current) return;
-            openWorkspaceFile(current);
+            if(!link.record)return openWorkspaceFile(current);
+            if(preview && current.type!=='draft')return openScheduledItem(current);
+            editRecord(current);
           };
-          if(!link.record && target.type!=='Folder' && target.type!=='Chat'){
-            let grid=entry.lastElementChild;
-            if(!grid?.classList.contains('attachment-group')){
-              grid=element('div','','attachment-group');
-              entry.append(grid);
-            }
-            const card=scoutAttachmentViews.fileCard({file:target},{openFile:openTarget});
-            card.querySelector('.scout-file-footer').dataset.scoutFile=link.id;
-            grid.append(card);
-          }else{
-            const open=button('Open '+(link.record?target.title:target.name),openTarget,'assistant-file-link');
-            open.dataset.scoutFile=link.id;
-            const icon=link.record ? (target.type==='meeting'?'video':target.type==='event'?'calendar':'draft') : types[target.type]?.[0];
-            if(icon)open.prepend(workspaceAppIcon(icon));
-            entry.append(open);
-          }
-          if(target.type==='draft' && ['gmail','outlook'].includes(link.mailbox)){
-            entry.append(button('Review in '+cloudApps[link.mailbox],()=>{
-              composeCloudMail(link.mailbox,{to:target.recipient,subject:target.title,body:target.body},render);
-            },'assistant-file-link'));
-          }
+          const mailbox=target.type==='draft' && ['gmail','outlook'].includes(link.mailbox);
+          const card=scoutAttachmentViews.resultCard(target,link,()=>{
+            if(!mailbox)return openTarget();
+            const draft=scoutResultTarget(link);
+            if(draft)composeCloudMail(link.mailbox,{to:draft.recipient,subject:draft.title,body:draft.body},render);
+          },()=>openTarget(true));
+          card.querySelector('.scout-file-footer').dataset.scoutFile=link.id;
+          if(mailbox)card.querySelector('.scout-file-footer').title='Open in '+cloudApps[link.mailbox];
+          addResult(card);
         }
+      }
+      if(role==='assistant'){
+        const deliveries=Array.isArray(message.deliveries)?[...message.deliveries]:[];
+        if(message.agentReceipt?.id)addResult(scoutActivity.agentCard(message.agentReceipt));
+        if(message.audit)scoutFileAudit.result(entry,message,thread.id);
+        if(message.agentDelivery?.preview)deliveries.push(message.agentDelivery.preview);
+        for(const item of deliveries){
+          const card=scoutActivity.deliveryCard(item);
+          if(card)addResult(card);
+        }
+      }
+      for(const event of message.calendarReceipts || []){
+        const open=()=>{
+          const day=localDayKey(calendarDate(event.when));
+          if(!scoutHost().showNotificationTarget?.({type:'Calendar',provider:event.provider,day}))
+            $('assistant-status').textContent='Unable to open this calendar.';
+        };
+        addResult(scoutAttachmentViews.resultCard(event,{record:true},open));
       }
       if(role==='assistant' && ['Code','CRM','Simulations'].includes(message.appTarget?.type)){
         const target=message.appTarget;
-        const open=button('Open in '+target.type,()=>{
+        entry.append(openInIcon(button('Open in '+target.type,()=>{
           if(!scoutHost().showNotificationTarget?.(target))$('assistant-status').textContent='Unable to open this result.';
-        },'assistant-file-link');
-        open.prepend(outlineIcon({CRM:'people',Code:'code',Simulations:'simulation'}[target.type]));
-        entry.append(open);
+        })));
       }
       if(role==='assistant' && Array.isArray(message.changes) && message.changes.length)
         scoutChangeCard(entry,message,thread.id);
@@ -966,7 +1004,8 @@ function scoutMilestones(steps){
 }
 
 function renderAssistantProgress(history,request) {
-  const steps=request?.milestones;
+  const running=scoutRuns.render(history,request);
+  const steps=!running && request?.milestones;
   const completed=history.querySelector(':scope > .scout-milestones');
   if(!steps?.length || request.review)completed?.remove();
   else if(completed?.querySelectorAll('li').length!==steps.length){
@@ -987,7 +1026,7 @@ function renderAssistantProgress(history,request) {
     }
     return;
   }
-  const text=request?.preview || request?.progress;
+  const text=!running && (request?.preview || request?.progress);
   if(!text){
     line?.remove();
     return;
@@ -1704,6 +1743,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     if(list.length<12 && text!==list.at(-1))list.push(text);
   };
   const recordStep=(action,value,saved=false)=>{
+    if(request.run && action!=='Plan' && !value?.error)request.run.evidence=true;
     if(action==='Completed workspace actions')milestone('Saved workspace changes');
     if(action==='Completed edit')milestone('Saved the edit');
     if(action==='Mailbox page')milestone('Checked mail');
@@ -1852,7 +1892,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const rejected=new Set();
   let hasDeliveryReceipt=false;
   for(let remaining=5;;){
-    request.signal.throwIfAborted();
+    await scoutRuns.checkpoint(request);
+    if(request.run?.revision){
+      const revision='Use my edited steps for this task. Keep all other constraints and permissions in place.\n'+request.run.revision;
+      history.push({role:'user',content:revision});
+      if(history.length>80)history.shift();
+      delete request.run.revision;
+    }
     // Directions selected during setup or a tool step go into this same run,
     // in click order, before we ask the model what to do next.
     for(const entry of request.directions){
@@ -1884,7 +1930,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         }
         sources.push(...added);
       }
-      plan=undefined;
+      // A direction can change pending work, but the model still needs
+      // the reviewed plan and its verified progress to apply that change.
+      plan=request.run?.plan;
+      if(request.run){
+        request.run.steering=false;
+        request.run.evidence=false;
+      }
       request.inlineKind=selection?null:scoutInline.intent(question);
       allowActions=assistantActionsEnabled() && !request.inlineKind;
       artifactType=request.inlineKind?null:assistantArtifactType(question);
@@ -1924,18 +1976,23 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     try{
       result=await query(canRead,undefined,signal);
       signal.throwIfAborted();
+      await scoutRuns.checkpoint(request);
+      signal.throwIfAborted();
       request.awaitingReply=false;
       if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
       if(result.webQuery && !webResearch){
         const answer=await query(false,result.webQuery,signal);
         signal.throwIfAborted();
+        await scoutRuns.checkpoint(request);
+        signal.throwIfAborted();
+        if(request.run)request.run.evidence=true;
         if(!result.continueTask && !artifactType && !selection && !(allowActions && scoutInline.mixedOutput(question)))return answer;
         webResearch=answer.text+'\n'+answer.webCitations.map(cite=>cite.title+' '+cite.url).join('\n');
         request.webCitations=answer.webCitations.map(({url,title})=>({url,title}));
         continue;
       }
     }catch(error){
-      if(!inference.signal.aborted)throw error;
+      if(!inference.signal.aborted && !await scoutRuns.recover(request,error))throw error;
       rounds--;
       continue;
     }finally{
@@ -2044,7 +2101,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }else if(name==='work_plan'){
         if(!Array.isArray(args.remaining) || args.remaining.length>20 || !args.remaining.every(v=>typeof v==='string' && v.length<200) || typeof args.check!=='string')
           throw Error('Invalid work plan.');
-        plan={remaining:args.remaining,check:args.check.slice(0,300)};
+        plan={remaining:args.remaining.map(text=>text.trim()).filter(Boolean),check:args.check.slice(0,300)};
+        scoutRuns.update(request,args,plan);
+        // Record the steps the user actually accepted, including edits.
+        if(request.run?.review)await scoutRuns.checkpoint(request);
         recordStep('Plan',plan);
       }else if(name==='review_page'){
         const file=included.has(args.fileId) && scoutStoredFile(args.fileId);
@@ -2475,6 +2535,17 @@ function submitScoutPrompt(){
   const input=$('assistant-prompt'),text=input.value.trim();
   if(!text || text.length>4000)return sendAssistantMessage(input.value);
   const request=assistantRequests.get(assistantThreadId);
+  if(request?.run?.steering && !request.review && !request.committing){
+    if(assistantUploadQueues.has(assistantAttachments)){
+      $('assistant-status').textContent='Wait for the upload to finish before steering.';
+      return;
+    }
+    queueScoutTurn(text);
+    steerScoutTurn(assistantThreadId,assistantQueues.get(assistantThreadId).at(-1));
+    request.run.steering=false;
+    renderAssistantProgress($('assistant-thread'),request);
+    return;
+  }
   // Only a fresh composer submission can approve a live draft. Queued text never authorizes a send.
   if(request?.respondToReview && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
     if(request.respondToReview(text,true)){
@@ -2483,7 +2554,7 @@ function submitScoutPrompt(){
       updateAssistantSend();
       return;
     }
-    if(scoutReviewCommand(text) && request.review?.querySelector('.scout-draft-pane[inert]')){
+    if(scoutReviewCommand(text) && request.review?.querySelector('.scout-draft-fields[inert]')){
       $('assistant-status').textContent='Review the revised message before giving another direction.';
       return;
     }
@@ -2708,6 +2779,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if(inputError)throw Error(inputError);
     request.inlineKind=inlineKind;
     if(!attached.length && !useSelection && !resume && !guided){
+      if(scoutFileAudit.matches(prompt)){
+        await scoutFileAudit.scan(request,scope,prompt);
+        return;
+      }
       const answer=await scoutAccountAnswer(prompt,scope,request) ||
         (model==='local' && await scoutLocalInbox(prompt,history,scope,request));
       if(answer){

@@ -249,7 +249,7 @@ function editCloudEvent(provider,record,start,end,allDay=false,video=false,initi
   if (!readonly) actions.append(element('button',existing ? 'Save changes' : 'Create event','primary'));
   actions.append(button(readonly ? 'Done' : 'Cancel',() => dialog.close()));
   if (record?.join && safeMeetingUrl(record.join)) actions.append(meetingAnchor('Join meeting',record.join));
-  if (record?.web && safeMeetingUrl(record.web)) actions.append(meetingAnchor('Open in ' + calendarNames[provider],record.web));
+  if (record?.web && safeMeetingUrl(record.web)) actions.append(openInIcon(meetingAnchor('Open in ' + calendarNames[provider],record.web)));
   if (record?.join && safeMeetingUrl(record.join)) {
     actions.append(button('Open meeting notes',() => openMeetingNote({id:provider + ':' + record.id},record.title,'')));
     actions.append(button('Draft follow-up',() => editRecord({type:'draft',title:'Follow-up · ' + record.title,recipient:record.guests.join(', ')})));

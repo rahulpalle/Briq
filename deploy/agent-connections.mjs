@@ -104,16 +104,18 @@ export function createAgentConnections({store,providers,chat,key,fetchPage,now=D
     if(target.kind==='email'){
       const live=providerFor(owner,session);
       check(live,503,'Email is unavailable on this server.');
-      return live.sendMail(target,{subject:message.subject,body});
+      const result=await live.sendMail(target,{subject:message.subject,body});
+      return {type:'Email',provider:target.provider,connectionId:target.box,folder:'sent',messageId:result?.messageId};
     }
     if(target.kind==='room'){
       check(chat,503,'Messages is unavailable on this server.');
       // Automated posts never notify a whole channel.
-      return chat.send(target.chat,target.room,message.id,body.replace(/@(channel|here)\b/gi,'$1'));
+      const result=await chat.send(target.chat,target.room,message.id,body.replace(/@(channel|here)\b/gi,'$1'));
+      return {type:'Messages',roomId:target.room,messageId:result?.id || message.id};
     }
     const app=(await listApps(owner)).find(item=>item.id===target.app);
     check(app,409,target.label+' is no longer connected.');
-    try{return await sendToApp(app.type,await openApp(owner,app),env({signal:AbortSignal.timeout(25000)}),{...message,body});}
+    try{await sendToApp(app.type,await openApp(owner,app),env({signal:AbortSignal.timeout(25000)}),{...message,body});}
     catch(error){check(false,error.status || 502,reasonOf(error,'The message could not be sent.'));}
   }
   // Claims one automatic send for this run before anything leaves, so it happens at most once.
@@ -202,7 +204,8 @@ export function createAgentConnections({store,providers,chat,key,fetchPage,now=D
           await update(outboxPath(owner,run.id),item=>({...item,state:'review'}),{ttlDays:30});
         }else{
           try{
-            await transmit(owner,target,{id:run.id,subject,body,automation:agent.name});
+            delivery.destination=await transmit(owner,target,{id:run.id,subject,body,automation:agent.name});
+            delivery.sentAt=now();
             delivery.state='sent';
           }catch(error){
             delivery.state='failed';delivery.note=reasonOf(error,'The message could not be sent.');
@@ -226,13 +229,14 @@ export function createAgentConnections({store,providers,chat,key,fetchPage,now=D
     await store.meter('agent-send-'+owner,60);
     const taken=await update(outboxPath(owner,data.id),item=>['review','failed'].includes(item.state)?{...item,state:'sending'}:null,{ttlDays:30});
     check(taken,409,'This message is already being sent.');
-    try{await transmit(owner,taken.target,{id:taken.id,subject,body,automation:taken.automation},session);}
+    let destination;
+    try{destination=await transmit(owner,taken.target,{id:taken.id,subject,body,automation:taken.automation},session);}
     catch(error){
       await update(outboxPath(owner,data.id),item=>({...item,state:'failed'}),{ttlDays:30}).catch(()=>{});
       check(false,error.status>=400 && error.status<500?422:502,reasonOf(error,'The message could not be sent.'));
     }
     await update(outboxPath(owner,data.id),item=>({...item,state:'sent',body:''}),{ttlDays:30}).catch(()=>{});
-    return {ok:true,label:taken.target.label};
+    return {ok:true,label:taken.target.label,...(destination?{destination,subject,body}: {})};
   }
 
   async function overview(owner,session,findAgent){

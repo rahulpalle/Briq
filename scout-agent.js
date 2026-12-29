@@ -201,7 +201,7 @@ async function scoutApplyEdit(file,edit,request,root){
   if(!saved || saved.updated!==updated.updated || saved.officeBlob!==updated.officeBlob ||
     (!scoutEditableOfficeFile(updated) && JSON.stringify(saved.content)!==JSON.stringify(updated.content)))
     throw Error('The updated file could not be verified.');
-  const receipt=edit.operation==='create_table' && request.tableRange?'Added a table to “'+updated.name+'” ('+request.tableRange+').':'Updated “'+updated.name+'”.';
+  const receipt=edit.operation==='create_table' && request.tableRange?'I added a table to “'+updated.name+'” ('+request.tableRange+').':'I updated “'+updated.name+'”.';
   const detail=edit.operation==='create_table'?receipt:scoutEditPreview(file,edit).split('\n').slice(1).join('\n');
   if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',receipt,{edits:[{before:file,after:saved,detail}],links:[{id:updated.id,name:updated.name}]}))
     throw Error('The file was saved, but the chat receipt could not be saved.');
@@ -236,43 +236,64 @@ function scoutReviewCommand(text){
 
 // The pending decision belongs to the live request, never to a saved message.
 // Re-rendering the thread can reattach it, but replaying history cannot run it.
-function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
+function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fields}){
   const id=request?.thread.id || assistantThreadId;
   if(request && (assistantRequests.get(id)!==request || request.review))throw Error('This request is no longer available.');
   const card=element('section','','scout-review');
   card.setAttribute('role','group');
   card.setAttribute('aria-label',label);
-  const message=element('div','','scout-review-message');
-  message.setAttribute('role','status');
-  // Keep the prompt compact, with the full proposal available by keyboard
-  // or touch when it has multiple steps or doesn't fit the current drawer.
-  const blurb=element('span',summary || detail.trim().split('\n',1)[0],'scout-review-blurb');
-  message.append(blurb);
-  const disclosure=element('details');
-  const toggle=element('summary');
-  toggle.append(outlineIcon('chevronDown'));
-  disclosure.append(toggle,element('div',detail,'scout-review-detail'));
-  const resize=draft?null:new ResizeObserver(()=>{
-    if(!message.clientWidth)return;
-    const expand=detail!==blurb.textContent || blurb.scrollWidth>message.clientWidth;
-    if(expand && !disclosure.parentNode){
-      toggle.prepend(blurb);
-      message.append(disclosure);
-    }else if(!expand && disclosure.parentNode){
-      disclosure.open=false;
-      message.replaceChildren(blurb);
-    }
-  });
-  resize?.observe(message);
-  const preview=draft && scoutDraftPane(draft,text=>{blurb.textContent=text;});
-  if(preview){
-    card.classList.add('scout-review-with-draft');
-    card.append(preview.pane);
-  }
   const controls=element('div','','scout-review-actions');
-  const heading=element('strong','Awaiting approval');
-  heading.prepend(outlineIcon('shield'));
-  card.append(heading,message,controls);
+  const message=element('div','',draft?'scout-draft-intro':'scout-review-message');
+  message.setAttribute('role','status');
+  let preview,resize;
+  const sending=draft && (action==='Send message' || action==='Send email');
+  if(draft){
+    const intro=sending?'Here’s the draft. You can edit it or send it now.':
+      action==='Save draft'?'Here’s the draft. You can edit it before saving.':'';
+    preview=scoutDraftPane(draft,text=>{
+      const next=intro || text;
+      if(message.textContent!==next)message.textContent=next;
+    });
+    card.classList.add('scout-review-with-draft');
+    preview.pane.append(controls);
+    card.append(message,preview.pane);
+  }else if(fields){
+    card.classList.add('scout-review-with-draft');
+    const pane=element('section','','scout-draft-pane');
+    const header=element('header','','scout-draft-header');
+    header.append(element('strong',label));
+    const body=element('div','','scout-draft-fields');
+    for(const [name,value] of fields){
+      const row=element('div','','scout-draft-row');
+      row.append(element('span',name,'scout-draft-field-label'),element('span',value,'scout-draft-value'));
+      body.append(row);
+    }
+    pane.append(header,body,controls);
+    card.append(pane);
+  }else{
+    const heading=element('strong','Awaiting approval');
+    heading.prepend(outlineIcon('shield'));
+    card.append(heading,message,controls);
+    // Let keyboard and touch users expand a long or multi-step proposal.
+    const blurb=element('span',summary || detail.trim().split('\n',1)[0],'scout-review-blurb');
+    message.append(blurb);
+    const disclosure=element('details');
+    const toggle=element('summary');
+    toggle.append(outlineIcon('chevronDown'));
+    disclosure.append(toggle,element('div',detail,'scout-review-detail'));
+    resize=new ResizeObserver(()=>{
+      if(!message.clientWidth)return;
+      const expand=detail!==blurb.textContent || blurb.scrollWidth>message.clientWidth;
+      if(expand && !disclosure.parentNode){
+        toggle.prepend(blurb);
+        message.append(disclosure);
+      }else if(!expand && disclosure.parentNode){
+        disclosure.open=false;
+        message.replaceChildren(blurb);
+      }
+    });
+    resize.observe(message);
+  }
   const indicator='review:'+(request?.promptId || id);
   return new Promise(resolve=>{
     let revision;
@@ -301,11 +322,12 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
     const abort=()=>finish(false);
     const claim=()=>assistantThreadId===id && card.isConnected &&
       (!request || (request.review===card && resumeScoutReview(request)));
-    const approve=button(action,()=>{
+    const approve=button(sending?'Send':action,()=>{
       const approved=preview?preview.read():true;
       if(approved && claim())finish(approved);
     },'scout-approve');
     const cancel=button('Cancel',()=>{if(claim())finish(false);});
+    if(sending)approve.setAttribute('aria-label',action);
     controls.append(cancel,approve);
     if(anchor){
       anchor.after(card);
@@ -333,9 +355,11 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
       if(!request.canRevise(text) || (typed && command!=='revise'))return false;
       revision=new AbortController();
       const {signal}=revision;
-      approve.disabled=preview.pane.inert=true;
+      approve.disabled=true;
+      preview.setRevising(true);
       renderAssistantQueue();
-      heading.lastChild.textContent='Revising message…';
+      const intro=message.textContent;
+      message.textContent='Revising message…';
       const issue=card.querySelector('.scout-draft-error');
       issue.textContent='';
       preview.revise(text,request,signal).catch(error=>{
@@ -343,8 +367,9 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
       }).finally(()=>{
         if(signal.aborted)return;
         revision=null;
-        heading.lastChild.textContent='Awaiting approval';
-        approve.disabled=preview.pane.inert=false;
+        message.textContent=intro;
+        preview.setRevising(false);
+        approve.disabled=false;
         if(assistantThreadId===id){
           renderAssistantQueue();
           updateAssistantSend();
@@ -363,12 +388,12 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
     if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
   });
 }
-async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary,draft}={}){
+async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary,draft,fields}={}){
   request.signal.throwIfAborted();
   // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
   if(allowAuto && request.autoApprove && scoutAutoApproval())return draft?.validate(draft.values);
   const approved=request.thread && assistantRequests.get(request.thread.id)===request
-    ? await scoutReviewInChat(detail,action,label,{request,summary,draft}) : await workspaceConfirm(draft?scoutDraftDetail(draft):detail,action);
+    ? await scoutReviewInChat(detail,action,label,{request,summary,draft,fields}) : await workspaceConfirm(draft?scoutDraftDetail(draft):detail,action);
   request.signal.throwIfAborted();
   if(!approved){
     request.cancelled=true;
@@ -702,9 +727,10 @@ async function scoutExternal(a,request,included,messageFiles){
     if(receipt?.ok!==true || (receipt.id!=null && receipt.id!==payload.id && !String(receipt.id).endsWith('-'+payload.id)))
       throw Error('Messages did not confirm this send. Check the conversation before retrying.');
     sent.add(key);
-    request.notificationTarget={type:'Messages',roomId:final.roomId};
-    const what=final.files.length?final.files.map(file=>file.name).join(', '):'the message';
-    return 'Sent '+what+' to “'+room.name+'”.';
+    request.notificationTarget={type:'Messages',roomId:final.roomId,workspace,messageId:receipt.id || payload.id};
+    scoutActivity.record(request,request.notificationTarget,final,preview.values.from,room.name);
+    const what=final.files.length>1?final.files.length+' files':final.files.length?'“'+final.files[0].name+'”':'the message';
+    return 'I sent '+what+' to '+room.name+'.';
   }
   if(['create_event','move_event','cancel_event'].includes(operation)){
     if(!['google','microsoft'].includes(provider))throw Error('Choose a connected calendar.');
@@ -741,6 +767,11 @@ async function scoutExternal(a,request,included,messageFiles){
     calendarState.instance?.refetchEvents();
     const day=cancel && !event.allDay?localDayKey(new Date(event.start)):(cancel?event.start:a.start).slice(0,10);
     request.notificationTarget={type:'Calendar',provider,day};
+    // A connected event has no local record. Keep only the confirmed title
+    // and time for its receipt, never the provider payload or guest list.
+    if(!cancel)(request.calendarReceipts??=[]).push({
+      provider,title:data.title,when:data.start,end:data.end,allDay:data.allDay,type:data.video?'meeting':'event'
+    });
     return (create?'Created':cancel?'Cancelled':'Rescheduled')+' “'+data.title+'” on '+calendarNames[provider]+'.';
   }
   if(['send_email','draft_email'].includes(operation)){
@@ -770,12 +801,15 @@ async function scoutExternal(a,request,included,messageFiles){
     for(const file of selected)file.check();
     request.externalAttempt=true;
     const draft=await accountRequest(destination,'draft',{
-      connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false
+      connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false,returnMessageId:true
     });
     if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
-    if(send && !(await accountRequest(destination,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
-    request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts'};
-    return (send?'Sent':'Saved draft')+' “'+final.subject+'”.';
+    const receipt=send?await accountRequest(destination,'send',{id:draft.id,connectionId,returnMessageId:true}):draft;
+    if(send && !receipt.ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+    request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts',messageId:receipt.messageId};
+    scoutActivity.record(request,request.notificationTarget,{...final,files:selected},labels[senderOptions?Number(final.sender):0]);
+    if(!send)return 'I saved “'+final.subject+'” in Drafts.';
+    return 'I sent “'+final.subject+'” to '+(final.recipients.length===1?final.recipients[0]:final.recipients.length+' recipients')+'.';
   }
   if(!request.mailProviders.has(provider) || !mailProviders.includes(provider))throw Error('Choose a connected mailbox in this reading scope.');
   if(!pluginAccounts[provider]?.connected)throw Error('Connect your mailbox first.');

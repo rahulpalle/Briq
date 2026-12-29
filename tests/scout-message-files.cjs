@@ -76,7 +76,10 @@ async function main(){
       await p.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
       await p.addInitScript(()=>{if(navigator.connection)Object.defineProperty(navigator.connection,'saveData',{value:true});});
       await p.goto(origin+'/chat/new',{waitUntil:'domcontentloaded',timeout:45000});
-      await p.evaluate(async identity=>{await collabRequest('enter',{},identity);},{user,name});
+      await p.evaluate(async identity=>{
+        workspaceStorage.setItem(displayNameKey,identity.name);
+        await collabRequest('enter',{},identity);
+      },{user,name});
       return p;
     }
     const recipient=await open('aadi','Aadi Katyal');
@@ -121,10 +124,31 @@ async function main(){
     for(const theme of ['dark','light']){
       await page.evaluate(theme=>synchronousTheme.set(theme),theme);
       await neutral();
+      const fromLabel=await review.getByText('From',{exact:true}).boundingBox();
+      const fromAvatar=await review.locator('.scout-sender-avatar').boundingBox();
+      const toAvatar=await review.locator('.scout-recipient-avatar').boundingBox();
+      const fileChip=await review.locator('.scout-draft-attachments .attachment-chip').boundingBox();
+      assert.ok(toAvatar.y<fromAvatar.y && fromAvatar.y<fileChip.y);
+      const cancelButton=review.getByRole('button',{name:'Cancel',exact:true});
+      const cancel=await cancelButton.boundingBox();
+      const cancelTextX=await cancelButton.evaluate(button=>{
+        const text=document.createRange();
+        text.selectNodeContents(button);
+        return text.getBoundingClientRect().left;
+      });
+      assert.ok(Math.abs(cancelTextX-fromLabel.x)<1,'Align Cancel text with the field labels');
+      const send=await review.getByRole('button',{name:'Send message',exact:true}).boundingBox();
+      assert.ok(cancel.x+cancel.width<=send.x && cancel.y===send.y);
+      assert.ok(Math.abs(fileChip.x-fromLabel.x-fromLabel.width-10)<1,'Keep the label column compact');
+      assert.equal(fileChip.x,fromAvatar.x);
+      assert.equal(fileChip.x,toAvatar.x);
       if(proof){
         const card=await review.boundingBox(),form=await page.locator('.assistant-compose-area').boundingBox();
         await page.screenshot({path:join(proof,'message-file-'+theme+'.png'),animations:'disabled',caret:'hide',
           clip:{x:form.x-10,y:card.y-10,width:form.width+20,height:form.y+form.height-card.y+20}});
+        await cancelButton.hover();
+        await review.screenshot({path:join(proof,'cancel-hover-'+theme+'.png'),animations:'disabled'});
+        await page.mouse.move(0,0);
       }
     }
     await type('send it');
@@ -433,7 +457,10 @@ async function main(){
     await graph.locator('polyline').first().waitFor();
     assert.equal(await graph.locator('polyline').count(),5);
     await type('send it to aadi');
-    await review.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    await review.getByText('Aadi Katyal',{exact:true}).waitFor();
+    await review.getByText('Maya Chen',{exact:true}).waitFor();
+    assert.doesNotMatch(await review.innerText(),/Awaiting approval|Send to Aadi/);
+    assert.equal(await review.locator('.scout-draft-pane .scout-approve').innerText(),'Send');
     assert.doesNotMatch(await review.innerText(),/annual return|Year \|/);
     const preview=review.getByRole('button',{name:/Preview Compound growth.*png/});
     await preview.click();
@@ -442,7 +469,21 @@ async function main(){
     await page.keyboard.press('Escape');
     await pop.waitFor({state:'detached'});
     await prompt.focus();
-    if(proof)await review.screenshot({path:join(proof,'inline-review.png'),animations:'disabled'});
+    if(proof){
+      await review.screenshot({path:join(proof,'inline-review.png'),animations:'disabled'});
+      for(const theme of ['light','dark']){
+        await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+        await review.screenshot({path:join(proof,'draft-files-'+theme+'.png'),animations:'disabled'});
+      }
+    }
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{
+      configurable:true,value:{writeText:async text=>window.copiedDraft=text}
+    }));
+    await review.getByRole('button',{name:'Copy draft',exact:true}).click();
+    assert.equal(await page.evaluate(()=>{
+      delete navigator.clipboard;
+      return window.copiedDraft;
+    }),await preview.getAttribute('aria-label').then(label=>label.replace(/^Preview /,'')));
     assert.equal((await history()).length,prior);
     await review.getByRole('button',{name:'Send message'}).click();
     await idle();

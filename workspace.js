@@ -1005,13 +1005,6 @@ async function editRecord(record, occurrence = null) {
     draftEditor.picker=picker;
     scheduleDraft();
   }
-  if (email) actions.append(button('Open in mail app', () => {
-    if (!extra.reportValidity()) return;
-    const recipient = encodeURIComponent(extra.value.trim()).replace(/%40/g,'@');
-    const params=new URLSearchParams({subject:title.value,body:body.value});
-    for(const key of ['cc','bcc'])if(copies[key].value)params.set(key,copies[key].value);
-    window.location.href='mailto:'+recipient+'?'+params.toString().replaceAll('+','%20');
-  }));
   const linkedNote = record.noteId && files.find(f=>f.id===record.noteId && !f.trash);
   if(linkedNote) actions.append(button('Open linked note',()=>{dialog.close();openWorkspaceFile(linkedNote);}));
   if (record.id && !email) actions.append(button('Download calendar invite', () => exportCalendarEvent(occurrence?.record || record)));
@@ -1062,6 +1055,14 @@ async function editRecord(record, occurrence = null) {
     const more=[...actions.children];
     actions.replaceChildren(group);
     composeTools(form,actions,draftEditor,draftEditor.upload,draftEditor.picker,'draft',more);
+    const openMail=openInIcon(button('Open in mail app', () => {
+      if (!extra.reportValidity()) return;
+      const recipient = encodeURIComponent(extra.value.trim()).replace(/%40/g,'@');
+      const params=new URLSearchParams({subject:title.value,body:body.value});
+      for(const key of ['cc','bcc'])if(copies[key].value)params.set(key,copies[key].value);
+      window.location.href='mailto:'+recipient+'?'+params.toString().replaceAll('+','%20');
+    }));
+    actions.lastElementChild.before(openMail);
   }
   let creatingRoom=false;
   form.onsubmit = async event => {

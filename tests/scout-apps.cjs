@@ -48,7 +48,6 @@ async function main(){
     assert.match(await answer.innerText(),expected);
     assert.equal(await input.inputValue(),'');
   };
-  const trigger=page.locator('.global-tab-bar #assistant');
   const shot=async name=>{
     if(process.env.SCOUT_PROOF)await page.screenshot({path:process.env.SCOUT_PROOF+'/'+name+'.png',animations:'disabled'});
   };
@@ -61,7 +60,15 @@ async function main(){
     });
     for(const mode of ['Chat','Drawer']){
       const drawer=mode==='Drawer';
-      if(drawer)await trigger.click();
+      // The toolbar opens a split tab. Exercise a restored drawer with its own conversation.
+      if(drawer){
+        await page.evaluate(()=>window.addEventListener('pagehide',()=>{
+          const key=workspaceNavigation.layoutKey();
+          const layout=JSON.parse(sessionStorage.getItem(key));
+          sessionStorage.setItem(key,JSON.stringify({...layout,scoutDrawer:{}}));
+        },{once:true}));
+        await page.reload();
+      }
       const owner=drawer?page.frameLocator('#scout-chat-drawer'):page;
       await owner.locator('#assistant-prompt').waitFor({timeout:30000});
       assert.equal(await owner.locator('#assistant-attachments').isHidden(),true);
@@ -93,7 +100,10 @@ async function main(){
     assert.deepEqual(requests[0].tools,requests[3].tools);
     await shot('scout-apps');
     const drawer=page.frameLocator('#scout-chat-drawer');
-    await byName(drawer,'Open in Simulations').last().click();
+    const openRun=byName(drawer,'Open in Simulations').last();
+    assert.equal(await openRun.textContent(),'');
+    assert.equal(await openRun.getAttribute('title'),'Open in Simulations');
+    await openRun.click();
     await page.waitForURL(base+'/simulations/runs/*');
     const result=page.frameLocator('iframe.live-tab-body[data-nav-active]');
     await result.locator('.tool-results').filter({hasText:'70'}).waitFor();
@@ -130,10 +140,10 @@ async function main(){
     await byName(split.locator(':popover-open'),'Split').click();
     await byName(split.locator(':popover-open'),'Code').click();
     await split.locator('body.tab-body-split').waitFor();
-    await split.locator('.global-tab-bar #assistant').click();
+    await split.evaluate(()=>toggleAssistant(true));
     await split.locator('.assistant-slot #assistant-prompt').waitFor();
     await split.locator('#local-workspace .tool-code').click();
-    await ask(split,'Can you replace "Hello" with "Welcome" in this snippet?',/Updated/,true);
+    await ask(split,'Can you replace "Hello" with "Welcome" in this snippet?',/updated/i,true);
     assert.match(await split.locator('#local-workspace .tool-code').innerText(),/Welcome/);
     const crm=split.frameLocator('iframe.live-tab-body:not([hidden])');
     await crm.locator('.crm-toolbar').click();

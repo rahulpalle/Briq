@@ -133,10 +133,19 @@ const {chromium}=require('playwright');
       const chip=await box('.meeting-entry-title .meeting-tag-dots'), people=await box('.meeting-entry-title .meeting-count');
       assert(chip.x+chip.width<=people.x && Math.abs(chip.y+chip.height/2-people.y-people.height/2)<2);
       if(process.env.PROOF)await page.screenshot({path:process.env.PROOF+'/inline-'+theme+'.png'});
-      for(const width of [480,390]){
+      for(const width of [480,390,344]){
         await page.setViewportSize({width,height:720});
         await page.mouse.move(0,0);
-        for(const line of [['.meeting-subject','.meeting-entry-title time'],['.meeting-snippet','.meeting-entry-title .meeting-count','.meeting-entry-title .meeting-length','.meeting-disclosure']]){
+        const stats=['.meeting-entry-title .meeting-count','.meeting-entry-title .meeting-length'];
+        await page.waitForFunction(()=>!document.getAnimations().some(a=>a.playState==='running' && a.effect.getTiming().iterations!==Infinity));
+        const listWidth=await row.evaluate(button=>{
+          const list=button.closest('.meeting-list'),style=getComputedStyle(list);
+          return list.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+        });
+        const compact=listWidth<=340;
+        if(width===344)assert(compact);
+        for(const selector of stats)assert.equal(await page.locator(selector).first().isVisible(),!compact,JSON.stringify({selector,width,listWidth}));
+        for(const line of [['.meeting-subject','.meeting-entry-title time'],['.meeting-snippet',...(compact?[]:stats),'.meeting-disclosure']]){
           const bounds=await Promise.all(line.map(box));
           if(line[0]==='.meeting-subject')assert.equal(await row.locator('time').evaluate(el=>getComputedStyle(el).gap),'8px');
           const centers=bounds.map(b=>b.y+b.height/2);
@@ -155,22 +164,27 @@ const {chromium}=require('playwright');
       await page.keyboard.press('Escape');
       await page.setViewportSize({width:1280,height:720});
       await page.getByRole('button',{name:'Remove tag Planning'}).click();
-      await page.locator('.meeting-reader-header > button').click();
+      await page.getByRole('button',{name:'Back to meetings',exact:true}).click();
       await page.locator('.meeting-disclosure').click();
       await page.getByRole('button',{name:'Open meeting',exact:true}).click();
-      await page.locator('.meeting-sections').waitFor();
-      await page.locator('.meeting-section-heading').filter({hasText:'Transcript'}).waitFor();
-      const visibleSections=await page.locator('.meeting-sections section:not([hidden]) .meeting-section-heading span:first-of-type').allTextContents();
-      assert(visibleSections.includes('Transcript') && visibleSections.every(name=>['Tasks','Artifacts','Chat','Recording','Transcript','Notes'].includes(name)),JSON.stringify(visibleSections));
-      assert.equal(await page.locator('.meeting-sections section[hidden]').count()>0,true);
-      await page.locator('.meeting-reader-header > button').click();
+      const materials=page.locator('.meeting-review-materials');
+      const tabs=materials.getByRole('tablist',{name:'Meeting materials'});
+      await tabs.waitFor();
+      assert.deepEqual(await tabs.getByRole('tab').allTextContents(),['Summary','Transcript','Chat','Tasks','Notes','Artifacts']);
+      const transcript=materials.getByRole('tabpanel',{name:'Transcript'});
+      await transcript.getByText(/simplify the payment form/).first().waitFor();
+      assert.equal(await materials.getByRole('tabpanel').count(),1);
+      assert.equal(await materials.locator('[role=tabpanel][hidden]').count(),5);
+      await page.getByRole('button',{name:'Back to meetings',exact:true}).click();
       await row.click();
-      await page.locator('.meeting-reader-facts').waitFor();
-      await page.locator('.meeting-reader-people').waitFor();
-      await page.locator('.meeting-sections').waitFor();
+      const header=page.locator('.meeting-reader-header');
+      await header.locator('.meeting-roster-toggle').waitFor();
+      await tabs.waitFor();
       await page.locator('.meeting-detail-actions').waitFor();
-      assert.equal(await page.locator('.meeting-player,.meeting-video-empty').count(),0);
-      assert.deepEqual(await page.locator('.meeting-reader-facts dt').allTextContents(),['Status','When','Duration','Attendance']);
+      assert.equal(await page.locator('.meeting-player video').count(),0);
+      await page.locator('.meeting-video-empty').getByText('No recording available').waitFor();
+      assert.equal(await header.locator('.meeting-count').innerText(),'2');
+      assert.equal(await header.locator('.meeting-length').innerText(),'12 min');
       const title=page.locator('.meeting-reader-title');
       await title.fill('Discard this');
       await title.press('Escape');
@@ -184,7 +198,7 @@ const {chromium}=require('playwright');
       await title.fill('Instant meeting');
       await title.blur();
       assert.equal(await page.evaluate(()=>workspaceRecords.find(r=>r.type==='meeting').title),'Instant meeting');
-      assert(await page.locator('.meeting-sections').evaluate(section=>{
+      assert(await materials.evaluate(section=>{
         let parent=section.parentElement;
         while(parent && !(parent.scrollHeight>parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)))parent=parent.parentElement;
         const scroller=parent || document.scrollingElement;
@@ -198,7 +212,7 @@ const {chromium}=require('playwright');
       for(const [width,height] of [[1280,720],[860,630],[480,620]]){
         await page.setViewportSize({width,height});
         const aligned=await page.locator('.call-inspector').evaluate(inspector=>{
-          const first=inspector.querySelector('.meeting-reader-facts').getBoundingClientRect();
+          const first=inspector.querySelector('.meeting-player').getBoundingClientRect();
           const header=document.querySelector('.meeting-reader-header').getBoundingClientRect();
           const actions=inspector.querySelector('.meeting-detail-actions').getBoundingClientRect();
           return {topGap:first.top-header.bottom,actionsFollow:actions.top>=first.bottom-1};
@@ -207,7 +221,7 @@ const {chromium}=require('playwright');
         if(process.env.PROOF && width===860)await page.screenshot({path:process.env.PROOF+'/bottom-'+theme+'.png'});
       }
       await page.setViewportSize({width:1280,height:720});
-      await page.locator('.meeting-reader-header > button').click();
+      await page.getByRole('button',{name:'Back to meetings',exact:true}).click();
     }
     // A silent call may only expose attendance in its summary.
     await page.route('**/archive',route=>route.fulfill({json:{sessions:[{id:run.id,created:run.created,hasDiscussion:false}]}}));
@@ -233,15 +247,14 @@ const {chromium}=require('playwright');
       workspaceRecords.find(item=>item.type==='meeting').meetingStats={room,startedAt,endedAt,participantCount:1,created:new Date(endedAt).toISOString()};
     },{room,startedAt:run.startedAt,endedAt:run.endedAt});
     await row.evaluate(el=>el.click());
-    const sections=page.locator('.meeting-sections');
-    await sections.waitFor({state:'attached'});
-    await page.locator('.meeting-reader-facts').waitFor();
+    const sections=page.locator('.meeting-review-materials');
+    await sections.waitFor();
+    assert.equal(await page.locator('.meeting-reader-header .meeting-count').innerText(),'1');
     await page.locator('.meeting-detail-actions').waitFor();
     await page.locator('.meeting-roster-toggle').click();
     await page.locator('.meeting-roster').getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
-    await page.locator('.meeting-reader-people-list').getByText('Taylor (taylor@example.com)',{exact:true}).waitFor();
     assert.equal(await sections.locator('.meeting-section-body:visible').count(),0);
-    await page.locator('.meeting-reader-materials-empty').waitFor();
+    await sections.getByRole('tabpanel',{name:'Transcript'}).getByText('No transcript available').waitFor();
     assert.equal(await sections.getByText(/Download notes|1 joined/).count(),0);
     for(const theme of ['light','dark']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
@@ -332,7 +345,9 @@ const {chromium}=require('playwright');
         for(const width of [1280,390]){
           await visitor.setViewportSize({width,height:720});
           await badge.waitFor();
-          const next=liveRow.locator(tagged?'.meeting-tag-dots:visible':'.meeting-count');
+          const count=liveRow.locator('.meeting-count');
+          const next=tagged ? liveRow.locator('.meeting-tag-dots:visible') :
+            await count.isVisible() ? count : visitor.locator('.meeting-entry').first().locator('.meeting-disclosure');
           const [a,b]=await Promise.all([badge.boundingBox(),next.boundingBox()]);
           assert(a.x+a.width<=b.x && Math.abs(a.y+a.height/2-b.y-b.height/2)<2,JSON.stringify({width,theme,tagged,a,b}));
           const [color,background]=theme==='light' ? ['rgb(0, 0, 0)','rgb(230, 230, 232)'] :
@@ -345,6 +360,7 @@ const {chromium}=require('playwright');
         }
       }
     }
+    await visitor.setViewportSize({width:1280,height:800});
     await visitor.goto('about:blank');
     Date.now=()=>now()+7*60000;
     await api('end',{},nextHost);
@@ -460,8 +476,8 @@ const {chromium}=require('playwright');
     await meetingTools.getByRole('button',{name:'New meeting',exact:true}).click();
     const soloCall=solo.frameLocator('#meeting-call-frame');
     await soloCall.getByText('Ready to start?',{exact:true}).waitFor();
-    await soloCall.getByLabel('Your name').fill('Solo host');
-    await soloCall.locator('#join-submit').click();
+    assert.equal(await soloCall.getByLabel('Your name').isHidden(),true);
+    await soloCall.getByRole('button',{name:'Start meeting',exact:true}).click();
     await solo.waitForFunction(()=>document.querySelector('.meeting-count')?.textContent==='1' &&
       document.querySelector('.meeting-length[data-live-start]'));
     await solo.reload();

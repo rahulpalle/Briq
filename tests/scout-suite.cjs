@@ -159,6 +159,10 @@ async function main(){
     await inviteReview.getByLabel('Title',{exact:true}).fill('Updated roadmap');
     await inviteReview.getByRole('button',{name:'Create event',exact:true}).click();
     await op;assert.equal(invited,1);
+    const invitedCard=page.locator('#assistant-thread .scout-file-card').filter({hasText:'Updated roadmap'});
+    assert.equal(await invitedCard.count(),1);
+    assert.match(await invitedCard.innerText(),/Google Calendar/);
+    assert.equal(await invitedCard.locator('.scout-schedule-selected').count(),1);
     console.log('PASS calendar lookup, duration, undo, rejected and accepted simulated Google invite');
     await page.evaluate(async ids=>{
       const request=new AbortController();
@@ -248,7 +252,7 @@ async function main(){
     await noteBox.waitFor();
     await page.evaluate(id=>openWorkspaceFile(scoutStoredFile(id)),ids[0]);
     await page.waitForFunction(id=>scoutCurrentEditor()?.routeFile?.id===id,ids[0]);
-    assert.match(await ask('Append to background Research'),/Updated “Research”/);
+    assert.match(await ask('Append to background Research'),/I updated “Research”/);
     assert.equal(await page.evaluate(id=>scoutStoredFile(id).content,target),'First line\nReviewed');
     assert.equal(await noteBox.inputValue(),'Revised\nPending edits');
     const racing=ask('Test race in background Research').catch(e=>e.message);

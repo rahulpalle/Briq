@@ -9,7 +9,10 @@
 .crm-workspace.has-selection{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
 .crm-workspace.has-selection .crm-detail{border-left:1px solid var(--divider,var(--line));padding-left:18px}
 .crm-entry{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:2px 8px;padding:8px;width:100%;text-align:left;border:0;background:none;border-radius:6px;overflow-wrap:anywhere}
-.crm-entry svg{width:15px;height:15px;color:var(--muted)}.crm-entry strong{font-weight:500}.crm-entry small{grid-column:2;color:var(--faint);font-size:11px}
+.crm-entry svg{width:15px;height:15px;color:var(--muted)}
+.crm-entry strong{font-weight:500}
+.crm-entry:has(>small) strong{font-size:var(--ui-label-size)}
+.crm-entry small{grid-column:2;color:var(--muted);font-size:var(--ui-detail-size);font-weight:400}
 .crm-entry:is(:hover,[aria-pressed=true]){background:var(--raised)}
 .crm-pipeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px}
 .crm-stage{min-width:0;min-height:120px;padding-top:5px;border-top:1px solid var(--divider,var(--selected))}.crm-stage h2,.crm-detail h3{font-weight:550;font-size:13px;margin:6px 0 10px}

@@ -80,6 +80,8 @@ const appTriggers=new Map();
 function registerApp(id,label,icon,run,{primary=false}={}){
   const open=()=>{briqPreferences.acknowledgeActivity(id);run();};
   const trigger=buttonFor(label,icon,open);
+  // The people glyph spans x=5…21 in its 24-unit frame. Center it in the rail only.
+  if(icon==='people')trigger.firstElementChild.setAttribute('viewBox','1 0 24 24');
   trigger.dataset.group=id;
   const entry=buttonFor(label,icon,()=>{closeFlyout(true);open();});
   entry.append(label);
@@ -375,6 +377,7 @@ function watchFrameDetailDismiss(frame){
       if(!doc || doc.__railDetailDismiss)return;
       doc.__railDetailDismiss=true;
       doc.addEventListener('pointerdown',dismissRailDetail,true);
+      doc.addEventListener('pointerdown',()=>document.querySelector('.workspace-tab-context:popover-open')?.hidePopover(),true);
       for(const nested of doc.querySelectorAll('iframe'))watchFrameDetailDismiss(nested);
     }catch{}
   };
@@ -869,6 +872,7 @@ tabNavigation.ariaLabel = 'Page navigation';
 tabNavigation.append(backTab,forwardTab);
 // Only the tabs scroll. Keep history and creation controls outside the viewport.
 function revealTab(strip){
+  if(strip.querySelector('.workspace-tab-dragging'))return;
   const selected=strip.querySelector('[data-workspace-selected],.pane-tab-group>[aria-pressed=true]')?.parentElement;
   if(!selected || strip.scrollWidth<=strip.clientWidth)return;
   const bounds=strip.getBoundingClientRect(),tab=selected.getBoundingClientRect();
@@ -878,6 +882,11 @@ function revealTab(strip){
 const stripObserver=new ResizeObserver(entries=>entries.forEach(entry=>revealTab(entry.target)));
 function tabViewport(){
   const strip=element('div','','workspace-tab-viewport');
+  strip.addEventListener('contextmenu',openTabContext);
+  strip.addEventListener('pointerdown',beginTabDrag);
+  strip.addEventListener('lostpointercapture',event=>{
+    if(event.target===strip && tabDrag?.strip===strip)endTabDrag(event);
+  });
   stripObserver.observe(strip);
   return strip;
 }
@@ -974,7 +983,9 @@ function stepPage(delta){
 }
 window.refreshWorkspaceArrows=refreshArrows;
 window.tabNavigationController=workspaceNavigation;
-new MutationObserver(updateTabNavigation).observe(homeChats,{
+new MutationObserver(changes=>{
+  if(changes.some(change=>change.attributeName!=='style' || !change.target.matches('.workspace-tab-dragging')))updateTabNavigation();
+}).observe(homeChats,{
   subtree:true,childList:true,attributes:true,attributeFilter:['aria-current','aria-pressed','aria-selected','data-page-current','hidden','style']
 });
 homeChats.addEventListener('click',event=>{
@@ -1067,16 +1078,208 @@ function chooseTabOption(label,choices){
   dialog.onclose=()=>dialog.remove();
   dialog.showModal();
 }
+// Project destinations are workspace folders. A route (Mail, Calendar, …)
+// has no movable record, so offer an explicit link note for these tabs.
+function chooseTabProject(item,move){
+  const excluded=new Set(item?fileTree(item).map(file=>file.id):[]);
+  const folders=()=>files.filter(file=>isScoutWorkspace(file) && !file.archiveFolder && !excluded.has(file.id));
+  const choices=folders().map(folder=>[folder.name,()=>{
+    if(folders().some(file=>file.id===folder.id))move(folder.id);
+  }]);
+  choices.push(['New project…',async()=>{
+    const name=(await workspacePrompt('New project name'))?.trim();
+    if(!name)return;
+    const project={...create('Folder',name),parent:null};
+    if(save([...files,project]))move(project.id);
+  }]);
+  chooseTabOption(item?'Move to project':'Save page link as a project note',choices);
+}
+function paneFor(tab){
+  return document.body.classList.contains('tab-body-split')?paneTabs.findIndex(items=>items.includes(tab)):-1;
+}
+function dismissWorkspaceTab(tab){
+  const side=paneFor(tab);
+  const dismiss=side<0?tab.parentElement?.querySelector('.tab-dismiss,.assistant-tab-close'):
+    splitHeaders[side].querySelectorAll('.pane-dismiss')[paneTabs[side].indexOf(tab)];
+  dismiss?.click();
+}
+function positionPinnedTab(tab,pinned){
+  const side=paneFor(tab);
+  const tabs=side<0?orderedTabs():paneTabs[side];
+  if(!tabs.includes(tab))return;
+  const index=pinned?0:tabs.length-1;
+  if(side<0)return moveWorkspaceTab(tab,tabs,index);
+  const before=tabRects(tabRows(true));
+  const active=splitItems[focusedPaneIndex()];
+  tabs.splice(tabs.indexOf(tab),1);
+  tabs.splice(index,0,tab);
+  displaySplit(splitItems);
+  activateSplitTab(active);
+  slideTabs(before,tabRows(true));
+}
+// Right-click must not navigate. Resolve the body that owns this particular
+// tab, including native slots temporarily hidden behind a live frame.
+function tabContext(tab){
+  const frame=liveBodies.get(tab);
+  const owner=frame?frame.contentWindow:window;
+  const key=slotOf(tab);
+  const inactive=!frame && key!==(primaryBody || secondaryBody ? nativeTabKey : slotOf(currentTabButton()));
+  const page=inactive && pageTabs.get(key);
+  const file=inactive && spaceTabs.get(key);
+  const chatId=inactive && tab.id.startsWith('assistant-tab-') && tab.id.slice('assistant-tab-'.length);
+  const background=inactive && !page ? {chatId,fileId:file?.id}:null;
+  const params=page?.params ?? (file?new URLSearchParams(file.id?{file:file.id}:{new:file.type}):
+    chatId?new URLSearchParams({chat:assistantConversation(chatId)?chatId:'new'}):
+    owner?.tabNavigationController?.currentParams());
+  const resolve=()=>tab.isConnected?tab:orderedTabs().find(other=>slotOf(other)===key);
+  return {owner,frame,params,background,page,
+    pin:pinned=>positionPinnedTab(resolve(),pinned),
+    dismiss:()=>{const current=resolve();if(current)dismissWorkspaceTab(current)}
+  };
+}
+function tabIsPinned(tab){
+  if(tab.hasAttribute('data-page-pinned'))return true;
+  const {params}=tabContext(tab);
+  const route=new URLSearchParams(params);
+  const id=route.get('file') || route.get('folder') || route.get('chat');
+  return !!id && files.some(file=>file.id===id && !file.trash && file.tabPinned);
+}
+// A launcher owns its own chat composer. Its close button checks editor
+// changes, but can't see an unsent message in the frame.
+window.workspaceTabDraft=()=>({
+  chat:isFullPageScout() && searchPage.hidden && !!($('assistant-prompt').value.trim() ||
+    assistantAttachments.size || assistantUploadQueues.has(assistantAttachments) || assistantQueues.has(assistantThreadId)),
+  editor:!!activeEditor?.dirty?.()
+});
+function openTabContext(event){
+  const group=event.target.closest('.assistant-tab,.closable-tab,.pane-tab-group');
+  if(!group || tabDrag?.tab)return;
+  event.preventDefault();
+  const strip=event.currentTarget;
+  const side=splitHeaders.indexOf(strip.parentElement);
+  const row=()=>side<0?orderedTabs():paneTabs[side];
+  const tabs=row();
+  const tab=side<0?group.firstElementChild:tabs[[...strip.querySelectorAll('.pane-tab-group')].indexOf(group)];
+  if(!tab || !tabs.includes(tab))return;
+  const context=tabContext(tab);
+  const {owner,frame,params,page}=context;
+  if(!owner?.tabNavigationController || params==null)return;
+  const menu=element('div','','library-popup workspace-tab-context');
+  menu.popover='auto';
+  menu.role='menu';
+  menu.ariaLabel='Tab actions';
+  const close=()=>{if(menu.matches(':popover-open'))menu.hidePopover()};
+  const fileActions=!page && owner.workspaceTabActions(false,close,context);
+  const actions=fileActions || pageTabActions(tab,owner,close,context);
+  const byName=new Map(actions.map(node=>[node.textContent,node]));
+  const rowAction=(name,icon,run)=>{
+    const node=button(name,()=>{close();run()});
+    node.prepend(outlineIcon(icon));
+    node.role='menuitem';
+    node.tabIndex=-1;
+    return node;
+  };
+  const native=(name,icon,label=name)=>{
+    const control=byName.get(name);
+    const node=rowAction(label,icon,()=>{
+      // Dialogs live in their document. Bring it forward only for commands
+      // that require interaction, never on opening the context menu.
+      if(fileActions && frame?.hidden && !['Pin','Unpin','Copy'].includes(name)){
+        if(side<0)showBodies(tab);
+        else placeInPane(tab,side);
+      }
+      control.click();
+    });
+    node.disabled=!control;
+    return node;
+  };
+  const title=tab.title || tab.textContent;
+  const clipboard=async text=>{
+    try{await navigator.clipboard.writeText(text)}catch{workspacePrompt('Copy',text)}
+  };
+  const copy=button('Copy',()=>showCopy());
+  copy.role='menuitem';
+  copy.tabIndex=-1;
+  copy.setAttribute('aria-haspopup','menu');
+  copy.prepend(outlineIcon('copy'));
+  copy.append(outlineIcon('next'));
+  // Work in visible strip order. Resolve keys afresh after each close since
+  // chat and file renderers may replace their buttons. Respect cancel/dirty guards.
+  const bulk=(rightOnly,label,icon)=>{
+    const keys=tabs.filter((item,index)=>item!==tab && (!rightOnly || index>tabs.indexOf(tab)) && !tabIsPinned(item)).map(slotOf);
+    const control=rowAction(label,icon,async()=>{
+      for(const key of keys.reverse()){
+        const current=row().find(item=>slotOf(item)===key);
+        if(!current)continue;
+        const body=liveBodies.get(current);
+        const draft=body?.contentWindow?.workspaceTabDraft?.();
+        if(draft?.chat && !await workspaceConfirm('Discard the unsent message in “'+current.title+'”?','Discard'))break;
+        if(draft?.editor && body.hidden){
+          if(side<0)showBodies(current);
+          else placeInPane(current,side);
+        }
+        dismissWorkspaceTab(current);
+        if(row().some(item=>slotOf(item)===key))break;
+      }
+    });
+    control.disabled=!keys.length;
+    return control;
+  };
+  const line=()=>element('hr');
+  const main=[
+    native(byName.has('Unpin')?'Unpin':'Pin','pin'),native('Rename','draft'),native('Share','forward'),copy,
+    line(),native('Move to project','folder'),native(byName.has('Unarchive')?'Unarchive':'Archive','archive'),
+    line(),bulk(false,'Close other tabs','close'),bulk(true,'Close tabs to the right','arrowLine'),
+    line(),native('Delete','trash')
+  ];
+  const rect=group.getBoundingClientRect();
+  const x=event.clientX || rect.left,y=event.clientY || rect.bottom;
+  const render=(items,focus)=>{
+    menu.replaceChildren(...items);
+    if(!menu.matches(':popover-open'))menu.showPopover();
+    menu.style.left=Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))+'px';
+    menu.style.top=Math.max(8,Math.min(y,innerHeight-menu.offsetHeight-8))+'px';
+    focus?.focus({preventScroll:true});
+  };
+  const back=()=>render(main,copy);
+  function showCopy(){
+    const previous=button('Copy',back);
+    previous.prepend(outlineIcon('previous'));
+    previous.role='menuitem';
+    previous.tabIndex=-1;
+    const link=rowAction('Copy link','link',()=>clipboard(workspaceRoute.hrefFromParams(params)));
+    const items=[previous,line(),link,rowAction('Copy title','copy',()=>clipboard(title))];
+    if(byName.has('Copy'))items.push(native('Copy','fileChanges','Make a copy'));
+    render(items,link);
+  }
+  menu.onkeydown=e=>{
+    const buttons=[...menu.querySelectorAll('button:enabled')];
+    const index=buttons.indexOf(document.activeElement);
+    const target={ArrowDown:(index+1)%buttons.length,ArrowUp:(index+buttons.length-1)%buttons.length,Home:0,End:buttons.length-1}[e.key];
+    if(typeof target==='number')buttons[target].focus();
+    else if(e.key==='ArrowRight' && e.target===copy)showCopy();
+    else if((e.key==='ArrowLeft'||e.key==='Escape') && !copy.isConnected)back();
+    else if(e.key==='Escape'){close();group.firstElementChild.focus({preventScroll:true})}
+    else if(e.key==='Tab'){close();return}
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  menu.addEventListener('toggle',e=>{if(e.newState==='closed')menu.remove()});
+  document.body.append(menu);
+  render(main,main.find(node=>node.matches('button:enabled')));
+}
 // Page tabs have no backing document. Keep their actions separate from file
 // commands, even when the same tab previously displayed a file or chat.
-function pageTabActions(tab,owner,close){
-  const params=owner.tabNavigationController.currentParams().toString();
+function pageTabActions(tab,owner,close,context){
+  const page=context?.page;
+  const params=page?.params ?? owner.tabNavigationController.currentParams().toString();
   const url=workspaceRoute.hrefFromParams(params);
   const title=tab.title || owner.workspaceTabLocation().title;
   const saved=readSavedPages();
   const record=saved.find(row=>row.id===tab.dataset.savedPageId && row.params===params);
   function storePage(changes){
-    const next={id:crypto.randomUUID(),title,params,originalTitle:owner.workspaceTabLocation().title,...record,...changes};
+    const next={id:crypto.randomUUID(),title,params,originalTitle:page?.title || owner.workspaceTabLocation().title,...record,...changes};
     const rows=saved.filter(row=>row!==record);
     if(next.starred || next.archived)rows.unshift(next);
     try{
@@ -1089,7 +1292,7 @@ function pageTabActions(tab,owner,close){
     catch{workspaceAlert('Could not update saved pages.');return false;}
   }
   const action=(label,run)=>button(label,()=>{close();run()});
-  const dismiss=()=>tab.parentElement?.querySelector('.tab-dismiss,.assistant-tab-close')?.click();
+  const dismiss=()=>dismissWorkspaceTab(tab);
   const copy=async()=>{
     try{await navigator.clipboard.writeText(url)}catch{workspacePrompt('Page link',url)}
   };
@@ -1101,17 +1304,22 @@ function pageTabActions(tab,owner,close){
       const name=(await workspacePrompt('Rename tab',title))?.trim();
       if(!name || !tab.isConnected)return;
       tab.dataset.pageAlias=name;
-      tab.dataset.aliasTitle=owner.workspaceTabLocation().title;
-      updateLocationLabel(tab,owner.workspaceTabLocation());
+      const location=page || owner.workspaceTabLocation();
+      tab.dataset.aliasTitle=location.title;
+      updateLocationLabel(tab,location);
       if(record)storePage({title:name});
     }),
     action(pinned?'Unpin':'Pin',()=>{
       tab.toggleAttribute('data-page-pinned',!pinned);
-      if(tabs.includes(tab))move(pinned?tabs.length-1:0);
+      positionPinnedTab(tab,!pinned);
     }),
     action(record?.starred?'Unstar':'Star',()=>storePage({starred:!record?.starred})),
     action('Fork',()=>openPage(params)),
     action('Copy page link',copy),
+    ...(context?[action('Move to project',()=>chooseTabProject(null,parent=>{
+      const link={...create('Note',title,url),parent};
+      save([...files,link]);
+    }))]:[]),
     action('Share',async()=>{
       if(!navigator.share)return workspacePrompt('Share page link',url);
       try{await navigator.share({title,url})}catch(error){if(error.name!=='AbortError')workspacePrompt('Share page link',url)}
@@ -1139,11 +1347,13 @@ function pageTabActions(tab,owner,close){
     ]))),
   ];
 }
-window.workspaceTabActions=(inDrawer,close)=>{
-  const id = assistantThreadId;
-  const editorFile = inDrawer || !searchPage.hidden ? null : activeEditor?.routeFile;
-  const chat=inDrawer || (!editorFile && isFullPageScout() && searchPage.hidden);
-  const target=chat?assistantConversation(id):!searchPage.hidden ? null : files.find(f=>f.id===(editorFile?.id || folder) && !f.trash);
+window.workspaceTabActions=(inDrawer,close,context)=>{
+  const background=context?.background;
+  const id = background?.chatId || assistantThreadId;
+  const editorFile = background || inDrawer || !searchPage.hidden ? null : activeEditor?.routeFile;
+  const chat=background?!!background.chatId:inDrawer || (!editorFile && isFullPageScout() && searchPage.hidden);
+  const fileId=background?background.fileId:searchPage.hidden && (editorFile?.id || folder);
+  const target=chat?assistantConversation(id):files.find(f=>f.id===fileId && !f.trash);
   const rename=()=>{const field=$('file-path').querySelector('input');field.focus();field.select()};
   if(!inDrawer && $('settings-dialog').open)return [button('Close settings',()=>{close();$('settings-dialog').close()})];
   if(!chat && !target){
@@ -1162,21 +1372,27 @@ window.workspaceTabActions=(inDrawer,close)=>{
       else write();
     }catch(error){workspaceAlert(error.message)}
   }
+  function ensureItem(){
+    const existing=file();
+    if(existing || target || (!inDrawer && !assistantOpenTabs.has(id)))return existing;
+    const item={...create('Chat','New chat'),id,assistantChat:true,parent:assistantDraftParents.get(id)||null};
+    if(!save([...files,item]))return;
+    assistantNewTabs.delete(id);
+    return item;
+  }
   function action(label, run) {
     return button(label, () => {
       close();
-      let item=file();
-      if(!item && !target && (inDrawer || assistantOpenTabs.has(id))){
-        item={...create('Chat','New chat'),id,assistantChat:true,parent:assistantDraftParents.get(id)||null};
-        if(!save([...files,item])) return;
-        assistantNewTabs.delete(id);
-      }
+      const item=ensureItem();
       if(item)run(item);
     });
   }
   return [
     action('Rename',item=>editorFile?rename():manageFile(item,'Rename')),
-    action(target?.tabPinned?'Unpin':'Pin',item=>change(item,{tabPinned:!item.tabPinned})),
+    action(target?.tabPinned?'Unpin':'Pin',item=>{
+      change(item,{tabPinned:!item.tabPinned});
+      if(context)context.pin(!!file()?.tabPinned);
+    }),
     action(target?.starred?'Unstar':'Star',item=>change(item,{starred:!item.starred})),
     ...(!target || target.type==='Chat' ? [action('Fork',item=>{
       const fork={...structuredClone(item),id:crypto.randomUUID(),name:item.name+' (fork)',starred:false,tabPinned:false};
@@ -1185,6 +1401,13 @@ window.workspaceTabActions=(inDrawer,close)=>{
       }
     })] : []),
     action('Copy',item=>duplicateFile(item)),
+    ...(context?[button('Move to project',()=>{
+      close();
+      chooseTabProject(file() || {id},parent=>{
+        const current=ensureItem();
+        if(current)change(current,{parent});
+      });
+    })]:[]),
     action('Share',item=>manageShare(item)),
     action('Archive',item=>{
       const existing=files.find(f=>f.archiveFolder&&!f.trash);
@@ -1192,8 +1415,17 @@ window.workspaceTabActions=(inDrawer,close)=>{
       if(item.id===archive.id || item.parent===archive.id)return;
       change(item,{parent:archive.id,archiveParent:item.parent},existing?[]:[archive]);
     }),
-    action('Delete',item=>{
-      const remove=()=>{trashFile(item);if(chat && files.find(f=>f.id===item.id)?.trash){if(inDrawer)openAssistantThread(null);else openScoutHome()}};
+    context && !target ? button('Delete',async()=>{
+      close();
+      if(await workspaceConfirm('Close this unsaved chat?','Delete'))context.dismiss();
+    }) : action('Delete',async item=>{
+      if(context && !await workspaceConfirm('Move “'+item.name+'” to Trash?','Delete'))return;
+      const remove=()=>{
+        trashFile(item);
+        if(!files.find(f=>f.id===item.id)?.trash)return;
+        if(context)context.dismiss();
+        else if(chat){if(inDrawer)openAssistantThread(null);else openScoutHome()}
+      };
       if(!editorFile || closeEditor(remove))remove();
     }),
     action('Move',item=>manageFile(item,'Move',change)),
@@ -1235,28 +1467,9 @@ function moveWorkspaceTab(tab, tabs, targetIndex){
   tabs.forEach((item,index)=>setTabOrder(item,slots[index]));
   updateTabNavigation();
 }
-let tabDrag=null, suppressDragClick=false;
-homeChats.addEventListener('pointerdown',event=>{
-  if(!event.isPrimary || event.button!==0)return;
-  suppressDragClick=false;
-  const group=event.target.closest('.assistant-tab,.closable-tab');
-  if(!group || !homeChats.contains(group))return;
-  tabDrag={tab:group.firstElementChild,id:event.pointerId,start:event.clientX,startY:event.clientY,grabOffset:event.clientX-group.getBoundingClientRect().left,active:false};
-});
-window.addEventListener('pointermove',event=>{
-  if(!tabDrag || event.pointerId!==tabDrag.id)return;
-  const {tab}=tabDrag;
-  if(!tabDrag.active){
-    if(Math.hypot(event.clientX-tabDrag.start,event.clientY-tabDrag.startY)<5)return;
-    homeChats.setPointerCapture(event.pointerId);
-    tabDrag.active=true;
-    tab.parentElement.classList.add('workspace-tab-dragging');
-  }
-  if(document.body.classList.contains('tab-body-split') && paneAt(event)>=0){
-    previewTabTransfer(tab,event);
-    return;
-  }
-  clearTabTransfer();
+let tabDrag=null;
+// Normal view reorders the live flex items, retaining the grab point throughout.
+function trackMainTab({tab,offset,x:clientX}){
   const tabs=orderedTabs();
   if(!tabs.includes(tab))return;
   const group=tab.parentElement;
@@ -1267,7 +1480,7 @@ window.addEventListener('pointermove',event=>{
   };
   group.style.removeProperty('translate');
   const others=tabs.filter(item=>item!==tab).map(item=>item.parentElement);
-  const dragLeft=event.clientX-tabDrag.grabOffset;
+  const dragLeft=clientX-offset;
   const dragRight=dragLeft+group.offsetWidth;
   const index=tabs.indexOf(tab);
   let target=index;
@@ -1283,7 +1496,7 @@ window.addEventListener('pointermove',event=>{
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
       others.forEach((node,index)=>{
         const delta=previous[index]-slotLeft(node);
-        node.getAnimations().filter(animation=>animation.id==='tab-slide').forEach(animation=>animation.cancel());
+        stopTabSlide(node);
         if(Math.abs(delta)>0.5)node.animate([{transform:'translateX('+delta+'px)'},{transform:'translateX(0)'}],
           {id:'tab-slide',duration:170,easing:'ease-out'});
       });
@@ -1293,32 +1506,215 @@ window.addEventListener('pointermove',event=>{
   const min=slotLeft(tabs[0].parentElement);
   const last=tabs.at(-1).parentElement;
   const max=slotLeft(last)+last.offsetWidth-group.offsetWidth;
-  const x=Math.max(min,Math.min(max,event.clientX-tabDrag.grabOffset));
+  const x=Math.max(min,Math.min(max,clientX-offset));
   group.style.translate=(x-left)+'px 0';
+}
+
+// A split header mirrors its underlying tabs. Keep their identities stable
+// while reordering the visible pills, and only move the pages on drop.
+function tabRows(split){
+  if(!split)return [{strip:mainStrip,groups:orderedTabs().map(tab=>tab.parentElement)}];
+  return splitHeaders.map(header=>({
+    strip:header.querySelector('.workspace-tab-viewport'),
+    groups:[...header.querySelectorAll('.pane-tab-group')]
+  }));
+}
+function tabRects(rows){
+  const rects=new Map();
+  for(const [side,row] of rows.entries()){
+    row.groups.forEach((node,i)=>{
+      const tab=row.strip===mainStrip?node.firstElementChild:paneTabs[side][i];
+      rects.set(tab,{node,rect:node.getBoundingClientRect()});
+    });
+  }
+  return rects;
+}
+function stopTabSlide(node){
+  for(const animation of node.getAnimations())if(animation.id==='tab-slide')animation.cancel();
+}
+function slideTabs(before,rows,{skip,landing}={}){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  for(const row of rows)for(const node of row.groups)if(node!==skip)stopTabSlide(node);
+  for(const [tab,{node,rect}] of tabRects(rows)){
+    const from=before.get(tab)?.rect;
+    if(!from || node===skip)continue;
+    const x=from.left-rect.left,y=from.top-rect.top;
+    const scale=rect.width ? from.width/rect.width : 1;
+    if(Math.abs(x)+Math.abs(y)<.5 && Math.abs(from.width-rect.width)<.5)continue;
+    const start={transform:'translate('+x+'px,'+y+'px) scaleX('+scale+')'},end={transform:'none'};
+    start.transformOrigin=end.transformOrigin='left center';
+    if(tab===landing){
+      start.zIndex=end.zIndex=3;
+      start.backgroundColor='var(--selected)';
+    }
+    node.animate([start,end],{id:'tab-slide',duration:170,easing:'ease-out'});
+  }
+}
+function liftTab(drag){
+  const {group,strip,id}=drag;
+  if(strip===mainStrip){
+    drag.tab=group.firstElementChild;
+    drag.original=orderedTabs().indexOf(drag.tab);
+    if(drag.original<0)return false;
+    strip.setPointerCapture(id);
+    stopTabSlide(group);
+    group.classList.add('workspace-tab-dragging');
+    return true;
+  }
+  const rows=tabRows(true);
+  const side=rows.findIndex(row=>row.strip===strip),index=rows[side]?.groups.indexOf(group);
+  if(side<0 || index<0)return false;
+  strip.setPointerCapture(id);
+  for(const row of rows){
+    row.others=row.groups.filter(node=>node!==group);
+    row.startScroll=row.strip.scrollLeft;
+  }
+  Object.assign(drag,{rows,tab:paneTabs[side][index],side,index,inRow:true,originalSide:side,original:index});
+  stopTabSlide(group);
+  group.style.setProperty('--drag-width',drag.box.width+'px');
+  group.classList.add('workspace-tab-dragging');
+  return true;
+}
+// A translated tab can enlarge scrollWidth. Only scroll through real tabs.
+function paneScrollLimit(strip){
+  let last=strip.lastElementChild;
+  if(last?.classList.contains('workspace-tab-floating'))last=last.previousElementSibling;
+  return last?Math.max(0,last.offsetLeft+last.offsetWidth-strip.clientWidth):0;
+}
+function trackPaneTab(drag){
+  const {group,box,rows,x,y}=drag;
+  if(!group.isConnected || !drag.strip.isConnected)return endTabDrag();
+  const side=paneAt(drag);
+  const left=x-drag.offset,dy=y-drag.startY;
+  const {strip,others}=rows[side<0?drag.originalSide:side];
+  const bounds=strip.getBoundingClientRect();
+  const sameRow=drag.inRow && side===drag.side;
+  // A row with its only tab lifted still needs a target for dragging back.
+  const overRow=side>=0 && y>=box.top && y<=box.bottom &&
+    x>=bounds.left && x<=Math.max(bounds.right,bounds.left+box.width);
+  // offsetLeft ignores the glide animation. Only the real tab occupies
+  // space, and only while the pointer is actually over the tab row.
+  const localX=x-bounds.left+strip.scrollLeft;
+  let index=0;
+  for(const other of others){
+    const midpoint=other.offsetLeft+other.offsetWidth/2;
+    const edge=localX-drag.offset+(index>=drag.index?box.width:0);
+    if((overRow && sameRow?edge:localX)<midpoint)break;
+    index++;
+  }
+  if(overRow!==drag.inRow || (overRow && (side!==drag.side || index!==drag.index))){
+    const before=tabRects(rows);
+    group.classList.toggle('workspace-tab-floating',!overRow);
+    if(overRow)strip.insertBefore(group,others[index] || null);
+    for(const row of rows){
+      if(!overRow || row.strip!==strip)row.strip.classList.toggle('drag-unclipped',paneScrollLimit(row.strip)<=1);
+    }
+    slideTabs(before,rows,{skip:group});
+  }
+  Object.assign(drag,{side,index,inRow:overRow});
+  if(!overRow){
+    group.style.transform='translate3d('+left+'px,'+(box.top+dy)+'px,0)';
+    return;
+  }
+  const maxScroll=paneScrollLimit(strip);
+  strip.classList.toggle('drag-unclipped',maxScroll<=1);
+  const slotLeft=bounds.left+group.offsetLeft-strip.scrollLeft;
+  group.style.transform='translate3d('+(left-slotLeft)+'px,'+dy+'px,0)';
+  if(maxScroll<=1)return;
+  const edge=Math.min(24,bounds.width/3);
+  const direction=x<bounds.left+edge?-1:x>bounds.right-edge?1:0;
+  if(direction && (direction<0?strip.scrollLeft>0:strip.scrollLeft<maxScroll)){
+    drag.scroll=requestAnimationFrame(()=>{
+      strip.scrollLeft=Math.min(maxScroll,strip.scrollLeft+direction*6);
+      trackPaneTab(drag);
+    });
+  }
+}
+function beginTabDrag(event){
+  if(!event.isPrimary || event.button!==0 || tabDrag)return;
+  const group=event.target.closest('.assistant-tab,.closable-tab,.pane-tab-group');
+  if(!group)return;
+  const box=group.getBoundingClientRect();
+  tabDrag={group,strip:event.currentTarget,box,id:event.pointerId,offset:event.clientX-box.left,startY:event.clientY};
+}
+window.addEventListener('pointermove',event=>{
+  const drag=tabDrag;
+  if(!drag || event.pointerId!==drag.id)return;
+  if(!drag.tab){
+    if(Math.hypot(event.clientX-drag.box.left-drag.offset,event.clientY-drag.startY)<5)return;
+    if(!drag.group.isConnected || !liftTab(drag)){tabDrag=null;return;}
+  }
+  cancelAnimationFrame(drag.scroll);
+  drag.x=event.clientX;
+  drag.y=event.clientY;
+  if(drag.strip===mainStrip)trackMainTab(drag);
+  else trackPaneTab(drag);
 });
 function endTabDrag(event){
-  if(!tabDrag || event.pointerId!==tabDrag.id)return;
-  suppressDragClick=tabDrag.active;
-  tabDrag.tab.parentElement.style.removeProperty('translate');
-  tabDrag.tab.parentElement.classList.remove('workspace-tab-dragging');
-  clearTabTransfer();
-  const source=tabDrag.tab;
+  const drag=tabDrag;
+  if(!drag || (event && event.pointerId!==drag.id))return;
   tabDrag=null;
-  if(suppressDragClick && event.type==='pointerup' && document.body.classList.contains('tab-body-split')){
-    const side=paneAt(event);
-    if(side>=0)placeInPane(source,side);
+  if(!drag.tab)return;
+  cancelAnimationFrame(drag.scroll);
+  const {group,strip,tab,rows,side,index}=drag;
+  const commit=event?.type==='pointerup' && group.isConnected;
+  if(strip.hasPointerCapture(drag.id))strip.releasePointerCapture(drag.id);
+  if(strip===mainStrip){
+    // On release the other tabs are already gliding to their destinations.
+    const moving=commit?[{strip,groups:[group]}]:tabRows(false);
+    const before=tabRects(moving);
+    group.style.removeProperty('translate');
+    group.classList.remove('workspace-tab-dragging');
+    const tabs=orderedTabs();
+    if(!commit && tabs.includes(tab))moveWorkspaceTab(tab,tabs,drag.original);
+    slideTabs(before,moving,{landing:tab});
+    return;
   }
+  const drop=commit && side>=0;
+  const before=tabRects(rows);
+  for(const row of rows)row.strip.classList.remove('drag-unclipped');
+  if(!drop && group.isConnected && strip.isConnected){
+    strip.insertBefore(group,rows[drag.originalSide].others[drag.original] || null);
+  }
+  group.classList.remove('workspace-tab-dragging','workspace-tab-floating');
+  group.style.removeProperty('--drag-width');
+  group.style.removeProperty('transform');
+  if(!drop){
+    for(const row of rows)row.strip.scrollLeft=row.startScroll;
+  }else{
+    const remaining=paneTabs[side].filter(item=>item!==tab);
+    remaining.splice(index,0,tab);
+    paneTabs[side]=remaining;
+    placeInPane(tab,side);
+  }
+  slideTabs(before,tabRows(document.body.classList.contains('tab-body-split')),{landing:tab});
 }
 window.addEventListener('pointerup',endTabDrag);
 window.addEventListener('pointercancel',endTabDrag);
-homeChats.addEventListener('lostpointercapture',endTabDrag);
-homeChats.addEventListener('click',event=>{
-  if(!suppressDragClick || !event.detail)return;
-  suppressDragClick=false;
-  event.preventDefault();
-  event.stopImmediatePropagation();
+window.addEventListener('blur',()=>endTabDrag());
+window.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && tabDrag?.tab){
+    event.preventDefault();
+    event.stopPropagation();
+    endTabDrag();
+  }
 },true);
 let hadChatTabs=false;
+// Split headers and live frames use the original button as their identity.
+// A rename/pin can rebuild the underlying chat or file list while it is hidden.
+function retainPaneButton(tab){
+  if(!document.body.classList.contains('tab-body-split'))return;
+  const prior=paneTabs.flat().find(item=>slotOf(item)===slotOf(tab));
+  if(!prior || prior.isConnected)return;
+  tab.parentElement.replaceWith(prior.parentElement);
+  if(liveBodies.has(prior) || pageTabs.has(slotOf(prior)))return;
+  const icon=tab.querySelector('.workspace-tab-icon');
+  updateLocationLabel(prior,{title:tab.title,type:icon?.dataset.type,glyph:icon?.dataset.glyph});
+  prior.tabIndex=tab.tabIndex;
+  for(const name of ['aria-selected','aria-pressed']){
+    if(tab.hasAttribute(name))prior.setAttribute(name,tab.getAttribute(name));
+  }
+}
 function positionChatTabs(){
   const tabs=chatTabs.querySelectorAll('[role=tab]');
   const placeholder=homeChats.querySelector('.first-workspace-tab');
@@ -1328,7 +1724,10 @@ function positionChatTabs(){
     window.replaceMeetingTab?.(placeholder.querySelector('.empty-chat-tab'),tabs[0]);
   }
   hadChatTabs=tabs.length>0;
-  for(const tab of tabs)positionTab(tab.parentElement,tab.id);
+  for(const tab of tabs){
+    positionTab(tab.parentElement,tab.id);
+    retainPaneButton(tab);
+  }
 }
 positionChatTabs();
 chatTabs.addEventListener('scout-tabs-changed',positionChatTabs);
@@ -1751,6 +2150,7 @@ function renderSpaceTabs(group){
   }
   positionTab(fileGroup,'file:'+k);
   list.append(fileGroup);
+  retainPaneButton(b);
   }
 
 }
@@ -1763,7 +2163,18 @@ function slotOf(tab){
 function afterTabClose(tab){
   if(tab.parentElement?.hasAttribute('data-in-split')){
     pageTabs.delete(slotOf(tab));
-    return ()=>{};
+    // A dirty editor, meeting, or unsent chat can postpone (or cancel) close.
+    // Update the pane only once the underlying tab actually closes.
+    return ()=>{
+      const side=paneFor(tab);
+      if(side<0)return;
+      const next=[...splitItems];
+      const index=paneTabs[side].indexOf(tab);
+      paneTabs[side]=paneTabs[side].filter(other=>other!==tab);
+      if(next[side]===tab)next[side]=paneTabs[side][index] || paneTabs[side].at(-1);
+      if(next[side]){displaySplit(next);activateSplitTab(next[side]);}
+      else showBodies(liveBodies.has(next[1-side])?next[1-side]:null);
+    };
   }
   const tabs=orderedTabs();
   const active=tabs[selectedIndex(tabs)]===tab;
@@ -1785,7 +2196,7 @@ function afterTabClose(tab){
 }
 chatTabs.addEventListener('workspace-chat-closing',event=>{
   const tab=document.getElementById('assistant-tab-'+event.detail.id);
-  if(tab && orderedTabs().includes(tab)){
+  if(tab && (orderedTabs().includes(tab) || paneFor(tab)>=0)){
     firstTabGroup.hidden=true;
     event.detail.afterClose=afterTabClose(tab);
   }
@@ -1835,7 +2246,7 @@ const splitHeaders=['left','right'].map(side=>{
     const index=side==='right'?1:0;
     if(index!==focusedPaneIndex())activateSplitTab(splitItems[index]);
   };
-  header.addEventListener('pointerdown',focusPane,true);
+  header.addEventListener('pointerdown',event=>{if(event.button===0)focusPane()},true);
   header.addEventListener('focusin',focusPane);
   document.body.append(header);
   return header;
@@ -2001,7 +2412,8 @@ function updateLocationLabel(tab,{title,type,glyph}){
   const dismiss=tab.parentElement.querySelector('.tab-dismiss');
   if(dismiss)dismiss.title=dismiss.ariaLabel='Close '+title+' tab';
   paneTabs.forEach((items,i)=>{
-    const pill=splitHeaders[i].querySelectorAll('.pane-tab-group>button:first-child')[items.indexOf(tab)];
+    const groups=tabDrag?.rows?.[i].groups || splitHeaders[i].querySelectorAll('.pane-tab-group');
+    const pill=groups[items.indexOf(tab)]?.firstElementChild;
     if(!pill)return;
     pill.textContent=title;
     labelWorkspaceTab(pill,type,glyph);
@@ -2146,26 +2558,6 @@ separator.onkeydown=event=>{
   event.preventDefault();
   resizePanes(ratios[event.key]);
 };
-let transferPreview;
-let transferSource;
-function clearTabTransfer(){
-  transferPreview?.remove();
-  transferSource?.classList.remove('tab-in-transfer');
-  transferPreview=null;
-  transferSource=null;
-}
-function previewTabTransfer(source,event){
-  if(!transferPreview){
-    transferSource=source;
-    transferPreview=element('div',source.title || source.textContent,'tab-transfer-preview');
-    const icon=source.querySelector('svg');
-    if(icon)transferPreview.prepend(icon.cloneNode(true));
-    transferPreview.style.width=source.getBoundingClientRect().width+'px';
-    document.body.append(transferPreview);
-    source.classList.add('tab-in-transfer');
-  }
-  transferPreview.style.transform='translate('+ (event.clientX-20)+'px,'+(event.clientY-15)+'px)';
-}
 function displaySplit(selected){
   splitItems=[...selected];
       if(!document.body.classList.contains('tab-body-split') && !primaryBody)nativeTabKey=slotOf(currentTabButton());
@@ -2206,46 +2598,11 @@ function displaySplit(selected){
     const icon=item.querySelector('.workspace-tab-icon');
     if(icon)pill.prepend(icon.cloneNode(true));
     const dismiss=buttonFor('Close '+item.title+' tab','close',()=>{
-      const actual=item.parentElement.querySelector('.assistant-tab-close,.tab-dismiss');
-      const remaining=items.filter(other=>other!==item);
-      const next=[...selected];
-      if(next[index]===item)next[index]=remaining.at(-1);
-      actual?.click();
-      if(item.isConnected)return;
-      paneTabs[index]=remaining;
-      if(next[index]){displaySplit(next);activateSplitTab(next[index]);}
-      else showBodies(panes[1-index]);
+      item.parentElement.querySelector('.assistant-tab-close,.tab-dismiss')?.click();
     });
     dismiss.classList.add('pane-dismiss');
     group.append(pill,dismiss);
     strip.append(group);
-    pill.onpointerdown=event=>{
-      if(event.button!==0)return;
-      pill.setPointerCapture(event.pointerId);
-      const startX=event.clientX;
-      const startY=event.clientY;
-      pill.onpointermove=move=>{
-        if(move.buttons && Math.hypot(move.clientX-startX,move.clientY-startY)>=5)previewTabTransfer(pill,move);
-      };
-      pill.onlostpointercapture=clearTabTransfer;
-      pill.onpointerup=end=>{
-        clearTabTransfer();
-        if(Math.hypot(end.clientX-startX,end.clientY-startY)<5)return;
-        const side=paneAt(end);
-        if(side>=0){
-          pill.addEventListener('click',e=>e.stopImmediatePropagation(),{once:true,capture:true});
-          const targets=[...splitHeaders[side].querySelectorAll('.pane-tab-group')];
-          const remaining=paneTabs[side].filter(tab=>tab!==item);
-          const before=remaining.find(tab=>{
-            const box=targets[paneTabs[side].indexOf(tab)].getBoundingClientRect();
-            return end.clientX<box.left+box.width/2;
-          });
-          remaining.splice(before?remaining.indexOf(before):remaining.length,0,item);
-          paneTabs[side]=remaining;
-          placeInPane(item,side);
-        }
-      };
-    };
     }
     const add=buttonFor('New tab in '+heading.dataset.side+' pane','plus',event=>{
       if(!event.shiftKey)return openCreationPicker(index);
@@ -2257,23 +2614,23 @@ function displaySplit(selected){
   resizePanes(splitRatio);
   window.syncMeetingCallStage?.();
 }
-function paneAt(event){
+function paneAt({x,y}){
   const bounds=splitHeaders.map(header=>header.getBoundingClientRect());
-  if(event.clientY<bounds[0].top)return -1;
-  if(document.body.classList.contains('tab-body-split') && event.clientX>=bounds[0].left)return event.clientX>=bounds[1].left?1:0;
-  return bounds.findIndex(box=>event.clientX>=box.left && event.clientX<box.right);
+  if(y<bounds[0].top || x<bounds[0].left)return -1;
+  return x>=bounds[1].left?1:0;
 }
 function placeInPane(tab,index){
   const next=[...splitItems];
   const other=1-index;
-  if(paneTabs[other].includes(tab)){
+  const previous=paneTabs[other].indexOf(tab);
+  if(previous>=0){
     paneTabs[other]=paneTabs[other].filter(item=>item!==tab);
     if(!paneTabs[other].length){
       for(const item of paneTabs[index])setTabOrder(item,++lastTabPosition);
       showBodies(liveBodies.has(tab)?tab:null);
       return;
     }
-    if(next[other]===tab)next[other]=paneTabs[other].at(-1);
+    if(next[other]===tab)next[other]=paneTabs[other][previous] || paneTabs[other].at(-1);
   }
   if(!paneTabs[index].includes(tab))paneTabs[index].push(tab);
   next[index]=tab;
@@ -2694,7 +3051,7 @@ if(window.parent===window){
         scoutDrawer.sidebarOpen=scoutDrawer.overlay?sidebar.classList.contains('peek'):!document.body.classList.contains('context-closed');
       }
       const layout={href:location.href,scoutDrawer,top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
-        splitRatio,
+        splitRatio,focusedPane:split?focusedPaneIndex():null,
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       try{
@@ -2782,6 +3139,8 @@ if(window.parent===window){
       // Older saved splits kept extra tabs in a separate row.
       for(const tab of top)if(tab && !paneTabs.flat().includes(tab))paneTabs[0].push(tab);
       displaySplit(selected);
+      // Restore focus before either iframe can update the address bar on load.
+      if(layout.focusedPane===1)activateSplitTab(selected[1]);
     }else{
       const selected=deferredSharedTab?null:top[layout.selected];
       if(selected && liveBodies.has(selected))showBodies(selected);
@@ -2822,6 +3181,10 @@ if(window.parent===window){
     if(recordId){
       const record=workspaceRecords.find(r=>r.id===recordId);
       if(!record)return false;
+      if(target.preview && ['event','meeting'].includes(record.type)){
+        openScheduledItem(record);
+        return true;
+      }
       editRecord(record,target.occurrence?{record,key:target.occurrence}:null);
       return true;
     }
@@ -2850,7 +3213,8 @@ if(window.parent===window){
       params.set('view','CRM');
       params.set('crmKind',target.section);
       params.set('crmRecord',target.id);
-    }else if((type==='Simulations' && ['scenario','runs','queue'].includes(target.section)) ||
+    }else if((type==='Agents' && target.section==='agent') ||
+             (type==='Simulations' && ['scenario','runs','queue'].includes(target.section)) ||
              (type==='Code' && target.section==='issues')){
       params.set('view',type);
       params.set('toolSection',target.section);

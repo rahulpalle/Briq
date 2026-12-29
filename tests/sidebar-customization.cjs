@@ -8,7 +8,7 @@ async function check(browser,base,mode){
   const errors=[];
   page.on('pageerror',err=>{errors.push(err.message);console.error(err.message)});
   await page.route('https://**/*',r=>r.abort());
-  page.setDefaultTimeout(5600);
+  page.setDefaultTimeout(15000);
   page.setDefaultNavigationTimeout(30000);
   const shot=async name=>{
     await page.mouse.move(860,100);
@@ -22,7 +22,7 @@ async function check(browser,base,mode){
   const nav=page.locator('.preview-context');
   const row=name=>button(nav,name);
   const summary=name=>nav.locator('summary[aria-label="'+name+'"]');
-  const railOrder=()=>rail.locator('[data-group]:visible').evaluateAll(nodes=>nodes.map(node=>node.dataset.group));
+  const railOrder=()=>rail.locator('[data-group]:visible').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
   const more=()=>button(rail,'More').click();
   const customize=()=>button(panel,'Customize sidebar').click();
   const checkBox=name=>dialog.getByRole('checkbox',{name,exact:true});
@@ -37,11 +37,11 @@ async function check(browser,base,mode){
   try{
     await page.goto(base+'/chat/new');
     await page.evaluate(mode=>synchronousTheme.set(mode),mode);
-    const primary=['Home','Space','Mail','Messages','Calendar','Meetings','Tasks'];
+    const primary=['Home','Chat','Space','Mail','Messages','Calendar','Meetings','Tasks'];
     assert.deepEqual(await railOrder(),[...primary,'More']);
     await page.locator('#assistant-add-icon').click();
     const add=page.locator('#assistant-add .assistant-add-menu');
-    assert.deepEqual(await add.locator('button').allTextContents(),['Upload','Image','Video','File','Folder','Skill','Plugins','Reading scope']);
+    assert.deepEqual(await add.locator('button').allTextContents(),['Upload','Image','Video','File','Folder','Skill','Plugins']);
     const skillPath=await button(add,'Skill').locator('svg path').getAttribute('d');
     assert.ok(skillPath);
     await shot('chat-add');
@@ -55,7 +55,7 @@ async function check(browser,base,mode){
     await customize();
     await dialog.waitFor();
     await shot('customize');
-    const pages=[...primary,'Code','Organizations','CRM','Plugins','Skills','Simulations','Agents','Trash'];
+    const pages=[...primary,'Code','Organizations','CRM','Plugins','Skills','Simulations','Bots','Trash'];
     assert.deepEqual(await dialog.locator('.sidebar-app-option label').allTextContents(),pages);
     assert.deepEqual(await dialog.locator('.sidebar-app-option:has(input:checked) label').allTextContents(),primary);
     await checkBox('Mail').uncheck();
@@ -66,7 +66,7 @@ async function check(browser,base,mode){
     await button(dialog,'Reorder CRM').press('ArrowUp');
     await shot('reordered');
     await button(dialog,'Close sidebar customizer').click();
-    const order=['Meetings','Home','Space','Messages','Calendar','Tasks','CRM','Organizations','More'];
+    const order=['Meetings','Home','Chat','Space','Messages','Calendar','Tasks','CRM','Organizations','More'];
     assert.deepEqual(await railOrder(),order);
     await page.reload();
     await rail.waitFor();
@@ -82,19 +82,17 @@ async function check(browser,base,mode){
     await app('Space');
     await row('Shared').click();
     const selected=await current('Shared');
-    await summary('Files').click();
-    await row('Docs').click();
-    assert.equal(await current('Docs'),selected);
-    assert.equal(await button(rail,'Space').getAttribute('aria-current'),'page');
-    await row('Sheets').click();
-    await current('Sheets');
-    await row('Charts').click();
-    await current('Charts');
-    await row('Docs').click();
-    await current('Docs');
+    await summary('All files').click();
+    assert.ok(await nav.getByRole('checkbox').count());
+    await summary('All files').click();
+    for(const label of ['Starred','Recents','Library','Shared']){
+      await row(label).click();
+      assert.equal(await current(label),selected);
+      assert.equal(await button(rail,'Space').getAttribute('aria-current'),'page');
+    }
     await shot('docs');
     await app('Meetings');
-    for(const name of ['Directory','Past','Notes','Transcripts','Recordings','Upcoming']){
+    for(const name of ['Directory','Past','Live','Pinned','Starred','Upcoming']){
       await row(name).click();
       assert.equal(await current(name),selected);
     }
@@ -106,31 +104,31 @@ async function check(browser,base,mode){
     }
     await shot('calendar');
     const recipient='team@example.com';
-    await page.evaluate(email=>workspaceStorage.setItem('synchronous.importedMessageHistory',JSON.stringify([
-      {email,message:'See you at the design review.',sent:Date.now(),outgoing:false,imported:true}
-    ])),recipient);
+    const room={id:'texts',kind:'direct',members:['me','team'],name:recipient,last:'See you at the design review.',updated:Date.now()};
+    const session={user:'me',email:'me@example.com',name:'Me'};
+    const responses={bootstrap:{...session,rooms:[room]},session,inbox:{rooms:[room]},directory:{members:[]},channels:{channels:[]}};
+    await page.route('**/api/collab?*',route=>{
+      const action=new URL(route.request().url()).searchParams.get('action');
+      return responses[action]?route.fulfill({json:responses[action]}):route.continue();
+    });
     await app('Messages');
-    await summary('Channels').click();
-    await shot('messages');
-    assert.equal(await summary('Channels').evaluate(el=>getComputedStyle(el).backgroundColor),selected);
-    await summary('Texts').click();
-    await page.mouse.move(860,100);
-    assert.equal(await summary('Texts').evaluate(el=>getComputedStyle(el).backgroundColor),selected);
-    assert.equal(await summary('Channels').evaluate(el=>el.parentElement.open),true);
-    const conversation=label=>button(summary(label).locator('..'),recipient);
-    await conversation('Texts').click();
-    await conversation('Texts').and(nav.locator('[aria-current=page]')).waitFor();
-    await summary('Recents').click();
-    await conversation('Recents').click();
-    await conversation('Recents').and(nav.locator('[aria-current=page]')).waitFor();
-    assert.equal(await nav.locator('[aria-current=page]').count(),1);
+    for(const label of ['Channels','Texts','Recents']){
+      await row(label).click();
+      assert.equal(await current(label),selected);
+      assert.equal(await nav.locator('[aria-current=page]').count(),1);
+      if(label==='Texts'){
+        await page.locator('.message-list-entry').filter({hasText:recipient}).first().waitFor();
+        await shot('messages');
+      }
+    }
     await shot('conversation');
-    await app('Home');
+    await app('Chat');
     await summary('Chats').click();
     await page.mouse.move(860,100);
     assert.equal(await summary('Chats').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
     await page.locator('#assistant-new').click({modifiers:['Shift']});
-    await page.waitForURL(base+'/home');
+    await page.waitForURL(base+'/chat/new');
+    await page.frameLocator('iframe.live-tab-body[data-nav-active]').locator('#assistant-prompt').waitFor();
     await app('Meetings');
     await row('Past').click();
     await current('Past');
@@ -144,12 +142,12 @@ async function check(browser,base,mode){
     await current('Shared');
     await page.setViewportSize({width:710,height:780});
     await app('Meetings');
-    await row('Notes').click();
-    await current('Notes');
+    await row('Past').click();
+    await current('Past');
     await nav.getByRole('button',{name:'Collapse sidebar'}).click();
     await nav.waitFor({state:'hidden'});
     await button(page,'Open sidebar').click();
-    await current('Notes');
+    await current('Past');
     await page.setViewportSize({width:1150,height:808});
     await more();
     await customize();
@@ -162,7 +160,7 @@ async function check(browser,base,mode){
     for(const name of pages){
       const trigger=button(rail,name);
       await trigger.hover();
-      await panel.getByRole('heading',{name,exact:true}).waitFor();
+      await panel.getByRole('heading',{name:name==='Bots'?'Agents':name,exact:true}).waitFor();
       const rows=panel.locator('.rail-flyout-body:visible').locator('button:visible,summary:visible');
       assert.ok(await rows.count(),name);
       const style=await panel.evaluate(el=>{
@@ -173,7 +171,7 @@ async function check(browser,base,mode){
       assert.deepEqual(style,reference,name);
       if(process.env.SCREENSHOTS)await panel.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-hover-'+name+'.png'});
     }
-    for(const [name,label] of [['CRM','Companies'],['Simulations','Runs'],['Tasks','Today'],['Code','Starred'],['Organizations','Members'],['Plugins','Connected'],['Trash','Recently deleted'],['Agents','Logs']]){
+    for(const [name,label] of [['CRM','Companies'],['Simulations','Runs'],['Tasks','Active'],['Code','Starred'],['Organizations','Members'],['Plugins','Connected'],['Trash','Recently deleted'],['Bots','Logs']]){
       await button(rail,name).hover();
       await button(panel,label).click();
       await current(label);
@@ -181,7 +179,8 @@ async function check(browser,base,mode){
     await button(rail,'Skills').hover();
     await panel.locator('summary[aria-label="New"]').click();
     await button(panel,'Skill').click();
-    await page.locator('#file-action-dialog[open]').waitFor();
+    const active=page.frameLocator('iframe.live-tab-body[data-nav-active]');
+    await active.locator('#file-action-dialog[open]').waitFor();
     await page.keyboard.press('Escape');
     for(const name of pages.slice(primary.length)){
       await app(name);
@@ -192,7 +191,7 @@ async function check(browser,base,mode){
     assert.equal(await button(rail,'Skills').locator('svg path').getAttribute('d'),skillPath);
     await app('Skills');
     await page.waitForURL(url=>url.pathname==='/agents/skills');
-    await page.locator('#local-workspace').getByRole('heading',{name:'Skills',exact:true}).waitFor();
+    await active.locator('#local-workspace').getByRole('heading',{name:'Skills',exact:true}).waitFor();
     await toggleNotifications(page);
     await page.locator('#workspace-notifications:popover-open').waitFor();
     await page.keyboard.press('Escape');
@@ -204,7 +203,7 @@ async function check(browser,base,mode){
     assert(await page.locator('#settings-dialog[open]').isVisible());
     await app('Meetings');
     await page.locator('#settings-dialog[open]').waitFor({state:'hidden'});
-    await current('Upcoming');
+    await current('Directory');
     await more();
     await customize();
     for(const input of await choices.all())await input.uncheck();

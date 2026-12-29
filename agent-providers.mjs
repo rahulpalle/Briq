@@ -91,9 +91,9 @@ export function providerBridge({handle,origin}){
         const box=(await mailboxes()).find(item=>item.provider===target.provider && item.box===target.box);
         if(!box)fail('The mailbox this automation sends from is no longer connected.',409);
         const base='/api/accounts/'+box.provider+'/';
-        const draft=await request(base+'draft',{connection:box.box},{connectionId:box.box,to:target.to,subject,body,html:false});
+        const draft=await request(base+'draft',{connection:box.box},{connectionId:box.box,to:target.to,subject,body,html:false,returnMessageId:true});
         if(!draft.id)fail('The mailbox did not save the draft.');
-        try{await request(base+'send',{connection:box.box},{id:draft.id,connectionId:box.box});}
+        try{return await request(base+'send',{connection:box.box},{id:draft.id,connectionId:box.box,returnMessageId:true});}
         catch(error){fail(error.message+' Delivery was not confirmed. Check Drafts and Sent before sending again.',error.status || 502);}
       },
       async events(zone,now=Date.now()){

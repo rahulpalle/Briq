@@ -111,5 +111,6 @@ html[data-theme=light] .mailbox-logo-tile{background:#eaeaec}
 }
 
 #plugin-catalog .plugin-section h2,#plugin-catalog .plugin-identity strong{font-weight:500}
-#plugin-catalog .plugin-identity span{font-size:13px}
+#plugin-catalog .plugin-identity strong{font-size:var(--ui-label-size)}
+#plugin-catalog .plugin-identity span{font-size:var(--ui-detail-size);font-weight:400}
 html[data-theme='light'] .mailbox-brand-pair img{background:transparent}

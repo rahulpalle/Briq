@@ -139,6 +139,69 @@ async function collabRequest(action,query={},data,signal) {
   if(!response.ok)throw Object.assign(Error(result.error || 'Request failed.'),{status:response.status});
   return result;
 }
+// Only acknowledge data that reached a Messages client. Search, Scout and cached
+// results must not generate receipts. Retry failed acknowledgements on refresh.
+const messageAcknowledgements=new Map();
+function acknowledgeBatch(scope,ids,seen,send){
+  const state=seen?2:1;
+  const pending=ids.filter(id=>{
+    const key=scope+'/'+id;
+    if(messageAcknowledgements.get(key)>=state)return false;
+    messageAcknowledgements.set(key,state);
+    if(messageAcknowledgements.size>2048)messageAcknowledgements.delete(messageAcknowledgements.keys().next().value);
+    return true;
+  });
+  for(let i=0;i<pending.length;i+=16){
+    const batch=pending.slice(i,i+16);
+    send(batch).catch(()=>{
+      for(const id of batch){
+        const key=scope+'/'+id;
+        if(messageAcknowledgements.get(key)===state)messageAcknowledgements.delete(key);
+      }
+    });
+  }
+}
+function acknowledgeMessages(workspace,room,ids,seen=false){
+  const scope=[window.briqIdentity?.id,workspace,room].join('/');
+  acknowledgeBatch(scope,ids,seen,batch=>collabRequest('message-ack',{workspace,room},
+    batch.length===1?{messageId:batch[0],seen}:{messageIds:batch,seen}));
+}
+function acknowledgeInbox(workspace,rooms){
+  for(const room of rooms)if(room.deliveryId)acknowledgeMessages(workspace,room.id,[room.deliveryId]);
+}
+function messageReceiptText(receipt){
+  if(receipt?.readAt)return 'Read · '+messageTime.format(receipt.readAt);
+  return receipt?.deliveredAt?'Delivered':'Sent';
+}
+function watchMessageVisibility(root,signal,inspect){
+  let timer;
+  function schedule(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>{
+      if(signal.aborted || !root.isConnected || document.hidden || !document.hasFocus() ||
+         document.querySelector('dialog[open]') || window.frameElement?.hidden ||
+         (window.frameElement && parent.document.querySelector('dialog[open]')))return;
+      inspect();
+    },200);
+  }
+  root.addEventListener('scroll',schedule,{signal,capture:true});
+  window.addEventListener('focus',schedule,{signal});
+  window.addEventListener('resize',schedule,{signal});
+  document.addEventListener('visibilitychange',schedule,{signal});
+  signal.addEventListener('abort',()=>clearTimeout(timer));
+  return schedule;
+}
+function messageVisible(bubble,bounds){
+  const rect=bubble.getBoundingClientRect();
+  const top=Math.max(0,rect.top,bounds.top),bottom=Math.min(innerHeight,rect.bottom,bounds.bottom);
+  if(!rect.height || bottom-top<Math.min(24,rect.height/2))return false;
+  const x=rect.left+rect.width/2,y=(top+bottom)/2;
+  if(!bubble.contains(document.elementFromPoint(x,y)))return false;
+  const frame=window.frameElement;
+  if(!frame)return true;
+  const box=frame.getBoundingClientRect();
+  return parent.document.elementFromPoint(box.left+x,box.top+y)===frame;
+}
 // Both Messages and approved Scout drafts use the same room-private upload plan.
 async function uploadMessageFiles(room,id,files,{signal,workspace=currentMessagesWorkspace(),onUpload}={}){
   if(files.length>8 || files.reduce((total,f)=>total+f.size,0)>64*1024*1024)
@@ -227,14 +290,17 @@ function slackMarkdown(text){
 function alignConversationHeader(main,signal){
   const frame=window.name==='briq-split-tab'?window.frameElement:null;
   const nav=(frame?.ownerDocument || document).querySelector('.global-tab-bar');
-  const back=nav?.querySelector('.home-tab-navigation button'),more=nav?.querySelector('.toolbar-more');
-  if(!back || !more)return;
+  const back=nav?.querySelector('.home-tab-navigation button'),menus=nav?.querySelectorAll('.toolbar-more');
+  if(!back || !menus?.length)return;
   const observer=new ResizeObserver(()=>{
-    if(!main.offsetWidth || !back.offsetWidth || !more.offsetWidth)return;
+    if(!main.offsetWidth || !back.offsetWidth)return;
     const bounds=main.getBoundingClientRect(),offset=frame?.getBoundingClientRect().left || 0;
-    const first=back.getBoundingClientRect(),last=more.getBoundingClientRect();
+    const first=back.getBoundingClientRect();
     const start=first.left+first.width/2-offset-bounds.left;
-    const end=bounds.right+offset-last.right+last.width/2;
+    const end=Array.from(menus).filter(menu=>menu.offsetWidth).map(menu=>{
+      const last=menu.getBoundingClientRect();
+      return bounds.right+offset-last.right+last.width/2;
+    }).find(distance=>distance>0 && distance<96);
     for(const [side,center] of [['start',start],['end',end]]){
       // A split pane can have one of the global buttons outside its bounds.
       const key='--message-'+side;
@@ -242,7 +308,7 @@ function alignConversationHeader(main,signal){
       else main.style.removeProperty(key);
     }
   });
-  for(const target of [main,back,more,nav.querySelector('.preview-sections')])if(target)observer.observe(target);
+  for(const target of [main,back,...menus,nav.querySelector('.preview-sections')])if(target)observer.observe(target);
   signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
 }
 
@@ -254,6 +320,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
+  let inspectVisible;
+  const queueVisibilityCheck=watchMessageVisibility(surface,signal,()=>inspectVisible?.());
   let scoutThinking=false,scoutThinkingThread=false;
   let showSection,disconnected=false,bootError=null,listsReady=false,deferNetwork=false,returnSection='Feed';
   const drafts=new Map();
@@ -302,6 +370,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     room=null;
     threadRoot=null;
     threadPaint=null;
+    inspectVisible=null;
     scoutThinking=false;
     delete surface.dataset.room;
   }
@@ -312,17 +381,17 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     workspaces=data.workspaces || workspaces;
     workspaceId=data.workspace || workspaceId;
     rooms=(data.rooms || []).filter(r=>r.kind!=='board');
+    acknowledgeInbox(workspaceId,rooms);
     briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
     saveInboxCache();
     updateMessageNavigation();paintSidebar();
     if(mode==='thread' && room && data.history){
       if(listSectionOpen())paintSection();
-      threadPaint?.(data.history);
-      saveHistoryCache(room.id,data.history);
+      if(data.history.room?.id===room.id)threadPaint?.(data.history);
     }else if(mode==='thread' && room){
       if(listSectionOpen())paintSection();
-      void request('history',{room:room.id}).then(page=>{if(room?.id===page.room?.id || room)threadPaint?.(page);}).catch(errorText);
+      void request('history',{room:room.id}).then(page=>{if(room?.id===page.room?.id)threadPaint?.(page);}).catch(errorText);
     }else if(mode==='section')paintSection();
     else if(mode==='inbox')inbox();
     void refreshExtras();
@@ -430,7 +499,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       presenceAction.textContent=doNotDisturb()?'Turn off Do not disturb':'Turn on Do not disturb';
     });
     more.panel.addEventListener('click',e=>{if(e.target.closest('button'))more.panel.hidePopover();});
-    accountsMenu=mailToolbarMenu('Accounts','conversationStack','start');
+    accountsMenu=mailToolbarMenu('Accounts','message','start');
     pickMessageAccount=accountPicker(accountsMenu.panel,()=>messageAccounts || [workspaceId],selection=>{
       messageAccounts=selection;
       otherRooms=[];
@@ -491,10 +560,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }catch{}
   }
   function historyCacheKey(id){
-    return 'briq.messages.history.'+id;
+    return 'briq.messages.history.'+JSON.stringify([user,workspaceId,id]);
   }
   function saveHistoryCache(id,page){
-    try{sessionStorage.setItem(historyCacheKey(id),JSON.stringify(page));}catch{}
+    // Only display a read time after checking the recipient's current setting.
+    try{sessionStorage.setItem(historyCacheKey(id),JSON.stringify(page,(key,value)=>key==='receipt'?undefined:value));}catch{}
   }
   function restoreHistoryCache(id){
     try{return JSON.parse(sessionStorage.getItem(historyCacheKey(id)) || 'null');}catch{return null;}
@@ -1002,6 +1072,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       try{
         const page=await request('inbox',{workspace:w.id});
         if(page.workspace && page.workspace!==w.id)throw Error('Workspace mismatch');
+        acknowledgeInbox(w.id,page.rooms || []);
         return (page.rooms || []).filter(item=>item.kind!=='board').map(item=>({...item,inboxWorkspace:w.id,inboxLabel:w.name}));
       }catch{
         if(!signal.aborted && revision===inboxRevision)status.textContent='Could not load messages from '+w.name+'.';
@@ -1017,6 +1088,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const inboxPage=await request('inbox');
     if(requested!==workspaceId || signal.aborted)return;
     rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
+    acknowledgeInbox(requested,rooms);
     briqPreferences.updateMessageActivity(workspaceId,rooms);
     listsReady=true;
     saveInboxCache();
@@ -1330,15 +1402,49 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     shortcuts.append(call,finder.trigger,menu.trigger,menu.panel);
     tools.append(shortcuts);
     heading.append(identity,tools);
-    const typing=element('div','','slack-typing');
+    const typing=element('div','','slack-typing-row');
     typing.hidden=true;
     typing.setAttribute('role','status');
-    for(let i=0;i<3;i++)typing.append(element('span'));
+    const writer=element('span','','comm-avatar');
+    const dots=element('div','','slack-typing');
+    writer.setAttribute('aria-hidden','true');
+    dots.setAttribute('aria-hidden','true');
+    for(let i=0;i<3;i++)dots.append(element('span'));
+    typing.append(writer,dots);
     const rows=new Map();let painted='',since=0,paintThread=null;
     const draft=drafts.get(item.id) || {text:'',files:[],reply:null,id:crypto.randomUUID()};drafts.set(item.id,draft);
     const form=composer(item,draft,()=>sync());
-    main.replaceChildren(heading,...(chatLayout?[]:[topic]),finder.bar,history,typing,form);
-    history.append(log);
+    main.replaceChildren(heading,...(chatLayout?[]:[topic]),finder.bar,history,form);
+    // Keep typing in the scroll flow, outside the searchable list of messages.
+    history.append(log,typing);
+    let marked=0;
+    const received=new Set();
+    const receiptTargets=new Set();
+    const supportsReceipts=['direct','dm','group'].includes(item.kind);
+    const eligible=m=>supportsReceipts && !m.deleted && !m.call && !m.scout && m.author!=='scout';
+    inspectVisible=()=>{
+      if(!log.isConnected || room?.id!==item.id || mode!=='thread')return;
+      let at=0,seenThread;
+      const seen=[];
+      for(const viewport of [history,threadRoot && thread.querySelector('.slack-log')]){
+        if(!viewport || !viewport.getClientRects().length)continue;
+        const bounds=viewport.getBoundingClientRect();
+        for(const li of viewport.querySelectorAll('.slack-message[data-source-message]')){
+          const m=rows.get(li.dataset.sourceMessage);
+          if(!m || !received.has(m.id) || m.author===user)continue;
+          const bubble=li.querySelector('.slack-message-content,.attachment-group') || li;
+          if(!messageVisible(bubble,bounds))continue;
+          if(receiptTargets.has(m.id))seen.push(m.id);
+          at=Math.max(at,m.sent);
+          if(m.threadId)seenThread=m.threadId;
+        }
+      }
+      if(seen.length)acknowledgeMessages(workspaceId,item.id,seen,true);
+      if(at>marked){
+        marked=at;
+        request('read',{room:item.id},{at,thread:seenThread}).catch(()=>{if(marked===at)marked=0;});
+      }
+    };
     function channelItems(items){return items.filter(m=>!m.threadId);}
     function threadItems(items){return items.filter(m=>m.id===threadRoot || m.threadId===threadRoot);}
     function paint(target,items,inThread){
@@ -1362,6 +1468,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         }
         const continuation=previous?.author===m.author && gap<5*60000;
         const row=messageRow(item,m,inThread,continuation);
+        if(item.kind==='direct' && index===sorted.length-1 && m.author===user && eligible(m) &&
+            (!inThread || m.threadId) && !m.id.endsWith('-preview')){
+          const receipt=element('span',messageReceiptText(m.receipt),'message-receipt');
+          receipt.setAttribute('role','status');
+          row.querySelector('.slack-message-body').append(receipt);
+        }
         entries.push(row);
       }
       if(scoutThinking && !!inThread===scoutThinkingThread){
@@ -1435,13 +1547,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       li.classList.toggle('own-message',own);
       li.classList.toggle('scout-reply',scout);
       li.classList.toggle('message-continuation',continuation);
-      const avatar=element('span',scout?'S':initials(displayName(m.author)),'comm-avatar');
+      const authorName=m.author===directContactId(conversation)?name:displayName(m.author);
+      const avatar=element('span',scout?'S':initials(authorName),'comm-avatar');
       avatar.setAttribute('aria-hidden','true');
       const body=element('div','','slack-message-body');
       const meta=element('div','','messages-bubble-meta');
       const stamp=element('time',chatLayout?messageTime.format(m.sent):messageDate.format(m.sent));
       stamp.dateTime=new Date(m.sent).toISOString();
-      meta.append(element('strong',displayName(m.author)),stamp);
+      meta.append(element('strong',authorName),stamp);
       if(chatLayout)li.tabIndex=0;
       if(m.edited)meta.append(element('small','edited'));
       const bubble=element('div','','slack-message-content');
@@ -1466,6 +1579,28 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const actions=element('div','','slack-message-actions');
       if(!chatLayout)actions.append(button('Reply',()=>openThread(m)),button('React',()=>request('react',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,emoji:'👍'}).then(sync)));
       if(!chatLayout && own && !m.deleted && !m.call){
+        if(eligible(m))actions.append(button('Message info',async()=>{
+          try{
+            const {recipients}=await request('message-receipts',{room:conversation.id,messageId:m.id});
+            if(!li.isConnected)return;
+            const dialog=element('dialog','','workspace-dialog message-info');
+            dialog.setAttribute('aria-label','Message info');
+            const heading=element('header'),close=button('',()=>dialog.close(),'library-button');
+            close.ariaLabel='Close';
+            close.append(outlineIcon('close'));
+            heading.append(element('strong','Message info'),close);
+            dialog.append(heading);
+            for(const person of recipients){
+              const entry=element('div');
+              entry.append(element('span',displayName(person.id)),element('span',messageReceiptText(person),'message-receipt'));
+              dialog.append(entry);
+            }
+            if(!recipients.length)dialog.append(element('p','No other members.'));
+            dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+            surface.append(dialog);
+            dialog.showModal();
+          }catch(error){errorText(error);}
+        }));
         actions.append(button('Edit',async()=>{const next=prompt('Edit message',m.message);if(next!=null){await request('edit',{room:conversation.id},{id:crypto.randomUUID(),target:m.id,message:next});await sync();}}));
         actions.append(button('Delete',async()=>{await request('delete',{room:conversation.id},{id:crypto.randomUUID(),target:m.id});await sync();}));
       }
@@ -1545,35 +1680,59 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       thread.replaceChildren(head,threadLog,composer(item,threadDraft,()=>sync(),threadRoot));
       paint(threadLog,[...rows.values()],true);
       paintThread=()=>{paint(threadLog,[...rows.values()],true);};
-      request('read',{room:item.id},{at:Date.now(),thread:threadRoot}).catch(()=>{});
+      queueVisibilityCheck();
     }
-    threadPaint=page=>{
-      if(!page)return;
+    threadPaint=(page,cached=false)=>{
+      if(!page || (page.room && page.room.id!==item.id))return;
       if(page.room){
         room={...item,...page.room};
         topic.textContent=page.room.topic || page.room.members.map(displayName).join(', ');
         memberCount.textContent=(page.room.members?.length || 0)===1?'1 member':(page.room.members?.length || 0)+' members';
       }
       for(const row of page.items)rows.set(row.id,row);
+      // A refresh can confirm a send even if the original response was lost.
+      for(const pending of surface.querySelectorAll('.message-pending')){
+        if(rows.has(pending.dataset.requestId))pending.remove();
+      }
       since=page.since || since;historySince=since;
       const key=JSON.stringify([...rows.values()].map(row=>[row.id,row.message,row.edited,row.deleted,row.reactions,row.threadId]));
       if(key!==painted){painted=key;paint(log,[...rows.values()],false);if(threadRoot)paintThread?.();}
-      const writers=(page.typing || []).filter(name=>name!==user).map(displayName);
-      const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<48;
-      typing.hidden=!writers.length;
-      if(writers.length){
+      else for(const label of surface.querySelectorAll('.slack-message .message-receipt')){
+        const m=rows.get(label.closest('[data-source-message]').dataset.sourceMessage);
+        const next=messageReceiptText(m?.receipt);
+        if(next!==label.textContent)label.textContent=next;
+      }
+      const writers=(page.typing || []).filter(id=>id!==user).map(id=>id===directContactId(item)?name:displayName(id));
+      const showTyping=writers.length>0;
+      if(showTyping){
         const label=writers.join(', ')+(writers.length===1?' is typing':' are typing');
         if(typing.title!==label){
+          writer.textContent=initials(writers[0]);
           typing.title=label;
           typing.setAttribute('aria-label',label);
         }
-        if(atBottom)history.scrollTop=history.scrollHeight;
       }
-      saveHistoryCache(item.id,page);
-      request('read',{room:item.id},{at:Date.now(),thread:threadRoot || undefined}).catch(()=>{});
+      if(typing.hidden===showTyping){
+        const follow=finder.bar.hidden && history.scrollHeight-history.scrollTop-history.clientHeight<2;
+        typing.hidden=!showTyping;
+        if(follow)history.scrollTop=history.scrollHeight;
+      }
+      if(!cached){
+        saveHistoryCache(item.id,page);
+        for(const m of page.items)received.add(m.id);
+        // Direct chats show a status only on the last bubble in each view.
+        // Groups also support individual lookups on older messages.
+        const targets=item.kind==='direct'
+          ? [page.items.findLast(m=>!m.threadId),threadRoot && page.items.findLast(m=>m.threadId===threadRoot)]
+          : page.items;
+        receiptTargets.clear();
+        for(const m of targets)if(m && eligible(m) && m.author!==user)receiptTargets.add(m.id);
+        if(receiptTargets.size)acknowledgeMessages(workspaceId,item.id,[...receiptTargets]);
+        queueVisibilityCheck();
+      }
     };
     const cached=restoreHistoryCache(item.id);
-    if(cached?.items)threadPaint({...cached,typing:[]});
+    if(cached?.items)threadPaint({...cached,typing:[]},true);
     else if(item.last)paint(log,[{id:item.id+'-preview',author:item.members?.find(member=>member!==user) || user,message:item.last,sent:item.updated || Date.now()}],false);
     paintSidebar();
     if(!listSectionOpen()){
@@ -1597,7 +1756,28 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const marks=messageEmoji;
     const suggest=element('div','','slack-suggest');suggest.hidden=true;
     submit.type='submit';
+    let pending;
+    function showPending(failed){
+      if(item.kind!=='direct' || !form.isConnected)return;
+      const viewport=form.previousElementSibling;
+      const id=user+'-'+draft.id;
+      if(viewport.querySelector('[data-source-message="'+id+'"]'))return;
+      pending?.remove();
+      pending=element(replyTo?'li':'div','','own-message message-pending');
+      pending.dataset.requestId=id;
+      const text=draft.text.trim() || draft.files.map(f=>f.name).join(', ');
+      const label=element('span',failed?'Not delivered · ':'Sending…','message-receipt');
+      label.setAttribute('role','status');
+      if(failed){
+        label.classList.add('message-send-error');
+        label.append(button('Retry',()=>form.requestSubmit(),'message-retry'));
+      }
+      pending.append(element('div',text,'slack-message-content'),label);
+      viewport.append(pending);
+      viewport.scrollTop=viewport.scrollHeight;
+    }
     function updateAttachments(){
+      pending?.remove();
       fileInfo.replaceChildren(...draft.files.map((part,index)=>scoutAttachmentViews.fileChip(part,()=>{
         if(submit.disabled)return;
         draft.files.splice(index,1);
@@ -1758,6 +1938,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       file.value='';
     };
     content.oninput=()=>{
+      pending?.remove();
       draft.text=content.value;draft.id=crypto.randomUUID();
       request('typing',{room:item.id},{active:!!draft.text.trim()}).catch(()=>{});
       const at=content.value.split(/\s/).at(-1);
@@ -1778,6 +1959,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(draft.files.length>8 || draft.files.reduce((sum,f)=>sum+f.size,0)>64*1024*1024){status.textContent='Choose up to eight files totaling 64 MB.';return;}
       stopDictation?.();
       submit.disabled=content.disabled=file.disabled=true;
+      pending?.remove();
+      const slowSend=setTimeout(()=>showPending(false),1000);
       try{
         let payload={};
         if(draft.files.length){
@@ -1785,9 +1968,18 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
           payload={uploaded:true};
         }
         await request('send',{room:item.id},{id:draft.id,message:draft.text,...payload,replyTo:replyTo || draft.reply?.id || null});
-        Object.assign(draft,{text:'',files:[],reply:null,id:crypto.randomUUID()});content.value=file.value='';updateAttachments();
-        await after();
-      }catch(e){updateAttachments();errorText(e);}finally{submit.disabled=content.disabled=file.disabled=false;}
+      }catch(e){
+        updateAttachments();
+        if(!signal.aborted)showPending(true);
+        errorText(e);
+        return;
+      }finally{
+        clearTimeout(slowSend);
+        submit.disabled=content.disabled=file.disabled=false;
+      }
+      Object.assign(draft,{text:'',files:[],reply:null,id:crypto.randomUUID()});content.value=file.value='';updateAttachments();
+      status.textContent='';
+      await after();
     };
     return form;
   }
@@ -1842,7 +2034,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     const version=generation,ticket=++syncIndex;
     if(mode==='thread')callCards.refresh();
     try{
-      const historyRequest=mode==='thread' && room?request('history',{room:room.id,...(historySince?{since:historySince}:{})}):null;
+      const historyRequest=mode==='thread' && room?request('history',{room:room.id,thread:threadRoot,...(historySince?{since:historySince}:{})}):null;
       // Both requests can abort together when a caller navigates away.
       const [page]=await Promise.all([historyRequest,refreshLists()]);
       if(page && !signal.aborted && version===generation && ticket===syncIndex)threadPaint?.(page);

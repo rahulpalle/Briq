@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import {handleConnectedApp} from '../cloud-apps.mjs';
 
 for (const provider of ['gmail', 'outlook']) {
+  test(provider+' Scout preview follows the sent message, not the draft container',async()=>{
+    const google=provider==='gmail';
+    const upstream=async(url,options)=>{
+      if(url.endsWith('/send'))return google?Response.json({id:'sent-id'}):new Response(null,{status:202});
+      if(!google)assert.equal(options.headers.Prefer,'IdType="ImmutableId"');
+      return Response.json(google?{id:'draft-id',message:{id:'draft-mail-id'}}:{id:'stable-id'});
+    };
+    function post(action,data){
+      const req=Object.assign([Buffer.from(JSON.stringify({...data,returnMessageId:true}))],{method:'POST'});
+      return handleConnectedApp(provider,action,req,null,new URL('http://localhost/'+action),
+        {connectionId:'mailbox',token:'test'},upstream,(_status,result)=>result,'test-secret');
+    }
+    const draft=await post('draft',{to:['recipient@example.test'],subject:'Agenda',body:'Confirmed',html:false});
+    assert.equal(draft.messageId,google?'draft-mail-id':'stable-id');
+    const sent=await post('send',{id:draft.id});
+    assert.equal(sent.messageId,google?'sent-id':'stable-id');
+  });
+
   test(provider+' unread-only inbox pages filter read items and keep continuations scoped',async()=>{
     const google=provider==='gmail',urls=[];
     const upstream=async target=>{

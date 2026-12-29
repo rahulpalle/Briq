@@ -303,11 +303,12 @@ export function createCollabApi(store=blobStore, options={}){
     const id=owner?.value.id || user, other=peer?.value.id || member;
     return {member,other,key:'message-blocks/'+id+'/'+other,reverse:'message-blocks/'+other+'/'+id};
   }
-  async function checkDirectMessaging(user,room){
-    if(room.kind!=='direct')return;
-    const {key,reverse}=await directContact(user,room);
+  async function messagingAllowed({key,reverse}){
     const [own,peer]=await Promise.all([read(key),read(reverse)]);
-    check(!own?.value.blocked && !peer?.value.blocked,403,'Messaging is unavailable for this conversation.');
+    return !own?.value.blocked && !peer?.value.blocked;
+  }
+  async function checkDirectMessaging(user,room){
+    if(room.kind==='direct')check(await messagingAllowed(await directContact(user,room)),403,'Messaging is unavailable for this conversation.');
   }
   async function conversationContact(user,room){
     const {member,other,key}=await directContact(user,room);
@@ -334,7 +335,8 @@ export function createCollabApi(store=blobStore, options={}){
       hasSent:last?.author===user || (room.items || []).some(item=>item.author===user),
       hasShared:[...(room.items || []),last].some(item=>item && (item.file || /https?:\/\//i.test(item.message || ''))),
       members,owner:room.owner,last:last?.deleted?'Message deleted':last?.message || last?.file?.name || '',updated:last?.sent || room.created,
-      unread:extra.unread || 0,mentions:extra.mentions || 0,...(extra.attentionId && {attentionId:extra.attentionId})};
+      unread:extra.unread || 0,mentions:extra.mentions || 0,...(extra.attentionId && {attentionId:extra.attentionId}),
+      ...(extra.unread && last?.author!==user && receiptMessage(room,last) && {deliveryId:last.id})};
   }
   async function peopleMap(ids){
     const people={};
@@ -760,7 +762,69 @@ export function createCollabApi(store=blobStore, options={}){
     }));
     return rows;
   }
-  async function eventHistory(room,user,before,since){
+  // Unread counters are private. Only an explicit recipient acknowledgement
+  // can create a receipt, never a history fetch, search, or background agent.
+  function receiptMessage(room,event){
+    return ['direct','dm','group'].includes(room.kind) && eventIdPattern(event?.id) &&
+      (!event.type || event.type==='message') && !event.scout && !event.call && !event.deleted;
+  }
+  const receiptSetting=user=>'receipt-settings/'+user;
+  const receiptPath=(room,event,user)=>'rooms/'+room.id+'/receipts/'+event.id+'/'+user+'/';
+  async function receiptSettings(user){
+    return (await read(receiptSetting(user)))?.value || {enabled:false};
+  }
+  async function acknowledge(user,id,data){
+    const messages=data.messageIds ?? [data.messageId];
+    check(Array.isArray(messages) && messages.length>0 && messages.length<=16 &&
+      messages.every(eventIdPattern),400,'Choose valid messages.');
+    const room=await openRoom(user,id);
+    await checkDirectMessaging(user,room);
+    const [ids,events,setting]=await Promise.all([
+      aliasesFor(user),Promise.all([...new Set(messages)].map(message=>sentEvent(room,message))),
+      data.seen===true?receiptSettings(user):null
+    ]);
+    check(events.every(event=>receiptMessage(room,event) && !ids.has(event.author)),403,'Only recipients can acknowledge messages.');
+    await Promise.all(events.map(async event=>{
+      const path=receiptPath(room,event,user);
+      await insert(path+'delivered',{at:Date.now()});
+      // Never publish a view retroactively or record a private read time.
+      if(setting?.enabled && event.sent>=setting.enabledAt)
+        await insert(path+'seen',{at:Date.now(),version:setting.version});
+    }));
+    return {ok:true};
+  }
+  async function recipientStatus(room,event,user){
+    const path=receiptPath(room,event,user);
+    const [delivery,view]=await Promise.all([read(path+'delivered'),read(path+'seen')]);
+    if(!delivery)return {};
+    const status={deliveredAt:delivery.value.at};
+    if(view?.value.at){
+      const setting=await receiptSettings(user);
+      if(setting.enabled && view.value.version===setting.version)status.readAt=view.value.at;
+    }
+    return status;
+  }
+  async function groupReceipts(user,room,messageId){
+    const event=await sentEvent(room,messageId);
+    check(['dm','group'].includes(room.kind) && receiptMessage(room,event) && event.author===user,403,'Choose a message you sent.');
+    const ids=await aliasesFor(user);
+    const members=roomMembers(room).filter(member=>!ids.has(member));
+    const recipients=await Promise.all(members.map(async member=>({
+      id:member,...await recipientStatus(room,event,(await read('aliases/'+member))?.value.id || member)
+    })));
+    return {recipients};
+  }
+  async function senderReceipts(room,user,items,thread){
+    if(room.kind!=='direct')return;
+    const latest=[items.findLast(m=>!m.threadId)];
+    if(thread)latest.push(items.findLast(m=>m.threadId===thread));
+    const sent=latest.filter(m=>m?.author===user && receiptMessage(room,m));
+    if(!sent.length)return;
+    const peer=await directContact(user,room);
+    if(!await messagingAllowed(peer))return;
+    await Promise.all(sent.map(async event=>{event.receipt=await recipientStatus(room,event,peer.other);}));
+  }
+  async function eventHistory(room,user,before,since,thread){
     const loaded=await loadEvents(room,before);
     let items=foldEvents(loaded.items);
     if(since){
@@ -782,7 +846,8 @@ export function createCollabApi(store=blobStore, options={}){
     const [people,typing,reads]=await Promise.all([
       peopleMap([...room.members,...items.map(item=>item.author)]),
       typingState(room.id,items),
-      readState(user)
+      readState(user),
+      senderReceipts(room,user,items,thread)
     ]);
     return {room:summary(room,user,last,{people,...await unreadFor(user,room,last,reads,loaded.items)}),items,before:loaded.before,typing,people,since:last?.sent || room.created};
   }
@@ -1100,6 +1165,15 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='delete')return json(res,await mutateMessage(user,id,data,'delete'));
         if(action==='react')return json(res,await react(user,id,data));
         if(action==='read')return json(res,await markRead(user,id,data));
+        if(action==='message-ack')return json(res,await acknowledge(user,id,data));
+        if(action==='read-receipts'){
+          check(typeof data.enabled==='boolean',400,'Choose a read receipt setting.');
+          const current=await receiptSettings(user);
+          if(current.enabled!==data.enabled)await write(receiptSetting(user),{
+            enabled:data.enabled,version:randomBytes(16).toString('hex'),enabledAt:data.enabled?Date.now():null
+          });
+          return json(res,{enabled:data.enabled});
+        }
         if(action==='join')return json(res,await joinChannel(user,id));
         if(action==='leave')return json(res,await leaveChannel(user,id));
         if(action==='invite')return json(res,await invite(user,data,req));
@@ -1170,6 +1244,7 @@ export function createCollabApi(store=blobStore, options={}){
           const opened=await sharedFileAction(fileStore,user,'file-open',fileId);
           return json(res,{...await readSharedFileLive(fileStore,fileId,user,Number(url.searchParams.get('since') || 0)),role:opened.role,memberCount:opened.memberCount});
         }
+        if(action==='read-receipts')return json(res,{enabled:(await receiptSettings(user)).enabled});
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
         if(action==='directory')return json(res,await directory(user));
         if(action==='channels')return json(res,{channels:await browseChannels(user)});
@@ -1185,7 +1260,8 @@ export function createCollabApi(store=blobStore, options={}){
         }
         const room=await openRoom(user,id);
         if(action==='conversation-contact')return json(res,await conversationContact(user,room));
-        if(action==='history')return json(res,await eventHistory(room,user,url.searchParams.get('before'),url.searchParams.get('since')));
+        if(action==='message-receipts')return json(res,await groupReceipts(user,room,url.searchParams.get('messageId')));
+        if(action==='history')return json(res,await eventHistory(room,user,url.searchParams.get('before'),url.searchParams.get('since'),url.searchParams.get('thread')));
         if(action==='file'){
           const key=url.searchParams.get('key');check(hex.test(key),400,'Invalid attachment.');
           const blob=await store.getBytes('rooms/'+id+'/files/'+key);

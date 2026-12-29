@@ -49,7 +49,7 @@ async function verify(browser,base,mode){
     assert.equal(await byName(panel,'Drawings').count(),0);
     assert.equal(await byName(panel,'Activity').count(),0);
     assert.ok(!await byName(panel,'Tasks').isVisible());
-    for(const name of ['Plugins','Trash','CRM','Code','Organizations','Simulations','Agents','Skills'])assert.ok(await byName(panel,name).isVisible());
+    for(const name of ['Plugins','Trash','CRM','Code','Organizations','Simulations','Bots','Skills'])assert.ok(await byName(panel,name).isVisible(),name);
     await shot('more');
     await byName(panel,'Skills').click();
     await page.waitForURL(base+'/agents/skills');
@@ -159,7 +159,7 @@ async function verify(browser,base,mode){
     await side('People');
     await check('CRM','/crm/person');
     await page.locator('#assistant-new').click({modifiers:['Shift']});
-    await page.waitForURL(base+'/home');
+    await page.waitForURL(base+'/chat/new');
     await more('Organizations');
     await side('Orchard Labs');
     await check('Organizations',orgPath);
@@ -179,9 +179,8 @@ async function verify(browser,base,mode){
     await tabs.locator('[title="CRM"]:visible').click();
     await check('CRM','/crm/person');
     await rail('Space');
-    await sidebar.locator('summary[aria-label="Files"]').click();
-    await side('Drawings');
-    await page.waitForURL(base+'/drawings');
+    await side('Shared');
+    await page.waitForURL(base+'/space/shared');
     assert.deepEqual(errors,[]);
     console.log(mode,'passed');
   }catch(error){

@@ -159,7 +159,10 @@ test('Email and room delivery use the fixed destination and survive a pause',asy
   assert.deepEqual(f.world.chat,[{user:f.owner,id:'room1',message:'Hello team channel'}]);
   const held=results.find(row=>row.agent===item.id);
   assert.equal(f.world.sent.length,0);
-  await f.call('send',{id:held.delivery.id,subject:'Edited subject',body:'Edited body'});
+  const sent=await f.call('send',{id:held.delivery.id,subject:'Edited subject',body:'Edited body'});
+  assert.equal(sent.destination.messageId,'sent1');
+  assert.equal(sent.destination.connectionId,f.box);
+  assert.equal(sent.body,'Edited body');
   assert.equal(f.world.sent.length,1);
   assert.match(f.world.drafts[0],/To: a@example.com, b@example.com/);
   assert.ok(f.world.drafts[0].includes(Buffer.from('Edited body').toString('base64')));

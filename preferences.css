@@ -75,7 +75,8 @@ body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .wo
 }
 .pref-toast .pref-toast-close:hover{color:var(--text)}
 .pref-toast .pref-toast-close:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle .scout-count{display:none!important}
+html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,
+html.hide-bell #notifications-toggle .scout-count,html.hide-bell #sidebar-profile[data-activity-indicator]::before{display:none!important}
 html.hide-dates .meeting-entry-title{grid-column:1/-1}
 html.large-chat .assistant-message,html.large-chat .assistant-message p{font-size:18px}
 @container preferences (max-width:750px){
@@ -204,15 +205,15 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
   padding:10px 9px;font-size:13px;line-height:1.4;white-space:normal;color:var(--text)
 }
 #workspace-notifications .scout-notice:is(:hover,:focus-visible){background:var(--line-strong)}
-#workspace-notifications .scout-notice strong{overflow-wrap:anywhere;font-size:13px;font-weight:550;letter-spacing:-.01em}
-#workspace-notifications .scout-notice time{color:var(--muted);font-size:11px}
+#workspace-notifications .scout-notice strong{overflow-wrap:anywhere;font-size:var(--ui-label-size);font-weight:500;letter-spacing:-.01em}
+#workspace-notifications .scout-notice :is(time,.scout-notice-detail){color:var(--muted);font-size:var(--ui-detail-size);font-weight:400}
 #workspace-notifications .scout-notice .workspace-tab-icon{width:17px;height:17px}
 #workspace-notifications .scout-notice:is([data-state="failed"],[data-state="partial"]) .workspace-tab-icon{color:#f57778}
 #workspace-notifications .scout-notice:is([data-state="review"],[data-state="waiting"]) .workspace-tab-icon[data-type="Status"]{color:#f5ac48}
 #workspace-notifications .scout-notice .workspace-tab-icon[data-type="Task"]{color:#b59aff}
 html[data-theme="light"] #workspace-notifications .scout-notice .workspace-tab-icon{filter:brightness(.74)}
 #workspace-notifications .scout-notice-detail{
-  grid-column:2/-1;color:var(--muted);overflow:hidden;display:-webkit-box;
+  grid-column:2/-1;overflow:hidden;display:-webkit-box;
   -webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere
 }
 #workspace-notifications #notifications-close,

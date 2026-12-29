@@ -107,12 +107,14 @@ async function main(){
     await other.locator('#sidebar-profile').click();
     await synced.waitFor({state:'visible',timeout:5000});
     assert.equal(await synced.innerText(),'1');
+    assert.equal(await other.locator('#sidebar-profile[data-activity-indicator]').count(),1);
     await page.bringToFront();
     if(!await menu.isVisible())await toggleNotifications(page);
     await menu.getByRole('button',{name:'Read all',exact:true}).click();
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
     assert.equal(await items.count(),1);
     await synced.waitFor({state:'hidden',timeout:5000});
+    assert.equal(await other.locator('#sidebar-profile[data-activity-indicator]').count(),0);
     await other.close();
     console.log('PASS unread badge survived a fresh page load, and Read all synced across browser tabs.');
     assert.deepEqual(await items.locator('svg').evaluateAll(icons=>icons.map(i=>i.dataset.type)),['Meetings']);

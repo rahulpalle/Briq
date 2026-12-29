@@ -1,0 +1,91 @@
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {chromium}=require('playwright');
+(async()=>{
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const server=createServer(createWorkspaceHandler({models:[],apiKey:'',anthropicKey:''}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  let browser;
+  try{
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+    const page=await browser.newPage({viewport:{width:1300,height:840}});
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,'share',{value:async data=>{window.shared=data}});
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value}}});
+    });
+    await page.goto(origin+'/chat/new');
+    const main=page.locator('.global-tab-bar .workspace-tab-viewport :is(.assistant-tab,.closable-tab):visible');
+    const menu=page.locator('.workspace-tab-context:popover-open');
+    const action=label=>menu.getByRole('menuitem',{name:label,exact:true});
+    const open=async tab=>{
+      await tab.click({button:'right'});
+      await menu.waitFor();
+    };
+    const run=async(tab,label)=>{await open(tab);await action(label).click()};
+    const messages=main.filter({hasText:'Messages'}),calendar=main.filter({hasText:'Calendar'});
+    await page.locator('#assistant-prompt').fill('Unsent draft');
+    await page.evaluate(()=>{
+      const folder=create('Folder','QA');
+      save([...files,folder]);
+      window.projectId=folder.id;
+      openSavedWorkspacePage({params:'view=Messages'});
+    });
+    await messages.waitFor();
+    await page.evaluate(()=>openSavedWorkspacePage({params:'view=Calendar'}));
+    await calendar.waitFor();
+    await open(messages);
+    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),[
+      'Pin','Rename','Share','Copy','Move to project','Archive','Close other tabs','Close tabs to the right','Delete'
+    ]);
+    assert.ok(await calendar.locator('[aria-current]').count());
+    await action('Copy').click();
+    await action('Copy link').click();
+    assert.equal(await page.evaluate(()=>window.copied),origin+'/messages');
+    await run(messages,'Share');
+    assert.equal(await page.evaluate(()=>window.shared.url),origin+'/messages');
+    await run(messages,'Pin');
+    assert.ok((await messages.boundingBox()).x<(await main.first().boundingBox()).x);
+    await run(messages,'Unpin');
+    await open(messages);
+    assert.ok(await action('Close tabs to the right').isDisabled());
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state:'hidden'});
+    await run(calendar,'Close tabs to the right');
+    await messages.waitFor({state:'hidden'});
+    assert.equal(await main.count(),2);
+    await page.evaluate(()=>synchronousTheme.set('light'));
+    await page.locator('.global-tab-bar #assistant').click();
+    const left=page.locator('#left-pane-tabs .pane-tab-group');
+    const right=page.locator('#right-pane-tabs .pane-tab-group');
+    const chat=left.first();
+    const frame=page.frameLocator('.live-tab-body[data-side=right]:visible');
+    await frame.locator('#assistant-prompt').fill('Other pane');
+    await run(chat,'Pin');
+    await run(chat,'Rename');
+    await page.locator('#file-action-dialog input').fill('Project chat');
+    await page.locator('#file-action-dialog .primary').click();
+    await chat.filter({hasText:'Project chat'}).waitFor();
+    await run(chat,'Move to project');
+    await page.locator('.workspace-dialog select').selectOption({label:'QA'});
+    await page.locator('.workspace-dialog button').last().click();
+    assert.ok(await page.evaluate(()=>files.some(f=>f.parent===window.projectId && f.name==='Project chat')));
+    await open(left.last());
+    assert.ok(await action('Close other tabs').isDisabled(),'pinned tab protected');
+    await page.keyboard.press('Escape');
+    await run(chat,'Close other tabs');
+    assert.deepEqual(await left.allInnerTexts(),['Project chat']);
+    assert.equal(await right.count(),1);
+    assert.equal(await frame.locator('#assistant-prompt').inputValue(),'Other pane');
+    await page.locator('.global-tab-bar #assistant').click();
+    await main.filter({hasText:'Project chat'}).waitFor();
+    await run(main.filter({hasText:'Project chat'}),'Close other tabs');
+    await page.getByRole('button',{name:'Cancel',exact:true}).filter({visible:true}).last().click();
+    assert.equal(await main.count(),2,'cancel kept the unsent chat');
+    assert.deepEqual(errors,[]);
+    console.log('Tab context actions passed');
+  }finally{await browser?.close();server.closeAllConnections();server.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

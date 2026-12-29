@@ -228,10 +228,10 @@ const workspaceTools=(()=>{
     const org=directory.get(id);
     if(!org)return empty(page,'building','Organization unavailable','This company may have been deleted.',action('All organizations',()=>go()));
     const [more,menu]=toolbarMore('Organization actions',[
-      ['Open in CRM',()=>crmNavigate('company',org.id)],
       ['Delete organization',()=>crmDelete(org,records,()=>go())]
     ]);
-    heading(page,org.name,action('Edit organization',()=>editOrganization(org),'draft'),more,menu);
+    const openCRM=openInIcon(button('Open in CRM',()=>crmNavigate('company',org.id)));
+    heading(page,org.name,action('Edit organization',()=>editOrganization(org),'draft'),openCRM,more,menu);
     if(org.domain)page.append(element('p',org.domain,'tool-domain'));
     if(org.notes)page.append(element('p',org.notes,'tool-notes'));
     if(org.fileId){

@@ -30,15 +30,15 @@
 .scout-file-expand{position:absolute;right:7px;top:7px;background:var(--selected);width:27px;height:27px}
 .scout-file-expand .outline-icon{width:16px;height:16px}
 .scout-file-open:is(:hover,:focus-visible) .scout-file-expand{background:var(--line-strong);color:var(--text)}
-.scout-file-footer{height:56px;padding:8px 11px;line-height:1.45;font-size:11.5px;color:var(--muted)}
+.scout-file-footer{height:56px;padding:8px 11px;line-height:1.45;font-size:var(--ui-detail-size,11px);font-weight:400;color:var(--muted)}
 .scout-file-card:has(>button.scout-file-footer) .scout-file-open{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .scout-file-card>button.scout-file-footer{width:100%;text-align:left;background:none;border:0;border-radius:0 0 14px 14px}
 .scout-file-card>button.scout-file-footer:is(:hover,:focus-visible) strong{text-decoration:underline;text-underline-offset:3px}
-.scout-file-editor{flex:none;border:0;background:var(--selected);color:var(--text);font-size:12px;border-radius:999px;padding:7px 12px}
-.scout-file-editor:hover{background:var(--hover)}
+.scout-file-head .icon-button{width:30px;height:30px;border-radius:50%;color:var(--text-soft)}
+.scout-file-head .icon-button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
 .scout-file-card:has(.scout-file-download) .scout-file-footer{padding-right:42px}
 .scout-file-footer small{margin:0;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:inherit}
-.scout-file-footer strong{font-weight:600;color:var(--text);font-size:13px}
+.scout-file-footer strong{font-weight:500;color:var(--text);font-size:var(--ui-label-size,13px)}
 .scout-file-card>.scout-file-download{position:absolute;right:7px;bottom:13px}
 .scout-file-preview.library-card-preview{width:100%;aspect-ratio:5/3;height:auto;min-height:0;border-radius:0;margin:0;border:none;background:var(--surface);color:var(--text-soft);text-align:left}
 .scout-file-preview>:is(img,video,canvas){display:block;width:100%;height:100%;object-fit:contain}
@@ -50,6 +50,31 @@
 .scout-file-preview>.scout-file-unavailable{max-width:80%;text-align:center;font-size:12px;color:var(--muted)}
 .scout-file-preview>pre{align-self:start;width:100%;padding:5%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:4cqw;line-height:1.55}
 .scout-file-preview>.scout-image-icon,.scout-file-preview>.home-app-icon{width:34px;height:34px}
+.scout-schedule-preview,.scout-result-page{display:grid;width:100%;padding:0 7%;gap:4cqw;grid-template-columns:minmax(0,1fr);box-sizing:border-box;font-size:clamp(11px,4.6cqw,14px);line-height:1.35}
+.scout-result-heading,.scout-schedule-time,.scout-result-page>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scout-result-heading{padding-right:28px;color:var(--text);font-weight:600}
+.scout-schedule-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:0 -2%;text-align:center}
+.scout-schedule-week>span{display:grid;justify-items:center;gap:2cqw}
+.scout-schedule-week>span>span:first-child{font-size:4cqw;color:var(--muted)}
+.scout-schedule-week>span>span:last-child{display:grid;place-items:center;width:9.5cqw;height:9.5cqw;border-radius:50%}
+.scout-schedule-selected>span:last-child{color:var(--chrome);background:var(--text);font-weight:600}
+.scout-result-page{gap:2.5cqw}
+.scout-delivery .scout-result-page{max-height:100%;overflow:hidden;padding-block:5cqw}
+.scout-delivery .scout-result-page:has(.scout-delivery-attachment) .scout-result-body{-webkit-line-clamp:2}
+.scout-delivery-bubble{border-radius:13px;justify-self:end;max-width:90%;background:var(--chrome-selected);color:var(--text);padding:6px 10px}
+.scout-delivery-attachment{color:var(--muted);font-size:.95em}
+.scout-file-viewer.scout-delivery-viewer{width:min(590px,calc(100vw - 32px));padding:14px;box-sizing:border-box}
+.scout-delivery-viewer .scout-file-head strong{flex:1;min-width:0;font-size:14px}
+.scout-delivery-content{padding:16px 8px 8px;border-top:1px solid var(--line);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;user-select:text;font-size:14px;line-height:1.5}
+.scout-delivery-content h3{font-size:18px;margin:0 0 12px}
+.scout-delivery-content dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 14px;margin:0}
+.scout-delivery-content dt{color:var(--muted)}
+.scout-delivery-content dd{margin:0}
+.scout-delivery-body{margin-top:20px;white-space:pre-wrap}
+.scout-delivery-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.scout-delivery-files span{display:flex;gap:6px;align-items:center;background:var(--chrome-selected);padding:6px 10px;border-radius:12px;font-size:13px}
+.scout-delivery-files svg{width:16px;height:16px;flex:none}
+.scout-result-page .scout-result-body{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;white-space:pre-line;overflow-wrap:anywhere}
 .scout-file-peek .scout-file-preview,.scout-file-viewer .scout-file-preview{border-radius:9px;flex-shrink:1}
 .scout-file-peek .scout-file-preview{aspect-ratio:1.5}
 .scout-file-peek .scout-file-preview[data-type=Image]{aspect-ratio:5/3}
@@ -71,6 +96,8 @@
 .attachment-chip>button.scout-file-action svg{width:15px;height:15px}
 .attachment-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));width:min(100%,510px);gap:10px;margin-block:6px}
 .attachment-group:has(>:only-child){width:min(100%,282px)}
+.assistant-assistant:has(>.attachment-group>:nth-child(3):last-child){--scout-result-width:780px}
+.assistant-assistant>.attachment-group:has(>:nth-child(3):last-child){width:min(100%,var(--scout-result-width));grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))}
 .attachment-group .scout-file-card .scout-file-open{display:block;box-shadow:none;width:100%;height:auto;min-height:0;margin:0;padding:0;border:0;background:transparent;text-align:left;border-radius:inherit}
 .attachment-group .scout-file-card .scout-file-download{padding:0;margin:0;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--text-soft)}
 .attachment-group .scout-file-download svg{width:17px;height:17px}

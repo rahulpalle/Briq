@@ -69,7 +69,7 @@ async function main(){
       const response=await post;
       assert.equal(response.request().postDataJSON().model,model);
       assert.equal(response.status(),200);
-      const open=page.locator('#assistant-thread .assistant-file-link').last();
+      const open=page.locator('#assistant-thread .scout-file-card').getByRole('button',{name:'Open Stock Check',exact:true}).last();
       await open.waitFor({timeout:60000});
       assert.equal(await page.locator('#assistant-thread .assistant-progress').count(),0);
       await open.click();

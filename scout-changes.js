@@ -7,6 +7,11 @@ function scoutReplyThread(thread,message,edits=[],finalAnswer=false){
   // Tool steps can commit separately. Use the initiating prompt to find the
   // same reply even when a different background task posts in between.
   const request=!message.scoutJob && !message.replyTo && assistantRequests.get(thread.id);
+  if(request?.calendarReceipts?.length)message.calendarReceipts=[...request.calendarReceipts];
+  if(request?.deliveries?.length)message.deliveries=[...request.deliveries];
+  if(request?.agentReceipt)message.agentReceipt=request.agentReceipt;
+  if(request?.run && !request.run.review)message.activity=scoutRuns.summary(request,
+    !message.checkpoint && !!(edits.length || message.notificationTarget));
   const prompt=message.replyTo || request?.promptId;
   const previous=prompt && thread.content.find(m=>m.replyTo===prompt);
   if(prompt)message.replyTo=prompt;
@@ -80,7 +85,7 @@ function scoutTextLines(file){
 function scoutChangeDescription({before,after,record,app,detail}){
   const file=after || before;
   const change={id:file.id,name:record?file.title:file.name || detail,type:app || file.type,
-    action:!after?'Removed':before?'Edited':'Created'};
+    action:!after || after.trash?'Removed':before?'Edited':'Created'};
   const lines=[];
   if(before && after){
     if(before.name!==after.name)lines.push('Renamed from “'+before.name+'”');
@@ -140,7 +145,8 @@ async function scoutUndoChanges(grouped,messageId,undoId){
     const replacements=new Map(),created=new Set(documents.filter(e=>!e.before).map(e=>e.after.id));
     const at=Date.now();
     for(const {before,after} of documents){
-      if(!sameScoutValue(scoutStoredFile(after.id),after) || existingSharedId(after))conflict();
+      const stored=after.trash?files.find(f=>f.id===after.id):scoutStoredFile(after.id);
+      if(!sameScoutValue(stored,after) || existingSharedId(after))conflict();
       const editor=scoutOwner(after.id).scoutEditorHere();
       if((editor?.routeFile?.id===after.id?editor:undefined)!==editors.get(after.id)?.editor || editor?.routeFile?.id===after.id && editor.dirty())conflict();
       if(!before){
@@ -159,7 +165,7 @@ async function scoutUndoChanges(grouped,messageId,undoId){
     const next=files.map(file=>replacements.get(file.id) || file);
     if(next.some(f=>!f.trash && created.has(f.parent)))conflict();
     for(const {before,after} of documents){
-      if(!before || before.name===after.name && before.parent===after.parent)continue;
+      if(!before || !after.trash && before.name===after.name && before.parent===after.parent)continue;
       if(next.some(f=>!f.trash && f.id!==before.id && f.type===before.type && f.parent===before.parent && f.name===before.name))conflict();
       const seen=new Set([before.id]);
       for(let parent=before.parent;parent;parent=next.find(f=>f.id===parent)?.parent){
@@ -219,7 +225,11 @@ function scoutChangeCard(entry,message,threadId){
   const items=message.changes;
   const noun=items.every(item=>!['Folder','meeting','event','draft','CRM','Code','Simulations'].includes(item.type))?'file':'item';
   const verb=items.every(item=>item.action===items[0].action)?items[0].action:'Changed';
-  const title=verb+' '+items.length+' '+noun+(items.length===1?'':'s');
+  const files=items.filter(item=>!['Folder','meeting','event','draft','CRM','Code','Simulations'].includes(item.type));
+  const drafts=items.filter(item=>item.type==='draft').length;
+  const title=items.length===files.length+drafts && drafts && files.length && verb==='Created'?
+    files.length+' file'+(files.length===1?'':'s')+' saved · '+drafts+' draft'+(drafts===1?'':'s'):
+    verb+' '+items.length+' '+noun+(items.length===1?'':'s');
   const card=element('section','','scout-changes');
   card.ariaLabel='Workspace changes';
   const header=element('div','','scout-changes-header');
@@ -237,14 +247,14 @@ function scoutChangeCard(entry,message,threadId){
     return badge;
   }
   const totals=counts(items);
-  if(totals.childElementCount)label.append(totals);
+  if(totals.childElementCount && !drafts)label.append(totals);
   header.append(icon,label);
   const error=element('div','','scout-undo-error');
   error.setAttribute('role','status');
   const controls=element('div','','scout-change-actions');
   if(message.undone)controls.append(element('span','Undone','scout-undone'));
   else if(scoutUndoSteps.get(message.undoId)?.messageId===message.id){
-    const undo=button('Undo',async()=>{
+    const undo=button(message.deliveries?.length || message.calendarReceipts?.length?'Undo local changes':'Undo',async()=>{
       undo.disabled=true;
       error.textContent='';
       try{

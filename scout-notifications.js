@@ -91,7 +91,7 @@ function noticeButton({state,title,detail,at,unread,type,hint,open}){
 }
 
 function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
-  const popover=$('workspace-notifications'),bell=$('notifications-toggle');
+  const popover=$('workspace-notifications'),bell=$('notifications-toggle'),profile=$('sidebar-profile');
   const badge=element('span','','scout-count');
   badge.ariaHidden='true';
   bell.append(badge);
@@ -129,6 +129,9 @@ function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
     const status=count?count+' unread':'';
     bell.title=status?'Notifications · '+status:'Notifications';
     bell.setAttribute('aria-description',status || 'No unread notifications');
+    profile.toggleAttribute('data-activity-indicator',count>0);
+    if(count)profile.setAttribute('aria-description',status+(count===1?' notification':' notifications'));
+    else profile.removeAttribute('aria-description');
     if(popover.matches(':popover-open'))briqPreferences.renderAlerts();
   }
   function open(row){

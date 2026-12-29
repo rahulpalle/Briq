@@ -13,6 +13,7 @@ async function main(){
   const original='Prepare an agenda for the design review';
   const research='Look up the conference dates online';
   const searchStarted=Promise.withResolvers(),searchHold=Promise.withResolvers();
+  const revisionHold=Promise.withResolvers();
   const lookup='Find my conversations with Aadi';
   const hold=Promise.withResolvers(),draftReady=Promise.withResolvers(),drawerHold=Promise.withResolvers();
   const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
@@ -51,6 +52,7 @@ async function main(){
       if(!context.steps.length)return tool('inspect_suite',{source:'messages',id:'',start:'',end:''});
       return tool('connected_action',{operation:'send_message',id:rooms[0].id,body:'Hey Aadi, does 5:00 PM work for you?'});
     }
+    if(prompt.endsWith('Make it shorter'))await revisionHold.promise;
     if(prompt.endsWith('Make it more formal')){
       assert.equal(context.draft,'Hey Aadi, does 5:00 PM work for you?');
       assert.equal(data.tools?.length || 0,0);
@@ -203,7 +205,7 @@ async function main(){
     await send('Change recipient to Sam Lee');
     await rows.getByText('send it').waitFor();
     draftReady.resolve();
-    await review.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    await review.getByText('Aadi Katyal',{exact:true}).waitFor();
     assert.deepEqual(await writes(),[]);
     assert.ok(await rows.first().getByRole('button',{name:'Steer',exact:true}).isDisabled());
     await rows.first().getByRole('button',{name:'Remove queued message'}).click();
@@ -211,7 +213,7 @@ async function main(){
     const avatar=review.locator('.scout-recipient-avatar');
     assert.equal(await avatar.innerText(),'AK');
     await rows.getByRole('button',{name:'Steer',exact:true}).click();
-    await review.getByText('Send to Sam Lee',{exact:true}).waitFor();
+    await review.getByText('Sam Lee',{exact:true}).waitFor();
     assert.equal(await avatar.innerText(),'SL');
     await send('Change recipient to Aadi Katyal');
     assert.equal(await avatar.innerText(),'AK');
@@ -247,6 +249,21 @@ async function main(){
     await idle();
     assert.equal((await writes()).length,1);
     console.log('PASS recipient avatar, instruction-based revision, typed send and cancel with simulated delivery');
+    await send('Draft a message for Aadi Katyal');
+    await avatar.waitFor();
+    await send('Make it shorter');
+    await review.getByText('Revising message…').waitFor();
+    const footer=review.locator('.scout-draft-pane .scout-review-actions');
+    assert.ok(await footer.getByRole('button',{name:'Send message'}).isDisabled());
+    await send('Send it');
+    assert.equal(await prompt.inputValue(),'Send it');
+    await prompt.fill('');
+    await footer.getByRole('button',{name:'Cancel'}).click();
+    revisionHold.resolve();
+    await idle();
+    assert.equal((await writes()).length,1);
+    assert.equal(await review.count(),0);
+    console.log('PASS a pending revision blocks sending but leaves the draft cancel button usable');
     await page.evaluate(()=>openAssistantThread(null));
     const askDraft=()=>send('Draft a message for Aadi Katyal');
     await askDraft();
@@ -274,7 +291,7 @@ async function main(){
     const replies=await page.evaluate(()=>assistantConversation().content);
     assert.equal(replies.length,4);
     assert.equal(replies[1].replyTo,replies[0].id);
-    assert.match(replies[1].text,/Sent the message/);
+    assert.match(replies[1].text,/I sent the message/);
     assert.equal(replies[2].text,question);
     assert.equal(replies[3].replyTo,replies[2].id);
     assert.equal((await writes()).length,2);
@@ -397,7 +414,8 @@ async function main(){
     await field.fill('Draft a message for Aadi Katyal');
     await field.press('Enter');
     const drawerReview=drawer.locator('.scout-review');
-    await drawerReview.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    await drawerReview.getByText('Aadi Katyal',{exact:true}).waitFor();
+    assert.ok(await drawerReview.evaluate(el=>el.scrollWidth<=el.clientWidth));
     await field.fill(question);
     await field.press('Enter');
     await drawer.locator('.assistant-assistant').getByText(/2 PM in London/).waitFor();
@@ -412,7 +430,7 @@ async function main(){
     console.log(errors,await panel.innerText().then(text=>text.slice(-730)),calls.map(c=>c.prompt));
     throw error;
   }finally{
-    hold.resolve();draftReady.resolve();drawerHold.resolve();searchHold.resolve();
+    hold.resolve();draftReady.resolve();drawerHold.resolve();searchHold.resolve();revisionHold.resolve();
     await browser.close();
     server.closeAllConnections();server.close();
   }

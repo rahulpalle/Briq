@@ -11,9 +11,10 @@ function scoutDraftPreview(source,{prompt='',saveBody}={}){
   if(recipient)fields.push({key:'roomId',label:'To',readOnly:true});
   if(headers[2])fields.push({key:'subject',label:'Subject',readOnly:true});
   fields.push({key:'body',label:'Message',kind:'body',limit:Math.max(12000,body.length)});
-  const {pane,read}=scoutDraftPane({
+  const {pane}=scoutDraftPane({
     title:email?'Email draft':'Message draft',fields,
     values:{roomId:recipient,subject:headers[2],body},
+    copyText:values=>prefix+values.body,
     summary:()=>'',validate:values=>{
       if(!values.body.trim())throw Error('Enter a message.');
       return values;
@@ -24,11 +25,6 @@ function scoutDraftPreview(source,{prompt='',saveBody}={}){
       source=next;
     }
   },()=>{});
-  const copy=scoutCopyButton('Copy draft',()=>{
-    const values=read();
-    if(values)return prefix+values.body;
-  });
-  pane.querySelector('.scout-draft-header-actions').prepend(copy);
   return pane;
 }
 
@@ -51,6 +47,12 @@ function scoutDraftPane(draft,onChange){
   const pane=element('section','','scout-draft-pane');
   const header=element('header','','scout-draft-header');
   const title=element('strong',draft.title);
+  const copy=scoutCopyButton('Copy draft',()=>{
+    const next=current();
+    if(draft.copyText)return draft.copyText(next) || null;
+    const content=next.body || next.files?.map(file=>file.name).join('\n');
+    return [next.subject && 'Subject: '+next.subject,content].filter(Boolean).join('\n\n') || null;
+  });
   const edit=scoutIconButton('Edit','scoutEdit',()=>show(true));
   const cancel=scoutIconButton('Cancel edit','close',()=>show(false));
   const done=scoutIconButton('Done','checkmark',()=>{
@@ -62,7 +64,7 @@ function scoutDraftPane(draft,onChange){
     show(false);
   });
   const headerActions=element('div',null,'scout-draft-header-actions');
-  headerActions.append(edit,cancel,done);
+  headerActions.append(copy,edit,cancel,done);
   header.append(title,headerActions);
   const fields=element('div','','scout-draft-fields');
   const error=element('p','','scout-draft-error');
@@ -92,9 +94,11 @@ function scoutDraftPane(draft,onChange){
       const caption=element('span',label,body?'scout-draft-body-label':'scout-draft-field-label');
       row.append(caption);
       let target=row;
-      if(key==='roomId'){
+      if(key==='roomId' || kind==='person'){
         target=element('div','','scout-draft-recipient');
-        const avatar=element('span',taskAssigneeInitials(fieldText(field,value)),'scout-recipient-avatar');
+        const avatar=element('span','',key==='from'?'scout-sender-avatar':'scout-recipient-avatar');
+        if(key==='from' && value==='You')avatar.append(outlineIcon('profile'));
+        else avatar.textContent=taskAssigneeInitials(fieldText(field,value));
         avatar.setAttribute('aria-hidden','true');
         target.append(avatar);
         target.onchange=event=>{avatar.textContent=taskAssigneeInitials(fieldText(field,event.target.value));};
@@ -173,7 +177,16 @@ function scoutDraftPane(draft,onChange){
     show(false);
   }
   show(false);
-  return {pane,read,revise};
+  // Keep Cancel available in the footer while Scout updates the fields.
+  function setRevising(busy){
+    header.inert=fields.inert=busy;
+  }
+  return {pane,read,revise,setRevising};
+}
+
+function scoutMessageSender(){
+  return workspaceStorage.getItem(displayNameKey)?.trim() || window.briqIdentity?.name?.trim() ||
+    window.briqIdentity?.email || window.betaAccount?.email || 'You';
 }
 
 function scoutMessageDraft(roomId,body,rooms,files=[],pick){
@@ -182,10 +195,11 @@ function scoutMessageDraft(roomId,body,rooms,files=[],pick){
     const matches=names.filter(room=>room.label===option.label);
     return matches.length>1?{...option,label:option.label+' · '+(matches.indexOf(option)+1)}:option;
   });
-  const values={roomId,body,files};
+  const values={from:scoutMessageSender(),roomId,body,files};
   return {
     title:'Message draft',values,pick,
-    fields:[{key:'roomId',label:'To',options},{key:'files',label:'Files',kind:'files',readOnly:true},
+    fields:[{key:'roomId',label:'To',options},{key:'from',label:'From',kind:'person',readOnly:true},
+      {key:'files',label:'Files',kind:'files',readOnly:true},
       {key:'body',label:'Message',kind:'body',limit:4000}],
     summary:values=>'Send to '+(options.find(option=>option.value===values.roomId)?.label || 'this conversation'),
     validate:values=>{
@@ -201,15 +215,15 @@ function scoutMessageDraft(roomId,body,rooms,files=[],pick){
 function scoutEmailDraft({to='',subject='',body='',sender='',senderOptions=null,files=[],send=false,connected=false}){
   const values={to,subject,body,sender,files};
   const fields=[
+    {key:'to',label:'To',limit:connected?undefined:300},
     ...(senderOptions?[{key:'sender',label:'From',options:[{value:'',label:'Choose a mailbox'},...senderOptions]}]:
       sender?[{key:'sender',label:'From',readOnly:true}]:[]),
-    {key:'to',label:'To',limit:connected?undefined:300},
     {key:'subject',label:'Subject',limit:connected?998:300},
     {key:'body',label:'Message',kind:'body',limit:12000},
     ...(files.length?[{key:'files',label:'Files',kind:'files',readOnly:true}]:[])
   ];
   return {
-    title:send?'Email preview':'Email draft',values,fields,
+    title:'Email draft',values,fields,
     summary:values=>send?'Send to '+(values.to.trim() || 'the email recipients'):
       sender?'Save this draft in '+sender:'Save this email draft in Briq',
     validate:values=>{
@@ -235,6 +249,7 @@ function scoutEventDraft({title='',to='',body='',calendar,when,video}){
   ];
   return {
     title:'Event draft',values,fields,
+    copyText:values=>[values.title,values.when,values.body].filter(Boolean).join('\n'),
     summary:values=>values.to.trim()?'Create event and notify guests':'Create this calendar event',
     validate:values=>{
       const title=values.title.trim();
