@@ -372,7 +372,15 @@ const {join}=require('node:path');
    await host.waitForFunction(()=>!document.fullscreenElement);
    await host.mouse.move(1,1);
    await shot('details');
-   assert.equal(await materials.locator('details,.meeting-section-body svg').count(),0);
+   // Only attachment cards in the review panels have file and action icons.
+   assert.equal(await materials.locator('details,.meeting-section-body svg:not(.scout-file-card svg)').count(),0);
+   const reviewFiles=materials.locator('.scout-file-card');
+   assert.equal(await reviewFiles.count(),2);
+   for(const label of ['Meeting notes','Archive']){
+     const file=reviewFiles.filter({hasText:label});
+     assert.equal(await file.locator('.scout-file-expand').count(),1);
+     assert.equal(await file.locator('.scout-file-download').count(),1);
+   }
    const line=transcript.locator('.transcript-line').first();
    const listBox=await transcript.locator('.meeting-transcript-review').boundingBox();
    const panelBox=await transcript.boundingBox();
@@ -382,7 +390,7 @@ const {join}=require('node:path');
    assert(await transcript.isHidden());
    await host.keyboard.press('ArrowRight');
    await tabs.getByRole('tab',{name:'Notes',selected:true}).waitFor();
-   await materials.getByRole('tabpanel',{name:'Notes'}).getByText('Reviewed the checkout flow and agreed to simplify the payment form.').waitFor();
+   await materials.getByRole('tabpanel',{name:'Notes'}).getByText('Reviewed the checkout flow and agreed to simplify the payment form.',{exact:true}).waitFor();
    await tabs.getByRole('tab',{name:'Transcript'}).click();
    await line.waitFor();
    await host.getByLabel('Show participants',{exact:true}).click();

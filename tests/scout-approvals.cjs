@@ -32,6 +32,10 @@ async function main(){
   try{
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
     const context=await browser.newContext({viewport:{width:1220,height:815},deviceScaleFactor:process.env.SCOUT_PROOF?2:1,reducedMotion:'reduce'});
+    // Keep the repeated drawer reloads independent of background Office downloads.
+    await context.addInitScript(()=>{
+      if(navigator.connection)Object.defineProperty(navigator.connection,'saveData',{value:true});
+    });
     const page=await context.newPage();
     page.setDefaultTimeout(30000);
     page.setDefaultNavigationTimeout(30000);

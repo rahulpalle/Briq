@@ -71,10 +71,12 @@ async function main(){
     console.log('PASS routine project and note updates stay in chat while away.');
     const soon=await page.evaluate(()=>calendarTime(new Date(Date.now()+10*60000),false).replace('T',' at '));
     // Hold the local request while navigating to another Briq tab. The real server reserves the meeting.
-    const requested=Promise.withResolvers(),resume=Promise.withResolvers();
-    await page.route('**/reserve',async r=>{requested.resolve();await resume.promise;await r.continue();},{times:1});
-    await send('Schedule meeting "Launch review" '+soon);
-    await Promise.race([requested.promise,page.waitForFunction(()=>!!$("assistant-status").textContent).then(()=>{throw Error('Meeting did not start')})]);
+    const resume=Promise.withResolvers();
+    await page.route('**/reserve',async r=>{await resume.promise;await r.continue();},{times:1});
+    await Promise.all([
+      page.waitForRequest('**/reserve'),
+      send('Schedule meeting "Launch review" '+soon)
+    ]);
     const original=await page.evaluate(()=>assistantThreadId);
     // Deliver the result while the new tab is still initializing its app state.
     const appScript=Promise.withResolvers();
