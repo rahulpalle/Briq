@@ -362,8 +362,8 @@ function importKeepNotes() {
   };
   picker.click();
 }
-async function oneNoteRequest(path,note) {
-  const response = await fetch('/api/onenote/' + path,{method:note ? 'POST' : 'GET',cache:'no-store',
+async function oneNoteRequest(path,note,signal) {
+  const response = await fetch('/api/onenote/' + path,{method:note ? 'POST' : 'GET',cache:'no-store',signal,
     headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:note ? JSON.stringify(note) : undefined});
   const body = await response.json(); if (!response.ok) throw Error(body.error || 'OneNote request failed.'); return body;
 }
@@ -447,8 +447,8 @@ function noteFileActions(file) {
   }
   return tools;
 }
-async function notionRequest(path,note) {
-  const response = await fetch('/api/notion/' + path,{method:note ? 'POST' : 'GET',cache:'no-store',
+async function notionRequest(path,note,signal) {
+  const response = await fetch('/api/notion/' + path,{method:note ? 'POST' : 'GET',cache:'no-store',signal,
     headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:note ? JSON.stringify(note) : undefined});
   const body = await response.json(); if (!response.ok) throw Error(body.error || 'Notion request failed.'); return body;
 }

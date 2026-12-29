@@ -158,6 +158,12 @@ test('guests can use the same model, context, file reads and selection edits as 
   answer={content:[{type:'tool_use',name:'search_connected_app',input:{app:'gmail',query:'launch'}}]};
   const app=await request('POST','/api/assistant',{...payload,connectedApps:['gmail']});
   assert.deepEqual(app.value,{appSearch:{app:'gmail',query:'launch'}});
+  for(const search of [{app:'gmail',query:'launch',page:42,unreadOnly:true},{app:'outlook',query:'',unreadOnly:true,allPages:true},
+    {app:'notion',query:'launch',page:1}]){
+    answer={content:[{type:'tool_use',name:'search_connected_app',input:search}]};
+    const result=await request('POST','/api/assistant',{...payload,connectedApps:['gmail','outlook','drive','onedrive','onenote','notion']});
+    assert.deepEqual(result.value,{appSearch:search});
+  }
   assert.equal((await request('POST','/api/assistant',payload)).status,502);
   answer={content:[{type:'tool_use',name:'edit_office_selection',input:{replacement:[['New value']]}}]};
   const edit=await request('POST','/api/assistant',{...payload,selectionKind:'cells'});

@@ -199,7 +199,8 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     const parent = params.get('parent') || 'root', term = (params.get('q')||'').trim().slice(0,160), folder = params.get('folder') || 'inbox';
     const kind = params.get('kind') || '';
     if (storage && kind && !Object.hasOwn(fileKinds, kind)) fail(400,'Choose a file type.');
-    const category = JSON.stringify([parent,term,folder,kind]);
+    const unreadOnly = !storage && params.get('unread')==='1';
+    const category = JSON.stringify([parent,term,folder,kind,...(unreadOnly?['unread']:[])]);
     const cursor = params.get('cursor');
     // Bind mail continuations to this mailbox and query across server instances.
     const signature = payload => createHmac('sha256',cursorSecret)
@@ -234,12 +235,14 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
         url = new URL(gmail+(folder==='drafts' ? '/drafts' : '/messages'));
         url.searchParams.set('maxResults',folder==='inbox' && !term ? '20' : '15');
         if (folder!=='drafts' && mailboxFolders[folder][0]) url.searchParams.set('labelIds',mailboxFolders[folder][0]);
+        if (unreadOnly) url.searchParams.append('labelIds','UNREAD');
         if (folder==='trash'||folder==='spam') url.searchParams.set('includeSpamTrash','true');
         if (term || folder==='archive') url.searchParams.set('q',[folder==='archive'?'-in:inbox -in:sent -in:drafts -in:spam -in:trash':'',term].filter(Boolean).join(' '));
       } else {
         url = new URL(!mailboxFolders[folder][1] ? graph+'/messages' : graph+'/mailFolders/'+mailboxFolders[folder][1]+'/messages');
         url.searchParams.set('$select',messageFields);url.searchParams.set('$top','25');
         if (term) url.searchParams.set('$search','"'+term.replace(/["\\]/g,' ')+'"');
+        else if(unreadOnly)url.searchParams.set('$filter','isRead eq false');
         else if(folder==='starred' || folder==='important')url.searchParams.set('$filter',folder==='starred'?"flag/flagStatus eq 'flagged'":"importance eq 'high'");
         else url.searchParams.set('$orderby','receivedDateTime desc');
       }
@@ -271,6 +274,9 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
         items.push(...batch.filter(Boolean));
       }
     }
+    // Graph cannot combine $search with $filter. Keep following its search
+    // cursor even when every item on this particular page was already read.
+    if(unreadOnly)items=items.filter(item=>item.unread);
     let next;
     if (google && data.nextPageToken) {url.searchParams.set('pageToken',data.nextPageToken);next=url.href;}
     if (!google && data['@odata.nextLink']) {

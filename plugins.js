@@ -239,19 +239,21 @@ function pluginAccountAction(app) {
   return managePluginAccount(app);
 }
 
-async function refreshPluginAccounts() {
+async function refreshPluginAccounts(signal) {
   if (!workspaceHasProviderAPI) return;
   const request = ++pluginAccountsRequest;
   try {
-    const response = await fetch('/api/accounts/status', {cache:'no-store', signal:AbortSignal.timeout(10000)});
+    const deadline=AbortSignal.timeout(10000);
+    const response = await fetch('/api/accounts/status', {cache:'no-store', signal:signal instanceof AbortSignal?AbortSignal.any([signal,deadline]):deadline});
     const accounts = response.ok ? await response.json() : {};
-    if (request !== pluginAccountsRequest) return;
+    if (request !== pluginAccountsRequest) return response.ok ? accounts : undefined;
     const changed = [...pluginAccountKeys.values()].some(key =>
       accounts[key]?.connected !== pluginAccounts[key]?.connected ||
       accounts[key]?.configured !== pluginAccounts[key]?.configured);
     pluginAccounts = accounts;
     if(changed && !$('plugin-catalog').hidden)renderPluginCatalog();
     if(changed && selectedPlugin && !$('plugin-detail').hidden)renderPluginDetail(selectedPlugin);
+    return response.ok ? accounts : undefined;
   } catch {
     // Shortcut management is still available if account status cannot load.
   }

@@ -1375,34 +1375,49 @@ async function assistantBuildArtifact(type, prompt, sources, parent, draft, id, 
 
 // Opaque cursors and real connector IDs stay in this turn. Interleave accounts
 // so a busy first inbox cannot hide all matches from the others.
-async function scoutMailPage(app,term,page,request){
-  const pages=request.mailPages??=new Map(),key=JSON.stringify([app,term.trim().toLowerCase()]);
+async function scoutMailPage(app,term,page,request,unreadOnly=false,bulk=false){
+  const pages=request.mailPages??=new Map(),key=JSON.stringify([app,term.trim().toLowerCase(),unreadOnly,bulk]);
   let state=pages.get(key);
   if(!state){
     if(page!==0)throw Error('Start a new mailbox search with page zero.');
-    const account=pluginAccounts[app];
+    const account=(request.appAccounts || pluginAccounts)[app];
+    if(!account?.connected)throw Error('That mailbox is not connected.');
     const boxes=(account.mailboxes||[]).filter(box=>mailConnectionId(box?.connectionId));
     state={page:0,seen:new Set(),boxes:(boxes.length?boxes:[account]).map(({email,connectionId})=>
-      ({email,connectionId,rows:[],cursor:'',done:false}))};
+      ({email,connectionId,rows:[],cursor:'',cursors:new Set(),done:false}))};
     pages.set(key,state);
   }
-  if(page!==state.page||page>4)throw Error('Use the next mailbox result page.');
-  const selected=[];
+  if(page!==state.page || state.finished)throw Error('Use the next mailbox result page.');
+  const selected=[],issues=new Set();
+  const problem=(box,error)=>{
+    scoutCheckReading(request);
+    const reason=error.status===401 || error.status===403?'needs authorization':error.status===429?'rate limited':'could not finish reading';
+    issues.add((box.email || cloudApps[app])+' — '+reason);
+  };
   // One list request per inbox per page at most. Keep the remaining IDs for the next page.
   for(const box of state.boxes){
     if(box.rows.length||box.done)continue;
-    request.signal.throwIfAborted();
+    scoutCheckReading(request);
     const params=new URLSearchParams({q:term});
+    if(unreadOnly)params.set('unread','1');
     if(box.connectionId)params.set('connection',box.connectionId);
     if(box.cursor)params.set('cursor',box.cursor);
-    const {items,next}=await accountRequest(app,'list?'+params,undefined,request.signal);
-    if(!Array.isArray(items)||next&&next===box.cursor)throw Error('The mailbox returned an incomplete result page.');
-    box.cursor=next;box.done=!next;
-    for(const item of items){
-      const ref=JSON.stringify([box.connectionId,item.id]);
-      if(!item.id||state.seen.has(ref))continue;
-      box.rows.push(item.id);
-      state.seen.add(ref);
+    try{
+      const {items,next}=await accountRequest(app,'list?'+params,undefined,AbortSignal.any([request.signal,AbortSignal.timeout(40000)]));
+      if(!Array.isArray(items) || next && typeof next!=='string')throw Error('Incomplete mailbox page.');
+      for(const item of items){
+        if(!item?.id){issues.add('A message had no ID.');continue;}
+        const ref=JSON.stringify([box.connectionId,item.id]);
+        if(state.seen.has(ref) || unreadOnly && item.unread===false)continue;
+        box.rows.push(item.id);
+        state.seen.add(ref);
+      }
+      if(next && box.cursors.has(next))throw Error('Repeated mailbox page.');
+      if(next)box.cursors.add(next);
+      box.cursor=next;box.done=!next;
+    }catch(error){
+      problem(box,error);
+      box.done=true;
     }
   }
   while(selected.length<5){
@@ -1414,15 +1429,27 @@ async function scoutMailPage(app,term,page,request){
   const matches=await Promise.all(selected.map(async({box,remote})=>{
     const params=new URLSearchParams({id:remote});
     if(box.connectionId)params.set('connection',box.connectionId);
-    const mail=await accountRequest(app,'message?'+params,undefined,request.signal);
+    let mail;
+    try{
+      mail=await accountRequest(app,'message?'+params,undefined,AbortSignal.any([request.signal,AbortSignal.timeout(35000)]));
+      if(mail.subject==null && mail.body==null && mail.preview==null)throw Error('Incomplete message.');
+    }catch(error){
+      problem(box,error);
+      if([401,403,429].includes(error.status)){box.done=true;box.rows.length=0;}
+      return;
+    }
+    if(unreadOnly && mail.unread===false)return;
     const id=crypto.randomUUID();
     request.mailItems.set(id,{provider:app,id:remote,connectionId:box.connectionId,subject:mail.subject,from:mail.from});
-    const text=plainMail(mail);
-    return {id,account:box.email,subject:mail.subject,from:mail.from,date:mail.date,body:text.slice(0,1800),truncated:text.length>1800};
+    const text=plainMail(mail) || mail.preview || '';
+    return {id,account:box.email,subject:mail.subject?.slice(0,500),from:mail.from?.slice(0,400),date:mail.date,unread:mail.unread,
+      body:text.slice(0,1800),truncated:text.length>1800 || !mail.body};
   }));
+  scoutCheckReading(request);
   state.page++;
   const more=state.boxes.some(b=>b.rows.length||!b.done);
-  return {matches,next:more&&state.page<5?state.page:null,more};
+  state.finished=!more;
+  return {matches:matches.filter(Boolean),next:more?state.page:null,more,issues:[...issues]};
 }
 
 
@@ -1503,19 +1530,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   let clockZones;
   let webResearch='';
-  const appSources=new Map(),searches=new Map();
-  for(const source of sources){
-    const key=source.plugin && (pluginAccountKeys.get(source.name) || fileConnectors.get(source.name)?.account);
-    if(key && (Object.hasOwn(cloudApps,key) || key==='onenote'))appSources.set(key,source);
-  }
-  if(appSources.size){
-    await refreshPluginAccounts();
-    request.signal.throwIfAborted();
-    for(const key of appSources.keys())if(!pluginAccounts[key]?.connected)appSources.delete(key);
-  }
-  for(const key of appSources.keys())if(['gmail','outlook'].includes(key))request.mailProviders.add(key);
-  request.fileProviders=new Set([...appSources.keys()].filter(app=>driveService(app) || app==='onenote'));
-  request.cloudFiles=new Map();
+  const automatic=!selection && scope?.mode==='workspace' && !request.thread.agentRun;
+  const appSources=await scoutDiscoverApps(sources,request,automatic);
+  const searches=new Map(),mailReviews=[];
+  let briefing=false;
   const memories=selection?[]:scoutRecall(request.project,history.at(-1).content);
   // Keep successful receipts separate from the rolling window of raw tool data.
   const steps=[],completed=[],applied=new Set(),lookups=new Set(),evidence=new Set();
@@ -1555,18 +1573,24 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     steps.push({action,result:result.length>12000?result.slice(0,12000)+' [truncated]':result});
     while(steps.length>1 && JSON.stringify(steps).length>27000)steps.shift();
   };
-  async function query(allowRead,webQuery,signal=request.signal){
+  async function query(allowRead,webQuery,signal=request.signal,digest){
     const usedSources=[];
     const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
       ...(lastReplyIds.length && lastReplyIds.length<=8 && lastReplyIds.every(id=>included.has(id))?{lastReplyFileIds:lastReplyIds}:{}),
       ...(completed.length?{completed}:{}),
       ...(selection ? {selection:selection.kind==='text'?{text:selection.text}:{rows:selection.rows}} : {}),
       localDate:calendarTime(new Date(),true),attachments:[],steps,mailboxes:[...request.mailProviders],
+      calendars:request.calendars,discoveryFailed:request.discoveryFailed,
+      ...(mailReviews.length?{mailReviews}:{}),
       ...(memories.length?{memories}:{}),...(plan?{plan}:{}),
       ...(savedInstructions ? {savedInstructions} : {})};
     while(context.page?.text && JSON.stringify(context).length>60000)context.page.text=context.page.text.slice(0,Math.floor(context.page.text.length*.8));
     // Preserve room for every source, even after a long chain of tool calls.
     while(context.files.length>1 && JSON.stringify(context).length>51000)context.files.pop();
+    if(mailReviews.length){
+      context.steps=steps.slice();
+      while(context.steps.length>1 && JSON.stringify(context).length>59000)context.steps.shift();
+    }
     const textSources=sources.filter(source=>source.text);
     let left=textSources.length;
     for(const source of sources){
@@ -1579,13 +1603,17 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(item.text)context.attachments.push(item);
       if(item.text || source.image)usedSources.push(source);
     }
-    const activity=(webQuery?'Searching the web':clockZones?'Checking the time':'') || assistantSourceActivity(usedSources) ||
+    const activity=(digest?'Summarizing email batches':briefing?'Preparing your inbox briefing':webQuery?'Searching the web':clockZones?'Checking the time':'') || assistantSourceActivity(usedSources) ||
       (selection ? 'Reviewing the selection' : '');
     setAssistantProgress(request,activity || plan?.remaining[0]);
     const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort ? 95000 : 45000);
     const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
-      const payload={timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
+      const payload=digest || briefing?{
+        model,timeZone,mailDigest:Boolean(digest),mailBrief:briefing,messages:[{role:'user',content:question}],
+        context:JSON.stringify(digest || {mailReviews,localDate:context.localDate,savedInstructions})
+      }:
+        {timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean).slice(0,4)})};
@@ -1625,6 +1653,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       });
       if(response.status===502 && result.rejectedTool && !selection && !webQuery)return result;
       if(!response.ok)throw Object.assign(Error(result.error || 'The model request failed.'),{status:response.status});
+      if(digest || briefing){
+        if(typeof result.text!=='string' || !result.text.trim())throw Error('Scout could not prepare the email summary. Please retry.');
+        return {text:result.text};
+      }
       if((result.actions || result.draft) && !allowActions && !artifactType)throw Error('Ask Scout directly to make this change.');
       return result;
     }finally{
@@ -1632,6 +1664,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       clearTimeout(timeout);
       setAssistantProgress(request,'');
     }
+  }
+  async function reviewMail(providers,term,unreadOnly){
+    const review=await scoutMailReview(providers,term,unreadOnly,request,async data=>
+      (await query(false,undefined,request.signal,data)).text);
+    mailReviews.push(review);
+    for(const app of providers)appSources.delete(app);
+    return review;
   }
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
   const id=request.thread.id;
@@ -1668,6 +1707,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       await workspaceStorage.flushFiles?.();
       request.signal.throwIfAborted();
       steerCount++;
+      briefing=false;
       question=entry.prompt;
       request.prompt+='\n'+question;
       history.push({role:'user',content:question});
@@ -1690,6 +1730,20 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       artifactType=request.inlineKind?null:assistantArtifactType(question);
       scoutEndCheckpoint(request);
       request.autoApprove=request.autoApprove && entry.autoApprove && scoutAutoApproval();
+    }
+    if(!rounds && !steerCount && !mailReviews.length && !selection && (automatic || request.mailProviders.size)){
+      const providers=scoutUnreadBrief(question,appSources);
+      if(providers){
+        if(!providers.length || providers.some(p=>!appSources.has(p))){
+          if(request.discoveryFailed)return {text:'I couldn’t check the connected accounts. Please retry the mailbox lookup.'};
+          return {text:'I couldn’t find a connected '+(providers.length?cloudApps[providers[0]]+' ':'')+'mailbox in this scope. Check Accounts in Mail.'};
+        }
+        const review=await reviewMail(providers,'',true);
+        if(request.directions.size)continue;
+        if(!review.count)return {text:review.issues.length?'I couldn’t finish checking unread mail. '+review.issues.join('. '):
+          'No unread emails in the checked inboxes ('+providers.map(p=>cloudApps[p]).join(', ')+').'};
+        briefing=true;
+      }
     }
     if(++rounds>14){
       if(request.autoApprove && scoutAutoApproval()){
@@ -1841,6 +1895,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       recordStep(result.inspect,value);
       continue;
     }
+    if(result.external?.operation==='read_cloud_file' && !selection){
+      const key='read_cloud_file:'+result.external.id;
+      if(lookups.has(key))throw Error('This file was already read in this turn.');
+      lookups.add(key);
+      recordStep('read_cloud_file',await scoutFileConnector(result.external,request));
+      continue;
+    }
     if(result.external || result.actions || result.fileEdit || result.draft){
       if(!allowActions || selection)throw Error('Workspace actions are disabled.');
       if(request.checkpoint)scoutCheckOutputs(request.checkpoint,scope,request);
@@ -1852,7 +1913,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
     if(result.external||result.fileEdit)scoutEndCheckpoint(request);
     if(result.external){
-      if(['read_cloud_file','import_cloud_file','create_onenote'].includes(result.external.operation)){
+      if(['import_cloud_file','create_onenote'].includes(result.external.operation)){
         const {file,...summary}=await scoutFileConnector(result.external,request);
         request.committing=false;
         if(file){
@@ -1915,31 +1976,29 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       continue;
     }
     if(result.appSearch){
-      const {app,query:term,page=0}=result.appSearch;
+      const {app,query:raw,page=0}=result.appSearch;
       const source=appSources.get(app);
-      if(!source || typeof term!=='string')throw Error('That app is outside the selected context.');
+      if(!source || typeof raw!=='string')throw Error('That app is outside the selected context.');
+      const mail=request.mailProviders.has(app);
+      const unreadOnly=mail && (result.appSearch.unreadOnly===true || /(?:^|\s)is:unread\b/i.test(raw));
+      const term=unreadOnly?raw.replace(/(?:^|\s)is:unread\b/gi,' ').trim():raw;
       const previous=searches.get(app) || new Set();
-      const search=JSON.stringify([term.trim().toLowerCase(),page]);
+      const search=JSON.stringify([term.trim().toLowerCase(),page,unreadOnly]);
       if(previous.has(search))throw Error('Scout already searched this app for the same term.');
       setAssistantProgress(request,'Searching '+source.name);
-      let matches,mailPage;
-      if(driveService(app)){
-        const {items}=await accountRequest(app,'list?'+new URLSearchParams({q:term}),undefined,request.signal);
-        matches=scoutCloudResults(app,items,request);
-      }else if(app==='onenote'){
-        const {pages}=await oneNoteRequest('pages');
-        matches=scoutCloudResults(app,pages.filter(p=>p.title.toLowerCase().includes(term.toLowerCase())),request);
-      } else {
-        mailPage=await scoutMailPage(app,term,page,request);
-        matches=mailPage.matches;
+      if(mail && result.appSearch.allPages===true && !page){
+        await reviewMail([app],term,unreadOnly);
+        continue;
       }
-      request.signal.throwIfAborted();
-      source.text=JSON.stringify({provider:source.name,query:term,...(mailPage?{page,more:mailPage.more,next:previous.size>=4?null:mailPage.next}:{}),matches});
-      if(mailPage)recordStep('Mailbox page',{page,query:term,subjects:matches.map(({id,subject,from})=>({id,subject,from}))});
+      const data=mail?await scoutMailPage(app,term,page,request,unreadOnly):await scoutCloudPage(app,term,page,request);
+      scoutCheckReading(request);
+      if(source.automatic && !sources.includes(source))sources.push(source);
+      source.text=JSON.stringify({provider:source.name,query:term,page,unreadOnly,...data});
+      if(mail)recordStep('Mailbox page',{page,query:term,issues:data.issues,subjects:data.matches.map(({id,subject,from})=>({id,subject,from}))});
       previous.add(search);
       searches.set(app,previous);
       // Keep normal lookups single-use. Planned workflows can refine a search.
-      if((!plan?.remaining.length && mailPage?.next==null) || previous.size>=5)appSources.delete(app);
+      if(mail && !plan?.remaining.length && data.next==null && !source.automatic)appSources.delete(app);
       continue;
     }
     if(result.clockZones && !clockZones){
@@ -2000,6 +2059,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
     }
     request.signal.throwIfAborted();
+  }
+  if(result.text && mailReviews.length){
+    const issues=mailReviews.flatMap(review=>review.issues);
+    const coverage=scoutMailCoverage(mailReviews);
+    result.text=issues.length?'Partial results. '+coverage+' '+issues.join('. ')+'.\n\n'+result.text:result.text+'\n\n'+coverage;
   }
   if(result.text && evidence.size){
     request.evidenceLinks=scopedFiles().filter(f=>evidence.has(f.id)).slice(0,6).map(({id,name})=>({id,name}));

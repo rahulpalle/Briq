@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import {handleConnectedApp} from '../cloud-apps.mjs';
 
 for (const provider of ['gmail', 'outlook']) {
+  test(provider+' unread-only inbox pages filter read items and keep continuations scoped',async()=>{
+    const google=provider==='gmail',urls=[];
+    const upstream=async target=>{
+      const url=new URL(target);
+      urls.push(url);
+      if(!google)return Response.json({value:[{id:'read',isRead:true},{id:'unread',isRead:false}],
+        '@odata.nextLink':'https://graph.microsoft.com/v1.0/me/messages?$skip=2'});
+      if(url.pathname.endsWith('/messages'))return Response.json({messages:[{id:'read'},{id:'unread'}],nextPageToken:'more'});
+      const id=url.pathname.split('/').at(-1);
+      return Response.json({id,labelIds:id==='unread'?['UNREAD']:[],payload:{headers:[]}});
+    };
+    const url=new URL('http://localhost/list?unread=1');
+    const page=()=>handleConnectedApp(provider,'list',{method:'GET',workspaceAccount:'user'},null,url,
+      {connectionId:'mailbox',token:'test'},upstream,(_status,result)=>result,'test-secret');
+    const first=await page();
+    assert.deepEqual(first.items.map(row=>row.id),['unread']);
+    if(google)assert.deepEqual(urls[0].searchParams.getAll('labelIds'),['INBOX','UNREAD']);
+    else assert.equal(urls[0].searchParams.get('$filter'),'isRead eq false');
+    url.searchParams.set('cursor',first.next);
+    url.searchParams.delete('unread');
+    await assert.rejects(page(),/Invalid mailbox continuation/);
+  });
   test(provider + ' resumes the same mailbox on another server instance', async () => {
     const google = provider === 'gmail';
     const urls = [];
@@ -23,6 +45,23 @@ for (const provider of ['gmail', 'outlook']) {
     assert.equal(urls.length,2);
   });
 }
+
+test('Outlook filters unread keyword searches without losing a continuation on a read-only page',async()=>{
+  const upstream=async target=>{
+    const url=new URL(target);
+    if(url.searchParams.has('$skip'))return Response.json({value:[{id:'second',isRead:false}]});
+    assert.equal(url.searchParams.get('$search'),'"Launch"');
+    assert.ok(!url.searchParams.has('$filter'));
+    return Response.json({value:[{id:'first',isRead:true}],'@odata.nextLink':'https://graph.microsoft.com/v1.0/me/messages?$skip=1'});
+  };
+  const url=new URL('http://localhost/list?unread=1&q=Launch');
+  const page=()=>handleConnectedApp('outlook','list',{method:'GET',workspaceAccount:'user'},null,url,
+    {connectionId:'mailbox',token:'test'},upstream,(_status,result)=>result,'test-secret');
+  const first=await page();
+  assert.deepEqual(first.items,[]);
+  url.searchParams.set('cursor',first.next);
+  assert.deepEqual((await page()).items.map(m=>m.id),['second']);
+});
 
 test('Gmail list pages do not fetch full bodies for short previews', async () => {
   const requests = [];

@@ -109,7 +109,7 @@ async function main() {
     await page.getByText('A quarterly close finalizes the books for the quarter.',{exact:true}).waitFor();
     assert.equal(await thinking.count(),0);
 
-    const artifact=await pending('Prepare a summary of that process.');
+    const artifact=await pending('Prepare a spreadsheet summarizing that process.');
     await artifact.fulfill({json:{actions:[{action:'write_file',fileType:'Sheet',name:'Close checklist',text:'[["Task"],["Reconcile balances"]]',destination:''}]}});
     await page.getByRole('button',{name:'Open Close checklist',exact:true}).waitFor();
     assert.equal(await thinking.count(),0);

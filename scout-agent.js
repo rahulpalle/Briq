@@ -24,11 +24,14 @@ function scoutOwner(id){
 function scoutStoredFile(id){
   return files.find(file=>file.id===id && !file.trash);
 }
-function scoutCheckRequest(request){
+function scoutCheckReading(request){
   request.signal.throwIfAborted();
-  if(!assistantActionsEnabled())throw Error('Enable workspace actions to make changes.');
   if(request.scopeMode && request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
   if(request.thread && !assistantConversation(request.thread.id))throw Error('This conversation is no longer available.');
+}
+function scoutCheckRequest(request){
+  scoutCheckReading(request);
+  if(!assistantActionsEnabled())throw Error('Enable workspace actions to make changes.');
 }
 function scoutEditableFile(file){
   return scoutEditableOfficeFile(file) || (file && !file.trash && !file.sharedDocument &&
@@ -680,7 +683,7 @@ async function scoutExternal(a,request,included,messageFiles){
   if(['send_email','draft_email'].includes(operation)){
     const send=operation==='send_email';
     if(!send && (!request.mailProviders.has(provider) || !mailProviders.includes(provider)))
-      throw Error('Attach the connected Gmail or Outlook plugin first.');
+      throw Error('Choose a connected Gmail or Outlook mailbox in this reading scope.');
     const senders=await scoutMailSenders(provider,id,request);
     const labels=senders.map(account=>account.email || cloudApps[account.provider]);
     const senderOptions=send && senders.length>1?senders.map((account,index)=>({
@@ -711,7 +714,7 @@ async function scoutExternal(a,request,included,messageFiles){
     request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts'};
     return (send?'Sent':'Saved draft')+' “'+final.subject+'”.';
   }
-  if(!request.mailProviders.has(provider) || !mailProviders.includes(provider))throw Error('Attach the connected Gmail or Outlook plugin first.');
+  if(!request.mailProviders.has(provider) || !mailProviders.includes(provider))throw Error('Choose a connected mailbox in this reading scope.');
   if(!pluginAccounts[provider]?.connected)throw Error('Connect your mailbox first.');
   const message=request.mailItems.get(id);
   if(message?.provider!==provider || !['archive_email','unarchive_email','star_email','unstar_email','trash_email','mark_read','mark_unread'].includes(operation))throw Error('Find that email in the connected mailbox first.');
