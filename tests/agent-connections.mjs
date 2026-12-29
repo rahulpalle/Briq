@@ -7,10 +7,10 @@ import {EventEmitter} from 'node:events';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {createAgentSchedules} from '../deploy/agent-schedules.mjs';
 import {createFsCollabStore} from '../deploy/collab-fs.mjs';
-import {attachAgentSources,createScoutHandler} from '../scout-server.mjs';
-import {createCalendarProviders} from '../calendar-providers.mjs';
-import {providerBridge} from '../agent-providers.mjs';
-import {appCatalog,appKind,appTopics,periodRange,prepareApp,readApp,sendToApp} from '../agent-apps.mjs';
+import {attachAgentSources,createScoutHandler} from '../server/scout/scout-server.mjs';
+import {createCalendarProviders} from '../server/integrations/calendar-providers.mjs';
+import {providerBridge} from '../server/agents/agent-providers.mjs';
+import {appCatalog,appKind,appTopics,periodRange,prepareApp,readApp,sendToApp} from '../server/agents/agent-apps.mjs';
 
 const reply=text=>Response.json({output:[{content:[{type:'output_text',text:typeof text==='string'?text:JSON.stringify({files:[],tasks:[],...text})}]}]});
 const use=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});

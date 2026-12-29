@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {handleConnectedApp} from '../cloud-apps.mjs';
+import {handleConnectedApp} from '../server/integrations/cloud-apps.mjs';
 
 for (const provider of ['gmail', 'outlook']) {
   test(provider+' Scout preview follows the sent message, not the draft container',async()=>{

@@ -8,7 +8,7 @@ import {randomUUID,createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {createBetaHandler} from '../beta/server.mjs';
 import {checkAccountFileQuota,issueInvite,issueRecovery} from '../beta/database.mjs';
-import {createMeetingService,meetingNetwork} from '../meeting-service.mjs';
+import {createMeetingService,meetingNetwork} from '../server/meetings/meeting-service.mjs';
 
 test('hosted accounts, durable files, concurrent saves, sharing permissions, session recovery and restart',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'beta-account-test-'));

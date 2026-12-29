@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {EventEmitter} from 'node:events';
 import {test} from 'node:test';
 import {createWorkspaceHandler} from '../server.mjs';
-import {createScoutHandler} from '../scout-server.mjs';
+import {createScoutHandler} from '../server/scout/scout-server.mjs';
 
 test('Scout routes OpenAI and Claude through the same selected-file and artifact tools',async()=>{
   const context=JSON.stringify({files:[{id:'budget',name:'Budget'}]});
@@ -212,7 +212,7 @@ test('suite tools use the same permissions and calendar lookup on all three prov
 });
 
 test('Briq records account usage across Scout instances without exposing another account',async()=>{
-  const {scoutAccountUsage}=await import('../scout-account-usage.mjs');
+  const {scoutAccountUsage}=await import('../server/scout/scout-account-usage.mjs');
   const rows=new Map();
   const store={
     async read(key){return structuredClone(rows.get(key));},

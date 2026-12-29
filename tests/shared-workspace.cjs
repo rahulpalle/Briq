@@ -9,7 +9,7 @@ const {chromium}=require('playwright');
 
 (async()=>{
   const {createWorkspaceHandler, publicShareHandler}=await import('../server.mjs');
-  const {createShareService}=await import('../share-service.mjs');
+  const {createShareService}=await import('../server/services/share-service.mjs');
   const directory=await mkdtemp(join(tmpdir(),'synchronous-share-'));
   let shareService=createShareService({directory});
   const server=createServer(createWorkspaceHandler({shareService:(...args)=>shareService(...args)}));

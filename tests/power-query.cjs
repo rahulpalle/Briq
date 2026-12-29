@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {evaluatePowerQuery:evaluate}=require('../power-query.js');
+const {evaluatePowerQuery:evaluate}=require('../src/features/data/query/power-query.js');
 (async()=>{
 const matrix=[['Region','Units','Price'],['East','2',5],['West','3',4],['East','4',2]];
 const run=script=>evaluate(script,matrix);

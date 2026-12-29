@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-const source=await readFile(new URL('../live-collab.js',import.meta.url),'utf8');
+const source=await readFile(new URL('../src/features/sharing/live-collab.js',import.meta.url),'utf8');
 const start=source.indexOf('function liveId');
 const end=source.indexOf('function noteSurface');
 const load=new Function(source.slice(start,end)+'\nreturn {createTextCrdt,textDiffOps,translateDocOp};');

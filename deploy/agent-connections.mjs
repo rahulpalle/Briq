@@ -1,8 +1,8 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {BlobPreconditionFailedError} from '@vercel/blob';
 import {encryptGrant,decryptGrant} from '../beta/provider-grants.mjs';
-import {appCatalog,formatFor,appKind,appLimit,appName,appTopics,clip,prepareApp,readApp,sendToApp,verifyApp} from '../agent-apps.mjs';
-import {localClock} from '../agent-runtime.mjs';
+import {appCatalog,formatFor,appKind,appLimit,appName,appTopics,clip,prepareApp,readApp,sendToApp,verifyApp} from '../server/agents/agent-apps.mjs';
+import {localClock} from '../server/agents/agent-runtime.mjs';
 
 const root='collab-v1/';
 export const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;

@@ -6,8 +6,8 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createAgentSchedules} from '../deploy/agent-schedules.mjs';
 import {createFsCollabStore} from '../deploy/collab-fs.mjs';
-import {createScoutHandler} from '../scout-server.mjs';
-import {dueOccurrence,detectEvents,watchState,cleanWorkspace,pageGuard,runAgent} from '../agent-runtime.mjs';
+import {createScoutHandler} from '../server/scout/scout-server.mjs';
+import {dueOccurrence,detectEvents,watchState,cleanWorkspace,pageGuard,runAgent} from '../server/agents/agent-runtime.mjs';
 
 async function fixture(t){
   const dir=await mkdtemp(join(tmpdir(),'agent-schedules-'));

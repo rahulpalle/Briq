@@ -1,7 +1,7 @@
 import {scoutJobs} from './scout-jobs.mjs';
 import {createAssistantProvider} from './assistant-provider.mjs';
-import assistantActions from './assistant-actions.js';
-import {appResult,appTool,bounded,pageGuard,pageResult,webPageTool} from './agent-runtime.mjs';
+import assistantActions from '../../src/features/scout/assistant-actions.js';
+import {appResult,appTool,bounded,pageGuard,pageResult,webPageTool} from '../agents/agent-runtime.mjs';
 const liveSources=new WeakMap();
 // Lets chat and background requests read the apps connected to an owner's agents.
 export function attachAgentSources(handler,load){liveSources.set(handler,load);}

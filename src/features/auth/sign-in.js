@@ -1,5 +1,5 @@
 import {createBrowserClient} from '@supabase/ssr';
-import {projectUrl,publishableKey} from './deploy/auth-project.mjs';
+import {projectUrl,publishableKey} from '../../../deploy/auth-project.mjs';
 const client=createBrowserClient(projectUrl,publishableKey,{auth:{detectSessionInUrl:false}});
 const screen=document.querySelector('#screen');
 const status=document.querySelector('#status');

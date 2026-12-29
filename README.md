@@ -2,6 +2,21 @@
 
 Synchronous is a browser workspace for documents, spreadsheets, presentations, drawings, notes, projects, and calendars.
 
+## Repository layout
+
+- `index.html` defines the workspace script and stylesheet order. `server.mjs` and `meeting-server.mjs` are the local entry points.
+- `src/features/` groups client code, styles and secondary pages by feature. Shared code lives in `src/core/`, `src/components/`, `src/styles/` and `src/utils/`.
+- `server/` contains agent, Scout, meeting, integration and sharing modules.
+- `public/icons/` contains site icons. `office/` and `vendor/` retain their runtime and third-party asset layouts.
+- `beta/` and `deploy/` contain hosting adapters and build scripts. Database migrations live in `supabase/migrations/`.
+- See [Scout guide](docs/SCOUT-GUIDE.md) and [beta review](docs/BETA-REVIEW.md).
+
+Browser URLs stay stable when source files move. For example, `/plugins.js` maps to
+`src/features/plugins/plugins.js` through [server/assets.mjs](server/assets.mjs).
+For a new public file, register its source there and allow its URL in the relevant
+server. Keep browser imports relative to public URLs and Node imports relative
+to source files. Run `node --test tests/asset-layout.mjs` to check the mapping.
+
 ## Run locally
 
 Install Node.js 22.13 or newer with npm, Python 3 available as `python3`, Git, and a current browser. Node.js 20 is sufficient to run the standalone workspace. The full test suite also runs hosted-beta tests that require Node.js 22.13 or newer.

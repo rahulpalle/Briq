@@ -4,7 +4,7 @@ const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 
 test('Search indexes file text without running formulas or including form responses',()=>{
-  const {search}=require('../scout-knowledge.js');
+  const {search}=require('../src/features/scout/scout-knowledge.js');
   const store=[
     {name:'Doc',type:'Doc',content:{html:'<p class="hiddenAttr">Renewal &amp; sales</p>'}},
     {name:'Sheet',type:'Sheet',content:{worksheets:[{name:'Renewal',rows:[['=1+1']]}]}},
@@ -18,7 +18,7 @@ test('Search indexes file text without running formulas or including form respon
   assert.doesNotMatch(JSON.stringify(results),/HiddenResponse|hiddenAttr/);
 });
 
-const actionSource=readFileSync(require.resolve('../assistant-actions.js'),'utf8');
+const actionSource=readFileSync(require.resolve('../src/features/scout/assistant-actions.js'),'utf8');
 const recordKey='records',fileKey='synchronous.files';
 const oldFiles=[{id:'first'}],oldRecords=[{id:'prior'}];
 const nextFiles=[{id:'second'}],nextRecords=[{id:'new'}];
@@ -57,7 +57,7 @@ for(const failure of ['ignore files','ignore records','concurrent file save','co
 }
 
 test('Recall respects opt-in, deduplicates entries and isolates project memories',()=>{
-  const memorySource=readFileSync(require.resolve('../scout-memory.js'),'utf8');
+  const memorySource=readFileSync(require.resolve('../src/features/scout/scout-memory.js'),'utf8');
   const memories=[
     {project:'elsewhere',text:'Hidden billing detail',at:10},
     {project:'this',text:'Match this format',at:4},
@@ -67,7 +67,7 @@ test('Recall respects opt-in, deduplicates entries and isolates project memories
   let enabled=false;
   const recall=runInNewContext(memorySource+'\n;scoutRecall',{
     workspaceStorage:{getItem:()=>JSON.stringify(memories)},
-    workspacePreference:()=>String(enabled),scoutKnowledge:require('../scout-knowledge.js')
+    workspacePreference:()=>String(enabled),scoutKnowledge:require('../src/features/scout/scout-knowledge.js')
   });
   assert.equal(recall('this','billing').length,0);
   enabled=true;

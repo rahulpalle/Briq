@@ -1,8 +1,9 @@
+import {assetPath} from './server/assets.mjs';
 // Meeting-only service behind an HTTPS reverse proxy. Workspace files and the assistant are served separately.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createHash,timingSafeEqual} from 'node:crypto';
-import {createMeetingService,meetingNetwork} from './meeting-service.mjs';
+import {createMeetingService,meetingNetwork} from './server/meetings/meeting-service.mjs';
 const origin = new URL(process.env.SYNCHRONOUS_MEETING_ORIGIN || 'http://127.0.0.1:8081').origin;
 const proxySecret=process.env.SYNCHRONOUS_MEETING_PROXY_SECRET;
 if(!proxySecret || proxySecret.length<32)throw Error('Configure SYNCHRONOUS_MEETING_PROXY_SECRET with at least 32 characters.');
@@ -64,7 +65,7 @@ createServer(async (req,res) => {
   }
   if (!['GET','HEAD'].includes(req.method) || !assets.has(pathname)) {res.writeHead(404);res.end();return;}
   try {
-    const content = await readFile(new URL('.' + pathname,import.meta.url));
+    const content = await readFile(new URL(assetPath(pathname.slice(1)),import.meta.url));
     res.writeHead(200,{'Content-Type':assets.get(pathname) + '; charset=utf-8','X-Content-Type-Options':'nosniff',
       'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Cross-Origin-Resource-Policy':'cross-origin','Cross-Origin-Embedder-Policy':'require-corp','Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'none'"});
     res.end(req.method==='HEAD'?undefined:content);

@@ -1,5 +1,5 @@
-const {evaluatePowerQuery}=require('../power-query.js');
-const {parseQuery,sharedMembers}=require('../query-language.cjs');
+const {evaluatePowerQuery}=require('../src/features/data/query/power-query.js');
+const {parseQuery,sharedMembers}=require('../src/features/data/query/query-language.cjs');
 self.onmessage=async({data})=>{
   try{
     if(data.validate){const ast=await parseQuery(data.script);self.postMessage({valid:true,members:sharedMembers(ast)});}

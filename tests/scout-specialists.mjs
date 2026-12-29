@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {scoutJobs} from '../scout-jobs.mjs';
-import knowledge from '../scout-knowledge.js';
+import {scoutJobs} from '../server/scout/scout-jobs.mjs';
+import knowledge from '../src/features/scout/scout-knowledge.js';
 
 const body={model:'fixture',prompt:'Forecast revenue and prepare a deck',context:JSON.stringify({
   sources:[{name:'Approved sales',text:'Revenue is 120.'},{name:'Other',text:'Headcount 12'}]

@@ -1,7 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
-import {cleanWorkspace,cleanMemory,runAgent} from './agent-runtime.mjs';
-import knowledge from './scout-knowledge.js';
+import {cleanWorkspace,cleanMemory,runAgent} from '../agents/agent-runtime.mjs';
+import knowledge from '../../src/features/scout/scout-knowledge.js';
 
 // Only pure computations and searches on the already-authorized snapshot.
 // Specialists have no credentials, network tools, file writes or send actions.

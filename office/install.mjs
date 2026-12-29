@@ -6,7 +6,7 @@ import { get } from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import { spawnSync } from 'node:child_process';
 import { brotliDecompressSync } from 'node:zlib';
-import workspaceIcons from '../workspace-icons.js';
+import workspaceIcons from '../src/components/workspace-icons.js';
 import { buildNativePalette } from './build-native-palette.mjs';
 import { fileURLToPath } from 'node:url';
 

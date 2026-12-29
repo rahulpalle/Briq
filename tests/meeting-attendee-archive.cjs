@@ -14,7 +14,7 @@ async function listen(handler) {
 
 async function main() {
   const {createWorkspaceHandler} = await import('../server.mjs');
-  const {createMeetingService} = await import('../meeting-service.mjs');
+  const {createMeetingService} = await import('../server/meetings/meeting-service.mjs');
   const directory = await mkdtemp(join(tmpdir(), 'briq-attendee-archive-'));
   const service = createMeetingService({archiveDirectory:directory});
   const upstream = await listen((req,res) => service(req,res,req.url));

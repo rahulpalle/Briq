@@ -1,4 +1,4 @@
-import {transcribeMeetingAudio} from './meeting-transcribe.mjs';
+import {transcribeMeetingAudio} from '../meetings/meeting-transcribe.mjs';
 
 function invalid(){
   throw Object.assign(Error('Invalid voice clip.'),{status:400});

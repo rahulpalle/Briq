@@ -5,7 +5,8 @@ const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 
 (async()=>{
-  const {outputFiles}=await build({entryPoints:[path.join(root,'onboarding.js')],bundle:true,format:'esm',write:false,
+  const {assetPath}=await import('../server/assets.mjs');
+  const {outputFiles}=await build({entryPoints:[path.join(root,'src/features/auth/onboarding.js')],bundle:true,format:'esm',write:false,
     plugins:[{name:'test-session',setup(api){
       api.onResolve({filter:/^@supabase\/ssr$/},()=>({path:'session',namespace:'fixture'}));
       api.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const createBrowserClient=()=>({auth:{onAuthStateChange(){}}})'}));
@@ -23,7 +24,7 @@ const root=path.resolve(__dirname,'..');
         if(origin!=='http://localhost')return route.abort();
         if(pathname==='/onboarding.js')return route.fulfill({contentType:'text/javascript',body:outputFiles[0].text});
         if(!/^\/(onboarding.html|onboarding.css|sign-in.css|theme.css|theme.js|vendor\/.*)$/.test(pathname))return route.abort();
-        return route.fulfill({path:path.join(root,pathname)});
+        return route.fulfill({path:path.join(root,assetPath(pathname.slice(1)))});
       });
       await page.goto('http://localhost/onboarding.html');
       const colors=await page.locator('.swatches button').evaluateAll(rows=>rows.map(row=>row.ariaLabel));

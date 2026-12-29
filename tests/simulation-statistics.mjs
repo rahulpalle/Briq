@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import engine from '../simulations.js';
+import engine from '../src/features/tools/simulations.js';
 
 const {simulationModels:models,simulationStatistics:stats,simulationComparisonPrompt}=engine;
 const close=(actual,expected,epsilon=1e-6)=>assert(Math.abs(actual-expected)<epsilon,String(actual));

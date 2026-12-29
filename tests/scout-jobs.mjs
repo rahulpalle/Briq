@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scoutJobs} from '../scout-jobs.mjs';
+import {scoutJobs} from '../server/scout/scout-jobs.mjs';
 
 function runner(model){
   const jobs=scoutJobs();

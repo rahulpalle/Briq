@@ -4,7 +4,7 @@ const {createServer}=require('node:http');
 const {randomUUID}=require('node:crypto');
 const {chromium}=require('playwright');
 (async()=>{
-  const {createMeetingService,meetingNetwork}=await import('../meeting-service.mjs');
+  const {createMeetingService,meetingNetwork}=await import('../server/meetings/meeting-service.mjs');
   const config=meetingNetwork();
   assert.ok(config.turnUrls.length,'Set SYNCHRONOUS_TURN_URLS and SYNCHRONOUS_TURN_SECRET for this check.');
   const service=createMeetingService(config);
