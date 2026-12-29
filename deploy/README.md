@@ -175,3 +175,40 @@ Recurring simulation schedules use UTC and the saved experiment version,
 including its frozen data and assumptions. They are evaluated on a scheduler
 tick. A missed interval is coalesced into one run, rather than replaying every
 missed interval. Previous results remain available if a schedule is paused.
+
+### Background agents
+
+Agents with **Run when Briq is closed** store their instructions and a copy of
+the workspace content they can read in the private collaboration store. Each
+run fetches email, calendar events and Briq messages live when the agent has
+access to them, and can search the public web or read public https pages.
+When an agent also holds private data, it opens only pages whose address is
+written in its assignment or was cited by its web search, and other addresses
+are removed from its search queries.
+
+A Vercel Schedule named `agent-runs` calls the private `api/agent-worker`
+function every 15 minutes. On the Hobby plan Vercel adds up to 15 minutes of
+jitter. Set the build variable `SYNCHRONOUS_AGENT_SCHEDULE` to another cron
+expression, or to `off` to omit it. The daily cron job at
+`/api/agent-schedules` (`CRON_SECRET`, `SYNCHRONOUS_AGENT_CRON`) remains a
+backstop. Temporary model and provider failures are retried twice. While Briq
+is open, the workspace checks its own agents every 30 seconds. The local and
+hosted beta servers check agents on their own, though the local server only
+keeps mailbox access in memory.
+
+**Apps.** Automations → Apps stores credentials for outside data sources and
+destinations, encrypted with `SYNCHRONOUS_PROVIDER_KEY` (64 hex characters).
+A single-device local server generates its own key in its data directory.
+Data sources are read-only. Custom APIs and webhooks must use public https
+addresses on the default port.
+
+**Delivery.** An automation can deliver each result to one fixed destination
+chosen by its owner: email recipients, a Briq conversation, or a connected app.
+Messages wait for review unless the owner approves automatic sending. Approval
+is tied to the assignment and its sources. Automatic actions are held for
+review when those change elsewhere, workspace actions are off, a source was
+unavailable, or a run is more than six hours late. Each automation sends at
+most 8 automatic messages a day and each account 40. Inbox cleanup can archive
+email automatically in the same way, and suggested CRM changes can be applied
+when Briq next opens. Automations set to stay quiet leave no result when there
+is nothing to report.

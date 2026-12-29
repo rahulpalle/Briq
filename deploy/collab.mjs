@@ -1,5 +1,7 @@
 import {waitUntil} from '@vercel/functions';
 import {createSimulationJobs} from './simulation-jobs.mjs';
+import {createAgentSchedules} from './agent-schedules.mjs';
+import {providerBridge} from '../agent-providers.mjs';
 import {simulationBlobCas} from './simulation-blob-cas.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomBytes, createHash, scrypt, timingSafeEqual} from 'node:crypto';
@@ -7,7 +9,7 @@ import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
 import {readSharedFileLive,readSharedFilePeople,sharedFileLive} from './file-live.mjs';
 import {workspaceFileStore} from './workspace-storage.mjs';
-import {createScoutHandler} from '../scout-server.mjs';
+import {attachAgentSources,createScoutHandler} from '../scout-server.mjs';
 import {scoutAccountUsage} from '../scout-account-usage.mjs';
 import {createCalendarProviders} from '../calendar-providers.mjs';
 import {providerBrowserSession} from './provider-session.mjs';
@@ -175,6 +177,59 @@ export function createCollabApi(store=blobStore, options={}){
       });
       if(response.status!==202)throw Error('Could not continue the simulation slice.');
     }});
+  const providerKey=/^[0-9a-f]{64}$/i.test(process.env.SYNCHRONOUS_PROVIDER_KEY || '')?Buffer.from(process.env.SYNCHRONOUS_PROVIDER_KEY,'hex'):null;
+  let hostedProviders;
+  const agentProviders=options.local?options.agentProviders:owner=>{
+    if(!providerKey || !uuidPattern.test(owner || ''))return null;
+    try{hostedProviders ||= providerBridge({origin:'https://briq.internal',handle:createCalendarProviders({workspaceOrigin:'https://briq.internal',
+      browserSession:providerBrowserSession(workspaceFileStore(),providerKey)})});}catch{return null;}
+    return hostedProviders(owner);
+  };
+  const inChat=(who,run)=>workspaceAls.run({id:who.workspace},run);
+  const agentChat={
+    async identity(owner,from){
+      if(!from?.headers)return null;
+      const workspace=from.workspace || defaultWorkspaceId;
+      check(workspacePattern.test(workspace),400,'Choose a valid workspace.');
+      const user=options.local?await session({headers:from.headers},localAuth):owner;
+      return user?{user,workspace}:null;
+    },
+    room:(who,id)=>inChat(who,async()=>{
+      const room=await openRoom(who.user,id);
+      check(room.kind!=='board',400,'Choose a conversation.');
+      await checkDirectMessaging(who.user,room);
+      return summary(room,who.user,undefined,{people:await peopleMap(roomMembers(room))});
+    }),
+    send:(who,id,request,message)=>inChat(who,()=>append(who.user,id,{id:request,message})),
+    recent:(who,{items})=>inChat(who,async()=>{
+      const rooms=(await inbox(who.user)).filter(room=>room.kind!=='board').slice(0,items?8:20);
+      return Promise.all(rooms.map(async room=>{
+        let list=[];
+        if(items){
+          const page=foldEvents((await loadEvents(await openRoom(who.user,room.id))).items).filter(item=>item.message && !item.deleted).slice(-12);
+          const people=await peopleMap(page.map(item=>item.author));
+          list=page.map(item=>({author:String(people[item.author]?.name || item.author || '').slice(0,120),message:String(item.message).slice(0,600)}));
+        }else if(room.last)list=[{author:'',message:String(room.last).slice(0,600)}];
+        return {id:room.id,name:String(room.name || 'Conversation').slice(0,200),updated:room.updated || 0,unread:room.unread || 0,items:list};
+      }));
+    })
+  };
+  const agentSchedules=createAgentSchedules({providers:agentProviders,chat:agentChat,secretKey:options.local?options.agentKey:providerKey,fetchPage:options.agentFetch,
+    continueLater:options.local?null:async({rotation,depth})=>{
+      const secret=process.env.CRON_SECRET;
+      if(!secret || process.env.VERCEL_ENV && process.env.VERCEL_ENV!=='production')return;
+      const configured=process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      const host=configured==='synchronousoffice.vercel.app'?configured:'www.briq.sh';
+      await fetch('https://'+host+'/api/collab?'+new URLSearchParams({space:'agents',action:'dispatch',rotation,depth}),
+        {redirect:'error',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+secret}});
+    },store:store===blobStore?simulationBlobCas(store):store,body,json,local:Boolean(options.local),
+    background:options.local?task=>{task.catch(()=>{});}:waitUntil,
+    scout:()=>options.scout || scout,
+    usage:owner=>{
+      if(options.local)return undefined;
+      try{return scoutAccountUsage(workspaceFileStore(),owner);}catch{return undefined;}
+    }});
+  if(options.agentScheduler)agentSchedules.startLocal();
   const authCookie=options.cookie || '__Host-synchronous-chat';
   const localAuth={read:store.read.bind(store),write:store.write.bind(store),insert:store.insert.bind(store),meter:store.meter.bind(store),cookie:authCookie,secure:options.secure,local:Boolean(options.local)};
   const read=path=>store.read(path);
@@ -879,6 +934,10 @@ export function createCollabApi(store=blobStore, options={}){
         if(url.pathname==='/api/simulation-recovery')url.searchParams.set('action','recover');
         return await simulationJobs.handler(req,res,url,req.briqAccountId||req.workspaceAccount||(options.local?'local':null));
       }
+      if(url.searchParams.get('space')==='agents'||url.pathname==='/api/agent-schedules'){
+        if(url.pathname==='/api/agent-schedules')url.searchParams.set('action','dispatch');
+        return await agentSchedules.handler(req,res,url,req.briqAccountId||req.workspaceAccount||(options.local?'local':null));
+      }
       if(!workspaceAls.getStore()){
         const requestedWorkspace=url.searchParams.get('workspace') || defaultWorkspaceId;
         check(workspacePattern.test(requestedWorkspace),400,'Choose a valid workspace.');
@@ -949,6 +1008,7 @@ export function createCollabApi(store=blobStore, options={}){
         req.scoutJobStore=auth;
         req.scoutAccountUsage=scoutAccountUsage(auth,user);
         req.scoutWaitUntil=waitUntil;
+        attachAgentSources(scout,(input,ids,zone)=>agentSchedules.sources(input.workspaceAccount,ids,zone,input));
         return await scout(req,res,path,(status,value)=>{res.statusCode=status;json(res,value);});
       }
       async function currentUser(){
@@ -1146,7 +1206,7 @@ export function createCollabApi(store=blobStore, options={}){
       json(res,{error:error.status?error.message:'Workspace storage is temporarily unavailable. Please retry.'});
     }
   }
-  return {handler,session:(req)=>session(req,localAuth),auth:localAuth};
+  return {handler,session:(req)=>session(req,localAuth),auth:localAuth,agentSchedules};
 }
 
 const scoutRoutes=new Map([
@@ -1167,4 +1227,6 @@ const scout=createScoutHandler({
 const defaultApi=createCollabApi();
 export default defaultApi.handler;
 export {session,body,check,json};
+// Only the private scheduled function calls this. No public route reaches it.
+export const runScheduledAgents=()=>defaultApi.agentSchedules.dispatch({budget:90000,rotation:Math.floor(Date.now()/900000)});
 export {blobRead as read, blobWrite as write, blobMeter as meter, withMessagesBlob};

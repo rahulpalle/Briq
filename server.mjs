@@ -1,4 +1,8 @@
-import {createScoutHandler} from './scout-server.mjs';
+import {attachAgentSources,createScoutHandler} from './scout-server.mjs';
+import {providerBridge} from './agent-providers.mjs';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {join} from 'node:path';
 import {createCollabApi} from './deploy/collab.mjs';
 import {createFsCollabStore} from './deploy/collab-fs.mjs';
 import { createShareService } from './share-service.mjs';
@@ -12,7 +16,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './report-data-sources.mjs';
 
-const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
+const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','agent-events.js','agent-automation.js','agent-connect.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
   'shared-edit-merge.js','file-access.js','live-collab.js','scout-board.js','scout-finance.js','scout-file-edit.js','scout-drafts.js', 'scout-inline.js', 'attachment-cards.css','attachment-cards.js','scout-attachments.js', 'scout-agent.js','scout-changes.js','scout-editors.js','scout-review.js','scout-work.js','scout-notifications.js','scout-memory.js','scout-connectors.js','financial-planning.js',
   'messages.js', 'public-collab.js', 'whiteboards.js', 'office-connections.js', 'query-data.js', 'vendor/query/worker.js', 'vendor/scout/worker.js', 'slide-media.js', 'vendor/mail/postal-mime-4.2.1.js', 'vendor/mail/LICENSE.txt', 'vendor/mail/icloud.jpeg', 'vendor/mail/yahoo.jpeg', 'vendor/mail/proton.jpeg',
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',
@@ -39,12 +43,34 @@ export function createWorkspaceHandler({
   reportSources=createReportSources(reportSourceConfig), scheduledReportSource,
   meetingNetworkConfig=meetingNetwork(),
   meetingArchiveDirectory=process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',
-  collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab'
+  collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab',
+  agentScheduler=false,agentFetch
 } = {}) {
   const assistant=createScoutHandler({apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
-    secure:workspaceOrigin?.startsWith('https:')});
-  const collab=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false}).handler;
+    secure:workspaceOrigin?.startsWith('https:'),fetchPage:agentFetch});
   const calendars = createCalendarProviders({...calendarOptions,workspaceOrigin});
+  const bridge=providerBridge({handle:calendars,origin:workspaceOrigin || 'http://127.0.0.1'});
+  let deviceCookie;
+  const cookieOf=from=>/(?:^|;\s*)(sync_cal=[A-Za-z0-9_-]+)/.exec(from?.headers?.cookie || '')?.[1];
+  const agentProviders=(owner,from)=>{
+    if(owner!=='local')return calendarOptions?.grants?bridge(owner):null;
+    const cookie=cookieOf(from) || deviceCookie;
+    return cookie?bridge(undefined,cookie):null;
+  };
+  agentProviders.remember=(owner,from)=>{if(owner==='local')deviceCookie=cookieOf(from) || deviceCookie;};
+  const configuredKey=(calendarOptions?.env || process.env).SYNCHRONOUS_PROVIDER_KEY;
+  let agentKey=/^[0-9a-f]{64}$/i.test(configuredKey || '')?Buffer.from(configuredKey,'hex'):null;
+  // Shared servers need an operator key. A single-device server keeps its own beside its data.
+  const loadKey=()=>{
+    if(agentKey || workspaceOrigin)return agentKey;
+    const file=join(collabDirectory,'agent-key');
+    mkdirSync(collabDirectory,{recursive:true});
+    try{writeFileSync(file,randomBytes(32).toString('hex'),{mode:0o600,flag:'wx'});}catch(error){if(error.code!=='EEXIST')throw error;}
+    return agentKey=Buffer.from(readFileSync(file,'utf8').trim(),'hex');
+  };
+  const collabApi=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler,agentProviders,agentKey:loadKey,agentFetch});
+  const collab=collabApi.handler;
+  attachAgentSources(assistant,(req,ids,zone)=>collabApi.agentSchedules.sources(req.workspaceAccount || 'local',ids,zone,req));
   const meetings = createMeetingService({...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory,apiKey,transcribeFetch:queryModel});
   const remoteMeetings=meetingOrigin ? new URL(meetingOrigin) : null;
   if(remoteMeetings && (remoteMeetings.origin!==meetingOrigin ||
@@ -191,7 +217,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (origin) {
     createServer(publicShareHandler(origin,shareService)).listen(Number(process.env.SYNCHRONOUS_SHARE_PORT || 8082),'127.0.0.1');
   }
-  createServer(createWorkspaceHandler({shareService})).listen(port, '127.0.0.1', () => {
+  createServer(createWorkspaceHandler({shareService,agentScheduler:true})).listen(port, '127.0.0.1', () => {
     console.log('Synchronous: http://127.0.0.1:' + port);
   });
 }

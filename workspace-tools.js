@@ -18,6 +18,7 @@ const workspaceTools=(()=>{
   function restore(name,state){
     const tool=tools[name];
     if(name==='Organizations' && ['contacts','deals','people'].includes(state?.section))state={section:{contacts:'teams',deals:'status',people:'members'}[state.section]};
+    if(tool.aliases && Object.hasOwn(tool.aliases,state?.section))state={section:tool.aliases[state.section]};
     const detail=tool.detail && state?.section===tool.detail && state.id;
     section=detail?tool.detail:tool.sections.find(([key])=>key===state?.section)?.[0] || '';
     id=detail || (tool.details?.includes(section) && state?.id) || null;
@@ -40,7 +41,7 @@ const workspaceTools=(()=>{
     const options=createOptions(page);
     for(const option of options)menu.item(...option).closest('details').classList.add('sidebar-create-menu');
     for(const [key,label,icon,group] of tool.sections){
-      const row=ui.item(label,icon,()=>go(key),page===view && (section===key || (page==='Simulations' && !key && section===tool.detail) || (page==='Agents' && key==='agents' && section===tool.detail)));
+      const row=ui.item(label,icon,()=>go(key),page===view && (section===key || (['Simulations','Agents'].includes(page) && !key && section===tool.detail)));
       if(group)row.classList.add('tool-group-start');
     }
     if(tool.createMenu)return;

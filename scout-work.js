@@ -25,10 +25,11 @@ async function scoutJobCall(action,body,id){
   if(!response.ok)throw Object.assign(Error(result.error || 'Could not check Scout task.'),{status:response.status});
   return result;
 }
-async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,independentReview=false,team=false,resumeId){
+async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,independentReview=false,team=false,resumeId,agent){
   if(model==='local')throw Error('Choose a connected model for background work.');
-  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId});
-  scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now()});
+  const {missed,...details}=agent || {};
+  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId,...details});
+  scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now(),...(missed?{missed}:{})});
   return id;
 }
 async function scoutWorkCommand(prompt,request,scope,attached){
@@ -103,8 +104,13 @@ async function scoutPollWork(){
         }
         const latest=assistantConversation(item.thread);
         if(!latest)return;
+        if(result.state==='quiet' && (latest.agentRun==='scheduled' || latest.agentRun==='event')){
+          agentTools.quietRun(latest);
+          scoutPendingChange(item.id);
+          return;
+        }
         if(!latest.content.some(m=>m.scoutJob===item.id)){
-          const {text,proposal}=result.state==='done'?scoutDeliverables(result.text,item):
+          const {text,proposal}=result.state==='done'?(latest.agentRun?await scoutAgentOutcome(result,item):scoutDeliverables(result.text,item)):
             {text:(result.error || 'Cancelled the background task.')+(result.resumable?' Repeat the same background request with unchanged sources to resume verification.':'')};
           const links=[],edits=[];
           if(result.state==='done' && item.meeting && assistantActionsEnabled()){
@@ -116,9 +122,10 @@ async function scoutPollWork(){
             if(!existing)edits.push({after:note});
           }
           if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,...(result.resumable?{resumeJob:item.id}:{}),
+            ...(result.steps?.length?{agentSteps:result.steps}:{}),
             ...(latest.agentRun && result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
           syncAssistantConversation();
-          if(latest.agentRun==='scheduled')agentTools.delivered(latest.id,result.state==='done');
+          if(latest.agentRun==='scheduled' || latest.agentRun==='event')agentTools.delivered(latest.id,result.state==='done');
           else if(!scoutChatVisible(latest.id)||document.hidden){
             const receipt=assistantConversation(latest.id)?.content.find(m=>m.scoutJob===item.id);
             if(receipt)briqPreferences.notify('reminders',result.state==='done'?'Scout finished a background task.':'A Scout task needs attention.',undefined,
@@ -221,24 +228,230 @@ async function scoutPollMeeting(job){
   syncAssistantConversation();
 }
 
+const scoutPlural=(n,word)=>n+' '+word+(n===1?'':'s');
+// Adds the server's delivery and archive results to an agent outcome.
+async function scoutAgentOutcome(result,item){
+  let {text,proposal}=scoutDeliverables(result.text,item);
+  const original=text,sent=result.delivery,notes=item.missed?[item.missed]:[];
+  // Show the drafts in the chat so they can be read before review and remembered by later runs.
+  const drafts=scoutSendPlan(proposal?.send || []).filter(draft=>!text.includes(draft.body.trim().slice(0,200)));
+  if(drafts.length)text+='\n\n'+(drafts.length===1?'Draft for review:':'Drafts for review:')+'\n\n'+drafts.map(draft=>
+    (draft.kind==='email'?'To '+draft.to+' · '+draft.subject:'To '+draft.room)+'\n'+draft.body).join('\n\n');
+  const add=extra=>{proposal={files:[],tasks:[],send:[],project:item.project || null,...proposal,...extra};};
+  let owner;
+  try{owner=agentTools.find(item.agent || workspaceStorage.getItem(scoutAgentRefKey(item.thread)));}catch{}
+  if(proposal?.crm?.length && owner?.autoCrm && assistantActionsEnabled()){
+    try{
+      const plan=scoutCrmPlan(proposal.crm,item.id);
+      if(plan.changes){
+        await crmCommit(plan.before,plan.next);
+        window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:crmStorageKey()}));
+        notes.push('Saved '+scoutPlural(plan.changes,'change')+' to CRM automatically:\n'+plan.preview);
+      }
+      delete proposal.crm;
+      if(![proposal.files,proposal.tasks,proposal.drafts,proposal.send].some(list=>list?.length))proposal=undefined;
+    }catch{/* Leave the changes for review. */}
+  }
+  if(result.archived?.length)notes.push('Archived '+scoutPlural(result.archived.length,'email')+':\n'+result.archived.map(row=>'• '+row.from+' · '+row.subject).join('\n'));
+  const archive=(Array.isArray(result.archive)?result.archive:[]).filter(row=>/^(gmail|outlook):./.test(row?.id || '')).slice(0,30);
+  if(archive.length){
+    add({archive});
+    if(result.held)notes.push('Didn’t archive email automatically. '+result.held);
+  }
+  let delivery,agentMemory;
+  if(sent){
+    delivery={state:sent.state,label:sent.label};
+    if(sent.body && !text.includes(sent.body.trim().slice(0,200)))text+='\n\nMessage for '+sent.label+':\n'+(sent.kind==='email' && sent.subject?sent.subject+'\n\n':'')+sent.body;
+    if(sent.body)agentMemory=(original===sent.body?original:original+'\n\n'+sent.body).slice(0,2500);
+    if(sent.state==='sent')notes.push('Sent to '+sent.label+'.');
+    if(sent.state==='review' && sent.note)notes.push('Held for your review. '+sent.note);
+    if(sent.state==='failed')notes.push('Couldn’t send to '+sent.label+'. '+sent.note);
+    if(sent.state==='unknown')notes.push(sent.note);
+    if(['review','failed'].includes(sent.state) && sent.id)
+      add({delivery:{id:sent.id,kind:sent.kind,label:sent.label,limit:sent.limit,subject:sent.subject,body:sent.body,from:sent.from || ''}});
+  }
+  return {text:[text,...notes].join('\n\n'),proposal,delivery,agentMemory};
+}
+function scoutDeliveryDraft(item){
+  const email=item.kind==='email';
+  return {
+    title:email?'Email preview':'Message preview',values:{to:item.label,from:item.from,subject:item.subject,body:item.body},
+    fields:[...(item.from?[{key:'from',label:'From',readOnly:true}]:[]),{key:'to',label:'To',readOnly:true},
+      ...(email?[{key:'subject',label:'Subject',limit:200}]:[]),{key:'body',label:'Message',kind:'body',limit:item.limit}],
+    summary:()=>'Send to '+item.label,
+    validate:values=>{
+      const body=values.body.trim(),subject=values.subject.trim();
+      if(!body || body.length>item.limit)throw Error('Enter a message of up to '+item.limit.toLocaleString()+' characters.');
+      if(/[\r\n]/.test(subject))throw Error('Keep the subject on one line.');
+      return {subject,body};
+    }
+  };
+}
+async function scoutArchiveMail(rows){
+  const accounts=(await getMailAccounts()).filter(account=>account.connected);
+  if(!accounts.length)throw Error('Connect your mailbox in Mail to archive these emails.');
+  let done=0,last='';
+  for(const row of rows){
+    const at=row.id.indexOf(':'),provider=row.id.slice(0,at),id=row.id.slice(at+1);
+    const account=accounts.find(box=>box.provider===provider && (!row.box || box.connectionId===row.box));
+    if(!account){last='The mailbox is no longer connected.';continue;}
+    try{await accountRequest(provider,'archive',{id,undo:false,connectionId:account.connectionId});done++;}
+    catch(error){last=error.message;}
+  }
+  if(!done)throw Error('No email was archived. '+last);
+  return 'Archived '+scoutPlural(done,'email')+'.'+(done<rows.length?' '+(rows.length-done)+' couldn’t be archived. '+last:'');
+}
 // A background review returns data only. Reconstruct a narrow set of new-file and
 // task actions locally. No provider-supplied action, recipient or file id is executed.
 function scoutDeliverables(raw,item){
   let bundle;
   try{bundle=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return {text:raw};}
+  const send=Array.isArray(bundle?.send)?bundle.send:[];
+  if(Array.isArray(bundle?.crm) && bundle.crm.length && typeof bundle.text==='string' && bundle.text.trim() && !item.meeting){
+    let crmAllowed=false;
+    try{crmAllowed=Boolean(agentTools.find(item.agent || workspaceStorage.getItem(scoutAgentRefKey(item.thread)))?.access?.includes('crm'));}catch{}
+    if(crmAllowed){
+      const proposal={files:Array.isArray(bundle.files)?bundle.files:[],tasks:Array.isArray(bundle.tasks)?bundle.tasks:[],send,crm:bundle.crm,project:item.project || null};
+      try{
+        if(proposal.files.length || proposal.tasks.length || proposal.drafts?.length)scoutProposalPlan(proposal,item.id);
+        scoutSendPlan(send);
+        if(!scoutCrmPlan(proposal.crm,item.id).changes){
+          delete proposal.crm;
+          return proposal.files.length || proposal.tasks.length || send.length?{text:bundle.text,proposal}:{text:bundle.text};
+        }
+        return {text:bundle.text,proposal};
+      }catch(error){return {incomplete:true,text:bundle.text+'\n\nCould not prepare these suggestions for approval. '+error.message};}
+    }
+  }
   if(!bundle || typeof bundle.text!=='string' || !bundle.text.trim() ||
-    !Array.isArray(bundle.files) || !Array.isArray(bundle.tasks))return {text:raw};
-  const proposal={files:item.meeting?[]:bundle.files,tasks:bundle.tasks,drafts:item.meeting?[]:bundle.drafts??[],project:item.project || null};
+    !Array.isArray(bundle.files) || !Array.isArray(bundle.tasks)){
+    if(send.length && typeof bundle?.text==='string' && bundle.text.trim()){
+      try{scoutSendPlan(send);return {text:bundle.text,proposal:{files:[],tasks:[],send,project:item.project || null}};}
+      catch{return {text:bundle.text};}
+    }
+    return {text:raw};
+  }
+  const proposal={files:item.meeting?[]:bundle.files,tasks:bundle.tasks,send,drafts:item.meeting?[]:bundle.drafts??[],project:item.project || null};
   if(!Array.isArray(proposal.drafts))return {text:raw};
-  const count=proposal.files.length+proposal.tasks.length+proposal.drafts.length;
+  const count=proposal.files.length+proposal.tasks.length+proposal.drafts.length+proposal.send.length;
   if(!count)return {text:bundle.text};
   try{
-    scoutProposalPlan(proposal,item.id);
+    if(proposal.files.length || proposal.tasks.length || proposal.drafts?.length)scoutProposalPlan(proposal,item.id);
+    scoutSendPlan(proposal.send);
     return {text:bundle.text,proposal};
   }catch(error){
     return {incomplete:true,text:bundle.text+'\n\nCould not prepare these suggestions for approval. '+error.message+'\n'+
-      JSON.stringify({files:proposal.files,tasks:proposal.tasks,drafts:proposal.drafts})};
+      JSON.stringify({files:proposal.files,tasks:proposal.tasks,drafts:proposal.drafts,...(proposal.send.length?{send:proposal.send}:{})})};
   }
+}
+function scoutSendPlan(send){
+  if(!Array.isArray(send) || send.length>3)throw Error('Prepare up to three messages at a time.');
+  return send.map(item=>{
+    if(!item || typeof item.body!=='string' || !item.body.trim())throw Error('Each message needs a body.');
+    if(item.kind==='email'){
+      if(typeof item.to!=='string' || typeof item.subject!=='string')throw Error('Each email needs recipients and a subject.');
+      const link=item.thread;
+      return {kind:'email',to:item.to.slice(0,300),subject:item.subject.slice(0,300),body:item.body.slice(0,12000),
+        ...(typeof link?.id==='string' && /^(gmail|outlook):./.test(link.id) && typeof link.to==='string'?{thread:{id:link.id,box:String(link.box || ''),to:link.to.toLowerCase()}}:{})};
+    }
+    if(item.kind==='message'){
+      if(typeof item.room!=='string' || !item.room.trim())throw Error('Each group update needs a conversation name.');
+      return {kind:'message',room:item.room.trim().slice(0,120),body:item.body.slice(0,4000)};
+    }
+    throw Error('Messages can be email or a Briq conversation.');
+  });
+}
+async function scoutReviewSend(send,anchor,sentSoFar){
+  const notes=[];
+  try{await scoutReviewEach(send,anchor,notes);}
+  catch(error){if(notes.length)await sentSoFar?.(notes);throw notes.length?Error(error.message.replace(' No message was sent.','')+' '+notes.join(' ')):error;}
+  return notes;
+}
+async function scoutReviewEach(send,anchor,notes){
+  for(const item of scoutSendPlan(send)){
+    if(item.kind==='email'){
+      const senders=(await getMailAccounts()).filter(account=>account.connected);
+      if(!senders.length)throw Error('Connect a Gmail or Outlook account in Mail to send this email.');
+      const labels=senders.map(account=>account.email || cloudApps[account.provider]);
+      const senderOptions=senders.length>1?senders.map((account,index)=>({
+        value:String(index),label:account.email?account.email+' · '+cloudApps[account.provider]:labels[index]
+      })):null;
+      const cut=item.thread?item.thread.id.indexOf(':'):-1;
+      const home=item.thread?senders.findIndex(box=>box.provider===item.thread.id.slice(0,cut) && (!item.thread.box || box.connectionId===item.thread.box)):-1;
+      const preview=scoutEmailDraft({to:item.to,subject:item.subject,body:item.body,sender:senderOptions?(home<0?'':String(home)):labels[0],senderOptions,send:true,connected:true});
+      const approved=await scoutReviewInChat(preview.summary(preview.values),'Send email','Review email',{anchor,draft:preview});
+      if(!approved)throw Error('Cancelled. No message was sent.');
+      const final=approved===true?preview.validate(preview.values):approved;
+      const {provider,connectionId}=senders[senderOptions?Number(final.sender):0];
+      const message={connectionId,to:final.recipients,subject:final.subject,body:final.body,html:false};
+      const reply=home>=0 && senders[home].provider===provider && senders[home].connectionId===connectionId && final.recipients.some(to=>to.toLowerCase()===item.thread.to);
+      let draft;
+      // Keep the reply in its thread. If the original email is gone, send it on its own.
+      if(reply)try{draft=await accountRequest(provider,'draft',{...message,replyTo:item.thread.id.slice(cut+1)});}catch(error){if(![400,404,410].includes(error.status))throw error;}
+      draft ||= await accountRequest(provider,'draft',message);
+      if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
+      if(!(await accountRequest(provider,'send',{id:draft.id,connectionId})).ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+      notes.push('Sent “'+final.subject+'”.');
+    }else{
+      if(!workspaceStaticPreview && !workspaceHasServer)throw Error('Messages is unavailable in this workspace.');
+      const {rooms}=await collabRequest('inbox',{},undefined,AbortSignal.timeout(10000));
+      const matches=rooms.filter(room=>room.kind!=='board' && (room.name || 'Conversation')===item.room);
+      if(matches.length!==1)throw Error(matches.length?'More than one conversation is named “'+item.room+'”.':'No conversation named “'+item.room+'” is available.');
+      const roomMap=new Map(matches.map(room=>[room.id,room]));
+      const preview=scoutMessageDraft(matches[0].id,item.body,roomMap);
+      const approved=await scoutReviewInChat(preview.summary(preview.values),'Send message','Review message',{anchor,draft:preview});
+      if(!approved)throw Error('Cancelled. No message was sent.');
+      const final=approved===true?preview.validate(preview.values):approved;
+      await collabRequest('send',{room:final.roomId},{id:crypto.randomUUID(),message:final.body,replyTo:null});
+      notes.push('Sent the message to “'+matches[0].name+'”.');
+    }
+  }
+}
+// Adds CRM records, or appends notes and moves deal stages on matching ones. Nothing is removed.
+function scoutCrmPlan(rows,id){
+  if(!Array.isArray(rows) || rows.length>10)throw Error('Suggest up to ten CRM changes at a time.');
+  const clean=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
+  const same=(a,b)=>Boolean(a && b) && a.toLowerCase()===b.toLowerCase();
+  const order={company:0,person:1,deal:2};
+  const wanted=rows.map((row,index)=>{
+    const kind=row?.kind,name=clean(row?.name,200);
+    if(!Object.hasOwn(order,kind) || !name)throw Error('Each CRM change needs a name and must be a person, company, or deal.');
+    const email=clean(row.email,200),stage=crmStages.find(value=>same(value,clean(row.stage,20))) || '';
+    return {id:id+'-crm-'+index,kind,name,email:/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(email)?email:'',
+      domain:clean(row.domain,200),company:clean(row.company,200),stage,notes:clean(row.notes,1500)};
+  }).sort((a,b)=>order[a.kind]-order[b.kind]);
+  const before=crmRead(),next=before.slice(),preview=[];
+  for(const row of wanted){
+    const label=crmKinds[row.kind].label.toLowerCase();
+    const pool=next.filter(record=>record.kind===row.kind);
+    const found=(row.kind==='person' && pool.find(record=>same(record.email,row.email))) ||
+      (row.kind==='company' && pool.find(record=>same(record.domain,row.domain))) ||
+      pool.find(record=>same(record.name,row.name) && !(row.kind==='person' && record.email && row.email)) ||
+      next.find(record=>record.id===row.id);
+    const company=row.kind!=='company' && next.find(record=>record.kind==='company' && same(record.name,row.company));
+    if(found){
+      const record={...found},edits=[];
+      if(row.notes && !(record.notes || '').includes(row.notes)){
+        record.notes=[record.notes,row.notes].filter(Boolean).join('\n\n').slice(0,32000);edits.push('Add note: '+row.notes);
+      }
+      if(row.kind==='deal' && row.stage && row.stage!==record.stage){edits.push('Move from '+record.stage+' to '+row.stage);record.stage=row.stage;}
+      if(row.kind==='person' && row.email && !record.email){record.email=row.email;edits.push('Add email: '+row.email);}
+      if(row.kind==='company' && row.domain && !record.domain){record.domain=row.domain;edits.push('Add domain: '+row.domain);}
+      if(company && !record.companyId){record.companyId=company.id;edits.push('Link to '+company.name);}
+      if(!edits.length)continue;
+      next[next.indexOf(found)]=record;
+      preview.push(['Update '+label+' “'+found.name+'”',...edits].join('\n'));
+      continue;
+    }
+    const record={id:row.id,kind:row.kind,name:row.name,notes:row.notes};
+    if(row.kind==='person' && row.email)record.email=row.email;
+    if(row.kind==='company' && row.domain)record.domain=row.domain;
+    if(company)record.companyId=company.id;
+    if(row.kind==='deal')Object.assign(record,{stage:row.stage || crmStages[0],currency:'USD'});
+    next.push(record);
+    preview.push(['New '+label+' “'+row.name+'”',[record.email,record.domain,company && company.name,record.stage].filter(Boolean).join(' · '),row.notes].filter(Boolean).join('\n'));
+  }
+  return {before,next,changes:preview.length,preview:preview.join('\n\n')};
 }
 function scoutProposalPlan(proposal,id){
   const parent=proposal.project,folder=parent && scoutStoredFile(parent);
@@ -278,25 +491,99 @@ function scoutProposalPlan(proposal,id){
 }
 function scoutProposalButton(entry,message){
   const threadId=assistantThreadId;
-  const label=message.proposal.drafts?.length?'Review suggested work':'Review files and tasks';
+  const send=message.proposal.send || [];
+  const workspace=Boolean(message.proposal.files?.length || message.proposal.tasks?.length || message.proposal.drafts?.length);
+  const saveLabel=message.proposal.drafts?.length?'Review suggested work':'Review files and tasks';
+  const crm=message.proposal.crm || [],archive=message.proposal.archive || [],delivery=message.proposal.delivery;
+  const kinds=[send,crm,archive,delivery?[delivery]:[],workspace?['files']:[]].filter(list=>list.length).length;
+  const label=kinds>1?'Review results':send.length || delivery?(message.agentDelivery?.state==='failed'?'Review and retry':'Review and send'):
+    crm.length?'Review CRM changes':archive.length?'Review emails to archive':saveLabel;
+  // Record finished external steps so a later cancellation cannot repeat them.
+  const progress=(change,notes,delivered)=>{
+    const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
+    if(!current?.proposal)return;
+    const rest={...change(current.proposal)};
+    const left=[rest.files,rest.tasks,rest.drafts,rest.send,rest.crm,rest.archive].some(list=>list?.length) || rest.delivery;
+    const saved={...current,proposal:left?rest:undefined,...(delivered?{agentDelivery:delivered}:{}),text:current.text+'\n\n'+notes.join('\n')};
+    if(save(files.map(file=>file.id===threadId?{...thread,content:thread.content.map(row=>row.id===message.id?saved:row)}:file))){render();syncAssistantConversation();}
+  };
   const review=button(label,async()=>{
     review.disabled=true;
     try{
-      if(!assistantActionsEnabled())throw Error('Enable workspace actions to save these suggestions.');
-      const {preview}=scoutProposalPlan(message.proposal,message.scoutJob);
-      if(!await scoutReviewInChat(preview,'Save to workspace',label,{anchor:review}))return;
-      scoutSyncFiles();
+      if(!assistantActionsEnabled())throw Error(label===saveLabel?'Enable workspace actions to save these suggestions.':'Enable workspace actions to save or send these suggestions.');
+      const notes=[];
+      let links=[],plan,crmChanges;
+      if(workspace){
+        const {preview}=scoutProposalPlan(message.proposal,message.scoutJob);
+        if(!await scoutReviewInChat(preview,'Save to workspace',saveLabel,{anchor:review}))return;
+        scoutSyncFiles();
+        const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
+        if(!assistantActionsEnabled() || threadId!==assistantThreadId || !current?.proposal ||
+          JSON.stringify(current.proposal)!==JSON.stringify(message.proposal))throw Error('The proposal changed. Reopen this chat.');
+        const checked=scoutProposalPlan(current.proposal,current.scoutJob);
+        if(checked.preview!==preview)throw Error('The destination changed. Review again.');
+        plan=checked.plan;
+        links=plan.links;
+        notes.push(plan.text);
+      }
+      if(crm.length){
+        crmChanges=scoutCrmPlan(crm,message.scoutJob);
+        if(crmChanges.changes){
+          if(!await scoutReviewInChat('Save '+(crmChanges.changes===1?'this change':crmChanges.changes+' changes')+' to your CRM?\n\n'+crmChanges.preview,'Save to CRM','Review CRM changes',{anchor:review}))return;
+          const current=assistantConversation(threadId)?.content.find(row=>row.id===message.id);
+          if(!assistantActionsEnabled() || threadId!==assistantThreadId || !current?.proposal ||
+            JSON.stringify(current.proposal)!==JSON.stringify(message.proposal))throw Error('The proposal changed. Reopen this chat.');
+          const checked=scoutCrmPlan(crm,message.scoutJob);
+          if(checked.preview!==crmChanges.preview)throw Error('The CRM changed. Review again.');
+          crmChanges=checked;
+        }else notes.push('The CRM is already up to date.');
+      }
+      let approvedDelivery,delivered;
+      const done=[];
+      const remember=()=>{if(done.length)progress(rest=>({...rest,archive:[],delivery:undefined,send:(rest.send || []).slice(done.length-(archive.length?1:0)-(delivered?1:0))}),done,delivered);};
+      if(archive.length && !await scoutReviewInChat('Archive '+(archive.length===1?'this email':archive.length+' emails')+'? You can find them later in Archives.\n\n'+
+          archive.map(row=>row.from+' · '+row.subject+(row.reason?'\n'+row.reason:'')).join('\n\n'),'Archive','Review emails to archive',{anchor:review}))return;
+      if(delivery){
+        const draft=scoutDeliveryDraft(delivery);
+        approvedDelivery=await scoutReviewInChat(draft.summary(),delivery.kind==='email'?'Send email':'Send message','Review message',{anchor:review,draft});
+        if(!approvedDelivery)return;
+        if(approvedDelivery===true)approvedDelivery=draft.validate(draft.values);
+      }
+      if(archive.length){
+        if(!assistantActionsEnabled())throw Error('Enable workspace actions to archive these emails.');
+        done.push(await scoutArchiveMail(archive));
+      }
+      if(delivery){
+        try{
+          if(!assistantActionsEnabled())throw Error('Enable workspace actions to send this message.');
+          const outcome=await agentAutomation.request('send',{id:delivery.id,...approvedDelivery});
+          done.push('Sent to '+outcome.label+'.');
+          delivered={state:'sent',label:outcome.label};
+        }catch(error){
+          if(error.status===404 || error.status===409){done.push(error.message);delivered={state:'unknown',label:delivery.label};remember();}
+          else if(done.length)progress(rest=>({...rest,archive:[]}),done);
+          throw error;
+        }
+      }
+      if(send.length){
+        try{done.push(...await scoutReviewSend(send,review,sent=>{done.push(...sent);}));}
+        catch(error){remember();throw error;}
+      }
+      notes.push(...done);
       const thread=assistantConversation(threadId),current=thread?.content.find(row=>row.id===message.id);
-      if(!assistantActionsEnabled() || threadId!==assistantThreadId || !current?.proposal ||
-        JSON.stringify(current.proposal)!==JSON.stringify(message.proposal))throw Error('The proposal changed. Reopen this chat.');
-      const checked=scoutProposalPlan(current.proposal,current.scoutJob);
-      if(checked.preview!==preview)throw Error('The destination changed. Review again.');
-      const saved={...current,proposal:undefined,links:[...current.links,...checked.plan.links],
-        text:current.text+'\n\n'+checked.plan.text};
-      scoutAttachChanges(saved,scoutPlanEdits(checked.plan));
+      if(!current?.proposal || JSON.stringify(current.proposal)!==JSON.stringify(message.proposal))throw Error('The proposal changed. Reopen this chat.');
+      const saved={...current,proposal:undefined,links:[...current.links,...links],...(delivered?{agentDelivery:delivered}:{}),
+        text:current.text+'\n\n'+notes.filter(Boolean).join('\n')};
+      if(plan)scoutAttachChanges(saved,scoutPlanEdits(plan));
+      if(crmChanges?.changes){
+        await crmCommit(crmChanges.before,crmChanges.next);
+        window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:crmStorageKey()}));
+        saved.text=current.text+'\n\n'+[...notes,'Saved '+crmChanges.changes+(crmChanges.changes===1?' change':' changes')+' to CRM.'].filter(Boolean).join('\n');
+      }
       const updated={...thread,updated:Date.now(),content:thread.content.map(row=>row.id===message.id?saved:row)};
-      commitScoutRecords(checked.plan.files.map(f=>f.id===threadId?updated:f),
-        [...workspaceRecords,...checked.plan.records],checked.plan.records.length);
+      const next=(plan?.files || files).map(file=>file.id===threadId?updated:file);
+      if(plan)commitScoutRecords(next,[...workspaceRecords,...plan.records],plan.records.length);
+      else if(!save(next))return;
       render();syncAssistantConversation();
       if(window.betaAccount)await betaFlush();
     }catch(error){await workspaceAlert(error.message);}
