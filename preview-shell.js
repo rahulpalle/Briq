@@ -874,7 +874,22 @@ const tabNavigation = element('div','','home-tab-navigation');
 tabNavigation.setAttribute('role','group');
 tabNavigation.ariaLabel = 'Page navigation';
 tabNavigation.append(backTab,forwardTab);
-homeChats.append(tabNavigation);
+// Only the tabs scroll. Keep history and creation controls outside the viewport.
+function revealTab(strip){
+  const selected=strip.querySelector('[data-workspace-selected],.pane-tab-group>[aria-pressed=true]')?.parentElement;
+  if(!selected || strip.scrollWidth<=strip.clientWidth)return;
+  const bounds=strip.getBoundingClientRect(),tab=selected.getBoundingClientRect();
+  if(tab.left<bounds.left)strip.scrollLeft+=tab.left-bounds.left;
+  else if(tab.right>bounds.right)strip.scrollLeft+=tab.right-bounds.right;
+}
+const stripObserver=new ResizeObserver(entries=>entries.forEach(entry=>revealTab(entry.target)));
+function tabViewport(){
+  const strip=element('div','','workspace-tab-viewport');
+  stripObserver.observe(strip);
+  return strip;
+}
+const mainStrip=tabViewport();
+homeChats.append(tabNavigation,mainStrip,newChat);
 
 function orderedTabs(){
   const tabs = [...homeChats.querySelectorAll('.assistant-tab>[role=tab],.closable-tab>button:first-child,.empty-chat-tab')];
@@ -936,7 +951,9 @@ const nameObserver=new ResizeObserver(alignFileName);
 nameObserver.observe($('file-path'));
 function updateTabNavigation(){
   const tabs=orderedTabs(), index=selectedIndex(tabs);
+  const changed=tabs[index] && !tabs[index].hasAttribute('data-workspace-selected');
   tabs.forEach((tab,i)=>tab.toggleAttribute('data-workspace-selected',i===index));
+  if(changed)revealTab(mainStrip);
   refreshArrows();
   alignFileName();
   alignTaskPage();
@@ -1632,7 +1649,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
   const tab=button(newChatTab?'Chat':'Home',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
   if(newChatTab)labelWorkspaceTab(tab,'Chat','composeChat');
   else labelWorkspaceTab(tab,'Search','home');
-  newChat.before(launcherTabs);
+  mainStrip.append(launcherTabs);
   const group=closableTab(tab,'new',()=>{
     const frame=liveBodies.get(tab);
     if(frame?.contentWindow?.closeEditor && !frame.contentWindow.closeEditor(()=>group.querySelector('.tab-dismiss').click()))return;
@@ -1679,7 +1696,7 @@ chatTabs.addEventListener('click',event=>{
   if(tab && !isFullPageScout()){event.stopImmediatePropagation();openScoutHome(tab.id.slice('assistant-tab-'.length));}
 },true);
 const fileStrip=element('nav','','space-tab-strip');
-fileStrip.ariaLabel='Open files';homeChats.append(fileStrip);
+fileStrip.ariaLabel='Open files';mainStrip.append(fileStrip);
 const emptyChat=button('Chat',()=>openScoutHome(),'empty-chat-tab');
 labelWorkspaceTab(emptyChat,'Chat');
 const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
@@ -1688,7 +1705,7 @@ const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
   activate();
 });
 firstTabGroup.classList.add('first-workspace-tab');
-homeChats.append(firstTabGroup);
+mainStrip.append(firstTabGroup);
 const spaceTabs=new Map();let stripSignature='';
 let deferredSharedTab;
 function visitSpace(key){
@@ -2172,6 +2189,8 @@ function displaySplit(selected){
       showBodies(...panes);
   paneTabs.forEach((items,index)=>{
     const heading=splitHeaders[index];
+    const strip=heading.querySelector('.workspace-tab-viewport') || tabViewport();
+    strip.replaceChildren();
     heading.replaceChildren();
     const nav=()=>liveBodies.get(selected[index])?.contentWindow?.tabNavigationController || (liveBodies.has(selected[index])?null:workspaceNavigation);
     for(const [label,icon,offset] of [['Back','previous',-1],['Forward','next',1]]){
@@ -2203,7 +2222,7 @@ function displaySplit(selected){
     });
     dismiss.classList.add('pane-dismiss');
     group.append(pill,dismiss);
-    heading.append(group);
+    strip.append(group);
     pill.onpointerdown=event=>{
       if(event.button!==0)return;
       pill.setPointerCapture(event.pointerId);
@@ -2236,8 +2255,8 @@ function displaySplit(selected){
       if(!event.shiftKey)return openCreationPicker(index);
       placeInPane(createLauncherTab(true,null,{params:'chat=new'}),index);
     });
-    heading.append(add);
-    heading.querySelector('[aria-pressed=true]')?.parentElement.scrollIntoView({inline:'nearest',block:'nearest'});
+    heading.append(strip,add);
+    revealTab(strip);
   });
   resizePanes(splitRatio);
   window.syncMeetingCallStage?.();
@@ -2424,8 +2443,7 @@ parent.textContent=parentLabel;
 parent.hidden=!parentLabel || crumbLabel===parentLabel || (view==='Email'&&parentLabel==='Mail');
 if(!parent.isConnected)$('crumb').before(parent);
 syncSpaceAccountsPath(isSpaceLibraryPage());
-const destination=homeChats;
-if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
+if(chatTabs.parentElement!==mainStrip)mainStrip.append(chatTabs);
 syncPageTab(group,crumbLabel);
 updateTabNavigation();
 renderContext(group);

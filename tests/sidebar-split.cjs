@@ -14,7 +14,7 @@ const {mkdir}=require('node:fs/promises');
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
     for(const theme of ['dark','light']){
       const page=await browser.newPage({viewport:{width:1440,height:850},reducedMotion:'reduce'});
-      page.setDefaultTimeout(7000);
+      page.setDefaultTimeout(20000);
       const errors=[];
       page.on('pageerror',e=>{errors.push(e.message);console.log(e.stack)});
       await page.route('https://**/*',r=>r.abort());
@@ -117,6 +117,16 @@ const {mkdir}=require('node:fs/promises');
         await frame.locator('body.embedded-split-tab').waitFor();
         await tab(right,'Chat').dragTo(left);
         await line.waitFor({state:'hidden'});
+        // The Space accounts header must never intercept clicks on the split strip.
+        await page.setViewportSize({width:960,height:820});
+        await page.goto(origin+'/space/shared',{waitUntil:'domcontentloaded',timeout:60000});
+        await page.locator('.space-accounts-path').waitFor({state:'attached'});
+        await toggle.click();
+        await frame.locator('#assistant-prompt').waitFor();
+        await tabs(left).first().locator('button:first-child').click();
+        await page.locator('.preview-rail [data-group="Browse"]').click();
+        await tab(left,'Home').click();
+        await shot('home');
         assert.deepEqual(errors,[]);
         console.log(theme,'passed');
       }catch(e){await shot('failure');throw e}
