@@ -138,7 +138,7 @@ html[data-workspace-startup] #workspace-startup{
 }
 .briq-loading-ring{
   display:block;flex:none;color:var(--text-soft);opacity:.8;
-  animation:briq-loading-turn .85s linear infinite;
+  animation:briq-loading-turn 1.2s linear infinite;
 }
 @keyframes briq-loading-turn{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){
