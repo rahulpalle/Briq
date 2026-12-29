@@ -41,7 +41,7 @@ export function createBetaHandler({directory,origin,editorOrigin,discoveryOrigin
   const scheduled=reportSources.hasSources?createReportRefresh(db,reportSources):null;
   const base=createWorkspaceHandler({workspaceOrigin:origin,calendarOptions:{env,grants,upstream:fetcher},assistantGrants:grants,
     meetingNetworkConfig:meetingNetwork(env),
-    meetingArchiveDirectory:resolve(directory,'meeting-archives'),
+    meetingArchiveDirectory:resolve(directory,'meeting-archives'),agentScheduler:process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url,
     reportSources,scheduledReportSource:scheduled?.cached,
     apiKey:env.OPENAI_API_KEY || '',anthropicKey:env.ANTHROPIC_API_KEY || '',models:(env.SYNCHRONOUS_MODELS || '').split(',').map(s=>s.trim()).filter(Boolean),
     queryModel:fetcher,shareService:shares,

@@ -28,7 +28,8 @@ const protectedHandler=require('./auth.cjs').protectedApi(handler);
 module.exports=(req,res)=>{
   const url=new URL(req.url,'https://briq.sh');
   const scheduler=url.pathname==='/api/simulation-recovery'||url.searchParams.get('space')==='simulations' &&
-    ['recover','continue'].includes(url.searchParams.get('action'));
+    ['recover','continue'].includes(url.searchParams.get('action'))||url.pathname==='/api/agent-schedules'||
+    url.searchParams.get('space')==='agents' && url.searchParams.get('action')==='dispatch';
   return req.method==='GET' && scheduler ? handler(req,res) : protectedHandler(req,res);
 };`);
   const refresh=join(output,'functions/api/sheet-refresh.func');

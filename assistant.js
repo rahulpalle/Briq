@@ -94,7 +94,7 @@ function assistantScope(selection = assistantProjects.get(assistantThreadId), mo
   const label = container?.name || 'Entire workspace';
   const agentRun = assistantAgentRuns.get(assistantThreadId)?.mode===mode;
   return {label,mode,readRoot:container?.id,parent:project?.id || container?.id,item:active,items,
-    text:includeText?[agentRun ? agentTools.overview(container,items) : container?.tasks?.length ? assistantFileText(container) : '',
+    text:includeText?[agentRun ? agentTools.overview(container,items,assistantAgentRuns.get(assistantThreadId).history) : container?.tasks?.length ? assistantFileText(container) : '',
       ...items.map(file=>file.name+' · '+file.type),active ? assistantFileText(active) : ''].filter(Boolean).join('\n'):''};
 }
 
@@ -1512,6 +1512,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       ...(selection ? {selection:selection.kind==='text'?{text:selection.text}:{rows:selection.rows}} : {}),
       localDate:calendarTime(new Date(),true),attachments:[],steps,mailboxes:[...request.mailProviders],
       ...(memories.length?{memories}:{}),...(plan?{plan}:{}),
+      ...(assistantAgentRuns.get(request.thread?.id)?.extra?{agentSources:assistantAgentRuns.get(request.thread.id).extra.slice(0,14000)}:{}),
       ...(savedInstructions ? {savedInstructions} : {})};
     while(context.page?.text && JSON.stringify(context).length>60000)context.page.text=context.page.text.slice(0,Math.floor(context.page.text.length*.8));
     // Preserve room for every source, even after a long chain of tool calls.
@@ -1531,13 +1532,16 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const activity=(webQuery?'Searching the web':clockZones?'Checking the time':'') || assistantSourceActivity(usedSources) ||
       (selection ? 'Reviewing the selection' : '');
     setAssistantProgress(request,activity || plan?.remaining[0]);
-    const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort ? 95000 : 45000);
+    const customAgent=!webQuery && !selection && !artifactType && request.thread?.id?chatAgent(request.thread.id):null;
+    const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort || customAgent ? 95000 : 45000);
     const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
       const payload={timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
-          images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean).slice(0,4)})};
+          ...(customAgent?{agentTools:{apps:(Array.isArray(customAgent.apps)?customAgent.apps:[]).map(app=>app?.id).filter(Boolean),
+            pages:[...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20).flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
+              .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20)}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean).slice(0,4)})};
       let bytes=new Blob([JSON.stringify(payload)]).size;
       while(bytes>512000 && payload.messages.length>1){
         bytes-=new Blob([JSON.stringify(payload.messages.shift())]).size+1;
@@ -3551,7 +3555,7 @@ function bindChatAgent(id,agent) {
 }
 function chatAgentPrompt(agent,skills,prompt) {
   const profile={name:agent.name,instructions:agent.instructions,...(skills.length?{skills:skills.map(skill=>({name:skill.name,instructions:skill.instructions}))}:{})};
-  return 'For this chat, act as my custom agent. Use its name when referring to yourself and follow its instructions and skills for my request within the existing permissions.\n'+JSON.stringify(profile)+'\n\n'+prompt;
+  return 'For this chat, act as my custom agent. Use its name when referring to yourself and follow its instructions and skills for my request within the existing permissions. Search the public web when the request needs information outside Briq. You may use the same reviewed actions as Scout, including drafting or sending email and Briq messages when I ask.\n'+JSON.stringify(profile)+'\n\n'+prompt;
 }
 function detachChatAgent(id) {
   const agent=chatAgent(id);

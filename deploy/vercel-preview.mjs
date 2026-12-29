@@ -17,7 +17,22 @@ await mkdir(fn,{recursive:true});
 await build({entryPoints:[join(root,'deploy','collab.mjs')],outfile:join(fn,'handler.cjs'),platform:'node',target:'node22',format:'cjs',bundle:true});
 await writeFile(join(fn,'index.cjs'),"module.exports=require('./handler.cjs').default;\n");
 // Scout uses this handler for up to 150 seconds of background work plus result storage.
-await writeFile(join(fn,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:180}));
+await writeFile(join(fn,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:240}));
+// Vercel Schedules run every 15 minutes on every plan. `off` restores the daily cron job.
+const agentSchedule=process.env.SYNCHRONOUS_AGENT_SCHEDULE || '*/15 * * * *';
+if(agentSchedule!=='off'){
+  const worker=join(output,'functions','api','agent-worker.func');
+  await mkdir(worker,{recursive:true});
+  await cp(join(fn,'handler.cjs'),join(worker,'handler.cjs'));
+  await writeFile(join(worker,'index.cjs'),`// The trigger below keeps this function private to Vercel's scheduler.
+const {runScheduledAgents}=require('./handler.cjs');
+module.exports=async(req,res)=>{
+  await runScheduledAgents();
+  res.statusCode=200;res.end();
+};\n`);
+  await writeFile(join(worker,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:300,
+    experimentalTriggers:[{type:'schedule/v1beta'}]}));
+}
 
 const refresh=join(output,'functions','api','sheet-refresh.func');
 await mkdir(refresh,{recursive:true});
@@ -99,7 +114,10 @@ await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<s
 for (const name of ['apple-touch-icon.png','favicon-32.png','favicon.ico','privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
-  version:3,crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'},{path:'/api/simulation-recovery',schedule:process.env.SYNCHRONOUS_SIMULATION_RECOVERY_CRON||'0 8 * * *'}],routes:[
+  version:3,...(agentSchedule!=='off'?{schedules:{'agent-runs':{schedule:agentSchedule,function:'api/agent-worker'}}}:{}),
+  crons:[{path:'/api/sheet-refresh',schedule:'0 7 * * *'},{path:'/api/simulation-recovery',schedule:process.env.SYNCHRONOUS_SIMULATION_RECOVERY_CRON||'0 8 * * *'},
+    // The daily cron job stays as a backstop. Leases prevent duplicate runs.
+    {path:'/api/agent-schedules',schedule:process.env.SYNCHRONOUS_AGENT_CRON||'0 12 * * *'}],routes:[
     ...(meetingsEnabled ? [
       {src:'^/join/([A-Za-z0-9_-]{22})$',dest:'/api/workspace-entry?page=call.html&meeting=$1'},
       {src:'^/api/meeting-settings$',dest:'/api/meeting-organizer?route=settings'},
@@ -114,6 +132,7 @@ await writeFile(join(output,'config.json'),JSON.stringify({
     {src:'/office/runtime/soffice\\.(?:dark|light)\\.wasm$',headers:{'Content-Encoding':'br','Content-Type':'application/wasm'},continue:true},
     {src:'/office/runtime/soffice\\.data$',headers:{'Content-Encoding':'br','Content-Type':'application/octet-stream'},continue:true},
     {src:'^/api/simulation-recovery$',dest:'/api/collab?space=simulations&action=recover'},
+    {src:'^/api/agent-schedules$',dest:'/api/collab?space=agents&action=dispatch'},
     ...authRoutes,{handle:'filesystem'},
     {src:'^/((?:[^/.]+/)*[^/.]+)$',dest:'/api/workspace-entry?page=index.html'}
   ]

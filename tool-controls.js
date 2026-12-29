@@ -34,7 +34,7 @@ function toolDialog(title,submitLabel,build,commit){
     finally{submit.disabled=false;}
   };
   $('file-action-body').replaceChildren(form);
-  dialog.showModal();
+  if(!dialog.open)dialog.showModal();
   form.querySelector('input,select,textarea')?.focus();
 }
 
