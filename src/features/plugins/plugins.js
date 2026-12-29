@@ -120,7 +120,7 @@ for (const [group, apps] of Object.entries(additionalPluginGroups)) {
 const pluginApps = Object.entries(pluginGroups).flatMap(([group, apps]) =>
   apps.map(([name, domain, description, url]) => ({
     group, name, domain, description, url: url || 'https://' + domain
-  }))).filter(app => pluginLogo(app));
+  })));
 const pluginStorageKey = 'synchronous.addedApps';
 let addedPlugins;
 try {
@@ -260,7 +260,15 @@ async function refreshPluginAccounts(signal) {
 }
 
 function pluginLogo(app) {
-  return directoryPluginUrls.has(app.url) ? workspaceDirectoryIcons[app.name] : workspaceAppIcons[app.domain];
+  const logo = directoryPluginUrls.has(app.url) ? workspaceDirectoryIcons[app.name] : workspaceAppIcons[app.domain];
+  if (logo) return logo;
+  // Keep directory entries usable offline even without a bundled brand mark.
+  const initials = (app.name.match(/[a-z0-9]/gi) || []).slice(0, 2).join('').toUpperCase() || '?';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">
+    <rect width="48" height="48" rx="11" fill="#587595"/>
+    <text x="24" y="32" text-anchor="middle" font-family="sans-serif" font-size="21" font-weight="bold" fill="white">${initials}</text>
+  </svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
 
 function pluginIcon(app) {
@@ -346,7 +354,7 @@ const pluginCategoryPrompts = {
 
 function pluginExamples(app) {
   const examples = pluginScoutExamples[app.name] || [];
-  const defaults = pluginCategoryPrompts[app.group] || pluginCategoryPrompts.Productivity;
+  const defaults = pluginCategoryPrompts[app.group === 'Projects' ? 'Task planning' : app.group] || pluginCategoryPrompts.Productivity;
   return examples.concat(defaults.slice(examples.length));
 }
 
@@ -435,8 +443,16 @@ function pluginDetailActions(app, added, infoHeading) {
   const options = [
     ['View app information', () => infoHeading.focus()]
   ];
+  if (library && pluginConnection(app)?.connected) {
+    options.push(['Browse files', () => openFileConnector(app)]);
+  }
   if (mail) options.push([pluginConnection(app)?.connected ? 'Open inbox' : 'Connect account', () => pluginAccountAction(app)]);
   else if (!library && (pluginConnection(app)?.connected || pluginConnection(app)?.configured)) {
+    if (pluginConnection(app).connected && workspaceHasProviderAPI) {
+      const label = {drive:'Browse files', onedrive:'Browse files', google:'Open calendar accounts',
+        notion:'Import from Notion', onenote:'Browse OneNote pages'}[pluginAccountKeys.get(app.name)];
+      if (label) options.push([label, () => managePluginAccount(app)]);
+    }
     options.push([pluginConnection(app).connected?'Manage connection':'Connect account', () => pluginAccountAction(app)]);
   }
   if (added) options.push(['Try in Scout', () => startPluginScout(app,'Help me with ' + app.name + '. ')], ['Remove shortcut', () => {
@@ -558,7 +574,7 @@ function renderPluginDetail(app) {
 }
 
 function pluginCategoryLabel(category) {
-  return category==='All apps'?'All plugins':category==='Added'?'Accounts':category;
+  return category==='All apps'?'All plugins':category==='Added'?'Added shortcuts':category;
 }
 
 function renderPluginCatalog() {

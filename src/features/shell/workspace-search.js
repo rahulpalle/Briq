@@ -384,8 +384,8 @@ function initializeWorkspaceSearch() {
       },'workspace-search-result');
       action.dataset.searchKey=searchKey;
       const file=item.file;
-      const icon=tabHost
-        ? (item.app ? searchPluginIcon(item.app) : workspaceTabIcon(file?.type || 'Page',item.glyph))
+      const icon=item.app ? searchPluginIcon(item.app) : tabHost
+        ? workspaceTabIcon(file?.type || 'Page',item.glyph)
         : outlineIcon(item.glyph);
       icon.classList.add('result-icon');
       const section=item.section || (file?'Space':item.app?'Plugins':item.type==='Page'?'Pages':({mail:'Mail',message:'Messages',draft:'Messages',calendar:'Calendar',video:'Meetings',form:'Tasks'}[item.glyph] || 'Space'));
