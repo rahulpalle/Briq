@@ -2338,6 +2338,7 @@ body.workspace-shell :is(
 /* Neutral workspace surfaces. --hover is also used as a resting button fill. */
 html:not(.custom-palette) body.workspace-shell {
   --row-hover:#181818;
+  --selected-hover:#2a2a2a;
   --button-hover:#242424;
   --menu-hover:#242424;
   --read-fill:#111111;
@@ -2346,9 +2347,10 @@ html:not(.custom-palette) body.workspace-shell {
 }
 html[data-theme=light]:not(.custom-palette) body.workspace-shell {
   --row-hover:#f0f0f2;
+  --selected-hover:#e5e5e9;
   --button-hover:#ededf0;
   --menu-hover:#ededef;
-  --read-fill:#f9f9fa;
+  --read-fill:#f5f5f6;
   --hover:#f0f0f1;
   --selected:#e8e8ea;
   --profile-fill:#ededee;
@@ -2367,6 +2369,13 @@ html:not(.custom-palette) body.workspace-shell {
   & .message-list-entry:not([data-unread],.is-open,:hover,:focus-within,:has(:popover-open)) {
     background-color:var(--read-fill);
   }
+  & .global-tab-bar .home-chat-controls :is(#assistant-tabs .assistant-tab,.closable-tab):has(>[data-workspace-selected]):hover {
+    background-color:var(--button-hover);
+  }
+  & #contextual-browser .section-choices:not([data-nav-group=Home],[data-nav-group=Browse])
+    details:not([open]):has([aria-current=page])>summary:hover {
+    background-color:var(--selected-hover);
+  }
   & .preview-rail button[data-preview-open]:not([aria-current=page]) {
     background-color:var(--row-hover);
   }
@@ -2382,6 +2391,7 @@ html:not(.custom-palette) body.workspace-shell {
       [data-workspace-selected],.is-open,.selected,
       details[data-chosen][open]>summary,.task-inline:has(.preview-task-row[aria-pressed=true])) {
       background-color:var(--selected);
+      &:hover {background-color:var(--selected-hover)}
     }
   }
   & :is(#contextual-browser,#rail-flyout,#assistant-library) :is(.sidebar-create-action,
@@ -2394,6 +2404,7 @@ html:not(.custom-palette) body.workspace-shell {
     &:hover {background-color:var(--button-hover)}
     &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
       background-color:var(--selected);
+      &:hover {background-color:var(--selected-hover)}
     }
   }
 }
@@ -2406,6 +2417,7 @@ html:not([data-theme=light]):not(.custom-palette) body.workspace-shell #rail-fly
   &:is(:hover,:focus-visible) {background-color:var(--menu-hover)}
   &:is([aria-expanded=true],[aria-pressed=true],details[open]>summary,:has(+ :popover-open)) {
     background-color:var(--line-strong);
+    &:hover {background-color:color-mix(in srgb,var(--line-strong) 98%,var(--text))}
   }
 }
 
