@@ -477,7 +477,9 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 
 .scout-dock-controls{display:none}
 @media(hover:hover) and (pointer:fine){
+  .assistant-context-tab .assistant-context-remove,
   .home-chat-controls .assistant-tab .assistant-tab-close{opacity:0}
+  .assistant-context-tab:is(:hover,:focus-within) .assistant-context-remove,
   .home-chat-controls .assistant-tab:is(:hover,:focus-within) .assistant-tab-close{opacity:1}
 }
 @media(max-width:680px){
@@ -620,7 +622,7 @@ body.workspace-shell:not(.tab-body-split,.embedded-split-tab) main>.workspace-pa
 .workspace-page-header .topbar:has(#file-path:not([hidden])){display:flex;min-width:0;gap:6px;flex-wrap:wrap;height:auto}
 .workspace-page-header .topbar #file-path{min-width:0;flex:1 1 160px}
 .workspace-page-header .topbar .editor-file-actions{flex:none}
-.preview-scout .workspace-page-header>.topbar:not(:has(.preview-sections:is(:focus-visible))){min-height:0;padding-block:0}
+.preview-scout .workspace-page-header>.topbar:not(:has(.preview-sections:is(:focus-visible))){display:none!important}
 .preview-scout .workspace-page-header .top-actions{display:none}
 
 .workspace-page-header .global-tab-bar>.preview-sections{display:inline-grid;order:-1}

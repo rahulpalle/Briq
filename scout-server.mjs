@@ -320,9 +320,9 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
         return reply(400, { error: 'The request is invalid.' });
       }
       const images = payload?.images ?? [];
-      if (!Array.isArray(images) || images.length > 4 || images.some(image=>
+      if (!Array.isArray(images) || images.some(image=>
         typeof image !== 'string' || image.length > 65000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image))) {
-        return reply(400, { error: 'Choose up to four supported image or video previews.' });
+        return reply(400, { error: 'Choose supported image or video previews.' });
       }
       const usePersonal=Boolean(linked && payload?.model==='personal:'+linked.model);
       if (!payload || (!usePersonal && !available.includes(payload.model)) || !Array.isArray(payload.messages) ||

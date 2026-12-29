@@ -71,9 +71,9 @@ async function main(){
 
     const textFile=name=>({name,mimeType:'text/plain',buffer:Buffer.from('sample')});
     await prompt.drop({files:['a.txt','b.txt','c.txt','extra.txt'].map(textFile)});
-    await page.locator('#assistant-status').filter({hasText:'four files'}).waitFor();
-    assert.equal(await page.locator('[aria-label^="Remove attachment "]').count(),4);
-    assert.equal(await remove('extra.txt').count(),0);
+    await remove('extra.txt').waitFor();
+    assert.equal(await page.locator('[aria-label^="Remove attachment "]').count(),5);
+    await remove('extra.txt').click();
     await remove('c.txt').click();
 
     await page.evaluate(()=>{
@@ -107,7 +107,7 @@ async function main(){
     await page.locator('#assistant-tab-'+oldThread).click();
     await remove('slow.txt').waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS mixed drops, invalid files, attachment limits, removal, picker parity, grid and list dragging, and draft isolation.');
+    console.log('PASS mixed drops, invalid files, five attachments, removal, picker parity, grid and list dragging, and draft isolation.');
   }finally{
     await browser?.close();
     server?.closeAllConnections();

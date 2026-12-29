@@ -1764,7 +1764,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           ...(customAgent?{agentTools:{apps:(Array.isArray(customAgent.apps)?customAgent.apps:[]).map(app=>app?.id).filter(Boolean),
             pages:[...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20).flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
-              .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20)}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean).slice(0,4)})};
+              .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20)}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
       if(!digest && !selection && !webQuery && !customAgent && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
@@ -3303,13 +3303,9 @@ function renderAssistantContextTabs(project) {
 function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,workbook,original}={}, target=assistantAttachments) {
   const key=file?.id || 'upload:'+name;
   let notice='';
-  if(target.size>=4 && !target.has(key)){
-    notice='Attach up to four files per message.';
-  }else{
-    target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,original,previewId:crypto.randomUUID(),uploadId:matrix?crypto.randomUUID():undefined});
-    if(text.length>12000)notice='Attached the first 12,000 characters of '+name+'.';
-    if(target===assistantAttachments)refreshAssistantContext();
-  }
+  target.set(key,{key,name,text:text.slice(0,12000),file,matrix,image,plugin,fileType,workbook,original,previewId:crypto.randomUUID(),uploadId:matrix?crypto.randomUUID():undefined});
+  if(text.length>12000)notice='Attached the first 12,000 characters of '+name+'.';
+  if(target===assistantAttachments)refreshAssistantContext();
   if(notice && target===assistantAttachments)$('assistant-status').textContent=notice;
   return notice;
 }
@@ -3937,11 +3933,6 @@ async function attachScoutUploads(selection) {
   syncAssistantConversation();
   try{
     for(const file of queue){
-      if(target.size>=4 && !target.has('upload:'+file.name)){
-        failed=true;
-        notices.add('Attach up to four files per message.');
-        continue;
-      }
       if(target===assistantAttachments)$('assistant-status').textContent='Reading '+file.name+'…';
       try{
         const source=await readScoutUpload(file);
@@ -4196,6 +4187,11 @@ function initializeAssistantAttachments() {
     };
   }
   const panel=$('assistant-panel');
+  const overlay=element('div','','scout-drop-overlay');
+  const pill=element('span','Drop to attach');
+  pill.prepend(outlineIcon('paperclip'));
+  overlay.append(pill);
+  panel.append(overlay);
   const acceptsDrop=transfer=>transfer && (transfer.types.includes('Files') ||
     (scoutDraggedFile && transfer.types.includes(scoutWorkspaceDragType)));
   panel.ondragenter=panel.ondragover=event=>{
