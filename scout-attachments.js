@@ -307,6 +307,8 @@ const scoutAttachmentViews=(()=>{
     document.addEventListener('focusin',outside,{signal});
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape'){
+        // Keep the browser from also dismissing the draft dialog underneath.
+        event.preventDefault();
         event.stopPropagation();
         closePopover();
         anchor.focus({preventScroll:true});

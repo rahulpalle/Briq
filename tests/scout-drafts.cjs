@@ -77,7 +77,39 @@ async function main(){
       ]);
       await shot('new-mail-'+theme,composeDialog);
     }
+    async function checkDraftPreview(){
+      const chip=composeDialog.getByRole('button',{name:'Preview Regional sales.csv'});
+      const preview=composeDialog.locator('.scout-file-peek');
+      const editor=composeDialog.locator('.compose-editor');
+      await editor.fill('Review the regional figures before Friday.');
+      await composeDialog.getByLabel('Attachment files').setInputFiles({
+        name:'Regional sales.csv',mimeType:'text/csv',buffer:Buffer.from('Region,Units\nEast,32')
+      });
+      for(const expanded of [false,true]){
+        await chip.click();
+        await preview.locator('.scout-worksheet').getByText('East',{exact:true}).waitFor();
+        if(expanded){
+          await preview.getByRole('button',{name:'Expand preview'}).click();
+          await page.locator('.scout-file-viewer .scout-worksheet').waitFor();
+        }
+        await page.keyboard.press('Escape');
+        await page.locator('.scout-file-peek,.scout-file-viewer').waitFor({state:'detached'});
+        assert.ok(await composeDialog.isVisible(),'Escape should leave the draft open');
+        assert.equal(await editor.innerText(),'Review the regional figures before Friday.');
+        assert.equal(await chip.getAttribute('aria-expanded'),'false');
+        if(!expanded)assert.ok(await chip.evaluate(el=>el===document.activeElement));
+      }
+    }
+    await checkDraftPreview();
     await composeDialog.getByRole('button',{name:'Close',exact:true}).click();
+    await page.evaluate(()=>sourceTaskDialog());
+    const taskName=composeDialog.getByPlaceholder('Task name',{exact:true});
+    await taskName.fill('Regional sales');
+    await checkDraftPreview();
+    assert.equal(await taskName.inputValue(),'Regional sales');
+    await page.keyboard.press('Escape');
+    await composeDialog.waitFor({state:'hidden'});
+    console.log('PASS Escape dismisses the attachment preview and preserves Mail and Task drafts');
     await page.evaluate(()=>synchronousTheme.set('dark'));
     await begin('Say hi to Aadi Katyal');
     await card.getByRole('button',{name:'Allow once',exact:true}).waitFor();
