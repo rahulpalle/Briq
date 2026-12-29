@@ -43,7 +43,7 @@ function scoutMessageEdit(direction){
 }
 
 function scoutDraftPane(draft,onChange){
-  let values={...draft.values},editing=false;
+  let values={...draft.values},editing=false,version=0;
   const pane=element('section','','scout-draft-pane');
   const header=element('header','','scout-draft-header');
   const title=element('strong',draft.title);
@@ -77,6 +77,7 @@ function scoutDraftPane(draft,onChange){
     return {...values,...Object.fromEntries([...inputs].map(([key,input])=>[key,input.value]))};
   }
   function show(active){
+    version++;
     const wasEditing=editing;
     editing=active;
     edit.hidden=active;
@@ -144,7 +145,12 @@ function scoutDraftPane(draft,onChange){
   async function revise(direction,request,signal){
     const next={...current()};
     const edit=scoutMessageEdit(direction);
-    if(edit?.file && draft.pick){
+    const subject=direction.match(/^change (?:the )?subject to (.+)$/i);
+    if(subject && 'subject' in next){
+      next.subject=subject[1].trim();
+    }else if((edit?.file || edit?.removeFiles) && !draft.pick){
+      throw Error('Edit the attachments in chat before sending.');
+    }else if(edit?.file && draft.pick){
       const added=draft.pick(edit.file,direction);
       const files=edit.replace?added:[...next.files,...added];
       next.files=[...new Map(files.map(file=>[file.id,file])).values()];
@@ -153,10 +159,11 @@ function scoutDraftPane(draft,onChange){
     }else if(edit?.filesOnly && next.files?.length){
       next.body='';
     }else if(edit?.room){
-      const options=draft.fields.find(field=>field.key==='roomId').options;
-      const matches=options.filter(option=>option.label.toLowerCase()===edit.room.toLowerCase());
-      if(matches.length!==1)throw Error('Choose the recipient from Edit before sending.');
-      next.roomId=matches[0].value;
+      const options=draft.fields.find(field=>field.key==='roomId')?.options;
+      const matches=options?.filter(option=>option.label.toLowerCase()===edit.room.replace(/[.!]$/,'').toLowerCase());
+      if(matches?.length===1)next.roomId=matches[0].value;
+      else if('subject' in next && /^[^\s@]+@[^\s@]+\.[a-z]+$/i.test(edit.room))next.to=edit.room;
+      else throw Error('Choose the recipient from Edit before sending.');
     }else if(edit?.body!=null){
       next.body=edit.body;
     }else{
@@ -181,7 +188,7 @@ function scoutDraftPane(draft,onChange){
   function setRevising(busy){
     header.inert=fields.inert=busy;
   }
-  return {pane,read,revise,setRevising};
+  return {pane,read,revise,setRevising,version:()=>version,describe:()=>scoutDraftDetail({...draft,values:current()})};
 }
 
 function scoutMessageSender(){

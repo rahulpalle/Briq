@@ -304,6 +304,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
         assistantHeldReviews.delete(request.promptId);
         delete request.setReviewBusy;
         delete request.respondToReview;
+        delete request.voiceReview;
         delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
@@ -336,7 +337,16 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       return;
     }
     request.review=card;
-    request.submission?.voice?.onReview(id,request.promptId);
+    // The call uses the same live preview, validation and single-use approval
+    // controls as chat. Never recreate an approval from a transcript or reply.
+    request.voiceReview=()=>({
+      key:card,action,approve,cancel,version:preview?.version(),
+      title:draft?.title || (fields?label:action),
+      fields:card.querySelector('.scout-draft-fields'),
+      detail:preview?preview.describe():fields?fields.map(row=>row.join(': ')).join('\n'):detail,
+      ready:!revision && !approve.disabled && !card.querySelector('input,textarea,select,[inert]') && card.isConnected,
+      issue:card.querySelector('.scout-draft-error')?.textContent
+    });
     request.setReviewBusy=busy=>{
       cancel.disabled=busy;
       approve.disabled=busy || !!revision;
@@ -354,7 +364,9 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       }
       // Steer explicitly targets this draft. Plain Enter only does so for a
       // recognized revision, never for a separate question.
-      if(!request.canRevise(text) || (typed && command!=='revise'))return false;
+      const voiceEmail=request.submission?.voice && !typed && draft?.title==='Email draft' &&
+        (command==='revise' || /^change (?:the )?subject to /i.test(text));
+      if((!voiceEmail && !request.canRevise(text)) || (typed && command!=='revise'))return false;
       revision=new AbortController();
       const {signal}=revision;
       approve.disabled=true;

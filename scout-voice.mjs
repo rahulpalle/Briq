@@ -4,7 +4,7 @@ function invalid(){
   throw Object.assign(Error('Invalid voice clip.'),{status:400});
 }
 
-// AudioWorklet sends 16 kHz mono signed PCM. Only accept one short turn.
+// One bounded clip of 16 kHz mono PCM. A spoken turn can span many clips.
 function wavClip(audio){
   if(typeof audio!=='string'||audio.length>1152000||!/^[A-Za-z0-9+/]+={0,2}$/.test(audio))invalid();
   const samples=Buffer.from(audio,'base64');
