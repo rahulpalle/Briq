@@ -178,10 +178,11 @@ async function check(browser,base,mode){
       await current(label);
     }
     await button(rail,'Skills').hover();
-    await button(panel,'New skill').click();
-    await page.locator('.scout-skill-editor').waitFor();
+    await panel.locator('summary[aria-label="New"]').click();
+    await button(panel,'Skill').click();
+    await page.locator('#file-action-dialog[open]').waitFor();
     await page.keyboard.press('Escape');
-    for(const name of pages.slice(primary.length).filter(name=>name!=='Skills')){
+    for(const name of pages.slice(primary.length)){
       await app(name);
       await button(rail,name).and(rail.locator('[aria-current=page]')).waitFor();
       assert.equal(await rail.locator('[aria-current=page]').count(),1);
@@ -189,8 +190,8 @@ async function check(browser,base,mode){
 
     assert.equal(await button(rail,'Skills').locator('svg path').getAttribute('d'),skillPath);
     await app('Skills');
-    await page.locator('#assistant-attach-dialog[open]').waitFor();
-    await page.keyboard.press('Escape');
+    await page.waitForURL(url=>url.pathname==='/agents/skills');
+    await page.locator('#local-workspace').getByRole('heading',{name:'Skills',exact:true}).waitFor();
     await page.locator('#notifications-toggle').click();
     await page.locator('#workspace-notifications:popover-open').waitFor();
     await page.keyboard.press('Escape');

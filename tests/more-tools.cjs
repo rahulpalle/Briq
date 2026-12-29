@@ -51,6 +51,10 @@ async function verify(browser,base,mode){
     assert.ok(!await byName(panel,'Tasks').isVisible());
     for(const name of ['Plugins','Trash','CRM','Code','Organizations','Simulations','Agents','Skills'])assert.ok(await byName(panel,name).isVisible());
     await shot('more');
+    await byName(panel,'Skills').click();
+    await page.waitForURL(base+'/agents/skills');
+    await content.getByRole('heading',{name:'Skills',exact:true}).waitFor();
+    await rail('More');
     await byName(panel,'Organizations').click();
     await check('Organizations','/organizations');
     await sidebar.locator('summary[aria-label="New"]').click();

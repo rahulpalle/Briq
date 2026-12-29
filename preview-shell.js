@@ -50,6 +50,7 @@ function showRoute(route, sectionTitle = null){
       renderAssistantTabs();
     }
   }else if(route==='Email')openMailFolder('inbox',null,null,undefined,sectionTitle);
+  else if(route==='Skills')navigate('Agents',null,null,sectionTitle,{section:'skills'});
   else navigate(route,null,null,sectionTitle);
   sync();
 }
@@ -126,11 +127,6 @@ for(const group of ['Browse',...Object.keys(groups)]){
 }
 for(const [page,icon] of Object.entries(morePageIcons)){
   registerApp(page,workspaceViewLabel(page),icon,()=>{
-    if(page==='Skills'){
-      if(!isFullPageScout())toggleAssistant(true);
-      openScoutSkills();
-      return;
-    }
     showRoute(page,null);
     if(!contextOverlaysPage())openContextSidebar();
   },{primary:page==='Tasks'});
@@ -257,7 +253,7 @@ const closeFlyout=installRailFlyout(rail,{
   logo, newButton:$('new'), searchButton:$('search-toggle'), moreContent,
   openNew:openCreationPicker,
   render(group,content,actions,close,trigger){
-    const tools=Object.hasOwn(morePageIcons,group) && group!=='Skills';
+    const tools=Object.hasOwn(morePageIcons,group);
     const ui=sectionControls(group,content,actions,run=>{
       close(true);
       if(tools){
@@ -268,10 +264,7 @@ const closeFlyout=installRailFlyout(rail,{
     });
     const target=activeTabFrame()?.contentWindow || window;
     if(group==='Browse')workspaceDashboard.shortcuts(ui,openWorkspaceHome);
-    else if(group==='Skills'){
-      ui.item('Personal skills','skill',()=>trigger.click());
-      ui.item('New skill','plus',()=>openScoutSkills(undefined,true));
-    }else if(tools)(target.renderToolsNavigation || renderToolsNavigation)(ui,group);
+    else if(tools)(target.renderToolsNavigation || renderToolsNavigation)(ui,group==='Skills'?'Agents':group);
     else (target.renderRailChoices || renderRailChoices)(group,ui);
     groupSidebarChoices(content);
   }
@@ -1340,7 +1333,10 @@ function creationGroups(){
     ['CRM','people','Manage people, companies, and deals.',Object.entries(crmKinds).map(([key,item])=>
       ['New '+item.label.toLowerCase(),item.icon,()=>crmEditor(key)]),'CRM'],
     ['Organizations','building','Create an organization for your team.',tool('Organizations'),'Organizations'],
-    ['Skills','skill','Give Scout instructions for a recurring task.',[['New skill','skill',()=>openScoutSkills(undefined,true)]]],
+    ['Skills','skill','Save instructions to reuse in Scout chats, background work, and agents.',[['New skill','skill',()=>{
+      showRoute('Skills');
+      (activeTabFrame()?.contentWindow || window).agentTools.editSkill();
+    }]]],
     ['Code','code','Save a code snippet or track an issue.',tool('Code'),'Code'],
     ['Simulations','simulation','Create a scenario or group scenarios into a suite.',tool('Simulations'),'Simulations'],
     ['Bots','agents','Create an agent that can work in Briq, look things up, or prepare a brief to send.',tool('Agents'),'Agents'],
@@ -2246,7 +2242,8 @@ function syncRailSelection(){
   // The active app's navigation stays the same when its shortcut is hidden or moved.
   const frameRail=activeFrame?.contentDocument?.querySelector('.preview-rail');
   const destination=frameRail?.dataset.section || activeFrame?.briqRestore?.railGroup || group;
-  const shortcut=frameRail?.dataset.page || (activeEditor || folder || fromSpaceChat || (view==='Recent' && railTabTitle!=='Recents') ? group : view);
+  const skillsPage=view==='Agents' && workspaceTools.selection('Agents')?.section==='skills';
+  const shortcut=frameRail?.dataset.page || (activeEditor || folder || fromSpaceChat || (view==='Recent' && railTabTitle!=='Recents') ? group : skillsPage ? 'Skills' : view);
   const search=$('search-toggle');
   const searching=$('search-box').open && !$('search-box').classList.contains('tab-launcher');
   const newTab=frameRail ? frameRail.hasAttribute('data-launcher') : !searchPage.hidden;
