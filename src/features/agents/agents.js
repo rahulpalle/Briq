@@ -1862,7 +1862,7 @@ const agentTools=(()=>{
     });
   }
   return {tool,render,observes,unlinkApp,runsChanged,overview,delivered,quietRun,runSchedules,source:agentSource,route:agentRoute,prompt:agentPrompt,runTitle,
-    presetById,find:id=>presetById(id) || savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
+    face,presetById,find:id=>presetById(id) || savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
     ranOn(id,day){const days=scheduledDays();if(/^\d{4}-\d{2}-\d{2}$/.test(day) && !(days[id]>=day))workspaceStorage.setItem(scheduleKey,JSON.stringify({...days,[id]:day}));},
     directory,scheduleExceptions,createReviewedAgent,
     forgetSkill,editSkill:skillEditor,

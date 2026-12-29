@@ -402,17 +402,20 @@ const workspaceDashboard=(()=>{
       if(!rows.length)rows=records.filter(r=>r.kind==='scenario');
     }else if(id==='Skills')rows=scoutSkills();
     else if(id==='Workflows')rows=agentTools.tool.store.read();
-    else if(id==='Bots')rows=toolRecords('agents').read();
+    else if(id==='Bots')rows=toolRecords('agents').read().filter(item=>!item.agentState);
     else rows=crmRead().filter(r=>r.kind===toolSections[id]);
     const timestamp=r=>stamp(r.when||r.updated||r.created);
     const items=rows.filter(r=>!r.trash&&!r.archived&&matches(r,timestamp(r)?localDayKey(new Date(timestamp(r))):null));
     for(const item of items.sort((a,b)=>timestamp(b)-timestamp(a)).slice(0,3)){
       const detail=id==='Simulations'?(item.kind==='run'?'Completed':'Scenario'):
         item.email||item.domain||item.stage||item.description||'';
-      body.append(line(item.name,detail,timestamp(item)?when(timestamp(item)):'',()=>openTool(id,item)));
-    }
-    if(id==='Bots' && filter==='Hub' && !items.length){
-      body.append(line('Scout','Workspace assistant','',()=>active.visit({name:'Chat',glyph:'composeChat',open:()=>openScoutHome()})));
+      const preview=id==='Bots'?detail||item.task||item.instructions:detail;
+      const row=line(item.name,preview,timestamp(item)?when(timestamp(item)):'',()=>openTool(id,item));
+      if(id==='Bots'){
+        body.classList.add('hub-bots');
+        row.prepend(agentTools.face(item));
+      }
+      body.append(row);
     }
   }
   function openPage(id){
