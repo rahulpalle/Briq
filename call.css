@@ -263,7 +263,7 @@ footer button svg{width:18px;height:18px;margin-inline:1.5px}
 #record svg{fill:currentColor}
 #record[aria-pressed=true] svg{fill:#e34237}
 #room-controls #leave{color:#e34237}
-#leave svg{fill:currentColor}
+#leave svg,#waiting-controls #cancel-wait svg{fill:currentColor;stroke:none}
 #room-controls #leave:is(:hover,:focus-visible,:active){background:color-mix(in srgb,currentColor 14%,transparent)}
 #popup,#extras,#waiting-menu,#link-menu{background:var(--raised);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:6px;box-shadow:0 10px 32px var(--shadow);max-width:94vw;max-height:60dvh}
 #popup{margin:0;position:fixed;inset:auto}
@@ -511,7 +511,6 @@ body.meeting-bar-only:not(.embedded-meeting) #popup{right:18px;bottom:56px;max-h
 #waiting-controls :is(button,#preview-tools button):hover{background:var(--hover)}
 #waiting-controls :is(svg,#preview-tools svg){width:19px;height:19px}
 #waiting-controls button#cancel-wait{color:#e34237}
-#waiting-controls #cancel-wait svg{fill:currentColor}
 #waiting-controls button#cancel-wait:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
 #waiting-devices{inset:auto 0 80px;margin-inline:auto;max-width:calc(100% - 24px);width:300px;padding:14px;border:0;border-radius:14px;background:var(--floating-fill);color:var(--text)}
 #waiting-devices #device-row{grid-template-columns:1fr;margin:0;gap:6px}

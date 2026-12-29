@@ -97,7 +97,7 @@ const glyphs = {
   transcript:'M3 5h18v14H3zM7 9h10M7 12h10M7 15h6',
   notes:'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5',
   assets:'M3 7V5h7l2 2h9v12H3zM3 10h18',
-  leave:'M2 15c4-9 16-9 20 0l-4 3-3-4H9l-3 4z'
+  leave:iconPaths.hangup
 };
 function meetingIcon(key, slash=false) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');

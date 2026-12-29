@@ -19,7 +19,7 @@ window.installScoutVoice=function(logo){
       <button class="voice-options" title="Fullscreen options" aria-label="Fullscreen options" aria-expanded="false" aria-controls="voice-views">${icon('M6 15l6-6 6 6')}</button>
       <div id="voice-views" hidden></div>
     </div>
-    <button class="end-voice" aria-label="End call" title="End call">${icon('M6 6l12 12M18 6L6 18')}</button></div></footer>`
+    <button class="end-voice" aria-label="End call" title="End call">${icon(iconPaths.hangup)}</button></div></footer>`
   document.body.append(dialog)
   const el=s=>dialog.querySelector(s),form=el('form'),input=el('input'),mute=el('.voice-mic'),caption=el('.voice-caption')
   const layers=[...dialog.querySelectorAll('i')],reduced=matchMedia('(prefers-reduced-motion: reduce)')
