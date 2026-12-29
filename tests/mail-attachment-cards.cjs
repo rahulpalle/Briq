@@ -135,7 +135,9 @@ async function check(browser,base){
       const styles=await row.locator(':scope > button').evaluateAll(nodes=>nodes.map(n=>[getComputedStyle(n).backgroundColor,getComputedStyle(n).color]));
       assert.deepEqual(styles[0],styles[1]);
       assert.notEqual(styles[0][0],'rgba(0, 0, 0, 0)');
-      assert.equal(styles[2][0],'rgba(0, 0, 0, 0)');
+      assert.notEqual(styles[2][0],'rgba(0, 0, 0, 0)','More has a visible hover surface');
+      const more=await row.locator('.mail-reader-more').boundingBox();
+      assert.equal(more.width,more.height);
     }
     const card=cards.nth(1);
     await card.hover();

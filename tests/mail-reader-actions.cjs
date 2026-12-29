@@ -46,6 +46,16 @@ async function verify(browser,base,colorScheme){
   await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
   const row=page.locator('.mailbox-row[data-id=sample1]');
   const more=page.locator('.comm-reader-actions .mail-reader-more');
+  const back=page.locator('.comm-reader-actions .comm-back');
+  async function checkShape(control,iconOnly){
+    const {width,height,radius}=await control.evaluate(el=>{
+      const {width,height}=el.getBoundingClientRect();
+      const r=getComputedStyle(el).borderTopLeftRadius;
+      return {width,height,radius:r.endsWith('%')?parseFloat(r)*height/100:parseFloat(r)};
+    });
+    if(iconOnly)assert.equal(width,height,'Icon-only reader controls should be circular');
+    assert.ok(radius>=height/2,'Reader controls should have fully rounded ends');
+  }
   const menu=page.locator('.comm-reader-actions :popover-open');
   const dialog=page.locator('#file-action-dialog');
   const choose=async name=>{
@@ -59,6 +69,7 @@ async function verify(browser,base,colorScheme){
     await page.waitForFunction(()=>document.querySelector('.mail-html-body')?.contentDocument?.querySelector('div')?.style.backgroundImage.includes('data:image/png'),null,{timeout:2000});
   }finally{releaseImages()}
   await more.click();
+  await checkShape(more,true);
   assert.deepEqual(await menu.locator('button').allTextContents(),['Pin','Star','Archive','Create event','Add to tasks','Snooze','Add tag','Delete','Mark as unread']);
   assert.equal(await menu.locator('small').count(),0);
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'.png'});
@@ -117,6 +128,7 @@ async function verify(browser,base,colorScheme){
     assert.deepEqual(await top(),initial);
     await body.evaluate(el=>{el.scrollTop=0});
     const compact=(await header.boundingBox()).width<=620;
+    await checkShape(back,true);
     assert.equal(await toolbar.locator('.mail-action-label:visible').count(),compact?0:3);
     const navDots=await nav.locator('.toolbar-more svg').last().boundingBox();
     const mailDots=await more.locator('svg').boundingBox();
@@ -128,6 +140,7 @@ async function verify(browser,base,colorScheme){
     assert.equal(await header.locator('.mail-address-line').textContent(),'Alex·me@example.test');
 
     for(const action of await toolbar.locator(':scope > button').all()){
+      await checkShape(action,compact || await action.evaluate(el=>el.classList.contains('mail-reader-more')));
       const rect=await action.boundingBox();
       assert.ok(Math.abs(rect.y+rect.height-to.y-to.height)<1);
       assert.ok(to.x+to.width<=rect.x);
@@ -137,6 +150,17 @@ async function verify(browser,base,colorScheme){
       assert.ok(icon.width>=14 && Math.abs(icon.x+icon.width/2-rect.x-rect.width/2)<1);
       assert.ok(rect.x+rect.width<=width);
 
+    }
+    if(width===1140 || width===320){
+      for(const control of [back,...await toolbar.locator(':scope > button').all()]){
+        const circle=compact || await control.evaluate(el=>el.matches('.comm-back,.mail-reader-more'));
+        await control.hover();
+        await checkShape(control,circle);
+        if(process.env.SHOTS && (control===back || await control.evaluate(el=>el.matches('.mail-reader-more')))){
+          await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-'+width+'-'+(control===back?'back':'more')+'.png',
+            animations:'disabled',clip:{x:0,y:0,width,height:165}});
+        }
+      }
     }
   }
   await page.setViewportSize({width:1140,height:760});
@@ -156,6 +180,7 @@ async function verify(browser,base,colorScheme){
   await dialog.getByRole('button',{name:'Add tag'}).click();
   const chip=page.getByRole('button',{name:'Remove tag Planning'});
   await chip.waitFor();
+  await checkShape(chip,false);
   const inline=page.locator('.mail-inline-compose:visible');
   const action=name=>toolbar.getByRole('button',{name,exact:true}).click();
   const tool=name=>inline.getByRole('button',{name,exact:true});
