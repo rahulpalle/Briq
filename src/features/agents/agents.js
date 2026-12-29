@@ -7,17 +7,19 @@ function liveScoutRequests(){
 const agentTools=(()=>{
   const store=toolRecords('agentWorkflows');
   const agentsStore=toolRecords('agents');
+  const templateStore=toolRecords('agentTemplates');
   const hiddenKey='synchronous.automationSuggestionsHidden';
   const sections=[
-    ['','Agents','agents'],['automations','Automations','scheduledMail'],['skills','Skills','skill'],
-    ['memory','Memory','brain'],['logs','Logs','libraryList']
+    ['','Agents','agents'],['automations','Automations','scheduledMail'],['triggers','Triggers','activity'],['skills','Skills','skill'],
+    ['memory','Memory','brain'],['logs','Logs','libraryList'],
+    ['templates','Templates','libraryGrid',true],['archived','Archived','archive'],['trash','Trash','trash']
   ];
   const choices=[
     ['Agent','agents',()=>agentEditor(),''],['Skill','skill',()=>skillEditor(),'skills'],
     ['Reminder','scheduledMail',()=>triggerEditor(),'automations'],['Memory','brain',()=>memoryEditor(),'memory']
   ];
   const tool={icon:'agents',detail:'agent',details:['automations','skills'],store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
-    aliases:{agents:'',workflows:'',triggers:'automations','active-runs':'logs'}};
+    aliases:{agents:'',workflows:'','active-runs':'logs'}};
   const observes=key=>[agentsStore.key,scoutSkillsKey,scoutMemoryKey,scoutPendingKey,'synchronous.assistantMemory'].includes(key) ||
     key?.startsWith('briq.preferences.') || key===hiddenKey || key==='scout-runs' && ['logs','agent','automations'].includes(workspaceTools.selection('Agents').section);
   const stamp=at=>new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -43,7 +45,7 @@ const agentTools=(()=>{
     Number.isInteger(plan.day) && plan.day>=0 && plan.day<=6 && Number.isFinite(plan.since);
   const validTrigger=plan=>plan===undefined || plan && Object.hasOwn(agentAutomation.triggers,plan.event) && Number.isFinite(plan.since) &&
     (plan.match===undefined || typeof plan.match==='string');
-  function savedAgents(){
+  function savedAgents(includeInactive=false){
     const rows=agentsStore.read();
     if(rows.some(row=>typeof row?.id!=='string' || typeof row?.name!=='string' || typeof row?.description!=='string' ||
       typeof row?.instructions!=='string' || !Array.isArray(row?.skills) || row.skills.some(id=>typeof id!=='string') ||
@@ -53,7 +55,7 @@ const agentTools=(()=>{
       (row.quiet!==undefined && typeof row.quiet!=='boolean') || (row.template!==undefined && typeof row.template!=='string') ||
       !validSchedule(row.schedule) || !validTrigger(row.trigger)))
       throw Error('Could not read the saved agents.');
-    return rows;
+    return includeInactive?rows:rows.filter(item=>!item.agentState);
   }
   function scheduleLabel(plan){
     const [hour,minute]=plan.time.split(':').map(Number);
@@ -79,6 +81,77 @@ const agentTools=(()=>{
     if(!folder)throw Error('The folder this agent reads is no longer available. Edit the agent to choose another.');
     return {mode:'folder',folder:folder.id,label:folder.name};
   }
+  // Presets have stable chat identities but never register as scheduled jobs.
+  const presets=[
+    ['executive','Executive assistant','Coordinate your calendar, inbox and priorities.','65adff','2263dc',
+      'Plan my day from my meetings, email and open tasks. Identify conflicts and propose a realistic order.',
+      'Rank commitments by deadline and impact, cite the relevant threads and flag scheduling conflicts. Draft changes for review.', ['mail','calendar']],
+    ['research','Research analyst','Compare sources and prepare cited reports.','ba95ff','7844d7',
+      'Research a topic using multiple sources and report the evidence with links.',
+      'Break the question into claims, compare independent primary sources and dates, link each material claim and explain conflicting evidence.',[],true],
+    ['data','Data analyst','Find trends in files and build charts.','62d49d','098451',
+      'Analyze my latest relevant spreadsheet or dataset. Summarize trends and chart the most useful comparison.',
+      'Inspect headers, units, dates and missing values first. Show reproducible calculations, label chart axes and cite source files. Request the dataset if unavailable.'],
+    ['project','Project manager','Track milestones, owners and blockers.','ffa35e','be5507',
+      'Review open projects and tasks. Identify milestones at risk, blockers and next steps by owner.',
+      'Compare dependencies and deadlines to actual status. Separate confirmed owners from suggestions and propose task updates for review.'],
+    ['finance','Finance analyst','Review expenses, budgets and cash flow.','ffd454','996600',
+      'Compare actuals with my latest budget and prepare a cash flow outlook using the available records.',
+      'Reconcile totals by period and currency. Separate transfers, income and expenses. Show variance calculations, assumptions and missing inputs.'],
+    ['files','File organizer','Find duplicates and suggest folder cleanups.','68daeb','008398',
+      'Review workspace files for potential duplicates and propose a folder cleanup plan.',
+      'Compare paths, dates and file content where available. Distinguish similar names from verified duplicates. Show original and proposed paths before any move.'],
+    ['inbox','Inbox manager','Sort incoming email and draft replies.','949cff','5453cc',
+      'Triage recent mail, highlight urgent threads and draft replies for unanswered requests.',
+      'Check sent mail before suggesting replies. Group by urgency and include sender, subject and deadline. Leave unknown details as placeholders.', ['mail']],
+    ['meetings','Meeting assistant','Prepare agendas and capture follow-up tasks.','fa9fbe','c33c77',
+      'Prepare agendas for my next meetings and extract unresolved actions from recent meeting notes.',
+      'Match notes and calendar entries by attendees and topic. Separate decisions, questions and follow-ups, with owners and dates only where documented.', ['calendar']],
+    ['sales','Sales assistant','Track leads, deals and next steps.','50d2be','00766f',
+      'Review my pipeline, flag stalled deals and prepare follow-up drafts.',
+      'Reconcile prospects with CRM records and email. Group deals by stage and currency. Use the last interaction to recommend a concrete next step.', ['crm','mail']],
+    ['personal','Personal assistant','Plan appointments, reminders and errands.','eb9aff','a336bf',
+      'Organize my upcoming appointments, errands and personal reminders into a weekly plan.',
+      'Use local time, account for travel and overlaps, and separate confirmed appointments from proposed reminders.', ['calendar']],
+    ['content','Content creator','Draft posts, newsletters and campaign copy.','ff8076','d6403b',
+      'Create a short post and a newsletter draft from my brief.',
+      'Adapt tone to the audience and channel, preserve the source facts and distinguish proposed copy from approved material.',[],true],
+    ['news','News monitor','Follow topics and deliver news briefs.','a8c2d7','516981',
+      'Find recent news on a topic and summarize the important changes with dated links.',
+      'Search the web for recent primary reporting, deduplicate stories, distinguish event dates from publication dates and flag unverified claims.',[],true]
+  ].map(([key,name,description,dark,light,task,instructions,access=[],ask])=>({
+    id:'general-'+key,name,description,dark,light,task,instructions:instructions+' Ask for missing inputs instead of inventing results. Get confirmation before external or destructive actions.',
+    skills:[],source:['research','news','inbox'].includes(key)?'':'workspace',access,ask
+  }));
+  const presetById=id=>presets.find(row=>row.id===id);
+  const visibility=toolRecords('agentVisibility');
+  const viewKey='synchronous.agentDirectoryView';
+
+  function copyAgent(item){
+    const names=new Set(savedAgents(true).map(row=>row.name.toLowerCase()));
+    let name=item.name;
+    for(let i=2;names.has(name.toLowerCase());i++)name=item.name.slice(0,73)+' ('+i+')';
+    agentEditor(null,{name,description:item.description,instructions:item.instructions,task:item.task,
+      source:item.source,access:item.access,skills:item.skills,template:presetById(item.id)?.id || item.template});
+  }
+
+  async function moveAgent(item,state){
+    const plan=automation(item);
+    if(state && !await workspaceConfirm((state==='trash'?'Move to Trash':'Archive')+' “'+item.name+'”?'+
+      (plan?' Its automation will be paused.':''),state==='trash'?'Move to Trash':'Archive'))return;
+    if(!state && savedAgents().some(row=>row.name.toLowerCase()===item.name.toLowerCase()))
+      return workspaceAlert('Rename the active agent with this name before restoring.');
+    const next={...item,updated:Date.now()};
+    if(state)next.agentState=state;else delete next.agentState;
+    if(plan)next[item.schedule?'schedule':'trigger']={...plan,paused:true};
+    if(agentsStore.saveChanges([item],[next])){
+      if(!state)workspaceStorage.setItem(viewKey,'Custom');
+      if(workspaceTools.selection('Agents').section==='agent')workspaceTools.go();
+      void scoutHost().runAgentSchedules?.();
+      refreshAssistantContext();
+    }
+  }
+
   const templates=[
     {id:'daily',name:'Daily brief',icon:'calendar',description:'A short plan for the day ahead.',
       instructions:'Be brief and practical. Lead with what needs attention today. Name owners and due dates when they are known.',
@@ -236,15 +309,38 @@ const agentTools=(()=>{
     if(!response.ok || !result.text)throw Error(result.error || 'Couldn’t write instructions. Try again.');
     return String(result.text).trim().slice(0,4000);
   }
+  function newTemplate(){
+    toolDialog('New template','Create template',form=>{
+      form.classList.add('agent-form');
+      const name=textField(form,'Name','',80);
+      const description=field('Description','input','',form);
+      description.maxLength=160;
+      const instructions=textField(form,'Instructions','',4000,true);
+      const task=field('Task','textarea','',form);
+      task.maxLength=3000;
+      task.placeholder='Optional task for each run';
+      return ()=>({id:crypto.randomUUID(),name:name.value.trim(),description:description.value.trim(),
+        instructions:instructions.value.trim(),task:task.value.trim(),icon:'agents',source:'',updated:Date.now()});
+    },item=>{
+      const before=templateStore.read();
+      if(!item.name || !item.instructions)throw Error('Enter a name and instructions.');
+      if([...allTemplates,...before].some(t=>t.name.toLowerCase()===item.name.toLowerCase()))
+        throw Error('Choose a different template name.');
+      if(!templateStore.saveChanges(before,[...before,item]))return false;
+      workspaceTools.go('templates');
+    });
+  }
+
   function agentEditor(existing,preset,auto=false){
     const before=savedAgents();
     if(existing && !before.some(row=>JSON.stringify(row)===JSON.stringify(existing)))
       return workspaceAlert('This agent changed. Reopen it to edit the latest version.');
-    let chosen=existing?.template;
+    let chosen=existing?.template || preset?.template;
     const noun=auto?'automation':'agent';
     let choice={};
     toolDialog((existing?'Edit ':'New ')+noun,existing?'Save changes':'Create '+noun,form=>{
       form.classList.add('agent-form');
+      const pool=auto?catalog.flatMap(([,rows])=>rows):[...allTemplates,...templateStore.read()];
       let template;
       if(!existing){
         template=field('Start from','select','',form);
@@ -254,10 +350,10 @@ const agentTools=(()=>{
           for(const item of rows)group.append(new Option(item.name,item.id));
           template.append(group);
         }
-        else for(const item of templates)template.add(new Option(item.name,item.id));
+        else for(const item of pool)template.add(new Option(item.name,item.id));
       }
       const name=textField(form,'Name',existing?.name || preset?.name,80);
-      const description=field('Description','input',existing?.description || '',form);
+      const description=field('Description','input',existing?.description || preset?.description || '',form);
       description.maxLength=160;
       const early=auto?field('Task','textarea',existing?.task || preset?.task || '',form):null;
       const instructions=textField(form,'Instructions',existing?.instructions || preset?.instructions,4000,true);
@@ -332,7 +428,8 @@ const agentTools=(()=>{
         time.parentElement.hidden=!scheduled;
         time.required=scheduled;
         match.parentElement.hidden=!automated || repeat.value!=='mail_received';
-        accessGroup.hidden=quiet.parentElement.hidden=backgroundLabel.hidden=note.hidden=!automated;
+        accessGroup.hidden=!hasTask;
+        quiet.parentElement.hidden=backgroundLabel.hidden=note.hidden=!automated;
         const needed=repeat.value==='mail_received'?'mail':repeat.value==='message_received'?'messages':null;
         for(const box of accessGroup.querySelectorAll('input')){
           box.disabled=box.value===needed;
@@ -356,9 +453,8 @@ const agentTools=(()=>{
         apps.prefer(item.appsFrom || null);delivery.prefer(item.deliver || null);
       };
       if(template){
-        const pool=auto?catalog.flatMap(([,rows])=>rows):allTemplates;
         template.onchange=()=>{const item=pool.find(row=>row.id===template.value);if(item)apply(item);};
-        if(preset?.id && pool.includes(preset)){template.value=preset.id;apply(preset);}
+        if(preset?.id && pool.some(row=>row.id===preset.id)){template.value=preset.id;apply(preset);}
         else if(auto && preset?.chosen){chosen=preset.chosen;name.value=preset.name;description.value=preset.description || '';template.parentElement.hidden=true;}
       }
       sync();
@@ -378,7 +474,7 @@ const agentTools=(()=>{
           if(trigger.event==='mail_received' && match.value.trim())trigger.match=match.value.trim();
         }
         const automated=schedule || trigger;
-        const extra=automated?access():[];
+        const extra=job?access():[];
         const linked=job?apps.read():[];
         choice=delivery.read();
         return {
@@ -399,7 +495,7 @@ const agentTools=(()=>{
         store.saveChanges(rows,rows.filter(row=>row.id!==preset.workflow));
       }
       refreshAssistantContext();
-      if(auto)showAutomations();else workspaceTools.go('agent',item.id);
+      if(auto)showAutomations();else {workspaceStorage.setItem(viewKey,'Custom');workspaceTools.go('agent',item.id);}
       void scoutHost().runAgentSchedules?.();
     });
   }
@@ -419,6 +515,11 @@ const agentTools=(()=>{
   }
   const runTitle=(item,at=Date.now())=>item.name+' · '+new Date(at).toLocaleDateString(undefined,{month:'short',day:'numeric'});
   async function runAgent(item){
+    if(item.ask){
+      const input=await workspacePrompt(item.name+' · '+(item.id==='general-content'?'What is your brief?':'Which topic should I cover?'));
+      if(!input?.trim())return;
+      item={...item,task:item.task+'\n'+input.trim()};
+    }
     let source;
     try{source=agentSource(item);}catch(error){return workspaceAlert(error.message);}
     const {model}=await agentRoute(item);
@@ -623,7 +724,7 @@ const agentTools=(()=>{
     if(!agentConnect.forget(item) && !agentAutomation.status(item.id).hosted)agentAutomation.drop(item.id);
     void scoutHost().runAgentSchedules?.();
     refreshAssistantContext();
-    if(auto)showAutomations();else workspaceTools.go();
+    if(auto)showAutomations();else workspaceTools.go(item.agentState==='trash'?'trash':'');
   }
   function workflow(existing){
     const before=store.read();
@@ -843,10 +944,11 @@ const agentTools=(()=>{
   function renderAgent(page,id){
     const {heading,empty,action,toolRow}=workspaceTools;
     const items=savedAgents();
-    const item=items.find(row=>row.id===id);
+    const preset=presetById(id);
+    const item=preset || items.find(row=>row.id===id);
     if(!item)return empty(page,'agents','Agent unavailable','This agent may have been removed.',action('All agents',()=>workspaceTools.go()));
     heading(page,item.name,...(item.task?[action('Run',()=>runAgent(item),'play')]:[]),action('Chat',()=>chatWithAgent(item),'composeChat'),
-      action('Edit',()=>agentEditor(item),'draft'),action('Delete',()=>removeAgent(item,items,fromAutomations===item.id),'trash'));
+      ...(preset?[]:[action('Edit',()=>agentEditor(item),'draft'),action('Delete',()=>moveAgent(item,'trash'),'trash')]));
     if(fromAutomations===item.id){
       const back=action('Automations',()=>workspaceTools.go('automations'),'back');
       back.classList.add('automation-back');
@@ -881,7 +983,7 @@ const agentTools=(()=>{
       const runs=chats.filter(chat=>chat.agentRun);
       const history=element('section','','tool-related');
       const remembered=agentAutomation.memory(item).length;
-      heading(history,'Runs',...(remembered?[action('Clear memory',()=>clearMemory(item,items),'brain')]:[]));
+      heading(history,'Runs',...(remembered && !preset?[action('Clear memory',()=>clearMemory(item,items),'brain')]:[]));
       if(!runs.length)history.append(element('p','No runs yet.'));
       else if(remembered)history.append(element('p','Each new run can refer to the last '+remembered+(remembered===1?' result.':' results.')));
       for(const run of runs.slice(0,20)){
@@ -1099,11 +1201,13 @@ const agentTools=(()=>{
     search.oninput=draw;
     draw();
   }
-  function renderAutomations(page,tabId){
+  function renderAutomations(page,tabId,triggersOnly=false){
     const {heading,empty,action}=workspaceTools;
     fromAutomations=null;
     page.classList.add('automations-page');
-    heading(page,'Automations',action('New reminder',()=>triggerEditor(),'bell'),action('New automation',()=>agentEditor(null,null,true),'plus'));
+    if(triggersOnly)heading(page,'Triggers',action('New reminder',()=>triggerEditor(),'bell'),
+      action('New trigger',()=>agentEditor(null,{when:'task_added'},true),'plus'));
+    else heading(page,'Automations',action('New reminder',()=>triggerEditor(),'bell'),action('New automation',()=>agentEditor(null,null,true),'plus'));
     const tabs=element('div','','automation-tabs');
     tabs.setAttribute('role','group');tabs.ariaLabel='Automation views';
     for(const [target,label,icon] of [[null,'My automations','activity'],['library','Library','libraryGrid'],...(agentConnect.supported()?[['apps','Apps','plug']]:[])]){
@@ -1112,13 +1216,13 @@ const agentTools=(()=>{
       tab.setAttribute('aria-pressed',String(target===tabId));
       tabs.append(tab);
     }
-    page.append(tabs);
+    if(!triggersOnly)page.append(tabs);
     const items=savedAgents();
     agentConnect.peek();
     getCalendarAccounts().catch(()=>{});
     if(tabId==='library')return renderLibrary(page,items);
     if(tabId==='apps')return agentConnect.renderApps(page,items);
-    const mine=items.filter(item=>item.task && automation(item));
+    const mine=items.filter(item=>item.task && (triggersOnly?item.trigger:automation(item)));
     const rules=briqPreferences.get('rules') || [];
     if(rules.length && briqPreferences.get('reminders')===false)page.append(element('p','Reminders are off in Settings → Notifications.','tool-domain'));
     const grid=element('div','','automation-grid');
@@ -1143,6 +1247,11 @@ const agentTools=(()=>{
           iconAction('Remove reminder '+rule.message,'trash',()=>briqPreferences.changeRule(rule.id,true)),
           switchControl(rule.id,rule.message,Boolean(rule.enabled),()=>briqPreferences.changeRule(rule.id))]});
     }
+    if(triggersOnly){
+      if(grid.childElementCount)page.append(grid);
+      else empty(page,'activity','No triggers','Create a trigger to run an automation when something happens.');
+      return;
+    }
     const suggested=workspaceStorage.getItem(hiddenKey)==='1'?[]:library.filter(preset=>preset.starter && !installed(preset,items));
     if(grid.childElementCount)page.append(grid);
     else if(suggested.length)page.append(element('p','Turn on an automation to start. Each one stays off until you review and approve it.','tool-domain'));
@@ -1160,12 +1269,194 @@ const agentTools=(()=>{
     }
     if(focusSwitch){const key=focusSwitch;queueMicrotask(()=>[...page.querySelectorAll('[data-switch]')].find(node=>node.dataset.switch===key)?.focus());}
   }
-  function render(page,section,id){
+  function renderDirectory(page,section,requestedView){
+    const {go,action,empty}=workspaceTools;
+    const items=savedAgents(true);
+    const active=items.filter(item=>!item.agentState);
+    // An explicit switch still allows access to saved workflows in an empty Custom view.
+    const initial=active.length && workspaceStorage.getItem(viewKey)==='Custom'?'Custom':'General';
+    const viewName=section==='archived'?'Archived':section==='trash'?'Trash':requestedView || initial;
+    const general=viewName==='General';
+    const visible=general?presets:section?items.filter(item=>item.agentState===section):active;
+    const last=new Map();
+    for(const file of files){
+      if(!file.agentRun || !file.assistantChat || file.trash)continue;
+      const id=workspaceStorage.getItem(scoutAgentRefKey(file.id));
+      if(id && file.updated>(last.get(id)||0))last.set(id,file.updated);
+    }
+    const featured=new Set(presets.slice(0,6).map(item=>item.id));
+    const selection=new Map(visibility.read().map(row=>[row.id,row.visible===true]));
+    const isShown=item=>selection.get(item.id) ?? (!general || featured.has(item.id));
+    let sort='default';
+    const bar=element('header','','agents-bar'),list=element('div','','agents-list');
+    const search=element('input','','automation-search');
+    search.type='search';search.placeholder=search.ariaLabel='Search agents';search.hidden=true;
+    const menu=(control,label,entries)=>{
+      bindWorksheetMenu(control,()=>entries().map(([label,action])=>({label,action})),true,label,true);
+      return control;
+    };
+    const choose=name=>{
+      if(name==='Archived')return go('archived');
+      workspaceStorage.setItem(viewKey,name);
+      if(section)go();else {page.replaceChildren();render(page,'',null,name);}
+    };
+    const dropdown=(text,icon,label,entries)=>{
+      const control=action(text,()=>{},icon);
+      control.append(outlineIcon('chevronDown'));
+      return menu(control,label,entries);
+    };
+    const duplicate=()=>toolDialog('Duplicate existing agent','Continue',form=>{
+      const select=field('Agent','select','',form);
+      const options=[...active,...presets];
+      for(const item of options)select.add(new Option(item.name+(presetById(item.id)?' · General':' · Custom'),item.id));
+      return ()=>options.find(item=>item.id===select.value);
+    },item=>{copyAgent(item);return false;});
+    function face(item){
+      const avatar=element('i','','agents-face');
+      const palette=presetById(item.id)||presetById(item.template)||presets[Array.from(item.id).reduce((n,c)=>n+c.charCodeAt(0),0)%presets.length];
+      avatar.style.setProperty('--face-dark','#'+palette.dark);
+      avatar.style.setProperty('--face-light','#'+palette.light);
+      return avatar;
+    }
+    const customize=iconAction('Organize','sliders',()=>{
+      const dialog=element('dialog','','hub-picker agents-picker');
+      const top=element('header');
+      const close=iconAction('Close','close',()=>dialog.close());
+      close.className='icon-button';
+      dialog.ariaLabel='Organize';
+      top.append(element('strong','Organize'),close);
+      dialog.append(top);
+      for(const item of visible){
+        const entry=element('div','','agents-choice');
+        const label=element('label'),toggle=element('input');
+        toggle.type='checkbox';
+        toggle.checked=isShown(item);
+        toggle.onchange=()=>{
+          const before=visibility.read();
+          const after=before.filter(row=>row.id!==item.id);
+          after.push({id:item.id,visible:toggle.checked});
+          if(!visibility.saveChanges(before,after)){toggle.checked=isShown(item);return;}
+          selection.set(item.id,toggle.checked);
+          draw();
+        };
+        label.append(face(item),element('span',item.name),toggle);
+        entry.append(label);
+        if(general){
+          const add=iconAction('Add '+item.name+' to Custom','plus',()=>{
+            dialog.close();copyAgent(item);
+          });
+          add.className='icon-button';
+          entry.append(add);
+        }
+        dialog.append(entry);
+      }
+      if(!visible.length)dialog.append(element('p','No custom agents yet.'));
+      dialog.onclose=()=>dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    customize.setAttribute('aria-haspopup','dialog');
+    const find=iconAction('Search agents','find',()=>{
+      search.hidden=!search.hidden;search.value='';draw();if(!search.hidden)search.focus();
+    });
+    search.oninput=()=>draw();
+    search.onkeydown=e=>{if(e.key==='Escape'){find.click();find.focus();}};
+    bar.append(dropdown(viewName,section==='trash'?'trash':section==='archived'?'archive':'agents','Agent views',()=>
+      ['General','Custom','Archived'].map(name=>[name,()=>choose(name)])),
+      dropdown('New','plus','Create agent',()=>[['New agent',()=>agentEditor()],['New template',newTemplate],['Create from template',()=>go('templates')],['Duplicate existing agent',duplicate]]));
+    if(!section)bar.append(customize);
+    bar.append(find,menu(iconAction('Agent list options','more',()=>{}),'Agent list options',()=>
+      [['Sort by name',()=>{sort='name';draw();}],['Last run',()=>{sort='last';draw();}],['Default order',()=>{sort='default';draw();}]]));
+    page.append(bar,search,list);
+    function draw(){
+      list.replaceChildren();
+      const query=search.value.trim().toLowerCase();
+      const shown=visible.filter(item=>(section || isShown(item)) &&
+        (item.name+' '+agentSummary(item)).toLowerCase().includes(query));
+      if(sort==='name')shown.sort((a,b)=>a.name.localeCompare(b.name));
+      if(sort==='last')shown.sort((a,b)=>(last.get(b.id)||0)-(last.get(a.id)||0));
+      for(const item of shown){
+        const row=element('div','','agents-entry');
+        const show=()=>go('agent',item.id);
+        const open=button('',section?()=>moveAgent(item,null):show,'agents-open');
+        open.ariaLabel=item.name;
+        open.append(face(item),element('strong',item.name),element('small',agentSummary(item)));
+        const at=last.get(item.id);
+        const time=element('time',at?new Date(at).toLocaleString(undefined,localDayKey(new Date(at))===localDayKey(new Date())?
+          {hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric'}):'');
+        time.title=at?'Last run · '+stamp(at):'No runs yet';
+        row.append(open,time);
+        const run=async()=>{
+          try{if(item.task)await runAgent(item);else chatWithAgent(item);}
+          catch(error){workspaceAlert(error.message);}
+        };
+        const primary=section?action('Restore',()=>moveAgent(item,null),'undo'):action('Run',run,'play');
+        primary.ariaLabel=(section?'Restore ':'Run ')+item.name;
+        primary.title=section?'Restore':'Run';
+        const more=menu(iconAction('Options for '+item.name,'more',()=>{}),item.name,()=>{
+          const trash=['Move to Trash',()=>moveAgent(item,'trash')];
+          if(section)return [['Restore',()=>moveAgent(item,null)],section==='trash'?['Delete permanently',()=>removeAgent(item,items)]:trash];
+          return [['Chat',()=>chatWithAgent(item)],['View details',show],...(general?[]:[
+            ['Edit',()=>agentEditor(item)],['Duplicate',()=>copyAgent(item)],['Archive',()=>moveAgent(item,'archived')],trash])];
+        });
+        row.append(primary,more);
+        list.append(row);
+      }
+      if(!shown.length)empty(list,'agents',query?'No matching agents':visible.length?'All agents hidden':'No agents here',
+        query?'Try another search.':visible.length?'Use Organize to show agents.':section?'Restored agents appear in Custom.':'Create an agent or add one from General.');
+    }
+    draw();
+    return viewName;
+  }
+
+  function renderTemplates(page){
+    const search=element('input','','automation-search');
+    search.type='search';search.ariaLabel=search.placeholder='Search templates';
+    workspaceTools.heading(page,'Templates',workspaceTools.action('New agent',()=>agentEditor(),'plus'));
+    const results=element('div');
+    page.append(search,results);
+    const draw=()=>{
+      results.replaceChildren();
+      for(const [group,rows] of [['My templates',templateStore.read()],...catalog,['Writing',templates.filter(t=>t.id==='writer')],['Web lookup',templates.filter(t=>t.id==='lookup')]]){
+        const grid=element('div','','agent-templates');
+        for(const item of rows){
+          if(!(group+' '+item.name+' '+item.description).toLowerCase().includes(search.value.trim().toLowerCase()))continue;
+          const card=button('',()=>item.group && !templates.some(t=>t.id===item.id)?enableAutomation(item):agentEditor(null,item),'agent-template');
+          card.ariaLabel=item.name+' template';
+          const text=element('span');
+          text.append(element('strong',item.name),element('small',item.description));
+          card.append(outlineIcon(item.icon),text);
+          grid.append(card);
+        }
+        if(grid.childElementCount)results.append(element('h3',group,'automation-heading'),grid);
+      }
+      if(!results.childElementCount)results.append(element('p','No matching templates'));
+    };
+    search.oninput=draw;draw();
+  }
+
+  function render(page,section,id,requestedView){
+    page.classList.add('agents-page');
     if(section==='agent')return renderAgent(page,id);
+    if(section==='triggers')return renderAutomations(page,null,true);
     if(section==='automations')return renderAutomations(page,['library','apps'].includes(id)?id:null);
     if(section==='skills')return id?renderSkill(page,id):renderSkills(page);
     fromAutomations=null;
     const {heading,empty,action,toolRow}=workspaceTools;
+    if(section==='templates')return renderTemplates(page);
+    if(!section || section==='archived' || section==='trash'){
+      if(renderDirectory(page,section,requestedView)!=='Custom')return;
+      const workflows=store.read();
+      if(workflows.length){
+        const block=related(page,'Saved workflows');
+        block.append(element('p','Saved Scout prompts. Turn one into an agent to schedule it.'));
+        for(const item of workflows)toolRow(block,'workflow',item.name,item.prompt,()=>workflow(item),
+          action('Run',()=>run(item),'play'),action('Make agent',()=>convertWorkflow(item),'agents'),action('Delete',async()=>{
+            if(await workspaceConfirm('Delete workflow “'+item.name+'”?','Delete'))store.saveChanges(workflows,workflows.filter(r=>r.id!==item.id));
+          },'trash'));
+      }
+      return;
+    }
     const [,title,icon]=sections.find(([key])=>key===section);
     const create=choices.find(row=>row[3]===section);
     const controls=create?[action('New '+create[0].toLowerCase(),create[2],'plus')]:[];
@@ -1179,36 +1470,7 @@ const agentTools=(()=>{
     const list=element('div','','tool-rows');
     const row=(...args)=>toolRow(list,icon,...args);
     let description;
-    if(!section){
-      workspaceTools.toolRow(list,'scout','Scout','Briq’s workspace assistant',()=>openScoutHome());
-      const items=savedAgents();
-      for(const item of items){
-        toolRow(list,'agents',item.name,agentSummary(item),()=>workspaceTools.go('agent',item.id),
-          item.task?action('Run',()=>runAgent(item),'play'):action('Chat',()=>chatWithAgent(item),'composeChat'));
-      }
-      page.append(list);
-      const workflows=store.read();
-      if(workflows.length){
-        const block=related(page,'Saved workflows');
-        block.append(element('p','Saved Scout prompts. Turn one into an agent to schedule it.'));
-        for(const item of workflows)toolRow(block,'workflow',item.name,item.prompt,()=>workflow(item),
-          action('Run',()=>run(item),'play'),action('Make agent',()=>convertWorkflow(item),'agents'),action('Delete',async()=>{
-            if(await workspaceConfirm('Delete workflow “'+item.name+'”?','Delete'))store.saveChanges(workflows,workflows.filter(r=>r.id!==item.id));
-          },'trash'));
-      }
-      const starters=related(page,'Start from a template',action('Browse library',()=>workspaceTools.go('automations','library'),'libraryList'));
-      const grid=element('div','','agent-templates');
-      for(const item of templates){
-        const card=button('',()=>agentEditor(null,item),'agent-template');
-        card.ariaLabel=item.name+' template';
-        const text=element('span');
-        text.append(element('strong',item.name),element('small',item.description));
-        card.append(outlineIcon(item.icon),text);
-        grid.append(card);
-      }
-      starters.append(grid);
-      return;
-    }else if(section==='memory'){
+    if(section==='memory'){
       description='Save details that Scout can use in future chats.';
       if(!enabled)hint('Memory is off. Saved memories will stay here until you enable it or remove them.');
       for(const item of scoutMemories()){
@@ -1262,7 +1524,7 @@ const agentTools=(()=>{
     });
   }
   return {tool,render,observes,unlinkApp,runsChanged,overview,delivered,quietRun,runSchedules,source:agentSource,route:agentRoute,prompt:agentPrompt,runTitle,
-    find:id=>savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
+    presetById,find:id=>presetById(id) || savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
     ranOn(id,day){const days=scheduledDays();if(/^\d{4}-\d{2}-\d{2}$/.test(day) && !(days[id]>=day))workspaceStorage.setItem(scheduleKey,JSON.stringify({...days,[id]:day}));},
     directory,scheduleExceptions,createReviewedAgent,
     forgetSkill,editSkill:skillEditor,

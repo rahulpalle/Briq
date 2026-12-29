@@ -4288,8 +4288,9 @@ function chatAgent(id) {
   try {
     const ref=workspaceStorage.getItem(scoutAgentRefKey(id));
     if(!ref)return null;
+    if(ref.startsWith('general-'))return agentTools.presetById(ref) || null;
     const agents=JSON.parse(workspaceStorage.getItem('synchronous.agents.v1') || '[]');
-    const agent=Array.isArray(agents) && agents.find(row=>row?.id===ref);
+    const agent=Array.isArray(agents) && agents.find(row=>row?.id===ref && !row.agentState);
     return agent && typeof agent.name==='string' && typeof agent.instructions==='string' && Array.isArray(agent.skills) ? agent : null;
   } catch {return null;}
 }

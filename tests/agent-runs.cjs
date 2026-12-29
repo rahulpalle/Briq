@@ -53,6 +53,7 @@ const {chromium}=require('playwright');
       save([...files,project,{...create('Note','Venue notes','The hall holds 80 people.'),parent:project.id}]);
     });
 
+    await page.goto(base+'/agents/templates');
     await button(content,'Meeting follow-up template').click();
     assert.equal(await dialog.getByLabel('Name',{exact:true}).inputValue(),'Meeting follow-up');
     assert.equal(await dialog.getByLabel('Schedule',{exact:true}).inputValue(),'meeting_ended');

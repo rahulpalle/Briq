@@ -95,7 +95,8 @@ const {chromium}=require('playwright');
     assert.ok(requests.some(text=>text.includes('Keep every reply to three short points.') && text.includes('Summarize the launch notes')),requests.join('\n---\n'));
 
     await page.goto(base+'/agents');
-    await button(content,'New agent').click();
+    await button(content,'New').click();
+    await page.getByRole('menuitem',{name:'New agent',exact:true}).click();
     await dialog.getByLabel('Name',{exact:true}).fill('Launch brief');
     await dialog.getByLabel('Instructions',{exact:true}).fill('Write a three-point launch brief.');
     await dialog.getByLabel('Concise briefs').check();
