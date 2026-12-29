@@ -142,8 +142,8 @@ async function verify(browser,base,mode){
     await button(panel,'Bots').click();
     await add('Reminder',{Reminder:'Review open tasks'});
     await path('/agents/automations');
-    await button(content,'Pause').click();
-    await button(content,'Resume').waitFor();
+    await content.getByRole('switch',{name:'Review open tasks',checked:true}).click();
+    await content.getByRole('switch',{name:'Review open tasks',checked:false}).waitFor();
     assert.equal(await page.evaluate(()=>briqPreferences.get('rules')[0].enabled),false);
     await add('Memory',{Memory:'Use metric units.'});
     await path('/agents/memory');

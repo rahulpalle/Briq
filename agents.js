@@ -7,6 +7,7 @@ function liveScoutRequests(){
 const agentTools=(()=>{
   const store=toolRecords('agentWorkflows');
   const agentsStore=toolRecords('agents');
+  const hiddenKey='synchronous.automationSuggestionsHidden';
   const sections=[
     ['','Agents','agents'],['automations','Automations','scheduledMail'],['skills','Skills','skill'],
     ['memory','Memory','brain'],['logs','Logs','libraryList']
@@ -15,10 +16,10 @@ const agentTools=(()=>{
     ['Agent','agents',()=>agentEditor(),''],['Skill','skill',()=>skillEditor(),'skills'],
     ['Reminder','scheduledMail',()=>triggerEditor(),'automations'],['Memory','brain',()=>memoryEditor(),'memory']
   ];
-  const tool={icon:'agents',detail:'agent',store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
+  const tool={icon:'agents',detail:'agent',details:['automations'],store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
     aliases:{agents:'',workflows:'',triggers:'automations','active-runs':'logs'}};
   const observes=key=>[agentsStore.key,scoutSkillsKey,scoutMemoryKey,scoutPendingKey,'synchronous.assistantMemory'].includes(key) ||
-    key?.startsWith('briq.preferences.') || key==='scout-runs' && ['logs','agent','automations'].includes(workspaceTools.selection('Agents').section);
+    key?.startsWith('briq.preferences.') || key===hiddenKey || key==='scout-runs' && ['logs','agent','automations'].includes(workspaceTools.selection('Agents').section);
   const stamp=at=>new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   const change=key=>window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:key}));
   const contexts=()=>{
@@ -40,13 +41,16 @@ const agentTools=(()=>{
   const scheduleKey='synchronous.agentSchedule.v1';
   const validSchedule=plan=>plan===undefined || plan && Object.hasOwn(repeats,plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
     Number.isInteger(plan.day) && plan.day>=0 && plan.day<=6 && Number.isFinite(plan.since);
-  const validTrigger=plan=>plan===undefined || plan && Object.hasOwn(agentAutomation.triggers,plan.event) && Number.isFinite(plan.since);
+  const validTrigger=plan=>plan===undefined || plan && Object.hasOwn(agentAutomation.triggers,plan.event) && Number.isFinite(plan.since) &&
+    (plan.match===undefined || typeof plan.match==='string');
   function savedAgents(){
     const rows=agentsStore.read();
     if(rows.some(row=>typeof row?.id!=='string' || typeof row?.name!=='string' || typeof row?.description!=='string' ||
       typeof row?.instructions!=='string' || !Array.isArray(row?.skills) || row.skills.some(id=>typeof id!=='string') ||
       (row.task!==undefined && typeof row.task!=='string') || (row.source!==undefined && typeof row.source!=='string') ||
       (row.access!==undefined && (!Array.isArray(row.access) || row.access.some(key=>!Object.hasOwn(agentAutomation.access,key)))) ||
+      (row.apps!==undefined && (!Array.isArray(row.apps) || row.apps.some(app=>typeof app?.id!=='string' || typeof app.name!=='string'))) ||
+      (row.quiet!==undefined && typeof row.quiet!=='boolean') || (row.template!==undefined && typeof row.template!=='string') ||
       !validSchedule(row.schedule) || !validTrigger(row.trigger)))
       throw Error('Could not read the saved agents.');
     return rows;
@@ -78,7 +82,7 @@ const agentTools=(()=>{
   const templates=[
     {id:'daily',name:'Daily brief',icon:'calendar',description:'A short plan for the day ahead.',
       instructions:'Be brief and practical. Lead with what needs attention today. Name owners and due dates when they are known.',
-      task:'Brief me on today: my meetings, overdue and due-soon tasks, and the three things I should focus on.',when:'weekdays',time:'08:30'},
+      task:'Brief me on today: my meetings, overdue and due-soon tasks, and the three things I should focus on.',calendar:true,when:'weekdays',time:'08:30'},
     {id:'weekly',name:'Weekly review',icon:'chart',description:'What moved this week and what comes next.',
       instructions:'Write a clear weekly review with sections for progress, risks, and next steps. Compare with the previous review when there is one.',
       task:'Review this week across my workspace. Summarize progress, flag risks, and list priorities for next week.',when:'weekly',day:5,time:'16:00'},
@@ -92,8 +96,120 @@ const agentTools=(()=>{
       instructions:'Group email by urgency. Skip newsletters and notifications unless they need action.',
       task:'Summarize my recent email and list the messages that need a reply.',when:'daily',time:'09:00',access:['mail']},
     {id:'writer',name:'Writing partner',icon:'draft',description:'Helps draft and tighten documents.',
-      instructions:'Write in plain, specific language. Keep my voice, cut filler, and explain major changes in one sentence.',task:''}
+      instructions:'Write in plain, specific language. Keep my voice, cut filler, and explain major changes in one sentence.',task:''},
+    {id:'lookup',name:'Web lookup',icon:'globe',description:'Finds a public page and pulls the passage you asked for.',
+      instructions:'Search the public web and read the page named in the task. Quote the requested passage. If it is missing, say so.',
+      task:'Read https://en.wikipedia.org/wiki/Michael_Phelps and return the third paragraph word for word.'},
+    {id:'brief-mail',name:'Morning brief email',icon:'mail',description:'Writes a morning brief and emails it to you or your team.',calendar:true,deliver:'email',
+      instructions:'Be brief and practical. Lead with what needs attention today. Write it as an email the reader can scan in a minute.',
+      task:'Write my morning brief from today’s meetings, overdue tasks, and priorities.',when:'weekdays',time:'08:00'},
+    {id:'team-stats',name:'Team stats update',icon:'message',description:'Turns today’s numbers into a short update for your group chat.',appsFrom:'any',deliver:'group',
+      instructions:'Read today’s figures from any connected apps first, then from workspace files or a named public page. Use only figures you found and compare with the previous period when you can. Keep the update short enough for a group chat.',
+      task:'Summarize today’s business stats in a short update for the team.',when:'daily',time:'17:00'}
   ];
+  const library=[
+    {id:'admin',group:'Email',starter:true,source:'',name:'Daily admin check',icon:'checkboxField',description:'Finds the routine admin work in your email that an assistant could take off your plate.',
+      instructions:'Act as a capable personal assistant. Look for concrete admin chores such as bills, renewals, forms, scheduling conflicts, receipts to file, and requests waiting on paperwork. Skip marketing and anything already handled or reported in an earlier run.',
+      task:'Review my recent email for admin work I need to take care of. List up to five items with the sender, what needs doing, and any deadline.',when:'daily',time:'11:00',access:['mail'],quiet:true},
+    {id:'cleanup',group:'Email',starter:true,source:'',name:'Weekly inbox cleanup',icon:'archive',description:'Reviews your inbox for recurring email you don’t need and clears out the clutter.',archive:true,
+      instructions:'Look for senders that appear repeatedly or send bulk mail: newsletters, promotions, and automated notifications. Never suggest dropping or archiving banks, security alerts, bills, or messages from real people. Nothing is deleted or unsubscribed.',
+      task:'Review my recent email and list the recurring senders I could unsubscribe from or filter, with one short reason for each. Archive the clear promotional and newsletter clutter.',when:'weekly',day:0,time:'17:00',access:['mail']},
+    {id:'followup',group:'Email',starter:true,source:'',name:'Follow-up digest',icon:'reply',description:'Finds email from the past week where you might have dropped the ball and need to follow up.',
+      instructions:'Compare received and sent email to find threads where someone is waiting on me or where my message got no answer. Put the most important first and suggest one next step for each. Skip newsletters, receipts, and automated mail.',
+      task:'Find email from the past week that I still owe a reply on, and email I sent that got no response. List each one with the person and the follow-up I should take.',when:'daily',time:'09:00',access:['mail']},
+    {id:'urgent',group:'Email',starter:true,source:'',name:'Urgent email alerts',icon:'bell',description:'Surfaces time-sensitive email when it arrives, so nothing urgent sits unread.',
+      instructions:'Only flag email from real people or critical services that needs my attention today: a near deadline, an outage, a blocked customer, a payment failure, or a security problem. Ignore promotions, cold outreach, and manufactured urgency in marketing.',
+      task:'Check the new email, or my latest unread email if I ran this myself, for anything urgent. For each urgent one, give the sender, why it matters, and what to do next.',when:'mail_received',access:['mail'],quiet:true,deliver:'alert'},
+    {id:'vip',group:'Email',starter:true,source:'',name:'VIP contact alerts',icon:'star',description:'Surfaces email from your most important contacts, so their messages never go unnoticed.',
+      instructions:'Only report email sent by one of my VIP contacts. Summarize what each person wants in one or two sentences and say whether a reply is needed.',
+      ask:{label:'VIP contacts',placeholder:'Names or email addresses, separated by commas',match:true},
+      task:'Tell me about new email from my VIP contacts ({input}), or their latest email if I ran this myself.',when:'mail_received',access:['mail'],quiet:true,deliver:'alert'},
+    {id:'signature',group:'Email',starter:true,source:'',name:'Signature request alerts',icon:'signaturePen',description:'Catches requests to sign a document before they get buried in your inbox.',
+      instructions:'Only flag email that asks me to sign, review for signature, or complete a document. Ignore ordinary email signatures, completed documents, and promotions. Mention when a request looks like phishing.',
+      task:'Check the new email, or my recent email if I ran this myself, for documents waiting on my signature. Name the sender, the document, and any deadline.',
+      when:'mail_received',match:'signature,sign the,please sign,to sign,e-sign,esign,docusign,hellosign,dropbox sign,pandadoc,signnow,adobe sign,adobe acrobat sign,countersign',access:['mail'],quiet:true},
+    {id:'crm-log',group:'CRM and sales',starter:true,name:'CRM auto-log',icon:'people',description:'Keeps customer and prospect records current using your recent email and meetings.',
+      instructions:'Focus on customers and prospects. Ignore newsletters, vendors’ bulk mail, and internal colleagues. Before adding anyone, search the CRM for an existing record. Write one dated, specific note per record. Only change a deal stage when the evidence is clear.',
+      task:'Compare my recent email and today’s meetings with my CRM. Log or update CRM records for new contacts, new companies, and notable progress on deals, and summarize the changes.',when:'weekdays',time:'18:00',access:['mail','crm'],calendar:true,quiet:true},
+    {id:'pipeline',group:'CRM and sales',source:'',name:'Pipeline review',icon:'chart',description:'A weekly look at open deals and the ones that need attention.',
+      instructions:'Group open deals by stage and total their value per currency when values are known. Call out deals with a close date that is near or has passed.',
+      task:'Review my open CRM deals. Summarize the pipeline by stage and name the three deals I should push forward this week.',when:'weekly',day:1,time:'09:00',access:['crm']},
+    {id:'renewals',group:'Email',source:'',name:'Bills and renewal watch',icon:'currency',description:'Rounds up upcoming bills, renewals, and expiring accounts from your email.',
+      instructions:'Include amounts, due dates, and the sender when known. Skip anything already paid.',
+      task:'Find upcoming bills, subscription renewals, free trials ending, and expiring accounts or passwords in my recent email.',when:'weekly',day:1,time:'10:00',access:['mail'],quiet:true},
+    {id:'replies',group:'Email',starter:true,source:'',name:'Reply drafts',icon:'sentMail',description:'Drafts replies to the email that matters most, ready for you to review and send.',
+      instructions:'Pick at most three emails from real people that clearly need a response and that I have not answered. Write short, natural replies. Leave a [bracketed placeholder] for any fact I need to fill in.',
+      task:'Prepare email replies for up to three recent messages that need my response. Use the sender’s address and start each subject with “Re:”.',when:'weekdays',time:'14:00',access:['mail'],quiet:true},
+    {id:'prep',group:'Meetings and work',name:'Meeting prep',icon:'calendarGrid',description:'Briefs you on tomorrow’s meetings using related files, tasks, and email.',
+      instructions:'For each meeting, say who it involves, what it is about, and what I should prepare. Keep each one to a few lines.',
+      task:'Prepare me for tomorrow’s meetings using related files, open tasks, and recent email.',when:'weekdays',time:'17:00',access:['mail'],calendar:true,quiet:true},
+    {id:'triage',group:'Meetings and work',name:'New task triage',icon:'sort',description:'Suggests a priority and next step whenever a task is added.',
+      instructions:'Be brief. Compare the new task with other open work and point out duplicates.',
+      task:'Triage the newly added tasks. Suggest a priority, a sensible due date, and the first step for each.',when:'task_added'},
+    {id:'catchup',group:'Team',source:'',name:'Messages catch-up',icon:'conversationStack',description:'Recaps what happened in your Briq conversations and what needs your reply.',
+      instructions:'Lead with direct questions and decisions that involve me. Group the rest by conversation.',
+      task:'Catch me up on my recent Briq messages and list anything waiting on me.',when:'weekdays',time:'16:30',access:['messages']},
+    {id:'news',group:'Web research',source:'',name:'Industry news brief',icon:'globe',description:'A morning roundup of news on the topic you follow.',
+      instructions:'Search the public web for news from the last day. Choose up to five distinct stories, explain in one sentence why each matters, and include the source link. Skip stories from earlier runs.',
+      ask:{label:'Topic to follow',placeholder:'For example, commercial solar or fintech regulation'},
+      task:'Search the web for the latest news about {input} and give me a short brief with links.',when:'weekdays',time:'07:30'},
+    {id:'watch',group:'Web research',source:'',name:'Web page watch',icon:'find',description:'Checks a public page every day and tells you when it changes.',
+      instructions:'Read the page and summarize the facts worth tracking, such as prices, dates, and announcements. If an earlier run exists and nothing meaningful changed, there is nothing to report. Always end with a compact record of the current facts for the next comparison.',
+      ask:{label:'Page address',placeholder:'https://example.com/pricing',url:true},
+      task:'Read {input} and report what changed since the last check. On the first check, summarize the page.',when:'daily',time:'09:00',quiet:true},
+    {id:'stripe-revenue',group:'Business stats',source:'',name:'Daily revenue report',icon:'currency',description:'Yesterday’s revenue and subscriptions from Stripe, compared with the day before.',
+      instructions:'Read revenue, subscriptions, and customers from Stripe for yesterday. Report each currency separately. Lead with total revenue and call out refunds or failed payments when they matter.',
+      task:'Report yesterday’s revenue, number of payments, new customers, and active subscriptions from Stripe.',when:'daily',time:'08:00',appsFrom:'stripe',deliver:'share'},
+    {id:'shopify-sales',group:'Business stats',source:'',name:'Daily sales report',icon:'tag',description:'Today’s Shopify sales, orders, and best sellers.',
+      instructions:'Read today’s sales and top products from Shopify. Lead with total sales and orders, compare with the previous period, and name the top sellers.',
+      task:'Report today’s sales, order count, average order value, and top products from Shopify.',when:'daily',time:'18:00',appsFrom:'shopify',deliver:'share'},
+    {id:'hubspot-pipeline',group:'Business stats',source:'',name:'HubSpot pipeline review',icon:'people',description:'A weekly summary of your HubSpot pipeline and new deals.',
+      instructions:'Read the pipeline, recent deals, and new contacts from HubSpot for the last 7 days. Summarize by stage and name the deals worth attention.',
+      task:'Review my HubSpot pipeline and what changed in the last 7 days.',when:'weekly',day:1,time:'09:00',appsFrom:'hubspot',deliver:'share'},
+    {id:'eng-digest',group:'Business stats',source:'',name:'Engineering digest',icon:'code',description:'What shipped and what is stuck in your GitHub repository this week.',
+      instructions:'Read pull requests, issues, and releases from GitHub for the last 7 days. Group related work and point out anything waiting on review.',
+      task:'Summarize this week’s engineering work in my GitHub repository: what shipped, what is in progress, and what is blocked.',when:'weekly',day:5,time:'15:00',appsFrom:'github',deliver:'share'}
+
+  ];
+  const groups={'inbox':'Email','daily':'Meetings and work','weekly':'Meetings and work','meeting':'Meetings and work','overdue':'Meetings and work','brief-mail':'Team','team-stats':'Team'};
+  const catalog=['Email','Meetings and work','Business stats','CRM and sales','Team','Web research'].map(group=>[group,
+    [...library,...templates.filter(item=>groups[item.id]).map(item=>({...(item.id==='meeting'?{calendar:true}:{}),...item,group:groups[item.id]}))].filter(item=>item.group===group)]);
+  const allTemplates=[...templates,...library];
+  const templateOf=id=>allTemplates.find(item=>item.id===id);
+  const sourceNames={mail:'recent email',calendar:'your connected calendar',messages:'Briq messages',crm:'CRM records'};
+  // Templates include a Google or Outlook calendar only when one is connected.
+  const presetAccess=item=>[...(item.access || []),...(item.calendar && Object.values(cloudCalendars.accounts || {}).some(account=>account?.connected)?['calendar']:[])];
+  const readsLabel=item=>{
+    let source='';
+    try{source=item.source?agentSource(item).label.toLowerCase():'';}catch{source='an unavailable folder';}
+    const reads=[...(source?[source==='entire workspace'?'your entire workspace':source]:[]),
+      ...(item.access || []).map(key=>sourceNames[key]),...(item.apps || []).map(app=>app.name),'the public web'];
+    return reads.length>1?reads.slice(0,-1).join(', ')+' and '+reads.at(-1):reads[0];
+  };
+  const backgroundNote=on=>(on?'Briq keeps a copy of the workspace data this uses on its server, and checks email and connected apps live, so it can run while the app is closed. ':'This runs only while Briq is open. ')+
+    'It can also search the public web. Files, tasks, and messages it suggests wait for your approval unless you choose otherwise below.';
+  function checkbox(form,label,checked){
+    const input=element('input'),wrapper=element('label','','setting agent-background');
+    input.type='checkbox';input.checked=checked;
+    wrapper.append(input,element('span',label));
+    form.append(wrapper);
+    return input;
+  }
+  function validateAgent(item,before,existing){
+    if(!item.name || !item.instructions)throw Error('Enter a name and instructions.');
+    if(item.name.toLowerCase()==='scout')throw Error('Scout is already the workspace assistant.');
+    if(before.some(row=>row.id!==item.id && row.name.toLowerCase()===item.name.toLowerCase()))throw Error('An agent with this name already exists.');
+    if(!existing && before.length>=50)throw Error('Keep up to 50 agents and automations.');
+    if(item.schedule && !validSchedule(item.schedule))throw Error('Choose a time for the schedule.');
+    if(item.trigger){
+      const kind=item.trigger.event;
+      if(kind==='meeting_ended' && item.source!=='workspace')throw Error('Meeting triggers need access to the entire workspace.');
+      if(/^(task|file)_/.test(kind) && !item.source)throw Error('Choose a workspace or folder for this trigger to watch.');
+    }
+    try{if(item.task)agentSource(item);}catch{throw Error('The folder this agent reads is no longer available. Choose another under “Reads from”.');}
+    if(item.task && chatAgentPrompt(item,attachedSkills(item),item.task).length>12000)throw Error('Shorten the task, instructions, or skills so this agent can run.');
+  }
+
   async function draftInstructions({name,description,instructions,task}){
     const {model,reasoningEffort}=await agentRoute({task:'Write agent instructions'});
     if(model==='local')throw Error('Choose a connected model in Settings → Chat to get writing help.');
@@ -106,24 +222,34 @@ const agentTools=(()=>{
     if(!response.ok || !result.text)throw Error(result.error || 'Couldn’t write instructions. Try again.');
     return String(result.text).trim().slice(0,4000);
   }
-  function agentEditor(existing,preset){
+  function agentEditor(existing,preset,auto=false){
     const before=savedAgents();
     if(existing && !before.some(row=>JSON.stringify(row)===JSON.stringify(existing)))
       return workspaceAlert('This agent changed. Reopen it to edit the latest version.');
-    toolDialog(existing?'Edit agent':'New agent',existing?'Save changes':'Create agent',form=>{
+    let chosen=existing?.template;
+    const noun=auto?'automation':'agent';
+    let choice={};
+    toolDialog((existing?'Edit ':'New ')+noun,existing?'Save changes':'Create '+noun,form=>{
       form.classList.add('agent-form');
       let template;
       if(!existing){
         template=field('Start from','select','',form);
-        template.add(new Option('Blank agent',''));
-        for(const item of templates)template.add(new Option(item.name,item.id));
+        template.add(new Option('Blank '+noun,''));
+        if(auto)for(const [label,rows] of catalog){
+          const group=element('optgroup');group.label=label;
+          for(const item of rows)group.append(new Option(item.name,item.id));
+          template.append(group);
+        }
+        else for(const item of templates)template.add(new Option(item.name,item.id));
       }
       const name=textField(form,'Name',existing?.name || preset?.name,80);
       const description=field('Description','input',existing?.description || '',form);
       description.maxLength=160;
+      const early=auto?field('Task','textarea',existing?.task || preset?.task || '',form):null;
       const instructions=textField(form,'Instructions',existing?.instructions || preset?.instructions,4000,true);
+      if(auto)instructions.required=false;
       instructions.rows=3;
-      instructions.placeholder='How this agent should work';
+      instructions.placeholder=auto?'Optional. How this automation should work':'How this agent should work';
       const help=element('div','','agent-help');
       const helpStatus=element('span');
       helpStatus.setAttribute('role','status');
@@ -144,109 +270,121 @@ const agentTools=(()=>{
       labelWriter();
       help.append(writer,helpStatus);
       form.append(help);
-      const task=field('Task','textarea',existing?.task || preset?.task || '',form);
+      const task=early || field('Task','textarea',existing?.task || preset?.task || '',form);
       task.maxLength=3000;
       task.rows=3;
-      task.placeholder='Optional. A job this agent can run, like “Summarize my overdue tasks.”';
+      task.required=auto;
+      task.placeholder=auto?'What should happen each time, like “List the invoices in my inbox that are due this week.”':
+        'Optional. A job this agent can run, like “Send my morning brief” or “Look up the third paragraph of a Wikipedia page.”';
       const source=field('Reads from','select','',form);
       source.add(new Option('Entire workspace','workspace'));
       for(const folder of files.filter(isScoutWorkspace).sort((a,b)=>a.name.localeCompare(b.name)))source.add(new Option(folder.name,folder.id));
       source.add(new Option('No workspace files',''));
-      source.value=existing?.task?existing.source || '':'workspace';
-      if(source.selectedIndex<0)source.value='workspace';
+      source.value=existing?.task?existing.source || '':preset?.source ?? 'workspace';
+      // A missing folder stays selected until the user picks another, so saving cannot widen access.
+      if(source.selectedIndex<0){source.add(new Option('Unavailable folder',existing?.source || ''));source.value=existing?.source || '';}
       const plan=existing?.schedule,event=existing?.trigger;
       const repeat=field('Schedule','select','',form);
-      repeat.add(new Option('Only when I run it',''));
+      if(!auto)repeat.add(new Option('Only when I run it',''));
       const timed=element('optgroup');timed.label='On a schedule';
       for(const [key,label] of Object.entries(repeats))timed.append(new Option(label,key));
       const events=element('optgroup');events.label='When something happens';
       for(const [key,label] of Object.entries(agentAutomation.triggers))events.append(new Option(label,key));
       repeat.append(timed,events);
-      repeat.value=plan?.repeat || event?.event || '';
+      repeat.value=plan?.repeat || event?.event || preset?.when || (auto?'daily':'');
       const day=field('Day','select','',form);
       weekdays.forEach((label,index)=>day.add(new Option(label,String(index))));
-      day.value=String(plan?.day ?? 1);
-      const time=field('Local time','input',plan?.time || '09:00',form);
+      day.value=String(plan?.day ?? preset?.day ?? 1);
+      const time=field('Local time','input',plan?.time || preset?.time || '09:00',form);
       time.type='time';
-      const access=toolChecklist(form,'Also read',Object.entries(agentAutomation.access).map(([id,name])=>({id,name})),existing?.access || []);
+      const match=field('Only for email mentioning','input',event?.match || preset?.match || '',form);
+      match.maxLength=500;
+      match.placeholder='Optional. Words or senders, separated by commas';
+      const access=toolChecklist(form,'Also read',Object.entries(agentAutomation.access).map(([id,name])=>({id,name})),existing?.access || preset?.access || []);
       const accessGroup=form.lastElementChild;
-      const background=element('input');
-      background.type='checkbox';
-      background.checked=existing && automation(existing)?Boolean(existing.background):true;
-      const backgroundLabel=element('label','','setting agent-background');
-      backgroundLabel.append(background,element('span','Run when Briq is closed'));
-      form.append(backgroundLabel);
+      const apps=agentConnect.appPicker(form,{selected:existing?.apps || preset?.apps || [],prefer:preset?.chosen?preset.appsFrom:null});
+      const quiet=checkbox(form,'Stay quiet when there is nothing to report',Boolean(existing?.quiet || preset?.quiet));
+      const background=checkbox(form,'Run when Briq is closed',existing && automation(existing)?Boolean(existing.background):preset?.background ?? true);
+      const backgroundLabel=background.parentElement;
       const note=element('p','','agent-note');
       form.append(note);
+      const delivery=agentConnect.deliveryPicker(form,{existing,preset:preset?.chosen?preset:null,prefer:preset?.chosen?preset.deliver:null});
       const sync=()=>{
-        const hasTask=Boolean(task.value.trim());
+        const hasTask=auto || Boolean(task.value.trim());
         source.parentElement.hidden=repeat.parentElement.hidden=!hasTask;
         const automated=hasTask && Boolean(repeat.value);
         const scheduled=automated && Object.hasOwn(repeats,repeat.value);
         day.parentElement.hidden=!scheduled || repeat.value!=='weekly';
         time.parentElement.hidden=!scheduled;
         time.required=scheduled;
-        accessGroup.hidden=backgroundLabel.hidden=note.hidden=!automated;
+        match.parentElement.hidden=!automated || repeat.value!=='mail_received';
+        accessGroup.hidden=quiet.parentElement.hidden=backgroundLabel.hidden=note.hidden=!automated;
         const needed=repeat.value==='mail_received'?'mail':repeat.value==='message_received'?'messages':null;
         for(const box of accessGroup.querySelectorAll('input')){
           box.disabled=box.value===needed;
           if(box.disabled)box.checked=true;
         }
-        note.textContent=(background.checked?
-          'Briq stores a copy of what this agent can read on its server so it can run while the app is closed. ':
-          'This agent runs only while Briq is open. ')+'Results are drafts for you to review, and nothing in your workspace changes on its own.';
+        note.textContent=backgroundNote(background.checked);
+        apps.show(hasTask);
+        delivery.update({automated,background:background.checked,access:access(),
+          archive:Boolean(templateOf(chosen)?.archive) || /\b(archiv|clean|clear|tidy|declutter)/i.test(task.value)});
       };
-      task.oninput=repeat.onchange=background.onchange=sync;
+      task.oninput=repeat.onchange=background.onchange=accessGroup.onchange=sync;
       const apply=item=>{
-        name.value=item.name;description.value=item.description;instructions.value=item.instructions;task.value=item.task || '';
-        source.value='workspace';repeat.value=item.when || '';day.value=String(item.day ?? 1);time.value=item.time || '09:00';
-        for(const box of accessGroup.querySelectorAll('input'))box.checked=Boolean(item.access?.includes(box.value));
+        chosen=item.id;
+        name.value=item.name;description.value=item.description;instructions.value=item.instructions;
+        task.value=(item.filled || item.task || '').replace('{input}','['+item.ask?.label.toLowerCase()+']');
+        source.value=item.source ?? 'workspace';repeat.value=item.when || '';day.value=String(item.day ?? 1);time.value=item.time || '09:00';
+        match.value=item.match || '';quiet.checked=Boolean(item.quiet);
+        const wanted=presetAccess(item);
+        for(const box of accessGroup.querySelectorAll('input'))box.checked=wanted.includes(box.value);
         undo=undefined;labelWriter();sync();
+        apps.prefer(item.appsFrom || null);delivery.prefer(item.deliver || null);
       };
       if(template){
-        template.onchange=()=>{const item=templates.find(row=>row.id===template.value);if(item)apply(item);};
-        if(preset?.id && templates.includes(preset)){template.value=preset.id;apply(preset);}
+        const pool=auto?catalog.flatMap(([,rows])=>rows):allTemplates;
+        template.onchange=()=>{const item=pool.find(row=>row.id===template.value);if(item)apply(item);};
+        if(preset?.id && pool.includes(preset)){template.value=preset.id;apply(preset);}
+        else if(auto && preset?.chosen){chosen=preset.chosen;name.value=preset.name;description.value=preset.description || '';template.parentElement.hidden=true;}
       }
       sync();
       const skills=scoutSkills();
       const selected=skills.length?toolChecklist(form,'Skills',skills,existing?.skills || preset?.skills || []):()=>existing?.skills || [];
       return ()=>{
         const job=task.value.trim();
+        if(auto && !job)throw Error('Describe what this automation should do.');
         let schedule,trigger;
         if(job && Object.hasOwn(repeats,repeat.value)){
           const next={repeat:repeat.value,time:time.value,day:Number(day.value)};
           const same=plan && plan.repeat===next.repeat && plan.time===next.time && plan.day===next.day;
           schedule=same?plan:{...next,since:Date.now()};
-        }else if(job && repeat.value)trigger=event?.event===repeat.value?event:{event:repeat.value,since:Date.now()};
+        }else if(job && repeat.value){
+          trigger={...(event?.event===repeat.value?event:{event:repeat.value,since:Date.now()})};
+          delete trigger.match;
+          if(trigger.event==='mail_received' && match.value.trim())trigger.match=match.value.trim();
+        }
         const automated=schedule || trigger;
         const extra=automated?access():[];
+        const linked=job?apps.read():[];
+        choice=delivery.read();
         return {
           id:existing?.id || crypto.randomUUID(),name:name.value.trim(),description:description.value.trim(),
-          instructions:instructions.value.trim(),skills:selected(),
+          instructions:instructions.value.trim() || (auto?'Carry out the task carefully and report the result clearly.':''),skills:selected(),
           ...(job?{task:job,source:source.value}:{}),...(schedule?{schedule}:{}),...(trigger?{trigger}:{}),
-          ...(extra.length?{access:extra}:{}),...(automated && background.checked?{background:true}:{}),
+          ...(extra.length?{access:extra}:{}),...(linked.length?{apps:linked}:{}),...(automated && background.checked?{background:true}:{}),
+          ...(automated && quiet.checked?{quiet:true}:{}),...(chosen?{template:chosen}:{}),
           ...(existing?.memoryReset?{memoryReset:existing.memoryReset}:{}),updated:Date.now()
         };
       };
-    },item=>{
-      if(!item.name || !item.instructions)throw Error('Enter a name and instructions.');
-      if(item.name.toLowerCase()==='scout')throw Error('Scout is already the workspace assistant.');
-      if(before.some(row=>row.id!==item.id && row.name.toLowerCase()===item.name.toLowerCase()))throw Error('An agent with this name already exists.');
-      if(!existing && before.length>=50)throw Error('Keep up to 50 agents.');
-      if(item.schedule && !validSchedule(item.schedule))throw Error('Choose a time for the schedule.');
-      if(item.trigger){
-        const kind=item.trigger.event;
-        if(kind==='meeting_ended' && item.source!=='workspace')throw Error('Meeting triggers need access to the entire workspace.');
-        if(/^(task|file)_/.test(kind) && !item.source)throw Error('Choose a workspace or folder for this trigger to watch.');
-      }
-      if(item.task && chatAgentPrompt(item,attachedSkills(item),item.task).length>12000)throw Error('Shorten the task, instructions, or skills so this agent can run.');
-      if(!agentsStore.saveChanges(before,existing?before.map(row=>row.id===item.id?item:row):[...before,item]))return false;
+    },async item=>{
+      validateAgent(item,before,existing);
+      if(!await agentConnect.commit(item,choice,existing,()=>agentsStore.saveChanges(before,existing?before.map(row=>row.id===item.id?item:row):[...before,item])))return false;
       if(preset?.workflow){
         const rows=store.read();
         store.saveChanges(rows,rows.filter(row=>row.id!==preset.workflow));
       }
       refreshAssistantContext();
-      workspaceTools.go('agent',item.id);
+      if(auto)showAutomations();else workspaceTools.go('agent',item.id);
       void scoutHost().runAgentSchedules?.();
     });
   }
@@ -270,9 +408,12 @@ const agentTools=(()=>{
     try{source=agentSource(item);}catch(error){return workspaceAlert(error.message);}
     const {model}=await agentRoute(item);
     if(model==='local')return workspaceAlert('Choose a connected model in Settings → Chat to run '+item.name+'.');
-    if(!await workspaceConfirm(['Run “'+item.name+'” now?',item.task,'Reads from · '+source.label].join('\n\n'),'Run agent'))return;
+    const reads=item.access?.length || item.apps?.length?readsLabel(item):source.label+' and the public web';
+    const target=agentConnect.grantOf(item.id)?.delivery;
+    if(!await workspaceConfirm(['Run “'+item.name+'” now?',item.task,'Reads from · '+reads,...(target?['Runs you start yourself answer here in chat. Only automatic runs send to '+target.label+'.']:[])].join('\n\n'),'Run agent'))return;
     const history=agentAutomation.manualContext(item);
-    openScoutHome(null,{agent:item,run:{...source,title:runTitle(item),history}});
+    const extra=item.access?.length || item.apps?.length?[await agentAutomation.sourceContext(item),source.mode==='off'?history:''].filter(Boolean).join('\n\n'):'';
+    openScoutHome(null,{agent:item,run:{...source,title:runTitle(item),history,extra}});
     if(chatAgent(assistantThreadId)?.id!==item.id || !assistantAgentRuns.has(assistantThreadId))return;
     $('assistant-prompt').value=item.task;
     await sendAssistantMessage(item.task);
@@ -308,7 +449,7 @@ const agentTools=(()=>{
       const assignment=agentPrompt(item);
       if(assignment.length>12000)throw Error('Shorten this agent’s task, instructions, or skills before its next run.');
       const workspace=event?.workspace || await agentAutomation.snapshot(item,source);
-      await scoutQueueJob(thread.id,route,assignment,'',null,source.folder || null,promptId,{workspace,
+      await scoutQueueJob(thread.id,route,assignment,'',null,source.folder || null,promptId,{missed:agentAutomation.hosted(item) && item.linked?'Background runs were unavailable, so nothing was sent or archived automatically.':undefined,workspace,quiet:item.quiet===true,...(item.apps?.length?{apps:item.apps.map(app=>app.id)}:{}),
         memory:agentAutomation.memory(item),changes:agentAutomation.changes(item,workspace),
         reason:event?.reason || 'Scheduled run',timeZone:agentAutomation.zone()});
       agentAutomation.remember(item,workspace);
@@ -324,6 +465,15 @@ const agentTools=(()=>{
     const last=thread.content.at(-1);
     briqPreferences.notify('reminders',agent.name+(ok?' finished its run.':' couldn’t finish its run.'),undefined,
       ()=>window.showScoutReceipt?window.showScoutReceipt(id,last.id):openScoutHome(id));
+  }
+  function quietRun(thread){
+    const open=contexts().some(owner=>owner.liveAgentChat?.()===thread.id);
+    if(!open && thread.content.length===1 && save(files.filter(file=>file.id!==thread.id))){
+      workspaceStorage.removeItem(scoutAgentRefKey(thread.id));
+      return;
+    }
+    writeAssistantMessage(thread,'assistant','Nothing to report this time.',{replyTo:thread.content[0]?.id,finalAnswer:true,links:[],edits:[]});
+    syncAssistantConversation();
   }
   function scheduledDays(){
     try{const days=JSON.parse(workspaceStorage.getItem(scheduleKey) || '{}');return days && typeof days==='object'?days:{};}catch{return {};}
@@ -384,19 +534,19 @@ const agentTools=(()=>{
     const reply=thread.content.find(message=>message.role==='assistant');
     if(scoutPending().some(job=>job.thread===thread.id) || contexts().some(owner=>owner.liveScoutRequests?.().some(r=>r.thread===thread.id)))return 'Running';
     if(!reply)return 'Stopped';
-    if(reply.agentFailed || reply.retryable)return 'Needs attention';
-    return reply.proposal?'Ready for review':'Finished';
+    if(reply.agentFailed || reply.retryable || ['failed','unknown'].includes(reply.agentDelivery?.state))return 'Needs attention';
+    return reply.proposal?'Ready for review':reply.agentDelivery?.state==='sent'?'Sent':'Finished';
   }
-  async function removeAgent(item,items=savedAgents()){
+  async function removeAgent(item,items=savedAgents(),auto=false){
     const chats=agentChats(item);
-    const message='Delete agent “'+item.name+'”?'+(chats.length?' Its chats will stay and continue with Scout.':'');
+    const message='Delete '+(auto?'automation':'agent')+' “'+item.name+'”?'+(chats.length?' Its chats will stay and continue with Scout.':'');
     if(!await workspaceConfirm(message,'Delete'))return;
     if(!agentsStore.saveChanges(items,items.filter(row=>row.id!==item.id)))return;
     for(const chat of chats)workspaceStorage.removeItem(scoutAgentRefKey(chat.id));
-    if(!agentAutomation.status(item.id).hosted)agentAutomation.drop(item.id);
+    if(!agentConnect.forget(item) && !agentAutomation.status(item.id).hosted)agentAutomation.drop(item.id);
     void scoutHost().runAgentSchedules?.();
     refreshAssistantContext();
-    workspaceTools.go();
+    if(auto)showAutomations();else workspaceTools.go();
   }
   function workflow(existing){
     const before=store.read();
@@ -466,14 +616,29 @@ const agentTools=(()=>{
     });
   }
   const stepNames={search_files:'Searched files',read_files:'Read files',list_tasks:'Checked tasks',read_calendar:'Checked calendar',
-    read_mail:'Read email',read_messages:'Read messages',previous_runs:'Reviewed earlier runs'};
+    read_mail:'Read email',read_sent_mail:'Read sent email',read_crm:'Checked CRM',read_messages:'Read messages',previous_runs:'Reviewed earlier runs',search_web:'Searched the web',read_web_page:'Read a web page',
+    read_app:'Read a connected app',find_email:'Searched email',open_email:'Opened an email'};
+  function unlinkApp(id){
+    const before=savedAgents();
+    if(!before.some(row=>row.apps?.some(app=>app.id===id)))return;
+    agentsStore.saveChanges(before,before.map(row=>{
+      if(!row.apps?.some(app=>app.id===id))return row;
+      const {apps,...rest}=row,left=apps.filter(app=>app.id!==id);
+      return left.length?{...rest,apps:left}:rest;
+    }));
+  }
   function renderAgent(page,id){
     const {heading,empty,action,toolRow}=workspaceTools;
     const items=savedAgents();
     const item=items.find(row=>row.id===id);
     if(!item)return empty(page,'agents','Agent unavailable','This agent may have been removed.',action('All agents',()=>workspaceTools.go()));
     heading(page,item.name,...(item.task?[action('Run',()=>runAgent(item),'play')]:[]),action('Chat',()=>chatWithAgent(item),'composeChat'),
-      action('Edit',()=>agentEditor(item),'draft'),action('Delete',()=>removeAgent(item,items),'trash'));
+      action('Edit',()=>agentEditor(item),'draft'),action('Delete',()=>removeAgent(item,items,fromAutomations===item.id),'trash'));
+    if(fromAutomations===item.id){
+      const back=action('Automations',()=>workspaceTools.go('automations'),'back');
+      back.classList.add('automation-back');
+      page.prepend(back);
+    }
     if(item.description)page.append(element('p',item.description,'tool-domain'));
     const chats=agentChats(item);
     if(item.task){
@@ -485,11 +650,20 @@ const agentTools=(()=>{
       let source;
       try{source=agentSource(item).label;}catch{source='Unavailable folder';}
       const status=agentAutomation.status(item.id);
-      const where=item.background && !status.error?'even when Briq is closed':'while Briq is open';
-      const when=!plan?'Runs only when you choose Run.':plan.paused?'Paused · '+automationLabel(item):automationLabel(item)+', '+where+'. Results are drafts for you to review.';
-      const reads=[...(item.source?[source]:[]),...(item.access || []).map(key=>agentAutomation.access[key].toLowerCase())];
-      task.append(element('p',(reads.length?'Reads from '+reads.join(', ')+'. ':'Doesn’t read workspace files. ')+when));
-      if(plan && !plan.paused && item.background && status.error)task.append(element('p','Background runs are unavailable right now. '+status.error));
+      const where=item.background && (!status.error || status.hosted)?'even when Briq is closed':'while Briq is open';
+      const when=!plan?'Runs only when you choose Run.':plan.paused?'Paused · '+automationLabel(item):automationLabel(item)+', '+where+'.'+(agentConnect.automatic(item) || item.autoCrm?'':' Results are drafts for you to review.');
+      const reads=[...(item.source?[source]:[]),...(item.access || []).map(key=>sourceNames[key]),...(item.apps || []).map(app=>app.name),'the public web'];
+      task.append(element('p','Reads from '+reads.join(', ')+'. '+when));
+      if(plan){
+        if(item.linked || item.background)agentConnect.peek();
+        for(const line of agentConnect.describe(item))task.append(element('p',line));
+        if(agentConnect.needsApproval(item))task.append(element('p','Automatic actions are on hold because this changed after you approved it. Choose Edit to approve it again.','automation-warning'));
+        if(!plan.paused && agentConnect.problemOf(item.id))task.append(element('p','Briq can’t check for new activity. '+agentConnect.problemOf(item.id),'automation-warning'));
+      }
+      if(item.trigger?.match)task.append(element('p','Only for email mentioning '+item.trigger.match+'.'));
+      if(plan && item.quiet)task.append(element('p','Runs with nothing to report stay quiet and are left out of this history.'));
+      if(plan && !plan.paused && item.background && status.error)task.append(element('p',(status.hosted?'The latest changes haven’t reached Briq’s server yet and will be retried. ':'Background runs are unavailable right now. ')+status.error+
+        (item.linked && !status.hosted?' Runs made while Briq is open don’t send or archive anything automatically.':''),item.linked && !status.hosted?'automation-warning':undefined));
       page.append(task);
       const runs=chats.filter(chat=>chat.agentRun);
       const history=element('section','','tool-related');
@@ -536,8 +710,247 @@ const agentTools=(()=>{
     agentEditor(null,{workflow:item.id,name:item.name.slice(0,80),instructions:'Carry out the saved task carefully and report what you did.',
       task:item.prompt.slice(0,3000),skills:item.skill?[item.skill]:[]});
   }
+  let fromAutomations=null,focusSwitch=null,libraryQuery='';
+  function showAutomations(){
+    const here=workspaceTools.selection('Agents');
+    if(view==='Agents' && here.section==='automations' && !here.id)change(agentsStore.key);
+    else workspaceTools.go('automations');
+  }
+  function openAutomation(item){
+    fromAutomations=item.id;
+    workspaceTools.go('agent',item.id);
+  }
+  const planOf=(preset,time=preset.time || '09:00',day=preset.day ?? 1,match=preset.match || '')=>Object.hasOwn(repeats,preset.when)?
+    {schedule:{repeat:preset.when,time,day,since:Date.now()}}:{trigger:{event:preset.when,since:Date.now(),...(match?{match}:{})}};
+  const installed=(preset,items)=>items.find(item=>item.template===preset.id || item.name.toLowerCase()===preset.name.toLowerCase());
+  function enableAutomation(preset){
+    const ask=preset.ask,timed=Object.hasOwn(repeats,preset.when);
+
+    const live=preset.when==='mail_received';
+    const draft={source:preset.source ?? 'workspace',access:presetAccess(preset)};
+    const required=['email','group'].includes(preset.deliver);
+    const taskFor=value=>ask && value?preset.task.replace('{input}',()=>value):preset.task;
+    const newId=crypto.randomUUID();
+    toolDialog(preset.name,'Turn on',form=>{
+      form.classList.add('agent-form','automation-setup');
+      form.append(element('p',preset.description,'automation-intro'));
+      let input;
+      if(ask){
+        input=textField(form,ask.label,'',300);
+        input.placeholder=ask.placeholder;
+      }
+      let day,time;
+      if(timed){
+        const row=element('div','','automation-when');
+        form.append(row);
+        if(preset.when==='weekly'){
+          day=field('Day','select','',row);
+          weekdays.forEach((label,index)=>day.add(new Option('Every '+label,String(index))));
+          day.value=String(preset.day ?? 1);
+        }
+        time=field(preset.when==='weekly'?'Local time':repeats[preset.when]+' at','input',preset.time,row);
+        time.type='time';time.required=true;
+      }else form.append(element('p','Runs '+agentAutomation.triggers[preset.when].toLowerCase()+'. At most 8 runs a day, at least 10 minutes apart.'));
+      const apps=agentConnect.appPicker(form,{prefer:preset.appsFrom,show:Boolean(preset.appsFrom)});
+      const mailbox=element('p','','automation-warning');
+      mailbox.hidden=true;mailbox.setAttribute('role','status');
+      form.append(mailbox);
+      if(draft.access.includes('mail'))getMailAccounts().then(accounts=>{
+        if(!accounts.some(account=>account.connected)){
+          mailbox.textContent='No mailbox is connected yet. Connect Gmail or Outlook in Mail so this automation has email to read.';
+          mailbox.hidden=false;
+        }
+      }).catch(()=>{});
+      const extra=draft.access.includes('crm')?' Unless you allow automatic changes, CRM updates wait for your approval.':preset.archive?' You review what to archive unless you allow it automatically.':'';
+      const sources=preset.appsFrom && preset.appsFrom!=='any'?{...draft,apps:[{name:{stripe:'Stripe',shopify:'Shopify',hubspot:'HubSpot',github:'GitHub'}[preset.appsFrom]}]}:draft;
+      form.append(element('p','Reads from '+readsLabel(sources)+'.'+(preset.quiet?' You only hear from it when there is something to report.':'')+extra,'agent-note'));
+      const background=checkbox(form,'Run when Briq is closed',true);
+      const note=element('p','','agent-note');
+      form.append(note);
+      const delivery=agentConnect.deliveryPicker(form,{prefer:preset.deliver || null,require:required});
+      const explain=()=>{
+        note.textContent=background.checked?(draft.source || draft.access.includes('crm')?'Briq stores a copy of the workspace data this uses on its server so it can run while the app is closed.':'Briq runs this on its server, even while the app is closed.')+
+          (draft.access.includes('mail')?' Each run reads fresh email.':'')+(/_received$/.test(preset.when)?' Briq checks for updates about every 15 minutes.':''):'This automation runs only while Briq is open.';
+        delivery.update({automated:true,background:background.checked,access:draft.access,archive:Boolean(preset.archive)});
+      };
+      background.onchange=explain;explain();
+      const values=()=>({value:(input?.value || '').trim(),time:time?.value,day:day?Number(day.value):undefined,background:background.checked});
+      const read=()=>({...values(),apps:preset.appsFrom?apps.read():[],choice:delivery.read()});
+      const more=element('div','','agent-help');
+      more.append(button('Customize',()=>{
+        const now=values();
+        const match=ask?.match?now.value:preset.match || '';
+        const task=ask && !now.value?preset.task.replace('{input}','['+ask.label.toLowerCase()+']'):taskFor(now.value);
+        agentEditor(null,{...preset,...delivery.peek(),chosen:preset.id,task,access:draft.access,apps:apps.peek(),time:now.time || preset.time,day:now.day ?? preset.day,match,background:now.background},true);
+      },'agent-help-button'));
+      form.append(more);
+      return read;
+    },async values=>{
+      if(ask && !values.value)throw Error('Fill in “'+ask.label+'”.');
+      if(ask?.match && !values.value.split(',').some(word=>word.trim()))throw Error('Add at least one name or email address.');
+      if(ask?.url){
+        let url;
+        try{url=new URL(/^[a-z]+:/i.test(values.value)?values.value:'https://'+values.value);}catch{}
+        if(url?.protocol!=='https:' || !url.hostname.includes('.'))throw Error('Enter a public https address.');
+        values.value=url.href;
+      }
+      if(preset.appsFrom && preset.appsFrom!=='any' && !values.apps.length)throw Error('Connect and select the app this automation reads.');
+      const before=savedAgents();
+      const item={id:newId,name:preset.name,description:preset.description,instructions:preset.instructions,skills:[],
+        task:taskFor(values.value),source:draft.source,
+        ...planOf(preset,values.time,values.day ?? preset.day ?? 1,ask?.match?values.value:preset.match || ''),
+        ...(draft.access.length?{access:draft.access}:{}),...(values.apps.length?{apps:values.apps}:{}),...(values.background?{background:true}:{}),
+        ...(preset.quiet?{quiet:true}:{}),template:preset.id,updated:Date.now()};
+      validateAgent(item,before);
+      if(values.background && before.filter(agentAutomation.hosted).length>=20)throw Error('Up to 20 automations can run while Briq is closed. Uncheck that option or turn another one off.');
+      const {model}=await agentRoute(item);
+      if(model==='local')throw Error('Choose a connected model in Settings → Chat to turn on automations.');
+      const latest=savedAgents();
+      validateAgent(item,latest);
+      if(!await agentConnect.commit(item,values.choice,null,()=>agentsStore.saveChanges(latest,[...latest,item])))return false;
+      refreshAssistantContext();
+      showAutomations();
+      void scoutHost().runAgentSchedules?.();
+    });
+  }
+  function iconAction(label,icon,run){
+    const control=button('',run,'automation-icon');
+    control.ariaLabel=label;control.title=label;
+    control.append(outlineIcon(icon));
+    return control;
+  }
+  function switchControl(key,label,on,run){
+    const control=button('',()=>{focusSwitch=key;run();focusSwitch=null;},'automation-switch');
+    control.setAttribute('role','switch');
+    control.setAttribute('aria-checked',String(on));
+    control.ariaLabel=label;
+    control.dataset.switch=key;
+    control.append(element('span'));
+    return control;
+  }
+  function automationCard(grid,{title,icon,description,when,whenIcon,state,off,open,controls}){
+    const card=element('article','','automation-card');
+    if(off)card.dataset.off='';
+    const head=element('h4');
+    const link=button('',open,'automation-title');
+    link.append(outlineIcon(icon),element('span',title));
+    head.append(link);
+    const foot=element('footer');
+    const meta=element('span','','automation-meta');
+    meta.append(outlineIcon(whenIcon),element('span',when));
+    if(state)meta.append(element('em',state));
+    const actions=element('span','','automation-actions');
+    actions.append(...controls);
+    foot.append(meta,actions);
+    card.append(head,element('p',description,'automation-summary'),foot);
+    grid.append(card);
+  }
+  const triggerIcon=plan=>plan.schedule?'recent':plan.trigger.event==='mail_received'?'mail':plan.trigger.event==='message_received'?'message':'workflow';
+  const templateIcon=item=>catalog.flatMap(([,rows])=>rows).find(row=>row.id===item.template)?.icon || allTemplates.find(row=>row.id===item.template)?.icon || 'agents';
+  function presetCard(grid,preset,items,suggest){
+    const plan=planOf(preset),mine=!suggest && installed(preset,items);
+    const setup=()=>enableAutomation(preset);
+    let controls;
+    if(suggest)controls=[iconAction('Preview '+preset.name,'preview',setup),switchControl('preset-'+preset.id,preset.name,false,setup)];
+    else if(mine)controls=[workspaceTools.action('Added',()=>openAutomation(mine),'checkmark')];
+    else controls=[workspaceTools.action('Add',setup,'plus')];
+    if(!suggest)controls[0].ariaLabel=mine?'Open '+preset.name:'Add '+preset.name;
+    automationCard(grid,{title:preset.name,icon:preset.icon,description:preset.description,when:automationLabel(plan),
+      whenIcon:triggerIcon(plan),open:mine?()=>openAutomation(mine):setup,controls});
+  }
+  function renderLibrary(page,items){
+    const search=element('input','','automation-search');
+    search.type='search';search.placeholder='Search automations';search.ariaLabel='Search automations';search.value=libraryQuery;
+    const results=element('div');
+    page.append(search,results);
+    const draw=()=>{
+      results.replaceChildren();
+      libraryQuery=search.value;
+      const query=libraryQuery;
+      const words=query.toLowerCase().split(/\s+/).filter(Boolean);
+      for(const [group,rows] of catalog){
+        const shown=rows.filter(row=>{
+          const hay=[group,row.name,row.description,automationLabel(planOf(row))].join(' ').toLowerCase();
+          return words.every(word=>hay.includes(word));
+        });
+        if(!shown.length)continue;
+        const block=element('section','','automation-group');
+        const grid=element('div','','automation-grid');
+        block.append(element('h3',group,'automation-heading'),grid);
+        for(const row of shown)presetCard(grid,row,items,false);
+        results.append(block);
+      }
+      if(!results.childElementCount)workspaceTools.empty(results,'find','No matching automations','Try another search or write your own.',
+        workspaceTools.action('New automation',()=>agentEditor(null,null,true),'plus'));
+    };
+    search.oninput=draw;
+    draw();
+  }
+  function renderAutomations(page,tabId){
+    const {heading,empty,action}=workspaceTools;
+    fromAutomations=null;
+    page.classList.add('automations-page');
+    heading(page,'Automations',action('New reminder',()=>triggerEditor(),'bell'),action('New automation',()=>agentEditor(null,null,true),'plus'));
+    const tabs=element('div','','automation-tabs');
+    tabs.setAttribute('role','group');tabs.ariaLabel='Automation views';
+    for(const [target,label,icon] of [[null,'My automations','activity'],['library','Library','libraryGrid'],...(agentConnect.supported()?[['apps','Apps','plug']]:[])]){
+      const tab=button('',()=>{if(target!==tabId)workspaceTools.go('automations',target);});
+      tab.append(outlineIcon(icon),element('span',label));
+      tab.setAttribute('aria-pressed',String(target===tabId));
+      tabs.append(tab);
+    }
+    page.append(tabs);
+    const items=savedAgents();
+    agentConnect.peek();
+    getCalendarAccounts().catch(()=>{});
+    if(tabId==='library')return renderLibrary(page,items);
+    if(tabId==='apps')return agentConnect.renderApps(page,items);
+    const mine=items.filter(item=>item.task && automation(item));
+    const rules=briqPreferences.get('rules') || [];
+    if(rules.length && briqPreferences.get('reminders')===false)page.append(element('p','Reminders are off in Settings → Notifications.','tool-domain'));
+    const grid=element('div','','automation-grid');
+    for(const item of mine){
+      const plan=automation(item);
+      const last=agentChats(item).find(chat=>chat.agentRun);
+      const state=last?runStatus(last):'';
+      const target=!plan.paused && agentConnect.grantOf(item.id)?.delivery;
+      const flagged=!plan.paused && agentConnect.needsApproval(item)?' · Approve again':!plan.paused && agentConnect.problemOf(item.id)?' · Needs attention':
+        ['Running','Needs attention','Ready for review','Sent'].includes(state)?' · '+state:target?' · '+(agentConnect.automatic(item)?'Sends to ':'For ')+target.label:'';
+      automationCard(grid,{title:item.name,icon:templateIcon(item),description:item.description || item.task,when:automationLabel(item),
+        whenIcon:triggerIcon(item),state:flagged.slice(3),off:Boolean(plan.paused),open:()=>openAutomation(item),
+        controls:[iconAction('View '+item.name,'preview',()=>openAutomation(item)),
+          iconAction('Delete '+item.name,'trash',()=>removeAgent(item,items,true)),
+          switchControl(item.id,item.name,!plan.paused,()=>toggleSchedule(item,items))]});
+    }
+    for(const rule of rules){
+      automationCard(grid,{title:rule.message,icon:'bell',description:'Reminder on this device while Briq is open.',
+        when:rule.trigger==='daily' && /^\d{2}:\d{2}$/.test(rule.time)?scheduleLabel({repeat:'daily',time:rule.time}):'When Briq opens',
+        whenIcon:'recent',off:!rule.enabled,open:()=>triggerEditor(rule),
+        controls:[iconAction('Edit reminder '+rule.message,'draft',()=>triggerEditor(rule)),
+          iconAction('Remove reminder '+rule.message,'trash',()=>briqPreferences.changeRule(rule.id,true)),
+          switchControl(rule.id,rule.message,Boolean(rule.enabled),()=>briqPreferences.changeRule(rule.id))]});
+    }
+    const suggested=workspaceStorage.getItem(hiddenKey)==='1'?[]:library.filter(preset=>preset.starter && !installed(preset,items));
+    if(grid.childElementCount)page.append(grid);
+    else if(suggested.length)page.append(element('p','Turn on an automation to start. Each one stays off until you review and approve it.','tool-domain'));
+    else empty(page,'scheduledMail','No automations','Create one to run on a schedule or when something happens.',
+      action('Browse library',()=>workspaceTools.go('automations','library'),'libraryGrid'));
+    if(suggested.length){
+      const block=element('section','','automation-group');
+      const bar=element('div','','automation-bar');
+      const hide=action('Hide suggestions',()=>{workspaceStorage.setItem(hiddenKey,'1');change(hiddenKey);});
+      bar.append(element('h3','Suggested','automation-heading'),hide);
+      const cards=element('div','','automation-grid');
+      for(const preset of suggested)presetCard(cards,preset,items,true);
+      block.append(bar,cards);
+      page.append(block);
+    }
+    if(focusSwitch){const key=focusSwitch;queueMicrotask(()=>[...page.querySelectorAll('[data-switch]')].find(node=>node.dataset.switch===key)?.focus());}
+  }
   function render(page,section,id){
     if(section==='agent')return renderAgent(page,id);
+    if(section==='automations')return renderAutomations(page,['library','apps'].includes(id)?id:null);
+    fromAutomations=null;
     const {heading,empty,action,toolRow}=workspaceTools;
     const [,title,icon]=sections.find(([key])=>key===section);
     const create=choices.find(row=>row[3]===section);
@@ -569,7 +982,7 @@ const agentTools=(()=>{
             if(await workspaceConfirm('Delete workflow “'+item.name+'”?','Delete'))store.saveChanges(workflows,workflows.filter(r=>r.id!==item.id));
           },'trash'));
       }
-      const starters=related(page,'Start from a template');
+      const starters=related(page,'Start from a template',action('Browse library',()=>workspaceTools.go('automations','library'),'libraryList'));
       const grid=element('div','','agent-templates');
       for(const item of templates){
         const card=button('',()=>agentEditor(null,item),'agent-template');
@@ -590,21 +1003,6 @@ const agentTools=(()=>{
           refreshAssistantContext();
           change(scoutSkillsKey);
         },'trash'));
-      }
-    }else if(section==='automations'){
-      description='Give an agent a schedule or trigger, or add a reminder.';
-      if(briqPreferences.get('reminders')===false)hint('Reminders are off in Settings → Notifications.');
-      const items=savedAgents();
-      for(const item of items){
-        const plan=item.task && automation(item);
-        if(!plan)continue;
-        toolRow(list,'agents',item.name,automationLabel(item)+(plan.paused?' · Paused':''),()=>workspaceTools.go('agent',item.id),
-          action(plan.paused?'Resume':'Pause',()=>toggleSchedule(item,items)));
-      }
-      for(const rule of briqPreferences.get('rules') || []){
-        row(rule.message,'Reminder · '+(rule.trigger==='daily'?'Daily · '+rule.time:'When Briq opens')+(rule.enabled?'':' · Paused'),
-          ()=>triggerEditor(rule),action(rule.enabled?'Pause':'Resume',()=>briqPreferences.changeRule(rule.id)),
-          action('Remove',()=>briqPreferences.changeRule(rule.id,true),'trash'));
       }
     }else if(section==='memory'){
       description='Save details that Scout can use in future chats.';
@@ -660,9 +1058,12 @@ const agentTools=(()=>{
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)void runSchedules();});
     });
   }
-  return {tool,render,observes,runsChanged,overview,delivered,runSchedules,source:agentSource,route:agentRoute,prompt:agentPrompt,runTitle,
+  return {tool,render,observes,unlinkApp,runsChanged,overview,delivered,quietRun,runSchedules,source:agentSource,route:agentRoute,prompt:agentPrompt,runTitle,
     find:id=>savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
+    ranOn(id,day){const days=scheduledDays();if(/^\d{4}-\d{2}-\d{2}$/.test(day) && !(days[id]>=day))workspaceStorage.setItem(scheduleKey,JSON.stringify({...days,[id]:day}));},
     openSkill(item){navigate('Agents',null,null,null,{section:'skills'});skillEditor(item);},
     openWorkflow(item){navigate('Agents');workflow(item);}
   };
 })();
+
+function liveAgentChat(){return assistantThreadId;}

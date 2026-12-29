@@ -40,7 +40,7 @@ function watchState(workspace,timeZone,now=Date.now()){
   };
 }
 
-function detectEvents(event,before,workspace,timeZone,now=Date.now()){
+function detectEvents(event,before,workspace,timeZone,now=Date.now(),match=''){
   if(!before)return [];
   const today=localClock(timeZone,now).day;
   const found=[];
@@ -63,7 +63,13 @@ function detectEvents(event,before,workspace,timeZone,now=Date.now()){
     add(file.id+':'+file.updated,file.type+' changed: '+file.name+' (file id '+file.id+')');
   if(event==='mail_received'){
     const seen=new Set(before.mail);
-    for(const mail of workspace.mail || [])if(!seen.has(mail.id) && mail.at>before.at-60000)add(mail.id,'New email from '+mail.from+': '+mail.subject);
+    const words=String(match || '').toLowerCase().split(',').map(word=>word.trim()).filter(Boolean);
+    for(const mail of workspace.mail || []){
+      if(seen.has(mail.id) || mail.at<=before.at-60000)continue;
+      const hay=[mail.from,mail.address,mail.subject,mail.body].join(' ').toLowerCase();
+      if(words.length && !words.some(word=>hay.includes(word)))continue;
+      add(mail.id,'New email from '+mail.from+(mail.address && !String(mail.from).includes(mail.address)?' <'+mail.address+'>':'')+': '+mail.subject);
+    }
   }
   if(event==='message_received')for(const room of workspace.messages || [])if(room.unread>0 && room.updated>(before.rooms[room.id] || before.at))
     add(room.id+':'+room.updated,'New messages in '+room.name);

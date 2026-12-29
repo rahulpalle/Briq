@@ -24,7 +24,7 @@ function localJobStore(){
 
 export function scoutJobs(){
   const local=localJobStore();
-  return async function handle(req,path,reply,run){
+  return async function handle(req,path,reply,run,extra={}){
     const store=req.scoutJobStore || local;
     const owner=createHash('sha256').update('scout-job/'+(req.workspaceAccount || 'local')).digest('hex');
     const key=id=>'scout-jobs/'+owner+'/'+id;
@@ -81,10 +81,15 @@ export function scoutJobs(){
       try{
         if(data.workspace && typeof data.workspace==='object'){
           const changes=Array.isArray(data.changes)?data.changes.filter(item=>typeof item==='string').slice(0,40).map(item=>item.slice(0,300)):[];
-          const {text,steps}=await runAgent({scout:run,owner:req.workspaceAccount,cookie:req.headers.cookie,usage:req.scoutAccountUsage,
+          let sources=[],unavailable=[];
+          if(Array.isArray(data.apps) && data.apps.length){
+            try{sources=await extra.sources?.(req,data.apps,data.timeZone) || [];}catch{}
+            if(sources.length<data.apps.length)unavailable=['A connected app could not be reached'];
+          }
+          const {text,steps,quiet,archive}=await runAgent({sources,unavailable,fetchPage:extra.fetchPage,scout:run,owner:req.workspaceAccount,cookie:req.headers.cookie,usage:req.scoutAccountUsage,
             model,reasoningEffort,prompt,workspace:cleanWorkspace(data.workspace),memory:cleanMemory(data.memory),changes,
-            reason:typeof data.reason==='string'?data.reason.slice(0,2000):'',timeZone:typeof data.timeZone==='string'?data.timeZone.slice(0,80):'UTC'});
-          if(await active())await store.write(key(id),{state:'done',text,steps,at},{ttlDays:7,ifMatch:job.etag});
+            reason:typeof data.reason==='string'?data.reason.slice(0,2000):'',timeZone:typeof data.timeZone==='string'?data.timeZone.slice(0,80):'UTC',quiet:data.quiet===true});
+          if(await active())await store.write(key(id),quiet?{state:'quiet',at}:{state:'done',text,steps,...(archive?{archive}:{}),at},{ttlDays:7,ifMatch:job.etag});
           return;
         }
         const draft=await pass();
