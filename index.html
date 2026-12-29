@@ -406,7 +406,6 @@
         </div>
       </details>
       <span class="sr-only" id="assistant-approval-mode"></span>
-      <span class="sr-only" id="assistant-context"></span>
       <details class="assistant-model-control" id="assistant-model-menu" name="scout-menu">
         <summary id="assistant-model-trigger" class="icon-button" title="Scout model options"><span class="sr-only">Scout model options, <span id="assistant-model-label">Auto</span></span></summary>
         <div class="scout-model-stack">
@@ -657,13 +656,13 @@
             <p id="settings-connection-status" role="status"></p>
           </form>
         </details>
-        <label class="setting"><span>Workspace context<small>Choose what Scout can read.</small></span><select id="settings-context" aria-label="Workspace context">
+        <label class="setting"><span>Workspace context<small>Scout uses the current page and accessible workspace files by default.</small></span><select id="settings-context" aria-label="Workspace context">
+          <option value="workspace">Entire workspace and current page</option>
           <option value="off">No workspace</option>
           <option value="page">This page</option>
           <option value="selection">Selection only</option>
           <option value="tabs">Open files</option>
           <option value="folder">This folder</option>
-          <option value="workspace">Entire workspace</option>
         </select></label>
         <label class="setting"><span>Allow workspace actions<small>Create files, organize folders, schedule events, and prepare drafts.</small></span><input id="settings-actions" type="checkbox" aria-label="Allow workspace actions"></label>
       </section>

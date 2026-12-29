@@ -141,7 +141,7 @@ async function main(){
     await type('Cancel');
     await idle();
     assert.equal(actions.filter(a=>a==='prepare-files').length,1);
-    console.log('PASS a deck referenced by this chat can be attached with workspace context off by default');
+    console.log('PASS a deck referenced by this chat can be attached with automatic workspace context');
     await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
     await type('Send both files to Aadi');
     await review.getByText('Agenda.txt').waitFor();

@@ -5,7 +5,7 @@ Scout can edit a file you have open, build a project from a brief, and prepare f
 ## Start with a real task
 
 1. Open **Chat** for a new conversation, or open the **Scout** panel beside the file you want to edit.
-2. Use **Settings → Chat → Workspace context** to choose what Scout can read. For a single file, choose **This page**. For this example, use **Entire workspace** in a practice workspace so Scout can find the project again.
+2. Scout uses the current Briq page and accessible workspace files together by default. For this example, use a practice workspace. You can limit access under **Settings → Chat → Workspace context**.
 3. Turn on **Allow workspace actions** in **Settings → Chat**. Scout creates new Briq items straight away. The shield beside the prompt controls changes to existing work. With **Ask for approval** (the default), check the summary under **Awaiting approval** and choose **Cancel** or **Approve**. When a chevron appears, expand the summary to inspect the full proposal. With **Approve for me**, Scout applies routine edits automatically. Chat and the sidebar remember your choice in this workspace until you change it. Sensitive actions such as sending, sharing, saving memories or canceling calendar events still need confirmation.
 4. Try these prompts one at a time. Use a fresh project name if this one already exists.
 
@@ -44,9 +44,9 @@ Use **chat only** for a preview without workspace changes. For edits, name the f
 | This page | The active file or the current Briq page context | Edit one file, including from the side panel |
 | Open files | Files open in Briq editors across the current window | Compare a brief and a workbook, or edit a named background file |
 | This folder | The selected folder and its contents, including subfolders | Keep a project together |
-| Entire workspace | Accessible Briq workspace items, excluding trash and other Scout conversations | Find or organize items across projects |
+| Entire workspace and current page (default) | The active Briq page or file, plus access to workspace items. Trash and other Scout conversations are excluded. | Compare what’s on screen with files from any project |
 
-A project sets a destination for new work. Check the context chip separately to see what Scout can read. A chat can refer back to files it previously linked in some modes. Use a fresh chat and narrow context for unrelated work.
+A project sets a destination for new work. Scout checks the active page when you send a message. You can attach files to point Scout to specific sources. Use a fresh chat and narrow context for unrelated work.
 
 Scout works with excerpts and can request more information. A large workbook, PDF, or workspace can exceed its reading budget. Name the exact file, worksheet, range, page, or date. **Open files** covers Briq editors. It cannot see arbitrary browser tabs or desktop windows.
 
@@ -67,8 +67,8 @@ With a connected model selected, move the slider to **Light**, **Medium** or **H
 - Try `Find files mentioning customer retention` in a folder or workspace. Built-in search returns up to eight matches with excerpts. It uses names, task fields and locally available text. Large files and native Office previews can be incomplete. Scanned images require a compatible model or extracted text.
 - Try `Show overdue tasks`, `Show tasks due today` or `Open tasks assigned to Ana` for active tasks ordered by date.
 - With a connected model, try `Compare the renewal terms in the signed agreement and the draft. Quote the amounts and flag contradictions.` Scout can search beyond the first list of names and read successive passages. Open linked files to verify the answer.
-- Built-in also supports `List open code issues`, `Show simulation runs` and `Show scheduled agents` with **Entire workspace** selected.
-- With **Entire workspace**, try `Show deal totals by stage and currency. Flag missing amounts.` Other available summaries include Code issues, simulation runs and agent schedules. The lookup omits CRM notes, agent instructions and credentials. This setting allows a connected model to request summaries across the workspace.
+- With the default workspace access, Built-in also supports `List open code issues`, `Show simulation runs` and `Show scheduled agents`.
+- Try `Show deal totals by stage and currency. Flag missing amounts.` Other available summaries include Code issues, simulation runs and agent schedules. The lookup omits CRM notes, agent instructions and credentials. The default setting allows a connected model to request summaries across the workspace.
 
 ## Edit the original or create a copy
 
@@ -146,7 +146,7 @@ Specialized planning workflows can build a financial project with a model, repor
 
 **Calculations.** Ask a connected model to check totals, averages, percentage changes or forecasts. Include units, period and source values. The calculation tool verifies arithmetic on the supplied numbers. Check that the source and assumptions fit the question.
 
-**Monitoring.** In **Entire workspace**, try `Show workspace exceptions` to check for problems now. Try `Prepare a daily exception report at 9 AM on workdays.` to set up a recurring local report. Review the schedule before saving. Keep the workspace open for scheduled checks.
+**Monitoring.** With the default workspace access, try `Show workspace exceptions` to check for problems now. Try `Prepare a daily exception report at 9 AM on workdays.` to set up a recurring local report. Review the schedule before saving. Keep the workspace open for scheduled checks.
 
 **Background work.** With a connected model, try `Background task: Read the attached meeting brief. Draft a one-page launch checklist and propose three tasks with owners. Flag missing dates.` Approve the snapshot. The worker drafts and reviews the assignment, then returns it to the chat. Use `Cancel background task` in that chat to stop the latest pending assignment.
 

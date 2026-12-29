@@ -11,6 +11,12 @@ async function main(){
       const prompt=input.split('User request:\n').at(-1);
       const context=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
       requests.push({prompt,context,tools:body.tools.map(t=>t.name)});
+      if(prompt==='Explain these metrics' && !context.steps.length){
+        const note=context.files.find(file=>file.name==='Project reference');
+        assert.ok(note);
+        return Response.json({output:[{type:'function_call',name:'read_workspace_passage',
+          arguments:JSON.stringify({fileId:note.id,offset:0})}]});
+      }
       if(prompt.startsWith('Model scenario') && !context.steps.length){
         return Response.json({output:[{type:'function_call',name:'workspace_app',
           arguments:JSON.stringify({operation:'scenario',name:prompt,notes:'',inputs:[50,10,5,0,4]})}]});
@@ -48,11 +54,18 @@ async function main(){
   };
   try{
     await page.goto(base+'/chat/new');
+    await page.evaluate(()=>{
+      save([...files,create('Note','Project reference','Compare with the original target of 62'),
+        {...create('Note','Discarded reference','Excluded'),trash:true},
+        {...create('Chat','Other conversation'),assistantChat:true}]);
+    });
     for(const mode of ['Chat','Drawer']){
       const drawer=mode==='Drawer';
       if(drawer)await trigger.click();
       const owner=drawer?page.frameLocator('#scout-chat-drawer'):page;
       await owner.locator('#assistant-prompt').waitFor({timeout:30000});
+      assert.equal(await owner.locator('#assistant-attachments').isHidden(),true);
+      assert.equal(await owner.locator('#settings-context').inputValue(),'workspace');
       await ask(owner,'Create organization "Studio '+mode+'"',/Created company/);
       await ask(owner,'Log call "Check-in '+mode+'"',/Created call/);
       await ask(owner,'Create issue "Check layout '+mode+'"',/Created issue/);
@@ -61,6 +74,10 @@ async function main(){
       await ask(owner,'Model scenario '+mode,/Received Model scenario/);
       const request=requests.at(-1);
       assert.ok(request.tools.includes('workspace_app'));
+      assert.ok(request.tools.includes('search_workspace'));
+      assert.ok(request.context.files.some(file=>file.name==='Project reference'));
+      assert.ok(!request.context.files.some(file=>['Discarded reference','Other conversation'].includes(file.name)));
+      assert.equal(await owner.locator('#assistant-form,#assistant-thread').getByText('Entire workspace',{exact:true}).count(),0);
       assert.match(request.context.steps.at(-2).result,/Created scenario/);
       assert.match(request.context.steps.at(-1).result,/Final value 70/);
       await ask(owner,'Run scenario "Model scenario '+mode+'"',/Final value 70/);
@@ -82,6 +99,9 @@ async function main(){
     await result.locator('.tool-results').filter({hasText:'70'}).waitFor();
     await ask(drawer,'Explain these metrics',/Received Explain/);
     assert.match(requests.at(-1).context.page.text,/Model scenario Drawer/);
+    assert.equal(requests.at(-1).context.page.name,'Simulations');
+    assert.match(requests.at(-1).context.steps.at(-1).result,/original target of 62/);
+    await shot('scout-page-and-workspace');
     console.log('PASS mirrored chat and drawer replies, app actions, provider tools, exact result links and current page context');
     await page.evaluate(()=>setWorkspacePreference('assistantActions','false'));
     await ask(drawer,'Create issue "Blocked"',/Enable workspace actions/);

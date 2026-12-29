@@ -119,7 +119,7 @@ async function scoutControl(action,request,scope){
     const {node,info}=item;
     const previous=node.value;
     if(info.type==='choose' && !info.options.includes(action.value))throw Error('Choose one of the listed options.');
-    await scoutApprove(request,'In '+(scope?.item?.name || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
+    await scoutApprove(request,'In '+(scope?.item?.name || scope?.pageLabel || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
       (info.type==='click'?'?':' with the following value?\n\n'+action.value),'Apply',{allowAuto:info.type!=='click'});
     scoutCheckRequest(request);
     if(!sameTarget() || node.value!==previous || JSON.stringify(scoutControlInfo(node))!==JSON.stringify(info))

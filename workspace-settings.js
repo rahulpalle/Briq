@@ -8,7 +8,7 @@ const scoutModelNames=new Map([
 const workspacePreferences={
   compact:['compact','false'], sidebarCollapsed:['settings-sidebar','false'], sidebarMotion:['settings-motion','system'],
   defaultFileView:['settings-view','auto'], assistantModel:['settings-model',':auto'],
-  assistantContext:['settings-context','off'], assistantActions:['settings-actions','true'],
+  assistantContext:['settings-context','workspace'], assistantActions:['settings-actions','true'],
   assistantMemory:['settings-memory-enabled','false'], assistantEffort:[null,'1'],
   assistantEffortAuto:[null,'true']
 };
