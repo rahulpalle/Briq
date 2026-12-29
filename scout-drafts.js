@@ -24,14 +24,10 @@ function scoutDraftPreview(source,{prompt='',saveBody}={}){
       source=next;
     }
   },()=>{});
-  const copy=button('Copy',async()=>{
+  const copy=scoutCopyButton('Copy draft',()=>{
     const values=read();
-    if(!values)return;
-    try{await navigator.clipboard.writeText(prefix+values.body);copy.textContent='Copied';}
-    catch{copy.textContent='Select text to copy';}
-    setTimeout(()=>copy.textContent='Copy',1800);
+    if(values)return prefix+values.body;
   });
-  copy.setAttribute('aria-label','Copy draft');
   pane.querySelector('.scout-draft-header-actions').prepend(copy);
   return pane;
 }
@@ -41,9 +37,9 @@ function scoutDraftPane(draft,onChange){
   const pane=element('section','','scout-draft-pane');
   const header=element('header','','scout-draft-header');
   const title=element('strong',draft.title);
-  const edit=button('Edit',()=>show(true));
-  const cancel=button('Cancel edit',()=>show(false));
-  const done=button('Done',()=>{
+  const edit=scoutIconButton('Edit','scoutEdit',()=>show(true));
+  const cancel=scoutIconButton('Cancel edit','close',()=>show(false));
+  const done=scoutIconButton('Done','checkmark',()=>{
     const next=read();
     if(!next)return;
     try{draft.onDone?.(next);}

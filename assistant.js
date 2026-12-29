@@ -571,42 +571,56 @@ async function scoutEditPrompt(threadId,text) {
   prompt.setSelectionRange(text.length,text.length);
 }
 
+function setScoutButtonIcon(control,label,icon){
+  control.setAttribute('aria-label',label);
+  control.title=label;
+  control.replaceChildren(outlineIcon(icon));
+}
+
+function scoutIconButton(label,icon,click){
+  const control=button('',click,'icon-button');
+  setScoutButtonIcon(control,label,icon);
+  return control;
+}
+
+async function scoutCopyText(control,value){
+  if(value==null)return;
+  try{
+    await navigator.clipboard.writeText(value);
+    const check=outlineIcon('checkmark');
+    control.replaceChildren(check);
+    setTimeout(()=>{
+      if(control.firstChild===check)control.replaceChildren(outlineIcon('scoutCopy'));
+    },1300);
+  }catch{
+    $('assistant-status').textContent='Could not copy. Select the text and copy it manually.';
+  }
+}
+
+function scoutCopyButton(label,getText){
+  const control=scoutIconButton(label,'scoutCopy',()=>scoutCopyText(control,getText()));
+  return control;
+}
+
 function scoutMessageActions(threadId,message,text,role) {
   const actions=element('footer','','scout-message-actions');
   actions.setAttribute('role','group');
   actions.setAttribute('aria-label',role==='assistant'?'Scout response actions':'Your message actions');
-  const iconButton=(label,icon,click)=>{
-    const control=button('',click,'icon-button');
-    control.setAttribute('aria-label',label);
-    control.title=label;
-    control.append(outlineIcon(icon));
-    return control;
-  };
   const time=new Date(message.at);
   const hasTime=message.at!=null && Number.isFinite(time.getTime());
   const edit=()=>scoutEditPrompt(threadId,text);
   const read=()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(text);
   const canRead=role==='assistant' && text && 'speechSynthesis' in window;
-  let copyReset;
-  const copy=async value=>{
-    try{
-      await navigator.clipboard.writeText(value);
-      control.replaceChildren(outlineIcon('check'));
-      clearTimeout(copyReset);
-      copyReset=setTimeout(()=>control.replaceChildren(outlineIcon('scoutCopy')),1300);
-    }catch{
-      $('assistant-status').textContent='Could not copy this message.';
-    }
-  };
-  const control=iconButton('Copy','scoutCopy',()=>copy(text));
+  const control=scoutCopyButton('Copy',()=>text);
+  const copy=value=>scoutCopyText(control,value);
   if(text)actions.append(control);
-  if(role==='user' && text)actions.append(iconButton('Edit message','scoutEdit',edit));
+  if(role==='user' && text)actions.append(scoutIconButton('Edit message','scoutEdit',edit));
   if(role==='assistant' && text){
     const key=message.id?'synchronous.scout-feedback.'+message.id:null;
     let choice;
     try{if(key)choice=workspaceStorage.getItem(key);}catch{}
-    const up=iconButton('Thumbs up','scoutThumbUp',()=>vote('up'));
-    const down=iconButton('Thumbs down','scoutThumbDown',()=>vote('down'));
+    const up=scoutIconButton('Thumbs up','scoutThumbUp',()=>vote('up'));
+    const down=scoutIconButton('Thumbs down','scoutThumbDown',()=>vote('down'));
     function renderVote(){
       up.setAttribute('aria-pressed',String(choice==='up'));
       down.setAttribute('aria-pressed',String(choice==='down'));
@@ -623,7 +637,7 @@ function scoutMessageActions(threadId,message,text,role) {
     actions.append(up,down);
   }
   if(canRead){
-    const speaker=iconButton('Read aloud','scoutVolume',read);
+    const speaker=scoutIconButton('Read aloud','scoutVolume',read);
     speaker.classList.add('scout-read');
     actions.append(speaker);
   }
@@ -634,7 +648,7 @@ function scoutMessageActions(threadId,message,text,role) {
     actions.append(stamp);
   }
   if(text){
-    const more=iconButton('More message actions','more');
+    const more=scoutIconButton('More message actions','more');
     bindWorksheetMenu(more,()=>[
       {label:'Copy text',action:()=>copy(text)},
       ...(hasTime?[{label:'Copy with timestamp',action:()=>copy(time.toLocaleString()+'\n'+text)}]:[]),

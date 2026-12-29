@@ -109,12 +109,7 @@ const scoutInline=(()=>{
     if(language.toLowerCase()==='draft')return scoutDraftPreview(source,context);
     const box=element('div','','scout-snippet');
     const bar=element('div','','scout-snippet-bar');
-    const copy=button('Copy',async()=>{
-      try{await navigator.clipboard.writeText(source);copy.textContent='Copied';}
-      catch{copy.textContent='Select text to copy';}
-      setTimeout(()=>copy.textContent='Copy',1800);
-    });
-    copy.setAttribute('aria-label','Copy code');
+    const copy=scoutCopyButton('Copy code',()=>source);
     bar.append(element('span',language || 'Code'),copy);
     const body=element('pre',source);
     box.append(bar,body);
@@ -257,12 +252,8 @@ const scoutInline=(()=>{
     const chronological=/^(?:year|date|month|day|quarter|week|time|period|age|hour|yr)s?\b/i.test(header[0]);
     let chart=canChart && numeric.length===columns.length && ['chart','bar'].includes(kind);
     const mode=kind==='bar' || !chronological && rows.some(r=>Number.isNaN(number(r[0])))?'bar':'line';
-    const toggle=button('',()=>{chart=!chart;show();});
-    const copy=button('Copy table',async()=>{
-      try{await navigator.clipboard.writeText([header,...sorted].map(row=>row.join('\t')).join('\n'));copy.textContent='Copied';}
-      catch{copy.textContent='Select cells to copy';}
-      setTimeout(()=>copy.textContent='Copy table',1800);
-    });
+    const toggle=button('',()=>{chart=!chart;show();},'icon-button');
+    const copy=scoutCopyButton('Copy table',()=>[header,...sorted].map(row=>row.join('\t')).join('\n'));
     if(canChart && numeric.length===columns.length)bar.append(toggle);
     bar.append(copy);
     root.append(bar,body);
@@ -298,7 +289,7 @@ const scoutInline=(()=>{
       body.replaceChildren(sheet);
     }
     function show(){
-      toggle.textContent=chart?'View table':'View chart';
+      setScoutButtonIcon(toggle,chart?'View table':'View chart',chart?'sheet':'chart');
       body.classList.toggle('is-plot',chart);
       if(chart)plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix);
       else table();

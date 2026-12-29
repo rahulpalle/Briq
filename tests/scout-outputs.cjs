@@ -127,9 +127,16 @@ async function main(){
     assert.equal(await page.evaluate(()=>window.copied),'Thanks, I can make Friday.');
     await ask('Draft a message to Aadi Katyal in chat only','\x60\x60\x60draft\nHey Aadi, you up?\n\x60\x60\x60');
     const pane=reply.locator('.scout-draft-pane');
+    const header=pane.locator('.scout-draft-header-actions');
+    assert.equal(await header.textContent(),'');
+    assert.ok(await header.evaluate(el=>['scoutCopy','scoutEdit'].every((key,i)=>
+      el.querySelectorAll('button:not([hidden]) path')[i]?.getAttribute('d')===iconPaths[key])));
     assert.equal(await pane.locator('.scout-recipient-avatar').innerText(),'AK');
     assert.ok(await pane.locator('.scout-draft-row').evaluate(row=>row.lastElementChild.getBoundingClientRect().left-row.firstChild.getBoundingClientRect().right<14));
     await pane.getByRole('button',{name:'Edit',exact:true}).click();
+    assert.equal(await header.textContent(),'');
+    assert.equal(await header.getByRole('button',{name:'Cancel edit'}).count(),1);
+    assert.equal(await header.getByRole('button',{name:'Done'}).count(),1);
     await pane.getByLabel('Message').fill('Can we meet Friday?');
     await pane.getByRole('button',{name:'Done'}).click();
     await pane.getByRole('button',{name:'Copy draft'}).click();
@@ -143,7 +150,10 @@ async function main(){
     assert.equal(await reply.locator('img').count(),0);
     await ask('Show me a code snippet','```html\n<img src=x onerror=alert(1)>\n| Column | Value |\n| --- | --- |\n| A | 1 |\n```');
     assert.equal(await reply.locator('img,table').count(),0);
-    await reply.getByRole('button',{name:'Copy code'}).click();
+    const codeCopy=reply.getByRole('button',{name:'Copy code'});
+    assert.equal(await codeCopy.textContent(),'');
+    assert.equal(await codeCopy.locator('svg').count(),1);
+    await codeCopy.click();
     assert.match(await page.evaluate(()=>window.copied),/^<img src=x/);
     await ask('Summarize our weekly sales','## Weekly sales\n```chart\n| Week | Revenue |\n| --- | --- |\n| 1 | 32 |\n| 2 | 55 |\n```\nSales increased.');
     await reply.locator('.scout-plot-area polyline').waitFor();
