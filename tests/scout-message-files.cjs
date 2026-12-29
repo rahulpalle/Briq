@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
-const {mkdtemp,mkdir,rm}=require('node:fs/promises');
+const {mkdtemp,mkdir,rm,writeFile}=require('node:fs/promises');
 const {tmpdir}=require('node:os');
 const {join}=require('node:path');
 const {chromium}=require('playwright');
@@ -22,6 +22,14 @@ async function main(){
     const [context,prompt]=input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:\n');
     const data=JSON.parse(context);
     assert.match(request.instructions,/real file attachments/);
+    if(prompt.includes('with a short note about kickoff')){
+      assert.match(request.instructions,/lastReplyCharts/);
+      assert.equal(data.lastReplyCharts.length,1);
+      if(!data.steps.length)return call('inspect_suite',{source:'messages',query:'Aadi',id:'',start:'',end:''});
+      if(data.steps.length===1)return call('connected_action',{operation:'send_message',id:room,body:'Year | 10% | 20%\n0 | 10000 | 10000'});
+      assert.match(data.steps.at(-1).result,/lastReplyCharts/);
+      return call('connected_action',{operation:'send_message',id:room,body:'For our kickoff.',attachment:data.lastReplyCharts[0].id});
+    }
     if(prompt.includes('chart and report')){
       if(!data.steps.length)return call('run_workspace_actions',{actions:[{...charts[0],name:'Growth'},
         {...charts[1],name:'Regional report',text:JSON.stringify([['Region','Sales','Cost'],['East',40,16],['West',50,25]])}],continueTask:true});
@@ -390,6 +398,113 @@ async function main(){
     assert.match(pages.error,/workspace changed/);
     console.log('PASS recipient search past 40 conversations, pagination, board exclusion and workspace isolation');
 
+    // These charts exist only as Markdown inside chat. Exercise the actual
+    // approval, local upload and recipient download, including the pixels.
+    const checkImage=async(file,colors,output)=>{
+      const result=await recipient.evaluate(async({room,file,colors,proof})=>{
+        const response=await fetch(collabUrl('file',{room,key:file.key,name:file.name}));
+        const blob=await response.blob(),bitmap=await createImageBitmap(blob);
+        const canvas=document.createElement('canvas');
+        canvas.width=bitmap.width;canvas.height=bitmap.height;
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(bitmap,0,0);
+        bitmap.close();
+        // Check the plot itself, excluding the title and legend.
+        const pixels=ctx.getImageData(0,canvas.height/3,canvas.width,canvas.height*2/3).data;
+        const counts=colors.map(([r,g,b])=>{
+          let count=0;
+          for(let i=0;i<pixels.length;i+=4)
+            if(pixels[i]===r && pixels[i+1]===g && pixels[i+2]===b)count++;
+          return count;
+        });
+        return {counts,width:canvas.width,height:canvas.height,bytes:proof?Array.from(new Uint8Array(await blob.arrayBuffer())):null};
+      },{room,file,colors,proof:!!proof});
+      assert.ok(result.width>=1200 && result.height>=700);
+      if(proof)await writeFile(join(proof,output+'.png'),Buffer.from(result.bytes));
+      return result.counts;
+    };
+    const colors=[[69,136,255],[244,146,54],[150,105,250],[227,84,184],[20,178,157]];
+    const countFiles=()=>page.evaluate(()=>files.filter(file=>!file.assistantChat).length);
+    const initial=await countFiles(),prior=(await history()).length;
+    await page.evaluate(()=>synchronousTheme.set('dark'));
+    await type('show chart starting 1.5 m annual 10 perecnt vs 15 vs 18 vs 20 vs 22 over 25 years compounds');
+    await idle();
+    const graph=page.locator('#assistant-thread .scout-plot-area').last();
+    await graph.locator('polyline').first().waitFor();
+    assert.equal(await graph.locator('polyline').count(),5);
+    await type('send it to aadi');
+    await review.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    assert.doesNotMatch(await review.innerText(),/annual return|Year \|/);
+    const preview=review.getByRole('button',{name:/Preview Compound growth.*png/});
+    await preview.click();
+    const pop=page.locator('.scout-file-peek, .scout-file-viewer');
+    await pop.locator('img').first().waitFor();
+    await page.keyboard.press('Escape');
+    await pop.waitFor({state:'detached'});
+    await prompt.focus();
+    if(proof)await review.screenshot({path:join(proof,'inline-review.png'),animations:'disabled'});
+    assert.equal((await history()).length,prior);
+    await review.getByRole('button',{name:'Send message'}).click();
+    await idle();
+    const shared=(await history()).at(-1);
+    assert.equal(shared.message,'');
+    assert.match(shared.file.name,/^Compound growth.*\.png$/);
+    const marks=await checkImage(shared.file,colors,'inline-growth');
+    assert.ok(marks.every(count=>count>200),JSON.stringify(marks));
+    assert.equal(await countFiles(),initial);
+    console.log('PASS inline projection → preview → approved visual PNG with all five line colors in the recipient download');
+
+    const inlinePlots=async()=>page.evaluate(()=>{
+      const fence='`'.repeat(3);
+      const bars=['## Regional sales',fence+'bar','| Region | Sales |','| --- | --- |','| East | 32 |','| West | 24 |',fence];
+      const line=['## Weekly visits',fence+'chart','| Day | Visits |','| --- | --- |','| Mon | 10 |','| Tue | 35 |',fence];
+      writeAssistantMessage(assistantConversation(),'assistant',[...bars,'',...line].join('\n'));
+      syncAssistantConversation();
+    });
+    await page.evaluate(()=>synchronousTheme.set('light'));
+    await inlinePlots();
+    await type('Send Aadi both charts');
+    await review.getByText('Regional sales.png',{exact:true}).waitFor();
+    await type('Cancel');
+    await idle();
+    assert.equal((await history()).length,prior+1);
+    await inlinePlots();
+    await type('Send it to Aadi');
+    await idle();
+    assert.match(await last(),/Which chart/);
+    await type('both');
+    await review.getByText('Regional sales.png',{exact:true}).waitFor();
+    await review.getByText('Weekly visits.png',{exact:true}).waitFor();
+    await type('send it');
+    await idle();
+    const two=(await history()).at(-1);
+    assert.equal(two.message,'');
+    assert.deepEqual(two.files.map(f=>f.name),['Regional sales.png','Weekly visits.png']);
+    const [bars]=await checkImage(two.files[0],colors,'inline-bars');
+    const [line]=await checkImage(two.files[1],colors,'inline-line');
+    assert.ok(bars>100000 && line>500 && line<30000);
+    assert.equal(await countFiles(),initial);
+    console.log('PASS grouped bar and line visuals stay distinct, with no text summary or extra workspace files');
+
+    await type('Show a chart of $10000 with 10% vs 20% annual growth over 10 years');
+    await idle();
+    await page.locator('.scout-plot-key').last().locator('button').first().click();
+    await type('Message Aadi the chart with a short note about kickoff');
+    await review.getByText('For our kickoff.',{exact:true}).waitFor();
+    await type('send it');
+    await idle();
+    const withNote=(await history()).at(-1);
+    assert.equal(withNote.message,'For our kickoff.');
+    const [blue,orange]=await checkImage(withNote.file,colors,'inline-visible');
+    assert.ok(blue===0 && orange>200);
+    assert.deepEqual(errors,[]);
+    console.log('PASS model-directed attachment includes a custom note and only the visible series');
+    const reconstructed=await page.evaluate(()=>{
+      const text='| Month | Orders |\n| --- | --- |\n| June | 10 |\n| July | 15 |';
+      const views=inlineKind=>scoutInline.chartImages({role:'assistant',text,id:crypto.randomUUID(),inlineKind}).length;
+      return [views('chart'),views('table'),views('answer')];
+    });
+    assert.deepEqual(reconstructed,[1,0,0]);
     await page.getByRole('button',{name:'Preview '+chartNames[1],exact:true}).last().click();
     const viewer=page.locator('.scout-file-viewer');
     await viewer.locator('.grid-report-page img').waitFor();

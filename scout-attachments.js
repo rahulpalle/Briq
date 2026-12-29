@@ -169,7 +169,7 @@ const scoutAttachmentViews=(()=>{
       preview=await libraryPreviews.load(file,signal,true);
     }else if(type==='Sheet'){
       preview=await worksheet(item,file,blob,full);
-    }else if(blob && (type==='PDF' || type==='Image')){
+    }else if(blob && (type==='PDF' || type==='Image' || type==='Chart' && blob.type==='image/png')){
       return mailAttachmentPreview({name:item.name,kind:type==='PDF'?'pdf':'picture',page:1,load:()=>blob},target,full);
     }else if(blob && type==='Video'){
       const video=element('video');
@@ -353,8 +353,21 @@ const scoutAttachmentViews=(()=>{
       save.setAttribute('aria-label',item.name);
       save.append(outlineIcon('export'));
     }else if(!tools && canDownload(item))save=download(item);
-    return attachmentCardsUI.card(item,{open:open || (()=>expand(item,openFile)),openFile,label,download:save,
+    const card=attachmentCardsUI.card(item,{open:open || (()=>expand(item,openFile)),openFile,label,download:save,
       icon:fileIcon(item.type),expand:outlineIcon('expandPreview'),render:item.size>20*1024*1024?null:render});
+    if(item.source.fileId)enableScoutFileDrag(card,scoutStoredFile(item.source.fileId));
+    else if(item.key || item.source.original || item.source.load){
+      enableScoutChatDrag(card,()=>({name:item.name,readAttachment:async()=>{
+        const blob=await original(item);
+        if(!blob)throw Error('Original unavailable on this device.');
+        const file=new File([blob],item.name,{type:blob.type});
+        const source=item.type==='Chart' && item.source.matrix
+          ? {matrix:item.source.matrix,text:item.source.text,fileType:'Chart'}
+          : await readScoutUpload(file);
+        return {...source,original:file};
+      }}));
+    }
+    return card;
   }
   function fromPart(part){
     const file=part.file;
@@ -377,7 +390,7 @@ const scoutAttachmentViews=(()=>{
     const grid=element('div','','scout-file-grid');
     const labels=names.filter((name,index)=>{
       const source=message.sources?.[index];
-      if(typeof name!=='string' || !source || source.plugin || source.name!==name || index>=4)return true;
+      if(typeof name!=='string' || !source || source.plugin || source.name!==name)return true;
       // Older conversations may have a saved file ID or excerpt but no upload cache.
       const stored=message.attachmentInfo?.[index];
       const metadata=stored || {type:scoutStoredFile(source.fileId)?.type || source.fileType ||

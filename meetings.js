@@ -773,7 +773,7 @@ const attendanceBackup=(()=>{
     reported=true;
     const notice=element('div','Browser storage is full. Meeting history could not be saved.','pref-toast');
     notice.role='status';
-    document.body.append(notice);
+    (document.getElementById('workspace-alert-stack') || document.body).append(notice);
     setTimeout(()=>notice.remove(),8000);
   }
   function defer(record,existing){

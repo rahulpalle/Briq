@@ -1,13 +1,65 @@
+// Inline drafts use the same editor as approvals, but have no delivery action.
+// Labels parsed from prose are display-only, never authorized recipient IDs.
+function scoutDraftPreview(source,{prompt='',saveBody}={}){
+  const headers=source.match(/^(?:To:[ \t]*([^\n]+)\n)?(?:Subject:[ \t]*([^\n]+)\n)?\s*/i);
+  const email=!!headers[2] || /\be-?mail\b/i.test(prompt);
+  const target=prompt.match(/\b(?:message|reply|e-?mail|text)\s+(?:to|for)\s+([^,:\n?!]+?)(?=\s+(?:to|saying|asking|that|about|here|in chat|with|and|but|who|on|telling|like)\b|[,:?!\n]|$)/i);
+  const recipient=headers[1]?.trim() || target?.[1].trim().replace(/\.$/,'');
+  const prefix=(headers[1] || headers[2])?headers[0]:'';
+  const body=source.slice(prefix.length);
+  const fields=[];
+  if(recipient)fields.push({key:'roomId',label:'To',readOnly:true});
+  if(headers[2])fields.push({key:'subject',label:'Subject',readOnly:true});
+  fields.push({key:'body',label:'Message',kind:'body',limit:Math.max(12000,body.length)});
+  const {pane,read}=scoutDraftPane({
+    title:email?'Email draft':'Message draft',fields,
+    values:{roomId:recipient,subject:headers[2],body},
+    summary:()=>'',validate:values=>{
+      if(!values.body.trim())throw Error('Enter a message.');
+      return values;
+    },
+    onDone:values=>{
+      const next=prefix+values.body;
+      saveBody?.(source,next);
+      source=next;
+    }
+  },()=>{});
+  const copy=scoutCopyButton('Copy draft',()=>{
+    const values=read();
+    if(values)return prefix+values.body;
+  });
+  pane.querySelector('.scout-draft-header-actions').prepend(copy);
+  return pane;
+}
+
+// Recognize the exact changes the draft editor can make without a model.
+// Use the same parser for composer routing and for applying the change.
+function scoutMessageEdit(direction){
+  const text=direction.trim().replace(/^(?:please |(?:can|could|would) (?:you|u) (?:please )?)/i,'');
+  const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(text);
+  if(changeTo)return {room:changeTo[1].trim()};
+  const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(text);
+  if(replace)return {body:replace[1].trim().replace(/^["“]([\s\S]*)["”]$/,'$1')};
+  const attach=/^(attach|add (?:the )?file|replace (?:the )?attachments? with)\s+(?:the )?(.+?)\s*[.!]?$/i.exec(text);
+  if(attach)return {file:attach[2],replace:/^replace/i.test(attach[1])};
+  if(/^(?:remove|drop) (?:the |all )?(?:attachments?|files?)[.!]?$/i.test(text))return {removeFiles:true};
+  if(/^(?:(?:send )?(?:just|only) (?:the )?(?:attachments?|files?|deck)|remove (?:the )?(?:text|message))[.!]?$/i.test(text))return {filesOnly:true};
+}
+
 function scoutDraftPane(draft,onChange){
   let values={...draft.values},editing=false;
   const pane=element('section','','scout-draft-pane');
   const header=element('header','','scout-draft-header');
   const title=element('strong',draft.title);
-  const edit=button('Edit',()=>show(true));
-  const cancel=button('Cancel edit',()=>show(false));
-  const done=button('Done',()=>{
+  const edit=scoutIconButton('Edit','scoutEdit',()=>show(true));
+  const cancel=scoutIconButton('Cancel edit','close',()=>show(false));
+  const done=scoutIconButton('Done','checkmark',()=>{
     const next=read();
-    if(next){values={...values,...next};show(false);}
+    if(!next)return;
+    try{draft.onDone?.(next);}
+    catch(problem){error.textContent=problem.message;return;}
+    values={...values,...next};
+    show(false);
   });
   const headerActions=element('div',null,'scout-draft-header-actions');
   headerActions.append(edit,cancel,done);
@@ -87,24 +139,22 @@ function scoutDraftPane(draft,onChange){
   // Directions can replace the preview. Only the existing approval path can send it.
   async function revise(direction,request,signal){
     const next={...current()};
-    const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(direction);
-    const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(direction);
-    const attach=/^(?:please )?(attach|add (?:the )?file|replace (?:the )?attachments? with)\s+(?:the )?(.+?)\s*[.!]?$/i.exec(direction);
-    if(attach && draft.pick){
-      const added=draft.pick(attach[2],direction);
-      const files=attach[1].toLowerCase().startsWith('replace')?added:[...next.files,...added];
+    const edit=scoutMessageEdit(direction);
+    if(edit?.file && draft.pick){
+      const added=draft.pick(edit.file,direction);
+      const files=edit.replace?added:[...next.files,...added];
       next.files=[...new Map(files.map(file=>[file.id,file])).values()];
-    }else if(draft.pick && /^(?:remove|drop) (?:the |all )?(?:attachments?|files?)[.!]?$/i.test(direction)){
+    }else if(edit?.removeFiles && draft.pick){
       next.files=[];
-    }else if(next.files?.length && /^(?:(?:send )?(?:just|only) (?:the )?(?:attachments?|files?|deck)|remove (?:the )?(?:text|message))[.!]?$/i.test(direction)){
+    }else if(edit?.filesOnly && next.files?.length){
       next.body='';
-    }else if(changeTo){
+    }else if(edit?.room){
       const options=draft.fields.find(field=>field.key==='roomId').options;
-      const matches=options.filter(option=>option.label.toLowerCase()===changeTo[1].trim().toLowerCase());
+      const matches=options.filter(option=>option.label.toLowerCase()===edit.room.toLowerCase());
       if(matches.length!==1)throw Error('Choose the recipient from Edit before sending.');
       next.roomId=matches[0].value;
-    }else if(replace){
-      next.body=replace[1].trim().replace(/^["“]([\s\S]*)["”]$/,'$1');
+    }else if(edit?.body!=null){
+      next.body=edit.body;
     }else{
       const response=await fetch(scoutEndpoint(),{
         method:'POST',headers:{'Content-Type':'application/json'},

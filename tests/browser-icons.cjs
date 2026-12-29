@@ -16,47 +16,20 @@ async function verify(browser,base,mode,width){
   const search=page.frameLocator(active).locator('#search');
   await frame.waitFor();
   const home=page.frameLocator(active);
-  const tiles=home.locator('.browser-tiles button');
-  await search.waitFor();
-  assert.equal(await tiles.count(),10);
-  await home.locator('.browser-tiles img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
-  const rows=home.locator('.browser-tiles');
-  const icons=new Map();
-  for(const [row,kind,count] of [[0,'search',15],[1,'create',9]]){
-    const trigger=home.getByLabel('More '+kind+' options');
-    const fields=home.locator('.browser-options:visible select');
-    await trigger.click();
-    const names=await fields.first().locator('option').allTextContents();
-    assert.equal(names.length,count);
-    for(let start=0;start<count;start+=5){
-      const batch=names.slice(start,start+5);
-      for(const [i,name] of batch.entries())await fields.nth(i).selectOption(name);
-      await trigger.click();
-      const grid=rows.nth(row);
-      const data=await grid.locator('button').evaluateAll(async buttons=>Promise.all(buttons.map(async b=>{
-        const img=b.querySelector('img'),svg=b.querySelector('svg');
-        if(img)await img.decode();
-        const r=document.createRange();
-        r.selectNodeContents(b.lastChild);
-        const box=b.getBoundingClientRect(),text=r.getBoundingClientRect(),icon=(img||svg).getBoundingClientRect();
-        return {label:b.innerText,logo:img?.dataset.appLogo,art:img?.src||svg.innerHTML,
-          fit:icon.width>0 && text.width<=box.width && r.getClientRects().length===1 &&
-          [text,icon].every(x=>Math.abs(x.x+x.width/2-box.x-box.width/2)<1)};
-      })));
-      for(const [i,name] of batch.entries()){
-        const item=data[i];
-        assert.equal(item.label,name);
-        if(!row)assert.equal(item.logo,name);
-        assert.ok(item.fit,name+' alignment');
-        assert.ok(item.art && !icons.has(item.art),name+' duplicate '+icons.get(item.art));
-        icons.set(item.art,name);
-      }
-      if(process.env.SCREENSHOTS)await grid.screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-'+kind+'-'+start+'.png'});
-      if(start+5<count)await trigger.click();
-    }
-  }
+  await home.locator('.workspace-hub:visible').waitFor();
+  assert.equal(await home.locator('.browser-tiles,.browser-launcher,.browser-brand').count(),0);
+  const icon=page.locator('.launcher-tab[aria-current] .workspace-tab-icon');
+  await icon.waitFor();
+  assert.equal(await icon.getAttribute('data-type'),'Search');
+  await home.locator('.hub-customize').press('Control+k');
+  await search.fill('weekly');
+  await search.press('Enter');
+  await home.locator('.submitted-search:visible').waitFor();
+  assert.equal(await home.locator('.browser-tiles,.browser-launcher,.browser-brand').count(),0);
+  await search.press('Escape');
+  await home.locator('.workspace-hub:visible').waitFor();
   assert.deepEqual(errors,[]);
-  console.log(mode,icons.size,'distinct shortcut icons verified');
+  console.log(mode,'legacy browser route opens dashboard and keeps search available');
   await page.close();
 }
 

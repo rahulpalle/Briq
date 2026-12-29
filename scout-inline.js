@@ -2,6 +2,11 @@
 // displayed data and never execute model-supplied markup or chart options.
 const scoutInline=(()=>{
   const isData=kind=>['chart','bar','table'].includes(kind);
+  function mixedOutput(text){
+    const parts=text.toLowerCase().split(/(?:[,.;]|\b(?:then|also|and)\b)\s*/);
+    return parts.some(part=>/\b(?:create|make|build|generate|prepare|save|write|produce)\b[^.?!]{0,75}\b(?:spreadsheet|sheet|workbook|doc|document|slides?|deck|presentation|note|file|pdf|form)\b/.test(part)) &&
+      parts.some(part=>/^(?:show|display|include|give|summari[sz]e|explain|render|preview|plot|list|provide)\b.*\b(?:here|in (?:this |the )?chat|inline)\b/.test(part));
+  }
   function intent(prompt){
     // Protect clear display-only requests from the local command shortcuts as
     // well as model writes. Leave ambiguous and mixed requests to the agent.
@@ -12,7 +17,8 @@ const scoutInline=(()=>{
     const explain=/^(?:(?:please|can you|could you|tell me)\s+)*(?:how (?:do|can|to|would|should)|explain how|walk me through how)\b/.test(text);
     // A source is not a destination, e.g. "make a summary from this PDF".
     const destination=text.replace(/\bopen tasks\b/g,'items').replace(/\b(?:from|using|based on|of|about|for)\s+(?:a |an |the |this |my |our |attached )*(?:data (?:in|from) (?:the |this )?)?(?:[\w.-]+\.(?:xlsx|pdf|csv)|spreadsheet|workbook|file|sheet|pdf|doc(?:ument)?|presentation|slide deck|deck|report|note|task)s?\b/g,'');
-    const action=/\b(?:apply|revise|replace|reorder|organize|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|insert|append|write to|edit|update|rename|open|move|schedule|add to|add it to|create_table)\b/.test(destination) ||
+    const action=/^(?:(?:please|(?:can|could|would) (?:you|u)) )*(?:message|email|forward|text) .*\b(?:charts?|graphs?|plots?)\b/.test(destination) ||
+      /\b(?:apply|revise|replace|reorder|organize|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|insert|append|write to|edit|update|rename|open|move|schedule|add to|add it to|create_table)\b/.test(destination) ||
       /\badd\b[^.?!]{1,80}\b(?:to|into|in)\b/.test(text) ||
       /\b(?:format|change|sort|copy)\s+(?:my|this|the|that|our|a)\b/.test(text) ||
       /\b(?:then|and|also)\s+(?:create|build|make|email|message|add|set|put)\b/.test(text);
@@ -23,7 +29,7 @@ const scoutInline=(()=>{
     }
     const chatOnly=previewOnly ||
       /\b(?:do not send|don't send|without sending)\b/.test(text) && !/\b(?:save|store|schedule|export)\b/.test(text);
-    if(action && !noFile && !explain && !chatOnly)return null;
+    if((action || mixedOutput(destination)) && !noFile && !explain && !chatOnly)return null;
     const reading=/^(?:(?:please|can you|could you)\s+)*(?:summari[sz]e|explain|describe|analy[sz]e)\b/.test(text) &&
       !/\b(?:into|as|in|to)\s+(?:an? |new |the |my )*(?:doc(?:ument)?|files?|reports?|deck|slides?|presentation|spreadsheet|sheet|note|pdf|workbook|space)\b/.test(text);
     const outline=/\b(?:presentation|slide deck|deck|report|memo|document) outline\b/.test(text) && !/\b(?:into|as|in) (?:a |an |the )?(?:file|doc|deck|presentation|slides?)\b/.test(text);
@@ -60,13 +66,23 @@ const scoutInline=(()=>{
     const rest=text.replace(years[0],' ').replace(base[0],' ');
     if(!amount || !rest.includes('%') || /\$|\b(?:million|billion|thousand)\b/.test(rest))return;
     if(/\b\d+(?:\.\d+)?\s*(?:years?|months?|days?|times?|k|b|m)\b/.test(rest))return;
-    const rates=Array.from(rest.matchAll(/-?\d+(?:\.\d+)?/g),m=>Number(m[0]));
+    // A bare number is a rate only within a comparison that includes a %.
+    const precision=rest.match(/\b(\d+) decimal (?:places?|points?)\b/);
+    const digits=precision?Number(precision[1]):2;
+    if(digits>8)return;
+    const rates=[];
+    const unused=rest.replace(precision?.[0] || '', ' ').replace(/-?\d+(?:\.\d+)?\s*%?(?:\s*(?:,|vs\.?|versus|and|or|\/)\s*(?:and )?-?\d+(?:\.\d+)?\s*%?)*/g,group=>{
+      if(!group.includes('%'))return group;
+      for(const match of group.matchAll(/-?\d+(?:\.\d+)?/g))rates.push(Number(match[0]));
+      return '';
+    });
+    if(/\d/.test(unused))return;
     if(!rates.length || rates.length>8 || rates.some(v=>v<=-100 || v>100) || new Set(rates).size!==rates.length)return;
     const values=Array.from({length:+years[1]+1},(_,t)=>rates.map(rate=>amount*(1+rate/100)**t));
     if(values.some(row=>row.some(v=>!Number.isFinite(v)||v>Number.MAX_SAFE_INTEGER)))return;
     if(values.length*rates.length>510)return;
     const title='Compound growth of '+compact(amount,'$')+' over '+years[1]+' years';
-    const rows=[['Year',...rates.map(r=>r+'% annual return')],...values.map((row,i)=>[i,...row.map(v=>'$'+v.toFixed(2))])];
+    const rows=[['Year',...rates.map(r=>r+'% annual return')],...values.map((row,i)=>[i,...row.map(v=>'$'+v.toFixed(digits))])];
     return '**'+title+'**\n\n'+markdown(rows)+'\n\nAssumes annual compounding with no additional deposits or withdrawals.';
   }
   function fromSource(source){
@@ -88,20 +104,15 @@ const scoutInline=(()=>{
     return line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(v=>v.trim().replaceAll('\\|','|').replace(/^\*\*(.+)\*\*$/,'$1'));
   }
   function rich(text,kind){
-    return kind==='draft' || text.includes('|') || /^\s*(?:```|#{1,4}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
+    return kind==='draft' || text.includes('|') || /^\s*(?:```|>|#{1,6}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
   }
-  function snippet(language,source){
-    const draft=language.toLowerCase()==='draft';
-    const box=element('div','','scout-snippet'+(draft?' scout-draft-text':''));
+  function snippet(language,source,context){
+    if(language.toLowerCase()==='draft')return scoutDraftPreview(source,context);
+    const box=element('div','','scout-snippet');
     const bar=element('div','','scout-snippet-bar');
-    const copy=button('Copy',async()=>{
-      try{await navigator.clipboard.writeText(source);copy.textContent='Copied';}
-      catch{copy.textContent='Select text to copy';}
-      setTimeout(()=>copy.textContent='Copy',1800);
-    });
-    copy.setAttribute('aria-label',draft?'Copy draft':'Copy code');
-    bar.append(element('span',draft?'Draft':language || 'Code'),copy);
-    const body=element(draft?'div':'pre',source);
+    const copy=scoutCopyButton('Copy code',()=>source);
+    bar.append(element('span',language || 'Code'),copy);
+    const body=element('pre',source);
     box.append(bar,body);
     return box;
   }
@@ -121,7 +132,7 @@ const scoutInline=(()=>{
     }
     if(data.length)return {end,node:widget(header,data,kind)};
   }
-  function append(host,text,kind,sources=[]){
+  function append(host,text,kind,sources=[],context){
     // Keep source links next to their block without putting a citation inside
     // a chart value, a checklist label or the text copied from a code sample.
     let cursor=0,sourceIndex=0,lineIndex=0;
@@ -133,7 +144,7 @@ const scoutInline=(()=>{
     }
     const lines=text.split('\n');
     if(kind==='draft' && !/^\s*```/m.test(text)){
-      host.append(snippet('draft',text.trim()));
+      host.append(snippet('draft',text.trim(),context));
       cite(lines.length);
       return;
     }
@@ -158,7 +169,7 @@ const scoutInline=(()=>{
         prose(i);
         const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
         const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
-        host.append(plot && plot.end===end?plot.node:snippet(language,source));
+        host.append(plot && plot.end===end?plot.node:snippet(language,source,context));
         start=i=end+1;
         cite(start);
         continue;
@@ -171,11 +182,21 @@ const scoutInline=(()=>{
         cite(start);
         continue;
       }
-      const heading=line.match(/^\s*#{1,4}\s+(.+)/);
+      if(/^\s*>/.test(line)){
+        prose(i);
+        const quote=element('blockquote'),parts=[];
+        while(i<lines.length && /^\s*>/.test(lines[i]))parts.push(lines[i++].replace(/^\s*> ?/,''));
+        appendScoutText(quote,parts.join('\n'));
+        host.append(quote);
+        start=i;
+        cite(start);
+        continue;
+      }
+      const heading=line.match(/^\s*(#{1,6})\s+(.+)/);
       if(heading){
         prose(i);
-        const h=element('h4');
-        appendScoutText(h,heading[1]);
+        const h=element('h'+Math.min(6,heading[1].length+2));
+        appendScoutText(h,heading[2]);
         host.append(h);
         start=++i;
         cite(start);
@@ -184,15 +205,24 @@ const scoutInline=(()=>{
       let item=line.match(listItem);
       if(!item){i++;continue;}
       prose(i);
-      const ordered=!!item[1],check=item[2]!==undefined;
-      const list=element(ordered?'ol':'ul');
-      if(ordered)list.start=Number(item[1]);
-      if(check){
-        list.className='scout-local-checks';
-        list.setAttribute('aria-label','Checklist for this view only');
-        list.title='For this view only. Does not change Tasks.';
-      }
-      while(item && !!item[1]===ordered && (item[2]!==undefined)===check){
+      const stack=[];
+      while(item){
+        const indent=lines[i].match(/^\s*/)[0].replaceAll('\t','    ').length;
+        const ordered=!!item[1],check=item[2]!==undefined;
+        while(stack.length && stack.at(-1).indent>indent)stack.pop();
+        if(stack.at(-1)?.indent===indent && (stack.at(-1).ordered!==ordered || stack.at(-1).check!==check))stack.pop();
+        if(stack.at(-1)?.indent!==indent){
+          const list=element(ordered?'ol':'ul');
+          if(ordered)list.start=Number(item[1]);
+          if(check){
+            list.className='scout-local-checks';
+            list.setAttribute('aria-label','Checklist for this view only');
+            list.title='For this view only. Does not change Tasks.';
+          }
+          (stack.at(-1)?.list.lastElementChild || host).append(list);
+          stack.push({list,indent,ordered,check});
+        }
+        const list=stack.at(-1).list;
         const li=element('li');
         if(check){
           const label=element('label'),box=element('input'),text=element('span');
@@ -205,12 +235,12 @@ const scoutInline=(()=>{
         list.append(li);
         item=lines[++i]?.match(listItem);
       }
-      host.append(list);
       start=i;
       cite(start);
     }
     prose(lines.length);
   }
+  const chartViews=new WeakMap();
   function widget(header,rows,kind){
     const root=element('span','','scout-data');
     const bar=element('span','','scout-data-tools'),body=element('span','','scout-data-body');
@@ -224,11 +254,28 @@ const scoutInline=(()=>{
     const chronological=/^(?:year|date|month|day|quarter|week|time|period|age|hour|yr)s?\b/i.test(header[0]);
     let chart=canChart && numeric.length===columns.length && ['chart','bar'].includes(kind);
     const mode=kind==='bar' || !chronological && rows.some(r=>Number.isNaN(number(r[0])))?'bar':'line';
-    const toggle=button('',()=>{chart=!chart;show();});
-    const copy=button('Copy table',async()=>{
-      try{await navigator.clipboard.writeText([header,...sorted].map(row=>row.join('\t')).join('\n'));copy.textContent='Copied';}
-      catch{copy.textContent='Select cells to copy';}
-      setTimeout(()=>copy.textContent='Copy table',1800);
+    const toggle=button('',()=>{chart=!chart;show();},'icon-button');
+    const copy=scoutIconButton('Copy table','scoutCopy',()=>{
+      if(!chart)return scoutCopyText(copy,[header,...sorted].map(row=>row.join('\t')).join('\n'));
+      // Start the clipboard write within the click, before PNG encoding finishes.
+      return scoutCopy(copy,()=>navigator.clipboard.write([new ClipboardItem({
+        'image/png':chartSnapshot(root).render()
+      })]));
+    });
+    enableScoutChatDrag(body,()=>{
+      const matrix=[header,...(chart?rows:sorted)].map(row=>row.slice());
+      const text=matrix.map(row=>row.join('\t')).join('\n');
+      if(!chart){
+        const name=header[0]+'.tsv';
+        return {name,readAttachment:()=>({matrix,text,original:new File([text],name,{type:'text/tab-separated-values'})})};
+      }
+      const {title,view,render}=chartSnapshot(root);
+      const name=title+'.png';
+      return {name,readAttachment:async()=>{
+        const original=new File([await render()],name,{type:'image/png'});
+        const description=title+' ('+view.mode+' chart). Visible series: '+view.shown.map(s=>s.name).join(', ');
+        return {original,matrix,text:description+'\n'+text,fileType:'Chart'};
+      }};
     });
     if(canChart && numeric.length===columns.length)bar.append(toggle);
     bar.append(copy);
@@ -253,7 +300,11 @@ const scoutInline=(()=>{
         for(const [i,th] of Array.from(head.cells).entries())th.setAttribute('aria-sort',i===column?(dir===1?'ascending':'descending'):'none');
         records.replaceChildren(...sorted.map(row=>{
           const tr=element('tr');
-          for(const value of row)tr.append(element('td',value));
+          for(const value of row){
+            const cell=element('td');
+            appendScoutText(cell,value);
+            tr.append(cell);
+          }
           return tr;
         }));
       }
@@ -261,25 +312,71 @@ const scoutInline=(()=>{
       body.replaceChildren(sheet);
     }
     function show(){
-      toggle.textContent=chart?'View table':'View chart';
+      setScoutButtonIcon(copy,chart?'Copy chart':'Copy table','scoutCopy');
+      setScoutButtonIcon(toggle,chart?'View table':'View chart',chart?'sheet':'chart');
       body.classList.toggle('is-plot',chart);
-      if(chart)plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix);
-      else table();
+      if(chart)chartViews.set(root,plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix));
+      else{
+        if(kind!=='chart' && kind!=='bar')chartViews.delete(root);
+        table();
+      }
     }
     show();
     return root;
   }
 
+  const colors=['#4588ff','#f49236','#9669fa','#e354b8','#14b29d','#e2b637','#ef6767','#91a2ba'];
+  const svg=(tag,attrs={})=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
+    return node;
+  };
+  // The interactive view and shared image use the same scale, marks and labels.
+  function drawPlot(graph,w,h,labels,shown,mode,unitPrefix,unitSuffix){
+    const all=shown.flatMap(s=>s.values);
+    const lo=Math.min(0,...all),hi=Math.max(0,...all);
+    const unit=10**Math.max(-100,Math.floor(Math.log10((hi-lo || 1)/5)));
+    const step=[1,2,2.5,5,10].map(x=>x*unit).find(x=>x>=(hi-lo || 1)/5);
+    const min=Math.floor(lo/step)*step,max=Math.ceil(hi/step)*step || (lo<0?0:step*5);
+    const left=w<330?49:65,right=w-12,bottom=h-23,top=14;
+    const spacing=(right-left)/(labels.length-(mode==='bar'?0:1));
+    const x=i=>left+(i+(mode==='bar'?0.5:0))*spacing;
+    const y=n=>bottom-(bottom-top)*(n-min)/(max-min);
+    const text=(value,x,y,anchor)=>{
+      const t=svg('text',{x,y,'text-anchor':anchor});t.textContent=value;graph.append(t);
+    };
+    for(let n=0;n<=10 && min+step*n<=max+step*.001;n++){
+      const v=min+step*n;
+      graph.append(svg('line',{x1:left,x2:right,y1:y(v),y2:y(v),class:'scout-plot-grid'}));
+      text(compact(v,unitPrefix,unitSuffix),left-7,y(v)+4,'end');
+    }
+    const limit=Math.max(2,Math.floor((right-left)/Math.max(39,Math.min(94,Math.max(...labels.map(v=>v.length))*7+10))));
+    const stride=Math.ceil((labels.length-1)/(limit-1));
+    const ticks=[];
+    for(let i=0;i<labels.length-1;i+=stride)ticks.push(i);
+    if(ticks.length>1 && labels.length-1-ticks.at(-1)<stride*.7)ticks.pop();
+    ticks.push(labels.length-1);
+    for(const [i,k] of ticks.entries()){
+      const name=labels[k];
+      text(name.length>12?name.slice(0,10)+'…':name,x(k),h-5,i===ticks.length-1?'end':i===0?'start':'middle');
+    }
+    shown.forEach(({values,i},j)=>{
+      if(mode==='bar'){
+        const width=.78*spacing/shown.length;
+        values.forEach((v,k)=>graph.append(svg('rect',{x:x(k)-spacing*.39+j*width,y:Math.min(y(0),y(v)),width:Math.max(.5,width*.92),height:Math.abs(y(v)-y(0)),rx:2,fill:colors[i]})));
+      }else{
+        const points=values.map((v,k)=>x(k)+','+y(v)).join(' ');
+        graph.append(svg('polyline',{points,fill:'none',stroke:colors[i],'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round'}));
+        graph.append(svg('circle',{cx:right,cy:y(values.at(-1)),r:3,fill:colors[i]}));
+      }
+    });
+    return {x,y,spacing,top,bottom};
+  }
+
   function plot(body,axis,labels,series,mode,unitPrefix,unitSuffix){
-    const colors=['#4588ff','#f49236','#9669fa','#e354b8','#14b29d','#e2b637','#ef6767','#91a2ba'];
     const legend=element('span','','scout-plot-key'),area=element('span','','scout-plot-area');
     const tip=element('span','','scout-plot-tip');
     tip.hidden=true;
-    const svg=(tag,attrs={})=>{
-      const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
-      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
-      return node;
-    };
     const graph=svg('svg',{'aria-hidden':true});
     area.tabIndex=0;
     area.setAttribute('role','slider');
@@ -289,6 +386,7 @@ const scoutInline=(()=>{
     area.append(graph,tip);
     body.replaceChildren(legend,area,element('span',axis,'scout-plot-axis'));
     const hidden=new Set();
+    const visibleSeries=()=>series.map((s,i)=>({...s,i})).filter(s=>!hidden.has(s.i));
     series.forEach(({name},i)=>{
       const control=button(name,()=>{
         if(hidden.has(i))hidden.delete(i);
@@ -306,44 +404,8 @@ const scoutInline=(()=>{
       if(!w || !h)return;
       graph.setAttribute('viewBox',[0,0,w,h].join(' '));
       graph.replaceChildren();tip.hidden=true;
-      const shown=series.map((s,i)=>({...s,i})).filter(s=>!hidden.has(s.i));
-      const all=shown.flatMap(s=>s.values);
-      const lo=Math.min(0,...all),hi=Math.max(0,...all);
-      const unit=10**Math.max(-100,Math.floor(Math.log10((hi-lo || 1)/5)));
-      const step=[1,2,2.5,5,10].map(x=>x*unit).find(x=>x>=(hi-lo || 1)/5);
-      const min=Math.floor(lo/step)*step,max=Math.ceil(hi/step)*step || (lo<0?0:step*5);
-      const left=w<330?49:65,right=w-12,bottom=h-23,top=14;
-      const spacing=(right-left)/(labels.length-(mode==='bar'?0:1));
-      const x=i=>left+(i+(mode==='bar'?0.5:0))*spacing;
-      const y=n=>bottom-(bottom-top)*(n-min)/(max-min);
-      const text=(value,x,y,anchor)=>{
-        const t=svg('text',{x,y,'text-anchor':anchor});t.textContent=value;graph.append(t);
-      };
-      for(let n=0;n<=10 && min+step*n<=max+step*.001;n++){
-        const v=min+step*n;
-        graph.append(svg('line',{x1:left,x2:right,y1:y(v),y2:y(v),class:'scout-plot-grid'}));
-        text(compact(v,unitPrefix,unitSuffix),left-7,y(v)+4,'end');
-      }
-      const limit=Math.max(2,Math.floor((right-left)/Math.max(39,Math.min(94,Math.max(...labels.map(v=>v.length))*7+10))));
-      const stride=Math.ceil((labels.length-1)/(limit-1));
-      const ticks=[];
-      for(let i=0;i<labels.length-1;i+=stride)ticks.push(i);
-      if(ticks.length>1 && labels.length-1-ticks.at(-1)<stride*.7)ticks.pop();
-      ticks.push(labels.length-1);
-      for(const [i,k] of ticks.entries()){
-        const name=labels[k];
-        text(name.length>12?name.slice(0,10)+'…':name,x(k),h-5,i===ticks.length-1?'end':i===0?'start':'middle');
-      }
-      shown.forEach(({values,i},j)=>{
-        if(mode==='bar'){
-          const width=.78*spacing/shown.length;
-          values.forEach((v,k)=>graph.append(svg('rect',{x:x(k)-spacing*.39+j*width,y:Math.min(y(0),y(v)),width:Math.max(.5,width*.92),height:Math.abs(y(v)-y(0)),rx:2,fill:colors[i]})));
-        }else{
-          const points=values.map((v,k)=>x(k)+','+y(v)).join(' ');
-          graph.append(svg('polyline',{points,fill:'none',stroke:colors[i],'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round'}));
-          graph.append(svg('circle',{cx:right,cy:y(values.at(-1)),r:3,fill:colors[i]}));
-        }
-      });
+      const shown=visibleSeries();
+      const {x,y,spacing,top,bottom}=drawPlot(graph,w,h,labels,shown,mode,unitPrefix,unitSuffix);
       const marks=svg('g');
       graph.append(marks);
       select=(k,visible=true)=>{
@@ -378,6 +440,74 @@ const scoutInline=(()=>{
       if(!Object.hasOwn(next,e.key))return;
       e.preventDefault();e.stopPropagation();select?.(next[e.key],e.key!=='Escape');
     };
+    return ()=>({axis,labels,shown:visibleSeries(),mode,unitPrefix,unitSuffix});
   }
-  return {intent,isData,rich,append,growth,fromSource,markdown};
+
+  // Snapshot the rendered series before submitting the next turn rebuilds
+  // the thread. Never export arbitrary HTML, code fences or tooltip markup.
+  function chartImages(message){
+    if(message?.role!=='assistant' || message.undone || message.scoutJob || !message.id)return [];
+    let entry=Array.from($('assistant-thread').children).find(el=>el.dataset.messageId===message.id);
+    if(!entry){
+      // A queued follow-up can run with the drawer closed. Rebuild using
+      // the normal block parser, so a numeric table alone stays a table.
+      const text=scoutReplyBody(message);
+      if(!text.includes('|') || message.webCitations?.length)return [];
+      entry=document.createDocumentFragment();
+      append(entry,text,message.inlineKind);
+    }
+    const images=[];
+    for(const node of entry.querySelectorAll('.scout-data')){
+      const snapshot=chartSnapshot(node);
+      if(snapshot)images.push(snapshot);
+    }
+    return images;
+  }
+
+  function chartSnapshot(node){
+    const view=chartViews.get(node)?.();
+    if(!view)return;
+    const before=node.previousElementSibling;
+    const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
+      before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
+    const fallback=view.shown.length===1?view.shown[0].name+' by '+view.axis:'Comparison by '+view.axis;
+    const title=(caption && before.textContent.trim() || fallback).replace(/\s+/g,' ').slice(0,120);
+    const theme=chartThemeTokens();
+    return {title,view,render:()=>chartImage(view,title,theme)};
+  }
+
+  function chartImage({axis,labels,shown,mode,unitPrefix,unitSuffix},title,theme){
+    const w=840,h=368,pad=24;
+    const frame=svg('svg',{width:w+2*pad,'font-family':'Arial, sans-serif'});
+    frame.append(svg('rect',{width:'100%',height:'100%',fill:theme.background}));
+    const measure=document.createElement('canvas').getContext('2d');
+    function label(text,x,y,size,color,limit,anchor='start'){
+      const node=svg('text',{x,y,fill:color,'font-size':size,'text-anchor':anchor});
+      node.textContent=text;
+      measure.font=size+'px Arial';
+      const width=measure.measureText(text).width;
+      if(width>limit){
+        node.setAttribute('textLength',limit);
+        node.setAttribute('lengthAdjust','spacingAndGlyphs');
+      }
+      frame.append(node);
+      return Math.min(width,limit);
+    }
+    label(title,pad,39,21,theme.text,w);
+    let left=pad,top=70;
+    for(const {name,i} of shown){
+      measure.font='14px Arial';
+      if(left>pad && left+30+measure.measureText(name).width>w+pad){left=pad;top+=24;}
+      frame.append(svg('rect',{x:left,y:top-7,width:18,height:4,rx:2,fill:colors[i]}));
+      left+=label(name,left+25,top,14,theme.text,w-25)+48;
+    }
+    const graph=svg('g',{transform:'translate('+pad+' '+(top+14)+')',fill:theme.muted,'font-size':12});
+    drawPlot(graph,w,h,labels,shown,mode,unitPrefix,unitSuffix);
+    for(const line of graph.querySelectorAll('.scout-plot-grid'))line.setAttribute('stroke',theme.split);
+    frame.append(graph);
+    label(axis,pad+w/2,top+h+39,14,theme.muted,w,'middle');
+    frame.setAttribute('height',top+h+60);
+    return reportPng(new XMLSerializer().serializeToString(frame));
+  }
+  return {intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
 })();

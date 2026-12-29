@@ -50,8 +50,10 @@ function scoutFocusReceipt(thread,message){
   if($('assistant-panel').inert)toggleAssistant(true);
   syncAssistantConversation();
   const entry=Array.from($('assistant-thread').children).find(e=>e.dataset.messageId===message);
-  if(!entry){
-    const approval=assistantRequests.get(thread)?.review;
+  const active=assistantRequests.get(thread);
+  const pending=assistantHeldReviews.get(message) || active;
+  if(!entry || (pending?.review && pending.promptId===message)){
+    const approval=pending?.thread.id===thread?pending.review:null;
     approval?.scrollIntoView({block:'center'});
     approval?.querySelector('.scout-approve')?.focus({preventScroll:true});
     return;

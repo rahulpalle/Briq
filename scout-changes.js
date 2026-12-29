@@ -29,8 +29,12 @@ function scoutReplyThread(thread,message,edits=[],finalAnswer=false){
   if(finalAnswer)delete message.checkpoint;
   if(request?.appEdits?.length)edits=[...edits,...request.appEdits];
   if(edits.length)scoutAttachChanges(message,edits);
+  // If the user came back to an earlier approval, keep its receipt with
+  // the original request, above any questions answered in the meantime.
+  const anchor=request?.reviewAnchor && !previous?thread.content.findIndex(m=>m.id===request.reviewAnchor):-1;
   return {...thread,updated:message.at,content:previous?
-    thread.content.map(m=>m===previous?message:m):[...thread.content,message]};
+    thread.content.map(m=>m===previous?message:m):
+    anchor<0?[...thread.content,message]:thread.content.toSpliced(anchor+1,0,message)};
 }
 
 function scoutAttachChanges(message,edits){

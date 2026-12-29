@@ -1,3 +1,4 @@
+const toggleNotifications=require('./notification-menu.cjs');
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 const {mkdtemp,rm}=require('node:fs/promises');
@@ -50,11 +51,11 @@ async function run(){
     await fresh.close();
     const result=await page.evaluate(id=>[workspacePreference('assistantContext'),scoutStoredFile(id).content,files.find(f=>f.name==='Launch').tasks[0].status],id);
     assert.deepEqual(result,['workspace','First\nFinal','Done']);
-    await page.locator('#notifications-toggle').click();
+    await toggleNotifications(page);
     assert.equal(await page.locator('#workspace-notifications .scout-notice').count(),0);
     const other=await login('other@example.test');
     assert.equal(await other.evaluate(()=>scoutAutoApproval()),false);
-    await other.locator('#notifications-toggle').click();
+    await toggleNotifications(other);
     assert.equal(await other.locator('#workspace-notifications .scout-notice').count(),0);
     assert.equal(await other.evaluate(id=>!!scoutStoredFile(id),id),false);
     assert.deepEqual(errors,[]);

@@ -29,7 +29,7 @@ const {createServer}=require('node:http');
         await page.waitForFunction(()=>{
           const frame=document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
           const doc=frame?frame.contentDocument:document;
-          return !!doc?.querySelector('.workspace-hub .hub-customize')?.getClientRects().length;
+          return !!doc?.querySelector('.workspace-hub .hub-customize')?.getClientRects().length && !doc.querySelector('#search-box[open]');
         });
         await page.waitForFunction(()=>document.title==='Home — Briq');
         const closeLabel=await selected.evaluate(tab=>tab.parentElement.querySelector('.assistant-tab-close')?.getAttribute('aria-label'));

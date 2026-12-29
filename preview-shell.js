@@ -405,6 +405,17 @@ function syncAppearanceSwitch(){
   detail.querySelector('.appearance-switch')?.setAttribute('aria-checked',String(window.synchronousTheme.theme==='dark'));
 }
 window.addEventListener('synchronous-theme',syncAppearanceSwitch);
+const notificationButton=$('notifications-toggle');
+detail.addEventListener('beforetoggle',event=>{
+  if(event.newState==='closed' && detail.contains(notificationButton))
+    $('notification-menu-storage').append(notificationButton);
+});
+notificationButton.onclick=()=>{
+  closeAccountDetail(true);
+  const inbox=$('workspace-notifications');
+  inbox.showPopover({source:profile});
+  $('notifications-close').focus({preventScroll:true});
+};
 function accountMenu(){
   const user=window.briqIdentity || window.betaAccount;
   detail.replaceChildren();
@@ -419,6 +430,7 @@ function accountMenu(){
   identity.append(icon,labels);detail.append(identity);divider();
   detailButton('Personalization',()=>settings('memory'));
   detailButton('Profile',()=>settings('profile'));
+  detail.append(notificationButton);
   detailButton('Settings',()=>settings());
   const appearance=detailButton('Appearance',()=>{
     const theme=window.synchronousTheme;
@@ -706,6 +718,13 @@ const embeddedScout=window.parent!==window && window.name==='briq-scout-drawer';
 let sideChatFrame;
 function updateScoutTrigger(open){
   const trigger=$('assistant');
+  if(window===top){
+    open=document.body.classList.contains('tab-body-split');
+    trigger.title=trigger.ariaLabel=open?'Unsplit tabs':'Open chat in split view';
+    trigger.setAttribute('aria-expanded',String(open));
+    trigger.setAttribute('aria-controls','right-pane-tabs');
+    return;
+  }
   trigger.setAttribute('aria-expanded',String(open));
   trigger.title=trigger.ariaLabel=open?'Close Scout sidebar':'Open Scout sidebar';
 }
@@ -736,9 +755,10 @@ function toggleChatDrawer(restore=null){
 }
 $('assistant').addEventListener('click',event=>{
   briqPreferences.acknowledgeActivity('Scout');
-  if(!isFullPageScout() || embeddedScout)return;
+  if(window!==top || embeddedScout)return;
   event.stopImmediatePropagation();
-  toggleChatDrawer();
+  if(document.body.classList.contains('tab-body-split'))mergePanes();
+  else openChatSplit();
 },true);
 const chatPanel=$('assistant-panel'),chatSideSlot=chatPanel.parentElement;
 const dockControls=element('div','','scout-dock-controls');
@@ -847,7 +867,22 @@ const tabNavigation = element('div','','home-tab-navigation');
 tabNavigation.setAttribute('role','group');
 tabNavigation.ariaLabel = 'Page navigation';
 tabNavigation.append(backTab,forwardTab);
-homeChats.append(tabNavigation);
+// Only the tabs scroll. Keep history and creation controls outside the viewport.
+function revealTab(strip){
+  const selected=strip.querySelector('[data-workspace-selected],.pane-tab-group>[aria-pressed=true]')?.parentElement;
+  if(!selected || strip.scrollWidth<=strip.clientWidth)return;
+  const bounds=strip.getBoundingClientRect(),tab=selected.getBoundingClientRect();
+  if(tab.left<bounds.left)strip.scrollLeft+=tab.left-bounds.left;
+  else if(tab.right>bounds.right)strip.scrollLeft+=tab.right-bounds.right;
+}
+const stripObserver=new ResizeObserver(entries=>entries.forEach(entry=>revealTab(entry.target)));
+function tabViewport(){
+  const strip=element('div','','workspace-tab-viewport');
+  stripObserver.observe(strip);
+  return strip;
+}
+const mainStrip=tabViewport();
+homeChats.append(tabNavigation,mainStrip,newChat);
 
 function orderedTabs(){
   const tabs = [...homeChats.querySelectorAll('.assistant-tab>[role=tab],.closable-tab>button:first-child,.empty-chat-tab')];
@@ -909,7 +944,9 @@ const nameObserver=new ResizeObserver(alignFileName);
 nameObserver.observe($('file-path'));
 function updateTabNavigation(){
   const tabs=orderedTabs(), index=selectedIndex(tabs);
+  const changed=tabs[index] && !tabs[index].hasAttribute('data-workspace-selected');
   tabs.forEach((tab,i)=>tab.toggleAttribute('data-workspace-selected',i===index));
+  if(changed)revealTab(mainStrip);
   refreshArrows();
   alignFileName();
   alignTaskPage();
@@ -926,6 +963,11 @@ function refreshArrows(){
   const nav=pageNavigation();
   backTab.disabled=!nav?.canStep(-1);
   forwardTab.disabled=!nav?.canStep(1);
+  if(document.body.classList.contains('tab-body-split'))splitHeaders.forEach((header,i)=>{
+    const frame=liveBodies.get(splitItems[i]);
+    const controller=frame?frame.contentWindow?.tabNavigationController:workspaceNavigation;
+    header.querySelectorAll('.pane-step').forEach((arrow,j)=>arrow.disabled=!controller?.canStep(j?1:-1));
+  });
 }
 function stepPage(delta){
   pageNavigation()?.step(delta);
@@ -950,20 +992,25 @@ pageToolbar.before(pageHeader);
 pageHeader.append(tabBar,pageToolbar);
 const tabMenu = libraryPopup('Selected tab actions','more');
 tabMenu.trigger.classList.add('icon-button');
-tabBar.append(mobile,homeChats,$('assistant'),$('notifications-toggle'),$('workspace-notifications'),tabMenu.trigger,tabMenu.panel);
-for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggle', event => {
+const leftTabMenu=libraryPopup('Left pane tab actions','more');
+leftTabMenu.trigger.classList.add('icon-button','left-pane-actions');
+leftTabMenu.trigger.hidden=true;
+tabBar.append(mobile,homeChats,leftTabMenu.trigger,leftTabMenu.panel,tabMenu.trigger,$('assistant'),tabMenu.panel);
+document.body.append($('workspace-notifications'));
+for(const menu of [tabMenu,leftTabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggle', event => {
   if(event.newState !== 'open') return;
   const drawer=menu===drawerMenu;
   const settings=!drawer && $('settings-dialog').open;
+  if(!drawer && !settings && document.body.classList.contains('tab-body-split')){
+    activateSplitTab(splitItems[menu===leftTabMenu?0:1]);
+  }
   const frame=drawer || settings ? null : activeTabFrame();
   const owner=frame?frame.contentWindow:window;
-  const tab=drawer ? null : frame ? [...liveBodies.keys()].find(t=>liveBodies.get(t)===frame) : currentTabButton();
+  const tab=drawer ? null : frame ? [...liveBodies.keys()].find(t=>liveBodies.get(t)===frame) : nativeWorkspaceTab();
   const split=drawer?[]:(!embeddedScout && window.name !== 'briq-split-tab' ? [button(document.body.classList.contains('tab-body-split')?'Unsplit tabs':'Split', () => {
       if(document.body.classList.contains('tab-body-split')){
         menu.panel.hidePopover();
-        for(const tab of paneTabs.flat())setTabOrder(tab,++lastTabPosition);
-        const frame=activeTabFrame();
-        showBodies(frame ? splitItems.find(tab=>liveBodies.get(tab)===frame) : null);
+        mergePanes();
         return;
       }
       showSplitPicker(menu,tab);
@@ -980,7 +1027,10 @@ for(const menu of [tabMenu,drawerMenu]) menu.panel.addEventListener('beforetoggl
       ]));
     }));
     items.push(...split);
-    const dismiss=tab?.parentElement.querySelector('.tab-dismiss,.assistant-tab-close');
+    const pane=splitItems.indexOf(tab);
+    const dismiss=document.body.classList.contains('tab-body-split') && pane>=0
+      ? splitHeaders[pane].querySelectorAll('.pane-dismiss')[paneTabs[pane].indexOf(tab)]
+      : tab?.parentElement.querySelector('.tab-dismiss,.assistant-tab-close');
     if(dismiss)items.push(button('Close tab',()=>{close();dismiss.click()}));
   }
   menu.panel.replaceChildren(...items);
@@ -996,7 +1046,9 @@ function openPage(params,savedPage){
   if(savedPage && params==='splitSearch=')return openWorkspaceHome('Hub',savedPage);
   const next=createLauncherTab(true,null,{params});
   if(savedPage)setSavedPage(next,savedPage);
-  showBodies(next);
+  if(document.body.classList.contains('tab-body-split')){
+    placeInPane(next,focusedPaneIndex());
+  }else showBodies(next);
 }
 function chooseTabOption(label,choices){
   const dialog=element('dialog','','workspace-dialog');
@@ -1381,7 +1433,7 @@ function paintPickerFade(canvas,art,dialog){
   }
   ctx.putImageData(image,0,0);
 }
-function openCreationPicker(){
+function openCreationPicker(pane=null){
   const groups=creationGroups();
   const dialog=element('dialog');
   dialog.id='creation-picker';
@@ -1460,6 +1512,15 @@ function openCreationPicker(){
   function launch(action){
     const {name,route}=current.group;
     dialog.close();
+    if(Number.isInteger(pane)){
+      const params=name==='Chat'?'chat=new':name==='Plugins'?'view=Plugins':new URLSearchParams({view:route || 'Recent'}).toString();
+      const tab=createLauncherTab(true,null,{params});
+      if(!['Chat','Plugins'].includes(name))liveBodies.get(tab).addEventListener('load',()=>{
+        liveBodies.get(tab)?.contentWindow.runCreationAction(name,action[0]);
+      },{once:true});
+      placeInPane(tab,pane);
+      return;
+    }
     if(!route)return action[2]();
     const tab=createLauncherTab(true,null,{params:new URLSearchParams({view:route}).toString()});
     const frame=liveBodies.get(tab);
@@ -1575,19 +1636,18 @@ function openCreationPicker(){
 newChat.setAttribute('aria-haspopup','dialog');
 newChat.addEventListener('click',event=>{
   event.stopImmediatePropagation();
-  if(event.shiftKey)createLauncherTab();
+  if(event.shiftKey)openPage('chat=new');
   else openCreationPicker();
 },true);
 function createLauncherTab(background=false, editorSession=null, restored=null){
   const standalone=window.parent===window;
-  const tab=button('Home',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
-  labelWorkspaceTab(tab,'Search','home');
-  newChat.before(launcherTabs);
+  const newChatTab=restored?.params==='chat=new';
+  const tab=button(newChatTab?'Chat':'Home',()=>standalone ? showBodies(tab) : selectSearchTab(tab),'launcher-tab');
+  if(newChatTab)labelWorkspaceTab(tab,'Chat','composeChat');
+  else labelWorkspaceTab(tab,'Search','home');
+  mainStrip.append(launcherTabs);
   const group=closableTab(tab,'new',()=>{
     const frame=liveBodies.get(tab);
-    // The last tab would reopen as Browser. Keep its live page and history intact.
-    if(frame?.hasAttribute('data-browser-view') && !$('settings-dialog').open &&
-       !document.body.classList.contains('tab-body-split') && orderedTabs().length===1)return;
     if(frame?.contentWindow?.closeEditor && !frame.contentWindow.closeEditor(()=>group.querySelector('.tab-dismiss').click()))return;
     const finish=afterTabClose(tab);
     if(tab.hasAttribute('aria-current') && !liveBodies.has(tab))workspaceSearch.close();
@@ -1595,7 +1655,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
       liveBodies.get(tab).remove();
       liveBodies.delete(tab);
       window.scoutInbox?.refresh();
-      if(primaryBody===tab || secondaryBody===tab)showBodies(primaryBody===tab ? secondaryBody : primaryBody);
+      if(!group.hasAttribute("data-in-split") && (primaryBody===tab || secondaryBody===tab))showBodies(primaryBody===tab ? secondaryBody : primaryBody);
     }
     group.remove();
     finish();
@@ -1632,7 +1692,7 @@ chatTabs.addEventListener('click',event=>{
   if(tab && !isFullPageScout()){event.stopImmediatePropagation();openScoutHome(tab.id.slice('assistant-tab-'.length));}
 },true);
 const fileStrip=element('nav','','space-tab-strip');
-fileStrip.ariaLabel='Open files';homeChats.append(fileStrip);
+fileStrip.ariaLabel='Open files';mainStrip.append(fileStrip);
 const emptyChat=button('Chat',()=>openScoutHome(),'empty-chat-tab');
 labelWorkspaceTab(emptyChat,'Chat');
 const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
@@ -1641,7 +1701,7 @@ const firstTabGroup=closableTab(emptyChat,'workspace',()=>{
   activate();
 });
 firstTabGroup.classList.add('first-workspace-tab');
-homeChats.append(firstTabGroup);
+mainStrip.append(firstTabGroup);
 const spaceTabs=new Map();let stripSignature='';
 let deferredSharedTab;
 function visitSpace(key){
@@ -1718,7 +1778,7 @@ function afterTabClose(tab){
       homeChatFolderId=null;
       workspaceSearch.close();
       dismissSidebar();
-      createLauncherTab();
+      showBodies(createLauncherTab(true,null,{params:'chat=new'}));
     }
     else if(active)orderedTabs().find(other=>slotOf(other)===key)?.click();
   };
@@ -1769,11 +1829,20 @@ let nativeTabKey = null;
 const splitHeaders=['left','right'].map(side=>{
   const header=element('nav','','split-pane-nav');
   header.dataset.side=side;
+  header.id=side+'-pane-tabs';
   header.ariaLabel=side+' pane navigation';
+  const focusPane=()=>{
+    const index=side==='right'?1:0;
+    if(index!==focusedPaneIndex())activateSplitTab(splitItems[index]);
+  };
+  header.addEventListener('pointerdown',focusPane,true);
+  header.addEventListener('focusin',focusPane);
   document.body.append(header);
   return header;
 });
 function showBodies(primary, secondary = null) {
+  if(primary && !primaryBody && !document.body.classList.contains('tab-body-split'))
+    nativeTabKey=slotOf(currentTabButton());
   primaryBody = primary;
   secondaryBody = secondary;
   const split = secondary !== null || (primary !== null && arguments.length === 2);
@@ -1783,6 +1852,8 @@ function showBodies(primary, secondary = null) {
     for(const header of splitHeaders)header.replaceChildren();
   }
   document.body.classList.toggle('tab-body-split', split);
+  leftTabMenu.trigger.hidden=!split;
+  if(window===top)updateScoutTrigger(split);
   document.body.classList.toggle('native-body-right', split && !secondary);
   for (const [tab,frame] of liveBodies) {
     frame.hidden = tab !== primary && tab !== secondary;
@@ -1962,12 +2033,7 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     const selectPane=()=>{
       if(frame.hidden)return;
       if(frame===activeTabFrame())return;
-      for(const other of liveBodies.values())other.toggleAttribute('data-nav-active',other===frame);
-      refreshArrows();
-      window.syncMeetingCallStage?.();
-      refreshScoutPane();
-      const selectedGroup=syncRailSelection();
-      renderContext(selectedGroup);
+      activateSplitTab(tab);
     };
     doc.addEventListener('pointerdown',selectPane,true);
     doc.addEventListener('focusin',selectPane,true);
@@ -2021,7 +2087,65 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
 }
 let splitItems=[];
 let paneTabs=[[],[]];
-const paneTabWidths=new WeakMap();
+function openChatSplit(){
+  const tabs=orderedTabs();
+  const left=primaryBody || currentTabButton() || tabs[0];
+  if(!left)return;
+  if(sideChatFrame)sideChatFrame.hidden=true;
+  if(!isFullPageScout() && !chatPanel.inert)toggleAssistant(false);
+  const right=createLauncherTab(true,null,{params:'chat=new'});
+  const frame=liveBodies.get(right);
+  frame.addEventListener('load',()=>{
+    if(frame.isConnected && !frame.hidden && document.activeElement===$('assistant'))
+      frame.contentDocument.getElementById('assistant-prompt')?.focus({preventScroll:true});
+  },{once:true});
+  paneTabs=[tabs,[right]];
+  displaySplit([left,right]);
+}
+function mergePanes(){
+  const frame=activeTabFrame();
+  const active=frame?splitItems.find(tab=>liveBodies.get(tab)===frame):null;
+  for(const tab of paneTabs.flat())setTabOrder(tab,++lastTabPosition);
+  showBodies(active || null);
+}
+
+const separator=element('div','','workspace-splitter');
+separator.tabIndex=0;
+separator.setAttribute('role','separator');
+separator.setAttribute('aria-orientation','vertical');
+separator.ariaLabel='Resize workspace panes';
+document.body.append(separator);
+let splitRatio=0.5;
+function resizePanes(ratio){
+  const width=tabBar.getBoundingClientRect().width;
+  const min=Math.min(.5,Math.max(.15,280/Math.max(width,1)));
+  splitRatio=Math.min(1-min,Math.max(min,ratio));
+  document.body.style.setProperty('--split-ratio',splitRatio);
+  for(const [key,value] of Object.entries({min,max:1-min,now:splitRatio}))
+    separator.setAttribute('aria-value'+key,Math.round(value*100));
+}
+new ResizeObserver(()=>{
+  if(document.body.classList.contains('tab-body-split'))resizePanes(splitRatio);
+}).observe(tabBar);
+separator.onpointerdown=event=>{
+  if(event.button!==0)return;
+  event.preventDefault();
+  separator.setPointerCapture(event.pointerId);
+  document.body.classList.add('resizing-panes');
+};
+separator.onpointermove=event=>{
+  if(!separator.hasPointerCapture(event.pointerId))return;
+  const box=tabBar.getBoundingClientRect();
+  resizePanes((event.clientX-box.left)/box.width);
+};
+separator.onlostpointercapture=()=>document.body.classList.remove('resizing-panes');
+separator.ondblclick=()=>resizePanes(.5);
+separator.onkeydown=event=>{
+  const ratios={ArrowLeft:splitRatio-.025,ArrowRight:splitRatio+.025,Home:0,End:1,Enter:.5};
+  if(!Object.hasOwn(ratios,event.key))return;
+  event.preventDefault();
+  resizePanes(ratios[event.key]);
+};
 let transferPreview;
 let transferSource;
 function clearTabTransfer(){
@@ -2061,13 +2185,14 @@ function displaySplit(selected){
       showBodies(...panes);
   paneTabs.forEach((items,index)=>{
     const heading=splitHeaders[index];
+    const strip=heading.querySelector('.workspace-tab-viewport') || tabViewport();
+    strip.replaceChildren();
     heading.replaceChildren();
-    const activeIndex=items.indexOf(selected[index]);
-    for(const [label,icon,offset] of [['Previous','previous',-1],['Next','next',1]]){
-      const adjacent=items[activeIndex+offset];
-      const arrow=buttonFor(label+' tab in '+heading.dataset.side+' pane',icon,()=>placeInPane(adjacent,index));
+    const nav=()=>liveBodies.get(selected[index])?.contentWindow?.tabNavigationController || (liveBodies.has(selected[index])?null:workspaceNavigation);
+    for(const [label,icon,offset] of [['Back','previous',-1],['Forward','next',1]]){
+      const arrow=buttonFor(label+' in '+heading.dataset.side+' pane',icon,()=>nav()?.step(offset));
       arrow.className='pane-step';
-      arrow.disabled=!adjacent;
+      arrow.disabled=!nav()?.canStep(offset);
       heading.append(arrow);
     }
     for(const item of items){
@@ -2077,10 +2202,7 @@ function displaySplit(selected){
     pill.title=pill.ariaLabel=label;
     pill.append(element('span',label,'workspace-tab-label'));
     pill.setAttribute('aria-pressed',String(item===selected[index]));
-    const width=item.getBoundingClientRect().width || paneTabWidths.get(item) || 148;
-    paneTabWidths.set(item,width);
     item.parentElement.dataset.inSplit='';
-    group.style.width=width+'px';
     const icon=item.querySelector('.workspace-tab-icon');
     if(icon)pill.prepend(icon.cloneNode(true));
     const dismiss=buttonFor('Close '+item.title+' tab','close',()=>{
@@ -2091,12 +2213,12 @@ function displaySplit(selected){
       actual?.click();
       if(item.isConnected)return;
       paneTabs[index]=remaining;
-      if(next[index])displaySplit(next);
+      if(next[index]){displaySplit(next);activateSplitTab(next[index]);}
       else showBodies(panes[1-index]);
     });
     dismiss.classList.add('pane-dismiss');
     group.append(pill,dismiss);
-    heading.append(group);
+    strip.append(group);
     pill.onpointerdown=event=>{
       if(event.button!==0)return;
       pill.setPointerCapture(event.pointerId);
@@ -2110,39 +2232,36 @@ function displaySplit(selected){
         clearTabTransfer();
         if(Math.hypot(end.clientX-startX,end.clientY-startY)<5)return;
         const side=paneAt(end);
-        const bar=tabBar.getBoundingClientRect();
-        const toTop=end.clientY>=bar.top && end.clientY<bar.bottom && end.clientX>=bar.left && end.clientX<=bar.right;
-        if(side>=0 || toTop){
+        if(side>=0){
           pill.addEventListener('click',e=>e.stopImmediatePropagation(),{once:true,capture:true});
-          if(toTop)returnToTop(item,index);
-          else placeInPane(item,side);
+          const targets=[...splitHeaders[side].querySelectorAll('.pane-tab-group')];
+          const remaining=paneTabs[side].filter(tab=>tab!==item);
+          const before=remaining.find(tab=>{
+            const box=targets[paneTabs[side].indexOf(tab)].getBoundingClientRect();
+            return end.clientX<box.left+box.width/2;
+          });
+          remaining.splice(before?remaining.indexOf(before):remaining.length,0,item);
+          paneTabs[side]=remaining;
+          placeInPane(item,side);
         }
       };
     };
     }
-    const add=buttonFor('New tab in '+heading.dataset.side+' pane','plus',()=>{
-      placeInPane(createLauncherTab(true),index);
+    const add=buttonFor('New tab in '+heading.dataset.side+' pane','plus',event=>{
+      if(!event.shiftKey)return openCreationPicker(index);
+      placeInPane(createLauncherTab(true,null,{params:'chat=new'}),index);
     });
-    heading.append(add);
+    heading.append(strip,add);
+    revealTab(strip);
   });
-  if(!orderedTabs().length)createLauncherTab(true);
+  resizePanes(splitRatio);
   window.syncMeetingCallStage?.();
 }
 function paneAt(event){
   const bounds=splitHeaders.map(header=>header.getBoundingClientRect());
   if(event.clientY<bounds[0].top)return -1;
+  if(document.body.classList.contains('tab-body-split') && event.clientX>=bounds[0].left)return event.clientX>=bounds[1].left?1:0;
   return bounds.findIndex(box=>event.clientX>=box.left && event.clientX<box.right);
-}
-function returnToTop(tab,index){
-  paneTabs[index]=paneTabs[index].filter(item=>item!==tab);
-  tab.parentElement.removeAttribute('data-in-split');
-  const next=[...splitItems];
-  if(!paneTabs[index].length){
-    showBodies(index===0 ? secondaryBody : primaryBody);
-    return;
-  }
-  if(next[index]===tab)next[index]=paneTabs[index].at(-1);
-  displaySplit(next);
 }
 function placeInPane(tab,index){
   const next=[...splitItems];
@@ -2150,7 +2269,8 @@ function placeInPane(tab,index){
   if(paneTabs[other].includes(tab)){
     paneTabs[other]=paneTabs[other].filter(item=>item!==tab);
     if(!paneTabs[other].length){
-      showBodies(index===0 ? primaryBody : secondaryBody);
+      for(const item of paneTabs[index])setTabOrder(item,++lastTabPosition);
+      showBodies(liveBodies.has(tab)?tab:null);
       return;
     }
     if(next[other]===tab)next[other]=paneTabs[other].at(-1);
@@ -2158,7 +2278,17 @@ function placeInPane(tab,index){
   if(!paneTabs[index].includes(tab))paneTabs[index].push(tab);
   next[index]=tab;
   displaySplit(next);
+  activateSplitTab(tab);
+}
+// The native page can be on either side. Its focus has no active iframe.
+function focusedPaneIndex(frame=activeTabFrame()){
+  return frame ? Number(frame.dataset.side==='right') : Number(document.body.classList.contains('native-body-right'));
+}
+function activateSplitTab(tab){
   for(const [item,frame] of liveBodies)frame.toggleAttribute('data-nav-active',item===tab);
+  refreshArrows();
+  refreshScoutPane();
+  renderContext(syncRailSelection());
   window.syncMeetingCallStage?.();
 }
 function showSplitPicker(menu,active) {
@@ -2177,7 +2307,7 @@ function showSplitPicker(menu,active) {
       }
       menu.panel.hidePopover();
       homeChats.querySelectorAll('[data-in-split]').forEach(group=>group.removeAttribute('data-in-split'));
-      paneTabs=selected.map(item=>[item]);
+      paneTabs=[tabs.filter(tab=>tab!==selected[1]),[selected[1]]];
       displaySplit(selected);
     });
     const icon=tab.querySelector('.workspace-tab-icon');
@@ -2186,14 +2316,14 @@ function showSplitPicker(menu,active) {
   }
   menu.panel.querySelector('button')?.focus();
 }
-document.addEventListener('pointerdown',event=>{
-  if(document.body.classList.contains('tab-body-split') && event.target.closest('main') && !event.target.closest('.global-tab-bar')){
-    for(const frame of liveBodies.values())frame.removeAttribute('data-nav-active');
-    refreshArrows();
-    refreshScoutPane();
-    renderContext(syncRailSelection());
-  }
-},true);
+function focusNativePane(event){
+  if(!document.body.classList.contains('tab-body-split') || !activeTabFrame())return;
+  if(!event.target.closest('main') || event.target.closest('.global-tab-bar'))return;
+  const native=nativeWorkspaceTab();
+  if(native)activateSplitTab(native);
+}
+document.addEventListener('pointerdown',focusNativePane,true);
+document.addEventListener('focusin',focusNativePane,true);
 function syncPageTab(group,title){
   if(primaryBody || secondaryBody)return;
   const tabs=orderedTabs();
@@ -2239,6 +2369,10 @@ function syncRailSelection(){
   const fromSpaceChat=isFullPageScout() && spaceChatOrigin;
   const group=activeEditor||folder||library.spaceSection||fromSpaceChat?'Space':Object.keys(groups).find(g=>groups[g].includes(view))||'Space';
   const activeFrame=activeTabFrame();
+  if(document.body.classList.contains('tab-body-split')){
+    const focused=focusedPaneIndex(activeFrame);
+    splitHeaders.forEach((header,index)=>header.toggleAttribute('data-focused',index===focused));
+  }
   // The active app's navigation stays the same when its shortcut is hidden or moved.
   const frameRail=activeFrame?.contentDocument?.querySelector('.preview-rail');
   const destination=frameRail?.dataset.section || activeFrame?.briqRestore?.railGroup || group;
@@ -2291,6 +2425,7 @@ if(centered){
   // History restoration can explicitly request a side chat on the destination.
   if(wasCentered&&restored!==true&&!chatPanel.inert)toggleAssistant(false);
 }
+if(window===top)updateScoutTrigger();
 document.body.dataset.route=view;
 const parentLabel=group==='More'?'':workspaceViewLabel(group);
 if(group==='Mail'&&view==='Email'){
@@ -2305,8 +2440,7 @@ parent.textContent=parentLabel;
 parent.hidden=!parentLabel || crumbLabel===parentLabel || (view==='Email'&&parentLabel==='Mail');
 if(!parent.isConnected)$('crumb').before(parent);
 syncSpaceAccountsPath(isSpaceLibraryPage());
-const destination=homeChats;
-if(chatTabs.parentElement!==destination)destination.append(chatTabs,newChat);
+if(chatTabs.parentElement!==mainStrip)mainStrip.append(chatTabs);
 syncPageTab(group,crumbLabel);
 updateTabNavigation();
 renderContext(group);
@@ -2560,6 +2694,7 @@ if(window.parent===window){
         scoutDrawer.sidebarOpen=scoutDrawer.overlay?sidebar.classList.contains('peek'):!document.body.classList.contains('context-closed');
       }
       const layout={href:location.href,scoutDrawer,top:tabs.map(snapshot),selected:selectedIndex(tabs),nativeScroll:workspaceNavigation.scroller().scrollTop,nativeCalendarScroll:calendarScrollArea()?.scrollTop,nativeNotePreviews:notePreviewOffsets(),
+        splitRatio,
         panes:split?paneTabs.map(items=>items.map(snapshot)):null,
         active:split?splitItems.map((tab,i)=>paneTabs[i].indexOf(tab)):[]};
       try{
@@ -2641,8 +2776,12 @@ if(window.parent===window){
     }
     const top=layout.top.map(record=>restore(record,false));
     if(layout.panes){
+      if(Number.isFinite(layout.splitRatio))splitRatio=layout.splitRatio;
       paneTabs=layout.panes.map(items=>items.map(record=>restore(record,true)));
-      displaySplit(paneTabs.map((items,i)=>items[layout.active[i]]));
+      const selected=paneTabs.map((items,i)=>items[layout.active[i]]);
+      // Older saved splits kept extra tabs in a separate row.
+      for(const tab of top)if(tab && !paneTabs.flat().includes(tab))paneTabs[0].push(tab);
+      displaySplit(selected);
     }else{
       const selected=deferredSharedTab?null:top[layout.selected];
       if(selected && liveBodies.has(selected))showBodies(selected);
@@ -2658,7 +2797,8 @@ if(window.parent===window){
     showBodies(createLauncherTab(true,null,{params:launchParams.toString()}));
   }else if(defaultBrowser){
     firstTabGroup.hidden=true;
-    createLauncherTab();
+    if(emptyLayout)showBodies(createLauncherTab(true,null,{params:'chat=new'}));
+    else createLauncherTab();
   }
   if(settingsLaunch)window.showSettingsPage(workspaceNavigation.initialSettings);
   if(layout?.scoutDrawer){

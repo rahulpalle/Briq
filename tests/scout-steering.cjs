@@ -26,6 +26,10 @@ async function main(){
     const prompt=input.split('\n\nUser request:').at(-1).trim();
     const context=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
     calls.push({prompt,input,context});
+    if(prompt==='What time is it in London when it’s 9 AM in New York on January 15?'){
+      assert.equal(context.draft,undefined);
+      return reply('It’s 2 PM in London on January 15. London is five hours ahead of New York that day.');
+    }
     if(prompt===research)return tool('request_web_search',{query:research,continueTask:false});
     if(prompt===lookup && !context.steps.length)return tool('inspect_suite',{source:'messages',id:'',start:'',end:''});
     if(prompt==='Stop before answering'){
@@ -37,6 +41,10 @@ async function main(){
     if(prompt===original){
       await hold.promise;
       return reply('Obsolete response');
+    }
+    if(prompt==='Please email person@example.test that the agenda is ready'){
+      return tool('connected_action',{operation:'send_email',provider:'',to:'person@example.test',
+        subject:'Agenda ready',body:'The agenda is ready.'});
     }
     if(prompt==='Draft a message for Aadi Katyal'){
       await draftReady.promise;
@@ -65,7 +73,7 @@ async function main(){
     for(const theme of ['dark','light']){
       await page.evaluate(value=>synchronousTheme.set(value),theme);
       const options={path:join(process.env.SCOUT_PROOF,name+'-'+theme+'.png'),animations:'disabled',caret:'hide'};
-      if(name==='draft'){
+      if(name==='draft' || name==='independent'){
         const pane=await locator.boundingBox(),composer=await page.locator('.assistant-compose-area').boundingBox();
         await page.screenshot({...options,clip:{x:composer.x-12,y:pane.y-12,width:composer.width+24,height:composer.y+composer.height-pane.y+24}});
       }else await locator.screenshot(options);
@@ -239,6 +247,112 @@ async function main(){
     await idle();
     assert.equal((await writes()).length,1);
     console.log('PASS recipient avatar, instruction-based revision, typed send and cancel with simulated delivery');
+    await page.evaluate(()=>openAssistantThread(null));
+    const askDraft=()=>send('Draft a message for Aadi Katyal');
+    await askDraft();
+    await avatar.waitFor();
+    await review.getByRole('button',{name:'Edit',exact:true}).click();
+    const edited='Hey Aadi, does 5 PM tomorrow work for you?';
+    await review.getByLabel('Message',{exact:true}).fill(edited);
+    await review.getByRole('button',{name:'Done',exact:true}).click();
+    const question='What time is it in London when it’s 9 AM in New York on January 15?';
+    await send(question);
+    await idle();
+    const answer=page.locator('#assistant-thread .assistant-assistant').last();
+    assert.match(await answer.innerText(),/2 PM in London/);
+    assert.equal(await rows.count(),0);
+    assert.equal((await writes()).length,1);
+    assert.ok(await review.getByText(edited,{exact:true}).isVisible());
+    assert.ok(await review.evaluate(el=>el.nextElementSibling.classList.contains('assistant-user')));
+    await shot('independent',review);
+    const savedChat=await page.evaluate(()=>{const id=assistantThreadId;openAssistantThread(null);return id;});
+    assert.equal(await review.count(),0);
+    await page.evaluate(id=>openAssistantThread(id),savedChat);
+    await review.getByText(edited,{exact:true}).waitFor();
+    await review.getByRole('button',{name:'Send message',exact:true}).click();
+    await idle();
+    const replies=await page.evaluate(()=>assistantConversation().content);
+    assert.equal(replies.length,4);
+    assert.equal(replies[1].replyTo,replies[0].id);
+    assert.match(replies[1].text,/Sent the message/);
+    assert.equal(replies[2].text,question);
+    assert.equal(replies[3].replyTo,replies[2].id);
+    assert.equal((await writes()).length,2);
+    assert.equal((await writes())[1].payload.message,edited);
+    console.log('PASS a fresh prompt gets an independent answer and the original edited card can still send once');
+    await askDraft();
+    await avatar.waitFor();
+    await page.locator('#assistant-file').setInputFiles({name:'details.txt',mimeType:'text/plain',buffer:Buffer.from('New details')});
+    await prompt.fill('Summarize these details');
+    await page.locator('#assistant-send').click();
+    await idle();
+    assert.deepEqual(calls.at(-1).context.attachments,[{name:'details.txt',text:'New details'}]);
+    assert.ok(await avatar.isVisible());
+    await review.getByRole('button',{name:'Cancel',exact:true}).click();
+    await idle();
+    assert.equal((await writes()).length,2);
+    assert.equal(await review.count(),0);
+    assert.match(await answer.innerText(),/Summarize these details/);
+    console.log('PASS an attachment and the send arrow start a separate turn and the draft can still be cancelled');
+    await page.evaluate(()=>{
+      openAssistantThread(null);
+      window.mailWrites=[];
+      getMailAccounts=async()=>[{provider:'gmail',connected:true,email:'me@example.test',connectionId:'mail-fixture'}];
+      accountRequest=async(provider,operation,payload)=>{
+        mailWrites.push({operation,payload});
+        return {ok:true,id:'fixture-draft'};
+      };
+    });
+    await askDraft();
+    await avatar.waitFor();
+    await send('Please email person@example.test that the agenda is ready');
+    const mail=review.filter({hasText:'Agenda ready'});
+    const sendMail=mail.getByRole('button',{name:'Send email',exact:true});
+    await sendMail.waitFor();
+    assert.equal(await review.count(),2);
+    assert.deepEqual(await page.evaluate(()=>mailWrites),[]);
+    await review.first().getByRole('button',{name:'Cancel',exact:true}).click();
+    await idle();
+    assert.equal(await review.count(),1);
+    assert.ok(await sendMail.isEnabled());
+    await send('Stop before answering');
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    assert.ok(await sendMail.isDisabled());
+    await page.locator('#assistant-stop').click();
+    await idle();
+    assert.ok(await sendMail.isEnabled());
+    await send(question);
+    await idle();
+    assert.match(await answer.innerText(),/2 PM in London/);
+    assert.deepEqual(await page.evaluate(()=>mailWrites),[]);
+    await sendMail.click();
+    await idle();
+    assert.deepEqual(await page.evaluate(()=>mailWrites.map(item=>item.operation)),['draft','send']);
+    assert.equal((await writes()).length,2);
+    assert.equal(await page.evaluate(()=>assistantHeldReviews.size),0);
+    console.log('PASS overlapping message and email approvals stay separate and Stop only interrupts the new turn');
+    await page.evaluate(()=>{
+      writeAssistantMessage(assistantConversation(),'assistant','A team update is ready.',{
+        scoutJob:'job-fixture',proposal:{send:[{kind:'message',room:'Aadi Katyal',body:'Team update'}]}
+      });
+      syncAssistantConversation();
+    });
+    const proposal=page.locator('#assistant-thread [data-scout-review]');
+    await proposal.click();
+    await review.getByText('Team update',{exact:true}).waitFor();
+    await review.getByRole('button',{name:'Edit',exact:true}).click();
+    await review.getByLabel('Message',{exact:true}).fill('Updated team note');
+    await send('Give me a short summary');
+    await idle();
+    assert.match(await answer.innerText(),/Give me a short summary/);
+    assert.equal(await review.getByLabel('Message',{exact:true}).inputValue(),'Updated team note');
+    assert.ok(await proposal.isDisabled());
+    assert.equal((await writes()).length,2);
+    await review.getByRole('button',{name:'Send message',exact:true}).click();
+    await proposal.waitFor({state:'detached'});
+    assert.equal((await writes()).length,3);
+    assert.equal((await writes())[2].payload.message,'Updated team note');
+    console.log('PASS a background delivery card keeps its in-progress edit while a separate prompt is answered');
     await page.evaluate(()=>{openAssistantThread(null);setWorkspacePreference('assistantContext','off');refreshAssistantContext();});
     await send('Stop before answering');
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
@@ -271,8 +385,27 @@ async function main(){
     await drawerRow.getByRole('button',{name:'Steer',exact:true}).click();
     await drawer.locator('#assistant-thread').getByText('Done with Keep the summary under fifty words and include next steps.',{exact:true}).waitFor();
     assert.ok(await drawerRow.isHidden());
+    await field.evaluate((_,rooms)=>{
+      setWorkspacePreference('assistantContext','workspace');
+      setWorkspacePreference('assistantActions','true');
+      workspaceStorage.setItem(scoutApprovalKey,'auto');
+      collabRequest=async action=>{
+        if(action!=='inbox')throw Error('Unexpected write');
+        return {rooms};
+      };
+    },rooms);
+    await field.fill('Draft a message for Aadi Katyal');
+    await field.press('Enter');
+    const drawerReview=drawer.locator('.scout-review');
+    await drawerReview.getByText('Send to Aadi Katyal',{exact:true}).waitFor();
+    await field.fill(question);
+    await field.press('Enter');
+    await drawer.locator('.assistant-assistant').getByText(/2 PM in London/).waitFor();
+    assert.ok(await drawerRow.isHidden());
+    await drawerReview.getByRole('button',{name:'Cancel',exact:true}).click();
+    await drawerReview.waitFor({state:'detached'});
     assert.deepEqual(errors,[]);
-    console.log('PASS narrow drawer steering and queue layout');
+    console.log('PASS narrow drawer steering, queue layout and an independent prompt during approval');
   }catch(error){
     const drawer=page.frameLocator('#scout-chat-drawer').locator('#assistant-panel');
     const panel=await drawer.isVisible()?drawer:page.locator('#assistant-panel');

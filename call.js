@@ -2145,9 +2145,10 @@ async function beginMeetingScoutAsk(question,id){
   try{
     if(selectedPanel!=='chat')panel('chat');
     await publishMeetingScoutChat(prompt);
+    if(session!==owner)return;
     showMeetingScoutThinking(true);
     if(window.parent!==window){
-      meetingScoutPending={id,question:prompt,timer:setTimeout(()=>{
+      meetingScoutPending={id,owner,question:prompt,timer:setTimeout(()=>{
         if(meetingScoutPending?.id!==id)return;
         meetingScoutPending=null;
         void answerMeetingScoutAsk(prompt,id);
@@ -2177,7 +2178,7 @@ function takeMeetingScoutAsk(field){
 addEventListener('message',event=>{
   if(event.data?.type!=='briq-meeting-scout-reply' || event.source!==window.parent)return;
   const pending=meetingScoutPending;
-  if(!pending || (event.data.id && event.data.id!==pending.id))return;
+  if(!pending || pending.owner!==session || event.data.id!==pending.id)return;
   void finishMeetingScoutAsk(pending.id,pending.question,event.data.error || event.data.answer);
 });
 document.__scoutSummon=true;

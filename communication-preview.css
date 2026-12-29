@@ -898,15 +898,15 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .slack-typing::before,.slack-typing::after{content:"";position:absolute;background:inherit;border-radius:50%}
 .slack-typing::before{width:10px;height:10px;left:-2px;bottom:-1px}
 .slack-typing::after{width:5px;height:5px;left:-7px;bottom:-5px}
-.slack-typing>span{width:7px;height:7px;background:currentColor;border-radius:50%}
+.slack-typing>span{width:7px;height:7px;background:currentColor;border-radius:50%;opacity:.42}
 @media (prefers-reduced-motion:no-preference){
   .slack-typing>span{animation:message-typing 1.2s ease-in-out infinite}
   .slack-typing>span:nth-child(2){animation-delay:.16s}
   .slack-typing>span:nth-child(3){animation-delay:.32s}
 }
 @keyframes message-typing{
-  0%,50%,100%{opacity:.45;transform:translateY(0)}
-  25%{opacity:1;transform:translateY(-3px)}
+  0%,50%,100%{opacity:.32}
+  25%{opacity:.52}
 }
 .slack-inbox{display:grid;gap:8px;padding-top:8px;overflow:auto;min-height:0}
 .slack-browse-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--divider,var(--raised))}
@@ -1367,8 +1367,10 @@ body.workspace-shell .library-popup[popover].mail-toolbar-menu{border-radius:16p
 
 /* The open heading replaces the toolbar label in place. */
 body.workspace-shell .library-popup[popover].mail-toolbar-menu .mail-menu-heading {
-  font-weight:500;
-  color:var(--text);
+  --ui-label-size:var(--nav-label-size);
+  font-size:var(--ui-label-size);
+  font-weight:400;
+  color:var(--text-soft);
   gap:var(--ui-gap);
   padding-inline:6px;
 }
@@ -1389,9 +1391,13 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 :is(.message-call-card,.incoming-call)>div strong{font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--text)}
 :is(.message-call-card,.incoming-call)>div span{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
 /* Keep the tab strip and the row of page actions below it accessible while ringing. */
-.incoming-call{position:fixed;top:calc(2 * var(--shell-top-row,0px) + var(--toolbar-inset,16px));right:16px;width:min(322px,100vw - 32px);box-sizing:border-box;z-index:1500;padding:16px;gap:14px 10px;grid-template-columns:1fr 1fr;border-radius:20px;background:var(--raised);box-shadow:0 8px 36px #0003}
+.incoming-call{position:relative;width:min(322px,100%);box-sizing:border-box;z-index:1500;padding:16px;gap:14px 10px;grid-template-columns:1fr 1fr;border-radius:20px;background:var(--raised);box-shadow:0 8px 36px #0003}
 .incoming-call .comm-avatar{position:absolute;left:16px;top:16px;width:42px;height:42px;font-size:14px;font-weight:500}
 .incoming-call>div{grid-column:1/-1;padding-left:54px;min-height:42px;align-content:center}
+#workspace-alert-stack .incoming-call{padding:12px;gap:12px 8px}
+#workspace-alert-stack .incoming-call .comm-avatar{left:12px;top:12px;width:34px;height:34px}
+#workspace-alert-stack .incoming-call>div{padding-left:42px;min-height:34px}
+#workspace-alert-stack .incoming-call>div span{white-space:normal;font-size:12px}
 .incoming-call>div strong{font-size:15px}
 .incoming-call>div span svg{vertical-align:-2px;width:14px;height:14px;margin-right:6px}
 :is(.message-call-card,.incoming-call)>button{display:inline-flex;align-items:center;justify-content:center;min-width:58px;height:32px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-weight:500;cursor:pointer;background:var(--text);color:var(--bg)}

@@ -223,7 +223,15 @@ function scoutReviewCommand(text){
   const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
   const cancel=/^(?:cancel(?: it)?|stop|no|don['’]?t send(?: it)?|do not send(?: it)?)$/.test(command);
   const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
-  return cancel?'cancel':send?'send':'revise';
+  if(cancel || send)return cancel?'cancel':'send';
+  // A fresh question is its own turn. Only an explicit draft edit belongs
+  // in the message rewriter, which has no access to normal Scout tools.
+  const edit=command.replace(/^(?:can|could|would) (?:you|u) (?:please )?/,'');
+  const direct=scoutMessageEdit(text);
+  if(direct)return 'revise';
+  const wording=/^(?:edit|revise|rewrite|reword|shorten|expand|rephrase|change|make|replace) (?:it|(?:this |that |the )?(?:message|draft|text|wording|tone))\b/;
+  const detail=/^(?:add|remove|include|mention)\b.*\b(?:in|to|from) (?:it|(?:this |the )?(?:message|draft))\b/;
+  return wording.test(edit) || detail.test(edit)?'revise':null;
 }
 
 // The pending decision belongs to the live request, never to a saved message.
@@ -265,18 +273,23 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
   const heading=element('strong','Awaiting approval');
   heading.prepend(outlineIcon('shield'));
   card.append(heading,message,controls);
-  const indicator='review:'+id;
+  const indicator='review:'+(request?.promptId || id);
   return new Promise(resolve=>{
     let revision;
     function finish(approved){
       if(request){
         if(request.review!==card)return;
         revision?.abort();
+        assistantHeldReviews.delete(request.promptId);
+        delete request.setReviewBusy;
         delete request.respondToReview;
         delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
-        if(assistantThreadId===id)renderAssistantQueue();
+        if(assistantThreadId===id){
+          renderAssistantQueue();
+          updateAssistantSend();
+        }
         window.removeEventListener('pagehide',abort);
         briqPreferences.setActivity('Scout',indicator,0);
         briqPreferences.dismissActivityNotice(indicator);
@@ -286,21 +299,26 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
       resolve(approved);
     }
     const abort=()=>finish(false);
+    const claim=()=>assistantThreadId===id && card.isConnected &&
+      (!request || (request.review===card && resumeScoutReview(request)));
     const approve=button(action,()=>{
-      if(assistantThreadId!==id || (request && assistantRequests.get(id)!==request) || !card.isConnected)return;
-      if(!preview){finish(true);return;}
-      const approved=preview.read();
-      if(approved)finish(approved);
+      const approved=preview?preview.read():true;
+      if(approved && claim())finish(approved);
     },'scout-approve');
-    controls.append(button('Cancel',()=>finish(false)),approve);
+    const cancel=button('Cancel',()=>{if(claim())finish(false);});
+    controls.append(cancel,approve);
     if(anchor){
       anchor.after(card);
       card.scrollIntoView({block:'nearest'});
       return;
     }
     request.review=card;
+    request.setReviewBusy=busy=>{
+      cancel.disabled=busy;
+      approve.disabled=busy || !!revision;
+    };
     const messageDraft=action==='Send message' && !!preview;
-    request.canRevise=text=>messageDraft && !revision && scoutReviewCommand(text)==='revise';
+    request.canRevise=text=>messageDraft && !revision && !['cancel','send'].includes(scoutReviewCommand(text));
     request.respondToReview=(text,typed)=>{
       if(assistantThreadId!==id || assistantRequests.get(id)!==request || request.review!==card || !card.isConnected)return false;
       const command=scoutReviewCommand(text);
@@ -310,7 +328,9 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
         approve.click();
         return true;
       }
-      if(!request.canRevise(text))return false;
+      // Steer explicitly targets this draft. Plain Enter only does so for a
+      // recognized revision, never for a separate question.
+      if(!request.canRevise(text) || (typed && command!=='revise'))return false;
       revision=new AbortController();
       const {signal}=revision;
       approve.disabled=preview.pane.inert=true;
@@ -325,17 +345,21 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
         revision=null;
         heading.lastChild.textContent='Awaiting approval';
         approve.disabled=preview.pane.inert=false;
-        if(assistantThreadId===id)renderAssistantQueue();
+        if(assistantThreadId===id){
+          renderAssistantQueue();
+          updateAssistantSend();
+        }
       });
       return true;
     };
     renderAssistantQueue();
+    if(assistantThreadId===id)updateAssistantSend();
     request.signal.addEventListener('abort',abort,{once:true});
     window.addEventListener('pagehide',abort,{once:true});
     briqPreferences.setActivity('Scout',indicator,1);
     if(!scoutChatVisible(id) || document.hidden)
       briqPreferences.activityNotice(indicator,'Scout needs approval','Review the proposed action.',{type:'Scout'},
-        ()=>scoutHost().showScoutReceipt(id));
+        ()=>scoutHost().showScoutReceipt(id,request.promptId));
     if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
   });
 }
@@ -463,6 +487,31 @@ async function scoutMailSenders(provider,id,request){
   return senders;
 }
 
+// Inline plots have no Space file. Freeze just the plotted series and make
+// the PNG on preview or approval. Both paths use the very same bytes.
+function scoutInlineChartFiles(reply,request,images=scoutInline.chartImages(reply)){
+  const names=new Set();
+  return images.map(({title,render})=>{
+    const base=title.replace(/[\x00-\x1f\x7f/\\]/g,'_').trim() || 'Chart';
+    let name=base+'.png';
+    for(let i=2;names.has(name);i++)name=base+' '+i+'.png';
+    names.add(name);
+    const check=()=>{
+      scoutCheckRequest(request);
+      const current=assistantConversation(request.thread.id)?.content.find(m=>m.id===reply.id);
+      if(!current || current.undone || current.text!==reply.text || current.inlineKind!==reply.inlineKind)
+        throw Error('The chart changed. Review the latest chart before sending it.');
+    };
+    let png;
+    return {id:crypto.randomUUID(),type:'Chart',name,check,async export(){
+      check();
+      const blob=await (png??=render());
+      check();
+      return new File([blob],name,{type:'image/png'});
+    }};
+  });
+}
+
 async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scope){
   scoutCheckRequest(request);
   const available=()=>{
@@ -470,6 +519,8 @@ async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scop
     const current=scoped && assistantScope(request.scopeProject,scope.mode,false);
     const allowed=scoped && new Set([current?.item,...(current?.items || [])].map(file=>file?.id));
     return ids.map(id=>{
+      const inline=request.chatCharts?.find(file=>file.id===id);
+      if(inline)return inline;
       const file=scoutStoredFile(id);
       if(!file || file.assistantChat || isContainer(file) || (allowed && !allowed.has(id)))
         throw Error('A file from the previous reply is no longer available in this context. Choose the files to send.');
@@ -478,6 +529,8 @@ async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scop
   };
   const selected=available().filter(file=>!chartsOnly || file.type==='Chart');
   if(!selected.length)return 'Which chart would you like to send?';
+  if(count && selected.length!==count && selected.every(file=>file.type==='Chart'))
+    return 'Which chart should I send to '+recipient+'?'+(selected.length===2?' Or should I send both?':'');
   if(count && selected.length!==count)return 'Which '+(count===2?'two files':'file')+' should I send to '+recipient+'?';
   const inbox=await scoutInspect({source:'messages',query:recipient},request,scope);
   const term=recipient.toLowerCase();
@@ -571,6 +624,11 @@ function scoutAttachmentPicker(request,available){
     for(const key of refs){
       const file=locate(key,direction);
       const {id,name,type,updated,officeBlob}=file;
+      if(request.chatCharts?.includes(file)){
+        file.check();
+        selected.set(id,file);
+        continue;
+      }
       if(file.original instanceof File){
         if(name.length>200)throw Error('Shorten the filename to 200 characters or fewer.');
         selected.set(id,{id,type,name,check:()=>scoutCheckRequest(request),export:()=>file.original});

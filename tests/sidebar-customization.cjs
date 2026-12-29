@@ -1,3 +1,4 @@
+const toggleNotifications=require('./notification-menu.cjs');
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 const {chromium}=require('playwright');
@@ -192,7 +193,7 @@ async function check(browser,base,mode){
     await app('Skills');
     await page.waitForURL(url=>url.pathname==='/agents/skills');
     await page.locator('#local-workspace').getByRole('heading',{name:'Skills',exact:true}).waitFor();
-    await page.locator('#notifications-toggle').click();
+    await toggleNotifications(page);
     await page.locator('#workspace-notifications:popover-open').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#sidebar-profile').click();

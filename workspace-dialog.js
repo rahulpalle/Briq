@@ -59,7 +59,7 @@ function workspaceAlert(message) {
     notice.className='pref-toast';
     notice.role='status';
     notice.textContent=fileStorageWarning;
-    document.body.append(notice);
+    (document.getElementById('workspace-alert-stack') || document.body).append(notice);
     setTimeout(()=>notice.remove(),8000);
     return Promise.resolve();
   }
