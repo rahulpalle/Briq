@@ -1791,6 +1791,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const text=scoutKnowledge.excerpt(source.text,question,max);
       const item={name:source.name,text,...(source.file?{id:source.file.id}:{})};
       while(item.text && JSON.stringify({...context,attachments:[...context.attachments,item]}).length>65000)item.text=item.text.slice(0,Math.floor(item.text.length*.8));
+      if(source.voiceTranscript && item.text!==source.text)throw Error('The spoken request is too large to read in full here. Please split it into shorter requests.');
       if(item.text)context.attachments.push(item);
       if(item.text || source.image)usedSources.push(source);
     }
@@ -1811,6 +1812,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           ...(customAgent?{agentTools:{apps:(Array.isArray(customAgent.apps)?customAgent.apps:[]).map(app=>app?.id).filter(Boolean),
             pages:[...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20).flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
               .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20)}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
+      if(request.submission?.voice)payload.voiceCall=true;
       if(!digest && !selection && !webQuery && !customAgent && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
@@ -2384,13 +2386,13 @@ function captureScoutTurn(prompt,voice=null){
   return entry;
 }
 
-function queueScoutTurn(prompt){
+function queueScoutTurn(prompt,voiceEntry){
   const id=assistantThreadId;
   const queue=assistantQueues.get(id) || [];
-  const entry=captureScoutTurn(prompt);
+  const entry=voiceEntry || captureScoutTurn(prompt);
   queue.push(entry);
   assistantQueues.set(id,queue);
-  $('assistant-prompt').value='';
+  if(!voiceEntry)$('assistant-prompt').value='';
   $('assistant-status').textContent='';
   updateAssistantSend();
   renderAssistantQueue();
@@ -2448,6 +2450,7 @@ function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0]){
   }
   delete entry.resumeOnOpen;
   removeScoutTurn(id,entry);
+  if(entry.voice)return void entry.voice.start(entry);
   void sendAssistantMessage(entry.prompt,entry);
 }
 
@@ -2577,42 +2580,182 @@ function submitScoutPrompt(){
 
 // Keep the call bound to one conversation, even when a compact call loses focus.
 // A spoken turn can use the chat's attachments without consuming its unsent draft.
-function createScoutVoiceSession(){
+function createScoutVoiceSession(signal,onReply){
   let id=scoutChatVisible(assistantThreadId)?assistantThreadId:null;
   let promptId;
+  const here=()=>id===assistantThreadId && assistantOpenTabs.has(id) && !window.frameElement?.hidden;
+  const pending=()=>assistantRequests.get(id) || assistantSubmitting.get(id);
+  const mine=req=>(req?.submission || req)?.voice?.signal===signal;
   function show(){
     if(!id){
       openAssistantThread(null);
       id=assistantThreadId;
     }else if(assistantConversation(id)){
-      scoutHost().showScoutReceipt(id,promptId);
-    }else if(assistantNewTabs.has(id)){
-      openAssistantThread(id);
-    }
+      scoutHost().showScoutReceipt(id,assistantRequests.get(id)?.promptId || promptId);
+    }else if(assistantNewTabs.has(id))openAssistantThread(id);
   }
-  async function send(prompt,signal,onReview){
-    if(!id)show();
-    if(id!==assistantThreadId || !assistantOpenTabs.has(id))
-      return 'Return to the original chat to continue this call.';
-    if(assistantRequests.has(id) || assistantSubmitting.has(id) || assistantQueues.has(id))
-      return 'Scout is already working in this chat. Finish or stop that request first.';
-    const submission=captureScoutTurn(prompt,{signal,onReview});
-    const stop=()=>{
-      const request=assistantRequests.get(id);
-      if(request?.submission===submission && !request.committing)request.abort();
-    };
-    signal.addEventListener('abort',stop,{once:true});
+  function status(){
+    if(signal.aborted || (id && !here()))return {away:true};
+    const work=pending(),run=work?.run;
+    const queue=assistantQueues.get(id) || [];
+    let decision;
+    if(mine(work) && !work.signal?.aborted && !work.committing){
+      decision=work.voiceReview?.();
+      if(!decision && run?.review && run.waiter){
+        decision={key:run.waiter,action:'Run plan',detail:[run.title,...run.plan.remaining,run.plan.check].filter(Boolean).join('\n'),
+          ready:!run.editing,approve:run.card.querySelector('.scout-approve'),
+          cancel:run.card.querySelector('.scout-review-actions button')};
+      }
+    }
+    return {work,decision,queue,progress:work?.progress,held:!!work?.review || !!run?.review};
+  }
+  function stop(){
+    const work=pending();
+    if(!mine(work) || work.committing)return;
+    if(work.submission)work.abort();
+    else work.voice.cancelled=true;
+  }
+  signal.addEventListener('abort',()=>{
+    stop();
+    // An ended call cannot speak or authorize work later. Leave the queued
+    // prompts available as ordinary, editable chat entries after Stop.
+    for(const entry of assistantQueues.get(id) || [])if(mine(entry))delete entry.voice;
+  },{once:true});
+  async function start(entry){
+    if(signal.aborted)return;
     try{
-      await sendAssistantMessage(prompt,submission);
-      signal.throwIfAborted();
-      promptId=submission.voice.promptId;
-      const reply=promptId && assistantConversation(id)?.content.find(m=>m.replyTo===promptId);
-      return reply?.text || (reply?.links?.length?'See the result in chat.':'Check the chat for the status of this request.');
-    }finally{
-      signal.removeEventListener('abort',stop);
+      await sendAssistantMessage(entry.prompt,entry);
+      if(signal.aborted || entry.voice.cancelled)return;
+      promptId=entry.voice.promptId;
+      const reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
+      if(here())onReply(reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
+    }catch{
+      if(!signal.aborted)onReply({text:'I couldn’t finish that request. Please try again.'});
     }
   }
-  return {send,show};
+  function decide(snapshot,approve){
+    const live=status().decision;
+    if(!live || live.key!==snapshot?.key || live.version!==snapshot.version || live.action!==snapshot.action || live.detail!==snapshot.detail ||
+      (approve && (!snapshot.ready || !live.ready)) || document.hidden)return 'Review the current action before confirming.';
+    const control=approve?live.approve:live.cancel;
+    if(!control?.isConnected || control.disabled)return 'This action is unavailable.';
+    control.click();
+    return '';
+  }
+  function send(text,atStart){
+    if(signal.aborted)return;
+    if(!id)show();
+    if(!here())return 'Return to the original chat to continue this call.';
+    const {work,decision,held,queue}=status();
+    const command=text.trim().toLowerCase().replace(/[.!]+$/,'').replace(/\s+/g,' ').replace(/^(?:hey )?scout,? /,'').replace(/^please /,'').replace(/,? please$/,'');
+    if(/^(stop (talking|speaking|reading)|quiet|be quiet)$/.test(command))return '';
+    const question=command.replace(/\?$/,'');
+    if(/^(what(?:'s|’s| is) (?:in (?:the |my )?queue|queued)|read (?:the |my )?queue)$/.test(question))
+      return queue.length?queue.map(({prompt},i)=>(i+1)+'. '+prompt).join('\n'):'There’s nothing queued.';
+    if(work && /^(what are you (?:doing|working on)|what(?:'s|’s| is) (?:the )?(?:status|progress))$/.test(question))
+      return decision?decision.detail:work.run?.paused?'The run is paused.':work.progress || 'I’m working on your request.';
+    if(decision && /^(?:repeat (?:that|it)|read (?:it|that|the (?:message|draft|plan))(?:(?: back)?(?: again)?)|what am i approving|who (?:is|are) (?:it|you) (?:going|sending it) to)$/.test(question))return decision.detail;
+    const queued=/^(remove|cancel|skip|steer with) (?:the )?(first|last|next) queued (?:task|question|message|prompt)$/.exec(command);
+    if(queued){
+      const entry=atStart?.queue?.at(queued[2]==='last'?-1:0);
+      if(!entry || !assistantQueues.get(id)?.includes(entry))return 'That item is no longer queued.';
+      const steer=queued[1]==='steer with';
+      if(steer && (held || work?.committing || work!==atStart.work || !work))return 'Wait for a step that can take directions.';
+      queueAction(entry,steer);
+      return steer?'Applying your direction…':'Removed from the queue.';
+    }
+    const cancel=/^(?:no,? )?(cancel( it| that| this)?|never ?mind|stop( that| working)?|don['’]?t send( it)?|do not send( it)?)$/.test(command);
+    const approve=/^(?:yes,? )?(?:approve(?: it| this| this action| the action)?|confirm(?: it| this action)?|send(?: it| the message| the email| this)?(?: now)?|save (?:the )?draft|create (?:the )?event|run (?:the )?plan|allow once)$/.test(command);
+    if(decision){
+      if(cancel || command==='no')return decide(atStart?.decision,false);
+      const action=decision.action.toLowerCase();
+      const exact=command===action;
+      if(approve || exact){
+        const verb=command.replace(/^yes,? /,'');
+        if(!exact && !/^(approve|confirm)\b/.test(verb) &&
+          !(action.startsWith('send ') && /^send\b/.test(verb) && (!/message|email/.test(verb) || verb.includes(action.slice(5)))) &&
+          verb.replace(' the ',' ')!==action)return 'Use the action shown on this card.';
+        return decide(atStart?.decision,true);
+      }
+      if(/^(yes|yeah|yep|okay|ok|sure|go ahead|do it|yes,? (please|go ahead))$/.test(command))return 'Say “approve this action” or “cancel”.';
+      const edit=text.replace(/^(?:actually|instead|no|wait)[, ]+/i,'');
+      if(scoutReviewCommand(edit)==='revise' || /^change (?:the )?subject to /i.test(edit)){
+        if(!decision.ready || atStart?.decision?.key!==decision.key || atStart.decision.version!==decision.version)
+          return 'Review the current draft before changing it.';
+        return work.respondToReview?.(edit,false)?'Revising the draft…':'Edit this action in chat before confirming.';
+      }
+    }else if(atStart?.decision || approve){
+      return 'There’s no matching action to approve.';
+    }
+    if(cancel){
+      if(mine(work) && (work.submission || work)===atStart?.submission && !work.committing)stop();
+      return work?.committing?'Finishing the current change.':'';
+    }
+    if(work?.run && !held && mine(work) && work===atStart?.work && /^(pause|resume|retry)( the)?( run| task| step)?$/.test(command)){
+      const name=command.startsWith('pause')?'Pause':work.run.failed?'Retry step':'Resume';
+      const control=[...work.run.card.querySelectorAll('.scout-review-actions button')].find(el=>el.textContent===name);
+      if(control && !control.disabled)control.click();
+      return '';
+    }
+    const next=/^(?:please )?(?:queue(?: up)?|next(?: question)?|after (?:that|this|you finish|you(?:’|')re done)|when you(?: finish|(?:’|')re done)|follow[- ]up)[, :]+/i;
+    const later=next.test(text);
+    const steer=/^(?:(?:can|could|would) you )?(?:please )?(?:steer|actually|instead|wait|correction|change (?:that|it)|no|i meant|make (?:that|it)|focus on|include|skip|use|don['’]?t|do not|only|add|remove|keep|shorten|revise|try|switch to|replace)\b/i;
+    const sameWork=work && (work.submission || work)===atStart?.submission;
+    const direction=sameWork && !held && !later && !work.committing &&
+      (work.run?.steering || steer.test(command));
+    const prompt=text.replace(next,'').replace(/^steer[, :]+/i,'').trim();
+    if(!prompt)return 'What would you like me to do?';
+    const entry=captureScoutTurn(prompt,{signal,start});
+    // Follow-ups inherit saved conversation context, not another copy of
+    // attachments still sitting in the text composer.
+    if(work){entry.attachments=new Map();entry.upload=null;}
+    if(prompt.length>4000){
+      const name='Voice transcript.txt';
+      entry.prompt='Respond to my full spoken request in the attached voice transcript.';
+      for(let i=0;i<prompt.length;i+=12000){
+        const key='voice:'+crypto.randomUUID();
+        entry.attachments.set(key,{key,name:i?('Voice transcript part '+(i/12000+1)+'.txt'):name,text:prompt.slice(i,i+12000),voiceTranscript:true});
+      }
+    }
+    if(work){
+      queueScoutTurn(entry.prompt,entry);
+      if(direction){
+        steerScoutTurn(id,entry);
+        if(work.run)work.run.steering=false;
+        if(work.directions.has(entry))return 'Updating the current request…';
+      }
+      return 'Queued';
+    }
+    void start(entry);
+    return '';
+  }
+  function queueAction(entry,steer){
+    if(!here() || !assistantQueues.get(id)?.includes(entry))return;
+    if(steer)steerScoutTurn(id,entry);
+    else removeScoutTurn(id,entry);
+  }
+  function preview(host,reply,leave){
+    const body=scoutReplyBody(reply);
+    if(scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
+      const content=element('div','','scout-rich-reply');
+      scoutInline.append(content,body,reply.inlineKind);
+      host.append(content);
+    }
+    const group=element('div','','attachment-group');
+    for(const link of scoutResultLinks(reply)){
+      const target=scoutResultTarget(link);
+      if(!target)continue;
+      const open=()=>{
+        leave();
+        const destination=link.record?{recordId:link.id,preview:true}:
+          {fileId:link.id,taskId:link.taskId,showTasks:link.showTasks};
+        if(!scoutHost().showNotificationTarget?.(destination))show();
+      };
+      group.append(scoutAttachmentViews.resultCard(target,link,open,open));
+    }
+    if(group.childElementCount)host.append(group);
+  }
+  return {send,status,decide,queueAction,show,preview};
 }
 
 async function sendAssistantMessage(value,queued=null) {
@@ -2651,7 +2794,7 @@ async function sendAssistantMessage(value,queued=null) {
     }
     // A different chat owns the composer after a tab switch. Keep this send
     // with the original chat until its scope can be resolved again.
-    if(submission.voice && (submission.voice.signal.aborted || assistantThreadId!==thread))return;
+    if(submission.voice && (submission.voice.signal.aborted || submission.voice.cancelled || assistantThreadId!==thread))return;
     while(assistantThreadId!==thread && assistantOpenTabs.has(thread)){
       submission.resume=Promise.withResolvers();
       await submission.resume.promise;
