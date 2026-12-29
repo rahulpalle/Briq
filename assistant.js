@@ -536,7 +536,7 @@ function scoutReplyFileIds(message){
 
 // Keep the files shown together in a reply together. A one-word answer to a
 // file clarification can refer back one turn, never to a workspace search.
-function scoutFileFollowup(prompt,history){
+function scoutFileFollowup(prompt,history,request){
   const isBoth=text=>/^both(?: of (?:them|those|these)| files| charts| graphs)?(?: please)?[.!]*$/i.test(text);
   const both=isBoth(prompt);
   // Older threads can end with a failed file lookup after the clarification.
@@ -546,7 +546,7 @@ function scoutFileFollowup(prompt,history){
      !failed.attachmentNames?.length && (isBoth(failed.text) || failed.text===prompt) &&
      !scoutReplyFileIds(last).length)history=history.slice(0,-2);
   let reply=history.at(-1);
-  if(reply?.role==='assistant' && !reply.notificationTarget && !scoutReplyFileIds(reply).length &&
+  if(reply?.role==='assistant' && !reply.notificationTarget && !scoutReplyFileIds(reply).length && !request?.chatCharts?.length &&
      /\b(?:which|both)\b.*\?/is.test(reply.text)){
     const previous=history.at(-2);
     if(previous?.role!=='user' || previous.attachmentNames?.length || (!both && previous.text!==prompt))return;
@@ -555,12 +555,27 @@ function scoutFileFollowup(prompt,history){
   }else if(both){
     return;
   }
+  // Handle both "send this chart to Aadi" and "send Aadi these charts".
+  // Keep qualifiers and custom message bodies on the full agent path.
+  const command=prompt.trim().replace(/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:send|message|forward|share)\s+/i,'');
+  if(command===prompt.trim())return;
+  const direct=command.match(/^(.+?)\s+(?:over\s+)?to\s+(.+?)\s*[.!?]*$/i);
+  const reversed=!direct && command.match(/^(.+?)\s+((?:it|them|these|those|both|this|that|the|all|charts?|graphs?)\b.*?)\s*[.!?]*$/i);
+  const recipient=(direct?.[2] || reversed?.[1] || '').replace(/\s+please$/i,'');
+  const target=(direct?.[1] || reversed?.[2] || '').replace(/\s+(?:that )?you (?:just )?(?:made|created|generated)$/i,'');
+  if(!/^[\p{L}\p{M}'’-]+(?:\s+[\p{L}\p{M}'’-]+){0,3}$/u.test(recipient) ||
+     /\b(?:and|or|with|via|except|without|instead|but|if|unless|on|in|as|to)\b/i.test(recipient))return;
+  const chartsOnly=/^(?:(?:the|this|that|these|those|both|all|all the|both the) )?(?:(?:inline|visual|actual|line|bar) )?(?:charts?|graphs?|plots?)$/i.test(target);
+  const filesOnly=/^(?:these|those|both|this|that) (?:files?|attachments?)$/i.test(target);
+  if(!chartsOnly && !filesOnly && !/^(?:these|those|them|both|both of them|all of them|it|this|that)$/i.test(target))return;
   const ids=scoutReplyFileIds(reply);
+  if(request && !filesOnly){
+    if(reply!==last)request.chatCharts=scoutInlineChartFiles(reply,request);
+    for(const chart of request.chatCharts || [])ids.push(chart.id);
+  }
   if(!ids.length)return;
-  const match=/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:send|message|forward)\s+(these|those|them|both|it|this|that)(?:\s+(?:of them|files?|attachments?|charts?|graphs?))?\s+(?:over\s+)?to\s+([\p{L}\p{M}'’-]+(?:\s+[\p{L}\p{M}'’-]+){0,3})[.!?]*$/iu.exec(prompt);
-  if(!match || /\b(?:and|or|with|via|except|without|instead|but|if|unless)\b/i.test(match[2]))return;
-  const count=both || /^both$/i.test(match[1])?2:/^(it|this|that)$/i.test(match[1])?1:null;
-  return {ids,recipient:match[2],count,chartsOnly:/\b(?:charts?|graphs?)\s+(?:over\s+)?to\b/i.test(prompt)};
+  const count=both || /^both\b/i.test(target)?2:/^(?:it|this|that)\b|\b(?:chart|graph|plot)$/i.test(target)?1:null;
+  return {ids,recipient,count,chartsOnly};
 }
 
 async function scoutEditPrompt(threadId,text) {
@@ -1665,7 +1680,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const ids=new Set([...receipts,...sources.filter(s=>s.key && s.file).map(s=>s.file.id),...(request.outputs||[]).map(row=>row.id)]);
     for(const file of scopedFiles())if(included.has(file.id))ids.add(file.id);
     const uploads=sources.filter(s=>s.original).map(s=>({id:s.key,name:s.name,type:s.fileType,original:s.original}));
-    return [...uploads,...files.filter(file=>!file.trash && ids.has(file.id))];
+    return [...uploads,...(request.chatCharts || []),...files.filter(file=>!file.trash && ids.has(file.id))];
   };
   let reviewImage,plan=request.checkpoint?.plan;
   if(request.checkpoint){
@@ -1702,6 +1717,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   async function query(allowRead,webQuery,signal=request.signal,digest){
     const usedSources=[];
     const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
+      ...(request.chatCharts?.length?{lastReplyCharts:request.chatCharts.slice(0,8).map(({id,name})=>({id,name}))}:{}),
       ...(lastReplyIds.length && lastReplyIds.length<=8 && lastReplyIds.every(id=>included.has(id))?{lastReplyFileIds:lastReplyIds}:{}),
       ...(completed.length?{completed}:{}),
       ...(selection ? {selection:selection.kind==='text'?{text:selection.text}:{rows:selection.rows}} : {}),
@@ -1930,6 +1946,15 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           name:'run_workspace_actions',hint:'Encode the write_file text as valid JSON for '+action.fileType+'. Resubmit the entire unexecuted batch.'}};
         break;
       }
+    }
+    // A model can still paste the Markdown values into a message body.
+    // Give it a chance to correct that before displaying a send approval.
+    if(request.chatCharts?.length && ['send_message','send_email'].includes(result.external?.operation) &&
+       !request.outputs?.length && /\b(?:this|that|these|those|the|both|my|last|above|actual|visual|inline) (?:charts?|plots?|graphs?)\b/i.test(question) &&
+       !/\b(?:data|table|numbers?|values?|csv|text only|without|instead|summary|summari[sz]e|describe)\b/i.test(question) &&
+       (!String(result.external.attachment || '').trim() || /^\s*\|?\s*:?-{2,}:?\s*\|\s*:?-{2,}/m.test(result.external.body || ''))){
+      result={error:'Scout couldn’t prepare the visual attachment. Review the chart and try again.',rejectedTool:{
+        name:'connected_action',hint:'Attach the requested PNG IDs from lastReplyCharts in attachment. Do not paste the table into the message. Keep only the requested note.'}};
     }
     if(result.rejectedTool){
       const {name,hint}=result.rejectedTool;
@@ -2580,7 +2605,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     files.find(file=>file.id===link.id && file.type==='Chart' && !file.trash)).filter(Boolean);
   const priorReport=priorReports.length===1 ? priorReports[0] : null;
   const refersToAttachment=/\b(?:attached (?:file|sheet|document|spreadsheet)|attachment|uploaded (?:file|sheet|document)|same file)\b/i.test(prompt);
-  if(!priorReport && !useSelection && !attached.length && (refersToAttachment || (scope && scope.mode!=='page' && /\b(it|them|that|those|attached|previous|same)\b/i.test(prompt)))){
+  // Resolve "send it" against the visible answer before considering older
+  // uploads. Take the snapshot before saving a new prompt redraws the plot.
+  const latestReply=priorMessages.at(-1);
+  const shareReply=!useSelection && !attached.length && !unfinished && !refersToAttachment &&
+    /\b(?:send|forward|share|message|email|text|attach|both)\b/i.test(prompt);
+  const chartImages=shareReply?scoutInline.chartImages(latestReply):[];
+  const hasReplyFiles=chartImages.length || (shareReply && scoutReplyFileIds(latestReply).length);
+  if(!hasReplyFiles && !priorReport && !useSelection && !attached.length && (refersToAttachment || (scope && scope.mode!=='page' && /\b(it|them|that|those|attached|previous|same)\b/i.test(prompt)))){
     const receipt=priorMessages.at(-1);
     if(model==='local' && scope && !scope.item && receipt?.role==='assistant' && !/\b(attached|previous|same)\b/i.test(prompt)){
       for(const link of (receipt.links || []).filter(l=>!l.record).slice(-4)){
@@ -2634,6 +2666,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   request.cloudEvents=new Map();
   request.mailItems=new Map();
   request.mailProviders=new Set();
+  if(chartImages.length && !inlineKind)request.chatCharts=scoutInlineChartFiles(latestReply,request,chartImages);
   let committed=false;
   assistantRequests.set(id,request);
   try {
@@ -2689,7 +2722,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     const actionsEnabled=assistantActionsEnabled();
     const directCommand=!inlineKind && !useSelection && !guided;
-    const followup=directCommand && !attached.length && !unfinished && scoutFileFollowup(prompt,priorMessages);
+    const followup=directCommand && !attached.length && !unfinished && scoutFileFollowup(prompt,priorMessages,request);
     if(followup){
       const reply=await scoutSendReplyFiles(followup,request,scope);
       request.committing=false;

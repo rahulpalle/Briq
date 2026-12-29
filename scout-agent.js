@@ -487,6 +487,31 @@ async function scoutMailSenders(provider,id,request){
   return senders;
 }
 
+// Inline plots have no Space file. Freeze just the plotted series and make
+// the PNG on preview or approval. Both paths use the very same bytes.
+function scoutInlineChartFiles(reply,request,images=scoutInline.chartImages(reply)){
+  const names=new Set();
+  return images.map(({title,render})=>{
+    const base=title.replace(/[\x00-\x1f\x7f/\\]/g,'_').trim() || 'Chart';
+    let name=base+'.png';
+    for(let i=2;names.has(name);i++)name=base+' '+i+'.png';
+    names.add(name);
+    const check=()=>{
+      scoutCheckRequest(request);
+      const current=assistantConversation(request.thread.id)?.content.find(m=>m.id===reply.id);
+      if(!current || current.undone || current.text!==reply.text || current.inlineKind!==reply.inlineKind)
+        throw Error('The chart changed. Review the latest chart before sending it.');
+    };
+    let png;
+    return {id:crypto.randomUUID(),type:'Chart',name,check,async export(){
+      check();
+      const blob=await (png??=render());
+      check();
+      return new File([blob],name,{type:'image/png'});
+    }};
+  });
+}
+
 async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scope){
   scoutCheckRequest(request);
   const available=()=>{
@@ -494,6 +519,8 @@ async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scop
     const current=scoped && assistantScope(request.scopeProject,scope.mode,false);
     const allowed=scoped && new Set([current?.item,...(current?.items || [])].map(file=>file?.id));
     return ids.map(id=>{
+      const inline=request.chatCharts?.find(file=>file.id===id);
+      if(inline)return inline;
       const file=scoutStoredFile(id);
       if(!file || file.assistantChat || isContainer(file) || (allowed && !allowed.has(id)))
         throw Error('A file from the previous reply is no longer available in this context. Choose the files to send.');
@@ -502,6 +529,8 @@ async function scoutSendReplyFiles({ids,recipient,count,chartsOnly},request,scop
   };
   const selected=available().filter(file=>!chartsOnly || file.type==='Chart');
   if(!selected.length)return 'Which chart would you like to send?';
+  if(count && selected.length!==count && selected.every(file=>file.type==='Chart'))
+    return 'Which chart should I send to '+recipient+'?'+(selected.length===2?' Or should I send both?':'');
   if(count && selected.length!==count)return 'Which '+(count===2?'two files':'file')+' should I send to '+recipient+'?';
   const inbox=await scoutInspect({source:'messages',query:recipient},request,scope);
   const term=recipient.toLowerCase();
@@ -595,6 +624,11 @@ function scoutAttachmentPicker(request,available){
     for(const key of refs){
       const file=locate(key,direction);
       const {id,name,type,updated,officeBlob}=file;
+      if(request.chatCharts?.includes(file)){
+        file.check();
+        selected.set(id,file);
+        continue;
+      }
       if(file.original instanceof File){
         if(name.length>200)throw Error('Shorten the filename to 200 characters or fewer.');
         selected.set(id,{id,type,name,check:()=>scoutCheckRequest(request),export:()=>file.original});

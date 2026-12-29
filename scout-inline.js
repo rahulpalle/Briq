@@ -17,7 +17,8 @@ const scoutInline=(()=>{
     const explain=/^(?:(?:please|can you|could you|tell me)\s+)*(?:how (?:do|can|to|would|should)|explain how|walk me through how)\b/.test(text);
     // A source is not a destination, e.g. "make a summary from this PDF".
     const destination=text.replace(/\bopen tasks\b/g,'items').replace(/\b(?:from|using|based on|of|about|for)\s+(?:a |an |the |this |my |our |attached )*(?:data (?:in|from) (?:the |this )?)?(?:[\w.-]+\.(?:xlsx|pdf|csv)|spreadsheet|workbook|file|sheet|pdf|doc(?:ument)?|presentation|slide deck|deck|report|note|task)s?\b/g,'');
-    const action=/\b(?:apply|revise|replace|reorder|organize|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|insert|append|write to|edit|update|rename|open|move|schedule|add to|add it to|create_table)\b/.test(destination) ||
+    const action=/^(?:(?:please|(?:can|could|would) (?:you|u)) )*(?:message|email|forward|text) .*\b(?:charts?|graphs?|plots?)\b/.test(destination) ||
+      /\b(?:apply|revise|replace|reorder|organize|delete|remove|upload|import|convert|save|export|download|attach|send|publish|share|insert|append|write to|edit|update|rename|open|move|schedule|add to|add it to|create_table)\b/.test(destination) ||
       /\badd\b[^.?!]{1,80}\b(?:to|into|in)\b/.test(text) ||
       /\b(?:format|change|sort|copy)\s+(?:my|this|the|that|our|a)\b/.test(text) ||
       /\b(?:then|and|also)\s+(?:create|build|make|email|message|add|set|put)\b/.test(text);
@@ -239,6 +240,7 @@ const scoutInline=(()=>{
     }
     prose(lines.length);
   }
+  const chartViews=new WeakMap();
   function widget(header,rows,kind){
     const root=element('span','','scout-data');
     const bar=element('span','','scout-data-tools'),body=element('span','','scout-data-body');
@@ -291,23 +293,68 @@ const scoutInline=(()=>{
     function show(){
       setScoutButtonIcon(toggle,chart?'View table':'View chart',chart?'sheet':'chart');
       body.classList.toggle('is-plot',chart);
-      if(chart)plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix);
-      else table();
+      if(chart)chartViews.set(root,plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix));
+      else{
+        if(kind!=='chart' && kind!=='bar')chartViews.delete(root);
+        table();
+      }
     }
     show();
     return root;
   }
 
+  const colors=['#4588ff','#f49236','#9669fa','#e354b8','#14b29d','#e2b637','#ef6767','#91a2ba'];
+  const svg=(tag,attrs={})=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
+    return node;
+  };
+  // The interactive view and shared image use the same scale, marks and labels.
+  function drawPlot(graph,w,h,labels,shown,mode,unitPrefix,unitSuffix){
+    const all=shown.flatMap(s=>s.values);
+    const lo=Math.min(0,...all),hi=Math.max(0,...all);
+    const unit=10**Math.max(-100,Math.floor(Math.log10((hi-lo || 1)/5)));
+    const step=[1,2,2.5,5,10].map(x=>x*unit).find(x=>x>=(hi-lo || 1)/5);
+    const min=Math.floor(lo/step)*step,max=Math.ceil(hi/step)*step || (lo<0?0:step*5);
+    const left=w<330?49:65,right=w-12,bottom=h-23,top=14;
+    const spacing=(right-left)/(labels.length-(mode==='bar'?0:1));
+    const x=i=>left+(i+(mode==='bar'?0.5:0))*spacing;
+    const y=n=>bottom-(bottom-top)*(n-min)/(max-min);
+    const text=(value,x,y,anchor)=>{
+      const t=svg('text',{x,y,'text-anchor':anchor});t.textContent=value;graph.append(t);
+    };
+    for(let n=0;n<=10 && min+step*n<=max+step*.001;n++){
+      const v=min+step*n;
+      graph.append(svg('line',{x1:left,x2:right,y1:y(v),y2:y(v),class:'scout-plot-grid'}));
+      text(compact(v,unitPrefix,unitSuffix),left-7,y(v)+4,'end');
+    }
+    const limit=Math.max(2,Math.floor((right-left)/Math.max(39,Math.min(94,Math.max(...labels.map(v=>v.length))*7+10))));
+    const stride=Math.ceil((labels.length-1)/(limit-1));
+    const ticks=[];
+    for(let i=0;i<labels.length-1;i+=stride)ticks.push(i);
+    if(ticks.length>1 && labels.length-1-ticks.at(-1)<stride*.7)ticks.pop();
+    ticks.push(labels.length-1);
+    for(const [i,k] of ticks.entries()){
+      const name=labels[k];
+      text(name.length>12?name.slice(0,10)+'…':name,x(k),h-5,i===ticks.length-1?'end':i===0?'start':'middle');
+    }
+    shown.forEach(({values,i},j)=>{
+      if(mode==='bar'){
+        const width=.78*spacing/shown.length;
+        values.forEach((v,k)=>graph.append(svg('rect',{x:x(k)-spacing*.39+j*width,y:Math.min(y(0),y(v)),width:Math.max(.5,width*.92),height:Math.abs(y(v)-y(0)),rx:2,fill:colors[i]})));
+      }else{
+        const points=values.map((v,k)=>x(k)+','+y(v)).join(' ');
+        graph.append(svg('polyline',{points,fill:'none',stroke:colors[i],'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round'}));
+        graph.append(svg('circle',{cx:right,cy:y(values.at(-1)),r:3,fill:colors[i]}));
+      }
+    });
+    return {x,y,spacing,top,bottom};
+  }
+
   function plot(body,axis,labels,series,mode,unitPrefix,unitSuffix){
-    const colors=['#4588ff','#f49236','#9669fa','#e354b8','#14b29d','#e2b637','#ef6767','#91a2ba'];
     const legend=element('span','','scout-plot-key'),area=element('span','','scout-plot-area');
     const tip=element('span','','scout-plot-tip');
     tip.hidden=true;
-    const svg=(tag,attrs={})=>{
-      const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
-      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
-      return node;
-    };
     const graph=svg('svg',{'aria-hidden':true});
     area.tabIndex=0;
     area.setAttribute('role','slider');
@@ -317,6 +364,7 @@ const scoutInline=(()=>{
     area.append(graph,tip);
     body.replaceChildren(legend,area,element('span',axis,'scout-plot-axis'));
     const hidden=new Set();
+    const visibleSeries=()=>series.map((s,i)=>({...s,i})).filter(s=>!hidden.has(s.i));
     series.forEach(({name},i)=>{
       const control=button(name,()=>{
         if(hidden.has(i))hidden.delete(i);
@@ -334,44 +382,8 @@ const scoutInline=(()=>{
       if(!w || !h)return;
       graph.setAttribute('viewBox',[0,0,w,h].join(' '));
       graph.replaceChildren();tip.hidden=true;
-      const shown=series.map((s,i)=>({...s,i})).filter(s=>!hidden.has(s.i));
-      const all=shown.flatMap(s=>s.values);
-      const lo=Math.min(0,...all),hi=Math.max(0,...all);
-      const unit=10**Math.max(-100,Math.floor(Math.log10((hi-lo || 1)/5)));
-      const step=[1,2,2.5,5,10].map(x=>x*unit).find(x=>x>=(hi-lo || 1)/5);
-      const min=Math.floor(lo/step)*step,max=Math.ceil(hi/step)*step || (lo<0?0:step*5);
-      const left=w<330?49:65,right=w-12,bottom=h-23,top=14;
-      const spacing=(right-left)/(labels.length-(mode==='bar'?0:1));
-      const x=i=>left+(i+(mode==='bar'?0.5:0))*spacing;
-      const y=n=>bottom-(bottom-top)*(n-min)/(max-min);
-      const text=(value,x,y,anchor)=>{
-        const t=svg('text',{x,y,'text-anchor':anchor});t.textContent=value;graph.append(t);
-      };
-      for(let n=0;n<=10 && min+step*n<=max+step*.001;n++){
-        const v=min+step*n;
-        graph.append(svg('line',{x1:left,x2:right,y1:y(v),y2:y(v),class:'scout-plot-grid'}));
-        text(compact(v,unitPrefix,unitSuffix),left-7,y(v)+4,'end');
-      }
-      const limit=Math.max(2,Math.floor((right-left)/Math.max(39,Math.min(94,Math.max(...labels.map(v=>v.length))*7+10))));
-      const stride=Math.ceil((labels.length-1)/(limit-1));
-      const ticks=[];
-      for(let i=0;i<labels.length-1;i+=stride)ticks.push(i);
-      if(ticks.length>1 && labels.length-1-ticks.at(-1)<stride*.7)ticks.pop();
-      ticks.push(labels.length-1);
-      for(const [i,k] of ticks.entries()){
-        const name=labels[k];
-        text(name.length>12?name.slice(0,10)+'…':name,x(k),h-5,i===ticks.length-1?'end':i===0?'start':'middle');
-      }
-      shown.forEach(({values,i},j)=>{
-        if(mode==='bar'){
-          const width=.78*spacing/shown.length;
-          values.forEach((v,k)=>graph.append(svg('rect',{x:x(k)-spacing*.39+j*width,y:Math.min(y(0),y(v)),width:Math.max(.5,width*.92),height:Math.abs(y(v)-y(0)),rx:2,fill:colors[i]})));
-        }else{
-          const points=values.map((v,k)=>x(k)+','+y(v)).join(' ');
-          graph.append(svg('polyline',{points,fill:'none',stroke:colors[i],'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round'}));
-          graph.append(svg('circle',{cx:right,cy:y(values.at(-1)),r:3,fill:colors[i]}));
-        }
-      });
+      const shown=visibleSeries();
+      const {x,y,spacing,top,bottom}=drawPlot(graph,w,h,labels,shown,mode,unitPrefix,unitSuffix);
       const marks=svg('g');
       graph.append(marks);
       select=(k,visible=true)=>{
@@ -406,6 +418,69 @@ const scoutInline=(()=>{
       if(!Object.hasOwn(next,e.key))return;
       e.preventDefault();e.stopPropagation();select?.(next[e.key],e.key!=='Escape');
     };
+    return ()=>({axis,labels,shown:visibleSeries(),mode,unitPrefix,unitSuffix});
   }
-  return {intent,mixedOutput,isData,rich,append,growth,fromSource,markdown};
+
+  // Snapshot the rendered series before submitting the next turn rebuilds
+  // the thread. Never export arbitrary HTML, code fences or tooltip markup.
+  function chartImages(message){
+    if(message?.role!=='assistant' || message.undone || message.scoutJob || !message.id)return [];
+    let entry=Array.from($('assistant-thread').children).find(el=>el.dataset.messageId===message.id);
+    if(!entry){
+      // A queued follow-up can run with the drawer closed. Rebuild using
+      // the normal block parser, so a numeric table alone stays a table.
+      const text=scoutReplyBody(message);
+      if(!text.includes('|') || message.webCitations?.length)return [];
+      entry=document.createDocumentFragment();
+      append(entry,text,message.inlineKind);
+    }
+    const images=[];
+    for(const node of entry.querySelectorAll('.scout-data')){
+      const view=chartViews.get(node)?.();
+      if(!view)continue;
+      const before=node.previousElementSibling;
+      const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
+        before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
+      const fallback=view.shown.length===1?view.shown[0].name+' by '+view.axis:'Comparison by '+view.axis;
+      const title=(caption && before.textContent.trim() || fallback).replace(/\s+/g,' ').slice(0,120);
+      const theme=chartThemeTokens();
+      images.push({title,render:()=>chartImage(view,title,theme)});
+    }
+    return images;
+  }
+
+  function chartImage({axis,labels,shown,mode,unitPrefix,unitSuffix},title,theme){
+    const w=840,h=368,pad=24;
+    const frame=svg('svg',{width:w+2*pad,'font-family':'Arial, sans-serif'});
+    frame.append(svg('rect',{width:'100%',height:'100%',fill:theme.background}));
+    const measure=document.createElement('canvas').getContext('2d');
+    function label(text,x,y,size,color,limit,anchor='start'){
+      const node=svg('text',{x,y,fill:color,'font-size':size,'text-anchor':anchor});
+      node.textContent=text;
+      measure.font=size+'px Arial';
+      const width=measure.measureText(text).width;
+      if(width>limit){
+        node.setAttribute('textLength',limit);
+        node.setAttribute('lengthAdjust','spacingAndGlyphs');
+      }
+      frame.append(node);
+      return Math.min(width,limit);
+    }
+    label(title,pad,39,21,theme.text,w);
+    let left=pad,top=70;
+    for(const {name,i} of shown){
+      measure.font='14px Arial';
+      if(left>pad && left+30+measure.measureText(name).width>w+pad){left=pad;top+=24;}
+      frame.append(svg('rect',{x:left,y:top-7,width:18,height:4,rx:2,fill:colors[i]}));
+      left+=label(name,left+25,top,14,theme.text,w-25)+48;
+    }
+    const graph=svg('g',{transform:'translate('+pad+' '+(top+14)+')',fill:theme.muted,'font-size':12});
+    drawPlot(graph,w,h,labels,shown,mode,unitPrefix,unitSuffix);
+    for(const line of graph.querySelectorAll('.scout-plot-grid'))line.setAttribute('stroke',theme.split);
+    frame.append(graph);
+    label(axis,pad+w/2,top+h+39,14,theme.muted,w,'middle');
+    frame.setAttribute('height',top+h+60);
+    return reportPng(new XMLSerializer().serializeToString(frame));
+  }
+  return {intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
 })();
