@@ -1255,7 +1255,6 @@ html[data-theme='light'] .library-card-preview[data-type=Doc]>img{filter:graysca
   border-radius:999px;background:var(--hover);color:var(--text);
   box-shadow:0 4px 14px #0003;
 }
-:root[data-theme="light"] .scout-drop-overlay>span{background:var(--bg)}
 .scout-drop-overlay svg{width:16px;height:16px}
 .assistant-slot .scout-drop-active .assistant-composer{outline:2px dashed var(--muted);outline-offset:-2px;background:var(--chrome-selected)}
 .assistant-composer-actions [data-scoped="true"]{background:var(--line);color:var(--text-soft)}

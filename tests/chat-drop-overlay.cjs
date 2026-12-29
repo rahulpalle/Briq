@@ -51,7 +51,7 @@ const {createServer}=require('node:http');
         ?'color(srgb 0.929412 0.929412 0.933333 / 0.8)'
         :'color(srgb 0.0784314 0.0784314 0.0784314 / 0.8)');
       assert.deepEqual(colors,theme==='light'
-        ?['rgb(255, 255, 255)','rgb(20, 20, 20)','0px']
+        ?['rgb(240, 240, 241)','rgb(20, 20, 20)','0px']
         :['rgb(32, 32, 32)','rgb(255, 255, 255)','0px']);
       if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/chat-drop-'+theme+'.png',animations:'disabled'});
       await panel.dispatchEvent('dragleave',{dataTransfer:drag});
