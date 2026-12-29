@@ -1,6 +1,6 @@
 import {randomUUID,timingSafeEqual} from 'node:crypto';
-import {agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,runAgent,watchState} from '../agent-runtime.mjs';
-import {agentDisplayText} from '../agent-web.mjs';
+import {agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,runAgent,watchState} from '../server/agents/agent-runtime.mjs';
+import {agentDisplayText} from '../server/agents/agent-web.mjs';
 import {approvalBinding,casUpdate,check,cleanAppIds,createAgentConnections,uuid} from './agent-connections.mjs';
 
 const root='collab-v1/',prefix='agent-schedules/';

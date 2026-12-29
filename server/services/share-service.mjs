@@ -1,5 +1,6 @@
-import questions from './form-questions.js';
-import chartVisualOptions from './chart-visual-options.js';
+import {assetPath} from '../assets.mjs';
+import questions from '../../src/features/forms/form-questions.js';
+import chartVisualOptions from '../../src/features/charts/chart-visual-options.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -255,7 +256,7 @@ export function createShareService({directory = process.env.SYNCHRONOUS_SHARE_DI
       if (Object.hasOwn(assets,path)) {
         if(req.method!=='GET')fail(405,'Use GET.');
         const asset=assets[path];
-        const body = await readFile(new URL(asset[0],import.meta.url));
+        const body = await readFile(new URL('../../'+assetPath(asset[0]),import.meta.url));
         res.writeHead(200,{'Content-Type':asset[1],'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
         return res.end(body);
       }

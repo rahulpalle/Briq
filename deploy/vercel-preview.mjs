@@ -1,3 +1,4 @@
+import {assetPath} from '../server/assets.mjs';
 import {buildAuth} from './build-auth.mjs';
 import {cp,mkdir,mkdtemp,readdir,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -49,7 +50,7 @@ for(const asset of assets){
   if(asset.startsWith('vendor/'))continue;
   const dest=join(files,asset);
   await mkdir(dirname(dest),{recursive:true});
-  await cp(join(root,asset),dest);
+  await cp(join(root,assetPath(asset)),dest);
 }
 await cp(join(root,'vendor'),join(files,'vendor'),{recursive:true});
 await build({entryPoints:[join(root,'deploy/query-browser.cjs')],outfile:join(files,'vendor/query/worker.js'),platform:'browser',bundle:true,minify:true});
@@ -84,7 +85,7 @@ if (meetingsEnabled) {
   const url=new URL(meetingOrigin);
   if(url.protocol!=='https:' || url.origin!==meetingOrigin)throw Error('Use the public HTTPS origin of the meeting host.');
   for(const name of ['call.css','call.js','meeting-attachments.js','call-recorder.js','meeting-speech.js','camera-background.js','meeting-transcript.js','workspace-icons.js','workspace-dialog.js','workspace-dialog.css','zip-store.js'])
-    await cp(join(root,name),join(files,name));
+    await cp(join(root,assetPath(name)),join(files,name));
   // Advertise short invitations only when their lobby and meeting client match this release.
   if(url.origin==='https://meet.briq.sh'){
     try {
@@ -92,14 +93,14 @@ if (meetingsEnabled) {
       const [lobby,client,current]=await Promise.all([
         fetch(url.origin+'/AAAAAAAAQACAAAAAAAAAAA',{redirect:'error',signal}),
         fetch(url.origin+'/call.js',{redirect:'error',signal}),
-        readFile(join(root,'call.js'),'utf8')
+        readFile(join(root,assetPath('call.js')),'utf8')
       ]);
       if(lobby.ok && client.ok && (await lobby.text()).includes('id="caption-speaker"') &&
         (await client.text())===current)inviteOrigin=url.origin;
     } catch { /* Keep workspace invitations available during host outages. */ }
   }
   const inviteMeta=inviteOrigin?'<meta name="briq-invite-origin" content="'+inviteOrigin+'">':'';
-  const lobby=await readFile(join(root,'call.html'),'utf8');
+  const lobby=await readFile(join(root,assetPath('call.html')),'utf8');
   await writeFile(join(files,'call.html'),lobby.replace('<head>','<head>'+inviteMeta+'<meta name="briq-meeting-origin" content="'+url.origin+'">'));
   const organizer=join(output,'functions','api','meeting-organizer.func');
   await mkdir(organizer,{recursive:true});
@@ -112,7 +113,7 @@ if(!html.includes(storageScript))throw Error('The workspace storage script is mi
 const openingScript='<script src="/office-opening.js"';
 const workspaceHtml=html.replace(openingScript,'<script data-lightwasm="/office/runtime/'+binaries.find(b=>b.key==='lightwasm').url+'" data-wasm="/office/runtime/'+binaries.find(b=>b.key==='wasm').url+'" src="/office-opening.js"');
 await writeFile(join(files,'index.html'),workspaceHtml.replace(storageScript,'<script src="/preview-mode.js" defer></script>\n'+storageScript));
-for (const name of ['apple-touch-icon.png','favicon-32.png','favicon.ico','privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,name),join(files,name));
+for (const name of ['apple-touch-icon.png','favicon-32.png','favicon.ico','privacy.html','terms.html','legal.css','sign-in.html','sign-in.css','theme.css','theme.js']) await cp(join(root,assetPath(name)),join(files,name));
 const authRoutes=await buildAuth(root,output,files);
 await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,...(agentSchedule!=='off'?{schedules:{'agent-runs':{schedule:agentSchedule,function:'api/agent-worker'}}}:{}),

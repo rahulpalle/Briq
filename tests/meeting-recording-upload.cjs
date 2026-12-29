@@ -33,7 +33,7 @@ function waitForMeeting(child,log){
     });
     workspace.on('request',async(req,res)=>{
       if((req.url||'').split('?')[0]==='/call.html'){
-        const html=await readFile(join(__dirname,'..','call.html'),'utf8');
+        const html=await readFile(join(__dirname,'..','src/features/meetings/call.html'),'utf8');
         res.writeHead(200,{
           'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
           'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp',

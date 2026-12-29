@@ -4,20 +4,20 @@ import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createWorkspaceHandler} from '../server.mjs';
-import {createShareService} from '../share-service.mjs';
+import {createShareService} from '../server/services/share-service.mjs';
 import mergeWorkspaceState from './merge.js';
 import {providerGrants} from './provider-grants.mjs';
 import {createOfficeService} from './office.mjs';
 import {createSmsSettings} from './sms-settings.mjs';
-import {createReportSources} from '../report-data-sources.mjs';
+import {createReportSources} from '../server/integrations/report-data-sources.mjs';
 import {createReportRefresh} from './report-refresh.mjs';
-import {meetingNetwork} from '../meeting-service.mjs';
+import {meetingNetwork} from '../server/meetings/meeting-service.mjs';
 import {sharedFileAction} from '../deploy/shared-files.mjs';
 import {readSharedFileLive,sharedFileLive} from '../deploy/file-live.mjs';
 import {handleMessages} from './messages.mjs';
 import {accountFileSizes,accountFileStorage,assistantToolUsageSince,assistantUsageSince,authenticate,body,changeAccountPassword,checkAccountFileQuota,filesOf,hash,issueInvite,issueRecovery,openBetaDatabase,putBlob,readState,recordAssistantUsage,requireValue,send,token,transaction,writeState} from './database.mjs';
 
-const publicFile=new Map([['/apple-touch-icon.png',['../apple-touch-icon.png','image/png']],['/favicon-32.png',['../favicon-32.png','image/png']],['/favicon.ico',['../favicon.ico','image/x-icon']],['/vendor/briq-tab.svg',['../vendor/briq-tab.svg','image/svg+xml']],['/vendor/fonts/inter.woff2',['../vendor/fonts/inter.woff2','font/woff2']],['/vendor/fonts/instrument-sans.ttf',['../vendor/fonts/instrument-sans.ttf','font/ttf']],['/theme.css',['../theme.css','text/css']],['/theme.js',['../theme.js','text/javascript']],['/beta/login',['login.html','text/html']],['/beta/login.js',['login.js','text/javascript']],['/beta/login.css',['login.css','text/css']],['/beta/client.js',['client.js','text/javascript']],['/beta/merge.js',['merge.js','text/javascript']],['/beta/sheet-equation.js',['sheet-equation.js','text/javascript']]]);
+const publicFile=new Map([['/apple-touch-icon.png',['../public/icons/apple-touch-icon.png','image/png']],['/favicon-32.png',['../public/icons/favicon-32.png','image/png']],['/favicon.ico',['../public/icons/favicon.ico','image/x-icon']],['/vendor/briq-tab.svg',['../vendor/briq-tab.svg','image/svg+xml']],['/vendor/fonts/inter.woff2',['../vendor/fonts/inter.woff2','font/woff2']],['/vendor/fonts/instrument-sans.ttf',['../vendor/fonts/instrument-sans.ttf','font/ttf']],['/theme.css',['../src/styles/theme.css','text/css']],['/theme.js',['../src/styles/theme.js','text/javascript']],['/beta/login',['login.html','text/html']],['/beta/login.js',['login.js','text/javascript']],['/beta/login.css',['login.css','text/css']],['/beta/client.js',['client.js','text/javascript']],['/beta/merge.js',['merge.js','text/javascript']],['/beta/sheet-equation.js',['sheet-equation.js','text/javascript']]]);
 const guestMeetingAssets=new Set(['/vendor/briq-mark.svg','/workspace-icons.js','/meeting-links.js','/meeting-exit.js','/meeting-exit.css','/call.html','/call.css','/call.js','/attachment-cards.css','/attachment-cards.js','/meeting-attachments.js','/query-data.js','/office-package.js','/vendor/pdf/pdf.min.mjs','/vendor/pdf/pdf.worker.min.mjs','/vendor/charts/xlsx-0.20.3.min.js','/call-recorder.js','/meeting-speech.js','/camera-background.js','/vendor/meeting/vision_wasm_nosimd_internal.wasm','/vendor/meeting/vision_wasm_nosimd_internal.js','/vendor/meeting/selfie.tflite','/vendor/meeting/vision_wasm_internal.wasm','/vendor/meeting/vision_wasm_internal.js','/vendor/meeting/vision_bundle.mjs','/meeting-transcript.js','/workspace-dialog.js','/workspace-dialog.css','/zip-store.js','/theme.css','/theme.js']);
 const guestMeetingAction=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|chat|speech|caption|transcribe|ask|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file(?:\/[a-f0-9-]{36})?)$/i;
 function snapshot(db,user) {return Object.fromEntries(db.prepare('SELECT key,value FROM state WHERE account=?').all(user).map(row=>[row.key,row.value]));}

@@ -1,6 +1,6 @@
 const {parentPort,workerData}=require('node:worker_threads');
-const {queryFeedMatrix,queryRows}=require('../query-data.js');
-const {evaluatePowerQuery}=require('../power-query.js');
+const {queryFeedMatrix,queryRows}=require('../src/features/data/query-data.js');
+const {evaluatePowerQuery}=require('../src/features/data/query/power-query.js');
 
 (async()=>{try{
   const {query,text}=workerData;

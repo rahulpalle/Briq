@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {createScoutHandler} from '../scout-server.mjs';
-import {agentToolbox,cleanWorkspace,runAgent} from '../agent-runtime.mjs';
-import {formatFor,readApp} from '../agent-apps.mjs';
-import {pageText} from '../agent-web.mjs';
+import {createScoutHandler} from '../server/scout/scout-server.mjs';
+import {agentToolbox,cleanWorkspace,runAgent} from '../server/agents/agent-runtime.mjs';
+import {formatFor,readApp} from '../server/agents/agent-apps.mjs';
+import {pageText} from '../server/agents/agent-web.mjs';
 
 const workspace=cleanWorkspace({tasks:[{id:'t1',title:'Confirm venue',board:'Launch',status:'To do'}]});
 const answer=text=>Response.json({output:[{type:'message',role:'assistant',id:'msg',content:[{type:'output_text',text}]}]});

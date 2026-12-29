@@ -1,20 +1,21 @@
-import {attachAgentSources,createScoutHandler} from './scout-server.mjs';
-import {providerBridge} from './agent-providers.mjs';
+import {assetPath} from './server/assets.mjs';
+import {attachAgentSources,createScoutHandler} from './server/scout/scout-server.mjs';
+import {providerBridge} from './server/agents/agent-providers.mjs';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {join} from 'node:path';
 import {createCollabApi} from './deploy/collab.mjs';
 import {createFsCollabStore} from './deploy/collab-fs.mjs';
-import { createShareService } from './share-service.mjs';
-import { createCalendarProviders } from './calendar-providers.mjs';
-import { createMeetingService, meetingNetwork } from './meeting-service.mjs';
+import { createShareService } from './server/services/share-service.mjs';
+import { createCalendarProviders } from './server/integrations/calendar-providers.mjs';
+import { createMeetingService, meetingNetwork } from './server/meetings/meeting-service.mjs';
 import { createServer, request as requestHttp } from 'node:http';
 import { request as requestHttps } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
 import { createReadStream, readFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import {createReportSources} from './report-data-sources.mjs';
+import {createReportSources} from './server/integrations/report-data-sources.mjs';
 
 const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','agent-events.js','agent-automation.js','agent-connect.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','scout-voice.js','scout-voice.css','voice-capture.js','briq-soft-light.svg','briq-soft-dark.svg','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
   'shared-edit-merge.js','file-access.js','live-collab.js','scout-board.js','scout-finance.js','scout-file-edit.js','scout-drafts.js', 'scout-inline.js', 'attachment-cards.css','attachment-cards.js','scout-attachments.js', 'scout-agent.js','scout-audit.js','scout-runs.js','scout-activity.js','scout-changes.js','scout-editors.js','scout-review.js','scout-work.js','scout-notifications.js','scout-memory.js','scout-connectors.js','financial-planning.js',
@@ -91,7 +92,7 @@ export function createWorkspaceHandler({
     const pathname = (request.url ?? '/').split('?')[0];
     if(pathname==='/sign-in.js' && ['GET','HEAD'].includes(request.method)){
       const {build}=await import('esbuild');
-      const bundle=await build({entryPoints:[fileURLToPath(new URL('./sign-in.js',import.meta.url))],bundle:true,format:'esm',platform:'browser',write:false});
+      const bundle=await build({entryPoints:[fileURLToPath(new URL('./src/features/auth/sign-in.js',import.meta.url))],bundle:true,format:'esm',platform:'browser',write:false});
       response.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
       return response.end(bundle.outputFiles[0].contents);
     }
@@ -173,7 +174,7 @@ export function createWorkspaceHandler({
     }
     if (request.method !== 'GET' || !(assets.has(asset) || pdfResource)) return reply(404, { error: 'Page not found.' });
     try {
-      const content = await readFile(new URL(asset, import.meta.url));
+      const content = await readFile(new URL(assetPath(asset), import.meta.url));
       response.writeHead(200, { 'Content-Type': types[asset.split('.').at(-1)] || 'application/octet-stream', 'Cache-Control': asset === 'office/vendor/images_sifr_dark.zip' ? 'private, max-age=86400' : 'no-store', 'X-Content-Type-Options': 'nosniff', ...(asset === 'call.html' ? { 'Content-Security-Policy': "frame-ancestors 'self'", 'Cross-Origin-Resource-Policy': 'same-origin' } : {}) });
       response.end(content);
     } catch (error) {

@@ -7,8 +7,8 @@ const {join}=require('node:path');
 const {chromium}=require('playwright');
 
 async function main(){
-  const {createMeetingService}=await import('../meeting-service.mjs');
-  const {transcribeMeetingAudio}=await import('../meeting-transcribe.mjs');
+  const {createMeetingService}=await import('../server/meetings/meeting-service.mjs');
+  const {transcribeMeetingAudio}=await import('../server/meetings/meeting-transcribe.mjs');
   const calls=[];
   const handle=createMeetingService({
     apiKey:'fixture-key',

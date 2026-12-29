@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes,createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {createCalendarProviders} from '../calendar-providers.mjs';
+import {createCalendarProviders} from '../server/integrations/calendar-providers.mjs';
 import {providerBrowserSession} from '../deploy/provider-session.mjs';
 
 test('guests can connect a private app across server instances with browser-scoped consent',async()=>{

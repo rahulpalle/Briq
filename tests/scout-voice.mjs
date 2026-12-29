@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {scoutVoice} from '../scout-voice.mjs';
+import {scoutVoice} from '../server/scout/scout-voice.mjs';
 const pcm=Buffer.alloc(32000,1);
 const transcript=await scoutVoice({audio:pcm.toString('base64')},'fixture',async(url,{body})=>{
   assert.ok(url.endsWith('/audio/transcriptions'));

@@ -2,7 +2,7 @@ import {lookup} from 'node:dns/promises';
 import {get as httpsGet} from 'node:https';
 import {isIP} from 'node:net';
 import {Readable} from 'node:stream';
-import queryData from '../query-data.js';
+import queryData from '../src/features/data/query-data.js';
 import {Worker} from 'node:worker_threads';
 import {join} from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';

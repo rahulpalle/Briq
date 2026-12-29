@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertPublicUrl,publicAddress,pageParagraphs,pageText,readPublicPage} from '../agent-web.mjs';
+import {assertPublicUrl,publicAddress,pageParagraphs,pageText,readPublicPage} from '../server/agents/agent-web.mjs';
 
 test('Public page reads reject private and non-https addresses',async()=>{
   await assert.rejects(()=>assertPublicUrl('http://example.com'),/https/);

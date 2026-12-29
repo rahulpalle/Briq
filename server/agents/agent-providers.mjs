@@ -1,6 +1,6 @@
 import {Readable} from 'node:stream';
 import {createHash} from 'node:crypto';
-import shared from './agent-events.js';
+import shared from '../../src/features/agents/agent-events.js';
 import {mailText} from './agent-web.mjs';
 const {localClock}=shared;
 

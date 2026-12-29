@@ -2,7 +2,7 @@ const steps=['Welcome','Profile','Apps','Plan'];
 const descriptions=['Choose your workspace color.','Choose your account details.','Select the tools you use, or continue without choosing any.','Choose the plan that best fits your needs.'];
 const $=q=>document.querySelector(q), form=$('form'), status=$('#status');
 import {createBrowserClient} from '@supabase/ssr';
-import {projectUrl,publishableKey} from './deploy/auth-project.mjs';
+import {projectUrl,publishableKey} from '../../../deploy/auth-project.mjs';
 const client=createBrowserClient(projectUrl,publishableKey);
 const catalog={
  Inbox:[

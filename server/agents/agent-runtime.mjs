@@ -1,5 +1,5 @@
 import {EventEmitter} from 'node:events';
-import shared from './agent-events.js';
+import shared from '../../src/features/agents/agent-events.js';
 import {agentBundle,agentDisplayText,readPublicPage} from './agent-web.mjs';
 export const {localClock,dueOccurrence,watchState,detectEvents,baselineOf,changesSince}=shared;
 

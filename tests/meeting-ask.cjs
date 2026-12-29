@@ -3,7 +3,7 @@ const {createServer}=require('node:http');
 const {randomUUID}=require('node:crypto');
 
 async function main(){
-  const {createMeetingService}=await import('../meeting-service.mjs');
+  const {createMeetingService}=await import('../server/meetings/meeting-service.mjs');
   const calls=[];
   const handle=createMeetingService({
     apiKey:'fixture-key',

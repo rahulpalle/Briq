@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import shared from './agent-events.js';
+import shared from '../../src/features/agents/agent-events.js';
 import {publicRequest} from './agent-web.mjs';
 const {localClock}=shared;
 

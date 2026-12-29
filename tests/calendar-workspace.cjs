@@ -20,7 +20,7 @@ const calendarFile = [
 
 (async () => {
   const { createWorkspaceHandler } = await import('../server.mjs');
-  const {createShareService}=await import('../share-service.mjs');
+  const {createShareService}=await import('../server/services/share-service.mjs');
   const directory=await mkdtemp(join(tmpdir(),'synchronous-shared-calendar-'));
   const server = createServer(createWorkspaceHandler({apiKey:'',models:[],shareService:createShareService({directory})}));
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
