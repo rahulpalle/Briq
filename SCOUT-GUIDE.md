@@ -60,7 +60,7 @@ Click the brain beside the microphone to choose how Scout works. **Auto** uses a
 
 With a connected model selected, move the slider to **Light**, **Medium** or **High**. Scout uses a native effort setting where available. Otherwise it adjusts its instructions and response budget. Changing models or levels applies to the next request. Tool follow-ups, background drafts and linked meeting summaries keep the choice they started with.
 
-**Personalization** holds saved instructions and memory. Personal skills are reusable instructions that you can attach to a chat with a connected model. They do not grant new account access.
+**Personalization** holds saved instructions and memory. Personal skills are reusable instructions that you can attach to a chat, a background task, or an agent with a connected model. Open **Agents → Skills** to create one, start from a template, or see which agents use it. Attach up to 8 skills in a chat from the Skill picker. Skills do not grant new account access.
 
 ## Find and check evidence
 

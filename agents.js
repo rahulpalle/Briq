@@ -16,7 +16,7 @@ const agentTools=(()=>{
     ['Agent','agents',()=>agentEditor(),''],['Skill','skill',()=>skillEditor(),'skills'],
     ['Reminder','scheduledMail',()=>triggerEditor(),'automations'],['Memory','brain',()=>memoryEditor(),'memory']
   ];
-  const tool={icon:'agents',detail:'agent',details:['automations'],store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
+  const tool={icon:'agents',detail:'agent',details:['automations','skills'],store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
     aliases:{agents:'',workflows:'',triggers:'automations','active-runs':'logs'}};
   const observes=key=>[agentsStore.key,scoutSkillsKey,scoutMemoryKey,scoutPendingKey,'synchronous.assistantMemory'].includes(key) ||
     key?.startsWith('briq.preferences.') || key===hiddenKey || key==='scout-runs' && ['logs','agent','automations'].includes(workspaceTools.selection('Agents').section);
@@ -106,6 +106,18 @@ const agentTools=(()=>{
     {id:'team-stats',name:'Team stats update',icon:'message',description:'Turns today’s numbers into a short update for your group chat.',appsFrom:'any',deliver:'group',
       instructions:'Read today’s figures from any connected apps first, then from workspace files or a named public page. Use only figures you found and compare with the previous period when you can. Keep the update short enough for a group chat.',
       task:'Summarize today’s business stats in a short update for the team.',when:'daily',time:'17:00'}
+  ];
+  const skillTemplates=[
+    {id:'brief',name:'Concise briefs',icon:'draft',description:'Turns notes into a few short points.',
+      instructions:'Write in a few short points. Lead with the decision or next step. Leave out filler, and name owners or dates only when they are known.'},
+    {id:'meeting-notes',name:'Meeting notes',icon:'video',description:'Separates decisions, questions, and follow-ups.',
+      instructions:'Use only what the notes or transcript say. Separate decisions, open questions, and follow-ups. Assign an owner only when one is stated.'},
+    {id:'status',name:'Status update',icon:'message',description:'Writes a short update someone can scan quickly.',
+      instructions:'Write a short status update. Cover what changed, what is blocked, and what happens next. Use plain language and keep it scannable.'},
+    {id:'rewrite',name:'Clear rewrite',icon:'doc',description:'Tightens writing without changing the meaning.',
+      instructions:'Rewrite in plain, specific language. Keep the original meaning and voice. Cut filler, and mention any change that affects a fact or commitment.'},
+    {id:'checklist',name:'Action checklist',icon:'form',description:'Turns a plan into concrete next steps.',
+      instructions:'Turn the request into a short checklist of concrete next steps. Put the most important item first. Do not invent owners, dates, or completed work.'}
   ];
   const library=[
     {id:'admin',group:'Email',starter:true,source:'',name:'Daily admin check',icon:'checkboxField',description:'Finds the routine admin work in your email that an assistant could take off your plate.',
@@ -210,10 +222,12 @@ const agentTools=(()=>{
     if(item.task && chatAgentPrompt(item,attachedSkills(item),item.task).length>12000)throw Error('Shorten the task, instructions, or skills so this agent can run.');
   }
 
-  async function draftInstructions({name,description,instructions,task}){
-    const {model,reasoningEffort}=await agentRoute({task:'Write agent instructions'});
+  async function draftInstructions({name,description,instructions,task,kind='agent'}){
+    const {model,reasoningEffort}=await agentRoute({task:kind==='skill'?'Write skill instructions':'Write agent instructions'});
     if(model==='local')throw Error('Choose a connected model in Settings → Chat to get writing help.');
-    const request='Write instructions for a custom assistant in an office workspace. Describe its role, tone, and how it should approach requests in 3 to 6 sentences of plain text. Return only the instructions.\n\n'+
+    const request=(kind==='skill'?
+      'Write reusable instructions for a personal skill in an office workspace. Describe how to approach this kind of request in 3 to 6 sentences of plain text. Do not mention tools or extra permissions. Return only the instructions.\n\n':
+      'Write instructions for a custom assistant in an office workspace. Describe its role, tone, and how it should approach requests in 3 to 6 sentences of plain text. Return only the instructions.\n\n')+
       JSON.stringify({name,description,task,currentInstructions:instructions});
     const response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(45000),
       body:JSON.stringify({model,reasoningEffort,suiteAgent:false,allowActions:false,allowRead:false,allowFileEdit:false,
@@ -633,15 +647,151 @@ const agentTools=(()=>{
     $('assistant-prompt').value=item.prompt;
     await sendAssistantMessage(item.prompt);
   }
-  function skillEditor(existing){
+  const skillSummary=item=>item.description || item.instructions;
+  const skillUsers=id=>savedAgents().filter(item=>item.skills.includes(id));
+  function forgetSkill(id){
+    const before=savedAgents();
+    if(!before.some(item=>item.skills.includes(id)))return;
+    agentsStore.saveChanges(before,before.map(item=>item.skills.includes(id)?{...item,skills:item.skills.filter(skill=>skill!==id),updated:Date.now()}:item));
+    const workflows=store.read();
+    if(workflows.some(item=>item.skill===id))store.saveChanges(workflows,workflows.map(item=>item.skill===id?{...item,skill:''}:item));
+  }
+  async function deleteSkill(item,after){
+    const users=skillUsers(item.id);
+    const used=users.length?' It will also be removed from '+(users.length===1?users[0].name:users.length+' agents')+'.':'';
+    if(!await workspaceConfirm('Delete “'+item.name+'” from your skills and chats?'+used,'Delete skill'))return false;
+    removeScoutSkill(item.id);
+    after?.();
+    return true;
+  }
+  function useSkillInChat(item){
+    if(!assistantConversation())openScoutHome();
+    try{selectChatSkill(assistantThreadId,item.id,true);}
+    catch(error){return workspaceAlert(error.message);}
+    openScoutHome(assistantThreadId);
+    $('assistant-prompt').focus();
+  }
+  function skillEditor(existing,preset,options={}){
+    if(preset && typeof preset.after==='function' && preset.name==null && preset.instructions==null){
+      options=preset;
+      preset=undefined;
+    }
+    const before=scoutSkills();
+    if(existing && !before.some(row=>row.id===existing.id && row.name===existing.name && row.instructions===existing.instructions && (row.description || '')===(existing.description || '')))
+      return workspaceAlert('This skill changed. Reopen it to edit the latest version.');
     toolDialog(existing?'Edit skill':'New skill',existing?'Save changes':'Create skill',form=>{
-      const name=textField(form,'Name',existing?.name,80);
-      const text=textField(form,'Instructions',existing?.instructions,4000,true);
-      return ()=>[name.value.trim(),text.value.trim()];
-    },([name,text])=>{
-      saveScoutSkill(existing,name,text);
-      workspaceTools.go('skills');
+      form.classList.add('agent-form');
+      let template;
+      if(!existing){
+        template=field('Start from','select','',form);
+        template.add(new Option('Blank skill',''));
+        for(const item of skillTemplates)template.add(new Option(item.name,item.id));
+      }
+      const name=textField(form,'Name',existing?.name || preset?.name,80);
+      const description=field('Description','input',existing?.description || preset?.description || '',form);
+      description.maxLength=160;
+      const instructions=textField(form,'Instructions',existing?.instructions || preset?.instructions,4000,true);
+      instructions.rows=5;
+      instructions.placeholder='How this skill should work';
+      const help=element('div','','agent-help');
+      const helpStatus=element('span');
+      helpStatus.setAttribute('role','status');
+      let undo;
+      const writer=button('Write with AI',async()=>{
+        if(undo!==undefined){instructions.value=undo;undo=undefined;labelWriter();helpStatus.textContent='';return;}
+        const input={name:name.value.trim(),description:description.value.trim(),instructions:instructions.value.trim(),kind:'skill'};
+        if(!input.name && !input.description && !input.instructions){helpStatus.textContent='Add a name or description first.';return;}
+        writer.disabled=true;helpStatus.textContent='Writing…';
+        try{
+          const draft=await draftInstructions(input);
+          undo=instructions.value;instructions.value=draft;helpStatus.textContent='';
+        }catch(error){helpStatus.textContent=error.message;}
+        finally{writer.disabled=false;labelWriter();}
+      },'agent-help-button');
+      const labelWriter=()=>{writer.textContent=undo!==undefined?'Undo':instructions.value.trim()?'Improve with AI':'Write with AI';};
+      instructions.addEventListener('input',()=>{undo=undefined;labelWriter();});
+      labelWriter();
+      help.append(writer,helpStatus);
+      form.append(help);
+      const apply=item=>{
+        name.value=item.name;description.value=item.description;instructions.value=item.instructions;
+        undo=undefined;labelWriter();
+      };
+      if(template){
+        template.onchange=()=>{const item=skillTemplates.find(row=>row.id===template.value);if(item)apply(item);};
+        if(preset?.id && skillTemplates.includes(preset)){template.value=preset.id;apply(preset);}
+      }
+      return ()=>[name.value.trim(),instructions.value.trim(),description.value.trim()];
+    },([name,instructions,description])=>{
+      const saved=saveScoutSkill(existing,name,instructions,description);
+      if(options.after)options.after(saved);
+      else workspaceTools.go('skills',saved.id);
     });
+  }
+  function renderSkill(page,id){
+    const {heading,empty,action,toolRow}=workspaceTools;
+    const item=scoutSkills().find(row=>row.id===id);
+    if(!item)return empty(page,'skill','Skill unavailable','This skill may have been removed.',action('All skills',()=>workspaceTools.go('skills')));
+    heading(page,item.name,action('Use in this chat',()=>useSkillInChat(item),'composeChat'),
+      action('Edit',()=>skillEditor(item),'draft'),action('Delete',()=>deleteSkill(item,()=>workspaceTools.go('skills')),'trash'));
+    const back=action('Skills',()=>workspaceTools.go('skills'),'back');
+    back.classList.add('automation-back');
+    page.prepend(back);
+    if(item.description)page.append(element('p',item.description,'tool-domain'));
+    const instructions=element('section','','tool-related');
+    heading(instructions,'Instructions');
+    instructions.append(element('p',item.instructions,'tool-notes'));
+    page.append(instructions);
+    const users=skillUsers(item.id);
+    const agents=element('section','','tool-related');
+    heading(agents,'Used by agents');
+    if(!users.length)agents.append(element('p','No agents use this skill yet.'));
+    for(const agent of users)toolRow(agents,'agents',agent.name,agent.description || agent.task || agent.instructions,()=>workspaceTools.go('agent',agent.id));
+    page.append(agents);
+  }
+  function renderSkills(page){
+    const {heading,empty,action,toolRow}=workspaceTools;
+    heading(page,'Skills',action('New skill',()=>skillEditor(),'plus'));
+    page.append(element('p','Save instructions to reuse in Scout chats, background work, and agents. Skills do not grant extra access.','tool-domain'));
+    const items=scoutSkills().slice().sort((a,b)=>a.name.localeCompare(b.name));
+    if(items.length){
+      const search=element('input');
+      search.type='search';
+      search.className='automation-search';
+      search.placeholder=search.ariaLabel='Search skills';
+      page.append(search);
+      const list=element('div','','tool-rows');
+      page.append(list);
+      const draw=()=>{
+        list.replaceChildren();
+        const query=search.value.trim().toLowerCase();
+        const matches=query?items.filter(item=>[item.name,item.description,item.instructions].join(' ').toLowerCase().includes(query)):items;
+        if(!matches.length)return empty(list,'find','No matching skills','Try another search or create a skill.');
+        for(const item of matches){
+          const users=skillUsers(item.id);
+          const detail=[skillSummary(item),users.length?(users.length===1?users[0].name:users.length+' agents'):''].filter(Boolean).join(' · ');
+          toolRow(list,'skill',item.name,detail,()=>workspaceTools.go('skills',item.id),
+            action('Edit',()=>skillEditor(item),'edit'),
+            action('Delete',()=>deleteSkill(item),'trash'));
+        }
+      };
+      search.oninput=draw;
+      draw();
+    }else empty(page,'skill','No skills yet','Create a skill or start from a template.',action('New skill',()=>skillEditor(),'plus'));
+    const unused=skillTemplates.filter(item=>!items.some(row=>row.name.toLowerCase()===item.name.toLowerCase()));
+    if(unused.length){
+      const starters=related(page,'Start from a template');
+      const grid=element('div','','agent-templates');
+      for(const item of unused){
+        const card=button('',()=>skillEditor(null,item),'agent-template');
+        card.ariaLabel=item.name+' template';
+        const text=element('span');
+        text.append(element('strong',item.name),element('small',item.description));
+        card.append(outlineIcon(item.icon),text);
+        grid.append(card);
+      }
+      starters.append(grid);
+    }
   }
   function triggerEditor(existing){
     toolDialog(existing?'Edit reminder':'New reminder',existing?'Save changes':'Create reminder',form=>{
@@ -749,7 +899,7 @@ const agentTools=(()=>{
     heading(skills,'Skills');
     const attached=attachedSkills(item);
     if(!attached.length)skills.append(element('p',item.skills.length?'The skills saved with this agent are no longer available.':'No skills attached.'));
-    for(const skill of attached)toolRow(skills,'skill',skill.name,skill.instructions,()=>workspaceTools.go('skills'));
+    for(const skill of attached)toolRow(skills,'skill',skill.name,skillSummary(skill),()=>workspaceTools.go('skills',skill.id));
     page.append(skills);
     const conversations=item.task?chats.filter(chat=>!chat.agentRun):chats;
     if(conversations.length){
@@ -1009,6 +1159,7 @@ const agentTools=(()=>{
   function render(page,section,id){
     if(section==='agent')return renderAgent(page,id);
     if(section==='automations')return renderAutomations(page,['library','apps'].includes(id)?id:null);
+    if(section==='skills')return id?renderSkill(page,id):renderSkills(page);
     fromAutomations=null;
     const {heading,empty,action,toolRow}=workspaceTools;
     const [,title,icon]=sections.find(([key])=>key===section);
@@ -1053,16 +1204,6 @@ const agentTools=(()=>{
       }
       starters.append(grid);
       return;
-    }else if(section==='skills'){
-      description='Save instructions to reuse in Scout chats and agents.';
-      for(const item of scoutSkills()){
-        row(item.name,item.instructions,()=>skillEditor(item),action('Edit',()=>skillEditor(item),'edit'),action('Delete',async()=>{
-          if(!await workspaceConfirm('Delete “'+item.name+'” from your skills and chats?','Delete skill'))return;
-          workspaceStorage.setItem(scoutSkillsKey,JSON.stringify(scoutSkills().filter(r=>r.id!==item.id)));
-          refreshAssistantContext();
-          change(scoutSkillsKey);
-        },'trash'));
-      }
     }else if(section==='memory'){
       description='Save details that Scout can use in future chats.';
       if(!enabled)hint('Memory is off. Saved memories will stay here until you enable it or remove them.');
@@ -1105,8 +1246,7 @@ const agentTools=(()=>{
       }
       for(const entry of entries.sort((a,b)=>b.at-a.at).slice(0,100))row(entry.label,entry.status+' · '+stamp(entry.at),open(entry));
     }
-    if(!list.childElementCount && section==='skills')list.append(emptyPanel('skill','No skills yet','Add a skill to use it in your workspace.'));
-    else if(!list.childElementCount)empty(list,icon,section==='memory'?'No saved memories':'No '+title.toLowerCase(),description);
+    if(!list.childElementCount)empty(list,icon,section==='memory'?'No saved memories':'No '+title.toLowerCase(),description);
     page.append(list);
   }
   if(window===top){
@@ -1121,7 +1261,8 @@ const agentTools=(()=>{
     find:id=>savedAgents().find(item=>item.id===id),lastDay:id=>scheduledDays()[id] || null,
     ranOn(id,day){const days=scheduledDays();if(/^\d{4}-\d{2}-\d{2}$/.test(day) && !(days[id]>=day))workspaceStorage.setItem(scheduleKey,JSON.stringify({...days,[id]:day}));},
     directory,scheduleExceptions,createReviewedAgent,
-    openSkill(item){navigate('Agents',null,null,null,{section:'skills'});skillEditor(item);},
+    forgetSkill,editSkill:skillEditor,
+    openSkill(item){navigate('Agents',null,null,null,{section:'skills',id:item.id});},
     openWorkflow(item){navigate('Agents');workflow(item);}
   };
 })();

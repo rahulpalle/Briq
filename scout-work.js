@@ -61,9 +61,9 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   const context=JSON.stringify({page:scope?.pageLabel || scope?.label,text:scoutKnowledge.excerpt(scope?.text||'',task,5500),
     sources:sources.map(s=>({name:s.name,text:scoutKnowledge.excerpt(s.text||'',task,budget)})),memories:scoutRecall(request.project,task)});
   if(context.length>40000)throw Error('Choose fewer sources for this background task.');
-  const agent=chatAgent(id);
-  const assignment=agent?chatAgentPrompt(agent,chatSkills(id),task):task;
-  if(assignment.length>12000)throw Error('Shorten this task or the agent’s instructions before running it in the background.');
+  const agent=chatAgent(id),skills=chatSkills(id);
+  const assignment=agent?chatAgentPrompt(agent,skills,task):skills.length?skillChatPrompt(skills,task):task;
+  if(assignment.length>12000)throw Error('Shorten this task or the attached skill instructions before running it in the background.');
   await scoutApprove(request,(team?'Run up to three specialists with read-only snapshot tools and a final review (up to seven model calls) using ':independentReview?'Run two independent analyses and a final review using a snapshot of ':'Draft and review this assignment using a snapshot of ')+(sources.map(s=>s.name).join(', ') || scope?.label || 'your request')+
     '? The result will return to this chat when Briq is open. No external actions will run.','Run in background',{allowAuto:true});
   if(request.scopeMode!==assistantReadingMode())throw Error('The reading scope changed. Retry the task.');
