@@ -58,6 +58,9 @@ async function main(){
     ].map(scoutInline.intent));
     assert.deepEqual(routing,['answer',null,'answer','checklist','draft','answer','code','answer','answer',
       null,null,null,null,null,null,null,null,'chart']);
+    const draft='Prepare an unsent draft to ana@example.test titled “Launch” saying “All set!”';
+    assert.deepEqual(await page.evaluate(prefix=>['Don’t send it.', 'Preview only.', 'Do not save.', 'In this chat.']
+      .map(suffix=>scoutInline.intent(prefix+' '+suffix)),draft),[null,'draft','draft','draft']);
     const reply=page.locator('.assistant-assistant').last();
     const snapshot=()=>page.evaluate(()=>files.filter(f=>!f.assistantChat).map(f=>[f.id,f.updated]));
     const before=await snapshot();

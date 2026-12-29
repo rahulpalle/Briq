@@ -16,7 +16,12 @@ const scoutInline=(()=>{
       /\badd\b[^.?!]{1,80}\b(?:to|into|in)\b/.test(text) ||
       /\b(?:format|change|sort|copy)\s+(?:my|this|the|that|our|a)\b/.test(text) ||
       /\b(?:then|and|also)\s+(?:create|build|make|email|message|add|set|put)\b/.test(text);
-    const chatOnly=/\b(?:chat only|only in (?:this |the )?chat|preview only)\b/.test(text) ||
+    const previewOnly=/\b(?:chat only|only in (?:this |the )?chat|preview only)\b/.test(text);
+    // An addressed, titled unsent draft belongs in Drafts unless the user only wants a preview.
+    if(/^(?:(?:please|can you|could you|would you) )*(?:prepare|write|leave|save) (?:an? )?unsent (?:email )?draft to \S+@\S+ (?:titled|about|with subject)\b/.test(text)){
+      return noFile || inChat || previewOnly ? 'draft' : null;
+    }
+    const chatOnly=previewOnly ||
       /\b(?:do not send|don't send|without sending)\b/.test(text) && !/\b(?:save|store|schedule|export)\b/.test(text);
     if(action && !noFile && !explain && !chatOnly)return null;
     const reading=/^(?:(?:please|can you|could you)\s+)*(?:summari[sz]e|explain|describe|analy[sz]e)\b/.test(text) &&
