@@ -136,101 +136,6 @@ function initializeWorkspaceSearch() {
     if(icons[name])choice.prepend(outlineIcon(icons[name]));
     categories.append(choice);
   }
-  const field=dialog.querySelector('.workspace-search-field');
-  field.before(element('div','Briq','browser-brand'));
-  const launcher=element('div','','browser-launcher');
-  field.after(launcher);
-  function closeMenus(){
-    for(const menu of launcher.querySelectorAll('details[open]'))menu.open=false;
-  }
-  function shortcutRow(label,choices,makeTile){
-    const section=element('section','','browser-row');
-    const menu=element('details');
-    const summary=element('summary');
-    summary.ariaLabel='More '+label.toLowerCase()+' options';
-    summary.append(outlineIcon('more'));
-    const options=element('div','','browser-options');
-    menu.append(summary,options);
-    const key='briq.browser.shortcuts.'+label;
-    const defaults=choices.slice(0,5);
-    function selection(){
-      try{
-        const saved=JSON.parse(workspaceStorage.getItem(key));
-        if(Array.isArray(saved) && saved.length===5 && new Set(saved).size===5 &&
-           saved.every(name=>choices.includes(name)))return saved;
-      }catch{}
-      return defaults;
-    }
-    function refresh(){
-      const current=selection();
-      grid.replaceChildren(...current.map(makeTile));
-      const fields=current.map((name,index)=>{
-        const field=element('label');
-        field.append(element('span',String(index+1)));
-        const select=element('select');
-        select.ariaLabel=label+' shortcut '+(index+1);
-        for(const choice of choices)select.add(new Option(choice,choice,false,choice===name));
-        select.onchange=()=>{
-          const next=selection().slice();
-          const swap=next.indexOf(select.value);
-          if(swap>=0)next[swap]=next[index];
-          next[index]=select.value;
-          workspaceStorage.setItem(key,JSON.stringify(next));
-          refresh();
-          options.querySelectorAll('select')[index].focus();
-        };
-        field.append(select);
-        return field;
-      });
-      const reset=button('Restore defaults',()=>{
-        workspaceStorage.removeItem(key);
-        refresh();
-        summary.focus();
-      });
-      options.replaceChildren(element('strong','Edit '+label+' shortcuts'),...fields,reset);
-    }
-    menu.addEventListener('toggle',()=>{if(menu.open)refresh();});
-    const grid=element('div','','browser-tiles');
-    grid.setAttribute('role','group');
-    grid.ariaLabel=label==='Create'?'Create new':'Search';
-    section.append(element('h3',label),menu,grid);
-    launcher.append(section);
-    refresh();
-    return grid;
-  }
-  document.addEventListener('pointerdown',event=>{
-    for(const menu of launcher.querySelectorAll('details[open]'))
-      if(!menu.contains(event.target))menu.open=false;
-  });
-  function siteShortcut(name){
-    const app=pluginApps.find(item=>item.name===name);
-    if(!app)return null;
-    const tile=button(name,()=>{
-      closeMenus();
-      window.open(app.url,'_blank','noopener,noreferrer');
-    });
-    tile.prepend(searchPluginIcon(app));
-    return tile;
-  }
-  shortcutRow('Search',['Gmail','Google Drive','Notion','Slack','GitHub','Google Docs','Google Sheets','Google Slides',
-    'Figma','Zoom','Google Calendar','Dropbox','Microsoft Teams','Trello','Asana'].filter(name=>pluginApps.some(app=>app.name===name)),siteShortcut);
-  const createTypes={Chat:'Chat',Docs:'Doc',Slides:'Slide',Sheets:'Sheet',Meetings:'Page',Notes:'Note',Charts:'Chart',Forms:'Form',Drawings:'Drawing'};
-  const shortcuts=shortcutRow('Create',Object.keys(createTypes),label=>{
-    const type=createTypes[label];
-    const shortcut=button(label,()=>{
-      close();
-      if(type!=='Chat' && type!=='Page')openWorkspaceFile(create(type),true,{blank:true});
-      else if(label==='Chat')openScoutHome();
-      else {
-        navigate('Meetings');
-        $('local-workspace').querySelector('.call-hub')?.navigation?.start();
-      }
-    });
-    shortcut.prepend(type==='Note' ? workspaceAppIcon('note') : workspaceTabIcon(type,type==='Page'?'video':types[type][0]));
-    return shortcut;
-  });
-  shortcuts.classList.add('search-create-shortcuts');
-
   const sidebar=element('div','','search-sidebar');
   sidebar.id='search-sidebar';
   const heading=element('div','','creation-sidebar-head');
@@ -578,10 +483,10 @@ function initializeWorkspaceSearch() {
     if(tabMode)sort.parentElement.before(categories);
     else sidebar.append(categories);
     dialog.classList.toggle('tab-launcher',Boolean(tabMode));
-    dialog.classList.toggle('submitted-search',Boolean(tabMode && origin.dataset.submitted));
+    dialog.classList.toggle('submitted-search',Boolean(tabMode));
     input.classList.remove('browser-search-submitted-caret');
     input.type=tabMode?'text':'search';
-    input.placeholder=tabMode?'Search files or enter a URL':'Search…';
+    input.placeholder='Search…';
     returnFocus = origin;
     returnToken=token;
     pendingSelection=visits.get(token);
@@ -591,16 +496,20 @@ function initializeWorkspaceSearch() {
       tabHost=tabMode;
       tabHost.hidden=false;
       tabHost.append(dialog);
-      input.value=origin.dataset.query || '';
+      input.value=origin.dataset.query?.trim() || '';
       submittedQuery=origin.dataset.submitted ? input.value : '';
-      dialog.show();
-      workspaceDashboard.mount(tabHost,dialog,()=>input.focus(),item=>{
+      // Mount Home independently. Only explicit search opens the results dialog.
+      const showResults=()=>{
+        if(!dialog.open)dialog.show();
+        input.focus();
+      };
+      workspaceDashboard.mount(tabHost,dialog,showResults,item=>{
         const tab=returnFocus;
         close();
         item.open();
         tab?.dispatchEvent(new CustomEvent('tab-destination',{detail:item}));
-      },!input.value && !origin.dataset.submitted,returnToHub);
-      if(input.value || origin.dataset.submitted)input.focus();
+      },!input.value,returnToHub);
+      if(input.value)showResults();
     }else dialog.showModal();
     list.scrollTop=0;
     queryConnected();
@@ -608,8 +517,7 @@ function initializeWorkspaceSearch() {
   }
 
   function close() {
-    if (!dialog.open) return;
-    closeMenus();
+    if (!dialog.open && !tabHost) return;
     stopDictation();
     if(tabHost)workspaceNavigation.rememberTab();
     clearTimeout(timer);request?.abort();dialog.close();
@@ -628,10 +536,10 @@ function initializeWorkspaceSearch() {
 
   function returnToHub(){
     if(!tabHost || !workspaceDashboard.hideSearch())return false;
+    dialog.close();
     input.value=submittedQuery='';
     delete returnFocus.dataset.submitted;
     delete returnFocus.dataset.query;
-    dialog.classList.remove('submitted-search');
     workspaceNavigation.changed();
     return true;
   }
@@ -704,8 +612,6 @@ function initializeWorkspaceSearch() {
     if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      const menu=launcher.querySelector('details[open]');
-      if(menu){closeMenus();menu.querySelector('summary').focus();return;}
       dismiss();
       return;
     }
@@ -735,7 +641,7 @@ function initializeWorkspaceSearch() {
     if(!tabHost || !saved)return;
     category=saved.category;
     input.value=saved.query;
-    if(saved.query)workspaceDashboard.search();
+    if(saved.query?.trim())workspaceDashboard.search();
     oldestFirst=saved.oldestFirst;
     queryConnected();
     workspaceNavigation.restoreScroll(saved.scroll,list);

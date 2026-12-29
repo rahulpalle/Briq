@@ -1,3 +1,4 @@
+const toggleNotifications=require('./notification-menu.cjs');
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 const {mkdtemp,rm}=require('node:fs/promises');
@@ -58,10 +59,10 @@ async function main(){
     await page.locator('.assistant-assistant').last().filter({hasText:/connected model/}).waitFor({state:'visible'});
     await page.evaluate(()=>briqPreferences.notify('calendar','Event saved.','In app'));
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
-    await bell.click();
+    await toggleNotifications(page);
     assert.equal(await items.count(),0);
     assert.ok(await menu.getByText('No notifications yet',{exact:true}).isVisible());
-    await bell.click();
+    await toggleNotifications(page);
     console.log('PASS no foreground confirmations or ordinary replies, including replies delivered while away.');
     await sendAway('Create project "Product launch" with tasks Review budget, Prepare slides and Confirm venue');
     assert.equal(await page.evaluate(()=>files.find(f=>f.name==='Product launch')?.tasks.length),3);
@@ -84,7 +85,7 @@ async function main(){
     await page.locator('#assistant-new').click({modifiers:['Shift']});
     await page.locator('iframe.live-tab-body[data-nav-active]').waitFor();
     await page.waitForFunction(()=>!!document.querySelector('iframe.live-tab-body[data-nav-active]').contentWindow.scoutChatVisible);
-    await bell.click();
+    await toggleNotifications(page);
     assert.equal(await items.count(),0);
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
     await shot('working');
@@ -103,10 +104,11 @@ async function main(){
     const other=await context.newPage();
     await other.goto(base+'/recent');
     const synced=other.locator('#notifications-toggle .scout-count');
+    await other.locator('#sidebar-profile').click();
     await synced.waitFor({state:'visible',timeout:5000});
     assert.equal(await synced.innerText(),'1');
     await page.bringToFront();
-    if(!await menu.isVisible())await bell.click();
+    if(!await menu.isVisible())await toggleNotifications(page);
     await menu.getByRole('button',{name:'Read all',exact:true}).click();
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
     assert.equal(await items.count(),1);
@@ -134,7 +136,7 @@ async function main(){
       briqPreferences.notify('messages','New message','In app',{type:'Messages'});
       briqPreferences.notify('calendar','Event saved.','In app',{type:'Calendar',recordId:workspaceRecords.find(r=>r.title==='Later').id});
     }));
-    await bell.click();
+    await toggleNotifications(page);
     const incoming=items.filter({hasText:'New message'});
     assert.equal(await items.count(),2);
     assert.equal(await items.filter({hasText:'Launch review'}).count(),1);
@@ -147,16 +149,16 @@ async function main(){
     assert.equal(await items.count(),1);
     assert.equal(await incoming.count(),1);
     await page.reload();
-    await bell.click();
+    await toggleNotifications(page);
     await menu.getByRole('button',{name:'Clear all',exact:true}).click();
-    await bell.click();
+    await toggleNotifications(page);
     await page.goto(base+'/chat/new');
     await page.evaluate(()=>window.showSettingsPage({section:'notifications'}));
     await page.locator('#settings-notifications select[aria-label="Upcoming events from Scout"]').selectOption('Off');
     await page.evaluate(()=>window.hideSettingsPage());
     await sendAway('Schedule event "Coming up" '+soon);
     assert.ok(await page.evaluate(()=>workspaceRecords.some(r=>r.title==='Coming up')));
-    await bell.click();
+    await toggleNotifications(page);
     assert.equal(await items.count(),0);
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
     await away(()=>page.evaluate(()=>briqPreferences.notify('reminders','Review is due now','In app')));

@@ -68,10 +68,11 @@ const {chromium}=require('playwright');
         const popup=await prompt.boundingBox();
         assert.ok(popup.y>=tabs.y+tabs.height,'Incoming call must clear the tab bar');
         assert.ok(popup.y>=tools.y+tools.height,'Incoming call must clear conversation controls');
-        assert.ok(await receiver.locator('#notifications-toggle').evaluate(bell=>{
-          const {left,top,width,height}=bell.getBoundingClientRect();
-          return bell.contains(document.elementFromPoint(left+width/2,top+height/2));
-        }),'Notifications must remain clickable while ringing');
+        const account=await receiver.locator('.preview-account').boundingBox();
+        assert.ok(popup.x>=account.x+account.width && popup.x<account.x+account.width+12);
+        const sidebar=await receiver.locator('body>.sidebar').boundingBox();
+        assert.ok(popup.x+popup.width<=sidebar.x+sidebar.width-4);
+        assert.ok(popup.y>receiver.viewportSize().height/2);
         if(process.env.PROOF)await receiver.locator('.pref-toast').waitFor({state:'hidden'});
         await shot(receiver,'ring');
         if(process.env.PROOF){

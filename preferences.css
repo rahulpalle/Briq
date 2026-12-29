@@ -75,7 +75,7 @@ body:has(#settings-dialog[open]) .global-tab-bar [data-workspace-selected] > .wo
 }
 .pref-toast .pref-toast-close:hover{color:var(--text)}
 .pref-toast .pref-toast-close:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-shortcuts #search-box .search-create-shortcuts,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle{display:none!important}
+html.hide-snippets .mail-snippet,html.hide-previews .messages-conversation>span,html.hide-dates .meeting-date,html.hide-sources .assistant-message-source,html.hide-bell #notifications-toggle .scout-count{display:none!important}
 html.hide-dates .meeting-entry-title{grid-column:1/-1}
 html.large-chat .assistant-message,html.large-chat .assistant-message p{font-size:18px}
 @container preferences (max-width:750px){
@@ -169,23 +169,35 @@ html[data-theme='light'] .profile-art svg:last-child{color:#a54a08}
   width:6px;height:6px;box-sizing:border-box;border-radius:50%;background:var(--text-soft);
   box-shadow:0 0 0 2px var(--bg);pointer-events:none;z-index:1
 }
-.workspace-shell .global-tab-bar>#notifications-toggle:has(.scout-count:not([hidden])){
-  display:inline-flex;align-items:center;gap:4px;width:max-content;min-width:max-content;
-  padding-inline:6px 0;flex-shrink:0
+#rail-detail #notifications-toggle{display:flex;align-items:center;justify-content:space-between}
+#workspace-alert-stack,#workspace-notifications{
+  box-sizing:border-box;width:calc(var(--context-track,214px) - 11px);
+  left:calc(var(--rail-width,48px) + 4px);
+  max-width:calc(100vw - var(--rail-width,48px) - 12px);
 }
+#workspace-alert-stack{
+  position:fixed;bottom:max(8px,env(safe-area-inset-bottom));z-index:1500;
+  display:flex;flex-direction:column;align-items:flex-start;gap:8px;
+  pointer-events:none;
+}
+#workspace-alert-stack>*{pointer-events:auto;min-width:0;max-width:100%;overflow-wrap:anywhere}
+#workspace-alert-stack .pref-toast{position:static;max-width:100%;font-size:13px;line-height:18px;border-radius:14px;box-shadow:0 4px 16px var(--shadow)}
 #notifications-toggle .scout-count{
-  align-self:flex-start;margin-block-start:1px;pointer-events:none;min-width:15px;height:15px;
+  align-self:center;pointer-events:none;min-width:15px;height:15px;
   padding:0 4px;display:grid;place-content:center;border-radius:10px;
   color:var(--accent-ink);background:var(--accent);line-height:1;
   font-size:10px;font-weight:600;white-space:nowrap;box-shadow:0 0 0 2px var(--bg)
 }
 #workspace-notifications {
-  width:min(336px,calc(100vw - 16px));max-height:min(480px,70dvh);overflow:auto;overscroll-behavior:contain;
+  max-height:min(480px,70dvh);overflow:auto;overscroll-behavior:contain;
   border:0;background:var(--hover);padding:8px;border-radius:12px;box-shadow:var(--popup-shadow,0 10px 32px #0005)
 }
 #workspace-notifications .notifications-header{display:flex;align-items:center;justify-content:space-between}
 #workspace-notifications h2{font-size:15px;line-height:22px;font-weight:600;margin:6px 8px 9px;letter-spacing:-.02em}
-#workspace-notifications p{padding:4px 8px 10px}
+#workspace-notifications p{padding:4px 8px 10px;overflow-wrap:anywhere}
+#workspace-notifications p:has(.briq-empty-panel){padding:0;margin:0}
+#workspace-notifications .briq-empty-panel{padding:18px 6px}
+#workspace-notifications .briq-empty-panel strong{font-size:15px}
 #workspace-notifications .scout-notice{
   width:100%;display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:3px 9px;
   text-align:left;align-items:center;background:transparent;border:0;border-radius:8px;position:relative;
@@ -211,7 +223,7 @@ html[data-theme="light"] #workspace-notifications .scout-notice .workspace-tab-i
   margin-inline-end:3px;width:var(--toolbar-size);min-height:var(--toolbar-size);padding:0;border-radius:50%;font-size:19px;line-height:1
 }
 #notifications-actions:not([hidden]) {
-  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0 0
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;padding:6px 0 0
 }
 #workspace-notifications #notifications-close:is(:hover,:focus-visible),
 #notifications-actions button:not(:disabled):is(:hover,:focus-visible) {

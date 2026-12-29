@@ -2850,11 +2850,10 @@ $('workspace-notifications').addEventListener('beforetoggle',event=>{
   event.currentTarget.querySelector('p').textContent=homeNotificationText() || 'No notifications yet.';
   briqPreferences.renderAlerts();
   const rail=event.source?.closest('.preview-rail [data-group]');
-  const bounds=(rail || $('notifications-toggle')).getBoundingClientRect();
-  const width=Math.min(336,innerWidth-16);
-  const top=rail?Math.min(bounds.top,innerHeight-Math.min(480,innerHeight*.7)-8):bounds.bottom+6;
-  event.currentTarget.style.top=Math.max(8,top)+'px';
-  event.currentTarget.style.left=Math.max(8,Math.min(rail?bounds.right+8:bounds.right-width,innerWidth-width-8))+'px';
+  const bounds=rail?.getBoundingClientRect();
+  const panel=event.currentTarget;
+  panel.style.top=bounds?Math.max(8,Math.min(bounds.top,innerHeight-Math.min(480,innerHeight*.7)-8))+'px':'auto';
+  panel.style.bottom=bounds?'auto':'max(8px,env(safe-area-inset-bottom))';
 });
 $('file-menu').addEventListener('toggle', event => {
   if (event.newState === 'closed' && !$('file-menu').matches(':popover-open')) closeFileMenu();

@@ -16,7 +16,7 @@ const briqPreferences = (() => {
   function apply(){
     const root=document.documentElement;
     window.synchronousTheme.setAppearance(prefs);
-    for(const name of ['snippets','previews','shortcuts','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
+    for(const name of ['snippets','previews','dates','sources','bell'])root.classList.toggle('hide-'+name,prefs[name]===false);
     root.classList.toggle('scout-playback',get('playback')!==false);
     root.classList.toggle('large-chat',prefs.largeChat===true);
   }
@@ -55,8 +55,9 @@ const briqPreferences = (() => {
     placeNavigation();
     const main=document.querySelector('main').getBoundingClientRect();
     const header=document.querySelector('.global-tab-bar')?.getBoundingClientRect();
-    const left=Math.max(0,main.left),top=Math.max(0,header?.bottom || main.top);
-    Object.assign(dialog.style,{left:left+'px',top:top+'px',width:Math.min(main.width,innerWidth-left)+'px',height:(innerHeight-top)+'px'});
+    const bounds=header && document.body.classList.contains('tab-body-split') && main.width<280 ? header : main;
+    const left=Math.max(0,bounds.left),top=Math.max(0,header?.bottom || main.top);
+    Object.assign(dialog.style,{left:left+'px',top:top+'px',width:Math.min(bounds.width,innerWidth-left)+'px',height:(innerHeight-top)+'px'});
   }
   function setSearch(expanded){
     search.hidden=!expanded;
@@ -71,7 +72,7 @@ const briqPreferences = (() => {
   const groups=[
     ['Account',['account','Account','profile'],['usage','Usage','usage'],['storage','Storage','storage'],['billing','Billing','project'],['security','Password','signaturePen']],
     ['Preferences',['general','General','settings'],['appearance','Appearance','textColor'],['notifications','Notifications','bell'],['voice','Voice','microphone'],['memory','Personalization','brain'],['plugins','Plugins','plug'],['connections','Connections','link'],['automations','Automations','activity'],['triggers','Triggers','scheduledMail']],
-    ['Apps',['assistant','Chat','composeChat'],['preferences','Space','folder'],['meetings','Meetings','video'],['calendar','Calendar','calendar'],['messages','Messages','message'],['mail','Mail','mail'],['browser','Browser','globe'],['sms','SMS','message']]
+    ['Apps',['assistant','Chat','composeChat'],['preferences','Space','folder'],['meetings','Meetings','video'],['calendar','Calendar','calendar'],['messages','Messages','message'],['mail','Mail','mail'],['sms','SMS','message']]
   ];
   function setup(node){
     dialog=node;tabs=node.querySelector('.settings-tabs');panels=node.querySelector('.settings-panels');
@@ -160,7 +161,6 @@ const briqPreferences = (() => {
     row(panel('calendar'),'Default invite reminder','For new local events.',selectBox(['None','5 min','10 min','15 min','30 min','60 min'],get('invite')||'None',v=>save('invite',v)));
     toggle(panel('messages'),'Conversation previews','Show the latest message in conversation lists.','previews');
     toggle(panel('mail'),'Email previews','Show a snippet beside each subject.','snippets');
-    toggle(panel('browser'),'New tab shortcuts','Show app shortcuts below the search bar.','shortcuts');
     for(const id of ['meetings','mail','calendar'])row(panel(id),'Connected accounts','',button('Manage',()=>go('connections')));
     row(panel('calendar'),'Start of week','Applies to the calendar grid.',selectBox(['Sunday','Monday','Saturday'],({0:'Sunday',1:'Monday',6:'Saturday'})[get('weekStart')||0],v=>{
       const day={Sunday:0,Monday:1,Saturday:6}[v];save('weekStart',day);calendarState.instance?.setOption('firstDay',day);
@@ -409,7 +409,7 @@ const briqPreferences = (() => {
       row(host,name,description,select);
     }
     host.append(note,el('h4','Delivery'));
-    toggle(host,'Notification bell','Show the notification center in the top bar.','bell');
+    toggle(host,'Notification badge','Show unread notification counts in the account menu.','bell');
     toggle(host,'Show banners','Display in-app alerts as they arrive.','banners');
     host.append(el('p',supported?'Desktop alerts use this browser while Briq is open. If unavailable, alerts appear in Briq.':'This browser supports in-app alerts only.','pref-note'));
     host.append(button('Send test notification',()=>notify('test','This is a test notification.',Object.keys(categories).some(id=>['Desktop','Both'].includes(channel(id)))?'Both':'In app')),
@@ -692,14 +692,6 @@ const briqPreferences = (() => {
     if(hasHistory){footer.before(history);rememberVisibleNotifications();}
     else if(!homeNotificationText())empty.replaceChildren(emptyPanel('bell','No notifications yet','You’ll see updates and mentions here.'));
   }
-  function positionToast(toast){
-    if(!toast)return;
-    const bell=$('notifications-toggle');
-    const bounds=bell?.getBoundingClientRect();
-    toast.style.top=bounds?.width?(bounds.bottom+8)+'px':'';
-    toast.style.left=bounds?.width?Math.max(8,Math.min(bounds.right,innerWidth-8)-toast.offsetWidth)+'px':'';
-  }
-  if(window===top)window.addEventListener('resize',()=>positionToast(document.querySelector('.pref-toast')));
   function notify(id,text,delivery=channel(id),destination){
     if(delivery==='Off')return;
     if(window!==top){
@@ -748,8 +740,7 @@ const briqPreferences = (() => {
     const toast=el('div',clickable?'':text,'pref-toast');toast.setAttribute('role','status');
     if(clickable)toast.append(button(text,()=>{toast.remove();open()},'scout-toast-link'));
     const close=button('×',()=>toast.remove(),'pref-toast-close');close.ariaLabel='Dismiss notification';
-    toast.append(close);document.body.append(toast);
-    positionToast(toast);
+    toast.append(close);$('workspace-alert-stack').append(toast);
     setTimeout(()=>toast.remove(),4000);
   }
   function runRules(trigger){

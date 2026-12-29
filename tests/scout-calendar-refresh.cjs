@@ -61,8 +61,8 @@ async function verify(browser,base,mode,width){
       return getComputedStyle(el).backgroundColor;
     });
   };
-  const bell=page.locator('.global-tab-bar #notifications-toggle');
-  const reference=await hoverColor(bell);
+  const menu=page.locator('.global-tab-bar [aria-label="Selected tab actions"]');
+  const reference=await hoverColor(menu);
   assert.notEqual(reference,'rgba(0, 0, 0, 0)');
   assert.equal(await hoverColor(trigger),reference);
   await page.mouse.move(0,0);

@@ -163,9 +163,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
       </button>
       <button class="icon-button" id="assistant" aria-controls="assistant-panel" aria-expanded="false" aria-label="Scout" title="Scout · type @scout"></button>
-      <button class="icon-button" id="notifications-toggle" popovertarget="workspace-notifications" aria-label="Notifications" title="Notifications">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
-      </button>
       <section id="workspace-notifications" popover aria-labelledby="workspace-notifications-title">
         <header class="notifications-header">
           <h2 id="workspace-notifications-title">Notifications</h2>
@@ -707,5 +704,9 @@
     </div>
   </div>
 </dialog>
+<div hidden id="notification-menu-storage">
+  <button type="button" id="notifications-toggle" aria-label="Notifications" aria-controls="workspace-notifications">Notifications</button>
+</div>
+<div id="workspace-alert-stack"></div>
 </body>
 </html>

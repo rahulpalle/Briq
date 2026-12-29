@@ -255,7 +255,28 @@ const scoutInline=(()=>{
     let chart=canChart && numeric.length===columns.length && ['chart','bar'].includes(kind);
     const mode=kind==='bar' || !chronological && rows.some(r=>Number.isNaN(number(r[0])))?'bar':'line';
     const toggle=button('',()=>{chart=!chart;show();},'icon-button');
-    const copy=scoutCopyButton('Copy table',()=>[header,...sorted].map(row=>row.join('\t')).join('\n'));
+    const copy=scoutIconButton('Copy table','scoutCopy',()=>{
+      if(!chart)return scoutCopyText(copy,[header,...sorted].map(row=>row.join('\t')).join('\n'));
+      // Start the clipboard write within the click, before PNG encoding finishes.
+      return scoutCopy(copy,()=>navigator.clipboard.write([new ClipboardItem({
+        'image/png':chartSnapshot(root).render()
+      })]));
+    });
+    enableScoutChatDrag(body,()=>{
+      const matrix=[header,...(chart?rows:sorted)].map(row=>row.slice());
+      const text=matrix.map(row=>row.join('\t')).join('\n');
+      if(!chart){
+        const name=header[0]+'.tsv';
+        return {name,readAttachment:()=>({matrix,text,original:new File([text],name,{type:'text/tab-separated-values'})})};
+      }
+      const {title,view,render}=chartSnapshot(root);
+      const name=title+'.png';
+      return {name,readAttachment:async()=>{
+        const original=new File([await render()],name,{type:'image/png'});
+        const description=title+' ('+view.mode+' chart). Visible series: '+view.shown.map(s=>s.name).join(', ');
+        return {original,matrix,text:description+'\n'+text,fileType:'Chart'};
+      }};
+    });
     if(canChart && numeric.length===columns.length)bar.append(toggle);
     bar.append(copy);
     root.append(bar,body);
@@ -291,6 +312,7 @@ const scoutInline=(()=>{
       body.replaceChildren(sheet);
     }
     function show(){
+      setScoutButtonIcon(copy,chart?'Copy chart':'Copy table','scoutCopy');
       setScoutButtonIcon(toggle,chart?'View table':'View chart',chart?'sheet':'chart');
       body.classList.toggle('is-plot',chart);
       if(chart)chartViews.set(root,plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix));
@@ -436,17 +458,22 @@ const scoutInline=(()=>{
     }
     const images=[];
     for(const node of entry.querySelectorAll('.scout-data')){
-      const view=chartViews.get(node)?.();
-      if(!view)continue;
-      const before=node.previousElementSibling;
-      const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
-        before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
-      const fallback=view.shown.length===1?view.shown[0].name+' by '+view.axis:'Comparison by '+view.axis;
-      const title=(caption && before.textContent.trim() || fallback).replace(/\s+/g,' ').slice(0,120);
-      const theme=chartThemeTokens();
-      images.push({title,render:()=>chartImage(view,title,theme)});
+      const snapshot=chartSnapshot(node);
+      if(snapshot)images.push(snapshot);
     }
     return images;
+  }
+
+  function chartSnapshot(node){
+    const view=chartViews.get(node)?.();
+    if(!view)return;
+    const before=node.previousElementSibling;
+    const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
+      before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
+    const fallback=view.shown.length===1?view.shown[0].name+' by '+view.axis:'Comparison by '+view.axis;
+    const title=(caption && before.textContent.trim() || fallback).replace(/\s+/g,' ').slice(0,120);
+    const theme=chartThemeTokens();
+    return {title,view,render:()=>chartImage(view,title,theme)};
   }
 
   function chartImage({axis,labels,shown,mode,unitPrefix,unitSuffix},title,theme){

@@ -65,7 +65,7 @@ async function main(){
       el.querySelector('svg')?.isEqualNode(outlineIcon(glyph)) && el.title===el.getAttribute('aria-label'),glyph),name);
     assert.equal(await toolbar.textContent(),'');
     await checkIcon('View table','sheet');
-    await checkIcon('Copy table','scoutCopy');
+    await checkIcon('Copy chart','scoutCopy');
     await action('View table').click();
     await checkIcon('View chart','chart');
     const rows=page.locator('.scout-data tbody tr');
@@ -82,7 +82,7 @@ async function main(){
     assert.equal(await toolbar.textContent(),'');
     await action('View chart').press('Enter');
     await chart.waitFor();
-    await page.waitForFunction(()=>document.querySelector('.scout-data-tools [aria-label="Copy table"] svg')?.isEqualNode(outlineIcon('scoutCopy')));
+    await page.waitForFunction(()=>document.querySelector('.scout-data-tools [aria-label="Copy chart"] svg')?.isEqualNode(outlineIcon('scoutCopy')));
     assert.equal(await toolbar.textContent(),'');
     await send('Make a chart of regional sales, East 32 and West 24');
     assert.equal(await page.locator('.scout-plot-area rect').count(),2);

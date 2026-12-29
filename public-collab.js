@@ -2005,7 +2005,7 @@ function startIncomingCalls(){
     const decline=button('Decline',()=>answer(call.id),'message-call-decline');
     const join=button('Join',()=>joinMessageCall(call,join),'message-call-join');
     card.append(avatar,description,decline,join);
-    document.body.append(card);
+    $('workspace-alert-stack').prepend(card);
     ring();
     ringTimer=setInterval(ring,2700);
     expiry=setTimeout(()=>stop(call.id),Math.min(35000,call.remaining));

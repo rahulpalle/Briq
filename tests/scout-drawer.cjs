@@ -1,3 +1,4 @@
+const toggleNotifications=require('./notification-menu.cjs');
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 const {join}=require('node:path');
@@ -51,9 +52,9 @@ async function main(){
     };
     const quiet=async()=>{
       assert.equal(await bell.locator('.scout-count').isVisible(),false);
-      await bell.click();
+      await toggleNotifications(page);
       assert.equal(await page.locator('#workspace-notifications .scout-notice').count(),0);
-      await bell.click();
+      await toggleNotifications(page);
     };
     const ask=async(frame,text)=>{
       const prompt=frame.locator('#assistant-prompt');
@@ -164,7 +165,7 @@ async function main(){
     for(const mode of ['light','dark']){
       await page.evaluate(m=>synchronousTheme.set(m),mode);
       await page.mouse.move(1,1);await shot('drawer-'+mode);
-      await bell.click();await shot('quiet-'+mode);await bell.click();
+      await toggleNotifications(page);await shot('quiet-'+mode);await toggleNotifications(page);
     }
     assert.deepEqual(errors,[]);
     console.log('PASS delayed replies stay in chat, built-in replies and note creation work without a provider, and the bell stays empty.');

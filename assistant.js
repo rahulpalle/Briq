@@ -74,7 +74,9 @@ function assistantActivePage(item,includeText,automatic=false){
   if(host.document.querySelector('#settings-dialog[open]'))
     return withLiveMeetingContext(host.currentAssistantPage(null,includeText),includeText);
   const frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
+  // A live pane may still be loading its app helpers, or closing mid-navigation.
   const owner=frame ? frame.contentDocument?.defaultView : host;
+  if(frame && !owner?.tabNavigationController)return {label:'Current page',text:''};
   const page=item && !includeText ? {label:item.name || 'Untitled file',item} :
     owner?.currentAssistantPage?.(item,includeText,automatic) || {label:'Current page',text:''};
   return withLiveMeetingContext(page,includeText);
@@ -603,16 +605,19 @@ function scoutIconButton(label,icon,click){
 }
 
 async function scoutCopyText(control,value){
-  if(value==null)return;
+  if(value!=null)return scoutCopy(control,()=>navigator.clipboard.writeText(value));
+}
+
+async function scoutCopy(control,write){
   try{
-    await navigator.clipboard.writeText(value);
+    await write();
     const check=outlineIcon('checkmark');
     control.replaceChildren(check);
     setTimeout(()=>{
       if(control.firstChild===check)control.replaceChildren(outlineIcon('scoutCopy'));
     },1300);
   }catch{
-    $('assistant-status').textContent='Could not copy. Select the text and copy it manually.';
+    $('assistant-status').textContent=control.title==='Copy chart'?'Could not copy the chart. Allow clipboard access and try again.':'Could not copy. Select the text and copy it manually.';
   }
 }
 
@@ -3475,7 +3480,7 @@ function initializeAssistant() {
     if (event.key === 'Delete') closeAssistantTab(assistantThreadId);
     else openAssistantThread(next,true);
   };
-  $('assistant').append(outlineIcon('scout'));
+  $('assistant').append(outlineIcon('sidebar'));
   $('assistant-model-trigger').prepend(outlineIcon('brain'));
   $('assistant-add-icon').append(outlineIcon('plus'));
   $('assistant-projects').prepend(outlineIcon('folder'));
@@ -3935,9 +3940,10 @@ async function attachScoutUploads(selection) {
     for(const file of queue){
       if(target===assistantAttachments)$('assistant-status').textContent='Reading '+file.name+'…';
       try{
-        const source=await readScoutUpload(file);
+        // Internal drops share the upload queue so a quick Send waits for the original.
+        const source=file.readAttachment ? await file.readAttachment() : await readScoutUpload(file);
         // The model sees only the excerpt. Preview and download bytes stay separate from chat text.
-        const notice=addAssistantAttachment(file.name,source.text,{...source,original:file},target);
+        const notice=addAssistantAttachment(file.name,source.text,{original:file,...source},target);
         if(notice)notices.add(notice);
       }catch(error){
         failed=true;
@@ -3952,6 +3958,24 @@ async function attachScoutUploads(selection) {
       syncAssistantConversation();
     }
   }
+}
+
+// Only a drag started in this page can resolve an internal attachment.
+const scoutChatDragType='application/x-briq-chat-attachment';
+let scoutChatDrag;
+function enableScoutChatDrag(node,attachment){
+  node.draggable=true;
+  node.addEventListener('dragstart',event=>{
+    if(event.target.closest('.scout-file-download')){event.preventDefault();return;}
+    const token=crypto.randomUUID();
+    scoutChatDrag={token,attachment};
+    event.dataTransfer.setData(scoutChatDragType,token);
+    event.dataTransfer.effectAllowed='copy';
+  });
+  node.addEventListener('dragend',()=>{
+    scoutChatDrag=null;
+    $('assistant-panel').classList.remove('scout-drop-active');
+  });
 }
 
 function enableScoutFileDrag(node,file) {
@@ -4193,6 +4217,7 @@ function initializeAssistantAttachments() {
   overlay.append(pill);
   panel.append(overlay);
   const acceptsDrop=transfer=>transfer && (transfer.types.includes('Files') ||
+    (scoutChatDrag && transfer.types.includes(scoutChatDragType)) ||
     (scoutDraggedFile && transfer.types.includes(scoutWorkspaceDragType)));
   panel.ondragenter=panel.ondragover=event=>{
     if(!acceptsDrop(event.dataTransfer))return;
@@ -4208,7 +4233,11 @@ function initializeAssistantAttachments() {
     const transfer=event.dataTransfer;
     if(!acceptsDrop(transfer))return;
     event.preventDefault();
-    if(transfer.types.includes('Files')){
+    if(scoutChatDrag && transfer.getData(scoutChatDragType)===scoutChatDrag.token){
+      const {attachment}=scoutChatDrag;
+      scoutChatDrag=null;
+      attachScoutUploads([attachment()]);
+    }else if(transfer.types.includes('Files')){
       const dropped=Array.from(transfer.files);
       if(dropped.length)attachScoutUploads(dropped);
       else $('assistant-status').textContent='Drop individual files to attach them.';

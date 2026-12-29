@@ -243,7 +243,7 @@ const workspaceNavigation = (() => {
         if(Number(page)>1)params.set('pdfPage',page);
       }
     }
-    if (!$('assistant-panel').inert && (!isFullPageScout() || assistantConversation())) params.set('chat',assistantConversation() ? assistantThreadId : 'new');
+    if (!$('assistant-panel').inert && (!params.size || !isFullPageScout() || assistantConversation())) params.set('chat',assistantConversation() ? assistantThreadId : 'new');
     return params;
   }
 
