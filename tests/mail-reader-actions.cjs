@@ -42,8 +42,13 @@ async function verify(browser,base,colorScheme){
     }
     return r.fulfill({json:{status,list:{items:archived||deleted?[]:[message]},message,archive:{id:message.id}}[action]||{}});
   });
+  async function setTheme(mode){
+    await page.evaluate(value=>window.synchronousTheme.set(value),mode);
+    // The view transition applies the theme asynchronously.
+    await page.waitForFunction(value=>document.documentElement.dataset.theme===value,mode);
+  }
   await page.goto(base+'/mail');
-  await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
+  await setTheme(colorScheme);
   const row=page.locator('.mailbox-row[data-id=sample1]');
   const more=page.locator('.comm-reader-actions .mail-reader-more');
   const back=page.locator('.comm-reader-actions .comm-back');
@@ -68,6 +73,18 @@ async function verify(browser,base,colorScheme){
   try{
     await page.waitForFunction(()=>document.querySelector('.mail-html-body')?.contentDocument?.querySelector('div')?.style.backgroundImage.includes('data:image/png'),null,{timeout:2000});
   }finally{releaseImages()}
+  const backFill=()=>back.evaluate(el=>getComputedStyle(el).backgroundColor);
+  const transparent='rgba(0, 0, 0, 0)';
+  await page.mouse.move(0,0);
+  assert.equal(await backFill(),transparent);
+  await page.keyboard.press('Tab');
+  await back.focus();
+  assert.ok(await back.evaluate(el=>el.matches(':focus-visible')));
+  assert.equal(await backFill(),transparent,'Keyboard focus alone should leave the back arrow clear');
+  await back.hover();
+  assert.notEqual(await backFill(),transparent,'The back arrow should have a hover circle');
+  await page.mouse.move(0,0);
+  assert.equal(await backFill(),transparent,'The circle should disappear when the pointer leaves');
   await more.click();
   await checkShape(more,true);
   assert.deepEqual(await menu.locator('button').allTextContents(),['Pin','Star','Archive','Create event','Add to tasks','Snooze','Add tag','Delete','Mark as unread']);
@@ -100,7 +117,7 @@ async function verify(browser,base,colorScheme){
       ['td','div'].every(tag=>doc.querySelector(tag).style.backgroundImage.includes('data:image/png'));
   });
   for(const mode of [colorScheme==='dark'?'light':'dark',colorScheme]){
-    await page.evaluate(value=>window.synchronousTheme.set(value),mode);
+    await setTheme(mode);
     for(const tag of ['td','div']){
       assert.ok(await frame.locator(tag).evaluate(el=>getComputedStyle(el).backgroundImage.includes('data:image/png')));
     }

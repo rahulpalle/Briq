@@ -985,7 +985,8 @@ html[data-theme="light"] .mail-files button.mail-file-open{box-shadow:0 2px 12px
   box-sizing:border-box;flex:none;min-width:0;width:var(--mail-action-size,28px);height:var(--mail-action-size,28px);
   padding:0;background:transparent;border:0;border-radius:50%;box-shadow:none;color:var(--muted)
 }
-.comm-connected-mail .comm-reader :is(.comm-back,.mail-message-actions>button.mail-reader-more):is(:hover,:focus-visible,:active,[aria-expanded=true]),
+.comm-connected-mail .comm-reader .comm-back:hover,
+.comm-connected-mail .comm-reader .mail-message-actions>button.mail-reader-more:is(:hover,:focus-visible,:active,[aria-expanded=true]),
 .comm-connected-mail .comm-reader .mail-reader-more:has(+ :popover-open){
   background:var(--row-hover,var(--hover));color:var(--text)
 }
