@@ -164,7 +164,7 @@ body.workspace-shell{padding-right:0}
   --space-time-width:calc(var(--space-time-inset) - var(--space-end) - var(--space-tool-width) - var(--space-tool-gap));
   height:100dvh;overflow:auto;scrollbar-width:none;
 }
-.workspace-shell > main:has(.space-accounts-path) > .workspace-page-header{position:sticky;top:0;z-index:12}
+.workspace-shell:not(.tab-body-split) > main:has(.space-accounts-path) > .workspace-page-header{position:sticky;top:0;z-index:12}
 .workspace-shell .workspace-page-header > .topbar:has(>#workspace-path.space-accounts-path){
   display:flex;align-items:center;justify-content:space-between;gap:4px;
   padding-inline:var(--space-start) var(--space-end);
