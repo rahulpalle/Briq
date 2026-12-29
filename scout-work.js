@@ -489,8 +489,18 @@ function scoutProposalPlan(proposal,id){
   }
   return {preview:preview.join('\n\n'),plan:prepareAssistantActions(actions,{parent},[])};
 }
+// Background proposals anchor their approval to a saved result. Keep the
+// existing live controls when a new turn rebuilds that result in the chat.
+const scoutOpenProposals=new Map();
 function scoutProposalButton(entry,message){
   const threadId=assistantThreadId;
+  const open=scoutOpenProposals.get(message.id);
+  if(open?.threadId===threadId && open.proposal===JSON.stringify(message.proposal)){
+    const card=open.review.nextElementSibling;
+    entry.append(open.review);
+    if(card?.matches('.scout-review'))entry.append(card);
+    return;
+  }
   const send=message.proposal.send || [];
   const workspace=Boolean(message.proposal.files?.length || message.proposal.tasks?.length || message.proposal.drafts?.length);
   const saveLabel=message.proposal.drafts?.length?'Review suggested work':'Review files and tasks';
@@ -509,6 +519,7 @@ function scoutProposalButton(entry,message){
   };
   const review=button(label,async()=>{
     review.disabled=true;
+    scoutOpenProposals.set(message.id,{threadId,review,proposal:JSON.stringify(message.proposal)});
     try{
       if(!assistantActionsEnabled())throw Error(label===saveLabel?'Enable workspace actions to save these suggestions.':'Enable workspace actions to save or send these suggestions.');
       const notes=[];
@@ -587,7 +598,10 @@ function scoutProposalButton(entry,message){
       render();syncAssistantConversation();
       if(window.betaAccount)await betaFlush();
     }catch(error){await workspaceAlert(error.message);}
-    finally{review.disabled=false;}
+    finally{
+      if(scoutOpenProposals.get(message.id)?.review===review)scoutOpenProposals.delete(message.id);
+      review.disabled=false;
+    }
   },'assistant-file-link');
   review.dataset.scoutReview='';
   entry.append(review);

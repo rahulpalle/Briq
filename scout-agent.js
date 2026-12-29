@@ -223,7 +223,15 @@ function scoutReviewCommand(text){
   const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
   const cancel=/^(?:cancel(?: it)?|stop|no|don['’]?t send(?: it)?|do not send(?: it)?)$/.test(command);
   const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
-  return cancel?'cancel':send?'send':'revise';
+  if(cancel || send)return cancel?'cancel':'send';
+  // A fresh question is its own turn. Only an explicit draft edit belongs
+  // in the message rewriter, which has no access to normal Scout tools.
+  const edit=command.replace(/^(?:can|could|would) (?:you|u) (?:please )?/,'');
+  const direct=scoutMessageEdit(text);
+  if(direct)return 'revise';
+  const wording=/^(?:edit|revise|rewrite|reword|shorten|expand|rephrase|change|make|replace) (?:it|(?:this |that |the )?(?:message|draft|text|wording|tone))\b/;
+  const detail=/^(?:add|remove|include|mention)\b.*\b(?:in|to|from) (?:it|(?:this |the )?(?:message|draft))\b/;
+  return wording.test(edit) || detail.test(edit)?'revise':null;
 }
 
 // The pending decision belongs to the live request, never to a saved message.
@@ -265,18 +273,23 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
   const heading=element('strong','Awaiting approval');
   heading.prepend(outlineIcon('shield'));
   card.append(heading,message,controls);
-  const indicator='review:'+id;
+  const indicator='review:'+(request?.promptId || id);
   return new Promise(resolve=>{
     let revision;
     function finish(approved){
       if(request){
         if(request.review!==card)return;
         revision?.abort();
+        assistantHeldReviews.delete(request.promptId);
+        delete request.setReviewBusy;
         delete request.respondToReview;
         delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
-        if(assistantThreadId===id)renderAssistantQueue();
+        if(assistantThreadId===id){
+          renderAssistantQueue();
+          updateAssistantSend();
+        }
         window.removeEventListener('pagehide',abort);
         briqPreferences.setActivity('Scout',indicator,0);
         briqPreferences.dismissActivityNotice(indicator);
@@ -286,21 +299,26 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
       resolve(approved);
     }
     const abort=()=>finish(false);
+    const claim=()=>assistantThreadId===id && card.isConnected &&
+      (!request || (request.review===card && resumeScoutReview(request)));
     const approve=button(action,()=>{
-      if(assistantThreadId!==id || (request && assistantRequests.get(id)!==request) || !card.isConnected)return;
-      if(!preview){finish(true);return;}
-      const approved=preview.read();
-      if(approved)finish(approved);
+      const approved=preview?preview.read():true;
+      if(approved && claim())finish(approved);
     },'scout-approve');
-    controls.append(button('Cancel',()=>finish(false)),approve);
+    const cancel=button('Cancel',()=>{if(claim())finish(false);});
+    controls.append(cancel,approve);
     if(anchor){
       anchor.after(card);
       card.scrollIntoView({block:'nearest'});
       return;
     }
     request.review=card;
+    request.setReviewBusy=busy=>{
+      cancel.disabled=busy;
+      approve.disabled=busy || !!revision;
+    };
     const messageDraft=action==='Send message' && !!preview;
-    request.canRevise=text=>messageDraft && !revision && scoutReviewCommand(text)==='revise';
+    request.canRevise=text=>messageDraft && !revision && !['cancel','send'].includes(scoutReviewCommand(text));
     request.respondToReview=(text,typed)=>{
       if(assistantThreadId!==id || assistantRequests.get(id)!==request || request.review!==card || !card.isConnected)return false;
       const command=scoutReviewCommand(text);
@@ -310,7 +328,9 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
         approve.click();
         return true;
       }
-      if(!request.canRevise(text))return false;
+      // Steer explicitly targets this draft. Plain Enter only does so for a
+      // recognized revision, never for a separate question.
+      if(!request.canRevise(text) || (typed && command!=='revise'))return false;
       revision=new AbortController();
       const {signal}=revision;
       approve.disabled=preview.pane.inert=true;
@@ -325,17 +345,21 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
         revision=null;
         heading.lastChild.textContent='Awaiting approval';
         approve.disabled=preview.pane.inert=false;
-        if(assistantThreadId===id)renderAssistantQueue();
+        if(assistantThreadId===id){
+          renderAssistantQueue();
+          updateAssistantSend();
+        }
       });
       return true;
     };
     renderAssistantQueue();
+    if(assistantThreadId===id)updateAssistantSend();
     request.signal.addEventListener('abort',abort,{once:true});
     window.addEventListener('pagehide',abort,{once:true});
     briqPreferences.setActivity('Scout',indicator,1);
     if(!scoutChatVisible(id) || document.hidden)
       briqPreferences.activityNotice(indicator,'Scout needs approval','Review the proposed action.',{type:'Scout'},
-        ()=>scoutHost().showScoutReceipt(id));
+        ()=>scoutHost().showScoutReceipt(id,request.promptId));
     if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
   });
 }

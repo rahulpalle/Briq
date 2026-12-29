@@ -9,6 +9,9 @@ let spaceChatOrigin;
 const assistantOpenTabs = new Set([assistantThreadId]);
 const assistantNewTabs = new Set([assistantThreadId]);
 const assistantRequests = new Map();
+// A waiting card can yield the composer without resolving the approval.
+// Keep the live editor and its original request in memory only.
+const assistantHeldReviews = new Map();
 const assistantDrafts = new Map();
 const assistantScrollPositions = new Map();
 const assistantProjects = new Map();
@@ -440,6 +443,7 @@ async function closeAssistantTab(id) {
   const replacement = tabs[tabs.indexOf(id)+1] || tabs[tabs.indexOf(id)-1];
   assistantOpenTabs.delete(id);
   assistantQueues.delete(id);
+  discardHeldReviews(id);
   assistantSubmitting.get(id)?.resume?.resolve();
   assistantHomeTabs.delete(id);
   assistantScrollPositions.delete(id);
@@ -666,6 +670,7 @@ function syncAssistantConversation() {
     if (!assistantNewTabs.has(id) && !assistantConversation(id)) {
       assistantOpenTabs.delete(id);
       assistantQueues.delete(id);
+      discardHeldReviews(id);
       assistantSubmitting.get(id)?.resume?.resolve();
     }
   }
@@ -683,7 +688,7 @@ function syncAssistantConversation() {
   // Each saved tool step updates the same reply. Show progress and approvals
   // until the final text and all changes can appear together.
   const content = thread?.content || [];
-  const messages = request?.promptId ? content.filter(m=>m.replyTo!==request.promptId) : content;
+  const messages = content.filter(m=>!m.replyTo || (m.replyTo!==request?.promptId && !assistantHeldReviews.has(m.replyTo)));
   const signature = JSON.stringify([assistantThreadId,messages,scoutAttachmentViews.versions(messages),messages.flatMap(m=>scoutResultLinks(m).map(l=>l.record?
     workspaceRecords.find(r=>r.id===l.id)?.title:scoutResultVersion(l.id)))]);
   if (history._signature !== signature) {
@@ -811,6 +816,11 @@ function syncAssistantConversation() {
       entry.append(scoutMessageActions(thread.id,message,body,role));
       return entry;
     }));
+    for(const held of assistantHeldReviews.values()){
+      if(held.thread.id!==assistantThreadId)continue;
+      const anchor=Array.from(history.children).find(el=>el.dataset.messageId===held.reviewAnchor);
+      anchor?.after(held.review);
+    }
     history.scrollTop = assistantScrollPositions.get(assistantThreadId) ?? history.scrollHeight;
   }
   renderAssistantProgress(history,request);
@@ -826,6 +836,11 @@ function updateAssistantSend(){
   $('assistant-send').disabled=!text && (stopping || assistantSubmitting.has(assistantThreadId) || assistantUploadQueues.has(assistantAttachments));
   $('assistant-stop').hidden=!stopping;
   $('assistant-stop').disabled=!!request?.committing;
+  // Only one turn can commit or write a receipt at a time in this chat.
+  const busy=!!(request && !request.review) || assistantSubmitting.has(assistantThreadId);
+  for(const held of assistantHeldReviews.values()){
+    if(held.thread.id===assistantThreadId)held.setReviewBusy(busy);
+  }
 }
 
 function isScoutResumePrompt(text) {
@@ -942,7 +957,7 @@ function renderAssistantProgress(history,request) {
   }
   let line=history.querySelector('.assistant-progress');
   const review=request?.review;
-  const previous=history.querySelector(':scope > .scout-review');
+  const previous=history.querySelector(':scope > .scout-review:not([data-held])');
   if(previous!==review)previous?.remove();
   if(review){
     line?.remove();
@@ -2390,6 +2405,42 @@ function renderAssistantQueue(){
   }
 }
 
+function holdScoutReview(request){
+  const id=request.thread.id;
+  if(!request.review || !request.promptId || assistantRequests.get(id)!==request)return false;
+  const anchor=assistantConversation(id)?.content.findLast(m=>m.id===request.promptId || m.directionFor===request.promptId);
+  if(!anchor)return false;
+  request.reviewAnchor=anchor.id;
+  request.review.dataset.held='';
+  assistantHeldReviews.set(request.promptId,request);
+  assistantRequests.delete(id);
+  return true;
+}
+
+function resumeScoutReview(request){
+  const id=request.thread.id;
+  const current=assistantRequests.get(id);
+  if(current===request)return true;
+  if(assistantHeldReviews.get(request.promptId)!==request || assistantSubmitting.has(id) ||
+     !assistantConversation(id)?.content.some(m=>m.id===request.promptId) ||
+     (current && !holdScoutReview(current)))return false;
+  assistantHeldReviews.delete(request.promptId);
+  assistantRequests.set(id,request);
+  delete request.review.dataset.held;
+  return true;
+}
+
+function discardHeldReviews(id){
+  for(const held of assistantHeldReviews.values())if(held.thread.id===id)held.abort();
+  for(const [key,open] of scoutOpenProposals)if(open.threadId===id)scoutOpenProposals.delete(key);
+}
+
+// An unresolved user request must not be replayed as a new instruction, a
+// retry candidate or an attachment source in a separate turn.
+function scoutAvailableHistory(message){
+  return !assistantHeldReviews.has(message.directionFor || message.replyTo || message.id);
+}
+
 function submitScoutPrompt(){
   const input=$('assistant-prompt'),text=input.value.trim();
   if(!text || text.length>4000)return sendAssistantMessage(input.value);
@@ -2402,11 +2453,12 @@ function submitScoutPrompt(){
       updateAssistantSend();
       return;
     }
-    if(request.review?.querySelector('.scout-draft-pane[inert]')){
+    if(scoutReviewCommand(text) && request.review?.querySelector('.scout-draft-pane[inert]')){
       $('assistant-status').textContent='Review the revised message before giving another direction.';
       return;
     }
   }
+  if(request?.review)holdScoutReview(request);
   return sendAssistantMessage(input.value);
 }
 
@@ -2479,7 +2531,7 @@ async function sendAssistantMessage(value,queued=null) {
 async function runAssistantMessage(value,submission,inputError,queued) {
   const submittedPrompt = value.trim();
   const conversation=assistantConversation();
-  const priorMessages=conversation?.content || [];
+  const priorMessages=conversation?.content.filter(scoutAvailableHistory) || [];
   const resume=isScoutResumePrompt(submittedPrompt)&&scoutResumePoint(priorMessages);
   const unfinished=resume?.original || (isScoutResumePrompt(submittedPrompt) ? unfinishedScoutMessage(priorMessages) : null);
   const prompt=unfinished?.text || submittedPrompt;
@@ -2529,14 +2581,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const priorReport=priorReports.length===1 ? priorReports[0] : null;
   const refersToAttachment=/\b(?:attached (?:file|sheet|document|spreadsheet)|attachment|uploaded (?:file|sheet|document)|same file)\b/i.test(prompt);
   if(!priorReport && !useSelection && !attached.length && (refersToAttachment || (scope && scope.mode!=='page' && /\b(it|them|that|those|attached|previous|same)\b/i.test(prompt)))){
-    const receipt=conversation?.content.at(-1);
+    const receipt=priorMessages.at(-1);
     if(model==='local' && scope && !scope.item && receipt?.role==='assistant' && !/\b(attached|previous|same)\b/i.test(prompt)){
       for(const link of (receipt.links || []).filter(l=>!l.record).slice(-4)){
         const file=scope?.items?.find(f=>f.id===link.id && !f.trash);
         if(file)attached.push({key:file.id,name:file.name,file,text:assistantFileText(file)});
       }
     }
-    const previous=conversation?.content.findLast(m=>m.role==='user' && m.scopeId===selectedScope && m.sources?.length);
+    const previous=priorMessages.findLast(m=>m.role==='user' && m.scopeId===selectedScope && m.sources?.length);
     for(const source of attached.length?[]:(previous?.sources || [])) {
       if(source.fileId) {
         const file=refersToAttachment?scoutStoredFile(source.fileId):scope?.items?.find(f=>f.id===source.fileId && !f.trash);
@@ -2602,7 +2654,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     assistantNewTabs.delete(id);
     assistantHomeTabs.delete(id);
     assistantDraftParents.delete(id);
-    const history=assistantConversation(id).content.filter(m=>!m.retryable).slice(-80).map((message,index,messages)=>{
+    const history=assistantConversation(id).content.filter(m=>!m.retryable && scoutAvailableHistory(m)).slice(-80).map((message,index,messages)=>{
       let text=messageText(message);
       if(index<messages.length-1 && message.attachmentNames?.length)text+='\nAttached: '+message.attachmentNames.join(', ');
       return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,12000)};
@@ -2886,7 +2938,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       request.signal.throwIfAborted();
       if(!assistantConversation(id))return;
       if(!assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
-      const previous=conversation?.content.findLast(m=>m.role==='assistant' && m.links?.some(l=>!l.record));
+      const previous=priorMessages.findLast(m=>m.role==='assistant' && m.links?.some(l=>!l.record));
       const last=previous?.links.filter(l=>!l.record).at(-1)?.id;
       const planSnapshot=files,recordSnapshot=workspaceRecords;
       const visible=request.outputs?{...scope,items:[...(scope?.items || []),...request.outputs]}:scope;
@@ -3083,6 +3135,12 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       ...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
     if (assistantThreadId === id) $('assistant-status').textContent = '';
   } catch (error) {
+    // A background review can be discarded when its tab closes. It must
+    // never write to the new turn or change its composer.
+    if(assistantRequests.get(id)!==request){
+      request.outcome='stopped';
+      return;
+    }
     request.outcome=request.applied || request.externalAttempt || committed || request.artifactId && scoutStoredFile(request.artifactId)
       ? 'partial' : request.cancelled || (request.signal.aborted && request.signal.reason?.name!=='TimeoutError') ? 'stopped' : 'failed';
     const internal=internalScoutError(error);
@@ -3145,12 +3203,12 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
     }
   } finally {
-    const saving=workspaceStorage.flushFiles?.();
+    const saving=assistantRequests.get(id)===request && workspaceStorage.flushFiles?.();
     if(saving)try{await saving;}catch{
       request.outcome ||= 'failed';
       if(assistantThreadId===id)$('assistant-status').textContent=fileStorageWarning;
     }
-    assistantRequests.delete(id);
+    if(assistantRequests.get(id)===request)assistantRequests.delete(id);
     scoutRequestFinished(request);
     syncAssistantConversation();
     // A final write can complete without another model call. Keep selected

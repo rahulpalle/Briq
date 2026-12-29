@@ -32,6 +32,20 @@ function scoutDraftPreview(source,{prompt='',saveBody}={}){
   return pane;
 }
 
+// Recognize the exact changes the draft editor can make without a model.
+// Use the same parser for composer routing and for applying the change.
+function scoutMessageEdit(direction){
+  const text=direction.trim().replace(/^(?:please |(?:can|could|would) (?:you|u) (?:please )?)/i,'');
+  const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(text);
+  if(changeTo)return {room:changeTo[1].trim()};
+  const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(text);
+  if(replace)return {body:replace[1].trim().replace(/^["“]([\s\S]*)["”]$/,'$1')};
+  const attach=/^(attach|add (?:the )?file|replace (?:the )?attachments? with)\s+(?:the )?(.+?)\s*[.!]?$/i.exec(text);
+  if(attach)return {file:attach[2],replace:/^replace/i.test(attach[1])};
+  if(/^(?:remove|drop) (?:the |all )?(?:attachments?|files?)[.!]?$/i.test(text))return {removeFiles:true};
+  if(/^(?:(?:send )?(?:just|only) (?:the )?(?:attachments?|files?|deck)|remove (?:the )?(?:text|message))[.!]?$/i.test(text))return {filesOnly:true};
+}
+
 function scoutDraftPane(draft,onChange){
   let values={...draft.values},editing=false;
   const pane=element('section','','scout-draft-pane');
@@ -125,24 +139,22 @@ function scoutDraftPane(draft,onChange){
   // Directions can replace the preview. Only the existing approval path can send it.
   async function revise(direction,request,signal){
     const next={...current()};
-    const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(direction);
-    const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(direction);
-    const attach=/^(?:please )?(attach|add (?:the )?file|replace (?:the )?attachments? with)\s+(?:the )?(.+?)\s*[.!]?$/i.exec(direction);
-    if(attach && draft.pick){
-      const added=draft.pick(attach[2],direction);
-      const files=attach[1].toLowerCase().startsWith('replace')?added:[...next.files,...added];
+    const edit=scoutMessageEdit(direction);
+    if(edit?.file && draft.pick){
+      const added=draft.pick(edit.file,direction);
+      const files=edit.replace?added:[...next.files,...added];
       next.files=[...new Map(files.map(file=>[file.id,file])).values()];
-    }else if(draft.pick && /^(?:remove|drop) (?:the |all )?(?:attachments?|files?)[.!]?$/i.test(direction)){
+    }else if(edit?.removeFiles && draft.pick){
       next.files=[];
-    }else if(next.files?.length && /^(?:(?:send )?(?:just|only) (?:the )?(?:attachments?|files?|deck)|remove (?:the )?(?:text|message))[.!]?$/i.test(direction)){
+    }else if(edit?.filesOnly && next.files?.length){
       next.body='';
-    }else if(changeTo){
+    }else if(edit?.room){
       const options=draft.fields.find(field=>field.key==='roomId').options;
-      const matches=options.filter(option=>option.label.toLowerCase()===changeTo[1].trim().toLowerCase());
+      const matches=options.filter(option=>option.label.toLowerCase()===edit.room.toLowerCase());
       if(matches.length!==1)throw Error('Choose the recipient from Edit before sending.');
       next.roomId=matches[0].value;
-    }else if(replace){
-      next.body=replace[1].trim().replace(/^["“]([\s\S]*)["”]$/,'$1');
+    }else if(edit?.body!=null){
+      next.body=edit.body;
     }else{
       const response=await fetch(scoutEndpoint(),{
         method:'POST',headers:{'Content-Type':'application/json'},

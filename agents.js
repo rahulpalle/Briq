@@ -1,7 +1,7 @@
 // Each Briq tab owns its foreground requests. Keep only the existing chat
 // history and pending job receipts on disk.
 function liveScoutRequests(){
-  return [...assistantRequests.values()].map(r=>({thread:r.thread.id,promptId:r.promptId,at:r.thread.updated}));
+  return [...assistantRequests.values(),...assistantHeldReviews.values()].map(r=>({thread:r.thread.id,promptId:r.promptId,at:r.thread.updated}));
 }
 
 const agentTools=(()=>{
