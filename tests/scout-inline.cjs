@@ -106,6 +106,35 @@ async function main(){
     assert.ok(await tip.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
     assert.ok(await chart.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     if(proof)await page.locator('.scout-rich-reply').first().screenshot({path:join(proof,'chart-narrow.png')});
+    await page.locator('.scout-rich-reply').last().evaluate(host=>{
+      const rows=Array.from({length:11},(_,year)=>'| '+year+' | '+Math.round(100000*1.15**year)+' |');
+      const data=['| Year | Projected balance ($) |','| --- | --- |',...rows].join('\n');
+      scoutInline.append(host,'## Savings forecast\n\n'+data,'chart');
+      scoutInline.append(host,'## Projected balance ($)\n\n'+data,'chart');
+      scoutInline.append(host,data,'chart');
+      host.lastElementChild.style.width='279px';
+    });
+    const cards=page.locator('.scout-data');
+    assert.equal(await cards.nth(-3).locator('.scout-plot-key').textContent(),'Projected balance ($)');
+    assert.equal(await cards.nth(-2).locator('.scout-plot-key').count(),0);
+    const compact=cards.last();
+    await compact.locator('polyline').waitFor();
+    assert.equal(await compact.locator('.scout-data-title').textContent(),'Projected balance ($) by Year');
+    assert.equal(await compact.locator('.scout-plot-key').count(),0);
+    await compact.getByRole('button',{name:'View table'}).click();
+    await compact.getByRole('button',{name:'View chart'}).click();
+    await compact.locator('polyline').waitFor();
+    await page.mouse.move(0,0);
+    for(const theme of ['light','dark']){
+      await page.evaluate(value=>synchronousTheme.set(value),theme);
+      assert.equal(await compact.locator('.scout-plot-key').count(),0);
+      assert.ok(await compact.evaluate(el=>{
+        const center=node=>node.getBoundingClientRect().top+node.getBoundingClientRect().height/2;
+        const title=el.querySelector('.scout-data-title');
+        return el.scrollWidth<=el.clientWidth && [...el.querySelectorAll('.scout-data-tools svg')].every(icon=>Math.abs(center(title)-center(icon))<1);
+      }));
+      if(proof)await compact.screenshot({path:join(proof,'chart-header-'+theme+'.png')});
+    }
     assert.deepEqual(errors,[]);
     console.log('Verified inline projection, hover, keyboard, legend, sortable tables, model response, read-only tools and reload.');
   }finally{await browser.close();server.close();}

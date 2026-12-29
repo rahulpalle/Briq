@@ -13,7 +13,7 @@ async function main(){
   const original='Prepare an agenda for the design review';
   const research='Look up the conference dates online';
   const searchStarted=Promise.withResolvers(),searchHold=Promise.withResolvers();
-  const revisionHold=Promise.withResolvers();
+  const revisionHold=Promise.withResolvers(),queueHold=Promise.withResolvers(),backgroundHold=Promise.withResolvers();
   const lookup='Find my conversations with Aadi';
   const hold=Promise.withResolvers(),draftReady=Promise.withResolvers(),drawerHold=Promise.withResolvers();
   const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
@@ -33,12 +33,19 @@ async function main(){
     }
     if(prompt===research)return tool('request_web_search',{query:research,continueTask:false});
     if(prompt===lookup && !context.steps.length)return tool('inspect_suite',{source:'messages',id:'',start:'',end:''});
-    if(prompt==='Stop before answering'){
+    if(prompt==='Summarize the launch plan'){
+      await queueHold.promise;
+      return reply('The launch is scheduled for Friday. The team will review the final checklist on Thursday.');
+    }
+    if(prompt==='What should we check first?')return reply('Start with the sign-up flow and check that the welcome email arrives.');
+    if(prompt==='Who owns the review?')return reply('The product team owns the final review.');
+    if(prompt==='Stop before answering' || prompt==='Check the latest release notes'){
       const {signal}=options;
       signal.throwIfAborted();
       await new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
     }
     if(prompt==='Prepare a team summary')await drawerHold.promise;
+    if(prompt==='Prepare a weekly recap')await backgroundHold.promise;
     if(prompt===original){
       await hold.promise;
       return reply('Obsolete response');
@@ -80,6 +87,13 @@ async function main(){
         await page.screenshot({...options,clip:{x:composer.x-12,y:pane.y-12,width:composer.width+24,height:composer.y+composer.height-pane.y+24}});
       }else await locator.screenshot(options);
     }
+  };
+  const checkInset=async queue=>{
+    const {left,right,fits}=await queue.evaluate(el=>{
+      const box=el.getBoundingClientRect(),form=document.getElementById('assistant-form').getBoundingClientRect();
+      return {left:box.left-form.left,right:form.right-box.right,fits:el.scrollWidth<=el.clientWidth};
+    });
+    assert.ok(left>=8 && left<=13 && Math.abs(left-right)<1 && fits,'Queue is inset evenly inside the composer width');
   };
   try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new',{waitUntil:'domcontentloaded',timeout:45000});
@@ -125,6 +139,7 @@ async function main(){
     await rows.last().getByRole('button',{name:'Remove queued message'}).click();
     assert.equal(await rows.count(),2);
     assert.equal(await prompt.inputValue(),'');
+    await checkInset(queue);
     await shot('queue',page.locator('.assistant-compose-area'));
     const chat=await page.evaluate(()=>{const id=assistantThreadId;openAssistantThread(null);return id;});
     assert.ok(await queue.isHidden());
@@ -379,9 +394,73 @@ async function main(){
     await page.locator('#assistant-stop').click();
     await idle();
     assert.ok(await rows.getByRole('button',{name:'Send',exact:true}).isVisible());
+    await page.evaluate(()=>{const id=assistantThreadId;openAssistantThread(null);openAssistantThread(id);});
+    await idle();
     assert.ok(!calls.some(c=>c.prompt==='Only answer if I resume'));
     await rows.getByRole('button',{name:'Remove queued message'}).click();
     console.log('PASS Stop prevents the next follow-up from running and leaves it available');
+    await page.evaluate(()=>openAssistantThread(null));
+    const batch=['Summarize the launch plan','What should we check first?','Who owns the review?'];
+    const start=calls.length;
+    await send(batch[0]);
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    await send(batch[1]);
+    await send(batch[2]);
+    assert.equal(await rows.count(),2);
+    await shot('queued',page.locator('.assistant-compose-area'));
+    assert.deepEqual(calls.slice(start).map(c=>c.prompt),batch.slice(0,1));
+    queueHold.resolve();
+    await idle();
+    assert.deepEqual(calls.slice(start).map(c=>c.prompt),batch);
+    assert.ok(await queue.isHidden());
+    await page.getByText('The product team owns the final review.',{exact:true}).waitFor();
+    await shot('sent',page.locator('#assistant-panel'));
+    console.log('PASS two queued prompts auto-send in order exactly once without steering');
+    await page.evaluate(()=>openAssistantThread(null));
+    const backgroundStart=calls.length;
+    await send('Prepare a weekly recap');
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    await send(batch[2]);
+    await prompt.fill('Keep this unsent');
+    const owner=await page.evaluate(()=>{const id=assistantThreadId;openAssistantThread(null);return id;});
+    await prompt.fill('Draft in a different chat');
+    backgroundHold.resolve();
+    await idle();
+    assert.equal(await prompt.inputValue(),'Draft in a different chat');
+    assert.deepEqual(calls.slice(backgroundStart).map(c=>c.prompt),['Prepare a weekly recap']);
+    await page.evaluate(id=>openAssistantThread(id),owner);
+    await idle();
+    assert.deepEqual(calls.slice(backgroundStart).map(c=>c.prompt),['Prepare a weekly recap',batch[2]]);
+    assert.equal(await prompt.inputValue(),'Keep this unsent');
+    assert.ok(await queue.isHidden());
+    console.log('PASS successful background completion resumes on return and preserves both drafts');
+    for(const switchChat of [false,true]){
+      await page.evaluate(()=>openAssistantThread(null));
+      await send('Check the latest release notes');
+      await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+      await send(batch[1]);
+      await rows.waitFor();
+      const count=calls.length;
+      const thread=await page.evaluate(switchChat=>{
+        const id=assistantThreadId;
+        if(switchChat)openAssistantThread(null);
+        assistantRequests.get(id).abort(new DOMException('The model request timed out.','TimeoutError'));
+        return id;
+      },switchChat);
+      await idle();
+      if(switchChat){
+        assert.equal(calls.length,count);
+        assert.ok(await queue.isHidden());
+        await page.evaluate(id=>openAssistantThread(id),thread);
+        await idle();
+      }
+      assert.deepEqual(calls.slice(count).map(c=>c.prompt),[batch[1]]);
+      assert.ok(await queue.isHidden());
+      assert.equal(await prompt.inputValue(),'');
+      assert.match(await page.locator('#assistant-thread').innerText(),/Scout timed out before replying[\s\S]*Start with the sign-up flow/);
+    }
+    console.log('PASS timeouts advance the queue only in the originating chat, without resending the failed prompt');
+    await page.setViewportSize({width:824,height:880});
     await page.locator('.global-tab-bar #assistant').click();
     const drawer=page.frameLocator('.live-tab-body[data-side=right]:visible');
     const field=drawer.locator('#assistant-prompt');
@@ -397,6 +476,7 @@ async function main(){
     await field.press('Enter');
     const drawerRow=drawer.locator('.scout-queued');
     await drawerRow.waitFor();
+    await checkInset(drawer.locator('#assistant-queue'));
     assert.ok(await drawerRow.evaluate(el=>el.scrollWidth<=el.clientWidth));
     await shot('drawer',drawer.locator('.assistant-compose-area'));
     await drawerRow.getByRole('button',{name:'Steer',exact:true}).click();
@@ -430,7 +510,7 @@ async function main(){
     console.log(errors,await panel.innerText().then(text=>text.slice(-730)),calls.map(c=>c.prompt));
     throw error;
   }finally{
-    hold.resolve();draftReady.resolve();drawerHold.resolve();searchHold.resolve();revisionHold.resolve();
+    hold.resolve();draftReady.resolve();drawerHold.resolve();searchHold.resolve();revisionHold.resolve();queueHold.resolve();backgroundHold.resolve();
     await browser.close();
     server.closeAllConnections();server.close();
   }

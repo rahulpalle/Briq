@@ -1095,6 +1095,7 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
   showAssistantHistory(false);
   toggleAssistant(true);
   assistantSubmitting.get(id)?.resume?.resolve();
+  if(assistantQueues.get(id)?.[0]?.resumeOnOpen)sendQueuedTurn(id);
   if (focusTab) $('assistant-tab-'+id)?.focus({preventScroll:true});
 }
 
@@ -2438,8 +2439,14 @@ function steerScoutTurn(id,entry){
 }
 
 function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0]){
-  if(!entry || id!==assistantThreadId || !assistantOpenTabs.has(id) || assistantRequests.has(id) ||
+  if(!entry || !assistantOpenTabs.has(id) || assistantRequests.has(id) ||
     assistantSubmitting.has(id) || !assistantQueues.get(id)?.includes(entry))return;
+  // Resolve the prompt and its reading scope only in the originating chat.
+  if(id!==assistantThreadId){
+    entry.resumeOnOpen=true;
+    return;
+  }
+  delete entry.resumeOnOpen;
   removeScoutTurn(id,entry);
   void sendAssistantMessage(entry.prompt,entry);
 }
@@ -2790,7 +2797,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   request.mailItems=new Map();
   request.mailProviders=new Set();
   if(chartImages.length && !inlineKind)request.chatCharts=scoutInlineChartFiles(latestReply,request,chartImages);
-  let committed=false;
+  let committed=false,timeoutRecorded=false;
   assistantRequests.set(id,request);
   try {
     if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.mode==='workspace'?'':scope?.label || '',attachmentNames:attached.map(s=>s.name),
@@ -3330,6 +3337,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         {...error.tableQuestion,target:request.tableTarget}:undefined;
       if(!writeAssistantMessage(conversation,'assistant',explanation,{retryable:!partial && !request.cancelled,tableQuestion,...(request.checkpoint?{checkpoint:request.checkpoint}:{})}))
         throw Error('Scout could not save the reply. Check workspace sync.');
+      timeoutRecorded=request.outcome==='failed' && request.saved &&
+        (request.signal.reason?.name==='TimeoutError' || error.name==='TimeoutError' || [408,504].includes(error.status));
     }
     const savedArtifact=request.artifactId && files.find(f=>f.id===request.artifactId);
     if(savedArtifact){
@@ -3353,7 +3362,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(assistantThreadId===id){
         const timedOut=request.signal.reason?.name==='TimeoutError';
         $('assistant-status').textContent=inChat?'':timedOut?'Scout timed out before replying.':'Stopped.';
-        if(timedOut && !$('assistant-prompt').value.trim() && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
+        if(timedOut && !assistantQueues.has(id) && !$('assistant-prompt').value.trim() && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
           $('assistant-prompt').value=prompt;
           for(const source of attached)assistantAttachments.set(source.key,source);
           refreshAssistantContext();
@@ -3368,7 +3377,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         for (const source of attached) assistantAttachments.set(source.key,source);
       }
       refreshAssistantContext();
-    } else if(request.saved && !request.cancelled && assistantOpenTabs.has(id)){
+    } else if(request.saved && !request.cancelled && assistantOpenTabs.has(id) && !(timeoutRecorded && assistantQueues.has(id))){
       const draft=assistantDrafts.get(id);
       if(!draft?.prompt.trim() && !draft?.attachments.size && !assistantUploadQueues.has(draft?.attachments))
         assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
@@ -3376,15 +3385,18 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   } finally {
     const saving=assistantRequests.get(id)===request && workspaceStorage.flushFiles?.();
     if(saving)try{await saving;}catch{
+      timeoutRecorded=false;
       request.outcome ||= 'failed';
       if(assistantThreadId===id)$('assistant-status').textContent=fileStorageWarning;
     }
-    if(assistantRequests.get(id)===request)assistantRequests.delete(id);
+    const current=assistantRequests.get(id)===request;
+    if(current)assistantRequests.delete(id);
     scoutRequestFinished(request);
     syncAssistantConversation();
     // A final write can complete without another model call. Keep selected
     // follow-ups first, in click order, with the receipt in chat history.
-    if(!request.signal.aborted && !request.outcome){
+    // A saved timeout ends this turn. Stop, partial writes and sync failures pause the queue.
+    if(current && (timeoutRecorded || (!request.signal.aborted && !request.outcome))){
       const queue=assistantQueues.get(id);
       if(queue && request.directions.size)
         assistantQueues.set(id,[...request.directions,...queue.filter(entry=>!request.directions.has(entry))]);

@@ -135,7 +135,7 @@ const scoutInline=(()=>{
       data.push(row);end++;
       if(data.length>300)return;
     }
-    if(data.length)return {end,node:widget(header,data,kind)};
+    if(data.length)return {end,header,rows:data,kind};
   }
   function append(host,text,kind,sources=[],context){
     // Keep source links next to their block without putting a citation inside
@@ -174,7 +174,7 @@ const scoutInline=(()=>{
         prose(i);
         const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
         const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
-        if(plot && plot.end===end)appendData(host,plot.node);
+        if(plot && plot.end===end)appendData(host,plot);
         else host.append(snippet(language,source,context));
         start=i=end+1;
         cite(start);
@@ -183,7 +183,7 @@ const scoutInline=(()=>{
       const table=readTable(lines,i,kind);
       if(table){
         prose(i);
-        appendData(host,table.node);
+        appendData(host,table);
         start=i=table.end;
         cite(start);
         continue;
@@ -247,17 +247,13 @@ const scoutInline=(()=>{
     prose(lines.length);
   }
   // Move a standalone caption into the toolbar. Keep surrounding prose intact.
-  function appendData(host,node){
+  function appendData(host,{header,rows,kind}){
     const before=host.lastElementChild;
     const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
       before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
-    const title=node.querySelector('.scout-data-title');
-    if(caption && before.textContent.trim() && !before.querySelector('a')){
-      title.textContent=before.textContent.trim();
-      before.remove();
-    }
-    title.title=title.textContent;
-    host.append(node);
+    const title=caption && !before.querySelector('a') ? before.textContent.trim() : '';
+    if(title)before.remove();
+    host.append(widget(header,rows,kind,title));
   }
 
   function tableClipboard(sheet,title){
@@ -396,7 +392,7 @@ const scoutInline=(()=>{
   }
 
   const chartViews=new WeakMap();
-  function widget(header,rows,kind){
+  function widget(header,rows,kind,caption){
     const root=element('span','','scout-data');
     const bar=element('span','','scout-data-tools'),body=element('span','','scout-data-body');
     const columns=header.slice(1).map((name,i)=>({name,values:rows.map(row=>number(row[i+1]))}));
@@ -413,7 +409,11 @@ const scoutInline=(()=>{
     const metric=(numeric.length===1?numeric[0].name:header[1]).trim();
     const fallback=axis && metric && (header.length===2 || numeric.length===1)
       ? metric+' by '+axis : axis?'Comparison by '+axis:'Data table';
-    bar.append(element('span',fallback,'scout-data-title'));
+    const title=element('span',caption || fallback,'scout-data-title');
+    title.title=title.textContent;
+    bar.append(title);
+    // Keep distinct metrics and all series controls, but don't repeat the title.
+    const showLegend=numeric.length>1 || ![metric,fallback].some(label=>label.toLowerCase()===title.textContent.toLowerCase());
     const toggle=button('',()=>{chart=!chart;show();},'icon-button');
     const copy=scoutIconButton('Copy table','scoutCopy',()=>{
       if(!chart){
@@ -480,7 +480,7 @@ const scoutInline=(()=>{
       setScoutButtonIcon(copy,chart?'Copy chart':'Copy table','scoutCopy');
       setScoutButtonIcon(toggle,chart?'View table':'View chart',chart?'sheet':'chart');
       body.classList.toggle('is-plot',chart);
-      if(chart)chartViews.set(root,plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix));
+      if(chart)chartViews.set(root,plot(body,header[0],rows.map(r=>r[0]),numeric,mode,unitPrefix,unitSuffix,showLegend));
       else{
         if(kind!=='chart' && kind!=='bar')chartViews.delete(root);
         table();
@@ -538,7 +538,7 @@ const scoutInline=(()=>{
     return {x,y,spacing,top,bottom};
   }
 
-  function plot(body,axis,labels,series,mode,unitPrefix,unitSuffix){
+  function plot(body,axis,labels,series,mode,unitPrefix,unitSuffix,showLegend){
     const legend=element('span','','scout-plot-key'),area=element('span','','scout-plot-area');
     const tip=element('span','','scout-plot-tip');
     tip.hidden=true;
@@ -549,10 +549,11 @@ const scoutInline=(()=>{
     area.setAttribute('aria-valuemin','0');
     area.setAttribute('aria-valuemax',String(labels.length-1));
     area.append(graph,tip);
-    body.replaceChildren(legend,area,element('span',axis,'scout-plot-axis'));
+    body.replaceChildren(area,element('span',axis,'scout-plot-axis'));
+    if(showLegend)body.prepend(legend);
     const hidden=new Set();
     const visibleSeries=()=>series.map((s,i)=>({...s,i})).filter(s=>!hidden.has(s.i));
-    series.forEach(({name},i)=>{
+    if(showLegend)series.forEach(({name},i)=>{
       const control=button(name,()=>{
         if(hidden.has(i))hidden.delete(i);
         else if(hidden.size<series.length-1)hidden.add(i);
@@ -605,7 +606,7 @@ const scoutInline=(()=>{
       if(!Object.hasOwn(next,e.key))return;
       e.preventDefault();e.stopPropagation();select?.(next[e.key],e.key!=='Escape');
     };
-    return ()=>({axis,labels,shown:visibleSeries(),mode,unitPrefix,unitSuffix});
+    return ()=>({axis,labels,shown:visibleSeries(),mode,unitPrefix,unitSuffix,showLegend});
   }
 
   // Snapshot the rendered series before submitting the next turn rebuilds
@@ -637,7 +638,7 @@ const scoutInline=(()=>{
     return {title,view,render:()=>chartImage(view,title,theme)};
   }
 
-  function chartImage({axis,labels,shown,mode,unitPrefix,unitSuffix},title,theme){
+  function chartImage({axis,labels,shown,mode,unitPrefix,unitSuffix,showLegend},title,theme){
     const w=840,h=368,pad=24;
     const frame=svg('svg',{width:w+2*pad,'font-family':'Arial, sans-serif'});
     frame.append(svg('rect',{width:'100%',height:'100%',fill:theme.background}));
@@ -655,8 +656,8 @@ const scoutInline=(()=>{
       return Math.min(width,limit);
     }
     label(title,pad,39,21,theme.text,w);
-    let left=pad,top=70;
-    for(const {name,i} of shown){
+    let left=pad,top=showLegend?70:46;
+    for(const {name,i} of showLegend?shown:[]){
       measure.font='14px Arial';
       if(left>pad && left+30+measure.measureText(name).width>w+pad){left=pad;top+=24;}
       frame.append(svg('rect',{x:left,y:top-7,width:18,height:4,rx:2,fill:colors[i]}));
