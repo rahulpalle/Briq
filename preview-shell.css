@@ -2340,15 +2340,15 @@ html:not(.custom-palette) body.workspace-shell {
   --row-hover:#181818;
   --button-hover:#242424;
   --menu-hover:#242424;
-  --read-fill:#131313;
+  --read-fill:#111111;
   --profile-fill:#292929;
   --profile-ink:#ededed;
 }
 html[data-theme=light]:not(.custom-palette) body.workspace-shell {
-  --row-hover:#f5f5f6;
+  --row-hover:#f0f0f2;
   --button-hover:#ededf0;
   --menu-hover:#ededef;
-  --read-fill:#f7f7f8;
+  --read-fill:#f9f9fa;
   --hover:#f0f0f1;
   --selected:#e8e8ea;
   --profile-fill:#ededee;
