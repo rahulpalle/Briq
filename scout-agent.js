@@ -273,6 +273,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft}){
         delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
+        if(assistantThreadId===id)renderAssistantQueue();
         window.removeEventListener('pagehide',abort);
         briqPreferences.setActivity('Scout',indicator,0);
         briqPreferences.dismissActivityNotice(indicator);

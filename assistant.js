@@ -1585,67 +1585,47 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
   }
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
+  const id=request.thread.id;
+  request.canAddImages=added=>[...sources,...added].filter(s=>s.image).length+Number(!!reviewImage)<=4;
+  function acceptDirection(entry){
+    if(!scoutDirectionFits(entry,request,id))return false;
+    const added=[...entry.attachments.values()];
+    const thread=assistantConversation(id);
+    if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
+      directionFor:request.promptId,scopeId:entry.project,attachments:added,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
+    })){
+      if(assistantThreadId===id)$('assistant-status').textContent='Could not save the direction. It is still queued.';
+      return false;
+    }
+    return true;
+  }
   let result;
   let rounds=0,corrections=0,extensions=0,steerCount=0;
   const rejected=new Set();
   let deliveryConfirmed=false;
   for(let remaining=5;;){
     request.signal.throwIfAborted();
-    if(++rounds>14){
-      if(request.autoApprove && scoutAutoApproval()){
-        if(++extensions>1 && !(extensions===2 && request.checkpoint && completed.length && plan?.remaining.length))
-          throw Error('Scout reached its step limit. Review saved progress before continuing.');
-      }else await scoutApprove(request,'Scout has used 14 steps. Continue this assignment for up to 14 more steps?'+(plan?'\n'+plan.remaining.join('\n'):''),'Continue');
-      rounds=1;remaining=5;
-    }
-    if(steps.length && request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
-    const canRead=remaining>0 && [...included.keys()].some(id=>!readIds.has(id));
-    request.awaitingReply=true;
-    if(rounds===10||request.checkpoint&&rounds===1)adaptEffort();
-    // Only interrupt inference. Keep the verified files, tool receipts and replay guards
-    // from this run, and never interrupt a write or retry an external action.
-    const inference=new AbortController();
-    const id=request.thread.id;
-    let direction;
-    request.steer=entry=>{
-      if(request.signal.aborted || request.committing || direction || assistantThreadId!==id)return false;
-      const added=[...entry.attachments.values()];
-      if(entry.mode!==request.scopeMode || entry.project!==request.scopeProject || entry.project!==assistantProjects.get(id) ||
-        (['page','selection'].includes(entry.mode) && (entry.editor!==request.scopeEditor || entry.editor!==scoutCurrentEditor())) ||
-        (selection && added.length) || added.some(s=>s.plugin) ||
-        [...sources,...added].filter(s=>s.image).length+Number(!!reviewImage)>4){
-        $('assistant-status').textContent='This follow-up needs its own context. It will run next.';
-        return false;
-      }
-      const thread=assistantConversation(id);
-      if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
-        directionFor:request.promptId,scopeId:entry.project,attachments:added,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
-      })){
-        $('assistant-status').textContent='Could not save the direction. It is still queued.';
-        return false;
-      }
-      direction=entry;
-      inference.abort();
-      return true;
-    };
-    if(assistantThreadId===id)renderAssistantQueue();
-    try{
-      result=await query(canRead,undefined,AbortSignal.any([inference.signal,request.signal]));
-    }catch(error){
-      if(!direction)throw error;
-    }finally{
-      delete request.steer;
-      if(assistantThreadId===id)renderAssistantQueue();
-    }
-    if(direction){
+    // Directions selected during setup or a tool step go into this same run,
+    // in click order, before we ask the model what to do next.
+    for(const entry of request.directions){
       request.signal.throwIfAborted();
+      request.directions.delete(entry);
+      if(!assistantQueues.get(id)?.includes(entry))continue;
+      if(!acceptDirection(entry)){
+        if(assistantThreadId===id)renderAssistantQueue();
+        continue;
+      }
+      removeScoutTurn(id,entry);
       await workspaceStorage.flushFiles?.();
+      request.signal.throwIfAborted();
       steerCount++;
-      question=direction.prompt;
+      question=entry.prompt;
+      request.prompt+='\n'+question;
       history.push({role:'user',content:question});
       if(history.length>80)history.shift();
-      if(direction.attachments.size){
-        const added=await assistantSources(question,null,[...direction.attachments.values()],request);
+      if(entry.attachments.size){
+        const added=await assistantSources(question,null,[...entry.attachments.values()],request);
+        request.signal.throwIfAborted();
         for(const source of added){
           const file=source.file;
           if(!file)continue;
@@ -1660,12 +1640,44 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       allowActions=assistantActionsEnabled() && !request.inlineKind;
       artifactType=request.inlineKind?null:assistantArtifactType(question);
       scoutEndCheckpoint(request);
-      request.autoApprove=request.autoApprove && direction.autoApprove && scoutAutoApproval();
-      continue;
+      request.autoApprove=request.autoApprove && entry.autoApprove && scoutAutoApproval();
     }
-    request.awaitingReply=false;
-    request.signal.throwIfAborted();
-    if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+    if(++rounds>14){
+      if(request.autoApprove && scoutAutoApproval()){
+        if(++extensions>1 && !(extensions===2 && request.checkpoint && completed.length && plan?.remaining.length))
+          throw Error('Scout reached its step limit. Review saved progress before continuing.');
+      }else await scoutApprove(request,'Scout has used 14 steps. Continue this assignment for up to 14 more steps?'+(plan?'\n'+plan.remaining.join('\n'):''),'Continue');
+      rounds=1;remaining=5;
+    }
+    if(steps.length && request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+    const canRead=remaining>0 && [...included.keys()].some(id=>!readIds.has(id));
+    request.awaitingReply=true;
+    if(rounds===10||request.checkpoint&&rounds===1)adaptEffort();
+    // Only interrupt inference. Keep the verified files, tool receipts and replay guards
+    // from this run, and never interrupt a write or retry an external action.
+    const inference=new AbortController();
+    const signal=AbortSignal.any([inference.signal,request.signal]);
+    request.steer=()=>inference.abort();
+    try{
+      result=await query(canRead,undefined,signal);
+      signal.throwIfAborted();
+      request.awaitingReply=false;
+      if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+      if(result.webQuery && !webResearch){
+        const answer=await query(false,result.webQuery,signal);
+        signal.throwIfAborted();
+        if(!result.continueTask && !artifactType && !selection)return answer;
+        webResearch=answer.text+'\n'+answer.webCitations.map(cite=>cite.title+' '+cite.url).join('\n');
+        request.webCitations=answer.webCitations.map(({url,title})=>({url,title}));
+        continue;
+      }
+    }catch(error){
+      if(!inference.signal.aborted)throw error;
+      rounds--;
+      continue;
+    }finally{
+      delete request.steer;
+    }
     // A malformed populated file can be corrected before *any* part of
     // the batch reaches an approval, calendar reservation or other write.
     for(const action of result.actions || []){
@@ -1885,14 +1897,6 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       clockZones=result.clockZones;
       continue;
     }
-    if(result.webQuery && !webResearch){
-      const answer=await query(false,result.webQuery);
-      request.signal.throwIfAborted();
-      if(!result.continueTask && !artifactType && !selection)return answer;
-      webResearch=answer.text+'\n'+answer.webCitations.map(cite=>cite.title+' '+cite.url).join('\n');
-      request.webCitations=answer.webCitations.map(({url,title})=>({url,title}));
-      continue;
-    }
     if(result.fileEdit){
       const file=fileTargets.get(result.fileEdit.fileId);
       if(!allowActions || selection || !file || !result.fileEdit.edit)throw Error('Select an editable file in this conversation.');
@@ -1991,9 +1995,36 @@ function queueScoutTurn(prompt){
 function removeScoutTurn(id,entry){
   const queue=assistantQueues.get(id);
   if(!queue?.includes(entry))return;
+  (assistantRequests.get(id) || assistantSubmitting.get(id))?.directions.delete(entry);
   queue.splice(queue.indexOf(entry),1);
   if(!queue.length)assistantQueues.delete(id);
   if(id===assistantThreadId)renderAssistantQueue();
+}
+
+function scoutDirectionFits(entry,pending,id){
+  const {mode,project,editor}=pending.submission || pending;
+  const fits=entry.mode===mode && entry.project===project && entry.project===assistantProjects.get(id) &&
+    (!['page','selection'].includes(mode) || (entry.editor===editor && entry.editor===scoutCurrentEditor())) &&
+    !(mode==='selection' && entry.attachments.size) && ![...entry.attachments.values()].some(s=>s.plugin) &&
+    (!pending.canAddImages || pending.canAddImages(entry.attachments.values()));
+  if(!fits && assistantThreadId===id)$('assistant-status').textContent='This follow-up needs its own context. It will stay in the queue.';
+  return fits;
+}
+
+function steerScoutTurn(id,entry){
+  if(id!==assistantThreadId || !assistantQueues.get(id)?.includes(entry))return;
+  const pending=assistantRequests.get(id) || assistantSubmitting.get(id);
+  if(!pending)return sendQueuedTurn(id,entry);
+  if(pending.signal?.aborted || entry.upload || entry.inputError || pending.directions.has(entry))return;
+  if(pending.review){
+    // A queued direction can revise a draft, never authorize an action.
+    if(!entry.attachments.size && pending.respondToReview?.(entry.prompt,false))removeScoutTurn(id,entry);
+    return;
+  }
+  if(!scoutDirectionFits(entry,pending,id))return;
+  pending.directions.add(entry);
+  pending.steer?.();
+  renderAssistantQueue();
 }
 
 function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0]){
@@ -2039,16 +2070,12 @@ function renderAssistantQueue(){
       }
     }
     text.append(element('span',entry.prompt));
-    const steer=button(pending?'Steer':'Send',()=>{
-      if(id!==assistantThreadId || !queue.includes(entry))return;
-      if(!pending)return sendQueuedTurn(id,entry);
-      if(assistantRequests.get(id)!==pending)return;
-      if(pending.steer?.(entry) || (!entry.attachments.size && pending.respondToReview?.(entry.prompt,false)))
-        removeScoutTurn(id,entry);
-    },'scout-steer');
+    const steering=pending?.directions.has(entry);
+    const steer=button(steering?'Steering…':pending?'Steer':'Send',()=>steerScoutTurn(id,entry),'scout-steer');
     steer.prepend(outlineIcon(pending?'scoutSteer':'send'));
-    steer.disabled=!!pending && (!!entry.upload || !!entry.inputError || !(pending.steer || !entry.attachments.size && pending.canRevise?.(entry.prompt)));
-    steer.title=steer.disabled?'Waiting for a step that can take directions':pending?'Apply to the current response':'Send queued message';
+    steer.disabled=!!pending && (steering || pending.signal?.aborted || !!entry.upload || !!entry.inputError ||
+      !!pending.review && (entry.attachments.size>0 || !pending.canRevise?.(entry.prompt)));
+    steer.title=steering?'Applying after the current step':steer.disabled?'Waiting for a step that can take directions':pending?'Apply to the current response':'Send queued message';
     const discard=button('',()=>removeScoutTurn(id,entry));
     discard.ariaLabel=discard.title='Remove queued message';
     discard.append(outlineIcon('trash'));
@@ -2099,6 +2126,7 @@ async function sendAssistantMessage(value,queued=null) {
   }
   const submission=queued || captureScoutTurn(value.trim());
   const {mode:readingMode,editor,upload}=submission;
+  submission.directions=new Set();
   assistantSubmitting.set(thread,submission);
   updateAssistantSend();
   try {
@@ -2237,6 +2265,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   assistantThreadId = id;
   const request=new AbortController();
   request.thread=thread;
+  request.submission=submission;
+  request.directions=submission.directions;
   request.prompt=submittedPrompt;
   request.autoApprove=submission.autoApprove && scoutAutoApproval();
   request.model=model;
@@ -2807,7 +2837,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     assistantRequests.delete(id);
     scoutRequestFinished(request);
     syncAssistantConversation();
-    if(!request.signal.aborted && !request.outcome)sendQueuedTurn(id);
+    // A final write can complete without another model call. Keep selected
+    // follow-ups first, in click order, with the receipt in chat history.
+    if(!request.signal.aborted && !request.outcome){
+      const queue=assistantQueues.get(id);
+      if(queue && request.directions.size)
+        assistantQueues.set(id,[...request.directions,...queue.filter(entry=>!request.directions.has(entry))]);
+      sendQueuedTurn(id);
+    }
   }
 }
 

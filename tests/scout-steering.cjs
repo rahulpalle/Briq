@@ -11,13 +11,23 @@ async function main(){
   const tool=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});
   const calls=[],errors=[];
   const original='Prepare an agenda for the design review';
+  const research='Look up the conference dates online';
+  const searchStarted=Promise.withResolvers(),searchHold=Promise.withResolvers();
+  const lookup='Find my conversations with Aadi';
   const hold=Promise.withResolvers(),draftReady=Promise.withResolvers(),drawerHold=Promise.withResolvers();
   const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
     const data=JSON.parse(options.body);
+    if(data.input===research){
+      searchStarted.resolve();
+      await searchHold.promise;
+      return reply('Obsolete web answer');
+    }
     const input=data.input.at(-1).content;
     const prompt=input.split('\n\nUser request:').at(-1).trim();
     const context=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
     calls.push({prompt,input,context});
+    if(prompt===research)return tool('request_web_search',{query:research,continueTask:false});
+    if(prompt===lookup && !context.steps.length)return tool('inspect_suite',{source:'messages',id:'',start:'',end:''});
     if(prompt==='Stop before answering'){
       const {signal}=options;
       signal.throwIfAborted();
@@ -71,8 +81,17 @@ async function main(){
       workspaceStorage.setItem(scoutApprovalKey,'auto');
       window.writes=[];
       collabRequest=async(action,query,payload)=>{
-        if(action==='inbox')return {rooms};
-        if(action==='send')writes.push({query,payload});
+        if(action==='inbox'){
+          if(window.lookupGate){
+            window.readCount++;
+            await window.lookupGate.promise;
+          }
+          return {rooms};
+        }
+        if(action==='send'){
+          writes.push({query,payload});
+          await window.deliveryGate?.promise;
+        }
         return {ok:true};
       };
     },rooms);
@@ -117,6 +136,60 @@ async function main(){
     assert.equal(await page.getByText('Obsolete response').count(),0);
     assert.equal(await page.locator('.assistant-user').count(),3);
     console.log('PASS steering supersedes only the inference, preserves context, queue order and unsent text');
+    const steer=row=>row.getByRole('button',{name:'Steer',exact:true});
+    await send(research);
+    await page.waitForFunction(()=>assistantRequests.get(assistantThreadId)?.progress==='Searching the web');
+    await Promise.race([searchStarted.promise,require('node:timers/promises').setTimeout(8000,null,{ref:false}).then(()=>assert.fail('Search did not start'))]);
+    await send('List the speakers afterward');
+    await send('Skip the search and use my notes');
+    assert.ok(await steer(rows.last()).isEnabled());
+    await steer(rows.last()).click();
+    await page.getByText('Done with Skip the search and use my notes',{exact:true}).waitFor();
+    searchHold.resolve();
+    await idle();
+    assert.deepEqual(calls.slice(-3).map(c=>c.prompt),[research,'Skip the search and use my notes','List the speakers afterward']);
+    assert.ok(calls.at(-2).input.includes(research));
+    assert.equal(await page.getByText('Obsolete web answer').count(),0);
+    console.log('PASS steering interrupts a web search and applies the chosen row before ordinary follow-ups');
+    await page.evaluate(()=>{window.lookupGate=Promise.withResolvers();window.readCount=0;});
+    await send(lookup);
+    await page.waitForFunction(()=>window.readCount===1);
+    await send('Keep this in the queue');
+    await send('Focus on this week');
+    await page.locator('#assistant-file').setInputFiles({name:'topics.txt',mimeType:'text/plain',buffer:Buffer.from('Launch details')});
+    await send('Use these topics too');
+    await send('Remove this direction');
+    await steer(rows.nth(1)).click();
+    await steer(rows.nth(2)).click();
+    await steer(rows.last()).click();
+    await rows.last().getByRole('button',{name:'Remove queued message'}).click();
+    assert.equal(await rows.getByText('Steering…',{exact:true}).count(),2);
+    await prompt.fill('My unsent text');
+    await page.evaluate(()=>window.lookupGate.resolve());
+    await idle();
+    assert.equal(await page.evaluate(()=>window.readCount),1);
+    assert.deepEqual(calls.slice(-3).map(c=>c.prompt),[lookup,'Use these topics too','Keep this in the queue']);
+    const steered=calls.at(-2);
+    assert.ok(steered.input.includes(lookup) && steered.input.includes('Focus on this week'));
+    assert.ok(!steered.input.includes('Remove this direction'));
+    assert.match(steered.context.steps[0].result,/Aadi Katyal/);
+    assert.deepEqual(steered.context.attachments,[{name:'topics.txt',text:'Launch details'}]);
+    assert.equal(await prompt.inputValue(),'My unsent text');
+    assert.deepEqual(await writes(),[]);
+    console.log('PASS directions during a lookup retain the tool result, attachments, draft and remaining queue');
+    await page.evaluate(()=>{
+      window.modelGate=Promise.withResolvers();
+      pendingAssistantModels=window.modelGate.promise.finally(()=>{pendingAssistantModels=undefined;});
+    });
+    const beforeSetup=calls.length;
+    await send('Prepare a launch plan');
+    await send('Start with the milestones');
+    await steer(rows.first()).click();
+    await page.evaluate(()=>window.modelGate.resolve());
+    await idle();
+    assert.deepEqual(calls.slice(beforeSetup).map(c=>c.prompt),['Start with the milestones']);
+    assert.ok(calls.at(-1).input.includes('Prepare a launch plan'));
+    console.log('PASS a direction during setup reaches the first model call in the same turn');
     await send('Draft a message for Aadi Katyal');
     await send('send it');
     await send('Change recipient to Sam Lee');
@@ -144,12 +217,22 @@ async function main(){
     assert.deepEqual(await writes(),[]);
     await prompt.fill('send it');
     await shot('draft',review);
+    await page.evaluate(()=>{window.deliveryGate=Promise.withResolvers();});
     await prompt.press('Enter');
+    await page.waitForFunction(()=>window.writes.length===1);
+    await send('Follow up afterward');
+    await send('Confirm the recipient');
+    await send('Summarize the sent message');
+    await steer(rows.last()).click();
+    await steer(rows.nth(1)).click();
+    await page.evaluate(()=>window.deliveryGate.resolve());
     await idle();
+    assert.deepEqual(calls.slice(-3).map(c=>c.prompt),['Summarize the sent message','Confirm the recipient','Follow up afterward']);
     assert.equal((await writes()).length,1);
     assert.equal((await writes())[0].query.room,'room-a');
     assert.equal((await writes())[0].payload.message,'Hello Aadi, would 5:00 PM be convenient for you?');
     assert.ok(await review.isHidden());
+    console.log('PASS directions during final delivery run in click order after a single confirmed send');
     await send('Draft a message for Aadi Katyal');
     await avatar.waitFor();
     await send('Cancel');
@@ -172,7 +255,11 @@ async function main(){
     const drawer=page.frameLocator('#scout-chat-drawer');
     const field=drawer.locator('#assistant-prompt');
     await field.waitFor();
-    await field.evaluate(async()=>{await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');});
+    await field.evaluate(async()=>{
+      await loadAssistantModels();
+      setWorkspacePreference('assistantModel','fixture');
+      setWorkspacePreference('assistantContext','page');
+    });
     await field.fill('Prepare a team summary');
     await field.press('Enter');
     await field.fill('Keep the summary under fifty words and include next steps.');
@@ -192,7 +279,7 @@ async function main(){
     console.log(errors,await panel.innerText().then(text=>text.slice(-730)),calls.map(c=>c.prompt));
     throw error;
   }finally{
-    hold.resolve();draftReady.resolve();drawerHold.resolve();
+    hold.resolve();draftReady.resolve();drawerHold.resolve();searchHold.resolve();
     await browser.close();
     server.closeAllConnections();server.close();
   }
