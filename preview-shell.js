@@ -62,6 +62,7 @@ logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24
   <path d="M12 1C6 1 2 5.55 2 11.45C2 17.75 7.45 23 13.4 23C17.9 23 22 20.45 22 16.7C22 13.6 19.55 11.7 19.25 8.45C18.95 4.1 17.15 1 12 1Z"/>
 </svg>`;
 rail.prepend(logo);
+if(window===top && (window.scoutVoiceEnabled || window.synchronousStaticPreview) && window.installScoutVoice)window.installScoutVoice(logo);
 const moreContent=document.createElement('div');
 function filterSidebar(){
   if(!contextFilter.hidden){

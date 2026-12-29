@@ -1,0 +1,75 @@
+#scout-voice-launch{border-radius:50%}
+#scout-voice-launch::before,#scout-voice .voice-orb{content:"";display:block;width:17px;height:17px;border-radius:50%;background:center/cover url(/briq-soft-dark.svg);transition:transform .35s}
+html[data-theme=light] #scout-voice-launch::before,html[data-theme=light] #scout-voice .voice-orb{background-image:url(/briq-soft-light.svg)}
+#scout-voice-launch:hover::before{transform:rotate(18deg) scale(1.05)}
+#scout-voice-launch:active::before{transform:scale(.92)}
+#scout-voice{position:fixed;inset:0;margin:0;padding:0;width:100%;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;background:var(--bg);color:var(--text);overflow:hidden;--tone:255,255,255}
+html[data-theme=light] #scout-voice{--tone:0,0,0}
+#scout-voice[open]{display:grid;grid-template-rows:68px minmax(0,1fr) auto;text-align:center}
+#scout-voice [hidden]{display:none!important}
+#scout-voice header,#scout-voice footer,#scout-voice .voice-buttons,#scout-voice form,#scout-voice button{display:flex;justify-content:center;align-items:center}
+#scout-voice header{position:relative;gap:8px;font-size:17px;letter-spacing:-.45px;font-weight:600}
+#scout-voice time{position:absolute;right:24px;color:var(--muted);font:13px system-ui;font-variant-numeric:tabular-nums;letter-spacing:0}
+#scout-voice .voice-stage{display:grid;place-items:center;min-height:0;position:static}
+#scout-voice .voice-glow{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:min(68dvh,92vw);aspect-ratio:1;pointer-events:none}
+#scout-voice .voice-glow i{position:absolute;inset:0;background:radial-gradient(ellipse closest-side,rgba(var(--tone),.45),rgba(var(--tone),.34) 27%,rgba(var(--tone),.15) 55%,rgba(var(--tone),.035) 78%,transparent 100%);will-change:transform,opacity}
+#scout-voice footer{position:relative;flex-direction:column;gap:15px;padding:6px 12px max(28px,env(safe-area-inset-bottom))}
+#scout-voice output{font-size:14px;color:var(--muted);font-weight:500}
+#scout-voice .voice-caption{font-size:16px;line-height:1.45;width:min(560px,90vw);max-height:16vh;overflow:auto;overflow-wrap:anywhere;text-wrap:pretty}
+#scout-voice button{border:none;box-shadow:none;border-radius:50%;color:var(--text);background:rgba(var(--tone),.085);padding:0;width:48px;height:48px;flex:none}
+#scout-voice button:hover{background:rgba(var(--tone),.15)}
+#scout-voice button:is(.end-voice,[aria-pressed=true]),#scout-voice form button{color:var(--bg);background:var(--text)}
+#scout-voice button svg{flex:none;width:var(--voice-icon,21px);height:var(--voice-icon,21px);stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#scout-voice .voice-buttons{gap:14px}
+#scout-voice .voice-key{position:absolute;left:18px;width:38px;height:38px;background:transparent;color:var(--muted)}
+#scout-voice .voice-key:hover{background:var(--hover)}
+#scout-voice form{width:min(430px,92vw);border-radius:24px;background:rgba(var(--tone),.08);padding:6px 6px 6px 17px;gap:8px}
+#scout-voice form input{background:none;flex:1;min-width:0;height:30px;border:0;outline:0;font:inherit;color:inherit}
+#scout-voice form button{width:32px;height:32px}
+#scout-voice .voice-glow{cursor:default}
+#scout-voice[data-state=Speaking] .voice-stage{cursor:pointer}
+@media(max-height:460px){#scout-voice[open]{grid-template-rows:44px minmax(0,1fr) auto}#scout-voice footer{gap:7px;padding-bottom:10px}}
+/* Match the workspace canvas instead of the raised dialog surface. */
+body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
+#scout-voice .voice-back{position:absolute;left:12px;width:38px;height:38px;background:transparent;color:var(--muted)}
+#scout-voice .voice-back:hover{background:var(--hover)}
+#scout-voice .voice-key{left:52px}
+#scout-voice .voice-view{display:flex;position:relative;border-radius:28px;background:rgba(var(--tone),.085)}
+#scout-voice .voice-view button{background:transparent}
+#scout-voice .voice-view button:hover,#scout-voice .voice-options[aria-expanded=true]{background:rgba(var(--tone),.08)}
+#scout-voice .voice-full{width:42px;padding-left:6px;border-radius:24px 0 0 24px}
+#scout-voice .voice-options{width:28px;padding-right:6px;border-radius:0 24px 24px 0}
+#scout-voice .voice-options svg{--voice-icon:var(--voice-chevron,15px)}
+#scout-voice form button svg{--voice-icon:18px}
+#scout-voice #voice-views{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:6px;border-radius:16px;background:var(--raised,var(--bg));box-shadow:0 3px 24px #0002,0 0 0 1px rgba(var(--tone),.09)}
+#scout-voice #voice-views button{justify-content:space-between;width:168px;height:36px;padding:0 12px;border-radius:10px;font-size:14px}
+#scout-voice #voice-views button[aria-current=true]::after{content:'✓'}
+/* Match Meetings' default compact frame and 40px control bar. */
+#scout-voice .voice-restore{display:none}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]){
+  --voice-icon:16px;--voice-chevron:13px;--inset:16px;--frame-width:360px;--frame-height:228px;
+  inset:auto var(--inset) var(--inset) auto;box-sizing:border-box;
+  width:min(var(--frame-width),100vw - 2 * var(--inset));height:min(var(--frame-height),100dvh - 32px);
+  border:1px solid var(--line);border-radius:12px;z-index:10000;overflow:visible;
+  box-shadow:0 16px 40px var(--shadow,rgba(0,0,0,.35));
+  grid-template-rows:38px minmax(0,1fr) 38px;
+}
+@media(max-width:700px){
+  #scout-voice:is([data-view=Miniplayer],[data-view=Minimize]){--inset:10px;--frame-width:280px;--frame-height:188px}
+}
+#scout-voice[data-view=Minimize]{--frame-height:40px;display:flex;align-items:center;padding:0 6px;justify-content:space-between}
+#scout-voice[data-view=Minimize] :is(time,.voice-stage,output){display:none}
+#scout-voice[data-view=Miniplayer] .voice-glow{height:65%;max-height:150px}
+#scout-voice[data-view=Miniplayer] time{right:12px;font-size:12px}
+#scout-voice[data-view=Miniplayer] output{position:absolute;top:10px;font-size:12px}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) :is(.voice-back,.voice-key,form,.voice-caption){display:none}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) header{justify-content:flex-start;padding-left:6px}
+#scout-voice[data-view=Minimize] header{padding:0}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) footer{padding:0;position:static}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-buttons{gap:8px}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) :is(.voice-restore,.voice-mic,.end-voice){display:flex;width:30px;height:30px}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-restore{background:transparent;cursor:pointer}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-restore:hover{background:var(--hover)}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-full{height:30px;width:32px}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-options{height:30px;width:24px}
+#scout-voice[data-view=Minimize] #voice-views{left:auto;right:-38px;transform:none}

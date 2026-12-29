@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" aria-hidden="true">
+<defs>
+<clipPath id="lightclip"><circle cx="200" cy="200" r="200"/></clipPath>
+<linearGradient id="lightbase" x1=".75" y1=".06" x2=".3" y2="1">
+<stop offset="0" stop-color="#f5f5f5"/><stop offset="0.38" stop-color="#eaeaea"/><stop offset="0.74" stop-color="#d4d4d4"/><stop offset="1" stop-color="#eeeeee"/>
+</linearGradient>
+<linearGradient id="lightlight" x1="0" y1="0" x2="1" y2=".12">
+<stop stop-color="black" stop-opacity=".4"/><stop offset=".31" stop-color="black"/><stop offset=".68" stop-color="black" stop-opacity=".42"/><stop offset="1" stop-color="black" stop-opacity="0"/>
+</linearGradient>
+<filter id="lightf0" x="-60%" y="-150%" width="220%" height="400%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="43"/></filter><filter id="lightf1" x="-60%" y="-150%" width="220%" height="400%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="29"/></filter>
+</defs>
+<g clip-path="url(#lightclip)">
+<path fill="url(#lightbase)" d="M0 0h400v400H0z"/>
+<g class="drift" opacity="0.79" fill="url(#lightlight)">
+<path d="M-90 5 C130 -18 95 262 475 225 L465 381 C251 323 56 221 -90 246Z" opacity="0.18" filter="url(#lightf0)"/><path d="M-60 98 C190 130 115 285 462 253 C192 337 143 195 -60 199Z" opacity="0.16" filter="url(#lightf1)"/><path d="M-90 205 C121 215 235 173 405 287 C190 195 143 293 -90 205Z" opacity="0.055" filter="url(#lightf1)"/><path d="M-65 20 C115 125 228 302 468 269 C195 337 56 128 -65 20Z" opacity="0.065" filter="url(#lightf1)"/>
+</g></g></svg>

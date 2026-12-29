@@ -1,3 +1,4 @@
+import {scoutVoice} from '../scout-voice.mjs';
 import {waitUntil} from '@vercel/functions';
 import {createSimulationJobs} from './simulation-jobs.mjs';
 import {createAgentSchedules} from './agent-schedules.mjs';
@@ -1066,6 +1067,12 @@ export function createCollabApi(store=blobStore, options={}){
         if(method==='POST'){
           const origin=req.headers.origin;
           check(origin && new URL(origin).host===req.headers.host && req.headers['sec-fetch-site']!=='cross-site',403,'Open Scout in the workspace.');
+          if(action==='scout-voice'){
+            await auth.meter('scout-voice-'+sha(user),80);
+            await auth.meter('scout-voice-global',800);
+            res.setHeader('Cache-Control','no-store');
+            return json(res,await scoutVoice(await body(req),process.env.OPENAI_API_KEY));
+          }
           await auth.meter('scout-'+sha(user),40);
           await auth.meter('scout-global',400);
         }
@@ -1286,6 +1293,7 @@ export function createCollabApi(store=blobStore, options={}){
 }
 
 const scoutRoutes=new Map([
+  ['scout-voice',['POST','/api/assistant/voice']],
   ['scout-jobs',['POST','/api/assistant/jobs']],
   ['scout-job',['GET','/api/assistant/job']],
   ['scout-cancel-job',['POST','/api/assistant/cancel-job']],
