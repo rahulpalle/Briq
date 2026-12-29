@@ -880,7 +880,7 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .mail-file-card{position:relative;min-width:0;max-width:232px}
 .mail-files button.mail-file-open,.mail-files .mail-file-action,.mail-file-viewer button,.mail-file-tools>button.library-button{
   display:flex;align-items:center;justify-content:center;gap:6px;background:transparent;color:inherit;font:inherit;
-  border:0;box-shadow:none;margin:0;padding:6px 8px;border-radius:7px;cursor:pointer;min-height:0;width:auto;height:auto
+  border:0;box-shadow:none;margin:0;padding:6px 8px;border-radius:999px;cursor:pointer;min-height:0;width:auto;height:auto
 }
 .mail-files button.mail-file-open{display:block;padding:0;width:100%;text-align:left;background:var(--file-surface);border-radius:10px;overflow:hidden}
 .mail-files button.mail-file-open:hover,.mail-files .mail-file-action:hover,.mail-file-viewer button:hover{background:var(--selected)}
@@ -890,9 +890,9 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .mail-file-card .scout-file-footer small{line-height:24px;margin-right:74px;font-size:11px}
 .message-file-chips{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;max-height:110px;overflow:auto}
 .message-file-chips:empty{display:none}
-.mail-file-tools{position:absolute;right:6px;bottom:9px;display:flex;color:var(--muted)}
-.mail-files .mail-file-tools>button:is(.mail-file-action,.library-button){box-sizing:border-box;width:24px;height:24px;padding:4px}
-.mail-files .mail-file-tools>button.library-button:is(:hover,:focus,:active,[aria-expanded=true]){background:transparent;box-shadow:none;color:var(--text)}
+.mail-file-tools{position:absolute;right:6px;bottom:9px;display:flex;color:var(--muted);--row-hover:var(--line-strong)}
+.mail-files .mail-file-tools>button:is(.mail-file-action,.library-button){box-sizing:border-box;width:24px;height:24px;padding:4px;border-radius:50%}
+.mail-files .mail-file-tools>button:is(:hover,:focus-visible,:active,[aria-expanded=true]){background:var(--line-strong);box-shadow:none;color:var(--text)}
 .mail-files .mail-file-card:has(.mail-file-tools:hover) .mail-file-open{background:var(--selected)}
 .mail-file-action svg,.mail-file-tools>button.library-button svg{width:16px;height:16px;flex:none}
 .mail-files-status:not(:empty){margin:8px 0;color:var(--muted)}
@@ -914,11 +914,13 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 }
 dialog.mail-file-viewer[open]{display:flex;flex-direction:column;position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;height:100%;max-width:none;max-height:none;padding:12px;background:var(--bg);border:0;border-radius:0}
 .mail-file-viewer .mail-files-head{flex-wrap:nowrap}
+.mail-file-viewer button.mail-file-action{box-sizing:border-box;flex:none;width:30px;height:30px;padding:7px;border-radius:50%}
 .mail-file-viewer .mail-files-head>span{white-space:nowrap;color:var(--muted)}
 .mail-file-stage{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;outline:none;padding:0 34px}
 .mail-file-stage img,.mail-file-stage canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;flex:none}
 .mail-file-stage pre{white-space:pre-wrap;overflow-wrap:anywhere;width:min(100%,760px)}
-.mail-file-pages{position:sticky;bottom:0;display:flex;align-items:center;white-space:nowrap;background:var(--file-surface);gap:6px;padding:3px;border-radius:9px;font-size:12px}
+.mail-file-pages{position:sticky;bottom:0;display:flex;align-items:center;white-space:nowrap;background:var(--file-surface);gap:6px;padding:3px;border-radius:999px;font-size:12px}
+.mail-file-pages>button{border-radius:999px}
 .mail-file-viewer>button{position:absolute;top:50%;left:6px;background:var(--file-surface)}
 .mail-file-viewer>button:last-child{left:auto;right:6px}
 .mail-files .creation-icon,.mail-file-viewer .creation-icon{--create-badge-bg:var(--bg)}
@@ -927,6 +929,7 @@ html[data-theme="light"] .mail-files button.mail-file-open{box-shadow:0 2px 12px
 .comm-page .mail-detail .mail-message-actions>button:not(.mail-reader-more):hover{background:var(--selected)}
 .comm-page .mail-message-actions>button.mail-reader-more{background:transparent;border:0;box-shadow:none;color:var(--muted)}
 .comm-page .mail-message-actions>button.mail-reader-more:hover{color:var(--text)}
+.comm-page .mail-detail .mail-message-actions>button.mail-reader-more{--row-hover:transparent}
 
 /* The conversation scrolls below the existing two-row reader toolbar. */
 .mail-thread-count{margin-inline-start:10px;white-space:nowrap;color:var(--muted);font:400 12px/1.4 var(--briq-font,Inter,sans-serif);letter-spacing:0}

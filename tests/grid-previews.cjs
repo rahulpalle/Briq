@@ -7,12 +7,16 @@ async function verify(browser,base,width){
   const page=await context.newPage(), errors=[];
   page.on('pageerror',err=>errors.push(err.message));
   const btn=name=>page.getByRole('button',{name,exact:true});
-  const tile=name=>page.locator('.library-card').filter({has:btn(name)});
+  const chooseView=async name=>{
+    await btn('View options').click();
+    await btn(name).click();
+  };
+  const tile=name=>page.locator('.library-card').filter({has:page.locator('.library-card-open').filter({hasText:name})});
   const preview=name=>tile(name).locator('.library-card-preview');
   page.setDefaultTimeout(9000);
   try{
     await page.goto(base+'?view=Slides');
-    await btn('Grid view').click();
+    await chooseView('Grid view');
     await preview('Weekly review').getByText('Team discussion').waitFor();
     const sparseWidth=(await tile('Weekly review').boundingBox()).width;
     await page.evaluate(async()=>{
@@ -43,30 +47,44 @@ async function verify(browser,base,width){
     await imported.getByText('First in deck',{exact:true}).waitFor();
     assert.doesNotMatch(await imported.innerText(),/Stale metadata|Second slide/);
     await preview('Embedded cover').scrollIntoViewIfNeeded();
-    const photo=preview('Embedded cover').locator('img');
-    await photo.waitFor();assert.equal(await photo.evaluate(el=>el.naturalWidth),160);
+    // Space renders the first slide. The regular Office loader can also use an embedded thumbnail.
+    await preview('Embedded cover').getByText('First in deck',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(async()=>{
+      const file=files.find(file=>file.name==='Embedded cover');
+      const cover=await libraryPreviews.load(file,new AbortController().signal,false);
+      await cover.decode();
+      return cover.naturalWidth;
+    }),160);
+    for(const theme of ['light','dark']){
+      await page.evaluate(value=>synchronousTheme.set(value),theme);
+      const colors=el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el.firstElementChild).color];
+      assert.deepEqual(await source.locator('.mini-slide').evaluate(colors),['rgb(25, 43, 55)','rgb(243, 250, 252)']);
+      assert.deepEqual(await imported.locator('.grid-slide-scene').evaluate(colors),['rgb(32, 48, 68)','rgb(238, 244, 255)']);
+    }
     assert.equal(await page.locator('iframe.office-frame').count(),0);
     const bounds=await source.boundingBox();
-    assert.ok(Math.abs(bounds.width/bounds.height-1.5)<0.04,JSON.stringify(bounds));
-    assert.ok(sparseWidth<=250 && Math.abs(sparseWidth-(await tile('Weekly review').boundingBox()).width)<1);
+    assert.ok(Math.abs(bounds.width/bounds.height-16/9)<0.04,JSON.stringify(bounds));
+    assert.ok(sparseWidth<=(width<600?width:250) && Math.abs(sparseWidth-(await tile('Weekly review').boundingBox()).width)<1);
     const slideBounds=await source.locator('.mini-slide').boundingBox();
     assert.ok(Math.abs(slideBounds.width/slideBounds.height-16/9)<.04,JSON.stringify(slideBounds));
     const columns=await page.locator('#file-grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
-    assert.ok(columns>=(width<600?2:4),String(columns)+' columns at '+width);
+    assert.ok(columns===(width<600?1:4),String(columns)+' columns at '+width);
     const visibleWidth=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
     assert.ok(visibleWidth);
+    await btn('Actions for Weekly review').scrollIntoViewIfNeeded();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await btn('Actions for Weekly review').click();await page.locator('#file-menu:popover-open').waitFor();await page.keyboard.press('Escape');
-    await btn('List view').click();assert.equal(await page.locator('.library-card-preview').count(),0);
-    await btn('Grid view').click();await page.reload();await imported.scrollIntoViewIfNeeded();await imported.getByText('First in deck',{exact:true}).waitFor();
+    await chooseView('List view');assert.equal(await page.locator('.library-card-preview').count(),0);
+    await chooseView('Grid view');await page.reload();await imported.scrollIntoViewIfNeeded();await imported.getByText('First in deck',{exact:true}).waitFor();
     await page.evaluate(async()=>{
       const old=files.find(f=>f.name==='Imported presentation');
       await commitOfficeBlob(old,old,powerpointPackage({content:[['Revised cover','New quarter']]}));
     });
     await imported.getByText('Revised cover',{exact:true}).waitFor();
     assert.doesNotMatch(await imported.innerText(),/First in deck/);
-    await page.locator('#nav [data-view="Docs"]').click();await btn('Grid view').click();
+    await page.evaluate(()=>navigate('Docs'));await chooseView('Grid view');
     await preview('Operating plan').getByText(/List objectives/).waitFor();
-    await page.locator('#nav [data-view="Sheets"]').click();await btn('Grid view').click();
+    await page.evaluate(()=>navigate('Sheets'));await chooseView('Grid view');
     await preview('Weekly metrics').getByText('Revenue',{exact:true}).waitFor();
     await page.evaluate(async()=>{
       const report=newChartReport();report.columns=['Month','Orders'];report.rows=[['May','20'],['June','45']];
@@ -86,7 +104,7 @@ async function verify(browser,base,width){
       await commitOfficeBlob({...create('Doc','Imported brief'),officeExtension:'docx'},undefined,wordPackage(doc));
       await commitOfficeBlob({...create('Drawing','Imported diagram'),officeExtension:'odg'},undefined,drawingPackage({content:sketch}));
     });
-    await page.locator('#nav [data-view="Recent"]').click();await btn('Grid view').click();
+    await page.evaluate(()=>navigate('Recent'));await chooseView('Grid view');
     const actual=async(name,selector)=>{
       await tile(name).scrollIntoViewIfNeeded();
       await preview(name).locator(selector).first().waitFor();
@@ -103,24 +121,41 @@ async function verify(browser,base,width){
         const content=svg.querySelector('.grid-doc-page');
         return {pageWidth:box.width,layoutWidth:content.offsetWidth,scaleX:matrix.a,scaleY:matrix.d,
           typeSize:parseFloat(getComputedStyle(content).fontSize)*matrix.d,
+          expectedTypeSize:(11*96/72)*svg.getBoundingClientRect().width/box.width,
           top:svg.getBoundingClientRect().top-svg.parentElement.getBoundingClientRect().top};
       });
       assert.ok(geometry.pageWidth>=750 && Math.abs(geometry.layoutWidth-geometry.pageWidth)<1);
-      assert.ok(Math.abs(geometry.scaleX-geometry.scaleY)<.001 && geometry.typeSize>1 && geometry.typeSize<5);
+      assert.ok(Math.abs(geometry.scaleX-geometry.scaleY)<.001);
+      assert.ok(geometry.typeSize>1 && Math.abs(geometry.typeSize-geometry.expectedTypeSize)<.05,JSON.stringify(geometry));
       assert.ok(Math.abs(geometry.top)<=1.1,'Page should start at the top of the preview');
     }
-    assert.equal(await preview('Imported brief').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
+    assert.ok(await preview('Imported brief').evaluate(el=>getComputedStyle(el).backgroundColor===getComputedStyle(el).getPropertyValue('--hover').trim()));
     await actual('Flow diagram','polyline');await actual('Imported diagram','polyline');
     await contains('Release survey','How was the rollout?');await contains('Release chat','Deploy after review');
-    await contains('Release workspace','Release brief');await contains('Product space','Ready to share');
     await actual('Orders report','img');await contains('Orders report','Orders by month');
     await tile('Release checklist').scrollIntoViewIfNeeded();
     await preview('Release checklist').getByText(/Publish report/).waitFor();
-    assert.equal(await tile('Release brief').locator('.library-card-open path').getAttribute('d'),await page.evaluate(()=>iconPaths.doc));
+    // Space cards show the file kind and timestamp, with the filename above.
+    const cards=page.locator('#file-grid .library-card');
+    const spaces=await cards.evaluateAll(cards=>cards.map(card=>{
+      const box=selector=>card.querySelector(selector).getBoundingClientRect();
+      const title=box('.library-filename'), dots=box('.action-dots');
+      const type=box('.space-file-kind'), time=box('time');
+      const center=box=>box.y+box.height/2;
+      return [center(title)-center(dots),center(type)-center(time),title.x-type.x];
+    }));
+    for(const offsets of spaces)assert.ok(offsets.every(n=>Math.abs(n)<1),JSON.stringify(offsets));
+    await page.evaluate(()=>navigate('Folders'));
+    await chooseView('Grid view');
+    await contains('Release workspace','Release brief');
+    await contains('Product space','Ready to share');
+    await btn('Release workspace').click();
+    await chooseView('Grid view');
+    await contains('Release brief','Release criteria');
+    assert.ok(await tile('Release brief').locator('.library-card-open .file-icon').evaluate(el=>el.isEqualNode(icon('Doc'))));
     const action=await tile('Release brief').locator('.file-actions').boundingBox();
     const title=await tile('Release brief').locator('.library-card-open').boundingBox();
     assert.ok(action.x>title.x && action.y<title.y+title.height);
-    const cards=page.locator('#file-grid .library-card');
     const layout=await cards.evaluateAll(nodes=>nodes.map(card=>{
       const box=selector=>card.querySelector(selector).getBoundingClientRect();
       const centerX=box=>box.x+box.width/2, centerY=box=>box.y+box.height/2;
@@ -142,19 +177,17 @@ async function verify(browser,base,width){
       window.dispatchEvent(new StorageEvent('storage',{key:displayNameKey,newValue:'Morgan Lee'}));
     });
     assert.equal(await cards.first().locator('.library-card-person').textContent(),'Morgan Lee');
-    assert.equal(await cards.first().locator('.sidebar-profile-avatar').textContent(),'ML');
-    await btn('Release workspace').click();
-    await page.locator('#nav [data-view="Recent"]').click();
-    await tile('Release workspace').getByText('Morgan Lee',{exact:true}).waitFor();
-    const opened=await tile('Release workspace').locator('.library-card-footer time').getAttribute('datetime');
-    assert.ok(Math.abs(Date.now()-Date.parse(opened))<60000,'A recently opened card uses its open date');
-    await page.locator('#nav [data-view="Folders"]').click();await btn('Grid view').click();
+    assert.ok(await cards.first().locator('.sidebar-profile-avatar').evaluate(el=>el.firstChild.isEqualNode(document.getElementById('sidebar-profile-avatar').firstChild)));
+    await page.evaluate(()=>navigate('Folders'));
+    await tile('Release workspace').scrollIntoViewIfNeeded();
+    const opened=await page.evaluate(()=>libraryPreviews.openedTime(files.find(f=>f.name==='Release workspace').id));
+    assert.ok(Math.abs(Date.now()-opened)<60000,'Opening a folder updates its open date');
     await tile('Ready to share').scrollIntoViewIfNeeded();
     await preview('Ready to share').getByText('No items yet',{exact:true}).waitFor();
-    await page.locator('#nav [data-view="Notes"]').click();await btn('Grid view').click();
+    await page.evaluate(()=>navigate('Notes'));await chooseView('Grid view');
     await tile('Release checklist').getByRole('checkbox',{name:'Publish report'}).check();
     await tile('Release checklist').getByRole('checkbox',{name:'Publish report',checked:true}).waitFor();
-    await page.locator('#nav [data-view="Docs"]').click();await btn('Grid view').click();
+    await page.evaluate(()=>navigate('Docs'));await chooseView('Grid view');
     await contains('Release brief','Release criteria');
     if (width>600 && process.env.GRID_BROWSER!=='webkit') {
       await page.evaluate(async()=>{
@@ -164,7 +197,7 @@ async function verify(browser,base,width){
       });
       await tile('Legacy memo').scrollIntoViewIfNeeded();
       await preview('Legacy memo').getByText('Legacy review memo.',{exact:true}).last().waitFor({timeout:70000});
-      await page.locator('#nav [data-view="Sheets"]').click();
+      await page.evaluate(()=>navigate('Sheets'));
       await page.evaluate(async()=>{
         const engine=await chartLibrary('workbook'),workbook=engine.utils.book_new();
         engine.utils.book_append_sheet(workbook,engine.utils.aoa_to_sheet([['Legacy sales',25]]),'Totals');
@@ -172,10 +205,10 @@ async function verify(browser,base,width){
         await commitOfficeBlob({...create('Sheet','Legacy workbook'),officeExtension:'xls'},undefined,new Blob([bytes]));
       });
       await contains('Legacy workbook','Legacy sales');
-      await page.locator('#nav [data-view="Docs"]').click();
+      await page.evaluate(()=>navigate('Docs'));
     }
     if(process.env.GRID_SCREENSHOT && width>600) await page.screenshot({path:process.env.GRID_SCREENSHOT});
-    await page.locator('#nav [data-view="Slides"]').click();
+    await page.evaluate(()=>navigate('Slides'));
     await btn('Weekly review').click();
     await page.waitForURL(url=>url.searchParams.get('file')==='sample-4' || url.pathname==='/file/sample-4');
     assert.deepEqual(errors,[]);

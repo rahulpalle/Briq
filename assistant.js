@@ -3315,6 +3315,8 @@ function watchScoutSummonFrame(frame) {
   if(!frame || frame.__scoutSummonWatch)return;
   frame.__scoutSummonWatch=true;
   const bind=()=>{
+    // Frames with an opaque origin cannot host the workspace's Scout shortcuts.
+    if(frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-same-origin'))return;
     try{bindScoutSummonDocument(frame.contentDocument);}catch{}
   };
   frame.addEventListener('load',bind);

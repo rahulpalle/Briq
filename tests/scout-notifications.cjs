@@ -16,7 +16,7 @@ async function main(){
   const context=await browser.newContext({viewport:{width:1140,height:800}});
   const page=await context.newPage();
   const errors=[];
-  context.on('weberror',event=>errors.push(event.error().stack));
+  context.on('weberror',event=>errors.push(event.error().stack || String(event.error())));
   page.setDefaultTimeout(8500);
   const bell=page.locator('#notifications-toggle'),menu=page.locator('#workspace-notifications');
   const prompt=page.locator('#assistant-prompt');
@@ -36,7 +36,7 @@ async function main(){
     await prompt.fill(text);
     await prompt.press('Enter');
   };
-  const wait=async()=>page.waitForFunction(()=>!pendingAssistantModels && !assistantRequests.size && !!assistantConversation());
+  const wait=async()=>page.waitForFunction(()=>!pendingAssistantModels && !assistantSubmitting.size && !assistantRequests.size && !!assistantConversation());
   // For instantaneous local operations, simulate a hidden document at delivery.
   // The held meeting below also exercises a real tab switch while work is running.
   const away=async action=>{
@@ -55,12 +55,12 @@ async function main(){
     await page.getByRole('button',{name:'Open Visible result'}).waitFor();
     await sendAway('What can you do?');
     await sendAway('Explain how ocean currents work');
-    assert.match(await page.locator('#assistant-status').innerText(),/connected model/);
+    await page.locator('.assistant-assistant').last().filter({hasText:/connected model/}).waitFor({state:'visible'});
     await page.evaluate(()=>briqPreferences.notify('calendar','Event saved.','In app'));
     assert.equal(await bell.locator('.scout-count').isVisible(),false);
     await bell.click();
     assert.equal(await items.count(),0);
-    assert.ok(await menu.getByText('No notifications yet.').isVisible());
+    assert.ok(await menu.getByText('No notifications yet',{exact:true}).isVisible());
     await bell.click();
     console.log('PASS no foreground confirmations or ordinary replies, including replies delivered while away.');
     await sendAway('Create project "Product launch" with tasks Review budget, Prepare slides and Confirm venue');
@@ -133,14 +133,17 @@ async function main(){
       briqPreferences.notify('calendar','Event saved.','In app',{type:'Calendar',recordId:workspaceRecords.find(r=>r.title==='Later').id});
     }));
     await bell.click();
-    assert.equal(await items.count(),1);
-    assert.match(await items.first().innerText(),/Launch review/);
+    const incoming=items.filter({hasText:'New message'});
+    assert.equal(await items.count(),2);
+    assert.equal(await items.filter({hasText:'Launch review'}).count(),1);
+    assert.equal(await incoming.count(),1);
     await page.evaluate(()=>{
       const now=Date.now();
       Date.now=()=>now+16*60000;
       window.scoutInbox.refresh();
     });
-    assert.equal(await items.count(),0);
+    assert.equal(await items.count(),1);
+    assert.equal(await incoming.count(),1);
     await page.reload();
     await bell.click();
     await menu.getByRole('button',{name:'Clear all',exact:true}).click();
@@ -158,7 +161,7 @@ async function main(){
     await items.filter({hasText:'Review is due now'}).waitFor();
     assert.equal(await items.count(),1);
     assert.deepEqual(errors,[]);
-    console.log('PASS only imminent events and due reminders appear, Scout opt-out still works.');
+    console.log('PASS the meeting alert expires independently of Messages, Scout opt-out and reminders work.');
   }catch(error){
     console.error(errors,await page.evaluate(()=>({
       status:$('assistant-status')?.textContent,menu:$('workspace-notifications')?.innerText,href:location.href,

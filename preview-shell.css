@@ -278,11 +278,10 @@ main:has(.space-accounts-path) #file-grid:has(.space-grid-card){
   grid-column:1/-1;width:100%;margin:0;aspect-ratio:16/9;border:0;border-radius:8px;background:var(--hover);
 }
 .space-grid-card .library-card-preview[data-type=Slide] :is(.grid-slide-scene,.mini-slide){
-  background:var(--hover)!important;color:var(--text-soft)!important;
+  background:var(--hover);color:var(--text-soft);
 }
 .space-grid-card .library-card-preview[data-type=Slide]>.mini-slide{height:100%}
-.space-grid-card .grid-slide-neutral-fill{background-color:var(--hover)!important}
-.space-grid-card .grid-slide-neutral-ink{color:var(--text-soft)!important}
+.space-grid-card .grid-slide-neutral-fill{background-color:var(--hover)}
 .space-grid-card .library-card-preview>.grid-sheet-page{
   height:100%;grid-template-rows:repeat(var(--preview-rows),minmax(0,1fr));background:var(--hover);
 }

@@ -124,8 +124,11 @@ const attachmentCardsUI=(()=>{
     return background;
   }
   function themeSlide(page){
+    if(!page?.matches('.grid-slide-scene,.mini-slide'))return;
     const background=previewColors(page);
-    for(const box of page.children)previewColors(box,background);
+    for(const box of page.children){
+      if(box.style.color || box.style.backgroundColor)previewColors(box,background);
+    }
   }
   function worksheet({values,grid,range,styles,rows,cols}){
     const cellNode=(tag,text,cls)=>node(tag,cls,text);

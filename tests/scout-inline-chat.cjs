@@ -66,6 +66,7 @@ const {chromium}=require('playwright');
 
     const host=await browser.newPage({viewport:{width:1280,height:820},permissions:['microphone','camera']});
     host.setDefaultTimeout(20000);
+    await host.addInitScript(()=>{if(window===top)localStorage.setItem('synchronous.displayName','Aadi')});
     await host.goto(origin+'/',{waitUntil:'domcontentloaded'});
     await host.getByRole('button',{name:'Meetings',exact:true}).click();
     const hub=host.frameLocator('iframe.live-tab-body:not([hidden])');
@@ -73,8 +74,7 @@ const {chromium}=require('playwright');
     await hub.getByRole('button',{name:'New meeting',exact:true}).click();
     const call=host.frameLocator('#meeting-call-frame');
     await call.getByRole('button',{name:'Start meeting',exact:true}).waitFor();
-    await call.getByLabel('Your name').fill('Aadi');
-    await call.locator('#name').evaluate(field=>{if(field.value!=='Aadi'){field.value='Aadi';field.dispatchEvent(new Event('input',{bubbles:true}));}});
+    await call.locator('#name').waitFor({state:'hidden'});
     await call.getByRole('button',{name:'Start meeting',exact:true}).click();
     await call.locator('#stage').waitFor({state:'visible'}).catch(async error=>{
       console.error(await call.locator('#join-status').textContent(), await call.locator('#status').textContent(), await call.locator('#name').inputValue());
@@ -86,13 +86,9 @@ const {chromium}=require('playwright');
     await guest.goto(origin+'/call.html#'+room);
     await guest.getByRole('button',{name:'Join now',exact:true}).waitFor();
     await guest.getByLabel('Your name').fill('Rahul');
-    await guest.locator('#name').evaluate(field=>{if(field.value!=='Rahul'){field.value='Rahul';field.dispatchEvent(new Event('input',{bubbles:true}));}});
     await guest.getByRole('button',{name:'Join now',exact:true}).click();
-    await Promise.race([
-      guest.locator('#stage').waitFor({state:'visible'}),
-      guest.getByText('Waiting for the host to admit you…').waitFor()
-    ]);
-    if(await guest.getByText('Waiting for the host to admit you…').count()){
+    await guest.locator('#stage:visible, #waiting-screen:visible').first().waitFor();
+    if(await guest.locator('#waiting-screen').isVisible()){
       await call.locator('#lobby-mode').click();
       await call.getByRole('button',{name:'Admit Rahul',exact:true}).click();
       await host.keyboard.press('Escape');

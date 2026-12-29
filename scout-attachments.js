@@ -195,7 +195,7 @@ const scoutAttachmentViews=(()=>{
     if(!preview && source.text && !source.reattach && !source.fileId && !['Image','Video'].includes(type))
       preview=element('pre',source.text);
     if(!preview)throw Error('No preview');
-    if(type==='Slide' && preview.matches('.grid-slide-scene,.mini-slide'))attachmentCardsUI.themeSlide(preview);
+    if(type==='Slide')attachmentCardsUI.themeSlide(preview);
     target.replaceChildren(preview);
   }
   function clearMedia(root){
