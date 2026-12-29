@@ -9,7 +9,8 @@ async function scoutDiscoverApps(sources,request,automatic){
   if(automatic || apps.size){
     const accounts=await refreshPluginAccounts(request.signal);
     request.signal.throwIfAborted();
-    if(!accounts)request.discoveryFailed=true;
+    if(!accounts || !Object.values(accounts).some(account=>typeof account?.connected==='boolean'))request.discoveryFailed=true;
+    request.unavailableMail=mailProviders.filter(key=>accounts?.[key]?.error && !accounts[key].connected);
     request.appAccounts=accounts || {};
     for(const [key,name] of Object.entries(names)){
       if(accounts?.[key]?.connected!==true)apps.delete(key);
@@ -25,10 +26,23 @@ async function scoutDiscoverApps(sources,request,automatic){
 
 // An unqualified unread briefing is a read-only operation. More specific
 // requests (senders, dates, limits, exclusions) go through the search tool.
-function scoutUnreadBrief(question,apps){
-  const text=question.trim().toLowerCase().replace(/[.?!\s]+$/,'').replace(/\s+/g,' ')
-    .replace(/^(?:(?:please|can you|could you|would you) )+/,'');
-  const intent=/^(?:brief me (?:on|about)|summari[sz]e|give me (?:a )?(?:briefing|summary|digest) (?:of|on)|catch me up on|review|recap|show me|list|what are) /;
+function scoutRequestText(question){
+  return question.trim().toLowerCase().replace(/[.?!\s]+$/,'').replace(/\s+/g,' ')
+    .replace(/^(?:(?:ok(?:ay)?|hey|now|scout|also|please|just|j|bruh|can (?:you|u)|could (?:you|u)|would you)[, ]+)+/,'')
+    .replace(/^ch(?:e?c)?k\b/,'check').replace(/^howm any\b/,'how many').replace(/\busaged\b/,'usage');
+}
+function scoutUnreadBrief(question,apps,history=[]){
+  let text=scoutRequestText(question);
+  // Carry a provider preference through a correction, never through a topic change.
+  const prior=history.slice(0,-1).filter(m=>m.role==='user').at(-1)?.content;
+  const correction=/^(?:(?:my |the )?(?:unread )?(?:inbox|mailbox|e-?mails?|mail) (?:is|are) (?:already )?connected|try (?:again|my inbox))$/;
+  if(prior && (correction.test(text) || /^(?:check|look at) (?:my |the )?inbox$/.test(text))){
+    const last=scoutUnreadBrief(prior,apps);
+    if(last)return last;
+  }
+  if(/^(?:check|look at|summari[sz]e|brief me on|recap) (?:my |the )?(?:(?:gmail|outlook) )?inbox$/.test(text))
+    text='brief me on unread emails';
+  const intent=/^(?:brief me (?:on|about)|summari[sz]e|(?:give|send|show) me (?:a )?(?:briefing|summary|digest|recap) (?:of|on|for|about)|catch me up on|review|recap|check|show me|list|what are|(?:a )?(?:summary|digest|briefing) (?:of|on|for)) /;
   if(!intent.test(text))return;
   const target=text.replace(intent,'').replace(/^(?:all |every )?(?:(?:my|the) )?/,'')
     .replace(/ (?:in|from|across) (?:my )?(?:gmail|outlook|all (?:inboxes|accounts)|inbox)$/,'');
@@ -42,6 +56,102 @@ function scoutUnreadBrief(question,apps){
   return selected.length && !/all (?:inboxes|accounts)/i.test(question)?selected.map(([key])=>key):mailProviders.filter(key=>apps.has(key));
 }
 
+function scoutWorkspaceCount(items){
+  return items.filter(file=>!file.trash && !file.assistantChat && !isContainer(file)).length;
+}
+
+function scoutConnectionNames(apps,request){
+  return [...[...apps.values()].map(source=>source.name),
+    ...(request.calendars || []).map(key=>key==='google'?'Google Calendar':'Microsoft Calendar')];
+}
+
+// Account facts belong to the signed-in client. Keep these lookups out of the
+// model history until the user asks, and use the same sources as Settings.
+async function scoutAccountAnswer(prompt,scope,request){
+  const text=scoutRequestText(prompt);
+  const count=/^(?:how many (?:total |workspace )?files(?: do i have| are there| are in (?:my |this )?(?:workspace|space))?|count (?:all )?(?:my |the )?files|(?:my |total )?file count)(?: in (?:my |this |the )?(?:workspace|space)| in total)?$/;
+  const usage=/^(?:how much (?:scout |weekly |ai |workspace )?(?:usage|storage|space|quota|credit|allowance)(?: do i have| have i got| is)?(?: left| remaining| available)?|how many credits do i have(?: left)?|(?:check |show |show me )?(?:my )?(?:remaining )?(?:scout |weekly |ai |workspace )?(?:usage|quota|storage|credits)(?: left| remaining)?|what(?:'s| is) my (?:remaining )?(?:usage|quota|storage|allowance|credit balance))$/;
+  const connections=/^(?:what|which) (?:apps|accounts|services|plugins|integrations)(?: do i have connected| (?:can you (?:see|access|use)|are (?:currently )?connected))$|^(?:list|show|check)(?: me)? (?:all )?(?:my )?connected (?:apps|accounts|services|plugins|integrations)$/;
+  if(!count.test(text) && !usage.test(text) && !connections.test(text))return;
+  if(scope?.mode!=='workspace' || request.thread.agentRun){
+    if(count.test(text) && scope?.items && !/\bworkspace\b/.test(text))
+      return 'I found '+scoutWorkspaceCount(scope.items)+' files in '+scope.label+'. This count is limited to the selected context.';
+    return 'This chat has limited access. Choose Entire workspace and current page in Settings → Chat to check across your workspace.';
+  }
+  if(count.test(text)){
+    const total=scoutWorkspaceCount(scope.items);
+    return 'You have **'+total.toLocaleString()+' '+(total===1?'file':'files')+'** in Briq Space, excluding folders, Scout chats and Trash.';
+  }
+  if(connections.test(text)){
+    const apps=await scoutDiscoverApps([],request,true);
+    scoutCheckReading(request);
+    if(request.discoveryFailed)throw Error('I couldn’t verify account connections. Try again.');
+    const names=scoutConnectionNames(apps,request);
+    return names.length?'Connected accounts I can check here include **'+names.join('**, **')+'**.':'I found no connected mail, calendar, file or note accounts.';
+  }
+  setAssistantProgress(request,'Checking usage');
+  const storageOnly=/\b(?:storage|space)\b/.test(text);
+  const scoutOnly=/\b(?:scout|ai|credits?|weekly)\b/.test(text);
+  const [usageInfo,storage]=await Promise.all([storageOnly?null:workspaceUsageSummary(7).catch(()=>null),
+    scoutOnly?null:workspaceStorageSummary().catch(()=>null)]);
+  scoutCheckReading(request);
+  const lines=[];
+  if(!storageOnly){
+    const left=weeklyAllowanceLabel(usageInfo);
+    lines.push('**Scout** · '+(left==='Unavailable'?'Weekly allowance unavailable':left+' this week')+
+      (Number.isFinite(usageInfo?.credits)?' · '+usageInfo.credits.toLocaleString()+' credits':''));
+  }
+  if(!scoutOnly){
+    const bytes=value=>{
+      const unit=Math.min(4,Math.floor(Math.log10(Math.max(value,1))/3));
+      return (value/1000**unit).toLocaleString(undefined,{maximumFractionDigits:2})+' '+['B','KB','MB','GB','TB'][unit];
+    };
+    const known=Number.isFinite(storage?.used);
+    const available=known && Number.isFinite(storage.quota) && storage.quota>0;
+    lines.push('**'+(window.betaAccount?'Workspace storage':'Browser storage')+'** · '+
+      (available?bytes(Math.max(0,storage.quota-storage.used))+' left of '+bytes(storage.quota):
+        known?bytes(storage.used)+' used, limit unavailable':'Unavailable'));
+  }
+  return lines.join('\n\n');
+}
+
+function scoutAccessDenial(text){
+  return /\b(?:don['’]t have access|(?:can(?:not|['’]t)|couldn['’]t|unable to) (?:access|see|check|read|verify|open)|connect (?:your|a|the) (?:account|mailbox)|no (?:files|mailboxes|accounts) (?:are |showing))/i.test(text);
+}
+
+// An extractive fallback for the built-in assistant or a provider that denies
+// access despite successful reads. Count every item, retaining only a few examples.
+function scoutInboxOverview(messages){
+  const groups=new Map();
+  for(const {from,subject} of messages){
+    const sender=(from || 'Unknown sender').split('<')[0].trim() || from;
+    const group=groups.get(sender) || {count:0,subject:subject || '(no subject)'};
+    group.count++;
+    groups.set(sender,group);
+  }
+  const safe=value=>value.replace(/[\r\n\x60*|[\]<>_]/g,' ').slice(0,110).trim();
+  return [...groups].sort((a,b)=>b[1].count-a[1].count).slice(0,8)
+    .map(([sender,{count,subject}])=>'- '+safe(sender)+' ('+count+') — '+safe(subject)).join('\n');
+}
+
+async function scoutLocalInbox(question,history,scope,request){
+  if(!scoutUnreadBrief(question,new Map(),history))return;
+  if(scope?.mode!=='workspace' || request.thread.agentRun)return 'Mailbox access is limited in this chat. Choose Entire workspace and current page in Settings → Chat.';
+  const apps=await scoutDiscoverApps([],request,true);
+  const providers=scoutUnreadBrief(question,apps,history);
+  const issue=scoutMailboxIssue(providers,apps,request);
+  if(issue)return issue;
+  const review=await scoutMailReview(providers,'',true,request);
+  return (review.issues.length?'Partial results. '+review.issues.join('. ')+'. ':'')+scoutMailCoverage([review])+
+    (review.overview?'\n\nTop senders and sample subjects\n\n'+review.overview:'');
+}
+
+function scoutMailboxIssue(providers,apps,request){
+  if(providers.length && providers.every(p=>apps.has(p)))return;
+  if(request.discoveryFailed || request.unavailableMail?.length)return 'I couldn’t check the connected accounts. Please retry the mailbox lookup.';
+  return 'I couldn’t find a connected '+(providers.length?cloudApps[providers[0]]+' ':'')+'mailbox in this scope. Check Accounts in Mail.';
+}
+
 function scoutMailCoverage(reviews){
   return reviews.map(({count,truncated,unreadOnly,coverage})=>{
     const inboxes=coverage.map(c=>cloudApps[c.provider]+(coverage.length>1?' ('+c.count+')':'')).join(' and ');
@@ -53,7 +163,7 @@ function scoutMailCoverage(reviews){
 // Each excerpt reaches the model before compaction. Combine notes hierarchically
 // so a long mailbox never replaces earlier pages with the last few results.
 async function scoutMailReview(providers,term,unreadOnly,request,summarize){
-  const coverage=[],issues=new Set(),notes=[];
+  const coverage=[],issues=new Set(),notes=[],headings=[];
   let rows=[],size=0,count=0,truncated=0;
   const compact=async data=>{
     scoutCheckReading(request);
@@ -74,11 +184,13 @@ async function scoutMailReview(providers,term,unreadOnly,request,summarize){
       const batch=await scoutMailPage(provider,term,page,request,unreadOnly,true);
       for(const issue of batch.issues)issues.add(issue);
       for(const message of batch.matches){
+        headings.push({from:message.from,subject:message.subject});
+        count++;total++;
+        if(!summarize)continue;
         const row={provider,...message};
         const length=JSON.stringify(row).length+1;
         if(size+length>40000)await flush();
         rows.push(row);size+=length;
-        count++;total++;
         if(message.truncated)truncated++;
       }
       page=batch.next;
@@ -93,7 +205,8 @@ async function scoutMailReview(providers,term,unreadOnly,request,summarize){
     notes.push(reduced);
   }
   scoutCheckReading(request);
-  return {query:term,unreadOnly,count,coverage,truncated,issues:[...issues],
+  const overview=scoutInboxOverview(headings);
+  return {query:term,unreadOnly,count,coverage,truncated,overview,issues:[...issues],
     ...(notes.length?{notes}:{messages:rows})};
 }
 

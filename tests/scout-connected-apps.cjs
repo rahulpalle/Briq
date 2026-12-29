@@ -19,7 +19,7 @@ async function main(){
       if(data.instructions.includes('requested inbox briefing')){
         if(data.tools)errors.push('Unexpected tools during read-only briefing');
         contexts.push(ctx);
-        return answer('Brief based on supplied evidence.');
+        return answer(mode==='denyBrief'?'I don’t have access to this inbox.':'Brief based on supplied evidence.');
       }
       if(!data.tools){
         if(!data.instructions.includes('batch of email'))errors.push('Unexpected model task');
@@ -33,6 +33,11 @@ async function main(){
       const search=data.tools.find(t=>t.name==='search_connected_app');
       tools.push(search?.parameters.properties.app.enum || []);
       contexts.push(ctx);
+      if(mode==='account' && !ctx.steps.length){
+        assert.ok(data.tools.some(tool=>tool.name==='inspect_account'));
+        return call('inspect_account',{source:'usage'});
+      }
+      if(mode==='deny' && !ctx.steps.length)return answer('I cannot access your connected files.');
       if(lookUp && !ctx.attachments.length && !ctx.mailReviews){
         return call('search_connected_app',{app:lookUp,query:'Plan',page:0,unreadOnly:false,allPages:lookUp==='gmail'});
       }
@@ -91,7 +96,7 @@ async function main(){
     await p.evaluate(async()=>{
       await loadAssistantModels();
       setWorkspacePreference('assistantModel',':auto');
-      setWorkspacePreference('assistantContext','workspace');
+      if(assistantReadingMode()!=='workspace')throw Error('The default private chat must see its workspace.');
     });
     const ask=async question=>p.evaluate(async q=>{
       openAssistantThread(null);
@@ -118,6 +123,38 @@ async function main(){
     assert.deepEqual(tools.at(-1).sort(),['drive','gmail','notion','onedrive','onenote','outlook']);
     assert.deepEqual(contexts.at(-1).calendars,['google','microsoft']);
     assert.doesNotMatch(JSON.stringify(contexts.at(-1)),/@example.test/);
+    for(const q of ['now give me a summary on unread emails','unread emails are connected','j bruh chck my inbox']){
+      await p.evaluate(q=>sendAssistantMessage(q),q);
+      assert.match(await p.evaluate(()=>assistantConversation().content.at(-1).text),/Checked 68 unread emails/,q);
+    }
+    mode='denyBrief';
+    assert.match(await ask(prompt),/Top senders and sample subjects[\s\S]+Fixture \(68\)/);
+    mode='normal';
+    await p.evaluate(()=>setWorkspacePreference('assistantModel','local'));
+    assert.match(await ask(prompt),/Checked 68 unread emails[\s\S]+Fixture \(68\)/);
+    await p.evaluate(()=>setWorkspacePreference('assistantModel',':auto'));
+    const count=await p.evaluate(()=>{
+      const items=Array.from({length:175},(_,i)=>create('Note','List fixture '+i));
+      save([...files,...items,create('Folder','Scope'),{...create('Note','Deleted'),trash:true}]);
+      return files.filter(f=>!f.trash&&!f.assistantChat&&!isContainer(f)).length;
+    });
+    assert.ok((await ask('howm any files do i have')).includes('**'+count+' files**'));
+    await p.route('**/api/assistant/usage?*',r=>r.fulfill({json:{rows:[],weeklyRemainingFraction:0.375,credits:401}}));
+    const usage=await ask('how much usaged do i have left');
+    assert.match(usage,/37.5% left this week/);
+    assert.match(usage,/401 credits/);
+    mode='account';
+    await ask('Can you check the available balance and explain it?');
+    assert.match(contexts.at(-1).steps[0].result,/401 credits/);
+    mode='normal';
+    await p.route('**/api/assistant/usage?*',r=>r.fulfill({status:503,json:{}}));
+    assert.match(await ask('how much scout usage do i have left'),/allowance unavailable/);
+    assert.match(await ask('What apps are connected?'),/Gmail.*Outlook.*Google Calendar.*Microsoft Calendar/);
+    mode='deny';lookUp='drive';
+    assert.match(await ask('Look up our Plan in Drive'),/Brief based/);
+    assert.equal(contexts.at(-1).steps[0].action,'Verify access');
+    lookUp='';
+    console.log('PASS inbox corrections, full file count, weekly usage, account discovery and lookup recovery');
     mode='partial';
     assert.match(await ask(prompt),/Partial results.*Gmail \(65\).*Outlook \(0\).*could not finish/);
     mode='empty';
@@ -169,6 +206,9 @@ async function main(){
     }
     lookUp='';
     await p.evaluate(()=>setWorkspacePreference('assistantContext','off'));
+    requests.length=0;
+    assert.match(await ask('Check my inbox'),/limited/);
+    assert.deepEqual(requests,[]);
     await ask('Tell me about notebooks');
     assert.deepEqual(tools.at(-1),[]);
     assert.deepEqual(errors,[]);

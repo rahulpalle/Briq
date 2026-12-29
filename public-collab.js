@@ -1394,22 +1394,39 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       return true;
     };
     window.beginMessagesScoutAsk=async(field,question)=>{
-      if(!field?.closest?.('.slack-messages') || !room)return false;
+      if(!surface.contains(field) || room?.id!==item.id)throw Error('Open the conversation again to ask Scout.');
       const inThread=!!field.closest('.slack-thread');
-      await request('send',{room:item.id},{id:crypto.randomUUID(),message:question,replyTo:inThread?threadRoot:null});
-      scoutThinking=true;
-      scoutThinkingThread=inThread;
-      await sync();
-      paint(inThread?thread.querySelector('.slack-log'):log,[...rows.values()],inThread);
-      return true;
-    };
-    window.finishMessagesScoutAsk=async(field,answer)=>{
-      if(!field?.closest?.('.slack-messages') || !room)return false;
-      const inThread=!!field.closest('.slack-thread');
-      scoutThinking=false;
-      await request('send',{room:item.id},{id:crypto.randomUUID(),message:answer,scout:true,replyTo:inThread?threadRoot:null});
-      await sync();
-      return true;
+      const replyTo=inThread?threadRoot:null,workspace=workspaceId,author=user;
+      if(inThread && !replyTo)throw Error('Reopen the thread to ask Scout.');
+      const destination={workspace,room:item.id};
+      const active=()=>!signal.aborted && surface.contains(field) && user===author &&
+        workspaceId===workspace && room?.id===item.id && (!inThread || threadRoot===replyTo);
+      // Only include messages visible to this audience. Never snapshot the active tab.
+      const recent=(inThread?threadItems:channelItems)([...rows.values()]);
+      const page={label:name,text:recent.slice(-30).map(m=>m.author+': '+(m.message || '')).join('\n').slice(-14000)};
+      await request('send',destination,{id:crypto.randomUUID(),message:question,replyTo});
+      if(active()){
+        scoutThinking=true;
+        scoutThinkingThread=inThread;
+        paint(inThread?thread.querySelector('.slack-log'):log,[...rows.values()],inThread);
+        void sync().catch(()=>{});
+      }
+      // The UI may have navigated and aborted its polling by delivery time.
+      // Keep the original destination and let the server check room access again.
+      return {page,async finish(answer){
+        try{
+          const session=await collabRequest('session',{workspace});
+          if(session.user!==author || (session.workspace && session.workspace!==workspace))
+            throw Error('The Messages account changed. Ask Scout again in the original conversation.');
+          await collabRequest('send',destination,{id:crypto.randomUUID(),message:answer,scout:true,replyTo});
+        }finally{
+          if(active()){
+            scoutThinking=false;
+            (inThread?thread:log).querySelector('.scout-thinking')?.remove();
+            void sync().catch(()=>{});
+          }
+        }
+      }};
     };
     function messageRow(conversation,m,inThread,continuation){
       const li=element('li','','slack-message');li.dataset.sourceMessage=m.id;

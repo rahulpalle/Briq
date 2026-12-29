@@ -2,6 +2,11 @@
 // displayed data and never execute model-supplied markup or chart options.
 const scoutInline=(()=>{
   const isData=kind=>['chart','bar','table'].includes(kind);
+  function mixedOutput(text){
+    const parts=text.toLowerCase().split(/(?:[,.;]|\b(?:then|also|and)\b)\s*/);
+    return parts.some(part=>/\b(?:create|make|build|generate|prepare|save|write|produce)\b[^.?!]{0,75}\b(?:spreadsheet|sheet|workbook|doc|document|slides?|deck|presentation|note|file|pdf|form)\b/.test(part)) &&
+      parts.some(part=>/^(?:show|display|include|give|summari[sz]e|explain|render|preview|plot|list|provide)\b.*\b(?:here|in (?:this |the )?chat|inline)\b/.test(part));
+  }
   function intent(prompt){
     // Protect clear display-only requests from the local command shortcuts as
     // well as model writes. Leave ambiguous and mixed requests to the agent.
@@ -23,7 +28,7 @@ const scoutInline=(()=>{
     }
     const chatOnly=previewOnly ||
       /\b(?:do not send|don't send|without sending)\b/.test(text) && !/\b(?:save|store|schedule|export)\b/.test(text);
-    if(action && !noFile && !explain && !chatOnly)return null;
+    if((action || mixedOutput(destination)) && !noFile && !explain && !chatOnly)return null;
     const reading=/^(?:(?:please|can you|could you)\s+)*(?:summari[sz]e|explain|describe|analy[sz]e)\b/.test(text) &&
       !/\b(?:into|as|in|to)\s+(?:an? |new |the |my )*(?:doc(?:ument)?|files?|reports?|deck|slides?|presentation|spreadsheet|sheet|note|pdf|workbook|space)\b/.test(text);
     const outline=/\b(?:presentation|slide deck|deck|report|memo|document) outline\b/.test(text) && !/\b(?:into|as|in) (?:a |an |the )?(?:file|doc|deck|presentation|slides?)\b/.test(text);
@@ -60,13 +65,23 @@ const scoutInline=(()=>{
     const rest=text.replace(years[0],' ').replace(base[0],' ');
     if(!amount || !rest.includes('%') || /\$|\b(?:million|billion|thousand)\b/.test(rest))return;
     if(/\b\d+(?:\.\d+)?\s*(?:years?|months?|days?|times?|k|b|m)\b/.test(rest))return;
-    const rates=Array.from(rest.matchAll(/-?\d+(?:\.\d+)?/g),m=>Number(m[0]));
+    // A bare number is a rate only within a comparison that includes a %.
+    const precision=rest.match(/\b(\d+) decimal (?:places?|points?)\b/);
+    const digits=precision?Number(precision[1]):2;
+    if(digits>8)return;
+    const rates=[];
+    const unused=rest.replace(precision?.[0] || '', ' ').replace(/-?\d+(?:\.\d+)?\s*%?(?:\s*(?:,|vs\.?|versus|and|or|\/)\s*(?:and )?-?\d+(?:\.\d+)?\s*%?)*/g,group=>{
+      if(!group.includes('%'))return group;
+      for(const match of group.matchAll(/-?\d+(?:\.\d+)?/g))rates.push(Number(match[0]));
+      return '';
+    });
+    if(/\d/.test(unused))return;
     if(!rates.length || rates.length>8 || rates.some(v=>v<=-100 || v>100) || new Set(rates).size!==rates.length)return;
     const values=Array.from({length:+years[1]+1},(_,t)=>rates.map(rate=>amount*(1+rate/100)**t));
     if(values.some(row=>row.some(v=>!Number.isFinite(v)||v>Number.MAX_SAFE_INTEGER)))return;
     if(values.length*rates.length>510)return;
     const title='Compound growth of '+compact(amount,'$')+' over '+years[1]+' years';
-    const rows=[['Year',...rates.map(r=>r+'% annual return')],...values.map((row,i)=>[i,...row.map(v=>'$'+v.toFixed(2))])];
+    const rows=[['Year',...rates.map(r=>r+'% annual return')],...values.map((row,i)=>[i,...row.map(v=>'$'+v.toFixed(digits))])];
     return '**'+title+'**\n\n'+markdown(rows)+'\n\nAssumes annual compounding with no additional deposits or withdrawals.';
   }
   function fromSource(source){
@@ -88,20 +103,20 @@ const scoutInline=(()=>{
     return line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(v=>v.trim().replaceAll('\\|','|').replace(/^\*\*(.+)\*\*$/,'$1'));
   }
   function rich(text,kind){
-    return kind==='draft' || text.includes('|') || /^\s*(?:```|#{1,4}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
+    return kind==='draft' || text.includes('|') || /^\s*(?:```|>|#{1,6}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
   }
-  function snippet(language,source){
-    const draft=language.toLowerCase()==='draft';
-    const box=element('div','','scout-snippet'+(draft?' scout-draft-text':''));
+  function snippet(language,source,context){
+    if(language.toLowerCase()==='draft')return scoutDraftPreview(source,context);
+    const box=element('div','','scout-snippet');
     const bar=element('div','','scout-snippet-bar');
     const copy=button('Copy',async()=>{
       try{await navigator.clipboard.writeText(source);copy.textContent='Copied';}
       catch{copy.textContent='Select text to copy';}
       setTimeout(()=>copy.textContent='Copy',1800);
     });
-    copy.setAttribute('aria-label',draft?'Copy draft':'Copy code');
-    bar.append(element('span',draft?'Draft':language || 'Code'),copy);
-    const body=element(draft?'div':'pre',source);
+    copy.setAttribute('aria-label','Copy code');
+    bar.append(element('span',language || 'Code'),copy);
+    const body=element('pre',source);
     box.append(bar,body);
     return box;
   }
@@ -121,7 +136,7 @@ const scoutInline=(()=>{
     }
     if(data.length)return {end,node:widget(header,data,kind)};
   }
-  function append(host,text,kind,sources=[]){
+  function append(host,text,kind,sources=[],context){
     // Keep source links next to their block without putting a citation inside
     // a chart value, a checklist label or the text copied from a code sample.
     let cursor=0,sourceIndex=0,lineIndex=0;
@@ -133,7 +148,7 @@ const scoutInline=(()=>{
     }
     const lines=text.split('\n');
     if(kind==='draft' && !/^\s*```/m.test(text)){
-      host.append(snippet('draft',text.trim()));
+      host.append(snippet('draft',text.trim(),context));
       cite(lines.length);
       return;
     }
@@ -158,7 +173,7 @@ const scoutInline=(()=>{
         prose(i);
         const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
         const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
-        host.append(plot && plot.end===end?plot.node:snippet(language,source));
+        host.append(plot && plot.end===end?plot.node:snippet(language,source,context));
         start=i=end+1;
         cite(start);
         continue;
@@ -171,11 +186,21 @@ const scoutInline=(()=>{
         cite(start);
         continue;
       }
-      const heading=line.match(/^\s*#{1,4}\s+(.+)/);
+      if(/^\s*>/.test(line)){
+        prose(i);
+        const quote=element('blockquote'),parts=[];
+        while(i<lines.length && /^\s*>/.test(lines[i]))parts.push(lines[i++].replace(/^\s*> ?/,''));
+        appendScoutText(quote,parts.join('\n'));
+        host.append(quote);
+        start=i;
+        cite(start);
+        continue;
+      }
+      const heading=line.match(/^\s*(#{1,6})\s+(.+)/);
       if(heading){
         prose(i);
-        const h=element('h4');
-        appendScoutText(h,heading[1]);
+        const h=element('h'+Math.min(6,heading[1].length+2));
+        appendScoutText(h,heading[2]);
         host.append(h);
         start=++i;
         cite(start);
@@ -184,15 +209,24 @@ const scoutInline=(()=>{
       let item=line.match(listItem);
       if(!item){i++;continue;}
       prose(i);
-      const ordered=!!item[1],check=item[2]!==undefined;
-      const list=element(ordered?'ol':'ul');
-      if(ordered)list.start=Number(item[1]);
-      if(check){
-        list.className='scout-local-checks';
-        list.setAttribute('aria-label','Checklist for this view only');
-        list.title='For this view only. Does not change Tasks.';
-      }
-      while(item && !!item[1]===ordered && (item[2]!==undefined)===check){
+      const stack=[];
+      while(item){
+        const indent=lines[i].match(/^\s*/)[0].replaceAll('\t','    ').length;
+        const ordered=!!item[1],check=item[2]!==undefined;
+        while(stack.length && stack.at(-1).indent>indent)stack.pop();
+        if(stack.at(-1)?.indent===indent && (stack.at(-1).ordered!==ordered || stack.at(-1).check!==check))stack.pop();
+        if(stack.at(-1)?.indent!==indent){
+          const list=element(ordered?'ol':'ul');
+          if(ordered)list.start=Number(item[1]);
+          if(check){
+            list.className='scout-local-checks';
+            list.setAttribute('aria-label','Checklist for this view only');
+            list.title='For this view only. Does not change Tasks.';
+          }
+          (stack.at(-1)?.list.lastElementChild || host).append(list);
+          stack.push({list,indent,ordered,check});
+        }
+        const list=stack.at(-1).list;
         const li=element('li');
         if(check){
           const label=element('label'),box=element('input'),text=element('span');
@@ -205,7 +239,6 @@ const scoutInline=(()=>{
         list.append(li);
         item=lines[++i]?.match(listItem);
       }
-      host.append(list);
       start=i;
       cite(start);
     }
@@ -253,7 +286,11 @@ const scoutInline=(()=>{
         for(const [i,th] of Array.from(head.cells).entries())th.setAttribute('aria-sort',i===column?(dir===1?'ascending':'descending'):'none');
         records.replaceChildren(...sorted.map(row=>{
           const tr=element('tr');
-          for(const value of row)tr.append(element('td',value));
+          for(const value of row){
+            const cell=element('td');
+            appendScoutText(cell,value);
+            tr.append(cell);
+          }
           return tr;
         }));
       }
@@ -379,5 +416,5 @@ const scoutInline=(()=>{
       e.preventDefault();e.stopPropagation();select?.(next[e.key],e.key!=='Escape');
     };
   }
-  return {intent,isData,rich,append,growth,fromSource,markdown};
+  return {intent,mixedOutput,isData,rich,append,growth,fromSource,markdown};
 })();

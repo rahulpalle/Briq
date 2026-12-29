@@ -41,6 +41,7 @@ async function main(){
         assert.equal(ctx.steps.at(-1).action,'Missing file receipt');
         return call('compose_workspace_file',{title:'Verified pilot',sections:[{heading:'Goal',body:'Test the workflow.'}],continueTask:false});
       }
+      if(input.endsWith('Send the launch brief to Ana'))return answer('**Sent** the launch brief to Ana.');
       if(input.endsWith('Send the outline to the team'))return answer('I sent the outline to the team.');
       if(input.includes('Prepare the summary package and save both files')){
         if(!ctx.completed)return call('compose_workspace_file',{title:'Blueprint',fileType:'Doc',
@@ -133,6 +134,7 @@ async function main(){
     assert.match(await ask('Send the outline to the team'),/couldn’t verify a send/);
     assert.equal(requests.length-started,2);
     assert.equal(requests.at(-1).ctx.steps.at(-1).action,'Missing delivery receipt');
+    assert.match(await ask('Send the launch brief to Ana'),/couldn’t verify a send/);
     console.log('PASS malformed actions repaired before writing, bounded failure and unverified delivery claims blocked');
 
     await p.evaluate(()=>openAssistantThread(null));

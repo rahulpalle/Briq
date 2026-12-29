@@ -1,3 +1,41 @@
+// Inline drafts use the same editor as approvals, but have no delivery action.
+// Labels parsed from prose are display-only, never authorized recipient IDs.
+function scoutDraftPreview(source,{prompt='',saveBody}={}){
+  const headers=source.match(/^(?:To:[ \t]*([^\n]+)\n)?(?:Subject:[ \t]*([^\n]+)\n)?\s*/i);
+  const email=!!headers[2] || /\be-?mail\b/i.test(prompt);
+  const target=prompt.match(/\b(?:message|reply|e-?mail|text)\s+(?:to|for)\s+([^,:\n?!]+?)(?=\s+(?:to|saying|asking|that|about|here|in chat|with|and|but|who|on|telling|like)\b|[,:?!\n]|$)/i);
+  const recipient=headers[1]?.trim() || target?.[1].trim().replace(/\.$/,'');
+  const prefix=(headers[1] || headers[2])?headers[0]:'';
+  const body=source.slice(prefix.length);
+  const fields=[];
+  if(recipient)fields.push({key:'roomId',label:'To',readOnly:true});
+  if(headers[2])fields.push({key:'subject',label:'Subject',readOnly:true});
+  fields.push({key:'body',label:'Message',kind:'body',limit:Math.max(12000,body.length)});
+  const {pane,read}=scoutDraftPane({
+    title:email?'Email draft':'Message draft',fields,
+    values:{roomId:recipient,subject:headers[2],body},
+    summary:()=>'',validate:values=>{
+      if(!values.body.trim())throw Error('Enter a message.');
+      return values;
+    },
+    onDone:values=>{
+      const next=prefix+values.body;
+      saveBody?.(source,next);
+      source=next;
+    }
+  },()=>{});
+  const copy=button('Copy',async()=>{
+    const values=read();
+    if(!values)return;
+    try{await navigator.clipboard.writeText(prefix+values.body);copy.textContent='Copied';}
+    catch{copy.textContent='Select text to copy';}
+    setTimeout(()=>copy.textContent='Copy',1800);
+  });
+  copy.setAttribute('aria-label','Copy draft');
+  pane.querySelector('.scout-draft-header-actions').prepend(copy);
+  return pane;
+}
+
 function scoutDraftPane(draft,onChange){
   let values={...draft.values},editing=false;
   const pane=element('section','','scout-draft-pane');
@@ -7,7 +45,11 @@ function scoutDraftPane(draft,onChange){
   const cancel=button('Cancel edit',()=>show(false));
   const done=button('Done',()=>{
     const next=read();
-    if(next){values={...values,...next};show(false);}
+    if(!next)return;
+    try{draft.onDone?.(next);}
+    catch(problem){error.textContent=problem.message;return;}
+    values={...values,...next};
+    show(false);
   });
   const headerActions=element('div',null,'scout-draft-header-actions');
   headerActions.append(edit,cancel,done);

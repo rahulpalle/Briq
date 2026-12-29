@@ -170,6 +170,22 @@ test('guests can use the same model, context, file reads and selection edits as 
   assert.deepEqual(edit.value,{selectionEdit:{replacement:[['New value']]}});
 });
 
+test('cutoffs cannot become answers or tool requests on any provider',async()=>{
+  for(const model of ['gpt-6.2-sol','claude-opus-5-5','gemini-3.8-flash']){
+    const handler=createScoutHandler({apiKey:'test',anthropicKey:'test',geminiKey:'test',models:[model],
+      queryModel:async()=>Response.json(model.startsWith('gpt')?
+        {status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[{content:[{type:'output_text',text:'partial'}]}]}:
+        model.startsWith('claude')?{stop_reason:'max_tokens',content:[{type:'text',text:'partial'}]}:
+        {candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'partial'}]}}]})});
+    const body={model,context:'{}',messages:[{role:'user',content:'Tell me a story'}]};
+    const result=await handler({method:'POST',headers:{'content-type':'application/json'},body},new EventEmitter(),
+      '/api/assistant',(status,value)=>({status,value}));
+    assert.equal(result.status,502);
+    assert.equal(result.value.incomplete,true);
+    assert.equal(result.value.text,undefined);
+  }
+});
+
 test('suite tools use the same permissions and calendar lookup on all three providers', async()=>{
   for(const model of ['gpt-6.2-sol','claude-opus-5-5','gemini-3.8-flash']){
     let tools;

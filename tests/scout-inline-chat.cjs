@@ -32,9 +32,9 @@ const {chromium}=require('playwright');
     async function delayScout(page){
       await page.evaluate(()=>{
         const original=window.answerScoutInline;
-        window.answerScoutInline=async question=>{
+        window.answerScoutInline=async (question,audience)=>{
           await new Promise(resolve=>setTimeout(resolve,700));
-          return original(question);
+          return original(question,audience);
         };
       });
     }
@@ -63,6 +63,48 @@ const {chromium}=require('playwright');
     const scoutAt=order.findIndex(text=>text.includes('Hi! How can I help you today?'));
     const helloAt=order.findIndex(text=>text.includes('Hello from Alex'));
     assert.ok(scoutAt>=0 && helloAt>scoutAt, JSON.stringify(order));
+
+    // Hold an answer while switching rooms, then inspect the next scoped context.
+    await alex.getByRole('button',{name:'Back to conversations',exact:true}).click();
+    await alex.locator('.messages-new').click();
+    await alex.locator('.library-popup:visible').getByText('Channel',{exact:true}).click();
+    await alex.getByLabel('Channel name',{exact:true}).fill('design');
+    await alex.getByLabel('People',{exact:true}).fill('sam');
+    await alex.getByRole('button',{name:'Create',exact:true}).click();
+    await alex.getByRole('heading',{name:'# design'}).waitFor();
+    const reached=Promise.withResolvers(),release=Promise.withResolvers();
+    await alex.evaluate(()=>{
+      const original=window.answerScoutInline;
+      window.answerScoutInline=async(q,audience)=>{
+        window.lastScoutPage=audience.page;
+        if(q==='Design only'){
+          await fetch('/pause-design');
+          return 'Design answer';
+        }
+        return original(q,audience);
+      };
+    });
+    await alex.route('**/pause-design',async route=>{
+      reached.resolve();await release.promise;await route.fulfill({json:{}});
+    });
+    const openRoom=async name=>{
+      await alex.locator('.preview-context').getByRole('button',{name:'Channels',exact:true}).click();
+      await alex.locator('.message-section').getByRole('button',{name}).first().click();
+    };
+    await composer.fill('@scout Design only');
+    await composer.press('Enter');
+    await Promise.race([reached.promise,alex.waitForTimeout(6000).then(()=>{throw Error("Missing Design request");})]);
+    await openRoom(/^general/);
+    release.resolve();
+    await sam.locator('.preview-context').getByRole('button',{name:'Channels',exact:true}).click();
+    await sam.locator('.message-section').getByRole('button',{name:/^design/}).first().click();
+    await sam.locator('.slack-log').getByText('Design answer',{exact:true}).waitFor();
+    assert.equal(await alex.locator('.slack-log').getByText('Design answer',{exact:true}).count(),0);
+    await composer.fill('@scout check my inbox');
+    await composer.press('Enter');
+    await alex.locator('.slack-log').getByText(/private Scout chat/).waitFor();
+    assert.doesNotMatch(await alex.evaluate(()=>JSON.stringify(window.lastScoutPage)),/Design only|Design answer/);
+    console.log('PASS delayed @Scout reply stays in Design, private inbox stays out of General');
 
     const host=await browser.newPage({viewport:{width:1280,height:820},permissions:['microphone','camera']});
     host.setDefaultTimeout(20000);
