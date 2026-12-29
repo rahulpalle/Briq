@@ -2133,6 +2133,7 @@ body.workspace-shell :is(#contextual-browser #new,.sidebar-create-action,.sideba
 /* Light rail flyouts keep the menu surface lighter than hover and selection. */
 html[data-theme="light"] #rail-flyout [data-nav-group] {
   --line-strong:#eeeef0;
+  --selected:#e8e8ea;
 }
 html[data-theme="light"] body.workspace-shell #rail-flyout [data-nav-group]
   :is(button:not(:disabled),summary,.provider-check):is(:hover,:focus-visible):not([aria-current="page"],[aria-pressed="true"],details[open]:has(>.sidebar-create-choices)>summary) {
@@ -2175,6 +2176,7 @@ body.workspace-shell .calendar-workbar :is(.calendar-controls>button,.calendar-v
 body.workspace-shell #local-workspace>.tool-page {padding-block-start:4px}
 html[data-theme="light"]:not(.custom-palette) body.workspace-shell :is(.preview-rail,#contextual-browser,.calendar-workbar,.call-hub-actions,.comm-header,.drive-task-controls,.tool-header,.crm-toolbar,#collection-actions) {
   --hover:#f0f0f1;
+  --selected:#e8e8ea;
 }
 html[data-theme="light"] body.workspace-shell .preview-rail button[aria-current="page"] {
   background:var(--selected);
@@ -2335,15 +2337,20 @@ body.workspace-shell :is(
 
 /* Neutral workspace surfaces. --hover is also used as a resting button fill. */
 html:not(.custom-palette) body.workspace-shell {
-  --button-hover:#252525;
+  --row-hover:#181818;
+  --button-hover:#242424;
   --menu-hover:#242424;
+  --read-fill:#101010;
   --profile-fill:#292929;
   --profile-ink:#ededed;
 }
 html[data-theme=light]:not(.custom-palette) body.workspace-shell {
-  --button-hover:var(--row-hover);
-  --menu-hover:var(--row-hover);
+  --row-hover:#f5f5f6;
+  --button-hover:#ededf0;
+  --menu-hover:#ededef;
+  --read-fill:#fafafa;
   --hover:#f0f0f1;
+  --selected:#e8e8ea;
   --profile-fill:#ededee;
   --profile-ink:#363638;
 }
@@ -2431,24 +2438,3 @@ html:not([data-theme=light]):not(.custom-palette) body.workspace-shell #rail-fly
   clip-path:circle(4px at center);
 }
 :is(.global-tab-bar,.split-pane-nav) [data-live-meeting-tab] > .workspace-tab-icon > *{display:none!important}
-
-/* Keep headings and navigation typography intact. Only vary inbox row ink. */
-html:not(.custom-palette) body.workspace-shell {
-  & :is(.mailbox-row,.message-list-entry,.hub-line[data-read],#workspace-notifications .scout-notice) {
-    --row-ink:var(--read-ink);
-    &:is(.unread-message,[data-unread],[data-read="false"],[aria-description="Unread"]) {
-      --row-ink:var(--unread-ink);
-    }
-    & :is(.mail-sender-name,.mail-summary strong,.message-section-row>strong,
-      .hub-copy>span:first-child,.scout-notice strong) {color:var(--row-ink)}
-    & :is(.mail-summary>span,.message-section-row>span:not(.message-list-meta,.comm-avatar),
-      .hub-copy>small,.scout-notice-detail) {color:var(--preview-ink)}
-  }
-  & :is(.hub-line[data-read],#workspace-notifications .scout-notice) {
-    background-color:var(--bg);
-    &:is([data-read="true"],.scout-notice:not([aria-description="Unread"])) {background-color:var(--read-fill)}
-    &:is(:hover,:focus-visible) {background-color:var(--row-hover)}
-    &[aria-selected=true] {background-color:var(--selected)}
-  }
-  & .mail-message-actions .mail-action-label {color:var(--muted)}
-}
