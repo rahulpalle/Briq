@@ -497,13 +497,16 @@ const workspaceDashboard=(()=>{
     }else if(id==='Mail'){
       for(const m of mail.filter(m=>enabled(accountId(m.account)) && matches(m,localDayKey(new Date(m.date)))).slice(0,3)){
         const {provider,connectionId}=m.account;
-        body.append(line(mailSenderLabel(m)||'Unknown sender',m.subject||'(No subject)',when(m.date),()=>visit({
+        const row=line(mailSenderLabel(m)||'Unknown sender',m.subject||'(No subject)',when(m.date),()=>visit({
           name:'Mail',glyph:'mail',open:()=>openMailFolder('inbox',provider,{id:m.id,provider,connectionId},connectionId||null)
-        })));
+        }));
+        row.dataset.read=String(!m.unread);
+        body.append(row);
       }
     }else if(id==='Messages'){
       for(const r of rooms.filter(r=>matches(r,localDayKey(new Date(r.updated)))).slice(0,3)){
         const row=line(r.name,r.last,when(r.updated),()=>visit({name:'Messages',glyph:'message',open:()=>openMessageSearchResult({id:r.id,room:r})}));
+        row.dataset.read=String(!r.unread);
         row.prepend(element('span',taskAssigneeInitials(r.name||'?'),'hub-avatar'));body.append(row);
       }
     }else if(id==='Checklist'){

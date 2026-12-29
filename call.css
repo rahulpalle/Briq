@@ -242,8 +242,9 @@ footer{padding:6px 0 12px}
 footer button{padding:0 11px;border-radius:999px;display:flex}
 #call-info button,footer button{background:transparent;color:var(--nav-icon)}
 :is(#call-info button,#room-controls button,#social button):is(:hover,:focus-visible,:active,[aria-pressed=true],[aria-expanded=true]){
-  background:var(--raised);color:var(--text);
+  background:var(--row-hover);color:var(--text);
 }
+:is(#call-info,#room-controls,#social) button:is([aria-pressed=true],[aria-expanded=true]){background:var(--selected)}
 :is(#people-button,#chat-button,#hand)[aria-pressed=true] svg{fill:currentColor}
 #room-controls #captions[aria-pressed=true]{background:var(--line);color:var(--text)}
 #social:empty{display:none}
@@ -253,7 +254,8 @@ footer button{padding:0 11px;border-radius:999px;display:flex}
 /* The two actions share one hover surface. */
 .pair>button{background:transparent!important}
 .pair:has(#record[hidden]){display:none}
-.pair:is(:hover,:has(:focus-visible,[aria-expanded=true])){background:var(--raised)}
+.pair:is(:hover,:has(:focus-visible)){background:var(--row-hover)}
+.pair:has([aria-expanded=true]){background:var(--selected)}
 .pair:is(:hover,:has(:focus-visible,[aria-expanded=true])) button,#media-controls button[aria-pressed=true]{color:var(--text)}
 .pair button+button{min-width:30px;padding:0 6px;height:29px}
 .pair>button,#compact-bar>button{border-radius:999px}
@@ -287,7 +289,7 @@ footer button svg{width:18px;height:18px;margin-inline:1.5px}
 #popup.reaction-picker button{width:38px;height:38px;border-radius:50%;justify-content:center;font-size:20px;padding:0}
 footer button:focus-visible,#call-info button:focus-visible{outline:none;text-decoration:underline;box-shadow:inset 0 -2px var(--muted)}
 footer button:hover,#call-info button:hover{outline:none;box-shadow:none}
-#popup button:hover,#extras button:hover{background:var(--hover)}
+#popup button:hover,#extras button:hover{background:var(--row-hover)}
 #extras #downloads{display:grid;gap:0}
 #popup.reaction-picker button[aria-pressed=true]{background:var(--hover);box-shadow:inset 0 0 0 1px var(--text)}
 .tile-indicators .reaction{font-size:19px;line-height:1}

@@ -44,14 +44,19 @@
   --surface:#101010;
   --raised:#171717;
   --hover:#202020;
-  --selected:#262626;
   --line:#292929;
   --divider:color-mix(in srgb,var(--line) 45%,var(--bg));
   --line-strong:#383838;
   --text:#fff;
   --text-soft:#dedede;
   --muted:#aaa;
-  --faint:#888;
+  --faint:#96969b;
+  --row-hover:#222222;
+  --selected:#2c2c2c;
+  --read-fill:#181818;
+  --read-ink:#bcbcc2;
+  --unread-ink:#f5f5f6;
+  --preview-ink:#aaaab0;
   --accent:#fff;
   --accent-ink:#000;
   --accent-hover:#ddd;
@@ -81,14 +86,19 @@ html[data-theme='light']{
   --surface:#fafafa;
   --raised:#f7f7f8;
   --hover:#f1f1f2;
-  --selected:#e7e7e9;
   --line:#e4e4e6;
   --divider:#ededee;
   --line-strong:#d6d6da;
   --text:#141414;
   --text-soft:#303033;
   --muted:#5c5c62;
-  --faint:#6e6e74;
+  --faint:#626268;
+  --row-hover:#eaeaec;
+  --selected:#e2e2e5;
+  --read-fill:#f2f2f4;
+  --read-ink:#515157;
+  --unread-ink:#161618;
+  --preview-ink:#636369;
   --accent:#141414;
   --accent-ink:#fff;
   --accent-hover:#2c2c30;
@@ -255,6 +265,8 @@ body:has(#device-row) select:not([multiple],[size],#device-row select) {
 html[data-theme].custom-font,html[data-theme].custom-font body,
 html[data-theme].custom-font :is(button,input,select,textarea,option,.sheet-workflow){font-family:var(--briq-font)}
 html.custom-palette{
+  --row-hover:var(--hover);
+  --read-fill:color-mix(in srgb,var(--text) 6%,var(--bg));
   --panel:var(--bg);
   --chrome:color-mix(in srgb,var(--text) 4%,var(--bg));
   --chrome-hover:var(--hover);
@@ -366,4 +378,10 @@ body.workspace-shell :is(.pdf-find,.note-find,.account-search)>.ribbon-tool{
   display:inline-grid;place-items:center;flex:none;width:var(--toolbar-size,32px);height:var(--toolbar-size,32px);
   padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);
   &:enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
+}
+
+/* Keep browser-default placeholder gray off themed inputs. */
+html:not(.custom-palette) :is(input,textarea)::placeholder {
+  color:var(--faint);
+  opacity:1;
 }
