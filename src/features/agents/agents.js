@@ -18,10 +18,10 @@ const agentTools=(()=>{
     ['Agent','agents',()=>agentEditor(),''],['Skill','skill',()=>skillEditor(),'skills'],
     ['Reminder','scheduledMail',()=>triggerEditor(),'automations'],['Memory','brain',()=>memoryEditor(),'memory']
   ];
-  const tool={icon:'agents',detail:'agent',details:['automations','skills'],store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
+  const tool={icon:'agents',detail:'agent',details:sections.map(([key])=>key).filter(Boolean),store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
     aliases:{agents:'',workflows:'','active-runs':'logs'}};
   const observes=key=>[agentsStore.key,scoutSkillsKey,scoutMemoryKey,scoutPendingKey,'synchronous.assistantMemory'].includes(key) ||
-    key?.startsWith('briq.preferences.') || key===hiddenKey || key==='scout-runs' && ['logs','agent','automations'].includes(workspaceTools.selection('Agents').section);
+    key?.startsWith('briq.preferences.') || key===hiddenKey || key==='scout-runs' && ['logs','agent','automations','triggers'].includes(workspaceTools.selection('Agents').section);
   const stamp=at=>new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   const change=key=>window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:key}));
   const contexts=()=>{
@@ -57,9 +57,12 @@ const agentTools=(()=>{
       throw Error('Could not read the saved agents.');
     return includeInactive?rows:rows.filter(item=>!item.agentState);
   }
+  function scheduleTime(value){
+    const [hour,minute]=value.split(':').map(Number);
+    return new Date(2000,0,1,hour,minute).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+  }
   function scheduleLabel(plan){
-    const [hour,minute]=plan.time.split(':').map(Number);
-    const time=new Date(2000,0,1,hour,minute).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+    const time=scheduleTime(plan.time);
     const when=plan.repeat==='weekly'?'Every '+weekdays[plan.day]:plan.repeat==='weekdays'?'Weekdays':'Every day';
     return when+' at '+time;
   }
@@ -146,7 +149,8 @@ const agentTools=(()=>{
     if(plan)next[item.schedule?'schedule':'trigger']={...plan,paused:true};
     if(agentsStore.saveChanges([item],[next])){
       if(!state)workspaceStorage.setItem(viewKey,'Custom');
-      if(workspaceTools.selection('Agents').section==='agent')workspaceTools.go();
+      const current=workspaceTools.selection('Agents');
+      if(current.id===item.id)workspaceTools.go(current.section==='agent'?'':current.section);
       void scoutHost().runAgentSchedules?.();
       refreshAssistantContext();
     }
@@ -193,27 +197,27 @@ const agentTools=(()=>{
       instructions:'Turn the request into a short checklist of concrete next steps. Put the most important item first. Do not invent owners, dates, or completed work.'}
   ];
   const library=[
-    {id:'admin',group:'Email',starter:true,source:'',name:'Daily admin check',icon:'checkboxField',description:'Finds the routine admin work in your email that an assistant could take off your plate.',
+    {id:'admin',rowTask:'Find routine tasks to delegate.',group:'Email',starter:true,source:'',name:'Daily admin check',icon:'checkboxField',description:'Finds the routine admin work in your email that an assistant could take off your plate.',
       instructions:'Act as a capable personal assistant. Look for concrete admin chores such as bills, renewals, forms, scheduling conflicts, receipts to file, and requests waiting on paperwork. Skip marketing and anything already handled or reported in an earlier run.',
       task:'Review my recent email for admin work I need to take care of. List up to five items with the sender, what needs doing, and any deadline.',when:'daily',time:'11:00',access:['mail'],quiet:true},
-    {id:'cleanup',group:'Email',starter:true,source:'',name:'Weekly inbox cleanup',icon:'archive',description:'Reviews your inbox for recurring email you don’t need and clears out the clutter.',archive:true,
+    {id:'cleanup',rowTask:'Review recurring mail for cleanup.',group:'Email',starter:true,source:'',name:'Weekly inbox cleanup',icon:'archive',description:'Reviews your inbox for recurring email you don’t need and clears out the clutter.',archive:true,
       instructions:'Look for senders that appear repeatedly or send bulk mail: newsletters, promotions, and automated notifications. Never suggest dropping or archiving banks, security alerts, bills, or messages from real people. Nothing is deleted or unsubscribed.',
       task:'Review my recent email and list the recurring senders I could unsubscribe from or filter, with one short reason for each. Archive the clear promotional and newsletter clutter.',when:'weekly',day:0,time:'17:00',access:['mail']},
-    {id:'followup',group:'Email',starter:true,source:'',name:'Follow-up digest',icon:'reply',description:'Finds email from the past week where you might have dropped the ball and need to follow up.',
+    {id:'followup',rowTask:'Find emails awaiting a reply.',group:'Email',starter:true,source:'',name:'Follow-up digest',icon:'reply',description:'Finds email from the past week where you might have dropped the ball and need to follow up.',
       instructions:'Compare received and sent email to find threads where someone is waiting on me or where my message got no answer. Put the most important first and suggest one next step for each. Skip newsletters, receipts, and automated mail.',
       task:'Find email from the past week that I still owe a reply on, and email I sent that got no response. List each one with the person and the follow-up I should take.',when:'daily',time:'09:00',access:['mail']},
-    {id:'urgent',group:'Email',starter:true,source:'',name:'Urgent email alerts',icon:'bell',description:'Surfaces time-sensitive email when it arrives, so nothing urgent sits unread.',
+    {id:'urgent',rowTask:'Flag urgent incoming emails.',group:'Email',starter:true,source:'',name:'Urgent email alerts',icon:'bell',description:'Surfaces time-sensitive email when it arrives, so nothing urgent sits unread.',
       instructions:'Only flag email from real people or critical services that needs my attention today: a near deadline, an outage, a blocked customer, a payment failure, or a security problem. Ignore promotions, cold outreach, and manufactured urgency in marketing.',
       task:'Check the new email, or my latest unread email if I ran this myself, for anything urgent. For each urgent one, give the sender, why it matters, and what to do next.',when:'mail_received',access:['mail'],quiet:true,deliver:'alert'},
-    {id:'vip',group:'Email',starter:true,source:'',name:'VIP contact alerts',icon:'star',description:'Surfaces email from your most important contacts, so their messages never go unnoticed.',
+    {id:'vip',rowTask:'Flag messages from VIPs.',group:'Email',starter:true,source:'',name:'VIP contact alerts',icon:'star',description:'Surfaces email from your most important contacts, so their messages never go unnoticed.',
       instructions:'Only report email sent by one of my VIP contacts. Summarize what each person wants in one or two sentences and say whether a reply is needed.',
       ask:{label:'VIP contacts',placeholder:'Names or email addresses, separated by commas',match:true},
       task:'Tell me about new email from my VIP contacts ({input}), or their latest email if I ran this myself.',when:'mail_received',access:['mail'],quiet:true,deliver:'alert'},
-    {id:'signature',group:'Email',starter:true,source:'',name:'Signature request alerts',icon:'signaturePen',description:'Catches requests to sign a document before they get buried in your inbox.',
+    {id:'signature',rowTask:'Find requests for signatures.',group:'Email',starter:true,source:'',name:'Signature request alerts',icon:'signaturePen',description:'Catches requests to sign a document before they get buried in your inbox.',
       instructions:'Only flag email that asks me to sign, review for signature, or complete a document. Ignore ordinary email signatures, completed documents, and promotions. Mention when a request looks like phishing.',
       task:'Check the new email, or my recent email if I ran this myself, for documents waiting on my signature. Name the sender, the document, and any deadline.',
       when:'mail_received',match:'signature,sign the,please sign,to sign,e-sign,esign,docusign,hellosign,dropbox sign,pandadoc,signnow,adobe sign,adobe acrobat sign,countersign',access:['mail'],quiet:true},
-    {id:'crm-log',group:'CRM and sales',starter:true,name:'CRM auto-log',icon:'people',description:'Keeps customer and prospect records current using your recent email and meetings.',
+    {id:'crm-log',rowTask:'Update CRM from mail and meetings.',group:'CRM and sales',starter:true,name:'CRM auto-log',icon:'people',description:'Keeps customer and prospect records current using your recent email and meetings.',
       instructions:'Focus on customers and prospects. Ignore newsletters, vendors’ bulk mail, and internal colleagues. Before adding anyone, search the CRM for an existing record. Write one dated, specific note per record. Only change a deal stage when the evidence is clear.',
       task:'Compare my recent email and today’s meetings with my CRM. Log or update CRM records for new contacts, new companies, and notable progress on deals, and summarize the changes.',when:'weekdays',time:'18:00',access:['mail','crm'],calendar:true,quiet:true},
     {id:'pipeline',group:'CRM and sales',source:'',name:'Pipeline review',icon:'chart',description:'A weekly look at open deals and the ones that need attention.',
@@ -222,7 +226,7 @@ const agentTools=(()=>{
     {id:'renewals',group:'Email',source:'',name:'Bills and renewal watch',icon:'currency',description:'Rounds up upcoming bills, renewals, and expiring accounts from your email.',
       instructions:'Include amounts, due dates, and the sender when known. Skip anything already paid.',
       task:'Find upcoming bills, subscription renewals, free trials ending, and expiring accounts or passwords in my recent email.',when:'weekly',day:1,time:'10:00',access:['mail'],quiet:true},
-    {id:'replies',group:'Email',starter:true,source:'',name:'Reply drafts',icon:'sentMail',description:'Drafts replies to the email that matters most, ready for you to review and send.',
+    {id:'replies',rowTask:'Draft replies for review.',group:'Email',starter:true,source:'',name:'Reply drafts',icon:'sentMail',description:'Drafts replies to the email that matters most, ready for you to review and send.',
       instructions:'Pick at most three emails from real people that clearly need a response and that I have not answered. Write short, natural replies. Leave a [bracketed placeholder] for any fact I need to fill in.',
       task:'Prepare email replies for up to three recent messages that need my response. Use the sender’s address and start each subject with “Re:”.',when:'weekdays',time:'14:00',access:['mail'],quiet:true},
     {id:'prep',group:'Meetings and work',name:'Meeting prep',icon:'calendarGrid',description:'Briefs you on tomorrow’s meetings using related files, tasks, and email.',
@@ -336,6 +340,7 @@ const agentTools=(()=>{
     if(existing && !before.some(row=>JSON.stringify(row)===JSON.stringify(existing)))
       return workspaceAlert('This agent changed. Reopen it to edit the latest version.');
     let chosen=existing?.template || preset?.template;
+    const origin=workspaceTools.selection('Agents').section;
     const noun=auto?'automation':'agent';
     let choice={};
     toolDialog((existing?'Edit ':'New ')+noun,existing?'Save changes':'Create '+noun,form=>{
@@ -495,7 +500,8 @@ const agentTools=(()=>{
         store.saveChanges(rows,rows.filter(row=>row.id!==preset.workflow));
       }
       refreshAssistantContext();
-      if(auto)showAutomations();else {workspaceStorage.setItem(viewKey,'Custom');workspaceTools.go('agent',item.id);}
+      if(existing && automation(item) && (origin==='automations' || origin==='triggers' && item.trigger))workspaceTools.go(origin,item.id);
+      else if(auto)showAutomations();else {workspaceStorage.setItem(viewKey,'Custom');workspaceTools.go('agent',item.id);}
       void scoutHost().runAgentSchedules?.();
     });
   }
@@ -833,70 +839,286 @@ const agentTools=(()=>{
       else workspaceTools.go('skills',saved.id);
     });
   }
-  function renderSkill(page,id){
-    const {heading,empty,action,toolRow}=workspaceTools;
-    const item=scoutSkills().find(row=>row.id===id);
-    if(!item)return empty(page,'skill','Skill unavailable','This skill may have been removed.',action('All skills',()=>workspaceTools.go('skills')));
-    heading(page,item.name,action('Use in this chat',()=>useSkillInChat(item),'composeChat'),
-      action('Edit',()=>skillEditor(item),'draft'),action('Delete',()=>deleteSkill(item,()=>workspaceTools.go('skills')),'trash'));
-    const back=action('Skills',()=>workspaceTools.go('skills'),'back');
-    back.classList.add('automation-back');
-    page.prepend(back);
-    if(item.description)page.append(element('p',item.description,'tool-domain'));
-    const instructions=element('section','','tool-related');
-    heading(instructions,'Instructions');
-    instructions.append(element('p',item.instructions,'tool-notes'));
-    page.append(instructions);
-    const users=skillUsers(item.id);
-    const agents=element('section','','tool-related');
-    heading(agents,'Used by agents');
-    if(!users.length)agents.append(element('p','No agents use this skill yet.'));
-    for(const agent of users)toolRow(agents,'agents',agent.name,agent.description || agent.task || agent.instructions,()=>workspaceTools.go('agent',agent.id));
-    page.append(agents);
+  const goTo=(section,id)=>()=>{
+    workspaceTools.go(section,id);
+    workspaceNavigation.scroller().scrollTo(0,0);
+  };
+  const dates=at=>at?new Date(at).toLocaleString(undefined,localDayKey(new Date(at))===localDayKey(new Date())?
+    {hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric'}):'';
+  const symbol=icon=>{
+    if(typeof icon==='object')return face(icon);
+    const badge=element('i','','bot-symbol');
+    badge.append(outlineIcon(icon));
+    return badge;
+  };
+  function optionsButton(title,options){
+    const control=iconAction(title,'more',()=>{});
+    bindWorksheetMenu(control,()=>options.map(([label,action])=>({label,action})),true,title,true);
+    return control;
   }
-  function renderSkills(page){
-    const {heading,empty,action,toolRow}=workspaceTools;
-    heading(page,'Skills',action('New skill',()=>skillEditor(),'plus'));
-    page.append(element('p','Save instructions to reuse in Scout chats, background work, and agents. Skills do not grant extra access.','tool-domain'));
-    const items=scoutSkills().slice().sort((a,b)=>a.name.localeCompare(b.name));
-    if(items.length){
-      const search=element('input');
-      search.type='search';
-      search.className='automation-search';
-      search.placeholder=search.ariaLabel='Search skills';
-      page.append(search);
-      const list=element('div','','tool-rows');
-      page.append(list);
-      const draw=()=>{
-        list.replaceChildren();
-        const query=search.value.trim().toLowerCase();
-        const matches=query?items.filter(item=>[item.name,item.description,item.instructions].join(' ').toLowerCase().includes(query)):items;
-        if(!matches.length)return empty(list,'find','No matching skills','Try another search or create a skill.');
-        for(const item of matches){
-          const users=skillUsers(item.id);
-          const detail=[skillSummary(item),users.length?(users.length===1?users[0].name:users.length+' agents'):''].filter(Boolean).join(' · ');
-          toolRow(list,'skill',item.name,detail,()=>workspaceTools.go('skills',item.id),
-            action('Edit',()=>skillEditor(item),'edit'),
-            action('Delete',()=>deleteSkill(item),'trash'));
-        }
-      };
-      search.oninput=draw;
-      draw();
-    }else empty(page,'skill','No skills yet','Create a skill or start from a template.',action('New skill',()=>skillEditor(),'plus'));
-    const unused=skillTemplates.filter(item=>!items.some(row=>row.name.toLowerCase()===item.name.toLowerCase()));
-    if(unused.length){
-      const starters=related(page,'Start from a template');
-      const grid=element('div','','agent-templates');
-      for(const item of unused){
-        const card=button('',()=>skillEditor(null,item),'agent-template');
-        card.ariaLabel=item.name+' template';
-        const text=element('span');
-        text.append(element('strong',item.name),element('small',item.description));
-        card.append(outlineIcon(item.icon),text);
-        grid.append(card);
-      }
-      starters.append(grid);
+  function detail(page,section,title,icon,controls=[],options=[]){
+    page.classList.add('bot-detail');
+    const label=sections.find(s=>s[0]===section)[1];
+    const header=element('header','','bot-heading');
+    const back=iconAction(label,'back',goTo(section));
+    const name=element('h2',title);
+    name.title=title;
+    for(const control of controls){
+      if(control.textContent){control.title=control.ariaLabel=control.textContent;if(control.title.includes('permanently'))control.classList.add('bot-danger');}
     }
+    header.append(back,symbol(icon),name,...controls);
+    if(options.length)header.append(optionsButton('More options',options));
+    const columns=element('div','','bot-columns'),main=element('div'),aside=element('aside');
+    columns.append(main,aside);
+    page.append(header,columns);
+    return {main,aside};
+  }
+  function note(host,text){
+    if(text)host.append(element('p',text,'bot-note'));
+  }
+  function part(host,title,text){
+    const block=element('section','','bot-part');
+    block.append(element('h3',title));
+    note(block,text);
+    host.append(block);
+    return block;
+  }
+  function fact(host,icon,label,value='',open){
+    const row=open?button('',open,'bot-fact'):element('div','','bot-fact');
+    if(open)row.ariaLabel=label;
+    row.append(typeof icon==='string'?outlineIcon(icon):face(icon),element('span',label));
+    if(value)row.append(element('small',value));
+    else if(open)row.append(element('small','›'));
+    host.append(row);
+  }
+  function unavailable(page,section){
+    const [,title,icon]=sections.find(s=>s[0]===section);
+    workspaceTools.empty(page,icon,'Item unavailable','This item may have been moved or removed.',workspaceTools.action(title,goTo(section),'back'));
+  }
+  function directoryRow(list,{icon,name,summary,meta,open,options=[],control,status,label=name}){
+    const row=element('article','','agents-entry bot-row');
+    const main=button('',open,'agents-open');
+    main.ariaLabel=label;
+    const text=element('small',summary);
+    text.title=summary;
+    main.append(symbol(icon),element('strong',name),text);
+    const end=element('div','','bot-meta');
+    if(status)end.append(element('span',status,'bot-status'));
+    if(meta)end.append(element('span',meta));
+    row.append(main,end);
+    if(control)row.append(control);
+    if(options.length)row.append(optionsButton('Options for '+name,options));
+    list.append(row);
+    return row;
+  }
+  function nextSchedule(item){
+    const plan=item.schedule;
+    if(plan.paused)return 'Paused';
+    const now=new Date(),days=scheduledDays();
+    const [hour,minute]=plan.time.split(':').map(Number);
+    for(let i=0;i<=7;i++){
+      const date=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i,hour,minute);
+      if(date>now && dueToday(item,date,days))return stamp(date);
+    }
+    return 'Pending';
+  }
+  async function testEvent(item){
+    const input=await workspacePrompt('Enter a sample '+(item.trigger.event==='mail_received'?'email subject or sender':'event name')+'. This test won’t run the agent.');
+    if(!input?.trim())return;
+    const now=Date.now(),type=item.trigger.event;
+    const before={at:now-1000,overdue:[],tasks:type==='task_done'?{sample:'Open'}:{},files:type==='file_changed'?{sample:now-2000}:{},rooms:{},mail:[]};
+    const sample={id:'sample',name:input,title:input,updated:now};
+    const workspace={tasks:[{...sample,status:type==='task_done'?'Done':'Open',due:'2000-01-01'}],
+      events:[{...sample,type:'meeting',endAt:now}],files:[sample],mail:[{...sample,subject:input,at:now}],messages:[{...sample,unread:1}]};
+    const matches=agentEvents.detectEvents(type,before,workspace,agentAutomation.zone(),now,item.trigger.match);
+    workspaceAlert(matches.length?'Sample matches the trigger. No action was run.':'Sample does not match the trigger.');
+  }
+  function skillDetail(page,id){
+    const preset=skillTemplates.find(s=>s.id===id);
+    const item=preset || scoutSkills().find(s=>s.id===id);
+    if(!item)return unavailable(page,'skills');
+    const {action}=workspaceTools;
+    const test=async()=>{
+      const input=await workspacePrompt('Enter a sample for this skill. Open in a new chat for review before sending.');
+      if(!input?.trim())return;
+      openScoutHome();
+      if(!preset)selectChatSkill(assistantThreadId,id,true);
+      const prompt=$('assistant-prompt');
+      prompt.value=(preset?item.instructions+'\n\n':'')+input.trim();
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      prompt.focus();
+    };
+    const controls=[action('Test',test,'play'),preset?action('Use skill',()=>skillEditor(null,item),'plus'):action('Edit',()=>skillEditor(item),'draft')];
+    const {main,aside}=detail(page,'skills',item.name,item.icon || 'skill',controls,preset?[]:[
+      ['Use in this chat',()=>useSkillInChat(item)],['Delete',()=>deleteSkill(item,goTo('skills'))]]);
+    const info=part(main,'Instructions',item.description);
+    note(info,item.instructions);
+    const example={
+      brief:['The customer approved Friday. Send the plan today.','Launch approved for Friday. Send the plan today.'],
+      'meeting-notes':['We agreed to launch Friday. Maya will send the plan.','Decision — Launch Friday. Follow-up — Maya sends the plan.'],
+      status:['Design is ready. QA needs the build.','Design complete. QA is waiting for the build.'],
+      rewrite:['We are writing to inform you that the meeting is canceled.','The meeting is canceled.'],
+      checklist:['Review the budget and send it to Mia.','☐ Review the budget\n☐ Send it to Mia']
+    }[id];
+    if(example){part(main,'Example input',example[0]);part(main,'Example output',example[1]);}
+    const used=part(aside,'Used by agents'),users=skillUsers(id);
+    if(!users.length)note(used,'No agents use this skill yet.');
+    for(const agent of users)fact(used,agent,agent.name,'',goTo('agent',agent.id));
+    part(aside,'Permissions','Skills do not grant access to tools or accounts.');
+  }
+
+  const memoryId=(item,index)=>item.id || 'memory-'+item.at+'-'+index;
+  function memoryEditor(existing){
+    toolDialog(existing?'Edit memory':'New memory','Save memory',form=>{
+      const title=textField(form,'Title',existing?.title,80);
+      title.required=false;
+      const text=textField(form,'Memory',existing?.text || '',500,true);
+      form.append(element('p',existing?scoutMemoryLabel(existing):'Scout uses this across chats when memory is enabled.'));
+      return ()=>({text:text.value.trim(),title:title.value.trim()});
+    },({text,title})=>{
+      const rows=scoutMemories();
+      const index=existing?rows.findIndex(r=>JSON.stringify(r)===JSON.stringify(existing)):-1;
+      if(existing && index<0)throw Error('This memory changed. Reopen it to edit the latest version.');
+      if(!text || (!existing && rows.length>=100))throw Error('Enter a memory and keep up to 100 entries.');
+      if(rows.some((r,i)=>i!==index && r.text===text && r.project===(existing?.project ?? null)))throw Error('This memory is already saved.');
+      const next={project:null,...existing,id:existing?.id || crypto.randomUUID(),title,text,at:Date.now()};
+      if(existing)rows[index]=next;else rows.push(next);
+      workspaceStorage.setItem(scoutMemoryKey,JSON.stringify(rows));
+      change(scoutMemoryKey);
+      workspaceTools.go('memory',existing?next.id:null);
+    });
+  }
+  async function forgetMemory(item){
+    if(!await workspaceConfirm('Forget “'+item.text+'”?','Forget'))return;
+    const rows=scoutMemories();
+    const index=rows.findIndex(r=>JSON.stringify(r)===JSON.stringify(item));
+    if(index<0)return workspaceAlert('This memory changed. Reopen it to try again.');
+    rows.splice(index,1);
+    workspaceStorage.setItem(scoutMemoryKey,JSON.stringify(rows));
+    change(scoutMemoryKey);
+    workspaceTools.go('memory');
+  }
+  function memoryDetail(page,id){
+    const item=scoutMemories().find((m,i)=>memoryId(m,i)===id);
+    if(!item)return unavailable(page,'memory');
+    const {action}=workspaceTools;
+    const {main,aside}=detail(page,'memory',item.title || scoutMemoryLabel(item),'brain',[action('Edit',()=>memoryEditor(item),'draft')]);
+    part(main,'Saved information',item.text);
+    const source=files.find(f=>f.assistantChat && !f.trash && f.id===item.thread);
+    if(source)fact(part(main,'Original conversation'),'message',source.name,'',()=>openScoutHome(source.id));
+    const access=part(aside,'Access');
+    fact(access,'profile','Scope',scoutMemoryLabel(item));
+    fact(access,'brain','Memory',workspacePreference('assistantMemory')==='true'?'On':'Off');
+    if(item.at)fact(part(aside,'Details'),'recent','Updated',stamp(item.at));
+    aside.append(action('Forget memory',()=>forgetMemory(item),'trash'));
+  }
+
+  const templateRows=()=>[...templateStore.read(),...catalog.flatMap(([,rows])=>rows),...templates.filter(t=>['writer','lookup'].includes(t.id))];
+  const useTemplate=item=>item.group && !templates.some(t=>t.id===item.id)?enableAutomation(item):agentEditor(null,item);
+  function templateDetail(page,id,section){
+    const item=templateRows().find(t=>t.id===id);
+    if(!item)return unavailable(page,section);
+    const preview=section==='automations';
+    const {main,aside}=detail(page,section,item.name,item,[workspaceTools.action(preview?'Set up':'Use template',()=>preview?enableAutomation(item):useTemplate(item),'plus')]);
+    part(main,'Overview',item.description || item.name);
+    if(item.task)part(main,'Task',item.task);
+    part(main,'Instructions',item.instructions);
+    const sources=part(aside,'Connections');
+    for(const key of item.access || [])fact(sources,'plug',agentAutomation.access[key] || key);
+    if(item.calendar)fact(sources,'calendar','Calendar','If connected');
+    if(item.appsFrom)fact(sources,'plug','Connected apps',item.appsFrom);
+    if(sources.childElementCount===1)note(sources,'No additional connections required.');
+    const defaults=part(aside,'Defaults');
+    fact(defaults,'scheduledMail','Run',item.when?automationLabel(planOf(item)):'Manually');
+    if(item.ask)fact(defaults,'draft','Required input',item.ask.label);
+    if(item.quiet)note(defaults,'Stays quiet when there’s nothing to report.');
+  }
+  function inactiveDetail(page,id,section){
+    const items=savedAgents(true),item=items.find(r=>r.id===id && r.agentState===section);
+    if(!item)return unavailable(page,section);
+    const {action}=workspaceTools;
+    const archived=section==='archived';
+    const controls=[action('Restore',()=>moveAgent(item,null),'undo'),archived?action('Duplicate',()=>copyAgent(item),'copy'):
+      action('Delete permanently',()=>removeAgent(item,items),'trash')];
+    const {main,aside}=detail(page,section,item.name,item,controls);
+    part(main,archived?'Archived agent':'Deleted agent','Read-only. Restore this agent to edit it or start a new chat.');
+    part(main,'Instructions',item.instructions);
+    if(item.task)part(main,'Task',item.task);
+    const history=agentChats(item);
+    if(history.length){
+      const recent=part(main,'History');
+      for(const chat of history.slice(0,20))fact(recent,'message',chat.name,dates(chat.updated));
+    }
+    const info=part(aside,'Details');
+    if(item.updated)fact(info,archived?'archive':'trash',archived?'Archived':'Deleted',stamp(item.updated));
+    fact(info,'folder','Original location','Custom');
+    if(automation(item))fact(info,'scheduledMail',automationLabel(item),'Paused');
+    if(archived)aside.append(action('Move to Trash',()=>moveAgent(item,'trash'),'trash'));
+    else part(aside,'Permanent deletion','Deleting this agent permanently cannot be undone. Its chats will stay in Scout.');
+  }
+  function logRecords(){
+    const records=[];
+    const jobs=[...scoutPending(),...contexts().flatMap(owner=>owner.liveScoutRequests?.() || [])];
+    for(const thread of files){
+      if(!thread.assistantChat || thread.trash)continue;
+      const agent=chatAgent(thread.id);
+      const pending=new Map(jobs.filter(job=>job.thread===thread.id).map(job=>[job.promptId,job]));
+      let prompt;
+      for(const message of thread.content){
+        if(message.role==='user')prompt=message;
+        const job=pending.get(message.id);
+        if(!job && message.role!=='assistant')continue;
+        const source=message.replyTo?thread.content.find(m=>m.id===message.replyTo) || prompt:prompt;
+        const at=message.at || job?.at || thread.updated;
+        const state=job?'Running':message.retryable || message.agentFailed || ['failed','unknown'].includes(message.agentDelivery?.state)?'Failed':'Completed';
+        const id=thread.id+'_'+(source?.id || message.id);
+        const name=agent?.name || thread.name || 'Scout';
+        records.push({thread,message,source,agent,id,state,at,name});
+      }
+    }
+    return records.sort((a,b)=>b.at-a.at);
+  }
+  function openLog(record){
+    openScoutHome(record.thread.id);
+    scoutFocusReceipt(record.thread.id,record.message.id);
+  }
+  function logDetail(page,id){
+    const record=logRecords().find(row=>row.id===id);
+    if(!record)return unavailable(page,'logs');
+    const {source,message,thread,agent,state,at,name}=record;
+    const controls=[];
+    if(source?.text && state!=='Running')controls.push(workspaceTools.action('Rerun',async()=>{
+      if(!await workspaceConfirm('Run this request in a new chat using the current settings?\n\n'+source.text,'Rerun'))return;
+      openScoutHome(null,{agent});
+      if(agent && chatAgent(assistantThreadId)?.id!==agent.id)return;
+      $('assistant-prompt').value=source.text;
+      await sendAssistantMessage(source.text);
+    },'play'));
+    const {main,aside}=detail(page,'logs',name,agent || 'activity',controls);
+    part(main,'Original request',source?.text || thread.name);
+    const activity=part(main,'Activity');
+    if(source?.at)fact(activity,'message','Request received',stamp(source.at));
+    if(thread.agentReason)note(activity,thread.agentReason);
+    for(const step of message.agentSteps || [])fact(activity,'checkmark',stepNames[step] || step);
+    fact(activity,'activity',state,stamp(at));
+    if(state!=='Running')part(main,'Result',message.text || 'Open the conversation to review this result.');
+    const info=part(aside,'Run details');
+    fact(info,'activity','Status',state);
+    if(source?.at)fact(info,'recent','Started',stamp(source.at));
+    if(source?.at && message.at>source.at && state!=='Running')fact(info,'recent','Elapsed',Math.ceil((message.at-source.at)/1000)+' s');
+    fact(info,'scheduledMail','Source',thread.agentRun || 'Chat');
+    aside.append(workspaceTools.action('Open conversation',()=>openLog(record),'message'));
+  }
+  function reminderDetail(page,id,section){
+    const rule=(briqPreferences.get('rules') || []).find(r=>r.id===id);
+    if(!rule)return unavailable(page,section);
+    const {main,aside}=detail(page,section,rule.message,'bell',[
+      workspaceTools.action('Edit',()=>triggerEditor(rule),'draft'),
+      switchControl(id,rule.message,rule.enabled,()=>briqPreferences.changeRule(id))
+    ],[['Remove reminder',()=>{briqPreferences.changeRule(id,true);workspaceTools.go(section);}]]);
+    part(main,'When',rule.trigger==='daily'?'Daily at '+scheduleTime(rule.time):'When Briq opens');
+    part(main,'Then',rule.message);
+    part(aside,'Delivery','Reminder on this device while Briq is open.');
   }
   function triggerEditor(existing){
     toolDialog(existing?'Edit reminder':'New reminder',existing?'Save changes':'Create reminder',form=>{
@@ -916,19 +1138,6 @@ const agentTools=(()=>{
       workspaceTools.go('automations');
     });
   }
-  function memoryEditor(){
-    toolDialog('New memory','Save memory',form=>{
-      const text=textField(form,'Memory','',500,true);
-      form.append(element('p','Scout uses this across chats when memory is enabled.'));
-      return ()=>text.value.trim();
-    },text=>{
-      const rows=scoutMemories();
-      if(!text || rows.length>=100)throw Error('Enter a memory and keep up to 100 entries.');
-      if(rows.some(r=>r.text===text && !r.project))throw Error('This memory is already saved.');
-      workspaceStorage.setItem(scoutMemoryKey,JSON.stringify([...rows,{text,project:null,at:Date.now()}]));
-      workspaceTools.go('memory');
-    });
-  }
   const stepNames={search_files:'Searched files',read_files:'Read files',list_tasks:'Checked tasks',read_calendar:'Checked calendar',
     read_mail:'Read email',read_sent_mail:'Read sent email',read_crm:'Checked CRM',read_messages:'Read messages',previous_runs:'Reviewed earlier runs',search_web:'Searched the web',read_web_page:'Read a web page',
     read_app:'Read a connected app',find_email:'Searched email',open_email:'Opened an email'};
@@ -941,45 +1150,79 @@ const agentTools=(()=>{
       return left.length?{...rest,apps:left}:rest;
     }));
   }
-  function renderAgent(page,id){
-    const {heading,empty,action,toolRow}=workspaceTools;
-    const items=savedAgents();
-    const preset=presetById(id);
+  function renderAgent(page,id,section=''){
+    const {action,heading,toolRow}=workspaceTools;
+    const items=savedAgents(),preset=presetById(id);
     const item=preset || items.find(row=>row.id===id);
-    if(!item)return empty(page,'agents','Agent unavailable','This agent may have been removed.',action('All agents',()=>workspaceTools.go()));
-    heading(page,item.name,...(item.task?[action('Run',()=>runAgent(item),'play')]:[]),action('Chat',()=>chatWithAgent(item),'composeChat'),
-      ...(preset?[]:[action('Edit',()=>agentEditor(item),'draft'),action('Delete',()=>moveAgent(item,'trash'),'trash')]));
-    if(fromAutomations===item.id){
-      const back=action('Automations',()=>workspaceTools.go('automations'),'back');
-      back.classList.add('automation-back');
-      page.prepend(back);
-    }
-    if(item.description)page.append(element('p',item.description,'tool-domain'));
-    const chats=agentChats(item);
-    if(item.task){
-      const task=element('section','','tool-related');
-      const plan=automation(item);
-      const kind=item.schedule?'schedule':'trigger';
-      heading(task,'Task',...(plan?[action((plan.paused?'Resume ':'Pause ')+kind,()=>toggleSchedule(item,items),'scheduledMail')]:[]));
-      task.append(element('p',item.task,'tool-notes'));
-      let source;
-      try{source=agentSource(item).label;}catch{source='Unavailable folder';}
-      const status=agentAutomation.status(item.id);
-      const where=item.background && (!status.error || status.hosted)?'even when Briq is closed':'while Briq is open';
-      const when=!plan?'Runs only when you choose Run.':plan.paused?'Paused · '+automationLabel(item):automationLabel(item)+', '+where+'.'+(agentConnect.automatic(item) || item.autoCrm?'':' Results are drafts for you to review.');
-      const reads=[...(item.source?[source]:[]),...(item.access || []).map(key=>sourceNames[key]),...(item.apps || []).map(app=>app.name),'the public web'];
-      task.append(element('p','Reads from '+reads.join(', ')+'. '+when));
-      if(plan){
-        if(item.linked || item.background)agentConnect.peek();
-        for(const line of agentConnect.describe(item))task.append(element('p',line));
-        if(agentConnect.needsApproval(item))task.append(element('p','Automatic actions are on hold because this changed after you approved it. Choose Edit to approve it again.','automation-warning'));
-        if(!plan.paused && agentConnect.problemOf(item.id))task.append(element('p','Briq can’t check for new activity. '+agentConnect.problemOf(item.id),'automation-warning'));
+    if(!item || (section && !automation(item)) || (section==='triggers' && !item.trigger))return unavailable(page,section);
+    const plan=automation(item),chats=agentChats(item),trigger=section==='triggers';
+    const run=()=>runAgent(item).catch(e=>workspaceAlert(e.message));
+    const controls=[],options=[['Chat',()=>chatWithAgent(item)],['Duplicate',()=>copyAgent(item)]];
+    if(trigger)controls.push(action('Test',()=>testEvent(item),'play'));
+    else if(item.task)controls.push(action(section?'Run now':'Run',run,'play'));
+    else controls.push(action('Chat',()=>chatWithAgent(item),'composeChat'));
+    if(!preset){
+      controls.push(action('Edit',()=>agentEditor(item),'draft'));
+      options.push(['Archive',()=>moveAgent(item,'archived')],['Move to Trash',()=>moveAgent(item,'trash')]);
+    }else controls.push(action('Customize',()=>copyAgent(item),'sliders'));
+    if(section)controls.push(planSwitch(item,items));
+    const {main,aside}=detail(page,section,item.name,trigger?triggerIcon(item):item,controls,options);
+    if(!section){
+      const info=part(main,'Instructions',item.description);
+      note(info,item.instructions);
+      const recent=part(main,'Recent conversations');
+      const conversations=chats.filter(chat=>!chat.agentRun);
+      if(!conversations.length)note(recent,'No conversations yet.');
+      for(const chat of conversations.slice(0,20))fact(recent,'message',chat.name || 'Chat',dates(chat.updated),()=>openScoutHome(chat.id));
+    }else{
+      fact(part(aside,'Agent'),item,item.name,'',goTo('agent',id));
+      if(trigger){
+        part(main,'When',automationLabel(item));
+        part(main,'If',item.trigger.match?'Email matches any of these terms: '+item.trigger.match:'Every matching event');
+        part(main,'Then',item.task);
+      }else{
+        part(main,'Task',item.task);
+        if(item.schedule){
+          const schedule=part(main,'Schedule');
+          fact(schedule,'recent','Repeat',repeats[item.schedule.repeat]+(item.schedule.repeat==='weekly'?' · '+weekdays[item.schedule.day]:''));
+          fact(schedule,'calendar','Time',scheduleTime(item.schedule.time));
+          fact(schedule,'globe','Time zone',agentAutomation.zone());
+          fact(schedule,'scheduledMail','Next run',nextSchedule(item));
+        }else fact(part(main,'Trigger'),'activity',automationLabel(item),'',goTo('triggers',item.id));
       }
-      if(item.trigger?.match)task.append(element('p','Only for email mentioning '+item.trigger.match+'.'));
-      if(plan && item.quiet)task.append(element('p','Runs with nothing to report stay quiet and are left out of this history.'));
-      if(plan && !plan.paused && item.background && status.error)task.append(element('p',(status.hosted?'The latest changes haven’t reached Briq’s server yet and will be retried. ':'Background runs are unavailable right now. ')+status.error+
-        (item.linked && !status.hosted?' Runs made while Briq is open don’t send or archive anything automatically.':''),item.linked && !status.hosted?'automation-warning':undefined));
-      page.append(task);
+    }
+    const sources=part(aside,'Sources');
+    if(item.source){
+      try{fact(sources,'folder',agentSource(item).label);}catch{note(sources,'Unavailable folder');}
+    }
+    for(const key of item.access || [])fact(sources,{mail:'mail',calendar:'calendar',messages:'message',crm:'people'}[key] || 'plug',agentAutomation.access[key] || key);
+    for(const app of item.apps || [])fact(sources,'plug',app.name);
+    fact(sources,'globe','Public web');
+    if(!section){
+      const skills=part(aside,'Skills');
+      const attached=attachedSkills(item);
+      if(!attached.length)note(skills,item.skills.length?'The saved skills are unavailable.':'No skills attached.');
+      for(const skill of attached)fact(skills,'skill',skill.name,'',goTo('skills',skill.id));
+      if(item.task)note(part(aside,'Task'),item.task);
+    }
+    if(plan){
+      const kind=item.schedule?'schedule':'trigger';
+      const task=part(aside,section?'Delivery':'Automations & triggers');
+      if(!section)fact(task,'scheduledMail',automationLabel(item),plan.paused?'Paused':'Active',goTo(item.schedule?'automations':'triggers',item.id));
+      const status=agentAutomation.status(item.id);
+      note(task,item.background && (!status.error || status.hosted)?'Runs even when Briq is closed.':'Runs while Briq is open.');
+      if(item.linked || item.background)agentConnect.peek();
+      for(const line of agentConnect.describe(item))note(task,line);
+      if(!agentConnect.automatic(item) && !item.autoCrm)note(task,'Results are drafts for you to review.');
+      if(agentConnect.needsApproval(item))note(task,'Automatic actions are on hold. Choose Edit to approve the changes.');
+      if(!plan.paused && agentConnect.problemOf(item.id))note(task,'Briq can’t check for new activity. '+agentConnect.problemOf(item.id));
+      if(item.trigger?.match && !trigger)note(task,'Only for email mentioning '+item.trigger.match+'.');
+      if(item.quiet)note(task,'Runs with nothing to report stay quiet and are left out of this history.');
+      if(!plan.paused && item.background && status.error)note(task,(status.hosted?'The latest changes haven’t reached Briq’s server yet and will be retried. ':'Background runs are unavailable right now. ')+status.error+
+        (item.linked && !status.hosted?' Runs made while Briq is open don’t send or archive anything automatically.':''));
+      if(!section)task.append(action((plan.paused?'Resume ':'Pause ')+kind,()=>toggleSchedule(item,items),'scheduledMail'));
+    }
+    if(item.task){
       const runs=chats.filter(chat=>chat.agentRun);
       const history=element('section','','tool-related');
       const remembered=agentAutomation.memory(item).length;
@@ -995,25 +1238,14 @@ const agentTools=(()=>{
         const row=toolRow(history,'activity',reply && state!=='Running'?reply.text.replace(/\s+/g,' ').slice(0,120):item.task.slice(0,120),detail,()=>openScoutHome(run.id));
         row.dataset.agentRun=run.id;
       }
-      page.append(history);
+      main.append(history);
     }
-    const instructions=element('section','','tool-related');
-    heading(instructions,'Instructions');
-    instructions.append(element('p',item.instructions,'tool-notes'));
-    page.append(instructions);
-    const skills=element('section','','tool-related');
-    heading(skills,'Skills');
-    const attached=attachedSkills(item);
-    if(!attached.length)skills.append(element('p',item.skills.length?'The skills saved with this agent are no longer available.':'No skills attached.'));
-    for(const skill of attached)toolRow(skills,'skill',skill.name,skillSummary(skill),()=>workspaceTools.go('skills',skill.id));
-    page.append(skills);
-    const conversations=item.task?chats.filter(chat=>!chat.agentRun):chats;
-    if(conversations.length){
-      const recent=element('section','','tool-related');
-      heading(recent,'Chats');
-      for(const chat of conversations.slice(0,20))toolRow(recent,'message',chat.name || 'Chat',stamp(chat.updated),()=>openScoutHome(chat.id));
-      page.append(recent);
-    }
+  }
+  function planSwitch(item,items){
+    const plan=automation(item);
+    const control=switchControl(item.id,item.name,!plan.paused,()=>toggleSchedule(item,items));
+    control.title=(plan.paused?'Resume ':'Pause ')+(item.schedule?'schedule':'trigger');
+    return control;
   }
   function related(page,title,...controls){
     const block=element('section','','tool-related');
@@ -1025,15 +1257,14 @@ const agentTools=(()=>{
     agentEditor(null,{workflow:item.id,name:item.name.slice(0,80),instructions:'Carry out the saved task carefully and report what you did.',
       task:item.prompt.slice(0,3000),skills:item.skill?[item.skill]:[]});
   }
-  let fromAutomations=null,focusSwitch=null,libraryQuery='';
+  let focusSwitch=null,libraryQuery='';
   function showAutomations(){
     const here=workspaceTools.selection('Agents');
     if(view==='Agents' && here.section==='automations' && !here.id)change(agentsStore.key);
     else workspaceTools.go('automations');
   }
   function openAutomation(item){
-    fromAutomations=item.id;
-    workspaceTools.go('agent',item.id);
+    goTo('automations',item.id)();
   }
   const planOf=(preset,time=preset.time || '09:00',day=preset.day ?? 1,match=preset.match || '')=>Object.hasOwn(repeats,preset.when)?
     {schedule:{repeat:preset.when,time,day,since:Date.now()}}:{trigger:{event:preset.when,since:Date.now(),...(match?{match}:{})}};
@@ -1143,6 +1374,45 @@ const agentTools=(()=>{
     control.append(element('span'));
     return control;
   }
+  function face(item){
+    const avatar=element('i','','agents-face');
+    const key=item.template || item.id;
+    const index=library.findIndex(preset=>preset.id===key);
+    const color=index<0?Array.from(key).reduce((n,c)=>n+c.charCodeAt(0),0):index;
+    const palette=presetById(key) || presets[color%presets.length];
+    avatar.style.setProperty('--face-dark','#'+palette.dark);
+    avatar.style.setProperty('--face-light','#'+palette.light);
+    return avatar;
+  }
+  function compactSchedule(item){
+    if(item.trigger)return ({
+      mail_received:'New email',message_received:'New message',meeting_ended:'Meeting ends',
+      task_overdue:'Task overdue',task_added:'Task added',task_done:'Task completed',
+      file_created:'File created',file_changed:'File changed'
+    })[item.trigger.event] || automationLabel(item);
+    if(!item.schedule)return 'Never';
+    const {repeat,day,time}=item.schedule;
+    const frequency=repeat==='weekly'?'Weekly · '+weekdays[day].slice(0,3):repeats[repeat];
+    return frequency+' '+scheduleTime(time).replace(/:00(?=\s)/,'');
+  }
+  function automationRow(list,item,task,when,toggle,actions,state=''){
+    const row=element('article','','agents-entry automation-row');
+    const name=item.name || item.message;
+    const open=button('',actions[0].action,'agents-open');
+    open.ariaLabel=actions[0].label+' '+name;
+    const label=element('strong',name),summary=element('small',task);
+    label.title=name;
+    summary.title=task;
+    if(state)summary.prepend(element('b',state),' · ');
+    open.append(face(item),label,summary);
+    const timing=element('span',when,'automation-timing');
+    timing.title=automationLabel(item) || when;
+    const more=iconAction('Options for '+name,'more',()=>{});
+    bindWorksheetMenu(more,()=>actions,true,name,true);
+    row.append(open,timing,toggle,more);
+    list.append(row);
+    return row;
+  }
   function automationCard(grid,{title,icon,description,when,whenIcon,state,off,open,controls}){
     const card=element('article','','automation-card');
     if(off)card.dataset.off='';
@@ -1162,14 +1432,11 @@ const agentTools=(()=>{
   }
   const triggerIcon=plan=>plan.schedule?'recent':plan.trigger.event==='mail_received'?'mail':plan.trigger.event==='message_received'?'message':'workflow';
   const templateIcon=item=>catalog.flatMap(([,rows])=>rows).find(row=>row.id===item.template)?.icon || allTemplates.find(row=>row.id===item.template)?.icon || 'agents';
-  function presetCard(grid,preset,items,suggest){
-    const plan=planOf(preset),mine=!suggest && installed(preset,items);
+  function presetCard(grid,preset,items){
+    const plan=planOf(preset),mine=installed(preset,items);
     const setup=()=>enableAutomation(preset);
-    let controls;
-    if(suggest)controls=[iconAction('Preview '+preset.name,'preview',setup),switchControl('preset-'+preset.id,preset.name,false,setup)];
-    else if(mine)controls=[workspaceTools.action('Added',()=>openAutomation(mine),'checkmark')];
-    else controls=[workspaceTools.action('Add',setup,'plus')];
-    if(!suggest)controls[0].ariaLabel=mine?'Open '+preset.name:'Add '+preset.name;
+    const controls=[mine?workspaceTools.action('Added',()=>openAutomation(mine),'checkmark'):workspaceTools.action('Add',setup,'plus')];
+    controls[0].ariaLabel=mine?'Open '+preset.name:'Add '+preset.name;
     automationCard(grid,{title:preset.name,icon:preset.icon,description:preset.description,when:automationLabel(plan),
       whenIcon:triggerIcon(plan),open:mine?()=>openAutomation(mine):setup,controls});
   }
@@ -1192,7 +1459,7 @@ const agentTools=(()=>{
         const block=element('section','','automation-group');
         const grid=element('div','','automation-grid');
         block.append(element('h3',group,'automation-heading'),grid);
-        for(const row of shown)presetCard(grid,row,items,false);
+        for(const row of shown)presetCard(grid,row,items);
         results.append(block);
       }
       if(!results.childElementCount)workspaceTools.empty(results,'find','No matching automations','Try another search or write your own.',
@@ -1201,22 +1468,9 @@ const agentTools=(()=>{
     search.oninput=draw;
     draw();
   }
-  function renderAutomations(page,tabId,triggersOnly=false){
-    const {heading,empty,action}=workspaceTools;
-    fromAutomations=null;
+  function renderAutomations(page,tabId,triggersOnly=false,grid){
+    const section=triggersOnly?'triggers':'automations';
     page.classList.add('automations-page');
-    if(triggersOnly)heading(page,'Triggers',action('New reminder',()=>triggerEditor(),'bell'),
-      action('New trigger',()=>agentEditor(null,{when:'task_added'},true),'plus'));
-    else heading(page,'Automations',action('New reminder',()=>triggerEditor(),'bell'),action('New automation',()=>agentEditor(null,null,true),'plus'));
-    const tabs=element('div','','automation-tabs');
-    tabs.setAttribute('role','group');tabs.ariaLabel='Automation views';
-    for(const [target,label,icon] of [[null,'My automations','activity'],['library','Library','libraryGrid'],...(agentConnect.supported()?[['apps','Apps','plug']]:[])]){
-      const tab=button('',()=>{if(target!==tabId)workspaceTools.go('automations',target);});
-      tab.append(outlineIcon(icon),element('span',label));
-      tab.setAttribute('aria-pressed',String(target===tabId));
-      tabs.append(tab);
-    }
-    if(!triggersOnly)page.append(tabs);
     const items=savedAgents();
     agentConnect.peek();
     getCalendarAccounts().catch(()=>{});
@@ -1225,7 +1479,7 @@ const agentTools=(()=>{
     const mine=items.filter(item=>item.task && (triggersOnly?item.trigger:automation(item)));
     const rules=briqPreferences.get('rules') || [];
     if(rules.length && briqPreferences.get('reminders')===false)page.append(element('p','Reminders are off in Settings → Notifications.','tool-domain'));
-    const grid=element('div','','automation-grid');
+
     for(const item of mine){
       const plan=automation(item);
       const last=agentChats(item).find(chat=>chat.agentRun);
@@ -1233,61 +1487,55 @@ const agentTools=(()=>{
       const target=!plan.paused && agentConnect.grantOf(item.id)?.delivery;
       const flagged=!plan.paused && agentConnect.needsApproval(item)?' · Approve again':!plan.paused && agentConnect.problemOf(item.id)?' · Needs attention':
         ['Running','Needs attention','Ready for review','Sent'].includes(state)?' · '+state:target?' · '+(agentConnect.automatic(item)?'Sends to ':'For ')+target.label:'';
-      automationCard(grid,{title:item.name,icon:templateIcon(item),description:item.description || item.task,when:automationLabel(item),
-        whenIcon:triggerIcon(item),state:flagged.slice(3),off:Boolean(plan.paused),open:()=>openAutomation(item),
-        controls:[iconAction('View '+item.name,'preview',()=>openAutomation(item)),
-          iconAction('Delete '+item.name,'trash',()=>removeAgent(item,items,true)),
-          switchControl(item.id,item.name,!plan.paused,()=>toggleSchedule(item,items))]});
+      const recent=triggersOnly?agentChats(item).find(chat=>chat.agentRun==='event'):null;
+      const open=goTo(section,item.id);
+      const row=automationRow(grid,item,item.task,triggersOnly?dates(recent?.updated)||'Never':compactSchedule(item),
+        planSwitch(item,items),[{label:'View',action:open},{label:'Edit',action:()=>agentEditor(item)},
+          {label:'Delete',action:()=>removeAgent(item,items,true)}],flagged.slice(3));
+      row.dataset.category=plan.paused?'Paused':'Active';
+      if(triggersOnly){
+        row.querySelector('.agents-face').replaceWith(symbol(triggerIcon(item)));
+        row.querySelector('strong').textContent=compactSchedule(item);
+        row.querySelector('small').prepend(item.name+' · ');
+      }
     }
     for(const rule of rules){
-      automationCard(grid,{title:rule.message,icon:'bell',description:'Reminder on this device while Briq is open.',
-        when:rule.trigger==='daily' && /^\d{2}:\d{2}$/.test(rule.time)?scheduleLabel({repeat:'daily',time:rule.time}):'When Briq opens',
-        whenIcon:'recent',off:!rule.enabled,open:()=>triggerEditor(rule),
-        controls:[iconAction('Edit reminder '+rule.message,'draft',()=>triggerEditor(rule)),
-          iconAction('Remove reminder '+rule.message,'trash',()=>briqPreferences.changeRule(rule.id,true)),
-          switchControl(rule.id,rule.message,Boolean(rule.enabled),()=>briqPreferences.changeRule(rule.id))]});
+      const when=rule.trigger==='daily' && rule.time?compactSchedule({schedule:{repeat:'daily',time:rule.time}}):'On app open';
+      const row=automationRow(grid,rule,'Reminder on this device while Briq is open.',when,
+        switchControl(rule.id,rule.message,Boolean(rule.enabled),()=>briqPreferences.changeRule(rule.id)),[
+          {label:'View',action:goTo(section,'reminder-'+rule.id)},
+          {label:'Edit reminder',action:()=>triggerEditor(rule)},
+          {label:'Remove reminder',action:()=>briqPreferences.changeRule(rule.id,true)}]);
+      row.dataset.category=rule.enabled?'Active':'Paused';
+      row.querySelector('.agents-face').replaceWith(symbol('bell'));
     }
-    if(triggersOnly){
-      if(grid.childElementCount)page.append(grid);
-      else empty(page,'activity','No triggers','Create a trigger to run an automation when something happens.');
-      return;
-    }
-    const suggested=workspaceStorage.getItem(hiddenKey)==='1'?[]:library.filter(preset=>preset.starter && !installed(preset,items));
-    if(grid.childElementCount)page.append(grid);
-    else if(suggested.length)page.append(element('p','Turn on an automation to start. Each one stays off until you review and approve it.','tool-domain'));
-    else empty(page,'scheduledMail','No automations','Create one to run on a schedule or when something happens.',
-      action('Browse library',()=>workspaceTools.go('automations','library'),'libraryGrid'));
-    if(suggested.length){
-      const block=element('section','','automation-group');
-      const bar=element('div','','automation-bar');
-      const hide=action('Hide suggestions',()=>{workspaceStorage.setItem(hiddenKey,'1');change(hiddenKey);});
-      bar.append(element('h3','Suggested','automation-heading'),hide);
-      const cards=element('div','','automation-grid');
-      for(const preset of suggested)presetCard(cards,preset,items,true);
-      block.append(bar,cards);
-      page.append(block);
+    if(!triggersOnly && workspaceStorage.getItem(hiddenKey)!=='1'){
+      for(const preset of library.filter(p=>p.starter && !installed(p,items))){
+        const setup=()=>enableAutomation(preset);
+        const row=automationRow(grid,preset,preset.rowTask || preset.description,compactSchedule(planOf(preset)),
+          switchControl('preset-'+preset.id,preset.name,false,setup),[
+            {label:'Preview',action:goTo(section,'preset-'+preset.id)},{label:'Set up',action:setup}]);
+        row.dataset.category='Suggested';
+      }
     }
     if(focusSwitch){const key=focusSwitch;queueMicrotask(()=>[...page.querySelectorAll('[data-switch]')].find(node=>node.dataset.switch===key)?.focus());}
   }
-  function renderDirectory(page,section,requestedView){
+  let directoryRequest=null;
+  function renderDirectory(page,section){
+
+    const request=!section && directoryRequest;
+
     const {go,action,empty}=workspaceTools;
     const items=savedAgents(true);
     const active=items.filter(item=>!item.agentState);
-    // An explicit switch still allows access to saved workflows in an empty Custom view.
     const initial=active.length && workspaceStorage.getItem(viewKey)==='Custom'?'Custom':'General';
-    const viewName=section==='archived'?'Archived':section==='trash'?'Trash':requestedView || initial;
+    const viewName=section==='archived'?'Archived':section==='trash'?'Trash':request?.name || initial;
     const general=viewName==='General';
     const visible=general?presets:section?items.filter(item=>item.agentState===section):active;
-    const last=new Map();
-    for(const file of files){
-      if(!file.agentRun || !file.assistantChat || file.trash)continue;
-      const id=workspaceStorage.getItem(scoutAgentRefKey(file.id));
-      if(id && file.updated>(last.get(id)||0))last.set(id,file.updated);
-    }
     const featured=new Set(presets.slice(0,6).map(item=>item.id));
     const selection=new Map(visibility.read().map(row=>[row.id,row.visible===true]));
     const isShown=item=>selection.get(item.id) ?? (!general || featured.has(item.id));
-    let sort='default';
+    let sort=request?.sort || 'default';
     const bar=element('header','','agents-bar'),list=element('div','','agents-list');
     const search=element('input','','automation-search');
     search.type='search';search.placeholder=search.ariaLabel='Search agents';search.hidden=true;
@@ -1295,10 +1543,15 @@ const agentTools=(()=>{
       bindWorksheetMenu(control,()=>entries().map(([label,action])=>({label,action})),true,label,true);
       return control;
     };
-    const choose=name=>{
-      if(name==='Archived')return go('archived');
+    const choose=(name,options={})=>{
       workspaceStorage.setItem(viewKey,name);
-      if(section)go();else {page.replaceChildren();render(page,'',null,name);}
+      // Pass an explicit choice through this navigation only, including an empty Custom list.
+      directoryRequest={name,...options};
+      try{
+        if(section)go();
+        else {page.replaceChildren();renderDirectory(page,'');}
+        workspaceNavigation.scroller().scrollTo(0,0);
+      }finally{directoryRequest=null;}
     };
     const dropdown=(text,icon,label,entries)=>{
       const control=action(text,()=>{},icon);
@@ -1311,13 +1564,6 @@ const agentTools=(()=>{
       for(const item of options)select.add(new Option(item.name+(presetById(item.id)?' · General':' · Custom'),item.id));
       return ()=>options.find(item=>item.id===select.value);
     },item=>{copyAgent(item);return false;});
-    function face(item){
-      const avatar=element('i','','agents-face');
-      const palette=presetById(item.id)||presetById(item.template)||presets[Array.from(item.id).reduce((n,c)=>n+c.charCodeAt(0),0)%presets.length];
-      avatar.style.setProperty('--face-dark','#'+palette.dark);
-      avatar.style.setProperty('--face-light','#'+palette.light);
-      return avatar;
-    }
     const customize=iconAction('Organize','sliders',()=>{
       const dialog=element('dialog','','hub-picker agents-picker');
       const top=element('header');
@@ -1357,34 +1603,63 @@ const agentTools=(()=>{
     });
     customize.setAttribute('aria-haspopup','dialog');
     const find=iconAction('Search agents','find',()=>{
+
       search.hidden=!search.hidden;search.value='';draw();if(!search.hidden)search.focus();
     });
     search.oninput=()=>draw();
     search.onkeydown=e=>{if(e.key==='Escape'){find.click();find.focus();}};
-    bar.append(dropdown(viewName,section==='trash'?'trash':section==='archived'?'archive':'agents','Agent views',()=>
-      ['General','Custom','Archived'].map(name=>[name,()=>choose(name)])),
-      dropdown('New','plus','Create agent',()=>[['New agent',()=>agentEditor()],['New template',newTemplate],['Create from template',()=>go('templates')],['Duplicate existing agent',duplicate]]));
+    const createOptions=()=>[['New agent',()=>agentEditor()],['New template',newTemplate],
+      ['Create from template',()=>go('templates')],['Duplicate existing agent',duplicate]];
+    let type='';
+    if(section){
+      const icon=section==='trash'?'trash':'archive';
+      const label='All '+viewName.toLowerCase();
+      const selector=dropdown(label,icon,'Filter '+viewName,()=>
+        [label,'Agents','Automations','Triggers'].map(name=>[name,()=>{
+          type=name===label?'':name;
+          selector.replaceChildren(outlineIcon(icon),document.createTextNode(name),outlineIcon('chevronDown'));
+          draw();
+        }]));
+      bar.append(selector);
+    }else bar.append(dropdown(viewName,'agents','Agent views',()=>
+      ['General','Custom'].map(name=>[name,()=>choose(name)])));
+    bar.append(dropdown('New','plus','Create agent',createOptions));
     if(!section)bar.append(customize);
+    const order=value=>{
+
+      sort=value;
+      draw();
+    };
     bar.append(find,menu(iconAction('Agent list options','more',()=>{}),'Agent list options',()=>
-      [['Sort by name',()=>{sort='name';draw();}],['Last run',()=>{sort='last';draw();}],['Default order',()=>{sort='default';draw();}]]));
-    page.append(bar,search,list);
+      [['Sort by name',()=>order('name')],['Last run',()=>order('last')],['Default order',()=>order('default')],
+        ['Saved workflows',showWorkflows]]));
+    page.prepend(bar);
+
+    const last=new Map();
+    for(const file of files){
+      if(!file.agentRun || !file.assistantChat || file.trash)continue;
+      const id=workspaceStorage.getItem(scoutAgentRefKey(file.id));
+      if(id && file.updated>(last.get(id)||0))last.set(id,file.updated);
+    }
+    page.append(search,list);
     function draw(){
       list.replaceChildren();
       const query=search.value.trim().toLowerCase();
       const shown=visible.filter(item=>(section || isShown(item)) &&
+        (!type || type===(item.trigger?'Triggers':item.schedule?'Automations':'Agents')) &&
         (item.name+' '+agentSummary(item)).toLowerCase().includes(query));
       if(sort==='name')shown.sort((a,b)=>a.name.localeCompare(b.name));
       if(sort==='last')shown.sort((a,b)=>(last.get(b.id)||0)-(last.get(a.id)||0));
       for(const item of shown){
         const row=element('div','','agents-entry');
-        const show=()=>go('agent',item.id);
-        const open=button('',section?()=>moveAgent(item,null):show,'agents-open');
+        const show=goTo(section || 'agent',item.id);
+        const open=button('',show,'agents-open');
         open.ariaLabel=item.name;
         open.append(face(item),element('strong',item.name),element('small',agentSummary(item)));
-        const at=last.get(item.id);
+        const at=section?item.updated:last.get(item.id);
         const time=element('time',at?new Date(at).toLocaleString(undefined,localDayKey(new Date(at))===localDayKey(new Date())?
           {hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric'}):'');
-        time.title=at?'Last run · '+stamp(at):'No runs yet';
+        time.title=at?(section?'Updated · ':'Last run · ')+stamp(at):'No runs yet';
         row.append(open,time);
         const run=async()=>{
           try{if(item.task)await runAgent(item);else chatWithAgent(item);}
@@ -1402,118 +1677,181 @@ const agentTools=(()=>{
         row.append(primary,more);
         list.append(row);
       }
-      if(!shown.length)empty(list,'agents',query?'No matching agents':visible.length?'All agents hidden':'No agents here',
-        query?'Try another search.':visible.length?'Use Organize to show agents.':section?'Restored agents appear in Custom.':'Create an agent or add one from General.');
+      if(!section && !general && !visible.length){
+        list.append(element('p','No custom agents yet','agents-empty'));
+        return;
+      }
+      if(!shown.length)empty(list,'agents',query || type?'No matching agents':visible.length?'All agents hidden':'No agents here',
+        query || type?'Try another filter or search.':visible.length?'Use Organize to show agents.':'Restored agents appear in Custom.');
     }
     draw();
-    return viewName;
+    if(request?.search)find.click();
   }
 
-  function renderTemplates(page){
-    const search=element('input','','automation-search');
-    search.type='search';search.ariaLabel=search.placeholder='Search templates';
-    workspaceTools.heading(page,'Templates',workspaceTools.action('New agent',()=>agentEditor(),'plus'));
-    const results=element('div');
-    page.append(search,results);
-    const draw=()=>{
-      results.replaceChildren();
-      for(const [group,rows] of [['My templates',templateStore.read()],...catalog,['Writing',templates.filter(t=>t.id==='writer')],['Web lookup',templates.filter(t=>t.id==='lookup')]]){
-        const grid=element('div','','agent-templates');
-        for(const item of rows){
-          if(!(group+' '+item.name+' '+item.description).toLowerCase().includes(search.value.trim().toLowerCase()))continue;
-          const card=button('',()=>item.group && !templates.some(t=>t.id===item.id)?enableAutomation(item):agentEditor(null,item),'agent-template');
-          card.ariaLabel=item.name+' template';
-          const text=element('span');
-          text.append(element('strong',item.name),element('small',item.description));
-          card.append(outlineIcon(item.icon),text);
-          grid.append(card);
-        }
-        if(grid.childElementCount)results.append(element('h3',group,'automation-heading'),grid);
-      }
-      if(!results.childElementCount)results.append(element('p','No matching templates'));
+  function showWorkflows(){
+    const dialog=element('dialog','','agents-workflows');
+    dialog.ariaLabel='Saved workflows';
+    const body=element('section','','tool-page');
+    const {heading,toolRow,action}=workspaceTools;
+    heading(body,'Saved workflows',iconAction('Close','close',()=>dialog.close()));
+    const workflows=store.read();
+    if(!workflows.length)body.append(element('p','No saved workflows yet'));
+    const open=fn=>()=>{dialog.close();fn();};
+    for(const item of workflows)toolRow(body,'workflow',item.name,item.prompt,open(()=>workflow(item)),
+      action('Run',open(()=>run(item)),'play'),action('Make agent',open(()=>convertWorkflow(item)),'agents'),
+      action('Delete',open(async()=>{
+        if(await workspaceConfirm('Delete workflow “'+item.name+'”?','Delete'))store.saveChanges(workflows,workflows.filter(r=>r.id!==item.id));
+      }),'trash'));
+    dialog.append(body);
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  function sectionList(page,section,id){
+    const {action,go}=workspaceTools;
+    const [,title,icon]=sections.find(s=>s[0]===section);
+    const auto=section==='automations',trigger=section==='triggers';
+    const filters={
+      automations:['All automations','Active','Paused','Suggested'],
+      triggers:['All triggers','Active','Paused'],skills:['All skills','General','Custom'],
+      memory:['All memories','Personal','Workspace'],logs:['All logs','Running','Completed','Failed'],
+      templates:['All templates','General','Custom']
+    }[section];
+    const extra=auto && id;
+    const creates={
+      automations:[['New automation',()=>agentEditor(null,null,true)],['New reminder',()=>triggerEditor()]],
+      triggers:[['New trigger',()=>agentEditor(null,{when:'task_added'},true)],['New reminder',()=>triggerEditor()]],
+      logs:[['New agent',()=>agentEditor()],['New automation',()=>agentEditor(null,null,true)]],
+      skills:[['New skill',()=>skillEditor()]],memory:[['New memory',()=>memoryEditor()]],
+      templates:[['New template',newTemplate],['New agent',()=>agentEditor()]]
     };
-    search.oninput=draw;draw();
-  }
-
-  function render(page,section,id,requestedView){
-    page.classList.add('agents-page');
-    if(section==='agent')return renderAgent(page,id);
-    if(section==='triggers')return renderAutomations(page,null,true);
-    if(section==='automations')return renderAutomations(page,['library','apps'].includes(id)?id:null);
-    if(section==='skills')return id?renderSkill(page,id):renderSkills(page);
-    fromAutomations=null;
-    const {heading,empty,action,toolRow}=workspaceTools;
-    if(section==='templates')return renderTemplates(page);
-    if(!section || section==='archived' || section==='trash'){
-      if(renderDirectory(page,section,requestedView)!=='Custom')return;
-      const workflows=store.read();
-      if(workflows.length){
-        const block=related(page,'Saved workflows');
-        block.append(element('p','Saved Scout prompts. Turn one into an agent to schedule it.'));
-        for(const item of workflows)toolRow(block,'workflow',item.name,item.prompt,()=>workflow(item),
-          action('Run',()=>run(item),'play'),action('Make agent',()=>convertWorkflow(item),'agents'),action('Delete',async()=>{
-            if(await workspaceConfirm('Delete workflow “'+item.name+'”?','Delete'))store.saveChanges(workflows,workflows.filter(r=>r.id!==item.id));
-          },'trash'));
-      }
-      return;
-    }
-    const [,title,icon]=sections.find(([key])=>key===section);
-    const create=choices.find(row=>row[3]===section);
-    const controls=create?[action('New '+create[0].toLowerCase(),create[2],'plus')]:[];
+    const bar=element('header','','agents-bar');
+    const menu=(control,entries)=>{
+      bindWorksheetMenu(control,()=>entries.map(([label,action])=>({label,action})),true,control.ariaLabel || control.textContent,true);
+      return control;
+    };
+    const dropdown=(label,icon,entries)=>{
+      const control=action(label,()=>{},icon);
+      control.append(outlineIcon('chevronDown'));
+      return menu(control,entries);
+    };
+    const list=element('div','','automation-list'),search=element('input','','automation-search');
+    search.type='search';search.hidden=true;
+    search.ariaLabel=search.placeholder='Search '+title.toLowerCase();
+    const blank=element('p','','agents-empty');
     const enabled=workspacePreference('assistantMemory')==='true';
-    if(section==='memory')controls.push(action(enabled?'Disable memory':'Enable memory',()=>{
-      setWorkspacePreference('assistantMemory',String(!enabled));
-      change('synchronous.assistantMemory');
-    },'brain'));
-    heading(page,title,...controls);
-    const hint=text=>page.append(element('p',text,'tool-domain'));
-    const list=element('div','','tool-rows');
-    const row=(...args)=>toolRow(list,icon,...args);
-    let description;
-    if(section==='memory'){
-      description='Save details that Scout can use in future chats.';
-      if(!enabled)hint('Memory is off. Saved memories will stay here until you enable it or remove them.');
-      for(const item of scoutMemories()){
-        const label=scoutMemoryLabel(item);
-        const entry=row(item.text,label,null,action('Forget',async()=>{
-          if(!await workspaceConfirm('Forget “'+item.text+'”?','Forget'))return;
-          const keep=scoutMemories().filter(r=>r.at!==item.at || r.project!==item.project || r.text!==item.text);
-          workspaceStorage.setItem(scoutMemoryKey,JSON.stringify(keep));
-          change(scoutMemoryKey);
-        },'trash'));
-        entry.classList.add('agent-memory');
-      }
-    }else{
-      description='Scout replies and agent runs appear here with links to their chats.';
-      const threads=new Map(files.filter(f=>f.assistantChat && !f.trash).map(f=>[f.id,f]));
-      const active=[],entries=[];
-      const requests=contexts().flatMap(owner=>owner.liveScoutRequests?.() || []);
-      for(const job of [...scoutPending(),...requests]){
-        const thread=threads.get(job.thread);
-        if(!thread || active.some(e=>e.id===job.thread && e.message===job.promptId))continue;
-        const prompt=thread.content.find(m=>m.id===job.promptId);
-        active.push({id:job.thread,message:job.promptId,label:thread.name,at:prompt?.at || job.at,
-          status:job.live?'Taking notes':job.id?job.phase||'Background task':'Running'});
-      }
-      for(const thread of threads.values()){
-        const agent=chatAgent(thread.id);
-        for(const m of thread.content){
-          if(m.role==='assistant')entries.push({id:thread.id,message:m.id,label:thread.name,at:m.at || thread.updated,
-            status:m.retryable || m.agentFailed?'Needs attention':agent?agent.name+' reply':m.scoutJob?'Background reply':'Scout reply'});
-        }
-      }
-      const open=entry=>()=>{
-        openScoutHome(entry.id);
-        if(entry.message)scoutFocusReceipt(entry.id,entry.message);
-      };
-      if(active.length){
-        const block=related(page,'Active runs');
-        for(const entry of active.sort((a,b)=>b.at-a.at))toolRow(block,'activity',entry.label,entry.status+' · '+stamp(entry.at),open(entry));
-      }
-      for(const entry of entries.sort((a,b)=>b.at-a.at).slice(0,100))row(entry.label,entry.status+' · '+stamp(entry.at),open(entry));
+    const hidden=workspaceStorage.getItem(hiddenKey)==='1';
+    const options=[];
+    if(auto){
+      options.push(['My automations',goTo(section)],['Library',goTo(section,'library')]);
+      if(agentConnect.supported())options.push(['Apps',goTo(section,'apps')]);
+      options.push([hidden?'Show suggestions':'Hide suggestions',()=>{
+        workspaceStorage.setItem(hiddenKey,hidden?'0':'1');change(hiddenKey);
+      }]);
     }
-    if(!list.childElementCount)empty(list,icon,section==='memory'?'No saved memories':'No '+title.toLowerCase(),description);
-    page.append(list);
+    if(section==='memory')options.push([enabled?'Disable memory':'Enable memory',()=>{
+      setWorkspacePreference('assistantMemory',String(!enabled));change('synchronous.assistantMemory');
+    }]);
+    if(section==='templates')options.push(['Saved workflows',showWorkflows]);
+    let selected=filters[0];
+    const choose=value=>{
+      selected=value;
+      selector.replaceChildren(outlineIcon(icon),document.createTextNode(value),outlineIcon('chevronDown'));
+      filter();
+    };
+    const selector=extra?dropdown(id==='apps'?'Apps':'Library',icon,options.slice(0,agentConnect.supported()?3:2)):
+      dropdown(selected,icon,filters.map(value=>[value,()=>choose(value)]));
+    bar.append(selector);
+    if(creates[section])bar.append(dropdown('New','plus',creates[section]));
+    page.append(bar);
+    if(extra){
+      bar.append(optionsButton('Agent list options',options));
+      return renderAutomations(page,id);
+    }
+    const sort=byName=>{
+      const ordered=[...list.children].sort((a,b)=>byName?a.textContent.localeCompare(b.textContent):Number(a.dataset.index)-Number(b.dataset.index));
+      list.append(...ordered);
+    };
+    const orders=[['Sort by name',()=>sort(true)],['Default order',()=>sort(false)]];
+    const find=iconAction(search.placeholder,'find',()=>{
+      search.hidden=!search.hidden;search.value='';filter();if(!search.hidden)search.focus();
+    });
+    search.oninput=filter;
+    search.onkeydown=e=>{if(e.key==='Escape'){find.click();find.focus();}};
+    bar.append(menu(iconAction('Sort '+title.toLowerCase(),'sliders',()=>{}),orders),find,
+      optionsButton(auto?'Agent list options':title+' options',[...options,...orders]));
+    page.append(search);
+    if(section==='memory' && !enabled)page.append(element('p','Memory is off. Saved memories are not used in chats.','tool-domain'));
+    page.append(list,blank);
+    function filter(){
+      const query=search.value.trim().toLowerCase();
+      let count=0;
+      for(const row of list.children){
+        const category=row.dataset.category;
+        const match=selected===filters[0] || category===selected;
+        row.hidden=!match || !(row.textContent+' '+(row.dataset.keywords || '')).toLowerCase().includes(query);
+        if(!row.hidden)count++;
+      }
+      blank.hidden=count>0;
+      blank.textContent=query?'No matching '+title.toLowerCase():'No '+title.toLowerCase()+' here';
+    }
+    if(auto || trigger)renderAutomations(page,null,trigger,list);
+    if(section==='skills'){
+      const saved=scoutSkills();
+      for(const item of [...saved,...skillTemplates.filter(t=>!saved.some(s=>s.name.toLowerCase()===t.name.toLowerCase()))]){
+        const preset=skillTemplates.includes(item);
+        const n=skillUsers(item.id).length;
+        const open=goTo(section,item.id);
+        const row=directoryRow(list,{icon:item.icon || 'skill',name:item.name,summary:skillSummary(item),
+          meta:preset?'General':n+' agent'+(n===1?'':'s'),open,
+          options:preset?[['View skill',open],['Use skill',()=>skillEditor(null,item)]]:
+            [['Use in this chat',()=>useSkillInChat(item)],['Edit',()=>skillEditor(item)],['Delete',()=>deleteSkill(item)]]});
+        row.dataset.category=preset?'General':'Custom';
+        row.dataset.keywords=item.instructions;
+      }
+    }
+    if(section==='templates'){
+      for(const item of templateRows()){
+        const open=goTo(section,item.id);
+        const row=directoryRow(list,{icon:item,name:item.name,summary:item.description || item.task || item.instructions,
+          open,control:action('Use',()=>useTemplate(item)),options:[['Preview',open],['Use template',()=>useTemplate(item)]]});
+        row.dataset.category=templateOf(item.id)?'General':'Custom';
+      }
+    }
+    if(section==='memory'){
+      scoutMemories().forEach((item,index)=>{
+        const open=goTo(section,memoryId(item,index));
+        const row=directoryRow(list,{icon:'brain',name:item.title || scoutMemoryLabel(item),summary:item.text,meta:dates(item.at),open,
+          options:[['View memory',open],['Edit',()=>memoryEditor(item)],['Forget',()=>forgetMemory(item)]]});
+        row.dataset.category=item.project?'Workspace':'Personal';
+      });
+    }
+    if(section==='logs'){
+      for(const record of logRecords()){
+        const {agent,name,thread,state,at,message}=record;
+        const open=goTo(section,record.id);
+        const row=directoryRow(list,{icon:agent || 'activity',name,summary:message.text || thread.name,
+          meta:dates(at),status:state,open,options:[['View details',open],['Open conversation',()=>openLog(record)]]});
+        row.dataset.category=state;
+      }
+    }
+    Array.from(list.children).forEach((row,index)=>row.dataset.index=index);
+    filter();
+  }
+  function render(page,section,id){
+    page.classList.add('agents-page');
+    if(!section)return renderDirectory(page,'');
+    if(section==='agent')return renderAgent(page,id);
+    if(section==='trash' || section==='archived')return id?inactiveDetail(page,id,section):renderDirectory(page,section);
+    if(!id || section==='automations' && ['apps','library'].includes(id))return sectionList(page,section,id);
+    if(section==='skills')return skillDetail(page,id);
+    if(section==='templates')return templateDetail(page,id,section);
+    if(section==='memory')return memoryDetail(page,id);
+    if(section==='logs')return logDetail(page,id);
+    if(id.startsWith('reminder-'))return reminderDetail(page,id.slice(9),section);
+    if(id.startsWith('preset-'))return templateDetail(page,id.slice(7),section);
+    return renderAgent(page,id,section);
   }
   if(window===top){
     window.runAgentSchedules=runSchedules;

@@ -67,6 +67,10 @@ const {chromium}=require('playwright');
     await page.route('https://**/*',route=>route.abort());
     const content=page.locator('#local-workspace'),dialog=page.locator('#file-action-dialog'),ask=page.locator('.workspace-dialog');
     const button=(host,name)=>host.getByRole('button',{name,exact:true});
+    const choose=async(name,root=page)=>{
+      await button(root.locator('.agents-bar'),name==='New automation'?'New':'Agent list options').click();
+      await root.getByRole('menuitem',{name,exact:true}).click();
+    };
     const label=name=>dialog.getByLabel(name,{exact:true});
     const shot=async name=>{if(process.env.SCREENSHOTS)await page.screenshot({path:process.env.SCREENSHOTS+'/'+name+'.png'});};
     const agents=()=>page.evaluate(()=>JSON.parse(workspaceStorage.getItem('synchronous.agents.v1') || '[]'));
@@ -87,7 +91,7 @@ const {chromium}=require('playwright');
     const openRun=name=>page.evaluate(name=>openScoutHome(files.find(f=>f.agentRun && f.name.startsWith(name)).id),name);
 
     await page.goto(base+'/agents/automations');
-    await button(content,'Apps').click();
+    await choose('Apps');
     await page.waitForURL(base+'/agents/automations/apps');
     await button(content,'Connect Stripe').waitFor();
     await shot('apps-empty');
@@ -103,7 +107,7 @@ const {chromium}=require('playwright');
     await ask.getByRole('button').last().click();
 
     // Set up a revenue report and connect Slack from inside its form.
-    await button(content,'Library').click();
+    await choose('Library');
     await button(content,'Add Daily revenue report').click();
     await dialog.getByRole('checkbox',{name:'Stripe',checked:true}).waitFor();
     await button(dialog,'Connect Slack, texts, or another app').click();
@@ -136,7 +140,7 @@ const {chromium}=require('playwright');
     await dialog.waitFor({state:'hidden'});
     assert.equal((await connections()).grants[0].stale,false);
 
-    await button(content,'Run').click();
+    await button(content,'Run now').click();
     await ask.getByText(/Only automatic runs send/).waitFor();
     await button(ask,'Run agent').click();
     await page.locator('.assistant-assistant').filter({hasText:'Manual: Revenue is $4200.'}).waitFor();
@@ -168,7 +172,7 @@ const {chromium}=require('playwright');
       await collabRequest('enter',{}, {user:'owneruser',name:'Owner'});
       await collabRequest('create',{}, {id:crypto.randomUUID(),kind:'channel',visibility:'private',name:'teamroom',members:[]});
     });
-    await button(content,'New automation').click();
+    await choose('New automation');
     await label('Name').fill('Room poster');
     await label('Task').fill('Write a room update.');
     await label('Send the result to').selectOption({label:'teamroom'});
@@ -214,7 +218,7 @@ const {chromium}=require('playwright');
     assert.equal((await connections()).grants.find(g=>g.id===revenue.id).stale,false);
 
     // Pausing keeps the settings.
-    await button(content,'Pause schedule').click();
+    await content.getByRole('switch',{name:'Daily revenue report'}).click();
     await until(async()=>!(await page.evaluate(()=>agentAutomation.request('status'))).agents.some(a=>a.id===revenue.id),'paused');
     await button(content,'Edit').click();
     await label('Before sending').selectOption('review');
@@ -240,12 +244,13 @@ const {chromium}=require('playwright');
     assert.equal((await agents())[0].apps,undefined);
 
     await page.goto(base+'/agents/automations');
-    await button(content,'Delete Room poster').click();
+    await button(content,'Options for Room poster').click();
+    await page.getByRole('menuitem',{name:'Delete',exact:true}).click();
     await button(ask,'Delete').click();
     await until(async()=>(await connections()).grants.length===1,'grant removed');
 
     // Draft replies are visible before review and go out in the original thread.
-    await button(content,'Library').click();
+    await choose('Library');
     await button(content,'Add Reply drafts').click();
     await button(dialog,'Turn on').click();
     await dialog.waitFor({state:'hidden'});

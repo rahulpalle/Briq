@@ -38,6 +38,10 @@ const {chromium}=require('playwright');
     await page.route('https://**/*',route=>route.abort());
     const content=page.locator('#local-workspace'),dialog=page.locator('#file-action-dialog');
     const button=(host,name)=>host.getByRole('button',{name,exact:true});
+    const choose=async(name,root=page)=>{
+      await button(root.locator('.agents-bar'),name==='New automation'?'New':'Agent list options').click();
+      await root.getByRole('menuitem',{name,exact:true}).click();
+    };
     const toggle=(name,checked)=>content.getByRole('switch',{name,exact:true,...(checked===undefined?{}:{checked})});
     const shot=async name=>{if(process.env.SCREENSHOTS)await page.screenshot({path:process.env.SCREENSHOTS+'/'+name+'.png'});};
     const agents=()=>page.evaluate(()=>JSON.parse(workspaceStorage.getItem('synchronous.agents.v1') || '[]'));
@@ -58,10 +62,27 @@ const {chromium}=require('playwright');
     await page.goto(base+'/agents/automations');
     await toggle('Daily admin check',false).waitFor();
     assert.equal((await agents()).length,0);
+    const rows=content.locator('.automation-row');
+    const checkRows=async compact=>{
+      assert.ok(await rows.count());
+      assert.ok(await rows.evaluateAll((entries,small)=>entries.every(entry=>{
+        const rect=selector=>entry.querySelector(selector).getBoundingClientRect();
+        const face=rect('.agents-face'),name=rect('strong'),task=rect('small'),time=rect('.automation-timing');
+        const toggle=rect('[role=switch]'),more=rect('.automation-icon');
+        return face.right<=name.left && name.right<=time.left && toggle.right<=more.left &&
+          (small?task.top>=name.bottom && toggle.top>=time.bottom:
+            name.right<=task.left && task.right<=time.left && time.right<=toggle.left);
+      }),compact));
+    };
+    await checkRows(false);
+    assert.equal(await content.locator('.automation-tabs,.automation-bar,.tool-header').count(),0);
+    assert.equal(await content.getByText(/Turn on an automation to start/).count(),0);
     await shot('automations-start');
     await button(content,'Preview Daily admin check').click();
+    await button(content,'Set up').click();
     await dialog.getByText(/No mailbox is connected/).waitFor();
     await button(dialog,'Cancel').click();
+    await button(content,'Automations').click();
     assert.equal((await agents()).length,0);
 
     await page.evaluate(async()=>{
@@ -87,7 +108,7 @@ const {chromium}=require('playwright');
     await toggle('Follow-up digest',true).waitFor();
     await shot('automations-mine');
 
-    await button(content,'Library').click();
+    await choose('Library');
     await page.waitForURL(base+'/agents/automations/library');
     await button(content,'Open Follow-up digest').waitFor();
     await shot('automations-library');
@@ -106,7 +127,7 @@ const {chromium}=require('playwright');
     await page.waitForURL(base+'/agents/automations');
     await toggle('CRM auto-log',true).waitFor();
 
-    await button(content,'New automation').click();
+    await choose('New automation');
     await dialog.getByLabel('Name',{exact:true}).fill('Quiet check');
     await dialog.getByLabel('Task',{exact:true}).fill('Tell me if anything broke.');
     await dialog.getByLabel('Stay quiet when there is nothing to report').check();
@@ -147,14 +168,15 @@ const {chromium}=require('playwright');
     await page.goto(base+'/agents/automations');
     await connectMail();
     await button(content,'View Follow-up digest').click();
-    await button(content,'Run').click();
+    await button(content,'Run now').click();
     await button(page.locator('.workspace-dialog'),'Run agent').click();
     await page.locator('.assistant-assistant').filter({hasText:'Manual automation result'}).waitFor();
     const manual=calls.findLast(call=>!call.background).text;
     for(const text of ['Pricing for Acme','Budget question'])assert.ok(manual.includes(text),text);
 
     await page.goto(base+'/agents/automations');
-    await button(content,'Delete Quiet check').click();
+    await button(content,'Options for Quiet check').click();
+    await page.getByRole('menuitem',{name:'Delete',exact:true}).click();
     await button(page.locator('.workspace-dialog'),'Delete').click();
     await toggle('Quiet check').waitFor({state:'detached'});
     await page.waitForURL(base+'/agents/automations');
@@ -164,18 +186,21 @@ const {chromium}=require('playwright');
     await shot('automations-light');
     await page.setViewportSize({width:390,height:800});
     await page.waitForTimeout(300);
+    await checkRows(true);
     await shot('automations-mobile');
     assert.ok(await content.locator('.tool-page').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
-    await button(content,'Hide suggestions').click();
-    await content.getByRole('heading',{name:'Suggested'}).waitFor({state:'detached'});
+    await choose('Hide suggestions');
+    await toggle('Daily admin check').waitFor({state:'detached'});
+    await choose('Show suggestions');
+    await toggle('Daily admin check').waitFor();
     await page.setViewportSize({width:1280,height:860});
     await button(page.locator('#contextual-browser'),'Agents').click();
     await page.waitForURL(base+'/agents');
     await page.waitForTimeout(500);
     await button(page.locator('#contextual-browser'),'Automations').click();
     await page.waitForURL(base+'/agents/automations');
-    const frame=await button(content,'Library').isVisible()?page:page.frameLocator('iframe.live-tab-body[data-nav-active]');
-    await button(frame,'Library').click();
+    const frame=await button(content,'Agent list options').isVisible()?page:page.frameLocator('iframe.live-tab-body[data-nav-active]');
+    await choose('Library',frame);
     await page.waitForURL(base+'/agents/automations/library');
     await button(frame,'Add Industry news brief').click();
     await frame.locator('#file-action-dialog').getByLabel('Topic to follow').fill('commercial solar');

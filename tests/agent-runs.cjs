@@ -54,7 +54,8 @@ const {chromium}=require('playwright');
     });
 
     await page.goto(base+'/agents/templates');
-    await button(content,'Meeting follow-up template').click();
+    await button(content,'Meeting follow-up').click();
+    await button(content,'Use template').click();
     assert.equal(await dialog.getByLabel('Name',{exact:true}).inputValue(),'Meeting follow-up');
     assert.equal(await dialog.getByLabel('Schedule',{exact:true}).inputValue(),'meeting_ended');
     await button(dialog,'Improve with AI').click();
@@ -65,7 +66,9 @@ const {chromium}=require('playwright');
     await shot('agent-template');
     await button(dialog,'Cancel').click();
 
-    await button(content,'New agent').click();
+    await button(content,'Templates').click();
+    await button(content,'New').click();
+    await page.getByRole('menuitem',{name:'New agent',exact:true}).click();
     assert.equal(await dialog.getByLabel('Schedule',{exact:true}).isVisible(),false);
     await dialog.getByLabel('Name',{exact:true}).fill('Status reporter');
     await dialog.getByLabel('Instructions',{exact:true}).fill('Be brief and name owners.');
