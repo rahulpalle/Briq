@@ -67,7 +67,7 @@ function scoutControlTarget(scope){
   return {root,editor,id,url:owner.location.href,owner};
 }
 function scoutControlInfo(node){
-  if(!node.isConnected || node.disabled || node.matches(':disabled,[aria-disabled=true]') ||
+  if(!node.isConnected || node.disabled || node.readOnly || node.matches(':disabled,[aria-disabled=true],[aria-readonly=true]') ||
     node.closest('[hidden],[inert],[aria-hidden=true],[contenteditable],dialog,form:has(input[type=password])') ||
     !node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return;
   const rect=node.getBoundingClientRect();
@@ -100,6 +100,7 @@ function scoutListControls(request,scope){
 }
 async function scoutControl(action,request,scope){
   const target=scoutControlTarget(scope);
+  let observation;
   scoutCheckRequest(request);
   if(action.operation==='list'){
     if(request.approvedRoot!==target.root || request.approvedEditor!==target.editor || request.approvedUrl!==target.url){
@@ -117,25 +118,47 @@ async function scoutControl(action,request,scope){
       throw Error('Select a current control and use its listed action.');
     const {node,info}=item;
     const previous=node.value;
-    if(info.type==='choose' && !info.options.includes(action.value))throw Error('Choose one of the listed options.');
+    const index=info.type==='choose'?info.options.indexOf(action.value):-1;
+    const selectable=()=>info.type!=='choose' || (index>=0 && info.options.lastIndexOf(action.value)===index &&
+      node.options[index]?.text===action.value && !node.options[index].matches(':disabled'));
+    if(!selectable())throw Error('Choose one unambiguous, enabled option.');
+    if(info.type==='fill'){
+      const probe=node.cloneNode(false);
+      probe.value=action.value;
+      if(probe.value!==action.value || !probe.validity.valid || (node.maxLength>=0 && action.value.length>node.maxLength))
+        throw Error('The proposed value does not fit this field.');
+    }
     await scoutApprove(request,'In '+(scope?.item?.name || scope?.pageLabel || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
       (info.type==='click'?'?':' with the following value?\n\n'+action.value),'Apply',{allowAuto:info.type!=='click'});
     scoutCheckRequest(request);
-    if(!sameTarget() || node.value!==previous || JSON.stringify(scoutControlInfo(node))!==JSON.stringify(info))
+    if(!sameTarget() || !selectable() || node.value!==previous || JSON.stringify(scoutControlInfo(node))!==JSON.stringify(info))
       throw Error('The page changed before Scout could use this control.');
     request.controls.clear();
     if(info.type==='click')node.click();
     else{
-      if(info.type==='choose')node.selectedIndex=info.options.indexOf(action.value);
+      if(info.type==='choose')node.selectedIndex=index;
       else node.value=action.value;
       const EventType=node.ownerDocument.defaultView.Event;
       for(const kind of ['input','change'])node.dispatchEvent(new EventType(kind,{bubbles:true}));
     }
     request.applied=true;
     await new Promise(resolve=>setTimeout(resolve,200));
-    if(!sameTarget())return {dispatched:info.label,pageChanged:true};
+    scoutCheckRequest(request);
+    if(!sameTarget())return {dispatched:info.label,pageChanged:true,verified:false};
+    // Read back the live element after input/change handlers and rendering.
+    // A replaced node, a plain button or a route change has no verifiable state.
+    const after=scoutControlInfo(node);
+    const stable=after && after.label===info.label && after.type===info.type;
+    let verified=false;
+    if(stable && info.type!=='click'){
+      verified=node.validity.valid && (info.type==='choose'?
+        selectable() && node.selectedIndex===index : node.value===action.value);
+      if(!verified)throw Error('The page rejected or changed that value. Check the field before continuing.');
+    }else if(stable && typeof info.checked==='boolean')verified=after.checked===!info.checked;
+    else if(stable && ['true','false'].includes(info.pressed))verified=after.pressed===String(info.pressed==='false');
+    observation={dispatched:info.label,verified};
   }
   const current=scoutControlTarget(scope);
   if(current.root!==target.root || current.url!==target.url || current.editor!==target.editor)throw Error('The active page changed.');
-  return {controls:scoutListControls(request,scope),notice:'Verify the actual result. Dispatch alone does not prove the change was saved.'};
+  return {...observation,controls:scoutListControls(request,scope),notice:observation?.verified?'Visible state confirmed. Saving has not been checked.':'Verify the actual result. Dispatch alone does not prove the change was saved.'};
 }

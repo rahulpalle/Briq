@@ -59,3 +59,25 @@ test('a word problem with trailing answer directions is read-only even across se
   }
   assert.deepEqual(parse('Create folder “Q2”'),[{action:'create_folder',name:'Q2',destination:''}]);
 });
+
+test('reviewed fields confirm visible state, reject invalid inputs and surface a reverted edit',async()=>{
+  const target={root:{},editor:{},url:'local'};
+  let approvals=0,revert=false;
+  const info={label:'Task name',type:'fill'};
+  const node={value:'old',validity:{valid:true},maxLength:10,ownerDocument:{defaultView:{Event}},
+    cloneNode(){return {validity:{valid:true}};},
+    dispatchEvent(e){if(revert && e.type==='change')this.value='old';}};
+  const sandbox={scoutApprove:async()=>{approvals++;},scoutCheckRequest(){},setTimeout:fn=>fn()};
+  vm.runInNewContext(load('scout/scout-review'),sandbox);
+  Object.assign(sandbox,{scoutControlTarget:()=>target,scoutControlInfo:()=>info,scoutListControls:()=>[]});
+  const fill=value=>sandbox.scoutControl({operation:'fill',id:'field',value},
+    {controls:new Map([['field',{target,node,info}]])},{});
+  await assert.rejects(fill('An overly long title'),/does not fit/);
+  assert.equal(approvals,0);
+  const result=await fill('first');
+  assert.equal(result.verified,true);
+  assert.equal(node.value,'first');
+  revert=true;
+  await assert.rejects(fill('second'),/rejected or changed/);
+  assert.equal(approvals,2);
+});

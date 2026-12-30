@@ -1,4 +1,6 @@
+if(document.documentElement.hasAttribute('data-scout-live'))window.scoutVoiceEnabled=true
 window.installScoutVoice=function(logo){
+  const realtime=document.documentElement.hasAttribute('data-scout-live')
   const launcher=document.createElement('button')
   launcher.id='scout-voice-launch'
   launcher.title=launcher.ariaLabel='Call Scout'
@@ -118,7 +120,7 @@ window.installScoutVoice=function(logo){
       c.stream=stream
       c.micSession=new AbortController()
       c.capture.port.postMessage(true)
-      c.capture.port.postMessage({playback:!!c.player})
+      c.capture.port.postMessage({playback:!!c.player,earlyClip:true,live:realtime})
       stream.getAudioTracks()[0].onended=()=>{if(active===c&&c.stream===stream)micOff(c,'Microphone disconnected. Type or unmute to retry.')}
       c.source=c.ctx.createMediaStreamSource(stream)
       c.source.connect(c.in);c.source.connect(c.capture)
@@ -271,6 +273,42 @@ window.installScoutVoice=function(logo){
     }
     return words.join(' ')
   }
+  function streamTurn(signal){
+    const socket=new WebSocket(new URL('/api/scout-live',location.href).href.replace(/^http:/,'ws:'))
+    const frames=[]
+    let resolve,finished=false
+    const result=new Promise(done=>{resolve=done})
+    const abort=()=>finish()
+    const timer=setTimeout(abort,135000)
+    function finish(value){
+      if(finished)return
+      finished=true
+      clearTimeout(timer)
+      signal.removeEventListener('abort',abort)
+      frames.length=0
+      socket.close()
+      resolve(value)
+    }
+    function flush(){
+      if(finished || socket.readyState!==WebSocket.OPEN)return
+      while(frames.length)socket.send(frames.shift())
+    }
+    socket.onopen=flush
+    socket.onmessage=event=>{
+      try{
+        const {text}=JSON.parse(event.data)
+        finish(typeof text==='string' && text.trim()?{text}:null)
+      }catch{finish()}
+    }
+    socket.onclose=socket.onerror=abort
+    signal.addEventListener('abort',abort,{once:true})
+    return {result,abort,write(value){
+      if(finished)return
+      if(frames.length>50 || socket.bufferedAmount>640000)return abort()
+      frames.push(value)
+      flush()
+    }}
+  }
   function receive(c,data){
     if(data.type==='start'){
       if(c.chat.status().away)return
@@ -281,13 +319,24 @@ window.installScoutVoice=function(logo){
       c.recording={start,parts:[],release(){
         if(unlock && c.holds.delete(unlock))unlock()
       }}
+      if(realtime){
+        try{c.recording.live=streamTurn(c.micSession.signal)}
+        catch{c.recording.live={write(){},abort(){},result:Promise.resolve(null)}}
+      }
       listen(c,'')
       return
     }
     const turn=c.recording
     if(!turn)return
     const {signal}=c.micSession
-    if(data.audio)turn.parts.push(transcribe(data,signal).catch(()=>null))
+    if(turn.live){
+      if(data.audio)turn.live.write(data.audio)
+      if(data.type==='discard')turn.live.abort()
+      if(data.type==='end'){
+        turn.live.write('end')
+        turn.parts.push(turn.live.result)
+      }
+    }else if(data.audio)turn.parts.push(transcribe(data,signal).catch(()=>null))
     if(data.type==='chunk')return
     c.recording=null
     if(data.type==='discard'){
@@ -504,6 +553,7 @@ window.installScoutVoice=function(logo){
   }
   launcher.onclick=()=>{
     if(active)return setView("Window")
+    if(realtime && !window.confirm('Start a voice call? Detected speech goes to OpenAI for transcription and replies go to OpenAI for spoken playback. API charges may apply.'))return
     const ctx=new AudioContext({sampleRate:16000})
     const drawer=document.querySelector('#scout-chat-drawer:not([hidden])')
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())

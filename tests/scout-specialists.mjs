@@ -94,3 +94,26 @@ test('Business terminology finds supporting passages but prefers exact terms and
   assert.throws(()=>knowledge.calculate({operation:'forecast',values:[1,0,0,3,150]}));
   assert.throws(()=>knowledge.calculate({operation:'sum',values:[Infinity]}));
 });
+
+test('domain selection covers finance, business, coding, research and writing',async()=>{
+  const {specialists}=await import('../server/scout/scout-checks.mjs');
+  for(const [prompt,role] of [['cash flows','Finance'],['product launch','Business'],['debug JavaScript','Developer'],['rewrite this memo','Writer']]){
+    const roles=specialists(prompt).map(r=>r.name);
+    assert.deepEqual(roles,['Research',role]);
+  }
+});
+test('reviewer checks exact source quotations, decimal equations and syntax without executing output',async()=>{
+  const {reviewIssue}=await import('../server/scout/scout-checks.mjs');
+  for(const item of ['[Source: Fake]','[Source: Approved sales] “Revenue is 121.”','1 + 2 = 2','0 ÷ 0 = 0',
+     '```json\n{"not":}\n```','```js\nconst value = ;\n```'])assert.ok(reviewIssue(item,body.context),item);
+  for(const item of ['[Source: Approved sales] “Revenue is 120.”','0.1 + 0.2 = 0.3','1 ÷ 3 = 0.333',
+     '```js\nthrow Error("This code must never run");\n```','```json\n{"yes":true}\n```'])assert.equal(reviewIssue(item,body.context),undefined,item);
+  for(const fix of [true,false]){
+    let count=0;
+    const {dispatch}=harness(async()=>({text:++count===3 && fix?'[Source: Approved sales] “Revenue is 120.”':'[Source: Fake] “Revenue is 500.”'}));
+    const result=await dispatch(body);
+    assert.equal(count,3);
+    assert.equal(result.state,fix?'done':'failed');
+    assert.doesNotMatch(JSON.stringify(result),/Fake/);
+  }
+});

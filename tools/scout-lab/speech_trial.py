@@ -60,7 +60,13 @@ def train(x,y):
         alpha=inv@target
         loo=target-alpha/np.diag(inv)[:,None]
         weights=1+(loo.argmax(axis=1)!=target.argmax(axis=1)).astype('f')
-    return alpha
+    # Calibrate on leave-one-out training scores alone. A false interruption
+    # costs more than asking for clarification. Never reinterpret a rejection
+    # as another command, especially an approval.
+    stop = LABELS.index('stop')
+    gap = loo[:,stop] - np.delete(loo, stop, axis=1).max(axis=1)
+    threshold = max(0., float(gap[y != 'stop'].max()))
+    return alpha, threshold
 
 
 def main():
@@ -72,8 +78,8 @@ def main():
     inputs,y,keys,speakers=collect(False)
     idx=[i for i,v in enumerate(inputs) if v is not None and y[i] in LABELS]
     x=np.stack([inputs[i] for i in idx])
-    alpha=train(x,y[idx])
-    np.savez(args.out/'kernel.npz', x=x,alpha=alpha,labels=LABELS)
+    alpha,threshold=train(x,y[idx])
+    np.savez(args.out/'kernel.npz', x=x,alpha=alpha,labels=LABELS,stop_margin=threshold)
     tests,t,ids,other=collect(True)
     if speakers & other or set(keys)&set(ids):
         raise ValueError('Speaker overlap')
@@ -81,6 +87,11 @@ def main():
     heard=[i for i,v in enumerate(tests) if v is not None]
     scores=np.exp(4*(np.stack([tests[i] for i in heard])@x.T-1))@alpha
     pred[heard]=np.array(LABELS)[scores.argmax(axis=1)]
+    raw=pred.copy()
+    stop=LABELS.index('stop')
+    margin=scores[:,stop]-np.delete(scores,stop,axis=1).max(axis=1)
+    rejected=(pred[heard]=='stop') & (margin<=threshold)
+    pred[np.asarray(heard)[rejected]]='_uncertain_'
     reference={r['id']:r for r in map(json.loads,args.reference.read_text().splitlines())}
     matched=np.array([i for i,k in enumerate(ids) if k in reference])
     if len(matched)!=458 or len(matched)!=len(reference) or any(reference[ids[i]]['label']!=t[i] for i in matched):
@@ -90,6 +101,9 @@ def main():
     now=correct[matched]
     stats=dict(train=len(x),speakers=[len(speakers),len(other)],matched=len(matched),
         base=int(old.sum()),candidate=int(now.sum()),gains=int(sum(~old & now)),losses=int(sum(old & ~now)),
+        raw_false_stop=int(sum((raw=='stop') & (t!='stop'))),
+        raw_true_stop=int(sum((raw=='stop') & (t=='stop'))),
+        stop_margin=threshold,abstentions=int(rejected.sum()),
         false_stop=int(sum((pred=='stop') & (t!='stop'))),
         by_word={k:[int(sum(correct & (t==k))),int(sum(t==k))] for k in sorted(set(t))})
     print(json.dumps(stats))

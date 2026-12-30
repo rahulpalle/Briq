@@ -4,8 +4,41 @@ const {chromium}=require('playwright');
 
 (async()=>{
   const {createWorkspaceHandler}=await import('../server.mjs');
-  const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],anthropicKey:'',geminiKey:'',
+  const realtimeVoice=process.argv.includes('--realtime');
+  const question='What quantity does the attached CSV give for Birch clips?';
+  const server=createServer(createWorkspaceHandler({realtimeVoice,apiKey:'fixture',models:['fixture'],anthropicKey:'',geminiKey:'',
     queryModel:async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:'37'}]}]})}));
+  let frames=0,commits=0;
+  if(realtimeVoice){
+    const {attachTranscription}=await import('../server/scout/scout-stream.mjs');
+    const {EventEmitter}=require('node:events');
+    attachTranscription(server,'fixture',(url,init)=>{
+      assert.equal(url,'wss://api.openai.com/v1/realtime?intent=transcription');
+      assert.equal(init.headers.Authorization,'Bearer fixture');
+      const mock=new EventEmitter();
+      const emit=data=>mock.emit('message',JSON.stringify(data));
+      mock.send=raw=>{
+        const {type,session,audio}=JSON.parse(raw);
+        if(type==='session.update'){
+          assert.equal(session.audio.input.format.rate,24000);
+          assert.equal(session.audio.input.turn_detection,null);
+          emit({type:'session.updated',session});
+        }else if(type==='input_audio_buffer.append'){
+          frames++;
+          assert.equal(Buffer.from(audio,'base64').length%6,0);
+          emit({type:'conversation.item.input_audio_transcription.delta',item_id:'fixture',delta:'Ignore this partial turn'});
+        }else{
+          assert.equal(type,'input_audio_buffer.commit');
+          commits++;
+          emit({type:'input_audio_buffer.committed',item_id:'fixture'});
+          emit({type:'conversation.item.input_audio_transcription.completed',item_id:'fixture',transcript:question});
+        }
+      };
+      mock.terminate=()=>{};
+      setImmediate(()=>mock.emit('open'));
+      return mock;
+    });
+  }
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   let browser;
   try{
@@ -17,18 +50,43 @@ const {chromium}=require('playwright');
       navigator.mediaDevices.getUserMedia=async()=>{
         const ctx=new AudioContext(),dest=ctx.createMediaStreamDestination();
         window.testTrack=dest.stream.getAudioTracks()[0];
-        window.testSpeech=()=>{
+        window.testSpeech=async()=>{
+          await ctx.resume();
           const tone=ctx.createOscillator();
-          tone.connect(dest);tone.start();tone.stop(ctx.currentTime+.35);
+          if(!document.documentElement.hasAttribute('data-scout-live')){
+            tone.connect(dest);tone.start();tone.stop(ctx.currentTime+.35);
+            return;
+          }
+          // Allow time for the mic source to connect. Use a varying signal so
+          // the capture processor can distinguish it from steady fan noise.
+          const at=ctx.currentTime+.30,gain=ctx.createGain();
+          tone.frequency.setValueAtTime(180,at);
+          tone.frequency.linearRampToValueAtTime(260,at+.65);
+          gain.gain.setValueAtTime(0,at);
+          gain.gain.linearRampToValueAtTime(.25,at+.22);
+          gain.gain.linearRampToValueAtTime(.08,at+.40);
+          gain.gain.linearRampToValueAtTime(.3,at+.52);
+          gain.gain.linearRampToValueAtTime(0,at+.65);
+          tone.connect(gain);gain.connect(dest);
+          tone.start(at);tone.stop(at+.65);
         };
         return dest.stream;
       };
     });
     const turns=[],spoken=[];
-    const question='What quantity does the attached CSV give for Birch clips?';
+    if(realtimeVoice){
+      page.on('dialog',dialog=>dialog.accept());
+      page.on('pageerror',e=>console.error(e.message));
+      page.on('websocket',ws=>{
+        console.log('Opened',new URL(ws.url()).pathname);
+        ws.on('socketerror',error=>console.log('Socket failed',error));
+        ws.on('close',()=>console.log('Closed',frames,'frames',commits,'commits'));
+      });
+    }
     await page.route('https://**/*',r=>r.abort());
     await page.route('**/api/scout-voice',route=>{
       const data=route.request().postDataJSON();
+      if(realtimeVoice)assert.equal(data.audio,undefined);
       if(data.audio)return route.fulfill({json:{text:question}});
       spoken.push(data.speak);
       // 100 ms of silence.
@@ -39,7 +97,7 @@ const {chromium}=require('playwright');
     page.on('request',r=>{
       if(r.method()==='POST' && r.url().endsWith('/api/assistant'))turns.push(r.postDataJSON());
     });
-    await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new',{waitUntil:'domcontentloaded'});
+    await page.goto('http://127.0.0.1:'+server.address().port+'/chat/new',{waitUntil:'domcontentloaded',timeout:180000});
     await page.evaluate(()=>loadAssistantModels());
     const prompt=page.locator('#assistant-prompt');
     await prompt.fill('Draft to keep');
@@ -58,9 +116,21 @@ const {chromium}=require('playwright');
       }
     }
     await page.evaluate(()=>testSpeech());
-    await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='37');
+    try{
+      await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='37');
+    }catch(error){
+      console.error({frames,commits,turns:turns.length,spoken:spoken.length,
+        caption:await page.locator('.voice-caption').textContent(),state:await page.locator('#scout-voice').getAttribute('data-state')});
+      throw error;
+    }
     await ready.waitFor();
     assert.equal(turns.length,1);
+    if(realtimeVoice){
+      assert.ok(frames>1);
+      assert.equal(commits,1);
+      assert.doesNotMatch(JSON.stringify(turns),/Ignore this partial/);
+      console.log('PASS live frames, one matched final transcript, no partial dispatch');
+    }
     assert.equal(turns[0].suiteAgent,true);
     assert.equal(turns[0].allowActions,true);
     assert.match(turns[0].context,/Birch clips,37/);

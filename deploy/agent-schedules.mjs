@@ -59,10 +59,22 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     const page=await store.list(prefix+owner+'/',{limit:60});
     return page.blobs.map(blob=>blob.pathname.slice((root+prefix+owner+'/').length)).filter(id=>uuid.test(id));
   }
+  // Only a hosted, read-only schedule with the same configuration may
+  // recover a crashed worker. Never re-run an event or an attempted delivery.
+  function recoveryKey(agent){
+    if(local || agent.actions!==false || !agent.schedule || agent.trigger ||
+       agent.access?.length || agent.apps?.length)return null;
+    return createHash('sha256').update(JSON.stringify([approvalBinding(agent),agent.model,
+      agent.reasoningEffort,agent.schedule,agent.timeZone,agent.project,agent.tokenLimit])).digest('hex');
+  }
   function nextRun(agent,at){
     if(agent.tokenLimit && agent.balance?.day===localClock(agent.timeZone,at).day && agent.balance.tokens>=agent.tokenLimit)return null;
     if(agent.lease?.until>at || agent.retry?.after>at)return null;
     const occurrence=dueOccurrence(agent.schedule,agent.timeZone,at);
+    const recovery=agent.retry?.recovery;
+    if(occurrence && recovery && recovery.day===occurrence.day && agent.lastDay===occurrence.day &&
+       recovery.key && recovery.key===recoveryKey(agent) && occurrence.at===recovery.dueAt)
+      return {kind:'schedule',day:occurrence.day,dueAt:occurrence.at,reason:'Recovering interrupted read-only task',late:true};
     if(occurrence && agent.lastDay!==occurrence.day)return {kind:'schedule',day:occurrence.day,dueAt:occurrence.at,reason:'Scheduled run',late:at-occurrence.at>lateMs};
     if(agent.trigger && agent.pending?.length){
       const today=localClock(agent.timeZone,at).day;
@@ -165,7 +177,16 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
           // detection time is not a successful worker completion time.
           const entry={id:lease.run || lease.token,at:lease.at || lease.until-leaseMs,kind:lease.kind || 'schedule',
             finishedAt:lease.until,state:'expired',stepCount:lease.stepCount || 0,...lease.usage};
-          return {...current,lease:null,history:[entry,...(current.history || [])].slice(0,30),
+          const recovery=lease.recovery;
+          if(recovery?.key && lease.kind==='schedule' && !lease.committing && lease.attempt===1 &&
+             recovery.key===recoveryKey(current) && current.lastDay===recovery.day && at-recovery.dueAt<=lateMs){
+            const day=localClock(current.timeZone,at).day;
+            const prior=current.balance?.day===day?current.balance:null;
+            const balance={day,tokens:(prior?.tokens||0)+(entry.tokens||0),requests:(prior?.requests||0)+(entry.requests||0)};
+            return {...current,lease:null,balance,retry:{count:1,after:at+retryGap,recovery},
+              history:[{...entry,state:'retry'},...(current.history || [])].slice(0,30)};
+          }
+          return {...current,lease:null,retry:null,history:[entry,...(current.history || [])].slice(0,30),
             results:[...(current.results || []),{...entry,agent:id,task:current.task,project:current.project,
               reason:lease.reason || 'Scheduled run',state:'failed',expired:true,
               error:'This run stopped before it finished. Check the destination if it was set to send a message.'}].slice(-10)};
@@ -191,6 +212,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
         if(!run)return null;
         return {...seen,lease:{token,until:at+leaseMs,at,run:runId,kind:run.kind,reason:run.reason.slice(0,500),
           phase:'Preparing sources',updatedAt:at,stepCount:0,attempt:1+(seen.retry?.count || 0),
+          ...(run.kind==='schedule' && recoveryKey(seen) && {recovery:{key:recoveryKey(seen),day:run.day,dueAt:run.dueAt}}),
           ...(run.dueAt && {lagMs:Math.max(0,at-run.dueAt)})},
           ...(run.kind==='schedule'?{lastDay:run.day}:{pending:[],eventDay:run.day,eventCount:run.count+1,lastEventAt:at})};
       });
@@ -234,7 +256,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
           }
         }
       }catch(error){
-        retry=transient(error) && (agent.retry?.count || 0)<retries;
+        retry=transient(error) && !agent.retry?.recovery && (agent.retry?.count || 0)<retries;
         Object.assign(result,{state:'failed',error:String(error.message || 'The agent could not finish.').slice(0,400)});
       }
       await update(path,current=>{

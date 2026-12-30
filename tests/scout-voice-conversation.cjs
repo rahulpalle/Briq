@@ -35,6 +35,18 @@ function capture(){
   assert.equal(messages.at(-1).audio,undefined);
   control(false);feed(1,.2);feed(1,0);
   assert.equal(messages.length,3);
+  messages.length=0;
+  control(true);control({earlyClip:true});
+  feed(.4,.2);feed(.55,0);
+  assert.deepEqual(messages.map(m=>m.type),['start','chunk']);
+  feed(.5,0);
+  assert.deepEqual(messages.map(m=>m.type),['start','chunk','end']);
+  assert.equal(messages.at(-1).audio,undefined);
+  messages.length=0;
+  feed(.4,.2);feed(.6,0);feed(.25,.2);feed(1,0);
+  assert.deepEqual(messages.map(m=>m.type),['start','chunk','end']);
+  assert.ok(messages.at(-1).audio.length>=.25*16000);
+  console.log('PASS short speech begins transcription during a pause and accepts a correction before submitting');
   console.log('PASS 53 seconds of continuous speech, silence at a split, short noise and mute');
 }
 async function main(){

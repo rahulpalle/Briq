@@ -22,6 +22,7 @@ async function simulate(packets,{prompt=math,history=[],profile='qwen35-9b-q6'}=
     seen.push(opt);
     const pkt=packets.shift();
     assert.ok(pkt);
+    pkt.during?.();
     if(pkt.close)res.emit('close');
     if(pkt.error)throw pkt.error;
     if(pkt.status)return {ok:false,status:pkt.status};
@@ -205,4 +206,52 @@ test('partial results stay incomplete and explanation prefixes stay separate',as
   assert.equal(r.different,1);
   assert.equal(r.totals.voice.matchingPrefix,1);
   assert.equal(r.totals.voice.right,0);
+});
+
+test('the larger profile is checksum pinned, isolated and cannot use the 9B projection',async()=>{
+  const {selectProfile,profile,candidate,flags}=await import('../tools/scout-local.mjs');
+  assert.equal(selectProfile(profile.sha256),profile);
+  assert.equal(selectProfile(candidate.sha256),candidate);
+  assert.throws(()=>selectProfile(candidate.sha256,'old.gguf'));
+  assert.throws(()=>selectProfile('0000'));
+  const args=flags('file',10400,null,candidate);
+  assert.equal(args[args.indexOf('-np')+1],'1');
+  assert.equal(args[args.indexOf('--host')+1],'127.0.0.1');
+  const prompt='Which is a mammal?'+opts(['Bird','Whale','Frog','Shark']);
+  const {seen,body}=await simulate([{text:'B'}],{profile:candidate.id,prompt});
+  assert.equal(body.text,'(B)');
+  assert.equal(seen[0].lora,undefined);
+});
+
+test('arithmetic errors trigger a new calculation, including in a choice explanation',async()=>{
+  const prompt='A depot had 50 cases. Five cases were shipped. How many remain?';
+  for(const profile of ['qwen35-9b-q6','qwen36-27b-q3']){
+    const bad={text:'50 - 5 = 55\nAnswer: 55'};
+    const fixed=await simulate([bad,{text:'50 - 5 = 45\nAnswer: 45'}],{prompt,profile});
+    assert.equal(fixed.body.text,'45');
+    assert.equal(fixed.seen.length,2);
+    const repeated=await simulate([bad,bad],{prompt,profile});
+    assert.equal(repeated.body.reason,'unverified');
+    assert.equal(repeated.body.text,undefined);
+    const choice=await simulate([{text:'21+14=30\nAnswer: A'},{text:'B'}],{profile});
+    assert.equal(choice.body.text,'(B)');
+  }
+});
+
+test('the global timeout during optional verification preserves a completed choice but Stop discards it',async t=>{
+  const original=AbortSignal.timeout.bind(AbortSignal);
+  let deadline;
+  t.mock.method(AbortSignal,'timeout',ms=>{
+    if(ms!==75000)return original(ms);
+    deadline=new AbortController();
+    return deadline.signal;
+  });
+  const prompt='Which city is in France?'+opts(['Lyon','Ghent','Bonn']);
+  const first={text:'A',logprobs:{content:[{token:'A',logprob:-.6,top_logprobs:[{token:'B',logprob:-1}]}]}};
+  const expire=()=>deadline.abort(new DOMException('Timed out','TimeoutError'));
+  const delayed=await simulate([first,{text:'Answer: B',during:expire}],{prompt});
+  assert.equal(delayed.seen.length,2);
+  assert.deepEqual(delayed.body,{status:200,text:'(A)'});
+  const cancelled=await simulate([first,{text:'Answer: B',close:true}],{prompt});
+  assert.equal(cancelled.body,undefined);
 });

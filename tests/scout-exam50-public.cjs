@@ -33,12 +33,12 @@ async function questions(name){
   return selected.map((row,i)=>row.input?row:format(name,row,i));
 }
 const first=name=>name==='gsm8k'?200:Object.hasOwn(extra,name)?0:50;
-async function suite(name,{count=200,source=questions,start=first(name),compareRequests=false,requireReply=false}={}){
+async function suite(name,{outputRoot=root,count=200,source=questions,start=first(name),compareRequests=false,requireReply=false}={}){
   if(source===questions&&!names.includes(name))throw Error('Invalid task '+name);
   const items=(await source(name)).slice(start,start+count);
   if(items.length!==count || new Set(items.map(x=>x.input)).size!==count)throw Error('Expected '+count+' different items.');
   if(process.env.SCOUT_EXAM_PREFLIGHT)return console.log(name,items.length,Math.max(...items.map(x=>x.input.length)));
-  const dest=path.join(root,name+'.jsonl');
+  const dest=path.join(outputRoot,name+'.jsonl');
   const existing=new Map();
   if(fs.existsSync(dest))for(const s of fs.readFileSync(dest,'utf8').trim().split('\n').filter(Boolean)){
     const r=JSON.parse(s);

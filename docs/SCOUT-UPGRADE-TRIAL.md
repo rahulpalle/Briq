@@ -1,0 +1,61 @@
+# Scout Chat and Call evaluation
+
+These changes are on the isolated repair branch. The standard model and hosted service have not been switched. The large assessment is still incomplete. There is no matched Grok Bot result.
+
+## Results from December 30, 2026
+
+| Measurement | Chat | Call | Scope |
+| --- | ---: | ---: | --- |
+| New workplace tasks | 100/100 | 100/100 | Seed 2982778727, 25 each of assignments, HTTP error counts, gross profit and list edits. Both paths checked workspace persistence after reload. |
+| Earlier 300-question repeat | 252/300 | 252/300 | Original assessment checkout |
+| Earlier 300-question cross-check | 250/300 | 250/300 | Original assessment checkout |
+| Broad multiple choice, original 9B run | 1,110/1,371 | 1,109/1,371 | Snapshot at 22:07 UTC. Results arrive out of order. The original checkout continues separately. |
+
+Call in this table begins at the final transcript. The workplace run exercises local tools and routing. It does not compare language models. In the broad snapshot, 232 Chat answers and 233 Call answers selected the wrong option. Each had 14 format misses, including 12 that began with the correct choice. Chat had three blanks and Call had two. Chat had 12 other errors and Call had 13. Even a perfect finish would yield at most 1,439/1,700 in Chat and 1,438/1,700 in Call.
+
+Several late HTTP 503 responses arrived roughly 76 seconds after submission under heavy system load. Those logs alone do not identify which model pass failed. The repair branch skips optional tie-breaking near the deadline and retains a complete, validated selection if the optional check times out. A cancellation still discards it. This change has a regression test and does not rescore past attempts.
+
+All 1,170 JavaScript regression checks and six Python training tests passed. The suite includes the new paired comparison validator, timeout and cancellation behavior, live audio framing, invalid field edits and source checks. Isolated browser checks covered voice corrections, stopping and resuming, queued requests, stale approvals, readback in the Note editor and background work after closing a tab. Account and provider responses were simulated.
+
+### What changed
+
+1. The local launcher recognizes two exact model files by SHA-256. The candidate is [Qwen3.6-27B Q3_K_M](https://huggingface.co/unsloth/Qwen3.6-27B-GGUF/tree/82d411acf4a06cfb8d9b073a5211bf410bfc29bf). Its single inference slot and 8,192-token context limit memory use. The existing 9B adapter is rejected on this model. More parameters do not guarantee better accuracy, especially at lower precision.
+2. Approved Briq controls validate field constraints and read back state after dispatch. A confirmed visible change does not establish durable storage. External computer control remains outside the scope of this test.
+3. A hosted read-only scheduled job can recover once after an expired worker lease and a five-minute delay. The assignment must still match and be within its six-hour window. Actions, external app access, events and pending delivery attempts are excluded. A fixture exercised restart, editing, repeated expiry and duplicate dispatch. No hosted change was deployed.
+4. A frozen 9B training experiment projected its mistake update away from previously correct examples. It gained one answer on 308 training cases, with zero gains or losses on two validation sets (71/87 and 65/83). It did not qualify. The 4-bit training experiment is separate from the 6-bit runtime. The training manifest excludes 11,700 evaluation inputs. No chats or live microphone recordings entered training.
+5. Local answers and reviewed background drafts check simple decimal equations and syntax in supported JavaScript and JSON blocks without executing code. A reviewed draft can also check explicitly named sources and short quotations against a supplied snapshot. The checks do not establish that a claim follows from a quotation. A detected issue gets one bounded repair and a repeated failure is withheld.
+6. Short audio clips can start transcribing after 480 ms of silence. The original 960 ms end boundary remains. A separate, opt-in local [Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription/) path sends voiced frames through the local server. Only the matching final transcript can enter the same Scout turn handler. The app keeps existing speech playback and action approvals. Opting in requires SCOUT_LOCAL_VOICE=realtime, a server-side OPENAI_API_KEY and in-call confirmation. This sends detected audio and spoken replies to OpenAI and may incur charges. No live provider calls were used here. The browser test first timed out loading the app. Later an isolated steady test tone failed to trigger capture. With time for the track to connect and an amplitude-varying test signal, the browser streamed eight frames, committed once, ignored partial text and passed the final transcript to the shared assistant. The real microphone, provider accuracy and end-to-end latency are unmeasured.
+7. Local general answers use focused instructions for relevant tasks. Reviewed team jobs can assign finance and business roles alongside research, development, analysis, writing, design and operations. The existing jobs limit of three roles and two concurrent calls remains.
+
+The offline speech experiment used 1,855 training captures and disjoint speakers. A rejection threshold learned from training examples reduced false stops from 25 to 4, with 198/242 genuine stops detected versus 223/242 before. On the 458 clips shared with the offline recognizer, it got 365 right versus 377, gaining 48 and losing 60. Rejections count as misses. The classifier stays disabled. It cannot stop a live call or approve a task.
+
+## Reproducing the comparison
+
+The work directory is /private/tmp/scout-upgrade-1b46c00 on this Mac. Full outputs and model weights are outside Git. The saved matched manifest uses seed 1891158101. It contains 17 randomly selected replay questions, one per subject, and 100 generated multiple-choice cases across business operations, code reading, editing, cash flows and evidence. These generated cases test known structures and are separate from the workplace tests and the full public evaluation. The older trial manifest was superseded during generator validation before inference.
+
+Wait for the old inference worker to finish and for normal system load before starting either new process. Never run the models together. Check for an existing trial directory before running. The runner rejects overwrites, missing pairs and mismatched questions. It rejects promotion after regressions, unmatched model requests, errors or disagreement between modes. Passing this screen only qualifies a model for a full evaluation.
+
+```sh
+export WORK=/private/tmp/scout-progress-30cc1db
+export SCOUT_AUDIT_BASE=/private/tmp/scout-audit100-0f67ef5/run
+export SCOUT_PEER_BASE=/private/tmp/scout-exam80
+export SCOUT_EXTRA_DATA=/private/tmp/scout-exam50/data
+export SCOUT_EXAM_DIR="$WORK/final"
+export SCOUT_PREVIOUS_MATCH=/private/tmp/scout-rematch-8ace8e9/candidate
+export SCOUT_PREVIOUS_BALANCED="$WORK/exam"
+export SCOUT_CHOICE_TRIALS="$WORK/trials.json"
+export CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+export LLAMA_SERVER=/private/tmp/bq-reasoning/llama-b13810/llama-server
+export LAB=/private/tmp/scout-upgrade-1b46c00
+node tools/scout-lab/choice-progress.cjs
+wc -l "$SCOUT_EXAM_DIR/rematch.jsonl"
+# After 3,400 records and worker exit, check the original assessment.
+node tools/scout-lab/choice-audit.cjs gate
+# A nonzero accuracy gate records a miss. Keep the original results.
+# Use the existing matched manifest. For a new folder use model-trial.cjs prepare.
+SCOUT_GGUF=/private/tmp/scout-rematch-8ace8e9/qwen35-q6.gguf node tools/scout-local.mjs tools/scout-lab/model-trial.cjs run "$LAB/matched"
+SCOUT_GGUF="$LAB/Qwen3.6-27B-Q3_K_M.gguf" node tools/scout-local.mjs tools/scout-lab/model-trial.cjs run "$LAB/matched"
+node tools/scout-lab/model-trial.cjs compare "$LAB/matched"
+```
+
+Use the setup from [the previous evaluation](SCOUT-WORKPLACE-CYCLE.md) for the independent training scripts. Run adaptive_choice.py with --project in a new destination. The streaming tests use node --test tests/scout-live.mjs and node tests/scout-voice-chat.cjs --realtime with a simulated transcription provider.

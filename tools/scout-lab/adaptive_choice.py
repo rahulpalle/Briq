@@ -46,16 +46,29 @@ def safe_scale(x, logits, y, delta):
     return 0.
 
 
-def evaluate(groups, x, z, protect=True):
+def preserve_answers(x, logits, y, delta):
+    # Project the error update off the span of all previously correct training
+    # activations. This protects their logits before the discrete no-loss gate.
+    anchors = x[logits.argmax(axis=1) == y].astype(np.float64)
+    if not len(anchors):
+        return delta
+    change = anchors @ delta
+    coefficients = np.linalg.lstsq(anchors @ anchors.T, change, rcond=1e-10)[0]
+    return (delta - anchors.T @ coefficients).astype(np.float32)
+
+
+def evaluate(groups, x, z, protect=True, project=False):
     n = len(groups['train'])
     if len(x) != len(z) or len(x) != sum(map(len, groups.values())) or z.shape[1] != 4:
         raise ValueError("Misaligned training cache")
     delta, history = fit(x[:n], z[:n], np.array([r['y'] for r in groups['train']]))
     if not np.isfinite(delta).all():
         raise ValueError("Invalid output projection")
+    if project:
+        delta = preserve_answers(x[:n], z[:n], np.array([r['y'] for r in groups['train']]), delta)
     strength = safe_scale(x[:n], z[:n], np.array([r['y'] for r in groups['train']]), delta) if protect else 1.
     delta *= strength
-    report = dict(trainable=delta.size, shape=list(delta.shape), rounds=history, scale=strength, splits={})
+    report = dict(projected=project, trainable=delta.size, shape=list(delta.shape), rounds=history, scale=strength, splits={})
     k = 0
     for name, rows in groups.items():
         idx = slice(k, k + len(rows))
@@ -75,7 +88,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('cache', type=Path)
     parser.add_argument('dest', type=Path)
-    parser.add_argument('--unscaled', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--unscaled', action='store_true')
+    mode.add_argument('--project', action='store_true')
     args = parser.parse_args()
     data, features = args.cache/'sets', args.cache/'head'/'features.npz'
     if (digest((data/'manifest.json').read_bytes()) != 'ec54018c7445d0bb3c1d194463f5eca6fddc39ad64349176d2fc4201d2a0a751'
@@ -84,7 +99,7 @@ def main():
     if not __debug__:
         raise RuntimeError('Input integrity checks require assertions')
     cache = np.load(features, allow_pickle=False)
-    delta, report = evaluate(inputs(data), cache['hidden'], cache['logits'], protect=not args.unscaled)
+    delta, report = evaluate(inputs(data), cache['hidden'], cache['logits'], protect=not args.unscaled, project=args.project)
     args.dest.mkdir(mode=0o700)
     np.save(args.dest/'choice_delta.npy', delta, allow_pickle=False)
     np.savez(args.dest/'features.npz', token_ids=cache['token_ids'])
