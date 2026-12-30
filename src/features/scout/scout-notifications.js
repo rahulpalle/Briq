@@ -91,6 +91,7 @@ function noticeButton({state,title,detail,at,unread,type,hint,open}){
 }
 
 function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
+  if(activeOrganization)storageKey+='.'+workspaceAccountKey;
   const popover=$('workspace-notifications'),bell=$('notifications-toggle'),profile=$('sidebar-profile');
   const badge=element('span','','scout-count');
   badge.ariaHidden='true';

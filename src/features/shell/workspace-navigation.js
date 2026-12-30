@@ -596,7 +596,7 @@ const workspaceNavigation = (() => {
 
   // sessionStorage is browser-tab scoped. Keep one snapshot per account, not
   // a copy of every tab's history for each URL that has ever been refreshed.
-  const layoutKey=()=>'briq.tabs.reload.'+(window.briqIdentity?.id || window.betaAccount?.id || 'guest');
+  const layoutKey=()=>'briq.tabs.reload.'+(workspaceAccountKey || window.betaAccount?.id || 'guest');
   function readReloadLayout(){
     if(window.parent!==window || performance.getEntriesByType('navigation')[0]?.type!=='reload')return null;
     try{

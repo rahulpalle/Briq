@@ -379,3 +379,20 @@ html[data-theme=light] .agents-face::before,html[data-theme=light] .agents-face:
   .agents-page .bot-row:not([data-category=Failed],[data-category=Running],[data-category=Stopped],[data-expired]) .bot-status{display:none}
   .agents-page .bot-row:is([data-category=Failed],[data-category=Running],[data-category=Stopped],[data-expired]) .bot-meta span:last-child{display:none}
 }
+.org .org-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.org .org-row input,.org select{font:inherit;color:var(--text);background:var(--hover);border:0;border-radius:7px;padding:7px 10px;min-width:0}
+.org .org-row input{flex:1}
+.org select{width:auto;max-width:min(220px,100%);font-size:13px;padding-right:28px}
+.org .tool-row{flex-wrap:wrap}
+.org .tool-row>.tool-open{flex:1 1 150px}
+.org .tool-row>small{margin-inline-end:10px}
+.org .org-error{color:var(--text);overflow-wrap:anywhere}
+.org .org-block strong{white-space:pre-wrap;overflow-wrap:anywhere}
+.org[aria-busy=true]{pointer-events:none}
+/* Keep the title and divider anchored while organization controls load. */
+.org > .tool-header{--org-control-height:var(--toolbar-size,32px)}
+.org > .tool-header > h2{display:flex;align-items:center;min-height:var(--org-control-height)}
+.org > .tool-header > select{box-sizing:border-box;height:var(--org-control-height)}
+@container tool (max-width:420px){
+  .org > .tool-header:has(>h2:only-child)::after{content:"";height:var(--org-control-height)}
+}

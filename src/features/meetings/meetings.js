@@ -844,7 +844,7 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
     return existing.id;
   }
   const when=new Date(startedAt).toISOString();
-  const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',
+  const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',personalMeeting:true,
     when,allDay:false,url:meetingLinks.invite(room)}),
     meetingStats:{room,startedAt,created:when,pending:true,attendanceToken:token,legacyAttendance:!token}};
   const saved=persistAttendance(record);
@@ -1635,6 +1635,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   const invite = element('div','','meeting-invite'); invite.hidden = true;
   const later = ribbonTool('Create invite link','link',() => saveRoom(false),true);
   async function saveRoom(startNow) {
+  if(!requireWorkspaceEdit('meetings'))return;
     trigger.disabled=later.disabled=true;
     try{
       const now=new Date(), end=new Date(now.getTime()+(parseInt(briqPreferences.get('duration'),10)||60)*60000);

@@ -192,3 +192,10 @@ dialog.workspace-dialog::backdrop{background:var(--overlay)}
     }
   }
 }
+dialog.workspace-dialog.org-access{width:min(470px,calc(100% - 32px))}
+.org-access form{display:flex;flex-direction:column;gap:10px;max-height:calc(90dvh - 42px)}
+.org-access section{overflow:auto;min-height:0;padding-inline:2px 8px}
+.org-access h3{font-size:14px;margin:12px 0 6px}
+.org-access section label{display:flex;align-items:center;justify-content:space-between;color:inherit;min-height:42px;border-bottom:1px solid var(--dialog-edge)}
+.org-access section select{width:122px}
+.org-access select{font:inherit;padding:6px 8px;border-radius:5px;background:var(--surface);border:1px solid var(--line-strong);color:var(--text)}

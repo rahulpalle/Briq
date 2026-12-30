@@ -192,7 +192,7 @@ async function scoutUndoChanges(grouped,messageId,undoId){
       const keep=current.filter(item=>!removing.has(item.id));
       if(app==='CRM')crmValidate(keep);
       if(app==='Simulations' && keep.some(item=>removing.has(item.scenarioId) || item.members?.some(id=>removing.has(id))))conflict();
-      const storage=app==='CRM'?localStorage:workspaceStorage;
+      const storage=app==='CRM'?crmStorage:workspaceStorage;
       stores.push({storage,key:store.key,original:storage.getItem(store.key),value:JSON.stringify(keep)});
     }
     try{
