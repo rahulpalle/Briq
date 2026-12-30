@@ -69,10 +69,30 @@ function assistantReadingContainer(selected, item) {
   }
 }
 
+// Focus moves to the composer before send. Resolve the other pane by
+// position, including layouts where both visible tabs are live frames.
+function scoutSplitPage(host,includeText){
+  const body=host.document.body;
+  if(!body.classList.contains('tab-body-split') || !isFullPageScout())return;
+  const self=window.frameElement;
+  if(self && !self.matches('iframe.live-tab-body:not([hidden])'))return;
+  const nativeSide=body.classList.contains('native-body-right')?'right':'left';
+  const side=(self?.dataset.side || nativeSide)==='right'?'left':'right';
+  const frame=host.document.querySelector('iframe.live-tab-body[data-side="'+side+'"]:not([hidden])');
+  const owner=frame ? frame.contentDocument?.defaultView : side===nativeSide ? host : null;
+  if(!owner?.currentAssistantPage || owner===window || owner.isFullPageScout() ||
+      owner.document.querySelector('#settings-dialog[open]'))return {label:'Current page',text:''};
+  const file=owner.scoutEditorHere()?.readFile();
+  const page=owner.currentAssistantPage(file,includeText,true);
+  return {...page,label:'Briq split view · '+side+' pane · '+page.label};
+}
+
 function assistantActivePage(item,includeText,automatic=false){
   const host=scoutHost();
   if(host.document.querySelector('#settings-dialog[open]'))
     return withLiveMeetingContext(host.currentAssistantPage(null,includeText),includeText);
+  const split=scoutSplitPage(host,includeText);
+  if(split)return withLiveMeetingContext(split,includeText);
   const frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
   // A live pane may still be loading its app helpers, or closing mid-navigation.
   const owner=frame ? frame.contentDocument?.defaultView : host;
