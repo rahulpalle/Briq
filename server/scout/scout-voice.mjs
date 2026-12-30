@@ -29,7 +29,10 @@ export async function scoutVoice(data,apiKey,fetchImpl=fetch){
   if(!apiKey)throw Object.assign(Error('Voice unavailable.'),{status:503});
   if(data.audio!==undefined){
     const audio=wavClip(data.audio);
-    return {text:await transcribeMeetingAudio({apiKey,fetchImpl,audio,mime:'audio/wav'})};
+    // Public vocabulary only. Never bias recognition with approval commands,
+    // user names, prior drafts or a list of this account's actual connections.
+    const keywords=['Briq','Scout','GitHub','Stripe','Shopify','HubSpot','Airtable','Instagram','Facebook'];
+    return {text:await transcribeMeetingAudio({apiKey,fetchImpl,audio,mime:'audio/wav',keywords})};
   }
   if(typeof data.speak!=='string'||!data.speak.trim()||data.speak.length>1200)invalid();
   const response=await fetchImpl('https://api.openai.com/v1/audio/speech',{

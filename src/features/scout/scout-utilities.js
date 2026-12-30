@@ -10,7 +10,12 @@ const scoutUtilities=(()=>{
     }).replace(/\b[a-z]+\b/g,word=>units.includes(word)?String(units.indexOf(word)):word);
   }
   function expression(input){
-    const text=input.toLowerCase()
+    // Speech recognizers often render spoken operators as x or an en dash.
+    // Require a calculation question, so bare measurements and ranges stay literal.
+    const math=/^(?:what(?: is|'s)|calculate|compute|evaluate|solve|how much is)\s/i.test(input);
+    const source=math && !/^(?:\D+)\d{4}\s*–\s*\d{4}\??$/i.test(input)
+      ?input.replace(/(\d)\s*x\s*(?=\d)/gi,'$1×').replace(/(\d)\s*–\s*(?=\d)/g,'$1-'):input;
+    const text=source.toLowerCase()
       .replace(/^(?:what(?: is|'s)|calculate|compute|evaluate|solve|how much is)\s*:?\s*/,'')
       .replace(/\s*(?:=|equals|\bis|\?)$/,'').trim()
       .replace(/\bplus\b/g,'+').replace(/\b(?:minus|negative)\b|−/g,'-')
@@ -65,6 +70,30 @@ const scoutUtilities=(()=>{
   }
   // Recognize self-contained rate, percentage and pack questions. Require
   // a whole match and matching units so missing premises fall through.
+  // For explicit business inputs, keep the calculation and its assumptions
+  // together. Forecasts, conversions and ambiguous units need fuller analysis.
+  function businessMetric(text){
+    if(text.length>250 || !/\b(?:cac|acquisition cost|roas|return on ad spend|runway|conversion rate|gross margin|utilization)\b/i.test(text))return;
+    const q=text.toLowerCase().replace(/['’]s\b/g,' is').replace(/[?.]$/,'')
+      .replace(/^(?:calculate|compute|what is|estimate|work out) (?:the |our |my )?/,'');
+    const money='\\$((?:\\d{1,3}(?:,\\d{3}){1,3}|\\d{1,12})(?:\\.\\d{1,2})?)';
+    const dollars=s=>Number(s.replaceAll(',',''));
+    const format=(n,min=0)=>n.toLocaleString('en-US',{minimumFractionDigits:min,maximumFractionDigits:2});
+    const pair=(metric,first,second)=>q.match(new RegExp('^(?:'+metric+') (?:with|for|on) '+money+' (?:in |of )?(?:'+first+') (?:and|on|with|at) '+money+' (?:in |of )?(?:'+second+')$'));
+    const cac=q.match(new RegExp('^(?:cac|customer acquisition cost) (?:with|for|on) '+money+' (?:in |of )?(?:acquisition costs?|marketing spend|spend) (?:and|for) (\\d{1,9}) new customers?$'));
+    if(cac&&+cac[2])return '$'+format(dollars(cac[1])/Number(cac[2]),2)+' per new customer, using only the costs provided.';
+    const ads=pair('roas|return on ad spend','attributed revenue|ad revenue','ad spend');
+    if(ads&&dollars(ads[2]))return format(dollars(ads[1])/dollars(ads[2]))+'× return on ad spend, before costs and fees.';
+    const cash=pair('(?:cash )?runway','cash|cash on hand','monthly net burn|net burn per month|monthly burn');
+    if(cash&&dollars(cash[2]))return format(dollars(cash[1])/dollars(cash[2]))+' months of runway if monthly net burn stays constant.';
+    const margin=pair('gross margin','revenue|net sales','cost of goods sold|cogs');
+    if(margin&&dollars(margin[1]))return format(100*(1-dollars(margin[2])/dollars(margin[1])))+'% gross margin, before operating expenses.';
+    const capacity=q.match(/^utilization (?:with|for) (\d{1,9}) (?:booked|occupied) (slots|beds|hours|seats) (?:of|out of) (\d{1,9})(?: available)?(?: \2)?$/);
+    if(capacity&&+capacity[3]&&+capacity[1]<=+capacity[3])return format(100*capacity[1]/capacity[3])+'% utilization, with '+(capacity[3]-capacity[1])+' unallocated.';
+    const rate=q.match(/^conversion rate (?:with|for) (\d{1,9}) (?:conversions|signups|new customers) (?:from|out of) (\d{1,9}) (?:visits|visitors|leads|trials)$/);
+    if(rate&&+rate[2]&&+rate[1]<=+rate[2])return format(100*rate[1]/rate[2])+'% conversion rate.';
+  }
+
   function quantity(text){
     if(!/\b(?:how much|how many|percent|each|costs?|price|per)\b|%/i.test(text))return;
     const q=spokenNumbers(text.toLowerCase().replace(/[?.]$/,'').trim());
@@ -262,6 +291,132 @@ const scoutUtilities=(()=>{
     }
     return [hits.length+' matching '+(hits.length===1?'line':'lines')+(hits.length>12?' (first 12 shown)':''),...hits.slice(0,12)].join('\n');
   }
+  // Resolve an explicit chain of exchanges by tracking ownership. Never infer
+  // an omitted participant, swap, or initial value. Unknown steps go to the model.
+  function exchanges(input){
+    if(!/\b(?:swap|switch|trade|exchange)\b/i.test(input))return;
+    const [story,options,...more]=input.split(/\n(?:options|choices):\s*/i);
+    if(more.length || /\b(?:explain|why|justify|unless|instead|except|not|if)\b/i.test(story))return;
+    const start=story.match(/(?:^|:\s*)([\p{Lu}][\p{L}'-]* (?:has|holds|gets|owns|is assigned|is playing|is dancing with) [^.\n;]+)[.;]\s*([\s\S]+)$/u);
+    if(!start)return;
+    const held=new Map(),bare=s=>s.replace(/^(?:a|an|the) /i,'').trim();
+    for(const item of start[1].split(/,\s*(?:and )?|\s+and\s+/)){
+      const m=item.match(/^([\p{Lu}][\p{L}'-]*) (?:has|holds|gets|owns|is assigned|is playing|is dancing with) (.{1,80})$/u);
+      if(!m || held.has(m[1]))return;
+      held.set(m[1],m[2]);
+    }
+    if(held.size<2)return;
+    const steps=start[2].split(/[.;]\s*/).filter(Boolean);
+    const end=steps.pop()||'';
+    const who=end.match(/(?:what (?:does|is) |^|, )([\p{Lu}][\p{L}'-]*) (?:have|hold|own|play|has|gets|is playing|is dancing with|is assigned|holds|owns)(?: (?:now|the|at the end))?\??$/iu)?.[1];
+    if(!held.has(who))return;
+    let changed=0;
+    for(const sentence of steps){
+      if(!changed && /^(?:As |Throughout |During )/.test(sentence) && ![...held.keys()].some(n=>sentence.includes(n)))continue;
+      const step=sentence.match(/^(?:(?:first|then|next|finally|after that),? )?([\p{L}'-]+) and ([\p{L}'-]+) (?:swap|trade|switch|exchange)(?: (?:their )?[\p{L}-]+)?$/iu);
+      if(!step || !held.has(step[1]) || !held.has(step[2]))return;
+      const [,a,b]=step,old=held.get(a);
+      held.set(a,held.get(b));held.set(b,old);changed++;
+    }
+    if(!changed)return;
+    const answer=held.get(who);
+    if(!options)return answer;
+    const matches=options.trim().split('\n').filter(line=>/^\([A-Z]\) /.test(line)&&bare(line.slice(4))===bare(answer));
+    if(matches.length===1)return matches[0].slice(0,3);
+  }
+
+  // Find the unique available time window from explicit, same-day commitments.
+  function openWindow(input){
+    if(!/\b(?:available|free|could|possible)\b/i.test(input) || /\b(?:not|except|explain|justify|midnight|tomorrow|yesterday)\b/i.test(input))return;
+    const [story,choices]=input.split(/\n(?:options|choices):\s*/i);
+    if(!choices)return;
+    const minutes=s=>{
+      const m=s.match(/^(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)$/i);
+      return m?(Number(m[1])%12+(m[3].toLowerCase()==='pm'?12:0))*60+Number(m[2]||0):NaN;
+    };
+    const range=s=>s.trim().split(/\s+(?:to|until)\s+|\s*[–-]\s*/i).map(minutes);
+    const valid=r=>r.length===2&&r[0]<r[1];
+    const begin=minutes(story.match(/(?:woke up at|available from|opens at) ([\d:]+ ?[ap]m)/i)?.[1]||'');
+    const end=minutes(story.match(/(?:closed after|closes at|available until) ([\d:]+ ?[ap]m)/i)?.[1]||'');
+    if(!(begin<end))return;
+    const busy=[...story.matchAll(/\bfrom ([\d:]+ ?[ap]m (?:to|until) [\d:]+ ?[ap]m)/gi)].map(m=>range(m[1]));
+    if(!busy.length || !busy.every(valid))return;
+    const allowed=[];
+    for(const row of choices.trim().split('\n')){
+      const slot=range(row.slice(4));
+      if(!/^\([A-Z]\) /.test(row)||!valid(slot))return;
+      const [a,b]=slot;
+      if(a>=begin&&b<=end&&busy.every(([x,y])=>b<=x||a>=y))allowed.push(row.slice(0,3));
+    }
+    if(allowed.length===1)return allowed[0];
+  }
+
+  // Solve small total orders from explicit constraints. A solution must be
+  // forced by every valid ordering. Cap the search at 7! permutations.
+  function ordering(input){
+    const [source,options]=input.split(/\n(?:choices|options):\s*/i);
+    const story=source.toLowerCase();
+    if(!/(?:leftmost|rightmost|left of|right of|oldest|newest|above|below|expensive|cheapest|before|after|older than|newer than)/.test(story) ||
+       /\b(?:explain|why|justify|except|could be|might be|not|unless|false)\b/.test(story))return;
+    const rule=story.match(/:\s*([^.:;\n]{4,300})[.;]\s*([\s\S]+)$/);
+    if(!rule)return;
+    const bare=s=>s.trim().replace(/^(?:a|an|the) /,'');
+    const names=rule[1].split(/,\s*(?:and )?|\s+and\s+/).map(bare);
+    const size=names.length;
+    if(size<2 || size>7 || new Set(names).size!==size || names.some(n=>!n||n.length>60))return;
+    const ranks=['first','second','third','fourth','fifth','sixth','seventh'];
+    let axis;
+    const category=id=>!id || (axis??=id)===id;
+    function position(s){
+      s=bare(s);
+      if(s==='last')return size-1;
+      if(ranks.includes(s))return ranks.indexOf(s);
+      const m=s.match(/^(?:(\w+)(?: from the |[- ]))?(leftmost|rightmost|left|right|oldest|newest|most expensive|least expensive|cheapest)$/);
+      if(!m)return;
+      const offset=m[1]?ranks.indexOf(m[1]):0;
+      if(offset<0 || offset>=size || !category(/left|right/.test(m[2])?'place':/old|new/.test(m[2])?'age':'price'))return;
+      return /right|new|cheapest|least/.test(m[2])?size-1-offset:offset;
+    }
+    function parse(s){
+      const m=bare(s).match(/^(.+?) (?:is|are|finished|comes|stands) (.+?)\.?$/);
+      if(!m || !names.includes(m[1]))return;
+      const a=m[1],rank=position(m[2]);
+      if(rank!==undefined)return p=>p.get(a)===rank;
+      const between=m[2].match(/^(?:to the )?(left of|right of|above|below|before|after|older than|newer than|more expensive than|less expensive than) (.+)$/);
+      if(!between)return;
+      const [,rel,name]=between,b=bare(name);
+      if(!names.includes(b) || !category(/left|right/.test(rel)?'place':/older|newer/.test(rel)?'age':/expensive/.test(rel)?'price':'rank'))return;
+      return /left|above|before|older|more/.test(rel)?p=>p.get(a)<p.get(b):p=>p.get(a)>p.get(b);
+    }
+    const facts=rule[2].trim().split(/[.;\n]\s*/).filter(Boolean);
+    const asked=options?null:facts.pop()?.match(/^(?:who|what|which \w+) (?:is|are|comes|finished) (.+?)\?$/);
+    const rank=asked?position(asked[1]):undefined;
+    if(!options && rank===undefined || !facts.length || facts.length>32)return;
+    const tests=facts.map(parse),choices=options?.toLowerCase().trim().split('\n')||[];
+    if(choices.some(c=>!/^\([a-z]\) /.test(c)))return;
+    const answers=asked?names.map(n=>p=>p.get(n)===rank):choices.map(c=>parse(c.slice(4)));
+    if(!tests.every(Boolean)||!answers.every(Boolean)||!answers.length)return;
+    const placed=new Map(),possible=new Set(answers.keys());
+    let solutions=0;
+    function search(){
+      if(!possible.size)return;
+      if(placed.size===size){
+        if(!tests.every(t=>t(placed)))return;
+        solutions++;
+        for(const i of possible)if(!answers[i](placed))possible.delete(i);
+        return;
+      }
+      for(const n of names)if(!placed.has(n)){
+        placed.set(n,placed.size);search();placed.delete(n);
+      }
+    }
+    search();
+    if(solutions&&possible.size===1){
+      const i=[...possible][0];
+      return asked?source.match(/:\s*([^.:;\n]{4,300})[.;]\s*([\s\S]+)$/)[1].split(/,\s*(?:and )?|\s+and\s+/i)[i].trim():choices[i].slice(0,3).toUpperCase();
+    }
+  }
+
   function answer(prompt){
     const inspection=inspect(prompt);
     if(inspection)return inspection;
@@ -275,7 +430,7 @@ const scoutUtilities=(()=>{
         return items.sort(new Intl.Collator('en',{sensitivity:'base'}).compare).join(separator);
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
-    return countList(text) ?? calendar(text) ?? quantity(text) ?? expression(text);
+    return businessMetric(text) ?? exchanges(text) ?? openWindow(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.

@@ -3,6 +3,8 @@ import {scoutVoice} from '../server/scout/scout-voice.mjs';
 const pcm=Buffer.alloc(32000,1);
 const transcript=await scoutVoice({audio:pcm.toString('base64')},'fixture',async(url,{body})=>{
   assert.ok(url.endsWith('/audio/transcriptions'));
+  assert.ok(body.getAll('keywords[]').includes('Stripe'));
+  assert.ok(!body.getAll('keywords[]').some(s=>/send|approve|confirm/i.test(s)));
   const data=Buffer.from(await body.get('file').arrayBuffer());
   assert.equal(data.toString('ascii',0,4),'RIFF');
   assert.equal(data.readUInt32LE(24),16000);

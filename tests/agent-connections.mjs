@@ -10,7 +10,7 @@ import {createFsCollabStore} from '../deploy/collab-fs.mjs';
 import {attachAgentSources,createScoutHandler} from '../server/scout/scout-server.mjs';
 import {createCalendarProviders} from '../server/integrations/calendar-providers.mjs';
 import {providerBridge} from '../server/agents/agent-providers.mjs';
-import {appCatalog,appKind,appTopics,periodRange,prepareApp,readApp,sendToApp} from '../server/agents/agent-apps.mjs';
+import {appCatalog,appKind,appTopics,periodRange,prepareApp,referenceRate,treasuryCurve,readApp,sendToApp} from '../server/agents/agent-apps.mjs';
 
 const reply=text=>Response.json({output:[{content:[{type:'output_text',text:typeof text==='string'?text:JSON.stringify({files:[],tasks:[],...text})}]}]});
 const use=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});
@@ -75,7 +75,7 @@ async function fixture(t){
     return {status:res.statusCode,...res.value};
   };
   const run=async at=>{if(at)clock.now=at;await service.dispatch();return (await call('status')).results;};
-  return {call,clock,world,owner,box,store,run,scout,bridge};
+  return {call,clock,world,owner,box,store,run,scout,bridge,execute:id=>service.execute(owner,id)};
 }
 const agent=extra=>({id:randomUUID(),name:'Brief',task:'Brief me',prompt:'Brief me',model:'fixture',timeZone:'UTC',scope:'',
   schedule:{repeat:'daily',time:'09:00',day:1,since:nine-3600000},workspace:{},...extra});
@@ -195,6 +195,9 @@ test('New email is noticed and archived on the server with no browser open',asyn
   assert.equal(results[0].archive,undefined);
   // An older browser copy does not repeat the event.
   await f.call('sync',item);
+  // Exercise the idle poll directly, since dispatch logs and isolates worker exceptions.
+  f.clock.now=nine;
+  assert.equal(await f.execute(item.id),false);
   assert.equal((await f.run(nine)).length,1);
 });
 
@@ -228,13 +231,15 @@ test('Every connector can be set up and used',async()=>{
     if(host.endsWith('myshopify.com'))return url.pathname.includes('oauth')?Response.json({access_token:'t',expires_in:3600}):Response.json({data:{customersCount:{count:3},
       orders:{pageInfo:{},nodes:[{name:'#1',createdAt:iso,currentTotalPriceSet:{shopMoney:{amount:'40.00',currencyCode:'USD'}},lineItems:{nodes:[{title:'Mug',quantity:2}]}}]}}});
     if(host==='api.hubapi.com')return Response.json({total:1,results:[{properties:{dealname:'Acme',amount:'900',dealstage:'won',hs_is_closed:'true',hs_is_closed_won:'true'}}]});
+    if(host==='graph.facebook.com')return Response.json(url.pathname.endsWith('123456')?{id:'123456',username:'studio',name:'Studio'}:{data:[{id:'item',caption:'Launch',message:'Launch',created_time:iso,timestamp:iso}]});
+    if(host==='www.alphavantage.co')return Response.json({'Global Quote':{'01. symbol':'IBM','05. price':'140.50','07. latest trading day':iso.slice(0,10)}});
     if(host==='api.github.com')return Response.json(url.pathname.endsWith('o/r')?{}:[{title:'Fix',state:'closed',created_at:iso,merged_at:iso,closed_at:iso,commit:{message:'Fix'}}]);
     if(host==='api.airtable.com')return Response.json({records:[{fields:{Name:'Row one'}}]});
     if(host==='api.telegram.org')return Response.json({ok:true,result:url.pathname.endsWith('getUpdates')?[{message:{chat:{id:-100,title:'Crew'}}}]:{}});
     if(host==='api.twilio.com')return Response.json({});
     return Response.json({count:7,echo:'custom-secret'});
   }};
-  const values={stripe:{key:stripeKey},shopify:{shop:'demo',clientId:'client-1234',secret:'shpss_123456'},hubspot:{key:'pat-na1-123456'},
+  const values={instagram:{id:'123456',key:'meta-token'},facebook:{id:'123456',key:'meta-token'},alphavantage:{symbol:'IBM',key:'alpha-secret'},stripe:{key:stripeKey},shopify:{shop:'demo',clientId:'client-1234',secret:'shpss_123456'},hubspot:{key:'pat-na1-123456'},
     github:{repo:'https://github.com/o/r',key:'github_pat_123'},airtable:{table:'https://airtable.com/app'+'a'.repeat(14)+'/tbl'+'b'.repeat(14),key:'pat12345678'},
     api:{url:'https://api.example.com/stats',key:'custom-secret'},slack:{url:slackUrl},discord:{url:'https://discord.com/api/webhooks/1/abc-d'},
     teams:{url:'https://x.environment.api.powerplatform.com/powerautomate/workflows/1/triggers'},telegram:{key:'123456:'+'a'.repeat(30)},
@@ -245,6 +250,9 @@ test('Every connector can be set up and used',async()=>{
     if(appKind(type)==='data')for(const topic of Object.keys(appTopics(type)))out[type+'.'+topic]=await readApp(type,config,env,{topic,period:'today',find:''});
     else await sendToApp(type,config,env,{subject:'S',body:'Hello',automation:'A'});
   }
+  assert.equal(out['instagram.posts'].matchingPosts,1);
+  assert.equal(out['facebook.posts'].matchingPosts,1);
+  assert.equal(out['alphavantage.quote'].price,140.5);
   assert.equal(out['stripe.subscriptions'].monthlyRecurringRevenue.USD,20);
   assert.equal(out['shopify.sales'].current.revenue.USD,40);
   assert.equal(out['hubspot.closed_deals'].won.deals,1);
@@ -355,4 +363,58 @@ test('Expired worker cannot report success or replay a scheduled action',async t
   await f.run();
   assert.equal(f.world.calls.length,1);
   assert.equal(f.world.posts.length,0);
+});
+
+test('direct reads enforce ownership, topic, period and no destination execution',async t=>{
+  const f=await fixture(t);
+  const {app}=await f.call('connect',{type:'stripe',values:{key:stripeKey}});
+  const {app:channel}=await f.call('connect',{type:'slack',values:{url:slackUrl}});
+  const read={kind:'data',id:app.id,topic:'revenue',find:'',period:'last_7_days',timeZone:'UTC'};
+  const good=await f.call('scout-read',read);
+  assert.equal(good.current.net.USD,100);
+  assert(!JSON.stringify(good).includes(stripeKey));
+  assert.equal((await f.call('scout-read',read,randomUUID())).status,404);
+  assert.equal((await f.call('scout-read',{...read,topic:'send'})).status,404);
+  assert.equal((await f.call('scout-read',{...read,period:'all'})).status,400);
+  assert.equal((await f.call('scout-read',{...read,id:channel.id})).status,404);
+  assert.equal((await f.call('scout-read',{kind:'page',url:'https://127.0.0.1/private'})).status,400);
+  await f.call('disconnect',{id:app.id});
+  assert.equal((await f.call('scout-read',read)).status,404);
+  assert.deepEqual(f.world.posts,[]);
+});
+test('Meta pagination does not forward tokens to next URLs and reports partial results',async()=>{
+  const hits=[];
+  const env={now:()=>nine,fetchPage:async value=>{
+    const url=new URL(value);
+    hits.push(url.hostname);
+    const post={id:'a',caption:'Yesterday',timestamp:new Date(nine-1000).toISOString(),
+      permalink:'https://www.instagram.com/p/a/?access_token=never',like_count:0};
+    return Response.json({data:[post,post],paging:{next:'https://other.example/?secret=true',cursors:{after:'repeat'}}});
+  }};
+  const result=await readApp('instagram',{id:'123456',key:'fixture-key',title:'Page'},env,{topic:'posts',period:'last_7_days'});
+  assert.deepEqual(hits,['graph.facebook.com','graph.facebook.com']);
+  assert.equal(result.matchingPosts,1);
+  assert.equal(result.posts[0].likes,0);
+  assert.equal(result.partial,true);
+  assert(!/never|secret|fixture-key/.test(JSON.stringify(result)));
+});
+
+test('financial references pin the observation date and never silently substitute unknown rates',async()=>{
+  const now=()=>Date.parse('2027-01-01T02:00:00Z');
+  const xml=(day,year)=>'<m:properties><d:NEW_DATE>'+day+'T00:00:00</d:NEW_DATE><d:BC_10YEAR>'+year+'</d:BC_10YEAR></m:properties>';
+  const months=[];
+  const result=await treasuryCurve({now,fetchPage:async url=>{
+    const month=new URL(url).searchParams.get('field_tdr_date_value_month');
+    months.push(month);
+    return new Response('<feed>'+(month==='202612'?xml('2026-12-31','4.1')+xml('2026-12-24','4.4'):'')+'</feed>');
+  }});
+  assert.deepEqual(months,['202701','202612']);
+  assert.equal(result.rates['10YEAR'],4.1);
+  assert.equal(result.asOf,'2026-12-31');
+  assert.equal(result.stale,false);
+  const rates={now,fetchPage:async()=>new Response("<Cube time='2026-12-24'><Cube currency='GBP' rate='0.8'/><Cube currency='USD' rate='1.2'/></Cube>")};
+  assert.equal((await referenceRate('GBP','EUR',rates)).rate,1.25);
+  assert.equal((await referenceRate('EUR','USD',rates)).stale,true);
+  await assert.rejects(referenceRate('GBP','ZZZ',rates));
+  await assert.rejects(treasuryCurve({now,fetchPage:async()=>new Response('<feed>'+xml('2027-01-02','12')+'</feed>')}));
 });

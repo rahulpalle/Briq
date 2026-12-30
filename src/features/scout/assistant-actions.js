@@ -116,6 +116,10 @@ function scoutCommandPhrases(encoded,strings){
 }
 
 function assistantLocalActions(prompt) {
+  // A narrative followed by a quantitative question can include "then".
+  // Do not treat the story as a series of workspace instructions.
+  if(/\d/.test(prompt) && /\b(?:how (?:many|much|far|long|old|fast)|what (?:is|was|percent|fraction))\b[^?]*\?\s*$/i.test(prompt) &&
+     !/^(?:(?:please|can you|could you|would you|scout)[, ]+)*(?:create|make|add|append|rename|move|open|enter|star|mark|assign|set|complete|schedule|cancel|draft|save|block|send|give|start)\b/i.test(prompt.trim()))return null;
   // Protect quoted names and content while separating independent commands.
   if(/^(?:please )?open tasks(?:[?.!]|$| (?:assigned to|due|today|in)\b)/i.test(prompt.trim()))return null;
   const strings=[];

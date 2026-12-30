@@ -10,7 +10,7 @@ const scoutInline=(()=>{
   function intent(prompt){
     // Protect clear display-only requests from the local command shortcuts as
     // well as model writes. Leave ambiguous and mixed requests to the agent.
-    const text=prompt.toLowerCase().replaceAll('’',"'").replace(/["“][^"”\n]+["”]/g,'…').trim();
+    const text=prompt.toLowerCase().replaceAll('’',"'").replace(/"[^"]*"|“[^”]*”/g,'…').trim();
     if(/^(?:(?:run |work )?(?:in (?:the )?)?background(?: task)?\s*:|(?:please )?(?:remember|forget|edit memory)\b|(?:schedule|prepare|create|run)\b.*\bexception report at\b)/.test(text))return null;
     const noFile=/\b(?:no (?:new |separate )?(?:changes?|edits?|file|doc(?:ument)?|spreadsheet|sheet)s?\b|(?:do not|don't|without|never)\s+(?:creat(?:e|ing)|sav(?:e|ing)|mak(?:e|ing)|writ(?:e|ing)|export(?:ing)?|(?:edit(?:ing)?|chang(?:e|ing)|modify(?:ing)?)(?! (?:the |my |this )?(?:source|original)))\b)/.test(text);
     const inChat=/\b(?:chat only|inline|(?:right |directly |here )?in (?:this |the )?chat|(?:just )?(?:show|paste|display|preview|reply|answer|write|draft)(?: me| this| it| that| the result)* here)\b/.test(text);

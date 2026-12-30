@@ -101,7 +101,7 @@ test('Large GitHub repositories are read in pages',async()=>{
   const now=Date.parse('2026-12-28T12:00:00Z'),at=new Date(now-3600000).toISOString();
   const fetchPage=async target=>{
     const url=new URL(target),size=Number(url.searchParams.get('per_page'));
-    return Response.json(Array.from({length:size},(_,i)=>({number:i,state:url.searchParams.get('state')==='open'?'open':'closed',created_at:at,merged_at:at,updated_at:at,body:'x'.repeat(24000)})));
+    return Response.json(Array.from({length:size},(_,i)=>({number:(Number(url.searchParams.get('page')||1)-1)*size+i+1,state:url.searchParams.get('state')==='open'?'open':'closed',created_at:at,merged_at:at,updated_at:at,body:'x'.repeat(24000)})));
   };
   const out=await readApp('github',{repo:'o/r',key:'k'},{fetchPage,now:()=>now},{topic:'pull_requests',period:'last_7_days'});
   assert.equal(out.merged,160);assert.ok(out.note);
@@ -118,4 +118,20 @@ test('Broken markup is read in bounded time',()=>{
   const start=Date.now();
   pageText('<a b=">'.repeat(60000)+'<head>'.repeat(60000));
   assert.ok(Date.now()-start<3000);
+});
+
+test('GitHub does not count repeated or shifted pages twice',async()=>{
+  const now=Date.parse('2026-12-28T12:00:00Z'),at=new Date(now-3600000).toISOString();
+  for(const overlap of [1,40]){
+    let calls=0;
+    const fetchPage=async()=>{
+      calls++;
+      const count=calls===1||overlap===40?40:6;
+      return Response.json(Array.from({length:count},(_,i)=>({number:(calls===1?0:40-overlap)+i+1,created_at:at})));
+    };
+    const result=await readApp('github',{repo:'o/r',key:'k'},{fetchPage,now:()=>now},{topic:'issues',period:'last_7_days'});
+    assert.equal(result.opened,overlap===40?40:45);
+    assert.match(result.note,/overlapped/);
+    assert.equal(calls,2);
+  }
 });

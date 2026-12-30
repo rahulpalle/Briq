@@ -216,9 +216,10 @@ const agentAutomation=(()=>{
     }
     return lines.join('\n\n');
   }
-  async function request(action,data,workspace){
+  async function request(action,data,workspace,signal){
+    const deadline=AbortSignal.timeout(action==='tick' || action==='sync' || action==='ack'?20000:60000);
     const response=await fetch('/api/collab?'+new URLSearchParams({space:'agents',action,...(workspace?{workspace}:{})}),{method:data?'POST':'GET',credentials:'same-origin',
-      cache:'no-store',signal:AbortSignal.timeout(action==='tick' || action==='sync' || action==='ack'?20000:60000),...(data?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
+      cache:'no-store',signal:signal?AbortSignal.any([signal,deadline]):deadline,...(data?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Object.assign(Error(result.error || 'Background agents are unavailable.'),{status:response.status});
     return result;

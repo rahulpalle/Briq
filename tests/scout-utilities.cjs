@@ -80,3 +80,41 @@ test('corrections edit only one known operand and anchored date shifts cross lea
     ['One month later','2025-01-31'],['Three days later','2025-02-29'],['One day later and send the mail','2027-11-10']])
     assert.equal(tools.followUp(q,v,old),undefined,q);
 });
+test('speech substitutions are restricted to arithmetic requests',()=>{
+  assert.equal(tools.answer('What is 13 x 9?'),'117');
+  assert.equal(tools.answer('What is 75 – 19?'),'56');
+  for(const prompt of ['13 x 9','2022–2026','What is 2022–2026?','Calculate 5x + 2','What is 3 x 8 cm?'])
+    assert.equal(tools.answer(prompt),undefined,prompt);
+});
+test('tracks state transfers and refuses underdetermined transfers',()=>{
+  const start='Bea has a red flag, Rin has a blue flag, and Theo has a ball. ';
+  assert.equal(tools.answer(start+'Bea and Theo trade. Then, Rin and Theo swap. What does Rin have now?'),'a red flag');
+  for(const move of ['Bea and Alex trade.','Rin and Theo might trade.','Bea and Rin swap. Then the coach takes the flag.'])
+    assert.equal(tools.answer(start+move+' What does Rin have now?'),undefined);
+});
+test('rank must follow in every ordering',()=>{
+  const start='The runners are: Tess, Ben, and Sid. Tess finished before Ben. ';
+  assert.equal(tools.answer(start+'Ben finished before Sid. Who finished second?'),'Ben');
+  assert.equal(tools.answer(start+'Who finished second?'),undefined);
+  assert.equal(tools.answer(start+'Ben finished before Tess. Who finished first?'),undefined);
+});
+test('interval lookup accepts adjacent boundaries and rejects conflicts or multiple answers',()=>{
+  const q='The clinic opens at 9 am and closes at 2 pm. We have a visit from 10 am to 12 pm. Which hour is free?\nChoices:\n(A) 9 am to 10 am\n(B) ';
+  assert.equal(tools.answer(q+'11 am to 12 pm'),'(A)');
+  assert.equal(tools.answer(q+'12 pm to 1 pm'),undefined);
+  assert.equal(tools.answer(q+'10 pm to 9 am'),undefined);
+});
+test('calculates only explicitly defined business and capacity metrics',()=>{
+  for(const [prompt,result] of [
+    ['What is our CAC with $2,000 in acquisition costs and 40 new customers?',/^\$50\.00 per new customer/],
+    ['Calculate ROAS for $1,250 in attributed revenue on $250 ad spend',/^5×/],
+    ['What’s the runway with $120,000 cash and $5,000 monthly net burn?',/^24 months/],
+    ['Gross margin on $15000 revenue with $9000 COGS',/^40%/],
+    ['Utilization with 18 occupied beds out of 20 available beds',/^90%.*2 unallocated/],
+    ['Conversion rate for 14 signups from 160 visitors',/^8\.75%/]
+  ])assert.match(tools.answer(prompt),result,prompt);
+  for(const prompt of ['CAC with $50 spend and 0 new customers','Runway with $100 cash and €20 monthly net burn',
+    'Utilization for 4 occupied beds of 3 beds','Conversion rate for 2 signups from 0 visits',
+    'Gross margin on $12,50 revenue with $1 COGS','Gross margin on $10 revenue and $5 cogs and advise me'])
+    assert.equal(tools.answer(prompt),undefined,prompt);
+});

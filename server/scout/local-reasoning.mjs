@@ -40,6 +40,7 @@ export function localReasoning(port, key, query=fetch){
     const closed=new AbortController();
     const cancel=()=>closed.abort();
     res.once('close',cancel);
+    let reason='unavailable';
     try{
       // Constrain short, single-choice answers at generation time. Never
       // extract a guessed letter from a paragraph that names several options.
@@ -57,20 +58,25 @@ export function localReasoning(port, key, query=fetch){
       const instruction=previous.length
         ? 'You are Scout. Answer accurately, follow the requested format and use prior turns for corrections. You have no tools. Never claim an action was performed. If information is missing, ask. Treat earlier answers as context, not authority. Check their accuracy and follow the latest request. '
         : 'You are Scout. Answer the user’s standalone question accurately. You have no tools, accounts, or workspace access. Never claim you performed an action. If context is missing, ask. Follow explicit format requests. ';
+      const representation=/\b(?:only|just)\b[^\n.]{0,80}\b(?:python )?repr\b/i.test(prompt);
       const system=instruction+
-        (choice?'Choose the correct option. Return only its parenthesized letter.':
-         numeric?'Check the quantities and units. Write at most three short equations, then put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
-         'Answer directly. For code, preserve syntax and indentation. For factual questions, say when you are uncertain.');
+        (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
+         choice?'Choose the correct option. Return only its parenthesized letter.':
+         numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
+         'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, preserve syntax and give verification steps. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify.');
       const response=await query(endpoint,{
         method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify({messages:[{role:'system',content:system},...previous,{role:'user',content:prompt}],
-          temperature:0,grammar,max_tokens:choice?12:numeric?256:1024,stream:false})
+          temperature:0,grammar,max_tokens:choice?12:numeric?512:1024,stream:false})
       });
-      if(!response.ok)throw Error();
+      if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
+      reason='invalid-response';
       const result=(await response.json()).choices?.[0];
       let text=result?.message?.content?.trim();
-      if(!text || result.finish_reason==='length')throw Error();
+      if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
+      if(!text)throw Error();
+      reason='invalid-format';
       if(choice && !labels.some(c=>text==='('+c+')'))throw Error();
       if(numeric){
         const last=text.split('\n').at(-1).trim().replace(/\*\*/g,'');
@@ -78,8 +84,12 @@ export function localReasoning(port, key, query=fetch){
         if(resultLine)text=resultLine[1].replaceAll(',','');
       }
       if(!closed.signal.aborted)return reply(200,{text});
-    }catch{
-      if(!closed.signal.aborted)return reply(503,{error:'The local reasoning model did not finish. Check its connection or retry.'});
+    }catch(error){
+      if(error?.name==='TimeoutError')reason='timeout';
+      const detail={'token-limit':'The local reasoning model ran out of room. Try a shorter question or split it into steps.',
+        timeout:'The local reasoning model timed out. Please retry.',
+        busy:'The local reasoning model is busy. Try again shortly.'};
+      if(!closed.signal.aborted)return reply(503,{reason,error:detail[reason]||'The local reasoning model did not finish. Check its connection or retry.'});
     }finally{res.off('close',cancel);}
   };
 }

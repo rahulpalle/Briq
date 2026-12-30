@@ -56,7 +56,11 @@ export function createAgentConnections({store,providers,chat,key,fetchPage,now=D
   const providerFor=(owner,session)=>providers?.(owner,session) || null;
 
   async function sources(owner,ids,timeZone,session){
-    const wanted=cleanAppIds(ids);
+    // A chat can reference all 20 of the owner's data connections. Stored
+    // automations still have their explicitly selected, bounded list.
+    const wanted=session?.chatRead&&Array.isArray(ids)
+      ?[...new Set(ids.filter(id=>id==='notion'||typeof id==='string'&&uuid.test(id)))].slice(0,21)
+      :cleanAppIds(ids);
     if(!wanted.length)return [];
     const apps=wanted.some(id=>id!=='notion')?await listApps(owner):[];
     const out=[];

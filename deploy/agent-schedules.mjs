@@ -1,6 +1,7 @@
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {agentMeter,agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,matchesConditions,runAgent,watchState} from '../server/agents/agent-runtime.mjs';
-import {agentDisplayText} from '../server/agents/agent-web.mjs';
+import {agentDisplayText,readPublicPage} from '../server/agents/agent-web.mjs';
+import {referenceRate,treasuryCurve,periods} from '../server/agents/agent-apps.mjs';
 import {approvalBinding,casUpdate,check,cleanAppIds,createAgentConnections,uuid} from './agent-connections.mjs';
 
 const root='collab-v1/',prefix='agent-schedules/';
@@ -177,7 +178,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       if(!nextRun(preview,at)){
         // Persist progress only occasionally to limit writes, and always for new events.
         const changed=before.trigger && (preview.pending.length!==(before.pending || []).length || live && (before.problem || !before.liveWatch || at-(before.liveAt || 0)>3600000*6 ||
-          event==='calendar_added' && (live.events || []).some(item=>!(before.watch?.calendar || []).includes(item.id)) ||
+          before.trigger.event==='calendar_added' && (live.events || []).some(item=>!(before.watch?.calendar || []).includes(item.id)) ||
           (live.mail || []).some(item=>!(before.watch?.mail || []).includes(item.id))));
         if(changed)await update(path,current=>current.trigger?.since===before.trigger.since && !(current.lease?.until>at)?observe(current,at,live):null);
         return false;
@@ -377,6 +378,26 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     check(external || req.method==='POST' && req.headers.origin && new URL(req.headers.origin).host===req.headers.host &&
       req.headers['sec-fetch-site']!=='cross-site',403,'Open this action in Briq.');
     const data=await body(req);
+    if(action==='scout-read'){
+      // Same owner, origin checks and encrypted data sources as a scheduled
+      // agent. This route has no delivery action or client-selected credentials.
+      await store.meter('scout-read-'+owner,120);
+      const signal=AbortSignal.timeout(20000);
+      if(data.kind==='treasury')return json(res,await treasuryCurve({signal,fetchPage,now}));
+      if(data.kind==='exchange'){
+        check(typeof data.from==='string'&&typeof data.to==='string',400,'Choose two currencies.');
+        return json(res,await referenceRate(data.from,data.to,{signal,fetchPage,now}));
+      }
+      if(data.kind==='page'){
+        check(typeof data.url==='string'&&data.url.length<=1500,400,'Choose a public page.');
+        const page=await readPublicPage(data.url,{signal,fetchPage,find:typeof data.find==='string'?data.find.slice(0,100):''});
+        return json(res,page);
+      }
+      check(data.kind==='data'&&typeof data.id==='string'&&uuid.test(data.id)&&periods.includes(data.period)&&typeof data.find==='string'&&data.find.length<=80,400,'Choose a connected data source.');
+      const [source]=await links.sources(owner,[data.id],data.timeZone,session);
+      check(source&&typeof data.topic==='string'&&Object.hasOwn(source.topics,data.topic),404,'This data source is unavailable.');
+      return json(res,await source.read({topic:data.topic,period:data.period,find:data.find}));
+    }
     if(action==='team-agents'){
       const who=await chat?.identity(owner,session);
       check(who && typeof data.room==='string' && /^(?:[a-f0-9-]{36}|[a-f0-9]{64})$/.test(data.room),400,'Choose a conversation in Messages.');
@@ -490,5 +511,5 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     if(handled)return json(res,handled);
     check(false,404,'Unknown agent action.');
   }
-  return {handler,dispatch,execute,startLocal,sources:(owner,ids,zone,req)=>validOwner(owner)?links.sources(owner,ids,zone,req?{headers:req.headers}:undefined):[]};
+  return {handler,dispatch,execute,startLocal,sources:(owner,ids,zone,req)=>validOwner(owner)?links.sources(owner,ids,zone,req?{headers:req.headers,chatRead:true}:undefined):[]};
 }

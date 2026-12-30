@@ -1,7 +1,7 @@
 // Outside apps for agents and the permissions that let an automation send on its own.
 // Credentials and permissions stay on the server. This only keeps what the interface shows.
 const agentConnect=(()=>{
-  const icons={stripe:'currency',shopify:'tag',hubspot:'people',github:'code',airtable:'sheet',api:'terminal',notion:'doc',
+  const icons={instagram:'picture',facebook:'people',alphavantage:'currency',stripe:'currency',shopify:'tag',hubspot:'people',github:'code',airtable:'sheet',api:'terminal',notion:'doc',
     slack:'channelHash',discord:'chat',teams:'group',telegram:'send',sms:'phone',webhook:'link'};
   const icon=type=>icons[type] || 'plug';
   const supported=()=>Boolean(workspaceHasServer || workspaceStaticPreview);

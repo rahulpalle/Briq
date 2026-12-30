@@ -1882,6 +1882,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   let hasReviewMaterial=false,confirmedCondition;
   const automatic=!selection && scope?.mode==='workspace' && !request.thread.agentRun;
   const appSources=await scoutDiscoverApps(sources,request,automatic);
+  const dataConnections=automatic&&!chatAgent(request.thread.id)&&!sources.length
+    ?await scoutReadSources(request,scoutNamedApps(request.prompt)):[];
   const searches=new Map(),mailReviews=[];
   let briefing=false;
   const memories=selection?[]:scoutRecall(request.project,history.at(-1).content,chatAgent(request.thread.id)?.id);
@@ -1943,7 +1945,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       ...(completed.length?{completed}:{}),
       ...(selection ? {selection:selection.kind==='text'?{text:selection.text}:{rows:selection.rows}} : {}),
       localDate:calendarTime(new Date(),true),attachments:[],steps,mailboxes:[...request.mailProviders],
-      calendars:request.calendars,discoveryFailed:request.discoveryFailed,
+      calendars:request.calendars,discoveryFailed:request.discoveryFailed || request.dataDiscoveryFailed,
       access:{scope:scope?.mode || 'off',connectedApps:[...appSources.keys()],
         ...(scope?.items?{fileCount:scoutWorkspaceCount(visible)}:{})},
       ...(mailReviews.length?{mailReviews}:{}),
@@ -1978,7 +1980,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         .flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
         .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20):[];
     const readWeb=customAgent || (!webQuery && !selection && !digest && !briefing &&
-      (pages.length || history.some(m=>m.role==='user' && /https?:\/\/|\bwww\.|(?<![@.\w-])(?:[\w-]+\.)+[a-z]{2,24}(?:\/|\b)/i.test(m.content))));
+      (dataConnections.length || pages.length || history.some(m=>m.role==='user' && /https?:\/\/|\bwww\.|(?<![@.\w-])(?:[\w-]+\.)+[a-z]{2,24}(?:\/|\b)/i.test(m.content))));
     const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort || readWeb ? 95000 : 45000);
     const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
@@ -1989,7 +1991,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         {timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,pageRead:!selection && !!scope?.pageSnapshot,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
-          ...(readWeb?{agentTools:{apps:(Array.isArray(customAgent?.apps)?customAgent.apps:[]).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
+          ...(readWeb?{agentTools:{apps:(customAgent?(Array.isArray(customAgent.apps)?customAgent.apps:[]):dataConnections).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
       if(request.submission?.voice)payload.voiceCall=true;
       if(!digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
@@ -3150,7 +3152,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       sendQueuedTurn(id);
       return 'Resuming the queue…';
     }
-    const next=/^(?:please )?(?:queue(?: up)?|next(?: question)?|afterwards?|after (?:that|this|you finish|you(?:’|')re done)|when you(?: finish|(?:’|')re done)|follow[- ]up)[, :]+/i;
+    const next=/^(?:please )?(?:queue(?! (?:this |the (?:current )?)?(?:scenario|simulation)\b)(?: up)?|next(?: question)?|afterwards?|after (?:that|this|you finish|you(?:’|')re done)|when you(?: finish|(?:’|')re done)|follow[- ]up)[, :]+/i;
     const later=next.test(text);
     const steer=/^(?:(?:can|could|would) you )?(?:please )?(?:steer|actually|instead|scratch that|rather than|also include|wait|correction|change (?:that|it)|no|i meant|make (?:that|it)|focus on|include|skip|use|don['’]?t|do not|only|add|remove|keep|shorten|revise|try|switch to|replace)\b/i;
     const sameWork=work && (work.submission || work)===atStart?.submission;
@@ -3529,10 +3531,11 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         await scoutFileAudit.scan(request,scope,prompt);
         return;
       }
-      const answer=await scoutAccountAnswer(prompt,scope,request) ||
+      const answer=(!agent && !unfinished && await scoutReferenceAnswer(prompt,request,scope,model,priorMessages.at(-1))) ||
+        await scoutAccountAnswer(prompt,scope,request) ||
         (model==='local' && await scoutLocalInbox(prompt,history,scope,request));
       if(answer){
-        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true}))throw Error('Could not save the reply.');
+        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,referenceQuery:request.referenceQuery}))throw Error('Could not save the reply.');
         return;
       }
     }

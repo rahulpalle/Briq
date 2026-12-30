@@ -18,7 +18,8 @@ export async function transcribeMeetingAudio({
   fetchImpl = fetch,
   audio,
   mime,
-  language
+  language,
+  keywords=[]
 } = {}) {
   if (!apiKey) throw Object.assign(Error('Meeting transcription is unavailable.'), {status: 503});
   const extension = meetingAudioExtension(mime);
@@ -34,6 +35,7 @@ export async function transcribeMeetingAudio({
   form.append('model', 'gpt-transcribe');
   form.append('file', new Blob([bytes], {type: mime.split(';')[0]}), 'speech.' + extension);
   if (typeof language === 'string' && /^[a-z]{2}$/.test(language)) form.append('languages[]', language);
+  for(const term of keywords)form.append('keywords[]',term);
   const response = await fetchImpl('https://api.openai.com/v1/audio/transcriptions', {
     method: 'POST',
     headers: {Authorization: 'Bearer ' + apiKey},

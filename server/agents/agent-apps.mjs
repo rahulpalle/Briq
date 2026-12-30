@@ -112,11 +112,21 @@ const created=(range,property='createdate')=>({filterGroups:[{filters:[{property
 const github=(c,env,path)=>call(env,'GitHub','https://api.github.com/repos/'+c.repo+path,{headers:{...bearer(c.key),accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'}});
 // Each GitHub record is large, so lists arrive in smaller pages.
 async function githubPages(c,env,path,done){
-  const rows=[];
+  const rows=[],seen=new Set();
+  let overlap=false;
   for(let page=1;page<=4;page++){
     const batch=await github(c,env,path+'&per_page=40&page='+page);
-    rows.push(...batch);
-    if(batch.length<40 || done?.(batch.at(-1)))return {rows,more:{}};
+    need(Array.isArray(batch)&&batch.length<=40,'GitHub returned an invalid page.');
+    const prior=rows.length;
+    for(const item of batch){
+      const id=item.id??item.number;
+      if(id==null && (page!==1||batch.length===40))fail('GitHub did not identify the records in this page.');
+      if(id!=null&&seen.has(id)){overlap=true;continue;}
+      if(id!=null)seen.add(id);
+      rows.push(item);
+    }
+    if(batch.length<40 || done?.(batch.at(-1)) || rows.length===prior)
+      return {rows,more:overlap?{note:'Some GitHub pages overlapped. Each record was counted once. Results may be incomplete.'}:{}};
   }
   return {rows,more:{note:'Only the '+rows.length+' most recently updated records were checked, so counts are a lower bound.'}};
 }
@@ -131,7 +141,134 @@ const headerName=value=>{
 };
 const headerValue=(value,name)=>{if(!value)return '';need(/^[\x20-\x7e]{4,1000}$/.test(value),'Enter a valid key.');return name?value:token(value,'key');};
 
+// Fixed provider hosts only. Project a small allowlist of fields rather than
+// returning access tokens, paging URLs or vendor error bodies to the model.
+function metaFeed(instagram){
+  const name=instagram?'Instagram':'Facebook Pages';
+  const get=(c,env,path,params)=>call(env,name,'https://graph.facebook.com/v25.0/'+c.id+path+'?'+new URLSearchParams(params),{headers:bearer(c.key)});
+  return {name,about:instagram?'Recent posts and available interactions on a professional account.':'Recent posts published by a Facebook Page.',
+    docs:instagram?'https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/':'https://developers.facebook.com/docs/pages-api/',
+    help:instagram?'Use an Instagram Business or Creator account linked to a Page. Enter its Instagram user ID and a Meta token with instagram_basic and pages_read_engagement access.':'Use the numeric Page ID and its Page access token with pages_read_engagement permission. Personal profiles are unsupported.',
+    fields:[field('id',instagram?'Instagram user ID':'Page ID'),secretField('key','Meta access token','')],
+    clean:v=>{need(/^[1-9]\d{3,24}$/.test(v.id),'Enter a numeric ID.');return {id:v.id,key:token(v.key,'access token')};},
+    detail:c=>c.title,
+    topics:{posts:'published posts in the period, optionally filter text with find'},
+    async check(c,env){
+      const result=await get(c,env,'',{fields:instagram?'id,username':'id,name'});
+      need(result?.id===c.id && (instagram?result.username:result.name),'Check the account ID and token.');
+      c.title=String(instagram?'@'+result.username:result.name).slice(0,100);
+      const feed=await get(c,env,instagram?'/media':'/posts',{fields:'id',limit:'1'});
+      need(Array.isArray(feed?.data),'Check read permissions for posts.');
+    },
+    async read(c,env,topic,range,find){
+      const posts=[],seen=new Set();
+      let cursor,partial=false;
+      for(let page=0;page<4;page++){
+        const data=await get(c,env,instagram?'/media':'/posts',{
+          fields:instagram?'id,caption,timestamp,permalink,media_type,like_count,comments_count':'id,message,created_time,permalink_url',
+          limit:'50',...(cursor?{after:cursor}:{}),...(!instagram?{since:Math.floor(range.from/1000),until:Math.ceil(range.to/1000)}:{})});
+        need(Array.isArray(data?.data),name+' could not read these posts.');
+        for(const item of data.data){
+          const at=Date.parse(instagram?item?.timestamp:item?.created_time);
+          if(!item?.id || !Number.isFinite(at)){partial=true;continue;}
+          if(seen.has(item.id)||!within(at,range))continue;
+          seen.add(item.id);
+          const text=String((instagram?item.caption:item.message)||'');
+          if(find&&!text.toLowerCase().includes(find))continue;
+          const link=String((instagram?item.permalink:item.permalink_url)||'');
+          const row={published:iso(at),text:text.slice(0,400)};
+          if(/^https:\/\/(?:www\.)?(?:facebook|instagram)\.com\//i.test(link))row.url=link.split(/[?#]/)[0];
+          if(instagram){
+            if(Number.isSafeInteger(item.like_count))row.likes=item.like_count;
+            if(Number.isSafeInteger(item.comments_count))row.comments=item.comments_count;
+          }
+          posts.push(row);
+        }
+        if(!data.paging?.next)break;
+        const next=data.paging?.cursors?.after;
+        if(typeof next!=='string'||!next||next===cursor||next.length>2048||page===3){partial=true;break;}
+        cursor=next;
+      }
+      return {account:c.title,from:iso(range.from),to:iso(range.to),matchingPosts:posts.length,partial,
+        posts:posts.sort((a,b)=>b.published.localeCompare(a.published)).slice(0,12),
+        ...(posts.length>12?{sample:'Only the 12 most recent matching posts are shown.'}:{})};
+    }};
+}
+
+const symbol=value=>{
+  const clean=String(value||'').trim().toUpperCase();
+  need(/^[A-Z][A-Z0-9.-]{0,14}$/.test(clean),'Choose one ticker symbol.');
+  return clean;
+};
+function marketDate(value,env){
+  const at=Date.parse(value+'T00:00:00Z'),now=env.now?.()??Date.now();
+  need(/^\d{4}-\d\d-\d\d$/.test(value)&&Number.isFinite(at)&&iso(at).slice(0,10)===value&&at<=now,'The data source did not return a valid trading date.');
+  return {asOf:value,stale:now-at>4*86400000};
+}
+const alphaQuote=async(c,env,requested)=>{
+  const ticker=symbol(requested||c.symbol);
+  const result=await call(env,'Alpha Vantage','https://www.alphavantage.co/query?'+new URLSearchParams({function:'GLOBAL_QUOTE',symbol:ticker,apikey:c.key}));
+  const q=result?.['Global Quote'];
+  need(q?.['01. symbol']===ticker,'There is no verified quote for this ticker. Check the symbol, key and provider quota.');
+  const price=Number(q['05. price']);
+  need(price>0&&Number.isFinite(price),'There is no verified price for this ticker.');
+  return {symbol:ticker,price,...marketDate(q['07. latest trading day'],env),
+    source:'Alpha Vantage',frequency:'Daily quote, not a live trading price',url:'https://www.alphavantage.co/documentation/#latestprice'};
+};
+
+// A public daily reference feed. The user's amount never leaves the device.
+export async function referenceRate(from,to,env={}){
+  need(/^[A-Z]{3}$/.test(from)&&/^[A-Z]{3}$/.test(to)&&from!==to,'Choose two currency codes.');
+  const url='https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
+  const xml=await call(env,'European Central Bank',url,{raw:true,limit:100000});
+  const date=marketDate(xml.match(/\btime=['"](\d{4}-\d\d-\d\d)['"]/)?.[1],env);
+  const rates=new Map([['EUR',1]]);
+  for(const [,key,val] of xml.matchAll(/\bcurrency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)){
+    if(Number(val)>0&&Number.isFinite(Number(val)))rates.set(key,Number(val));
+  }
+  need(rates.has(from)&&rates.has(to),'The ECB does not have a reference rate for this pair.');
+  return {from,to,rate:rates.get(to)/rates.get(from),...date,source:'European Central Bank',url};
+}
+
+
+// The Treasury reports par yields by business date. Keep each curve on
+// one date, including around weekends at the turn of a month or year.
+export async function treasuryCurve(env={}){
+  const now=new Date(env.now?.()??Date.now());
+  for(let back=0;back<2;back++){
+    const month=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-back,1)).toISOString().slice(0,7);
+    const url='https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month='+month.replace('-','');
+    const xml=await call(env,'US Treasury',url,{raw:true,limit:200000});
+    need(/<feed\b/.test(xml)&&/<\/feed>/.test(xml),'The Treasury feed was incomplete.');
+    const rows=[];
+    for(const [,entry] of xml.matchAll(/<m:properties>([\s\S]*?)<\/m:properties>/g)){
+      const day=entry.match(/<d:NEW_DATE\b[^>]*>(\d{4}-\d\d-\d\d)T/)?.[1];
+      if(!day?.startsWith(month+'-'))continue;
+      const date=marketDate(day,env),rates={};
+      for(const [,term,value] of entry.matchAll(/<d:BC_(\d+(?:MONTH|YEAR))\b[^>]*>(-?\d+(?:\.\d+)?)<\/d:BC_\1>/g)){
+        if(Number.isFinite(+value))rates[term]=+value;
+      }
+      rows.push({...date,rates,url});
+    }
+    if(rows.length){
+      const latest=rows.sort((a,b)=>b.asOf.localeCompare(a.asOf))[0];
+      need(Object.keys(latest.rates).length,'No yields on the latest date.');
+      return latest;
+    }
+  }
+  fail('No recent Treasury observations.');
+}
+
 const dataApps={
+  instagram:metaFeed(true),
+  facebook:metaFeed(false),
+  alphavantage:{name:'Alpha Vantage',about:'Dated stock quotes from your market data account.',
+    docs:'https://www.alphavantage.co/documentation/#latestprice',
+    fields:[field('symbol','Default ticker',{placeholder:'IBM'}),secretField('key','API key','')],
+    help:'Use your Alpha Vantage API key and a ticker to verify access. Each lookup uses the provider quota.',
+    clean:v=>({symbol:symbol(v.symbol),key:token(v.key,'API key')}),detail:c=>c.symbol,
+    topics:{quote:'dated daily price. Use find for a single ticker symbol or leave blank for the default. No real-time guarantee.'},
+    check:(c,env)=>alphaQuote(c,env),read:(c,env,topic,range,find)=>alphaQuote(c,env,find)},
   stripe:{name:'Stripe',about:'Revenue, payments, new customers and subscriptions.',
     help:'In the Stripe Dashboard, open Developers → API keys and create a restricted key. Give it read access to Charges, Customers, Subscriptions and Balance.',
     docs:'https://dashboard.stripe.com/apikeys/create',

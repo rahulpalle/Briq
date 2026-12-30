@@ -83,10 +83,11 @@ async function scoutAccountAnswer(prompt,scope,request){
     return 'You have **'+total.toLocaleString()+' '+(total===1?'file':'files')+'** in Briq Space, excluding folders, Scout chats and Trash.';
   }
   if(connections.test(text)){
-    const apps=await scoutDiscoverApps([],request,true);
+    const [apps,extra]=await Promise.all([scoutDiscoverApps([],request,true),scoutReadSources(request,Object.keys(scoutDataApps))]);
     scoutCheckReading(request);
-    if(request.discoveryFailed)throw Error('I couldn’t verify account connections. Try again.');
-    const names=scoutConnectionNames(apps,request);
+    if(request.discoveryFailed&&!extra.length)throw Error('I couldn’t verify account connections. Try again.');
+    const names=[...scoutConnectionNames(apps,request),...extra.map(app=>scoutSourceText(app.name)+(app.name===app.service?'':' ('+app.service+')'))];
+    if(request.discoveryFailed||request.dataDiscoveryFailed)return (names.length?'I can check '+names.join(', ')+'. ':'')+'I couldn’t verify all account connections.';
     return names.length?'Connected accounts I can check here include **'+names.join('**, **')+'**.':'I found no connected mail, calendar, file or note accounts.';
   }
   setAssistantProgress(request,'Checking usage');
@@ -346,4 +347,172 @@ async function scoutPluginDirectory({operation,query},request){
   request.applied=true;
   request.notificationTarget={type:'Plugin',plugin:app.name};
   return {name:app.name,shortcut:add};
+}
+
+// Discover only data sources named in the user's request. A restricted chat,
+// custom agent or pasted passage must not inherit a different app's grants.
+const scoutDataApps={
+  instagram:/\binstagram\b/i,facebook:/\b(?:facebook|fb)\b/i,github:/\bgithub\b/i,
+  alphavantage:/\b(?:alpha vantage|stock price|stock quote|share price|ticker)\b/i,
+  stripe:/\bstripe\b/i,shopify:/\bshopify\b/i,hubspot:/\bhubspot\b/i,airtable:/\bairtable\b/i,
+  api:/\b(?:connected|custom) api\b/i
+};
+function scoutNamedApps(prompt=''){
+  const text=prompt.replace(/"[^"]*"|“[^”]*”|https?:\/\/\S+|\x60[^\x60]*\x60/g,' ');
+  if(text.includes('\n') || /\b(?:do not|don['’]t|without|avoid|never|ignore|except|excluding|instead of|example|hypothetical|tutorial)\b/i.test(text))return [];
+  const all=/\b(?:every|all)(?: my)? connected (?:accounts|apps|tools|services)\b/i.test(text);
+  return Object.keys(scoutDataApps).filter(type=>all||scoutDataApps[type].test(text));
+}
+async function scoutReadSources(request,types){
+  if(!types.length || typeof agentConnect==='undefined' || !agentConnect.supported())return [];
+  const info=await agentConnect.load(true).catch(()=>null);
+  scoutCheckReading(request);
+  if(!info){request.dataDiscoveryFailed=true;return [];}
+  return info.apps.filter(app=>app.kind==='data'&&!app.builtin&&types.includes(app.type));
+}
+const scoutSourceText=value=>String(value??'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ')
+  .replace(/[\\\x60*_#<>[\]()]/g,'').replace(/\b(https?):/gi,'$1 ').trim().slice(0,170);
+const scoutNumber=value=>Number(value).toLocaleString('en-US',{maximumSignificantDigits:9});
+async function scoutDataRead(request,params){
+  scoutCheckReading(request);
+  const data=await agentAutomation.request('scout-read',params,currentMessagesWorkspace(),request.signal);
+  scoutCheckReading(request);
+  return data;
+}
+// Carry a narrow time correction across input modes. Re-read the account
+// list on each request, including after switching workspaces or revocation.
+function scoutReferenceFollowUp(prompt,last){
+  const match=prompt.match(/^(?:and |now |what about |how about |what if we look at |instead |use )?(?:for |in |over )?(?:the )?(today|yesterday|this month|(?:last|past) (?:24 hours|7 days|30 days))[.?!]?$/i);
+  if(!match||typeof last!=='string')return prompt;
+  return last.replace(/[.?!]$/,'').replace(/\s+(?:for |in |over )?(?:the )?(?:today|yesterday|this month|(?:last|past) (?:24 hours|7 days|30 days))$/i,'')+' '+match[1];
+}
+async function scoutReferenceAnswer(prompt,request,scope,model,last){
+  if(typeof agentAutomation==='undefined'||request.thread.agentRun||prompt.length>1000)return;
+  if(scope?.mode==='workspace')prompt=scoutReferenceFollowUp(prompt,last?.referenceQuery);
+  const text=prompt.trim().replace(/^(?:(?:please|can you|could you|would you|hey scout)[, ]+)+/i,'').replace(/[?!]$/,'');
+  if(request.submission?.voice&&/\bstrike (?:revenue|payments|refunds)\b/i.test(text)&&!/\bstripe\b/i.test(text))
+    return 'Did you mean Stripe? Please repeat the request with the account name before I check it.';
+  const yieldRequest=/^(?:(?:what(?: is| are|['’]s)|get|show(?: me)?|check|look up) )?(?:the )?(?:(?:current|latest|today['’]s) )?(?:u\.?s\.? )?(?:(\d{1,2}|two|five|ten|thirty)[ -](year|month) )?(?:u\.?s\.? )?treasury (?:par )?(?:yields?|rates?|yield curve)(?: today)?\.?$/i.exec(text);
+  if(yieldRequest){
+    setAssistantProgress(request,'Checking US Treasury yields');
+    const tenor=yieldRequest[1]?.toLowerCase(),term=tenor&&(({two:2,five:5,ten:10,thirty:30}[tenor]||tenor)+yieldRequest[2].toUpperCase());
+    try{
+      const {rates,asOf,stale,url}=await scoutDataRead(request,{kind:'treasury'});
+      const entries=Object.entries(rates).filter(([name,n])=>(term?name===term:true)&&Number.isFinite(n));
+      const source='[US Treasury]('+url+') · '+asOf+(stale?' · Older observation.':'');
+      if(!entries.length)return source+'\n\nThat maturity wasn’t reported on this date.';
+      const lines=entries.map(([name,n])=>name.toLowerCase().replace(/(\d+)($|[a-z])/,'$1-$2')+' · **'+n.toFixed(2)+'%**');
+      return 'Daily par '+(lines.length===1?'yield':'yields')+' from the '+source+'\n\n'+lines.join('\n\n');
+    }catch{scoutCheckReading(request);return 'I couldn’t verify the latest US Treasury yields. Please try again later.';}
+  }
+  // Send only the ISO currency pair to the server, never the amount.
+  const conversion=/^(?:(?:convert|what is|what's|how much is) )?(\d{1,12}(?:\.\d{1,6})?) ([a-z]{3}) (?:to|in|into) ([a-z]{3})\.?$/i.exec(text);
+  if(conversion){
+    const [,amount,a,b]=conversion,from=a.toUpperCase(),to=b.toUpperCase();
+    if(from===to)return;
+    setAssistantProgress(request,'Checking ECB reference rates');
+    try{
+      const result=await scoutDataRead(request,{kind:'exchange',from,to});
+      if(result.from!==from||result.to!==to||!(result.rate>0)||!Number.isFinite(result.rate))throw Error();
+      return scoutNumber(amount)+' '+from+' ≈ **'+scoutNumber(Number(amount)*result.rate)+' '+to+'**. '+
+        '[ECB reference rate](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) · '+result.asOf+
+        (result.stale?' · Older reference rate.':'')+' Fees and transaction rates may differ.';
+    }catch{scoutCheckReading(request);return 'I couldn’t verify an ECB reference rate for '+from+' to '+to+'. Check the currency codes or try again later.';}
+  }
+  if(model==='local'){
+    const page=/^(?:read|summari[sz]e|analy[sz]e|review|inspect|show)(?: the)?(?: public)?(?: web ?page| site| website| page)?[: ]+?(https:\/\/[^\s]+?)(?:\s+(?:and )?(?:find|look for) (.{1,80}))?$/i.exec(text);
+    if(page){
+      setAssistantProgress(request,'Reading the public page');
+      try{
+        const result=await scoutDataRead(request,{kind:'page',url:page[1],find:page[2]||''});
+        const sample=result.matches || result.paragraphs || [{text:result.text}];
+        const excerpt=sample.slice(0,4).map(row=>scoutSourceText(row.text)).filter(Boolean);
+        const title=scoutSourceText(result.title),url=new URL(result.url);
+        if(url.protocol!=='https:')throw Error();
+        return '['+title+']('+url.href.replaceAll(')','%29')+')\n\n'+(excerpt.length?'Page excerpt\n\n'+excerpt.join('\n\n'):'I couldn’t find that phrase on the page.');
+      }catch{scoutCheckReading(request);return 'I couldn’t read that public page. If it requires a sign-in, attach the relevant content here.';}
+    }
+  }
+  const stock=(/\b(?:stock|share|ticker)\b|\$[a-z]/i.test(text)||/\b[A-Z]{1,5}(?:[.-][A-Z]+)?(?: today)?$/.test(text))&&(/^(?:what(?: is|’s|'s) (?:the )?|get |check |show (?:me )?|look up )?(?:the )?(?:(?:current|latest|daily|today’s|today's) )?(?:(?:stock|share) )?(?:price|quote) (?:of |for )?\$?([A-Z][A-Z0-9.-]{0,14})(?: today)?$/i.exec(text) ||
+    /^(?:what(?: is|’s|'s) (?:the )?|check |show me )?\$?([A-Z][A-Z0-9.-]{0,14})(?:'s|’s)? (?:stock|share) (?:price|quote)(?: today)?$/i.exec(text));
+  const repository=/\bcommits?\b/i.test(text)?'commits':/\breleases?\b/i.test(text)?'releases':
+    /\bissues?\b/i.test(text)?'issues':/\b(?:pull requests?|prs)\b/i.test(text)?'pull_requests':'';
+  const feed=/\b(?:posts?|reels?|feed|activity|media)\b/i.test(text)||/^(?:analy[sz]e|check|summari[sz]e|review) (?:our |my )?(?:instagram|facebook|fb)(?: page| account)?[.]?$/i.test(text)?'posts':'';
+  const topics={instagram:feed,facebook:feed,github:repository,alphavantage:stock?'quote':'',
+    stripe:/\b(?:sales|revenue|refunds?|payments?)\b/i.test(text)?'revenue':'',
+    shopify:/\b(?:orders?|sales|revenue)\b/i.test(text)?'sales':'',
+    airtable:/\b(?:rows?|records?|table|data)\b/i.test(text)?'records':'',
+    api:/\b(?:data|response|output|stats)\b/i.test(text)?'data':'',
+    hubspot:/\b(?:pipeline|open deals)\b/i.test(text)?'pipeline':''};
+  const types=stock?['alphavantage']:scoutNamedApps(text).filter(t=>topics[t]);
+  if(!stock&&(model!=='local'||!types.length||
+    !/^(?:my |show |how many |how much |what (?:is|are|was|were)|what['’]s |list |check |count |read |summ[ae]ri[sz]e |analy[sz]e |get |compare |give me |find |look up |review |fetch |report |tell me |pull |(?:facebook|fb|instagram|github|hubspot|stripe|shopify)\b)/i.test(text)||
+    /\b(?:send|publish|update|delete|draft|write|create|make|schedule|share|edit|reply|only|excluding|except|ideas|should|how to|means?|strategy|help|explain|define)\b/i.test(text)))return;
+  if(scope?.mode!=='workspace')return 'This chat has limited access. Choose Entire workspace and current page to read your connected accounts.';
+  if(!stock&&/\b(?:reels?|last month|last year|before|since|between|on \d|last week|last (?!7 days|30 days|24 hours)\d+ days)\b/i.test(text))
+    return 'I can check posts or repository activity for today, yesterday, this month or the past 24 hours, 7 days or 30 days. Which period should I use?';
+  const period=/yesterday/i.test(text)?'yesterday':/today/i.test(text)?'today':/this month/i.test(text)?'this_month':
+    /24 hours/i.test(text)?'last_24_hours':/30 days/i.test(text)?'last_30_days':'last_7_days';
+  const labels={instagram:'Instagram',facebook:'Facebook Pages',github:'GitHub',alphavantage:'Alpha Vantage',
+    stripe:'Stripe',shopify:'Shopify',hubspot:'HubSpot',api:'Custom API',airtable:'Airtable'};
+  const counted=(n,word)=>n+' '+word+(n===1?'':'s');
+  const amounts=values=>Object.entries(values).map(([code,n])=>{
+    if(!Number.isFinite(n))throw Error();
+    return scoutSourceText(code)+' '+scoutNumber(n);
+  }).join(', ')||'no amount reported';
+  setAssistantProgress(request,'Checking connected accounts');
+  const accounts=await scoutReadSources(request,types);
+  if(request.dataDiscoveryFailed)return 'I couldn’t verify your connected accounts. Please try again.';
+  const replies=[];
+  if(!stock&&types.every(t=>['instagram','facebook','stripe','shopify','github'].includes(t))&&repository!=='releases')
+    request.referenceQuery=text;
+  for(const type of types){
+    const topic=topics[type];
+    const matches=accounts.filter(app=>app.type===type);
+    if(!matches.length){
+      replies.push('Connect '+labels[type]+' in Bots → Apps to check '+(stock?'a dated price for '+stock[1].toUpperCase():'that account')+'.');
+      continue;
+    }
+    const named=matches.filter(app=>app.name!==app.service&&text.toLowerCase().includes(app.name.toLowerCase()));
+    const selected=named.length?named:matches;
+    if(selected.length>1&&!/\b(?:all|both|every|each)\b/i.test(text)){
+      replies.push('Which '+labels[type]+' connection should I use? '+matches.map(a=>scoutSourceText(a.name)).join(', ')+'.');
+      continue;
+    }
+    for(const app of selected){
+      const label=scoutSourceText(app.name);
+      try{
+        const data=await scoutDataRead(request,{kind:'data',id:app.id,topic,
+          period,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,find:stock?stock[1]:''});
+        if(stock){
+          if(data.symbol!==stock[1].toUpperCase()||!Number.isFinite(data.price)||!data.asOf)throw Error();
+          replies.push('**'+data.symbol+'** · '+scoutNumber(data.price)+' as of '+data.asOf+' ([Alpha Vantage](https://www.alphavantage.co/documentation/#latestprice)). '+
+            (data.stale?'This quote is more than four days old. ':'')+'This is a daily quote. I can’t verify a live execution price.');
+        }else if(type==='airtable'||type==='api'){
+          const rows=type==='airtable'?data.records:Array.isArray(data.data)?data.data:[data.data];
+          const preview=rows.slice(0,3).map(row=>scoutSourceText(typeof row==='string'?row:JSON.stringify(row,
+            (key,v)=>/password|secret|token|authorization|api.?key|cookie/i.test(key)?'[hidden]':v)));
+          const title=type==='airtable'?'First '+data.count+' records available (up to 100)':'Response preview';
+          replies.push('**'+label+'** · '+title+'\n\n'+preview.join('\n\n'));
+        }else if(['stripe','shopify','hubspot'].includes(type)){
+          const value=data.current,when=topic==='pipeline'?'current pipeline':period.replaceAll('_',' ');
+          const report=type==='hubspot'?counted(data.openDeals,'open deal')+' · '+amounts(data.value):
+            type==='shopify'?counted(value.orders,'order')+' · '+amounts(value.revenue)+' in sales · '+value.unfulfilled+' unfulfilled':
+            counted(value.payments,'successful payment')+' · Net '+amounts(value.net)+' · Refunds '+amounts(value.refunds);
+          replies.push('**'+label+'** · '+when+(data.testMode?' · Test mode':'')+'\n\n'+report+
+            (data.note?'\n\n'+scoutSourceText(data.note):''));
+        }else if(type==='github'){
+          const brief=topic==='commits'?counted(data.commits,'commit'):topic==='issues'?counted(data.opened,'issue')+' opened and '+data.closed+' closed':
+            topic==='releases'?data.releases.map(r=>scoutSourceText(r.name)).join(', ')||'No releases found':counted(data.opened,'pull request')+' opened and '+data.merged+' merged';
+          replies.push('**'+label+'** · '+(topic==='releases'?'recent releases':period.replaceAll('_',' '))+'\n\n'+brief+'.'+(data.note?' '+scoutSourceText(data.note):''));
+        }else{
+          const posts=data.posts||[],recent=posts.slice(0,3).map(p=>p.published.slice(0,10)+' · '+(scoutSourceText(p.text)||'Media post')+
+            (Number.isFinite(p.likes)?' · '+p.likes+' likes':'')+(Number.isFinite(p.comments)?' · '+p.comments+' comments':''));
+          replies.push('**'+label+'** · '+period.replaceAll('_',' ')+'\n\n'+(data.partial?'At least ':'')+data.matchingPosts+
+            (data.matchingPosts===1?' post':' posts')+(recent.length?'\n\n'+recent.join('\n\n'):'')+(data.partial?'\n\nThe provider returned a partial feed.':''));
+        }
+      }catch{scoutCheckReading(request);replies.push('I couldn’t verify the data from '+label+'. Check its access or try again later.');}
+    }
+  }
+  return replies.join('\n\n');
 }
