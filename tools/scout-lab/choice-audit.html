@@ -25,6 +25,8 @@ td:first-child,th:first-child{text-align:left;padding-left:0}th{font-size:13px;c
 td:first-child{max-width:320px;overflow-wrap:anywhere}summary{font-weight:600}#rows summary{font-weight:500}
 #rows details[open] summary{margin-bottom:8px}td{vertical-align:top}
 .bad{color:var(--alert)}.good{color:var(--b)}#summary{margin:10px 0}
+#buckets{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}#buckets:empty{display:none}
+#buckets button{flex:1;min-width:103px;text-align:left}#buckets strong{display:block;font-size:19px}
 #models,.meta{margin-top:16px}.detail{font-size:13px;color:var(--mid);margin:3px 0}#filters{display:flex;flex-wrap:wrap;gap:6px}#filters input{width:200px}
 @media(max-width:690px){main{padding:24px 12px}section{padding:16px}.metrics{grid-template-columns:1fr 1fr}.chart{grid-template-columns:minmax(88px,1fr) minmax(52px,1fr) 62px;gap:10px;font-size:13px}td,th{padding:10px 3px;font-size:12px}td:first-child{max-width:125px}input,select,button{font-size:13px}#filters input{width:142px}.detail{font-size:12px}}
 </style></head>
@@ -39,6 +41,7 @@ td:first-child{max-width:320px;overflow-wrap:anywhere}summary{font-weight:600}#r
 <details id="models"><summary>Comparison with 10 archived model versions</summary><div class="chart" id="peers"></div>
 <small>Each Scout mode is compared separately with the same Stanford HELM MMLU v1.13.0 archive. The systems saw the same test items under different inference settings. Stanford used examples. Scout used no examples. This is a local comparison of historical results.</small></details></section>
 <section><h2>Subject results</h2><p>Select a subject to inspect every question that missed the exact answer. Numbers refer to the original position within that subject.</p>
+<div id="buckets" role="group" aria-label="Filter by subject score"></div>
 <div class="flex"><div id="filters"><input id="find" type="search" aria-label="Find subject" placeholder="Find a subject"><select id="filter" aria-label="Show results"><option value="all">All subjects</option><option value="miss">With misses</option><option value="improved">Improved</option><option value="down">Regressed</option><option value="full">Perfect</option><option value="empty">Errors or blanks</option></select></div><small id="summary"></small></div>
 <table><thead><tr><th>Subject</th><th>Earlier 9B</th><th>Now</th><th>Change</th></tr></thead><tbody id="rows"></tbody></table></section>
 <section><h2>Training check</h2><p id="decision"></p>
@@ -66,23 +69,40 @@ function bars(id,rows,n,goal){
 }
 function display(){
   const exam=data.exams[key],t=exam.totals[mode],n=exam.count,large=key==='rematch',target=exam.target;
-  for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode||b.dataset.key===key));
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode||b.dataset.key===key));
   el('title').textContent=(mode==='text'?'Chat':'Call transcript')+' · '+({repeat:'Original set',crosscheck:'Separate set',rematch:'Shared MMLU set'})[key];
   el('score').innerHTML=t.right.toLocaleString('en-US')+' <span>/ '+n.toLocaleString('en-US')+' · '+pct(t.right,n)+'</span>';
-  el('goal').textContent=t.right>=target?'Target reached':(target-t.right)+' more correct answers needed';
+  el('goal').textContent=t.right===n?'All answers correct':(n-t.right)+' more correct answers needed for 100%';
   bars('compare',[['Earlier 4B',t.original],['Earlier 9B',t.prior],['Chat',exam.totals.text.right,'chat'],['Call transcript',exam.totals.voice.right,'call']],n,target);
-  el('goalnote').textContent='The vertical mark shows the target of '+target+' correct ('+pct(target,n)+').';
+  el('goalnote').textContent='The vertical mark shows the earlier threshold of '+target+' correct ('+pct(target,n)+').';
   el('metrics').innerHTML=[[signed(t.right-t.prior),'Net vs earlier 9B'],[t.full+' / '+Object.keys(exam.subjects).length,'Perfect subjects'],[t.blank,'Blank replies'],[t.failedRequests,'Failed requests']].map(([v,k])=>'<div><strong>'+v+'</strong><small>'+k+'</small></div>').join('');
   el('issues').textContent='Of '+(n-t.right)+' misses, '+t.wrong+' were wrong letters, '+t.other+' were other reply formats, '+t.blank+' were blanks and '+t.error+' were other failed turns. '+t.matchingPrefix+' extended replies began with the correct choice. Compared with the earlier 9B run, '+t.gains+' answers improved and '+t.losses+' regressed.';
   const tm=exam.latency[mode];
   el('pair').textContent=exam.differences+' different normalized replies across modes. Median turn '+((tm.medianMs??tm.median)/1000).toFixed(2)+' seconds, 95th percentile '+((tm.p95Ms??tm.p95)/1000).toFixed(2)+' seconds.';
+  el('buckets').replaceChildren();
+  const select=el('filter');
+  for(const item of select.querySelectorAll('[data-bucket]'))item.remove();
+  if(!large)for(let i=0;i<=3;i++){
+    const n=Object.values(exam.subjects).filter(s=>s[mode].right===i).length;
+    const value=i===3?'full':'score'+i;
+    if(i!==3){
+      const item=new Option(i+' out of 3',value);
+      item.dataset.bucket='';select.add(item);
+    }
+    const b=document.createElement('button');
+    b.dataset.score=value;
+    b.innerHTML='<strong>'+n+'</strong><small>'+(n===1?'subject':'subjects')+' at '+i+'/3</small>';
+    b.onclick=()=>{select.value=select.value===value?'all':value;el('find').value='';rows()};
+    el('buckets').append(b);
+  }
   el('models').hidden=!large;
   if(large)bars('peers',[...data.peers.map(p=>[p.name,p.correct]),['Scout '+(mode==='text'?'chat':'call transcript'),t.right,mode==='text'?'chat':'call']].sort((a,b)=>b[1]-a[1]),n);
   rows();
 }
 function rows(){
   const s=data.exams[key].subjects,q=el('find').value.toLowerCase().trim(),f=el('filter').value;
-  const list=Object.entries(s).map(([k,v])=>[label(k),v[mode]]).filter(([name,r])=>name.toLowerCase().includes(q)&&({all:true,miss:r.right<r.items.length,full:r.right===r.items.length,down:r.right<r.prior,improved:r.right>r.prior,empty:r.items.some(t=>['blank','error'].includes(t.result))})[f]).sort((a,b)=>a[1].right-b[1].right||a[0].localeCompare(b[0]));
+  for(const b of el('buckets').children)b.setAttribute('aria-pressed',String(f===b.dataset.score));
+  const list=Object.entries(s).map(([k,v])=>[label(k),v[mode]]).filter(([name,r])=>name.toLowerCase().includes(q)&&({all:true,score0:r.right===0,score1:r.right===1,score2:r.right===2,miss:r.right<r.items.length,full:r.right===r.items.length,down:r.right<r.prior,improved:r.right>r.prior,empty:r.items.some(t=>['blank','error'].includes(t.result))})[f]).sort((a,b)=>a[1].right-b[1].right||a[0].localeCompare(b[0]));
   el('summary').textContent=list.length+' of '+Object.keys(s).length+' subjects';el('rows').replaceChildren();
   for(const [name,r] of list){
     const row=el('rows').insertRow(),cell=row.insertCell(),d=document.createElement('details'),h=document.createElement('summary');
@@ -119,6 +139,6 @@ for(const trial of data.trials){
   }
 }
 el('decision').textContent=data.run.adapter?'The browser run used the trained update for eligible four-choice questions.':'Neither training update cleared both stages. The browser run used the original 6-bit weights with the revised Scout code.';
-document.querySelectorAll('button').forEach(b=>b.onclick=()=>{key=b.dataset.key||key;mode=b.dataset.mode||mode;el('filter').value='all';el('find').value='';display()});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{key=b.dataset.key||key;mode=b.dataset.mode||mode;el('filter').value='all';el('find').value='';display()});
 el('find').oninput=rows;el('filter').onchange=rows;display();
 </script></body></html>

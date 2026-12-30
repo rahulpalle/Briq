@@ -467,7 +467,20 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       let result=await infer(system,grammar,choice?12:ranked?128:brief?192:1024);
       // A model may stop without emitting a label. Make at most one
       // additional read-only attempt within the same cancellation budget.
-      if(choice && !verify && !signal.aborted && (result?.finish_reason==='length' ||
+      const incompleteExplanation=reply=>reply?.finish_reason==='length' ||
+        !reply?.message?.content?.trim() || /^(?:answer:\s*)?(?:\([a-z]\)|[a-z])[.:]?\s*$/i.test(reply.message.content.trim());
+      if(brief && !previous.length && !representation && !signal.aborted &&
+         !/\b(?:send|post|delete|transfer|purchase|schedule|publish|upload)\b/i.test(directions) &&
+         incompleteExplanation(result)){
+        // Retry the original read-only prompt once. Never append a guess to
+        // a truncated explanation or let a bare label satisfy the request.
+        result=await infer(system+' Include the reason in one complete sentence. Keep it short.',undefined,256);
+        if(incompleteExplanation(result) && result?.finish_reason!=='length'){
+          reason='invalid-response';
+          throw Error();
+        }
+      }
+      else if(choice && !verify && !signal.aborted && (result?.finish_reason==='length' ||
          !result?.message?.content?.trim())){
         result=await infer(system+' Return a complete selection.',grammar,24);
       }

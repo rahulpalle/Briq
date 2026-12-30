@@ -494,6 +494,39 @@ const scoutUtilities=(()=>{
     if(hits.length===1)return hits[0];
   }
 
+  // A constant derivative attains the mean-value bound. Reject strict
+  // inequalities, points outside the domain and the unbounded direction.
+  function derivativeBound(q){
+    const m=q.match(/^(?:if |suppose )?f is (?:a )?(?:continuously )?differentiable (?:real-valued )?function (?:defined )?on (?:(?:the )?(?:open )?interval )?\( *(-?\d{1,6}), *(-?\d{1,6}) *\),? (?:with |and |such that )?f\( *(-?\d{1,6}) *\) *= *(-?\d{1,6}),? and f['′]\(x\) *(>=|<=|≥|≤) *(-?\d{1,6}) for all x[,.] (?:what is|find|determine) the (greatest|least|maximum|minimum) (?:possible )?value of f\( *(-?\d{1,6}) *\)$/);
+    if(!m)return;
+    const [,lo,hi,a,y,sign,slope,kind,b]=m;
+    if(![+a,+b].every(x=>+lo<x && x<+hi))return;
+    const dx=b-a;
+    const upper=(sign==='≤'||sign==='<=')===(dx>0);
+    if(dx && upper!==/^(greatest|maximum)$/.test(kind))return;
+    const n=+y+dx*slope;
+    const why=dx?'By the mean value theorem, f('+b+') '+(upper?'≤':'≥')+' '+y+' + ('+dx+') × ('+slope+') = '+n+'. A constant slope of '+slope+' attains this bound.':'The value is given directly.';
+    return {n,why};
+  }
+
+  // Count multiplicities only on bounded positive integers. A residual
+  // prime after trial division occurs once, so the candidate fails.
+  function powerfulChoice(question,choices){
+    if(!/^(?:which (?:of (?:these|the following) )?(?:(?:number|integer)s? )?is (?:a )?powerful(?: (?:number|integer))?\??|(?:a positive integer n is called [“"]?powerful[”"]? if,? for every prime factor p of n,? p(?:\^2|²) is also a factor of n\. )?an example of a powerful (?:number|integer) is:?)$/i.test(question))return;
+    if(!choices.every(x=>/^[1-9]\d{0,7}$/.test(x)))return;
+    const matches=choices.filter(x=>{
+      let n=Number(x);
+      for(let p=2;p*p<=n;p++){
+        if(n%p)continue;
+        n/=p;
+        if(n%p)return false;
+        while(n%p===0)n/=p;
+      }
+      return n===1;
+    });
+    if(matches.length===1)return matches[0];
+  }
+
   function schoolQuantity(source){
     const line=source.replace(/[?.]\s*$/,'').trim().replace(/[−–]/g,'-');
     const q=line.toLowerCase();
@@ -502,7 +535,7 @@ const scoutUtilities=(()=>{
       const scaled=roundedValue(round[1],round[2]);
       if(scaled!==undefined)return {n:Number(scaled)/1e6};
     }
-    const algebra=linearSystem(q) ?? radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
+    const algebra=derivativeBound(q) ?? linearSystem(q) ?? radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
     if(algebra)return algebra;
     if(q.includes('=') || /\bequals\b/.test(q)){
       const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
@@ -710,7 +743,7 @@ const scoutUtilities=(()=>{
       if(!m || m[1][1]!==String.fromCharCode(65+labels.length))return;
       labels.push(m[1]);choices.push(m[2].trim().toLowerCase());
     }
-    const answer=roundingWinner(question,choices) ?? requiredFactor(question,choices) ?? sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
+    const answer=roundingWinner(question,choices) ?? powerfulChoice(question,choices) ?? requiredFactor(question,choices) ?? sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
     if(answer===undefined)return;
     const i=choices.indexOf(answer);
     if(i>=0 && choices.lastIndexOf(answer)===i)return labels[i];
@@ -1078,7 +1111,10 @@ const scoutUtilities=(()=>{
     if(text.length>1800 || !/[0-9]/.test(text))return;
     const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
     if(other.length || !options || prompt.length>1000 || /[\r\n]/.test(prompt))return;
-    const result=schoolQuantity(prompt) ?? storyQuantity(prompt);
+    // Preserve the requested explanation instead of reducing it to a label.
+    const question=prompt.replace(/[.?!] (?:please )?(?:explain(?: your answer)?|justify your answer|show your work)[.!]?$/i,'');
+    const result=schoolQuantity(question) ?? storyQuantity(question);
+    if(question!==prompt && !result?.why)return;
     if(!result || !Number.isFinite(result.n) || Math.abs(result.n)>Number.MAX_SAFE_INTEGER)return;
     const rows=options.trim().split('\n');
     if(rows.length<2 || rows.length>26)return;
@@ -1095,7 +1131,7 @@ const scoutUtilities=(()=>{
       const tolerance=result.tolerance ?? (Number.isInteger(result.n)?0:8*Number.EPSILON);
       if(Math.abs(result.n-candidate)<=Math.abs(result.n)*tolerance)matches.push(m[1]);
     }
-    if(matches.length===1)return '('+matches[0]+')';
+    if(matches.length===1)return '('+matches[0]+')'+(question===prompt?'':' '+result.why);
   }
 
   function storyQuantity(prompt){
