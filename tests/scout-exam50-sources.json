@@ -1,0 +1,56 @@
+{
+  "logical_deduction_five_objects": {
+    "urls": [
+      "https://raw.githubusercontent.com/suzgunmirac/BIG-Bench-Hard/main/bbh/logical_deduction_five_objects.json"
+    ],
+    "sha256": "48bc6fee2a68b12d57115c294123287a2922269223563dc46c316d5e8c1bf29c"
+  },
+  "temporal_sequences": {
+    "urls": [
+      "https://raw.githubusercontent.com/suzgunmirac/BIG-Bench-Hard/main/bbh/temporal_sequences.json"
+    ],
+    "sha256": "d2ac231cd4c47937e0de75d88aacbc2cb151ca5eb92cc3630ff044087d5bcb8b"
+  },
+  "tracking_shuffled_objects_three_objects": {
+    "urls": [
+      "https://raw.githubusercontent.com/suzgunmirac/BIG-Bench-Hard/main/bbh/tracking_shuffled_objects_three_objects.json"
+    ],
+    "sha256": "99fe54a26b643b514f49cde327fa5ff43ecfb122ea26616544db363d161ade44"
+  },
+  "arc-challenge": {
+    "urls": [
+      "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fai2_arc&config=ARC-Challenge&split=validation&offset=10&length=100",
+      "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fai2_arc&config=ARC-Challenge&split=validation&offset=110&length=100"
+    ],
+    "sha256": "ff607a9e37b44a924b39879164da5f4ac97ecbc6c91c1d96e2d648fa8db50b1b"
+  },
+  "openbook": {
+    "urls": [
+      "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fopenbookqa&config=main&split=validation&offset=10&length=100",
+      "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fopenbookqa&config=main&split=validation&offset=110&length=100"
+    ],
+    "sha256": "f760a9e2a3d111a201f625947c7d5c36a11bfcf3c7a2f792f1c04275aaa4882b"
+  },
+  "mmlu-history": {
+    "urls": [
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_world_history&split=test&offset=10&length=100",
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_world_history&split=test&offset=110&length=100"
+    ],
+    "sha256": "15fd177f4a51446449bb4eb91a6c24422ed6a1e0ffd6938fac6f35a9e331a92c"
+  },
+  "mmlu-physics": {
+    "urls": [
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_physics&split=test&offset=0&length=100",
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=college_physics&split=test&offset=0&length=100",
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_physics&split=test&offset=100&length=100"
+    ],
+    "sha256": "de858e787d64dea5665540aff8e33ece268818618c84ea2589179d5b3f81d5e0"
+  },
+  "mmlu-computer_science": {
+    "urls": [
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_computer_science&split=test&offset=0&length=100",
+      "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=college_computer_science&split=test&offset=0&length=100"
+    ],
+    "sha256": "5de5974570ab73169490ed5135926b4f42af61cf251e2cdf607f6b45dc5a813a"
+  }
+}

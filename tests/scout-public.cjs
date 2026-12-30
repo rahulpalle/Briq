@@ -81,4 +81,5 @@ async function assess(open){
   }
   console.log(JSON.stringify({model:bench.model,localReasoning:!!process.env.SCOUT_LOCAL_REASONING_PORT,start,rows},null,2));
 }
-(process.argv.includes('--utilities')?assess():browserTest(assess)).catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={load,normalize};
+if(require.main===module)(process.argv.includes('--utilities')?assess():browserTest(assess)).catch(e=>{console.error(e);process.exitCode=1;});

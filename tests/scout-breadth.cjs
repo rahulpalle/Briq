@@ -107,4 +107,5 @@ async function assess(open){
     matchingLocalRequests:compared,requestDifferences,rows},null,2));
   if(requestDifferences.length)process.exitCode=1;
 }
-browserTest(assess).catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={format};
+if(require.main===module)browserTest(assess).catch(e=>{console.error(e);process.exitCode=1;});
