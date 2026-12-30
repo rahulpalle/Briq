@@ -79,10 +79,15 @@ async function main() {
       const chunks = [];
       const stopped = new Promise(resolve => recorder.onstop=resolve);
       recorder.ondataavailable = event => chunks.push(event.data);
-      recorder.start();
-      for(let frame=0;frame<8;frame++){
+      // Wait for encoded frames. Stopping after a fixed number of paints
+      // sometimes yields only a 110-byte WebM header on a busy machine.
+      recorder.start(150);
+      const deadline=performance.now()+15000;
+      for(let frame=0;frame<8||!chunks.some(chunk=>chunk.size>150);frame++){
+        if(performance.now()>deadline)throw Error('No encoded test video frames');
         context.fillStyle = frame%2 ? '#2563eb' : '#93c5fd';
         context.fillRect(0,0,64,64);
+        stream.getVideoTracks()[0].requestFrame?.();
         await new Promise(resolve => setTimeout(resolve,45));
       }
       recorder.stop();

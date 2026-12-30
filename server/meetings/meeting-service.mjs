@@ -1,3 +1,6 @@
+import {readFile,writeFile,rename} from 'node:fs/promises';
+import {join as filePath} from 'node:path';
+import {participantService} from './participant.mjs';
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import {createMeetingArchive} from './meeting-archive.mjs';
 import {transcribeMeetingAudio} from './meeting-transcribe.mjs';
@@ -65,7 +68,8 @@ export function meetingNetwork(env=process.env) {
   if(Boolean(cloudflareKey)!==Boolean(cloudflareToken))throw Error('Configure both Cloudflare TURN credentials.');
   return {iceServers,turnUrls,turnSecret,cloudflareKey,cloudflareToken};
 }
-export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,apiKey,askModel,transcribeFetch=fetch} = {}) {
+export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,meetingParticipant,apiKey,askModel,transcribeFetch=fetch} = {}) {
+  const bot=meetingParticipant && participantService({broadcast,deliver,shareEntry,apiKey,askModel,transcribeFetch,voice:meetingParticipant.voice});
   function connections(id){
     if(!turnUrls.length)return iceServers;
     const username=Math.floor(Date.now()/1000+12*3600)+':'+id;
@@ -104,6 +108,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     const hadSpeech=speechRequested(peer.room);
     const hadTranscript=transcriptRequested(peer.room);
     if (!peer.room.delete(peer.id)) return;
+    bot?.left(peer);
     finalizeTranscriptDrafts(peer);
     peer.flush?.();
     broadcast(peer.room, peer, {type:'left',id:peer.id});
@@ -142,6 +147,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         if(room.attendanceToken)await archive.saveAttendance(key,room.attendanceToken,meeting,[...room.attendees.values()]);
       }
       rooms.delete(key);
+      bot?.remove(room);
       broadcast(room,null,{type:'ended',archived,meeting});
       room.clear();
       return archived;
@@ -170,6 +176,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
   function roomState(room) {return {type:'room',host:room.host,waitingRoom:!!room.waitingRoom,locked:!!room.locked,recording:!!room.recording,recordingStartedAt:room.recordingStartedAt || null,transcribing:!!room.transcribing,speechRequested:speechRequested(room),transcriptRequested:transcriptRequested(room),scoutNotes:room.scoutNotes || undefined};}
   function shareEntry(room, key, limit, entry) {
     const history = room[key] ||= [];
+    if(bot&&key==='chat'){entry.messageId=randomUUID();bot.retain(room,entry);}
     history.push(entry);
     if (history.length > limit) history.shift();
     broadcast(room,null,entry);
@@ -188,9 +195,9 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     if(!members.size)members.host=peer.id;
     if(organizer)members.organizerId=peer.id;
     members.waiting ||= new Map();
-    rooms.set(key,members);members.set(peer.id,peer);
+    rooms.set(key,members);members.set(peer.id,peer);bot?.joined(peer);
     broadcast(members,peer,{type:'joined',peer:publicInfo(peer)});
-    return reply(res,201,{id:peer.id,token:peer.token,name:peer.name,peers:others,room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
+    return reply(res,201,{id:peer.id,token:peer.token,name:peer.name,peers:others,participant:bot?.state(members),room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
       chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun),
       archiveRun:organizer?members.archiveRun:undefined,
@@ -373,6 +380,23 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         if (!data || typeof data !== 'object') throw Error();
       } catch { return reply(res,400,{error:'Invalid message.'}); }
     }
+    if(bot && archive && action==='participant-plan'){
+      if(!archive.owns(await archive.reservation(key),req.headers['x-meeting-archive'],req.workspaceAccount))
+        return reply(res,403,{error:'Only the organizer can change Scout invitations.'});
+      const path=filePath(archiveDirectory,key,'participant.json');
+      if(req.method==='POST'){
+        if(!['','Notes only','On demand','Participate'].includes(data.mode))return reply(res,400,{error:'Invalid mode.'});
+        const temp=path+'.'+randomUUID();
+        await writeFile(temp,JSON.stringify({mode:data.mode}),{mode:0o600});
+        await rename(temp,path);
+        return reply(res,200,{mode:data.mode});
+      }
+      if(req.method==='GET'){
+        try{return reply(res,200,JSON.parse(await readFile(path,'utf8')));}
+        catch(error){if(error.code==='ENOENT')return reply(res,200,{mode:null});throw error;}
+      }
+      return reply(res,405,{error:'Method unavailable.'});
+    }
     if(action==='reserve' && req.method==='POST'){
       if(!archive)return reply(res,503,{error:'Meeting archives are unavailable.'});
       if(room && !room.archiveRun)return reply(res,409,{error:'This room is in use. Schedule a new room for automatic archiving.'});
@@ -451,8 +475,21 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       try{return reply(res,200,{iceServers:await peer.relayCredentials});}
       catch{delete peer.relayCredentials;return reply(res,503,{error:'The meeting relay is unavailable. Please try again.'});}
     }
+    if(bot && action==='participant'){
+      if(req.method==='GET' && assetId){
+        const bytes=bot.audio(room,assetId);
+        if(!bytes)return reply(res,404,{error:'Speech ended.'});
+        res.writeHead(200,{'Content-Type':'audio/wav','Cache-Control':'no-store'});
+        return res.end(bytes);
+      }
+      if(req.method==='GET')return reply(res,200,{recap:bot.summary(room)});
+      if(req.method==='POST'){
+        const result=bot.command(peer,data);
+        return reply(res,result.error?403:200,result);
+      }
+    }
     if(action==='materials' && req.method==='GET'){
-      return reply(res,200,{notes:room.notes?.text || '',chat:room.chat || [],transcript:room.transcript || [],
+      return reply(res,200,{participant:bot?.state(room),notes:room.notes?.text || '',chat:room.chat || [],transcript:room.transcript || [],
         assets:Array.from(room.assets?.values() || [],asset=>asset.info)});
     }
     if(action==='transcribe' && req.method==='GET'){
@@ -518,8 +555,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         if(action==='recording' || action==='transcribing')return reply(res,200,{ok:true,room:current});
       }
     } else if (action === 'state') {
+      const changedAudio=peer.state.audio!==(data.audio===true);
       if(peer.state.audio && data.audio!==true)finalizeTranscriptDrafts(peer);
       peer.state = Object.fromEntries(['audio','video','screen','hand'].map(key => [key,data[key] === true]));
+      if(changedAudio&&!peer.state.audio)bot?.muted(peer);
+      if(changedAudio&&bot?.consent(peer))broadcast(room,null,{type:'scout-state',value:bot.state(room)});
       broadcast(room,peer,{type:'state',id:peer.id,state:peer.state});
     } else if (action === 'chat' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000) {
       const scout=data.scout===true;
@@ -534,7 +574,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if(before!==active || beforeTranscript!==current.transcriptRequested)broadcast(room,null,current);
       return reply(res,200,{ok:true,room:current});
     } else if (action === 'caption' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 1000) {
-      if(!peer.state.audio || (!room.transcribing && !speechRequested(room))){
+      if(!peer.state.audio || (!room.transcribing && !speechRequested(room) && !bot?.consent(peer))){
         return reply(res,409,{error:'Unmute to share speech when captions or transcript are active.'});
       }
       const text=data.text.trim(),at=Date.now();
@@ -577,6 +617,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }
       if(!previous && !room.transcribing && !transcriptRequested(room)){
         const event={type:interim?'caption-interim':'caption',...caption,liveOnly:true};
+        bot?.caption(peer,event,data);
         for(const viewer of room.values()){
           if(viewer.wantsCaptions)deliver(viewer,event);
         }
@@ -606,9 +647,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if(interim)(peer.transcriptDrafts ||= new Set()).add(entry);
       else peer.transcriptDrafts?.delete(entry);
       broadcast(room,null,{...entry});
+      bot?.caption(peer,entry,data);
     } else if (action === 'transcribe') {
       if(!apiKey)return reply(res,503,{error:'Meeting transcription is unavailable.'});
-      if(!peer.state.audio || (!room.transcribing && !speechRequested(room))){
+      if(!peer.state.audio || (!room.transcribing && !speechRequested(room) && !bot?.consent(peer))){
         return reply(res,409,{error:'Unmute to share speech when captions or transcript are active.'});
       }
       const now=Date.now();

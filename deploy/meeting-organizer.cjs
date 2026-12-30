@@ -14,14 +14,20 @@ module.exports = async function meetingOrganizer(req, res) {
   const route = url.searchParams.get('route');
   if (route === 'settings' && req.method === 'GET') {
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
-    return res.end(JSON.stringify({origin}));
+    // Keep the existing lobby usable while the independent meeting host rolls out.
+    let participant=false;
+    try{
+      const response=await fetch(origin+'/api/meeting-settings',{redirect:'error',signal:AbortSignal.timeout(1800)});
+      participant=response.ok && (await response.json()).participant===true;
+    }catch{}
+    return res.end(JSON.stringify({origin,participant}));
   }
-  const roomRoute = /^([a-f0-9-]{36})\/(reserve|archive(?:\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)?)?)$/.exec(route || '');
+  const roomRoute = /^([a-f0-9-]{36})\/(reserve|participant-plan|archive(?:\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)?)?)$/.exec(route || '');
   // Participant requests must never receive organizer privileges or workspace cookies.
-  const participant=/^[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|transcribe|ask|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/.test(route);
+  const participant=/^[a-f0-9-]{36}\/(participant(?:\/[a-f0-9-]{36})?|role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|transcribe|ask|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/.test(route);
   if ((!roomRoute && !participant) || route.includes('..')) return reject(404,'Unknown meeting request.');
   const reserve = roomRoute && ['reserve','archive/scout/start','archive/scout/stop'].includes(roomRoute[2]);
-  if (participant ? !['GET','POST'].includes(req.method) : req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');
+  if (participant || roomRoute?.[2]==='participant-plan' ? !['GET','POST'].includes(req.method) : req.method !== (reserve ? 'POST' : 'GET')) return reject(405,'Unsupported method.');
   if (req.method === 'POST' && req.headers.origin !== 'https://' + req.headers.host) return reject(403,'Open the meeting from Briq.');
   const headers = participant ? {} : {'X-Synchronous-Meeting-Proxy':secret};
   if (participant && route.endsWith('/join') && req.method==='POST') {

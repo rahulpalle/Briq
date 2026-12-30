@@ -93,8 +93,8 @@ function meetingSections(record){
       }
     }
   }
-  const local=record.provider?[]:files.filter(file=>!file.trash && file.meetingId===record.id);
-  const notes=local.filter(file=>file.type==='Note' && !file.meetingArchiveKey);
+  const local=record.provider?[]:files.filter(file=>!file.trash && ((record.id && file.meetingId===record.id) || (file.scoutArtifact?.room && !file.meetingId && file.scoutArtifact.room===meetingRoomId(record.url))));
+  const notes=local.filter(file=>file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   function updateCounts(saved={}){
     const values={
       tasks:tasks.length,
@@ -112,12 +112,21 @@ function meetingSections(record){
   updateCounts();
   for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
   if(!record.provider){
+    const artifacts=element('div','','attachment-group');
     for(const file of local){
-      const target=file.type==='Note' && !file.meetingArchiveKey ? slots.notes : slots.artifacts;
-      const cards=element('div','','attachment-group');
-      cards.append(scoutAttachmentViews.fileCard({file},{label:file.name,open:()=>openWorkspaceFile(file)}));
-      target.parentElement.append(cards);
+      const target=file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey ? slots.notes : slots.artifacts;
+      const cards=target===slots.artifacts?artifacts:element('div','','attachment-group');
+      const meta=file.scoutArtifact;
+      const label=meta?file.name+' · '+meta.state:file.name;
+      const card=scoutAttachmentViews.fileCard({file},{label,open:()=>openWorkspaceFile(file)});
+      if(meta){
+        const detail=card.querySelector('.scout-file-footer small');
+        detail.replaceWith(element('small',meta.state+' · '+meta.label));
+      }
+      cards.append(card);
+      if(cards!==artifacts)target.parentElement.append(cards);
     }
+    if(artifacts.childElementCount)slots.artifacts.after(artifacts);
   }else slots.notes.textContent=record.remote?.description || '';
   return slots;
 }
@@ -994,7 +1003,7 @@ async function saveMeetingRecapNote(record,saved,created,{background=false}={}){
   if(!transcript && !notes)return null;
   const body=meetingNoteBody({notes:saved.notes,transcript:saved.transcript,entries:saved.transcriptLines});
   const stamp=created ? new Date(created).toLocaleString() : new Date().toLocaleString();
-  const previous=files.find(file=>file.meetingId===record.id && !file.trash && file.type==='Note' && !file.meetingArchiveKey);
+  const previous=files.find(file=>file.meetingId===record.id && !file.trash && file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   if(previous){
     const current=previous.content || '';
     if(current.includes(body) || (transcript && current.includes(transcript)))return previous;
@@ -1703,7 +1712,7 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   return {providers,hostOptions:canHost?[later]:[],openJoinPopup};
 }
 function openMeetingNote(record, title, body) {
-  const previous = files.find(file => file.meetingId === record.id && !file.trash && file.type === 'Note' && !file.meetingArchiveKey);
+  const previous = files.find(file => file.meetingId === record.id && !file.trash && file.type === 'Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   if (previous) { $('file-action-dialog').close(); openWorkspaceFile(previous); return; }
   const note = create('Note',title + ' · Meeting notes',body);
   note.meetingId = record.id;
@@ -2527,7 +2536,7 @@ function renderMeetings(host) {
       const query=search.value.trim().toLowerCase();
       if(period!=='recordings')list.append(element('h2',period==='notes'?'Notes':'Transcripts'));
       const entries=[];
-      if(period==='notes')for(const file of files.filter(f=>f.meetingId && !f.trash && f.type==='Note')){
+      if(period==='notes')for(const file of files.filter(f=>f.meetingId && !f.trash && !f.scoutArtifact && f.type==='Note')){
         if(file.name.toLowerCase().includes(query))entries.push(button(file.name,()=>openWorkspaceFile(file),'meeting-entry-title'));
       }
       for(const record of workspaceRecords.filter(r=>r.type==='meeting' && r.meetingArchiveAccess && meetingRoomId(r.url))){
@@ -2551,7 +2560,7 @@ function renderMeetings(host) {
     }
     const notes=new Map();
     for(const file of files){
-      if(file.type!=='Note' || file.trash || !file.meetingId || !file.content)continue;
+      if(file.scoutArtifact || file.type!=='Note' || file.trash || !file.meetingId || !file.content)continue;
       if(!file.meetingArchiveKey || !notes.has(file.meetingId))notes.set(file.meetingId,file.content);
     }
     const today=new Date().toDateString();
@@ -2665,4 +2674,148 @@ function renderMeetings(host) {
   search.oninput = draw;refresh();
   if(workspaceHasServer || window.briqNativeMeetings)setTimeout(refreshDirectoryPresence,0);
   importFinishedMeetingArchives().catch(()=>{});
+}
+
+// A virtual guest is never added to the calendar email list. The host can
+// revise the selection in the lobby before the room starts.
+function setupMeetingScoutInvite(guests,record){
+  const roomKey=url=>'meeting.planned.'+meetingRoomId(url);
+  let select;
+  const sync=async(item,mode)=>{
+    if(!item.meetingArchiveAccess||!meetingRoomId(item.url)||![location.origin,window.briqMeetingOrigin].includes(new URL(item.url).origin))return;
+    const res=await fetch('/api/meetings/'+meetingRoomId(item.url)+'/participant-plan',{
+      method:mode===undefined?'GET':'POST',cache:'no-store',signal:AbortSignal.timeout(4000),
+      headers:{'Content-Type':'application/json','X-Meeting-Archive':item.meetingArchiveAccess},
+      body:mode===undefined?undefined:JSON.stringify({mode})
+    });
+    if(!res.ok)throw Error();
+    return (await res.json()).mode;
+  };
+  fetch('/api/meeting-settings',{cache:'no-store'}).then(async r=>{
+    const config=await r.json();
+    if(!config.participant||!guests.isConnected)return;
+    const label=document.createElement('label');
+    label.textContent='Scout';
+    const menu=document.createElement('select');
+    menu.setAttribute('aria-label','Scout');
+    menu.add(new Option('Not invited',''));
+    menu.add(new Option('Invite Scout','On demand'));
+    menu.disabled=true;label.append(menu);guests.parentElement.after(label);
+    try{menu.value=((await sync(record))??localStorage.getItem(roomKey(record.url)))?'On demand':'';}
+    catch{menu.options[0].textContent='Invitation unavailable';return;}
+    menu.disabled=false;select=menu;
+  }).catch(()=>{});
+  return async saved=>{
+    if(!select||!meetingRoomId(saved.url)||![location.origin,window.briqMeetingOrigin].includes(new URL(saved.url).origin))return;
+    try{await sync(saved,select.value);}
+    catch{workspaceAlert('Meeting saved. Scout invitation could not sync. Reopen the meeting to retry.');return;}
+    try{
+      if(record.url&&saved.url!==record.url)localStorage.removeItem(roomKey(record.url));
+      localStorage.setItem(roomKey(saved.url),select.value);
+    }catch{}
+  };
+}
+
+// Called from the meeting review dialog after the host chooses a destination.
+async function openMeetingFollowUp(kind,title,body) {
+  if(kind==='task'){
+    sourceTaskDialog();
+    const form=$('file-action-body');
+    form.querySelector('[aria-label="Task"]').value=title;
+    const description=form.querySelector('.task-compose-content [contenteditable]');
+    if(description){
+      description.textContent=body;
+      description.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  }else if(kind==='doc'){
+    const doc=create('Doc',title,body);
+    if(!save([...files,doc]))throw Error('Could not save the document.');
+    openWorkspaceFile(doc);
+  }else if(kind==='event'||kind==='draft'){
+    if(kind==='draft'&&!(await getMailAccounts()).some(a=>a.connected))
+      throw Error('Connect a mailbox first. Your draft is still here.');
+    await editRecord({type:kind,title,body});
+  }else throw Error('Unknown destination.');
+}
+
+// Same-origin meeting preview. Use the workspace's normal merge and storage paths.
+function meetingDraftFolders(){
+  return files.filter(f=>f.type==='Folder'&&!f.trash).map(({id,name})=>({id,name}));
+}
+function commitMeetingDraft(kind,data,room,previous){
+  if(['task','event'].includes(kind)&&workspaceAccess(kind==='task'?'Tasks':'Calendar')!==2)
+    throw Error('Your role cannot create this item.');
+  const {title,body}=data;
+  if(!title.trim())throw Error('Enter a title.');
+  if(kind==='event'){
+    if(!data.date||!data.start||!data.end||data.end<=data.start)throw Error('Choose a date and a valid time range.');
+    const event={type:'event',id:crypto.randomUUID(),title,body,when:data.date+'T'+data.start,end:data.date+'T'+data.end,
+      allDay:false,location:data.location,guests:data.guests.split(',').map(s=>s.trim()).filter(Boolean),availability:'busy',
+      reminder:data.reminder===''?null:Number(data.reminder),repeat:data.repeat};
+    const next=persistRecords(recordsKey,workspaceRecords,[...workspaceRecords,event]);
+    if(!next)throw Error('Could not save the event.');
+    workspaceRecords=next;
+    return event.id;
+  }
+  if(kind==='task'){
+    const folder=data.folder?files.find(f=>f.id===data.folder&&f.type==='Folder'&&!f.trash):create('Folder',data.newFolder);
+    if(!folder?.name?.trim())throw Error('Select or name a folder.');
+    const task={id:crypto.randomUUID(),title,description:body,assignee:data.assignee,due:data.due,
+      priority:data.priority,status:'To do',workedAt:Date.now(),fileId:null};
+    const next={...folder,updated:Date.now(),tasks:[...(folder.tasks||[]),task]};
+    if(!save(data.folder?files.map(f=>f.id===folder.id?next:f):[...files,next]))throw Error('Could not save the task.');
+    return task.id;
+  }
+  return saveScoutArtifact(room,kind,data,'Created',previous);
+}
+
+// Only files are materialized here. Saving a snapshot never calls a provider,
+// posts to chat, creates a calendar entry or schedules a task.
+function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
+  if(sourceId&&files.some(f=>f.scoutArtifact?.room===room&&f.scoutArtifact.sourceId===sourceId))return;
+  const labels={email:'Email',message:'Message',task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Sheet',slide:'Presentation',chart:'Chart'};
+  const label=labels[kind];
+  if(!room||!Object.hasOwn(labels,kind))throw Error('Unknown meeting artifact.');
+  const record=workspaceRecords.find(r=>r.type==='meeting'&&!r.provider&&meetingRoomId(r.url)===room);
+  const old=previous&&files.find(f=>f.id===previous.id&&!f.trash);
+  if(previous&&(!old||old.updated!==previous.updated||old.scoutArtifact?.room!==room||old.scoutArtifact.kind!==kind))
+    throw Error('File changed outside the call. Save a new copy.');
+  const title=data.title?.trim()|| (kind==='message'?'Meeting message':'Untitled');
+  const name=title;
+  let file;
+  if(['email','message','task','event'].includes(kind)){
+    const folderName=data.folder?files.find(f=>f.id===data.folder)?.name:data.newFolder;
+    const fields=kind==='email'?{From:data.from,To:data.to,Subject:data.title}:
+      kind==='message'?{To:'Everyone in this meeting'}:
+      kind==='task'?{Task:title,Folder:folderName,Assignee:data.assignee,Due:data.due,Priority:data.priority}:
+      {Event:title,Date:data.date,Start:data.start,End:data.end,Location:data.location,Guests:data.guests,
+        Repeat:data.repeat||'Never',Reminder:data.reminder===''?'Off':data.reminder==='0'?'At start':data.reminder+' min before'};
+    const lines=Object.entries(fields).filter(([,value])=>value).map(([k,v])=>k+': '+v);
+    file=create('Doc',name,[state+' · '+label,...lines,'',data.body].join('\n'));
+  }else file=nativeMeetingFile(kind,title,data.body,name);
+  if(workspaceAccess(file.type)!==2)throw Error('Your role cannot save this file.');
+  file.parent=old?.parent??null;
+  file.meetingId=old?.meetingId||record?.id;
+  file.scoutArtifact={room,state,kind,label,targetId,sourceId};
+  const next=old?{...old,...file,id:old.id,starred:old.starred}:file;
+  if(!save(old?files.map(f=>f===old?next:f):[...files,next]))throw Error('Could not save the artifact.');
+  return {id:next.id,updated:next.updated};
+}
+function nativeMeetingFile(kind,title,body,name){
+  const type={doc:'Doc',note:'Note',sheet:'Sheet',chart:'Chart',slide:'Slide'}[kind];
+  if(!type||!body.trim())throw Error('Add content first.');
+  const lines=body.split('\n').filter(s=>s.trim());
+  let content=kind==='sheet'?lines.map(s=>s.split('\t').map(cell=>/^\s*=/.test(cell)?"'"+cell:cell)):
+    kind==='slide'?[[title,'','cover'],...lines.map((line,i)=>['Point '+(i+1),line])]:body;
+  if(kind==='chart'){
+    content=newChartReport();
+    content.columns=['Speaker','Count'];
+    content.rows=lines.map(line=>line.split('\t'));
+    if(content.rows.some(row=>row.length!==2||!row[0].trim()||!row[1].trim()||!Number.isFinite(Number(row[1]))||Number(row[1])<0))
+      throw Error('Enter a speaker and a nonnegative number for each row.');
+    content.source.name='Meeting decisions and actions';
+    content.pages[0].visuals.push({...newReportVisual(content),title});
+    if(!validChartReport(content))throw Error('Check the chart data.');
+  }
+  return create(type,name,content);
 }

@@ -82,7 +82,7 @@ async function capture(){
     const page=await browser.newPage({permissions:['microphone']});
     page.setDefaultTimeout(10000);
     await page.goto(base+'/call.html#'+room+'~'+secret);
-    await page.fill('#name','Host');
+    assert.equal(await page.locator('#name').inputValue(),'Host');
     await page.click('#join-submit');
     await page.click('#transcript-button');
     await page.waitForFunction(()=>roomInfo.transcribing);
