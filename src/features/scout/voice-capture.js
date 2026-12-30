@@ -62,10 +62,10 @@ class ScoutCapture extends AudioWorkletProcessor {
     if(!this.started){
       if(this.silent>sampleRate*.09)this.hot=0
       while(this.size>sampleRate*.32)this.size-=this.parts.shift().length
-    }else if(this.silent>sampleRate*.78){
+    }else if(this.silent>sampleRate*.96){
       if(this.hot>sampleRate*.15)this.emit(true)
       else {this.port.postMessage({type:'discard'});this.reset()}
-    }else if(this.size>=sampleRate*18 || (this.size>sampleRate*10 && this.silent>sampleRate*.16)){
+    }else if(this.size>=sampleRate*18 || (this.size>sampleRate*3 && this.silent>sampleRate*.22)){
       this.emit(false)
     }
     return true

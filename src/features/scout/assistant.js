@@ -445,6 +445,7 @@ async function closeAssistantTab(id) {
   const replacement = tabs[tabs.indexOf(id)+1] || tabs[tabs.indexOf(id)-1];
   assistantOpenTabs.delete(id);
   assistantQueues.delete(id);
+  saveScoutQueue(id);
   discardHeldReviews(id);
   assistantSubmitting.get(id)?.resume?.resolve();
   assistantHomeTabs.delete(id);
@@ -708,6 +709,7 @@ function syncAssistantConversation() {
     if (!assistantNewTabs.has(id) && !assistantConversation(id)) {
       assistantOpenTabs.delete(id);
       assistantQueues.delete(id);
+      saveScoutQueue(id);
       discardHeldReviews(id);
       assistantSubmitting.get(id)?.resume?.resolve();
     }
@@ -966,6 +968,7 @@ async function scoutStreamResult(response,request,signal){
     frame=null;
     if(signal.aborted || assistantReadingMode()!==request.scopeMode)return;
     request.preview=answer;
+    request.submission?.voice?.onPreview?.(answer);
     if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
   };
   try{
@@ -1092,6 +1095,7 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
     $('assistant-prompt').value = draft?.prompt || '';
     $('assistant-status').textContent = '';
   }
+  restoreScoutQueue(id);
   showAssistantHistory(false);
   toggleAssistant(true);
   assistantSubmitting.get(id)?.resume?.resolve();
@@ -1665,6 +1669,11 @@ function scoutMissingReceipt(question,text,request){
     (claim.test(response) || /^(?:done|all set|delivered|sent successfully)[.! ]*$/i.test(response)))
     return {name:'Missing delivery receipt',detail:'Use only confirmed delivery receipts. Never repeat a delivery.',
       error:'I couldn’t verify a send in this turn. Check the conversation or Sent folder before retrying.'};
+  if(!request.agentReceipt && !request.background && !request.inlineKind &&
+    /\b(?:follow[- ]?up|remind|monitor|keep an eye|check back|agent|automation|watch for)\b/i.test(question) &&
+    /\b(?:i(?:['’]ve| have)? (?:set up|scheduled|enabled|created) (?:a |the |your )?(?:new )?(?:agent|automation|reminder|follow[- ]?up|monitor)|i(?:['’]ll| will) (?:keep an eye|monitor|check back|follow up|remind you|watch for))\b/i.test(response))
+    return {name:'Missing schedule receipt',detail:'No follow-up or monitor was scheduled. Use create_agent for an explicit timed check or event, or ask for missing details.',
+      error:'I couldn’t verify a saved follow-up. Check Bots before relying on it.'};
   if(!request.outputs?.length && !request.artifactId && !request.inlineKind &&
     (assistantArtifactType(question) || /^(?:please )?(?:save|export|download)\b/i.test(question)) &&
     /(?:^|[.!?\n]\s*)(?:done[.!,: —-]+\s*)?(?:i(?:['’]ve| have)? (?:just )?)?(?:(?:successfully )?(?:saved|created|exported)\b|(?:the |your )?(?:file|document|spreadsheet|chart|deck|note) (?:was |is |has been )?(?:created|saved|ready)\b)/i.test(response))
@@ -1978,6 +1987,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     request.steer=()=>inference.abort();
     try{
       result=await query(canRead,undefined,signal);
+      await scoutWaitForVoice(request);
       signal.throwIfAborted();
       await scoutRuns.checkpoint(request);
       signal.throwIfAborted();
@@ -1985,6 +1995,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
       if(result.webQuery && !webResearch){
         const answer=await query(false,result.webQuery,signal);
+        await scoutWaitForVoice(request);
         signal.throwIfAborted();
         await scoutRuns.checkpoint(request);
         signal.throwIfAborted();
@@ -2000,6 +2011,16 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       continue;
     }finally{
       delete request.steer;
+    }
+    // A model may try to write on the first turn of a conditional request.
+    // Require a lookup or supplied source before it can act on a third party's response.
+    const condition=question.replace(/"[^"\n]*"|“[^”\n]*”/g,'');
+    if((result.actions || result.fileEdit || result.draft || result.external && result.external.operation!=='read_cloud_file') &&
+       /\b(?:if|when|once|unless|only after|as soon as)\b[^.!?\n]{0,100}\b(?:repl(?:y|ies|ied)|respond(?:s|ed)?|confirm(?:s|ed|ation)?|approv(?:e|es|ed|al)|accept(?:s|ed)?)\b/i.test(condition) &&
+       !sources.some(s=>s.text?.trim()) && !steps.some(s=>typeof s.action==='object' && s.action?.source ||
+         ['Mailbox page','read_cloud_file'].includes(s.action)) && !evidence.size){
+      result={error:'I need to verify that condition before making changes.',rejectedTool:{
+        name:'conditional_action',hint:'First check the relevant source and establish that the condition holds. For a future check use create_agent with explicit timing or a supported event. Otherwise ask for the missing evidence. No changes were made.'}};
     }
     // A malformed populated file can be corrected before *any* part of
     // the batch reaches an approval, calendar reservation or other write.
@@ -2091,7 +2112,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         evidence.add(fileId);
       }else if(name==='create_agent'&&allowActions){
         scoutEndCheckpoint(request);
-        recordStep('Completed agent creation',await agentTools.createReviewedAgent(request,scope,args));
+        const saved=await agentTools.createReviewedAgent(request,scope,args);
+        recordStep('Completed agent creation',saved);
+        if(!saved.confirmed)return {text:'“'+saved.name+'” is saved in Bots. I couldn’t confirm the background schedule. Check Bots before relying on it.'};
       }else if(name==='move_deal'&&allowActions){
         scoutEndCheckpoint(request);
         recordStep('Completed CRM stage change',await scoutMoveDeal(args,request));
@@ -2386,12 +2409,42 @@ function captureScoutTurn(prompt,voice=null){
   return entry;
 }
 
+// Keep the queue across a refresh in this tab. Never persist capabilities,
+// attachments, editor state, signed URLs, live approvals or a voice session.
+function scoutQueueKey(id){return 'briq.scout.queue.'+(window.briqIdentity?.id || window.betaAccount?.id || window.betaAccount?.email || 'local')+'.'+id;}
+function saveScoutQueue(id){
+  try{
+    const key=scoutQueueKey(id),items=[];
+    for(const item of assistantQueues.get(id) || []){
+      if(item.attachments.size || item.upload || item.inputError || item.editor || item.mode==='selection')continue;
+      items.push({prompt:item.prompt,mode:item.mode,project:item.project});
+    }
+    if(items.length)sessionStorage.setItem(key,JSON.stringify({at:Date.now(),items}));
+    else sessionStorage.removeItem(key);
+  }catch{ /* The live queue still works with browser storage disabled. */ }
+}
+function restoreScoutQueue(id){
+  if(assistantQueues.has(id) || !assistantConversation(id))return;
+  try{
+    const key=scoutQueueKey(id);
+    const data=JSON.parse(sessionStorage.getItem(key));
+    if(!data)return;
+    if(!Array.isArray(data.items) || !(Date.now()-data.at<86400000)){
+      sessionStorage.removeItem(key);
+      return;
+    }
+    const queue=data.items.filter(item=>typeof item?.prompt==='string' && item.prompt.trim() && item.prompt.length<=4000)
+      .map(({prompt,mode,project})=>({prompt,mode,project,editor:null,attachments:new Map(),autoApprove:false,recovered:true}));
+    if(queue.length)assistantQueues.set(id,queue);
+  }catch{ /* Ignore unavailable tab storage. */ }
+}
 function queueScoutTurn(prompt,voiceEntry){
   const id=assistantThreadId;
   const queue=assistantQueues.get(id) || [];
   const entry=voiceEntry || captureScoutTurn(prompt);
   queue.push(entry);
   assistantQueues.set(id,queue);
+  saveScoutQueue(id);
   if(!voiceEntry)$('assistant-prompt').value='';
   $('assistant-status').textContent='';
   updateAssistantSend();
@@ -2411,6 +2464,7 @@ function removeScoutTurn(id,entry){
   (assistantRequests.get(id) || assistantSubmitting.get(id))?.directions.delete(entry);
   queue.splice(queue.indexOf(entry),1);
   if(!queue.length)assistantQueues.delete(id);
+  saveScoutQueue(id);
   if(id===assistantThreadId)renderAssistantQueue();
 }
 
@@ -2427,7 +2481,7 @@ function scoutDirectionFits(entry,pending,id){
 function steerScoutTurn(id,entry){
   if(id!==assistantThreadId || !assistantQueues.get(id)?.includes(entry))return;
   const pending=assistantRequests.get(id) || assistantSubmitting.get(id);
-  if(!pending)return sendQueuedTurn(id,entry);
+  if(!pending)return sendQueuedTurn(id,entry,true);
   if(pending.signal?.aborted || entry.upload || entry.inputError || pending.directions.has(entry))return;
   if(pending.review){
     // A queued direction can revise a draft, never authorize an action.
@@ -2440,7 +2494,10 @@ function steerScoutTurn(id,entry){
   renderAssistantQueue();
 }
 
-function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0]){
+function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0],explicit=false){
+  // A reload may have interrupted a previous write. Do not replay a recovered
+  // instruction just because an unrelated turn in the same thread succeeded.
+  if(entry?.recovered && !explicit)return;
   if(!entry || !assistantOpenTabs.has(id) || assistantRequests.has(id) ||
     assistantSubmitting.has(id) || !assistantQueues.get(id)?.includes(entry))return;
   // Resolve the prompt and its reading scope only in the originating chat.
@@ -2503,6 +2560,7 @@ function renderAssistantQueue(){
     if(queue[0]!==entry)actions.push(['Move to front',()=>{
       queue.splice(queue.indexOf(entry),1);
       queue.unshift(entry);
+      saveScoutQueue(id);
       renderAssistantQueue();
     }]);
     row.append(text,steer,discard,...toolbarMore('Queued message options',actions));
@@ -2550,6 +2608,17 @@ function submitScoutPrompt(){
   const input=$('assistant-prompt'),text=input.value.trim();
   if(!text || text.length>4000)return sendAssistantMessage(input.value);
   const request=assistantRequests.get(assistantThreadId);
+  if(request && !request.review && !request.run?.review && !assistantAttachments.size &&
+     ['cancel','hold'].includes(scoutReviewCommand(text)) && /^(?:(?:please|could you|would you|can you) )?(?:stop|pause|cancel|wait|hold on|don['’]t send|do not send|never ?mind)\b/i.test(text)){
+    if(request.committing){
+      $('assistant-status').textContent='Finishing the current change.';
+      return;
+    }
+    input.value='';
+    request.abort();
+    updateAssistantSend();
+    return;
+  }
   if(request?.run?.steering && !request.review && !request.committing){
     if(assistantUploadQueues.has(assistantAttachments)){
       $('assistant-status').textContent='Wait for the upload to finish before steering.';
@@ -2580,12 +2649,24 @@ function submitScoutPrompt(){
 
 // Keep the call bound to one conversation, even when a compact call loses focus.
 // A spoken turn can use the chat's attachments without consuming its unsent draft.
-function createScoutVoiceSession(signal,onReply){
+function createScoutVoiceSession(signal,onReply,onPreview){
   let id=scoutChatVisible(assistantThreadId)?assistantThreadId:null;
   let promptId;
   const here=()=>id===assistantThreadId && assistantOpenTabs.has(id) && !window.frameElement?.hidden;
   const pending=()=>assistantRequests.get(id) || assistantSubmitting.get(id);
-  const mine=req=>(req?.submission || req)?.voice?.signal===signal;
+  const mine=req=>!!req && ((req.submission || req).voice?.signal===signal ||
+    !(req.submission || req).voice || (req.submission || req).voice.signal.aborted);
+  function listen(snapshot){
+    const entry=snapshot.submission;
+    if(!entry || !mine(snapshot.work) || snapshot.work.committing)return;
+    const gates=entry.listening ||= new Set();
+    const gate=Promise.withResolvers();
+    gates.add(gate.promise);
+    return ()=>{
+      gates.delete(gate.promise);
+      gate.resolve();
+    };
+  }
   function show(){
     if(!id){
       openAssistantThread(null);
@@ -2616,10 +2697,9 @@ function createScoutVoiceSession(signal,onReply){
     else work.voice.cancelled=true;
   }
   signal.addEventListener('abort',()=>{
-    stop();
-    // An ended call cannot speak or authorize work later. Leave the queued
-    // prompts available as ordinary, editable chat entries after Stop.
-    for(const entry of assistantQueues.get(id) || [])if(mine(entry))delete entry.voice;
+    // Ending audio is independent of stopping a submitted task. Keep pending
+    // approvals in chat. The closed call can no longer speak, steer or approve.
+    for(const entry of assistantQueues.get(id) || [])if(entry.voice?.signal===signal)delete entry.voice;
   },{once:true});
   async function start(entry){
     if(signal.aborted)return;
@@ -2628,7 +2708,7 @@ function createScoutVoiceSession(signal,onReply){
       if(signal.aborted || entry.voice.cancelled)return;
       promptId=entry.voice.promptId;
       const reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
-      if(here())onReply(reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
+      onReply(reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
     }catch{
       if(!signal.aborted)onReply({text:'I couldn’t finish that request. Please try again.'});
     }
@@ -2649,7 +2729,10 @@ function createScoutVoiceSession(signal,onReply){
     const {work,decision,held,queue}=status();
     const command=text.trim().toLowerCase().replace(/[.!]+$/,'').replace(/\s+/g,' ').replace(/^(?:hey )?scout,? /,'').replace(/^please /,'').replace(/,? please$/,'');
     if(/^(stop (talking|speaking|reading)|quiet|be quiet)$/.test(command))return '';
-    const question=command.replace(/\?$/,'');
+    const question=command.replace(/\?$/,'').replace(/^(?:can|could|would) you (?:please )?/,'');
+    const intent=scoutReviewCommand(command);
+    if(decision && /^(?:who (?:is|are) (?:this|that|it) (?:going|addressed) to|who(?:'s|’s| is) (?:the )?recipient|read (?:it|this|that|the (?:draft|message)) back(?: to me)?|what does (?:it|this|that) say)$/.test(question))return decision.detail;
+    if(intent==='hold' && decision)return 'I’ll wait for your confirmation.';
     if(/^(what(?:'s|’s| is) (?:in (?:the |my )?queue|queued)|read (?:the |my )?queue)$/.test(question))
       return queue.length?queue.map(({prompt},i)=>(i+1)+'. '+prompt).join('\n'):'There’s nothing queued.';
     if(work && /^(what are you (?:doing|working on)|what(?:'s|’s| is) (?:the )?(?:status|progress))$/.test(question))
@@ -2664,7 +2747,8 @@ function createScoutVoiceSession(signal,onReply){
       queueAction(entry,steer);
       return steer?'Applying your direction…':'Removed from the queue.';
     }
-    const cancel=/^(?:no,? )?(cancel( it| that| this)?|never ?mind|stop( that| working)?|don['’]?t send( it)?|do not send( it)?)$/.test(command);
+    const cancel=intent==='cancel' && (decision || command!=='no') || command==='stop working' ||
+      intent==='hold' && !!work && !work.run;
     const approve=/^(?:yes,? )?(?:approve(?: it| this| this action| the action)?|confirm(?: it| this action)?|send(?: it| the message| the email| this)?(?: now)?|save (?:the )?draft|create (?:the )?event|run (?:the )?plan|allow once)$/.test(command);
     if(decision){
       if(cancel || command==='no')return decide(atStart?.decision,false);
@@ -2677,22 +2761,25 @@ function createScoutVoiceSession(signal,onReply){
           verb.replace(' the ',' ')!==action)return 'Use the action shown on this card.';
         return decide(atStart?.decision,true);
       }
-      if(/^(yes|yeah|yep|okay|ok|sure|go ahead|do it|yes,? (please|go ahead))$/.test(command))return 'Say “approve this action” or “cancel”.';
+      if(/^(yes|yeah|yep|okay|ok|sure|go ahead|do it|yes,? (please|go ahead))$/.test(question) ||
+        (command.endsWith('?') && (question===action || /^(?:approve|confirm|send)(?: it| this| the message| the email| this action)?(?: now)?$/.test(question))))return 'Say “approve this action” or “cancel”.';
       const edit=text.replace(/^(?:actually|instead|no|wait)[, ]+/i,'');
       if(scoutReviewCommand(edit)==='revise' || /^change (?:the )?subject to /i.test(edit)){
         if(!decision.ready || atStart?.decision?.key!==decision.key || atStart.decision.version!==decision.version)
           return 'Review the current draft before changing it.';
         return work.respondToReview?.(edit,false)?'Revising the draft…':'Edit this action in chat before confirming.';
       }
+      if(/\b(?:don['’]?t|do not|hold off|not yet|wait|before (?:you|sending))\b/i.test(command))
+        return 'I’ll leave this pending. Say “cancel” to discard it or tell me what to change.';
     }else if(atStart?.decision || approve){
       return 'There’s no matching action to approve.';
     }
     if(cancel){
       if(mine(work) && (work.submission || work)===atStart?.submission && !work.committing)stop();
-      return work?.committing?'Finishing the current change.':'';
+      return work?.committing?'Finishing the current change.':intent==='hold'?'I stopped the current request. Say “continue” when you’re ready.':'';
     }
-    if(work?.run && !held && mine(work) && work===atStart?.work && /^(pause|resume|retry)( the)?( run| task| step)?$/.test(command)){
-      const name=command.startsWith('pause')?'Pause':work.run.failed?'Retry step':'Resume';
+    if(work?.run && !held && mine(work) && work===atStart?.work && (intent==='hold' || /^(pause|resume|retry)( the)?( run| task| step)?$/.test(command))){
+      const name=intent==='hold' || command.startsWith('pause')?'Pause':work.run.failed?'Retry step':'Resume';
       const control=[...work.run.card.querySelectorAll('.scout-review-actions button')].find(el=>el.textContent===name);
       if(control && !control.disabled)control.click();
       return '';
@@ -2705,7 +2792,7 @@ function createScoutVoiceSession(signal,onReply){
       (work.run?.steering || steer.test(command));
     const prompt=text.replace(next,'').replace(/^steer[, :]+/i,'').trim();
     if(!prompt)return 'What would you like me to do?';
-    const entry=captureScoutTurn(prompt,{signal,start});
+    const entry=captureScoutTurn(prompt,{signal,start,onPreview});
     // Follow-ups inherit saved conversation context, not another copy of
     // attachments still sitting in the text composer.
     if(work){entry.attachments=new Map();entry.upload=null;}
@@ -2755,7 +2842,7 @@ function createScoutVoiceSession(signal,onReply){
     }
     if(group.childElementCount)host.append(group);
   }
-  return {send,status,decide,queueAction,show,preview};
+  return {send,status,decide,queueAction,show,preview,listen};
 }
 
 async function sendAssistantMessage(value,queued=null) {
@@ -2794,7 +2881,7 @@ async function sendAssistantMessage(value,queued=null) {
     }
     // A different chat owns the composer after a tab switch. Keep this send
     // with the original chat until its scope can be resolved again.
-    if(submission.voice && (submission.voice.signal.aborted || submission.voice.cancelled || assistantThreadId!==thread))return;
+    if(submission.voice?.cancelled)return;
     while(assistantThreadId!==thread && assistantOpenTabs.has(thread)){
       submission.resume=Promise.withResolvers();
       await submission.resume.promise;
@@ -2819,6 +2906,7 @@ async function sendAssistantMessage(value,queued=null) {
         if(here)refreshAssistantContext();
       }else{
         assistantQueues.set(thread,[submission,...(assistantQueues.get(thread)||[])]);
+        saveScoutQueue(thread);
         if(here)renderAssistantQueue();
       }
     }
@@ -2977,6 +3065,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     request.signal.throwIfAborted();
     if(inputError)throw Error(inputError);
     request.inlineKind=inlineKind;
+    // A delegated assignment must not fall through to immediate send, edit or
+    // calendar shortcuts because it happens to contain one of those verbs.
+    if(!resume && !guided && scoutBackgroundAssignment(prompt)){
+      const receipt=await scoutWorkCommand(prompt,request,scope,attached);
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',receipt))
+        throw Error('The job was submitted but I couldn’t save its receipt.');
+      return;
+    }
     if(!attached.length && !useSelection && !resume && !guided){
       if(scoutFileAudit.matches(prompt)){
         await scoutFileAudit.scan(request,scope,prompt);
@@ -3298,6 +3394,13 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         if(!assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
         if(files!==beforeFiles || workspaceRecords!==beforeRecords)throw Error('The workspace changed while preparing the meeting. Try again.');
       }
+      if(request.submission?.listening?.size){
+        const beforeFiles=files,beforeRecords=workspaceRecords;
+        await scoutWaitForVoice(request);
+        if(files!==beforeFiles || workspaceRecords!==beforeRecords)
+          throw Error('The workspace changed during the interruption. Please check the latest version before retrying.');
+      }
+      scoutCheckRequest(request);
       const continuing=request.continuing;
       request.continuing=null;
       const checkpoint=progressPoint(continuing,plan.files,
@@ -3371,7 +3474,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       }
     }
     if(localActions)artifactType=null;
-    if(model==='local' && !localActions && artifactType && /(?:\b(?:do not|don['’]t|never|unless|only if|instead of)\b|["“”])/i.test(prompt.replace(/"[^"\n]*"|“[^”\n]*”/g,'')))
+    if(model==='local' && !localActions && artifactType && /(?:\b(?:do not|don['’]t|never|unless|if|once|when|provided that|as soon as|instead of)\b|["“”])/i.test(prompt.replace(/"[^"\n]*"|“[^”\n]*”/g,'')))
       throw Error('Please clarify what to create. No changes were made.');
     if(!actionsEnabled && (localActions || artifactType))throw Error('Enable workspace actions in Settings to make this change.');
     let chartSource;
@@ -3547,6 +3650,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       const queue=assistantQueues.get(id);
       if(queue && request.directions.size)
         assistantQueues.set(id,[...request.directions,...queue.filter(entry=>!request.directions.has(entry))]);
+      saveScoutQueue(id);
       sendQueuedTurn(id);
     }
   }

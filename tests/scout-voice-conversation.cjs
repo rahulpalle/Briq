@@ -57,6 +57,26 @@ async function main(){
       const body=JSON.parse(opts.body);
       requests.push({input:body.input.map(m=>m.content).join('\n'),prompt,instructions:body.instructions});
       await gates.get(prompt)?.promise;
+      if(prompt==='Create a folder called Pending review if the customer confirms.'){
+        if(!context.steps.length)return tool('run_workspace_actions',{actions:[{action:'create_folder',name:'Pending review',destination:''}],continueTask:false});
+        assert.match(JSON.stringify(context.steps),/conditional_action/);
+        return reply('Which customer should I check?');
+      }
+      if(prompt==='Check once for a reply on January 12, 2034 at noon'){
+        if(!context.steps.length)return tool('create_agent',{name:'Follow-up check',task:'Check for the reply. Prepare a draft if missing.',repeat:'once',
+          date:'2034-01-12',time:'12:00',access:[],background:false,quiet:false,event:'',filter:''});
+        return reply('Scheduled a single check.');
+      }
+      if(prompt==='Monitor my tasks even when Briq is closed'){
+        if(!context.steps.length)return tool('create_agent',{name:'Offline monitor',task:'Review each finished task.',repeat:'event',
+          date:'',time:'',access:[],background:true,quiet:true,event:'task_done',filter:'Launch'});
+        return reply('The background schedule is working.');
+      }
+      if(prompt==='Monitor completed tasks for me'){
+        if(!context.steps.length)return tool('create_agent',{name:'Completion watch',task:'Review each finished task.',repeat:'event',
+          date:'',time:'',access:[],background:false,quiet:true,event:'task_done',filter:'Launch'});
+        return reply('Saved your monitor.');
+      }
       if(prompt==='Draft a message for Aadi Katyal'){
         if(!context.steps.length)return tool('inspect_suite',{source:'messages',id:'',start:'',end:''});
         return tool('connected_action',{operation:'send_message',id:'room-a',body:'Can we meet at five?'});
@@ -115,7 +135,15 @@ async function main(){
           {id:'room-a',name:'Aadi Katyal',members:['person-a'],kind:'direct'},
           {id:'room-b',name:'Sam Lee',members:['person-b'],kind:'direct'}
         ]};
-        if(action==='send')writes.push({query,payload});
+        if(action==='send'){
+          writes.push({query,payload});
+          if(window.dropAck)throw new TypeError('Simulated lost acknowledgement');
+        }
+        if(action==='send-status'){
+          if(query.requestId!==writes.at(-1)?.payload.id)throw Error('Wrong message');
+          window.reconciled=(window.reconciled || 0)+1;
+          return {ok:true,id:'sender-'+query.requestId};
+        }
         return {ok:true};
       };
     });
@@ -191,6 +219,9 @@ async function main(){
     await say('yes');
     await caption('approve this action');
     assert.equal((await writes()).length,0);
+    await say('Send it?');
+    await caption('approve this action');
+    assert.equal(await page.evaluate(()=>assistantQueues.size),0);
     await say('Run the plan');
     assert.equal((await writes()).length,0);
     const late=Promise.withResolvers();
@@ -201,11 +232,16 @@ async function main(){
     late.resolve('Send it');
     await caption('Review the current action');
     assert.equal((await writes()).length,0);
+    await say('Who is this going to?');
+    await caption('Sam Lee');
+    assert.equal(await page.evaluate(()=>assistantQueues.size),0);
     await say('Make it say Are we still on for Friday?');
     await review.filter({hasText:/still on for Friday/}).waitFor();
     await call.locator('.voice-primary:enabled').waitFor();
+    await page.evaluate(()=>window.dropAck=true);
     await say('Send it');
     await idle();
+    assert.equal(await page.evaluate(()=>window.reconciled),1);
     assert.equal((await writes()).length,1);
     assert.match(JSON.stringify(await writes()),/Friday/);
     await say('Send it');
@@ -255,9 +291,58 @@ async function main(){
     await idle();
     assert.match(requests.at(-1).input,/Finally check the end/);
     console.log('PASS longer than 4000 character transcript reaches the model');
+    await say('Create a folder called Pending review if the customer confirms.');
+    await idle();
+    await caption('Which customer should I check?');
+    assert.equal(await page.evaluate(()=>files.some(file=>file.name==='Pending review')),false);
+    console.log('PASS an unverified conditional model write is rejected before creating a folder');
+    await say('Remember my goal is to launch in May');
+    await review.filter({hasText:'launch in May'}).waitFor();
+    await say('Remember');
+    await idle();
+    await say('What are my goals?');
+    await caption('launch in May');
+    console.log('PASS voice goal requires approval and is available for a follow-up');
+    await say('Check once for a reply on January 12, 2034 at noon');
+    await review.filter({hasText:'2034-01-12'}).waitFor();
+    await say('Create agent');
+    await idle();
+    await caption('Scheduled a single check.');
+    await say('Monitor completed tasks for me');
+    await review.filter({hasText:'Launch'}).waitFor();
+    await say('Create agent');
+    await idle();
+    await caption('Saved your monitor.');
+    const saved=await page.evaluate(()=>assistantConversation().content.filter(m=>m.agentReceipt).map(m=>m.agentReceipt));
+    assert.deepEqual(saved.map(x=>x.name),['Follow-up check','Completion watch']);
+    console.log('PASS voice creates a reviewed one-time check and event monitor with distinct saved receipts');
+    await page.evaluate(()=>{agentAutomation.sync=async()=>{throw Error('Connection unavailable')};});
+    await say('Monitor my tasks even when Briq is closed');
+    await review.filter({hasText:'Offline monitor'}).waitFor();
+    await say('Create agent');
+    await idle();
+    await caption('couldn’t confirm the background schedule');
+    assert.ok(!spoken.some(text=>text.includes('The background schedule is working.')));
+    console.log('PASS a saved monitor with failed background registration never claims it is running');
     await say('Draft a message for Aadi Katyal');
     await review.waitFor();
-    await say('Cancel');
+    await say('Wait, don’t send that.');
+    await idle();
+    const analysisGate=slow('Assess the updated launch schedule');
+    await say('Assess the updated launch schedule');
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    const correction=Promise.withResolvers();
+    transcript.push(correction.promise);
+    await page.evaluate(()=>{clip('start');clip('end');});
+    await page.waitForFunction(()=>assistantRequests.get(assistantThreadId)?.submission.listening?.size===1);
+    analysisGate.resolve();
+    await page.waitForTimeout(200);
+    assert.ok(await page.evaluate(()=>!!assistantRequests.get(assistantThreadId)?.steer));
+    correction.resolve('Could you stop for a second?');
+    await idle();
+    assert.ok(!spoken.includes('Answer for Assess the updated launch schedule'));
+    assert.equal(await page.evaluate(()=>assistantQueues.size),0);
+    console.log('PASS pending inference waits for a delayed interruption and cannot race past Stop');
     await idle();
     assert.equal((await writes()).length,1);
     const blocked=Promise.withResolvers();
@@ -270,6 +355,36 @@ async function main(){
     assert.equal(await page.locator('#assistant-prompt').inputValue(),'Keep this draft');
     assert.deepEqual(errors,[]);
     console.log('PASS cancellation, mute, hangup and preserving the unsent composer');
+    const continueGate=slow('Research the quarterly targets');
+    await page.click('#scout-voice-launch');
+    await wait('Listening');
+    await say('Research the quarterly targets');
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    await say('After that, summarize the changes');
+    await call.locator('.voice-queue').filter({hasText:'summarize the changes'}).waitFor();
+    await page.click('.end-voice');
+    continueGate.resolve();
+    await page.waitForFunction(()=>assistantConversation()?.content.at(-1)?.text==='Answer for summarize the changes');
+    await idle();
+    assert.deepEqual(requests.slice(-2).map(x=>x.prompt),['Research the quarterly targets','summarize the changes']);
+    assert.ok(!spoken.some(text=>text.includes('Answer for Research the quarterly targets')));
+    console.log('PASS hanging up ends audio while accepted work and a queued follow-up finish in chat');
+    const thread=await page.evaluate(()=>{
+      queueScoutTurn('Review last month’s totals');
+      return assistantThreadId;
+    });
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.evaluate(id=>openAssistantThread(id),thread);
+    await page.locator('#assistant-queue').filter({hasText:'Review last month’s totals'}).waitFor();
+    const state=await page.evaluate(()=>{
+      const [entry]=assistantQueues.get(assistantThreadId);
+      return {recovered:entry.recovered,auto:entry.autoApprove,voice:!!entry.voice};
+    });
+    assert.deepEqual(state,{recovered:true,auto:false,voice:false});
+    assert.ok(await page.evaluate(()=>scoutMemories().some(entry=>entry.kind==='goal' && entry.text.includes('launch in May'))));
+    assert.equal(requests.some(x=>x.prompt==='Review last month’s totals'),false);
+    assert.deepEqual(errors,[]);
+    console.log('PASS queued text survives reload without replaying approvals or sending automatically');
   }catch(error){
     console.error(await callState(),errors.slice(0,2),requests.slice(-2).map(r=>r.prompt),spoken.slice(-2));
     throw error;

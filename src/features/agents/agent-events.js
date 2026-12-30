@@ -11,6 +11,7 @@ function localClock(timeZone,at=Date.now()){
 }
 
 function matchesDay(plan,day,weekday){
+  if(plan.repeat==='once')return plan.date===day;
   if(plan.repeat==='weekly')return weekday===plan.day;
   if(plan.repeat==='weekdays')return weekday>0 && weekday<6;
   if(plan.repeat==='custom')return Boolean(plan.days?.includes(weekday));
@@ -24,6 +25,12 @@ function matchesDay(plan,day,weekday){
 // Latest scheduled occurrence at or before now, if it falls within the last day.
 function dueOccurrence(plan,timeZone,now=Date.now()){
   if(!plan)return null;
+  if(plan.repeat==='once'){
+    // Resolve the actual instant at approval. A clock change or a repeated DST
+    // hour must never turn a single follow-up into a recurring job.
+    const at=plan.at;
+    return Number.isFinite(at) && at>plan.since && at<=now && now-at<86400000 ? {day:plan.date,at}:null;
+  }
   for(const back of [0,1]){
     const probe=localClock(timeZone,now-back*86400000);
     const [hour,minute]=plan.time.split(':').map(Number);

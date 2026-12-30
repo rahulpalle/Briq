@@ -127,7 +127,12 @@ const {join}=require('node:path');
     const message={id:'22222222-2222-4222-8222-222222222222',message:'Message after unblock'};
     assert.equal((await conversationAction('send',room.id,message)).status,403);
     assert.equal((await conversationAction('conversation-block',room.id,{blocked:false})).status,200);
+    const checkSend=async id=>(await fetch(emailOrigin+'/api/collab?'+new URLSearchParams({
+      action:'send-status',room:id,workspace:'default',requestId:message.id}))).json();
+    assert.deepEqual(await checkSend(room.id),{ok:false});
     assert.equal((await conversationAction('send',room.id,message)).status,200);
+    assert.deepEqual(await checkSend(room.id),{ok:true,id:user+'-'+message.id});
+    assert.deepEqual(await checkSend(general.id),{ok:false});
     await new Promise(resolve=>emailServer.close(resolve));
 
     const legacy=new Map();

@@ -103,7 +103,7 @@ async function main(){
     assert.equal(await longPlan,'Plan complete');
     console.log('PASS paused and resumed a 14-step plan after approval');
     await page.evaluate(()=>openAssistantThread(null));
-    const pending=ask('Background task: Write my proposal');
+    const pending=ask('Please write my proposal in the background');
     await approve('Run in background');await pending;
     const id=await page.evaluate(()=>scoutPending()[0].thread);
     await page.close();pause.resolve();page=await context.newPage();await open();

@@ -83,6 +83,8 @@ window.installScoutVoice=function(logo){
   }
   function release(c){
     c.micSession?.abort()
+    for(const release of c.holds)release()
+    c.holds.clear()
     c.recording=null
     c.pending=0
     c.inputs=Promise.resolve()
@@ -151,7 +153,7 @@ window.installScoutVoice=function(logo){
       c.capture?.port.postMessage({playback:false})
     }
   }
-  function speak(c,text){
+  function speak(c,text,answerText=false){
     const generation=c.generation
     const current=()=>c===active && generation===c.generation
     c.playback=c.playback.then(async()=>{
@@ -161,22 +163,25 @@ window.installScoutVoice=function(logo){
       async function prepare(){
         if(!rest)return
         // Start with a short phrase and prepare the next clip during playback.
-        const limit=rest===text?220:650
+        const limit=rest===text?160:480
         const phrase=rest.slice(0,limit).match(/^(.{30,}?[.!?])\s/s)
         const space=rest.lastIndexOf(' ',limit)
-        const cut=rest.length<=limit?rest.length:phrase?phrase[1].length:space>limit/2?space:limit
+        const cut=phrase && rest===text?phrase[1].length:rest.length<=limit?rest.length:space>limit/2?space:limit
+        const remaining=rest
         const speak=rest.slice(0,cut)
         rest=rest.slice(cut).trimStart()
         const {sound}=await request({speak},controller.signal)
         controller.signal.throwIfAborted()
-        return c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+        const buffer=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+        return {buffer,remaining}
       }
       try{
         listen(c)
         let audio=await prepare()
         while(current() && audio){
           const player=c.player=c.ctx.createBufferSource()
-          player.buffer=audio
+          if(answerText)c.unheard=audio.remaining
+          player.buffer=audio.buffer
           player.connect(c.out)
           c.capture?.port.postMessage({playback:true})
           listen(c)
@@ -190,6 +195,7 @@ window.installScoutVoice=function(logo){
           c.player=null
           c.capture?.port.postMessage({playback:false})
           audio=await next
+          if(current() && answerText && !audio)c.unheard=''
         }
       }catch{
         // Keep the response or approval visible if speech is unavailable.
@@ -212,9 +218,15 @@ window.installScoutVoice=function(logo){
   function submit(c,text,start){
     if(c!==active || !text)return
     if(start.decision && start.input!==c.input)return listen(c)
+    if(!start.decision && !start.work && c.unheard &&
+       /^(?:please )?(?:keep (?:talking|reading)|go on|resume (?:reading|speaking)|continue (?:reading|where you left off|from there))[.!]?$/i.test(text)){
+      listen(c,c.last)
+      speak(c,c.unheard,true)
+      return
+    }
     if(!start.decision && c.last && /^(?:repeat that|say (?:that|it) again|read (?:that|it) again)[.!]?$/i.test(text)){
       listen(c,c.last)
-      speak(c,c.last)
+      speak(c,c.last,true)
       return
     }
     const note=c.chat.send(text,start)
@@ -254,7 +266,12 @@ window.installScoutVoice=function(logo){
     if(data.type==='start'){
       if(c.chat.status().away)return
       interrupt(c)
-      c.recording={start:snapshot(c),parts:[]}
+      const start=snapshot(c)
+      const unlock=c.chat.listen(start)
+      if(unlock)c.holds.add(unlock)
+      c.recording={start,parts:[],release(){
+        if(unlock && c.holds.delete(unlock))unlock()
+      }}
       listen(c,'')
       return
     }
@@ -264,7 +281,10 @@ window.installScoutVoice=function(logo){
     if(data.audio)turn.parts.push(transcribe(data,signal).catch(()=>null))
     if(data.type==='chunk')return
     c.recording=null
-    if(data.type==='discard')return listen(c)
+    if(data.type==='discard'){
+      turn.release()
+      return listen(c)
+    }
     // Start uploads as clips arrive, but deliver complete utterances in order.
     c.pending++
     listen(c)
@@ -279,7 +299,7 @@ window.installScoutVoice=function(logo){
       submit(c,combine(parts),turn.start)
     }).catch(()=>{
       if(!signal.aborted)listen(c,'I couldn’t process that. Please try again.')
-    })
+    }).finally(turn.release)
   }
   function hidePanel(){
     panel.hidden=true
@@ -299,7 +319,10 @@ window.installScoutVoice=function(logo){
   function answer(c,reply){
     if(c!==active)return
     const body=(reply.text || '').replace(/\*\*([^*]+)\*\*/g,'$1')
-    if(c.recording || c.pending || c.chat.status().decision)return
+    if(c.recording || c.pending || c.chat.status().decision || c.chat.status().away){
+      c.deferred.push(reply)
+      return
+    }
     c.displayed=null
     hidePanel()
     const content=document.createElement('div')
@@ -319,12 +342,14 @@ window.installScoutVoice=function(logo){
       .replace(/^#{1,6}\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
     listen(c,visual && panel.querySelector('.scout-rich-reply')?'':body)
     c.last=spoken
-    speak(c,spoken)
+    c.unheard=spoken
+    speak(c,spoken,true)
   }
   function review(c,d){
     c.displayed=d
     hidePanel()
     if(!d)return
+    c.unheard=''
     const title=document.createElement('strong'),detail=document.createElement('div')
     title.textContent=d.title || d.action
     detail.className='voice-detail'
@@ -360,6 +385,9 @@ window.installScoutVoice=function(logo){
     if(c!==active)return
     const state=c.chat.status()
     const {decision,queue:entries=[],work,away}=state
+    if(c.deferred.length && !away && !decision && !c.pending && !c.recording && !c.speech && !c.player){
+      answer(c,c.deferred.shift())
+    }
     const prev=c.displayed
     if(away && !c.away){
       interrupt(c)
@@ -468,9 +496,11 @@ window.installScoutVoice=function(logo){
     const pane=frame?.contentDocument?.defaultView
     const owner=drawer?.contentDocument?.defaultView || (pane?.isFullPageScout?.()?pane:window)
     const lifecycle=new AbortController()
-    const chat=(owner.createScoutVoiceSession || createScoutVoiceSession)(lifecycle.signal,reply=>answer(c,reply))
+    const chat=(owner.createScoutVoiceSession || createScoutVoiceSession)(lifecycle.signal,reply=>answer(c,reply),preview=>{
+      if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away)listen(c,preview)
+    })
     const c=active={ctx,chat,lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),
-      pending:0,generation:0,input:0,inputs:Promise.resolve(),playback:Promise.resolve()}
+      holds:new Set(),deferred:[],pending:0,generation:0,input:0,inputs:Promise.resolve(),playback:Promise.resolve()}
     c.refresh=setInterval(()=>refresh(c),150)
     c.in.fftSize=c.out.fftSize=512
     c.out.connect(ctx.destination)

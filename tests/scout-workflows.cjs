@@ -1,7 +1,7 @@
 // Isolated workspaces. Defaults to built-in Scout. Use --model=ID for paid comparisons.
 const bench=require('./scout-benchmark-model.cjs'),{model}=bench;
 if(model!=='local' && !process.argv.includes('--quick') && !process.argv.includes('--full'))
-  throw Error('Select --quick (30 workflows) or explicitly specify --full (1,000 workflows) for a paid benchmark.');
+  throw Error('Select --quick (30 standard or 36 complex workflows) or explicitly specify --full (1,000 standard or 96 complex workflows) for a paid benchmark.');
 const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const iso=i=>new Date(Date.UTC(2032,0,i+1)).toISOString().slice(0,10);
@@ -132,7 +132,10 @@ async function run(){
       const group=summary[category]??={total:0,passed:0};
       group.total++;if(pass)group.passed++;
     }
-    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,errors,summary,totals:bench.aggregate(results),results},null,2));
+    const times=results.map(r=>r.elapsedMs).sort((a,b)=>a-b);
+    const score={passed:results.filter(r=>r.pass).length,total:results.length,
+      persisted:results.filter(r=>r.persisted).length,p50Ms:times[Math.ceil(times.length*.5)-1],p95Ms:times[Math.ceil(times.length*.95)-1]};
+    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,errors,score,summary,totals:bench.aggregate(results),results},null,2));
     if(errors.length||results.some(r=>!r.pass))process.exitCode=1;
   }finally{
     await browser?.close();server.closeAllConnections();server.close();

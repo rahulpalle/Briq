@@ -104,7 +104,7 @@ This is the set of operations available across the built-in workflows and compat
 | Mail and Messages | Save a local draft, use connected mailbox tools, and work in supported Briq conversations. | Reading a provider account and sending require the relevant connection and permissions. |
 | CRM | Look up a deal and propose a stage change using a connected model. | The deal must match the inspected version. Closing a deal requires approval. |
 | Simulations | Create and run supported scenarios, inspect results and compare assumptions. | Check source units and projections. The results depend on the assumptions. |
-| Agents | Inspect status and request a manual, daily or weekday automation. | Review the schedule and instructions before saving. Local schedules depend on Briq being open. |
+| Agents | Inspect a run or request a manual, one-time, daily, weekday or event-triggered automation. | Review its sources, timing and instructions. A local schedule requires Briq to be open. |
 | Browser, plugins and other pages | Use available search tools, find plugins, manage shortcuts, and interact with eligible visible Briq controls after approval. | No unrestricted web browser, operating system control, arbitrary scripts, or dedicated tool for every manual action. |
 
 For direct Office edits use **DOCX, XLSX, PPTX or ODG**. Reading an imported file does not guarantee in-place editing for that format. View-only, stale shared versions and some shared or linked file types are protected. Where supported, Scout verifies the current role and file version before writing.
@@ -138,6 +138,25 @@ Specialized planning workflows can build a financial project with a model, repor
 
 **Sharing.** In a signed-in workspace with file roles, name a single file, recipient and role. For example, `Share this file with teammate@example.test as viewer`. Review the grant before accepting. Viewer and editor are distinct. Sharing requires adequate rights, and a previously shared version may need refreshing.
 
+## Voice and follow-ups
+
+Try these directions in a call with Scout.
+
+| What you want | What to say |
+| --- | --- |
+| Change the work in progress | “Actually, use the signed forecast.” |
+| Ask a separate question next | “After that, check my calendar.” |
+| Inspect pending work | “What's in my queue?” or “What are you doing?” |
+| Hear a draft again | “Who is this going to?” or “Read it back.” |
+| Stop the voice or the task | “Stop talking” silences playback. “Stop working” stops an interruptible request. A change already being committed may finish. |
+| Resume interrupted playback | “Continue where you left off.” Scout repeats the interrupted audio segment. |
+
+Check the destination and content of the current review card. Say the exact action, such as “Send message”, or say “Cancel”. A bare “yes” leaves the review pending. Editing the draft invalidates an earlier spoken approval.
+
+Hanging up ends audio. An accepted request can finish in the open chat. Return to the same chat for pending reviews and queued work. After a refresh in the same browser tab, eligible plain-text prompts are available for up to 24 hours. Select **Send** to run a recovered prompt. Add attachments or editor selections again if needed.
+
+Try “Remember my goal is to launch in May” and review the memory request. “What are my goals?” lists goals available in the current scope. A goal on its own schedules no work.
+
 ## Longer assignments and review
 
 **Steer a request.** Send a follow-up while Scout is working to queue it in this chat. Choose **Steer** to change the current request while Scout is thinking. A follow-up that needs different context waits for its own turn. Review any steps already saved. Steering does not undo earlier changes. Keep the chat open for queued items.
@@ -146,9 +165,11 @@ Specialized planning workflows can build a financial project with a model, repor
 
 **Calculations.** Ask a connected model to check totals, averages, percentage changes or forecasts. Include units, period and source values. The calculation tool verifies arithmetic on the supplied numbers. Check that the source and assumptions fit the question.
 
+**Follow-ups.** With a connected model, try “On February 12, 2032 at 9 am, check my inbox for a reply from Sam and draft a follow-up if needed.” Verify the date, local time and accounts before approving. For ongoing work, try “Monitor completed tasks matching Launch and summarize each change.” A local check requires Briq to be open. A confirmed background schedule can run on the server while the app is closed. If registration is unconfirmed, check Bots. One-time checks expire 24 hours after their scheduled time. Review drafts before sending.
+
 **Monitoring.** With the default workspace access, try `Show workspace exceptions` to check for problems now. Try `Prepare a daily exception report at 9 AM on workdays.` to set up a recurring local report. Review the schedule before saving. Keep the workspace open for scheduled checks.
 
-**Background work.** With a connected model, try `Background task: Read the attached meeting brief. Draft a one-page launch checklist and propose three tasks with owners. Flag missing dates.` Approve the snapshot. The worker drafts and reviews the assignment, then returns it to the chat. Use `Cancel background task` in that chat to stop the latest pending assignment.
+**Background work.** Try “Please review the attached proposal in the background” and “Show my background tasks” in the same chat. With a connected model, try `Background task: Read the attached meeting brief. Draft a one-page launch checklist and propose three tasks with owners. Flag missing dates.` Approve the snapshot. The worker drafts and reviews the assignment, then returns it to the chat. Use `Cancel background task` in that chat to stop the latest pending assignment.
 
 - For an independent check, try `Background: Independent review: Compare these two proposals, check the totals and identify missing evidence.` This requests three model calls. Two analyses run separately before a final review reconciles them. Normal background tasks use two calls. Both modes use the selected model and can consume credits.
 - For a larger assignment, try `Background: Team: Compare the revenue scenarios and draft a board presentation.` Research and up to two relevant specialists work from the approved snapshot, two at a time. Each can request one search or calculation. A reviewer reconciles the reports. This can use up to seven model calls before retries. If final review fails, retrying the same unchanged assignment can reuse saved analysis.
@@ -209,7 +230,12 @@ Run these from the Briq checkout with Node, dependencies and Chrome installed. F
 | `npm run benchmark:scout` | 16 requests in clean workspaces, graded against the saved items after reopening |
 | `npm run benchmark:scout -- --variations` | 12 additional requests, including invalid and negated commands |
 | `npm run benchmark:scout:workflows` | 1,000 generated browser workflows across ten groups, including saved results, recovery and scope checks |
-| `npm run test:scout:release` | Run the local checks and all three built-in model benchmarks in sequence |
+| `npm run benchmark:scout:voice` | Run the standard 1,000 cases through the call router using completed transcripts |
+| `npm run benchmark:scout:autonomy` | Test 51 controls, 96 complex cases per entry point and a scripted board meeting assignment through each entry point |
+| `npm run test:scout:voice` | Simulate microphone input, interruption, playback, steering, approvals, failure and recovery |
+| `npm run test:scout:release` | Run the local checks and workflow benchmarks in sequence |
+
+[Benchmark results, scoring and limits](SCOUT-AUTONOMY-BENCHMARK.md)
 | `npm run benchmark:scout -- --model=MODEL_ID` | Optional paid run with the matching provider key. For Auto use `--model=auto` and set `SYNCHRONOUS_MODELS` to the comma-separated model IDs. |
 
 For the larger suite, start with `npm run benchmark:scout:workflows -- --model=MODEL_ID --quick` for 30 generated cases. Choose `--full` explicitly for all 1,000 with a connected model. Both can incur charges. These generated cases are separate from the 30 manually scored company assignments. Results include exact output checks, elapsed time, provider calls and available token counts. Some requests run entirely through built-in tools. Check provider calls when comparing models. A correct paraphrase can fail a strict text match.

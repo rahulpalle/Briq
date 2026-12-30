@@ -275,3 +275,23 @@ test('Local webhook keys authorize only the active trigger and can be revoked',a
   await call('webhook-key',{id:item.id,revoke:true},'local');
   assert.equal((await post(token)).status,401);
 });
+
+test('A one-time follow-up survives sync and duplicate dispatch and never repeats tomorrow',async t=>{
+  const {call,clock}=await fixture(t);
+  const at=Date.parse('2026-12-28T09:00:00Z');
+  const item=agent({schedule:{repeat:'once',date:'2026-12-28',time:'09:00',day:1,since:clock.now,at}});
+  const dispatch=()=>call('dispatch',null,null,{authorization:'Bearer secret'});
+  assert.equal((await call('sync',{...item,schedule:{...item.schedule,date:'2026-12-29'}})).status,400);
+  assert.equal((await call('sync',item)).status,200);
+  await dispatch();
+  assert.equal((await call('status')).results.length,0);
+  clock.now=at+60000;
+  await dispatch();
+  await call('sync',item);
+  await dispatch();
+  clock.now+=86400000;
+  await dispatch();
+  const {results}=await call('status');
+  assert.equal(results.length,1);
+  assert.equal(results[0].state,'done');
+});

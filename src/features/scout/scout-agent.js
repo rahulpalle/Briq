@@ -221,7 +221,12 @@ function scoutAutoApproval(){
 }
 function scoutReviewCommand(text){
   const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
-  const cancel=/^(?:cancel(?: it)?|stop|no|don['’]?t send(?: it)?|do not send(?: it)?)$/.test(command);
+  // Broad recognition may stop an action. Keep permission to send narrow and explicit.
+  const veto=command.replace(/^(?:(?:no|wait|actually|hold on|please|(?:can|could|would) you)[, ]+)+(?=please |cancel|stop|do[n ]|never|discard|abort|pause|wait|hold)/,'')
+    .replace(/[, ]+please$/,'').replace(/\?$/,'');
+  const cancel=command==='no' || /^(?:never ?mind|(?:cancel|stop|discard|abort|(?:don['’]?t|do not|never) send)(?: (?:it|that|this|the))?(?: (?:message|email|draft|action|request|task))?(?: (?:now|yet|anymore|for now))?)$/.test(veto);
+  if(!cancel && /^(?:stop|pause|wait|hold (?:on|up)|hang on|give me|one (?:moment|second))(?: (?:for )?(?:(?:a|one) )?(?:sec(?:ond)?|minute|moment|now))?$/.test(veto))return 'hold';
+  if(!cancel && /^(?:before you (?:do that|send(?: it)?),? )?(?:check with me|ask me|let me review it)(?: first)?$/.test(veto))return 'hold';
   const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
   if(cancel || send)return cancel?'cancel':'send';
   // A fresh question is its own turn. Only an explicit draft edit belongs
@@ -356,6 +361,10 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
     request.respondToReview=(text,typed)=>{
       if(assistantThreadId!==id || assistantRequests.get(id)!==request || request.review!==card || !card.isConnected)return false;
       const command=scoutReviewCommand(text);
+      if(command==='hold' && typed){
+        $('assistant-status').textContent='Paused for your review.';
+        return true;
+      }
       if(command==='cancel' && typed){finish(false);return true;}
       if(revision)return false;
       if(typed && messageDraft && command==='send'){
@@ -364,9 +373,9 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       }
       // Steer explicitly targets this draft. Plain Enter only does so for a
       // recognized revision, never for a separate question.
-      const voiceEmail=request.submission?.voice && !typed && draft?.title==='Email draft' &&
+      const emailEdit=draft?.title==='Email draft' &&
         (command==='revise' || /^change (?:the )?subject to /i.test(text));
-      if((!voiceEmail && !request.canRevise(text)) || (typed && command!=='revise'))return false;
+      if(!emailEdit && (!request.canRevise(text) || (typed && command!=='revise')))return false;
       revision=new AbortController();
       const {signal}=revision;
       approve.disabled=true;
@@ -402,7 +411,24 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
     if(assistantThreadId===id)renderAssistantProgress($('assistant-thread'),request);
   });
 }
+// Hold uncommitted work while an interruption is being transcribed. A live
+// steering command aborts only the stale inference, never an external write.
+async function scoutWaitForVoice(request){
+  while(request.submission?.listening?.size){
+    request.signal.throwIfAborted();
+    const interrupted=Promise.withResolvers();
+    const abort=()=>interrupted.reject(request.signal.reason);
+    request.signal.addEventListener('abort',abort,{once:true});
+    try{
+      await Promise.race([Promise.all([...request.submission.listening]),interrupted.promise]);
+    }finally{
+      request.signal.removeEventListener('abort',abort);
+    }
+  }
+  request.signal.throwIfAborted();
+}
 async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary,draft,fields}={}){
+  await scoutWaitForVoice(request);
   request.signal.throwIfAborted();
   // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
   if(allowAuto && request.autoApprove && scoutAutoApproval())return draft?.validate(draft.values);
@@ -737,7 +763,18 @@ async function scoutExternal(a,request,included,messageFiles){
     }
     await verify();
     request.externalAttempt=true;
-    const receipt=await collabRequest('send',query,payload);
+    let receipt;
+    try{
+      receipt=await collabRequest('send',query,payload);
+    }catch(error){
+      if(error.status<500 && error.status!==408)throw error;
+      // An acknowledgement can be lost after the server commits. Never submit
+      // a second send. Resolve only a matching sender-scoped immutable event.
+      setAssistantProgress(request,'Verifying the message');
+      receipt=await collabRequest('send-status',{...query,requestId:payload.id},undefined,
+        AbortSignal.timeout(6000)).catch(()=>null);
+      if(!receipt?.id)throw Error('I couldn’t verify the send. Check the conversation before retrying.');
+    }
     if(receipt?.ok!==true || (receipt.id!=null && receipt.id!==payload.id && !String(receipt.id).endsWith('-'+payload.id)))
       throw Error('Messages did not confirm this send. Check the conversation before retrying.');
     sent.add(key);

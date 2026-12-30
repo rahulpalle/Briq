@@ -15,8 +15,10 @@ function cleanAgent(input){
   check(typeof input.model==='string' && input.model && input.model.length<=160 && input.model!=='local' && !input.model.startsWith('personal:'),
     400,'Choose a built-in connected model to run agents while Briq is closed.');
   const plan=input.schedule;
-  if(plan)check(['daily','weekdays','weekly','monthly','custom'].includes(plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
+  if(plan)check(['once','daily','weekdays','weekly','monthly','custom'].includes(plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
     Number.isInteger(plan.day) && plan.day>=0 && plan.day<=6 && Number.isFinite(plan.since),400,'Invalid schedule.');
+  if(plan?.repeat==='once')check(Number.isSafeInteger(plan.at) && plan.at>plan.since && plan.at<8640000000000000 &&
+    /^\d{4}-\d\d-\d\d$/.test(plan.date) && localClock(input.timeZone || 'UTC',plan.at).stamp===plan.date+'T'+plan.time,400,'Invalid follow-up time.');
   if(plan?.repeat==='monthly')check(Number.isInteger(plan.monthDay) && plan.monthDay>=1 && plan.monthDay<=31,400,'Choose a day from 1 to 31.');
   if(plan?.repeat==='custom')check(Array.isArray(plan.days) && plan.days.length>0 && plan.days.length<=7 && plan.days.every(n=>Number.isInteger(n)&&n>=0&&n<=6),400,'Choose the days to run.');
   const trigger=input.trigger;
@@ -29,7 +31,7 @@ function cleanAgent(input){
     project:typeof input.project==='string'?input.project.slice(0,80):null,
     tokenLimit:Number.isSafeInteger(input.tokenLimit) && input.tokenLimit>0?input.tokenLimit:null,
     dailyLimit:Number.isInteger(input.dailyLimit) && input.dailyLimit>0?Math.min(eventLimit,input.dailyLimit):eventLimit,
-    schedule:plan?{...(plan.repeat==='monthly'?{monthDay:plan.monthDay}:plan.repeat==='custom'?{days:plan.days}:{}),repeat:plan.repeat,time:plan.time,day:plan.day,since:plan.since}:null,
+    schedule:plan?{...(plan.repeat==='once'?{date:plan.date,at:plan.at}:plan.repeat==='monthly'?{monthDay:plan.monthDay}:plan.repeat==='custom'?{days:plan.days}:{}),repeat:plan.repeat,time:plan.time,day:plan.day,since:plan.since}:null,
     trigger:trigger?{...(typeof trigger.conditions==='string' && trigger.conditions?{conditions:trigger.conditions.slice(0,500),any:trigger.any===true}:{}),event:trigger.event,since:trigger.since,...(typeof trigger.match==='string' && trigger.match.trim()?{match:trigger.match.slice(0,500)}:{})}:null,
     quiet:input.quiet===true,
     scope:typeof input.scope==='string'?input.scope.slice(0,80):'',

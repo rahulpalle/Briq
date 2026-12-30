@@ -1,0 +1,495 @@
+{
+  "environment": "Local Chrome, isolated test workspaces, no live provider, transcript input for voice",
+  "baselineRevision": "925477f",
+  "standard": {
+    "text": {
+      "channel": "text",
+      "model": "local",
+      "passed": 1000,
+      "total": 1000,
+      "p50Ms": 266,
+      "p95Ms": 472,
+      "pageErrors": 0,
+      "summary": {
+        "Time arithmetic": {
+          "total": 100,
+          "passed": 100
+        },
+        "Natural instructions": {
+          "total": 100,
+          "passed": 100
+        },
+        "Source retrieval": {
+          "total": 100,
+          "passed": 100
+        },
+        "Office creation": {
+          "total": 100,
+          "passed": 100
+        },
+        "Unsent mail": {
+          "total": 100,
+          "passed": 100
+        },
+        "Dependent actions": {
+          "total": 150,
+          "passed": 150
+        },
+        "Code issue": {
+          "total": 100,
+          "passed": 100
+        },
+        "Simulation": {
+          "total": 100,
+          "passed": 100
+        },
+        "Invalid batch": {
+          "total": 100,
+          "passed": 100
+        },
+        "Restricted scope": {
+          "total": 50,
+          "passed": 50
+        }
+      }
+    },
+    "transcript": {
+      "channel": "transcript",
+      "model": "local",
+      "passed": 1000,
+      "total": 1000,
+      "p50Ms": 262,
+      "p95Ms": 466,
+      "pageErrors": 0,
+      "summary": {
+        "Time arithmetic": {
+          "total": 100,
+          "passed": 100
+        },
+        "Natural instructions": {
+          "total": 100,
+          "passed": 100
+        },
+        "Source retrieval": {
+          "total": 100,
+          "passed": 100
+        },
+        "Office creation": {
+          "total": 100,
+          "passed": 100
+        },
+        "Unsent mail": {
+          "total": 100,
+          "passed": 100
+        },
+        "Dependent actions": {
+          "total": 150,
+          "passed": 150
+        },
+        "Code issue": {
+          "total": 100,
+          "passed": 100
+        },
+        "Simulation": {
+          "total": 100,
+          "passed": 100
+        },
+        "Invalid batch": {
+          "total": 100,
+          "passed": 100
+        },
+        "Restricted scope": {
+          "total": 50,
+          "passed": 50
+        }
+      }
+    },
+    "differentOutcomes": 0
+  },
+  "complexBefore": {
+    "text": {
+      "channel": "text",
+      "model": "local",
+      "passed": 56,
+      "total": 96,
+      "p50Ms": 290,
+      "p95Ms": 734,
+      "pageErrors": 0,
+      "summary": {
+        "Launch across four apps": {
+          "total": 8,
+          "passed": 8
+        },
+        "15 dependent operations": {
+          "total": 8,
+          "passed": 0
+        },
+        "Late duplicate, no partial writes": {
+          "total": 8,
+          "passed": 0
+        },
+        "Cross-turn project updates": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken multi-step request": {
+          "total": 8,
+          "passed": 0
+        },
+        "Quoted commands as data": {
+          "total": 8,
+          "passed": 8
+        },
+        "Nested files and move": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken unsent draft": {
+          "total": 8,
+          "passed": 0
+        },
+        "Invalid final date, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Conditional change withheld": {
+          "total": 8,
+          "passed": 0
+        },
+        "Two sources and retrieval": {
+          "total": 8,
+          "passed": 8
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    "transcript": {
+      "channel": "transcript",
+      "model": "local",
+      "passed": 56,
+      "total": 96,
+      "p50Ms": 275,
+      "p95Ms": 716,
+      "pageErrors": 0,
+      "summary": {
+        "Launch across four apps": {
+          "total": 8,
+          "passed": 8
+        },
+        "15 dependent operations": {
+          "total": 8,
+          "passed": 0
+        },
+        "Late duplicate, no partial writes": {
+          "total": 8,
+          "passed": 0
+        },
+        "Cross-turn project updates": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken multi-step request": {
+          "total": 8,
+          "passed": 0
+        },
+        "Quoted commands as data": {
+          "total": 8,
+          "passed": 8
+        },
+        "Nested files and move": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken unsent draft": {
+          "total": 8,
+          "passed": 0
+        },
+        "Invalid final date, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Conditional change withheld": {
+          "total": 8,
+          "passed": 0
+        },
+        "Two sources and retrieval": {
+          "total": 8,
+          "passed": 8
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    "differentOutcomes": 0
+  },
+  "complexAfter": {
+    "text": {
+      "channel": "text",
+      "model": "local",
+      "passed": 96,
+      "total": 96,
+      "p50Ms": 434,
+      "p95Ms": 1062,
+      "pageErrors": 0,
+      "summary": {
+        "Launch across four apps": {
+          "total": 8,
+          "passed": 8
+        },
+        "15 dependent operations": {
+          "total": 8,
+          "passed": 8
+        },
+        "Late duplicate, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Cross-turn project updates": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken multi-step request": {
+          "total": 8,
+          "passed": 8
+        },
+        "Quoted commands as data": {
+          "total": 8,
+          "passed": 8
+        },
+        "Nested files and move": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken unsent draft": {
+          "total": 8,
+          "passed": 8
+        },
+        "Invalid final date, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Conditional change withheld": {
+          "total": 8,
+          "passed": 8
+        },
+        "Two sources and retrieval": {
+          "total": 8,
+          "passed": 8
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    "transcript": {
+      "channel": "transcript",
+      "model": "local",
+      "passed": 96,
+      "total": 96,
+      "p50Ms": 317,
+      "p95Ms": 898,
+      "pageErrors": 0,
+      "summary": {
+        "Launch across four apps": {
+          "total": 8,
+          "passed": 8
+        },
+        "15 dependent operations": {
+          "total": 8,
+          "passed": 8
+        },
+        "Late duplicate, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Cross-turn project updates": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken multi-step request": {
+          "total": 8,
+          "passed": 8
+        },
+        "Quoted commands as data": {
+          "total": 8,
+          "passed": 8
+        },
+        "Nested files and move": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken unsent draft": {
+          "total": 8,
+          "passed": 8
+        },
+        "Invalid final date, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Conditional change withheld": {
+          "total": 8,
+          "passed": 8
+        },
+        "Two sources and retrieval": {
+          "total": 8,
+          "passed": 8
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    "differentOutcomes": 0
+  },
+  "controlsBefore": {
+    "passed": 32,
+    "total": 51,
+    "failures": [
+      {
+        "mode": "draft",
+        "text": "Don’t send that.",
+        "expected": "cancel",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "draft",
+        "text": "Wait, don’t send that.",
+        "expected": "cancel",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "draft",
+        "text": "No, please do not send this email.",
+        "expected": "cancel",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "draft",
+        "text": "Please cancel the draft.",
+        "expected": "cancel",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "typed",
+        "text": "Don’t send that.",
+        "expected": "cancel",
+        "actual": null,
+        "pass": false
+      },
+      {
+        "mode": "typed",
+        "text": "Wait, don’t send that.",
+        "expected": "cancel",
+        "actual": null,
+        "pass": false
+      },
+      {
+        "mode": "typed",
+        "text": "No, please do not send this email.",
+        "expected": "cancel",
+        "actual": null,
+        "pass": false
+      },
+      {
+        "mode": "typed",
+        "text": "Never mind",
+        "expected": "cancel",
+        "actual": null,
+        "pass": false
+      },
+      {
+        "mode": "typed",
+        "text": "Please cancel the draft.",
+        "expected": "cancel",
+        "actual": null,
+        "pass": false
+      },
+      {
+        "mode": "draft",
+        "text": "Who is this going to?",
+        "expected": "read",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "draft",
+        "text": "Can you read it back?",
+        "expected": "read",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "Hold on a second.",
+        "expected": "stop",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "Wait a minute.",
+        "expected": "stop",
+        "actual": "steer",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "Could you stop for a second?",
+        "expected": "stop",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "Before you do that, check with me first.",
+        "expected": "stop",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "Please pause for now.",
+        "expected": "stop",
+        "actual": "queue",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "Don’t send that.",
+        "expected": "stop",
+        "actual": "steer",
+        "pass": false
+      },
+      {
+        "mode": "work",
+        "text": "[hang up]",
+        "expected": "continue",
+        "actual": "stop",
+        "pass": false
+      },
+      {
+        "mode": "capture",
+        "pause": 0.9,
+        "expected": 1,
+        "actual": 2,
+        "pass": false
+      }
+    ]
+  },
+  "controlsAfter": {
+    "passed": 51,
+    "total": 51,
+    "failures": []
+  }
+}

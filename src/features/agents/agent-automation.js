@@ -258,7 +258,7 @@ const agentAutomation=(()=>{
     const source=agentTools.source(item);
     const workspace=await snapshot(item,source,{forServer:true});
     return {id:item.id,dailyLimit:item.dailyLimit,tokenLimit:item.tokenLimit,scope:item.source || '',access:item.access || [],apps:(item.apps || []).map(app=>app.id),actions:assistantActionsEnabled(),name:item.name,task:item.task,prompt:agentTools.prompt(item),model:route.model,
-      reasoningEffort:route.reasoningEffort,timeZone:zone(),project:source.folder || null,
+      reasoningEffort:route.reasoningEffort,timeZone:item.schedule?.zone || zone(),project:source.folder || null,
       schedule:item.schedule && !item.schedule.paused?item.schedule:null,trigger:item.trigger && !item.trigger.paused?item.trigger:null,
       workspace,quiet:item.quiet===true,memory:memory(item),memoryReset:item.memoryReset || 0,lastDay:agentTools.lastDay(item.id)};
   }
@@ -387,6 +387,6 @@ const agentAutomation=(()=>{
     updateState(item.id,{pending:[],watch:agentEvents.watchState(workspace,zone(),now),eventDay:today,eventCount:count+1,lastEventAt:now});
     return {workspace,reason:pending.slice(-20).map(event=>event.text).join('\n').slice(0,2000)};
   }
-  return {request,grant,forgetGrant,holding,triggers,access,zone,snapshot,memory,changes,remember,forget,manualContext,sourceContext,syncHosted,localEvents,hosted,
+  return {request,sync,grant,forgetGrant,holding,triggers,access,zone,snapshot,memory,changes,remember,forget,manualContext,sourceContext,syncHosted,localEvents,hosted,
     status:id=>readState()[id] || {},drop:id=>updateState(id,null)};
 })();

@@ -1267,6 +1267,18 @@ export function createCollabApi(store=blobStore, options={}){
         }
         const room=await openRoom(user,id);
         if(action==='conversation-contact')return json(res,await conversationContact(user,room));
+        if(action==='send-status'){
+          // Reconcile a lost acknowledgement without exposing message content
+          // or recording read receipts. Only the original sender can look up this ID.
+          const requestId=url.searchParams.get('requestId');
+          check(typeof requestId==='string' && idPattern.test(requestId),400,'Invalid send request.');
+          const messageId=user+'-'+requestId,base='rooms/'+room.id+'/';
+          const ack=(await read(base+'requests/'+messageId))?.value;
+          const event=ack && (await read(base+'events/'+eventName(messageId,ack.started)))?.value;
+          res.setHeader('Cache-Control','private, no-store');
+          return json(res,event?.author===user && event.id===messageId && event.type==='message'?
+            {ok:true,id:messageId}:{ok:false});
+        }
         if(action==='message-receipts')return json(res,await groupReceipts(user,room,url.searchParams.get('messageId')));
         if(action==='history')return json(res,await eventHistory(room,user,url.searchParams.get('before'),url.searchParams.get('since'),url.searchParams.get('thread')));
         if(action==='file'){

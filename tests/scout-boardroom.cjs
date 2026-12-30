@@ -65,7 +65,7 @@ async function run(){
     await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
     const open=async()=>{await page.goto(base+'/chat/new',{waitUntil:'domcontentloaded'});await page.locator('#assistant-prompt').waitFor();};
     await open();await require('./delegate-scout.cjs')(page);
-    const response=await page.evaluate(async({prompt,original})=>{
+    const response=await page.evaluate(async({prompt,original,voice})=>{
       await loadAssistantModels();
       setWorkspacePreference('assistantModel',':auto');
       setWorkspacePreference('assistantContext','workspace');
@@ -73,9 +73,17 @@ async function run(){
       const event={id:crypto.randomUUID(),type:'event',title:'Busy',when:'2031-02-11T09:00',end:'2031-02-11T10:00',guests:[],availability:'busy'};
       commitScoutRecords([...files,file],[...workspaceRecords,event],true);
       openAssistantThread(null);
-      await sendAssistantMessage(prompt);
+      if(voice){
+        const controller=new AbortController();
+        const done=Promise.withResolvers();
+        const session=createScoutVoiceSession(controller.signal,done.resolve);
+        const routed=session.send(prompt,session.status());
+        if(routed)throw Error(routed);
+        await Promise.race([done.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Voice workflow timed out')),90000))]);
+        controller.abort();
+      }else await sendAssistantMessage(prompt);
       return assistantConversation()?.content.at(-1)?.text;
-    },{prompt,original});
+    },{prompt,original,voice:process.argv.includes('--voice')});
     assert.equal(trace.length,13,JSON.stringify({response,trace,errors}));
     await open();
     const result=await page.evaluate(()=>({

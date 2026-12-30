@@ -12,7 +12,11 @@ const assistantFileTypes=['Doc','Slide','Sheet','Chart','Form','Drawing','Databa
 const optionalActionFields = new Set(['assignee','due','destination','end','to','body','text']);
 
 function validateAssistantActions(actions) {
-  if (!Array.isArray(actions) || !actions.length || actions.length>12) throw Error('Use between one and twelve actions in a request.');
+  if (!Array.isArray(actions) || !actions.length || actions.length>32) throw Error('Use between one and 32 actions in a request.');
+  // Larger batches are only for atomic, local creation. Keep the existing
+  // ceiling for edits to existing data, calendar reservations and drafts.
+  if(actions.length>12 && actions.some(a=>!['create_folder','add_task','create_note','create_file'].includes(a?.action)))
+    throw Error('Use up to twelve actions for mixed edits or meeting and email requests.');
   for (const action of actions) {
     const fields=action && Object.hasOwn(assistantActionFields,action.action) && assistantActionFields[action.action];
     if (!fields || Object.keys(action).some(key=>key!=='action' && !fields.includes(key))) throw Error('Unsupported workspace action.');
@@ -64,10 +68,10 @@ function scoutCommandPhrases(encoded,strings){
       line='create note '+m[1]+': '+m[2]+(m[4]?', then move '+m[1]+' to '+m[4]:'');
     }else if((m=/^set up (.+?) as a project (?:and )?(?:put|add) (?:these |the )?(?:\d+ |two |three |four )?(?:items|tasks) (?:on|to) (?:its|the) task list:\s*(.+)$/i.exec(line))){
       line='create project '+m[1]+' with tasks '+m[2];
-    }else if((m=/^(?:start|set up|create|make) (?:a )?(?:new )?project (?:called |named )?(\uE000\d+\uE001|[\p{L}\d_-]+)$/iu.exec(line))){
+    }else if((m=/^(?:start|set up|create|make) (?:a )?(?:new )?project (?:called |named )?(\uE000\d+\uE001|[\p{L}\d_-]+(?: +[\p{L}\d_-]+)*)$/iu.exec(line))){
       project=m[1];
       line='create project '+project;
-    }else if(project && (m=/^give (.+?) (?:one|a|the) task[,:]? (\uE000\d+\uE001),? due (today|tomorrow|\d{4}-\d\d-\d\d)$/i.exec(line))){
+    }else if(project && (m=/^give (.+?) (?:one|a|the) task[,:]? (\uE000\d+\uE001|[\p{L}\d_-]+(?: +[\p{L}\d_-]+)*),? due (today|tomorrow|\d{4}-\d\d-\d\d)$/iu.exec(line))){
       line='add task '+m[2]+' to '+project+' assigned to '+m[1]+' due '+m[3];
     }else if((m=/^block (\d+) (minutes?|mins?|hours?|hrs?)(?: (?:on|in) my calendar)? for (.+?) (?:starting )?at (\d{1,2}(?::\d\d)?\s*(?:am|pm)?) (?:on )?(today|tomorrow|\d{4}-\d\d-\d\d)$/i.exec(line))){
       const duration=Number(m[1])*(/^h/i.test(m[2])?60:1);
@@ -85,6 +89,9 @@ function scoutCommandPhrases(encoded,strings){
     }else if((m=/^(?:leave|save|prepare|write) (?:an? )?(?:unsent )?(?:email )?draft to (\S+@\S+) (?:titled|about|with subject) (.+?) (?:saying|that says|containing) (\uE000\d+\uE001)$/i.exec(line))){
       line='draft an email to '+m[1]+' about '+m[2]+': '+m[3];
     }
+    // Never let a failed dependency turn into part of the preceding name.
+    if(i && /^(?:give|block|put|leave|save|start|set up)\b/i.test(line))
+      throw Error('Please clarify step '+(i+1)+'. No steps were applied.');
     normalized.push(line);
   }
   return normalized.join(', then ');
@@ -96,12 +103,20 @@ function assistantLocalActions(prompt) {
   const strings=[];
   if(/[\uE000\uE001]/.test(prompt))return null;
   let protectedText=prompt.trim().replace(/"([^"\n]*)"|“([^”\n]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
+  // An explicitly unsent dictation can have no quote marks. Preserve its punctuation.
+  const spoken=/^(?:please )?(?:prepare|write|save|leave) an? unsent (?:email )?draft to ([^\s@]+@[^\s@]+) (?:titled|about|with subject) ([^,;.!?\n]+?) (?:saying|that says|containing) (.+)$/i.exec(protectedText);
+  if(spoken && !protectedText.includes('\uE000') && !/\b(?:if|unless|after|when)\b/i.test(spoken[2])){
+    const body=spoken[3].replace(/\s+(?:please )?(?:do not|don['’]t|never) send(?: it| this| the email)?[.!]?$/i,'');
+    if(body.trim() && !/(?:,? then|[.;!?])\s+(?:create|move|schedule|send|block|draft|add|delete)\b/i.test(body))
+      return validateAssistantActions([{action:'draft_email',to:spoken[1],subject:spoken[2].trim(),body}]);
+  }
   // A trailing "don't send" qualifies an unsent draft, never a send operation.
   if(/\bdraft\b/i.test(protectedText))protectedText=protectedText.replace(/[.,;]?\s+(?:please )?(?:do not|don['’]t|never) send(?: it| this| the email)?[.!]?$/i,'');
-  if(/["“”]/.test(protectedText) || /\b(?:don['’]t|do not|never|unless|instead of|without asking|only if)\b/i.test(protectedText))return null;
+  if(/["“”]/.test(protectedText) || /\b(?:don['’]t|do not|never|unless|instead of|without asking|if|once|until after|when|provided that|as soon as)\b/i.test(protectedText))return null;
   const encoded=scoutCommandPhrases(protectedText,strings);
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);
   const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|reschedule|cancel|draft)';
+  if(/\bthen (?:give|block|put|leave|save|start|set up)\b/i.test(encoded))return null;
   const steps=encoded.split(new RegExp('(?:[;\\n]+\\s*(?:then\\s+)?|,?\\s+(?:and\\s+then|then)\\s+)(?='+verb+'\\b)','i'));
   const parts=steps.flatMap(step=>/^(?:(?:please|can you|could you|would you)\s+)*(?:create|make) (?:a |new )*(?:folder|project)\s+.+?\s+with (?:these |the )?tasks\b/i.test(step.trim())
     ? [step] : step.split(new RegExp(',?\\s+and\\s+(?='+verb+'\\b)','i')));

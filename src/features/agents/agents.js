@@ -47,11 +47,17 @@ const agentTools=(()=>{
     if(multiline)input.rows=5;
     return input;
   }
-  const repeats={daily:'Daily',weekdays:'Weekdays',weekly:'Weekly',monthly:'Monthly',custom:'Custom days'};
+  const repeats={daily:'Daily',once:'Once',weekdays:'Weekdays',weekly:'Weekly',monthly:'Monthly',custom:'Custom days'};
   const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const scheduleKey='synchronous.agentSchedule.v1';
+  function singleDate(date,time,since){
+    const at=new Date(date+'T'+time).getTime(),zone=agentAutomation.zone();
+    if(!Number.isFinite(at) || agentEvents.localClock(zone,at).stamp!==date+'T'+time || at<=since)
+      throw Error('Choose a valid future date and local time.');
+    return {date,at,zone};
+  }
   const validSchedule=plan=>plan===undefined || plan && Object.hasOwn(repeats,plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
-    Number.isInteger(plan.day) && plan.day>=0 && plan.day<=6 && Number.isFinite(plan.since);
+    Number.isInteger(plan.day) && plan.day>=0 && plan.day<=6 && Number.isFinite(plan.since) && (plan.repeat!=='once' || (Number.isFinite(plan.at) && plan.at>plan.since && typeof plan.date==='string'));
   const validTrigger=plan=>plan===undefined || plan && Object.hasOwn(agentAutomation.triggers,plan.event) && Number.isFinite(plan.since) &&
     (plan.match===undefined || typeof plan.match==='string');
   function savedAgents(includeInactive=false){
@@ -72,6 +78,7 @@ const agentTools=(()=>{
   }
   function scheduleLabel(plan){
     const time=scheduleTime(plan.time);
+    if(plan.repeat==='once')return plan.date+' at '+time+' '+plan.zone;
     const when=plan.repeat==='monthly'?'Monthly on day '+plan.monthDay:plan.repeat==='custom'?plan.days.map(n=>weekdays[n].slice(0,3)).join(', '):plan.repeat==='weekly'?'Every '+weekdays[plan.day]:plan.repeat==='weekdays'?'Weekdays':'Every day';
     return when+' at '+time;
   }
@@ -472,6 +479,8 @@ const agentTools=(()=>{
       repeat.append(timed,events);
       repeat.value=plan?.repeat || event?.event || preset?.when || (auto?'daily':'');
       if(!existing && (plan || event))form.append(element('p','This copy starts paused. Review access and test it before enabling.','agent-note'));
+      const date=field('Date','input',plan?.date || '',form);
+      date.type='date';
       const day=field('Day','select','',form);
       weekdays.forEach((label,index)=>day.add(new Option(label,String(index))));
       day.value=String(plan?.day ?? preset?.day ?? 1);
@@ -508,6 +517,8 @@ const agentTools=(()=>{
         source.parentElement.hidden=repeat.parentElement.hidden=!hasTask;
         const automated=hasTask && Boolean(repeat.value);
         const scheduled=automated && Object.hasOwn(repeats,repeat.value);
+        date.parentElement.hidden=!scheduled || repeat.value!=='once';
+        date.required=!date.parentElement.hidden;
         day.parentElement.hidden=!scheduled || repeat.value!=='weekly';
         monthDay.parentElement.hidden=monthDay.disabled=!scheduled || repeat.value!=='monthly';
         dayGroup.hidden=!scheduled || repeat.value!=='custom';
@@ -562,13 +573,19 @@ const agentTools=(()=>{
         let schedule,trigger;
         if(job && Object.hasOwn(repeats,repeat.value)){
           const next={repeat:repeat.value,time:time.value,day:Number(day.value)};
+          if(next.repeat==='once'){
+            if(plan?.repeat==='once' && plan.date===date.value && plan.time===next.time)
+              Object.assign(next,{date:plan.date,at:plan.at,zone:plan.zone});
+            else Object.assign(next,singleDate(date.value,next.time,Date.now()));
+          }
           if(next.repeat==='monthly')next.monthDay=Number(monthDay.value || 1);
           if(next.repeat==='custom'){
             next.days=days().map(Number);
             if(!next.days.length)throw Error('Choose at least one day.');
           }
-          const same=plan && plan.monthDay===next.monthDay && JSON.stringify(plan.days)===JSON.stringify(next.days) && plan.repeat===next.repeat && plan.time===next.time && plan.day===next.day;
+          const same=plan && plan.date===next.date && plan.monthDay===next.monthDay && JSON.stringify(plan.days)===JSON.stringify(next.days) && plan.repeat===next.repeat && plan.time===next.time && plan.day===next.day;
           schedule=same?plan:{...next,since:Date.now()};
+          if(!validSchedule(schedule))throw Error('Choose a valid date and time for this schedule.');
         }else if(job && repeat.value){
           trigger={...(event?.event===repeat.value?event:{event:repeat.value,since:Date.now()})};
           delete trigger.match;
@@ -677,7 +694,7 @@ const agentTools=(()=>{
         status:run?runStatus(run):'No runs',lastRun:run?.updated};
     });
   }
-  async function createReviewedAgent(request,scope,{name,task,repeat,time}){
+  async function createReviewedAgent(request,scope,{name,task,repeat,time,date,event,filter,access=[],background=false,quiet=false}){
     scoutCheckRequest(request);
     if(typeof name!=='string'||!name.trim()||name.length>80||/[\r\n]/.test(name)||name.trim().toLowerCase()==='scout'||
       typeof task!=='string'||!task.trim()||task.length>3000)throw Error('Provide a short agent name and a task.');
@@ -685,23 +702,57 @@ const agentTools=(()=>{
     if(items.length>=50||items.some(item=>item.name.toLowerCase()===name.trim().toLowerCase()))throw Error('Check the agent limit and use a unique name.');
     const item={id:crypto.randomUUID(),name:name.trim(),description:'',skills:[],task:task.trim(),source,
       instructions:'Follow the task, cite the material used, and flag missing evidence.',updated:Date.now()};
-    if(repeat!=='manual'){
-      if(!['weekdays','daily'].includes(repeat)||typeof time!=='string')throw Error('Choose daily or weekdays with a local time.');
-      item.schedule={repeat,time,day:1,since:Date.now()};
+    if(!Array.isArray(access) || access.some(k=>typeof k!=='string' || !Object.hasOwn(agentAutomation.access,k)) ||
+       typeof background!=='boolean' || typeof quiet!=='boolean')throw Error('Check the sources and schedule.');
+    const since=Date.now();
+    if(repeat==='event'){
+      if(typeof event!=='string' || event==='webhook' || !Object.hasOwn(agentAutomation.triggers,event) ||
+          typeof filter!=='string' || filter.length>500)throw Error('Choose a supported trigger and a short filter.');
+      const needed={mail_received:'mail',message_received:'messages',crm_changed:'crm'}[event];
+      if(needed && !access.includes(needed))throw Error('This trigger requires '+agentAutomation.access[needed]+'.');
+      item.trigger={event,since,...(filter.trim()?{conditions:filter.trim()}:{})};
+    }else if(repeat!=='manual'){
+      if(!['weekdays','daily','once'].includes(repeat)||typeof time!=='string')throw Error('Choose a local date and time or recurring schedule.');
+      item.schedule={repeat,time,day:1,since,...(repeat==='once'?singleDate(date,time,since):{})};
       if(!validSchedule(item.schedule))throw Error('Use a local time in HH:MM format.');
     }
-    const reads=agentSource(item).label;
-    const when=item.schedule?scheduleLabel(item.schedule)+' while Briq is open. Scheduled drafts use your connected model and can consume credits.':'Runs only when you choose Run.';
+    if(repeat!=='manual'){
+      item.access=[...new Set(access)];
+      item.background=background;
+      item.quiet=quiet;
+      item.instructions+=' Check the condition against fresh evidence at run time. If the condition is false, skip the follow-up. If evidence is incomplete, report the gap. Prepare drafts only. Never assume that missing data means nobody replied.';
+    }
+    validateAgent(item,items);
+    const sourceLabel=agentSource(item).label;
+    const reads=repeat==='manual'?sourceLabel:readsLabel(item);
+    const triggerLabel=automationLabel(item)+(item.trigger?.conditions?' · '+item.trigger.conditions:'');
+    let when=repeat==='manual'?'Runs only when you choose Run.':triggerLabel+'. '+
+      (item.background?'Briq saves a server copy of the selected workspace data to run while the app is closed. ':'Runs only while Briq is open. ')+
+      'Uses model credits. No automatic sending.'+(item.quiet?' Skip empty reports.':'');
     await scoutApprove(request,['Create “'+item.name+'”?',item.task,'Reads from · '+reads,when].join('\n\n'),'Create agent',{
       label:'New agent',fields:[['Name',item.name],['Task',item.task],['Reads',reads],['Schedule',when]]
     });
     scoutCheckRequest(request);
-    if(reads!==agentSource(item).label||!sameScoutValue(items,savedAgents()))throw Error('The agents or source changed. Review again.');
+    if(item.schedule?.repeat==='once' && item.schedule.at<=Date.now())throw Error('The scheduled time passed during review. Choose a later time.');
+    if(sourceLabel!==agentSource(item).label||!sameScoutValue(items,savedAgents()))throw Error('The agents or source changed. Review again.');
     if(!agentsStore.saveChanges(items,[...items,item])||!savedAgents().some(a=>sameScoutValue(a,item)))
       throw Error('Could not verify the agent. Check Agents before retrying.');
     request.applied=true;
+    let confirmed=true;
+    if(item.background){
+      try{
+        const route=await agentRoute(item);
+        if(route.model==='local' || route.model.startsWith('personal:'))throw Error('No hosted model.');
+        if(!savedAgents().some(a=>sameScoutValue(a,item)))throw Error('Schedule changed.');
+        await agentAutomation.sync(item,route);
+        when=triggerLabel+'. Background schedule confirmed. No automatic sending.';
+      }catch{
+        confirmed=false;
+        when=triggerLabel+'. Saved in Bots. Background scheduling is unconfirmed. Check Bots before relying on it.';
+      }
+    }
     request.agentReceipt={id:item.id,name:item.name,task:item.task,when};
-    return {id:item.id,name:item.name,reads,when};
+    return {id:item.id,name:item.name,reads,when,confirmed};
   }
   async function scheduleExceptions(request,repeat,time){
     scoutCheckRequest(request);
@@ -773,6 +824,7 @@ const agentTools=(()=>{
   function dueToday(item,now,days){
     const plan=item.schedule;
     if(!item.task || !plan || plan.paused)return false;
+    if(plan.repeat==='once')return !!agentEvents.dueOccurrence(plan,plan.zone,now.getTime()) && days[item.id]!==plan.date;
     const weekday=now.getDay();
     if(!agentEvents.matchesDay(plan,localDayKey(now),weekday))return false;
     const [hour,minute]=plan.time.split(':').map(Number);
@@ -801,7 +853,7 @@ const agentTools=(()=>{
         if(!dueToday(item,now,days))continue;
         const live=new Set(savedAgents().map(row=>row.id));
         const kept=Object.fromEntries(Object.entries(days).filter(([id])=>live.has(id)));
-        workspaceStorage.setItem(scheduleKey,JSON.stringify({...kept,[item.id]:localDayKey(now)}));
+        workspaceStorage.setItem(scheduleKey,JSON.stringify({...kept,[item.id]:item.schedule.date || localDayKey(now)}));
         await scheduledRun(item);
       }
     };
@@ -814,7 +866,11 @@ const agentTools=(()=>{
   function toggleSchedule(item,items){
     const key=item.schedule?'schedule':'trigger';
     const plan={...item[key],paused:!item[key].paused};
-    if(!plan.paused)plan.since=Date.now();
+    if(!plan.paused){
+      plan.since=Date.now();
+      if(plan.repeat==='once' && plan.at<=plan.since)
+        return workspaceAlert('This one-time check has passed. Edit it to choose a new date and time.');
+    }
     if(agentsStore.saveChanges(items,items.map(row=>row.id===item.id?{...row,[key]:plan}:row)))void scoutHost().runAgentSchedules?.();
   }
   async function clearMemory(item,items){
@@ -1343,6 +1399,7 @@ const agentTools=(()=>{
     const plan=item.schedule;
     if(plan.paused)return 'Paused';
     const now=new Date(),days=scheduledDays();
+    if(plan.repeat==='once')return days[item.id]===plan.date?'Already run':plan.at>now?stamp(new Date(plan.at)):now-plan.at<86400000?'Due':'Past';
     const [hour,minute]=plan.time.split(':').map(Number);
     for(let i=0;i<=62;i++){
       const date=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i,hour,minute);
@@ -1995,7 +2052,7 @@ const agentTools=(()=>{
     })[item.trigger.event] || automationLabel(item);
     if(!item.schedule)return 'Never';
     const {repeat,day,time}=item.schedule;
-    const frequency=repeat==='monthly'?'Monthly · '+item.schedule.monthDay:repeat==='custom'?item.schedule.days.map(d=>weekdays[d].slice(0,3)).join(', '):repeat==='weekly'?weekdays[day].slice(0,3):repeats[repeat];
+    const frequency=repeat==='once'?item.schedule.date:repeat==='monthly'?'Monthly · '+item.schedule.monthDay:repeat==='custom'?item.schedule.days.map(d=>weekdays[d].slice(0,3)).join(', '):repeat==='weekly'?weekdays[day].slice(0,3):repeats[repeat];
     return frequency+' · '+scheduleTime(time).replace(/:00(?=\s)/,'');
   }
   function automationRow(list,item,task,when,toggle,actions,state=''){

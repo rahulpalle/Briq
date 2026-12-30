@@ -32,6 +32,15 @@ async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeti
   scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now(),...(missed?{missed}:{})});
   return id;
 }
+function scoutBackgroundAssignment(prompt){
+  const clean=prompt.trim().replace(/^(?:(?:can|could|would) you |please )+/i,'');
+  const match=/^(?:background(?: task)?\s*[:–—-]\s*|(?:run|work|do|handle|take care of)(?: (?:this|that|the following))? (?:in (?:the )?)?background(?: task)?(?:\s*[:,–—-]\s*|\s+(?:and |to )?)|in the background[, ]+)(.+)$/is.exec(clean) ||
+    /^(.+?)(?:,? (?:and )?(?:keep (?:going|working) |work |do (?:it|this) |run (?:it|this) )?in the background|,? and keep (?:working|going) (?:after|when) I hang up)[.!]*$/is.exec(clean);
+  if(!match || /^(?:don['’]t|do not|never|cancel|stop|no)\b/i.test(clean))return;
+  const task=match[1].trim();
+  if(!task || /^(?:work|run|do|keep going|keep working|continue)(?: (?:this|it))?[.!]?$/i.test(task))return;
+  return task;
+}
 async function scoutWorkCommand(prompt,request,scope,attached){
   const {model}=request;
   const id=request.thread.id;
@@ -43,14 +52,18 @@ async function scoutWorkCommand(prompt,request,scope,attached){
     request.outcome='stopped';
     return 'Cancelled the background assignment. No result will be delivered.';
   }
-  const match=/^(?:run |work )?(?:in (?:the )?)?background(?: task)?\s*:\s*(.+)$/is.exec(prompt);
-  if(!match)return;
+  if(/^(?:what(?:’s|'s| is) (?:the )?(?:status of )?my background (?:task|job)|(?:check|show) (?:my |the )?background (?:task|job)s?(?: status)?)[.!?]*$/i.test(prompt)){
+    const jobs=scoutPending().filter(job=>job.thread===id && !job.live);
+    return jobs.length?jobs.map(job=>(job.phase || 'Queued')+' · '+(request.thread.content.find(m=>m.id===job.promptId)?.text?.slice(0,120) || 'Background task')).join('\n'):'No background tasks are pending in this chat.';
+  }
+  const assignmentText=scoutBackgroundAssignment(prompt);
+  if(!assignmentText)return;
   if(scope?.mode==='selection' || attached.some(a=>a.image || a.plugin))
     throw Error('Use saved text or file sources for background work.');
   if(model==='local')throw Error('Choose a connected model for background work.');
-  const team=/^team\s*:\s*\S/i.test(match[1]);
-  const independentReview=/^independent review\s*:\s*\S/i.test(match[1]);
-  const task=match[1].replace(/^(?:independent review|team)\s*:\s*(?=\S)/i,'');
+  const team=/^team\s*:\s*\S/i.test(assignmentText);
+  const independentReview=/^independent review\s*:\s*\S/i.test(assignmentText);
+  const task=assignmentText.replace(/^(?:independent review|team)\s*:\s*(?=\S)/i,'');
   const selected=attached.slice();
   if(!selected.length && ['folder','workspace'].includes(scope?.mode)){
     const matches=scoutKnowledge.rank(scope.items.filter(f=>!isContainer(f)),task).filter(r=>r.score>0);
