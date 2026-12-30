@@ -101,10 +101,58 @@ function asksForQuantity(text){
     /[$%]|\b(?:total|average|mean|difference|sum|product|combined|amount|rate|ratio|speed|distance|price|cost|maximum|minimum|per|each|times|percent|area|volume|profit|income|salary|weight|balance)\b/i.test(text);
 }
 
-// Hints affect only the local single-choice path. Keep the question and
-// outer option labels intact. A label inside an option is part of its text.
-function optionInstructions(question, prompt){
+// When the choices are class names, let the model classify the input
+// directly. Translate its exact class back to the user's original label.
+// Reject partial lists, mixed tasks and arbitrary grammar fragments.
+function classNames(prompt,labels){
+  if(labels.length<2 || labels.length>3)return;
+  // Phonetic transcriptions need decoding before a semantic judgment.
+  if(/[\u0250-\u02af\u02c8\u02cc]/u.test(prompt))return;
+  const parts=prompt.trim().split(/\r?\n(?:options|choices):[ \t]*\r?\n/i);
+  if(parts.length!==2)return;
+  const names=parts[1].split(/\r?\n/).map((row,i)=>{
+    const m=row.trim().match(/^\(([A-Z])\)[ \t]+([a-z]{2,24})$/);
+    if(m && m[1]===labels[i])return m[2];
+  });
+  if(names.length!==labels.length || names.some(s=>!s) || new Set(names).size!==labels.length)return;
+  const categories=[
+    ['entailment','contradiction','neutral'],['supportive','unsupportive','neutral'],
+    ['same','different'],['plausible','implausible'],['correct','incorrect']
+  ];
+  if(categories.some(set=>set.length===names.length && set.every(s=>names.includes(s))))return names;
+}
+
+// Only suggest a particular classification scheme when the full set of
+// classes is present. Binary inference and neutral inference differ.
+function choiceGuidance(question,prompt,names){
   const hints=[];
+  if(names?.includes('entailment'))
+    hints.push('Evaluate the second statement using the entire first passage. Include facts stated earlier as well as background facts implied even when the final action is negated. If the passage supports the statement choose entailment. If it rules it out choose contradiction. If it leaves the matter open choose neutral.');
+  if(names?.includes('supportive'))
+    hints.push('Assess the reply’s attitude toward the person. Encouragement, empathy or tangible assistance can be supportive. Plain facts can be neutral. Look for dismissal or hostility before calling it unsupportive.');
+  if(/\b(?:same|different) (?:people|person|speaker|speakers)\b/i.test(question))
+    hints.push('Track who is speaking by matching addresses, questions and replies. A change of sentence alone does not imply a change of speaker.');
+  if(/\b(?:plausible|implausible)\b/i.test(question))
+    hints.push('Identify who is doing what, the activity, any rules and time constraints. Judge whether the action fits the actor and setting, even without a record that it actually occurred.');
+  if(/\b(?:sarcastic|sarcasm|ironic)\b/i.test(question))
+    hints.push('Look for a contrast between the literal statement and the expected situation. Match the inner sentence marker to the outer choice label.');
+  if(/\b(?:pronouns?|antecedent|ambiguous English)\b/i.test(question))
+    hints.push('Replace the pronoun with each candidate in context. Test the resulting meaning and causal direction. In translation check grammatical gender and number in the target language.');
+  if(/\b(?:proverb|metaphor)\b/i.test(question))
+    hints.push('Compare the intended meaning, lesson and polarity, rather than shared words or imagery.');
+  if(/[\u0600-\u06ff]/.test(question))
+    hints.push('Read the question in its original language. Keep numerical expressions in mathematical order, including Persian or Arabic digits. Check units and operations before matching a choice.');
+  if(/\b(?:ionization|melting point|covalent|electronegativity)\b/i.test(question))
+    hints.push('Identify the relevant trend, type of bonding and mobile charge carriers. Check all the properties together, including the physical state.');
+  const rgb=question.match(/\brgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)/i);
+  if(rgb && !/\brgb\(/i.test(question.slice(rgb.index+rgb[0].length)) && /\bcolou?r\b/i.test(question)){
+    const [r,g,b]=rgb.slice(1).map(Number),max=Math.max(r,g,b),min=Math.min(r,g,b),range=max-min;
+    if(max<=255 && range){
+      const hue=(max===r?(g-b)/range:max===g?2+(b-r)/range:4+(r-g)/range)*60;
+      const sat=range/(255-Math.abs(max+min-255));
+      hints.push('RGB converted to HSL: hue '+Math.round((hue+360)%360)+'°, saturation '+Math.round(sat*100)+'%, lightness '+Math.round((max+min)/5.1)+'%. Hue anchors: red 0°, yellow 60°, green 120°, cyan 180°, blue 240°, magenta 300°. Consider the lightness and saturation too.');
+    }
+  }
   if(/\b(?:evidence|according to|supported by|passage|excerpt|quote)\b/i.test(question))
     hints.push('Prioritize direct evidence in the requested source. Reject choices that add an unsupported origin, motive, name or cause. Check each claim against the text.');
   if(/\b(?:earlier|earliest|recently|occurred first|developed first|came first)\b/i.test(question))
@@ -127,7 +175,13 @@ function optionInstructions(question, prompt){
     hints.push('Consider the situation as a whole. Check cause and effect, the actor, and whether each continuation is natural and consistent.');
   if(/^\(A\) Yes\s*\n\(B\) No$/m.test(prompt))
     hints.push('Check the exact claim, including negations, timelines and counterexamples. Possibility and necessity are different.');
-  return [...hints,'Choose the correct option. Return only its parenthesized letter.'].join(' ');
+  return hints;
+}
+
+function optionInstructions(question,prompt,names){
+  const instruction=names?'Classify the input. Return only the exact class name from the options.':
+    'Choose the correct option. Return only its parenthesized letter.';
+  return [...choiceGuidance(question,prompt,names),instruction].join(' ');
 }
 
 // Asking for two properties can still be one selection if every option
@@ -210,7 +264,18 @@ export function localReasoning(port, key, query=fetch){
       const format=/(?:^|[.:,;!?]\s*|\b(?:please|and|then|also|must|you)\s+)(?:explain|justify|show (?:\w+ ){0,2}(?:work|steps|reasoning)|(?:give|include|provide) (?:\w+ ){0,2}(?:explanation|reasoning|justification))\b/im.test(directions) ||
         /\b(?:(?:with|include) (?:the )?(?:units|reasoning|steps|an? explanation)|(?:as|in|using|output|return|format|use) (?:an? )?(?:json|markdown|full sentence|words|paragraph|code block|table)|comma[- ]separated|step[- ]by[- ]step)\b/i.test(directions) ||
         (!labels.length && /\b(?:explain|reasoning|justify|json|markdown|full sentence|in words)\b/i.test(prompt));
-      const multiple=/\b(?:(?:select|choose|pick|which|identify|give|name|list) (?:the )?(?:best |top |correct )?(?:two|three|four|five|both|all|multiple|[2-9]|\d{2})|all that apply|more than one (?:answer|option)|which (?:of (?:these|the following) )?(?:are|apply))\b/i.test(directions);
+      // A relative clause in a source line ("rules, which all members
+      // follow") is not a request for multiple answers. Leave direct
+      // questions and explicit selection instructions intact. This affects
+      // only format detection, never the evidence supplied to the model.
+      const selection=directions.replace(/\r?\n(?:options|choices):\s*$/i,'').trimEnd().split(/\r?\n/);
+      if(selection.at(-1).endsWith('?')){
+        for(let i=0;i<selection.length-1;i++){
+          if(!selection[i].includes('?'))
+            selection[i]=selection[i].replace(/,\s*(?:(?:or|and)\s+)?which\b/gi,',');
+        }
+      }
+      const multiple=/\b(?:(?:select|choose|pick|which|identify|give|name|list) (?:the )?(?:best |top |correct )?(?:two|three|four|five|both|all|multiple|[2-9]|\d{2})|all that apply|more than one (?:answer|option)|which (?:of (?:these|the following) )?(?:are|apply))\b/i.test(selection.join('\n'));
       const single=(!multiple || pairedOptions(directions,prompt)) && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
       const choice=single && !format && !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work)\b/i.test(directions);
       // Explanations need text. Don't force one label, or allocate a long
@@ -225,7 +290,9 @@ export function localReasoning(port, key, query=fetch){
           /\b(?:please|explain|justify|give|provide|write|answer|return|show|include|respond|output)\b/i.test(line)?line:'');
       const brief=single && !choice && /\b(?:explain|justify|explanation)\b/i.test(directions) &&
         !/\b(?:in detail|detailed|steps?|step-by-step|each option|every option|all options|essay|paragraphs?|words|justification for each|json|markdown|code|table|proof|show your work|sentences|examples?)\b/i.test(detail);
-      const grammar=choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
+      const names=choice && !previous.length && !/\b(?:letter|label|repr)\b/i.test(directions)
+        ? classNames(prompt,labels):undefined;
+      const grammar=names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       // A negative formatting instruction such as “no explanation” must
       // not trigger the long explanatory reply used for “explain”.
       const direct=prompt.replace(/\s+(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?(?:,? (?:without|no) (?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
@@ -241,7 +308,7 @@ export function localReasoning(port, key, query=fetch){
         'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
         instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
-         choice?optionInstructions(directions,prompt):
+         choice?optionInstructions(directions,prompt,names):
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
@@ -263,6 +330,11 @@ export function localReasoning(port, key, query=fetch){
       if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
       if(!text)throw Error();
       reason='invalid-format';
+      if(names){
+        const i=names.indexOf(text);
+        if(i<0)throw Error();
+        text='('+labels[i]+')';
+      }
       if(choice && !labels.some(c=>text==='('+c+')'))throw Error();
       if(numeric){
         const last=text.split('\n').at(-1).trim().replace(/\*\*/g,'')

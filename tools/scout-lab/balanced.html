@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scout • Reasoning audit</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8fa;--panel:#fff;--fg:#171d26;--muted:#566274;--line:#dfe4eb;--track:#e9eef5;--hit:#075fae;--green:#087457;--lost:#ab3720;--prior:#8593a6}
+@media(prefers-color-scheme:dark){:root{--bg:#111417;--panel:#191e24;--fg:#f5f6f9;--muted:#b0bdcd;--line:#353b46;--track:#303844;--hit:#68b7ff;--green:#61d8aa;--lost:#ff9c85;--prior:#8794a6}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1000px;padding:38px 28px 60px;margin:auto}h1,h2,p{margin:0}h1{margin:9px 0 6px;font-size:clamp(27px,4vw,38px);line-height:1.16;letter-spacing:-.045em}h2{font-size:19px;letter-spacing:-.025em}.eyebrow{color:var(--hit);font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}small,p,summary{color:var(--muted)}small{font-size:13px}section{background:var(--panel);border:1px solid var(--line);border-radius:17px;margin-top:18px;padding:24px}.flex,nav,.opts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.flex{justify-content:space-between}nav{margin-top:24px;justify-content:space-between}.opts{gap:4px}button,input,select{font:inherit;color:inherit;border-radius:9px;border:1px solid var(--line);background:var(--panel);padding:8px 12px;max-width:100%;font-size:14px}button,summary,select{cursor:pointer}button[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--panel);font-weight:600}
+#headline{font-size:clamp(35px,5vw,48px);font-weight:650;letter-spacing:-.048em;line-height:1.2}.main{display:flex;align-items:center;gap:15px;margin-bottom:22px;flex-wrap:wrap}.row{display:grid;align-items:center;grid-template-columns:110px 1fr 84px;gap:14px;margin:12px 0}.row b{text-align:right}.bar{height:16px;background:var(--track);border-radius:4px;overflow:hidden}.bar span{display:block;height:100%;background:var(--hit);border-radius:4px}.earlier span{background:var(--prior)}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:22px 0 15px;padding-top:17px;border-top:1px solid var(--line)}.metrics strong{display:block;font-size:23px;letter-spacing:-.025em}.up{color:var(--green)}.down{color:var(--lost)}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:right;border-bottom:1px solid var(--line);padding:12px 3px}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}th{font-size:12px;color:var(--muted);font-weight:550}tr:last-child td{border:none}.filters{margin:16px 0}.filters input{width:230px}td:nth-child(3){font-weight:600}.score{display:inline-flex;gap:4px;margin-right:14px}.score i{display:inline-block;width:20px;height:8px;background:var(--track);border-radius:2px}.score i.hit{background:var(--hit)}td:not(:first-child){white-space:nowrap;min-width:75px}#note,#scope,details{font-size:13px}details{margin-top:21px;padding:0 3px}details p{margin-top:10px}#scope{margin-top:10px}
+@media(max-width:620px){main{padding:22px 14px}section{padding:15px}.metrics{grid-template-columns:1fr 1fr;gap:8px}.row{grid-template-columns:75px 1fr 63px;gap:8px;font-size:13px}.score{display:none}td:not(:first-child){min-width:48px}table{font-size:12px}.filters input{flex:1;min-width:120px}.filters select{max-width:50%}button,input,select{padding:7px 9px;font-size:13px}nav{gap:12px}.main{gap:8px}th{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">Scout &nbsp; / &nbsp; Local evaluation</div>
+<h1>Where Scout improved</h1>
+<p>100 subjects &nbsp;·&nbsp; 3 questions per subject &nbsp;·&nbsp; Exact answers</p>
+<nav>
+<div class="opts" aria-label="Question set"><button data-run="repeat">Original 300</button><button data-run="crosscheck">Separate 300</button></div>
+<div class="opts" aria-label="Input mode"><button data-mode="both">Both correct</button><button data-mode="text">Chat</button><button data-mode="voice">Call transcript</button></div>
+</nav>
+<section aria-live="polite">
+<div class="main"><div id="headline"></div><div><h2 id="delta"></h2><p id="summary"></p></div></div>
+<div id="chart"></div>
+<div class="metrics" id="metrics"></div>
+<p id="note"></p>
+</section>
+<section>
+<div class="flex"><h2>Subject results</h2><small id="count"></small></div>
+<div class="flex filters"><input id="search" type="search" aria-label="Find subject" placeholder="Find a subject"><select aria-label="Filter by outcome" id="filter"><option value="all">All results</option><option value="miss">Still missing answers</option><option value="gained">Score improved</option><option value="lost">Score declined</option><option value="perfect">All three correct</option></select></div>
+<table>
+<thead><tr><th scope="col">Subject</th><th scope="col">Before</th><th scope="col">Now</th><th scope="col">Change</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<p id="scope">Rows are sorted by current score, lowest first. Each question changes a subject score by one third. A perfect row covers only those three questions.</p>
+</section>
+<details open>
+<summary>How to read this audit</summary>
+<p>The app received every question once in chat and once as a final voice transcript. “Both correct” counts a question only when both answers were right. The call path skips audio capture, speech recognition and playback.</p>
+<p>Every panel uses a fixed question order, the same shuffled choices and the original answer key. Only spacing and case are normalized. An explanation can fail an exact letter check even if the explanation is useful. Failed requests remain in the denominator.</p>
+<p>These are local development samples from BIG-bench and MMLU. The earlier builds differ between panels. Scores describe this app and these inputs. The six-hour audit uses a separate frozen build.</p>
+<p id="technical"></p>
+</details>
+</main>
+<script type="application/json" id="data">__RUNS__</script>
+<script>
+const el=id=>document.getElementById(id),data=JSON.parse(el('data').textContent);
+let run='repeat',mode='both';
+const label=k=>k.replace(/^mmlu-/,'MMLU · ').replace(/^bb-/,'BB · ').replaceAll('__',' / ').replaceAll('_',' ');
+const pct=n=>(n/3).toFixed(1)+'%';
+const sign=n=>(n>0?'+':'')+n;
+const cls=n=>n>0?'up':n<0?'down':'';
+function display(){
+  for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.run===run||b.dataset.mode===mode));
+  const {before,first,after,changes}=data[run],a=before.totals[mode],b=after.totals[mode],net=b-a;
+  el('headline').textContent=pct(b);
+  el('delta').textContent=sign(net)+' correct compared with the earlier run';
+  el('summary').textContent=b+' of 300 correct · '+(300-b)+' missed';
+  el('chart').innerHTML=[['Before',a],['First pass',first.totals[mode]],['Current',b]].map(([s,n],i)=>'<div class="row"><span>'+s+'</span><div class="bar '+(i===2?'':'earlier')+'"><span style="width:'+pct(n)+'"></span></div><b>'+n+' / 300</b></div>').join('');
+  const delta=changes[mode];
+  el('metrics').innerHTML=[['Recovered',delta.recovered.length,'up'],['Regressed',delta.lost.length,'down'],['Mode differences',after.totals.disagree,''],['Turn errors',after.totals.errors,'']].map(([name,value,c])=>'<div><small>'+name+'</small><strong class="'+c+'">'+value+'</strong></div>').join('');
+  el('note').textContent=(run==='repeat'?'The previous refinement run used these same 300 questions.':'The comparison uses an older baseline from build 0f67ef5 and a separate 300 questions from rounds 41–43.')+' Mode differences compare the two replies. Errors count both modes across 600 turns.';
+  const time=m=>(after.latency[m].median/1000).toFixed(2)+' s median, '+(after.latency[m].p95/1000).toFixed(2)+' s at the 95th percentile';
+  const check=after.requestCheck;
+  el('technical').textContent=check.same+' pairs sent matching local requests, '+check.none+' pairs made no local model request and '+check.different.length+' pairs differed. '+data.model+'. Chat took '+time('text')+'. Calls took '+time('voice')+'. The local computer ran other tests concurrently.';
+  rows();
+}
+function rows(){
+  const {before,after}=data[run],query=el('search').value.toLowerCase().trim(),filter=el('filter').value;
+  const list=Object.entries(after.subjects).map(([k,v])=>[label(k),before.subjects[k][mode],v[mode]]).filter(([name,a,b])=>name.toLowerCase().includes(query)&&({all:true,miss:b<3,gained:b>a,lost:b<a,perfect:b===3})[filter]).sort((x,y)=>x[2]-y[2]||x[0].localeCompare(y[0]));
+  el('count').textContent=list.length+' of 100 subjects';
+  el('rows').replaceChildren();
+  for(const [name,a,b] of list){
+    const tr=el('rows').insertRow();
+    tr.insertCell().textContent=name;tr.insertCell().textContent=a+'/3';
+    const now=tr.insertCell();
+    now.innerHTML='<span class="score" aria-hidden="true">'+[1,2,3].map(i=>'<i class="'+(i<=b?'hit':'')+'"></i>').join('')+'</span>'+b+'/3';
+    const diff=tr.insertCell();diff.textContent=sign(b-a);diff.className=cls(b-a);
+  }
+}
+for(const b of document.querySelectorAll('button'))b.onclick=()=>{mode=b.dataset.mode||mode;run=b.dataset.run||run;display()};
+el('filter').onchange=rows;el('search').oninput=rows;display();
+</script>
+</body>
+</html>

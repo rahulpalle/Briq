@@ -77,3 +77,24 @@ test('word recognition compares identical clip IDs and counts every lost capture
   assert.throws(()=>words(initial,json(rows.slice().reverse())));
   assert.throws(()=>words(initial,json([{...missed,correct:true},...rows.slice(1)])));
 });
+test('balanced audit compares exact question sets and records packet differences separately from accuracy',()=>{
+  const {select,score}=require('./scout-balanced.cjs');
+  const {fromEarlier}=require('../tools/scout-lab/balanced.cjs');
+  const subjects=Object.keys(require('./scout-exam100-sources.json'));
+  const all=Array.from({length:10000},(_,i)=>({subject:subjects[i%100],index:Math.floor(i/100),input:'Q'+i,target:'A'}));
+  const first=select(all,'repeat'),second=select(all,'crosscheck');
+  assert.equal(new Set([...first,...second]).size,600);
+  const attempts=first.flatMap(({input},i)=>['text','voice'].map(mode=>({
+    name:'repeat',mode,i,question:hash(input),elapsed:10,statuses:i===0?[]:[200],
+    requests:i===0?[]:[hash(i===1?mode:input)],pass:true,answer:hash('a')
+  })));
+  const result=score(first,attempts,'repeat');
+  assert.deepEqual(result.requestCheck,{same:298,none:1,different:[subjects[1]+'/0']});
+  assert.equal(result.totals.both,300);
+  assert.equal(fromEarlier(first,all,attempts,'repeat').totals.both,300);
+  assert.throws(()=>score(first,attempts.slice(0,-1),'repeat'));
+  assert.throws(()=>score(second,attempts,'repeat'));
+  assert.throws(()=>score(first,[...attempts,attempts[1]],'repeat'));
+  assert.throws(()=>score(first,[{...attempts[0],requests:undefined},...attempts.slice(1)],'repeat'));
+  assert.throws(()=>score(first,[{...attempts[0],requests:['bad']},...attempts.slice(1)],'repeat'));
+});

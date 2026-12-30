@@ -16,7 +16,7 @@
     "test:scout:release": "npm run test:scout && npm run test:scout:agent && npm run test:scout:voice && npm run test:scout:parity && npm run benchmark:scout && npm run benchmark:scout -- --variations && npm run benchmark:scout:workflows && npm run benchmark:scout:voice && npm run benchmark:scout:autonomy && npm run benchmark:scout:exam",
     "test:scout:recovery": "node --test tests/scout-local-history.mjs tests/scout-send-recovery.mjs tests/scout-jobs.mjs tests/scout-python.mjs tests/scout-data-reads.cjs && node tests/scout-clarification.cjs && node tests/scout-realistic-media.cjs && node tests/scout-run-continuity.cjs --drop-ack",
     "test:scout:reliability": "node tests/scout-reliability.cjs",
-    "test:scout:assessment": "node --test tests/scout-utilities.cjs tests/scout-capture.cjs tests/scout-snippet-results.cjs && node tests/scout-local-reasoning.cjs && node tests/scout-long-input.cjs && node tests/scout-media.cjs",
+    "test:scout:assessment": "node --test tests/scout-reasoning-regressions.mjs tests/scout-utilities.cjs tests/scout-capture.cjs tests/scout-snippet-results.cjs && node tests/scout-local-reasoning.cjs && node tests/scout-long-input.cjs && node tests/scout-media.cjs",
     "benchmark:scout:breadth": "node tests/scout-breadth.cjs",
     "benchmark:scout:public": "node tests/scout-public.cjs",
     "benchmark:scout:speech": "node tests/scout-speech.cjs",

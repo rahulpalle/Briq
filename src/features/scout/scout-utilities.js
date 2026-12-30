@@ -380,7 +380,7 @@ const scoutUtilities=(()=>{
   function schoolQuantity(source){
     const line=source.replace(/[?.]\s*$/,'').trim().replace(/[−–]/g,'-');
     const q=line.toLowerCase();
-    const algebra=radicalDegree(q) ?? cycleQuantity(q);
+    const algebra=radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
     if(algebra)return algebra;
     if(q.includes('=') || /\bequals\b/.test(q)){
       const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
@@ -414,6 +414,166 @@ const scoutUtilities=(()=>{
       return {n:2*flight[1]*Math.sin(+flight[2]*Math.PI/180)/9.81,unit:'s',tolerance:.025};
   }
 
+  // For a next-term question, select only a simple repeated pattern with
+  // a single matching numeric option. Do not extrapolate arbitrary series.
+  function sequenceChoice(question,choices){
+    if(!/[،,]/.test(question))return;
+    const digits=s=>s.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15)).replace(/−/g,'-');
+    const q=digits(question.toLowerCase()).replace(/^answer multiple-choice questions in [a-z]+\r?\n/,'');
+    const m=q.match(/^(?:what (?:comes next|is the next (?:number|term))(?: in (?:this|the) sequence)?|(?:find|give|predict) the next (?:term|number)|complete (?:this|the) sequence|عدد بعدی (?:در )?این (?:رشته|دنباله) چیست|در ادامه این (?:رشته|دنباله) چه عددی باید نوشت)\s*[:?؟]\s*(.+)$/);
+    if(!m)return;
+    const terms=m[1].replace(/[،,]?\s*(?:\.{3}|…|\?|؟)$/,'').split(/\s*[,،]\s*/);
+    if(terms.length<4 || terms.length>40 || terms.some(s=>!/^(-?[1-9]\d{0,6}|0)$/.test(s)))return;
+    const xs=terms.map(Number);
+    const diffs=a=>a.slice(1).map((n,i)=>n-a[i]);
+    const constant=a=>a.every(x=>x===a[0]);
+    const first=diffs(xs),second=diffs(first),answers=new Set();
+    if(constant(second))answers.add(xs.at(-1)+first.at(-1)+second[0]);
+    if(xs[0]!==0){
+      const ratio=xs[1]/xs[0];
+      if(Number.isInteger(ratio) && xs.slice(1).every((x,i)=>x===xs[i]*ratio))answers.add(xs.at(-1)*ratio);
+    }
+    if(answers.size!==1 || choices.some(s=>!/^-?\d{1,14}$/.test(digits(s))))return;
+    const hits=choices.filter(s=>answers.has(Number(digits(s))));
+    if(hits.length===1)return hits[0];
+  }
+
+  // Apply the same transform to every vertex, then check membership.
+  // An option naming a different vertex is still a second valid answer.
+  function reflectedVertex(question,choices){
+    if(!/\breflect/i.test(question))return;
+    const source=question.toLowerCase().replace(/[−–]/g,'-').replace(/\s+/g,' ');
+    const m=source.match(/^(?:if )?(?:a |the )?(triangle|quadrilateral|pentagon|hexagon|polygon)(?: [a-z])? with vertices (?:at )?([() ,\d.-]+(?:and )?\([() ,\d.-]+\)) is reflected (?:across|over) (?:the )?(?:line )?(y\s*=\s*-?x|[xy][ -]axis)(?: to (?:get|form) a new \1,? [a-z][’']?)?,? (?:then )?(?:one of the vertices of (?:[a-z][’']|the (?:new |reflected )?\1) is|which (?:point )?is a vertex of the (?:new |reflected )?\1\?)$/);
+    if(!m)return;
+    function pair(raw){
+      const p=raw.replace(/[−–]/g,'-').replace(/- +/g,'-').trim().match(/^\( *(-?\d{1,7}(?:\.\d{1,6})?) *, *(-?\d{1,7}(?:\.\d{1,6})?) *\)$/);
+      if(p)return [+p[1],+p[2]];
+    }
+    const vertices=m[2].split(/,? (?:and )?(?=\()/).map(s=>pair(s.replace(/,$/,'')));
+    const size={triangle:3,quadrilateral:4,pentagon:5,hexagon:6}[m[1]];
+    if((size && size!==vertices.length) || vertices.length<3 || vertices.some(p=>!p) ||
+       new Set(vertices.map(String)).size!==vertices.length || choices.some(s=>!pair(s)))return;
+    const axis=m[3].replace(/ /g,'');
+    const points=vertices.map(([x,y])=>String(axis==='y=x'?[y,x]:axis==='y=-x'?[-y,-x]:axis[0]==='x'?[x,-y]:[-x,y]));
+    const hits=choices.filter(s=>points.includes(String(pair(s))));
+    if(hits.length===1)return hits[0];
+  }
+
+  // d² = width² + length². Work with squared quantities so an exact
+  // radical does not introduce rounding before the final division.
+  function diagonalArea(q){
+    const shape=q.match(/^(?:the )?length of a rectangle is (twice|double|triple|thrice|[1-9]\d? times) its width[.,] (?:given (?:that )?)?(?:the )?(?:length of the )?diagonal is (.+?)[,.] (?:find|calculate|what is) (?:its|the) area(?: of the rectangle)?$/);
+    if(!shape)return;
+    const ratio=/^(?:twice|double)$/.test(shape[1])?2:/^(?:triple|thrice)$/.test(shape[1])?3:parseInt(shape[1],10);
+    const d=shape[2].replace(/^\$(.+)\$$/,'$1').replace(/\\sqrt\{(\d+)\}/,'√$1').trim();
+    const value=d.match(/^(\d{1,5})$|^(\d{1,5})? *√ *(\d{1,5})$/);
+    if(!value)return;
+    const squared=Number(value[1]??value[2]??1)**2*Number(value[3]??1);
+    if(squared>0 && Number.isSafeInteger(squared*ratio))return {n:squared*ratio/(1+ratio**2)};
+  }
+
+  // Map each attribute to its possible positions. Each group is a permutation,
+  // so the same house cannot hold two values from the same group.
+  function housePosition(text){
+    if(!/\bhouses\b/i.test(text))return;
+    const lines=text.toLowerCase().trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if(/^solve (?:the )?(?:logic (?:grid )?)?puzzles?[.:]?$/.test(lines[0]))lines.shift();
+    const header=lines.shift()?.match(/^there are ([2-6]) houses (?:in a row|next to each other), numbered 1 on the left (?:to|and) \1 on the right\. there is one person living in each house\.(?: the people in these houses have different characteristics:)?$/);
+    const query=lines.pop()?.match(/^what is the number of the house where (.+) lives\?$/);
+    if(!header || !query)return;
+    const n=Number(header[1]),names=new Map(),links=[],positions=[];
+    const all=(1<<n)-1,values=Array.from({length:n},(_,i)=>i);
+    const connect=(a,b,allows)=>{
+      links.push([a,b,allows]);
+    };
+    while(lines[0]?.startsWith('-')){
+      const group=lines.shift().match(/^- (?:each person|everyone) [a-z ]+: one ([a-z ,'-]+)\.?$/);
+      if(!group || names.size>=6*n)return;
+      const items=group[1].split(/,? and one |, one /);
+      if(items.length!==n)return;
+      const first=names.size;
+      for(const item of items){
+        if(!/^[a-z '-]{2,65}$/.test(item))return;
+        const name=/^is an? /.test(item)?item.replace(/^is an? /,'the '):'the person who '+item;
+        if(names.has(name))return;
+        for(let j=first;j<names.size;j++)connect(j,names.size,(x,y)=>x!==y);
+        names.set(name,names.size);
+        positions.push(all);
+      }
+    }
+    if(!names.has(query[1]) || !/^clue(?:s|\(s\))?:$/.test(lines.shift()) || !lines.length)return;
+    for(const line of lines){
+      const clue=line.replace(/^\d+\.\s+/,'').replace(/\.$/,'');
+      const fixed=clue.match(/^(.+) (lives|does not live) in the (\w+) house$/);
+      if(fixed){
+        const id=names.get(fixed[1]),x='first second third fourth fifth sixth'.split(' ').indexOf(fixed[3]);
+        if(id===undefined || x<0 || x>=n)return;
+        positions[id]&=fixed[2]==='lives'?1<<x:~(1<<x);
+        continue;
+      }
+      const order=clue.match(/^(.+) lives (directly|somewhere to the) (left|right) of (.+)$/);
+      const adjacent=clue.match(/^(.+) and (.+) live (?:directly )?next to each other$/);
+      const gap=clue.match(/^there (is one house|are two houses|are three houses) between where (.+) lives and where (.+) lives$/);
+      const a=names.get(order?.[1] ?? adjacent?.[1] ?? gap?.[2]);
+      const b=names.get(order?.[4] ?? adjacent?.[2] ?? gap?.[3]);
+      if(a===undefined || b===undefined || a===b)return;
+      if(order){
+        const [left,right]=order[3]==='left'?[a,b]:[b,a];
+        connect(left,right,order[2]==='directly'?(x,y)=>x+1===y:(x,y)=>x<y);
+      }else{
+        const distance=adjacent?1:gap[1]==='is one house'?2:gap[1]==='are two houses'?3:4;
+        connect(a,b,(x,y)=>Math.abs(x-y)===distance);
+      }
+    }
+    // Enforce both directions of every constraint. Branch on the smallest
+    // remaining domain. Reject ambiguity or exhaustion even after a solution.
+    const target=names.get(query[1]);
+    let budget=30000;
+    function possible(domains){
+      let changed;
+      do{
+        changed=false;
+        for(const [a,b,allows] of links){
+          if(--budget<0)return;
+          let left=0,right=0;
+          for(const x of values)if(domains[a] & (1<<x)){
+            for(const y of values)if((domains[b] & (1<<y)) && allows(x,y)){
+              left|=1<<x;right|=1<<y;
+            }
+          }
+          if(!left)return false;
+          if(domains[a]!==left || domains[b]!==right)changed=true;
+          domains[a]=left;domains[b]=right;
+        }
+      }while(changed);
+      let branch;
+      for(const [i,mask] of domains.entries()){
+        if(!mask)return false;
+        if(!(mask & (mask-1)))continue;
+        const options=values.filter(x=>mask & (1<<x));
+        if(!branch || options.length<branch.options.length)branch={i,options};
+      }
+      if(!branch)return true;
+      for(const x of branch.options){
+        const next=domains.slice();
+        next[branch.i]=1<<x;
+        const found=possible(next);
+        if(found!==false)return found;
+      }
+      return false;
+    }
+    let solution;
+    for(const x of values){
+      const test=positions.slice();
+      test[target]&=1<<x;
+      if(!test[target])continue;
+      const viable=possible(test);
+      if(viable===undefined || (viable && solution))return;
+      if(viable)solution=String(x+1);
+    }
+    return solution;
+  }
+
   // Read only complete, sequentially labelled choices. A solver can use
   // a label only when exactly one option is supported by the evidence.
   function structuredChoice(text){
@@ -428,7 +588,7 @@ const scoutUtilities=(()=>{
       if(!m || m[1][1]!==String.fromCharCode(65+labels.length))return;
       labels.push(m[1]);choices.push(m[2].trim().toLowerCase());
     }
-    const answer=legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
+    const answer=sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
     if(answer===undefined)return;
     const i=choices.indexOf(answer);
     if(i>=0 && choices.lastIndexOf(answer)===i)return labels[i];
@@ -1415,12 +1575,12 @@ const scoutUtilities=(()=>{
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
     if(text.length<=1000 && /\d|\bequals\b/i.test(text) && !text.includes('\n')){
-      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|how much)\b/i.test(text) && schoolQuantity(text));
+      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|how much|(?:the )?length of a rectangle)\b/i.test(text) && schoolQuantity(text));
       if(value && Number.isFinite(value.n) && Math.abs(value.n)<=Number.MAX_SAFE_INTEGER)
         return String(Number.isInteger(value.n)?value.n:Number(value.n.toPrecision(15)))+(value.unit?' '+value.unit:'');
     }
     if(!/\n(?:choices|options):/i.test(text)){
-      const lookup=tableLookup(text) ?? pathShape(text) ??
+      const lookup=housePosition(text) ?? tableLookup(text) ?? pathShape(text) ??
         (text.includes('\n') && /how many/i.test(text)?legendChoice(text):undefined);
       if(lookup!==undefined)return lookup;
     }

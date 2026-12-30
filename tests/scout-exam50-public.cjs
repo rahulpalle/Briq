@@ -33,7 +33,7 @@ async function questions(name){
   return selected.map((row,i)=>row.input?row:format(name,row,i));
 }
 const first=name=>name==='gsm8k'?200:Object.hasOwn(extra,name)?0:50;
-async function suite(name,{count=200,source=questions,start=first(name)}={}){
+async function suite(name,{count=200,source=questions,start=first(name),compareRequests=false}={}){
   if(source===questions&&!names.includes(name))throw Error('Invalid task '+name);
   const items=(await source(name)).slice(start,start+count);
   if(items.length!==count || new Set(items.map(x=>x.input)).size!==count)throw Error('Expected '+count+' different items.');
@@ -53,7 +53,12 @@ async function suite(name,{count=200,source=questions,start=first(name)}={}){
   await browserTest(async open=>{
     await Promise.all(Array.from({length:workers},async()=>{
       while(next<jobs.length)await open(async p=>{
-        const http=[];
+        const http=[],packets=[];
+        // Optional parity check. Store body fingerprints only, never headers or raw inputs.
+        if(compareRequests)p.on('request',r=>{
+          if(r.method()==='POST' && new URL(r.url()).pathname==='/api/assistant/reason')
+            packets.push(hash(r.postData()||''));
+        });
         p.on('response',r=>{if(new URL(r.url()).pathname==='/api/assistant/reason')http.push(r.status());});
         for(let n=0;n<40 && next<jobs.length;n++){
           const {i,mode}=jobs[next++],{input,target}=items[i-start];
@@ -63,6 +68,7 @@ async function suite(name,{count=200,source=questions,start=first(name)}={}){
           const statuses=http.splice(0);
           if(statuses.some(s=>s!==200))error='reason-http';
           const row={name,i,mode,question:hash(input),answer:hash(normalize(reply||'')),
+            ...(compareRequests?{requests:packets.splice(0)}:{}),
             ...(name==='cruxeval'?{literalAnswer:hash(String(reply??'').trim())}:{}),elapsed:Date.now()-at,
             pass:!error && normalize(reply)===normalize(target),statuses,error};
           fs.appendFileSync(dest,JSON.stringify(row)+'\n');
