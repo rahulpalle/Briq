@@ -44,11 +44,10 @@
 #scout-voice[data-live-mail] .voice-panel:has(.voice-actions:only-child){background:var(--surface)}
 #scout-voice button.live-close{position:absolute;right:82px;background:transparent;font-size:22px;color:var(--muted);height:36px;width:36px}
 #scout-voice button.live-close:hover{background:var(--hover)}
-#scout-voice .scout-pointer{position:absolute;top:0;left:0;color:var(--text);pointer-events:none;
-  transition:transform .34s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 2px 4px var(--shadow));text-align:left}
-#scout-voice .scout-pointer svg{display:block;width:19px;height:20px;stroke:var(--bg);fill:currentColor;stroke-width:1.4}
-#scout-voice .scout-pointer span{display:block;font-size:12px;font-weight:500;line-height:20px;
-  margin:-3px 0 0 14px;padding:0 8px;border-radius:3px 11px 11px;color:var(--bg);background:var(--text)}
+/* Reuse the collaboration pointer mask and keep the label specific to Scout. */
+#scout-voice .scout-pointer{--live-color:rgb(var(--tone));transition:transform .34s cubic-bezier(.2,.8,.2,1)}
+#scout-voice .scout-pointer::after{left:12px;top:11px;padding:0 8px;border-radius:999px;
+  background:var(--live-color);color:var(--bg);font-size:12px;font-weight:500;line-height:20px}
 #scout-voice .live-confirm{display:flex;align-items:center;gap:10px;max-width:96%;font-size:14px}
 #scout-voice .live-confirm span{overflow:auto;max-height:34px;line-height:17px;min-width:0;overflow-wrap:anywhere;text-align:left}
 #scout-voice .live-confirm button{width:auto;min-width:64px;border-radius:30px;height:34px;padding:0 16px;font-size:14px}

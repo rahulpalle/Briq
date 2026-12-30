@@ -74,9 +74,9 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
   surface.ariaLabel='Mail';
   const closeButton=make('button','live-close','×');
   closeButton.ariaLabel=closeButton.title='Close Mail';
-  const pointer=make('div','scout-pointer');
+  const pointer=make('div','scout-pointer live-pointer');
   pointer.setAttribute('aria-hidden','true');
-  pointer.innerHTML='<svg viewBox="0 0 20 22"><path d="M2 1 18 14 10 14 6 21Z"/></svg><span>Scout</span>';
+  pointer.dataset.name='Scout';
   pointer.hidden=true;
   const confirm=make('div','live-confirm');
   confirm.hidden=true;
