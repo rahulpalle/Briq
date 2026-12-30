@@ -20,6 +20,7 @@ const displayNameKey='synchronous.displayName';
 const workspaceTitle=()=>workspaceStorage.getItem(workspaceTitleKey) || 'Workspace';
 const savedAssistantInstructions=()=>workspacePreference('assistantMemory')==='true' ? workspaceStorage.getItem(assistantMemoryKey) || '' : '';
 let modelRequest=0,connectionsRequest=0;
+let localReasoningAvailable=false;
 let reasoningLevelsByModel = {};
 const assistantEffortLevels = [['low','Light'],['medium','Medium'],['high','High']];
 
@@ -50,6 +51,9 @@ function scoutRouteOptions(model,select,complex){
 function assistantRoute(prompt) {
   const select=$('settings-model');
   const complex=prompt.length>1800 || assistantAttachments.size>=3 ||
+    /\b(?:prove|derive|solve|refactor|implement|algorithm|complexity|differential equation|probability|physics|chemistry|historical|history of|explain why)\b/i.test(prompt) ||
+    (/\b(?:how (?:many|much|long|old)|what (?:date|percent|fraction)|calculate)\b/i.test(prompt) &&
+      (prompt.match(/\d+(?:\.\d+)?/g)||[]).length>=2) ||
     /\b(deep research|in depth|board (?:pack|meeting)|independent review|due diligence|thoroughly|comprehensive|multi-step|reconcile|audit|debug|root cause|sensitivity analysis|forecast scenarios|cross-check)\b/i.test(prompt) ||
     (prompt.match(/\b(?:compare|analy[sz]e|calculate|extract|draft|build|create|schedule|verify|summari[sz]e|update|review)\b/gi)||[]).length>=3;
   const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,complex);
@@ -205,10 +209,11 @@ async function refreshAssistantModels() {
   try{
     const response=await fetch(scoutEndpoint('models'),{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error('Could not load models from the workspace server.');
-    const {models,personalModel,personalStorage,reasoningLevels}=await response.json();if(request!==modelRequest)return;
+    const {models,personalModel,personalStorage,reasoningLevels,localReasoning}=await response.json();if(request!==modelRequest)return;
+    localReasoningAvailable=!workspaceStaticPreview && localReasoning===true;
     reasoningLevelsByModel=reasoningLevels || {};
     const select=$('settings-model');
-    select.replaceChildren(new Option('Auto',':auto'),new Option('Built-in','local'));
+    select.replaceChildren(new Option('Auto',':auto'),new Option(localReasoningAvailable?'Built-in + local reasoning':'Built-in','local'));
     for(const id of new Set([...scoutModelNames.keys(),...(models || [])])){
       const option=new Option(scoutModelNames.get(id) || id,id);
       option.disabled=!models?.includes(id);
@@ -219,8 +224,14 @@ async function refreshAssistantModels() {
     $('settings-key-storage').textContent=personalStorage==='account'?'Your API key is encrypted in your account.':'The server keeps this connection in memory for up to 12 hours.';
     if(!$('settings-model-id').value || personalModel)$('settings-model-id').value=personalModel || '';
     status.textContent=(models?.length || personalModel)?'Connected models receive your message, conversation history, and selected context.':
+      localReasoningAvailable?'Built-in actions are ready. Standalone questions can use the local reasoning model.':
       'Built-in actions are ready. Connect a model for open-ended requests.';
-  }catch(error){if(request===modelRequest)status.textContent='Could not refresh connected models. Built-in actions are available.';}
+  }catch(error){
+    if(request===modelRequest){
+      localReasoningAvailable=false;
+      status.textContent='Could not refresh connected models. Built-in actions are available.';
+    }
+  }
   finally{if(request===modelRequest)refresh.disabled=false;}
 }
 

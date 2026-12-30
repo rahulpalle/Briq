@@ -1,0 +1,78 @@
+{
+  "arc-easy": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fai2_arc&config=ARC-Easy&split=validation&offset=0&length=10",
+    "sha256": "3fc47ad7fe1f3a5123173af77e191a38716459dc6e77e70aec22de78d02a1edf"
+  },
+  "arc-challenge": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fai2_arc&config=ARC-Challenge&split=validation&offset=0&length=10",
+    "sha256": "c5c0a8d9180c52bf913d4032152aaa894bb120d906c846f298d9c0e11ffa30c1"
+  },
+  "openbook": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fopenbookqa&config=main&split=validation&offset=0&length=10",
+    "sha256": "1dd6fd18bbda638d6ded9dc789f3559c187709494abe4c84abec9cfa414aa957"
+  },
+  "sciq": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fsciq&config=default&split=test&offset=0&length=10",
+    "sha256": "00b9c723a261aefc47f6b3e5f477eb1e4add88c87decdb45f2a325f5810dc5ad"
+  },
+  "qasc": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fqasc&config=default&split=validation&offset=0&length=10",
+    "sha256": "4e908332f52a9ca2a498e1dcffb19e6868a1d67bfcec6b4fe1d2dde0d865a621"
+  },
+  "quartz": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fquartz&config=default&split=validation&offset=0&length=10",
+    "sha256": "259fa49ae054961e9d3a4d656db15387509b330d7a5f74203ed0c77e066e09c2"
+  },
+  "commonsense": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=tau%2Fcommonsense_qa&config=default&split=validation&offset=0&length=10",
+    "sha256": "112626a21056ed272f67da069394897c73685dda63cffa8856558c12e56f0794"
+  },
+  "hellaswag": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=Rowan%2Fhellaswag&config=default&split=validation&offset=0&length=10",
+    "sha256": "3ba4598674091bd77e19192dc982c0177b5497818b9c4adf41e9ebcf77caee1c"
+  },
+  "copa": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=aps%2Fsuper_glue&config=copa&split=validation&offset=0&length=10",
+    "sha256": "d61e3b7801e0a9968668c11dc2eedbd30abab723f6cd0cb07548b2e696d29572"
+  },
+  "winogrande": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fwinogrande&config=winogrande_xl&split=validation&offset=0&length=10",
+    "sha256": "5bc6ec2a79bbaeb21f27a0d990e6de8575e6c1bbdf48d5db2008ced08f925eba"
+  },
+  "boolq": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=google%2Fboolq&config=default&split=validation&offset=0&length=10",
+    "sha256": "3e8aab558e8a04187f79194a944e9b156846ad013b0cc5a5e1d767ab00dc2c4d"
+  },
+  "strategy": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=ChilleD%2FStrategyQA&config=default&split=test&offset=0&length=10",
+    "sha256": "d69f577e0021783057d2eee7f8587c210187596bead7b689c095a79d546b2e7e"
+  },
+  "race": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=ehovy%2Frace&config=middle&split=validation&offset=0&length=10",
+    "sha256": "e39f919c33bd21c13dc2c03f27a64e41575fa6d09d8e6b2b70a9ae6c40c2d53c"
+  },
+  "mmlu-history": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_world_history&split=test&offset=0&length=10",
+    "sha256": "2e6ee9974283a4d7620d4a693ba8f1d1db49b505334bfb23e73aac4bad9a73b2"
+  },
+  "mmlu-physics": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_physics&split=test&offset=0&length=10",
+    "sha256": "224d1fd1952d35eae85cf8475cddce3803da3a928d761bd235298e1aac3c127b"
+  },
+  "mmlu-math": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=elementary_mathematics&split=test&offset=0&length=10",
+    "sha256": "f017922cad4f83ac1698041530a445266e4b88976b71216d80bf08a3ddb3ed5b"
+  },
+  "codemmlu": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_computer_science&split=test&offset=0&length=10",
+    "sha256": "ab3f0cd83db37e20d864bb47f0e8374c43d0c778442bc0a9b8b8d70383219e10"
+  },
+  "aqua": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=deepmind%2Faqua_rat&config=raw&split=test&offset=0&length=10",
+    "sha256": "dff06b3eceaa1b32485d5117ef019ded0ea4b34ce738647bc22a1fdea34e380b"
+  },
+  "cruxeval": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cruxeval-org%2Fcruxeval&config=default&split=test&offset=0&length=10",
+    "sha256": "34cea2f5e9e6a1115ad4564e32aa8aa0bb7c9ee88dbadb8d4b3de0eaaa45f40c"
+  }
+}

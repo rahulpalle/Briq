@@ -195,8 +195,21 @@ async function main(){
     await caption('Answer for Actually, keep it to three items');
     originalGate.resolve();
     assert.match(requests.at(-1).input,/Prepare an agenda/);
+    const editGate=slow('Describe the launch');
+    await say('Describe the launch');
+    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    await say('Shorter.');
+    await caption('Answer for Shorter.');
+    editGate.resolve();
+    assert.match(requests.at(-1).input,/Describe the launch/);
+    assert.equal(await page.evaluate(()=>assistantQueues.size),0);
     await say('Summarize the launch plan');
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
+    for(const fragment of ['The current video.','Background noise.','Un fragment.']){
+      await say(fragment);
+      await caption('not sure that was for me');
+      assert.equal(await page.evaluate(()=>assistantQueues.size),0);
+    }
     await say('After that, who is leading it');
     await say('Queue this question for removal');
     await say('Cancel the last queued question');

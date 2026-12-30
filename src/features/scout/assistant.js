@@ -1147,7 +1147,7 @@ function openAssistantThread(id, focusTab = false, container = null, {readFolder
   showAssistantHistory(false);
   toggleAssistant(true);
   assistantSubmitting.get(id)?.resume?.resolve();
-  if(assistantQueues.get(id)?.[0]?.resumeOnOpen)sendQueuedTurn(id);
+  if(assistantQueues.get(id)?.some(item=>item.resumeOnOpen))sendQueuedTurn(id);
   if (focusTab) $('assistant-tab-'+id)?.focus({preventScroll:true});
 }
 
@@ -1172,6 +1172,75 @@ function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachment
   if(saved && message.attachmentInfo)scoutAttachmentViews.remember(thread.id,message.id,attachments);
   if(saved && role==='user' && !details.directionFor)scoutRequestStarted(thread.id,message.id);
   return saved;
+}
+
+function acceptScoutDirection(request,entry){
+  const id=request.thread.id;
+  if(!scoutDirectionFits(entry,request,id))return false;
+  const added=[...entry.attachments.values()];
+  const thread=assistantConversation(id);
+  if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
+    directionFor:request.promptId,scopeId:entry.project,attachments:added,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
+  })){
+    if(assistantThreadId===id)$('assistant-status').textContent='Could not save the direction. It is still queued.';
+    return false;
+  }
+  return true;
+}
+
+// Local reasoning has no action permissions. A steer supersedes only the
+// pending read-only completion, with the new direction saved in the same chat.
+async function scoutLocalTurn(request,prompt){
+  const id=request.thread.id;
+  request.awaitingReply=true;
+  request.localQuestion=true;
+  setAssistantProgress(request,'Thinking locally');
+  for(;;){
+    for(const entry of request.directions){
+      request.signal.throwIfAborted();
+      request.directions.delete(entry);
+      if(!assistantQueues.get(id)?.includes(entry))continue;
+      const revised=prompt+'\n\nAdditional direction: '+entry.prompt;
+      if(entry.attachments.size || revised.length>4000 || !acceptScoutDirection(request,entry)){
+        if(assistantThreadId===id)renderAssistantQueue();
+        continue;
+      }
+      prompt=revised;
+      removeScoutTurn(id,entry);
+      await workspaceStorage.flushFiles?.();
+    }
+    request.signal.throwIfAborted();
+    const inference=new AbortController();
+    request.steer=()=>inference.abort();
+    try{
+      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]));
+      await scoutWaitForVoice(request);
+      request.signal.throwIfAborted();
+      if(!inference.signal.aborted){
+        request.awaitingReply=false;
+        return reply;
+      }
+    }catch(error){
+      if(!inference.signal.aborted || request.signal.aborted)throw error;
+    }finally{
+      delete request.steer;
+    }
+  }
+}
+
+async function scoutReasonLocally(prompt,signal){
+  const response=await fetch(scoutEndpoint('reason'),{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({prompt}),signal});
+  const result=await response.json();
+  signal?.throwIfAborted();
+  if(!response.ok || !result.text)throw Error(result.error || 'Local reasoning is unavailable.');
+  return result.text;
+}
+
+function scoutStandaloneQuestion(text){
+  return localReasoningAvailable && text.length<=4000 &&
+    !/^(?:(?:please|can you|could you|would you|scout)[, ]+)*(?:send|post|share|create|schedule|delete|archive|move|open|edit|update|cancel|approve|forward|invite|publish|upload|run|book|rename|save|call|email|message)\b/i.test(text) &&
+    !/\b(?:my|our|current|this|that|selected) (?:page|workspace|account|inbox|files?|calendar|document|attachments?|messages?|tasks?|screen|contacts?|spreadsheet|emails?)\b/i.test(text);
 }
 
 function localAssistantReply(prompt, scope, attachments) {
@@ -1950,18 +2019,6 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const readIds=new Set(sources.filter(source=>source.file).map(source=>source.file.id));
   const id=request.thread.id;
   request.canAddImages=added=>[...sources,...added].filter(s=>s.image).length+Number(!!reviewImage)<=4;
-  function acceptDirection(entry){
-    if(!scoutDirectionFits(entry,request,id))return false;
-    const added=[...entry.attachments.values()];
-    const thread=assistantConversation(id);
-    if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
-      directionFor:request.promptId,scopeId:entry.project,attachments:added,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
-    })){
-      if(assistantThreadId===id)$('assistant-status').textContent='Could not save the direction. It is still queued.';
-      return false;
-    }
-    return true;
-  }
   let result;
   let rounds=0,corrections=0,extensions=0,steerCount=0;
   const rejected=new Set();
@@ -1980,7 +2037,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       request.signal.throwIfAborted();
       request.directions.delete(entry);
       if(!assistantQueues.get(id)?.includes(entry))continue;
-      if(!acceptDirection(entry)){
+      if(!acceptScoutDirection(request,entry)){
         if(assistantThreadId===id)renderAssistantQueue();
         continue;
       }
@@ -2572,7 +2629,7 @@ function scoutDirectionFits(entry,pending,id){
   const {mode,project,editor}=pending.submission || pending;
   const fits=entry.mode===mode && entry.project===project && entry.project===assistantProjects.get(id) &&
     (!['page','selection','workspace'].includes(mode) || (entry.editor===editor && entry.editor===scoutCurrentEditor())) &&
-    !(mode==='selection' && entry.attachments.size) && ![...entry.attachments.values()].some(s=>s.plugin) &&
+    !(pending.localQuestion && entry.attachments.size) && !(mode==='selection' && entry.attachments.size) && ![...entry.attachments.values()].some(s=>s.plugin) &&
     (!pending.canAddImages || pending.canAddImages(entry.attachments.values()));
   if(!fits && assistantThreadId===id)$('assistant-status').textContent='This follow-up needs its own context. It will stay in the queue.';
   return fits;
@@ -2581,7 +2638,7 @@ function scoutDirectionFits(entry,pending,id){
 function steerScoutTurn(id,entry){
   if(id!==assistantThreadId || !assistantQueues.get(id)?.includes(entry))return;
   const pending=assistantRequests.get(id) || assistantSubmitting.get(id);
-  if(!pending)return sendQueuedTurn(id,entry,true);
+  if(!pending)return;
   if(pending.signal?.aborted || entry.upload || entry.inputError || pending.directions.has(entry))return;
   if(pending.review){
     // A queued direction can revise a draft, never authorize an action.
@@ -2590,14 +2647,15 @@ function steerScoutTurn(id,entry){
   }
   if(!scoutDirectionFits(entry,pending,id))return;
   pending.directions.add(entry);
-  pending.steer?.();
+  // During a write, the receipt must settle before selected follow-ups run.
+  if(!pending.committing)pending.steer?.();
   renderAssistantQueue();
 }
 
-function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0],explicit=false){
+function sendQueuedTurn(id,entry=assistantQueues.get(id)?.find(item=>!item.paused && !item.recovered),explicit=false){
   // A reload may have interrupted a previous write. Do not replay a recovered
   // instruction just because an unrelated turn in the same thread succeeded.
-  if(!explicit && (entry?.recovered || (entry?.waitForReview && assistantHeldReviews.has(entry.waitForReview))))return;
+  if(!explicit && (entry?.paused || entry?.recovered || (entry?.waitForReview && assistantHeldReviews.has(entry.waitForReview))))return;
   if(!entry || !assistantOpenTabs.has(id) || assistantRequests.has(id) ||
     assistantSubmitting.has(id) || !assistantQueues.get(id)?.includes(entry))return;
   // Resolve the prompt and its reading scope only in the originating chat.
@@ -2611,13 +2669,112 @@ function sendQueuedTurn(id,entry=assistantQueues.get(id)?.[0],explicit=false){
   void sendAssistantMessage(entry.prompt,entry);
 }
 
+function moveScoutTurn(id,entry,index,focus=false){
+  const queue=assistantQueues.get(id);
+  const from=queue?.indexOf(entry)??-1;
+  const pending=assistantRequests.get(id) || assistantSubmitting.get(id);
+  if(id!==assistantThreadId || from<0 || index===from || index<0 || index>=queue.length || pending?.directions.has(entry))return;
+  queue.splice(from,1);
+  queue.splice(index,0,entry);
+  saveScoutQueue(id);
+  renderAssistantQueue();
+  if(focus){
+    const item=$('assistant-queue').querySelectorAll('.scout-queued-text')[index];
+    item.focus({preventScroll:true});
+    item.scrollIntoView({block:'nearest'});
+  }
+}
+
+// Move the original row under the pointer. Only commit on release, so an
+// incoming reply, tab switch, Escape or lost capture can safely cancel.
+let cancelScoutQueueDrag;
+function bindScoutQueueDrag(text,id,entry){
+  text.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
+  text.setAttribute('aria-description','Click to edit. Drag or use Alt and the arrow keys to reorder.');
+  text.addEventListener('keydown',e=>{
+    if(!e.altKey || !['ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();
+    moveScoutTurn(id,entry,assistantQueues.get(id).indexOf(entry)+(e.key==='ArrowUp'?-1:1),true);
+  });
+  text.addEventListener('pointerdown',down=>{
+    if(down.button!==0 || !down.isPrimary || cancelScoutQueueDrag)return;
+    const panel=$('assistant-queue'),rows=Array.from(panel.querySelectorAll('.scout-queued'));
+    if(rows.length<2)return;
+    const row=text.parentElement,from=rows.indexOf(row),height=row.offsetHeight;
+    const start=panel.scrollTop,bounds=panel.getBoundingClientRect();
+    const events=new AbortController(),options={signal:events.signal};
+    let active=false,target=from,y=down.clientY,frame;
+    function paint(){
+      cancelAnimationFrame(frame);
+      const edge=y<bounds.top+15?-5:y>bounds.bottom-15?5:0;
+      if(edge){
+        const before=panel.scrollTop;
+        panel.scrollTop+=edge;
+        if(panel.scrollTop!==before)frame=requestAnimationFrame(paint);
+      }
+      const dy=Math.min((rows.length-1-from)*height,Math.max(-from*height,y-down.clientY+panel.scrollTop-start));
+      target=from+Math.round(dy/height);
+      rows.forEach((item,i)=>{
+        const shift=i===from?dy:i>from && i<=target?-height:i<from && i>=target?height:0;
+        item.style.transform='translateY('+shift+'px)';
+      });
+    }
+    function finish(commit=false){
+      events.abort();
+      cancelAnimationFrame(frame);
+      cancelScoutQueueDrag=null;
+      if(text.hasPointerCapture(down.pointerId))text.releasePointerCapture(down.pointerId);
+      if(!active)return;
+      panel.classList.remove('is-sorting');
+      row.classList.remove('is-dragging');
+      for(const item of rows)item.style.removeProperty('transform');
+      // A pointer release on the original button must never open the editor.
+      const suppress=e=>{e.preventDefault();e.stopImmediatePropagation();};
+      text.addEventListener('click',suppress,true);
+      setTimeout(()=>text.removeEventListener('click',suppress,true),0);
+      if(commit)moveScoutTurn(id,entry,target);
+    }
+    const cancel=()=>finish();
+    cancelScoutQueueDrag=cancel;
+    text.setPointerCapture(down.pointerId);
+    text.addEventListener('pointermove',e=>{
+      if(e.pointerId!==down.pointerId)return;
+      y=e.clientY;
+      if(!active && Math.abs(y-down.clientY)<5)return;
+      active=true;
+      panel.classList.add('is-sorting');
+      row.classList.add('is-dragging');
+      paint();
+    },options);
+    text.addEventListener('pointerup',e=>{
+      if(e.pointerId===down.pointerId)finish(true);
+    },options);
+    text.addEventListener('pointercancel',cancel,options);
+    text.addEventListener('lostpointercapture',cancel,options);
+    window.addEventListener('blur',cancel,options);
+    window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();cancel();}},options);
+  });
+}
+
 function renderAssistantQueue(){
+  cancelScoutQueueDrag?.();
   const panel=$('assistant-queue'),id=assistantThreadId;
   const queue=assistantQueues.get(id);
   panel.hidden=!queue?.length;
   panel.replaceChildren();
   if(panel.hidden)return;
   const pending=assistantRequests.get(id) || assistantSubmitting.get(id);
+  if(!pending && queue.some(entry=>entry.paused || entry.recovered)){
+    const notice=element('div','Queue paused','scout-queue-paused');
+    notice.setAttribute('role','status');
+    if(queue.some(item=>item.paused && !item.recovered && !assistantHeldReviews.has(item.waitForReview)))
+      notice.append(button('Resume queue',()=>{
+        if(id!==assistantThreadId || assistantRequests.has(id) || assistantSubmitting.has(id))return;
+        for(const item of queue)delete item.paused;
+        sendQueuedTurn(id);
+      }));
+    panel.append(notice);
+  }
   for(const entry of queue){
     const row=element('div','','scout-queued');
     const edit=()=>{
@@ -2632,13 +2789,13 @@ function renderAssistantQueue(){
       scoutEditPrompt(id,entry.prompt);
     };
     const text=button('',edit,'scout-queued-text');
-    text.title=entry.prompt;
+    if(queue.length>1 && !pending?.directions.has(entry))bindScoutQueueDrag(text,id,entry);
     text.setAttribute('aria-label','Edit queued message: '+entry.prompt);
     text.append(outlineIcon('scoutQueued'));
     for(const source of [...entry.attachments.values()].slice(0,2)){
       if(source.image){
         const thumb=element('img');
-        thumb.src=source.image;thumb.alt=source.name;
+        thumb.src=source.image;thumb.alt=source.name;thumb.draggable=false;
         text.append(thumb);
       }else{
         const icon=outlineIcon(types[source.file?.type || source.fileType]?.[0] || 'doc');
@@ -2646,23 +2803,26 @@ function renderAssistantQueue(){
         text.append(icon);
       }
     }
-    text.append(element('span',entry.prompt));
+    const label=element('span',entry.prompt);
+    label.dir='auto';
+    text.append(label);
     const steering=pending?.directions.has(entry);
-    const steer=button(steering?'Steering…':pending?'Steer':'Send',()=>steerScoutTurn(id,entry),'scout-steer');
+    const steer=button(steering?'Steering…':pending?'Steer':'Run now',()=>{
+      // A stale Steer control must never turn into a fresh submission.
+      const live=assistantRequests.get(id) || assistantSubmitting.get(id);
+      if(pending!==live)return renderAssistantQueue();
+      if(pending)steerScoutTurn(id,entry);
+      else sendQueuedTurn(id,entry,true);
+    },'scout-steer');
     steer.prepend(outlineIcon(pending?'scoutSteer':'send'));
-    steer.disabled=!!pending && (steering || pending.signal?.aborted || !!entry.upload || !!entry.inputError ||
+    steer.disabled=!!entry.upload || !!entry.inputError || !!pending && (steering || pending.signal?.aborted ||
       !!pending.review && (entry.attachments.size>0 || !pending.canRevise?.(entry.prompt)));
-    steer.title=steering?'Applying after the current step':steer.disabled?'Waiting for a step that can take directions':pending?'Apply to the current response':'Send queued message';
+    steer.title=steering?'Applying after the current step':steer.disabled?'Waiting for a step that can take directions':pending?'Apply to the current response':'Run this queued prompt now';
     const discard=button('',()=>removeScoutTurn(id,entry));
     discard.ariaLabel=discard.title='Remove queued message';
     discard.append(outlineIcon('trash'));
     const actions=[['Edit message',edit]];
-    if(queue[0]!==entry)actions.push(['Move to front',()=>{
-      queue.splice(queue.indexOf(entry),1);
-      queue.unshift(entry);
-      saveScoutQueue(id);
-      renderAssistantQueue();
-    }]);
+    if(queue[0]!==entry && !steering)actions.push(['Move to front',()=>moveScoutTurn(id,entry,0)]);
     row.append(text,steer,discard,...toolbarMore('Queued message options',actions));
     panel.append(row);
   }
@@ -2933,12 +3093,29 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       if(control && !control.disabled)control.click();
       return '';
     }
+    if(/^(?:resume|continue|restart) (?:the |my )?queue$/.test(command)){
+      if(work || held || atStart?.work || atStart?.decision)return 'Finish the current step before resuming.';
+      const paused=queue.filter(item=>item.paused && !item.recovered && atStart?.queue?.includes(item));
+      if(!paused.length)return 'There’s no paused queue to resume.';
+      for(const entry of paused)delete entry.paused;
+      sendQueuedTurn(id);
+      return 'Resuming the queue…';
+    }
     const next=/^(?:please )?(?:queue(?: up)?|next(?: question)?|afterwards?|after (?:that|this|you finish|you(?:’|')re done)|when you(?: finish|(?:’|')re done)|follow[- ]up)[, :]+/i;
     const later=next.test(text);
     const steer=/^(?:(?:can|could|would) you )?(?:please )?(?:steer|actually|instead|scratch that|rather than|also include|wait|correction|change (?:that|it)|no|i meant|make (?:that|it)|focus on|include|skip|use|don['’]?t|do not|only|add|remove|keep|shorten|revise|try|switch to|replace)\b/i;
     const sameWork=work && (work.submission || work)===atStart?.submission;
+    const refinement=/^(?:(?:a (?:little|bit) )?(?:shorter|longer|simpler|clearer|briefer|more concise|more detail|less detail|more formal|less formal)|(?:as |in )?(?:a table|bullet points|bullets|one sentence)|in (?:english|spanish|french|german|hindi|tamil|urdu|japanese|chinese|italian|portuguese))$/i;
     const direction=sameWork && !held && !later && !work.committing &&
-      (work.run?.steering || steer.test(command));
+      (work.run?.steering || steer.test(command) || refinement.test(command));
+    // A brief unaddressed microphone fragment during work is ambiguous.
+    // Clarify before it can park a review or become a new task. Deliberate
+    // directions, queue commands, questions and typed input bypass this check.
+    if(atStart?.microphone && (work || held) && !later && !direction &&
+       command.split(' ').length<=4 && /[.।۔。]$/.test(text.trim()) &&
+       !/^(?:what|when|who|where|which|why|how|can|could|would|will|is|are|do|does|did|show|read|summari[sz]e|list|check|find|compare|search|draft|write|create|make|schedule|translate|explain|calculate|tell|send|open|start|review|repeat|again|continue|resume|retry|help|go|next|yes|no)\b/i.test(command) &&
+       !/^(?:(?:hey )?scout|please)\b/i.test(text))
+      return 'I’m not sure that was for me. Say “queue” followed by your request to add it.';
     const prompt=(!work && text.length>4000?text:text.replace(next,'').replace(/^steer[, :]+/i,'')).trim();
     if(!prompt)return 'What would you like me to do?';
     if(later && ['send','approve'].includes(scoutApprovalIntent(prompt)))return 'Confirm the action directly when the draft is ready.';
@@ -2965,10 +3142,12 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     void start(entry);
     return '';
   }
-  function queueAction(entry,steer){
+  function queueAction(entry,steer,expected=pending()){
     if(!here() || !assistantQueues.get(id)?.includes(entry))return;
-    if(steer)steerScoutTurn(id,entry);
-    else removeScoutTurn(id,entry);
+    if(!steer)return removeScoutTurn(id,entry);
+    if((expected || null)!==(pending() || null))return;
+    if(expected)steerScoutTurn(id,entry);
+    else sendQueuedTurn(id,entry,true);
   }
   function preview(host,reply,leave){
     const body=scoutReplyBody(reply);
@@ -3029,6 +3208,7 @@ async function sendAssistantMessage(value,queued=null) {
   const {mode:readingMode,editor,upload}=submission;
   submission.directions=new Set();
   assistantSubmitting.set(thread,submission);
+  if(assistantQueues.has(thread))renderAssistantQueue();
   updateAssistantSend();
   try {
     let inputError=submission.inputError;
@@ -3240,6 +3420,18 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       return;
     }
     request.inlineKind=inlineKind;
+    // A quoted option or a line of source code is data, never an action.
+    if(model==='local' && !guided && !useSelection && !attached.length && !unfinished && !resume &&
+       (/\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
+        /^(?:predict|what is|what does|find)\b[^\n]*(?:output|return value|print)[\s\S]*\n/i.test(fullPrompt))){
+      let answer=scoutUtilities.answer(fullPrompt);
+      if(!answer){
+        if(!localReasoningAvailable)throw Error('Choose a reasoning model in Settings → Chat to answer this question.');
+        answer=await scoutLocalTurn(request,fullPrompt);
+      }
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true}))throw Error('Could not save the reply.');
+      return;
+    }
     const media=!guided && !useSelection && !attached.length && !unfinished && !resume && scoutMedia.intent(fullPrompt);
     if(media){
       setAssistantProgress(request,media.video?'Rendering video':'Drawing image');
@@ -3740,12 +3932,17 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       try{
         reply=table || localAssistantReply(prompt,scope,reads.map(s=>[s.name,s.text]));
       }catch(error){
-        // The loopback voice demo has a separate offline model for general questions.
-        if(error.code!=='SCOUT_MODEL_REQUIRED' || !submission.voice || workspaceStaticPreview || !window.scoutVoiceEnabled)throw error;
-        const response=await fetch('/api/scout-voice',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({turns:history}),signal:request.signal});
-        reply=response.ok && (await response.json()).text;
-        if(!reply)throw error;
+        if(error.code!=='SCOUT_MODEL_REQUIRED')throw error;
+        if(!attached.length && !guided && !useSelection && scoutStandaloneQuestion(prompt)){
+          reply=await scoutLocalTurn(request,prompt);
+        }else{
+          // The loopback voice demo has a separate offline model for general questions.
+          if(!submission.voice || workspaceStaticPreview || !window.scoutVoiceEnabled)throw error;
+          const response=await fetch('/api/scout-voice',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({turns:history}),signal:request.signal});
+          reply=response.ok && (await response.json()).text;
+          if(!reply)throw error;
+        }
       }
       request.awaitingReply=false;
     }
@@ -3836,13 +4033,17 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(assistantThreadId===id)$('assistant-status').textContent=fileStorageWarning;
     }
     const current=assistantRequests.get(id)===request;
-    if(current)assistantRequests.delete(id);
+    const advance=current && (timeoutRecorded || (!request.signal.aborted && !request.outcome && !request.cancelled));
+    if(current){
+      assistantRequests.delete(id);
+      if(!advance)for(const item of assistantQueues.get(id) || [])item.paused=true;
+    }
     scoutRequestFinished(request);
     syncAssistantConversation();
     // A final write can complete without another model call. Keep selected
     // follow-ups first, in click order, with the receipt in chat history.
     // A saved timeout ends this turn. Stop, partial writes and sync failures pause the queue.
-    if(current && (timeoutRecorded || (!request.signal.aborted && !request.outcome))){
+    if(advance){
       const queue=assistantQueues.get(id);
       if(queue && request.directions.size)
         assistantQueues.set(id,[...request.directions,...queue.filter(entry=>!request.directions.has(entry))]);
@@ -4214,7 +4415,12 @@ async function answerScoutInline(question,audience) {
     return 'Open a private Scout chat for personal files and connected accounts. Replies here are shared.';
   let text;
   if(model==='local'){
-    text=scoutUtilities.answer(asked) ?? localAssistantReply(asked,scope,[]);
+    try{
+      text=scoutUtilities.answer(asked) ?? localAssistantReply(asked,scope,[]);
+    }catch(error){
+      if(error.code!=='SCOUT_MODEL_REQUIRED' || !scoutStandaloneQuestion(asked))throw error;
+      text=await scoutReasonLocally(asked,AbortSignal.timeout(80000));
+    }
   }else{
     const context={
       page:scope && {name:String(scope.label || 'Current page').slice(0,300),text:String(scope.text || '').slice(0,14000)},

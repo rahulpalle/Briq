@@ -262,7 +262,7 @@ function webReply(raw,claude){
   return {text,webCitations};
 }
 
-export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assistantGrants,queryModel=fetch,assistantUsage,secure,fetchPage}={}){
+export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,geminiKey,models=[],assistantGrants,queryModel=fetch,assistantUsage,secure,fetchPage}={}){
   const available=[...new Set(models)].filter(model=>model!=='local' && Boolean(model.startsWith('claude-')?anthropicKey:model.startsWith('gemini-')?geminiKey:apiKey));
   const personal=createAssistantProvider({grants:assistantGrants,verifyModel:queryModel,secure});
   let activeRequests = 0;
@@ -294,7 +294,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
     if (pathname === '/api/assistant/models' && request.method === 'GET') {
       const linked=personal.read(request);
       const reasoningLevels = Object.fromEntries([...available,...(linked?[linked.model]:[])].map(model=>[model,modelReasoningLevels(model)]));
-      return reply(200,{models:available,personalModel:linked?.model || null,personalStorage:personal.stored(request)?'account':'session',reasoningLevels});
+      return reply(200,{...(localReasoning?{localReasoning:true}:{}),models:available,personalModel:linked?.model || null,personalStorage:personal.stored(request)?'account':'session',reasoningLevels});
     }
     if (pathname === '/api/assistant' && request.method === 'POST') {
       const linked=personal.read(request);

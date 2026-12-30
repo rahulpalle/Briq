@@ -76,6 +76,10 @@ async function main(){
     const routes=await page.evaluate(()=>{
       scoutBusyUntil.clear();
       const complex=assistantRoute('Audit our quarterly plan');
+      for(const sample of ['What date is 18 days after 2032-08-02?', 'Implement a sorting algorithm', 'Explain why the tides change', 'An item costs 8 dollars. How much do 15 cost?']){
+        const route=assistantRoute(sample);
+        if(route.model!==complex.model || route.reasoningEffort!=='high')throw Error('Reasoning route missed '+sample);
+      }
       setWorkspacePreference('assistantModel','gpt-5-mini');
       const manual=assistantRoute('Audit our quarterly plan');
       return [complex.model,complex.reasoningEffort,manual.model,manual.fallbackModel];

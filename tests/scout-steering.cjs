@@ -78,7 +78,7 @@ async function main(){
   });
   const shot=async (name,locator)=>{
     if(!process.env.SCOUT_PROOF)return;
-    await page.mouse.move(0,0);
+    if(name!=='drag')await page.mouse.move(0,0);
     for(const theme of ['dark','light']){
       await page.evaluate(value=>synchronousTheme.set(value),theme);
       const options={path:join(process.env.SCOUT_PROOF,name+'-'+theme+'.png'),animations:'disabled',caret:'hide'};
@@ -429,15 +429,25 @@ async function main(){
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
     await send('Only answer if I resume');
     await rows.waitFor();
+    const staleSteer=await rows.locator('.scout-steer').elementHandle();
     await shot('follow-up',page.locator('.assistant-compose-area'));
     await page.locator('#assistant-stop').click();
     await idle();
-    assert.ok(await rows.getByRole('button',{name:'Send',exact:true}).isVisible());
+    assert.ok(await rows.getByRole('button',{name:'Run now',exact:true}).isVisible());
+    await staleSteer.evaluate(button=>button.click());
+    assert.equal(await rows.count(),1);
     await page.evaluate(()=>{const id=assistantThreadId;openAssistantThread(null);openAssistantThread(id);});
     await idle();
     assert.ok(!calls.some(c=>c.prompt==='Only answer if I resume'));
-    await rows.getByRole('button',{name:'Remove queued message'}).click();
-    console.log('PASS Stop prevents the next follow-up from running and leaves it available');
+    await shot('paused',page.locator('.assistant-compose-area'));
+    await send('Answer this separately');
+    await idle();
+    assert.ok(!calls.some(c=>c.prompt==='Only answer if I resume'));
+    await queue.getByRole('button',{name:'Resume queue'}).click();
+    await idle();
+    assert.equal(calls.filter(c=>c.prompt==='Only answer if I resume').length,1);
+    assert.ok(await queue.isHidden());
+    console.log('PASS Stop pauses the queue across independent work until an explicit resume');
     await page.evaluate(()=>openAssistantThread(null));
     const batch=['Summarize the launch plan','What should we check first?','Who owns the review?'];
     const start=calls.length;
@@ -446,15 +456,38 @@ async function main(){
     await send(batch[1]);
     await send(batch[2]);
     assert.equal(await rows.count(),2);
+    const dragLastFirst=async(cancel=false)=>{
+      const a=await rows.last().locator('.scout-queued-text').boundingBox();
+      const b=await rows.first().boundingBox();
+      await page.mouse.move(a.x+24,a.y+12);
+      await page.mouse.down();
+      await page.mouse.move(a.x+24,b.y+12,{steps:8});
+      if(cancel){
+        assert.equal(await queue.locator('.is-dragging').count(),1);
+        await shot('drag',page.locator('.assistant-compose-area'));
+        await page.keyboard.press('Escape');
+      }
+      await page.mouse.up();
+    };
+    const order=()=>rows.locator('.scout-queued-text span').allTextContents();
+    await dragLastFirst(true);
+    assert.deepEqual(await order(),batch.slice(1));
+    await dragLastFirst();
+    assert.deepEqual(await order(),[batch[2],batch[1]]);
+    await rows.first().locator('.scout-queued-text').press('Alt+ArrowDown');
+    assert.deepEqual(await order(),batch.slice(1));
+    await dragLastFirst();
+    assert.equal(await prompt.inputValue(),'');
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem(scoutQueueKey(assistantThreadId))).items.map(x=>x.prompt)),[batch[2],batch[1]]);
     await shot('queued',page.locator('.assistant-compose-area'));
     assert.deepEqual(calls.slice(start).map(c=>c.prompt),batch.slice(0,1));
     queueHold.resolve();
     await idle();
-    assert.deepEqual(calls.slice(start).map(c=>c.prompt),batch);
+    assert.deepEqual(calls.slice(start).map(c=>c.prompt),[batch[0],batch[2],batch[1]]);
     assert.ok(await queue.isHidden());
     await page.getByText('The product team owns the final review.',{exact:true}).waitFor();
     await shot('sent',page.locator('#assistant-panel'));
-    console.log('PASS two queued prompts auto-send in order exactly once without steering');
+    console.log('PASS pointer and keyboard reorder, Escape, persisted order and exactly-once automatic execution');
     await page.evaluate(()=>openAssistantThread(null));
     const backgroundStart=calls.length;
     await send('Prepare a weekly recap');

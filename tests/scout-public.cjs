@@ -23,32 +23,62 @@ async function load(name){
     return {input:question,target:answer.split('#### ').at(-1).replaceAll(',','')};
   }):JSON.parse(raw).examples;
 }
+const normalize=value=>String(value).trim().replace(/\s+/g,' ').toLowerCase();
 async function assess(open){
   if(bench.model!=='local'&&!process.argv.includes('--allow-provider'))throw Error('Use --allow-provider for paid calls');
-  const holdout=process.argv.includes('--holdout'),start=holdout?50:0;
-  const data=await Promise.all(Object.keys(hashes).map(async name=>[name,await load(name)]));
+  const flag=name=>process.argv.find(v=>v.startsWith('--'+name+'='))?.split('=')[1];
+  const start=Number(flag('start')??(process.argv.includes('--holdout')?50:0));
+  const workers=Number(flag('workers')||1),count=Number(flag('count')??50);
+  if(!Number.isInteger(count)||count<1||count>100)throw Error('Invalid sample size');
+  if(!Number.isInteger(start)||start<0||!Number.isInteger(workers)||workers<1||workers>6||
+     (workers>1 && bench.model!=='local'))throw Error('Invalid sample or worker count');
+  const names=flag('tasks')?.split(',')||Object.keys(hashes);
+  if(new Set(names).size!==names.length || !names.every(name=>Object.hasOwn(hashes,name)))throw Error('Unknown dataset');
+  const data=await Promise.all(names.map(async name=>[name,await load(name)]));
+  if(data.some(([,items])=>start+count>items.length))throw Error('Not enough questions at that offset');
   const rows=[];
+  if(!open){
+    const source=fs.readFileSync(path.join(__dirname,'../src/features/scout/scout-utilities.js'),'utf8');
+    const utilities=require('node:vm').runInNewContext(source+'\nscoutUtilities');
+    for(const [name,items] of data){
+      const misses=[];
+      let answered=0;
+      for(let i=start;i<start+count;i++){
+        const {input,target}=items[i];
+        const result=utilities.answer(input);
+        if(result!==undefined)answered++;
+        if(normalize(result)!==normalize(target))misses.push(i);
+      }
+      rows.push({name,mode:'utilities only',total:count,passed:count-misses.length,answered,misses});
+    }
+    console.log(JSON.stringify({start,rows},null,2));
+    return;
+  }
   for(const voice of [false,true]){
     for(const [name,items] of data){
-      const row={mode:voice?'voice':'text',name,total:50,passed:0,misses:[],times:[],calls:0};
-      for(let batch=start;batch<start+50;batch+=25)await open(async p=>{
-        for(let i=batch;i<batch+25;i++){
-          const {input,target}=items[i];
-          bench.reset();
-          const t=Date.now(),reply=await turn(p,input,voice);
-          row.times.push(Date.now()-t);
-          row.calls+=bench.measurement().providerCalls;
-          const norm=s=>String(s).trim().replace(/\s+/g,' ').toLowerCase();
-          if(norm(reply)===norm(target))row.passed++;
-          else row.misses.push(i);
-        }
-      });
+      const row={mode:voice?'voice':'text',name,total:count,passed:0,misses:[],times:[],calls:0};
+      let next=start;
+      await Promise.all(Array.from({length:Math.min(workers,count)},async()=>{
+        await open(async p=>{
+          while(next<start+count){
+            const i=next++;
+            const {input,target}=items[i];
+            bench.reset();
+            const t=Date.now(),reply=await turn(p,input,voice);
+            row.times.push(Date.now()-t);
+            row.calls+=bench.measurement().providerCalls;
+            if(normalize(reply)===normalize(target))row.passed++;
+            else row.misses.push(i);
+          }
+        });
+      }));
+      row.misses.sort((a,b)=>a-b);
       row.times.sort((a,b)=>a-b);
-      row.p50ms=row.times[24];row.p95ms=row.times[47];delete row.times;
+      row.p50ms=row.times[Math.ceil(count*.5)-1];row.p95ms=row.times[Math.ceil(count*.95)-1];delete row.times;
       rows.push(row);
       console.error(row.mode,name,row.passed+'/'+row.total);
     }
   }
-  console.log(JSON.stringify({model:bench.model,start,rows},null,2));
+  console.log(JSON.stringify({model:bench.model,localReasoning:!!process.env.SCOUT_LOCAL_REASONING_PORT,start,rows},null,2));
 }
-browserTest(assess).catch(e=>{console.error(e);process.exitCode=1;});
+(process.argv.includes('--utilities')?assess():browserTest(assess)).catch(e=>{console.error(e);process.exitCode=1;});

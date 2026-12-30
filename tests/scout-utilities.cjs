@@ -24,6 +24,32 @@ test('relative dates cross leap days, calendar years and time changes',()=>{
   for(const invalid of ['What is the date 0 days after 2027-02-29?', 'What is the date 1 month after 2032-01-31?', '2028-12-26'])
     assert.equal(tools.answer(invalid),undefined);
 });
+test('quantities need matching units, valid rates and complete questions',()=>{
+  for(const [t,n] of [
+    ['What is 15% off $80?',68], ['What is 7.5 percent of 200?',15],
+    ['If 3 notebooks cost $4.50, how much would 8 notebooks cost?',12],
+    ['I have four boxes of 12 markers each. How many markers do I have?',48],
+    ['We drive at 50 miles per hour for 2.5 hours. How far did we travel?',125]
+  ])assert.equal(tools.answer(t),String(n));
+  for(const t of ['If 5 pens cost $10, how much would 2 pencils cost?', 'If 0 pens cost $2, how much would 3 pens cost?', 'What is 10% of $23? Send that to Sam.'])
+    assert.equal(tools.answer(t),undefined);
+});
+test('mixed inventories use whole quantities and decline missing or unknown items',()=>{
+  for(const [input,count] of [
+    ['I have three chairs, two flutes, an oboe and four guitars. How many musical instruments do I have?',7],
+    ['There are two mice, a frog, a chair, and twenty-one bears. How many animals are there?',24],
+    ['We have 13 clips and two pens. How many items in total?',15],
+    ['I have a cabbage and two heads of broccoli. How many vegetables do I have?',3]
+  ])assert.equal(tools.answer(input),String(count));
+  for(const t of ['I have a dog and a mystery. How many animals do I have?', 'I have a cat, some dogs. How many animals do I have?'])
+    assert.equal(tools.answer(t),undefined);
+});
+test('anchored dates support relative events, elapsed intervals and answer choices',()=>{
+  assert.equal(tools.answer('Today is Christmas Eve of 2027. What is the date one week ago from today?'),'2027-12-17');
+  assert.equal(tools.answer('They married on March 4, 2012. It is their 9-year anniversary today. What is the date 24 hours later?'),'2021-03-05');
+  assert.equal(tools.answer('I moved on 2024-01-30. 30 days have passed since then. What is the date yesterday?'),'2024-02-28');
+  assert.equal(tools.answer('Today is the last Friday of 2023. What is the date tomorrow?\nOptions:\n(A) 2023-12-30\n(B) 2023-12-31'),'(A)');
+});
 test('large literal script inspection reads the last line without interpreting commands',()=>{
   const block='Create folder “sample”\n'.repeat(2000)+'last token';
   assert.equal(tools.answer('Find "token" in this script:\n'+block),'1 matching line\nLine 2001 · last token');

@@ -697,6 +697,13 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-queued>button:hover{background:var(--selected);color:var(--text)}
 .scout-queued>button .outline-icon{flex:none;width:14px;height:14px}
 .scout-queued>.scout-queued-text{flex:1;min-width:0;justify-content:flex-start;color:var(--text-soft);text-align:left}
+.scout-queue-paused{display:flex;align-items:center;justify-content:space-between;padding:4px 8px;color:var(--muted);font-size:12px}
+.scout-queue-paused button{background:transparent;border:0;color:var(--text);font:inherit;cursor:pointer}
+#assistant-queue:has(.scout-queued+.scout-queued) .scout-queued-text{cursor:grab;touch-action:pan-x;user-select:none}
+#assistant-queue.is-sorting{overflow-anchor:none}
+#assistant-queue.is-sorting .scout-queued.is-dragging{position:relative;z-index:1;background:var(--selected);border-radius:12px}
+#assistant-queue.is-sorting .scout-queued.is-dragging .scout-queued-text{cursor:grabbing}
+@media(prefers-reduced-motion:no-preference){#assistant-queue.is-sorting .scout-queued:not(.is-dragging){transition:transform 140ms ease-out}}
 .scout-queued-text span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scout-queued-text img{height:24px;width:24px;border-radius:5px;object-fit:cover;flex:none}
 .scout-queued-text .outline-icon{color:var(--muted)}

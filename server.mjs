@@ -1,3 +1,4 @@
+import {localReasoning} from './server/scout/local-reasoning.mjs';
 import {assetPath} from './server/assets.mjs';
 import {attachAgentSources,createScoutHandler} from './server/scout/scout-server.mjs';
 import {providerBridge} from './server/agents/agent-providers.mjs';
@@ -31,6 +32,7 @@ const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm
 ]);
 const types = { png:"image/png", ico:"image/x-icon", jpeg:'image/jpeg', mjs:'text/javascript', wasm:'application/wasm', svg:'image/svg+xml', zip:'application/zip', ttf:'font/ttf', woff2:'font/woff2', txt:'text/plain; charset=utf-8', json: 'application/json', html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8' };
 export function createWorkspaceHandler({
+  reasoningPort=process.env.SCOUT_LOCAL_REASONING_PORT,reasoningKey=process.env.SCOUT_LOCAL_REASONING_KEY,
   workspaceOrigin,
   meetingOrigin=workspaceOrigin ? null : process.env.SYNCHRONOUS_MEETING_ORIGIN,
   meetingProxySecret=process.env.SYNCHRONOUS_MEETING_PROXY_SECRET,
@@ -47,7 +49,8 @@ export function createWorkspaceHandler({
   collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab',
   agentScheduler=false,agentFetch
 } = {}) {
-  const assistant=createScoutHandler({apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
+  const reason=!workspaceOrigin && localReasoning(reasoningPort,reasoningKey);
+  const assistant=createScoutHandler({localReasoning:!!reason,apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
     secure:workspaceOrigin?.startsWith('https:'),fetchPage:agentFetch});
   const calendars = createCalendarProviders({...calendarOptions,workspaceOrigin});
   const bridge=providerBridge({handle:calendars,origin:workspaceOrigin || 'http://127.0.0.1'});
@@ -137,6 +140,7 @@ export function createWorkspaceHandler({
       }
       return meetings(request,response,pathname);
     }
+    if(reason && pathname==='/api/assistant/reason')return reason(request,response,reply);
     if(pathname==='/api/assistant' || pathname.startsWith('/api/assistant/'))
       return assistant(request,response,pathname,reply);
     if(pathname==='/api/collab')return collab(request,response);

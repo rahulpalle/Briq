@@ -296,7 +296,7 @@ window.installScoutVoice=function(logo){
         listen(c,'I missed part of that. Could you repeat it?')
         return
       }
-      submit(c,combine(parts),turn.start)
+      submit(c,combine(parts),{...turn.start,microphone:true})
     }).catch(()=>{
       if(!signal.aborted)listen(c,'I couldn’t process that. Please try again.')
     }).finally(turn.release)
@@ -405,14 +405,14 @@ window.installScoutVoice=function(logo){
     }
     const first=entries[0],steering=work?.directions?.has(first)
     const locked=!!(steering || work?.committing || work?.review || work?.run?.review || first?.upload || first?.inputError)
-    if(c.first!==first || c.count!==entries.length || c.locked!==locked || c.steering!==steering){
-      c.first=first;c.count=entries.length;c.locked=locked;c.steering=steering
+    if(c.queueWork!==work || c.first!==first || c.count!==entries.length || c.locked!==locked || c.steering!==steering){
+      c.queueWork=work;c.first=first;c.count=entries.length;c.locked=locked;c.steering=steering
       queue.replaceChildren()
       queue.hidden=!first
       if(first){
         const prompt=document.createElement('span')
         prompt.textContent=(entries.length>1?entries.length+' queued':'Queued')+' · '+first.prompt
-        const steer=button(steering?'Steering…':work?'Steer':'Send',()=>c.chat.queueAction(first,true))
+        const steer=button(steering?'Steering…':work?'Steer':'Run now',()=>c.chat.queueAction(first,true,work || null))
         steer.disabled=locked
         const remove=button('×',()=>c.chat.queueAction(first,false))
         remove.ariaLabel='Remove queued message'
