@@ -1,0 +1,81 @@
+Suite,Group,N per mode,Scout text,Scout transcript,Both correct,Text HTTP errors,Transcript HTTP errors,Text p50 ms,Transcript p50 ms,Text p95 ms,Transcript p95 ms,Median peer passes,Claude 3.5 Sonnet (20241022),DeepSeek v3,Gemini 1.5 Pro (002),Llama 3.1 Instruct Turbo (405B),GPT-4o (2024-08-06),Qwen2.5 Instruct Turbo (72B),Amazon Nova Pro,Palmyra-X-004,Mistral Large 2 (2407),Yi Large (Preview)
+gsm8k,Public,100,79,79,79,2,1,16032,16200,38957,38816,,,,,,,,,,,
+date_understanding,Public,100,82,82,82,0,0,547,470,2924,3184,,,,,,,,,,,
+object_counting,Public,100,100,100,100,0,0,297,310,524,519,,,,,,,,,,,
+multistep_arithmetic_two,Public,100,100,100,100,0,0,331,327,563,602,,,,,,,,,,,
+word_sorting,Public,100,100,100,100,0,0,346,347,600,657,,,,,,,,,,,
+boolean_expressions,Public,100,100,100,100,0,0,379,370,793,621,,,,,,,,,,,
+logical_deduction_five_objects,Public,100,94,94,94,0,0,360,349,2780,2523,,,,,,,,,,,
+temporal_sequences,Public,100,100,100,100,0,0,324,327,622,607,,,,,,,,,,,
+tracking_shuffled_objects_three_objects,Public,100,100,100,100,0,0,297,313,567,565,,,,,,,,,,,
+arc-challenge,Public,100,87,87,87,0,0,1966,1927,3480,3383,,,,,,,,,,,
+openbook,Public,100,79,79,79,0,0,1976,1795,2863,3006,,,,,,,,,,,
+mmlu-history,Public,100,77,77,77,1,1,2317,2285,4458,3760,91.0,94,90,92,91,91,91,91,90,90,92
+mmlu-physics,Public,100,52,52,52,0,0,2444,2406,3920,4181,72.0,73,76,79,74,72,67,72,72,56,58
+mmlu-computer_science,Public,100,77,76,76,0,0,2342,2415,3925,4038,94.0,93,95,96,95,92,94,92,95,94,84
+marketing,Public,100,86,86,86,0,0,2018,1993,3336,3233,94.0,97,96,97,97,94,94,91,92,92,94
+management,Public,100,81,81,81,0,0,1969,1984,3352,3626,91.0,93,91,91,90,91,91,92,90,88,91
+professional_accounting,Public,100,50,50,50,0,0,2206,2329,4199,4304,70.5,79,78,74,70,78,71,64,63,60,63
+business_ethics,Public,100,70,70,70,0,0,1811,1828,2675,2692,82.0,83,89,84,81,89,85,81,76,79,80
+public_relations,Public,100,67,67,67,0,0,1638,1585,2564,2432,79.0,79,80,80,81,79,77,78,78,76,83
+econometrics,Public,100,52,52,52,0,0,1818,1804,3195,2794,73.5,84,77,71,78,72,75,71,70,72,75
+high_school_statistics,Public,100,57,57,57,0,0,2007,2033,3046,3165,81.5,87,86,91,88,80,82,79,73,64,81
+high_school_macroeconomics,Public,100,69,69,69,0,0,1574,1651,2184,2273,87.0,90,90,90,91,86,88,82,83,85,82
+high_school_microeconomics,Public,100,72,72,72,0,0,1684,1570,2546,2576,94.5,97,97,95,96,99,94,91,87,88,90
+clinical_knowledge,Public,100,75,75,75,0,0,1575,1555,2349,2457,89.0,95,93,92,88,91,90,85,88,87,86
+professional_medicine,Public,100,71,71,71,0,0,2335,2127,3331,3232,93.5,96,96,97,93,97,91,94,93,93,88
+sociology,Public,100,73,73,73,0,0,1169,1204,1789,1851,91.5,94,94,93,92,95,91,87,90,88,84
+formal_logic,Public,100,51,51,51,4,5,963,933,2322,2314,71.0,78,77,75,69,66,75,73,60,59,60
+high_school_psychology,Public,100,91,91,91,0,0,1081,1125,1487,1544,97.0,98,97,99,97,97,98,98,96,96,91
+cruxeval,Public,100,36,36,36,0,0,1343,1373,4002,3891,,,,,,,,,,,
+boolq,Public,100,86,86,86,0,0,1337,1304,2230,2162,,,,,,,,,,,
+Overnight rollover,Controlled workspace,100,100,100,100,0,0,456,480,662,658,,,,,,,,,,,
+Compound duration,Controlled workspace,100,100,100,100,0,0,408,391,537,537,,,,,,,,,,,
+Inferred meridiem,Controlled workspace,100,100,100,100,0,0,384,416,547,692,,,,,,,,,,,
+Consecutive events,Controlled workspace,100,100,100,100,0,0,417,425,578,642,,,,,,,,,,,
+Impossible date rollback,Controlled workspace,100,100,100,100,0,0,451,442,695,683,,,,,,,,,,,
+Impossible minute rollback,Controlled workspace,100,100,100,100,0,0,427,425,594,750,,,,,,,,,,,
+Long dependency chain,Controlled workspace,100,100,100,100,0,0,457,470,706,714,,,,,,,,,,,
+Last step duplicate,Controlled workspace,100,100,100,100,0,0,478,481,824,852,,,,,,,,,,,
+Two project ownership,Controlled workspace,100,100,100,100,0,0,448,456,639,630,,,,,,,,,,,
+Punctuation in checklist,Controlled workspace,100,100,100,100,0,0,451,456,797,729,,,,,,,,,,,
+Three turn completion,Controlled workspace,100,100,100,100,0,0,1160,1236,1504,1522,,,,,,,,,,,
+Reassign and finish,Controlled workspace,100,100,100,100,0,0,445,483,696,788,,,,,,,,,,,
+Spoken delegation,Controlled workspace,100,100,100,100,0,0,443,482,700,766,,,,,,,,,,,
+Task with calendar,Controlled workspace,100,100,100,100,0,0,461,480,691,814,,,,,,,,,,,
+Nested folder transfer,Controlled workspace,100,100,100,100,0,0,829,890,1216,1133,,,,,,,,,,,
+Multiple edits and rename,Controlled workspace,100,100,100,100,0,0,491,515,707,862,,,,,,,,,,,
+Literal multiline commands,Controlled workspace,100,100,100,100,0,0,489,524,689,749,,,,,,,,,,,
+Retrieval with distractor,Controlled workspace,100,100,100,100,0,0,1175,1184,1522,1564,,,,,,,,,,,
+Restricted retrieval,Controlled workspace,100,100,100,100,0,0,524,541,1013,873,,,,,,,,,,,
+Quoted folder name,Controlled workspace,100,100,100,100,0,0,870,927,1274,1212,,,,,,,,,,,
+Missing dependency rollback,Controlled workspace,100,100,100,100,0,0,543,598,973,1023,,,,,,,,,,,
+Office package,Controlled workspace,100,100,100,100,0,0,510,497,730,828,,,,,,,,,,,
+Conflicting file rollback,Controlled workspace,100,100,100,100,0,0,578,591,1015,938,,,,,,,,,,,
+Draft with quoted instructions,Controlled workspace,100,100,100,100,0,0,539,526,855,783,,,,,,,,,,,
+Calendar and email package,Controlled workspace,100,100,100,100,0,0,549,595,855,912,,,,,,,,,,,
+Four app launch,Controlled workspace,100,100,100,100,0,0,582,585,827,909,,,,,,,,,,,
+Condition before change,Controlled workspace,100,100,100,100,0,0,569,613,1082,1049,,,,,,,,,,,
+External dependency withheld,Controlled workspace,100,100,100,100,0,0,593,584,1111,1027,,,,,,,,,,,
+Issue with literal payload,Controlled workspace,100,100,100,100,0,0,597,574,1004,874,,,,,,,,,,,
+CRM company and person,Controlled workspace,100,100,100,100,0,0,1040,1082,1881,1877,,,,,,,,,,,
+Deal and follow-up,Controlled workspace,100,100,100,100,0,0,1056,1101,1918,1862,,,,,,,,,,,
+Simulation and result,Controlled workspace,100,100,100,100,0,0,893,956,1201,1333,,,,,,,,,,,
+Simulation queue,Controlled workspace,100,100,100,100,0,0,968,958,1284,1253,,,,,,,,,,,
+Independent deadline and state,Controlled workspace,100,100,100,100,0,0,590,603,932,930,,,,,,,,,,,
+Interleaved four-app workflow,Controlled workspace,100,100,100,100,0,0,664,660,1059,1299,,,,,,,,,,,
+Late rollback after eleven actions,Controlled workspace,100,100,100,100,0,0,699,709,1085,1160,,,,,,,,,,,
+reference-rate,Controlled service,100,100,100,100,0,0,599,603,1271,1193,,,,,,,,,,,
+cross-rate,Controlled service,100,100,100,100,0,0,466,472,1100,966,,,,,,,,,,,
+stale-rate,Controlled service,100,100,100,100,0,0,564,645,1085,1131,,,,,,,,,,,
+equity-quote,Controlled service,100,100,100,100,0,0,887,924,1839,1934,,,,,,,,,,,
+unverified-quote,Controlled service,100,100,100,100,0,0,677,633,1394,1475,,,,,,,,,,,
+instagram-media,Controlled service,100,100,100,100,0,0,627,647,1304,1310,,,,,,,,,,,
+facebook-page,Controlled service,100,100,100,100,0,0,703,666,1157,1320,,,,,,,,,,,
+combined-feeds,Controlled service,100,100,100,100,0,0,732,747,1623,1469,,,,,,,,,,,
+limited-context,Controlled service,100,100,100,100,0,0,440,429,724,660,,,,,,,,,,,
+repository-issues,Controlled service,100,100,100,100,0,0,766,758,1359,1321,,,,,,,,,,,
+public-site,Controlled service,100,100,100,100,0,0,596,635,1200,1198,,,,,,,,,,,
+stripe-net,Controlled service,100,100,100,100,0,0,757,751,1475,1404,,,,,,,,,,,
+shopify-sales,Controlled service,100,100,100,100,0,0,803,742,1390,1723,,,,,,,,,,,
+hubspot-pipeline,Controlled service,100,100,100,100,0,0,742,818,1415,1692,,,,,,,,,,,

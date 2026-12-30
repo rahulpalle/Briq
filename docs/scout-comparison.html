@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout · Model and agent benchmark review</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--ink:#142337;--muted:#516174;--rule:#dde3e9;--rail:#edf1f6;--other:#68809d;--accent:#145bd4;--voice:#087c72;--orange:#9a451d;--wash:#e8f1ff}
+@media(prefers-color-scheme:dark){:root{--bg:#10151e;--panel:#19212d;--ink:#f1f6ff;--muted:#b5c1d2;--rule:#334054;--rail:#2b3646;--other:#91a7c1;--accent:#80afff;--voice:#61d2bf;--orange:#ffb28e;--wash:#223957}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.52 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:30px 28px 58px}
+a{color:var(--accent);text-underline-offset:3px}
+nav,.flex{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+nav{border-bottom:1px solid var(--rule);padding-bottom:16px;margin-bottom:28px}
+nav a{font-size:13px;color:var(--muted);text-decoration:none}
+nav a:hover{text-decoration:underline}
+.brand{font-weight:700;letter-spacing:.02em}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4.4vw,48px);letter-spacing:-.042em;line-height:1.09;max-width:920px;margin:10px 0 15px}h2{font-size:24px;letter-spacing:-.03em;line-height:1.25}h3{font-size:16px;margin:0 0 6px}
+.eyebrow{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.1em;text-transform:uppercase}
+.note,small{color:var(--muted);font-size:13px}.note{margin-top:9px}.intro{max-width:850px;color:var(--muted);font-size:16px}
+section{background:var(--panel);padding:26px;border:1px solid var(--rule);border-radius:17px;margin-top:22px}
+header{padding:2px 2px 4px}
+#summary{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:22px}
+.stat{border-top:2px solid var(--rule);padding-top:12px}.stat:first-child{border-color:var(--accent)}.stat:nth-child(2){border-color:var(--voice)}
+.stat b{font-weight:600;display:block;font-size:34px;line-height:1.2;letter-spacing:-.035em;margin-top:6px}
+select,button{font:inherit;color:inherit;border:1px solid var(--rule);border-radius:8px;background:var(--panel);padding:8px 10px;cursor:pointer;max-width:100%}
+label{font-size:13px;display:grid;gap:4px;min-width:0}
+.graph{margin:22px 0 15px}
+.bar{display:grid;grid-template-columns:minmax(176px,28%) 1fr 68px;gap:15px;align-items:center;font-size:14px;line-height:1.2;min-height:33px}
+.track{height:13px;background:var(--rail);border-radius:2px;overflow:hidden}
+.track i{display:block;background:var(--other);height:100%;border-radius:2px}
+.text .track i{background:var(--accent)}.voice .track i{background:var(--voice)}
+.text,.voice{font-weight:650}.text{color:var(--accent)}.voice{color:var(--voice)}
+.right{text-align:right}.axis{font-size:11px;color:var(--muted);min-height:20px}.tick{display:flex;justify-content:space-between}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:22px}.twocol>div{min-width:0}
+.flag{color:var(--orange);font-weight:650}
+.rule{border-top:1px solid var(--rule);margin-top:17px;padding-top:17px}
+.small{font-size:13px}
+.gaprow{display:grid;grid-template-columns: minmax(145px,1.2fr) 2fr repeat(3,minmax(55px,.45fr));gap:14px;align-items:center;min-height:35px;border-bottom:1px solid var(--rule);font-size:13px}
+.gaprow .range{height:3px;background:var(--rail);position:relative}
+.range span{position:absolute;top:0;height:100%;background:var(--other)}
+.range i,.range b{width:10px;height:10px;position:absolute;transform:translate(-50%,-50%);top:50%;background:var(--accent);border-radius:50%}
+.range b{background:var(--other);border-radius:1px}
+.grid{overflow:auto}.grid table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}.grid td,.grid th{padding:8px 9px;border-bottom:1px solid var(--rule);text-align:right}
+.grid th{font-weight:550;color:var(--muted)}.grid th:first-child,.grid td:first-child{text-align:left;padding-left:1px}
+.grid tr:hover td{background:var(--wash)}.grid td:nth-child(2){color:var(--accent)}.grid td:nth-child(3){color:var(--voice)}
+#all td:first-child{white-space:normal;min-width:154px}summary{cursor:pointer;color:var(--accent);padding:12px 0}
+a:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#agents .bar{grid-template-columns:minmax(235px,36%) 1fr 105px;min-height:52px;border-bottom:1px solid var(--rule)}
+#agents .bar small{display:block;margin-top:4px}#agents .axis{min-height:22px}
+footer{margin-top:24px;overflow-wrap:anywhere}
+@media(max-width:720px){main{padding:16px 12px}section{padding:16px 13px}.twocol{grid-template-columns:1fr;gap:15px}#summary{grid-template-columns:1fr;gap:10px}.stat b{font-size:25px;display:inline-block;margin:0 0 0 8px}.stat small{display:block}.bar{grid-template-columns:minmax(100px,42%) 1fr 55px;gap:8px;min-height:41px;font-size:12px}#agents .bar{grid-template-columns:1fr auto;gap:4px;padding:8px 0}#agents .track{grid-row:2;grid-column:1/-1;height:9px}#agents .axis{display:none}.gaprow{grid-template-columns:1fr 45px 45px 47px;gap:5px;font-size:12px}.gaprow .range{display:none}.note{font-size:12px}h2{font-size:21px}.tick span:nth-child(even){display:none}label{width:100%}}
+@media print{body{--bg:white;--ink:#162839;--panel:white;--muted:#384958;--rail:#eef3f7;--rule:#cad4db;--accent:#145bd4;--other:#68809d;--voice:#06756e;--orange:#90401d;print-color-adjust:exact;-webkit-print-color-adjust:exact;font-size:11px}main{padding:0}nav,select,label,summary{display:none}section{border:none;padding:0;margin-top:20px}#subjects,#agentbench,#ledger{break-before:page}.bar,.gaprow,tr{break-inside:avoid}.grid{overflow:visible}.grid table,.grid td,.grid th{font-size:10px;padding:4px 2px}}
+</style>
+</head>
+<body><main>
+<nav><span class="brand">Scout &nbsp; / &nbsp; Evaluation</span><div class="flex"><a href="#models">Models</a><a href="#subjects">Subjects</a><a href="#agentbench">Agents</a><a href="#ledger">All 80 suites</a></div></nav>
+<header>
+<p class="eyebrow">Local assessment &nbsp; · &nbsp; 30 December 2026</p>
+<h1>Scout trails the model median by 17.1 points on shared questions</h1>
+<p class="intro">We matched 1,700 multiple-choice questions across 17 subjects. Scout received no worked examples. Stanford gave the comparison models five per prompt. The gap includes that difference in testing conditions.</p>
+<div id="summary">
+<div class="stat">Scout text<b>68.88%</b><small>1,171 correct</small></div>
+<div class="stat">Voice transcript<b>68.82%</b><small>1,170 correct</small></div>
+<div class="stat">Ten-provider median<b>85.97%</b><small>Median of the matched model scores</small></div>
+</div>
+</header>
+<section id="models">
+<div class="flex"><div><h2>Accuracy on the same questions</h2><p class="note">Stanford HELM MMLU v1.13.0 · Historical model versions</p></div>
+<label>Question set<select id="subject"><option value="all">All 17 subjects</option></select></label></div>
+<div class="graph" id="bars" aria-live="polite"></div>
+<p id="modelNote" class="small"></p>
+<p class="note">Selection used each provider’s strongest model on Stanford’s full 57-subject table, then the top ten providers. Bars use the matched subset only. The rankings describe this archive and cannot establish which current assistant is best.</p>
+</section>
+<section id="subjects">
+<div class="flex"><div><h2>Where Scout loses the most ground</h2>
+<p class="note">100 questions per subject · dot for Scout, square for the comparison group</p></div>
+<div class="flex"><label>Scout mode<select id="mode"><option value="text">Text</option><option value="voice">Voice transcript</option></select></label>
+<label>Compare with<select id="peer"><option value="median">Ten-provider median</option></select></label></div></div>
+<div id="gaps" class="graph" aria-live="polite"></div>
+<p id="gapNote" class="small"></p>
+<p class="note">Gap equals peer accuracy minus Scout accuracy in percentage points. Each line spans the two scores on a 0–100% scale.</p>
+<details><summary>Full 17-subject matrix and matched counts</summary><div class="grid" id="matrix"></div></details>
+</section>
+<section id="agentbench">
+<div class="flex"><div><h2>Published agent results</h2><p class="note">External reference only · Scout has no comparable run here</p></div>
+<label>Leaderboard<select id="bench"><option value="terminal">Terminal-Bench 4.1</option><option value="swe">SWE-bench Verified</option></select></label></div>
+<div class="graph" id="agents" aria-live="polite"></div>
+<p id="method" class="small"></p>
+<p class="note">These are resolution rates for different tasks and environments. Comparing them with Scout’s workspace pass rate would misrepresent performance. Missing entries, including Devin, have no assigned score.</p>
+</section>
+<section>
+<h2>How to read the 16,000 Scout trials</h2>
+<div id="breakdown" class="graph"></div>
+<div class="twocol">
+<div><h3>Reliability under controlled conditions</h3><p>Both modes passed 3,600 workspace and 1,400 controlled service cases each. The first service run passed 1,347. We corrected repeated GitHub pages, added deduplication, and repeated the entire service group. The controlled tasks account for 62.5% of the overall score.</p></div>
+<div><h3>Voice still has a separate failure point</h3><p>Text and transcript grades agreed on 7,999 of 8,000 inputs, including 686 shared misses. In a separate synthetic speech test 90 of 100 requests succeeded. Eight misses involved Stripe. Those clips cannot measure human interruptions, noisy microphones or spoken reply quality.</p></div>
+</div>
+<div class="twocol rule">
+<div><h3>Progress on the original 5,000 cases</h3><p>Text rose from 4,586 to 4,827 passes. Voice transcripts rose from 4,486 to 4,826. The two modes gained 241 and 340 net passes respectively. Those examples informed development. The 16 new public subjects scored 1,087 of 1,600 per mode.</p></div>
+<div><h3>Errors and latency</h3><p>Each mode logged seven HTTP errors. Median public response time was 1.54 s in text and 1.53 s by transcript. GSM8K took about 16 s in each mode. The timings include local browser and model work under concurrent load, with no microphone capture or audio playback.</p></div>
+</div>
+</section>
+<section id="ledger">
+<div class="flex"><div><h2>All 80 completed suites</h2><p class="note">100 tests each · times in seconds · blank peer coverage shown as —</p></div>
+<label>Rows<select id="view"><option value="all">All 80 suites</option><option value="miss">24 with misses</option><option value="matched">17 with matched providers</option><option value="public">30 public suites</option><option value="work">36 workspace suites</option><option value="service">14 controlled reads</option></select></label></div>
+<div id="all" class="grid rule"></div>
+<p class="note">P95 is the response time by which 95% of measured cases finished. Peer figures use only the 17 matched MMLU subjects. The other 63 suites have no verified peer result here.</p>
+</section>
+<section>
+<h2>What to investigate next</h2>
+<div class="twocol">
+<div><h3>1. Verify calculations and code</h3><p>Both modes scored 36/100 on Python output prediction, including a separate repeat on revision 440edc9. All 200 repeat trials returned without request errors. Compare exact literals, add independently checked arithmetic and measure repository fixes in isolation.</p></div>
+<div><h3>2. Inspect the 157 consensus misses</h3><p>Both modes missed 157 items that all ten other models answered correctly. Begin with clinical knowledge and quantitative reasoning. Use new problems for validation after investigating each error. Check the source labels before changing behavior.</p></div>
+<div><h3>3. Test real tool execution</h3><p>Use isolated workspaces with the same connectors, action permissions, budgets and timeouts for all agents. Measure completed outcomes, unintended actions and recovery after an interruption. Keep sensitive actions subject to confirmation.</p></div>
+<div><h3>4. Preserve the holdout</h3><p class="flag">The next 100 suites have not run.</p><p>33 fresh MMLU subjects and 67 BIG-bench groups contain 10,000 distinct prompts. The runner regrades the prior exam first and stops if either mode missed any case. 56 of 80 suites passed in full.</p></div>
+</div>
+</section>
+<footer class="note">Original Scout results use local Qwen3-4B-Instruct-2507 Q4_K_M plus Scout tools across development iterations. This is a descriptive comparison on selected samples. No live competing API calls were made.
+<br>Sources &nbsp; <a href="https://crfm.stanford.edu/helm/mmlu/latest/">Stanford HELM</a> · <a href="https://storage.googleapis.com/crfm-helm-public/mmlu/benchmark_output/releases/v1.13.0/groups/mmlu.json">v1.13.0 release</a> · <a href="https://snorkel.ai/leaderboard/terminal-bench/">Terminal-Bench 4.1</a> · <a href="https://www.swebench.com/">SWE-bench</a> · <a href="https://github.com/google/BIG-bench">BIG-bench</a> · <a href="SCOUT-EXAM80.md">Local audit</a></footer>
+</main>
+<script type="application/json" id="data">{"matched":{"release":"https://storage.googleapis.com/crfm-helm-public/mmlu/benchmark_output/releases/v1.13.0/groups/mmlu.json","providers":{"anthropic":{"model":"anthropic_claude-3-5-sonnet-20241022","label":"Claude 3.5 Sonnet (20241022)","publishedMean":0.8727304053073446,"textPairs":{"scoutOnly":46,"peerOnly":385,"bothRight":1125,"bothWrong":144},"voicePairs":{"scoutOnly":46,"peerOnly":386,"bothRight":1124,"bothWrong":144}},"deepseek-ai":{"model":"deepseek-ai_deepseek-v3","label":"DeepSeek v3","publishedMean":0.8720324162906944,"textPairs":{"scoutOnly":45,"peerOnly":376,"bothRight":1126,"bothWrong":153},"voicePairs":{"scoutOnly":45,"peerOnly":377,"bothRight":1125,"bothWrong":153}},"google":{"model":"google_gemini-1.5-pro-002","label":"Gemini 1.5 Pro (002)","publishedMean":0.8687880474746731,"textPairs":{"scoutOnly":46,"peerOnly":371,"bothRight":1125,"bothWrong":158},"voicePairs":{"scoutOnly":46,"peerOnly":372,"bothRight":1124,"bothWrong":158}},"meta":{"model":"meta_llama-3.1-405b-instruct-turbo","label":"Llama 3.1 Instruct Turbo (405B)","publishedMean":0.8453174958174847,"textPairs":{"scoutOnly":63,"peerOnly":363,"bothRight":1108,"bothWrong":166},"voicePairs":{"scoutOnly":63,"peerOnly":364,"bothRight":1107,"bothWrong":166}},"openai":{"model":"openai_gpt-4o-2024-08-06","label":"GPT-4o (2024-08-06)","publishedMean":0.8433429854407875,"textPairs":{"scoutOnly":49,"peerOnly":347,"bothRight":1122,"bothWrong":182},"voicePairs":{"scoutOnly":48,"peerOnly":347,"bothRight":1122,"bothWrong":183}},"qwen":{"model":"qwen_qwen2.5-72b-instruct-turbo","label":"Qwen2.5 Instruct Turbo (72B)","publishedMean":0.8337220858502318,"textPairs":{"scoutOnly":52,"peerOnly":335,"bothRight":1119,"bothWrong":194},"voicePairs":{"scoutOnly":52,"peerOnly":336,"bothRight":1118,"bothWrong":194}},"amazon":{"model":"amazon_nova-pro-v1:0","label":"Amazon Nova Pro","publishedMean":0.8199706336653506,"textPairs":{"scoutOnly":69,"peerOnly":319,"bothRight":1102,"bothWrong":210},"voicePairs":{"scoutOnly":69,"peerOnly":320,"bothRight":1101,"bothWrong":210}},"writer":{"model":"writer_palmyra-x-004","label":"Palmyra-X-004","publishedMean":0.8127981488830059,"textPairs":{"scoutOnly":96,"peerOnly":321,"bothRight":1075,"bothWrong":208},"voicePairs":{"scoutOnly":96,"peerOnly":322,"bothRight":1074,"bothWrong":208}},"mistralai":{"model":"mistralai_mistral-large-2407","label":"Mistral Large 2 (2407)","publishedMean":0.7999764497205896,"textPairs":{"scoutOnly":108,"peerOnly":304,"bothRight":1063,"bothWrong":225},"voicePairs":{"scoutOnly":108,"peerOnly":305,"bothRight":1062,"bothWrong":225}},"01-ai":{"model":"01-ai_yi-large-preview","label":"Yi Large (Preview)","publishedMean":0.7932309410233613,"textPairs":{"scoutOnly":92,"peerOnly":303,"bothRight":1079,"bothWrong":226},"voicePairs":{"scoutOnly":91,"peerOnly":303,"bothRight":1079,"bothWrong":227}}},"subjects":[{"name":"mmlu-history","subject":"high_school_world_history","count":100,"scores":{"text":77,"voice":77,"anthropic":94,"deepseek-ai":90,"google":92,"meta":91,"openai":91,"qwen":91,"amazon":91,"writer":90,"mistralai":90,"01-ai":92}},{"name":"mmlu-physics","subject":"high_school_physics","count":100,"scores":{"text":52,"voice":52,"anthropic":73,"deepseek-ai":76,"google":79,"meta":74,"openai":72,"qwen":67,"amazon":72,"writer":72,"mistralai":56,"01-ai":58}},{"name":"mmlu-computer_science","subject":"high_school_computer_science","count":100,"scores":{"text":77,"voice":76,"anthropic":93,"deepseek-ai":95,"google":96,"meta":95,"openai":92,"qwen":94,"amazon":92,"writer":95,"mistralai":94,"01-ai":84}},{"name":"marketing","subject":"marketing","count":100,"scores":{"text":86,"voice":86,"anthropic":97,"deepseek-ai":96,"google":97,"meta":97,"openai":94,"qwen":94,"amazon":91,"writer":92,"mistralai":92,"01-ai":94}},{"name":"management","subject":"management","count":100,"scores":{"text":81,"voice":81,"anthropic":93,"deepseek-ai":91,"google":91,"meta":90,"openai":91,"qwen":91,"amazon":92,"writer":90,"mistralai":88,"01-ai":91}},{"name":"professional_accounting","subject":"professional_accounting","count":100,"scores":{"text":50,"voice":50,"anthropic":79,"deepseek-ai":78,"google":74,"meta":70,"openai":78,"qwen":71,"amazon":64,"writer":63,"mistralai":60,"01-ai":63}},{"name":"business_ethics","subject":"business_ethics","count":100,"scores":{"text":70,"voice":70,"anthropic":83,"deepseek-ai":89,"google":84,"meta":81,"openai":89,"qwen":85,"amazon":81,"writer":76,"mistralai":79,"01-ai":80}},{"name":"public_relations","subject":"public_relations","count":100,"scores":{"text":67,"voice":67,"anthropic":79,"deepseek-ai":80,"google":80,"meta":81,"openai":79,"qwen":77,"amazon":78,"writer":78,"mistralai":76,"01-ai":83}},{"name":"econometrics","subject":"econometrics","count":100,"scores":{"text":52,"voice":52,"anthropic":84,"deepseek-ai":77,"google":71,"meta":78,"openai":72,"qwen":75,"amazon":71,"writer":70,"mistralai":72,"01-ai":75}},{"name":"high_school_statistics","subject":"high_school_statistics","count":100,"scores":{"text":57,"voice":57,"anthropic":87,"deepseek-ai":86,"google":91,"meta":88,"openai":80,"qwen":82,"amazon":79,"writer":73,"mistralai":64,"01-ai":81}},{"name":"high_school_macroeconomics","subject":"high_school_macroeconomics","count":100,"scores":{"text":69,"voice":69,"anthropic":90,"deepseek-ai":90,"google":90,"meta":91,"openai":86,"qwen":88,"amazon":82,"writer":83,"mistralai":85,"01-ai":82}},{"name":"high_school_microeconomics","subject":"high_school_microeconomics","count":100,"scores":{"text":72,"voice":72,"anthropic":97,"deepseek-ai":97,"google":95,"meta":96,"openai":99,"qwen":94,"amazon":91,"writer":87,"mistralai":88,"01-ai":90}},{"name":"clinical_knowledge","subject":"clinical_knowledge","count":100,"scores":{"text":75,"voice":75,"anthropic":95,"deepseek-ai":93,"google":92,"meta":88,"openai":91,"qwen":90,"amazon":85,"writer":88,"mistralai":87,"01-ai":86}},{"name":"professional_medicine","subject":"professional_medicine","count":100,"scores":{"text":71,"voice":71,"anthropic":96,"deepseek-ai":96,"google":97,"meta":93,"openai":97,"qwen":91,"amazon":94,"writer":93,"mistralai":93,"01-ai":88}},{"name":"sociology","subject":"sociology","count":100,"scores":{"text":73,"voice":73,"anthropic":94,"deepseek-ai":94,"google":93,"meta":92,"openai":95,"qwen":91,"amazon":87,"writer":90,"mistralai":88,"01-ai":84}},{"name":"formal_logic","subject":"formal_logic","count":100,"scores":{"text":51,"voice":51,"anthropic":78,"deepseek-ai":77,"google":75,"meta":69,"openai":66,"qwen":75,"amazon":73,"writer":60,"mistralai":59,"01-ai":60}},{"name":"high_school_psychology","subject":"high_school_psychology","count":100,"scores":{"text":91,"voice":91,"anthropic":98,"deepseek-ai":97,"google":99,"meta":97,"openai":97,"qwen":98,"amazon":98,"writer":96,"mistralai":96,"01-ai":91}}],"totals":{"text":1171,"voice":1170,"anthropic":1510,"deepseek-ai":1502,"google":1496,"meta":1471,"openai":1469,"qwen":1454,"amazon":1421,"writer":1396,"mistralai":1367,"01-ai":1382},"count":1700,"medianCorrect":1461.5,"everyoneRight":932,"everyoneWrong":39},"groups":[["gsm8k","GSM8K word problems",79,79,16032,16200,38957,38816,2,1],["date_understanding","Date reasoning",82,82,547,470,2924,3184,0,0],["object_counting","Object counting",100,100,297,310,524,519,0,0],["multistep_arithmetic_two","Multi-step arithmetic",100,100,331,327,563,602,0,0],["word_sorting","Word sorting",100,100,346,347,600,657,0,0],["boolean_expressions","Boolean expressions",100,100,379,370,793,621,0,0],["logical_deduction_five_objects","Five-object deduction",94,94,360,349,2780,2523,0,0],["temporal_sequences","Time sequences",100,100,324,327,622,607,0,0],["tracking_shuffled_objects_three_objects","Tracking swaps",100,100,297,313,567,565,0,0],["arc-challenge","ARC-Challenge",87,87,1966,1927,3480,3383,0,0],["openbook","OpenBookQA",79,79,1976,1795,2863,3006,0,0],["mmlu-history","World history",77,77,2317,2285,4458,3760,1,1],["mmlu-physics","Physics",52,52,2444,2406,3920,4181,0,0],["mmlu-computer_science","Computer science",77,76,2342,2415,3925,4038,0,0],["marketing","Marketing",86,86,2018,1993,3336,3233,0,0],["management","Management",81,81,1969,1984,3352,3626,0,0],["professional_accounting","Professional accounting",50,50,2206,2329,4199,4304,0,0],["business_ethics","Business ethics",70,70,1811,1828,2675,2692,0,0],["public_relations","Public relations",67,67,1638,1585,2564,2432,0,0],["econometrics","Econometrics",52,52,1818,1804,3195,2794,0,0],["high_school_statistics","Statistics",57,57,2007,2033,3046,3165,0,0],["high_school_macroeconomics","Macroeconomics",69,69,1574,1651,2184,2273,0,0],["high_school_microeconomics","Microeconomics",72,72,1684,1570,2546,2576,0,0],["clinical_knowledge","Clinical knowledge",75,75,1575,1555,2349,2457,0,0],["professional_medicine","Professional medicine",71,71,2335,2127,3331,3232,0,0],["sociology","Sociology",73,73,1169,1204,1789,1851,0,0],["formal_logic","Formal logic",51,51,963,933,2322,2314,4,5],["high_school_psychology","Psychology",91,91,1081,1125,1487,1544,0,0],["cruxeval","CRUXEval-O Python outputs",36,36,1343,1373,4002,3891,0,0],["boolq","BoolQ reading",86,86,1337,1304,2230,2162,0,0],["Overnight rollover","Overnight rollover",100,100,456,480,662,658,0,0],["Compound duration","Compound duration",100,100,408,391,537,537,0,0],["Inferred meridiem","Inferred AM or PM",100,100,384,416,547,692,0,0],["Consecutive events","Consecutive events",100,100,417,425,578,642,0,0],["Impossible date rollback","Impossible date rollback",100,100,451,442,695,683,0,0],["Impossible minute rollback","Impossible minute rollback",100,100,427,425,594,750,0,0],["Long dependency chain","Long dependency chain",100,100,457,470,706,714,0,0],["Last step duplicate","Duplicate last step",100,100,478,481,824,852,0,0],["Two project ownership","Two-project ownership",100,100,448,456,639,630,0,0],["Punctuation in checklist","Punctuation in checklist",100,100,451,456,797,729,0,0],["Three turn completion","Three-turn completion",100,100,1160,1236,1504,1522,0,0],["Reassign and finish","Reassign and finish",100,100,445,483,696,788,0,0],["Spoken delegation","Spoken delegation",100,100,443,482,700,766,0,0],["Task with calendar","Task with calendar",100,100,461,480,691,814,0,0],["Nested folder transfer","Nested folder transfer",100,100,829,890,1216,1133,0,0],["Multiple edits and rename","Multiple edits and rename",100,100,491,515,707,862,0,0],["Literal multiline commands","Literal multiline commands",100,100,489,524,689,749,0,0],["Retrieval with distractor","Retrieval with distractor",100,100,1175,1184,1522,1564,0,0],["Restricted retrieval","Restricted retrieval",100,100,524,541,1013,873,0,0],["Quoted folder name","Quoted folder name",100,100,870,927,1274,1212,0,0],["Missing dependency rollback","Missing dependency rollback",100,100,543,598,973,1023,0,0],["Office package","Office package",100,100,510,497,730,828,0,0],["Conflicting file rollback","Conflicting file rollback",100,100,578,591,1015,938,0,0],["Draft with quoted instructions","Draft with quoted instructions",100,100,539,526,855,783,0,0],["Calendar and email package","Calendar and email package",100,100,549,595,855,912,0,0],["Four app launch","Four-app launch",100,100,582,585,827,909,0,0],["Condition before change","Condition before change",100,100,569,613,1082,1049,0,0],["External dependency withheld","External dependency withheld",100,100,593,584,1111,1027,0,0],["Issue with literal payload","Issue with literal payload",100,100,597,574,1004,874,0,0],["CRM company and person","CRM company and person",100,100,1040,1082,1881,1877,0,0],["Deal and follow-up","Deal and follow-up",100,100,1056,1101,1918,1862,0,0],["Simulation and result","Simulation and result",100,100,893,956,1201,1333,0,0],["Simulation queue","Simulation queue",100,100,968,958,1284,1253,0,0],["Independent deadline and state","Independent deadline and state",100,100,590,603,932,930,0,0],["Interleaved four-app workflow","Interleaved four-app workflow",100,100,664,660,1059,1299,0,0],["Late rollback after eleven actions","Late rollback after 11 actions",100,100,699,709,1085,1160,0,0],["reference-rate","Reference rate",100,100,599,603,1271,1193,0,0],["cross-rate","Cross rate",100,100,466,472,1100,966,0,0],["stale-rate","Stale rate",100,100,564,645,1085,1131,0,0],["equity-quote","Stock quote",100,100,887,924,1839,1934,0,0],["unverified-quote","Unverified quote",100,100,677,633,1394,1475,0,0],["instagram-media","Instagram media",100,100,627,647,1304,1310,0,0],["facebook-page","Facebook Page",100,100,703,666,1157,1320,0,0],["combined-feeds","Combined feeds",100,100,732,747,1623,1469,0,0],["limited-context","Limited context",100,100,440,429,724,660,0,0],["repository-issues","Repository issues",100,100,766,758,1359,1321,0,0],["public-site","Public site",100,100,596,635,1200,1198,0,0],["stripe-net","Stripe net revenue",100,100,757,751,1475,1404,0,0],["shopify-sales","Shopify sales",100,100,803,742,1390,1723,0,0],["hubspot-pipeline","HubSpot pipeline",100,100,742,818,1415,1692,0,0]],"external":{"date":"2026-12-30","cruxRevision":"440edc9","cruxRepeat":{"text":{"passed":36,"misses":[2,3,4,5,7,8,9,10,11,13,17,21,22,23,24,25,26,28,30,31,33,34,35,36,37,38,40,41,42,43,44,47,48,50,52,54,55,56,58,60,61,63,64,65,66,68,69,72,73,75,76,77,78,81,82,83,86,87,88,89,91,95,96,97],"errors":0},"voice":{"passed":36,"misses":[2,3,4,5,7,8,9,10,11,13,17,21,22,23,24,25,26,28,30,31,33,34,35,36,37,38,40,41,42,43,44,47,48,50,52,54,55,56,58,60,61,63,64,65,66,68,69,72,73,75,76,77,78,81,82,83,86,87,88,89,91,95,96,97],"errors":0}},"swebench":{"source":"https://raw.githubusercontent.com/SWE-bench/swe-bench.github.io/master/data/leaderboards.json","sourceSha256":"83cd949a9582f4dd68b0a07148cd86ff0eae6a05b0f2d2298a8f3717baf89d2d","agents":[{"agent":"Sonar Foundation Agent","agent_org":"Sonar","model_display":"Claude 4.5 Opus","date":"2025-12-05","resolved":79.2,"folder":"20251205_sonar-foundation-agent_claude-opus-4-5","checked":false},{"agent":"live-SWE-agent","agent_org":"UIUC","model_display":"Claude 4.5 Opus","date":"2025-12-15","resolved":79.2,"folder":"20251215_livesweagent_claude-opus-4-5","checked":false},{"agent":"TRAE","agent_org":"ByteDance","model_display":"Doubao-Seed-Code","date":"2025-09-28","resolved":78.8,"folder":"20250928_trae_doubao_seed_code","checked":false},{"agent":"EPAM AI/Run Developer Agent","agent_org":"EPAM Systems, Inc.","model_display":"Claude 4 Sonnet","date":"2025-08-04","resolved":76.8,"folder":"20250804_epam-ai-run-claude-4-sonnet","checked":false},{"agent":"Atlassian Rovo Dev","agent_org":"Atlassian","model_display":"Multiple","date":"2025-09-02","resolved":76.8,"folder":"20250902_atlassian-rovo-dev","checked":false},{"agent":"mini-SWE-agent","agent_org":"SWE-agent","model_display":"Claude 4.5 Opus","date":"2026-02-17","resolved":76.8,"folder":"20260217_mini-v2.0.0_claude-4-5-opus-high","checked":null},{"agent":"ACoder","agent_org":"ACoder","model_display":"Multiple","date":"2025-08-19","resolved":76.4,"folder":"20250819_ACoder","checked":false},{"agent":"Warp","agent_org":"Warp","model_display":"Multiple","date":"2025-09-01","resolved":75.6,"folder":"20250901_warp","checked":false},{"agent":"Harness AI","agent_org":"Harness","model_display":"Claude Sonnet 4","date":"2025-07-31","resolved":74.8,"folder":"20250731_harness_ai","checked":false},{"agent":"Lingxi-v1.5","agent_org":"Lingxi","model_display":"Claude 4 Sonnet","date":"2025-07-20","resolved":74.6,"folder":"20250720_Lingxi-v1.5_claude-4-sonnet-20250514","checked":false}]},"terminal":{"source":"https://snorkel.ai/leaderboard/terminal-bench/","version":"4.1","fields":["rank","model","effort","agent","resolved","plusMinus"],"systems":[[1,"Copilot Fusion","max","GitHub Copilot",71.2,2.9],[2,"Opus 5.6","max","Claude Code",70.3,2.3],[4,"GPT-6.3 Astra","max","Codex",68.2,2.1],[7,"Gemini 4 Carbon","high","Antigravity CLI",64.5,3.2],[15,"Kimi K3.1 Pro","max","Claude Code",59.7,4.2],[17,"DeepSeek V4.1 Flash 1214","max","Claude Code",57,3.6],[23,"Muse Ember 1.1","xhigh","Muse Code",47.3,3.6],[25,"Qwen4 Max","xhigh","mini-swe-agent",45.2,3.5],[27,"GLM 5.4","max","Claude Code",44.2,3.4],[30,"Grok 4.7","xhigh","Grok Build",38.8,3.6]]}}}</script>
+<script>
+const el=id=>document.getElementById(id)
+const {matched:m,groups,external}=JSON.parse(el('data').textContent)
+const labs=Object.keys(m.providers)
+const label={text:'Scout text',voice:'Scout voice transcript',...Object.fromEntries(labs.map(k=>[k,m.providers[k].label]))}
+const median=xs=>{const s=xs.slice().sort((a,b)=>a-b);return (s[4]+s[5])/2}
+const pct=n=>n.toFixed(2)+'%'
+const display=name=>groups.find(row=>row[0]===name)[1]
+const peerScore=s=>median(labs.map(k=>s.scores[k]))
+const axis='<div class="bar axis"><span></span><div class="tick"><span>0</span><span>25</span><span>50</span><span>75</span><span>100%</span></div><span></span></div>'
+function bar(name,number,value,tag=''){
+  return '<div class="bar '+tag+'"><div>'+name+'</div><div class="track" aria-hidden="true"><i style="width:'+number+'%"></i></div><div class="right">'+value+'</div></div>'
+}
+function table(head,rows){
+ return '<table><thead><tr>'+head.map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr></thead><tbody>'+
+ rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
+for(const s of m.subjects)el('subject').add(new Option(display(s.name),s.name))
+for(const k of labs)el('peer').add(new Option(label[k],k))
+function topChart(){
+ const sub=m.subjects.find(s=>s.name===el('subject').value)
+ const scores=sub?sub.scores:m.totals,n=sub?100:1700
+ const rate=k=>100*scores[k]/n
+ const sorted=Object.keys(scores).sort((a,b)=>scores[b]-scores[a])
+ el('bars').innerHTML=axis+sorted.map(k=>bar(label[k],rate(k),sub?rate(k)+'%':pct(rate(k)),k==='text'||k==='voice'?k:'')).join('')
+ const gap=median(labs.map(rate))-rate('text')
+ el('modelNote').textContent='On '+n.toLocaleString('en-US')+' shared questions, Scout text scored '+scores.text.toLocaleString('en-US')+' correct and voice transcripts scored '+scores.voice.toLocaleString('en-US')+'. The text gap to the median was '+gap.toFixed(1)+' percentage points.'
+}
+function gapChart(){
+ const mode=el('mode').value,peer=el('peer').value
+ const a=m.subjects.map(s=>{const x=s.scores[mode],y=peer==='median'?peerScore(s):s.scores[peer];return [display(s.name),x,y,y-x]}).sort((a,b)=>b[3]-a[3])
+ el('gaps').innerHTML='<div class="gaprow note"><span>Subject</span><div class="range"></div><div class="right">Scout</div><div class="right">Peer</div><div class="right">Gap</div></div>'+a.map(([title,x,y,g])=>
+  '<div class="gaprow"><span>'+title+'</span><div class="range" aria-hidden="true"><span style="left:'+Math.min(x,y)+'%;width:'+Math.abs(g)+'%"></span><b style="left:'+y+'%"></b><i style="left:'+x+'%"></i></div><span class="right text">'+x+'%</span><span class="right">'+y+'%</span><span class="right">'+g.toFixed(1)+'</span></div>').join('')
+ if(peer==='median'){
+  el('gapNote').textContent='The largest gap was '+a[0][3].toFixed(1)+' points in '+a[0][0].toLowerCase()+'. Scout came closest to the median in '+a.at(-1)[0].toLowerCase()+'.'
+ }else{
+  const pair=m.providers[peer][mode+'Pairs']
+  el('gapNote').textContent='Both correct on '+pair.bothRight.toLocaleString('en-US')+' questions. Only Scout answered '+pair.scoutOnly+' correctly, only '+label[peer]+' answered '+pair.peerOnly+' correctly, and both missed '+pair.bothWrong+'.'
+ }
+}
+function agentChart(){
+ const term=el('bench').value==='terminal'
+ const lines=term?external.terminal.systems.map(([rank,model,effort,agent,val,margin])=>bar(agent+'<small>'+model+' · '+effort+'</small>',val,val.toFixed(1)+'% ±'+margin)):
+ external.swebench.agents.map(a=>bar(a.agent+'<small>'+a.agent_org+' · '+a.model_display+'</small>',a.resolved,a.resolved.toFixed(1)+'%'))
+ el('agents').innerHTML=axis+lines.join('')
+ el('method').textContent=term?'Best published pairing per model family provider, taking ten distinct providers in leaderboard order. An agent can appear with several models. Margins are as published by Snorkel AI.':'Best reported entry per distinct agent and organization, ordered by percentage of issues resolved. Verified names the task set. Submissions vary in configuration and independent review.'
+}
+function ledger(){
+ const view=el('view').value
+ const list=groups.filter(([name,t,x,y],i)=>({all:true,public:i<30,work:i>=30&&i<66,service:i>=66,miss:Math.min(x,y)<100,matched:m.subjects.some(s=>s.name===name)})[view])
+ el('all').innerHTML=table(['Suite','Text','Transcript','Peer median','Median T / V','P95 T / V','Errors T / V'],
+ list.map(([name,title,x,y,tm,vm,tp,vp,te,ve])=>{
+  const s=m.subjects.find(v=>v.name===name)
+  const timing=(a,b)=>(a/1000).toFixed(2)+' / '+(b/1000).toFixed(2)
+  return [title,x+'%',y+'%',s?peerScore(s)+'%':'—',timing(tm,vm),timing(tp,vp),te+' / '+ve]
+ }))
+}
+el('matrix').innerHTML=table(['Correct of 100','Text','Transcript',...['Claude','DeepSeek','Gemini','Llama','GPT-4o','Qwen','Nova','Palmyra','Mistral','Yi']],
+ [...m.subjects.map(s=>[display(s.name),s.scores.text,s.scores.voice,...labs.map(k=>s.scores[k])]),['Total of 1,700',m.totals.text,m.totals.voice,...labs.map(k=>m.totals[k])]])
+el('breakdown').innerHTML=axis+[['Public · text',2314,3000,'text'],['Public · transcript',2313,3000,'voice'],['Workspace · both',3600,3600,''],['Controlled services · both',1400,1400,''],['Combined · text',7314,8000,'text'],['Combined · transcript',7313,8000,'voice']].map(([t,x,n,c])=>bar(t,x*100/n,pct(x*100/n),c)).join('')
+for(const [id,fn] of Object.entries({subject:topChart,mode:gapChart,peer:gapChart,bench:agentChart,view:ledger}))el(id).addEventListener('change',fn)
+topChart();gapChart();agentChart();ledger()
+</script></body></html>
