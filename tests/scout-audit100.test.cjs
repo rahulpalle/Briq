@@ -41,3 +41,39 @@ test('standalone tool deferrals stay separate from wrong guesses and correct ans
   assert.deepEqual(result.totals,{total:3,correct:1,wrong:1,deferred:1});
   assert.deepEqual(result.subjects[subject],result.totals);
 });
+
+test('refinement keeps the same three questions per subject and scores overlapping questions once',()=>{
+  const {selection,compare}=require('./scout-refine.cjs');
+  const subjects=Object.keys(require('./scout-exam100-sources.json'));
+  const all=Array.from({length:10000},(_,i)=>({subject:subjects[i%100],index:Math.floor(i/100),input:'Q'+i,target:'A'}));
+  const items=selection(all);
+  const records=(questions,name)=>questions.flatMap(({input},i)=>['text','voice'].map(mode=>({
+    name,mode,i,question:hash(input),elapsed:42,statuses:[],pass:true,answer:hash('a')
+  })));
+  const before=records(all.slice(0,3300),'audit100'),after=records(items,'refine');
+  const score=compare(all,before,after);
+  assert.equal(score.unique.totals.both,882);
+  assert.equal(score.focus.totals.both,600);
+  assert.equal(score.focusedAfter.totals.both,198);
+  assert.deepEqual(score.focusedBefore,score.focusedAfter);
+  assert.equal(score.after.totals.both,300);
+  assert.deepEqual(score.before,score.after);
+  assert.throws(()=>compare(all,before,after.slice(1)));
+  assert.throws(()=>compare(all,before,[...after,after[0]]));
+  assert.throws(()=>compare(all,before,[...after.slice(1),{...after[0],question:hash('wrong')}]));
+});
+
+test('word recognition compares identical clip IDs and counts every lost capture',()=>{
+  const {words}=require('../tools/scout-lab/refinement.cjs');
+  const labels=['yes','no','up','down','left','right','on','off','go','stop'];
+  const rows=labels.flatMap(label=>Array.from({length:label==='stop'?242:24},(_,i)=>
+    ({label,id:label+i,heard:true,actual:label,correct:true})));
+  const json=items=>items.map(r=>JSON.stringify(r)).join('\n');
+  const initial=json(rows);
+  const missed={...rows[0],heard:false,actual:'',correct:false};
+  const after=json([missed,...rows.slice(1)]);
+  assert.deepEqual(words(initial,after).total,{total:458,before:458,after:457,gains:0,losses:1});
+  assert.throws(()=>words(initial,json(rows.slice(1))));
+  assert.throws(()=>words(initial,json(rows.slice().reverse())));
+  assert.throws(()=>words(initial,json([{...missed,correct:true},...rows.slice(1)])));
+});

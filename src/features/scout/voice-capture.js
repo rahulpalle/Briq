@@ -22,6 +22,9 @@ class ScoutCapture extends AudioWorkletProcessor {
     this.peak=0
     this.strong=0
     this.floorFrames=0
+    this.edgeMin=Infinity
+    this.edgeMax=0
+    this.lastSample=0
     this.window=new Float32Array(384)
   }
   emit(final){
@@ -74,18 +77,26 @@ class ScoutCapture extends AudioWorkletProcessor {
     const samples=inputs[0]?.[0]
     if(!samples||!this.enabled)return true
     const pcm=new Int16Array(samples.length)
-    let sum=0
+    let sum=0,edge=0
     for(let i=0;i<samples.length;i++){
       const v=samples[i]
       pcm[i]=Math.max(-32768,Math.min(32767,v*32768))
       sum+=v*v
+      if(!this.started){
+        const change=v-this.lastSample
+        edge+=change*change
+        this.lastSample=v
+      }
     }
     const rms=Math.sqrt(sum/samples.length)
     // Keep the stronger onset over speaker leakage, relaxing it in a quiet room.
     const overSpeech=this.playback&&!this.started
     const lowFloor=this.quiet<.0065 || this.peak>this.quiet*2.3
     const threshold=overSpeech ? (lowFloor ? .006 : .021) : .004
-    const loud=rms>Math.max(threshold,this.noise*(overSpeech && !lowFloor ? 3 : 2))
+    // In a noisy room a softer syllable can trail a clear rise in level.
+    const rising=this.peak>this.quiet*2 && this.noise>.004
+    const margin=overSpeech && !lowFloor ? 3 : rising ? 1.72 : 2
+    const loud=rms>Math.max(threshold,this.noise*margin)
     if(!this.started){
       // A steady hum can also have a pitch. Require a rise from the recent
       // floor, or a sustained strong periodic signal for speech already underway.
@@ -95,6 +106,13 @@ class ScoutCapture extends AudioWorkletProcessor {
         this.quiet=rms*.66
         this.envelope=rms
         this.peak=rms
+      }
+      // Track the variation in sample-to-sample changes across loud frames.
+      // A steady fan can get loud without the changes typical of speech.
+      if(loud){
+        const slope=Math.sqrt(edge/samples.length)
+        this.edgeMin=Math.min(slope,this.edgeMin*1.003)
+        this.edgeMax=Math.max(slope,this.edgeMax*.997)
       }
       this.floorFrames=loud?0:this.floorFrames+samples.length
       this.envelope=this.envelope===null?rms:this.envelope*.6+rms*.4
@@ -116,18 +134,27 @@ class ScoutCapture extends AudioWorkletProcessor {
     else this.silent+=pcm.length
     // Short commands may have only a few periodic frames. Accept a short
     // vowel only after a distinct onset, not against a steady background.
-    const onset=this.peak>8*this.quiet
+    const onset=this.peak>8*this.quiet || (this.edgeMax>this.edgeMin*3.5 && this.noise>.004)
     const voiced=this.voiced>=sampleRate*(onset ? .016 : .040)
-    if(!this.started && loud && this.hot>=sampleRate*(overSpeech && !lowFloor ? .072 : .056) && voiced &&
+    const changing=this.edgeMax>this.edgeMin*1.85 ||
+      (this.edgeMax>this.edgeMin*1.48 && this.edgeMax<.021)
+    const speechLike=changing || this.edgeMax<.005 || this.strong>=sampleRate*.024
+    const shortCommand=onset && this.noise>.004 && this.edgeMax>this.edgeMin*1.8
+    const minimum=shortCommand ? .040 : overSpeech && !lowFloor ? .072 : .056
+    if(!this.started && loud && speechLike && this.hot>=sampleRate*minimum && voiced &&
        (this.peak>this.quiet*2.8 || this.strong>=sampleRate*.048)){
       this.started=true
       this.port.postMessage({type:'start'})
     }
     if(!this.started){
-      if(this.silent>sampleRate*.09)this.hot=this.voiced=0
+      if(this.silent>sampleRate*.09){
+        this.hot=this.voiced=0
+        this.edgeMin=Infinity
+        this.edgeMax=0
+      }
       while(this.size>sampleRate*.32)this.size-=this.parts.shift().length
     }else if(this.silent>sampleRate*.96){
-      if(this.hot>=sampleRate*.056)this.emit(true)
+      if(this.hot>=sampleRate*.040)this.emit(true)
       else {this.port.postMessage({type:'discard'});this.reset()}
     }else if(this.size>=sampleRate*18 || (this.size>sampleRate*3 && this.silent>sampleRate*.22)){
       this.emit(false)

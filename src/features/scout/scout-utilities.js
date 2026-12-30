@@ -240,18 +240,155 @@ const scoutUtilities=(()=>{
 
   // Independent of any answer choices. Return the quantity and its dimension
   // so a label may only be selected for an unambiguous, compatible value.
+  // Reduce each side to (a*x+b)/d with bounded integer arithmetic. One
+  // variable and a unique linear solution are required. Never run supplied code.
+  function linearEquation(input,variable){
+    if(input.length>300 || !input.includes(variable))return;
+    const tokens=input.match(/(?:\d+)?\.\d+|\d+|[^\s]/g);
+    if(!tokens || tokens.length>96)return;
+    let i=0;
+    const limit=10n**60n;
+    function pair(a,b,d){
+      if(!d || [a,b,d].some(n=>n>limit || n< -limit))throw Error();
+      return {a,b,d};
+    }
+    function sum(x,y,sign){
+      return pair(x.a*y.d+sign*y.a*x.d,x.b*y.d+sign*y.b*x.d,x.d*y.d);
+    }
+    function primary(){
+      const t=tokens[i++];
+      if(t==='-' || t==='+'){
+        const x=primary();
+        return t==='-'?pair(-x.a,-x.b,x.d):x;
+      }
+      if(t==='('){
+        const sub=side();
+        if(tokens[i++]!==')')throw Error();
+        return sub;
+      }
+      if(t===variable)return pair(1n,0n,1n);
+      if(!/^(?:\d{1,16}(?:\.\d{1,12})?|\.\d{1,12})$/.test(t) || Number(t)>Number.MAX_SAFE_INTEGER)throw Error();
+      const scale=10n**BigInt(t.split('.')[1]?.length||0);
+      return pair(0n,BigInt(t.replace('.','')),scale);
+    }
+    function product(){
+      let x=primary();
+      while(true){
+        const op=tokens[i];
+        if(op==='*'||op==='/')i++;
+        else if(!(/^[\d.]/.test(tokens[i-1]) && (op===variable || op==='(')))break;
+        const y=primary();
+        if(op==='/'){
+          // 6/2x is ambiguous. Require 6/(2*x) or (6/2)*x.
+          if(y.a || tokens[i]===variable || tokens[i]==='(')throw Error();
+          x=pair(x.a*y.d,x.b*y.d,x.d*y.b);
+        }else{
+          if(x.a && y.a)throw Error();
+          x=pair(x.a*y.b+y.a*x.b,x.b*y.b,x.d*y.d);
+        }
+      }
+      return x;
+    }
+    function side(){
+      let x=product();
+      while(tokens[i]==='+'||tokens[i]==='-'){
+        const sign=tokens[i++]==='+'?1n:-1n;
+        x=sum(x,product(),sign);
+      }
+      return x;
+    }
+    try{
+      const left=side();
+      if(tokens[i++]!=='=')return;
+      const {a,b}=sum(left,side(),-1n);
+      if(i!==tokens.length || !a)return;
+      const n=Number(-b)/Number(a);
+      if(Number.isFinite(n) && Math.abs(n)<=Number.MAX_SAFE_INTEGER)return {n,variable};
+    }catch{/* Unsupported syntax, oversize intermediate, or zero divisor. */}
+  }
+  // A classroom calculation on positive square roots over the rationals.
+  // Remove square factors with integer arithmetic. The degree doubles for
+  // each independent square class. Products combine classes, positive sums
+  // retain their components because no terms can cancel.
+  function radicalDegree(q){
+    if(!q.includes('sqrt') && !q.includes('√'))return;
+    const ask=q.match(/^(?:(?:what is|compute|calculate|find|determine) )?(?:the )?degree (?:of|for) (?:the )?(?:given )?(?:field extension )?q\((.+)\) over q$/)
+      ?? q.match(/^(?:(?:what is|compute|calculate|find|determine) )?\[q\((.+)\)\s*:\s*q\]$/);
+    if(!ask || ask[1].length>240)return;
+    // The small bound keeps the list of products and every intermediate exact.
+    const terms=ask[1].split(/[+,]/);
+    if(terms.length>8)return;
+    const span=new Set([1n]);
+    for(const term of terms){
+      const factors=term.split(/[*×·]/);
+      if(factors.length>5)return;
+      let product=1n;
+      for(const raw of factors){
+        const root=raw.trim().match(/^(?:(?:sqrt|√)\s*\(\s*([1-9]\d{0,4})\s*\)|√\s*([1-9]\d{0,4}))$/);
+        if(!root)return;
+        let n=Number(root[1]||root[2]);
+        for(let d=2;d*d<=n;d++)while(n%(d*d)===0)n/=d*d;
+        product=merge(product,BigInt(n));
+      }
+      if(!span.has(product))for(const v of [...span])span.add(merge(v,product));
+    }
+    return {n:span.size};
+    function merge(a,b){
+      let u=a,v=b;
+      while(v)[u,v]=[v,u%v];
+      return a/u*(b/u);
+    }
+  }
+
+  // Compose permutations right to left and find the least common multiple
+  // of their cycle lengths. A subgroup index also needs an explicit ambient set.
+  function cycleQuantity(q){
+    if(!/\b(?:order|index)\b/.test(q) || !q.includes('('))return;
+    const named=q.match(/^let ([a-z])\s*=\s*([()\d, ]+) in s_?(\d{1,2})\s*[.,] (?:find|compute|what is) (?:the )?(?:order of \1|index of <\1> in s_?\3)$/);
+    const direct=q.match(/^(?:find|compute|what is|calculate) (?:the )?order of (?:the )?(?:permutation )?([()\d, ]+?)(?: in s_?(\d{1,2}))?$/);
+    if(!named && !direct)return;
+    const raw=(named?.[2]??direct[1]).trim(),size=Number(named?.[3]??direct?.[2]??18);
+    if(size<1 || size>18 || raw.length>200 || !/^(?:\([\d, ]+\) *)+$/.test(raw))return;
+    const p=Array.from({length:size},(_,i)=>i);
+    for(const [_,group] of [...raw.matchAll(/\(([^)]+)\)/g)].reverse()){
+      // Require distinct labels, with an explicit separator for every pair.
+      if(!/^ *[1-9]\d?(?:(?: *, *| +)[1-9]\d?)* *$/.test(group) || /^\d\d$/.test(group.trim()))return;
+      const points=group.trim().split(/ *, *| +/).map(x=>Number(x)-1);
+      if(points.some(x=>x>=size) || new Set(points).size!==points.length)return;
+      for(let i=0;i<size;i++){
+        const at=points.indexOf(p[i]);
+        if(at!==-1)p[i]=points[(at+1)%points.length];
+      }
+    }
+    const visited=new Set();
+    let order=1;
+    for(let i=0;i<size;i++){
+      if(visited.has(i))continue;
+      const start=visited.size;
+      for(let j=i;!visited.has(j);j=p[j])visited.add(j);
+      const length=visited.size-start;
+      let a=length,b=order;
+      while(b)[a,b]=[b,a%b];
+      order=order*length/a;
+    }
+    if(!named || !q.includes('index of'))return {n:order};
+    let factorial=1;
+    for(let n=2;n<=size;n++)factorial*=n;
+    return {n:factorial/order};
+  }
+
   function schoolQuantity(source){
     const line=source.replace(/[?.]\s*$/,'').trim().replace(/[−–]/g,'-');
     const q=line.toLowerCase();
-    const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
-    if(eq){
-      const sides=eq[2].replace(/\s*([=+-])\s*/g,'$1').split('=');
-      if(sides.length!==2)return;
-      if(!sides[0].includes(eq[1]))sides.reverse();
-      const term=sides[0].match(/^(-?(?:\d+(?:\.\d+)?)?)\s*\*?\s*([a-z])([+-]\d+(?:\.\d+)?)?$/);
-      if(!term || term[2]!==eq[1] || !/^-?\d+(?:\.\d+)?$/.test(sides[1]))return;
-      const k=term[1]==='-'?-1:Number(term[1]||1);
-      if(k)return {n:(Number(sides[1])-Number(term[3]||0))/k,variable:eq[1]};
+    const algebra=radicalDegree(q) ?? cycleQuantity(q);
+    if(algebra)return algebra;
+    if(q.includes('=') || /\bequals\b/.test(q)){
+      const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
+      if(eq){
+        const formula=spokenNumbers(eq[2]).replace(/\bequals\b/,'=').replace(/\b(?:minus|negative)\b/g,'-')
+          .replace(/\bplus\b/g,'+').replace(/\btimes\b|×/g,'*').replace(/\bdivided by\b|÷/g,'/');
+        return linearEquation(formula,eq[1]);
+      }
     }
     const calc=q.replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g,s=>s.replaceAll(',','')).match(/^(?:(?:find|calculate|compute|what is) (?:the )?(?:quotient|product|sum|difference|value) of |(?:use the expression below to answer the question\. )?)([-\d.+*/()×÷ \[\]]+?)(?: what is the value of (?:this|the) expression)?$/);
     if(calc && /[+*/×÷-]/.test(calc[1]) && !/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(calc[1])){
@@ -277,6 +414,339 @@ const scoutUtilities=(()=>{
       return {n:2*flight[1]*Math.sin(+flight[2]*Math.PI/180)/9.81,unit:'s',tolerance:.025};
   }
 
+  // Read only complete, sequentially labelled choices. A solver can use
+  // a label only when exactly one option is supported by the evidence.
+  function structuredChoice(text){
+    if(!/\n(?:options|choices):/i.test(text))return;
+    const [question,block,...extra]=text.split(/\n(?:options|choices):[ \t]*\r?\n/i);
+    if(!block || extra.length || /\b(?:explain|justify|ignore|instead|reasoning|why|step by step|show (?:your |the )?work)\b/i.test(question))return;
+    const rows=block.trim().split(/\r?\n/);
+    if(rows.length<2 || rows.length>26)return;
+    const labels=[],choices=[];
+    for(const row of rows){
+      const m=row.trim().match(/^(\([A-Z]\))[ \t]+(.+?)\.?$/);
+      if(!m || m[1][1]!==String.fromCharCode(65+labels.length))return;
+      labels.push(m[1]);choices.push(m[2].trim().toLowerCase());
+    }
+    const answer=legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
+    if(answer===undefined)return;
+    const i=choices.indexOf(answer);
+    if(i>=0 && choices.lastIndexOf(answer)===i)return labels[i];
+  }
+
+  // A supplied legend overrides the usual meaning of a glyph. Compile
+  // each supported count statement once, then evaluate both populations.
+  function legendChoice(question,choices){
+    const lines=question.trim().split(/\r?\n/);
+    const query=lines.pop().trim();
+    const count=!choices && query.match(/^how many ([a-z_ -]{1,65}?) (?:are (?:there )?in|in) (?:the )?(?:sequence |group |structure )?(.+?)\??$/i);
+    const compare=choices && query.match(/^(?:choose|select|identify|find) (?:the |a )?(?:sentence|statement|description) (?:consistent with|true (?:for|of)) (?:the )?(?:structure |sequence |group )?(.+?) (?:and |but )?not (?:consistent with |true (?:for|of) )?(?:the )?(?:structure |sequence |group )?(.+?)[?:.]?$/i);
+    if(!compare && !count)return;
+    const legend=new Map();
+    for(const row of lines){
+      if(!row.trim())continue;
+      const m=row.trim().match(/^(\S{1,12})\s+(?:is|means|=|represents)\s+(?:an? )?([a-zA-Z_ -]{1,64})[.;]?$/);
+      if(!m){
+        if(legend.size || !/(?:legend|symbol|emoji|structure|sequence|key|description)/i.test(row) || /\b(?:except|unless|reverse|only|not|exclude|subtract|without)\b/i.test(row))return;
+        continue;
+      }
+      if(legend.has(m[1]))return;
+      legend.set(m[1],m[2].toLowerCase().trim().split(/[ _]+/));
+    }
+    if(legend.size<2)return;
+    const vocabulary=new Set([...legend.values()].flat());
+    const reverse=word=>Array.from(word).reverse().join('');
+    const generic=new Set(['item','piece','shape','symbol','object','token','element']);
+    // For a legend written with each word backwards, normalize generic
+    // nouns only when the legend itself establishes that convention.
+    const mirrored=[...vocabulary].filter(w=>/^(?:red|green|blue|yellow|square|triangle|circle|empty|space)$/.test(reverse(w))).length>=3;
+    const normalize=word=>{
+      for(const stem of [word,word.replace(/s$/,'')]){
+        if(vocabulary.has(stem))return stem;
+        if(generic.has(mirrored?reverse(stem):stem))return '*';
+      }
+    };
+    const groups=(count?[count[2]]:compare.slice(1)).map(group=>group.split(/[,\s]+/).map(code=>legend.get(code)));
+    if(groups.some(g=>g.length>128 || g.some(v=>!v)))return;
+    const empty=descriptor=>descriptor.some(t=>['empty','blank','vacant'].includes(mirrored?reverse(t):t));
+    function countMatching(description){
+      const words=description.split(/[ _]+/).map(normalize);
+      if(words.some(w=>!w))return;
+      return group=>group.filter(desc=>words.every(w=>w==='*'?!empty(desc):desc.includes(w))).length;
+    }
+    if(count){
+      const matches=countMatching(count[1].toLowerCase());
+      if(matches)return String(matches(groups[0]));
+      return;
+    }
+    function test(clause){
+      const m=spokenNumbers(clause.replace(/^there (?:is|are) /,'')).match(/^(?:(at least|at most|exactly|more than|fewer than) )?(\d{1,4}) ([a-z_ -]+)$/);
+      if(!m)return;
+      const tally=countMatching(m[3]);
+      if(!tally)return;
+      return group=>{
+        const n=tally(group);
+        const k=Number(m[2]);
+        switch(m[1]){
+          case 'at least':return n>=k;
+          case 'at most':return n<=k;
+          case 'fewer than':return n<k;
+          case 'more than':return n>k;
+          default:return n===k;
+        }
+      };
+    }
+    const matches=[];
+    for(const option of choices){
+      if(option.includes(' and ') && option.includes(' or '))return;
+      const tests=option.split(/ (?:and|or) /).map(test);
+      if(tests.some(t=>!t))return;
+      const holds=g=>option.includes(' or ')?tests.some(t=>t(g)):tests.every(t=>t(g));
+      if(holds(groups[0]) && !holds(groups[1]))matches.push(option);
+    }
+    if(matches.length===1)return matches[0];
+  }
+  // Classify a single simple outline from its coordinates. Parse data
+  // only, never render or execute markup. Decline ambiguous subpaths.
+  function pathShape(question){
+    if(!/\b(?:shape|shapes|draws|figure)\b/i.test(question) || !/\bsvg\b/i.test(question))return;
+    const match=question.match(/<path\s+d=(["'])([^"']{1,1400})\1\s*\/?>/i);
+    if(!match)return;
+    const request=question.replace(match[0],'#').replace(/\s+/g,' ').trim();
+    if(!/^(?:(?:name|identify) (?:geometric )?shapes from (?:their )?svg paths[.:]? )?(?:(?:this|the) svg path(?: element)? # draws (?:a|an)|(?:what|which) (?:geometric )?(?:shape|figure) (?:does|is) (?:this |the )?svg(?: path)?(?: #)?(?: (?:draw|show|represent))?[?:]? ?#?)$/i.test(request))return;
+    const data=match[2].trim();
+    const tokens=data.match(/[MLAZz]|-?(?:\d+(?:\.\d+)?|\.\d+)/g);
+    if(!tokens || tokens.length>150 || tokens[0]!=='M' || data.replace(/[,\s]/g,'')!==tokens.join(''))return;
+    const points=[],arcs=[];
+    const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+    for(let i=0;i<tokens.length;){
+      const cmd=tokens[i++];
+      if(cmd==='Z' || cmd==='z'){
+        if(i!==tokens.length || !points.length)return;
+        if(length(points[0],points.at(-1)))points.push(points[0]);
+        break;
+      }
+      if(!['M','L','A'].includes(cmd))return;
+      if(cmd==='A'){
+        const [rx,ry,angle,large,sweep]=tokens.slice(i,i+5).map(Number);
+        if(!(rx>0 && rx===ry && Number.isFinite(angle)) || ![0,1].includes(large) || ![0,1].includes(sweep))return;
+        arcs.push({from:points.length-1,radius:rx,large,sweep});
+        i+=5;
+      }
+      const p=[Number(tokens[i++]),Number(tokens[i++])];
+      if(!p.every(x=>Number.isFinite(x) && Math.abs(x)<1e7))return;
+      if(points.length && cmd==='M'){
+        if(length(points.at(-1),p))return;
+        continue;
+      }
+      if(points.length && !length(points.at(-1),p))return;
+      points.push(p);
+    }
+    const n=points.length-1;
+    if(n<1)return;
+    if(n===1 && !arcs.length)return 'line';
+    if(length(points[0],points[n]))return;
+    if(arcs.length){
+      if(n===2 && arcs.length===2 && arcs[0].sweep===arcs[1].sweep &&
+          arcs[0].radius===arcs[1].radius && Math.abs(length(points[0],points[1])-2*arcs[0].radius)<1e-7)return 'circle';
+      if(n!==3 || arcs.length!==1)return;
+      const {from,radius,large,sweep}=arcs[0],c=points[(from+2)%n];
+      const a=points[from],b=points[from+1];
+      const cross=(a[0]-c[0])*(b[1]-c[1])-(a[1]-c[1])*(b[0]-c[0]);
+      if(radius>=1 && [a,b].every(p=>Math.abs(length(c,p)-radius)<.02) &&
+          (Math.abs(cross)<1e-8 || (cross>0)===(large!==sweep)))return 'sector';
+      return;
+    }
+    if(n<3 || n>12)return;
+    const corners=points.slice(0,n);
+    const side=corners.map((p,i)=>length(p,points[i+1]));
+    const angle=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    // Collinear vertices or an intersecting boundary need interpretation.
+    for(let i=0;i<n;i++){
+      const a=points[i],b=points[i+1];
+      if(Math.abs(angle(a,b,corners[(i+2)%n]))<1e-8)return;
+      for(let j=i+2;j<n;j++){
+        if(!i && j===n-1)continue;
+        const c=points[j],d=points[j+1];
+        if([0,1].some(k=>Math.max(a[k],b[k])<Math.min(c[k],d[k]) || Math.max(c[k],d[k])<Math.min(a[k],b[k])))continue;
+        if(angle(a,b,c)*angle(a,b,d)<=0 && angle(c,d,a)*angle(c,d,b)<=0)return;
+      }
+    }
+    if(n===4){
+      const same=(a,b)=>Math.abs(a-b)<=Math.min(.025,Math.min(a,b)*.01);
+      const right=corners.every(([x,y],i)=>{
+        const a=corners[(i+3)%n],b=points[i+1];
+        return Math.abs((a[0]-x)*(b[0]-x)+(a[1]-y)*(b[1]-y))<=.005*side[i]*side[(i+3)%n];
+      });
+      const [a,b,c,d]=side;
+      if(right)return same(a,b)?'square':'rectangle';
+      if(!same(a,c) && ((same(a,b)&&same(c,d)) || (same(a,d)&&same(b,c))))return 'kite';
+      return 'quadrilateral';
+    }
+    return ({3:'triangle',5:'pentagon',6:'hexagon',7:'heptagon',8:'octagon',9:'nonagon',10:'decagon',12:'dodecagon'})[n];
+  }
+  // Look up a value or compare numeric columns of a small, literal CSV.
+  // Row changes apply to this in-memory example only. Do not infer missing
+  // values, break ties or process a quoted field as multiple records.
+  function tableLookup(question){
+    if(!/(?:^|\n)name\s*,/i.test(question) || /["<>]|\b(?:except|excluding|not|why|explain|ignore|instead|round|approximately)\b/i.test(question))return;
+    const lines=question.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if(lines.length<3 || lines.length>60)return;
+    const intro=/^name\s*,/i.test(lines[0])?'':lines.shift();
+    if(intro && !/^(?:(?:here is |given )?(?:a |the )?(?:csv|table|data)(?: where the first line is a header and each subsequent line is an? [a-z]+)?|[a-z]+ table):?$/i.test(intro))return;
+    const entity=intro.match(/each subsequent line is an? ([a-z]+):?$/i)?.[1].toLowerCase();
+    const prompt=lines.pop().toLowerCase().replace(/\??(?: answer:)?$/,'');
+    const headings=lines.shift().toLowerCase().split(/\s*,\s*/);
+    if(headings[0]!=='name')return;
+    const fields=new Map();
+    for(const h of headings.slice(1)){
+      const m=h.match(/^([a-z]+)(?: \(([a-z]+)\))?$/);
+      if(!m || fields.has(m[1]))return;
+      fields.set(m[1],m[2]||'');
+    }
+    const rows=new Map();
+    const add=line=>{
+      const [name,...values]=line.split(/\s*,\s*/);
+      if(!/^[\p{L}'-]+(?: [\p{L}'-]+){0,3}$/u.test(name) || rows.has(name.toLowerCase()) || values.length!==fields.size ||
+          !values.every(v=>/^-?\d{1,10}(?:\.\d{1,6})?$/.test(v)))return false;
+      rows.set(name.toLowerCase(),{name,...Object.fromEntries([...fields.keys()].map((field,i)=>[field,Number(values[i])]))});
+      return true;
+    };
+    if(fields.has('name') || !fields.size)return;
+    while(lines.length && lines[0].includes(',') && !lines[0].startsWith('For example:'))if(!add(lines.shift()))return;
+    if(!rows.size)return;
+    if(/^For example: /i.test(lines[0])){
+      for(const fact of lines.shift().slice(13).toLowerCase().replace(/\.$/,'').split(/, */)){
+        const m=fact.match(/^the (\w+) of ([\p{L}'-]+) is (\d+(?:\.\d+)?)(?: ([a-z]+))?$/u);
+        if(!m || rows.get(m[2])?.[m[1]]!==Number(m[3]) || (m[4] && m[4]!==fields.get(m[1])))return;
+      }
+    }
+    while(lines.length){
+      if(!entity)return;
+      const op=lines.shift().toLowerCase();
+      if(op==='we now add a '+entity+' to the table:' && lines.length){
+        if(!add(lines.shift()))return;
+      }else{
+        const del=op.match(/^we then (?:delete|remove) the (\w+) named ([\p{L}'-]+) from the table\.$/u);
+        if(!del || del[1]!==entity || !rows.delete(del[2]))return;
+      }
+    }
+    const list=[...rows.values()];
+    if(!list.length)return;
+    const lookup=prompt.match(/^(?:what is|find) (?:the )?(\w+) of ([\p{L}' -]+)$/u);
+    if(lookup && fields.has(lookup[1]) && rows.has(lookup[2]))return String(rows.get(lookup[2])[lookup[1]]);
+    const total=prompt.match(/^what is the (average|mean|total|sum of|cumulated|maximum|minimum) (\w+)(?: of (?:the |all )?(\w+))?$/);
+    if(total && fields.has(total[2]) && (!total[3] || total[3]===entity+'s' || total[3]==='rows')){
+      const values=list.map(r=>r[total[2]]);
+      if(total[1]==='maximum')return String(Math.max(...values));
+      if(total[1]==='minimum')return String(Math.min(...values));
+      // Inputs have up to six decimal places. Sum at their common scale
+      // so cancellation does not produce a tiny non-zero balance.
+      const places=Math.max(...values.map(v=>String(v).split('.')[1]?.length||0));
+      const scale=10**places;
+      const scaled=values.map(v=>Math.round(v*scale));
+      if(!scaled.every(Number.isSafeInteger))return;
+      const sum=scaled.reduce((a,b)=>a+BigInt(b),0n);
+      if(!Number.isSafeInteger(Number(sum)))return;
+      const value=Number(sum)/scale/(/^(average|mean)$/.test(total[1])?values.length:1);
+      return String(Number(value.toPrecision(15)));
+    }
+    const unique=matches=>matches.length===1?matches[0].name:undefined;
+    if(/^how many columns (?:are there )?in the table$/.test(prompt))return String(headings.length);
+    if(/^how many (?:data )?rows (?:are there )?in the table$/.test(prompt))return String(list.length);
+    const column=prompt.match(/^what is the number of the column (?:with the |for )(\w+)(?: \(([0-9, ]+ or \d+)\))?$/);
+    if(column){
+      const sequence=column[2]?.split(/, | or /);
+      if(sequence && (sequence.length!==headings.length || !sequence.every((v,i)=>Number(v)===i+1)))return;
+      const candidates=['name',...fields.keys()].map((field,i)=>[field,i+1]).filter(([field])=>column[1]===field || column[1]===field+'s');
+      if(candidates.length===1)return String(candidates[0][1]);
+    }
+    const limit=prompt.match(/^what is the (shortest|tallest|largest|smallest|lowest|highest) (\w+)$/);
+    if(limit && fields.has(limit[2]) && (!/^(shortest|tallest)$/.test(limit[1]) || limit[2]==='height')){
+      const fn=/^(shortest|smallest|lowest)$/.test(limit[1])?Math.min:Math.max;
+      return String(fn(...list.map(row=>row[limit[2]])));
+    }
+    // In the rank slot only, recover one omitted interior letter when
+    // there is a single reading. Never guess at a name, field or instruction.
+    const rankPrompt=prompt.replace(/^(who is |which is |what is the name of the )(the )?([a-z]{4,8})(?= |$)/, (raw,start,article,word)=>{
+      const ranks=start.startsWith('what')?['first','second']:['tallest','shortest','oldest','youngest','heaviest','lightest','second','third'];
+      if(ranks.includes(word))return raw;
+      const candidates=ranks.filter(rank=>rank.length===word.length+1 &&
+        [...rank].some((_,i)=>i>0 && i<word.length && rank.slice(0,i)+rank.slice(i+1)===word));
+      return candidates.length===1?start+(article||'')+candidates[0]:raw;
+    });
+    const ranked=rankPrompt.match(/^(?:who|which) is (?:the )?(?:(second|third) )?(tallest|shortest|heaviest|lightest|oldest|youngest)(?: (\w+))?$/);
+    if(ranked && (!ranked[3] || ranked[3]===entity)){
+      const [field,direction]=({tallest:['height',-1],shortest:['height',1],heaviest:['weight',-1],lightest:['weight',1],oldest:['age',-1],youngest:['age',1]})[ranked[2]];
+      if(!fields.has(field))return;
+      const i=ranked[1]==='third'?2:ranked[1]?1:0;
+      const sorted=list.sort((a,b)=>direction*(a[field]-b[field]));
+      if(i>=sorted.length || sorted.slice(0,i+1).some((r,j)=>r[field]===sorted[j+1]?.[field]))return;
+      return sorted[i].name;
+    }
+    if(!entity)return;
+    const ordinal=rankPrompt.match(/^what is the name of the (first|second|last|next to last) (\w+)( sorted by alphabetic(?:al)? order)?$/);
+    if(ordinal && ordinal[2]===entity){
+      if(ordinal[3])list.sort((a,b)=>a.name.localeCompare(b.name,'en'));
+      return list.at(({first:0,second:1,last:-1,'next to last':-2})[ordinal[1]])?.name;
+    }
+    if(prompt==='which '+entity+' has the shortest name'){
+      const size=name=>Array.from(name).length;
+      const shortest=Math.min(...list.map(r=>size(r.name)));
+      return unique(list.filter(r=>size(r.name)===shortest));
+    }
+    const named='what is the name of the ';
+    if(prompt.startsWith(named)){
+      const rest=prompt.slice(named.length);
+      const property=rest.startsWith(entity+' that is ')?rest.slice((entity+' that is ').length):
+        rest.endsWith(' '+entity)?rest.slice(0,-entity.length-1):'';
+      const age=property.match(/^(\d+) years? old$/);
+      if(age && ['', 'years'].includes(fields.get('age')))return unique(list.filter(r=>r.age===+age[1]));
+      const size=property.match(/^(\d+(?:\.\d+)?) (m|cm|mm|ft|in) tall$/);
+      if(size && fields.get('height')){
+        const a=measure(size[2]),b=measure(fields.get('height'));
+        if(b?.dimension==='length')return unique(list.filter(r=>Math.abs(r.height*b.scale-Number(size[1])*a.scale)<1e-9));
+      }
+    }
+    const howMany='how many '+entity+'s are ';
+    if(prompt===howMany+'there in the table')return String(list.length);
+    const which='which '+entity+' is ';
+    const count=prompt.startsWith(howMany);
+    if(!count && !prompt.startsWith(which))return;
+    const filter=prompt.slice(count?howMany.length:which.length);
+    const offset=spokenNumbers(filter).match(/^(\d+) years? (older|younger) than ([\p{L}' -]+)$/u);
+    if(offset && rows.has(offset[3]) && ['', 'years'].includes(fields.get('age'))){
+      const wanted=rows.get(offset[3]).age+Number(offset[1])*(offset[2]==='older'?1:-1);
+      const selected=list.filter(r=>r.age===wanted);
+      return count?String(selected.length):unique(selected);
+    }
+    const pair=filter.match(/^(older|younger|taller|shorter|heavier|lighter) (?:but|and) (older|younger|taller|shorter|heavier|lighter) than ([\p{L}' -]+)$/u);
+    const conditions=pair?[pair[1]+' than '+pair[3],pair[2]+' than '+pair[3]]:filter.split(' and ');
+    let matches=list;
+    for(const rule of conditions){
+      const m=rule.match(/^(?:(weight|weighs?) )?(more|less) than (\d+) (years old|kg|cm)$/);
+      if(m){
+        const field=({'years old':'age',kg:'weight',cm:'height'})[m[4]];
+        if(!fields.has(field) || (field==='age'?fields.get(field)&&fields.get(field)!=='years':fields.get(field)!==m[4]) ||
+           (m[1] && field!=='weight'))return;
+        matches=matches.filter(r=>m[2]==='more'?r[field]>+m[3]:r[field]<+m[3]);
+        continue;
+      }
+      const relative=rule.match(/^(older|younger|taller|shorter|heavier|lighter) than ([\p{L}' -]+)$/u);
+      if(!relative)return;
+      const field=/^(older|younger)$/.test(relative[1])?'age':/^(taller|shorter)$/.test(relative[1])?'height':'weight';
+      if(!fields.has(field))return;
+      if(!count && conditions.length===1 && relative[2]==='the other ones'){
+        const fn=/^(older|taller|heavier)$/.test(relative[1])?Math.max:Math.min;
+        const best=fn(...list.map(r=>r[field]));
+        return unique(list.filter(r=>r[field]===best));
+      }
+      if(!rows.has(relative[2]))return;
+      const ref=rows.get(relative[2])[field];
+      matches=matches.filter(r=>/^(older|taller|heavier)$/.test(relative[1])?r[field]>ref:r[field]<ref);
+    }
+    return count?String(matches.length):unique(matches);
+  }
   function computedChoice(text){
     if(text.length>1800 || !/[0-9]/.test(text))return;
     const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
@@ -944,12 +1414,17 @@ const scoutUtilities=(()=>{
         return items.sort(new Intl.Collator('en',{sensitivity:'base'}).compare).join(separator);
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
-    if(text.length<=1000 && /\d/.test(text) && !text.includes('\n')){
-      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|how much)\b/i.test(text) && schoolQuantity(text));
+    if(text.length<=1000 && /\d|\bequals\b/i.test(text) && !text.includes('\n')){
+      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|how much)\b/i.test(text) && schoolQuantity(text));
       if(value && Number.isFinite(value.n) && Math.abs(value.n)<=Number.MAX_SAFE_INTEGER)
         return String(Number.isInteger(value.n)?value.n:Number(value.n.toPrecision(15)))+(value.unit?' '+value.unit:'');
     }
-    return computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
+    if(!/\n(?:choices|options):/i.test(text)){
+      const lookup=tableLookup(text) ?? pathShape(text) ??
+        (text.includes('\n') && /how many/i.test(text)?legendChoice(text):undefined);
+      if(lookup!==undefined)return lookup;
+    }
+    return structuredChoice(text) ?? computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.

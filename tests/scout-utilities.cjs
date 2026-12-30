@@ -368,3 +368,95 @@ test('calculated choices follow changing values and option order across 1,215 ca
   }
   assert.equal(cases.size,1215);
 });
+
+test('linear equations support both sides, fractions, spoken forms and grouping',()=>{
+  for(const [q,result] of [
+    ['Solve for x in 3(x - 5) + 12 = 2x - 1','2'],
+    ['Find k if (k + 2)/3 = 4','10'],
+    ['What is the value of n in 2.75 = 1.25n + .25?','2'],
+    ['What is the value of n in 2.75 = 1.25n + 0.25?','2'],
+    ['Solve for p in six times p minus two equals sixteen','3'],
+    ['Find z: 7 - z = 3z - 9','4'],
+    ['Solve for x in 5 - (x - 3) = 4x + 8','0'],
+    ['Solve for x in 3x - 1 = x + 5\nChoices:\n(A) x = 1\n(B) x = 3','(B)']
+  ])assert.equal(tools.answer(q),result,q);
+  for(const equation of ['x=x','(x-1)*(x+2)=0','2/x=1','x/0=5','3x + y = 8','3x=3x+1',
+    'x + 1 = 5 then send it','x = 9/3x','-x = 3 = y','x=9007199254740992','(x+1 = 4'])
+    assert.equal(tools.answer('Solve for x in '+equation),undefined,equation);
+  for(let n=-30;n<=30;n++)for(let a=2;a<=12;a++){
+    const value=(a-1)*n-3*a;
+    assert.equal(tools.answer('Solve for t in '+a+'(t - 3) = t + ('+value+')'),String(n));
+  }
+});
+test('literal tables support aggregates and decline uncertain changes and rank ties',()=>{
+  const rows='name, height (cm), age\nRobin Lee, 160, 27\nMary, 150, 30\nAsh, 190, 24\n';
+  const intro='Here is a table where the first line is a header and each subsequent line is a runner:\n';
+  const table=intro+rows;
+  assert.equal(tools.answer('name, change\nAlpha, 0.1\nBeta, 0.2\nGamma, -0.3\nWhat is the total change?'),'0');
+  for(const [q,a] of [
+    ['Find the height of Robin Lee','160'],['What is the mean age?','27'],
+    ['Who is second tallest?','Robin Lee'],['How many rows in the table?','3'],
+    ['What is the name of the runner that is 1.5 m tall?','Mary'],
+    ['Which runner is younger but taller than Robin Lee?','Ash'],
+    ['How many runners are older than Ash?','2'],
+    ['We now add a runner to the table:\nDani, 170, 22\nWe then remove the runner named Mary from the table.\nWho is oldest?','Robin Lee'],
+    ['What is the total age?\nOptions:\n(A) 81\n(B) 101','(A)']
+  ])assert.equal(tools.answer(table+q),a,q);
+  for(const bad of [rows.replace('Mary','ASH'),rows.replace('150','?'),rows.replace('190','160'),
+    rows.replace('height','age'),rows.replace('Robin Lee','"Robin, Lee"'),rows.replace('name','item')])
+    assert.equal(tools.answer(bad+'Who is tallest?'),undefined,bad);
+  for(const q of ['We then remove the runner named Missing from the table.\nWho is oldest?',
+    'How many runners are more than 25 kg?','Who is oldest except Mary?',
+    'What is the mean age?\nOptions:\n(A) 27\n(B) 27'])
+    assert.equal(tools.answer(table+q),undefined,q);
+});
+test('a user legend controls counts and only an unambiguous statement is selected',()=>{
+  const key='Symbols:\nA means a blue oval\nB means a red oval\nC means a blue square\n_ means an empty slot\n';
+  const prompt=key+'Choose the statement true for group A B C A and not true for group C C B B:\nOptions:\n';
+  assert.equal(tools.answer(key+'How many blue ovals are in A B A _ C?'),'2');
+  assert.equal(tools.answer(key+'How many items in A _ C?'),'2');
+  assert.equal(tools.answer(key+'How many red items in A B Q?'),undefined);
+  assert.equal(tools.answer(prompt+'(A) Exactly two squares\n(B) At least two blue ovals and exactly one red oval'),'(B)');
+  for(const choices of ['(A) Three ovals\n(B) One red oval','(A) Two blue ovals\n(B) No red shapes',
+    '(A) Four blue squares\n(C) One red oval','(A) Three ovals\n(B) Two pink triangles'])
+    assert.equal(tools.answer(prompt+choices),undefined);
+});
+test('static SVG outline recognition rejects ambiguous or active content',()=>{
+  const ask=d=>tools.answer('What shape does this SVG path draw? <path d="'+d+'"/>');
+  assert.equal(ask('M 0 0 L 3 0 L 3 4 Z'),'triangle');
+  assert.equal(ask('M 0 0 L 1 1 L 0 2 L -1 1 Z'),'square');
+  assert.equal(ask('M 2 1 A 1 1 0 0 0 0 1 A 1 1 0 0 0 2 1'),'circle');
+  for(const d of ['M 0 0 L 2 2 L 2 0 L 0 2 Z','M 0 0 L 1 0 L 2 0 Z',
+    'M 0 0 L 1 1 M 3 3 L 5 0 Z','M 0 0 L 1 1" onload="foo()','M 0 0 L 2 0 L 2 1'])
+    assert.equal(ask(d),undefined,d);
+  assert.equal(tools.answer('What is the area of the SVG shape? <path d="M 0 0 L 3 0 L 3 4 Z"/>'),undefined);
+});
+
+test('small radical extensions count independent factors and reject unsupported operations',()=>{
+  for(const [field,result] of [
+    ['sqrt(12), sqrt(27)',2],['sqrt(4), √9',1],['sqrt(6), sqrt(10), sqrt(15)',4],
+    ['sqrt(7) * sqrt(28)',1],['√2 + √3 + √5',8],['√6 + √35, √210',4]
+  ])assert.equal(tools.answer('What is the degree of Q('+field+') over Q?'),String(result));
+  for(const field of ['sqrt(-3)','sqrt(2)-sqrt(3)','sqrt(1/2)','sqrt(1000001)','sqrt(x)','sqrt(5),'])
+    assert.equal(tools.answer('Find the degree of Q('+field+') over Q.'),undefined);
+  for(let i=1;i<=25;i++)
+    assert.equal(tools.answer('Compute [Q(√'+(7*i*i)+', √11, √77):Q]'),'4');
+});
+test('permutation order uses composition and group size, with unambiguous cycle notation',()=>{
+  const order=x=>tools.answer('Find the order of the permutation '+x+'.');
+  assert.equal(order('(1,2)(2,3)'), '3');
+  assert.equal(order('(1 3 5)(5 3 1)'), '1');
+  assert.equal(order('(1 2)(3 4 5)(6 7 8 9)'), '12');
+  assert.equal(tools.answer('Let r = (1, 2)(3, 4) in S_4. Find the index of <r> in S_4.'),'12');
+  for(const bad of ['(0,1)','(1,2,1)','(1,4) in S_3','(1,2)^2','(1 2)(12)','(4,5) in S_30'])
+    assert.equal(order(bad),undefined,bad);
+  for(let n=2;n<=12;n++)assert.equal(order('('+Array.from({length:n},(_,i)=>i+1).join(' ')+')'),String(n));
+});
+test('one dropped interior letter in a rank does not change a name or guess an unknown column',()=>{
+  const q='name, age\nReid, 40\nEli, 31\nAli, 26\n';
+  assert.equal(tools.answer(q+'Who is oldst?'),'Reid');
+  assert.equal(tools.answer(q+'Who is secnd oldest?'),'Eli');
+  assert.equal(tools.answer(q+'Who is heaiest?'),undefined);
+  assert.equal(tools.answer(q+'Find the age of Red'),undefined);
+  assert.equal(tools.answer(q+'Find the ag of Reid'),undefined);
+});
