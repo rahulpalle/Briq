@@ -190,6 +190,39 @@ function outsidePassage(text){
   return [...lines.slice(0,start),task].join('\n');
 }
 
+// Ignore descriptive clauses only when detecting the requested response
+// shape. The model always receives the original passage and question.
+function choiceDirections(source){
+  const text=outsidePassage(source);
+  // An explicit request may come before or after the passage.
+  if(/\b(?:all that apply|more than one|multiple answers?|select all|which (?:two|three|four|all) (?:of |options?|answers?))\b/i.test(text))return text;
+  return text
+    .replace(/\b(?:of|to|in|for|at|by) which (?=(?:two|three|all|both|are)\b)/gi,'')
+    .replace(/\b([\p{L}]+),? which are (?=[^?!\n]*[.](?:\s|$))/giu,
+      (clause,word)=>/^(?:choose|select|explain|identify|determine|state|decide|list|give|show|indicate|specify|say|mark|tell|find|me|and|or)$/i.test(word)?clause:word+' ')
+    .replace(/\b(?:uses|used) [^.?!\n]{1,70} to (?:pick|choose|select) (?=(?:two|three|four|five|\d+) [^.!?\n]*[.][\s\S]*\?)/gi,'')
+    .replace(/,\s*step by step,\s*(?=[a-z][^?\n]*[.][\s\S]*\?)/g,', ')
+    .replace(/\b(?:tries|try|tried) and explain\b(?=[^?\n]*_{3,})/gi,'');
+}
+
+// A combination of numbered statements can be one answer. Never override
+// an instruction to select multiple answer labels.
+function groupedOptions(question,prompt){
+  if(!/\bwhich of (?:the following|these) are\b/i.test(question) ||
+     /\b(?:select|pick|choose|list|give|identify|mark|name|multiple|both|all that apply|more than one|which (?:two|three|four|all))\b/i.test(question))return false;
+  const block=prompt.split(/\r?\n(?:options|choices):[ \t]*\r?\n/i);
+  if(block.length!==2)return false;
+  const lines=block[1].trim().split(/\r?\n/).map(s=>s.replace(/^\([A-Z]\)\s+/,'').trim());
+  if(lines.length<2)return false;
+  if(/\bwhich of (?:the following|these) are the three\b/i.test(question))
+    return lines.some(s=>s.includes(',')) && lines.every(s=>/^(?:none|all) of the above\.?$/i.test(s) ||
+      /^[^,]+, [^,]+,? and [^,]+$/i.test(s));
+  const numeral=/\b[ivx]+\)/gi;
+  if((question.match(numeral)||[]).length<2)return false;
+  return lines.every(s=>(s.match(numeral)||[]).length>=2 &&
+    /^\([ivx]+\)(?:(?:,? and |, )\([ivx]+\))+(?: only)?\.?$/i.test(s));
+}
+
 function optionInstructions(question,prompt,names){
   const instruction=names?'Classify the input. Return only the exact class name from the options.':
     'Choose the correct option. Return only its parenthesized letter.';
@@ -231,7 +264,7 @@ function exactFinalEquation(line){
   if(valid)return result;
 }
 
-export function localReasoning(port, key, query=fetch){
+export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT_LOCAL_PROFILE){
   if(!port)return null;
   if(!/^\d{4,5}$/.test(String(port)) || +port<1024 || +port>65535 || !key)
     throw Error('Local reasoning needs a valid model port and private key.');
@@ -273,7 +306,7 @@ export function localReasoning(port, key, query=fetch){
       // A passage or an option can mention explanations, code or a data
       // format without asking for one. Look for directions outside the options.
       const context=labels.length ? prompt.replace(/^[ \t]*\([A-Z]\)[ \t]+.*$/gm,'') : prompt;
-      const directions=labels.length?outsidePassage(context):context;
+      const directions=labels.length?choiceDirections(context):context;
       const format=/(?:^|[.:,;!?]\s*|\b(?:please|and|then|also|must|you)\s+)(?:explain|justify|show (?:\w+ ){0,2}(?:work|steps|reasoning)|(?:give|include|provide) (?:\w+ ){0,2}(?:explanation|reasoning|justification))\b/im.test(directions) ||
         /\b(?:(?:with|include) (?:the )?(?:units|reasoning|steps|an? explanation)|(?:as|in|using|output|return|format|use) (?:an? )?(?:json|markdown|full sentence|words|paragraph|code block|table)|comma[- ]separated|step[- ]by[- ]step)\b/i.test(directions) ||
         (!labels.length && /\b(?:explain|reasoning|justify|json|markdown|full sentence|in words)\b/i.test(prompt));
@@ -289,7 +322,7 @@ export function localReasoning(port, key, query=fetch){
         }
       }
       const multiple=/\b(?:(?:select|choose|pick|which|identify|give|name|list) (?:the )?(?:best |top |correct )?(?:two|three|four|five|both|all|multiple|[2-9]|\d{2})|all that apply|more than one (?:answer|option)|which (?:of (?:these|the following) )?(?:are|apply))\b/i.test(selection.join('\n'));
-      const single=(!multiple || pairedOptions(directions,prompt)) && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
+      const single=(!multiple || pairedOptions(directions,prompt) || groupedOptions(directions,prompt)) && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
       const choice=single && !format && !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work)\b/i.test(directions);
       // Explanations need text. Don't force one label, or allocate a long
       // essay when the user is asking for a short reason for a choice.
@@ -305,7 +338,11 @@ export function localReasoning(port, key, query=fetch){
         !/\b(?:in detail|detailed|steps?|step-by-step|each option|every option|all options|essay|paragraphs?|words|justification for each|json|markdown|code|table|proof|show your work|sentences|examples?)\b/i.test(detail);
       const names=choice && !previous.length && !/\b(?:letter|label|repr)\b/i.test(directions)
         ? classNames(prompt,labels):undefined;
-      const grammar=names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
+      // The optional local profile can decode a single answer token instead
+      // of generating punctuation around it. Reapply the user's label format
+      // only after validating that the decoded token is one of the choices.
+      const tokenChoice=choice && !names && !previous.length && profile==='qwen35-9b-q6';
+      const grammar=tokenChoice?'root ::= ['+labels.join('')+']':names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       // A negative formatting instruction such as “no explanation” must
       // not trigger the long explanatory reply used for “explain”.
       const direct=prompt.replace(/\s+(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?(?:,? (?:without|no) (?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
@@ -317,7 +354,7 @@ export function localReasoning(port, key, query=fetch){
       const representation=/\b(?:only|just)\b[^\n.]{0,80}\b(?:python )?repr\b/i.test(prompt);
       const wordProblem=numeric && !previous.length && !terse && /[.!?]\s+\S/.test(prompt) &&
         !/\b(?:my|our|your|account|portfolio|advice|prescription|dose|diagnosis|transfer|send|post|search|schedule)\b/i.test(prompt);
-      const system=wordProblem?
+      const system=tokenChoice?'Choose the single best answer. Return only its letter.':wordProblem?
         'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
         instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
@@ -343,6 +380,10 @@ export function localReasoning(port, key, query=fetch){
       if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
       if(!text)throw Error();
       reason='invalid-format';
+      if(tokenChoice){
+        if(!labels.includes(text))throw Error();
+        text='('+text+')';
+      }
       if(names){
         const i=names.indexOf(text);
         if(i<0)throw Error();

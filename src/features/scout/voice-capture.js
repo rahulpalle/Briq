@@ -140,9 +140,14 @@ class ScoutCapture extends AudioWorkletProcessor {
       (this.edgeMax>this.edgeMin*1.48 && this.edgeMax<.021)
     const speechLike=changing || this.edgeMax<.005 || this.strong>=sampleRate*.024
     const shortCommand=onset && this.noise>.004 && this.edgeMax>this.edgeMin*1.8
+    // Soft speech may never reach the peak level of a loud interruption.
+    // Require both a clear pitch and a change of spectral energy before
+    // relaxing the peak check. This is independent of the command spoken.
+    const softVoice=this.noise>.004 && this.quiet<.012 && this.peak>this.quiet*2.2 &&
+      this.voiced>=sampleRate*.032 && this.edgeMax>this.edgeMin*2.2
     const minimum=shortCommand ? .040 : overSpeech && !lowFloor ? .072 : .056
     if(!this.started && loud && speechLike && this.hot>=sampleRate*minimum && voiced &&
-       (this.peak>this.quiet*2.8 || this.strong>=sampleRate*.048)){
+       (softVoice || this.peak>this.quiet*2.8 || this.strong>=sampleRate*.048)){
       this.started=true
       this.port.postMessage({type:'start'})
     }

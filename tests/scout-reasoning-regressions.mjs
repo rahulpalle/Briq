@@ -60,12 +60,12 @@ test('rectangles with an aspect ratio and diagonal use squared lengths',()=>{
   assert.equal(answer(q.replace('width','perimeter')),undefined);
 });
 
-async function classify(prompt,content,history){
+async function classify(prompt,content,history,profile=null){
   let sent;
   const handler=localReasoning(20555,'fixture',async(_url,request)=>{
     sent=JSON.parse(request.body);
     return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content}}]})};
-  });
+  },profile);
   const req=Readable.from([Buffer.from(JSON.stringify({prompt,history}))]);
   req.method='POST';
   req.headers={'content-type':'application/json'};
@@ -231,5 +231,61 @@ test('evidence and quotations are not output commands, but genuine instructions 
   assert.equal(sent.grammar,'root ::= "(" [AB] ")"');
   for(const prompt of [p+' Explain your answer.', 'Answer in words.\n'+p, 'Passage:\nExplain this in words.\nWhich option is right?']){
     assert.equal((await classify(prompt+opts,'Mo spoke.')).sent.grammar,undefined);
+  }
+});
+
+test('narrative directions do not override the actual task',async()=>{
+  const opts=options(['Aqua','Rose','Lime']);
+  for(const sentence of ['We have strips, which are bright.','There are lakes to which all paths lead.',
+    'Alex used a spinner to select three cards.','The sign says to go, step by step, through the gate.']){
+    const prompt=sentence+' Which color was left?'+opts;
+    const {sent}=await classify(prompt,'(C)');
+    assert(sent.grammar);
+    assert.equal(sent.messages.at(-1).content,prompt);
+  }
+  for(const q of ['Select all that apply. Which are red?', 'Please indicate which are correct.',
+    'Pick three cards.', 'Show me, step by step, how to choose.', 'Tell me which are safe.']){
+    const {sent}=await classify(q+opts,'It depends.');
+    assert.equal(sent.grammar,undefined);
+  }
+});
+test('combinations of statements are distinct from a multi-selection',async()=>{
+  const q='Which of the following are true?\n(i) Cats are mammals.\n(ii) Sheep eat grass.\n(iii) Snakes have feet.';
+  const opts=options(['(i) and (iii) only','(i) and (ii) only','(i), (ii), and (iii)']);
+  assert((await classify(q+opts,'(B)')).sent.grammar);
+  for(const prompt of ['Select all that apply. '+q+opts,q+options(['(i)','(ii)','(iii)']),
+      'Pick two answers. '+q+opts])
+    assert.equal((await classify(prompt,'(A), (B)')).sent.grammar,undefined);
+});
+
+test('bounded truth tables evaluate each connective and include the explanation',()=>{
+  const run=exp=>answer('Make a truth table for '+exp);
+  for(const [formula,outputs] of [['P ∧ Q','TFFF'],['P ∨ Q','TTTF'],['P ⊃ Q','TFTT'],['P ↔ Q','TFFT'],
+    ['¬P ∨ ¬Q','FTTT'],['~(P · Q)','FTTT'],['P • Q','TFFF']]){
+    const rows=run(formula).split('\n').slice(2);
+    assert.equal(rows.map(line=>line.split('|').at(-2).trim()).join(''),outputs);
+  }
+  assert.match(run('P → Q and ¬P ∨ Q'),/^Logically equivalent/);
+  assert.match(run('P and ¬P'),/^Contradictory/);
+  assert.match(run('P ∧ Q and ¬P'),/^Inconsistent/);
+  assert.match(run('P ∧ Q and P'+options(['Consistent','Contradictory'])),/^\(A\) Consistent\.[\s\S]*\| F \| F \|/);
+  for(const expr of ['P → Q → R','P and Q and R','Q ↔','(P ∧ Q','A∧B∧C∧D∧E∧F∧G','P • ()','P; run()','only P','∀x(Px)'])
+    assert.equal(run(expr),undefined,expr);
+});
+
+test('the 9B profile validates a single token and leaves ordinary requests unconstrained',async()=>{
+  const prompt='Which path is shorter?'+options(['2 km','5 km','3 km']);
+  const ask=(text,reply)=>classify(text,reply,undefined,'qwen35-9b-q6');
+  const {sent,body}=await ask(prompt,'A');
+  assert.equal(sent.grammar,'root ::= [ABC]');
+  assert.equal(body.text,'(A)');
+  assert.equal(sent.messages.at(-1).content,prompt);
+  for(const invalid of ['Z','A or B','AA','(A)','B.']){
+    assert.equal((await ask(prompt,invalid)).body.status,503);
+  }
+  for(const request of ['Justify your answer. '+prompt,'Which are correct?'+options(['Two','One']),'Explain gravity.']){
+    const {sent,body}=await ask(request,'A full explanation.');
+    assert.equal(sent.grammar,undefined);
+    assert.equal(body.text,'A full explanation.');
   }
 });
