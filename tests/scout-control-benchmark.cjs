@@ -16,7 +16,8 @@ function trial(text,mode){
   const review={key:{},version:1,action:'Send message',detail:'To Aadi',ready:true,
     approve:{isConnected:true,click(){effects.push('send')}},
     cancel:{isConnected:true,click(){effects.push('cancel')}}};
-  if(mode==='draft'){
+  if(mode==='email')review.action='Send email';
+  if(mode==='draft'||mode==='email'){
     work.review={};work.voiceReview=()=>review;work.respondToReview=()=>{effects.push('edit');return true};
   }
   if(mode==='committing')work.committing=true;
@@ -65,6 +66,24 @@ if(exam){
   add('draft','Say “approve this action” or “cancel”.','Send it?', 'Go ahead.', 'Yeah.');
   add('draft','Use the action shown on this card.', 'Send the email.');
   add('committing','Finishing the current change.', 'Stop what you’re doing.');
+}
+if(process.argv.includes('--conversation')){
+  cases.length=0;
+  for(const mode of ['email','draft','typed']){
+    add(mode,'send','Yes, send that.', 'Send that', 'Okay, send it.', 'Send that one please.',
+      'Please send this now.', 'Go ahead and send it.', 'Yep, send it!', 'Yes. Send that.', 'Send.');
+  }
+  for(const mode of ['email','draft']){
+    add(mode,'Say “approve this action” or “cancel”.','Send that?', 'Can you send that?', 'Yes, send that?', 'Yes, please.', 'Sent.');
+    add(mode,'cancel','No, cancel it.','Don’t send that email.','Cancel that.');
+    add(mode,'read','Can you read that back?', 'Who is that going to?');
+  }
+  add('email','send','Send the email','Yes, send that email.','Please send this e-mail.');
+  add('draft','send','Send the message','Send that message, please.');
+  add('draft','Use the action shown on this card.','Send the email','Send that email.');
+  add('email','Use the action shown on this card.','Send the message','Send this message.');
+  add('work','There’s no matching action to approve.','Yes, send that.','Send it.');
+  add('committing','There’s no matching action to approve.','Send that.','Yes, send it.');
 }
 const results=cases.map(c=>{
   const actual=trial(c.text,c.mode);

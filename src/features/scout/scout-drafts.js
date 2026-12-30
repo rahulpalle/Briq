@@ -32,8 +32,10 @@ function scoutDraftPreview(source,{prompt='',saveBody}={}){
 // Use the same parser for composer routing and for applying the change.
 function scoutMessageEdit(direction){
   const text=direction.trim().replace(/^(?:please |(?:can|could|would) (?:you|u) (?:please )?)/i,'');
-  const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to)\s+(.+)$/i.exec(text);
-  if(changeTo)return {room:changeTo[1].trim()};
+  const changeTo=/^(?:change (?:the )?(?:recipient|conversation) to|address (?:it|this) to|send (?:it|this|that) to)\s+(.+)$/i.exec(text);
+  if(changeTo)return {room:changeTo[1].trim().replace(/(?: instead)?[.!?]*$/i,'')};
+  const subject=/^(?:change|set) (?:the )?subject(?: line)? to (.+)$/i.exec(text);
+  if(subject)return {subject:subject[1].trim()};
   const replace=/^(?:replace (?:it|the message|the text) with|(?:make|change) (?:it|the message) (?:say|read)|say instead)[:\s]+([\s\S]+)$/i.exec(text);
   if(replace)return {body:replace[1].trim().replace(/^["“]([\s\S]*)["”]$/,'$1')};
   const attach=/^(attach|add (?:the )?file|replace (?:the )?attachments? with)\s+(?:the )?(.+?)\s*[.!]?$/i.exec(text);
@@ -145,9 +147,9 @@ function scoutDraftPane(draft,onChange){
   async function revise(direction,request,signal){
     const next={...current()};
     const edit=scoutMessageEdit(direction);
-    const subject=direction.match(/^change (?:the )?subject to (.+)$/i);
-    if(subject && 'subject' in next){
-      next.subject=subject[1].trim();
+    if(edit?.subject){
+      if(!('subject' in next))throw Error('Only email drafts have a subject.');
+      next.subject=edit.subject;
     }else if((edit?.file || edit?.removeFiles) && !draft.pick){
       throw Error('Edit the attachments in chat before sending.');
     }else if(edit?.file && draft.pick){

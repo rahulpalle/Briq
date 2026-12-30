@@ -218,13 +218,13 @@ async function main(){
     await send('Draft a message for Aadi Katyal');
     await send('send it');
     await send('Change recipient to Sam Lee');
-    await rows.getByText('send it').waitFor();
+    await rows.getByText('Change recipient to Sam Lee').waitFor();
+    assert.equal(await rows.count(),1);
     draftReady.resolve();
     await review.getByText('Aadi Katyal',{exact:true}).waitFor();
     assert.deepEqual(await writes(),[]);
-    assert.ok(await rows.first().getByRole('button',{name:'Steer',exact:true}).isDisabled());
-    await rows.first().getByRole('button',{name:'Remove queued message'}).click();
-    console.log('PASS a queued send command cannot approve a later draft');
+    assert.equal(await rows.count(),1);
+    console.log('PASS an early send command cannot queue or approve a later draft');
     const avatar=review.locator('.scout-recipient-avatar');
     assert.equal(await avatar.innerText(),'AK');
     await rows.getByRole('button',{name:'Steer',exact:true}).click();
@@ -245,6 +245,10 @@ async function main(){
     await page.evaluate(()=>{window.deliveryGate=Promise.withResolvers();});
     await prompt.press('Enter');
     await page.waitForFunction(()=>window.writes.length===1);
+    await send('Yes, send that.');
+    await send('Sent it.');
+    await send('Did it send?');
+    assert.equal(await rows.count(),0);
     await send('Follow up afterward');
     await send('Confirm the recipient');
     await send('Summarize the sent message');
@@ -342,6 +346,10 @@ async function main(){
     const sendMail=mail.getByRole('button',{name:'Send email',exact:true});
     await sendMail.waitFor();
     assert.equal(await review.count(),2);
+    await send('Yes, send that.');
+    assert.match(await page.locator('#assistant-status').textContent(),/More than one action/);
+    assert.equal(await review.count(),2);
+    assert.equal(await rows.count(),0);
     assert.deepEqual(await page.evaluate(()=>mailWrites),[]);
     await review.first().getByRole('button',{name:'Cancel',exact:true}).click();
     await idle();
@@ -363,6 +371,37 @@ async function main(){
     assert.equal((await writes()).length,2);
     assert.equal(await page.evaluate(()=>assistantHeldReviews.size),0);
     console.log('PASS overlapping message and email approvals stay separate and Stop only interrupts the new turn');
+    await send('Please email person@example.test that the agenda is ready');
+    await sendMail.waitFor();
+    await send('Send the message.');
+    await send('Send that?');
+    await send('Sent.');
+    assert.equal(await rows.count(),0);
+    assert.equal(await page.evaluate(()=>mailWrites.length),2);
+    await send('Send this to Missing Person.');
+    await review.getByText(/Choose the recipient from Edit/).waitFor();
+    await send('Send it.');
+    assert.equal(await page.evaluate(()=>mailWrites.length),2);
+    assert.equal(await rows.count(),0);
+    await send('Change the recipient to person@example.test.');
+    await page.waitForFunction(()=>!document.querySelector('.scout-review .scout-draft-error').textContent);
+    await send('Change the subject to New agenda');
+    await review.getByText('New agenda',{exact:true}).waitFor();
+    await send(question);
+    await idle();
+    assert.equal(await page.evaluate(()=>assistantHeldReviews.size),1);
+    await send('Yes, send that.');
+    await idle();
+    assert.equal(await review.count(),0);
+    await send('Send it.');
+    assert.equal(await rows.count(),0);
+    assert.equal(await page.evaluate(()=>assistantHeldReviews.size),0);
+    assert.deepEqual(await page.evaluate(()=>mailWrites.map(item=>item.operation)),['draft','send','draft','send']);
+    assert.match(await page.evaluate(()=>JSON.stringify(mailWrites[2].payload)),/New agenda/);
+    await send('Did you send that?');
+    await idle();
+    assert.match(await answer.innerText(),/Yes, I sent it to person@example.test/);
+    console.log('PASS typed email edit, side question, single live approval and receipt-backed status');
     await page.evaluate(()=>{
       writeAssistantMessage(assistantConversation(),'assistant','A team update is ready.',{
         scoutJob:'job-fixture',proposal:{send:[{kind:'message',room:'Aadi Katyal',body:'Team update'}]}

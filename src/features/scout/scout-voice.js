@@ -319,18 +319,19 @@ window.installScoutVoice=function(logo){
   function answer(c,reply){
     if(c!==active)return
     const body=(reply.text || '').replace(/\*\*([^*]+)\*\*/g,'$1')
-    if(c.recording || c.pending || c.chat.status().decision || c.chat.status().away){
+    const {decision,parked,away}=c.chat.status()
+    if(c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)
       return
     }
-    c.displayed=null
-    hidePanel()
+    // Restore the card quietly so its readout never interrupts the side answer.
+    review(c,decision,true)
     const content=document.createElement('div')
     content.className='voice-content'
     c.chat.preview(content,reply,()=>setView('Miniplayer'))
     const visual=!!content.childElementCount
-    if(visual)panel.append(content)
-    if(visual || reply.deliveries?.length || reply.agentDelivery || reply.changes?.length || reply.webCitations?.length){
+    if(visual)panel.prepend(content)
+    if(!decision && (visual || reply.deliveries?.length || reply.agentDelivery || reply.changes?.length || reply.webCitations?.length)){
       const actions=document.createElement('div')
       actions.className='voice-actions'
       actions.append(button('View in chat',()=>showChat(c)))
@@ -345,7 +346,7 @@ window.installScoutVoice=function(logo){
     c.unheard=spoken
     speak(c,spoken,true)
   }
-  function review(c,d){
+  function review(c,d,quiet=false){
     c.displayed=d
     hidePanel()
     if(!d)return
@@ -368,24 +369,26 @@ window.installScoutVoice=function(logo){
       refresh(c)
     }
     const approve=button(d.action,()=>decide(true))
-    approve.disabled=!d.ready
+    approve.disabled=!d.ready || !!d.issue
     approve.className='voice-primary'
     actions.append(button('Cancel',()=>decide(false)),approve,button('View in chat',()=>showChat(c)))
     panel.append(title,detail,actions)
     panel.hidden=false
-    const hint=d.issue || (d.ready?'Say “approve this action” or “cancel”.':'Waiting for the final version…')
+    if(quiet)return
+    const confirm=/^Send (email|message)$/.test(d.action)?'Say “send it”, ask for a change, or say “cancel”.':'Say “approve this action” or “cancel”.'
+    const hint=d.issue || (d.ready?confirm:'Waiting for the final version…')
     listen(c,hint)
     if(d.ready && !d.issue && !c.recording && !c.pending){
       interrupt(c)
       const readout=d.title==='Message draft'?d.detail.slice(d.detail.indexOf('\n')+1):d.detail
-      speak(c,'Please review before I proceed. '+readout+'\nSay the action on the card to confirm, or ask for a change.')
+      speak(c,'Please review before I proceed. '+readout+'\n'+confirm)
     }
   }
   function refresh(c){
     if(c!==active)return
     const state=c.chat.status()
     const {decision,queue:entries=[],work,away}=state
-    if(c.deferred.length && !away && !decision && !c.pending && !c.recording && !c.speech && !c.player){
+    if(c.deferred.length && !away && (!decision || state.parked) && !c.pending && !c.recording && !c.speech && !c.player){
       answer(c,c.deferred.shift())
     }
     const prev=c.displayed
@@ -398,7 +401,7 @@ window.installScoutVoice=function(logo){
     if(prev?.key!==decision?.key || prev?.version!==decision?.version || prev?.detail!==decision?.detail ||
       prev?.ready!==decision?.ready || prev?.issue!==decision?.issue || prev?.action!==decision?.action){
       if(prev)interrupt(c)
-      review(c,decision)
+      review(c,decision,!!state.parked)
     }
     const first=entries[0],steering=work?.directions?.has(first)
     const locked=!!(steering || work?.committing || work?.review || work?.run?.review || first?.upload || first?.inputError)

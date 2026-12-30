@@ -248,6 +248,7 @@ function scoutAutoApproval(){
   catch{return false;}
 }
 function scoutReviewCommand(text){
+  if(text.length>4000)return null;
   const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
   // Broad recognition may stop an action. Keep permission to send narrow and explicit.
   const veto=command.replace(/^(?:(?:no|wait|actually|hold on|please|(?:can|could|would) you)[, ]+)+(?=please |cancel|stop|do[n ]|never|discard|abort|pause|wait|hold)/,'')
@@ -257,8 +258,9 @@ function scoutReviewCommand(text){
   if(/^(?:wait|hold off) until i (?:confirm|approve|say so)$/.test(veto))return 'hold';
   if(!cancel && /^(?:(?:stop|pause|wait|hold off)(?: (?:on )?(?:this|it|that))?|hold (?:on|up)|hang on|give me|one (?:moment|second))(?: (?:for )?(?:(?:a|one) )?(?:sec(?:ond)?|minute|moment|now))?$/.test(veto))return 'hold';
   if(!cancel && /^(?:before you (?:do that|send(?: it)?),? )?(?:check with me|ask me|let me review it)(?: first)?$/.test(veto))return 'hold';
-  const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
-  if(cancel || send)return cancel?'cancel':'send';
+  if(cancel)return 'cancel';
+  if(scoutApprovalIntent(text)==='send')return 'send';
+  if(/^(?:approve|confirm) this action$/.test(command))return 'approve';
   // A fresh question is its own turn. Only an explicit draft edit belongs
   // in the message rewriter, which has no access to normal Scout tools.
   const edit=command.replace(/^(?:can|could|would) (?:you|u) (?:please )?/,'');
@@ -267,6 +269,72 @@ function scoutReviewCommand(text){
   const wording=/^(?:edit|revise|rewrite|reword|shorten|expand|rephrase|change|make|replace) (?:it|(?:this |that |the )?(?:message|draft|text|wording|tone))\b/;
   const detail=/^(?:add|remove|include|mention)\b.*\b(?:in|to|from) (?:it|(?:this |the )?(?:message|draft))\b/;
   return wording.test(edit) || detail.test(edit)?'revise':null;
+}
+
+// Only an affirmative, standalone instruction can authorize the visible action.
+// Keep punctuation indicating a question, and never infer permission from “sent”.
+function scoutApprovalIntent(text,action=''){
+  if(text.length>160)return '';
+  const words=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'')
+    .replace(/^(?:hey )?scout[, ]+/,'').replace(/^please[, ]+/,'')
+    .replace(/^(?:yes|yeah|yep|okay|ok|sure)[,.! ]+/,'')
+    .replace(/^go ahead (?:and )?/,'').replace(/^please[, ]+/,'')
+    .replace(/,? please$/,'').replace(/\be-mail\b/g,'email');
+  const question=words.endsWith('?') || /^(?:can|could|would|will|did) you /.test(words);
+  const verb=words.replace(/\?+$/,'').replace(/^(?:can|could|would|will|did) you (?:please )?/,'').replace(/,? please$/,'');
+  const target=action.toLowerCase();
+  const send=/^send(?: (?:it|(?:this|that)(?: one)?|(?:(?:the|this|that) )?(email|message)))?(?: now)?$/.exec(verb);
+  const confirm=/^(?:approve|confirm)(?: it| (?:this|that|the)(?: action)?)?$/.test(verb);
+  const exact=target && verb===target;
+  const other=/^(?:save (?:the )?draft|create (?:the )?event|run (?:the )?plan|allow once)$/.test(verb);
+  if(!send && !confirm && !exact && !other){
+    return /^(?:yes|yeah|yep|okay|ok|sure|please|go ahead|do it|sent(?: it| that)?)$/.test(verb)?'clarify':'';
+  }
+  if(question)return 'clarify';
+  if(send){
+    if(target && (!/^send (email|message)$/.test(target) || (send[1] && target!=='send '+send[1])))return 'mismatch';
+    return 'send';
+  }
+  return confirm || exact || verb.replace(' the ',' ')===target?'approve':'mismatch';
+}
+
+function scoutReviewFeedback(text,action,intent=scoutApprovalIntent(text,action)){
+  if(intent==='mismatch')return 'Use the action shown on this card.';
+  if(intent==='clarify')return 'Say “approve this action” or “cancel”.';
+  if(/^send (email|message)$/i.test(action)){
+    if(scoutAsksAboutSend(text))return 'This draft is still waiting for your confirmation.';
+    if(/^(?:please )?send (?:it|this|that|the (?:email|message)) (?:later|when|after|if|unless|tomorrow|at)\b/i.test(text.trim()))
+      return 'I’ll leave the draft here. Say “send it” when you’re ready.';
+  }
+  return '';
+}
+
+function scoutAsksAboutSend(text){
+  return /^(?:did (?:you send (?:it|that|this|the (?:message|email))|(?:it|that|this) send)|(?:has|was|is) (?:it|this|that) (?:been )?sent)(?: yet)?[?.!]*$/i.test(text.trim());
+}
+
+// A past-tense transcript or a question during a send is never a queued retry.
+function scoutSendCheck(text){
+  return scoutAsksAboutSend(text) ||
+    (/\b(?:send|sent)\b/i.test(text) && scoutApprovalIntent(text)==='clarify');
+}
+
+function scoutSendStatus(messages){
+  // Completed work stays beside the original prompt. A side question may
+  // appear below a send that actually finished more recently.
+  const latest=messages.reduce((last,row)=>!last || row.at>=last.at?row:last,null);
+  const item=latest?.role==='assistant' && Array.isArray(latest.deliveries) && latest.deliveries.at(-1);
+  if(item?.target?.type==='Messages' || (item?.target?.type==='Email' && item.target.folder==='sent'))
+    return 'Yes, I sent it'+(item.to?' to '+item.to:'')+'.';
+  if(item?.target?.folder==='drafts')return 'I saved a draft. It hasn’t been sent.';
+  return 'There’s no confirmed send on the last response.';
+}
+
+function scoutRunReview(run){
+  if(!run?.review || !run.waiter)return;
+  return {key:run.waiter,action:'Run plan',detail:[run.title,...run.plan.remaining,run.plan.check].filter(Boolean).join('\n'),
+    ready:!run.editing,approve:run.card.querySelector('.scout-approve'),
+    cancel:run.card.querySelector('.scout-review-actions button')};
 }
 
 // The pending decision belongs to the live request, never to a saved message.
@@ -371,6 +439,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       card.scrollIntoView({block:'nearest'});
       return;
     }
+    for(const held of assistantHeldReviews.values())if(held.thread.id===id)held.returnToReview=false;
     request.review=card;
     // The call uses the same live preview, validation and single-use approval
     // controls as chat. Never recreate an approval from a transcript or reply.
@@ -386,26 +455,32 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       cancel.disabled=busy;
       approve.disabled=busy || !!revision;
     };
-    const messageDraft=action==='Send message' && !!preview;
-    request.canRevise=text=>messageDraft && !revision && !['cancel','send'].includes(scoutReviewCommand(text));
+    const editable=draft?.title==='Email draft' || (action==='Send message' && !!preview);
+    request.canRevise=text=>editable && !revision && !['cancel','hold','send','approve'].includes(scoutReviewCommand(text));
     request.respondToReview=(text,typed)=>{
-      if(assistantThreadId!==id || assistantRequests.get(id)!==request || request.review!==card || !card.isConnected)return false;
+      if(assistantThreadId!==id || request.review!==card || !card.isConnected ||
+         (assistantRequests.get(id)!==request && scoutHeldReview(id)!==request))return false;
       const command=scoutReviewCommand(text);
       if(command==='hold' && typed){
         $('assistant-status').textContent='Paused for your review.';
         return true;
       }
-      if(command==='cancel' && typed){finish(false);return true;}
-      if(revision)return false;
-      if(typed && messageDraft && command==='send'){
-        approve.click();
-        return true;
+      if(command==='cancel' && typed){cancel.click();return true;}
+      if(typed){
+        const feedback=scoutReviewFeedback(text,action);
+        if(feedback){$('assistant-status').textContent=feedback;return true;}
+        if((command==='send' && sending) || command==='approve'){
+          const live=request.voiceReview();
+          if(!live.ready || live.issue || document.hidden)return false;
+          approve.click();
+          return true;
+        }
       }
+      if(revision)return false;
       // Steer explicitly targets this draft. Plain Enter only does so for a
       // recognized revision, never for a separate question.
-      const emailEdit=draft?.title==='Email draft' &&
-        (command==='revise' || /^change (?:the )?subject to /i.test(text));
-      if(!emailEdit && (!request.canRevise(text) || (typed && command!=='revise')))return false;
+      if(!request.canRevise(text) || (typed && command!=='revise'))return false;
+      if(!claim())return false;
       revision=new AbortController();
       const {signal}=revision;
       approve.disabled=true;
