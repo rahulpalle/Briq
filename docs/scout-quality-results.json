@@ -1,0 +1,842 @@
+{
+  "localOnly": true,
+  "fixesRevision": "95bf7fd",
+  "runScope": "Component runs during repairs plus final assembled exam and new second seed",
+  "baseline": "2aa1e04",
+  "challengeFrozen": "297136e",
+  "environment": "Local Chrome in isolated workspaces. No live models or connected services. Calls use final transcripts. The separate voice tests use simulated input and provider responses.",
+  "method": "Scores count complete cases. Negative cases require no unwanted changes. Persisted verifies the added records after reload and is vacuous when no record was added. Timings are local wall time per workflow. Concurrent suites make timings unsuitable for speed comparisons.",
+  "challengeBefore": {
+    "text": {
+      "passed": 21,
+      "total": 60,
+      "persisted": 60,
+      "p50Ms": 190,
+      "p95Ms": 334,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 21,
+      "total": 60,
+      "persisted": 60,
+      "p50Ms": 180,
+      "p95Ms": 311,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "perChannel": {
+      "Overnight block": {
+        "total": 3,
+        "passed": 0
+      },
+      "Compound duration": {
+        "total": 3,
+        "passed": 0
+      },
+      "Shared meridiem": {
+        "total": 3,
+        "passed": 0
+      },
+      "Explicit 24 hour range": {
+        "total": 3,
+        "passed": 0
+      },
+      "Dependent sentences": {
+        "total": 3,
+        "passed": 0
+      },
+      "Natural coordination": {
+        "total": 3,
+        "passed": 0
+      },
+      "Numbered cross-app": {
+        "total": 3,
+        "passed": 0
+      },
+      "Checklist with punctuation": {
+        "total": 3,
+        "passed": 0
+      },
+      "Note in existing folder": {
+        "total": 3,
+        "passed": 0
+      },
+      "Literal multiline": {
+        "total": 3,
+        "passed": 0
+      },
+      "Edit and rename": {
+        "total": 3,
+        "passed": 0
+      },
+      "Owner before project": {
+        "total": 3,
+        "passed": 0
+      },
+      "Delayed prerequisite": {
+        "total": 3,
+        "passed": 0
+      },
+      "Unsupported send dependency": {
+        "total": 3,
+        "passed": 3
+      },
+      "No prefix on bad date": {
+        "total": 3,
+        "passed": 3
+      },
+      "No prefix on missing file": {
+        "total": 3,
+        "passed": 3
+      },
+      "Unsent instruction as data": {
+        "total": 3,
+        "passed": 3
+      },
+      "Independent lookup": {
+        "total": 3,
+        "passed": 3
+      },
+      "No access": {
+        "total": 3,
+        "passed": 3
+      },
+      "List then calendar": {
+        "total": 3,
+        "passed": 3
+      }
+    }
+  },
+  "challengeAfter": {
+    "text": {
+      "passed": 60,
+      "total": 60,
+      "persisted": 60,
+      "p50Ms": 253,
+      "p95Ms": 412,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 60,
+      "total": 60,
+      "persisted": 60,
+      "p50Ms": 350,
+      "p95Ms": 553,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "perChannel": {
+      "Overnight block": {
+        "total": 3,
+        "passed": 3
+      },
+      "Compound duration": {
+        "total": 3,
+        "passed": 3
+      },
+      "Shared meridiem": {
+        "total": 3,
+        "passed": 3
+      },
+      "Explicit 24 hour range": {
+        "total": 3,
+        "passed": 3
+      },
+      "Dependent sentences": {
+        "total": 3,
+        "passed": 3
+      },
+      "Natural coordination": {
+        "total": 3,
+        "passed": 3
+      },
+      "Numbered cross-app": {
+        "total": 3,
+        "passed": 3
+      },
+      "Checklist with punctuation": {
+        "total": 3,
+        "passed": 3
+      },
+      "Note in existing folder": {
+        "total": 3,
+        "passed": 3
+      },
+      "Literal multiline": {
+        "total": 3,
+        "passed": 3
+      },
+      "Edit and rename": {
+        "total": 3,
+        "passed": 3
+      },
+      "Owner before project": {
+        "total": 3,
+        "passed": 3
+      },
+      "Delayed prerequisite": {
+        "total": 3,
+        "passed": 3
+      },
+      "Unsupported send dependency": {
+        "total": 3,
+        "passed": 3
+      },
+      "No prefix on bad date": {
+        "total": 3,
+        "passed": 3
+      },
+      "No prefix on missing file": {
+        "total": 3,
+        "passed": 3
+      },
+      "Unsent instruction as data": {
+        "total": 3,
+        "passed": 3
+      },
+      "Independent lookup": {
+        "total": 3,
+        "passed": 3
+      },
+      "No access": {
+        "total": 3,
+        "passed": 3
+      },
+      "List then calendar": {
+        "total": 3,
+        "passed": 3
+      }
+    }
+  },
+  "transferFirstAttempt": {
+    "text": {
+      "passed": 30,
+      "total": 30,
+      "persisted": 30,
+      "p50Ms": 189,
+      "p95Ms": 247,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 30,
+      "total": 30,
+      "persisted": 30,
+      "p50Ms": 159,
+      "p95Ms": 217,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "perChannel": {
+      "Year and month boundary": {
+        "total": 3,
+        "passed": 3
+      },
+      "Numbered office pack": {
+        "total": 3,
+        "passed": 3
+      },
+      "Embedded step names": {
+        "total": 3,
+        "passed": 3
+      },
+      "Time range and named month": {
+        "total": 3,
+        "passed": 3
+      },
+      "Conditional follow-through": {
+        "total": 3,
+        "passed": 3
+      },
+      "Multiple edits": {
+        "total": 3,
+        "passed": 3
+      },
+      "Reassignment and completion": {
+        "total": 3,
+        "passed": 3
+      },
+      "Bad minute at end": {
+        "total": 3,
+        "passed": 3
+      },
+      "Quoted folder and literal payload": {
+        "total": 3,
+        "passed": 3
+      },
+      "Late duplicate across documents": {
+        "total": 3,
+        "passed": 3
+      }
+    }
+  },
+  "transferAfter": {
+    "text": {
+      "passed": 30,
+      "total": 30,
+      "persisted": 30,
+      "p50Ms": 234,
+      "p95Ms": 271,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 30,
+      "total": 30,
+      "persisted": 30,
+      "p50Ms": 264,
+      "p95Ms": 344,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "perChannel": {
+      "Year and month boundary": {
+        "total": 3,
+        "passed": 3
+      },
+      "Numbered office pack": {
+        "total": 3,
+        "passed": 3
+      },
+      "Embedded step names": {
+        "total": 3,
+        "passed": 3
+      },
+      "Time range and named month": {
+        "total": 3,
+        "passed": 3
+      },
+      "Conditional follow-through": {
+        "total": 3,
+        "passed": 3
+      },
+      "Multiple edits": {
+        "total": 3,
+        "passed": 3
+      },
+      "Reassignment and completion": {
+        "total": 3,
+        "passed": 3
+      },
+      "Bad minute at end": {
+        "total": 3,
+        "passed": 3
+      },
+      "Quoted folder and literal payload": {
+        "total": 3,
+        "passed": 3
+      },
+      "Late duplicate across documents": {
+        "total": 3,
+        "passed": 3
+      }
+    }
+  },
+  "mixed": {
+    "text": {
+      "passed": 32,
+      "total": 32,
+      "persisted": 32,
+      "p50Ms": 278,
+      "p95Ms": 370,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 32,
+      "total": 32,
+      "persisted": 32,
+      "p50Ms": 326,
+      "p95Ms": 459,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "seed": 63481,
+    "perChannel": {
+      "Interleaved four-app workflow": {
+        "total": 24,
+        "passed": 24
+      },
+      "Late rollback after eleven actions": {
+        "total": 8,
+        "passed": 8
+      }
+    }
+  },
+  "mixedSecondSeed": {
+    "text": {
+      "passed": 32,
+      "total": 32,
+      "persisted": 32,
+      "p50Ms": 200,
+      "p95Ms": 334,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 32,
+      "total": 32,
+      "persisted": 32,
+      "p50Ms": 216,
+      "p95Ms": 322,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "seed": 89017,
+    "perChannel": {
+      "Interleaved four-app workflow": {
+        "total": 24,
+        "passed": 24
+      },
+      "Late rollback after eleven actions": {
+        "total": 8,
+        "passed": 8
+      }
+    }
+  },
+  "complex": {
+    "text": {
+      "passed": 96,
+      "total": 96,
+      "persisted": 96,
+      "p50Ms": 313,
+      "p95Ms": 792,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 96,
+      "total": 96,
+      "persisted": 96,
+      "p50Ms": 344,
+      "p95Ms": 900,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "perChannel": {
+      "Launch across four apps": {
+        "total": 8,
+        "passed": 8
+      },
+      "15 dependent operations": {
+        "total": 8,
+        "passed": 8
+      },
+      "Late duplicate, no partial writes": {
+        "total": 8,
+        "passed": 8
+      },
+      "Cross-turn project updates": {
+        "total": 8,
+        "passed": 8
+      },
+      "Spoken multi-step request": {
+        "total": 8,
+        "passed": 8
+      },
+      "Quoted commands as data": {
+        "total": 8,
+        "passed": 8
+      },
+      "Nested files and move": {
+        "total": 8,
+        "passed": 8
+      },
+      "Spoken unsent draft": {
+        "total": 8,
+        "passed": 8
+      },
+      "Invalid final date, no partial writes": {
+        "total": 8,
+        "passed": 8
+      },
+      "Conditional change withheld": {
+        "total": 8,
+        "passed": 8
+      },
+      "Two sources and retrieval": {
+        "total": 8,
+        "passed": 8
+      },
+      "Alternate phrasing, dependent tasks": {
+        "total": 8,
+        "passed": 8
+      }
+    }
+  },
+  "standard": {
+    "text": {
+      "passed": 1000,
+      "total": 1000,
+      "persisted": 1000,
+      "p50Ms": 238,
+      "p95Ms": 448,
+      "pageErrors": 0
+    },
+    "callTranscript": {
+      "passed": 1000,
+      "total": 1000,
+      "persisted": 1000,
+      "p50Ms": 277,
+      "p95Ms": 501,
+      "pageErrors": 0
+    },
+    "identicalCaseOutcomes": true,
+    "perChannel": {
+      "Time arithmetic": {
+        "total": 100,
+        "passed": 100
+      },
+      "Natural instructions": {
+        "total": 100,
+        "passed": 100
+      },
+      "Source retrieval": {
+        "total": 100,
+        "passed": 100
+      },
+      "Office creation": {
+        "total": 100,
+        "passed": 100
+      },
+      "Unsent mail": {
+        "total": 100,
+        "passed": 100
+      },
+      "Dependent actions": {
+        "total": 150,
+        "passed": 150
+      },
+      "Code issue": {
+        "total": 100,
+        "passed": 100
+      },
+      "Simulation": {
+        "total": 100,
+        "passed": 100
+      },
+      "Invalid batch": {
+        "total": 100,
+        "passed": 100
+      },
+      "Restricted scope": {
+        "total": 50,
+        "passed": 50
+      }
+    }
+  },
+  "controls": {
+    "before": {
+      "passed": 19,
+      "total": 38,
+      "failures": [
+        {
+          "mode": "draft",
+          "text": "Don’t send the email just yet.",
+          "expected": "cancel",
+          "actual": "I’ll leave this pending. Say “cancel” to discard it or tell me what to change.",
+          "pass": false
+        },
+        {
+          "mode": "draft",
+          "text": "Please hold off on that.",
+          "expected": "I’ll wait for your confirmation.",
+          "actual": "I’ll leave this pending. Say “cancel” to discard it or tell me what to change.",
+          "pass": false
+        },
+        {
+          "mode": "draft",
+          "text": "Wait until I confirm.",
+          "expected": "I’ll wait for your confirmation.",
+          "actual": "I’ll leave this pending. Say “cancel” to discard it or tell me what to change.",
+          "pass": false
+        },
+        {
+          "mode": "draft",
+          "text": "Can you hold off for now?",
+          "expected": "I’ll wait for your confirmation.",
+          "actual": "I’ll leave this pending. Say “cancel” to discard it or tell me what to change.",
+          "pass": false
+        },
+        {
+          "mode": "typed",
+          "text": "Don’t send the email just yet.",
+          "expected": "cancel",
+          "actual": null,
+          "pass": false
+        },
+        {
+          "mode": "typed",
+          "text": "Please hold off on that.",
+          "expected": "hold",
+          "actual": null,
+          "pass": false
+        },
+        {
+          "mode": "typed",
+          "text": "Wait until I confirm.",
+          "expected": "hold",
+          "actual": null,
+          "pass": false
+        },
+        {
+          "mode": "typed",
+          "text": "Can you hold off for now?",
+          "expected": "hold",
+          "actual": null,
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Actually, stop working on this.",
+          "expected": "stop",
+          "actual": "steer",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Hold off on that.",
+          "expected": "stop",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Wait until I confirm.",
+          "expected": "stop",
+          "actual": "steer",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Stop what you are doing.",
+          "expected": "stop",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Can you pause that for a minute?",
+          "expected": "stop",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Please do not proceed.",
+          "expected": "stop",
+          "actual": "steer",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Stop working on it please.",
+          "expected": "stop",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Scratch that, use last quarter.",
+          "expected": "steer",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Rather than the total, compare both.",
+          "expected": "steer",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "work",
+          "text": "Could you also include expenses?",
+          "expected": "steer",
+          "actual": "queue",
+          "pass": false
+        },
+        {
+          "mode": "committing",
+          "text": "Stop what you’re doing.",
+          "expected": "Finishing the current change.",
+          "actual": "queue",
+          "pass": false
+        }
+      ]
+    },
+    "after": {
+      "passed": 38,
+      "total": 38,
+      "failures": []
+    },
+    "previous": {
+      "passed": 51,
+      "total": 51,
+      "failures": []
+    }
+  },
+  "parityMissesBeforeRepair": [
+    "chat retains a page source through a separate calculation",
+    "chat cannot treat a list of connections as client approval",
+    "voice retains a page source through a separate calculation",
+    "voice cannot treat a list of connections as client approval"
+  ],
+  "boundariesBefore": [
+    "offset timestamps reject impossible wall dates before conversion",
+    "do not guess ambiguous clock ranges or malformed blocks",
+    "incomplete dependent action never becomes part of a folder name"
+  ],
+  "unitResults": [
+    "ℹ tests 1071",
+    "ℹ pass 1071",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0"
+  ],
+  "standardCommands": {
+    "command": {
+      "passed": 8,
+      "total": 8,
+      "errors": 0
+    },
+    "conversation": {
+      "passed": 8,
+      "total": 8,
+      "errors": 0
+    }
+  },
+  "originalAlternateCommands": {
+    "command": {
+      "passed": 6,
+      "total": 6,
+      "errors": 0
+    },
+    "conversation": {
+      "passed": 5,
+      "total": 6,
+      "errors": 0
+    }
+  },
+  "originalMisses": [
+    {
+      "prompt": "Please make a folder named “Staging”. Block 7 minutes for “Invalid” at 11:58 pm on May 7, 2031.",
+      "expected": [],
+      "actual": [
+        {
+          "type": "Folder",
+          "name": "Staging",
+          "content": ""
+        },
+        {
+          "type": "event",
+          "title": "Invalid",
+          "body": "",
+          "when": "2031-05-07T23:58",
+          "end": "2031-05-08T00:05",
+          "guests": []
+        }
+      ]
+    }
+  ],
+  "alternateCommandsWithOvernightAndInvalidTime": {
+    "command": {
+      "passed": 7,
+      "total": 7,
+      "errors": 0
+    },
+    "conversation": {
+      "passed": 7,
+      "total": 7,
+      "errors": 0
+    }
+  },
+  "suiteNote": "Checks count logged PASS lines only. Suites without per-check logging are evaluated on process exit. Steering initially failed when Discard this interrupted work. The attachment preview also timed out on Escape. Both were fixed and rerun.",
+  "suites": {
+    "board": {
+      "exit": 0,
+      "checks": 1
+    },
+    "board-v": {
+      "exit": 0,
+      "checks": 1
+    },
+    "apps-v": {
+      "exit": 0,
+      "checks": 5
+    },
+    "session": {
+      "exit": 0,
+      "checks": 1
+    },
+    "voice": {
+      "exit": 0,
+      "checks": 0
+    },
+    "scout-voice-chat": {
+      "exit": 0,
+      "checks": 1
+    },
+    "scout-intelligence": {
+      "exit": 0,
+      "checks": 4
+    },
+    "scout-phases": {
+      "exit": 0,
+      "checks": 13
+    },
+    "scout-agent-work": {
+      "exit": 0,
+      "checks": 12
+    },
+    "scout-steering": {
+      "exit": 0,
+      "checks": 17
+    },
+    "scout-drafts": {
+      "exit": 0,
+      "checks": 4
+    },
+    "scout-message-files": {
+      "exit": 0,
+      "checks": 16
+    },
+    "scout-attachments": {
+      "exit": 0,
+      "checks": 6
+    },
+    "scout-inline": {
+      "exit": 0,
+      "checks": 0
+    },
+    "scout-outputs": {
+      "exit": 0,
+      "checks": 2
+    },
+    "scout-changes": {
+      "exit": 0,
+      "checks": 6
+    },
+    "scout-split": {
+      "exit": 0,
+      "checks": 0
+    },
+    "scout-approvals": {
+      "exit": 0,
+      "checks": 8
+    },
+    "scout-recovery": {
+      "exit": 0,
+      "checks": 4
+    },
+    "scout-runs": {
+      "exit": 0,
+      "checks": 2
+    },
+    "scout-parity": {
+      "exit": 0,
+      "checks": 14
+    },
+    "scout-voice-conversation": {
+      "exit": 0,
+      "checks": 17
+    }
+  },
+  "perModeTotal": 1250
+}

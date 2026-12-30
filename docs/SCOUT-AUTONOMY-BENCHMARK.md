@@ -1,5 +1,7 @@
 # Scout and Voice Scout workflow benchmark
 
+See the [latest quality audit](SCOUT-QUALITY.md) for the harder exam, mixed workflows, interruptions and public capability comparison.
+
 The same 96 complex requests went from **56 passing to 96 passing** in each entry point. The control suite went from **32 to 51 passing out of 51**. These results cover the built-in Scout engine, completed transcripts, and simulated services. They measure specific behavior in Briq. They do not establish accuracy on arbitrary requests, speech recognition, or a live model.
 
 ## Scorecard
