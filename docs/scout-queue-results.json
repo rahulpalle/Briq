@@ -1,0 +1,954 @@
+{
+  "run": "Local browser, built-in tools with optional Qwen3-4B-Instruct-2507 Q4_K_M, temperature 0",
+  "primary": {
+    "start": 50,
+    "totals": [
+      276,
+      273
+    ],
+    "rows": [
+      {
+        "mode": "text",
+        "name": "boolean_expressions",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 616,
+        "p95ms": 901
+      },
+      {
+        "mode": "text",
+        "name": "multistep_arithmetic_two",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 421,
+        "p95ms": 586
+      },
+      {
+        "mode": "text",
+        "name": "word_sorting",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 424,
+        "p95ms": 692
+      },
+      {
+        "mode": "text",
+        "name": "object_counting",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 451,
+        "p95ms": 766
+      },
+      {
+        "mode": "text",
+        "name": "date_understanding",
+        "total": 50,
+        "passed": 43,
+        "misses": [
+          52,
+          62,
+          73,
+          76,
+          83,
+          88,
+          95
+        ],
+        "calls": 0,
+        "p50ms": 685,
+        "p95ms": 4544
+      },
+      {
+        "mode": "voice",
+        "name": "boolean_expressions",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 634,
+        "p95ms": 903
+      },
+      {
+        "mode": "voice",
+        "name": "multistep_arithmetic_two",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 601,
+        "p95ms": 1001
+      },
+      {
+        "mode": "voice",
+        "name": "word_sorting",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 605,
+        "p95ms": 876
+      },
+      {
+        "mode": "voice",
+        "name": "object_counting",
+        "total": 50,
+        "passed": 50,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 553,
+        "p95ms": 776
+      },
+      {
+        "mode": "voice",
+        "name": "date_understanding",
+        "total": 50,
+        "passed": 43,
+        "misses": [
+          52,
+          62,
+          73,
+          76,
+          83,
+          88,
+          95
+        ],
+        "calls": 0,
+        "p50ms": 657,
+        "p95ms": 2177
+      },
+      {
+        "mode": "text",
+        "name": "gsm8k",
+        "total": 50,
+        "passed": 33,
+        "misses": [
+          51,
+          54,
+          57,
+          60,
+          61,
+          62,
+          65,
+          75,
+          78,
+          79,
+          80,
+          81,
+          86,
+          87,
+          89,
+          93,
+          97
+        ],
+        "calls": 0,
+        "p50ms": 21507,
+        "p95ms": 75595
+      },
+      {
+        "mode": "voice",
+        "name": "gsm8k",
+        "total": 50,
+        "passed": 30,
+        "misses": [
+          51,
+          54,
+          57,
+          60,
+          61,
+          62,
+          65,
+          75,
+          78,
+          79,
+          80,
+          81,
+          86,
+          87,
+          89,
+          92,
+          93,
+          94,
+          95,
+          97
+        ],
+        "calls": 0,
+        "p50ms": 17384,
+        "p95ms": 206965
+      }
+    ]
+  },
+  "breadth": {
+    "start": 0,
+    "totals": [
+      149,
+      149
+    ],
+    "rows": [
+      {
+        "mode": "text",
+        "name": "arc-easy",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "arc-challenge",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "openbook",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "sciq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "qasc",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "quartz",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "commonsense",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          4
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "hellaswag",
+        "passed": 7,
+        "total": 10,
+        "misses": [
+          0,
+          6,
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "copa",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "winogrande",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "boolq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "strategy",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          2,
+          4,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "race",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-history",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          2
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-physics",
+        "passed": 5,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          7,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-math",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          1
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "codemmlu",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          5,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "aqua",
+        "passed": 4,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          6,
+          7,
+          8,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "cruxeval",
+        "passed": 3,
+        "total": 10,
+        "misses": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "arc-easy",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "arc-challenge",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "openbook",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "sciq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "qasc",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "quartz",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "commonsense",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          4
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "hellaswag",
+        "passed": 7,
+        "total": 10,
+        "misses": [
+          0,
+          6,
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "copa",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "winogrande",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "boolq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "strategy",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          2,
+          4,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "race",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-history",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          2
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-physics",
+        "passed": 5,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          7,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-math",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          1
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "codemmlu",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          5,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "aqua",
+        "passed": 4,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          6,
+          7,
+          8,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "cruxeval",
+        "passed": 3,
+        "total": 10,
+        "misses": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "failures": []
+      }
+    ]
+  },
+  "scoringDisagreements": 3,
+  "isolatedRecheck": {
+    "model": "local",
+    "localReasoning": true,
+    "start": 92,
+    "rows": [
+      {
+        "mode": "text",
+        "name": "gsm8k",
+        "total": 4,
+        "passed": 3,
+        "misses": [
+          93
+        ],
+        "calls": 0,
+        "p50ms": 11516,
+        "p95ms": 37180
+      },
+      {
+        "mode": "voice",
+        "name": "gsm8k",
+        "total": 4,
+        "passed": 3,
+        "misses": [
+          93
+        ],
+        "calls": 0,
+        "p50ms": 11788,
+        "p95ms": 34274
+      }
+    ]
+  },
+  "firstWordProblemPass": [
+    {
+      "mode": "text",
+      "name": "gsm8k",
+      "total": 50,
+      "passed": 31,
+      "misses": [
+        51,
+        57,
+        58,
+        60,
+        61,
+        62,
+        63,
+        65,
+        75,
+        77,
+        78,
+        80,
+        81,
+        82,
+        86,
+        87,
+        89,
+        91,
+        93
+      ],
+      "calls": 0,
+      "p50ms": 15594,
+      "p95ms": 75486
+    },
+    {
+      "mode": "voice",
+      "name": "gsm8k",
+      "total": 50,
+      "passed": 31,
+      "misses": [
+        51,
+        57,
+        58,
+        60,
+        61,
+        62,
+        63,
+        65,
+        75,
+        77,
+        78,
+        80,
+        81,
+        82,
+        86,
+        87,
+        89,
+        91,
+        93
+      ],
+      "calls": 0,
+      "p50ms": 27040,
+      "p95ms": 75968
+    }
+  ],
+  "utilities": [
+    {
+      "start": 50,
+      "rows": [
+        {
+          "name": "boolean_expressions",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "multistep_arithmetic_two",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "word_sorting",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "object_counting",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "date_understanding",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 30,
+          "answered": 31,
+          "misses": [
+            51,
+            52,
+            57,
+            58,
+            61,
+            62,
+            66,
+            67,
+            72,
+            73,
+            74,
+            75,
+            76,
+            80,
+            83,
+            87,
+            88,
+            90,
+            95,
+            96
+          ]
+        },
+        {
+          "name": "gsm8k",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 0,
+          "answered": 0,
+          "misses": [
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            89,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            96,
+            97,
+            98,
+            99
+          ]
+        }
+      ]
+    },
+    {
+      "start": 100,
+      "rows": [
+        {
+          "name": "boolean_expressions",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "multistep_arithmetic_two",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "word_sorting",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "object_counting",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 50,
+          "answered": 50,
+          "misses": []
+        },
+        {
+          "name": "date_understanding",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 32,
+          "answered": 33,
+          "misses": [
+            101,
+            102,
+            105,
+            108,
+            113,
+            115,
+            117,
+            118,
+            119,
+            122,
+            125,
+            133,
+            138,
+            142,
+            145,
+            146,
+            147,
+            148
+          ]
+        },
+        {
+          "name": "gsm8k",
+          "mode": "utilities only",
+          "total": 50,
+          "passed": 0,
+          "answered": 0,
+          "misses": [
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114,
+            115,
+            116,
+            117,
+            118,
+            119,
+            120,
+            121,
+            122,
+            123,
+            124,
+            125,
+            126,
+            127,
+            128,
+            129,
+            130,
+            131,
+            132,
+            133,
+            134,
+            135,
+            136,
+            137,
+            138,
+            139,
+            140,
+            141,
+            142,
+            143,
+            144,
+            145,
+            146,
+            147,
+            148,
+            149
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1157,7 +1157,7 @@ function scoutTurnSources(attachments){
     {name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin});
 }
 
-function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachments,...details} = {}) {
+function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachments,onAttachmentSave,...details} = {}) {
   const message = {id:crypto.randomUUID(),role,text,links:[],at:Date.now(),...details};
   const steps=role==='assistant' && !details.scoutJob && assistantRequests.get(thread.id)?.milestones;
   if(steps?.length>1)message.milestones=steps.slice();
@@ -1169,7 +1169,10 @@ function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachment
   const updated = role==='assistant'?scoutReplyThread(thread,message,edits,finalAnswer):
     {...thread,updated:Date.now(),content:replyIndex<0?[...thread.content,message]:thread.content.toSpliced(replyIndex,0,message)};
   const saved=save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
-  if(saved && message.attachmentInfo)scoutAttachmentViews.remember(thread.id,message.id,attachments);
+  if(saved && message.attachmentInfo){
+    const cached=scoutAttachmentViews.remember(thread.id,message.id,attachments);
+    onAttachmentSave?.(cached);
+  }
   if(saved && role==='user' && !details.directionFor)scoutRequestStarted(thread.id,message.id);
   return saved;
 }
@@ -3440,9 +3443,18 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       const latest=assistantConversation(id);
       if(!latest)return;
       const caption=media.video?'Here’s your silent animation.':'Here’s your illustration.';
+      let cached;
       if(!writeAssistantMessage(latest,'assistant',caption,{generatedMedia:true,finalAnswer:true,
+        onAttachmentSave:promise=>{cached=promise;},
         attachments:[output],attachmentNames:[output.name],sources:[{name:output.name,reattach:true}]}))
         throw Error('Could not save the graphic in this chat.');
+      // A reload as soon as the turn ends must not race the IndexedDB commit.
+      // Bound the wait if the browser cannot open its local cache.
+      let timer;
+      try{
+        const saved=await Promise.race([cached,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),3000);})]);
+        if(!saved && assistantThreadId===id)$('assistant-status').textContent='Download this file before reloading. Local storage hasn’t confirmed the save.';
+      }finally{clearTimeout(timer);}
       return;
     }
     if(model==='local' && !guided && !useSelection && !attached.length && !resume){

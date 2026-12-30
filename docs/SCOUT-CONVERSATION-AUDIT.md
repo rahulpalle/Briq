@@ -1,5 +1,7 @@
 # Scout conversation audit
 
+The [follow-up audit](SCOUT-QUEUE-AND-REASONING.md) covers queue reordering, paused work, steering and the expanded reasoning tests.
+
 Local worktree on `codex/scout-autonomy-benchmarks` · Baseline `4b25134`
 
 ## Why the call stalled

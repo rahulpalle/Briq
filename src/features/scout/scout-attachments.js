@@ -25,12 +25,14 @@ const scoutAttachmentViews=(()=>{
       if(recent.size>4)recent.delete(recent.keys().next().value);
     });
     if(!uploads.length)return;
-    store('readwrite').then(files=>{
-      const at=Date.now();
+    return store('readwrite').then(files=>{
+      const at=Date.now(),saved=Promise.withResolvers();
       for(const {blob,key} of uploads)files.put({blob,at,size:blob.size},key);
       files.transaction.oncomplete=()=>{
         for(const {key} of uploads)recent.delete(JSON.stringify(key));
+        saved.resolve(true);
       };
+      files.transaction.onabort=()=>saved.resolve(false);
       // Bound the cache without reading the bodies of old files.
       let total=0;
       files.index('age').openKeyCursor(null,'prev').onsuccess=event=>{
@@ -40,7 +42,8 @@ const scoutAttachmentViews=(()=>{
         if(total>256*1024*1024 || cursor.key[0]<at-retention)files.delete(cursor.primaryKey);
         cursor.continue();
       };
-    }).catch(()=>{}); // A failed cache write leaves the most recent uploads in memory.
+      return saved.promise;
+    }).catch(()=>false); // A failed cache write leaves the most recent uploads in memory.
   }
   function forget(thread){
     for(const key of recent.keys())if(JSON.parse(key)[0]===thread)recent.delete(key);

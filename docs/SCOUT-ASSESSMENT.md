@@ -1,5 +1,7 @@
 # Scout local assessment
 
+This is the earlier baseline. See the [queue and reasoning audit](SCOUT-QUEUE-AND-REASONING.md) for updated scores with and without the optional local model.
+
 December 30, 2026 UTC · Branch `codex/scout-autonomy-benchmarks` · App revision `d6a51b3`
 
 **Scout still needs a connected model for general reasoning.** The built-in assistant reliably handled the tested workspace actions. It missed almost half the sampled public questions. No public release, paid inference, live account writes or external deliveries were made. The [results file](scout-assessment-results.json) includes the test counts, missed question indices and per-label speech results.

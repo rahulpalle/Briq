@@ -15,6 +15,15 @@ const fixture={apiKey:'fixture',models:['fixture'],queryModel:async(_,opts)=>{
   return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(scene)}]}]});
 }};
 async function verify(p,voice,prompt,video,provider=false){
+  // Delay the write until after a normal turn would have resolved. The
+  // immediate reload below must still find the committed media bytes.
+  if(video && provider)await p.evaluate(()=>{
+    const remember=scoutAttachmentViews.remember;
+    scoutAttachmentViews.remember=async(...args)=>{
+      await new Promise(resolve=>setTimeout(resolve,250));
+      return remember(...args);
+    };
+  });
   const reply=await turn(p,prompt,voice);
   assert.match(reply,video?/silent animation/:/illustration/);
   const id=await p.evaluate(()=>assistantThreadId);
