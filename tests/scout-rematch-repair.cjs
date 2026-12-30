@@ -59,6 +59,19 @@ async function main(){
       return [mode,{correct:turns.filter(r=>r.pass).length,errors:turns.filter(r=>r.error).length}];
     }));
   }
+  // Diagnose conflicts between user directions and exact grading. Verify
+  // against the hash of the actual displayed reply. Never award partial credit.
+  const {normalize}=require('./scout-public.cjs');
+  const {hash}=require('./scout-exam80.cjs');
+  summary.fullTablesWithMatchingChoice={text:0,voice:0};
+  for(const row of current){
+    if(row.pass||row.error||row.requests.length)continue;
+    const {input,target}=items[row.i];
+    if(!/\bcomplete truth table\b/i.test(input))continue;
+    const tool=await after(input);
+    if(!tool?.startsWith('tool '+target+' ') || !tool.includes('\n\n| '))continue;
+    if(hash(normalize(tool.slice(5)))===row.answer)summary.fullTablesWithMatchingChoice[row.mode]++;
+  }
   console.log(JSON.stringify(summary));
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});

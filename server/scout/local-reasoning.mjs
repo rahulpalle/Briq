@@ -81,7 +81,8 @@ export async function literalPython(prompt,signal){
   const simple=/^what (?:does|will|would) (?:this|the following) (?:python )?(?:function|code|snippet|call) return[?.:]?$/i.test(question);
   if(!explicit && !simple)return;
   const source=prompt.slice(line+1).trim().replace(/^\x60{3}(?:python|py)?\s*\n([\s\S]+)\n\x60{3}$/i,'$1');
-  if(!/^def [a-z_]\w*\(/i.test(source))return;
+  // The reducer validates any leading assignments as immutable constants.
+  if(!/^(?:[a-z_]\w*[ \t]*=[^\n]+\n\s*){0,8}def [a-z_]\w*\(/i.test(source))return;
   // Only the fixed, isolated reducer runs. Send the snippet as data on stdin.
   // Missing Python, a budget overrun or unsupported syntax falls back to inference.
   return reduceLiteral(source,signal);

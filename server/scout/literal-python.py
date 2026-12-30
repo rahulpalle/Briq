@@ -54,12 +54,13 @@ METHODS = {
     str: (str.lower, str.upper, str.title, str.swapcase, str.capitalize,
           str.strip, str.lstrip, str.rstrip, str.isalpha, str.isnumeric,
           str.isdigit, str.isdecimal, str.islower, str.isupper, str.isspace, str.isalnum,
+          str.istitle, str.isidentifier, str.casefold, str.center, str.ljust, str.rjust,
           str.isascii, str.startswith, str.endswith, str.split, str.rsplit,
           str.splitlines, str.join, str.replace, str.find, str.rfind, str.index,
-          str.rindex, str.count, str.partition, str.rpartition),
+          str.rindex, str.count, str.partition, str.rpartition, str.zfill),
     list: (list.copy, list.append, list.extend, list.clear, list.remove,
            list.insert, list.count, list.index, list.pop, list.reverse, list.sort),
-    dict: (dict.copy, dict.get, dict.clear, dict.update, dict.pop, dict.setdefault),
+    dict: (dict.copy, dict.get, dict.clear, dict.update, dict.pop, dict.popitem, dict.setdefault),
     tuple: (tuple.count, tuple.index)
 }
 FUNCTIONS = {f.__name__: f for f in (str, int, bool, float, list, tuple, dict,
@@ -67,6 +68,12 @@ FUNCTIONS = {f.__name__: f for f in (str, int, bool, float, list, tuple, dict,
 COMPARE = {ast.Gt: operator.gt, ast.Lt: operator.lt, ast.GtE: operator.ge, ast.LtE: operator.le,
            ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.In: lambda x, y: x in y,
            ast.NotIn: lambda x, y: x not in y}
+
+
+class MissingItem(Exception):
+    # Only catch errors explicitly raised by an allowed lookup. The reducer's
+    # resource limits, unsupported syntax and validation errors must propagate.
+    pass
 
 
 class Returned(Exception):
@@ -91,6 +98,18 @@ class Reducer:
     def sequence(self, node):
         if isinstance(node, ast.Call) and not node.keywords:
             if isinstance(node.func, ast.Name) and node.func.id not in self.scope:
+                if node.func.id == 'map' and len(node.args) == 2:
+                    convert, source = node.args
+                    require(isinstance(convert, ast.Name) and convert.id not in self.scope)
+                    require(convert.id in ('str', 'int', 'bool', 'float', 'abs', 'len'))
+                    items = list(self.sequence(source))
+                    check(items)
+                    mapped = []
+                    for item in items:
+                        self.tick()
+                        mapped.append(FUNCTIONS[convert.id](item))
+                        check(mapped)
+                    return mapped
                 if node.func.id == 'range':
                     return limited_range(*(self.value(arg) for arg in node.args))
                 if node.func.id == 'reversed' and len(node.args) == 1:
@@ -153,10 +172,33 @@ class Reducer:
             return node.value
         if isinstance(node, ast.Name):
             return self.scope[node.id]
+        if isinstance(node, ast.JoinedStr):
+            parts = []
+            for part in node.values:
+                if isinstance(part, ast.FormattedValue):
+                    require(part.format_spec is None and part.conversion in (-1, 115, 114))
+                    val = self.value(part.value)
+                    require(type(val) in (bool, int, float, str) or val is None)
+                    parts.append(repr(val) if part.conversion == 114 else str(val))
+                else:
+                    require(isinstance(part, ast.Constant) and type(part.value) is str)
+                    parts.append(part.value)
+                check(parts)
+            return ''.join(parts)
         if isinstance(node, (ast.List, ast.Tuple)):
             return (list if isinstance(node, ast.List) else tuple)(self.value(e) for e in node.elts)
         if isinstance(node, ast.Dict):
-            return {self.value(k): self.value(v) for k, v in zip(node.keys, node.values)}
+            result = {}
+            for key, val in zip(node.keys, node.values):
+                if key is None:
+                    mapping = self.value(val)
+                    require(type(mapping) is dict)
+                    result.update(mapping)
+                else:
+                    k = self.value(key)
+                    result[k] = self.value(val)
+                check(result)
+            return result
         if isinstance(node, ast.Subscript):
             owner = self.value(node.value)
             if isinstance(node.slice, ast.Slice):
@@ -216,13 +258,24 @@ class Reducer:
                     return dict.fromkeys(*(self.value(arg) for arg in node.args))
                 owner = self.value(node.func.value)
                 fn = next(f for f in METHODS[type(owner)] if f.__name__ == node.func.attr)
+                if fn is str.join:
+                    require(len(node.args) == 1)
+                    items = list(self.sequence(node.args[0]))
+                    check(items)
+                    require(len(owner)*max(len(items)-1, 0) + sum(map(len, items)) <= 4096)
+                    return str.join(owner, items)
                 args = [self.value(arg) for arg in node.args]
                 check(owner)
-                if fn is str.join:
-                    require(len(args) == 1 and len(owner)*len(args[0]) <= 4096)
+                if fn in (str.zfill, str.ljust, str.rjust, str.center):
+                    require(1 <= len(args) <= 2 and type(args[0]) is int and abs(args[0]) < 4096)
                 if fn is str.replace:
                     require(len(args) >= 2 and len(owner) + owner.count(args[0])*len(args[1]) <= 4096)
-                result = fn(owner, *args)
+                try:
+                    result = fn(owner, *args)
+                except ValueError as exc:
+                    if fn in (list.index, tuple.index, str.index, str.rindex):
+                        raise MissingItem() from exc
+                    raise
                 check(owner)
                 return result
         raise ValueError()
@@ -249,8 +302,31 @@ class Reducer:
                 self.assign(s.targets[0], self.value(s.value))
             elif isinstance(s, ast.AugAssign) and isinstance(s.target, ast.Name):
                 left = self.value(s.target)
-                require(type(left) in (str, int, float))
-                self.assign(s.target, between(s.op, left, self.value(s.value)))
+                if type(left) is list and isinstance(s.op, ast.Add):
+                    extra = list(self.sequence(s.value))
+                    require(len(left)+len(extra) <= 256)
+                    left.extend(extra)  # Preserve aliases for list += iterable.
+                    check(left)
+                else:
+                    require(type(left) in (str, int, float))
+                    self.assign(s.target, between(s.op, left, self.value(s.value)))
+            elif isinstance(s, ast.Try):
+                require(len(s.handlers) == 1 and not (s.finalbody or s.orelse))
+                handler = s.handlers[0]
+                require(isinstance(handler.type, ast.Name) and handler.type.id == 'ValueError'
+                        and handler.type.id not in self.scope and not handler.name
+                        and len(handler.body) == 1 and isinstance(handler.body[0], ast.Pass))
+                try:
+                    if self.block(s.body, looping):
+                        return True
+                except MissingItem:
+                    pass
+            elif isinstance(s, ast.Delete) and len(s.targets) == 1:
+                target = s.targets[0]
+                require(isinstance(target, ast.Subscript))
+                owner = self.value(target.value)
+                require(type(owner) in (dict, list))
+                del owner[self.value(target.slice)]
             elif isinstance(s, ast.Expr):
                 self.value(s.value)
             elif isinstance(s, ast.Return):
@@ -278,8 +354,21 @@ class Reducer:
         require(sum(1 for _ in ast.walk(tree)) <= 400)
         if len(tree.body) == 1 and isinstance(tree.body[0], ast.Expr):
             return repr(self.value(tree.body[0].value))
-        definition, statement = tree.body
+        *prefix, definition, statement = tree.body
         require(isinstance(definition, ast.FunctionDef) and not definition.decorator_list)
+        require(len(prefix) <= 8)
+        for assignment in prefix:
+            require(isinstance(assignment, ast.Assign) and len(assignment.targets) == 1)
+            target = assignment.targets[0]
+            require(isinstance(target, ast.Name) and target.id != definition.name)
+            require(all(isinstance(n, (ast.Constant, ast.BinOp, ast.UnaryOp, ast.operator,
+                                       ast.unaryop)) for n in ast.walk(assignment.value)))
+            self.assign(target, self.value(assignment.value))
+        # Never confuse an unbound local with a module constant or an exception name.
+        locals_written = {n.id for n in ast.walk(definition)
+                          if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        require(not locals_written.intersection(self.scope))
+        require('ValueError' not in locals_written and definition.name != 'ValueError')
         args = definition.args
         require(not (args.vararg or args.kwarg or args.kwonlyargs or args.defaults or args.posonlyargs))
         require(isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call))
@@ -290,8 +379,9 @@ class Reducer:
         # A parameter can shadow a built-in. Calls always check the current
         # scope before resolving a function, and a bound value is never callable.
         require(definition.name not in FUNCTIONS)
+        require(definition.name not in ('map', 'range', 'enumerate', 'reversed'))
         values = [self.value(arg) for arg in call.args]
-        self.scope = dict(zip(names, values))
+        self.scope.update(zip(names, values))
         try:
             self.block(definition.body)
         except Returned as answer:

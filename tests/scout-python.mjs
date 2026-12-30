@@ -25,6 +25,34 @@ test('unsupported calls, excessive work, malformed definitions and side effects 
   assert.equal(await literalPython('What does this function print?\ndef f(): return 2\nf()'),undefined);
   assert.equal(await ask('def f(): return 2\nf()\nf()'),undefined);
 });
+test('bounded joins, padding, constants, formatting and in-place collection behavior',
+    {skip:!literalPythonAvailable},async()=>{
+  const run=(body,value='[2, 4]')=>ask('def transform(x):\n    '+body+'\ntransform('+value+')');
+  assert.equal(await run('return " ".join(reversed(x))',"['red','blue']"),"'blue red'");
+  assert.equal(await run('return ".".join(map(str, x))'),"'2.4'");
+  assert.equal(await run('return x.zfill(5)',"'-32'"),"'-0032'");
+  assert.equal(await run('return x.title().center(5, "_")',"'owl'"),"'_Owl_'");
+  assert.equal(await run('return [s.istitle() for s in x]',"['Blue','bird']"),'[True, False]');
+  assert.equal(await run('return f"{x[0]!r} plus {x[1]} = {sum(x)}"'),"'2 plus 4 = 6'");
+  assert.equal(await run('alias = x\n    x += (6, 8)\n    return alias'),'[2, 4, 6, 8]');
+  assert.equal(await run('x += x\n    del x[1]\n    return x'),'[2, 2, 4]');
+  assert.equal(await run('return x.popitem()',"{1: 'A', 2: 'B'}"),"(2, 'B')");
+  assert.equal(await run('return {**x, 2: "c"}',"{1: 'a', 2: 'b'}"),"{1: 'a', 2: 'c'}");
+  assert.equal(await ask('unit = "oz" * 2\ndef label(x): return x + unit\nlabel("5 ")'),"'5 ozoz'");
+  const guard='try:\n        x.index(6)\n    except ValueError:\n        pass\n    return len(x)';
+  assert.equal(await run(guard),'2');
+  for(const expr of ['"g".ljust(99999999)','"p".zfill(9999999)','f"{x:500000}"',
+    '"".join(map(open, x))','x.__class__']){
+    const body=guard.replace('x.index(6)',expr);
+    assert.equal(await run(body),undefined);
+  }
+  assert.equal(await ask('x = 7\ndef foo():\n    x += 1\n    return x\nfoo()'),undefined);
+  assert.equal(await ask('x = open("file")\ndef foo(): return 1\nfoo()'),undefined);
+  assert.equal(await run('x += [x]\n    return x'),undefined);
+  assert.equal(await run('x += range(257)\n    return x'),undefined);
+  assert.equal(await run(guard.replace('ValueError','Exception')),undefined);
+});
+
 test('single expression answers stay inside the bounded literal interpreter',
     {skip:!literalPythonAvailable},async()=>{
   const expr=s=>literalPython('Python repr of '+s);
