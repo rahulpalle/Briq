@@ -10,6 +10,12 @@
 
 Of the 100 suites, three passed every question in both modes. The two modes differed on 31 answers. The 30 request errors count as misses across 20,000 attempts. This run measures the earlier configuration. Later fixes have separate tests. The [matched model comparison](SCOUT-REMATCH.md) uses a different sample.
 
+## Final check at the end of the scheduled audit
+
+The worker exited after recording all 20,000 turns, with zero unpaired items. A read-only regrade matched the saved diagnostic file byte for byte. The 6,320 paired successes fell short of the qualification target. No retries or later model runs were included.
+
+The first repair build completed all **3,600 workspace pairs** and **1,400 simulated service pairs** correctly. Each mode had zero fixture errors. These checks used isolated test data and made no model requests. They measure the handling of scripted actions. They do not establish general reasoning accuracy or live service delivery. The progress figures further down are interim snapshots.
+
 ## How to interpret the scores
 
 The [earlier reliability audit](SCOUT-RELIABILITY.md) reported 664/700 on seven repeated samples. Regrading the original [80-suite exam](SCOUT-EXAM80.md) still leaves 24 suites with misses and 7,313/8,000 passing in each mode. The original qualification gate stays in place.
