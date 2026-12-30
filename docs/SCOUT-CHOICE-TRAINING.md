@@ -6,13 +6,13 @@
 
 Evaluate each mode independently. Keep the original prompts, choice order and reference normalization. Each original prompt runs through the chat composer and through the final transcript handler in separate turns. A turn must produce an assistant message. A timeout, blank, extra explanation or failed request cannot earn an exact match. The report lists correct leading letters on longer answers separately. It never counts those letters toward the score.
 
-| Exam | Per mode | Minimum | Additional check |
+| Exam | Per mode | Historical threshold | Additional check |
 | --- | ---: | ---: | --- |
 | Matched MMLU | 1,700 | 1,650 (97.06%) | Distinguish the two Scout modes and historical peer scores |
 | Original 100 subjects | 300 | 286 (over 95%) | Track each subject out of three |
 | Different questions in the same 100 subjects | 300 | 271 (over 90%) | Track each subject out of three |
 
-The full gate also requires every three-question subject to pass all three, and no failed or missing replies in either mode. A passing software test suite cannot waive a benchmark failure. Keep both exam sets separate and never add the modes together to inflate sample size.
+The current gate requires every question correct in both modes across all three sets, with no failed requests or missing replies. The chart retains the earlier thresholds for comparison. A passing software test suite cannot waive a benchmark failure. Keep both exam sets separate and never add the modes together to inflate sample size.
 
 ## 2. Prepare the local environment
 

@@ -1,6 +1,6 @@
 # Scout Chat and Call evaluation
 
-These changes are on the isolated repair branch. The standard model and hosted service have not been switched. The large assessment is still incomplete. There is no matched Grok Bot result.
+The [original local assessment](scout-choice-audit.html) is complete. Both modes missed the accuracy target on all three question sets. The hosted model configuration is unchanged. There is no matched Grok Bot result.
 
 ## Results from December 30, 2026
 
@@ -9,19 +9,31 @@ These changes are on the isolated repair branch. The standard model and hosted s
 | New workplace tasks | 100/100 | 100/100 | Seed 2982778727, 25 each of assignments, HTTP error counts, gross profit and list edits. Both paths checked workspace persistence after reload. |
 | Earlier 300-question repeat | 252/300 | 252/300 | Original assessment checkout |
 | Earlier 300-question cross-check | 250/300 | 250/300 | Original assessment checkout |
-| Broad multiple choice, original 9B run | 1,110/1,371 | 1,109/1,371 | Snapshot at 22:07 UTC. Results arrive out of order. The original checkout continues separately. |
+| Broad multiple choice, original 9B run | 1,375/1,700 (80.88%) | 1,374/1,700 (80.82%) | Same 1,700 MMLU items in both modes, exact match. |
 
-Call in this table begins at the final transcript. The workplace run exercises local tools and routing. It does not compare language models. In the broad snapshot, 232 Chat answers and 233 Call answers selected the wrong option. Each had 14 format misses, including 12 that began with the correct choice. Chat had three blanks and Call had two. Chat had 12 other errors and Call had 13. Even a perfect finish would yield at most 1,439/1,700 in Chat and 1,438/1,700 in Call.
+Call in this table starts at the final transcript. The workplace tasks exercise local routing and tools. The broad assessment used the original 9B checkout. Chat and Call each gained 15 answers relative to the previous 1,379/1,700 result, but lost 19 and 20 previously correct answers, respectively. The modes returned different normalized answers on two items.
+
+| Miss type | Chat | Call |
+| --- | ---: | ---: |
+| Wrong choice | 291 | 292 |
+| Other format | 19 | 19 |
+| Blank | 3 | 2 |
+| Other failed turn | 12 | 13 |
+| Total | 325 | 326 |
+
+In each mode, 17 of the 19 format misses began with the correct letter. They still failed the exact grader. See the [aggregate data](scout-choice-audit.json) for all 4,600 turns. Individual question text and answer keys stay outside the repository.
 
 Several late HTTP 503 responses arrived roughly 76 seconds after submission under heavy system load. Those logs alone do not identify which model pass failed. The repair branch skips optional tie-breaking near the deadline and retains a complete, validated selection if the optional check times out. A cancellation still discards it. This change has a regression test and does not rescore past attempts.
 
 All 1,170 JavaScript regression checks and six Python training tests passed. The suite includes the new paired comparison validator, timeout and cancellation behavior, live audio framing, invalid field edits and source checks. Isolated browser checks covered voice corrections, stopping and resuming, queued requests, stale approvals, readback in the Note editor and background work after closing a tab. Account and provider responses were simulated.
 
+The merged release passed 1,203 Node checks plus 15 additional capture, data and snippet checks. All 100 organization checks passed on an unchanged rerun after the original assessment exited. Earlier runs timed out loading the workspace during two browser checks. The final run kept the original timeout limits. The browser tests also verified both modes with simulated connected apps and exercised the six report views and their subject filters.
+
 ### What changed
 
 1. The local launcher recognizes two exact model files by SHA-256. The candidate is [Qwen3.6-27B Q3_K_M](https://huggingface.co/unsloth/Qwen3.6-27B-GGUF/tree/82d411acf4a06cfb8d9b073a5211bf410bfc29bf). Its single inference slot and 8,192-token context limit memory use. The existing 9B adapter is rejected on this model. More parameters do not guarantee better accuracy, especially at lower precision.
 2. Approved Briq controls validate field constraints and read back state after dispatch. A confirmed visible change does not establish durable storage. External computer control remains outside the scope of this test.
-3. A hosted read-only scheduled job can recover once after an expired worker lease and a five-minute delay. The assignment must still match and be within its six-hour window. Actions, external app access, events and pending delivery attempts are excluded. A fixture exercised restart, editing, repeated expiry and duplicate dispatch. No hosted change was deployed.
+3. A hosted read-only scheduled job can recover once after an expired worker lease and a five-minute delay. The assignment must still match and be within its six-hour window. Actions, external app access, events and pending delivery attempts are excluded. A fixture exercised restart, editing, repeated expiry and duplicate dispatch. This test used a simulated worker and storage.
 4. A frozen 9B training experiment projected its mistake update away from previously correct examples. It gained one answer on 308 training cases, with zero gains or losses on two validation sets (71/87 and 65/83). It did not qualify. The 4-bit training experiment is separate from the 6-bit runtime. The training manifest excludes 11,700 evaluation inputs. No chats or live microphone recordings entered training.
 5. Local answers and reviewed background drafts check simple decimal equations and syntax in supported JavaScript and JSON blocks without executing code. A reviewed draft can also check explicitly named sources and short quotations against a supplied snapshot. The checks do not establish that a claim follows from a quotation. A detected issue gets one bounded repair and a repeated failure is withheld.
 6. Short audio clips can start transcribing after 480 ms of silence. The original 960 ms end boundary remains. A separate, opt-in local [Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription/) path sends voiced frames through the local server. Only the matching final transcript can enter the same Scout turn handler. The app keeps existing speech playback and action approvals. Opting in requires SCOUT_LOCAL_VOICE=realtime, a server-side OPENAI_API_KEY and in-call confirmation. This sends detected audio and spoken replies to OpenAI and may incur charges. No live provider calls were used here. The browser test first timed out loading the app. Later an isolated steady test tone failed to trigger capture. With time for the track to connect and an amplitude-varying test signal, the browser streamed eight frames, committed once, ignored partial text and passed the final transcript to the shared assistant. The real microphone, provider accuracy and end-to-end latency are unmeasured.
