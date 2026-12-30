@@ -63,6 +63,7 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "esbuild": "0.28.2",
     "playwright": "1.62.1",

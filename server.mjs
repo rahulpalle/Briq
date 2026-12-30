@@ -100,9 +100,10 @@ export function createWorkspaceHandler({
       return reply(403, { error: 'Open Synchronous from its local server.' });
     }
     const pathname = (request.url ?? '/').split('?')[0];
-    if(pathname==='/sign-in.js' && ['GET','HEAD'].includes(request.method)){
+    const localSession=!workspaceOrigin && pathname==='/workspace-session.js';
+    if((pathname==='/sign-in.js' || localSession) && ['GET','HEAD'].includes(request.method)){
       const {build}=await import('esbuild');
-      const bundle=await build({entryPoints:[fileURLToPath(new URL('./src/features/auth/sign-in.js',import.meta.url))],bundle:true,format:'esm',platform:'browser',write:false});
+      const bundle=await build({entryPoints:[fileURLToPath(new URL(localSession?'./deploy/workspace-session.mjs':'./src/features/auth/sign-in.js',import.meta.url))],bundle:true,format:'esm',platform:'browser',write:false});
       response.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
       return response.end(bundle.outputFiles[0].contents);
     }
@@ -185,10 +186,30 @@ export function createWorkspaceHandler({
     const asset = /^\/join\/[\w-]{22}$/.test(pathname) ? 'call.html' : pathname === '/' || pathname === '/index.html' ? 'index.html' : pathname.slice(1);
     const pdfResource = /^vendor\/pdf\/(standard_fonts|cmaps|iccs|wasm)\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(asset);
     const workspaceRoute = !pathname.includes('.') && !/^\/(api|beta|shared|office|vendor)(\/|$)/.test(pathname);
-    const live=realtimeVoice && !workspaceOrigin;
-    if (['GET','HEAD'].includes(request.method) && (workspaceRoute && !assets.has(asset) && !pdfResource || live && asset==='index.html')) {
-      let content = await readFile(new URL('index.html', import.meta.url));
-      if(live)content=content.toString().replace('<html lang="en">','<html lang="en" data-scout-live>');
+    if ((asset==='index.html' || (workspaceRoute && !assets.has(asset) && !pdfResource)) && ['GET','HEAD'].includes(request.method)) {
+      let content = await readFile(new URL('index.html', import.meta.url),'utf8');
+      if(!workspaceOrigin){
+        const params=new URL(request.url,'http://localhost').searchParams;
+        if(pathname==='/' && (params.has('code') || params.has('error'))){
+          const callback=new URLSearchParams();
+          for(const key of ['code','error','error_description'])if(params.has(key))callback.set(key,params.get(key));
+          response.writeHead(302,{Location:'/sign-in.html?'+callback,'Cache-Control':'no-store'});
+          return response.end();
+        }
+        if(request.headers.cookie?.includes('-auth-token')){
+          try{
+            const {user}=await import('./deploy/auth-server.cjs');
+            const account=await user(request,response);
+            if(account){
+              const identity=JSON.stringify({id:account.id,email:account.email,name:request.briqAccountName}).replace(/</g,'\\u003c');
+              content=content.replace('<head>',()=>'<head><script>window.briqIdentity='+identity+'</script><script type="module" src="/workspace-session.js"></script>');
+            }
+          }catch{
+            return reply(503,{error:'Could not verify your Briq session. Retry or open /sign-in.html#logout.'});
+          }
+        }
+      }
+      if(realtimeVoice && !workspaceOrigin)content=content.replace('<html lang="en">','<html lang="en" data-scout-live>');
       response.writeHead(200, { 'Content-Type': types.html, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return request.method === 'HEAD' ? response.end() : response.end(content);
     }

@@ -4,7 +4,7 @@ const agentConnect=(()=>{
   const icons={instagram:'picture',facebook:'people',alphavantage:'currency',stripe:'currency',shopify:'tag',hubspot:'people',github:'code',airtable:'sheet',api:'terminal',notion:'doc',
     slack:'channelHash',discord:'chat',teams:'group',telegram:'send',sms:'phone',webhook:'link'};
   const icon=type=>icons[type] || 'plug';
-  const supported=()=>Boolean(workspaceHasServer || workspaceStaticPreview);
+  const supported=()=>!activeOrganization && Boolean(workspaceHasServer || workspaceStaticPreview);
   const call=(action,data)=>agentAutomation.request(action,data,currentMessagesWorkspace());
   // Shared by every tab frame in this window.
   const shared=()=>scoutHost().agentConnectState ||= {grants:{},problems:{},data:null,at:0};

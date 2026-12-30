@@ -484,6 +484,7 @@ function showFileMenu(file, trigger) {
       closeFileMenu();
       save(files.map(item=>item.id===file.id?{...item,officeTemplate:!isWorkspaceTemplate(item)}:item));
     })]:[]),
+    ...(activeOrganization && workspaceAccess('files')===2 && file.officeBlob ? [button('Share a copy with '+activeOrganization.name,()=>{closeFileMenu();publishOrganizationCopy(file);})]:[]),
     ...(file.officeBlob ? [button('Version history', () => { closeFileMenu(); showOfficeHistory(file); })] : []),
     ...((roleFileTypes.has(file.type) || ['Database','Snippet'].includes(file.type))?[button('Export Synchronous file',()=>{closeFileMenu();exportSynchronousFile(file);})]:[]),
     button('Export ' + (file.officeExtension?.toUpperCase() ?? nativeExport[file.type]?.[0] ?? exportFormat(file)[0]), () => { closeFileMenu(); exportFile(file); }),
@@ -1139,6 +1140,12 @@ function render() {
   $('file-section').querySelector('.project-board')?.remove();
   $('file-section').querySelectorAll(':scope > .file-library-controls, :scope > .project-navigation').forEach(node=>node.remove());
   delete $('file-section').dataset.projectTab;
+  if(!workspaceAccess(view)){
+    for(const id of ['plugin-detail','plugin-catalog','home-grid','file-section','collection-actions'])$(id).hidden=true;
+    $('connector').hidden=false;
+    $('local-workspace').append(emptyPanel('shield','Access restricted','Ask your workspace owner for access to '+workspaceViewLabel(view)+'.'));
+    return;
+  }
   if (plugins) {
     refreshPluginAccounts();
     if(selectedPlugin)renderPluginDetail(selectedPlugin);
@@ -2370,6 +2377,7 @@ function editorBars(surface, toolbar, actions, type) {
 }
 
 function openWorkspaceFile(file, isNew = false, options = {}) {
+  if(!requireWorkspaceEdit(file.type))return;
   if (file.type === 'Chat' && isNew && options.blank) return openScoutHome();
   if(file.type==='PDF' && !file.officeBlob) return choosePdfImport();
   if(!isNew && !options.sharedReady && hasFileRoles(file)){
@@ -2902,6 +2910,7 @@ window.addEventListener('storage',event => {
 const linkedLibraries=new Map(['Docs','Sheets','Slides','Drawings','Messages','Meetings'].map(name=>['#'+name.toLowerCase(),name]));
 function startWorkspace(){
   if(workspaceStorage.filesReady)loadWorkspaceFiles();
+  if(activeOrganization)workspaceRecords=JSON.parse(workspaceStorage.getItem(recordsKey)||'[]');
   initializeRecovery();
   initializeAssistant();
   const connectedKey = /^#account-(drive|onedrive|gmail|outlook)$/.exec(location.hash)?.[1];

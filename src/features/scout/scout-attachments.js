@@ -2,7 +2,7 @@
 // Workspace files resolve against current access. Uploads live only in this
 // browser, keyed by account, chat, turn and position (never by filename).
 const scoutAttachmentViews=(()=>{
-  const account=window.briqIdentity?.id || window.betaAccount?.id || 'local';
+  const account=workspaceAccountKey || window.betaAccount?.id || 'local';
   let database;
   function store(mode){
     database??=new Promise((resolve,reject)=>{
