@@ -127,11 +127,18 @@ const scoutUtilities=(()=>{
     ['yard yards yd','length',.9144],['mile miles mi','length',1609.344],
     ['lb lbs pound pounds','mass',.45359237],['oz ounce ounces','mass',.028349523125],
     ['pound-force pounds-force lbf','force',4.4482216152605],
+    ['light-year light-years ly','length',299792458*365.25*86400],
+    ['bar bars','pressure',1e5],['atm atmosphere atmospheres','pressure',101325],['torr','pressure',101325/760],
+    ['psi','pressure',4.4482216152605/.0254**2],['dyn dyne dynes','force',1e-5],
+    ['metric-ton metric-tons tonne tonnes','mass',1000],
+    ['us-ton us-tons short-ton short-tons','mass',2000*.45359237],
+    ['imperial-ton imperial-tons long-ton long-tons','mass',2240*.45359237],
     ['minute minutes min','time',60],['hour hours hr h','time',3600],['day days','time',86400]
   ])for(const alias of names.split(' '))metricNames.set(alias,{dimension,scale});
 
   function unitFactor(input){
-    const term=input.replace(/μ/g,'µ').replace(/²/g,'^2').replace(/³/g,'^3').trim();
+    const term=input.replace(/^light years?$/i,'light-year').replace(/^(metric|us|short|imperial|long) (tons?)$/i,'$1-$2')
+      .replace(/μ/g,'µ').replace(/²/g,'^2').replace(/³/g,'^3').trim();
     const match=term.match(/^(?:(square|cubic) )?([a-zµ-]{1,24})(?:\^([23]))?$/i);
     if(!match || (match[1] && match[3]))return;
     const base=metricSymbols.get(match[2]) || metricNames.get(match[2].toLowerCase());
@@ -142,10 +149,18 @@ const scoutUtilities=(()=>{
     return {dimension:base.dimension+'^'+power,scale:base.scale**power};
   }
   function measure(input){
+    // Temperatures here are absolute readings. Never apply an offset to a
+    // rate, an interval, or a bare letter like C (which can mean coulombs).
+    if(/^(?:(?:degrees? )?celsius|°C)$/i.test(input))return {dimension:'temperature',scale:1,offset:273.15};
+    if(/^(?:(?:degrees? )?fahrenheit|°F)$/i.test(input))return {dimension:'temperature',scale:5/9,offset:459.67};
+    if(/^(?:(?:degrees? )?rankine|°R)$/i.test(input))return {dimension:'temperature',scale:5/9};
+    if(/^(?:rpm|revolutions? per minute)$/i.test(input))return {dimension:'frequency',scale:1/60};
     const [top,bottom,...extra]=input.replace(/^mph$/i,'mi/h').split(/ *\/ *| per /i);
     const a=unitFactor(top),b=bottom && unitFactor(bottom);
     if(!a||extra.length||bottom!==undefined&&!b)return;
-    return !b?a:{dimension:a.dimension+'/'+b.dimension,scale:a.scale/b.scale};
+    if(!b)return a;
+    const dimension=a.dimension==='force' && b.dimension==='length^2'?'pressure':a.dimension+'/'+b.dimension;
+    return {dimension,scale:a.scale/b.scale};
   }
   function conversion(prompt){
     if(!/\b(?:in|to|into)\b/i.test(prompt) || prompt.length>3000)return;
@@ -172,15 +187,24 @@ const scoutUtilities=(()=>{
     let result;
     if(ratio){
       const [,x,left,y,right]=ratio;
-      if(a||b||+x===0||+y===0||left===right)return;
-      if(from===left && to===right)result=+value*y/x;
-      else if(from===right && to===left)result=+value*x/y;
+      if(a||b||measure(left)||measure(right)||+x===0||+y===0)return;
+      // Only allow a regular plural when its singular appears with 1.
+      const agrees=(name,q,word,n)=>name===word ||
+        (+q===1 && name+'s'===word) || (+n===1 && word+'s'===name);
+      if(agrees(left,x,right,y))return;
+      if(agrees(left,x,from,value) && agrees(right,y,to,+value*y/x))result=+value*y/x;
+      else if(agrees(right,y,from,value) && agrees(left,x,to,+value*x/y))result=+value*x/y;
       else return;
     }else{
       if(!a || !b || a.dimension!==b.dimension)return;
-      result=+value*a.scale/b.scale;
+      if(a.dimension==='temperature'){
+        const kelvin=(+value+(a.offset||0))*a.scale;
+        if(kelvin<0)return;
+        result=kelvin/b.scale-(b.offset||0);
+        if(b.offset && Math.abs(result)<=4*Number.EPSILON*b.offset)result=0;
+      }else result=+value*a.scale/b.scale;
     }
-    if(!Number.isFinite(result) || (result===0 && +value!==0))return;
+    if(!Number.isFinite(result) || (result===0 && +value!==0 && a?.dimension!=='temperature'))return;
     if(!options){
       const answer=String(Number(result.toPrecision(12)));
       if(bare)return answer;
@@ -198,11 +222,16 @@ const scoutUtilities=(()=>{
       labels.add(pick[1]);
       // An equivalent quantity expressed in the wrong unit is not a match.
       const u=measure(pick[3]);
-      if(ratio?pick[3]!==to:!u || u.dimension!==b.dimension || u.scale!==b.scale)continue;
+      if(ratio?pick[3]!==to:!u || u.dimension!==b.dimension || u.scale!==b.scale || u.offset!==b.offset)continue;
       const n=Number(pick[2]);
       if(!Number.isFinite(n))return;
       const diff=Math.abs(result-n);
-      const place=10**(Number(pick[2].split(/e/i)[1]||0)-(pick[2].split(/e/i)[0].split('.')[1]||'').length);
+      // Large options can be rounded to significant figures, with a
+      // redundant ".0" from a spreadsheet. Keep the relative cap and
+      // require a unique match in the requested unit.
+      const [digits,exponent]=pick[2].split(/e/i);
+      const zeros=/^-?\d+(?:\.0)?$/.test(digits)?(digits.replace(/\.0$/,'').match(/0+$/)?.[0].length||0):0;
+      const place=10**(Number(exponent||0)+(zeros||-(digits.split('.')[1]||'').length));
       if(diff<=Math.max(1e-12*Math.abs(result),Math.min(.500001*place,.005*Math.abs(result))))
         matches.push(pick[1]);
     }

@@ -71,11 +71,34 @@ function grade(inputs,records,normalize){
     recorded:records.length,unpaired:records.length-2*totals.pairs,totals,latency,subjects};
 }
 
+// Coverage of the standalone utilities. A deferral means the model would
+// have to answer. Never substitute these results for a paired browser turn.
+function utilityCoverage(inputs,answer){
+  const stats=()=>({total:0,correct:0,wrong:0,deferred:0});
+  const totals=stats(),subjects={};
+  for(const {input,target,subject} of inputs){
+    const value=answer(input);
+    const outcome=value===undefined?'deferred':value===target?'correct':'wrong';
+    const counts=subjects[subject]??=stats();
+    for(const s of [totals,counts]){
+      s.total++;
+      s[outcome]++;
+    }
+  }
+  return {scope:'Standalone utilities only',totals,subjects};
+}
+
 async function main(){
   assert(root && !process.env.SCOUT_EXAM_PREFLIGHT && !process.env.SCOUT_PILOT && !process.env.SCOUT_MIX_SEED);
   const report=process.argv[2]==='--report';
-  assert.equal(process.argv.length,report?3:2);
+  const utilities=process.argv[2]==='--utilities';
+  assert.equal(process.argv.length,report||utilities?3:2);
   const inputs=samples(root);
+  if(utilities){
+    const file=path.join(__dirname,'../src/features/scout/scout-utilities.js');
+    const tools=require('node:vm').runInNewContext(fs.readFileSync(file,'utf8')+'\nscoutUtilities');
+    return console.log(JSON.stringify(utilityCoverage(inputs,tools.answer),null,2));
+  }
   const {normalize}=require('./scout-public.cjs');
   const file=path.join(root,name+'.jsonl');
   function verify(){
@@ -92,5 +115,5 @@ async function main(){
   fs.writeFileSync(path.join(root,'diagnostic-results.json'),JSON.stringify(score,null,2)+'\n');
   console.log('Diagnostic complete',score.totals);
 }
-module.exports={samples,grade};
+module.exports={samples,grade,utilityCoverage};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=2;});

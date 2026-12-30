@@ -27,8 +27,24 @@ The normal composer and the final voice transcript use local Scout tools and Qwe
 
 - Repeating “stop” or “cancel” could enqueue work. Reversing a send with “no, wait” could move the draft out of view. Browser replay now checks the pending review, queue and outgoing calls with simulated audio and services. The targeted variants share a few command patterns.
 - The audio worklet adapts to abrupt changes in ambient volume. [Speech Commands test recordings](https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz) by Pete Warden, CC BY 4.0, were replayed with and without a synthetic hum and hiss. Playback is a simulated flag. This measures speech onset, including whether a clip labeled “stop” triggered capture. It does not measure recognition of the word. This set has been inspected during tuning and needs independent follow-up.
-- Scout checks physical dimensions, unit symbol case, compound rates, explicit ratios, nested brackets, moves and ownership exchanges. See [NIST SI prefixes](https://www.nist.gov/pml/owm/metric-si-prefixes) and [unit factors](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b8). The constructed transfer run used the first implementation. Later guards were checked at the utility level.
+- Scout checks physical dimensions, unit symbol case, compound rates, explicit ratios, nested brackets, moves and ownership exchanges. See [NIST SI prefixes](https://www.nist.gov/pml/owm/metric-si-prefixes) and [unit factors](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8). The constructed transfer run used the first implementation. Later guards were checked at the utility level.
 - Two initial 75-second timeouts involved an explanation request with a letter-only target. The candidate budgets a shorter answer for brief explanations and avoids a single-letter constraint for multiple answers. Request formatting passed isolated tests. Model latency still needs a separate replay. The original errors remain in the baseline.
+
+## Second repair pass
+
+The same 10,000 prompts were checked separately against the standalone browser utilities. This calls a JavaScript function with the question alone. It compares the returned value with the reference only after the call. Empty results are deferrals to a reasoning model. None of these counts replace a browser score. This sample was inspected during development.
+
+| Revision | Exact answers | Incorrect answers | Deferred |
+| --- | ---: | ---: | ---: |
+| Baseline | 200 | 0 | 9,800 |
+| First repair | 905 | 0 | 9,095 |
+| Second repair | 967 | 0 | 9,033 |
+
+Conversions account for the additional 62 answers. Among 500 unit questions, the second repair answers 467 correctly and defers 33. It handles temperature offsets, pressure, explicitly named ton standards, singular and plural custom units and rounded choices. The choices have to match in unit and magnitude and have a unique result. Ambiguous units and instructions asking for more than a conversion still need the model.
+
+The separate browser sample for this change has eight generated patterns and 64 cases per pattern, with each case sent through both entry points. All 512 chat and 512 transcript turns matched the expected result. The updated Node suite passed 1,140/1,140 checks with zero skipped in an isolated checkout with installed dependencies and the local provider fixture. Initial setup runs lacked the Vercel modules or permission to start that loopback server. These results stay separate from the 100-suite public baseline. Resuming a generated sample now checks the expected prompt, target and stored pass flag against each saved answer.
+
+At 10:52 UTC the first repair passed 360 paired workspace scenarios, or 720/720 turns. Service scenarios are scheduled after workspace cases. Both groups use test fixtures.
 
 ## Reproduction
 
@@ -37,12 +53,14 @@ Use an isolated checkout with the browser dependencies in the [previous audit](S
 ```sh
 node tests/scout-audit100.cjs
 node tests/scout-audit100.cjs --report
+node tests/scout-audit100.cjs --utilities
 node tests/scout-audit100-view.cjs > progress.html
 node --test tests/scout-audit100.test.cjs tests/scout-utilities.cjs
 node tests/scout-control-benchmark.cjs --interruptions
 node tests/scout-control-benchmark.cjs --conversation
 node tests/scout-control-benchmark.cjs --exam
 node tests/scout-reliability.cjs --transfer --unit
+node tests/scout-reliability.cjs --measures --unit
 ```
 
-Use an empty, separate output directory for `node tests/scout-reliability.cjs --transfer`. To replay the audio stress test, set `SCOUT_SPEECH_DATA` to the local test archive and run `node tests/scout-speech.cjs --room --holdout`. Keep subsequent repair replays separate from the public diagnostic.
+For browser replays, set `SCOUT_EXAM_DIR` to an empty, separate output directory and repeat the last two commands without the `--unit` flag. To replay the audio stress test, set `SCOUT_SPEECH_DATA` to the local test archive and run `node tests/scout-speech.cjs --room --holdout`. Keep subsequent repair replays separate from the public diagnostic.

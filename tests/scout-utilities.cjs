@@ -168,3 +168,33 @@ test('walking with turns distinguishes orientation from sidesteps',()=>{
   for(const q of ['Go 1 step. Turn 45 degrees. Walk 2 steps.', 'Walk 2 steps. Send a message.', 'Walk 3 steps north.'])
     assert.equal(tools.answer(q+' Do I return to the origin?'),undefined);
 });
+
+test('unit conversions handle pressure, light years and explicit custom plurals',()=>{
+  for(const [q,answer] of [
+    ['Convert 32 degrees Fahrenheit to Celsius','0 Celsius'],
+    ['Convert 0 °C to °F','32 °F'],
+    ['Convert -40 °C to Fahrenheit','-40 Fahrenheit'],
+    ['Convert 0 Kelvin to Celsius','-273.15 Celsius'],
+    ['Convert 68 Fahrenheit to K','293.15 K'],
+    ['Convert 20 Celsius to Kelvin\nOptions:\n(A) 293.15 Celsius\n(B) 293.15 K','(B)'],
+    ['Convert 9 N per square meter to pascals','9 pascals'],
+    ['Convert 120 revolutions per minute to Hz','2 Hz'],
+    ['Convert 2 US tons to pounds','4000 pounds'],
+    ['Convert 760 Torr to atm','1 atm'],
+    ['Convert 4.5 bar to kPa','450 kPa'],
+    ['Convert 1 light year to km','9460730472580 km'],
+    ['If 1 tile is 3 chips, how many chips are in 4 tiles?','12 chips'],
+    ['If 3 packets are 36 marbles, how many marbles are in 1 packet?','12 marbles'],
+    ['Convert 37 feet to millimeters\nOptions:\n(A) 11300.0 mm\n(B) 11000 cm','(A)']
+  ])assert.equal(tools.answer(q),answer,q);
+  for(const q of [
+    'If 1 disk is 2 disks, how many disks are in 3 disks?',
+    'If 1 disk is 2 meters, how many disks are in 3 meters?',
+    'Convert 37 feet to millimeters\nOptions:\n(A) 11300 mm\n(B) 11277.6 mm',
+    'Convert 37 feet to millimeters\nOptions:\n(A) 11330 mm\n(B) 11300 cm',
+    'Convert 37 feet to millimeters\nOptions:\n(A) 11300.01 mm\n(B) 11300 cm',
+    'Convert 5 torr to N','Convert 5 tons to grams','Convert 2 C to °F','Convert -300 Celsius to K',
+    'Convert 40 Celsius per hour to Fahrenheit per hour','Convert 2 Kelvin to Celsius and explain',
+    'Convert 37 feet to millimeters\nOptions:\n(A) 11000 mm\n(B) 11278 m'
+  ])assert.equal(tools.answer(q),undefined,q);
+});

@@ -23,3 +23,24 @@ module.exports=function transfer(i){
     ['exchange',assignment+'June and Lin trade. Raj and June swap. What does Raj have now?\nOptions:\n(A) key'+n+'.\n(B) key'+(n+2)+'.','(B)']
   ].map(([group,prompt,target])=>({group,i,prompt,target}));
 };
+
+// New numerical ranges and formats. Reference temperatures are multiples
+// of five degrees Celsius, so no floating point tolerance is needed.
+module.exports.measurements=function measurements(i){
+  const n=i+3,c=(i-32)*5,f=(i-32)*9+32;
+  const feet=37+i;
+  const mm=(feet*3048)/10;
+  const rounded=Number(mm.toPrecision(3));
+  const right=i%2===0?'(B)':'(A)';
+  const wrong=rounded+1000;
+  return [
+    ['cold','What is '+f+' degrees Fahrenheit in Celsius?',c+' Celsius'],
+    ['warm','Convert '+c+' °C to °F',f+' °F'],
+    ['frequency','Convert '+(n*60)+' rpm to Hz',n+' Hz'],
+    ['force','Convert '+(n*100000)+' dynes to N',n+' N'],
+    ['pressure','Convert '+(n*760)+' Torr to atmospheres',n+' atmospheres'],
+    ['mass','How many pounds are in '+n+' short tons?',(n*2000)+' pounds'],
+    ['batch','If 1 tray is 12 rolls, how many rolls are in '+n+' trays?',(n*12)+' rolls'],
+    ['rounded','Convert '+feet+' feet to millimeters\nChoices:\n(A) '+(i%2?rounded:wrong)+'.0 mm\n(B) '+(i%2?wrong:rounded)+'.0 mm',right]
+  ].map(([group,prompt,target])=>({group,i,prompt,target}));
+};
