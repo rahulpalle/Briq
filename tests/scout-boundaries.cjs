@@ -52,3 +52,10 @@ test('preserve punctuation and Unicode in an unquoted bulleted checklist',()=>{
   const actions=parse('Create project “Plan” with tasks:\n- Review Q&A and pricing\n- Ask Ana, Béa and 李\n- Double-check export.');
   assert.deepEqual(actions.slice(1).map(a=>a.title),['Review Q&A and pricing','Ask Ana, Béa and 李','Double-check export.']);
 });
+test('a word problem with trailing answer directions is read-only even across sentences',()=>{
+  for(const tail of ['Show the steps.', 'Please explain briefly.', 'Round to two places.', 'Give a short answer.']){
+    assert.equal(parse('There were 4 boxes, then 2 were sold. How many remain? '+tail),null);
+    assert.equal(parse('We have 5 bays, then close 1. How many are left? '+tail),null);
+  }
+  assert.deepEqual(parse('Create folder “Q2”'),[{action:'create_folder',name:'Q2',destination:''}]);
+});
