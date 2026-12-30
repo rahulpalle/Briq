@@ -103,11 +103,13 @@ const scoutLiveViews=(()=>{
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted;
     const header=dialog.querySelector('header');
+    const options=dialog.querySelector('.voice-options');
+    const modes=dialog.querySelector('#voice-views');
     const switcher=document.createElement('button');
-    switcher.className='live-views';
-    switcher.title=switcher.ariaLabel='Manage views';
+    switcher.textContent='Manage views';
+    switcher.setAttribute('aria-controls','live-picker');
     const panel=document.createElement('section');
-    panel.className='live-picker';
+    panel.id=panel.className='live-picker';
     panel.ariaLabel='Workspace views';
     panel.hidden=true;
     function toggle(open){
@@ -120,7 +122,7 @@ const scoutLiveViews=(()=>{
         button.type='button';
         button.textContent=label;
         if(icon)button.prepend(outlineIcon(icon));
-        button.onclick=()=>{toggle(false);switcher.focus();change(action);};
+        button.onclick=()=>{toggle(false);options.focus();change(action);};
         return button;
       };
       for(const name of [...active,...names.filter(p=>!active.includes(p))]){
@@ -141,14 +143,21 @@ const scoutLiveViews=(()=>{
       panel.querySelector('button')?.focus();
     }
 
-    switcher.onclick=()=>toggle(panel.hidden);
+    switcher.onclick=()=>{
+      // Close the regular call-mode menu before opening its workspace submenu.
+      if(!modes.hidden)options.click();
+      toggle(true);
+    };
     dialog.addEventListener('keydown',e=>{
       if(e.key==='Escape' && !panel.hidden){
-        e.preventDefault();toggle(false);switcher.focus();
+        e.preventDefault();toggle(false);options.focus();
       }
     },{signal});
     dialog.addEventListener('pointerdown',e=>{
       if(!panel.hidden && !panel.contains(e.target) && !switcher.contains(e.target))toggle(false);
+    },{signal});
+    dialog.addEventListener('focusin',e=>{
+      if(!panel.hidden && !panel.contains(e.target))toggle(false);
     },{signal});
     function resize(){
       if(!active.length || surface.hidden)return;
@@ -172,8 +181,7 @@ const scoutLiveViews=(()=>{
       }
       const caption=displayed.length===active.length ? active.length+(active.length===1?' view':' views'):
         displayed.length+' of '+active.length;
-      switcher.replaceChildren(outlineIcon(active.length===1?'panel':'splitWindow'),caption,outlineIcon('chevronDown'));
-      switcher.ariaLabel='Manage views, '+caption;
+      panel.ariaLabel='Workspace views, '+caption;
     }
     const size=new ResizeObserver(()=>{
       const mailVisible=displayed.includes('Mail');
@@ -227,6 +235,7 @@ const scoutLiveViews=(()=>{
       active=[];displayed=[];
     }
     function apply({views,drop=[],notice},initial){
+      if(!panel.hidden)toggle(false);
       if(notice)return notice;
       if(views.length>limit || !views.every(v=>names.includes(v)) || new Set(views).size!==views.length)return capacity;
       if(!views.length){clear(false);return '';}
@@ -244,7 +253,11 @@ const scoutLiveViews=(()=>{
       recent=unique([...active,...recent]);
       surface.hidden=false;
       if(!surface.isConnected){surface.append(pointer);stage.prepend(surface);}
-      if(!switcher.isConnected)header.append(switcher,panel,closeButton);
+      if(!switcher.isConnected){
+        modes.prepend(switcher);
+        dialog.querySelector('.voice-view').append(panel);
+        header.append(closeButton);
+      }
       closeButton.ariaLabel=closeButton.title=active.length===1?'Close '+active[0]:'Close all views';
       surface.ariaLabel=views.join(', ');
       dialog.dataset.liveMail='';

@@ -31,9 +31,9 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 
 ## Layout and limits
 
-The view count at the top opens a picker. Select an open page to move it first, use plus to add another page, or remove a page with its close control. A fifth view prompts for a replacement. Each destination has at most one frame. The additional destinations are Meetings, Notes, Messages, Docs, Sheets, Slides and Files.
+Open the arrow next to the fullscreen control at the bottom and choose **Manage views**. Select an open page to move it first, use plus to add another page, or remove a page with its close control. A fifth view prompts for a replacement. Each destination has at most one frame. The additional destinations are Meetings, Notes, Messages, Docs, Sheets, Slides and Files.
 
-The workspace shows two columns when at least 760 CSS pixels are available and two rows when at least 460 pixels of content height are available. A smaller screen retains all selected pages in the picker. The count shows how many are visible. Returning to a larger window restores the grid. Captions, typing, and confirmation controls use the footer.
+The workspace shows two columns when at least 760 CSS pixels are available and two rows when at least 460 pixels of content height are available. A smaller screen retains all selected pages in the picker. The picker highlights the visible pages. Returning to a larger window restores the grid. Captions, typing, and confirmation controls use the footer.
 
 An explicitly closed page may need to reload when reopened. Focusing or rearranging pages keeps the original documents. A protected editor can occupy a hidden slot until it is closed. A layout change invalidates a pending Mail confirmation. Leaving the conversation, revoking workspace access or ending the call releases the frames.
 

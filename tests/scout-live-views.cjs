@@ -79,6 +79,8 @@ async function test(){
         const frames=[...surface.querySelectorAll('iframe')];
         const visible=frames.filter(f=>!f.hidden).sort((a,b)=>a.dataset.slot-b.dataset.slot);
         const errors=[];
+        if(document.querySelector('#scout-voice > header .live-views,#scout-voice > header [aria-controls="live-picker"]') ||
+           /\d+ (views?|of \d+)/.test(document.querySelector('#scout-voice > header').innerText))errors.push('Unexpected view count');
         if(frames.length>4)errors.push('More than four mounted');
         let area=0;
         const rects=[];
@@ -197,19 +199,45 @@ async function test(){
     await type('Confirm send');
     assert.deepEqual(writes,[]);
     console.log('PASS pointer in fourth slot, retained message and draft, stale approval blocked');
+    async function openPicker(){
+      await call.locator('.voice-options').click();
+      await call.getByRole('button',{name:'Manage views',exact:true}).click();
+      const picker=call.locator('.live-picker');
+      await picker.waitFor();
+      assert.ok(await picker.evaluate(panel=>{
+        const bounds=panel.getBoundingClientRect();
+        return bounds.left>=0 && bounds.top>=0 && bounds.right<=innerWidth && bounds.bottom<=innerHeight &&
+          panel.scrollWidth===panel.clientWidth &&
+          [...panel.querySelectorAll('button')].every(button=>{
+            const rect=button.getBoundingClientRect();
+            return rect.width>=32 && rect.left>=bounds.left && rect.right<=bounds.right;
+          });
+      }),'All view controls must fit inside the picker');
+      assert.equal(await call.locator('#voice-views').isVisible(),false);
+    }
+    async function dismissPicker(){
+      await openPicker();
+      await page.keyboard.press('Escape');
+      await call.locator('.live-picker').waitFor({state:'hidden'});
+      assert.equal(await call.isVisible(),true);
+      assert.ok(await call.locator('.voice-options').evaluate(el=>el===document.activeElement));
+    }
     await page.setViewportSize({width:390,height:844});
     await verify(['Mail','CRM']);
     await shot('phone');
+    await dismissPicker();
     await verify(['Calendar','Mail'],'Make Calendar primary');
     await verify(['Mail','CRM'],'Show Mail, CRM, Calendar and Tasks');
     await page.setViewportSize({width:844,height:390});
     await verify(['Mail','CRM']);
+    await dismissPicker();
     await page.setViewportSize({width:1280,height:800});
     await verify(pages);
-    await call.locator('button.live-views').click();
+    await dismissPicker();
+    await openPicker();
     await call.getByRole('button',{name:'Remove CRM',exact:true}).click();
     await verify(['Mail','Calendar','Tasks']);
-    await call.locator('button.live-views').click();
+    await openPicker();
     await call.getByRole('button',{name:'Add CRM',exact:true}).click();
     await verify(['Mail','Calendar','Tasks','CRM']);
     await type('Show only CRM');
@@ -220,6 +248,7 @@ async function test(){
     await verify(['CRM','Calendar','Mail','Tasks']);
     await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
     await call.locator('.scout-live').waitFor({state:'detached'});
+    assert.equal(await call.locator('.live-picker,[aria-controls="live-picker"]').count(),0);
     await call.locator('.end-voice').click();
     assert.deepEqual(errors,[]);
     assert.deepEqual([...geometry],[]);
