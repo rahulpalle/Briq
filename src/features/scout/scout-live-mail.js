@@ -83,7 +83,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
   const cancel=make('button','','Cancel'),approve=make('button',''),summary=make('span','');
   confirm.append(summary,cancel,approve);
   const full=()=>dialog.open && dialog.dataset.view==='Fullscreen' && !signal.aborted;
-  const shown=()=>full() && surface.isConnected && !surface.hidden;
+  const shown=()=>full() && views.visible('Mail');
   const doc=()=>frame?.contentDocument;
   const box=()=>doc()?.querySelector('.comm-connected-mail')?.scoutMailbox;
   const draft=()=>Array.from(doc()?.querySelectorAll('dialog[open] .compose-sheet form,.mail-inline-compose:not([hidden]) form') || [])
@@ -108,55 +108,48 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     confirm.hidden=true;
     summary.textContent='';
   }
+  const views=scoutLiveViews.create({dialog,surface,stage,pointer,closeButton,signal,
+    change:action=>{
+      if(!canRead() || busy || chat.status().decision)return;
+      stopSpeaking();
+      ++manual;
+      changeViews(action);
+    },
+    interact:name=>{
+      if(!full() || (name!=='resize' && !views.visible(name)))return;
+      ++manual;
+      if(job)stopSpeaking();
+      invalidate();
+      clearPointer();
+      if(name==='Mail')position=null;
+    },
+    discarded:name=>{if(name==='Mail'){frame=null;position=null;}}
+  });
   function close(discard=false){
     ++turn;
     if(job && !signal.aborted){stopSpeaking();status('');}
     stop();
     invalidate();
-    const keepDraft=!discard && !!draft();
-    surface.hidden=true;
-    closeButton.remove();
-    dialog.removeAttribute('data-live-mail');
-    // Preserve a user's in-progress native form for the rest of this call.
-    if(!keepDraft){
-      frame?.remove();
-      frame=null;
-      position=null;
-      surface.remove();
-    }
+    views.clear(discard);
   }
-  function takeOver(){
-    if(!shown())return;
-    ++manual;
-    if(job)stopSpeaking();
+  function changeViews(action){
+    ++turn;
+    stop();
     invalidate();
-    clearPointer();
-    position=null;
+    if(!action.notice)hidePanel();
+    const note=views.apply(action);
+    frame=views.mail;
+    status(note);
+    return note;
   }
   closeButton.onclick=()=>{stopSpeaking();close();status('');};
   signal.addEventListener('abort',()=>{close(true);confirm.remove();},{once:true});
   function show(initial={}){
-    if(!canRead())throw invalid();
-    if(!surface.isConnected){
-      frame=make('iframe','');
-      frame.title='Mail in Scout call';
-      frame.dataset.scoutMail='';
-      frame.addEventListener('load',event=>{
-        if(event.currentTarget!==frame || !doc() || !frame.isConnected)return;
-        doc().body.classList.add('scout-mail-surface');
-        frame.contentWindow.synchronousTheme?.follow(window.synchronousTheme.preference,true);
-        for(const type of ['pointerdown','keydown','wheel','touchstart']){
-          doc().addEventListener(type,takeOver,{capture:true,passive:true});
-        }
-      });
-      frame.src=workspaceRoute.hrefFromParams({view:'Email',mailFolder:initial.folder || 'inbox',
-        mailAccount:initial.provider || '',mailConnection:initial.connectionId || ''});
-      surface.replaceChildren(frame,pointer);
-      stage.prepend(surface);
-    }
-    if(!closeButton.isConnected)dialog.querySelector('header').append(closeButton);
-    surface.hidden=false;
-    dialog.dataset.liveMail='';
+    if(!canRead())return false;
+    const note=views.ensureMail(initial);
+    if(note){status(note);return false;}
+    frame=views.mail;
+    return true;
   }
   // A user interruption, tab change or permission change cancels every
   // outstanding scroll, load, typing animation and queued narration.
@@ -182,7 +175,8 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
       check();
     }
     return Promise.resolve().then(()=>{
-      show(initial);
+      if(controller.signal.aborted)throw invalid();
+      if(!show(initial))throw invalid();
       check();
       return task({check,wait,tell,signal:controller.signal});
     }).catch(error=>{
@@ -202,7 +196,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
       const r=el.getBoundingClientRect();
       const x=Math.max(4,Math.min(frame.clientWidth-72,r.x+Math.min(r.width*.53,375)));
       const y=Math.max(4,Math.min(frame.clientHeight-43,r.y+Math.min(22,r.height*.58)));
-      pointer.style.transform='translate('+x+'px,'+y+'px)';
+      pointer.style.transform='translate('+(frame.offsetLeft+x)+'px,'+(frame.offsetTop+y)+'px)';
     };
     locate();
     pointer.hidden=false;
@@ -491,7 +485,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     const valid=()=>key===turn && manual===revision && canRead() && !draft();
     // Supply only the selected message, and only for a question about
     // it. Do not persist the email body in the conversation or a file.
-    const current=box()?.current;
+    const current=shown()?box()?.current:null;
     if(shown() && current && /\b(?:(?:this|that|current|selected|open) (?:email|message|thread)|(?:summari[sz]e|explain|reply to) (?:it|this|that)|draft (?:a )?(?:response|reply))\b/i.test(text)){
       start.mailPage=()=>valid() && box()?.current===current ? {
         pageLabel:'Mail · '+current.subject,
@@ -546,7 +540,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
   function route(text,start){
     if(!full() || !start.mail || start.decision || chat.status().decision)return false;
     if(start.mail.turn!==turn || start.mail.manual!==manual){
-      if(shown() || start.mail.approval){status('The view changed. Please repeat your request.');return true;}
+      if(views.open || start.mail.approval){status('The view changed. Please repeat your request.');return true;}
       return false;
     }
     const cmd=text.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/^(?:hey )?scout,? /,'');
@@ -556,6 +550,17 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     }
     if(shown() && /^confirm (send|save draft|star|unstar|archive|unarchive|mark read|mark unread|delete|pin|unpin)$/.test(cmd)){
       status('Ask for the action again to review it first.');
+      return true;
+    }
+    const layout=views.parse(text);
+    if(layout && canRead() && !chat.status().away && (!layout.review || (!start.work && !chat.status().work))){
+      if(busy){status('Waiting for Mail to confirm the change.');return true;}
+      const note=changeViews(layout);
+      if(!note && layout.review){
+        // Layout is local. Let the existing workspace agent answer the question.
+        if(shown())follow(start,text);
+        return false;
+      }
       return true;
     }
     let intent=scoutMailIntent(text,shown());

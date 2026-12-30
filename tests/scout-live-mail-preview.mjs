@@ -10,13 +10,37 @@ const assets=createWorkspaceHandler({apiKey:'',anthropicKey:'',geminiKey:'',mode
 const html=(await readFile(new URL('../index.html',import.meta.url),'utf8')).replace('<head>',`<head>
 <script>
 window.scoutVoiceEnabled=true;
+// The loopback demo is isolated from the real workspace. Seed once so manual
+// testing can change a record, switch views and see the same edit again.
+if(self===top && !localStorage.getItem('scout.demo.ready')){
+  const date=new Date(),day=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  const seed=(key,value)=>{if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(value));};
+  seed('briq.crm.records.v1.local',[
+    {id:'north',kind:'company',name:'Northstar Studio'},
+    {id:'noah',kind:'person',name:'Noah Park',email:'noah@example.test',companyId:'north',notes:'Design lead at Northstar Studio.'},
+    {id:'mobile',kind:'deal',name:'Mobile redesign',companyId:'north',personId:'noah',amount:24000,currency:'USD',stage:'Proposal'},
+    {id:'kickoff',kind:'call',name:'Project kickoff',companyId:'north',personId:'noah',when:day+'T10:00'}
+  ]);
+  seed('synchronous.records',[
+    ['Product sync','13:00','13:30'],['Launch checklist','14:30','15:15'],
+    ['Design review with Noah','16:30','17:00'],['Weekly planning','17:15','18:00']
+  ].map(([title,start,end],i)=>({title,type:'event',id:'demo'+i,when:day+'T'+start,end:day+'T'+end,allDay:false})));
+  seed('synchronous.files',[{id:'project',type:'Folder',name:'Product launch',updated:Date.now(),
+    tasks:['Check revised mobile screens','Review the launch checklist','Share notes with Noah','Prepare weekly update'].map((title,i)=>({
+      id:'task'+i,title,due:day,description:['Design review','Release checks','Customer follow-up','Weekly planning'][i],
+      assignee:'Maya',status:'To do',created:Date.now(),workedAt:Date.now()-1800000*(i+1)
+    }))}]);
+  localStorage.setItem('scout.demo.ready','true');
+}
 if(self===top)addEventListener('DOMContentLoaded',function installDemo(){
   const launch=document.querySelector('#scout-voice-launch');
   const call=document.querySelector('#scout-voice');
   if(!launch || !call)return setTimeout(installDemo,100);
   const badge=document.createElement('button');
-  badge.textContent='Sample mail · Switch theme';
-  badge.style.cssText='width:auto;max-width:43vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:28px;padding:0 12px;color:var(--muted);font:12px system-ui;border-radius:20px;background:var(--surface)';
+  badge.textContent='◐';badge.title=badge.ariaLabel='Sample workspace · Switch theme';
+  badge.style.cssText='position:absolute;left:92px;width:30px;height:30px;padding:0;color:var(--muted);font:12px system-ui;border-radius:20px;background:var(--surface)';
+  const small=matchMedia('(max-width:520px)');
+  const fit=()=>{badge.hidden=small.matches;};fit();small.addEventListener('change',fit);
   badge.onclick=()=>synchronousTheme.set(document.documentElement.dataset.theme==='dark'?'light':'dark');
   call.querySelector('header').append(badge);
   const start=document.createElement('button');
@@ -30,7 +54,7 @@ if(self===top)addEventListener('DOMContentLoaded',function installDemo(){
     const begin=()=>{
       if(!call.open || call.dataset.view!=='Fullscreen')return;
       if(form.hidden){setTimeout(begin,100);return;}
-      input.placeholder='Try “Open the second email”';
+      input.placeholder='Try “Show Mail, CRM, Calendar and Tasks”';
       input.value='Go over my recent emails';
       form.requestSubmit();
     };
@@ -104,6 +128,7 @@ const server=createServer(async(req,res)=>{
       return json({sound:wav.toString('base64')});
     }
     if(url.pathname==='/api/scout-voice')return json({text:'This local demo supports Mail controls only. Try “Open my inbox”.'});
+    if(url.pathname==='/api/calendars/status')return json({google:{connected:false,configured:false},outlook:{connected:false,configured:false}});
     if(url.pathname==='/api/meeting-settings')return json({origin:null});
     if(url.pathname==='/api/assistant/models')return json({models:[]});
     res.statusCode=404;
