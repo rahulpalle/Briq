@@ -16,11 +16,23 @@ function scoutVisiblePanes(){
   const other=frames.find(frame=>frame!==active);
   return [primary,pane(other)];
 }
+function scoutVisibleHome(){
+  const grid=document.querySelector('.workspace-hub:not([hidden]) .hub-grid');
+  return grid?.getClientRects().length?grid:null;
+}
+function scoutIsChatPane(pane){
+  // The dashboard shares the Home route with chat. Never treat the hub
+  // as a second conversation or read the chat underneath it.
+  return pane?.tabNavigationController && pane.isFullPageScout?.() && !pane.scoutVisibleHome?.();
+}
 function scoutPageOwner(){
   const [primary,adjacent]=scoutVisiblePanes();
   // The frame scripts can be present before the new route has initialized.
-  if(adjacent?.tabNavigationController && primary?.tabNavigationController &&
-    primary.isFullPageScout?.() && adjacent.isFullPageScout?.()===false)return adjacent;
+  if(scoutIsChatPane(primary) && adjacent){
+    if(!adjacent.tabNavigationController || scoutIsChatPane(adjacent) ||
+      adjacent.document.querySelector('#settings-dialog[open]'))return null;
+    return adjacent;
+  }
   return primary;
 }
 function scoutCurrentEditor(){

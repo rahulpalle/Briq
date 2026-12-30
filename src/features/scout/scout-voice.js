@@ -492,7 +492,7 @@ window.installScoutVoice=function(logo){
     if(active)return setView("Window")
     const ctx=new AudioContext({sampleRate:16000})
     const drawer=document.querySelector('#scout-chat-drawer:not([hidden])')
-    const chatPane=scoutVisiblePanes().find(pane=>pane?.tabNavigationController && pane.isFullPageScout?.() && pane.scoutChatVisible?.())
+    const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
     const owner=drawer?.contentDocument?.defaultView || chatPane || window
     const lifecycle=new AbortController()
     const chat=(owner.createScoutVoiceSession || createScoutVoiceSession)(lifecycle.signal,reply=>answer(c,reply),preview=>{

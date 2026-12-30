@@ -52,17 +52,21 @@ async function main(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
-  const page=await browser.newPage({viewport:{width:1320,height:830}});
-  page.on('pageerror',e=>errors.push(e.message));
-  page.setDefaultTimeout(16500);
-  await page.route('https://**/*',r=>r.abort());
-  await page.addInitScript(()=>{
-    window.scoutVoiceEnabled=true;
-    navigator.mediaDevices.getUserMedia=async()=>{throw Error('Keyboard fixture');};
-  });
-  await page.route('**/api/scout-voice',r=>r.fulfill({status:503,json:{error:'Audio fixture'}}));
+  let page;
   const go=async path=>{
-    await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:45000});
+    // No preferences, cached threads or attachments carry between scenarios.
+    await page?.close();
+    page=await browser.newPage({viewport:{width:1320,height:830}});
+    page.on('pageerror',e=>errors.push(e.message));
+    // The split view boots a second full app, including Office utilities.
+    page.setDefaultTimeout(45000);
+    await page.route('https://**/*',r=>r.abort());
+    await page.addInitScript(()=>{
+      window.scoutVoiceEnabled=true;
+      navigator.mediaDevices.getUserMedia=async()=>{throw Error('Keyboard fixture');};
+    });
+    await page.route('**/api/scout-voice',r=>r.fulfill({status:503,json:{error:'Audio fixture'}}));
+    await page.goto(base+path,{waitUntil:'load',timeout:60000});
     await page.evaluate(async()=>{
       await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');
       setWorkspacePreference('assistantContext','page');
@@ -97,9 +101,9 @@ async function main(){
       const other=page.frameLocator('iframe.live-tab-body:not([hidden])');
       await other.locator('#assistant-prompt').waitFor();
       await other.locator('#assistant-prompt').evaluate(async()=>{await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');});
-      assert.match(await typed(other,'Identify the open Briq page.'),/Checked Tasks/);
+      assert.match(await typed(other,'Identify the open Briq page.'),/Checked Briq split view · left pane · Tasks/);
       const before=requests.at(-1);
-      assert.match(await voice('Which app did we just check?'),/Checked Tasks/);
+      assert.match(await voice('Which app did we just check?'),/Checked Briq split view · left pane · Tasks/);
       const after=requests.at(-1);
       assert.equal(before.voice,false);assert.equal(after.voice,true);
       assert.deepEqual(before.tools,after.tools);
@@ -131,12 +135,13 @@ async function main(){
           setWorkspacePreference('assistantContext','page');
         });
         const answer=await typed(chat,'Identify the open Briq page.');
-        assert.ok(answer.includes('Checked '+label+'.'),path+' answered '+answer);
+        const expected='Checked Briq split view · left pane · '+label+'.';
+        assert.ok(answer.includes(expected),path+' answered '+answer);
         const before=requests.at(-1);
         const spoken=await voice('Which app did we just check?');
         const after=requests.at(-1);
         assert.equal(after.voice,true);assert.equal(before.voice,false);
-        assert.equal(spoken,'Checked '+label+'.');
+        assert.equal(spoken,expected);
         assert.deepEqual(before.tools,after.tools);
         assert.equal(before.ctx.page.name,after.ctx.page.name);
         assert.ok(JSON.stringify(after.history).includes('Identify the open Briq page.'));

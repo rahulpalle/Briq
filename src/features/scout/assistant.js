@@ -69,10 +69,29 @@ function assistantReadingContainer(selected, item) {
   }
 }
 
+// Focus moves to the composer before send. Resolve the other pane by
+// position, including layouts where both visible tabs are live frames.
+function scoutSplitPage(host,includeText){
+  const body=host.document.body;
+  if(!body.classList.contains('tab-body-split') || !scoutIsChatPane(window))return;
+  const self=window.frameElement;
+  if(self && !self.matches('iframe.live-tab-body:not([hidden])'))return;
+  const nativeSide=body.classList.contains('native-body-right')?'right':'left';
+  const side=(self?.dataset.side || nativeSide)==='right'?'left':'right';
+  const owner=scoutPageOwner();
+  if(!owner?.tabNavigationController || owner===window || scoutIsChatPane(owner) ||
+      owner.document.querySelector('#settings-dialog[open]'))return {label:'Current page',text:''};
+  const file=owner.scoutEditorHere()?.readFile();
+  const page=owner.currentAssistantPage(file,includeText,true);
+  return {...page,label:'Briq split view · '+side+' pane · '+page.label};
+}
+
 function assistantActivePage(item,includeText,automatic=false){
   const host=scoutHost();
   if(host.document.querySelector('#settings-dialog[open]'))
     return withLiveMeetingContext(host.currentAssistantPage(null,includeText),includeText);
+  const split=scoutSplitPage(host,includeText);
+  if(split)return withLiveMeetingContext(split,includeText);
   const owner=scoutPageOwner();
   // A live pane may still be loading its app helpers, or closing mid-navigation.
   if(owner!==host && !owner?.tabNavigationController)return {label:'Current page',text:''};
@@ -161,8 +180,8 @@ function currentAssistantPage(item,includeText=true,automatic=false) {
     const section=settings.querySelector('[role=tab][aria-selected=true]')?.textContent || '';
     return {label:'Settings',text:section};
   }
-  const hub=document.querySelector('.workspace-hub:not([hidden]) .hub-grid');
-  if(hub?.getClientRects().length)return scoutRenderedPage('Home',includeText?scoutVisibleText(hub):'');
+  const hub=scoutVisibleHome();
+  if(hub)return scoutRenderedPage('Home',includeText?scoutVisibleText(hub):'');
   if (item && !(automatic && (item.trash || item.assistantChat)))
     return { label: item.name || 'Untitled file', text: assistantFileText(item), item };
   const current = files.find(file => file.id === folder && !file.trash);
@@ -543,6 +562,34 @@ function scoutResultTarget(link) {
   return file;
 }
 
+// The same confirmed destinations and previews are available during a
+// call and in saved chat. Minimize a live call before opening a result.
+function scoutResultReceipts(message,addResult,host,leave){
+  const add=card=>{
+    if(!card)return;
+    if(leave)card.addEventListener('click',leave,{capture:true});
+    addResult(card);
+  };
+  if(message.agentReceipt?.id)add(scoutActivity.agentCard(message.agentReceipt));
+  for(const item of Array.isArray(message.deliveries)?message.deliveries:[])add(scoutActivity.deliveryCard(item));
+  if(message.agentDelivery?.preview)add(scoutActivity.deliveryCard(message.agentDelivery.preview));
+  for(const event of Array.isArray(message.calendarReceipts)?message.calendarReceipts:[]){
+    const open=()=>{
+      const day=localDayKey(calendarDate(event.when));
+      if(!scoutHost().showNotificationTarget?.({type:'Calendar',provider:event.provider,day},window))
+        $('assistant-status').textContent='Unable to open this calendar.';
+    };
+    add(scoutAttachmentViews.resultCard(event,{record:true},open));
+  }
+  const target=message.appTarget;
+  if(['Code','CRM','Simulations'].includes(target?.type)){
+    host.append(openInIcon(button('Open in '+target.type,()=>{
+      leave?.();
+      if(!scoutHost().showNotificationTarget?.(target,window))$('assistant-status').textContent='Unable to open this result.';
+    })));
+  }
+}
+
 function scoutResultVersion(link) {
   const target=scoutResultTarget(link);
   if(!target)return null;
@@ -865,28 +912,8 @@ function syncAssistantConversation() {
         }
       }
       if(role==='assistant'){
-        const deliveries=Array.isArray(message.deliveries)?[...message.deliveries]:[];
-        if(message.agentReceipt?.id)addResult(scoutActivity.agentCard(message.agentReceipt));
+        scoutResultReceipts(message,addResult,entry);
         if(message.audit)scoutFileAudit.result(entry,message,thread.id);
-        if(message.agentDelivery?.preview)deliveries.push(message.agentDelivery.preview);
-        for(const item of deliveries){
-          const card=scoutActivity.deliveryCard(item);
-          if(card)addResult(card);
-        }
-      }
-      for(const event of message.calendarReceipts || []){
-        const open=()=>{
-          const day=localDayKey(calendarDate(event.when));
-          if(!scoutHost().showNotificationTarget?.({type:'Calendar',provider:event.provider,day},window))
-            $('assistant-status').textContent='Unable to open this calendar.';
-        };
-        addResult(scoutAttachmentViews.resultCard(event,{record:true},open));
-      }
-      if(role==='assistant' && ['Code','CRM','Simulations'].includes(message.appTarget?.type)){
-        const target=message.appTarget;
-        entry.append(openInIcon(button('Open in '+target.type,()=>{
-          if(!scoutHost().showNotificationTarget?.(target,window))$('assistant-status').textContent='Unable to open this result.';
-        })));
       }
       if(role==='assistant' && Array.isArray(message.changes) && message.changes.length)
         scoutChangeCard(entry,message,thread.id);
@@ -2877,14 +2904,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       };
       group.append(scoutAttachmentViews.resultCard(target,link,open,open));
     }
-    const addReceipt=card=>{
-      if(!card)return;
-      card.addEventListener('click',leave,{capture:true});
-      group.append(card);
-    };
-    if(reply.agentReceipt?.id)addReceipt(scoutActivity.agentCard(reply.agentReceipt));
-    for(const item of Array.isArray(reply.deliveries)?reply.deliveries:[])addReceipt(scoutActivity.deliveryCard(item));
-    if(reply.agentDelivery?.preview)addReceipt(scoutActivity.deliveryCard(reply.agentDelivery.preview));
+    scoutResultReceipts(reply,card=>group.append(card),host,leave);
     if(group.childElementCount)host.append(group);
     const sources=element('div','','voice-sources'),seen=new Set();
     for(const cite of Array.isArray(reply.webCitations)?reply.webCitations:[]){

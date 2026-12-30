@@ -64,6 +64,12 @@ With a connected model selected, move the slider to **Light**, **Medium** or **H
 
 ## Find and check evidence
 
+With **This page** or **Entire workspace and current page**, open Scout next to a Briq app. Try “What needs attention here?” Then start a call and ask “Which of those is due first?” The visible chat supplies the conversation and the app beside it supplies the page. A second conversation stays separate.
+
+Scout can request more of a long rendered app page by phrase or position. Each request uses the page as it appeared when the turn began. After changing a filter, ask again. Records outside the loaded view need a connected lookup or workspace search with suitable permission.
+
+With a compatible connected model, paste a public page address and ask for a passage, or request a web search. Open the linked sources in the reply or the call panel. Scout can read supported public pages supplied by you or cited by search. A site requiring a login may need a connected account or an attachment.
+
 - Try `Find files mentioning customer retention` in a folder or workspace. Built-in search returns up to eight matches with excerpts. It uses names, task fields and locally available text. Large files and native Office previews can be incomplete. Scanned images require a compatible model or extracted text.
 - Try `Show overdue tasks`, `Show tasks due today` or `Open tasks assigned to Ana` for active tasks ordered by date.
 - With a connected model, try `Compare the renewal terms in the signed agreement and the draft. Quote the amounts and flag contradictions.` Scout can search beyond the first list of names and read successive passages. Open linked files to verify the answer.
@@ -233,6 +239,8 @@ Run these from the Briq checkout with Node, dependencies and Chrome installed. F
 | `npm run benchmark:scout:voice` | Run the standard 1,000 cases through the call router using completed transcripts |
 | `npm run benchmark:scout:autonomy` | Test 51 controls, 96 complex cases per entry point and a scripted board meeting assignment through each entry point |
 | `npm run test:scout:voice` | Simulate microphone input, interruption, playback, steering, approvals, failure and recovery |
+| `npm run test:scout:parity` | Compare split chat, calls, public page tools, citations and simulated connected accounts |
+| `npm run check:scout:live` | Compare public Scout assets against the local files and the fetched origin/main revision |
 | `npm run test:scout:release` | Run the local checks and workflow benchmarks in sequence |
 
 [Benchmark results, scoring and limits](SCOUT-AUTONOMY-BENCHMARK.md)

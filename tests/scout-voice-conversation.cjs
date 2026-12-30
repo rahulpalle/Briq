@@ -279,6 +279,7 @@ async function main(){
     const mail=await page.evaluate(()=>mailWrites);
     assert.deepEqual(mail.map(item=>item.operation),['draft','send']);
     assert.match(JSON.stringify(mail[0].payload),/Friday agenda/);
+    await call.locator('.scout-delivery').filter({hasText:'Friday agenda'}).waitFor();
     console.log('PASS spoken email revision and explicit send through the simulated provider');
     await say('Show a line chart of compound growth starting with $100 at 10% for 5 years');
     await call.locator('.scout-data').waitFor();
