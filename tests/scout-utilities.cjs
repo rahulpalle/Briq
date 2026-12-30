@@ -137,3 +137,34 @@ test('calculates only explicitly defined business and capacity metrics',()=>{
     'Gross margin on $12,50 revenue with $1 COGS','Gross margin on $10 revenue and $5 cogs and advise me'])
     assert.equal(tools.answer(prompt),undefined,prompt);
 });
+test('conversions keep dimensions, SI case, ratios, powers and requested units',()=>{
+  for(const [q,a] of [
+    ['Convert 1.3 MW to kW','1300 kW'],['Convert 5 mW to W','0.005 W'],
+    ['Convert 2.3e6 Pa to kPa','2300 kPa'],['What is two cubic meters in liters?','2000 liters'],
+    ['Convert 20 m/s to km/h','72 km/h'],['How many grams are in a kilogram?','1000 grams'],
+    ['How many pounds are in 16 ounces?','1 pound'],['Convert 2 days to minutes, number only','2880'],
+    ['If 12 cards are 3 pages, how many cards are in 15 pages?','60 cards'],
+    ['Convert 3 meters to cm\nOptions:\n(A) 3 m\n(B) 300 cm\n(C) 30 cm','(B)']
+  ])assert.equal(tools.answer(q),a,q);
+  for(const q of ['Convert 3 minutes to meters','Convert 5 kg to newtons','Convert -1 Kelvin to m',
+    'Convert 3 inches to feet and email the result','Convert 1 foot to sq ft',
+    'If 4 meters are 3 seconds, how many seconds are in 8 meters?',
+    'Convert 1 g to mg\nOptions:\n(A) 1000 mg\n(B) 1000 milligrams',
+    'Convert 1 g to mg\nOptions:\n(A) 10 mg\n(B) 0.001 kg',
+    'How many grams are in 3 kilograms? Explain every step.'])
+    assert.equal(tools.answer(q),undefined,q);
+});
+test('bracket checks consider nesting and reject invalid or incomplete instructions',()=>{
+  assert.equal(tools.answer('Are the parentheses balanced? ()[]{}'),'Valid');
+  assert.equal(tools.answer('Are the parentheses balanced? ([)]'),'Invalid');
+  assert.equal(tools.answer('Are these brackets balanced? [\nOptions:\n(A) Yes\n(B) No'),'(B)');
+  assert.equal(tools.answer('Are these brackets balanced? [x]'),undefined);
+  assert.equal(tools.answer('Explain why these brackets are balanced: ()'),undefined);
+});
+test('walking with turns distinguishes orientation from sidesteps',()=>{
+  assert.equal(tools.answer('Walk three steps. Turn around. Walk three steps. Did I return to the start?'),'Yes');
+  assert.equal(tools.answer('Will I return to the starting point? Take 1 step right. Take 1 step backward.'),'No');
+  assert.equal(tools.answer('Take 2 steps. Turn left. Take 2 steps. Turn left. Take 2 steps. Turn left. Take 2 steps. Did I return to the start?'),'Yes');
+  for(const q of ['Go 1 step. Turn 45 degrees. Walk 2 steps.', 'Walk 2 steps. Send a message.', 'Walk 3 steps north.'])
+    assert.equal(tools.answer(q+' Do I return to the origin?'),undefined);
+});

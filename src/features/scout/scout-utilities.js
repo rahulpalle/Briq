@@ -101,6 +101,114 @@ const scoutUtilities=(()=>{
     if(rate&&+rate[2]&&+rate[1]<=+rate[2])return format(100*rate[1]/rate[2])+'% conversion rate.';
   }
 
+  // Unit names ignore case, SI symbols do not. Convert only between the
+  // same dimensions. In particular a pound of mass is not a pound-force.
+  const metricSymbols=new Map(),metricNames=new Map();
+  for(const [symbol,name,dimension,scale] of [
+    ['m','meter metre','length',1],['s','second','time',1],['g','gram','mass',.001],
+    ['A','ampere amp','current',1],['K','kelvin','temperature',1],['N','newton','force',1],
+    ['mol','mole','amount',1],['cd','candela','luminosity',1],['Hz','hertz','frequency',1],
+    ['J','joule','energy',1],['W','watt','power',1],['Pa','pascal','pressure',1],
+    ['L','liter litre','length^3',.001],['V','volt','voltage',1]
+  ]){
+    for(const [prefix,word,power] of [['','',0],['n','nano',-9],['µ','micro',-6],['m','milli',-3],
+      ['c','centi',-2],['d','deci',-1],['da','deca',1],['h','hecto',2],['k','kilo',3],
+      ['M','mega',6],['G','giga',9],['T','tera',12]]){
+      const unit={dimension,scale:scale*10**power};
+      metricSymbols.set(prefix+symbol,unit);
+      for(const alias of name.split(' ')){
+        metricNames.set(word+alias,unit);
+        if(alias!=='hertz')metricNames.set(word+alias+'s',unit);
+      }
+    }
+  }
+  for(const [names,dimension,scale] of [
+    ['inch inches in','length',.0254],['foot feet ft','length',.3048],
+    ['yard yards yd','length',.9144],['mile miles mi','length',1609.344],
+    ['lb lbs pound pounds','mass',.45359237],['oz ounce ounces','mass',.028349523125],
+    ['pound-force pounds-force lbf','force',4.4482216152605],
+    ['minute minutes min','time',60],['hour hours hr h','time',3600],['day days','time',86400]
+  ])for(const alias of names.split(' '))metricNames.set(alias,{dimension,scale});
+
+  function unitFactor(input){
+    const term=input.replace(/μ/g,'µ').replace(/²/g,'^2').replace(/³/g,'^3').trim();
+    const match=term.match(/^(?:(square|cubic) )?([a-zµ-]{1,24})(?:\^([23]))?$/i);
+    if(!match || (match[1] && match[3]))return;
+    const base=metricSymbols.get(match[2]) || metricNames.get(match[2].toLowerCase());
+    if(!base)return;
+    const power=match[1]?(/^square$/i.test(match[1])?2:3):Number(match[3]||1);
+    if(power===1)return base;
+    if(base.dimension.includes('^'))return;
+    return {dimension:base.dimension+'^'+power,scale:base.scale**power};
+  }
+  function measure(input){
+    const [top,bottom,...extra]=input.replace(/^mph$/i,'mi/h').split(/ *\/ *| per /i);
+    const a=unitFactor(top),b=bottom && unitFactor(bottom);
+    if(!a||extra.length||bottom!==undefined&&!b)return;
+    return !b?a:{dimension:a.dimension+'/'+b.dimension,scale:a.scale/b.scale};
+  }
+  function conversion(prompt){
+    if(!/\b(?:in|to|into)\b/i.test(prompt) || prompt.length>3000)return;
+    const [source,options,...extra]=prompt.split(/\n(?:options|choices):\s*/i);
+    if(extra.length || options==='')return;
+    let question=source.trim();
+    // Allow a one-line subject heading above a multiple-choice conversion.
+    if(options && !/\b(?:except|not|never|incorrect|explain|justify|ignore|instead|why|wrong)\b/i.test(question))
+      question=question.replace(/^[a-z ,;-]*\bunits?\b[a-z ,;^23/-]*\n/i,'');
+    if(/[\r\n]/.test(question))return;
+    const numberOnly=/[.,?]?\s+(?:give |return )?(?:just (?:the |a )?number|number only|as a number only)[.!]?$/i;
+    const bare=numberOnly.test(question);
+    question=spokenNumbers(question.replace(numberOnly,'').replace(/[?.:]$/,'').trim()
+      .replace(/\bin an? (?=[a-z])/i,'in 1 ').replace(/^(?:what’s|what's) /i,'what is '));
+    const ratio=question.match(/^(?:if |(?:define )?(?:the )?(?:unit )?conversion: )?(\d+(?:\.\d+)?) ([a-z]+) (?:is|are|equals?|=) (\d+(?:\.\d+)?) ([a-z]+)[.,] (.+)$/i);
+    if(ratio)question=ratio[5];
+    let [,value,from,to]=question.match(/^(?:(?:convert|what is|what's|express) )?(-?\d+(?:\.\d+)?(?:e[+-]?\d{1,2})?) (.{1,52}?) (?:expressed |converted )?(?:in|into|to) (?:units of )?(.{1,52}?)(?: is)?$/i)||[];
+    if(!value){
+      const reverse=question.match(/^(?:how many (.{1,52}?) (?:are |is )?(?:there )?in|when (?:converted to|expressed in) units of (.{1,52}?),) (-?\d+(?:\.\d+)?(?:e[+-]?\d{1,2})?) (.{1,52}?)(?: is)?$/i);
+      if(!reverse)return;
+      to=reverse[1]||reverse[2];value=reverse[3];from=reverse[4];
+    }
+    const a=measure(from),b=measure(to);
+    let result;
+    if(ratio){
+      const [,x,left,y,right]=ratio;
+      if(a||b||+x===0||+y===0||left===right)return;
+      if(from===left && to===right)result=+value*y/x;
+      else if(from===right && to===left)result=+value*x/y;
+      else return;
+    }else{
+      if(!a || !b || a.dimension!==b.dimension)return;
+      result=+value*a.scale/b.scale;
+    }
+    if(!Number.isFinite(result) || (result===0 && +value!==0))return;
+    if(!options){
+      const answer=String(Number(result.toPrecision(12)));
+      if(bare)return answer;
+      let unit=to;
+      if(!ratio && Math.abs(result)===1 && !metricSymbols.has(to)){
+        unit=to.replace(/^feet\b/i,'foot').replace(/^inches\b/i,'inch')
+          .replace(/s(?= per |\/|$)/i,(s,at)=>metricNames.has(to.slice(0,at).toLowerCase())?'':s);
+      }
+      return answer+' '+unit;
+    }
+    const rows=options.trim().split('\n'),matches=[],labels=new Set();
+    for(const row of rows){
+      const pick=row.trim().replace(/\.$/,'').match(/^(\([A-Z]\)) (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?) (.+)$/i);
+      if(!pick || labels.has(pick[1]))return;
+      labels.add(pick[1]);
+      // An equivalent quantity expressed in the wrong unit is not a match.
+      const u=measure(pick[3]);
+      if(ratio?pick[3]!==to:!u || u.dimension!==b.dimension || u.scale!==b.scale)continue;
+      const n=Number(pick[2]);
+      if(!Number.isFinite(n))return;
+      const diff=Math.abs(result-n);
+      const place=10**(Number(pick[2].split(/e/i)[1]||0)-(pick[2].split(/e/i)[0].split('.')[1]||'').length);
+      if(diff<=Math.max(1e-12*Math.abs(result),Math.min(.500001*place,.005*Math.abs(result))))
+        matches.push(pick[1]);
+    }
+    if(rows.length>1 && matches.length===1)return matches[0];
+  }
+
   function quantity(text){
     if(!/\b(?:how much|how many|percent|each|costs?|price|per)\b|%/i.test(text))return;
     const q=spokenNumbers(text.toLowerCase().replace(/[?.]$/,'').trim());
@@ -360,6 +468,66 @@ const scoutUtilities=(()=>{
     }
     return [hits.length+' matching '+(hits.length===1?'line':'lines')+(hits.length>12?' (first 12 shown)':''),...hits.slice(0,12)].join('\n');
   }
+  function either(options,positive,negative,ok){
+    if(!options)return ok?positive:negative;
+    const rows=options.trim().split('\n').map(s=>s.trim().match(/^(\([A-Z]\)) ([a-z]+)\.?$/i));
+    if(rows.length!==2 || !rows.every(Boolean) || rows[0][1]===rows[1][1])return;
+    const words=rows.map(m=>m[2].toLowerCase());
+    for(const pair of [[positive,negative],['Yes','No'],['True','False']]){
+      const indices=pair.map(w=>words.indexOf(w.toLowerCase()));
+      if(indices.every(i=>i>=0))return rows[indices[ok?0:1]][1];
+    }
+  }
+  function delimiters(text){
+    if(!/\b(?:brackets|parentheses|delimiters)\b/i.test(text))return;
+    const [question,options,...extra]=text.split(/\n(?:choices|options):\s*/i);
+    if(extra.length || /\b(?:not|except|explain|why|ignore|remove|fix|count|only)\b/i.test(question))return;
+    const start=question.search(/[()[\]{}]/);
+    if(start<1 || options==='')return;
+    const instruction=question.slice(0,start).trim();
+    if(!/^[a-z\s,?'.:-]+$/i.test(instruction) || !/\b(?:valid|balanced|matched|nested)\b/i.test(instruction))return;
+    const seq=question.slice(start).replace(/\s/g,'').replace(/(?:valid\/invalid\??|[.?])$/i,'');
+    if(!/^[()[\]{}]+$/.test(seq))return;
+    const stack=[];
+    let valid=true;
+    for(const ch of seq){
+      const i='([{'.indexOf(ch);
+      if(i>=0)stack.push(')]}'[i]);
+      else if(stack.pop()!==ch){valid=false;break;}
+    }
+    return either(options,'Valid','Invalid',valid && !stack.length);
+  }
+
+  // Simulate relative steps. A side step doesn't change heading. A turn does.
+  function movement(text){
+    if(!/\bsteps?\b/i.test(text))return;
+    const [part,options,...extra]=text.split(/\n(?:choices|options):\s*/i);
+    if(extra.length || options==='')return;
+    const question=/(?:if (?:i|you|we) follow these (?:steps|instructions),? )?(?:do|did|will|would) (?:i|we|you) (?:return to|end up (?:back )?at|get back to) (?:the |my |our |your )?(?:start(?:ing point)?|origin)\s*[?:]/i;
+    const ask=part.match(question);
+    if(!ask || (ask.index && ask.index+ask[0].length!==part.trimEnd().length))return;
+    const body=spokenNumbers(part.replace(question,'').toLowerCase().trim());
+    const moves=body.split(/(?:[.,;\n]\s*(?:then )?|\s+(?:and )?then )/).filter(Boolean);
+    if(moves.length>100)return;
+    const axes=[[0,1],[1,0],[0,-1],[-1,0]];
+    let heading=0,x=0,y=0,started=false,fixed=false;
+    for(const cmd of moves){
+      if(!started && cmd==='always face forward'){fixed=true;continue;}
+      const turn=cmd.match(/^turn (left|right|around)$/);
+      if(turn && !fixed){
+        heading=(heading+({left:3,right:1,around:2})[turn[1]])%4;
+        continue;
+      }
+      const move=cmd.match(/^(?:take|walk|move|go) (\d{1,6}) steps?(?: (forward|backward|back|right|left))?$/);
+      if(!move)return;
+      started=true;
+      const offset=({forward:0,right:1,backward:2,back:2,left:3})[move[2]||'forward'];
+      const [dx,dy]=axes[(heading+offset)%4];
+      x+=dx*move[1];y+=dy*move[1];
+    }
+    if(started)return either(options,'Yes','No',x===0 && y===0);
+  }
+
   // Resolve an explicit chain of exchanges by tracking ownership. Never infer
   // an omitted participant, swap, or initial value. Unknown steps go to the model.
   function exchanges(input){
@@ -390,7 +558,7 @@ const scoutUtilities=(()=>{
     if(!changed)return;
     const answer=held.get(who);
     if(!options)return answer;
-    const matches=options.trim().split('\n').filter(line=>/^\([A-Z]\) /.test(line)&&bare(line.slice(4))===bare(answer));
+    const matches=options.trim().split('\n').filter(line=>/^\([A-Z]\) /.test(line)&&bare(line.slice(4).replace(/\.$/,''))===bare(answer));
     if(matches.length===1)return matches[0].slice(0,3);
   }
 
@@ -499,7 +667,7 @@ const scoutUtilities=(()=>{
         return items.sort(new Intl.Collator('en',{sensitivity:'base'}).compare).join(separator);
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
-    return businessMetric(text) ?? exchanges(text) ?? openWindow(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? quantity(text) ?? expression(text);
+    return businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.

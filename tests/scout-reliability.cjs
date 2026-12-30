@@ -27,10 +27,12 @@ function cases(i){
     ['logic','Evaluate ('+a+' > '+(2*b)+') and not ('+sold+' < '+c+')',a>2*b && sold>=c?'True':'False']
   ].map(([group,prompt,target])=>({group,i,prompt,target:String(target)}));
 }
-const inputs=Array.from({length:256},(_,i)=>cases(i)).flat();
+const transfer=process.argv.includes('--transfer');
+const generate=transfer?require('./scout-transfer-cases.cjs'):cases;
+const inputs=Array.from({length:transfer?128:256},(_,i)=>generate(i)).flat();
 assert.equal(new Set(inputs.map(s=>s.prompt)).size,inputs.length);
 async function suite(open){
-  const dest=path.join(root,'reliability.jsonl');
+  const dest=path.join(root,transfer?'transfer.jsonl':'reliability.jsonl');
   fs.mkdirSync(root,{recursive:true});
   const done=new Set();
   const totals={};
@@ -43,7 +45,7 @@ async function suite(open){
   };
   if(fs.existsSync(dest))for(const line of fs.readFileSync(dest,'utf8').trim().split('\n').filter(Boolean)){
     const r=JSON.parse(line);
-    const current=cases(r.i).find(s=>s.group===r.group);
+    const current=generate(r.i).find(s=>s.group===r.group);
     assert.equal(current.prompt,r.prompt);assert.equal(current.target,r.target);
     record(r);
   }

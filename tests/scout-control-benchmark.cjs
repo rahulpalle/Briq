@@ -24,6 +24,7 @@ function trial(text,mode){
   const ctx={assistantThreadId:'t',scoutChatVisible:()=>true,assistantOpenTabs:new Set(['t']),
     assistantRequests:new Map([['t',work]]),assistantSubmitting:new Map(),assistantQueues:new Map(),
     window:{},document:{hidden:false},captureScoutTurn:(prompt,voice)=>({prompt,voice}),
+    holdScoutReview:()=>{effects.push('park');return false;},
     queueScoutTurn:()=>effects.push('queue'),steerScoutTurn:(_,entry)=>{work.directions.add(entry);effects.pop();effects.push('steer')}};
   const api=vm.runInNewContext(code+'\n;({createScoutVoiceSession,scoutReviewCommand})',ctx);
   if(mode==='typed')return api.scoutReviewCommand(text);
@@ -84,6 +85,22 @@ if(process.argv.includes('--conversation')){
   add('email','Use the action shown on this card.','Send the message','Send this message.');
   add('work','There’s no matching action to approve.','Yes, send that.','Send it.');
   add('committing','There’s no matching action to approve.','Send that.','Yes, send it.');
+}
+if(process.argv.includes('--interruptions')){
+  cases.length=0;
+  for(const lead of ['', 'Scout, ', 'Hey Scout, ', 'Please ']){
+    for(const phrase of ['stop stop','stop, stop, stop','stop right now','cancel, cancel','cancel this request','stop working now']){
+      for(const mode of ['work','email','draft','typed'])add(mode,mode==='work'?'stop':'cancel',lead+phrase+'!');
+    }
+    for(const phrase of ['no no no','no, no','don’t send it','send that. Actually, don’t send it','send it, no, cancel it']){
+      for(const mode of ['email','draft','typed'])add(mode,'cancel',lead+phrase+'.');
+    }
+  }
+  for(const mode of ['draft','email']){
+    add(mode,'I’ll wait for your confirmation.','Wait, wait!', 'Hold on, hold on.', 'Send that. No, wait.');
+    add(mode,'send','Yes, please send it.', 'Go ahead and send that.');
+  }
+  add('work','queue','How do I stop a timer?', 'How many stop signs are there?', 'What does cancel mean?');
 }
 const results=cases.map(c=>{
   const actual=trial(c.text,c.mode);

@@ -2955,6 +2955,12 @@ function submitScoutPrompt(){
   if(!attached && !request?.review && request?.run?.review){
     const plan=scoutRunReview(request.run);
     const action=scoutApprovalIntent(text,'Run plan');
+    if(control==='hold'){
+      input.value='';
+      $('assistant-status').textContent='Paused for your review.';
+      updateAssistantSend();
+      return;
+    }
     if(control==='cancel' || action){
       const button=control==='cancel'?plan?.cancel:plan?.approve;
       const feedback=scoutReviewFeedback(text,'Run plan',action);
@@ -2977,9 +2983,10 @@ function submitScoutPrompt(){
     updateAssistantSend();
     return;
   }
-  if(request && !request.review && !request.run?.review && !assistantAttachments.size &&
-     ['cancel','hold'].includes(control) &&
-     /^(?:(?:please|actually|could you|would you|can you)[, ]+)*(?:stop|pause|cancel|abort|wait|hold (?:on|off|up)|hang on|(?:don['’]?t|do not) (?:send|proceed|continue)|never ?mind)\b/i.test(text)){
+  // Use the same complete-command decision as calls. A single “no”
+  // outside a review can be an answer to a question, not a cancellation.
+  if(request && !request.review && !request.run?.review && !attached &&
+     ['cancel','hold'].includes(control) && !/^(?:please )?no(?: please)?[.!]*$/i.test(text)){
     if(request.committing){
       $('assistant-status').textContent='Finishing the current change.';
       return;

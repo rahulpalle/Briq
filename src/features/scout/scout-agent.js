@@ -251,7 +251,14 @@ function scoutReviewCommand(text){
   if(text.length>4000)return null;
   const command=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!]+$/,'').replace(/^please /,'').replace(/ please$/,'');
   // Broad recognition may stop an action. Keep permission to send narrow and explicit.
-  const veto=command.replace(/^(?:(?:no|wait|actually|hold on|please|(?:can|could|would) you)[, ]+)+(?=please |cancel|stop|do[n ]|never|discard|abort|pause|wait|hold)/,'')
+  // People repeat themselves when interrupting. Normalize only a complete
+  // stop or hold command. Never turn a fragment or a correction into consent.
+  const interruption=command.replace(/^(?:hey )?scout[, ]+/,'').replace(/^please[, ]+/,'')
+    .replace(/^(?:(?:yes|ok|okay)[,.! ]+)?send (?:it|that|this|the (?:message|email))[,.! ]+(?=(?:no|wait|actually|stop|cancel|don['’]?t|do not)\b)/,'');
+  if(/^(stop|cancel|no)(?:[,.! ]+\1)+(?:[,.! ]+(?:right )?now)?$/.test(interruption) ||
+      /^(?:stop|cancel)(?: working)? (?:right )?now$/.test(interruption))return 'cancel';
+  if(/^(?:no[,.! ]+)?(wait|hold on|pause)(?:[,.! ]+\1)*$/.test(interruption))return 'hold';
+  const veto=interruption.replace(/^(?:(?:no|wait|actually|hold on|please|(?:can|could|would) you)[, ]+)+(?=please |cancel|stop|do[n ]|never|discard|abort|pause|wait|hold)/,'')
     .replace(/[, ]+please$/,'').replace(/\?$/,'');
   const halt=/^(?:stop (?:working(?: on (?:this|that|it))?|what you(?: are|['’]re) doing)|(?:don['’]?t|do not) (?:proceed|continue))$/.test(veto);
   const cancel=halt || command==='no' || /^(?:never ?mind|(?:cancel|stop|discard|abort|(?:don['’]?t|do not|never) send)(?: (?:it|that|this|the))?(?: (?:message|email|draft|action|request|task))?(?: (?:now|(?:just )?yet|anymore|for now))?)$/.test(veto);

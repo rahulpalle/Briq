@@ -26,6 +26,9 @@ async function run(){
       if(prompt.startsWith('Explain your choice')){
         assert.equal(data.grammar,undefined);
         content='Option B describes a group.';
+      }else if(prompt.startsWith('Which two')){
+        assert.equal(data.grammar,undefined);
+        content='(A) and (C)';
       }else if(prompt.includes('Options:')){
         assert.equal(data.grammar,'root ::= "(" [ABC] ")"');
         content='(B)';
@@ -85,6 +88,13 @@ async function run(){
         await turn(page,'Explain your choice for this:\n'+mc,!voice,next);
         assert.match(packets.at(-1).messages[0].content,/prior turns/);
         assert.equal(packets.at(-1).messages[2].content,'(B)');
+        assert.equal(packets.at(-1).grammar,undefined);
+        assert.equal(packets.at(-1).max_tokens,192);
+        assert.match(packets.at(-1).messages[0].content,/decisive evidence/);
+        await turn(page,'Explain your choice in detail.\n'+mc,voice);
+        assert.equal(packets.at(-1).max_tokens,1024);
+        const multi='Which two are odd?\nOptions:\n(A) 1\n(B) 2\n(C) 3';
+        assert.equal(await turn(page,multi,voice),'(A) and (C)');
         assert.equal(packets.at(-1).grammar,undefined);
         await turn(page,'How many grams are in 3 kilograms? Include units.',voice,next);
         assert.doesNotMatch(packets.at(-1).messages[0].content,/without units/);

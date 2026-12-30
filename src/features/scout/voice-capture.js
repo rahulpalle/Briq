@@ -21,6 +21,7 @@ class ScoutCapture extends AudioWorkletProcessor {
     this.envelope=null
     this.peak=0
     this.strong=0
+    this.floorFrames=0
     this.window=new Float32Array(384)
   }
   emit(final){
@@ -82,12 +83,20 @@ class ScoutCapture extends AudioWorkletProcessor {
     const rms=Math.sqrt(sum/samples.length)
     // Keep the stronger onset over speaker leakage, relaxing it in a quiet room.
     const overSpeech=this.playback&&!this.started
-    const lowFloor=this.quiet<.005 || this.peak>this.quiet*3
+    const lowFloor=this.quiet<.0065 || this.peak>this.quiet*2.3
     const threshold=overSpeech ? (lowFloor ? .006 : .021) : .004
     const loud=rms>Math.max(threshold,this.noise*(overSpeech && !lowFloor ? 3 : 2))
     if(!this.started){
       // A steady hum can also have a pitch. Require a rise from the recent
       // floor, or a sustained strong periodic signal for speech already underway.
+      // A sudden switch to a louder ambient source can look like the
+      // start of a vowel. Establish a new local floor on a large step.
+      if(this.floorFrames>=sampleRate*.12 && rms>Math.max(.16,this.envelope*8)){
+        this.quiet=rms*.66
+        this.envelope=rms
+        this.peak=rms
+      }
+      this.floorFrames=loud?0:this.floorFrames+samples.length
       this.envelope=this.envelope===null?rms:this.envelope*.6+rms*.4
       this.quiet=Math.min(this.envelope,this.quiet*1.01+.00002)
       this.peak=Math.max(this.envelope,this.peak*.98)

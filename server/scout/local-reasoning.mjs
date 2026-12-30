@@ -139,8 +139,13 @@ export function localReasoning(port, key, query=fetch){
       const format=/(?:^|[.:,;!?]\s*|\b(?:please|and|then|also|must|you)\s+)(?:explain|justify|show (?:\w+ ){0,2}(?:work|steps|reasoning)|(?:give|include|provide) (?:\w+ ){0,2}(?:explanation|reasoning|justification))\b/im.test(directions) ||
         /\b(?:(?:with|include) (?:the )?(?:units|reasoning|steps|an? explanation)|(?:as|in|using|output|return|format|use) (?:an? )?(?:json|markdown|full sentence|words|paragraph|code block|table)|comma[- ]separated|step[- ]by[- ]step)\b/i.test(directions) ||
         (!labels.length && /\b(?:explain|reasoning|justify|json|markdown|full sentence|in words)\b/i.test(prompt));
-      const choice=!format && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i) &&
-        !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work|choose (?:two|all|multiple)|select all|more than one (?:answer|option))\b/i.test(directions);
+      const multiple=/\b(?:(?:select|choose|pick|which|identify|give|name|list) (?:the )?(?:best |top |correct )?(?:two|three|four|five|both|all|multiple|[2-9]|\d{2})|all that apply|more than one (?:answer|option)|which (?:of (?:these|the following) )?(?:are|apply))\b/i.test(directions);
+      const single=!multiple && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
+      const choice=single && !format && !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work)\b/i.test(directions);
+      // Explanations need text. Don't force one label, or allocate a long
+      // essay when the user is asking for a short reason for a choice.
+      const brief=single && !choice && /\b(?:explain|justify|explanation)\b/i.test(directions) &&
+        !/\b(?:in detail|detailed|steps?|step-by-step|each option|every option|all options|essay|paragraphs?|words|justification for each|json|markdown|code|table|proof|show your work|sentences|examples?)\b/i.test(directions);
       const grammar=choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       const numeric=!format && !labels.length && asksForQuantity(prompt);
       const instruction=previous.length
@@ -150,13 +155,14 @@ export function localReasoning(port, key, query=fetch){
       const system=instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
          choice?'Choose the correct option. Return only its parenthesized letter.':
+         brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify.');
       const response=await query(endpoint,{
         method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify({messages:[{role:'system',content:system},...previous,{role:'user',content:prompt}],
-          temperature:0,grammar,max_tokens:choice?12:1024,stream:false})
+          temperature:0,grammar,max_tokens:choice?12:brief?192:1024,stream:false})
       });
       if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
       reason='invalid-response';

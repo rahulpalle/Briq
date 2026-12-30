@@ -18,12 +18,28 @@ vm.compileFunction(source,['AudioWorkletProcessor','sampleRate','registerProcess
 const silence=new Float32Array(128);
 const words=process.argv.includes('--words');
 const clips=[];
+const room=process.argv.includes('--room');
+// Deterministic stress test. Simulate a running microphone with 0.5 s
+// before the word and 1.25 s after it. Add fan hum and broadband noise
+// without changing speech levels. This does not model echo cancellation.
+function withRoomNoise(audio,id){
+  let seed=parseInt(hash(id).slice(0,8),16);
+  const out=new Float32Array(audio.length+28000);
+  out.set(audio,8000);
+  for(let i=0;i<out.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const hiss=.009*(seed/4294967296-.5);
+    const hum=.007*Math.sin(i*2*Math.PI*120/16000);
+    out[i]=Math.max(-1,Math.min(1,out[i]+hiss+hum));
+  }
+  return out;
+}
 function detect(audio,playback){
   const capture=new Capture();
   capture.port.onmessage({data:true});
   capture.port.onmessage({data:{playback}});
   for(let i=0;i<audio.length;i+=128)capture.process([[audio.subarray(i,i+128)]]);
-  for(let i=0;i<130;i++)capture.process([[silence]]);
+  if(!room)for(let i=0;i<130;i++)capture.process([[silence]]);
   return capture.events;
 }
 async function run(){
@@ -49,11 +65,12 @@ async function run(){
     while(start+8<=size&&wav.toString('ascii',start,start+4)!=='data')start+=8+wav.readUInt32LE(start+4);
     const audio=new Float32Array(wav.readUInt32LE(start+4)/2);
     for(let j=0;j<audio.length;j++)audio[j]=wav.readInt16LE(start+8+2*j)/32768;
+    const signal=room?withRoomNoise(audio,name):audio;
     for(const playback of [false,true]){
       const mode=playback?'playback':'listening';
       const group=rows[mode]??={};
       const row=group[label]??={total:0,passed:0,starts:0};
-      const messages=detect(audio,playback);
+      const messages=detect(signal,playback);
       const events=messages.map(m=>m.type);
       // Include every stop clip and a fixed sample of the other nine commands.
       // Missing captures remain misses. No target words go to the recognizer.
@@ -78,6 +95,6 @@ async function run(){
         console.log(JSON.stringify({id,label,heard:!!pcm,actual,correct:actual===label}));
       }
     }finally{await asr.close();}
-  }else console.log(JSON.stringify({holdout,rows},null,2));
+  }else console.log(JSON.stringify({holdout,room,rows},null,2));
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
