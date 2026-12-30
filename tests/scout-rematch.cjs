@@ -14,6 +14,7 @@ function rows(file){
 function validate(row,q){
   assert(modes.includes(row.mode));
   assert.equal(row.question,hash(q.input));
+  assert(/^[a-f0-9]{64}$/.test(row.answer));
   assert.equal(row.pass,!row.error && row.answer===hash(normalize(q.target)));
   assert(row.statuses.every(s=>s===200)||!!row.error);
   assert(Number.isFinite(row.elapsed)&&row.elapsed>=0);
@@ -114,5 +115,5 @@ async function main(){
   console.log(JSON.stringify(report,null,2));
   if(cmd==='--check' && (!report.rank.text.perfect||!report.rank.voice.perfect))process.exitCode=1;
 }
-module.exports={comparison,load,score};
+module.exports={comparison,load,score,validate};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=2});

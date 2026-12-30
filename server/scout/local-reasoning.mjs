@@ -322,7 +322,13 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
         }
       }
       const multiple=/\b(?:(?:select|choose|pick|which|identify|give|name|list) (?:the )?(?:best |top |correct )?(?:two|three|four|five|both|all|multiple|[2-9]|\d{2})|all that apply|more than one (?:answer|option)|which (?:of (?:these|the following) )?(?:are|apply))\b/i.test(selection.join('\n'));
-      const single=(!multiple || pairedOptions(directions,prompt) || groupedOptions(directions,prompt)) && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
+      const ordered=labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
+      const single=ordered && (!multiple || pairedOptions(directions,prompt) || groupedOptions(directions,prompt));
+      // A plural superlative can ask about a category or several options.
+      // Invite a concise selection without locking generation to one label.
+      const ranked=ordered && !single && !previous.length && !format &&
+        /\bwhich (?:of (?:these|the following) )?are (?:most|least|best|worst)\b/i.test(directions) &&
+        !/\b(?:rank|order|sort|compare|describe|discuss|give|provide|explain|justify|show|reason|why|proof|examples?|full|words?|names?|sentences?|without|do not|exclude|include|also|then|detail|detailed)\b/i.test(directions);
       const choice=single && !format && !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work)\b/i.test(directions);
       // Explanations need text. Don't force one label, or allocate a long
       // essay when the user is asking for a short reason for a choice.
@@ -359,6 +365,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
         instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
          choice?optionInstructions(context,prompt,names):
+         ranked?'Return the parenthesized letter of the best option. If multiple options meet the requested criterion, give their parenthesized letters separated by commas. If the information is insufficient, say so briefly.':
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
@@ -367,7 +374,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
         method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify({messages:[{role:'system',content:system},...previous,{role:'user',content:prompt}],
-          temperature:0,grammar,max_tokens:choice?12:brief?192:1024,stream:false})
+          temperature:0,grammar,max_tokens:choice?12:ranked?128:brief?192:1024,stream:false})
       });
       if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
       reason='invalid-response';

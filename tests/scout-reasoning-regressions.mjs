@@ -267,10 +267,55 @@ test('bounded truth tables evaluate each connective and include the explanation'
   }
   assert.match(run('P → Q and ¬P ∨ Q'),/^Logically equivalent/);
   assert.match(run('P and ¬P'),/^Contradictory/);
+  assert.match(run('¬[P ∨ (Q · R)] and ¬P ∧ {¬Q ∨ ¬R}'),/^Logically equivalent/);
+  assert.match(run('[P ⊃ Q] and P · ¬Q'),/^Contradictory/);
   assert.match(run('P ∧ Q and ¬P'),/^Inconsistent/);
   assert.match(run('P ∧ Q and P'+options(['Consistent','Contradictory'])),/^\(A\) Consistent\.[\s\S]*\| F \| F \|/);
-  for(const expr of ['P → Q → R','P and Q and R','Q ↔','(P ∧ Q','A∧B∧C∧D∧E∧F∧G','P • ()','P; run()','only P','∀x(Px)'])
+  for(const expr of ['P → Q → R','P and Q and R','Q ↔','(P ∧ Q','A∧B∧C∧D∧E∧F∧G','P • ()','(P ∧ Q]','[Q ∨ P','(Q ∨ [P)]','P; run()','only P','∀x(Px)'])
     assert.equal(run(expr),undefined,expr);
+});
+
+test('validity and consistency need a verified assignment, independently of option order',()=>{
+  const validity='Use indirect truth tables to decide if this argument is valid.\n';
+  const consistent='Use truth tables to see if this set is consistent.\n';
+  const formulas='A → B\nB / A';
+  const witnesses=['Valid','Invalid. Counterexample when A and B are true',
+    'Invalid. Counterexample when B is true and A is false'];
+  assert.equal(answer(validity+formulas+options(witnesses)),'(C)');
+  assert.equal(answer(validity+formulas+options(witnesses.toReversed())),'(A)');
+  assert.equal(answer(validity+'A → B\nA ∴ B'+options(witnesses)),'(A)');
+  assert.match(answer(validity+'A ∧ ¬A ⊢ B'),/^Valid\./);
+  assert.match(answer(consistent+'P → Q\nP\n¬Q'),/^Inconsistent\./);
+  assert.match(answer(consistent+'P ∧ ¬Q\nR'),/P = T, Q = F, R = T/);
+  const request='Construct a complete truth table to see if this argument is valid.\n';
+  const table=answer(request+formulas+options(witnesses));
+  assert.match(table,/^\(C\) Invalid\.[\s\S]*A = F, B = T\./);
+  assert.equal(table.split('\n').length,8);
+  const many='A ∧ B ∧ C ∧ D\n¬E ∧ ¬F ∧ ¬G';
+  const right='Consistent. Consistent valuation when A, B, C, and D are true and E, F, and G are false';
+  assert.equal(answer(consistent+many+options([right,'Inconsistent'])),'(A)');
+  for(const bad of ['A is false','B is true and A is true','B is true and A and B are false',
+    'B is true and Z is false','B is true and A is false because I say so']){
+    assert.equal(answer(validity+formulas+options(['Valid','Invalid. Counterexample when '+bad])),undefined);
+  }
+  for(const bad of ['P / Q / R','P → Q\nP','P / ','A;B;C;D;E;F;G;H / I','P / [Q}'])
+    assert.equal(answer(validity+bad),undefined);
+  assert.equal(answer(validity+formulas+options([witnesses[2],witnesses[2]])),undefined);
+  assert.equal(answer(request+many+' / C'),undefined);
+});
+
+test('ranked plural choices can return several labels without triggering a long essay',async()=>{
+  const prompt='Which of these are least likely to melt at room temperature?';
+  const opts=options(['Ice','Steel','Copper']);
+  const {sent,body}=await classify(prompt+opts,'(B), (C)');
+  assert.equal(sent.grammar,undefined);
+  assert.equal(sent.max_tokens,128);
+  assert.equal(body.text,'(B), (C)');
+  for(const extra of [' Explain why.', ' Give examples.', ' Rank all options.', ' Show your work.']){
+    const {sent}=await classify(prompt+extra+opts,'Explanation');
+    assert.equal(sent.grammar,undefined);
+    assert.notEqual(sent.max_tokens,128);
+  }
 });
 
 test('the 9B profile validates a single token and leaves ordinary requests unconstrained',async()=>{

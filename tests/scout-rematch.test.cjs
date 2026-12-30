@@ -19,6 +19,15 @@ test('match each attempt to the question, modality and exact target, including e
   })));
   Object.assign(attempts[0],{pass:false,error:'timeout'});
   Object.assign(attempts[3],{pass:false,answer:hash('(d)')});
+  const {snapshot}=require('../tools/scout-lab/rematch-progress.cjs');
+  const lines=attempts.slice(0,3).map(row=>JSON.stringify(row)).join('\n')+'\n';
+  const progress=snapshot(items,lines+'{"partial":');
+  assert.equal(progress.attempts,3);
+  assert.equal(progress.n,1);
+  assert.equal(progress.both,0);
+  assert.equal(progress.scout[0].correct,1);
+  assert.equal(progress.scout[1].errors,1);
+  assert.throws(()=>snapshot(items,lines+lines));
   const result=score(items,attempts);
   assert.equal(result.pairs.both,1698);
   assert.equal(result.rank.voice.errors,1);

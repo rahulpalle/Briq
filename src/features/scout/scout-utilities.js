@@ -1664,25 +1664,59 @@ const scoutUtilities=(()=>{
     return letters.join(sep)+(rule[5]?.toLowerCase()==='with'?sep:'');
   }
 
-  // Evaluate small propositional truth tables directly. Use only the given
-  // formulas, with at most 64 rows and no execution of user-supplied code.
+  // A proposed witness must give a complete, unambiguous assignment. Check
+  // the assignment against the formulas rather than trusting its description.
+  function valuation(option,variables){
+    const values=new Map();
+    const clauses=option.replace(/[.]$/,'').replace(/\b(true|false)(?:,\s*(?:and\s+)?| and )/g,'$1\n').split('\n');
+    // Split only *after* a truth value. Commas and "and" within a list bind
+    // several variables to the same value.
+    for(const clause of clauses){
+      const m=clause.match(/^([A-Z](?:(?:,\s*(?:and\s+)?| and )[A-Z])*) (?:is|are) (true|false)$/);
+      if(!m)return;
+      for(const name of m[1].match(/[A-Z]/g)){
+        if(values.has(name)||!variables.includes(name))return;
+        values.set(name,m[2]==='true');
+      }
+    }
+    if(values.size===variables.length)return variables.map(v=>values.get(v));
+  }
+
+  // Evaluate bounded propositional formulas, without executing user code.
+  // Limit printed tables to 64 rows and witness searches to 256 assignments.
   function truthTable(text){
-    if(!/^(?:(?:build|show|draw|construct|give|create|make|write) (?:me )?(?:a |the )?(?:complete |full )?)?truth tables?\b/i.test(text))return;
+    if(!/^(?:(?:build|show|draw|construct|give|create|make|write|use|using) (?:me )?(?:a |an |the )?(?:complete |full |indirect )?)?truth tables?\b/i.test(text))return;
     const [body,choices,...rest]=text.split(/\n(?:Options|Choices):\s*/i);
     if(rest.length || /\b(?:only|except|instead|without|ignore|code|format|json|csv|proof|laws?|simplify|exclude|nand|nor|xor)\b/i.test(body))return;
-    const ask=body.match(/^(.*?truth tables?(?: for)?(?: the following (?:pairs? of )?(?:propositions|statements|expressions|formulas))?)[.:]?\s*(.+)$/i);
     const lines=body.trim().split(/\r?\n/);
-    if(!ask && lines.length!==2)return;
+    const head=lines[0];
+    const argument=lines.length>1 && /\bargument\b/i.test(head) && /\b(?:valid|invalid)\b/i.test(head);
+    const consistency=lines.length>1 && /\bset\b/i.test(head) && /\b(?:consistent|inconsistent)\b/i.test(head);
+    const check=argument||consistency;
+    if(check && (lines.length>10 || argument===consistency ||
+      /\b(?:not|unless|compare|skip|translate|list all|select all|every counterexample|all valuations|conditional proof)\b/i.test(head)))return;
+    const showTable=!check || /\b(?:build|show|draw|construct|give|create|make|write|complete|full|display)\b/i.test(head);
+    const ask=body.match(/^(.*?truth tables?(?: for)?(?: the following (?:pairs? of )?(?:propositions|statements|expressions|formulas))?)[.:]?\s*(.+)$/i);
+    if(!check && !ask && lines.length!==2)return;
     const heading=ask?ask[1]:lines[0];
-    if(!ask && (!/\b(?:equivalent|contradictory|consistent|inconsistent)\b/i.test(heading) ||
+    if(!check && !ask && (!/\b(?:equivalent|contradictory|consistent|inconsistent)\b/i.test(heading) ||
         /\b(?:if and only if|always|compare with|provide|skip|just the|do not|not to|unless)\b/i.test(heading)))return;
-    const formulas=(ask?ask[2]:lines[1]).replace(/[.?!]$/,'').split(/\s+and\s+|\s*,\s*/i);
-    if(formulas.length>2 || (choices && formulas.length!==2))return;
+    let formulas;
+    if(check){
+      const sections=lines.slice(1).join('\n').split(/[/∴⊢]/);
+      if(sections.length!==(argument?2:1))return;
+      formulas=sections[0].trim().split(/[\n,;]/).map(s=>s.trim());
+      if(argument)formulas.push(sections[1].trim());
+      if(formulas.length>10)return;
+    }else{
+      formulas=(ask?ask[2]:lines[1]).replace(/[.?!]$/,'').split(/\s+and\s+|\s*,\s*/i);
+      if(formulas.length>2 || (choices && formulas.length!==2))return;
+    }
     const variables=[...new Set(formulas.join('').match(/[A-Z]/g))].sort();
-    if(!variables.length || variables.length>6)return;
+    if(!variables.length || variables.length>(showTable?6:8))return;
     function parse(input){
       const s=input.replace(/\s/g,'');
-      if(!s.length || s.length>100 || /[^A-Z()~¬∧·•∨⊃→≡↔]/.test(s))throw Error();
+      if(!s.length || s.length>100 || /[^A-Z()[\]{}~¬∧·•∨⊃→≡↔]/.test(s))throw Error();
       const prec={'∧':4,'·':4,'•':4,'∨':3,'⊃':2,'→':2,'≡':1,'↔':1};
       let i=0;
       function atom(){
@@ -1691,9 +1725,10 @@ const scoutUtilities=(()=>{
           const child=atom();
           return row=>!child(row);
         }
-        if(item==='('){
+        if(item==='('||item==='['||item==='{'){
+          const close=item==='('?')':item==='['?']':'}';
           const result=read(1);
-          if(s[i++]!==')')throw Error();
+          if(s[i++]!==close)throw Error();
           return result;
         }
         if(!variables.includes(item))throw Error();
@@ -1720,14 +1755,48 @@ const scoutUtilities=(()=>{
     const headings=variables.concat(formulas);
     const line=cells=>'| '+cells.join(' | ')+' |';
     const table=[line(headings),line(headings.map(()=>'---'))];
-    let equal=0,both=0;
+    // An invalid argument needs true premises and a false conclusion.
+    // For a consistent set every formula must be true.
+    const witness=values=>evaluate.every((fn,i)=>fn(values)===(!argument || i!==evaluate.length-1));
+    let equal=0,both=0,example;
     const n=2**variables.length;
     for(let row=0;row<n;row++){
       const values=variables.map((_,i)=>!(row & (1<<(variables.length-i-1))));
       const results=evaluate.map(f=>f(values));
       if(results[0]===results[1])equal++;
       if(results[0]&&results[1])both++;
-      table.push(line(values.concat(results).map(x=>x?'T':'F')));
+      if(check && !example && witness(values))example=values;
+      if(showTable)table.push(line(values.concat(results).map(x=>x?'T':'F')));
+    }
+    if(check){
+      const label=argument?(example?'Invalid':'Valid'):(example?'Consistent':'Inconsistent');
+      let pick='';
+      if(choices){
+        const rows=choices.trim().split(/\r?\n/);
+        const matches=[];
+        for(const [i,row] of rows.entries()){
+          const prefix='('+String.fromCharCode(65+i)+') ';
+          if(!row.startsWith(prefix))return;
+          const [title,details,...other]=row.slice(prefix.length).trim().replace(/\.$/,'').split(/\.\s+/);
+          if(title.toLowerCase()!==label.toLowerCase() || other.length)continue;
+          if(details){
+            const intro=argument?/^counterexample when /i:/^(?:consistent )?valuation when /i;
+            if(!example || !intro.test(details))continue;
+            const assigned=valuation(details.replace(intro,''),variables);
+            if(!assigned || !witness(assigned))continue;
+            example=assigned;
+          }
+          matches.push(prefix);
+        }
+        if(matches.length!==1)return;
+        pick=matches[0];
+        if(!showTable && !/\b(?:explain|justify|describe|why|reasoning)\b/i.test(head))return pick.trim();
+      }
+      const reason=example?
+        (argument?'The premises are true and the conclusion is false when ':'All statements are true when ')+
+        variables.map((v,i)=>v+' = '+(example[i]?'T':'F')).join(', ')+'.':
+        argument?'No assignment makes the premises true and the conclusion false.':'No assignment makes all statements true.';
+      return pick+label+'. '+reason+(showTable?'\n\n'+table.join('\n'):'');
     }
     if(formulas.length===1)return table.join('\n');
     const [label,why]=equal===n?['Logically equivalent','The results match in every row.']:
