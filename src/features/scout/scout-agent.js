@@ -252,8 +252,10 @@ function scoutReviewCommand(text){
   // Broad recognition may stop an action. Keep permission to send narrow and explicit.
   const veto=command.replace(/^(?:(?:no|wait|actually|hold on|please|(?:can|could|would) you)[, ]+)+(?=please |cancel|stop|do[n ]|never|discard|abort|pause|wait|hold)/,'')
     .replace(/[, ]+please$/,'').replace(/\?$/,'');
-  const cancel=command==='no' || /^(?:never ?mind|(?:cancel|stop|discard|abort|(?:don['’]?t|do not|never) send)(?: (?:it|that|this|the))?(?: (?:message|email|draft|action|request|task))?(?: (?:now|yet|anymore|for now))?)$/.test(veto);
-  if(!cancel && /^(?:stop|pause|wait|hold (?:on|up)|hang on|give me|one (?:moment|second))(?: (?:for )?(?:(?:a|one) )?(?:sec(?:ond)?|minute|moment|now))?$/.test(veto))return 'hold';
+  const halt=/^(?:stop (?:working(?: on (?:this|that|it))?|what you(?: are|['’]re) doing)|(?:don['’]?t|do not) (?:proceed|continue))$/.test(veto);
+  const cancel=halt || command==='no' || /^(?:never ?mind|(?:cancel|stop|discard|abort|(?:don['’]?t|do not|never) send)(?: (?:it|that|this|the))?(?: (?:message|email|draft|action|request|task))?(?: (?:now|(?:just )?yet|anymore|for now))?)$/.test(veto);
+  if(/^(?:wait|hold off) until i (?:confirm|approve|say so)$/.test(veto))return 'hold';
+  if(!cancel && /^(?:(?:stop|pause|wait|hold off)(?: (?:on )?(?:this|it|that))?|hold (?:on|up)|hang on|give me|one (?:moment|second))(?: (?:for )?(?:(?:a|one) )?(?:sec(?:ond)?|minute|moment|now))?$/.test(veto))return 'hold';
   if(!cancel && /^(?:before you (?:do that|send(?: it)?),? )?(?:check with me|ask me|let me review it)(?: first)?$/.test(veto))return 'hold';
   const send=/^(?:yes,? )?send(?: it| this| (?:the )?message)?(?: now)?$/.test(command);
   if(cancel || send)return cancel?'cancel':'send';

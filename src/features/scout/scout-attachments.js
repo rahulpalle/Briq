@@ -256,6 +256,13 @@ const scoutAttachmentViews=(()=>{
     dialog.append(bar,target);
     document.body.append(dialog);
     dialog.addEventListener('close',()=>{clearMedia(dialog);dialog.remove();},{once:true});
+    // Close the focused preview before a drawer or shortcut can consume Esc.
+    dialog.addEventListener('keydown',event=>{
+      if(event.key!=='Escape' || event.defaultPrevented || event.target.closest('dialog')!==dialog)return;
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.close();
+    });
     dialog.addEventListener('click',event=>{
       if(event.target!==dialog)return;
       const rect=dialog.getBoundingClientRect();

@@ -464,6 +464,10 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
       const digest=payload.mailDigest===true,brief=payload.mailBrief===true;
       const customAgent=!digest && !brief && payload.agentTools && typeof payload.agentTools==='object' && !selectionKind && !webQuery && !reviseMessage && !request.scoutDraft && payload.sharedReply!==true?payload.agentTools:null;
       const pageCitations=new Map();
+      // A page lookup may lead to another tool before the final answer.
+      // Carry only URLs resolved by the reader across that round trip.
+      const respond=data=>reply(200,pageCitations.size?{...data,webCitations:
+        [...pageCitations].map(([url,title])=>({url,title,...(data.text?{after:data.text.length}:{})}))}:data);
       let chatSources=[],chatPages=null;
       if(customAgent){
         tools.push(webPageTool);
@@ -751,7 +755,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           const readAt=new Date();
           if(!Array.isArray(zones) || !zones.length || zones.length>6 || zones.some(zone=>!clockContext(zone,readAt)))
             return reply(502,{error:'Scout could not identify the requested time zone. Try the city and country.'});
-          if(payload.clockFollowup===true)return reply(200,{clockZones:zones});
+          if(payload.clockFollowup===true)return respond({clockZones:zones});
 
           // Older clients expect a final answer. Complete their clock lookup here with the same model.
           parameters.instructions+=' Clock readings: '+zones.map(zone=>clockContext(zone,readAt)).join('; ')+'.';
@@ -767,14 +771,14 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           try{lookup=JSON.parse(call.arguments);}catch{}
           if(typeof lookup?.query!=='string' || !lookup.query.trim() || lookup.query.length>1600 || typeof lookup.continueTask!=='boolean')
             return reply(502,{error:'Scout could not prepare the web search.'});
-          return reply(200,{webQuery:lookup.query.trim(),continueTask:lookup.continueTask});
+          return respond({webQuery:lookup.query.trim(),continueTask:lookup.continueTask});
         }
         if(call?.name==='read_connected_file'){
           let args;
           try{args=JSON.parse(call.arguments);}catch{}
           if(!readable.includes(args?.provider) || typeof args.id!=='string' || !args.id || args.id.length>128)
             return rejectTool('Invalid connected file.','Choose a file ID returned by the connected search.');
-          return reply(200,{external:{operation:'read_cloud_file',provider:args.provider,id:args.id,continueTask:true}});
+          return respond({external:{operation:'read_cloud_file',provider:args.provider,id:args.id,continueTask:true}});
         }
         if(call?.name==='search_connected_app'){
           let lookup;
@@ -786,13 +790,13 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           if(!Number.isSafeInteger(page) || page<0 || typeof unreadOnly!=='boolean' || typeof allPages!=='boolean' ||
             (allPages && page) || ((unreadOnly || allPages) && !['gmail','outlook'].includes(lookup.app)))
             return rejectTool('Invalid connected search.','Use next for a single page, or allPages on page zero for mail only.');
-          return reply(200,{appSearch:{app:lookup.app,query:lookup.query,...(page?{page}:{}),...(unreadOnly?{unreadOnly}:{}),...(allPages?{allPages}:{})}});
+          return respond({appSearch:{app:lookup.app,query:lookup.query,...(page?{page}:{}),...(unreadOnly?{unreadOnly}:{}),...(allPages?{allPages}:{})}});
         }
         if(['inspect_account','read_current_page','search_workspace','read_workspace_passage','test_snippet','inspect_business','create_agent','move_deal','check_calculation','work_plan','review_page','use_briq_control','plugin_directory','workspace_app'].includes(call?.name)){
           try{
             const args=JSON.parse(call.arguments);
             if(args && typeof args==='object' && !Array.isArray(args) && call.arguments.length<=4000)
-              return reply(200,{agentStep:{name:call.name,args}});
+              return respond({agentStep:{name:call.name,args}});
           }catch{}
           return rejectTool('Scout returned an invalid work step.','Use the exact tool schema with a smaller argument object.');
         }
@@ -800,7 +804,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           try{
             const args=JSON.parse(call.arguments);
             if(args && typeof args==='object' && !Array.isArray(args) && call.arguments.length<=18000)
-              return reply(200,call.name==='inspect_suite'?{inspect:args}:{external:args});
+              return respond(call.name==='inspect_suite'?{inspect:args}:{external:args});
           }catch{}
           return rejectTool('Scout returned invalid suite parameters.','Use the exact tool schema and shorter field values.');
         }
@@ -808,7 +812,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           try{
             const fileEdit=JSON.parse(call.arguments);
             if(typeof fileEdit.fileId==='string' && fileEdit.fileId.length<=160 && fileEdit.edit && call.arguments.length<=24000)
-              return reply(200,{fileEdit});
+              return respond({fileEdit});
           }catch{}
           return rejectTool('Scout returned an incomplete file edit.','Use the returned file ID and one complete edit.');
         }
@@ -821,7 +825,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
               value.every(row=>Array.isArray(row) && row.length>0 && row.length<=200 &&
                 row.every(cell=>typeof cell==='string' && cell.length<=2000)) &&
               value.reduce((total,row)=>total+row.length,0)<=200)
-              return reply(200,{selectionEdit:{replacement:value}});
+              return respond({selectionEdit:{replacement:value}});
           }catch{}
           return reply(502,{error:'The model did not return a valid selection edit.'});
         }
@@ -830,7 +834,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           try{ids=JSON.parse(call.arguments).ids;}catch{}
           if(!Array.isArray(ids) || !ids.length || ids.length>4 || !ids.every(id=>typeof id==='string' && id.length<=160))
             return rejectTool('The model requested an invalid file selection.','Supply 1 to 4 file IDs from the file list.');
-          return reply(200,{readFiles:ids});
+          return respond({readFiles:ids});
         }
         if(call?.name===compose.name) {
           let draft;
@@ -843,7 +847,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
           const fileType=artifactType || draft.fileType;
           if(!['Slide','Doc','Chart','Sheet','Form','Note'].includes(fileType))return rejectTool('Invalid draft type.','Choose a supported file type.');
           const {continueTask,...fileDraft}=draft;
-          return reply(200,{draft:fileDraft,artifactType:fileType,...(agent && continueTask===true?{continueTask:true}:{})});
+          return respond({draft:fileDraft,artifactType:fileType,...(agent && continueTask===true?{continueTask:true}:{})});
         }
         if (allowActions) {
           const call=data.output?.find(entry=>entry.type==='function_call' && entry.name===actionTool.name);
@@ -851,7 +855,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
             try {
               const {actions,continueTask}=JSON.parse(call.arguments);
               assistantActions.validateAssistantActions(actions);
-              return reply(200,{actions,...(agent && continueTask===true?{continueTask:true}:{})});
+              return respond({actions,...(agent && continueTask===true?{continueTask:true}:{})});
             } catch(error) {
               return rejectTool('The model returned an invalid action plan. No changes were applied.',
                 error instanceof SyntaxError?'Provide a complete JSON action list.':error.message);
@@ -860,8 +864,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
         }
         const text = (data.output ?? []).flatMap(item => item.content ?? [])
           .filter(item => item.type === 'output_text' && typeof item.text === 'string').map(item => item.text).join('\n').trim();
-        if(text && pageCitations.size)return reply(200,{text,webCitations:[...pageCitations].map(([url,title])=>({url,title,after:text.length}))});
-        return text ? reply(200,{text}) : reply(502,{error:'Scout didn’t get a complete reply. You can resend your request.'});
+        return text ? respond({text}) : reply(502,{error:'Scout didn’t get a complete reply. You can resend your request.'});
       } catch (error) {
         return reply(error.name === 'TimeoutError' ? 504 : 502, { error: 'The model request could not be completed.' });
       } finally {

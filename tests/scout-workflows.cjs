@@ -1,14 +1,15 @@
 // Isolated workspaces. Defaults to built-in Scout. Use --model=ID for paid comparisons.
 const bench=require('./scout-benchmark-model.cjs'),{model}=bench;
 if(model!=='local' && !process.argv.includes('--quick') && !process.argv.includes('--full'))
-  throw Error('Select --quick (30 standard or 36 complex workflows) or explicitly specify --full (1,000 standard or 96 complex workflows) for a paid benchmark.');
+  throw Error('Select --quick or explicitly specify --full for a paid benchmark. Full suite sizes are 1,000 standard, 96 complex, 60 exam, 30 holdout or 32 mixed workflows.');
 const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const iso=i=>new Date(Date.UTC(2032,0,i+1)).toISOString().slice(0,10);
 const stamp=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':');
 const voice=process.argv.includes('--voice'),complex=process.argv.includes('--complex');
-const exam=process.argv.includes('--holdout')?'transfer':process.argv.includes('--exam')?'challenge':null;
+const exam=process.argv.includes('--mixed')?'mixed':process.argv.includes('--holdout')?'transfer':process.argv.includes('--exam')?'challenge':null;
 function suite(i){
+  if(exam==='mixed')return require('./scout-mixed-cases.cjs')(i);
   if(exam)return require('./scout-exam-cases.cjs')(i,exam==='transfer');
   if(complex)return require('./scout-complex-cases.cjs')(i);
   const name='Cobalt '+(1000+i),day=iso(i),start=i*43%1210,duration=i*37%166+1;
@@ -58,7 +59,7 @@ async function run(){
     await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'});
-    const n=exam?(process.argv.includes('--quick')?1:3):process.argv.includes('--quick')?3:complex?8:100;
+    const n=exam?(process.argv.includes('--quick')?1:exam==='mixed'?4:3):process.argv.includes('--quick')?3:complex?8:100;
     for(let first=0;first<n;first+=4){
       const ctx=await browser.newContext({timezoneId:'UTC'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
@@ -137,7 +138,7 @@ async function run(){
     const times=results.map(r=>r.elapsedMs).sort((a,b)=>a-b);
     const score={passed:results.filter(r=>r.pass).length,total:results.length,
       persisted:results.filter(r=>r.persisted).length,p50Ms:times[Math.ceil(times.length*.5)-1],p95Ms:times[Math.ceil(times.length*.95)-1]};
-    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,exam,errors,score,summary,totals:bench.aggregate(results),results},null,2));
+    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,exam,...(exam==='mixed'?{seed:Number(process.env.SCOUT_MIX_SEED ?? 63481)}:{}),errors,score,summary,totals:bench.aggregate(results),results},null,2));
     if(errors.length||results.some(r=>!r.pass))process.exitCode=1;
   }finally{
     await browser?.close();server.closeAllConnections();server.close();

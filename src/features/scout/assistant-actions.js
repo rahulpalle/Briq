@@ -45,8 +45,22 @@ function assistantActionTool() {
 function scoutCommandPhrases(encoded,strings){
   const polite=/^(?:(?:please|pls|plz|(?:can|could|would) (?:you|u))\s+)+/i;
   const clean=encoded.replace(polite,'').replace(/^i need (?:two|three|four|several|\d+) things(?: for [^.!?\n]+)?[.:]\s+(?=save |create |make |block |draft )/i,'');
-  const sentences=clean.replace(/\uE000(\d+)\uE001(?=\s+(?:Create|Make|Block|Give|Save|Draft|Add|Leave|Schedule|Put|Set up|Start)\s)/g,(token,n)=>/[.!?]$/.test(strings[n])?token+'.':token);
-  const steps=sentences.split(/[.!?]\s+(?=(?:(?:then|please) )?(?:create|make|block|give|save|draft|add|leave|schedule|put|set up|start|just)\s)/i);
+  // Work on protected tokens only. A quoted transcript (including newlines)
+  // must never become a sequence of instructions.
+  let sequence=clean;
+  const rows=clean.split(/\r?\n/).map(row=>row.trim()).filter(Boolean);
+  if(rows.length>1 && rows.every(row=>/^\d+[.)]\s+/.test(row))){
+    sequence=rows.map(row=>row.replace(/^\d+[.)]\s+/,'')).join('\n');
+  }else if(rows.length>1 && /\bwith (?:these |the )?tasks:$/i.test(rows[0]) &&
+           rows.slice(1).every(row=>/^[-*•]\s+\S/.test(row))){
+    const titles=rows.slice(1).map(row=>row.replace(/^[-*•]\s+/,''));
+    if(titles.some(title=>!/^\uE000\d+\uE001$/.test(title) && /[\uE000\uE001]/.test(title)))
+      throw Error('Use one task title per line.');
+    sequence=rows[0]+' '+titles.map(title=>title.includes('\uE000')?title:
+      '\uE000'+(strings.push(title)-1)+'\uE001').join(', ');
+  }
+  const sentences=sequence.replace(/\uE000(\d+)\uE001(?=\s+(?:Create|Make|Block|Give|Save|Draft|Add|Leave|Schedule|Put|Set up|Start)\s)/g,(token,n)=>/[.!?]$/.test(strings[n])?token+'.':token);
+  const steps=sentences.split(/(?:[.!?]\s+|[;\n]+\s*|,?\s+(?:and\s+)?then\s+)(?=(?:then )?(?:please )?(?:create|make|block|give|save|draft|add|leave|schedule|put|set up|start|just|append|rename|move|mark|assign|complete|set|reschedule|open|star|unstar)\s)/i);
   const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
   const normalizeDate=(_,month,day,year)=>year+'-'+String(months.indexOf(month.slice(0,3).toLowerCase())+1).padStart(2,'0')+'-'+day.padStart(2,'0');
   const date=/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) (\d\d?)(?:st|nd|rd|th)?,? (\d{4})\b/gi;
@@ -56,16 +70,15 @@ function scoutCommandPhrases(encoded,strings){
     let line=step.trim().replace(i?/^then /i:polite,'').replace(polite,'').replace(/[.!?]$/,'');
     if(!line)return encoded;
     if(i && /^just (?:a |an )?(?:calendar )?event$/i.test(line) && /^schedule event /i.test(normalized.at(-1)))continue;
-    if(/^(?:block|schedule|give|add (?:a )?task|set (?:the )?(?:due date|deadline))\b/i.test(line))line=line.replace(date,normalizeDate);
+    if(/^(?:block|schedule|reschedule|give|add (?:a )?task|set (?:the )?(?:due date|deadline))\b/i.test(line))line=line.replace(date,normalizeDate);
     let m;
     if((m=/^(?:save|put|store) (\uE000\d+\uE001) (?:as|in|into) (?:a )?(?:new )?note (?:called|named|titled) (.+)$/i.exec(line))){
       line='create note '+m[2]+': '+m[1];
     }else if((m=/^(?:save|put|create|make) (?:a )?(?:new )?note (?:called|named|titled) (.+?) (?:containing|saying|that says|with (?:the )?text) (\uE000\d+\uE001)(?: (?:inside|in|under) (a new |the |a )?folder (?:called |named )?(.+))?$/i.exec(line))){
-      if(m[4]){
-        if(!/^a new $/i.test(m[3] || ''))return encoded;
-        normalized.push('create folder '+m[4]);
-      }
-      line='create note '+m[1]+': '+m[2]+(m[4]?', then move '+m[1]+' to '+m[4]:'');
+      const newFolder=/^a new $/i.test(m[3] || '');
+      if(newFolder)normalized.push('create folder '+m[4]);
+      line='create note '+m[1]+': '+m[2];
+      if(m[4])line+=newFolder?', then move '+m[1]+' to '+m[4]:' in folder '+m[4];
     }else if((m=/^set up (.+?) as a project (?:and )?(?:put|add) (?:these |the )?(?:\d+ |two |three |four )?(?:items|tasks) (?:on|to) (?:its|the) task list:\s*(.+)$/i.exec(line))){
       line='create project '+m[1]+' with tasks '+m[2];
     }else if((m=/^(?:start|set up|create|make) (?:a )?(?:new )?project (?:called |named )?(\uE000\d+\uE001|[\p{L}\d_-]+(?: +[\p{L}\d_-]+)*)$/iu.exec(line))){
@@ -73,12 +86,14 @@ function scoutCommandPhrases(encoded,strings){
       line='create project '+project;
     }else if(project && (m=/^give (.+?) (?:one|a|the) task[,:]? (\uE000\d+\uE001|[\p{L}\d_-]+(?: +[\p{L}\d_-]+)*),? due (today|tomorrow|\d{4}-\d\d-\d\d)$/iu.exec(line))){
       line='add task '+m[2]+' to '+project+' assigned to '+m[1]+' due '+m[3];
-    }else if((m=/^block (\d+) (minutes?|mins?|hours?|hrs?)(?: (?:on|in) my calendar)? for (.+?) (?:starting )?at (\d{1,2}(?::\d\d)?\s*(?:am|pm)?) (?:on )?(today|tomorrow|\d{4}-\d\d-\d\d)$/i.exec(line))){
-      const duration=Number(m[1])*(/^h/i.test(m[2])?60:1);
-      const [hour,minute]=assistantClockTime(m[4]).split(':').map(Number);
-      const end=hour*60+minute+duration;
-      if(!duration||end>=1440||minute>59)throw Error('Choose a valid duration within the same day.');
-      line='schedule event '+m[3]+' '+m[5]+' at '+m[4]+' to '+Math.floor(end/60)+':'+String(end%60).padStart(2,'0');
+    }else if((m=/^block (\d+) (minutes?|mins?|hours?|hrs?)(?: (?:and )?(\d+) (?:minutes?|mins?))?(?: (?:on|in) my calendar)? for (.+?) (?:starting )?at (\d{1,2}(?::\d\d)?\s*(?:am|pm)?) (?:on )?(today|tomorrow|\d{4}-\d\d-\d\d)$/i.exec(line))){
+      const hours=/^h/i.test(m[2]);
+      const duration=Number(m[1])*(hours?60:1)+Number(m[3] || 0);
+      if(!duration || duration>=1440 || (m[3] && !hours))
+        throw Error('Choose a positive duration shorter than 24 hours.');
+      const clock=assistantClockTime(m[5]);
+      const end=assistantBlockEnd(m[6],clock,duration);
+      line='schedule event '+m[4]+' '+m[6]+' at '+clock+' to '+end;
     }else if((m=/^block (today|tomorrow|\d{4}-\d\d-\d\d) from (\d{1,2}(?::\d\d)?\s*(?:am|pm)?) (?:to|until) (\d{1,2}(?::\d\d)?\s*(am|pm)?) as (?:an? )?(?:calendar )?(event|meeting) (?:called |named )?(.+)$/i.exec(line))){
       let start=m[2];
       if(m[4] && !/[ap]m/i.test(start)){
@@ -102,7 +117,7 @@ function assistantLocalActions(prompt) {
   if(/^(?:please )?open tasks(?:[?.!]|$| (?:assigned to|due|today|in)\b)/i.test(prompt.trim()))return null;
   const strings=[];
   if(/[\uE000\uE001]/.test(prompt))return null;
-  let protectedText=prompt.trim().replace(/"([^"\n]*)"|“([^”\n]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
+  let protectedText=prompt.trim().replace(/"([^"]*)"|“([^”]*)”/g,(_,a,b)=>'\uE000'+(strings.push(a??b)-1)+'\uE001');
   // An explicitly unsent dictation can have no quote marks. Preserve its punctuation.
   const spoken=/^(?:please )?(?:prepare|write|save|leave) an? unsent (?:email )?draft to ([^\s@]+@[^\s@]+) (?:titled|about|with subject) ([^,;.!?\n]+?) (?:saying|that says|containing) (.+)$/i.exec(protectedText);
   if(spoken && !protectedText.includes('\uE000') && !/\b(?:if|unless|after|when)\b/i.test(spoken[2])){
@@ -113,6 +128,9 @@ function assistantLocalActions(prompt) {
   // A trailing "don't send" qualifies an unsent draft, never a send operation.
   if(/\bdraft\b/i.test(protectedText))protectedText=protectedText.replace(/[.,;]?\s+(?:please )?(?:do not|don['’]t|never) send(?: it| this| the email)?[.!]?$/i,'');
   if(/["“”]/.test(protectedText) || /\b(?:don['’]t|do not|never|unless|instead of|without asking|if|once|until after|when|provided that|as soon as)\b/i.test(protectedText))return null;
+  if(/\b(?:create|make|add|schedule|block|save|move|rename|start|assign|draft|complete|mark)\b/i.test(protectedText) &&
+     /\b(?:only after|only upon|subject to|pending approval|as long as|after (?:you|we|they|the|my|our|approval|[^.!?\n]{1,90}\b(?:confirm|approv|repl|respond|accept)\w*))\b/i.test(protectedText))
+    throw Error('Please ask again once the condition is met. No changes were made.');
   const encoded=scoutCommandPhrases(protectedText,strings);
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);
   const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|reschedule|cancel|draft)';
@@ -123,6 +141,10 @@ function assistantLocalActions(prompt) {
   const actions=[];
   for (const raw of parts) {
     const line=raw.trim().replace(/^(?:(?:please|can you|could you|would you)\s+)+/i,'').replace(/[.!?]$/,'');
+    // A leftover connector is an unsupported continuation, not part of
+    // a name. Do not execute a prefix and silently drop an instruction.
+    if(/\bthen\s+\S/i.test(line) || /\b(?:and|[.])\s+(?:email|notify|publish|extract|organize|list|send|delete|share|summarize|generate|convert|build)\b/i.test(line))
+      throw Error('Please clarify the next step. No changes were made.');
     let m,action;
     if ((m=/^(?:create|make) (?:a |new )*(?:folder|project)\s+(?:(?:called|named)\s+)?(.+?)\s+with (?:these |the )?tasks\s*:?\s+(.+)$/i.exec(line))) {
       const project=read(m[1]);
@@ -132,9 +154,10 @@ function assistantLocalActions(prompt) {
     }
     if (/^(?:create|make|add)\s+.*?\b(?:called|named|titled)\s+.+?\s+(?:from|with|based on|using|about|containing)\s/i.test(line))return null;
     if (/^(?:create|make|add) (?:a |new )*(?:task|project|folder)\s+(?:list\s+)?(?:from|based on|using)\b/i.test(line))return null;
-    if (/\b(?:and|then)\s+(?:extract|organize|list|send|delete|share|summarize|generate|convert|build)\b/i.test(line)) return null;
     if ((m=/^(?:create|make|add) (?:an? |new )*(project|folder)\s+(?:(?:called|named)\s+)?(.+?)(?:\s+(?:in|under)\s+(.+))?$/i.exec(line)))
       action={action:'create_folder',name:read(m[2]),destination:read(m[3])};
+    else if ((m=/^(?:create|make|add) (?:a |new )*note\s+(?:(?:called|named)\s+)?(.+?)\s*:\s*(\uE000\d+\uE001) in folder (.+)$/i.exec(line)))
+      action={action:'create_note',name:read(m[1]),text:read(m[2]),destination:read(m[3])};
     else if ((m=/^(?:create|make|add) (?:a |new )*note\s+(?:(?:called|named)\s+)?(.+?)\s*:\s*(.+)$/is.exec(line)))
       action={action:'create_note',name:read(m[1]),text:read(m[2])};
     else if ((m=/^(?:create|make|add) (?:a |new )*note\s+(?:(?:called|named)\s+(.+)|([\uE000]\d+[\uE001]))$/i.exec(line)))
@@ -145,6 +168,8 @@ function assistantLocalActions(prompt) {
     }
     else if ((m=/^append (.+?) to (?:the note |note )?(.+)$/is.exec(line)))
       action={action:'append_note',text:read(m[1]),file:read(m[2])};
+    else if ((m=/^(?:add|create) (?:a |new )*task\s+(?:(?:called|named)\s+)?(.+?) assigned to (.+?) (?:in|to) (?:the )?(?:folder|project) (.+?)(?: due (.+))?$/i.exec(line)))
+      action={action:'add_task',title:read(m[1]),folder:read(m[3]),assignee:read(m[2]),due:read(m[4])};
     else if ((m=/^(?:add|create) (?:a |new )*task\s+(?:(?:called|named)\s+)?(.+?)(?:\s+(?:to|in)\s+(?:(?:the )?(?:folder|project) )?(.+?))?(?:\s+assigned to\s+(.+?))?(?:\s+due\s+(.+))?$/i.exec(line)))
       action={action:'add_task',title:read(m[1]),folder:read(m[2]) || 'this folder',assignee:read(m[3]),due:read(m[4])};
     else if ((m=/^mark (?:the task |task )?(.+?) (?:as )?(to do|in progress|done|complete|completed)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
@@ -156,7 +181,7 @@ function assistantLocalActions(prompt) {
     else if ((m=/^set (?:the )?(?:deadline|due date) for (.+?) to (\S+)(?: in (?:(?:folder|project) )?(.+))?$/i.exec(line)))
       action={action:'update_task',title:read(m[1]),due:read(m[2]),folder:read(m[3]) || 'this folder'};
     else if ((m=/^reschedule (?:the )?(?:meeting|event) (.+?) to (today|tomorrow|\d{4}-\d\d-\d\d)[T ](?:at )?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)(?: (?:to|until) (\d{1,2}(?::\d{2})?\s*(?:am|pm)?))?$/i.exec(line)))
-      action={action:'reschedule_event',event:read(m[1]),start:m[2]+'T'+assistantClockTime(m[3]),end:m[4]?m[2]+'T'+assistantClockTime(m[4]):''};
+      action={action:'reschedule_event',event:read(m[1]),...assistantTimeRange(m[2],m[3],m[4])};
     else if ((m=/^cancel (?:the )?(?:meeting|event) (.+)$/i.exec(line)))
       action={action:'cancel_event',event:read(m[1])};
     else if ((m=/^(?:take |add |save )?(?:meeting )?notes? (?:for|on) (.+?):\s*(.+)$/is.exec(line)))
@@ -166,9 +191,8 @@ function assistantLocalActions(prompt) {
     else if ((m=/^(?:open|enter) (?:the )?(?:(?:file|folder|project|document) )?(.+)$/i.exec(line)))
       action={action:'open_file',file:read(m[1])};
     else if ((m=/^(star|unstar) (.+)$/i.exec(line))) action={action:m[1].toLowerCase(),file:read(m[2])};
-    else if ((m=/^(?:schedule|create)\s+(?:(?:an? )?(event|meeting)\s+)?(.+?) (?:on |for |at )?(today|tomorrow|\d{4}-\d\d-\d\d)(?:[T ](?:at )?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?))?(?:\s*(?:to|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?))?$/i.exec(line))) {
-      const day=read(m[3]);
-      action={action:m[1]?.toLowerCase()==='meeting'?'schedule_meeting':'schedule_event',title:read(m[2]),start:day+(m[4]?'T'+assistantClockTime(m[4]):''),end:m[5]?day+'T'+assistantClockTime(m[5]):''};
+    else if ((m=/^(?:schedule|create)\s+(?:(?:an? )?(event|meeting)\s+)?(.+?) (?:on |for |at )?(today|tomorrow|\d{4}-\d\d-\d\d)(?:[T ](?:(?:at|from) )?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?))?(?:\s*(?:to|until)\s*(?:(\d{4}-\d\d-\d\d)T)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?))?$/i.exec(line))) {
+      action={action:m[1]?.toLowerCase()==='meeting'?'schedule_meeting':'schedule_event',title:read(m[2]),...assistantTimeRange(m[3],m[4],m[6],m[5])};
     } else if ((m=/^draft (?:an? )?email(?: to (\S+?))? (?:about|with subject|titled) (.+?)(?:\s*:\s*(.+))?$/is.exec(line)))
       action={action:'draft_email',to:read(m[1]),subject:read(m[2]),body:read(m[3])};
     if (!action) {
@@ -178,6 +202,34 @@ function assistantLocalActions(prompt) {
     actions.push(action);
   }
   return validateAssistantActions(actions);
+}
+
+// Add elapsed minutes, including midnight and daylight-saving transitions.
+// Reject dates JavaScript would silently roll into the following month.
+function assistantBlockEnd(day,clock,minutes){
+  const pad=n=>String(n).padStart(2,'0');
+  const local=d=>[String(d.getFullYear()).padStart(4,'0'),pad(d.getMonth()+1),pad(d.getDate())].join('-')+
+    'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+  if(!/^\d/.test(day)){
+    const now=new Date();
+    if(/^tomorrow$/i.test(day))now.setDate(now.getDate()+1);
+    day=local(now).slice(0,10);
+  }
+  const when=day+'T'+clock,start=new Date(when);
+  if(local(start)!==when)throw Error('That date or time does not exist.');
+  const end=new Date(+start+minutes*60000);
+  if(end.getFullYear()>9999 || +new Date(local(end))!==+end)
+    throw Error('Choose an unambiguous end time.');
+  return local(end);
+}
+
+function assistantTimeRange(day,from,to,endDay=day){
+  const period=to?.match(/(?:am|pm)$/i)?.[0];
+  if(period && from && !/[ap]m/i.test(from) && !/^(?:0\d|1[3-9]|2\d)/.test(from)){
+    from+=period;
+    if(assistantClockTime(from)>=assistantClockTime(to))throw Error('Specify AM or PM for both times.');
+  }
+  return {start:day+(from?'T'+assistantClockTime(from):''),end:to?endDay+'T'+assistantClockTime(to):''};
 }
 
 function assistantClockTime(text) {
@@ -217,8 +269,13 @@ function scoutCalendarInvite(prompt){
 
 function assistantCalendarValue(input) {
   const iso=input.trim();
-  if(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::00(?:\.0+)?)?(?:Z|[+-]\d\d:\d\d)$/i.test(iso) && Number.isFinite(Date.parse(iso)))
-    return calendarTime(new Date(iso));
+  if(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::00(?:\.0+)?)?(?:Z|[+-]\d\d:\d\d)$/i.test(iso) && Number.isFinite(Date.parse(iso))){
+    const wall=iso.slice(0,16).toUpperCase();
+    if(new Date(wall+'Z').toISOString().slice(0,16)!==wall)throw Error('That date or time does not exist.');
+    const instant=new Date(iso),local=calendarTime(instant);
+    if(+calendarDate(local)!==+instant)throw Error('Choose an unambiguous local time.');
+    return local;
+  }
   input=iso.replace(/(T\d\d:\d\d):00(?:\.0+)?$/, '$1');
   let value=input.trim().replace(/^(today|tomorrow)(?=T|$)/i,day=>{
     const d=new Date();if(day.toLowerCase()==='tomorrow')d.setDate(d.getDate()+1);

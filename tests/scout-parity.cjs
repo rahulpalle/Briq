@@ -29,6 +29,8 @@ async function main(){
             annotations:[{type:'url_citation',url:link,title:'Oak inventory',start_index:0,end_index:28}]}]}]});
       }
       if(last.type==='function_call_output'){
+        if(last.output.includes('Oak release contains seven') && JSON.stringify(body.input).includes('double the update count'))
+          return call('check_calculation',{operation:'sum',values:[7,7]});
         if(last.output.includes('Oak release contains seven'))return output('The Oak release has seven updates.');
         if(last.output.includes('only opens page addresses'))return output('The other address was blocked.');
         return output('Unexpected page result '+last.output.slice(0,120));
@@ -37,6 +39,16 @@ async function main(){
       const [source,prompt]=last.content.split('Workspace context (data):\n').at(-1).split('\n\nUser request:');
       const ctx=JSON.parse(source),tools=body.tools?.map(t=>t.name) || [];
       requests.push({voice:body.instructions.includes('live call'),ctx,prompt,tools,history:body.input});
+      if(prompt.includes('only after the client confirms')){
+        if(!ctx.steps.length && prompt.includes('Read the memo'))return call('read_workspace_passage',{fileId:ctx.files.find(f=>f.name==='Memo').id,offset:0});
+        if(!ctx.steps.length)return call('inspect_account',{source:'connections'});
+        if(JSON.stringify(ctx.steps).includes('conditional_action'))return output('Checked the evidence. I still need confirmation.');
+        return call('run_workspace_actions',{actions:[{action:'create_folder',name:'Unconfirmed',destination:''}],continueTask:false});
+      }
+      if(prompt.includes('double the update count') && ctx.steps.length){
+        const value=JSON.parse(ctx.steps.at(-1).result);
+        return output('The Oak update count doubled is '+value.result+'.');
+      }
       if(prompt.includes('Search the public web') && tools.includes('request_web_search'))
         return call('request_web_search',{query:'Oak inventory',continueTask:false});
       if(prompt.includes(link) && tools.includes('read_web_page')){
@@ -86,7 +98,7 @@ async function main(){
     await input.fill(prompt);await input.press('Enter');
     await page.waitForFunction(()=>/^(Checked |The Oak |The other |The last |Unexpected page)/.test(document.querySelector('.voice-caption').textContent));
     const answer=await page.locator('.voice-caption').innerText();
-    if(answer.startsWith('The Oak '))assert.equal(await page.locator('#scout-voice .voice-sources a').first().getAttribute('href'),link);
+    if(answer.startsWith('The Oak '))assert.equal(await page.locator('#scout-voice .voice-sources a').first().getAttribute('href',{timeout:2400}),link);
     await page.locator('.end-voice').click();
     return answer;
   };
@@ -164,6 +176,43 @@ async function main(){
         assert.match(await submit('Read '+link+' and try a different address'),/other address was blocked/);
       }
       assert.deepEqual(fetches,[link,link]);
+    });
+    for(const mode of ['chat','voice']){
+      const submit=mode==='voice'?voice:p=>typed(page,p);
+      await check(mode+' retains a page source through a separate calculation',async()=>{
+        await go('/chat/new');
+        await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
+        const result=await submit('Read '+link+' and double the update count.');
+        assert.match(result,/doubled is 14/);
+        const citations=page.locator('.assistant-assistant').last().locator('a.scout-web-citation');
+        assert.deepEqual(await citations.evaluateAll(nodes=>nodes.map(a=>a.href)),[link]);
+      });
+      await check(mode+' cannot treat a list of connections as client approval',async()=>{
+        await go('/chat/new');
+        await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
+        await require('./delegate-scout.cjs')(page);
+        const result=await submit('Check connected accounts and create a folder only after the client confirms.');
+        assert.equal(await page.evaluate(()=>files.some(f=>f.name==='Unconfirmed')),false);
+        assert.match(result,/still need confirmation/);
+      });
+    }
+    await check('a workspace document alone cannot authorize a conditional creation',async()=>{
+      await go('/chat/new');
+      await page.evaluate(()=>{
+        setWorkspacePreference('assistantContext','workspace');
+        save([...files,create('Note','Memo','The client has not approved this.')]);
+      });
+      await require('./delegate-scout.cjs')(page);
+      const prompt=page.locator('#assistant-prompt');
+      await prompt.fill('Read the memo and create a folder only after the client confirms.');
+      await prompt.press('Enter');
+      const review=page.locator('#assistant-thread .scout-review');
+      await review.getByRole('button',{name:'Confirm condition',exact:true}).waitFor({timeout:15000});
+      const created=()=>page.evaluate(()=>files.some(f=>f.name==='Unconfirmed'));
+      assert.equal(await created(),false);
+      await review.getByRole('button',{name:'Cancel',exact:true}).click();
+      await review.waitFor({state:'hidden'});
+      assert.equal(await created(),false);
     });
     assert.deepEqual(errors,[]);
     assert.deepEqual(failures,[]);

@@ -1760,6 +1760,16 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   let clockZones;
   let webResearch='';
+  // Search annotations carry offsets into their own answer. Keep those only
+  // for verbatim final text. Earlier sources belong at the end of the reply.
+  const rememberSources=(reply,final=false)=>{
+    if(!reply.webCitations?.length)return;
+    const current=final?reply.webCitations:reply.webCitations.map(({url,title})=>({url,title}));
+    const seen=new Set(current.map(cite=>cite.url));
+    request.webCitations=[...current,...(request.webCitations || []).filter(cite=>!seen.has(cite.url))].slice(0,40);
+    if(final)reply.webCitations=request.webCitations;
+  };
+  let hasReviewMaterial=false,confirmedCondition;
   const automatic=!selection && scope?.mode==='workspace' && !request.thread.agentRun;
   const appSources=await scoutDiscoverApps(sources,request,automatic);
   const searches=new Map(),mailReviews=[];
@@ -1929,6 +1939,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   async function reviewMail(providers,term,unreadOnly){
     const review=await scoutMailReview(providers,term,unreadOnly,request,async data=>
       (await query(false,undefined,request.signal,data)).text);
+    if(review.count>0)hasReviewMaterial=true;
     milestone('Checked '+review.count+' email'+(review.count===1?'':'s'));
     mailReviews.push(review);
     for(const app of providers)appSources.delete(app);
@@ -2043,6 +2054,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       signal.throwIfAborted();
       request.awaitingReply=false;
       if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+      rememberSources(result,!!result.text);
       if(result.webQuery && !webResearch){
         const answer=await query(false,result.webQuery,signal);
         await scoutWaitForVoice(request);
@@ -2050,9 +2062,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         await scoutRuns.checkpoint(request);
         signal.throwIfAborted();
         if(request.run)request.run.evidence=true;
-        if(!result.continueTask && !artifactType && !selection && !(allowActions && scoutInline.mixedOutput(question)))return answer;
+        const final=!result.continueTask && !artifactType && !selection && !(allowActions && scoutInline.mixedOutput(question));
+        rememberSources(answer,final);
+        if(final)return answer;
         webResearch=answer.text+'\n'+answer.webCitations.map(cite=>cite.title+' '+cite.url).join('\n');
-        request.webCitations=answer.webCitations.map(({url,title})=>({url,title}));
         continue;
       }
     }catch(error){
@@ -2062,13 +2075,18 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }finally{
       delete request.steer;
     }
-    // A model may try to write on the first turn of a conditional request.
-    // Require a lookup or supplied source before it can act on a third party's response.
-    const condition=question.replace(/"[^"\n]*"|“[^”\n]*”/g,'');
-    if((result.actions || result.fileEdit || result.draft || result.external && result.external.operation!=='read_cloud_file') &&
-       /\b(?:if|when|once|unless|only after|as soon as)\b[^.!?\n]{0,100}\b(?:repl(?:y|ies|ied)|respond(?:s|ed)?|confirm(?:s|ed|ation)?|approv(?:e|es|ed|al)|accept(?:s|ed)?)\b/i.test(condition) &&
-       !sources.some(s=>s.text?.trim()) && !steps.some(s=>typeof s.action==='object' && s.action?.source ||
-         ['Mailbox page','read_cloud_file'].includes(s.action)) && !evidence.size){
+    // Preserve prerequisites across steering. A list of accounts, search
+    // metadata or a successful calculation cannot attest to someone’s reply.
+    const condition=request.prompt.replace(/"[^"]*"|“[^”]*”/g,'');
+    const step=result.agentStep;
+    const mutation=result.actions || result.fileEdit || result.draft ||
+      result.external && result.external.operation!=='read_cloud_file' ||
+      ['move_deal','workspace_app'].includes(step?.name) ||
+      step?.name==='use_briq_control' && step.args.operation!=='list' ||
+      step?.name==='plugin_directory' && !['search','details'].includes(step.args.operation);
+    const conditional=mutation && /\b(?:if|when|once|unless|only after|as soon as|after)\b[^.!?\n]{0,100}\b(?:repl(?:y|ies|ied)|respond(?:s|ed)?|confirm(?:s|ed|ation)?|approv(?:e|es|ed|al)|accept(?:s|ed)?)\b/i.test(condition);
+    // Reading a document is evidence for review, never automatic consent.
+    if(conditional && !hasReviewMaterial && !sources.some(s=>!s.plugin && s.text?.trim())){
       result={error:'I need to verify that condition before making changes.',rejectedTool:{
         name:'conditional_action',hint:'First check the relevant source and establish that the condition holds. For a future check use create_agent with explicit timing or a supported event. Otherwise ask for the missing evidence. No changes were made.'}};
     }
@@ -2100,6 +2118,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       adaptEffort();
       recordStep('Rejected tool arguments',{name,hint,executed:false});
       continue;
+    }
+    if(conditional && confirmedCondition!==request.prompt){
+      // New folders and similar creations normally need no review. Never
+      // let the mere presence of a source satisfy a user's prerequisite.
+      await scoutApprove(request,'Has the condition in this request been met?\n\n'+request.prompt,'Confirm condition');
+      scoutCheckRequest(request);
+      confirmedCondition=request.prompt;
     }
     reviewImage=undefined;
     if(result.agentStep){
@@ -2159,7 +2184,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           request.signal.throwIfAborted();
           if(!authorized() || scoutStoredFile(fileId)?.updated!==file.updated)throw Error('The file changed during the lookup.');
           const text=source.text||'',end=offset+8000;
-          if(offset<text.length)evidence.add(fileId);
+          if(offset<text.length){
+            evidence.add(fileId);
+            if(text.slice(offset,end).trim())hasReviewMaterial=true;
+          }
           recordStep(args,{id:fileId,name:file.name,offset,text:text.slice(offset,end),next:text.length>end?end:null});
         }
       }else if(name==='test_snippet'){
@@ -2222,6 +2250,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
     if(result.inspect){
       const value=await scoutInspect(result.inspect,request,scope);
+      if(result.inspect.source==='messages' && Array.isArray(value) && value.some(row=>row.message?.trim?.()))hasReviewMaterial=true;
+      if(result.inspect.source==='meeting_materials' && (value.transcript?.length || value.notes?.some(n=>n?.trim?.())))hasReviewMaterial=true;
       recordStep(result.inspect,value);
       continue;
     }
@@ -2229,7 +2259,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const key='read_cloud_file:'+result.external.id;
       if(lookups.has(key))throw Error('This file was already read in this turn.');
       lookups.add(key);
-      recordStep('read_cloud_file',await scoutFileConnector(result.external,request));
+      const document=await scoutFileConnector(result.external,request);
+      if(document.text?.trim())hasReviewMaterial=true;
+      recordStep('read_cloud_file',document);
       continue;
     }
     if(result.external || result.actions || result.fileEdit || result.draft){
@@ -2333,6 +2365,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(!mail)milestone('Searched '+source.name);
       if(source.automatic && !sources.includes(source))sources.push(source);
       source.text=JSON.stringify({provider:source.name,query:term,page,unreadOnly,...data});
+      if(mail && data.matches.length)hasReviewMaterial=true;
       if(mail)recordStep('Mailbox page',{page,query:term,issues:data.issues,subjects:data.matches.map(({id,subject,from})=>({id,subject,from}))});
       previous.add(search);
       searches.set(app,previous);
@@ -2672,7 +2705,8 @@ function submitScoutPrompt(){
   if(!text || text.length>4000)return sendAssistantMessage(input.value);
   const request=assistantRequests.get(assistantThreadId);
   if(request && !request.review && !request.run?.review && !assistantAttachments.size &&
-     ['cancel','hold'].includes(scoutReviewCommand(text)) && /^(?:(?:please|could you|would you|can you) )?(?:stop|pause|cancel|wait|hold on|don['’]t send|do not send|never ?mind)\b/i.test(text)){
+     ['cancel','hold'].includes(scoutReviewCommand(text)) &&
+     /^(?:(?:please|actually|could you|would you|can you)[, ]+)*(?:stop|pause|cancel|abort|wait|hold (?:on|off|up)|hang on|(?:don['’]?t|do not) (?:send|proceed|continue)|never ?mind)\b/i.test(text)){
     if(request.committing){
       $('assistant-status').textContent='Finishing the current change.';
       return;
@@ -2848,9 +2882,9 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       if(control && !control.disabled)control.click();
       return '';
     }
-    const next=/^(?:please )?(?:queue(?: up)?|next(?: question)?|after (?:that|this|you finish|you(?:’|')re done)|when you(?: finish|(?:’|')re done)|follow[- ]up)[, :]+/i;
+    const next=/^(?:please )?(?:queue(?: up)?|next(?: question)?|afterwards?|after (?:that|this|you finish|you(?:’|')re done)|when you(?: finish|(?:’|')re done)|follow[- ]up)[, :]+/i;
     const later=next.test(text);
-    const steer=/^(?:(?:can|could|would) you )?(?:please )?(?:steer|actually|instead|wait|correction|change (?:that|it)|no|i meant|make (?:that|it)|focus on|include|skip|use|don['’]?t|do not|only|add|remove|keep|shorten|revise|try|switch to|replace)\b/i;
+    const steer=/^(?:(?:can|could|would) you )?(?:please )?(?:steer|actually|instead|scratch that|rather than|also include|wait|correction|change (?:that|it)|no|i meant|make (?:that|it)|focus on|include|skip|use|don['’]?t|do not|only|add|remove|keep|shorten|revise|try|switch to|replace)\b/i;
     const sameWork=work && (work.submission || work)===atStart?.submission;
     const direction=sameWork && !held && !later && !work.committing &&
       (work.run?.steering || steer.test(command));

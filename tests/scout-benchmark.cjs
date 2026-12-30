@@ -25,7 +25,11 @@ if(process.argv.includes('--variations'))cases.splice(0,cases.length,
  ['Noon boundary','Block 35 minutes for “Handoff” at 11:45 am on May 7, 2031.','Please block May 7th, 2031 from 11:45 am until 12:20 pm as an event named “Handoff”.',[{type:'event',title:'Handoff',when:'2031-05-07T11:45',end:'2031-05-07T12:20'}]],
  ['Draft only','Prepare an unsent draft to jo@example.test titled “Release” saying “All set!” Don’t send it.','Save a draft to jo@example.test with subject “Release” containing “All set!”. Do not send.',[{type:'draft',recipient:'jo@example.test',title:'Release',body:'All set!'}]],
  ['Plan and assign','Set up project “Field work”. Give Bea a task, “Pick dates”, due January 9, 2032.','Please start a project named “Field work”. Then give Bea the task “Pick dates” due Jan 9 2032.',[{type:'Folder',name:'Field work',tasks:[{title:'Pick dates',assignee:'Bea',due:'2032-01-09',status:'To do'}]}]],
- ['No partial write','Create folder “Staging”, then schedule event “Impossible” 2031-02-29 at 9 am to 10 am','Please make a folder named “Staging”. Block 7 minutes for “Invalid” at 11:58 pm on May 7, 2031.',[]],
+ // A short timed block may span midnight. Keep the original conversational
+ // input and verify both writes, plus a genuinely invalid late-step rollback.
+ ['No partial write','Create folder “Staging”, then schedule event “Impossible” 2031-02-29 at 9 am to 10 am','Please make a folder named “Staging”. Block 7 minutes for “Invalid” at 11:78 pm on May 7, 2031.',[]],
+ ['Overnight batch','Create folder “Staging”, then block 7 minutes for “Invalid” at 23:58 on 2031-05-07','Please make a folder named “Staging”. Block 7 minutes for “Invalid” at 11:58 pm on May 7, 2031.',
+  [{type:'Folder',name:'Staging'},{type:'event',title:'Invalid',when:'2031-05-07T23:58',end:'2031-05-08T00:05'}]],
  ['Negated command','Do not create a new note called “Hold”.','Create note “Hold” only if the client confirms.',[]]
 )
 function matches(actual,expected){
