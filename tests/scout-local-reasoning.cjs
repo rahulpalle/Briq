@@ -88,6 +88,12 @@ async function run(){
         assert.equal(packets.at(-1).grammar,undefined);
         await turn(page,'How many grams are in 3 kilograms? Include units.',voice,next);
         assert.doesNotMatch(packets.at(-1).messages[0].content,/without units/);
+        await turn(page,'We had 9 bins, then removed 5. How many are left? Explain briefly.',voice);
+        assert.equal(packets.at(-1).messages.at(-1).content,'We had 9 bins, then removed 5. How many are left? Explain briefly.');
+        const limited='We had 9 bins, then removed 5. How many are left? Explain briefly in 20 words.';
+        await turn(page,limited,voice);
+        assert.equal(packets.at(-1).messages.at(-1).content,limited);
+        assert.doesNotMatch(packets.at(-1).messages[0].content,/without units/);
         await turn(page,'hello',voice,next);
         await turn(page,'Explain resonance',!voice,next);
         assert.equal(packets.at(-1).messages.length,2);

@@ -1,0 +1,68 @@
+{
+  "marketing": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=marketing&split=test&offset=0&length=100",
+    "sha256": "e1131842738d75d6c278243ff27bd794a47b042f921c8832adfa395655d3d16e"
+  },
+  "management": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=management&split=test&offset=0&length=100",
+    "sha256": "8f9ef0520c49d970832fc9aeffd1e444b5f327508ec21a9beb7dc38f2d5aab35"
+  },
+  "professional_accounting": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=professional_accounting&split=test&offset=0&length=100",
+    "sha256": "55ab69ce7008343c93897d724304bdf630288e1201bb484b138176c8751bdaba"
+  },
+  "business_ethics": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=business_ethics&split=test&offset=0&length=100",
+    "sha256": "b8482a94ed2f7f8e0d80dbe2c8e4e54c71d3ec58223fb9004d1ddaade090ffee"
+  },
+  "public_relations": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=public_relations&split=test&offset=0&length=100",
+    "sha256": "1fd6ebe0836e7608d4ca7317db4d71cfa64d8565ff44ee793ee5d66c9cf9f606",
+    "more": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=public_relations&split=test&offset=100&length=100"
+  },
+  "econometrics": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=econometrics&split=test&offset=0&length=100",
+    "sha256": "1cdd84438aac6cc889f8c0088d1636ab8dfd54b305e81c12eabc82d67fa91894"
+  },
+  "high_school_statistics": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_statistics&split=test&offset=0&length=100",
+    "sha256": "fefa4ad0139302ede8194aac4da7901ebd5914aec305303145b741a017532ff0"
+  },
+  "high_school_macroeconomics": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_macroeconomics&split=test&offset=0&length=100",
+    "sha256": "15f9b4212602f36b066a308e0b04c0020a18f043a8311f497149ce156d1ace88"
+  },
+  "high_school_microeconomics": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_microeconomics&split=test&offset=0&length=100",
+    "sha256": "44c27568863fbd5711c4c957a6e2793fb7a2d15f6b2bdeb06131c5099dfbd683"
+  },
+  "clinical_knowledge": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=clinical_knowledge&split=test&offset=0&length=100",
+    "sha256": "54f475ec760c0dd8620c53fbf2aff66ff160803c69a9b6fc69fadc4c54707a99"
+  },
+  "professional_medicine": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=professional_medicine&split=test&offset=0&length=100",
+    "sha256": "dfb0a21c07140197060afb52b4ae7d61750a3d40762c037c7787ee5c86842c7c"
+  },
+  "sociology": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=sociology&split=test&offset=0&length=100",
+    "sha256": "82c793e68c39150cb33de34a5135e71af98aa19918c9149618b201521d8b8a2a"
+  },
+  "formal_logic": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=formal_logic&split=test&offset=0&length=100",
+    "sha256": "6ab5efd713cb9d63daa78df5f2bf1af5f8dd13e3091ab70bd6e2d56c79a20534"
+  },
+  "high_school_psychology": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_psychology&split=test&offset=0&length=100",
+    "sha256": "f1e51b32a44da242c297ce2725c9f7f89a4b6b496091080fc93302075cf7f1ce",
+    "more": "https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config=high_school_psychology&split=test&offset=100&length=100"
+  },
+  "cruxeval": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=cruxeval-org%2Fcruxeval&config=default&split=test&offset=10&length=100",
+    "sha256": "1d3422980e9358337058a1605f55963b0a8488cffa9e141f5b77bd7da3307047"
+  },
+  "boolq": {
+    "url": "https://datasets-server.huggingface.co/rows?dataset=google%2Fboolq&config=default&split=validation&offset=10&length=100",
+    "sha256": "5b351a9857c3c4ef5b987782cbac45614d360786915a0b89921ceaf65d282239"
+  }
+}

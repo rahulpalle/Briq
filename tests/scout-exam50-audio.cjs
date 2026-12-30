@@ -37,7 +37,7 @@ function question(i){
     ['What is '+a+' percent of '+100*b+'?',a*b],
     ['What is '+a+' plus '+b+' times '+c+'?',a+b*c]][i%4];
 }
-async function run(){
+async function transcribe(file,count,question){
   const {scoutVoice}=await import('../server/scout/scout-voice.mjs');
   const home=path.resolve(process.env.SCOUT_ASR_HOME);
   const {pipeline,env}=createRequire(path.join(home,'package.json'))('@huggingface/transformers');
@@ -49,11 +49,14 @@ async function run(){
     for(let i=0;i<pcm.length;i++)pcm[i]=wav.readInt16LE(44+i*2)/32768;
     return Response.json({text:(await asr(pcm,{max_new_tokens:70})).text});
   }
-  const file=path.join(root,'audio.jsonl'),dir=fs.mkdtempSync(path.join(root,'spoken-'));
+  const dir=fs.mkdtempSync(path.join(root,'spoken-'));
   const known=new Map(fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(s=>{const r=JSON.parse(s);return [r.i,r];}):[]);
   try{
-    for(let i=0;i<200;i++){
-      if(known.has(i))continue;
+    for(let i=0;i<count;i++){
+      if(known.has(i)){
+        if(known.get(i).prompt!==question(i)[0])throw Error('Mismatched speech input');
+        continue;
+      }
       const [prompt,target]=question(i),speaker=i%3===0?'Daniel':'Samantha',rate=[152,178,210][Math.floor(i/5)%3];
       const wav=path.join(dir,i+'.wav'),playback=i%8>=4;
       execFileSync('/usr/bin/say',['-v',speaker,'-r',String(rate),'-o',wav,'--data-format=LEI16@16000','--',prompt],{timeout:90000});
@@ -68,6 +71,10 @@ async function run(){
       if(i%25===0)console.log('audio',i,r.transcript);
     }
   }finally{fs.rmSync(dir,{recursive:true,force:true});await asr.dispose();}
+  return known;
+}
+async function run(){
+  const known=await transcribe(path.join(root,'audio.jsonl'),200,question);
   const dest=path.join(root,'spoken-scores.jsonl');
   const done=new Set(fs.existsSync(dest)?fs.readFileSync(dest,'utf8').trim().split('\n').filter(Boolean).map(s=>JSON.parse(s).i):[]);
   await browserTest(async open=>{
@@ -85,4 +92,5 @@ async function run(){
     });
   });
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={transcribe};
+if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

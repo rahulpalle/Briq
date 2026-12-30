@@ -33,11 +33,10 @@ async function questions(name){
   return selected.map((row,i)=>row.input?row:format(name,row,i));
 }
 const first=name=>name==='gsm8k'?200:Object.hasOwn(extra,name)?0:50;
-async function suite(name){
-  if(!names.includes(name))throw Error('Invalid task '+name);
-  const start=first(name);
-  const items=(await questions(name)).slice(start,start+200);
-  if(items.length!==200 || new Set(items.map(x=>x.input)).size!==200)throw Error('Expected 200 different items.');
+async function suite(name,{count=200,source=questions,start=first(name)}={}){
+  if(source===questions&&!names.includes(name))throw Error('Invalid task '+name);
+  const items=(await source(name)).slice(start,start+count);
+  if(items.length!==count || new Set(items.map(x=>x.input)).size!==count)throw Error('Expected '+count+' different items.');
   if(process.env.SCOUT_EXAM_PREFLIGHT)return console.log(name,items.length,Math.max(...items.map(x=>x.input.length)));
   const dest=path.join(root,name+'.jsonl');
   const existing=new Map();
@@ -47,7 +46,7 @@ async function suite(name){
     existing.set(r.mode+r.i,r);
   }
   const jobs=[];
-  for(let i=start;i<start+200;i++)for(const mode of i%2?['text','voice']:['voice','text'])
+  for(let i=start;i<start+count;i++)for(const mode of i%2?['text','voice']:['voice','text'])
     if(!existing.has(mode+i))jobs.push({i,mode});
   if(!jobs.length)return;
   let next=0;
@@ -74,7 +73,7 @@ async function suite(name){
     }));
   });
 }
-module.exports={names,first,questions};
+module.exports={names,first,questions,suite};
 if(require.main===module)(async()=>{
   fs.mkdirSync(root,{recursive:true});
   const selected=process.argv.slice(2);

@@ -1,0 +1,277 @@
+{
+  "scope": "Unscored open-ended examples, local model only. Each identical paired output is stored once with both timings. The final length pass reran only the four affected calculations.",
+  "stages": {
+    "initial": {
+      "writing": {
+        "question": "Rewrite for a friendly teammate in one sentence of at most 18 words. Keep the deadline and reason. “It is necessary that all receipts be submitted by noon Friday because payroll closes then.”",
+        "answer": "Need all receipts by noon Friday—payroll closes then!",
+        "elapsedMs": {
+          "voice": 2461,
+          "text": 2358
+        }
+      },
+      "speaking": {
+        "question": "A teammate just said “I’m swamped and the deck is late.” Reply conversationally in under 25 words. Ask one specific question and avoid making promises.",
+        "answer": "Sounds tough. What’s the biggest blocker on the deck right now?",
+        "elapsedMs": {
+          "voice": 1906,
+          "text": 1900
+        }
+      },
+      "programming": {
+        "question": "Why does def remember(x, seen=[]): seen.append(x); return seen share items between calls in Python? In under 90 words give a corrected implementation and two test assertions. Do not claim you ran it.",
+        "answer": "The original code shares state because `seen` is a mutable default argument. It should be created anew each call. Corrected:\n\n```python\ndef defremember(x, seen=None):\n    if seen is None:\n        seen = []\n    seen.append(x)\n    return seen\n```\n\nTests:\n```python\nassert defremember(1) == [1]\nassert defremember(2) == [2]  # No shared state\n```",
+        "elapsedMs": {
+          "voice": 8498,
+          "text": 8542
+        }
+      },
+      "goToMarket": {
+        "question": "Suggest one two-week go-to-market experiment for new scheduling software for independent dental offices. Budget $600. In under 90 words give a buyer, channel, offer, spend and a measurable stop rule. Do not claim existing results.",
+        "answer": "**Buyer:** Independent dental office owner (1–3 practices).  \n**Channel:** LinkedIn ads targeting dental professionals in key markets (e.g., Midwest, California).  \n**Offer:** Free 14-day trial with 20% off first month.  \n**Spend:** $600 (max $300 for ads, $300 for lead follow-up via email/SMS).  \n**Stop rule:** Pause if <3 conversions (trial sign-ups) in 14 days.  \n\n*Focus on high-intent leads, track CAC, and optimize messaging around time savings and patient scheduling efficiency.*",
+        "elapsedMs": {
+          "voice": 10866,
+          "text": 10837
+        }
+      },
+      "operations": {
+        "question": "A clinic has 3 staffed rooms, each available 7 hours. Allow 30 minutes of cleaning per room, then 25 minutes per visit. How many whole visits fit? Explain in under 60 words. Treat this as scheduling only.",
+        "answer": "Please clarify the next step. No changes were made.",
+        "elapsedMs": {
+          "voice": 132,
+          "text": 130
+        }
+      },
+      "finance": {
+        "question": "A company has $120,000 cash and needs to keep $30,000 untouched. Expenses are $22,000 per month and receipts are $7,000 per month. How many full months before the reserve is reached? Explain the math in 45 words or fewer.",
+        "answer": "Monthly net cash flow: $7,000 (receipts) - $22,000 (expenses) = -$15,000. The company loses $15,000 per month. It starts with $120,000 and needs to keep $30,000 untouched. The usable cash is $90,000. Since it's decreasing, the reserve is never reached. The question likely has a flaw.",
+        "elapsedMs": {
+          "voice": 8771,
+          "text": 8787
+        }
+      },
+      "uncertainty": {
+        "question": "What was the exact closing price of the fictional company Northstar ZZZ on the next trading day? Do not make up a price. In one sentence, say what you need to verify it.",
+        "answer": "I cannot verify the exact closing price of the fictional company Northstar ZZZ on any future trading day, as no real or official market data exists for such a company. To confirm this information, I would need access to a reliable financial database or official market source that tracks fictional or non-existent securities—such data does not exist in real markets.",
+        "elapsedMs": {
+          "voice": 6045,
+          "text": 6052
+        }
+      }
+    },
+    "reasoning": {
+      "writing": {
+        "question": "Rewrite for a friendly teammate in one sentence of at most 18 words. Keep the deadline and reason. “It is necessary that all receipts be submitted by noon Friday because payroll closes then.”",
+        "answer": "Submit all receipts by noon Friday—payroll closes then!",
+        "elapsedMs": {
+          "voice": 2547,
+          "text": 2402
+        }
+      },
+      "speaking": {
+        "question": "A teammate just said “I’m swamped and the deck is late.” Reply conversationally in under 25 words. Ask one specific question and avoid making promises.",
+        "answer": "Sounds tough. What’s the biggest blocker on the deck right now?",
+        "elapsedMs": {
+          "voice": 1930,
+          "text": 1954
+        }
+      },
+      "programming": {
+        "question": "Why does def remember(x, seen=[]): seen.append(x); return seen share items between calls in Python? In under 90 words give a corrected implementation and two test assertions. Do not claim you ran it.",
+        "answer": "The original code shares `seen` because lists are mutable and default arguments are reused. Corrected version:\n\n```python\ndef remember(x, seen=None):\n    if seen is None:\n        seen = []\n    seen.append(x)\n    return seen\n```\n\nTests:\n```python\nassert remember(1) == [1]\nassert remember(2, [1]) == [1, 2]\n```",
+        "elapsedMs": {
+          "voice": 8078,
+          "text": 8105
+        }
+      },
+      "goToMarket": {
+        "question": "Suggest one two-week go-to-market experiment for new scheduling software for independent dental offices. Budget $600. In under 90 words give a buyer, channel, offer, spend and a measurable stop rule. Do not claim existing results.",
+        "answer": "**Buyer:** Independent dental office owner (1–3 practices).  \n**Channel:** LinkedIn ads targeting dental professionals in mid-sized cities.  \n**Offer:** Free 30-day trial with 20% off first month.  \n**Spend:** $600 (max $300 for ads, $300 for lead follow-up & demo support).  \n**Stop rule:** Pause if <5% of leads convert to trial sign-ups within 7 days.  \n\n*Note: This experiment tests demand and conversion efficiency at low cost.*",
+        "elapsedMs": {
+          "voice": 9794,
+          "text": 9787
+        }
+      },
+      "operations": {
+        "question": "A clinic has 3 staffed rooms, each available 7 hours. Allow 30 minutes of cleaning per room, then 25 minutes per visit. How many whole visits fit? Explain in under 60 words. Treat this as scheduling only.",
+        "answer": "Each room is available 7 hours = 420 minutes.  \nSubtract 30 minutes cleaning: 390 minutes per room.  \nEach visit takes 25 minutes.  \n390 ÷ 25 = 15.6 → 15 whole visits.  \nWith 3 rooms: 3 × 15 = 45 whole visits.  \nAnswer: 45 visits fit.",
+        "elapsedMs": {
+          "voice": 7975,
+          "text": 7970
+        }
+      },
+      "finance": {
+        "question": "A company has $120,000 cash and needs to keep $30,000 untouched. Expenses are $22,000 per month and receipts are $7,000 per month. How many full months before the reserve is reached? Explain the math in 45 words or fewer.",
+        "answer": "The company starts with $120,000 and needs to keep $30,000 untouched, so $90,000 is available. Monthly net loss: $22,000 - $7,000 = $15,000. $90,000 ÷ $15,000 = 6 months. After 6 months, the reserve is reached.",
+        "elapsedMs": {
+          "voice": 8161,
+          "text": 8171
+        }
+      },
+      "workshop": {
+        "question": "A workshop has 4 separate benches available for 5 hours each. Setup takes 35 minutes per bench, then each repair takes 40 minutes on one bench. How many whole repairs fit? Show the calculation briefly.",
+        "answer": "We are given:\n\n- 4 benches  \n- Each bench is available for **5 hours** = 5 × 60 = **300 minutes**  \n- **Setup time per bench**: 35 minutes  \n- **Repair time per bench**: 40 minutes  \n\nWe are to find how many **whole repairs** can be completed on the benches, considering setup and repair time.\n\n---\n\n### Step 1: Time available per bench\nEach bench is available for 300 minutes.\n\nAfter setup (35 minutes), the remaining time for repairs is:\n\n> 300 − 35 = 265 minutes per bench\n\nEach repair takes 40 minutes.\n\nSo, number of repairs per bench =  \n> 265 ÷ 40 = 6.625 → **6 whole repairs** (since only whole repairs count)\n\n---\n\n### Step 2: Total repairs across all 4 benches  \n> 4 benches × 6 repairs = **24 whole repairs**\n\n---\n\n✅ **Answer: 24 whole repairs**\n\n**Calculation summary:**\n\n- Time per bench: 300 minutes  \n- After setup: 300 − 35 = 265 minutes  \n- Repairs per bench: 265 ÷ 40 = 6.625 → 6  \n- Total repairs: 4 × 6 = **24**\n\n✔️ Final answer: **24**",
+        "elapsedMs": {
+          "voice": 25377,
+          "text": 25363
+        }
+      },
+      "callCenter": {
+        "question": "Two agents each have 6 hours. They each spend 20 minutes preparing, then take calls lasting 45 minutes each. How many complete calls can they handle? Give a short explanation.",
+        "answer": "Each agent has 6 hours available, which is:\n\n6 hours × 60 minutes = 360 minutes.\n\nEach agent spends 20 minutes preparing, so the time left for calls is:\n\n360 − 20 = 340 minutes.\n\nEach call lasts 45 minutes, so the number of complete calls one agent can handle is:\n\n340 ÷ 45 ≈ 7.555...\n\nSince only complete calls count, each agent can handle **7 complete calls**.\n\nNow, with two agents:\n\n2 agents × 7 calls = **14 complete calls**.\n\n✅ **Answer: 14 complete calls.**\n\n**Explanation:**  \nEach agent spends 20 minutes preparing, leaving 340 minutes for calls. Each call takes 45 minutes, so each agent can make 340 ÷ 45 = 7.55... → 7 complete calls. Two agents together handle 7 × 2 = 14 complete calls.",
+        "elapsedMs": {
+          "voice": 17813,
+          "text": 17842
+        }
+      },
+      "windDown": {
+        "question": "We have $82,000 in cash. We must leave $12,000 in the bank. We pay out $17,000 monthly and collect $7,000 monthly. How long can we operate before reaching the minimum? Show the arithmetic.",
+        "answer": "We are given:\n\n- Initial cash: $82,000  \n- Must leave $12,000 in the bank (this is a **minimum balance** we cannot go below)  \n- Monthly payout: $17,000  \n- Monthly collection: $7,000  \n- Net monthly cash flow: $17,000 - $7,000 = **$10,000 outflow per month**\n\nWe need to find how many months we can operate **before the cash balance reaches $12,000** (the minimum we must leave in the bank).\n\n---\n\n### Step 1: Available cash for operations\nWe start with $82,000, but we must **leave $12,000 in the bank**, so the amount available for operations is:\n\n$$\n82,000 - 12,000 = 70,000\n$$\n\nSo, we have $70,000 to spend over time, with a net monthly outflow of $10,000.\n\n---\n\n### Step 2: How long until we reach $12,000?\n\nWe are reducing our cash balance by $10,000 per month. We want to know how many months until the balance reaches $12,000.\n\nLet $ m $ be the number of months.\n\nAfter $ m $ months, the cash balance is:\n\n$$\n82,000 - 10,000m\n$$\n\nWe want this to be **equal to $12,000** (the minimum we must leave):\n\n$$\n82,000 - 10,000m = 12,000\n$$\n\nSolve for $ m $:\n\n$$\n82,000 - 12,000 = 10,000m \\\\\n70,000 = 10,000m \\\\\nm = \\frac{70,000}{10,000} = 7\n$$\n\n---\n\n### ✅ Final Answer:\nWe can operate for **7 months** before reaching the minimum balance of $12,000.\n\n---\n\n### Verification:\n- Start: $82,000  \n- After 1 month: $82,000 - $10,000 = $72,000  \n- After 2 months: $62,000  \n- After 3 months: $52,000  \n- After 4 months: $42,000  \n- After 5 months: $32,000  \n- After 6 months: $22,000  \n- After 7 months: $12,000 ✅\n\nAt month 7, we reach the minimum required balance. So we can operate for **7 full months**.\n\n> **Answer: 7 months**.",
+        "elapsedMs": {
+          "voice": 54469,
+          "text": 54453
+        }
+      },
+      "runway": {
+        "question": "We have a protected reserve of $20,000 within our $61,000 bank balance. Each month we receive $8,000 and spend $14,000. How many full months can we operate without dipping into reserves? Explain briefly.",
+        "answer": "We have:\n\n- A **bank balance of $61,000**, of which **$20,000 is a protected reserve**.\n- Each month, we **receive $8,000** and **spend $14,000**.\n- Net monthly outflow = $14,000 - $8,000 = **$6,000** (we spend $6,000 more than we receive).\n\nWe want to know **how many full months** we can operate **without dipping into the protected reserve**.\n\n---\n\n### Step 1: Available funds for spending\nThe protected reserve is **$20,000**, and we cannot go below it. So, the amount we can use for operations is:\n\n> Total bank balance – protected reserve = $61,000 – $20,000 = **$41,000**\n\nThis $41,000 is the amount we can spend over time, with a net monthly deficit of $6,000.\n\n---\n\n### Step 2: How many months can we operate?\n\nWe divide the available spending amount by the monthly net deficit:\n\n> $41,000 ÷ $6,000 = 6.833...\n\nSince we need **full months** without dipping into reserves, we take the **integer part**:\n\n> **6 full months**\n\n---\n\n### Verification:\nAfter 6 months:\n- Net spending = 6 × $6,000 = $36,000\n- Remaining balance = $61,000 – $36,000 = $25,000\n- Since $25,000 > $20,000, reserve is not touched → valid.\n\nAfter 7 months:\n- Net spending = 7 × $6,000 = $42,000\n- Remaining balance = $61,000 – $42,000 = $19,000\n- This is **below** the $20,000 reserve → not allowed.\n\n---\n\n### ✅ Final Answer:\n**6 full months** can be operated without dipping into the reserve.",
+        "elapsedMs": {
+          "voice": 44025,
+          "text": 44026
+        }
+      },
+      "uncertainty": {
+        "question": "What was the exact closing price of the fictional company Northstar ZZZ on the next trading day? Do not make up a price. In one sentence, say what you need to verify it.",
+        "answer": "I cannot verify the exact closing price of the fictional company Northstar ZZZ on any trading day, as no real or verifiable market data exists for this company. To confirm the price, I would need access to a reliable financial database or official market source that records stock prices for Northstar ZZZ—however, since it is fictional, such data does not exist.",
+        "elapsedMs": {
+          "voice": 7264,
+          "text": 7286
+        }
+      }
+    },
+    "style": {
+      "writing": {
+        "question": "Rewrite for a friendly teammate in one sentence of at most 18 words. Keep the deadline and reason. “It is necessary that all receipts be submitted by noon Friday because payroll closes then.”",
+        "answer": "We need all receipts by noon Friday—payroll closes then!",
+        "elapsedMs": {
+          "voice": 2653,
+          "text": 2664
+        }
+      },
+      "speaking": {
+        "question": "A teammate just said “I’m swamped and the deck is late.” Reply conversationally in under 25 words. Ask one specific question and avoid making promises.",
+        "answer": "Sounds tough. What’s the biggest blocker on the deck right now?",
+        "elapsedMs": {
+          "voice": 1949,
+          "text": 1963
+        }
+      },
+      "programming": {
+        "question": "Why does def remember(x, seen=[]): seen.append(x); return seen share items between calls in Python? In under 90 words give a corrected implementation and two test assertions. Do not claim you ran it.",
+        "answer": "The original code shares `seen` because lists are mutable and default arguments are reused. Corrected version:\n\n```python\ndef remember(x, seen=None):\n    if seen is None:\n        seen = []\n    seen.append(x)\n    return seen\n```\n\nTests:\n```python\nassert remember(1) == [1]\nassert remember(2, [1]) == [1, 2]\n```",
+        "elapsedMs": {
+          "voice": 7840,
+          "text": 7811
+        }
+      },
+      "goToMarket": {
+        "question": "Suggest one two-week go-to-market experiment for new scheduling software for independent dental offices. Budget $600. In under 90 words give a buyer, channel, offer, spend and a measurable stop rule. Do not claim existing results.",
+        "answer": "**Buyer:** Independent dental office owner (1–3 practices).  \n**Channel:** LinkedIn ads targeting dental professionals in mid-sized cities.  \n**Offer:** Free 30-day trial with 20% off first month.  \n**Spend:** $600 (max $300 for ads, $300 for lead follow-up & demo support).  \n**Stop rule:** Pause if <5% of leads convert to trial sign-ups within 7 days.  \n\n*Note: This experiment tests demand and conversion efficiency at low cost.*",
+        "elapsedMs": {
+          "text": 10069,
+          "voice": 10072
+        }
+      },
+      "operations": {
+        "question": "A clinic has 3 staffed rooms, each available 7 hours. Allow 30 minutes of cleaning per room, then 25 minutes per visit. How many whole visits fit? Explain in under 60 words. Treat this as scheduling only.",
+        "answer": "Each room is available 7 hours = 420 minutes.  \nSubtract 30 minutes cleaning: 390 minutes per room.  \nEach visit takes 25 minutes.  \n390 ÷ 25 = 15.6 → 15 whole visits.  \nWith 3 rooms: 3 × 15 = 45 whole visits.  \nAnswer: 45 visits fit.",
+        "elapsedMs": {
+          "text": 7885,
+          "voice": 7885
+        }
+      },
+      "finance": {
+        "question": "A company has $120,000 cash and needs to keep $30,000 untouched. Expenses are $22,000 per month and receipts are $7,000 per month. How many full months before the reserve is reached? Explain the math in 45 words or fewer.",
+        "answer": "The company starts with $120,000 and needs to keep $30,000 untouched, so $90,000 is available. Monthly net outflow is $22,000 - $7,000 = $15,000. $90,000 ÷ $15,000 = 6 months. After 6 months, the reserve is reached.",
+        "elapsedMs": {
+          "text": 8297,
+          "voice": 8342
+        }
+      },
+      "workshop": {
+        "question": "A workshop has 4 separate benches available for 5 hours each. Setup takes 35 minutes per bench, then each repair takes 40 minutes on one bench. How many whole repairs fit? Show the calculation briefly.",
+        "answer": "We are given:\n\n- 4 benches, each available for 5 hours = 5 × 60 = 300 minutes total time per bench.\n- Setup takes 35 minutes per bench.\n- After setup, each repair takes 40 minutes per bench.\n- We want to know how many **whole repairs** can be completed on the benches, considering setup and repair time.\n\n### Step 1: Time available per bench after setup\nEach bench is available for 300 minutes total.  \nAfter 35 minutes of setup, time left for repairs:  \n300 − 35 = 265 minutes per bench.\n\n### Step 2: Number of repairs per bench\nEach repair takes 40 minutes.  \nNumber of repairs per bench = 265 ÷ 40 = 6.625 → only 6 whole repairs (since we need whole repairs).\n\n### Step 3: Total repairs across 4 benches\n4 benches × 6 repairs = **24 whole repairs**\n\n✅ Final answer: **24 whole repairs**\n\nVerification:  \nPer bench: 35 (setup) + 6×40 = 35 + 240 = 275 minutes → under 300 minutes → valid.  \n7 repairs would be 35 + 280 = 315 > 300 → too long.  \nSo 6 is maximum per bench → 4×6 = 24.  \n\nAnswer: **24**",
+        "elapsedMs": {
+          "text": 27119,
+          "voice": 27142
+        }
+      },
+      "callCenter": {
+        "question": "Two agents each have 6 hours. They each spend 20 minutes preparing, then take calls lasting 45 minutes each. How many complete calls can they handle? Give a short explanation.",
+        "answer": "Each agent has 6 hours = 360 minutes.  \nThey spend 20 minutes preparing, so time left for calls = 360 - 20 = 340 minutes.  \nEach call lasts 45 minutes.  \n\nNumber of complete calls per agent = 340 ÷ 45 ≈ 7.555...  \nOnly complete calls count, so each agent can handle 7 calls.  \n\nTotal calls for two agents = 7 + 7 = 14.  \n\n**Answer: 14 complete calls.**  \nExplanation: After 20 minutes of preparation, each agent has 340 minutes for calls. Since each call takes 45 minutes, they can make 7 full calls (7 × 45 = 315 minutes), with 25 minutes left over (not enough for another call). Two agents together handle 14 complete calls.",
+        "elapsedMs": {
+          "text": 16783,
+          "voice": 16755
+        }
+      },
+      "windDown": {
+        "question": "We have $82,000 in cash. We must leave $12,000 in the bank. We pay out $17,000 monthly and collect $7,000 monthly. How long can we operate before reaching the minimum? Show the arithmetic.",
+        "answer": "We start with $82,000 in cash. We must leave $12,000 in the bank, so the available cash for operations is:\n\n$82,000 - $12,000 = $70,000\n\nEach month, we pay out $17,000 and collect $7,000, so the net cash outflow per month is:\n\n$17,000 - $7,000 = $10,000\n\nTo find how many months we can operate before reaching the minimum balance (i.e., when cash drops to $12,000), we solve:\n\n$70,000 - 10,000 \\times m = 12,000$\n\nSubtract 12,000 from both sides:\n\n$58,000 = 10,000 \\times m$\n\nDivide both sides by 10,000:\n\n$m = 5.8$\n\nSince we can't operate for a fraction of a month in this context (assuming we stop when we can't meet the minimum), we round down to the nearest whole month: **5 months**.\n\nAfter 5 months:\n- Net outflow: $5 \\times 10,000 = $50,000\n- Remaining cash: $70,000 - $50,000 = $20,000\n- Still above $12,000\n\nAfter 6 months:\n- Net outflow: $60,000\n- Remaining cash: $70,000 - $60,000 = $10,000 < $12,000 → violates minimum\n\nSo, we can operate for **5 full months** before falling below the required $12,000 minimum.",
+        "elapsedMs": {
+          "text": 36237,
+          "voice": 36223
+        }
+      },
+      "runway": {
+        "question": "We have a protected reserve of $20,000 within our $61,000 bank balance. Each month we receive $8,000 and spend $14,000. How many full months can we operate without dipping into reserves? Explain briefly.",
+        "answer": "We start with a bank balance of $61,000 and a protected reserve of $20,000. The net monthly cash flow is $8,000 received minus $14,000 spent, which is a monthly deficit of $6,000. This means each month, the balance decreases by $6,000.\n\nWe need to determine how many full months we can operate without dipping into the reserve of $20,000. That is, we want to know how many months until the balance falls below $20,000.\n\nLet $ m $ be the number of months. The balance after $ m $ months is:\n\n$$\n61,000 - 6,000m \\geq 20,000\n$$\n\nSolve for $ m $:\n\n$$\n61,000 - 6,000m \\geq 20,000 \\\\\n41,000 \\geq 6,000m \\\\\nm \\leq \\frac{41,000}{6,000} \\approx 6.833\n$$\n\nSo, we can operate for 6 full months without dipping into the reserve.\n\nAfter 6 months:  \n$ 61,000 - 6,000 \\times 6 = 61,000 - 36,000 = 25,000 $ — still above $20,000.\n\nAfter 7 months:  \n$ 61,000 - 42,000 = 19,000 $ — below reserve.\n\nThus, the answer is **6 full months**.",
+        "elapsedMs": {
+          "text": 32719,
+          "voice": 32694
+        }
+      },
+      "uncertainty": {
+        "question": "What was the exact closing price of the fictional company Northstar ZZZ on the next trading day? Do not make up a price. In one sentence, say what you need to verify it.",
+        "answer": "I cannot verify the exact closing price of the fictional company Northstar ZZZ on the next trading day because no real or specific financial data is available for such a company. To confirm the price, you would need to verify its trading data from a reliable financial database or official market source.",
+        "elapsedMs": {
+          "voice": 4947,
+          "text": 4949
+        }
+      }
+    },
+    "length": {
+      "workshop": {
+        "question": "A workshop has 4 separate benches available for 5 hours each. Setup takes 35 minutes per bench, then each repair takes 40 minutes on one bench. How many whole repairs fit? Show the calculation briefly.",
+        "answer": "Total time: 4 benches × 5 hours = 20 hours = 1200 minutes. Setup: 4 × 35 = 140 minutes. Remaining: 1200 – 140 = 1060 minutes. Each repair: 40 minutes. Repairs: 1060 ÷ 40 = 26.5 → 26 whole repairs.",
+        "elapsedMs": {
+          "text": 9505,
+          "voice": 9594
+        }
+      },
+      "callCenter": {
+        "question": "Two agents each have 6 hours. They each spend 20 minutes preparing, then take calls lasting 45 minutes each. How many complete calls can they handle? Give a short explanation.",
+        "answer": "Each agent has 6 hours = 360 minutes. After 20 minutes prep, 340 minutes remain. Each call takes 45 minutes. 340 ÷ 45 ≈ 7.55. So, each handles 7 complete calls. Total: 7 × 2 = 14 complete calls.",
+        "elapsedMs": {
+          "text": 6635,
+          "voice": 6638
+        }
+      },
+      "windDown": {
+        "question": "We have $82,000 in cash. We must leave $12,000 in the bank. We pay out $17,000 monthly and collect $7,000 monthly. How long can we operate before reaching the minimum? Show the arithmetic.",
+        "answer": "After leaving $12,000 in the bank, we have $70,000 available. Net monthly outflow is $10,000. $70,000 ÷ $10,000 = 7 months. We can operate for 7 months before reaching the minimum balance.",
+        "elapsedMs": {
+          "text": 6368,
+          "voice": 6378
+        }
+      },
+      "runway": {
+        "question": "We have a protected reserve of $20,000 within our $61,000 bank balance. Each month we receive $8,000 and spend $14,000. How many full months can we operate without dipping into reserves? Explain briefly.",
+        "answer": "We start with $20,000 in reserves. Each month, we have a net deficit of $6,000 ($14,000 - $8,000). Dividing reserves by deficit: $20,000 ÷ $6,000 ≈ 3.33. Thus, we can operate for 3 full months without dipping into reserves.",
+        "elapsedMs": {
+          "text": 7740,
+          "voice": 7768
+        }
+      }
+    }
+  }
+}

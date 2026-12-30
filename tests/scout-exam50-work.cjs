@@ -97,11 +97,11 @@ async function batch(p,i,mode){
   }
   return results;
 }
-async function run(open){
+async function run(open,count=200){
   const dir=path.join(root,smoke?'pilot':'workspace');
   fs.mkdirSync(dir,{recursive:true});
   const jobs=[];
-  for(let i=smoke?400:0;i<(smoke?402:200);i++)for(const mode of i%2?['voice','text']:['text','voice']){
+  for(let i=smoke?400:0;i<(smoke?402:count);i++)for(const mode of i%2?['voice','text']:['text','voice']){
     const file=path.join(dir,mode+'-'+i+'.json');
     if(!fs.existsSync(file))jobs.push({i,mode,file});
   }
@@ -118,4 +118,5 @@ async function run(open){
     }
   }));
 }
-browserTest(run).catch(error=>{console.error(error);process.exitCode=1;});
+module.exports={run};
+if(require.main===module)browserTest(run).catch(error=>{console.error(error);process.exitCode=1;});
