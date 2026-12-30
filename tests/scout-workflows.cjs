@@ -6,7 +6,9 @@ const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const iso=i=>new Date(Date.UTC(2032,0,i+1)).toISOString().slice(0,10);
 const stamp=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':');
+const voice=process.argv.includes('--voice'),complex=process.argv.includes('--complex');
 function suite(i){
+  if(complex)return require('./scout-complex-cases.cjs')(i);
   const name='Cobalt '+(1000+i),day=iso(i),start=i*43%1210,duration=i*37%166+1;
   const text=['R&D: safe?','Cancel meeting and then create folder','预算，报价。','Ça va?','9:30 am.'][i%5];
   const owner=['Ana','Béa','Xia','Mohan','Luis'][i%5],to='review+'+i+'@example.test';
@@ -54,7 +56,7 @@ async function run(){
     await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'});
-    const n=process.argv.includes('--quick')?3:100;
+    const n=process.argv.includes('--quick')?3:complex?8:100;
     for(let first=0;first<n;first+=4){
       const ctx=await browser.newContext({timezoneId:'UTC'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
@@ -74,22 +76,34 @@ async function run(){
       let before=await p.evaluate(snapshot);
       const batch=[];
       for(let i=first;i<Math.min(n,first+4);i++)for(const [category,prompt,expected,answer,context='workspace'] of suite(i)){
+        if(process.env.SCOUT_TRACE)console.error(i,category);
         bench.reset();
         const start=Date.now();
-        const reply=await p.evaluate(async ({prompt,context})=>{
+        const reply=await p.evaluate(async ({prompt,context,voice})=>{
           setWorkspacePreference('assistantContext',context);
           openAssistantThread(null);
+          const controller=new AbortController();
+          let resolve;
+          const session=voice && createScoutVoiceSession(controller.signal,reply=>resolve(reply));
+          const send=message=>voice?new Promise(done=>{
+            resolve=done;
+            const state=session.status();
+            const note=session.send(message,{...state,submission:state.work?.submission || state.work});
+            if(note)throw Error('Unexpected routing: '+note);
+          }):sendAssistantMessage(message);
           for(const message of [prompt].flat()){
             let timeout;
             try{
-              await Promise.race([sendAssistantMessage(message),new Promise((_,reject)=>{
+              await Promise.race([send(message),new Promise((_,reject)=>{
                 timeout=setTimeout(()=>reject(Error('A benchmark request took over 90 seconds')),90000);
               })]);
             }finally{clearTimeout(timeout);}
           }
+          controller.abort();
           return assistantConversation()?.content.at(-1)?.text || $('assistant-status').textContent;
-        },{prompt,context});
+        },{prompt,context,voice});
         const elapsedMs=Date.now()-start;
+        if(process.env.SCOUT_TRACE)console.error(reply.slice(0,100));
         const after=await p.evaluate(snapshot);
         const added=after.filter(a=>!before.some(b=>b.id===a.id));
         const unchanged=before.every(b=>after.some(a=>JSON.stringify(a)===JSON.stringify(b)));
@@ -118,7 +132,7 @@ async function run(){
       const group=summary[category]??={total:0,passed:0};
       group.total++;if(pass)group.passed++;
     }
-    console.log(JSON.stringify({model,errors,summary,totals:bench.aggregate(results),results},null,2));
+    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,errors,summary,totals:bench.aggregate(results),results},null,2));
     if(errors.length||results.some(r=>!r.pass))process.exitCode=1;
   }finally{
     await browser?.close();server.closeAllConnections();server.close();
