@@ -10,6 +10,17 @@ function localClock(timeZone,at=Date.now()){
     stamp:day+'T'+parts.hour+':'+parts.minute};
 }
 
+function matchesDay(plan,day,weekday){
+  if(plan.repeat==='weekly')return weekday===plan.day;
+  if(plan.repeat==='weekdays')return weekday>0 && weekday<6;
+  if(plan.repeat==='custom')return Boolean(plan.days?.includes(weekday));
+  if(plan.repeat==='monthly'){
+    const [year,month,date]=day.split('-').map(Number);
+    return date===Math.min(plan.monthDay,new Date(Date.UTC(year,month,0)).getUTCDate());
+  }
+  return plan.repeat==='daily';
+}
+
 // Latest scheduled occurrence at or before now, if it falls within the last day.
 function dueOccurrence(plan,timeZone,now=Date.now()){
   if(!plan)return null;
@@ -20,9 +31,7 @@ function dueOccurrence(plan,timeZone,now=Date.now()){
     const at=now-back*86400000+((hour-h)*60+(minute-m))*60000-(now%60000);
     if(at>now)continue;
     if(now-at>=86400000 || at<=plan.since)return null;
-    const weekday=probe.weekday;
-    if(plan.repeat==='weekdays' && (weekday===0 || weekday===6))return null;
-    if(plan.repeat==='weekly' && weekday!==plan.day)return null;
+    if(!matchesDay(plan,probe.day,probe.weekday))return null;
     return {day:probe.day,at};
   }
   return null;
@@ -32,6 +41,9 @@ function watchState(workspace,timeZone,now=Date.now()){
   const today=localClock(timeZone,now).day;
   return {
     at:now,
+    calendar:workspace.events.map(item=>item.id),
+    crm:(workspace.crm || []).map(row=>[row.id || row.name,row.stage]),
+    forms:Object.fromEntries(workspace.files.filter(file=>file.type==='Form').map(file=>[file.id,file.responses || 0])),
     files:Object.fromEntries(workspace.files.map(file=>[file.id,file.updated])),
     tasks:Object.fromEntries(workspace.tasks.map(task=>[task.id,task.status])),
     overdue:workspace.tasks.filter(task=>task.status!=='Done' && task.due && task.due<today).map(task=>task.id+':'+task.due),
@@ -40,11 +52,33 @@ function watchState(workspace,timeZone,now=Date.now()){
   };
 }
 
-function detectEvents(event,before,workspace,timeZone,now=Date.now(),match=''){
+function matchesConditions(content,conditions='',any=false){
+  const terms=conditions.toLowerCase().split(',').map(t=>t.trim()).filter(Boolean);
+  return !terms.length || terms[any?'some':'every'](term=>content.toLowerCase().includes(term));
+}
+function detectEvents(event,before,workspace,timeZone,now=Date.now(),match='',conditions='',any=false){
   if(!before)return [];
   const today=localClock(timeZone,now).day;
   const found=[];
-  const add=(key,text)=>found.push({key,text});
+  const add=(key,text,content=text)=>{
+    if(matchesConditions(content,conditions,any))found.push({key,text});
+  };
+  if(event==='calendar_added' && before.calendar)for(const row of workspace.events){
+    if(!before.calendar.includes(row.id) && row.startAt>now)add(row.id,'New event: '+row.title+' '+row.when);
+  }
+  if(event==='calendar_soon')for(const row of workspace.events){
+    if(row.startAt>now && row.startAt-1800000<=now && row.startAt-1800000>before.at)add(row.id+':'+row.startAt,'Starts within 30 minutes: '+row.title+' '+row.when);
+  }
+  if(event==='crm_changed' && before.crm){
+    const stages=new Map(before.crm);
+    for(const row of workspace.crm || []){
+      const id=row.id || row.name;
+      if(!stages.has(id) || stages.get(id)!==row.stage)add(id+':'+row.stage,'CRM update: '+row.name+' '+(row.stage || ''));
+    }
+  }
+  if(event==='form_response' && before.forms)for(const file of workspace.files){
+    if(file.type==='Form' && file.responses>(before.forms[file.id] ?? 0))add(file.id+':'+file.responses,'Form response: '+file.name);
+  }
   if(event==='meeting_ended')for(const item of workspace.events){
     if(item.type==='meeting' && item.endAt>before.at && item.endAt<=now)add(item.id+':'+item.endAt,'Meeting ended: '+item.title+' ('+item.when+')');
   }
@@ -68,7 +102,7 @@ function detectEvents(event,before,workspace,timeZone,now=Date.now(),match=''){
       if(seen.has(mail.id) || mail.at<=before.at-60000)continue;
       const hay=[mail.from,mail.address,mail.subject,mail.body].join(' ').toLowerCase();
       if(words.length && !words.some(word=>hay.includes(word)))continue;
-      add(mail.id,'New email from '+mail.from+(mail.address && !String(mail.from).includes(mail.address)?' <'+mail.address+'>':'')+': '+mail.subject);
+      add(mail.id,'New email from '+mail.from+(mail.address && !String(mail.from).includes(mail.address)?' <'+mail.address+'>':'')+': '+mail.subject,hay);
     }
   }
   if(event==='message_received')for(const room of workspace.messages || [])if(room.unread>0 && room.updated>(before.rooms[room.id] || before.at))
@@ -100,6 +134,6 @@ function changesSince(baseline,workspace){
   return changes.slice(0,40);
 }
 
-return {localClock,dueOccurrence,watchState,detectEvents,baselineOf,changesSince};
+return {localClock,matchesConditions,matchesDay,dueOccurrence,watchState,detectEvents,baselineOf,changesSince};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=agentEvents;

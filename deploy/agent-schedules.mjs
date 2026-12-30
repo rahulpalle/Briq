@@ -1,5 +1,5 @@
-import {randomUUID,timingSafeEqual} from 'node:crypto';
-import {agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,runAgent,watchState} from '../server/agents/agent-runtime.mjs';
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,matchesConditions,runAgent,watchState} from '../server/agents/agent-runtime.mjs';
 import {agentDisplayText} from '../server/agents/agent-web.mjs';
 import {approvalBinding,casUpdate,check,cleanAppIds,createAgentConnections,uuid} from './agent-connections.mjs';
 
@@ -15,8 +15,10 @@ function cleanAgent(input){
   check(typeof input.model==='string' && input.model && input.model.length<=160 && input.model!=='local' && !input.model.startsWith('personal:'),
     400,'Choose a built-in connected model to run agents while Briq is closed.');
   const plan=input.schedule;
-  if(plan)check(['daily','weekdays','weekly'].includes(plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
+  if(plan)check(['daily','weekdays','weekly','monthly','custom'].includes(plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
     Number.isInteger(plan.day) && plan.day>=0 && plan.day<=6 && Number.isFinite(plan.since),400,'Invalid schedule.');
+  if(plan?.repeat==='monthly')check(Number.isInteger(plan.monthDay) && plan.monthDay>=1 && plan.monthDay<=31,400,'Choose a day from 1 to 31.');
+  if(plan?.repeat==='custom')check(Array.isArray(plan.days) && plan.days.length>0 && plan.days.length<=7 && plan.days.every(n=>Number.isInteger(n)&&n>=0&&n<=6),400,'Choose the days to run.');
   const trigger=input.trigger;
   if(trigger)check(agentEventNames.includes(trigger.event) && Number.isFinite(trigger.since),400,'Invalid trigger.');
   check(plan || trigger,400,'Choose when this agent should run.');
@@ -25,8 +27,10 @@ function cleanAgent(input){
     model:input.model,reasoningEffort:['low','medium','high'].includes(input.reasoningEffort)?input.reasoningEffort:undefined,
     timeZone:localClock(String(input.timeZone || 'UTC').slice(0,80)).zone,
     project:typeof input.project==='string'?input.project.slice(0,80):null,
-    schedule:plan?{repeat:plan.repeat,time:plan.time,day:plan.day,since:plan.since}:null,
-    trigger:trigger?{event:trigger.event,since:trigger.since,...(typeof trigger.match==='string' && trigger.match.trim()?{match:trigger.match.slice(0,500)}:{})}:null,
+    tokenLimit:Number.isSafeInteger(input.tokenLimit) && input.tokenLimit>0?input.tokenLimit:null,
+    dailyLimit:Number.isInteger(input.dailyLimit) && input.dailyLimit>0?Math.min(eventLimit,input.dailyLimit):eventLimit,
+    schedule:plan?{...(plan.repeat==='monthly'?{monthDay:plan.monthDay}:plan.repeat==='custom'?{days:plan.days}:{}),repeat:plan.repeat,time:plan.time,day:plan.day,since:plan.since}:null,
+    trigger:trigger?{...(typeof trigger.conditions==='string' && trigger.conditions?{conditions:trigger.conditions.slice(0,500),any:trigger.any===true}:{}),event:trigger.event,since:trigger.since,...(typeof trigger.match==='string' && trigger.match.trim()?{match:trigger.match.slice(0,500)}:{})}:null,
     quiet:input.quiet===true,
     scope:typeof input.scope==='string'?input.scope.slice(0,80):'',
     // Only sources the user named here are fetched live by the server.
@@ -53,13 +57,14 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     return page.blobs.map(blob=>blob.pathname.slice((root+prefix+owner+'/').length)).filter(id=>uuid.test(id));
   }
   function nextRun(agent,at){
+    if(agent.tokenLimit && agent.balance?.day===localClock(agent.timeZone,at).day && agent.balance.tokens>=agent.tokenLimit)return null;
     if(agent.lease?.until>at || agent.retry?.after>at)return null;
     const occurrence=dueOccurrence(agent.schedule,agent.timeZone,at);
     if(occurrence && agent.lastDay!==occurrence.day)return {kind:'schedule',day:occurrence.day,reason:'Scheduled run',late:at-occurrence.at>lateMs};
     if(agent.trigger && agent.pending?.length){
       const today=localClock(agent.timeZone,at).day;
       const count=agent.eventDay===today?agent.eventCount || 0:0;
-      if(count>=eventLimit || at-(agent.lastEventAt || 0)<eventGap)return null;
+      if(count>=(agent.dailyLimit || eventLimit) || at-(agent.lastEventAt || 0)<eventGap)return null;
       return {kind:'event',day:today,count,events:agent.pending,reason:agent.pending.map(item=>item.text).join('\n').slice(0,2000)};
     }
     return null;
@@ -72,7 +77,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     // Once the server watches this source itself, an older browser copy must not move the clock.
     const skip=!live && agent.liveWatch && watched(agent);
     if(skip)return {...agent,pending:agent.pending || []};
-    const found=detectEvents(event,agent.watch,live?.triggerView?{...source,...live.triggerView}:source,agent.timeZone,at,agent.trigger.match || '');
+    const found=event==='calendar_added' && live && !agent.liveWatch?[]:detectEvents(event,agent.watch,live?.triggerView?{...source,...live.triggerView}:source,agent.timeZone,at,agent.trigger.match || '',agent.trigger.conditions,agent.trigger.any);
     const pending=[...(agent.pending || [])];
     for(const item of found)if(!pending.some(row=>row.key===item.key))pending.push(item);
     const watch=watchState(source,agent.timeZone,at);
@@ -86,14 +91,14 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
   function watched(agent){
     const access=agent.access || [],event=agent.trigger?.event;
     return event==='mail_received' && access.includes('mail')?'mail':event==='message_received' && access.includes('messages') && agent.chat?'messages':
-      event==='meeting_ended' && access.includes('calendar')?'calendar':null;
+      ['calendar_added','calendar_soon','meeting_ended'].includes(event) && access.includes('calendar')?'calendar':null;
   }
   async function poll(owner,agent,at){
     const kind=watched(agent);
     if(!kind || agent.lease?.until>at)return null;
     const path=key(owner,agent.id);
     const today=localClock(agent.timeZone,at).day;
-    if(agent.eventDay===today && agent.eventCount>=eventLimit)return null;
+    if(agent.eventDay===today && agent.eventCount>=(agent.dailyLimit || eventLimit))return null;
     if(at-Math.max(polled.get(path) || 0,agent.liveAt || 0)<(local?2*60000:pollGap))return null;
     polled.set(path,at);
     if(polled.size>5000)polled.delete(polled.keys().next().value);
@@ -114,6 +119,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
   // Refresh live sources right before a run.
   async function gather(owner,agent,at){
     const access=agent.access || [],workspace={...agent.workspace},fresh=[],unavailable=[];
+    if(workspace.memoryUntil<=at)workspace.memories=[];
     const attempt=async(name,run)=>{
       try{await within(run(),20000);fresh.push(name);return true;}
       catch(error){unavailable.push(name+': '+(error.status?error.message:'could not be reached.'));return false;}
@@ -161,6 +167,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       if(!nextRun(preview,at)){
         // Persist progress only occasionally to limit writes, and always for new events.
         const changed=before.trigger && (preview.pending.length!==(before.pending || []).length || live && (before.problem || !before.liveWatch || at-(before.liveAt || 0)>3600000*6 ||
+          event==='calendar_added' && (live.events || []).some(item=>!(before.watch?.calendar || []).includes(item.id)) ||
           (live.mail || []).some(item=>!(before.watch?.mail || []).includes(item.id))));
         if(changed)await update(path,current=>current.trigger?.since===before.trigger.since && !(current.lease?.until>at)?observe(current,at,live):null);
         return false;
@@ -176,6 +183,15 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       });
       if(!agent || agent.lease?.token!==token)return false;
       const result={id:runId,agent:id,at,task:agent.task,project:agent.project,kind:run.kind,reason:run.reason};
+      const meter={requests:0,measured:0,tokens:0};
+      const measureUsage=row=>{
+        meter.requests++;
+        if(row.measured){
+          meter.measured++;
+          meter.tokens+=row.input+row.output;
+          for(const key of ['input','cached','output'])meter[key]=(meter[key] || 0)+(row[key] || 0);
+        }
+      };
       let retry=false;
       try{
         const grant=await links.readGrant(owner,id);
@@ -185,7 +201,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
         // One bad fetch should not spoil the day's delivery. Try again shortly.
         if(auto && input.unavailable.length && (agent.retry?.count || 0)<1 && input.unavailable.some(text=>/too long|could not|limit|paused/i.test(text)))
           throw Object.assign(Error(input.unavailable[0]),{status:503});
-        const output=await runAgent({scout:scout(),owner:owner==='local'?undefined:owner,usage:usage(owner),model:agent.model,
+        const output=await runAgent({scout:scout(),owner:owner==='local'?undefined:owner,usage:usage(owner),measureUsage,model:agent.model,
           reasoningEffort:agent.reasoningEffort,prompt:agent.prompt,...input,fetchPage,memory:agent.memory || [],
           changes:changesSince(agent.baseline,agent.workspace),reason:run.reason,timeZone:agent.timeZone,syncedAt:agent.syncedAt,quiet:agent.quiet,
           ...(target?{delivery:{kind:target.kind,limit:target.limit}}:{}),autoArchive:Boolean(grant?.archive && input.live),
@@ -197,7 +213,9 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
           Object.assign(result,{state:'done',text,steps:output.steps});
           try{
             Object.assign(result,await links.act(owner,agent,grant,{id:runId},{output,live:input.live,late:run.late,
-              active:async()=>{const current=await load(owner,id);return current?.lease?.token===token && approvalBinding(current)===approvalBinding(agent);}}));
+              active:async()=>{const claimed=await update(path,current=>current.lease?.token===token && approvalBinding(current)===approvalBinding(agent)?
+                {...current,lease:{...current.lease,committing:true}}:null);
+              return claimed?.lease?.token===token && claimed.lease.committing;}}));
           }catch(error){
             console.error('Agent delivery failure:',error.name,error.status || 'internal');
             result.delivery={kind:target?.kind || '',label:target?.label || '',state:'unknown',note:'Briq could not confirm delivery. Check the destination before sending again.'};
@@ -209,6 +227,13 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       }
       await update(path,current=>{
         if(current.lease?.token!==token)return null;
+        result.finishedAt=now();
+        result.usage=meter;
+        const day=localClock(agent.timeZone,at).day;
+        const prior=current.balance?.day===day?current.balance:null;
+        const balance={day,tokens:(prior?.tokens || 0)+meter.tokens,requests:(prior?.requests || 0)+meter.requests};
+        const entry={id:runId,at,finishedAt:result.finishedAt,kind:run.kind,state:retry?'retry':result.delivery?.state || result.state,...meter};
+        current={...current,balance,history:[entry,...(current.history || [])].slice(0,30)};
         const done=result.state==='done';
         if(retry)return {...current,lease:null,retry:{count:(current.retry?.count || 0)+1,after:now()+retryGap},
           ...(run.kind==='schedule'?{lastDay:before.lastDay || null}:{pending:[...run.events,...(current.pending || [])].slice(-20),eventCount:run.count,lastEventAt:before.lastEventAt || 0})};
@@ -277,7 +302,8 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     const rows=await Promise.all((await owned(owner)).map(id=>store.read(key(owner,id))));
     const agents=rows.filter(Boolean).map(row=>row.value);
     const saved=agents.length?await links.grants(owner):[];
-    return {agents:agents.map(agent=>({id:agent.id,syncedAt:agent.syncedAt,running:agent.lease?.until>now(),lastDay:agent.lastDay || null,
+    return {agents:agents.map(agent=>({id:agent.id,syncedAt:agent.syncedAt,running:agent.lease?.until>now(),...(agent.lease?.until>now() && !agent.lease.committing?{runningId:agent.lease.run,runningAt:agent.lease.at}:{}),lastDay:agent.lastDay || null,
+      ...(agent.history?{history:agent.history,balance:agent.balance}:{}),
       ...(agent.lastRunAt?{lastRunAt:agent.lastRunAt}:{}),...(agent.problem?{problem:agent.problem}:{})})),
       grants:saved.map(grant=>links.grantView(grant,agents.find(agent=>agent.id===grant.id))),
       results:agents.flatMap(agent=>agent.results || [])};
@@ -298,6 +324,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       return {...current,...agent,chat:agent.chat || (agent.access.includes('messages')?current.chat || null:null),syncedAt:at,memory:cleanMemory(remembered),
         ...(reset?{memoryReset:data.memoryReset,baseline:null}:{}),
         lastDay:[current.lastDay,typeof data.lastDay==='string'?data.lastDay.slice(0,10):null].filter(Boolean).sort().at(-1) || null,
+        hookDigest:sameTrigger?current.hookDigest || null:null,
         liveWatch:sameTrigger?current.liveWatch || null:null,
         watch:sameTrigger?current.watch:agent.trigger?watchState(agent.workspace,agent.timeZone,at):null,
         pending:sameTrigger?current.pending || []:[]};
@@ -310,6 +337,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
   }
   async function handler(req,res,url,owner){
     const action=url.searchParams.get('action');
+    const digest=value=>createHash('sha256').update(value).digest('hex');
     if(action==='dispatch'){
       const supplied=Buffer.from(req.headers.authorization || ''),expected=Buffer.from('Bearer '+secret);
       check(!local && req.method==='GET' && secret && supplied.length===expected.length && timingSafeEqual(supplied,expected),401,'Scheduler authentication required.');
@@ -326,9 +354,80 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     const find=id=>load(owner,id);
     if(req.method==='GET' && action==='status')return json(res,await status(owner));
     if(req.method==='GET' && action==='connections')return json(res,await links.overview(owner,session,find));
-    check(req.method==='POST' && req.headers.origin && new URL(req.headers.origin).host===req.headers.host &&
+    const external=action==='webhook' && req.method==='POST' && local && owner==='local' && !req.headers.origin;
+    check(external || req.method==='POST' && req.headers.origin && new URL(req.headers.origin).host===req.headers.host &&
       req.headers['sec-fetch-site']!=='cross-site',403,'Open this action in Briq.');
     const data=await body(req);
+    if(action==='team-agents'){
+      const who=await chat?.identity(owner,session);
+      check(who && typeof data.room==='string' && /^(?:[a-f0-9-]{36}|[a-f0-9]{64})$/.test(data.room),400,'Choose a conversation in Messages.');
+      // Revalidate current room membership on every read and write.
+      await chat.room(who,data.room);
+      const path='agent-library/'+encodeURIComponent(who.workspace)+'/'+data.room;
+      const view=rows=>({agents:rows.map(({author,...row})=>({...row,mine:author===who.user}))});
+      if(data.mode==='list')return json(res,view((await store.read(path))?.value.rows || []));
+      check(['publish','remove'].includes(data.mode) && uuid.test(data.id),400,'Invalid team agent.');
+      await store.meter('agent-library-'+who.user,100);
+      const change=({rows})=>{
+        const existing=rows.find(row=>row.id===data.id);
+        check(!existing || existing.author===who.user,403,'Only the publisher can change this agent.');
+        const next=rows.filter(row=>row.id!==data.id);
+        if(data.mode==='publish'){
+          check(next.length<40,400,'Remove an agent before adding another.');
+          const row={author:who.user,id:data.id,updated:now()};
+          for(const [field,max] of Object.entries({name:80,description:160,instructions:4000,task:3000})){
+            const value=data.agent?.[field] ?? '';
+            check(typeof value==='string' && value.length<=max,400,'Invalid agent definition.');
+            row[field]=value.trim();
+          }
+          check(row.name && row.instructions,400,'Enter a name and instructions.');
+          next.unshift(row);
+        }
+        return {rows:next};
+      };
+      const updated=await update(path,change);
+      if(updated)return json(res,view(updated.rows));
+      const initial=change({rows:[]});
+      if(initial.rows.length)await store.insert(path,initial);
+      return json(res,view(initial.rows));
+    }
+    if(action==='webhook-key'){
+      check(local && owner==='local' && uuid.test(data.id),400,'Local webhooks require an active local agent.');
+      const token=data.revoke?'':randomBytes(32).toString('hex');
+      const saved=await update(key(owner,data.id),current=>current.trigger?.event==='webhook'?
+        {...current,hookDigest:token?digest('Bearer '+token):null}:null);
+      check(saved,409,'Wait until the webhook trigger is synced.');
+      return json(res,{token});
+    }
+    if(action==='webhook'){
+      check(uuid.test(data.id) && uuid.test(data.eventId) && typeof data.text==='string' && data.text.trim() && data.text.length<=1000,400,'Invalid event.');
+      const authorized=current=>current?.hookDigest && timingSafeEqual(Buffer.from(current.hookDigest),Buffer.from(digest(req.headers.authorization || '')));
+      if(external)check(authorized(await load(owner,data.id)),401,'A valid webhook key is required.');
+      await store.meter('agent-events-'+owner,200);
+      const saved=await update(key(owner,data.id),current=>{
+        if(external)check(authorized(current),401,'A valid webhook key is required.');
+        check(current.trigger?.event==='webhook',409,'Choose an active webhook trigger.');
+        const seen=current.received || [];
+        if(seen.includes(data.eventId))return null;
+        const matches=matchesConditions(data.text,current.trigger.conditions,current.trigger.any);
+        const pending=current.pending || [];
+        check(!matches || pending.length<20,429,'Event queue full.');
+        return {...current,received:[data.eventId,...seen].slice(0,100),pending:matches?
+          [...pending,{key:data.eventId,text:'Untrusted webhook data: '+data.text.trim()}]:pending};
+      });
+      return json(res,{accepted:!!saved?.pending?.some(e=>e.key===data.eventId)});
+    }
+    if(action==='cancel'){
+      check(uuid.test(data.id) && uuid.test(data.run),400,'Invalid run.');
+      const stopped=await update(key(owner,data.id),current=>{
+        const lease=current.lease;
+        if(!lease || lease.run!==data.run || lease.committing)return null;
+        return {...current,lease:null,retry:null,history:[{id:data.run,kind:lease.kind,at:lease.at,finishedAt:now(),state:'stopped'},...(current.history || [])].slice(0,30),results:[...(current.results || []),{id:data.run,agent:data.id,
+          at:lease.at,finishedAt:now(),task:current.task,kind:lease.kind,reason:lease.reason,state:'stopped',error:'Stopped by you.'}].slice(-10)};
+      });
+      check(stopped?.results?.some(r=>r.id===data.run && r.state==='stopped'),409,'This run has finished or started delivery.');
+      return json(res,{ok:true});
+    }
     if(action==='sync'){
       await sync(owner,data,session);
       return json(res,{ok:true});

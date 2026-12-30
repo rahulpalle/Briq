@@ -1709,7 +1709,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const appSources=await scoutDiscoverApps(sources,request,automatic);
   const searches=new Map(),mailReviews=[];
   let briefing=false;
-  const memories=selection?[]:scoutRecall(request.project,history.at(-1).content);
+  const memories=selection?[]:scoutRecall(request.project,history.at(-1).content,chatAgent(request.thread.id)?.id);
   // Keep successful receipts separate from the rolling window of raw tool data.
   const steps=[],completed=[],applied=new Set(),lookups=new Set(),evidence=new Set();
   const scopedFiles=()=>{
@@ -3469,7 +3469,11 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     // Keep a visible answer with the original question even if its drawer or tab
     // is no longer active when the server responds.
     const conversation=assistantConversation(id);
-    const inChat=request.promptId && conversation && (request.outcome!=='stopped' || request.cancelled);
+    if(request.botStop && conversation && request.outcome==='stopped'){
+      writeAssistantMessage(conversation,'assistant','Stopped by you.',{replyTo:request.promptId,agentStopped:true});
+      agentTools.runsChanged();
+    }
+    const inChat=request.promptId && conversation && (request.outcome!=='stopped' || request.cancelled && !request.botStop);
     if(inChat){
       if(assistantThreadId===id)$('assistant-status').textContent='';
       const partial=request.outcome==='partial';

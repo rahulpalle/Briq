@@ -2,6 +2,7 @@
 const agentAutomation=(()=>{
   const stateKey='synchronous.agentAutomation.v1';
   const triggers={
+    webhook:'When a workspace webhook arrives',calendar_added:'When a calendar event is added',calendar_soon:'30 minutes before an event',crm_changed:'When a CRM record is added or changes stage',form_response:'When a form receives a response',
     meeting_ended:'When a meeting ends',task_overdue:'When a task becomes overdue',task_added:'When a task is added',
     task_done:'When a task is completed',file_created:'When a file is created',file_changed:'When a file changes',
     mail_received:'When new email arrives',message_received:'When a new message arrives'
@@ -86,7 +87,7 @@ const agentAutomation=(()=>{
     return records.filter(record=>record.kind!=='list').slice(-200).reverse().map(record=>{
       let value='';
       try{if(record.kind==='deal')value=crmDealValue(record);}catch{}
-      return {kind:record.kind,name:record.name,email:record.email || '',domain:record.domain || '',
+      return {id:record.id,kind:record.kind,name:record.name,email:record.email || '',domain:record.domain || '',
         company:names.get(record.companyId) || '',person:names.get(record.personId) || '',stage:record.stage || '',value,
         date:record.when || record.closeDate || '',notes:String(record.notes || '').slice(-400)};
     });
@@ -124,7 +125,11 @@ const agentAutomation=(()=>{
     return events.sort((a,b)=>a.startAt-b.startAt).slice(0,200);
   }
   async function snapshot(item,source,{forServer=false}={}){
-    const workspace={label:source.label,files:[],tasks:[],events:[],memories:scoutRecall(source.folder || null,item.task)};
+    const workspace={label:source.label,files:[],tasks:[],events:[],memories:scoutRecall(source.folder || null,item.task,item.id)};
+    if(forServer){
+      const expiry=scoutMemories().filter(m=>m.expires>Date.now() && workspace.memories.includes(m.text)).map(m=>m.expires);
+      if(expiry.length)workspace.memoryUntil=Math.min(...expiry);
+    }
     if(source.mode!=='off'){
       const {folder,items}=scopeItems(source);
       const names=new Map(files.map(file=>[file.id,file.name]));
@@ -142,7 +147,7 @@ const agentAutomation=(()=>{
       for(const file of candidates){
         const text=budget>0?(await fileText(file)).slice(0,budget):'';
         budget-=text.length;
-        workspace.files.push({id:file.id,name:file.name,type:file.type,folder:names.get(file.parent) || '',created:file.created || file.updated || 0,updated:file.updated || 0,text});
+        workspace.files.push({...(file.type==="Form"?{responses:file.content?.responses?.length || 0}:{}),id:file.id,name:file.name,type:file.type,folder:names.get(file.parent) || '',created:file.created || file.updated || 0,updated:file.updated || 0,text});
       }
       if(source.folder){
         const current=assistantProject(source.folder),allowed=new Set(current?fileTree(current).filter(file=>!file.trash).map(file=>file.id):[]);
@@ -225,7 +230,7 @@ const agentAutomation=(()=>{
     const {folder,items}=source.mode==='off'?{items:[]}:scopeItems(source);
     const sources=JSON.stringify([item.access?.includes('mail')?[sourceCache.get('mail')?.value,sourceCache.get('sent')?.value]:null,
       item.access?.includes('messages')?sourceCache.get('messages')?.value:null,item.access?.includes('crm')?crmSource():null]);
-    return JSON.stringify([item,route.model,assistantActionsEnabled(),sources,zone(),agentTools.prompt(item),folder?.updated,
+    return JSON.stringify([item,route.model,assistantActionsEnabled(),scoutRecall(agentTools.source(item).folder || null,item.task,item.id),sources,zone(),agentTools.prompt(item),folder?.updated,
       items.map(file=>file.id+file.updated).join(),source.mode==='workspace'?workspaceRecords.filter(r=>['event','meeting'].includes(r.type)).map(r=>r.id+r.when+r.end+r.title).join():'']);
   }
   const limited=new Map();
@@ -233,7 +238,7 @@ const agentAutomation=(()=>{
     // Only resend when something changed, so several automations stay within the sync limit.
     await Promise.all([item.access?.includes('mail') && mailSource(),item.access?.includes('mail') && sentSource(),
       item.access?.includes('messages') && messageSource()]);
-    const mark=signature(item,route),setup=JSON.stringify([item,route.model,assistantActionsEnabled(),zone(),agentTools.prompt(item)]);
+    const mark=signature(item,route),setup=JSON.stringify([item,route.model,assistantActionsEnabled(),scoutRecall(agentTools.source(item).folder || null,item.task,item.id),zone(),agentTools.prompt(item)]);
     const last=synced.get(item.id),now=Date.now();
     if((limited.get(item.id) || 0)>now && readState()[item.id]?.hosted)return;
     if(last?.mark===mark){if(readState()[item.id]?.error)updateState(item.id,{error:null});return;}
@@ -252,7 +257,7 @@ const agentAutomation=(()=>{
   async function payload(item,route){
     const source=agentTools.source(item);
     const workspace=await snapshot(item,source,{forServer:true});
-    return {id:item.id,scope:item.source || '',access:item.access || [],apps:(item.apps || []).map(app=>app.id),actions:assistantActionsEnabled(),name:item.name,task:item.task,prompt:agentTools.prompt(item),model:route.model,
+    return {id:item.id,dailyLimit:item.dailyLimit,tokenLimit:item.tokenLimit,scope:item.source || '',access:item.access || [],apps:(item.apps || []).map(app=>app.id),actions:assistantActionsEnabled(),name:item.name,task:item.task,prompt:agentTools.prompt(item),model:route.model,
       reasoningEffort:route.reasoningEffort,timeZone:zone(),project:source.folder || null,
       schedule:item.schedule && !item.schedule.paused?item.schedule:null,trigger:item.trigger && !item.trigger.paused?item.trigger:null,
       workspace,quiet:item.quiet===true,memory:memory(item),memoryReset:item.memoryReset || 0,lastDay:agentTools.lastDay(item.id)};
@@ -291,7 +296,7 @@ const agentAutomation=(()=>{
     if(files.some(file=>file.id===result.id))return true;
     bindChatAgent(thread.id,item);
     if(!save([...files,thread]))return false;
-    if(!writeAssistantMessage(assistantConversation(thread.id),'assistant',text,{links:[],edits:[],scoutJob:result.id,replyTo:promptId,finalAnswer:true,proposal,
+    if(!writeAssistantMessage(assistantConversation(thread.id),'assistant',text,{links:[],edits:[],scoutJob:result.id,agentUsage:result.usage,agentFinishedAt:result.finishedAt,agentStopped:result.state==="stopped",replyTo:promptId,finalAnswer:true,proposal,
       ...(delivery?{agentDelivery:delivery}:{}),...(agentMemory?{agentMemory}:{}),
       ...(result.steps?.length?{agentSteps:result.steps}:{}),...(result.state!=='done'?{agentFailed:true}:{})}))return false;
     syncAssistantConversation();
@@ -337,6 +342,13 @@ const agentAutomation=(()=>{
       agentConnect.observe(grants,running);
       for(const id of handled){
         const row=running.find(agent=>agent.id===id);
+        if(row?.history && row.history[0]?.id!==readState()[id]?.history?.[0]?.id){
+          updateState(id,{history:row.history,balance:row.balance});agentTools.runsChanged();
+        }
+        if((readState()[id]?.runningId || null)!==(row?.runningId || null)){
+          updateState(id,{runningId:row?.runningId || null,runningAt:row?.runningAt || null});
+          agentTools.runsChanged();
+        }
         if(row?.lastDay)agentTools.ranOn(id,row.lastDay);
         // The server lost its copy, so send it again next time.
         if(!row && synced.get(id) && Date.now()-synced.get(id).at>60000)synced.delete(id);
@@ -364,11 +376,11 @@ const agentAutomation=(()=>{
       return null;
     }
     const pending=[...(state.pending || [])];
-    for(const event of agentEvents.detectEvents(plan.event,state.watch,workspace,zone(),now,plan.match || ''))
+    for(const event of agentEvents.detectEvents(plan.event,state.watch,workspace,zone(),now,plan.match || '',plan.conditions,plan.any))
       if(!pending.some(row=>row.key===event.key))pending.push(event);
     const today=localDayKey(new Date(now));
     const count=state.eventDay===today?state.eventCount || 0:0;
-    if(!pending.length || count>=8 || now-(state.lastEventAt || 0)<600000){
+    if(!pending.length || count>=(item.dailyLimit || 8) || now-(state.lastEventAt || 0)<600000){
       if(pending.length!==(state.pending || []).length)updateState(item.id,{pending:pending.slice(-20),watch:agentEvents.watchState(workspace,zone(),now)});
       return null;
     }

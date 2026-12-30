@@ -625,6 +625,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
             if(tool)toolCalls.set(tool,(toolCalls.get(tool) || 0)+1);
           }
           const record=async(row,toolCalls)=>{
+          agentLoop?.measureUsage?.(row);
           if(request.scoutAccountUsage){
             try{await request.scoutAccountUsage.record(row,toolCalls);}
             catch(error){console.error('Scout account usage could not be recorded.',error.status || 'storage error');}

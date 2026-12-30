@@ -1,7 +1,7 @@
 import {EventEmitter} from 'node:events';
 import shared from '../../src/features/agents/agent-events.js';
 import {agentBundle,agentDisplayText,readPublicPage} from './agent-web.mjs';
-export const {localClock,dueOccurrence,watchState,detectEvents,baselineOf,changesSince}=shared;
+export const {localClock,matchesConditions,dueOccurrence,watchState,detectEvents,baselineOf,changesSince}=shared;
 
 // Read-only tools for unattended agent runs. They only see the snapshot the
 // workspace supplied for this agent.
@@ -9,7 +9,7 @@ const str=(value,max)=>typeof value==='string'?value.slice(0,max):'';
 const num=value=>Number.isFinite(value)?value:0;
 const list=(value,max)=>Array.isArray(value)?value.filter(item=>item && typeof item==='object').slice(0,max):[];
 
-export const agentEventNames=['meeting_ended','task_overdue','task_added','task_done','file_created','file_changed','mail_received','message_received'];
+export const agentEventNames=['webhook','calendar_added','calendar_soon','crm_changed','form_response','meeting_ended','task_overdue','task_added','task_done','file_created','file_changed','mail_received','message_received'];
 
 const cleanMail=rows=>Array.isArray(rows)?list(rows,40).map(mail=>({id:str(mail.id,1100),box:str(mail.box,128),from:str(mail.from,200),address:str(mail.address,200),
   to:str(mail.to,300),thread:str(mail.thread,300),subject:str(mail.subject,300),date:str(mail.date,40),at:num(mail.at),
@@ -22,7 +22,7 @@ export function cleanWorkspace(input){
     const text=str(file.text,Math.min(8000,Math.max(0,budget)));
     budget-=text.length;
     return {id:str(file.id,80),name:str(file.name,200),type:str(file.type,40),folder:str(file.folder,200),
-      created:num(file.created),updated:num(file.updated),text};
+      ...(file.type==="Form"?{responses:num(file.responses)}:{}),created:num(file.created),updated:num(file.updated),text};
   }).filter(file=>file.id);
   return {
     label:str(data.label,200),
@@ -34,12 +34,13 @@ export function cleanWorkspace(input){
       location:str(event.location,200),notes:str(event.notes,4000)})).filter(event=>event.id),
     mail:cleanMail(data.mail),
     sent:cleanMail(data.sent),
-    crm:Array.isArray(data.crm)?list(data.crm,200).map(row=>({kind:str(row.kind,20),name:str(row.name,200),email:str(row.email,200),
+    crm:Array.isArray(data.crm)?list(data.crm,200).map(row=>({id:str(row.id,80),kind:str(row.kind,20),name:str(row.name,200),email:str(row.email,200),
       domain:str(row.domain,200),company:str(row.company,200),person:str(row.person,200),stage:str(row.stage,40),value:str(row.value,60),
       date:str(row.date,40),notes:str(row.notes,400)})).filter(row=>row.name):null,
     messages:Array.isArray(data.messages)?list(data.messages,20).map(room=>({id:str(room.id,80),name:str(room.name,200),
       updated:num(room.updated),unread:num(room.unread),
       items:list(room.items,15).map(item=>({author:str(item.author,120),message:str(item.message,600)}))})).filter(room=>room.id):null,
+    ...(Number.isFinite(data.memoryUntil)?{memoryUntil:data.memoryUntil}:{}),
     memories:Array.isArray(data.memories)?data.memories.filter(item=>typeof item==='string').slice(0,10).map(item=>item.slice(0,500)):[]
   };
 }
@@ -253,7 +254,7 @@ export function agentToolbox(workspace,memory,changes,{live,sources=[]}={}){
   return {tools,call,lookup,refs,refOf,searchable};
 }
 
-export async function runAgent({scout,owner,cookie,usage,model,reasoningEffort,prompt,workspace,memory=[],changes=[],reason='',timeZone='UTC',syncedAt,quiet=false,
+export async function runAgent({scout,owner,cookie,usage,measureUsage,model,reasoningEffort,prompt,workspace,memory=[],changes=[],reason='',timeZone='UTC',syncedAt,quiet=false,
   live,sources=[],delivery,autoArchive=false,fresh=[],unavailable=[],newMail=[],fetchPage}){
   const clock=localClock(timeZone);
   const box=agentToolbox(workspace,memory,changes,{live,sources});
@@ -281,7 +282,7 @@ export async function runAgent({scout,owner,cookie,usage,model,reasoningEffort,p
   const started=Date.now();
   const failed=new Set();
   const agentLoop={
-    tools:box.tools,web,quiet:quiet===true,crm:Boolean(workspace.crm),mail:Boolean(workspace.mail),delivery,autoArchive,
+    measureUsage,tools:box.tools,web,quiet:quiet===true,crm:Boolean(workspace.crm),mail:Boolean(workspace.mail),delivery,autoArchive,
     async step(name,raw,signal){
       let args={};
       try{args=JSON.parse(raw) || {};}catch{}

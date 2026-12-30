@@ -166,7 +166,12 @@ async function verify(browser,base,mode){
       await side(name,'/agents/'+url);
     const gate=Promise.withResolvers();
     await page.route(base+'/api/assistant',async route=>{await gate.promise;await route.continue()},{times:1});
-    await page.evaluate(()=>toggleAssistant(true));
+    await page.evaluate(()=>{
+      const other={...create('Chat','Ordinary Scout conversation',[]),assistantChat:true,content:[{id:'plain',role:'assistant',text:'Non-agent reply',at:Date.now()}]};
+      save([...files,other]);
+      toggleAssistant(true);
+      bindChatAgent(assistantThreadId,agentTools.find(JSON.parse(workspaceStorage.getItem('synchronous.agents.v1'))[0].id));
+    });
     const prompt=page.locator('#assistant-prompt');
     await prompt.fill('Prepare a launch agenda');
     await prompt.press('Enter');
@@ -178,7 +183,8 @@ async function verify(browser,base,mode){
     await content.locator('.bot-status').filter({hasText:'Running'}).waitFor({state:'hidden'});
     await button(page.locator('.assistant-slot'),'Close Scout drawer').click();
     await side('Logs','/agents/logs');
-    await button(content,'Prepare a launch agenda').waitFor();
+    await content.getByText('Draft agenda').first().waitFor();
+    assert.equal(await content.getByText('Non-agent reply').count(),0);
     await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
     await side('Agents','/agents');
     await button(content,'Agent list options').click();

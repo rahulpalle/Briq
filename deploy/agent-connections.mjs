@@ -32,7 +32,7 @@ export const cleanAppIds=value=>Array.isArray(value)?[...new Set(value.filter(id
 // Approval covers this exact assignment and these sources. Changing either asks again.
 export function approvalBinding(agent){
   return createHash('sha256').update(JSON.stringify([agent.prompt,agent.scope ?? (agent.project || agent.workspace?.label || ''),
-    [...(agent.access || [])].sort(),[...(agent.apps || [])].sort(),agent.trigger?.event || 'schedule',agent.trigger?.match || '',
+    [...(agent.access || [])].sort(),[...(agent.apps || [])].sort(),agent.trigger?.event || 'schedule',agent.trigger?.match || '',...(agent.trigger?.conditions?[agent.trigger.conditions,!!agent.trigger.any]:[]),
     agent.access?.includes('messages')?[agent.chat?.user || '',agent.chat?.workspace || '']:null])).digest('hex');
 }
 

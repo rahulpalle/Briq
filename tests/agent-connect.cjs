@@ -126,7 +126,7 @@ const {chromium}=require('playwright');
     assert.equal(revenue.linked,true);
     assert.ok(!JSON.stringify(revenue).includes('abcdefghijklmnop'));
     assert.equal((await connections()).grants[0].delivery.mode,'auto');
-    await content.getByText('Sends to #revenue (Slack)').waitFor();
+    await content.locator('.automation-timing[title*="Sends to #revenue (Slack)"]').waitFor();
     await shot('mine-delivery');
 
     await button(content,'View Daily revenue report').click();
@@ -190,7 +190,7 @@ const {chromium}=require('playwright');
       return JSON.stringify(await collabRequest('history',{room:rooms.find(r=>r.name==='teamroom').id})).includes('Hello from the automation');
     }));
     assert.equal(await page.evaluate(()=>crmRead()[0]?.name),'Lee Park');
-    await content.getByText('Sent',{exact:true}).first().waitFor();
+    await content.locator('.automation-timing[title$=" · Sent"]').first().waitFor();
 
     await openRun('Morning brief email');
     await button(page,'Review and send').click();
@@ -245,9 +245,11 @@ const {chromium}=require('playwright');
 
     await page.goto(base+'/agents/automations');
     await button(content,'Options for Room poster').click();
-    await page.getByRole('menuitem',{name:'Delete',exact:true}).click();
-    await button(ask,'Delete').click();
+    await page.getByRole('menuitem',{name:'Remove automation',exact:true}).click();
+    await button(ask,'Remove automation').click();
     await until(async()=>(await connections()).grants.length===1,'grant removed');
+    const retained=(await agents()).find(item=>item.name==='Room poster');
+    assert.ok(retained && retained.task && !retained.schedule && !retained.trigger && !retained.linked);
 
     // Draft replies are visible before review and go out in the original thread.
     await choose('Library');

@@ -254,3 +254,50 @@ test('Every connector can be set up and used',async()=>{
   assert.equal(sent.filter(row=>row.url.includes('twilio')).length,2);
   assert.equal(JSON.parse(sent.find(row=>row.url.endsWith('sendMessage')).body).chat_id,'-100');
 });
+
+test('Team library only publishes reviewed fields and only the publisher can withdraw',async t=>{
+  const {call}=await fixture(t);
+  const room=randomUUID(),id=randomUUID(),peer=randomUUID();
+  const agent={name:'Research',instructions:'Cite sources',access:['mail'],memory:['private'],background:true};
+  const post=(mode,user)=>call('team-agents',{mode,room,id,agent},user);
+  assert.equal((await post('publish')).agents[0].mine,true);
+  const [copy]=(await post('list',peer)).agents;
+  assert.equal(copy.name,agent.name);
+  assert.equal(copy.mine,false);
+  assert.ok(!copy.access && !copy.memory && !copy.background && !copy.author);
+  assert.equal((await post('remove',peer)).status,403);
+  assert.equal((await post('remove')).agents.length,0);
+});
+
+test('A cancelled lease cannot deliver a late result',async t=>{
+  const f=await fixture(t),item=agent();
+  await f.call('sync',item);
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  f.world.answer=async()=>{started.resolve();await release.promise;return reply('Too late');};
+  const running=f.run(nine);
+  await started.promise;
+  try{
+    const run=(await f.call('status')).agents[0].runningId;
+    assert.ok(run);
+    assert.equal((await f.call('cancel',{id:item.id,run},randomUUID())).status,409);
+    assert.equal((await f.call('cancel',{id:item.id,run})).ok,true);
+  }finally{release.resolve();}
+  const results=await running;
+  assert.deepEqual(results.map(r=>r.state),['stopped']);
+  assert.equal(f.world.posts.length,0);
+});
+
+test('Background token threshold prevents another same-day event run',async t=>{
+  const f=await fixture(t),item=agent({schedule:null,tokenLimit:5,trigger:{event:'webhook',since:1}});
+  f.world.answer=()=>Response.json({usage:{input_tokens:7,output_tokens:3},output:[{content:[{type:'output_text',text:'Done'}]}]});
+  await f.call('sync',item);
+  const post=()=>f.call('webhook',{id:item.id,eventId:randomUUID(),text:'test'});
+  await post();
+  await f.run(nine);
+  await post();
+  await f.run(nine+3600000);
+  assert.equal(f.world.calls.length,1);
+  assert.equal((await f.call('status')).agents[0].balance.tokens,10);
+  await f.run(nine+86400000);
+  assert.equal(f.world.calls.length,2);
+});

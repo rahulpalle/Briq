@@ -59,7 +59,7 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   const sources=await assistantSources(task,scope,selected,request);
   const budget=Math.min(12000,Math.floor(26000/Math.max(1,sources.length)));
   const context=JSON.stringify({page:scope?.pageLabel || scope?.label,text:scoutKnowledge.excerpt(scope?.text||'',task,5500),
-    sources:sources.map(s=>({name:s.name,text:scoutKnowledge.excerpt(s.text||'',task,budget)})),memories:scoutRecall(request.project,task)});
+    sources:sources.map(s=>({name:s.name,text:scoutKnowledge.excerpt(s.text||'',task,budget)})),memories:scoutRecall(request.project,task,chatAgent(request.thread.id)?.id)});
   if(context.length>40000)throw Error('Choose fewer sources for this background task.');
   const agent=chatAgent(id),skills=chatSkills(id);
   const assignment=agent?chatAgentPrompt(agent,skills,task):skills.length?skillChatPrompt(skills,task):task;

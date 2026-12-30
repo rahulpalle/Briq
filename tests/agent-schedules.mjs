@@ -9,7 +9,7 @@ import {createFsCollabStore} from '../deploy/collab-fs.mjs';
 import {createScoutHandler} from '../server/scout/scout-server.mjs';
 import {dueOccurrence,detectEvents,watchState,cleanWorkspace,pageGuard,runAgent} from '../server/agents/agent-runtime.mjs';
 
-async function fixture(t){
+async function fixture(t,local=false){
   const dir=await mkdtemp(join(tmpdir(),'agent-schedules-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const calls=[];
@@ -22,7 +22,7 @@ async function fixture(t){
   }});
   const clock={now:Date.parse('2026-12-28T08:00:00Z')};
   const pending=[];
-  const service=createAgentSchedules({store:createFsCollabStore(dir),body:async req=>req.body,json:(res,value)=>{res.value=value;},
+  const service=createAgentSchedules({local,store:createFsCollabStore(dir),body:async req=>req.body,json:(res,value)=>{res.value=value;},
     background:task=>pending.push(task),scout:()=>scout,secret:'secret',now:()=>clock.now});
   const owner=randomUUID();
   const call=async(action,body,who=owner,headers={})=>{
@@ -222,4 +222,56 @@ test('Agents holding private data only open written or cited pages',async()=>{
   const guard=pageGuard('Watch wikipedia.org/wiki/Mercury_(planet) for jo@corp.io');
   assert.equal(guard.resolve('https://www.wikipedia.org/wiki/Mercury_(planet)'),'https://wikipedia.org/wiki/Mercury_(planet)');
   assert.equal(guard.resolve('https://corp.io'),null);
+});
+
+test('Monthly plans clamp at month end and custom days respect local time',()=>{
+  const now=Date.parse('2027-02-28T14:05:00Z');
+  const plan={repeat:'monthly',monthDay:31,day:1,time:'09:00',since:0};
+  assert.equal(dueOccurrence(plan,'America/New_York',now).day,'2027-02-28');
+  assert.equal(dueOccurrence({...plan,repeat:'custom',days:[0,1]},'America/New_York',now).day,'2027-02-28');
+  assert.equal(dueOccurrence({...plan,repeat:'custom',days:[1]},'America/New_York',now),null);
+});
+
+test('New watchers match all or any terms and suppress repeats',()=>{
+  const at=Date.now();
+  const before=watchState(workspace,'UTC',at-2000);
+  const after={...workspace,events:[{id:'cal',title:'Review',startAt:at+1799000}],
+    files:[{type:'Form',id:'form',name:'Review',responses:2}],crm:[{id:'deal',name:'Review',stage:'Won'}]};
+  for(const key of ['calendar_added','calendar_soon','form_response','crm_changed']){
+    assert.equal(detectEvents(key,before,after,'UTC',at,'','review,budget').length,0);
+    assert.equal(detectEvents(key,before,after,'UTC',at,'','review,budget',true).length,1);
+    assert.equal(detectEvents(key,watchState(after,'UTC',at),after,'UTC',at+1).length,0);
+  }
+});
+
+test('Webhook intake checks owner, filters, deduplicates and retains run metadata after acknowledgement',async t=>{
+  const {call}=await fixture(t);
+  const item=agent({schedule:null,trigger:{event:'webhook',since:1,conditions:'alpha,beta'}});
+  assert.equal((await call('sync',item)).status,200);
+  const event={id:item.id,eventId:randomUUID(),text:'alpha beta'};
+  assert.equal((await call('webhook',event,randomUUID())).accepted,false);
+  assert.equal((await call('webhook',{...event,eventId:randomUUID(),text:'alpha'})).accepted,false);
+  assert.equal((await call('webhook',event)).accepted,true);
+  assert.equal((await call('webhook',event)).accepted,false);
+  await call('dispatch',null,null,{authorization:'Bearer secret'});
+  const {results}=await call('status');
+  assert.equal(results.length,1);
+  assert.equal(results[0].state,'done');
+  assert.ok(results[0].finishedAt>=results[0].at);
+  assert.ok(results[0].usage.requests>0);
+  await call('ack',{agent:item.id,ids:[results[0].id]});
+  assert.equal((await call('status')).agents[0].history.length,1);
+});
+
+test('Local webhook keys authorize only the active trigger and can be revoked',async t=>{
+  const {call}=await fixture(t,true);
+  const item=agent({schedule:null,trigger:{event:'webhook',since:1}});
+  assert.equal((await call('sync',item,'local')).status,200);
+  const {token}=await call('webhook-key',{id:item.id},'local');
+  assert.ok(token);
+  const post=key=>call('webhook',{id:item.id,eventId:randomUUID(),text:'Status update'},'local',{origin:undefined,authorization:'Bearer '+key});
+  assert.equal((await post('wrong')).status,401);
+  assert.equal((await post(token)).accepted,true);
+  await call('webhook-key',{id:item.id,revoke:true},'local');
+  assert.equal((await post(token)).status,401);
 });

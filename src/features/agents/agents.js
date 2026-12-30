@@ -1,5 +1,12 @@
 // Each Briq tab owns its foreground requests. Keep only the existing chat
 // history and pending job receipts on disk.
+function stopBotRequest(id,prompt){
+  const request=assistantRequests.get(id);
+  if(!request || request.committing || request.promptId!==prompt)return false;
+  request.botStop=true;
+  request.abort();
+  return true;
+}
 function liveScoutRequests(){
   return [...assistantRequests.values(),...assistantHeldReviews.values()].map(r=>({thread:r.thread.id,promptId:r.promptId,at:r.thread.updated}));
 }
@@ -8,6 +15,8 @@ const agentTools=(()=>{
   const store=toolRecords('agentWorkflows');
   const agentsStore=toolRecords('agents');
   const templateStore=toolRecords('agentTemplates');
+  const bin=toolRecords('agentBin');
+  const cleanupKey='synchronous.botCleanupSince';
   const hiddenKey='synchronous.automationSuggestionsHidden';
   const sections=[
     ['','Agents','agents'],['automations','Automations','scheduledMail'],['triggers','Triggers','activity'],['skills','Skills','skill'],
@@ -20,7 +29,7 @@ const agentTools=(()=>{
   ];
   const tool={icon:'agents',detail:'agent',details:sections.map(([key])=>key).filter(Boolean),store,sections,createMenu:()=>choices.map(row=>row.slice(0,3)),
     aliases:{agents:'',workflows:'','active-runs':'logs'}};
-  const observes=key=>[agentsStore.key,scoutSkillsKey,scoutMemoryKey,scoutPendingKey,'synchronous.assistantMemory'].includes(key) ||
+  const observes=key=>[agentsStore.key,bin.key,templateStore.key,scoutSkillsKey,scoutMemoryKey,scoutPendingKey,'synchronous.assistantMemory'].includes(key) ||
     key?.startsWith('briq.preferences.') || key===hiddenKey || key==='scout-runs' && ['logs','agent','automations','triggers'].includes(workspaceTools.selection('Agents').section);
   const stamp=at=>new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   const change=key=>window.dispatchEvent(new CustomEvent('workspace-tool-updated',{detail:key}));
@@ -38,7 +47,7 @@ const agentTools=(()=>{
     if(multiline)input.rows=5;
     return input;
   }
-  const repeats={daily:'Daily',weekdays:'Weekdays',weekly:'Weekly'};
+  const repeats={daily:'Daily',weekdays:'Weekdays',weekly:'Weekly',monthly:'Monthly',custom:'Custom days'};
   const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const scheduleKey='synchronous.agentSchedule.v1';
   const validSchedule=plan=>plan===undefined || plan && Object.hasOwn(repeats,plan.repeat) && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time) &&
@@ -63,7 +72,7 @@ const agentTools=(()=>{
   }
   function scheduleLabel(plan){
     const time=scheduleTime(plan.time);
-    const when=plan.repeat==='weekly'?'Every '+weekdays[plan.day]:plan.repeat==='weekdays'?'Weekdays':'Every day';
+    const when=plan.repeat==='monthly'?'Monthly on day '+plan.monthDay:plan.repeat==='custom'?plan.days.map(n=>weekdays[n].slice(0,3)).join(', '):plan.repeat==='weekly'?'Every '+weekdays[plan.day]:plan.repeat==='weekdays'?'Weekdays':'Every day';
     return when+' at '+time;
   }
   const automation=item=>item.schedule || item.trigger;
@@ -135,18 +144,70 @@ const agentTools=(()=>{
     let name=item.name;
     for(let i=2;names.has(name.toLowerCase());i++)name=item.name.slice(0,73)+' ('+i+')';
     agentEditor(null,{name,description:item.description,instructions:item.instructions,task:item.task,
-      source:item.source,access:item.access,skills:item.skills,template:presetById(item.id)?.id || item.template});
+      source:item.source,access:item.access,skills:item.skills,
+      schedule:item.schedule,trigger:item.trigger,template:presetById(item.id)?.id || item.template});
   }
 
+  function setState(item,state){
+    const next={...item,updated:Date.now()};
+    delete next.deleteAfter;
+    if(state)next.agentState=state;else delete next.agentState;
+    if(state==='trash' && workspaceStorage.getItem(cleanupKey))next.deleteAfter=Date.now()+30*86400000;
+    for(const key of ['schedule','trigger'])if(next[key])next[key]={...next[key],paused:true};
+    return next;
+  }
+  async function cleanupSettings(){
+    const active=workspaceStorage.getItem(cleanupKey);
+    if(!await workspaceConfirm(active?'Turn off automatic deletion for all items?':'Permanently delete items moved to Bots Trash after today’s opt-in once they are 30 days old? Items already in Trash stay.','Confirm'))return;
+    if(active)workspaceStorage.removeItem(cleanupKey);
+    else workspaceStorage.setItem(cleanupKey,String(Date.now()));
+    workspaceTools.go('trash');
+  }
+  function cleanupTrash(){
+    const since=Number(workspaceStorage.getItem(cleanupKey));
+    if(!since)return;
+    const due=item=>item.agentState==='trash' && item.deleteAfter<=Date.now() && item.deleteAfter-30*86400000>=since;
+    const rows=bin.read().filter(due);
+    if(rows.length)bin.saveChanges(rows,[]);
+    const expired=savedAgents(true).filter(due);
+    if(expired.length && agentsStore.saveChanges(expired,[]))for(const item of expired)clearAgentRefs(item);
+  }
+  function putAway(kind,value,state){
+    const entry=setState({id:crypto.randomUUID(),kind,value,name:value.name,description:kind+' · '+(value.description || value.instructions || value.prompt || '')},state);
+    if(!bin.saveChanges([],[entry]))return false;
+    try{
+      if(kind==='Skills'){
+        if(!scoutSkills().some(s=>JSON.stringify(s)===JSON.stringify(value)))throw Error('This skill changed. Reopen it.');
+        removeScoutSkill(value.id);
+        const samples=skillSamples.read().filter(s=>s.id===value.id);
+        if(samples.length)skillSamples.saveChanges(samples,[]);
+      }else if(!(kind==='Templates'?templateStore:store).saveChanges([value],[]))throw Error('Reopen the latest version.');
+    }catch(error){bin.saveChanges([entry],[]);workspaceAlert(error.message);return false;}
+    return true;
+  }
+  function moveResource(item,state){
+    if(state)return bin.saveChanges([item],[setState(item,state)]);
+    const value=item.value;
+    if(item.kind==='Skills')saveScoutSkill(null,value.name,value.instructions,value.description);
+    else{
+      const target=item.kind==='Templates'?templateStore:store;
+      if(target.read().some(r=>r.id===value.id || r.name.toLowerCase()===value.name.toLowerCase()))throw Error('Rename the active item before restoring.');
+      if(!target.saveChanges([],[value]))return false;
+    }
+    return bin.saveChanges([item],[]);
+  }
   async function moveAgent(item,state){
+    if(item.kind){
+      try{if(moveResource(item,state))workspaceTools.go(item.agentState);}
+      catch(error){workspaceAlert(error.message);}
+      return;
+    }
     const plan=automation(item);
     if(state && !await workspaceConfirm((state==='trash'?'Move to Trash':'Archive')+' “'+item.name+'”?'+
-      (plan?' Its automation will be paused.':''),state==='trash'?'Move to Trash':'Archive'))return;
+      (plan?' Its automation will be paused.':'')+impact([item]),state==='trash'?'Move to Trash':'Archive'))return;
     if(!state && savedAgents().some(row=>row.name.toLowerCase()===item.name.toLowerCase()))
       return workspaceAlert('Rename the active agent with this name before restoring.');
-    const next={...item,updated:Date.now()};
-    if(state)next.agentState=state;else delete next.agentState;
-    if(plan)next[item.schedule?'schedule':'trigger']={...plan,paused:true};
+    const next=setState(item,state);
     if(agentsStore.saveChanges([item],[next])){
       if(!state)workspaceStorage.setItem(viewKey,'Custom');
       const current=workspaceTools.selection('Agents');
@@ -292,8 +353,10 @@ const agentTools=(()=>{
     if(item.schedule && !validSchedule(item.schedule))throw Error('Choose a time for the schedule.');
     if(item.trigger){
       const kind=item.trigger.event;
+      if(kind==='webhook' && !item.background)throw Error('Enable background runs to receive webhooks.');
       if(kind==='meeting_ended' && item.source!=='workspace')throw Error('Meeting triggers need access to the entire workspace.');
-      if(/^(task|file)_/.test(kind) && !item.source)throw Error('Choose a workspace or folder for this trigger to watch.');
+      if(kind.startsWith('calendar_') && item.source!=='workspace' && !item.access?.includes('calendar'))throw Error('Choose the workspace or connect a calendar.');
+      if(/^(task|file|form)_/.test(kind) && !item.source)throw Error('Choose a workspace or folder for this trigger to watch.');
     }
     try{if(item.task)agentSource(item);}catch{throw Error('The folder this agent reads is no longer available. Choose another under “Reads from”.');}
     if(item.task && chatAgentPrompt(item,attachedSkills(item),item.task).length>12000)throw Error('Shorten the task, instructions, or skills so this agent can run.');
@@ -313,29 +376,31 @@ const agentTools=(()=>{
     if(!response.ok || !result.text)throw Error(result.error || 'Couldn’t write instructions. Try again.');
     return String(result.text).trim().slice(0,4000);
   }
-  function newTemplate(){
-    toolDialog('New template','Create template',form=>{
+  function newTemplate(seed={},edit=false){
+    toolDialog(edit?'Edit template':'New template',edit?'Save':'Create template',form=>{
       form.classList.add('agent-form');
-      const name=textField(form,'Name','',80);
-      const description=field('Description','input','',form);
+      const name=textField(form,'Name',seed.name?(edit?seed.name:seed.name+' copy'):'',80);
+      const description=field('Description','input',seed.description || '',form);
       description.maxLength=160;
-      const instructions=textField(form,'Instructions','',4000,true);
-      const task=field('Task','textarea','',form);
+      const instructions=textField(form,'Instructions',seed.instructions || '',4000,true);
+      const task=field('Task','textarea',seed.task || '',form);
+      const example=field('Example output','textarea',seed.example || '',form);
+      example.maxLength=3000;
       task.maxLength=3000;
       task.placeholder='Optional task for each run';
-      return ()=>({id:crypto.randomUUID(),name:name.value.trim(),description:description.value.trim(),
+      return ()=>({id:edit?seed.id:crypto.randomUUID(),example:example.value.trim(),name:name.value.trim(),description:description.value.trim(),
         instructions:instructions.value.trim(),task:task.value.trim(),icon:'agents',source:'',updated:Date.now()});
     },item=>{
       const before=templateStore.read();
       if(!item.name || !item.instructions)throw Error('Enter a name and instructions.');
-      if([...allTemplates,...before].some(t=>t.name.toLowerCase()===item.name.toLowerCase()))
+      if([...allTemplates,...before].some(t=>t.id!==item.id && t.name.toLowerCase()===item.name.toLowerCase()))
         throw Error('Choose a different template name.');
-      if(!templateStore.saveChanges(before,[...before,item]))return false;
+      if(!templateStore.saveChanges(edit?[seed]:[],[item]))return false;
       workspaceTools.go('templates');
     });
   }
 
-  function agentEditor(existing,preset,auto=false){
+  function agentEditor(existing,preset,auto=false,focus='',revision){
     const before=savedAgents();
     if(existing && !before.some(row=>JSON.stringify(row)===JSON.stringify(existing)))
       return workspaceAlert('This agent changed. Reopen it to edit the latest version.');
@@ -360,7 +425,6 @@ const agentTools=(()=>{
       const name=textField(form,'Name',existing?.name || preset?.name,80);
       const description=field('Description','input',existing?.description || preset?.description || '',form);
       description.maxLength=160;
-      const early=auto?field('Task','textarea',existing?.task || preset?.task || '',form):null;
       const instructions=textField(form,'Instructions',existing?.instructions || preset?.instructions,4000,true);
       if(auto)instructions.required=false;
       instructions.rows=3;
@@ -385,7 +449,7 @@ const agentTools=(()=>{
       labelWriter();
       help.append(writer,helpStatus);
       form.append(help);
-      const task=early || field('Task','textarea',existing?.task || preset?.task || '',form);
+      const task=field('Task','textarea',existing?.task || preset?.task || '',form);
       task.maxLength=3000;
       task.rows=3;
       task.required=auto;
@@ -398,7 +462,7 @@ const agentTools=(()=>{
       source.value=existing?.task?existing.source || '':preset?.source ?? 'workspace';
       // A missing folder stays selected until the user picks another, so saving cannot widen access.
       if(source.selectedIndex<0){source.add(new Option('Unavailable folder',existing?.source || ''));source.value=existing?.source || '';}
-      const plan=existing?.schedule,event=existing?.trigger;
+      const plan=existing?.schedule || preset?.schedule,event=existing?.trigger || preset?.trigger;
       const repeat=field('Schedule','select','',form);
       if(!auto)repeat.add(new Option('Only when I run it',''));
       const timed=element('optgroup');timed.label='On a schedule';
@@ -407,6 +471,7 @@ const agentTools=(()=>{
       for(const [key,label] of Object.entries(agentAutomation.triggers))events.append(new Option(label,key));
       repeat.append(timed,events);
       repeat.value=plan?.repeat || event?.event || preset?.when || (auto?'daily':'');
+      if(!existing && (plan || event))form.append(element('p','This copy starts paused. Review access and test it before enabling.','agent-note'));
       const day=field('Day','select','',form);
       weekdays.forEach((label,index)=>day.add(new Option(label,String(index))));
       day.value=String(plan?.day ?? preset?.day ?? 1);
@@ -414,12 +479,26 @@ const agentTools=(()=>{
       time.type='time';
       const match=field('Only for email mentioning','input',event?.match || preset?.match || '',form);
       match.maxLength=500;
+      const monthDay=field('Day of month (uses last day in shorter months)','input',String(plan?.monthDay || 1),form);
+      Object.assign(monthDay,{type:'number',min:1,max:31});
+      const days=toolChecklist(form,'Repeat on',weekdays.map((name,i)=>({name,id:String(i)})),(plan?.days || []).map(String));
+      const dayGroup=form.lastElementChild;
+      const conditions=field('Event contains (comma-separated)','input',event?.conditions || '',form);
+      conditions.maxLength=500;
+      const any=checkbox(form,'Match any term instead of all',!!event?.any);
+      const limit=field('Maximum event runs per day','input',String(existing?.dailyLimit || 8),form);
+      Object.assign(limit,{type:'number',min:1,max:8});
+      const notify=field('Run notifications','select','',form);
+      for(const [key,label] of [['all','All results'],['failures','Failures only'],['off','Off']])notify.add(new Option(label,key));
+      notify.value=existing?.notify || 'all';
       match.placeholder='Optional. Words or senders, separated by commas';
       const access=toolChecklist(form,'Also read',Object.entries(agentAutomation.access).map(([id,name])=>({id,name})),existing?.access || preset?.access || []);
       const accessGroup=form.lastElementChild;
       const apps=agentConnect.appPicker(form,{selected:existing?.apps || preset?.apps || [],prefer:preset?.chosen?preset.appsFrom:null});
       const quiet=checkbox(form,'Stay quiet when there is nothing to report',Boolean(existing?.quiet || preset?.quiet));
       const background=checkbox(form,'Run when Briq is closed',existing && automation(existing)?Boolean(existing.background):preset?.background ?? true);
+      const budget=field('Daily background token threshold (optional)','input',existing?.tokenLimit || '',form);
+      Object.assign(budget,{type:'number',min:1,max:100000000,placeholder:'Stops new runs after reported usage reaches this amount'});
       const backgroundLabel=background.parentElement;
       const note=element('p','','agent-note');
       form.append(note);
@@ -430,16 +509,20 @@ const agentTools=(()=>{
         const automated=hasTask && Boolean(repeat.value);
         const scheduled=automated && Object.hasOwn(repeats,repeat.value);
         day.parentElement.hidden=!scheduled || repeat.value!=='weekly';
+        monthDay.parentElement.hidden=monthDay.disabled=!scheduled || repeat.value!=='monthly';
+        dayGroup.hidden=!scheduled || repeat.value!=='custom';
+        conditions.parentElement.hidden=any.parentElement.hidden=limit.parentElement.hidden=limit.disabled=!automated || scheduled;
         time.parentElement.hidden=!scheduled;
         time.required=scheduled;
         match.parentElement.hidden=!automated || repeat.value!=='mail_received';
         accessGroup.hidden=!hasTask;
         quiet.parentElement.hidden=backgroundLabel.hidden=note.hidden=!automated;
-        const needed=repeat.value==='mail_received'?'mail':repeat.value==='message_received'?'messages':null;
+        const needed=repeat.value==='mail_received'?'mail':repeat.value==='message_received'?'messages':repeat.value==='crm_changed'?'crm':null;
         for(const box of accessGroup.querySelectorAll('input')){
           box.disabled=box.value===needed;
           if(box.disabled)box.checked=true;
         }
+        budget.parentElement.hidden=budget.disabled=!automated || !background.checked;
         note.textContent=backgroundNote(background.checked);
         apps.show(hasTask);
         delivery.update({automated,background:background.checked,access:access(),
@@ -464,25 +547,49 @@ const agentTools=(()=>{
       }
       sync();
       const skills=scoutSkills();
-      const selected=skills.length?toolChecklist(form,'Skills',skills,existing?.skills || preset?.skills || []):()=>existing?.skills || [];
+      const selected=skills.length?toolChecklist(form,'Skills',skills,revision?.skills || existing?.skills || preset?.skills || []):()=>[];
+      if(revision){
+        name.value=revision.name;description.value=revision.description;instructions.value=revision.instructions;
+        task.value=revision.task || '';sync();
+      }
+      if(focus){
+        const target=focus==='skills'?form.lastElementChild.querySelector('input'):task.value.trim()?repeat:task;
+        requestAnimationFrame(()=>{target?.focus();target?.scrollIntoView({block:'center'});});
+      }
       return ()=>{
         const job=task.value.trim();
         if(auto && !job)throw Error('Describe what this automation should do.');
         let schedule,trigger;
         if(job && Object.hasOwn(repeats,repeat.value)){
           const next={repeat:repeat.value,time:time.value,day:Number(day.value)};
-          const same=plan && plan.repeat===next.repeat && plan.time===next.time && plan.day===next.day;
+          if(next.repeat==='monthly')next.monthDay=Number(monthDay.value || 1);
+          if(next.repeat==='custom'){
+            next.days=days().map(Number);
+            if(!next.days.length)throw Error('Choose at least one day.');
+          }
+          const same=plan && plan.monthDay===next.monthDay && JSON.stringify(plan.days)===JSON.stringify(next.days) && plan.repeat===next.repeat && plan.time===next.time && plan.day===next.day;
           schedule=same?plan:{...next,since:Date.now()};
         }else if(job && repeat.value){
           trigger={...(event?.event===repeat.value?event:{event:repeat.value,since:Date.now()})};
           delete trigger.match;
+          delete trigger.conditions;
+          delete trigger.any;
+          if(conditions.value.trim())Object.assign(trigger,{conditions:conditions.value.trim(),any:any.checked});
           if(trigger.event==='mail_received' && match.value.trim())trigger.match=match.value.trim();
+          if(event && (trigger.conditions!==event.conditions || trigger.any!==event.any || trigger.match!==event.match))trigger.since=Date.now();
         }
         const automated=schedule || trigger;
+        if(automated && (existing?automation(existing)?.paused:preset?.schedule || preset?.trigger)){
+          // Never activate a duplicate or mutate the source plan.
+          if(schedule)schedule={...schedule,paused:true};
+          if(trigger)trigger={...trigger,paused:true};
+        }
         const extra=job?access():[];
         const linked=job?apps.read():[];
         choice=delivery.read();
         return {
+          ...(!budget.disabled && budget.value?{tokenLimit:Number(budget.value)}:{}),
+          ...(trigger?{dailyLimit:Number(limit.value || 8)}:{}),notify:notify.value,
           id:existing?.id || crypto.randomUUID(),name:name.value.trim(),description:description.value.trim(),
           instructions:instructions.value.trim() || (auto?'Carry out the task carefully and report the result clearly.':''),skills:selected(),
           ...(existing?.monitor && job===existing.task && source.value===existing.source && !trigger && !extra.length && !linked.length && !quiet.checked && !background.checked?{monitor:existing.monitor}:{}),
@@ -494,6 +601,7 @@ const agentTools=(()=>{
       };
     },async item=>{
       validateAgent(item,before,existing);
+      if(existing)item.revisions=rememberVersion(existing);
       if(!await agentConnect.commit(item,choice,existing,()=>agentsStore.saveChanges(before,existing?before.map(row=>row.id===item.id?item:row):[...before,item])))return false;
       if(preset?.workflow){
         const rows=store.read();
@@ -645,7 +753,7 @@ const agentTools=(()=>{
   }
   function delivered(id,ok){
     const thread=assistantConversation(id),agent=chatAgent(id);
-    if(!thread || !agent)return;
+    if(!thread || !agent || agent.notify==='off' || (agent.notify==='failures' && ok))return;
     const last=thread.content.at(-1);
     briqPreferences.notify('reminders',agent.name+(ok?' finished its run.':' couldn’t finish its run.'),undefined,
       ()=>window.showScoutReceipt?window.showScoutReceipt(id,last.id):openScoutHome(id));
@@ -666,7 +774,7 @@ const agentTools=(()=>{
     const plan=item.schedule;
     if(!item.task || !plan || plan.paused)return false;
     const weekday=now.getDay();
-    if(plan.repeat==='weekdays' && (weekday===0 || weekday===6) || plan.repeat==='weekly' && weekday!==plan.day)return false;
+    if(!agentEvents.matchesDay(plan,localDayKey(now),weekday))return false;
     const [hour,minute]=plan.time.split(':').map(Number);
     const at=new Date(now.getFullYear(),now.getMonth(),now.getDate(),hour,minute).getTime();
     return at<=now.getTime() && at>plan.since && days[item.id]!==localDayKey(now);
@@ -676,10 +784,11 @@ const agentTools=(()=>{
     if(scheduling)return;
     scheduling=true;
     const check=async()=>{
+      cleanupTrash();
       const hosted=await agentAutomation.syncHosted(savedAgents());
       const now=new Date();
       for(const item of savedAgents()){
-        if(hosted.has(item.id) || !item.task)continue;
+        if(hosted.has(item.id) || item.tokenLimit || item.trigger?.event==='webhook' || !item.task)continue;
         // One scheduled run at a time keeps room for the user's own Scout requests.
         if(scoutPending().some(job=>Date.now()-job.at<180000 && ['scheduled','event'].includes(assistantConversation(job.thread)?.agentRun)))return;
         if(item.trigger){
@@ -717,21 +826,266 @@ const agentTools=(()=>{
   function runStatus(thread){
     const reply=thread.content.find(message=>message.role==='assistant');
     if(scoutPending().some(job=>job.thread===thread.id) || contexts().some(owner=>owner.liveScoutRequests?.().some(r=>r.thread===thread.id)))return 'Running';
-    if(!reply)return 'Stopped';
+    if(!reply || reply.agentStopped)return 'Stopped';
     if(reply.agentFailed || reply.retryable || ['failed','unknown'].includes(reply.agentDelivery?.state))return 'Needs attention';
     return reply.proposal?'Ready for review':reply.agentDelivery?.state==='sent'?'Sent':'Finished';
   }
-  async function removeAgent(item,items=savedAgents(),auto=false){
-    const chats=agentChats(item);
-    const message='Delete '+(auto?'automation':'agent')+' “'+item.name+'”?'+(chats.length?' Its chats will stay and continue with Scout.':'');
-    if(!await workspaceConfirm(message,'Delete'))return;
-    if(!agentsStore.saveChanges(items,items.filter(row=>row.id!==item.id)))return;
-    for(const chat of chats)workspaceStorage.removeItem(scoutAgentRefKey(chat.id));
+  async function detachPlan(item){
+    if(!await workspaceConfirm('Remove the '+(item.trigger?'trigger':'schedule')+' from “'+item.name+'”? The agent, task and chats will stay in Custom.','Remove automation'))return;
+    const {schedule,trigger,background,linked,autoCrm,quiet,...rest}=item;
+    if(!agentsStore.saveChanges([item],[{...rest,updated:Date.now()}]))return;
+    agentConnect.forget(item);
+    void scoutHost().runAgentSchedules?.();
+    workspaceTools.go(trigger && workspaceTools.selection('Agents').section==='triggers'?'triggers':'automations');
+  }
+  function clearAgentRefs(item){
+    for(const chat of agentChats(item))workspaceStorage.removeItem(scoutAgentRefKey(chat.id));
     if(!agentConnect.forget(item) && !agentAutomation.status(item.id).hosted)agentAutomation.drop(item.id);
+  }
+  async function removeAgent(item,items=savedAgents()){
+    if(item.kind){
+      if(await workspaceConfirm('Permanently delete “'+item.name+'”?','Delete') && bin.saveChanges([item],[]))workspaceTools.go('trash');
+      return;
+    }
+    const chats=agentChats(item);
+    const message='Delete agent “'+item.name+'”?'+(chats.length?' Its chats will stay and continue with Scout.':'');
+    if(!await workspaceConfirm(message+impact([item]),'Delete'))return;
+    if(!agentsStore.saveChanges(items,items.filter(row=>row.id!==item.id)))return;
+    clearAgentRefs(item);
     void scoutHost().runAgentSchedules?.();
     refreshAssistantContext();
-    if(auto)showAutomations();else workspaceTools.go(item.agentState==='trash'?'trash':'');
+    workspaceTools.go(item.agentState==='trash'?'trash':'');
   }
+  // Revision snapshots deliberately omit source access, grants and schedules.
+  const definition=({name,description,instructions,task})=>({name,description,instructions,task});
+  function rememberVersion(existing){
+    const revisions=[{...definition(existing),skills:existing.skills,at:Date.now()},...(existing.revisions || [])].slice(0,8);
+    return revisions;
+  }
+  function versions(item){
+    if(!item.revisions?.length)return workspaceAlert('The previous version appears here after you save an edit.');
+    toolDialog('Version history','Review version',form=>{
+      const select=field('Before edit','select','',form);
+      const preview=field('Instructions and task','textarea','',form);
+      preview.readOnly=true;
+      for(const [index,row] of item.revisions.entries())select.add(new Option(stamp(row.at)+' · '+row.name,index));
+      select.onchange=()=>{
+        const row=item.revisions[select.selectedIndex];
+        preview.value=[row.instructions,row.task].filter(Boolean).join('\n\n');
+      };
+      select.onchange();
+      note(form,'Review the previous instructions, task and skills before saving. Current permissions and schedule stay in place.');
+      return ()=>item.revisions[select.selectedIndex];
+    },revision=>{agentEditor(item,null,false,'',revision);return false;});
+  }
+  function exportBot(item){
+    const blob=new Blob([JSON.stringify({format:'briq-agent-1',...definition(item)},null,2)],{type:'application/json'});
+    const link=element('a');
+    link.href=URL.createObjectURL(blob);link.download=item.name+'.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  }
+  async function teamLibrary(item){
+    try{
+      const workspace=currentMessagesWorkspace();
+      const {rooms}=await collabRequest('inbox',{},undefined,AbortSignal.timeout(10000));
+      const available=rooms.filter(room=>room.kind!=='board');
+      if(!available.length)return workspaceAlert('Join a conversation in Messages first.');
+      const call=data=>agentAutomation.request('team-agents',data,workspace);
+      toolDialog(item?'Share agent':'Team agents',item?'Share':'Open',form=>{
+        const room=field('Conversation','select','',form);
+        for(const row of available)room.add(new Option(row.name || 'Conversation',row.id));
+        if(item){
+          note(form,'Members can read and copy these instructions and task. No permissions, schedules, history or skills are shared.');
+          const preview=field('Shared definition','textarea',[item.name,item.description,item.instructions,item.task].filter(Boolean).join('\\n\\n'),form);
+          preview.readOnly=true;preview.rows=7;
+        }
+        return ()=>room.value;
+      },async room=>{
+        if(item){
+          await call({mode:'publish',room,id:crypto.randomUUID(),agent:definition(item)});
+          return;
+        }
+        const {agents}=await call({mode:'list',room});
+        if(!agents.length)throw Error('No shared agents in this conversation.');
+        toolDialog('Team agents','Continue',form=>{
+          const pick=field('Agent','select','',form);
+          for(const row of agents)pick.add(new Option(row.name,row.id));
+          const preview=field('Instructions and task','textarea','',form);
+          preview.readOnly=true;
+          const remove=checkbox(form,'Stop sharing this copy',false);
+          pick.onchange=()=>{
+            const row=agents[pick.selectedIndex];
+            preview.value=[row.instructions,row.task].filter(Boolean).join('\\n\\n');
+            remove.parentElement.hidden=!row.mine;remove.checked=false;
+          };
+          pick.onchange();
+          note(form,'Review these instructions before creating a private copy. Copies do not receive later changes.');
+          return ()=>[agents[pick.selectedIndex],remove.checked];
+        },async ([row,withdraw])=>{
+          if(withdraw)return call({mode:'remove',room,id:row.id});
+          agentEditor(null,{...definition(row),source:''});
+          return false;
+        });
+        return false;
+      });
+    }catch(error){workspaceAlert(error.message);}
+  }
+  function importBot(){
+    toolDialog('Import agent','Review',form=>{
+      const file=field('Agent file','input','',form);
+      file.type='file';file.accept='.json';file.required=true;
+      note(form,'Review imported instructions before saving. No permissions or automations are imported.');
+      return ()=>file.files[0];
+    },async file=>{
+      if(!file || file.size>50000)throw Error('Choose a Briq agent JSON file.');
+      const row=JSON.parse(await file.text());
+      if(row?.format!=='briq-agent-1' || !row.name || !row.instructions ||
+        Object.entries({name:80,description:160,task:3000,instructions:4000}).some(([key,max])=>row[key]!==undefined && (typeof row[key]!=='string' || row[key].length>max)))
+        throw Error('Invalid agent definition.');
+      agentEditor(null,{...definition(row),source:''});
+      return false;
+    });
+  }
+
+  const chains=toolRecords('agentChains');
+  function chainLibrary(){
+    const rows=chains.read();
+    toolDialog('Agent chains','Continue',form=>{
+      const select=field('Chain','select','',form);
+      select.add(new Option('New chain',''));
+      for(const row of rows)select.add(new Option(row.name,row.id));
+      const mode=field('Action','select','',form);
+      for(const name of ['Run','Edit','Delete'])mode.add(new Option(name,name));
+      mode.parentElement.hidden=true;
+      select.onchange=()=>mode.parentElement.hidden=!select.value;
+      return ()=>[rows.find(r=>r.id===select.value),mode.value];
+    },async ([row,mode])=>{
+      if(!row || mode==='Edit')editChain(row);
+      else if(mode==='Delete'){
+        if(await workspaceConfirm('Delete “'+row.name+'”?','Delete'))return chains.saveChanges([row],[]);
+      }else sampleRun(row,row.steps);
+      return false;
+    });
+  }
+  function editChain(row){
+    toolDialog('Agent chain','Save',form=>{
+      const name=textField(form,'Name',row?.name,80);
+      note(form,'Each agent receives the last output. Optional filters skip a step when the text does not match.');
+      const entries=[];
+      const add=step=>{
+        const number=entries.length+1;
+        const select=field('Agent '+number,'select','',form);
+        select.add(new Option('Choose an agent',''));
+        for(const bot of [...presets,...savedAgents()])select.add(new Option(bot.name,bot.id));
+        select.value=step?.id || '';
+        const task=field('Assignment','input',step?.task || '',form);
+        task.maxLength=1000;
+        const condition=field('Only if input contains','input',step?.condition || '',form);
+        condition.maxLength=120;
+        const exclude=checkbox(form,'Run only when absent',!!step?.exclude);
+        entries.push(()=>({id:select.value,task:task.value.trim(),condition:condition.value.trim(),exclude:exclude.checked}));
+        more.hidden=number>=8;
+        form.append(more);
+      };
+      const more=button('Add step',()=>{add();form.append(form.querySelector('.dialog-actions'));});
+      for(const step of row?.steps || [null,null])add(step);
+      return ()=>({id:row?.id || crypto.randomUUID(),name:name.value.trim(),steps:entries.map(read=>read()).filter(step=>step.id)});
+    },next=>{
+      if(!next.name || !next.steps.length)throw Error('Name the chain and choose an agent.');
+      return chains.saveChanges(row?[row]:[],[next]);
+    });
+  }
+  const skillSamples=toolRecords('botSkillSamples');
+  function sampleRun(item,steps,skill=false){
+    toolDialog(steps?item.name:'Test with sample',steps?'Run chain':'Test',form=>{
+      note(form,'The selected model receives only the instructions, sample and previous output. No workspace tools or delivery. Normal model usage applies.');
+      const sample=textField(form,'Sample input','',4000,true);
+      const output=field('Output','textarea','',form);
+      output.readOnly=true;output.rows=7;
+      const remember=skill && checkbox(form,'Keep this output as the latest example for this skill',false);
+      const dialog=$('file-action-dialog');
+      const controller=new AbortController();
+      dialog.addEventListener('close',()=>controller.abort(),{once:true});
+      return ()=>({input:sample.value.trim(),output,controller,saveExample:remember?.checked});
+    },async ({input,output,controller,saveExample})=>{
+      if(!input)throw Error('Enter a sample.');
+      output.value='';
+      const {model,reasoningEffort}=await agentRoute({task:input});
+      if(model==='local')throw Error('Choose a connected model for this test.');
+      for(const step of steps || [{id:item.id}]){
+        const bot=steps?agentTools.find(step.id):item;
+        if(!bot)throw Error('An agent is unavailable. Edit the chain before running it.');
+        if(step.condition && input.toLowerCase().includes(step.condition.toLowerCase())===!!step.exclude){
+          output.value+=bot.name+' — skipped\n';continue;
+        }
+        const assignment=[bot.instructions,...attachedSkills(bot).map(s=>s.instructions),step.task || bot.task].filter(Boolean).join('\n');
+        const content='Return a sample result only. You cannot perform actions or access other data.\n'+assignment+'\n\nInput:\n'+input;
+        if(content.length>12000)throw Error('Shorten the assignment or sample.');
+        output.value+=bot.name+'\n';
+        const response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},
+          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)]),
+          body:JSON.stringify({model,reasoningEffort,suiteAgent:false,allowActions:false,allowRead:false,allowFileEdit:false,
+            messages:[{role:'user',content}],context:'',connectedApps:[]})});
+        const result=await response.json();
+        if(!response.ok || !result.text)throw Error(result.error || 'No sample output.');
+        input=String(result.text);
+        output.value+=input+'\n\n';
+        if(saveExample && scoutSkills().some(s=>s.id===item.id)){
+          const previous=skillSamples.read().filter(s=>s.id===item.id);
+          if(skillSamples.saveChanges(previous,[{id:item.id,at:Date.now(),text:input.slice(0,1800)}]))change(scoutSkillsKey);
+        }
+      }
+      return false;
+    });
+  }
+  function impact(items){
+    const ids=new Set(items.filter(item=>!item.kind).map(item=>item.id));
+    if(!ids.size)return '';
+    const affected=chains.read().filter(chain=>chain.steps.some(step=>ids.has(step.id)));
+    const memories=scoutMemories().filter(memory=>ids.has(memory.agentId)).length;
+    return (affected.length?' Affected chains will need another agent: '+affected.map(row=>row.name).join(', ')+'.':'')+
+      (memories?' Agent-specific memories that will be unavailable: '+memories+'.':'');
+  }
+  function bulkAgents(items,section){
+    if(!items.length)return workspaceAlert('No items to manage.');
+    toolDialog('Manage items','Apply',form=>{
+      const mode=field('Action','select','',form);
+      if(section)mode.add(new Option('Restore',''));
+      if(section!=='archived')mode.add(new Option('Archive','archived'));
+      if(section!=='trash')mode.add(new Option('Move to Trash','trash'));
+      if(!section && items.some(item=>automation(item)))mode.add(new Option('Pause automations','pause'));
+      const ids=toolChecklist(form,'Select items',items);
+      return ()=>[mode.value,items.filter(i=>ids().includes(i.id))];
+    },async ([state,rows])=>{
+      if(!rows.length)throw Error('Select at least one item.');
+      if(state==='pause'){
+        const active=rows.filter(row=>automation(row) && !automation(row).paused);
+        if(!active.length)throw Error('Select an active schedule or trigger.');
+        if(!await workspaceConfirm('Pause '+active.length+' active automations? Other items will stay unchanged.','Pause'))return false;
+        const paused=active.map(row=>{
+          const key=row.schedule?'schedule':'trigger';
+          return {...row,[key]:{...row[key],paused:true},updated:Date.now()};
+        });
+        if(!agentsStore.saveChanges(active,paused))return false;
+        void scoutHost().runAgentSchedules?.();
+        refreshAssistantContext();workspaceTools.go(section);
+        return;
+      }
+      const names=new Set(savedAgents().map(r=>r.name.toLowerCase()));
+      if(!state)for(const row of rows.filter(r=>!r.kind)){
+        const name=row.name.toLowerCase();
+        if(names.has(name))throw Error('An agent named '+row.name+' already exists.');
+        names.add(name);
+      }
+      if(!await workspaceConfirm((state==='trash'?'Move to Trash':state?'Archive':'Restore')+' '+rows.length+' items? Automations will stay paused.'+(state?impact(rows):''),'Continue'))return false;
+      const agents=rows.filter(r=>!r.kind);
+      if(agents.length && !agentsStore.saveChanges(agents,agents.map(item=>setState(item,state))))return false;
+      for(const row of rows.filter(r=>r.kind))if(!moveResource(row,state))return false;
+      void scoutHost().runAgentSchedules?.();
+      refreshAssistantContext();workspaceTools.go(section);
+    });
+  }
+
   function workflow(existing){
     const before=store.read();
     if(existing && !before.some(row=>row.id===existing.id && row.prompt===existing.prompt && row.name===existing.name && row.skill===existing.skill))return workspaceAlert('This workflow changed. Reopen it to edit the latest version.');
@@ -761,17 +1115,17 @@ const agentTools=(()=>{
   const skillSummary=item=>item.description || item.instructions;
   const skillUsers=id=>savedAgents().filter(item=>item.skills.includes(id));
   function forgetSkill(id){
-    const before=savedAgents();
-    if(!before.some(item=>item.skills.includes(id)))return;
-    agentsStore.saveChanges(before,before.map(item=>item.skills.includes(id)?{...item,skills:item.skills.filter(skill=>skill!==id),updated:Date.now()}:item));
+    const before=savedAgents(true);
+    if(before.some(item=>item.skills.includes(id)))agentsStore.saveChanges(before,before.map(item=>item.skills.includes(id)?{...item,skills:item.skills.filter(skill=>skill!==id),updated:Date.now()}:item));
     const workflows=store.read();
     if(workflows.some(item=>item.skill===id))store.saveChanges(workflows,workflows.map(item=>item.skill===id?{...item,skill:''}:item));
   }
   async function deleteSkill(item,after){
-    const users=skillUsers(item.id);
+    const users=savedAgents(true).filter(row=>row.skills.includes(item.id));
+    const linked=store.read().filter(row=>row.skill===item.id);
     const used=users.length?' It will also be removed from '+(users.length===1?users[0].name:users.length+' agents')+'.':'';
-    if(!await workspaceConfirm('Delete “'+item.name+'” from your skills and chats?'+used,'Delete skill'))return false;
-    removeScoutSkill(item.id);
+    if(!await workspaceConfirm('Delete “'+item.name+'” from your skills and chats?'+used+(linked.length?' Linked workflows: '+linked.map(w=>w.name).join(', ')+'.':''),'Delete skill'))return false;
+    if(!putAway('Skills',item,'trash'))return false;
     after?.();
     return true;
   }
@@ -843,8 +1197,14 @@ const agentTools=(()=>{
     workspaceTools.go(section,id);
     workspaceNavigation.scroller().scrollTo(0,0);
   };
-  const dates=at=>at?new Date(at).toLocaleString(undefined,localDayKey(new Date(at))===localDayKey(new Date())?
-    {hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric'}):'';
+  function dates(at){
+    if(!at)return '';
+    const date=new Date(at),now=new Date(),yesterday=new Date(now);
+    yesterday.setDate(now.getDate()-1);
+    if(localDayKey(date)===localDayKey(yesterday))return 'Yesterday';
+    return date.toLocaleString(undefined,localDayKey(date)===localDayKey(now)?
+      {hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric',year:date.getFullYear()===now.getFullYear()?undefined:'numeric'});
+  }
   const symbol=icon=>{
     if(typeof icon==='object')return face(icon);
     const badge=element('i','','bot-symbol');
@@ -905,20 +1265,88 @@ const agentTools=(()=>{
     const end=element('div','','bot-meta');
     if(status)end.append(element('span',status,'bot-status'));
     if(meta)end.append(element('span',meta));
+    end.title=[status,meta].filter(Boolean).join(' · ');
+    main.querySelector('strong').title=name;
     row.append(main,end);
     if(control)row.append(control);
     if(options.length)row.append(optionsButton('Options for '+name,options));
     list.append(row);
     return row;
   }
-  function nextSchedule(item){
+  function runPreview(thread){
+    if(!thread)return '';
+    const first=thread.content.find(m=>m.role==='assistant');
+    return (first?.text || thread.agentReason || thread.name || '').replace(/\s+/g,' ').trim();
+  }
+  function statusLine(state,text){
+    const line=element('small','','bot-outcome');
+    if(state){
+      const tag=element('b',state);
+      tag.dataset.state=state;
+      line.append(tag,'  ·  ');
+    }
+    line.append(text);
+    line.title=line.textContent;
+    return line;
+  }
+  function latestOutcome(main,thread,item){
+    const live=agentAutomation.status(item.id).runningId && agentAutomation.hosted(item);
+    if(!thread && !live)return;
+    const state=live?'Running':runStatus(thread);
+    const panel=part(main,'Latest run');
+    panel.classList.add('bot-highlight');
+    panel.append(statusLine(state,live?'Background run':stamp(thread.updated)));
+    if(!live){
+      const text=runPreview(thread);
+      note(panel,text.length>250?text.slice(0,247)+'…':text);
+      const failure=state==='Needs attention' && logRecords().find(row=>row.thread?.id===thread.id && row.state==='Failed');
+      if(failure)fact(panel,'activity','Review failure','',goTo('logs',failure.id));
+      else fact(panel,'message','View result','',()=>openScoutHome(thread.id));
+    }
+  }
+  function triggerConditions(trigger){
+    const rules=[];
+    if(trigger.match)rules.push((trigger.match.includes(',')?'Email contains any of ':'Email contains ')+'“'+trigger.match.split(',').map(s=>s.trim()).join('”, “')+'”');
+    if(trigger.conditions)rules.push('Event contains '+(trigger.any?'any':'all')+' of “'+trigger.conditions.split(',').map(s=>s.trim()).join('”, “')+'”');
+    return rules.join(' and ') || 'No extra conditions';
+  }
+  function retention(item){
+    const since=Number(workspaceStorage.getItem(cleanupKey));
+    if(!since || !item.deleteAfter || item.deleteAfter-30*86400000<since)return 'No automatic deletion';
+    const days=Math.ceil((item.deleteAfter-Date.now())/86400000);
+    return days<1?'Due for deletion':days+' day'+(days===1?'':'s')+' left';
+  }
+  const examplesByTemplate={
+    admin:'Two items need attention today. Approve the travel request by noon and confirm the vendor renewal before 4 PM.',
+    cleanup:'Found 18 recurring newsletters from 4 senders. Review these before archiving.',
+    followup:'Maya asked for the revised quote on Monday. The thread has no reply yet.',
+    urgent:'The supplier needs a delivery address by 3 PM to ship today.',
+    vip:'Jordan asked for feedback on the launch plan before Friday.',
+    signature:'The vendor agreement is ready for signature. It expires on Friday.',
+    'crm-log':'Proposed update for Northwind — move the opportunity to Proposal sent and add a Friday follow-up.',
+    pipeline:'Three open proposals have no next step. The oldest was sent 12 days ago.',
+    renewals:'The annual design subscription renews on May 15 for $240.',
+    replies:'Hi Sam, Thursday at 2 PM works for me. I’ll bring the revised plan.',
+    prep:'Decide on a release date. Bring the QA report and confirm who owns the rollout.',
+    triage:'Start with the checkout bug. It blocks testing for two teams.',
+    catchup:'The team chose Friday for the pilot. Maya still needs the final copy.',
+    news:'Two vendors announced offline editing this week. Both updates are in public beta.',
+    watch:'The pricing page now lists a 14-day trial. It previously listed 7 days.',
+    'stripe-revenue':'Revenue was $12,400 this week, up 8% from last week.',
+    'shopify-sales':'142 orders generated $9,840 in sales. The average order was $69.30.',
+    'hubspot-pipeline':'Four deals entered negotiation. Two deals have no follow-up date.',
+    'eng-digest':'Seven changes merged this week. Two pull requests are waiting for review.',
+    writer:'We’re opening the pilot on Friday. Sign up by Thursday to join the first group.',
+    lookup:'The help center lists a 30-day return window for unopened products.'
+  };
+  function nextSchedule(item,compact=false){
     const plan=item.schedule;
     if(plan.paused)return 'Paused';
     const now=new Date(),days=scheduledDays();
     const [hour,minute]=plan.time.split(':').map(Number);
-    for(let i=0;i<=7;i++){
+    for(let i=0;i<=62;i++){
       const date=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i,hour,minute);
-      if(date>now && dueToday(item,date,days))return stamp(date);
+      if(date>now && dueToday(item,date,days))return compact?date.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):stamp(date);
     }
     return 'Pending';
   }
@@ -926,12 +1354,13 @@ const agentTools=(()=>{
     const input=await workspacePrompt('Enter a sample '+(item.trigger.event==='mail_received'?'email subject or sender':'event name')+'. This test won’t run the agent.');
     if(!input?.trim())return;
     const now=Date.now(),type=item.trigger.event;
-    const before={at:now-1000,overdue:[],tasks:type==='task_done'?{sample:'Open'}:{},files:type==='file_changed'?{sample:now-2000}:{},rooms:{},mail:[]};
+    const before={calendar:[],forms:{sample:0},crm:[],at:now-1000,overdue:[],tasks:type==='task_done'?{sample:'Open'}:{},files:type==='file_changed'?{sample:now-2000}:{},rooms:{},mail:[]};
     const sample={id:'sample',name:input,title:input,updated:now};
     const workspace={tasks:[{...sample,status:type==='task_done'?'Done':'Open',due:'2000-01-01'}],
-      events:[{...sample,type:'meeting',endAt:now}],files:[sample],mail:[{...sample,subject:input,at:now}],messages:[{...sample,unread:1}]};
-    const matches=agentEvents.detectEvents(type,before,workspace,agentAutomation.zone(),now,item.trigger.match);
-    workspaceAlert(matches.length?'Sample matches the trigger. No action was run.':'Sample does not match the trigger.');
+      events:[{...sample,type:'meeting',startAt:now+1799500,endAt:now}],crm:[sample],files:[{...sample,type:'Form',responses:1}],mail:[{...sample,subject:input,at:now}],messages:[{...sample,unread:1}]};
+    const matches=type==='webhook'?agentEvents.matchesConditions(input,item.trigger.conditions,item.trigger.any):
+      agentEvents.detectEvents(type,before,workspace,agentAutomation.zone(),now,item.trigger.match,item.trigger.conditions,item.trigger.any).length>0;
+    workspaceAlert(matches?'Sample matches the trigger. No action was run.':'Sample does not match the trigger.');
   }
   function skillDetail(page,id){
     const preset=skillTemplates.find(s=>s.id===id);
@@ -950,7 +1379,8 @@ const agentTools=(()=>{
     };
     const controls=[action('Test',test,'play'),preset?action('Use skill',()=>skillEditor(null,item),'plus'):action('Edit',()=>skillEditor(item),'draft')];
     const {main,aside}=detail(page,'skills',item.name,item.icon || 'skill',controls,preset?[]:[
-      ['Use in this chat',()=>useSkillInChat(item)],['Delete',()=>deleteSkill(item,goTo('skills'))]]);
+      ['Archive',async()=>{if(await workspaceConfirm('Archive and detach this skill?','Archive') && putAway('Skills',item,'archived'))workspaceTools.go('skills');}],
+      ['Test with sample',()=>sampleRun(item,null,true)],['Use in this chat',()=>useSkillInChat(item)],['Delete',()=>deleteSkill(item,goTo('skills'))]]);
     const info=part(main,'Instructions',item.description);
     note(info,item.instructions);
     const example={
@@ -961,6 +1391,12 @@ const agentTools=(()=>{
       checklist:['Review the budget and send it to Mia.','☐ Review the budget\n☐ Send it to Mia']
     }[id];
     if(example){part(main,'Example input',example[0]);part(main,'Example output',example[1]);}
+    if(!preset){
+      const recent=skillSamples.read().find(s=>s.id===item.id);
+      const block=part(main,'Latest saved test',recent?.text || 'No saved sample yet.');
+      if(recent){block.classList.add('bot-highlight');fact(block,'recent','Tested',stamp(recent.at));}
+      fact(block,'play','Test with sample','',()=>sampleRun(item,null,true));
+    }
     const used=part(aside,'Used by agents'),users=skillUsers(id);
     if(!users.length)note(used,'No agents use this skill yet.');
     for(const agent of users)fact(used,agent,agent.name,'',goTo('agent',agent.id));
@@ -973,18 +1409,32 @@ const agentTools=(()=>{
       const title=textField(form,'Title',existing?.title,80);
       title.required=false;
       const text=textField(form,'Memory',existing?.text || '',500,true);
-      form.append(element('p',existing?scoutMemoryLabel(existing):'Scout uses this across chats when memory is enabled.'));
-      return ()=>({text:text.value.trim(),title:title.value.trim()});
-    },({text,title})=>{
+      const scope=field('Project','select','',form);
+      scope.add(new Option('All projects',''));
+      for(const folder of files.filter(isScoutWorkspace))scope.add(new Option(folder.name,folder.id));
+      const agent=field('Use in','select','',form);
+      agent.add(new Option('Scout and all agents',''));
+      for(const bot of [...presets,...savedAgents()])agent.add(new Option(bot.name,bot.id));
+      for(const [control,key] of [[scope,existing?.project],[agent,existing?.agentId]]){
+        if(key && ![...control.options].some(o=>o.value===key))control.add(new Option('Unavailable',key));
+        control.value=key || '';
+      }
+      const until=field('Expires after','input','',form);
+      until.type='date';
+      if(existing?.expires)until.value=localDayKey(new Date(existing.expires-1));
+      form.append(element('p','Applies to future requests after sync. Existing chats and past results stay unchanged.'));
+      return ()=>({text:text.value.trim(),title:title.value.trim(),project:scope.value || null,agentId:agent.value || null,
+        expires:until.value?new Date(until.value+'T23:59:59.999').getTime()+1:null});
+    },({text,title,project,agentId,expires})=>{
       const rows=scoutMemories();
       const index=existing?rows.findIndex(r=>JSON.stringify(r)===JSON.stringify(existing)):-1;
       if(existing && index<0)throw Error('This memory changed. Reopen it to edit the latest version.');
       if(!text || (!existing && rows.length>=100))throw Error('Enter a memory and keep up to 100 entries.');
-      if(rows.some((r,i)=>i!==index && r.text===text && r.project===(existing?.project ?? null)))throw Error('This memory is already saved.');
-      const next={project:null,...existing,id:existing?.id || crypto.randomUUID(),title,text,at:Date.now()};
+      if(rows.some((r,i)=>i!==index && r.text===text && r.project===project && (r.agentId || null)===agentId))throw Error('This memory is already saved.');
+      const next={...existing,project,agentId,expires,id:existing?.id || crypto.randomUUID(),title,text,at:Date.now()};
       if(existing)rows[index]=next;else rows.push(next);
       workspaceStorage.setItem(scoutMemoryKey,JSON.stringify(rows));
-      change(scoutMemoryKey);
+      change(scoutMemoryKey);void scoutHost().runAgentSchedules?.();
       workspaceTools.go('memory',existing?next.id:null);
     });
   }
@@ -995,7 +1445,7 @@ const agentTools=(()=>{
     if(index<0)return workspaceAlert('This memory changed. Reopen it to try again.');
     rows.splice(index,1);
     workspaceStorage.setItem(scoutMemoryKey,JSON.stringify(rows));
-    change(scoutMemoryKey);
+    change(scoutMemoryKey);void scoutHost().runAgentSchedules?.();
     workspaceTools.go('memory');
   }
   function memoryDetail(page,id){
@@ -1008,6 +1458,11 @@ const agentTools=(()=>{
     if(source)fact(part(main,'Original conversation'),'message',source.name,'',()=>openScoutHome(source.id));
     const access=part(aside,'Access');
     fact(access,'profile','Scope',scoutMemoryLabel(item));
+    if(!item.agentId)fact(access,'agents','Available to','Scout and all agents');
+    fact(access,'recent','Origin',source?'Conversation':item.thread?'Conversation unavailable':'Saved memory');
+    if(!item.expires)fact(access,'calendar','Expires','Never');
+    if(item.agentId)fact(access,'agents','Agent',agentTools.find(item.agentId)?.name || 'Unavailable');
+    if(item.expires)fact(access,'recent',item.expires<=Date.now()?'Expired':'Expires',stamp(item.expires));
     fact(access,'brain','Memory',workspacePreference('assistantMemory')==='true'?'On':'Off');
     if(item.at)fact(part(aside,'Details'),'recent','Updated',stamp(item.at));
     aside.append(action('Forget memory',()=>forgetMemory(item),'trash'));
@@ -1019,10 +1474,16 @@ const agentTools=(()=>{
     const item=templateRows().find(t=>t.id===id);
     if(!item)return unavailable(page,section);
     const preview=section==='automations';
-    const {main,aside}=detail(page,section,item.name,item,[workspaceTools.action(preview?'Set up':'Use template',()=>preview?enableAutomation(item):useTemplate(item),'plus')]);
+    const {main,aside}=detail(page,section,item.name,item,[workspaceTools.action(preview?'Set up':'Use template',()=>preview?enableAutomation(item):useTemplate(item),'plus')],[
+      ['Duplicate template',()=>newTemplate(item)],
+      ...(templateStore.read().some(t=>t.id===id)?[['Edit template',()=>newTemplate(item,true)],['Archive',()=>{if(putAway('Templates',item,'archived'))workspaceTools.go('templates');}],['Delete template',async()=>{
+        if(await workspaceConfirm('Delete this template? Existing agents will stay.','Delete') && putAway('Templates',item,'trash'))workspaceTools.go('templates');
+      }]]:[])]);
+    const example=item.example || examplesByTemplate[item.id];
+    if(example)part(main,'Example output',example).classList.add('bot-highlight');
     part(main,'Overview',item.description || item.name);
-    if(item.task)part(main,'Task',item.task);
     part(main,'Instructions',item.instructions);
+    if(item.task)part(main,'Task',item.task);
     const sources=part(aside,'Connections');
     for(const key of item.access || [])fact(sources,'plug',agentAutomation.access[key] || key);
     if(item.calendar)fact(sources,'calendar','Calendar','If connected');
@@ -1034,10 +1495,21 @@ const agentTools=(()=>{
     if(item.quiet)note(defaults,'Stays quiet when there’s nothing to report.');
   }
   function inactiveDetail(page,id,section){
-    const items=savedAgents(true),item=items.find(r=>r.id===id && r.agentState===section);
+    const items=savedAgents(true),item=[...items,...bin.read()].find(r=>r.id===id && r.agentState===section);
     if(!item)return unavailable(page,section);
     const {action}=workspaceTools;
     const archived=section==='archived';
+    if(item.kind){
+      const {main,aside}=detail(page,section,item.name,item,[action('Restore',()=>moveAgent(item,null),'undo'),
+        archived?action('Move to Trash',()=>moveAgent(item,'trash'),'trash'):action('Delete permanently',()=>removeAgent(item),'trash')]);
+      part(main,item.kind,item.value.instructions || item.value.prompt);
+      if(item.value.task)part(main,'Task',item.value.task);
+      part(aside,archived?'Archived':'Deleted',stamp(item.updated));
+      fact(aside,'folder','Original location',item.kind);
+      if(!archived)fact(aside,'recent','Retention',retention(item));
+      if(item.kind==='Skills')note(aside,'Restored skills must be reattached manually.');
+      return;
+    }
     const controls=[action('Restore',()=>moveAgent(item,null),'undo'),archived?action('Duplicate',()=>copyAgent(item),'copy'):
       action('Delete permanently',()=>removeAgent(item,items),'trash')];
     const {main,aside}=detail(page,section,item.name,item,controls);
@@ -1053,14 +1525,36 @@ const agentTools=(()=>{
     if(item.updated)fact(info,archived?'archive':'trash',archived?'Archived':'Deleted',stamp(item.updated));
     fact(info,'folder','Original location','Custom');
     if(automation(item))fact(info,'scheduledMail',automationLabel(item),'Paused');
+    if(archived)part(main,'After restoration',automation(item)?'Returns to Custom. The automation stays paused until you resume it.':'Returns to Custom with its instructions and existing chats.');
+    else{
+      fact(info,'recent','Retention',retention(item));
+      part(main,'What stays in Briq',history.length?history.length+' conversation'+(history.length===1?' stays':'s stay')+' in Scout. Shared skills stay in your library.':'Shared skills stay in your library. No linked conversations were found.');
+    }
     if(archived)aside.append(action('Move to Trash',()=>moveAgent(item,'trash'),'trash'));
     else part(aside,'Permanent deletion','Deleting this agent permanently cannot be undone. Its chats will stay in Scout.');
+  }
+  async function stopHosted(item,id){
+    if(!await workspaceConfirm('Discard this run and block pending delivery? Processing may continue until the model returns.','Stop'))return;
+    try{await agentAutomation.request('cancel',{id:item.id,run:id});void scoutHost().runAgentSchedules?.();}
+    catch(error){workspaceAlert(error.message);}
+  }
+  async function webhookKey(item,revoke){
+    if(!await workspaceConfirm(revoke?'Revoke access for the current webhook key?':'Issue a local webhook key? Anyone with it can trigger this agent. The previous key stops working.','Continue'))return;
+    try{
+      const {token}=await agentAutomation.request('webhook-key',{id:item.id,revoke});
+      if(token)toolDialog('Local webhook','Done',form=>{
+        note(form,'Save this authorization header now. Changing the trigger or pausing it invalidates this key.');
+        const value=field('Authorization','input','Bearer '+token,form);
+        value.readOnly=true;value.onclick=()=>value.select();
+        return ()=>null;
+      },()=>true);
+    }catch(error){workspaceAlert(error.message);}
   }
   function logRecords(){
     const records=[];
     const jobs=[...scoutPending(),...contexts().flatMap(owner=>owner.liveScoutRequests?.() || [])];
     for(const thread of files){
-      if(!thread.assistantChat || thread.trash)continue;
+      if(!thread.assistantChat || thread.trash || (!thread.agentRun && !workspaceStorage.getItem(scoutAgentRefKey(thread.id))))continue;
       const agent=chatAgent(thread.id);
       const pending=new Map(jobs.filter(job=>job.thread===thread.id).map(job=>[job.promptId,job]));
       let prompt;
@@ -1069,12 +1563,17 @@ const agentTools=(()=>{
         const job=pending.get(message.id);
         if(!job && message.role!=='assistant')continue;
         const source=message.replyTo?thread.content.find(m=>m.id===message.replyTo) || prompt:prompt;
-        const at=message.at || job?.at || thread.updated;
-        const state=job?'Running':message.retryable || message.agentFailed || ['failed','unknown'].includes(message.agentDelivery?.state)?'Failed':'Completed';
+        const at=message.agentFinishedAt || message.at || job?.at || thread.updated;
+        const state=job?'Running':message.agentStopped?'Stopped':message.retryable || message.agentFailed || ['failed','unknown'].includes(message.agentDelivery?.state)?'Failed':'Completed';
         const id=thread.id+'_'+(source?.id || message.id);
         const name=agent?.name || thread.name || 'Scout';
         records.push({thread,message,source,agent,id,state,at,name});
       }
+    }
+    for(const agent of savedAgents().filter(agentAutomation.hosted)){
+      const {runningId,runningAt}=agentAutomation.status(agent.id);
+      if(runningId && !files.some(f=>f.id===runningId))records.push({id:'running-'+runningId,hostedId:runningId,
+        agent,name:agent.name,at:runningAt || agent.updated,state:'Running',message:{text:agent.task}});
     }
     return records.sort((a,b)=>b.at-a.at);
   }
@@ -1082,13 +1581,56 @@ const agentTools=(()=>{
     openScoutHome(record.thread.id);
     scoutFocusReceipt(record.thread.id,record.message.id);
   }
+  function usageEstimate(host,usage){
+    if(!usage.measured || !usage.tokens)return;
+    const panel=element('details','','bot-estimate');
+    panel.append(element('summary','Estimate token cost'));
+    const split=usage.input+usage.output===usage.tokens;
+    const cached=Math.min(usage.cached || 0,usage.input || 0);
+    const counts=split?[['Input',usage.input-cached],['Cached input',cached],['Output',usage.output]]:[['Blended',usage.tokens]];
+    note(panel,'Enter USD per million tokens. Excludes tools and unreported usage.');
+    const result=element('output');
+    const fields=[];
+    for(const [name,count] of counts){
+      if(!count)continue;
+      const row=element('label',name+' · '+count.toLocaleString());
+      const rate=element('input');
+      rate.type='number';rate.min='0';rate.step='any';rate.placeholder='Rate';
+      row.append(rate);panel.append(row);
+      fields.push({rate,count});
+    }
+    panel.oninput=()=>{
+      const total=fields.reduce((n,{rate,count})=>n+rate.valueAsNumber*count/1e6,0);
+      result.textContent=Number.isFinite(total) && fields.every(({rate})=>rate.validity.valid)?
+        'Estimated cost · '+total.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6}):'';
+    };
+    panel.append(result);host.append(panel);
+  }
   function logDetail(page,id){
     const record=logRecords().find(row=>row.id===id);
     if(!record)return unavailable(page,'logs');
     const {source,message,thread,agent,state,at,name}=record;
     const controls=[];
+    if(record.hostedId){
+      const {main}=detail(page,'logs',name,agent,[workspaceTools.action('Stop',()=>stopHosted(agent,record.hostedId),'close')]);
+      part(main,'Running',agent.task);
+      fact(main,'recent','Started',stamp(at));
+      return;
+    }
+    if(state==='Running')controls.push(workspaceTools.action('Stop',async()=>{
+      if(!await workspaceConfirm('Stop this run? Completed actions cannot be undone.','Stop'))return;
+      const job=scoutPending().find(j=>j.thread===thread.id && j.promptId===source?.id);
+      if(contexts().some(c=>c.stopBotRequest?.(thread.id,source?.id)))return;
+      if(job && !job.live){
+        try{await scoutJobCall('cancel-job',{id:job.id});scoutPendingChange(job.id);
+          writeAssistantMessage(assistantConversation(thread.id),'assistant','Stopped by you.',{replyTo:source.id,agentStopped:true});
+        }catch(error){return workspaceAlert(error.message);}
+      }else return workspaceAlert('This run is committing an action or is active in another tab.');
+      runsChanged();
+    },'stop'));
     if(source?.text && state!=='Running')controls.push(workspaceTools.action('Rerun',async()=>{
-      if(!await workspaceConfirm('Run this request in a new chat using the current settings?\n\n'+source.text,'Rerun'))return;
+      const prompt=agent?'Run this request in a new chat using current settings?':'The original agent is unavailable. Rerun this request with Scout instead?';
+      if(!await workspaceConfirm(prompt+' Attachments are not copied.\n\n'+source.text,'Rerun'))return;
       openScoutHome(null,{agent});
       if(agent && chatAgent(assistantThreadId)?.id!==agent.id)return;
       $('assistant-prompt').value=source.text;
@@ -1097,15 +1639,34 @@ const agentTools=(()=>{
     const {main,aside}=detail(page,'logs',name,agent || 'activity',controls);
     part(main,'Original request',source?.text || thread.name);
     const activity=part(main,'Activity');
+    activity.classList.add('bot-timeline');
     if(source?.at)fact(activity,'message','Request received',stamp(source.at));
     if(thread.agentReason)note(activity,thread.agentReason);
     for(const step of message.agentSteps || [])fact(activity,'checkmark',stepNames[step] || step);
     fact(activity,'activity',state,stamp(at));
-    if(state!=='Running')part(main,'Result',message.text || 'Open the conversation to review this result.');
+    if(state!=='Running')part(main,state==='Failed'?'Error':'Result',message.text || 'Open the conversation to review this result.').classList.add('bot-highlight');
+    if(state==='Failed'){
+      const problem=message.text || '';
+      const advice=message.agentDelivery?.state==='unknown'?'Check the destination before rerunning. Delivery could have succeeded.':
+        /access|sign in|connect|permission/i.test(problem)?'Check the connected account and source permissions before rerunning.':
+        /quota|limit|budget/i.test(problem)?'Review usage limits and wait for capacity before rerunning.':
+        'Review the original request and available sources before rerunning.';
+      note(main.lastElementChild,advice);
+    }
+    const sources=[...new Set([...(source?.attachmentNames || []),...(message.agentSteps || []).map(k=>({
+      read_files:'Workspace files',search_files:'Workspace files',list_tasks:'Tasks',read_calendar:'Calendar',read_mail:'Email',read_sent_mail:'Sent mail',read_crm:'CRM',read_messages:'Messages',search_web:'Public web',read_web_page:'Public web',read_app:'Connected apps',find_email:'Email',open_email:'Email',previous_runs:'Previous runs'
+    })[k]).filter(Boolean)])];
+    if(sources.length)part(aside,'Sources',sources.join(' · '));
     const info=part(aside,'Run details');
     fact(info,'activity','Status',state);
+    if(message.agentUsage){
+      fact(info,'activity','Model requests',String(message.agentUsage.requests));
+      fact(info,'activity','Reported tokens',message.agentUsage.measured?String(message.agentUsage.tokens):'Unavailable');
+    }
+    if(message.agentUsage)usageEstimate(info,message.agentUsage);
     if(source?.at)fact(info,'recent','Started',stamp(source.at));
-    if(source?.at && message.at>source.at && state!=='Running')fact(info,'recent','Elapsed',Math.ceil((message.at-source.at)/1000)+' s');
+    const end=message.agentFinishedAt || (message.scoutJob && thread.agentRun!=='manual'?null:message.at);
+    if(source?.at && end>=source.at && state!=='Running')fact(info,'recent','Elapsed',Math.ceil((end-source.at)/1000)+' s');
     fact(info,'scheduledMail','Source',thread.agentRun || 'Chat');
     aside.append(workspaceTools.action('Open conversation',()=>openLog(record),'message'));
   }
@@ -1157,7 +1718,10 @@ const agentTools=(()=>{
     if(!item || (section && !automation(item)) || (section==='triggers' && !item.trigger))return unavailable(page,section);
     const plan=automation(item),chats=agentChats(item),trigger=section==='triggers';
     const run=()=>runAgent(item).catch(e=>workspaceAlert(e.message));
-    const controls=[],options=[['Chat',()=>chatWithAgent(item)],['Duplicate',()=>copyAgent(item)]];
+    const controls=[],options=[['Chat',()=>chatWithAgent(item)]];
+    options.push(['Test with sample',()=>sampleRun(item)],['Export agent',()=>exportBot(item)],['Share agent',()=>teamLibrary(item)]);
+    if(!preset)options.push(['Duplicate',()=>copyAgent(item)],['Schedule',()=>agentEditor(item,null,false,'schedule')],
+      ['Version history',()=>versions(item)]);
     if(trigger)controls.push(action('Test',()=>testEvent(item),'play'));
     else if(item.task)controls.push(action(section?'Run now':'Run',run,'play'));
     else controls.push(action('Chat',()=>chatWithAgent(item),'composeChat'));
@@ -1168,8 +1732,10 @@ const agentTools=(()=>{
     if(section)controls.push(planSwitch(item,items));
     const {main,aside}=detail(page,section,item.name,trigger?triggerIcon(item):item,controls,options);
     if(!section){
+      latestOutcome(main,chats.find(chat=>chat.agentRun),item);
       const info=part(main,'Instructions',item.description);
       note(info,item.instructions);
+      if(item.task)part(main,'Task',item.task);
       const recent=part(main,'Recent conversations');
       const conversations=chats.filter(chat=>!chat.agentRun);
       if(!conversations.length)note(recent,'No conversations yet.');
@@ -1177,10 +1743,17 @@ const agentTools=(()=>{
     }else{
       fact(part(aside,'Agent'),item,item.name,'',goTo('agent',id));
       if(trigger){
-        part(main,'When',automationLabel(item));
-        part(main,'If',item.trigger.match?'Email matches any of these terms: '+item.trigger.match:'Every matching event');
-        part(main,'Then',item.task);
+        const flow=part(main,'Trigger sequence');
+        flow.classList.add('bot-sequence');
+        for(const [title,text] of [['When',automationLabel(item).replace(/^When (.)/,(_,first)=>first.toUpperCase())],['If',triggerConditions(item.trigger)],['Then',item.task]]){
+          const step=element('div');
+          step.append(element('strong',title));
+          note(step,text);
+          flow.append(step);
+        }
+        latestOutcome(main,chats.find(chat=>chat.agentRun==='event'),item);
       }else{
+        latestOutcome(main,chats.find(chat=>chat.agentRun),item);
         part(main,'Task',item.task);
         if(item.schedule){
           const schedule=part(main,'Schedule');
@@ -1197,25 +1770,54 @@ const agentTools=(()=>{
     }
     for(const key of item.access || [])fact(sources,{mail:'mail',calendar:'calendar',messages:'message',crm:'people'}[key] || 'plug',agentAutomation.access[key] || key);
     for(const app of item.apps || [])fact(sources,'plug',app.name);
-    fact(sources,'globe','Public web');
+    fact(sources,'globe','Public web',navigator.onLine?'':'Offline');
+    if(item.access?.some(k=>['mail','calendar'].includes(k)))fact(sources,'plug','Check connections','',async()=>{
+      const lines=[];
+      for(const key of item.access.filter(k=>['mail','calendar'].includes(k))){
+        try{
+          const states=key==='mail'?await getMailAccounts():Object.values(await getCalendarAccounts());
+          lines.push(agentAutomation.access[key]+' — '+(states.some(s=>s?.connected)?'Connected':'Connect in Settings'));
+        }catch{lines.push(agentAutomation.access[key]+' — Could not check connection');}
+      }
+      workspaceAlert(lines.join('\n'));
+    });
     if(!section){
       const skills=part(aside,'Skills');
       const attached=attachedSkills(item);
+      if(!preset)fact(skills,'plus','Manage skills','',()=>scoutSkills().length?agentEditor(item,null,false,'skills'):skillEditor());
       if(!attached.length)note(skills,item.skills.length?'The saved skills are unavailable.':'No skills attached.');
       for(const skill of attached)fact(skills,'skill',skill.name,'',goTo('skills',skill.id));
-      if(item.task)note(part(aside,'Task'),item.task);
     }
     if(plan){
       const kind=item.schedule?'schedule':'trigger';
       const task=part(aside,section?'Delivery':'Automations & triggers');
       if(!section)fact(task,'scheduledMail',automationLabel(item),plan.paused?'Paused':'Active',goTo(item.schedule?'automations':'triggers',item.id));
+      if(plan.paused)fact(task,'play','Test with sample','',()=>sampleRun(item));
       const status=agentAutomation.status(item.id);
-      note(task,item.background && (!status.error || status.hosted)?'Runs even when Briq is closed.':'Runs while Briq is open.');
+      if(!plan.paused)note(task,status.hosted && item.background?'Runs even when Briq is closed.':
+        item.tokenLimit || item.trigger?.event==='webhook'?'Waiting for background sync.':'Runs while Briq is open.');
       if(item.linked || item.background)agentConnect.peek();
       for(const line of agentConnect.describe(item))note(task,line);
       if(!agentConnect.automatic(item) && !item.autoCrm)note(task,'Results are drafts for you to review.');
       if(agentConnect.needsApproval(item))note(task,'Automatic actions are on hold. Choose Edit to approve the changes.');
       if(!plan.paused && agentConnect.problemOf(item.id))note(task,'Briq can’t check for new activity. '+agentConnect.problemOf(item.id));
+      if(item.trigger?.conditions)note(task,'Match '+(item.trigger.any?'any':'all')+' of '+item.trigger.conditions);
+      if(item.trigger)note(task,'Up to '+(item.dailyLimit || 8)+' event runs per day.');
+      if(item.trigger?.event==='webhook'){
+        note(task,'Authenticated workspace POST · /api/collab?space=agents&action=webhook');
+        note(task,JSON.stringify({id:item.id,eventId:'unique UUID per event',text:'Event data'}));
+        if(!plan.paused && ['localhost','127.0.0.1'].includes(location.hostname)){
+          fact(task,'plug','Create local webhook key','',()=>webhookKey(item,false));
+          fact(task,'close','Revoke local webhook key','',()=>webhookKey(item,true));
+        }
+      }
+      if(item.tokenLimit)note(task,'Daily threshold · '+item.tokenLimit+' reported tokens. In-progress runs may exceed this amount.');
+      if(status.history?.length){
+        const usage=part(aside,'Background history');
+        if(status.balance)note(usage,status.balance.day+' · '+status.balance.requests+' model requests · '+status.balance.tokens+' reported tokens');
+        for(const row of status.history.slice(0,6))fact(usage,'recent',stamp(row.at),row.state+' · '+Math.ceil((row.finishedAt-row.at)/1000)+' s');
+      }
+      if(status.runningId)task.append(action('Stop background run',()=>stopHosted(item,status.runningId),'close'));
       if(item.trigger?.match && !trigger)note(task,'Only for email mentioning '+item.trigger.match+'.');
       if(item.quiet)note(task,'Runs with nothing to report stay quiet and are left out of this history.');
       if(!plan.paused && item.background && status.error)note(task,(status.hosted?'The latest changes haven’t reached Briq’s server yet and will be retried. ':'Background runs are unavailable right now. ')+status.error+
@@ -1231,9 +1833,10 @@ const agentTools=(()=>{
       else if(remembered)history.append(element('p','Each new run can refer to the last '+remembered+(remembered===1?' result.':' results.')));
       for(const run of runs.slice(0,20)){
         const reply=run.content.find(message=>message.role==='assistant');
-        const state=runStatus(run);
+        const state=reply?.agentStopped?'Stopped':runStatus(run);
         const steps=[...new Set(reply?.agentSteps || [])].map(step=>stepNames[step]).filter(Boolean);
-        const detail=[state,{scheduled:'Scheduled',event:'Triggered'}[run.agentRun] || 'Manual',stamp(run.content[0]?.at || run.updated),
+        const elapsed=reply?.agentFinishedAt || (!reply?.scoutJob && reply?.at);
+        const detail=[state,{scheduled:'Scheduled',event:'Triggered'}[run.agentRun] || 'Manual',elapsed && run.content[0]?.at && Math.max(0,Math.ceil((elapsed-run.content[0].at)/1000))+' s',stamp(run.content[0]?.at || run.updated),
           run.agentReason?.split('\n')[0],steps.join(', ')].filter(Boolean).join(' · ');
         const row=toolRow(history,'activity',reply && state!=='Running'?reply.text.replace(/\s+/g,' ').slice(0,120):item.task.slice(0,120),detail,()=>openScoutHome(run.id));
         row.dataset.agentRun=run.id;
@@ -1392,8 +1995,8 @@ const agentTools=(()=>{
     })[item.trigger.event] || automationLabel(item);
     if(!item.schedule)return 'Never';
     const {repeat,day,time}=item.schedule;
-    const frequency=repeat==='weekly'?'Weekly · '+weekdays[day].slice(0,3):repeats[repeat];
-    return frequency+' '+scheduleTime(time).replace(/:00(?=\s)/,'');
+    const frequency=repeat==='monthly'?'Monthly · '+item.schedule.monthDay:repeat==='custom'?item.schedule.days.map(d=>weekdays[d].slice(0,3)).join(', '):repeat==='weekly'?weekdays[day].slice(0,3):repeats[repeat];
+    return frequency+' · '+scheduleTime(time).replace(/:00(?=\s)/,'');
   }
   function automationRow(list,item,task,when,toggle,actions,state=''){
     const row=element('article','','agents-entry automation-row');
@@ -1482,21 +2085,32 @@ const agentTools=(()=>{
 
     for(const item of mine){
       const plan=automation(item);
-      const last=agentChats(item).find(chat=>chat.agentRun);
+      const chats=agentChats(item);
+      const last=chats.find(chat=>chat.agentRun);
       const state=last?runStatus(last):'';
-      const target=!plan.paused && agentConnect.grantOf(item.id)?.delivery;
-      const flagged=!plan.paused && agentConnect.needsApproval(item)?' · Approve again':!plan.paused && agentConnect.problemOf(item.id)?' · Needs attention':
-        ['Running','Needs attention','Ready for review','Sent'].includes(state)?' · '+state:target?' · '+(agentConnect.automatic(item)?'Sends to ':'For ')+target.label:'';
-      const recent=triggersOnly?agentChats(item).find(chat=>chat.agentRun==='event'):null;
+      const warning=!plan.paused && agentConnect.needsApproval(item)?'Approve again':
+        !plan.paused && agentConnect.problemOf(item.id)?'Needs attention':
+        ['Running','Needs attention','Ready for review'].includes(state)?state:'';
       const open=goTo(section,item.id);
-      const row=automationRow(grid,item,item.task,triggersOnly?dates(recent?.updated)||'Never':compactSchedule(item),
+      const row=automationRow(grid,item,item.task,compactSchedule(item),
         planSwitch(item,items),[{label:'View',action:open},{label:'Edit',action:()=>agentEditor(item)},
-          {label:'Delete',action:()=>removeAgent(item,items,true)}],flagged.slice(3));
+          {label:'Remove automation',action:()=>detachPlan(item)}],warning);
+      row.dataset.keywords=[relatedText(item),state,runPreview(last)].join(' ');
+      const timing=row.querySelector('.automation-timing');
+      if(item.schedule && !plan.paused)timing.title+=' · Next run '+nextSchedule(item);
+      const target=!plan.paused && agentConnect.grantOf(item.id)?.delivery;
+      if(item.trigger){
+        const event=chats.find(chat=>chat.agentRun==='event');
+        timing.title+=' · '+triggerConditions(item.trigger)+' · Last triggered: '+(event?stamp(event.content[0]?.at || event.updated):'Never');
+      }
+      if(target)timing.title+=' · '+(agentConnect.automatic(item)?'Sends to ':'For ')+target.label;
+      if(state)timing.title+=' · '+state;
+      row.dataset.keywords+=' '+timing.title;
+      row.querySelector('.agents-open').ariaDescription=timing.title;
       row.dataset.category=plan.paused?'Paused':'Active';
       if(triggersOnly){
         row.querySelector('.agents-face').replaceWith(symbol(triggerIcon(item)));
-        row.querySelector('strong').textContent=compactSchedule(item);
-        row.querySelector('small').prepend(item.name+' · ');
+        row.querySelector('.agents-open').title=triggerConditions(item.trigger);
       }
     }
     for(const rule of rules){
@@ -1521,6 +2135,10 @@ const agentTools=(()=>{
     if(focusSwitch){const key=focusSwitch;queueMicrotask(()=>[...page.querySelectorAll('[data-switch]')].find(node=>node.dataset.switch===key)?.focus());}
   }
   let directoryRequest=null;
+  function relatedText(item){
+    return [item.name,item.description,item.instructions,item.task,item.schedule || item.trigger?compactSchedule(item):'',
+      item.trigger?triggerConditions(item.trigger):'',...(item.skills?attachedSkills(item).map(skill=>skill.name):[])].join(' ');
+  }
   function renderDirectory(page,section){
 
     const request=!section && directoryRequest;
@@ -1531,7 +2149,7 @@ const agentTools=(()=>{
     const initial=active.length && workspaceStorage.getItem(viewKey)==='Custom'?'Custom':'General';
     const viewName=section==='archived'?'Archived':section==='trash'?'Trash':request?.name || initial;
     const general=viewName==='General';
-    const visible=general?presets:section?items.filter(item=>item.agentState===section):active;
+    const visible=general?presets:section?[...items,...bin.read()].filter(item=>item.agentState===section):active;
     const featured=new Set(presets.slice(0,6).map(item=>item.id));
     const selection=new Map(visibility.read().map(row=>[row.id,row.visible===true]));
     const isShown=item=>selection.get(item.id) ?? (!general || featured.has(item.id));
@@ -1608,7 +2226,7 @@ const agentTools=(()=>{
     });
     search.oninput=()=>draw();
     search.onkeydown=e=>{if(e.key==='Escape'){find.click();find.focus();}};
-    const createOptions=()=>[['New agent',()=>agentEditor()],['New template',newTemplate],
+    const createOptions=()=>[['New agent',()=>agentEditor()],['New template',()=>newTemplate()],
       ['Create from template',()=>go('templates')],['Duplicate existing agent',duplicate]];
     let type='';
     if(section){
@@ -1632,22 +2250,22 @@ const agentTools=(()=>{
     };
     bar.append(find,menu(iconAction('Agent list options','more',()=>{}),'Agent list options',()=>
       [['Sort by name',()=>order('name')],['Last run',()=>order('last')],['Default order',()=>order('default')],
-        ['Saved workflows',showWorkflows]]));
+        ['Saved workflows',()=>showWorkflows(section, general?null:visible)]]));
     page.prepend(bar);
 
-    const last=new Map();
+    const last=new Map(),latest=new Map();
     for(const file of files){
       if(!file.agentRun || !file.assistantChat || file.trash)continue;
       const id=workspaceStorage.getItem(scoutAgentRefKey(file.id));
-      if(id && file.updated>(last.get(id)||0))last.set(id,file.updated);
+      if(id && file.updated>(last.get(id)||0)){last.set(id,file.updated);latest.set(id,file);}
     }
     page.append(search,list);
     function draw(){
       list.replaceChildren();
       const query=search.value.trim().toLowerCase();
       const shown=visible.filter(item=>(section || isShown(item)) &&
-        (!type || type===(item.trigger?'Triggers':item.schedule?'Automations':'Agents')) &&
-        (item.name+' '+agentSummary(item)).toLowerCase().includes(query));
+        (!type || type===(item.kind || (item.trigger?'Triggers':item.schedule?'Automations':'Agents'))) &&
+        (!query || [relatedText(item),agentSummary(item),runPreview(latest.get(item.id)),item.kind].join(' ').toLowerCase().includes(query)));
       if(sort==='name')shown.sort((a,b)=>a.name.localeCompare(b.name));
       if(sort==='last')shown.sort((a,b)=>(last.get(b.id)||0)-(last.get(a.id)||0));
       for(const item of shown){
@@ -1655,11 +2273,16 @@ const agentTools=(()=>{
         const show=goTo(section || 'agent',item.id);
         const open=button('',show,'agents-open');
         open.ariaLabel=item.name;
-        open.append(face(item),element('strong',item.name),element('small',agentSummary(item)));
+        const previous=latest.get(item.id);
+        const state=section?'':agentAutomation.hosted(item) && agentAutomation.status(item.id).runningId?'Running':previous?runStatus(previous):'';
+        const summary=section?(item.kind || (item.trigger?'Trigger':item.schedule?'Automation':'Agent')):
+          item.description || item.task || item.instructions;
+        const title=element('strong',item.name);
+        title.title=item.name;
+        open.append(face(item),title,statusLine(['Running','Needs attention','Ready for review'].includes(state)?state:'',summary));
         const at=section?item.updated:last.get(item.id);
-        const time=element('time',at?new Date(at).toLocaleString(undefined,localDayKey(new Date(at))===localDayKey(new Date())?
-          {hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric'}):'');
-        time.title=at?(section?'Updated · ':'Last run · ')+stamp(at):'No runs yet';
+        const time=element('time',section==='trash'?retention(item).replace('No automatic deletion','Kept'):dates(at));
+        time.title=section==='trash'?retention(item):at?(section?'Archived · ':'Last run · ')+stamp(at):'No runs yet';
         row.append(open,time);
         const run=async()=>{
           try{if(item.task)await runAgent(item);else chatWithAgent(item);}
@@ -1677,6 +2300,22 @@ const agentTools=(()=>{
         row.append(primary,more);
         list.append(row);
       }
+      if(!section && query){
+        const other=general?active:presets.filter(isShown);
+        const matches=other.filter(item=>relatedText(item).toLowerCase().includes(query));
+        const related=[];
+        for(const skill of scoutSkills())if([skill.name,skill.description,skill.instructions].join(' ').toLowerCase().includes(query))
+          related.push({name:skill.name,icon:'skill',summary:skillSummary(skill),meta:'Skill',open:goTo('skills',skill.id)});
+        for(const item of templateRows())if(relatedText(item).toLowerCase().includes(query))
+          related.push({name:item.name,icon:item,summary:item.description || item.task,meta:'Template',open:goTo('templates',item.id)});
+        for(const item of matches.reverse())related.unshift({name:item.name,icon:item,summary:item.description || item.task,
+          meta:general?'Custom':'General',open:goTo('agent',item.id)});
+        if(related.length){
+          list.append(element('h3','Related results','bot-related'));
+          for(const result of related)directoryRow(list,result);
+          return;
+        }
+      }
       if(!section && !general && !visible.length){
         list.append(element('p','No custom agents yet','agents-empty'));
         return;
@@ -1688,7 +2327,7 @@ const agentTools=(()=>{
     if(request?.search)find.click();
   }
 
-  function showWorkflows(){
+  function showWorkflows(section='',items=null){
     const dialog=element('dialog','','agents-workflows');
     dialog.ariaLabel='Saved workflows';
     const body=element('section','','tool-page');
@@ -1700,8 +2339,14 @@ const agentTools=(()=>{
     for(const item of workflows)toolRow(body,'workflow',item.name,item.prompt,open(()=>workflow(item)),
       action('Run',open(()=>run(item)),'play'),action('Make agent',open(()=>convertWorkflow(item)),'agents'),
       action('Delete',open(async()=>{
-        if(await workspaceConfirm('Delete workflow “'+item.name+'”?','Delete'))store.saveChanges(workflows,workflows.filter(r=>r.id!==item.id));
+        if(await workspaceConfirm('Move workflow “'+item.name+'” to Trash?','Delete'))putAway('Workflows',item,'trash');
       }),'trash'));
+    const tools=element('div','','tool-row');
+    tools.append(action('Agent chains',open(chainLibrary),'workflow'),action('Import agent',open(importBot),'plus'),
+      action('Team agents',open(()=>teamLibrary()),'people'));
+    if(items)tools.append(action('Manage items',open(()=>bulkAgents(items,section)),'sliders'));
+    if(section==='trash')tools.append(action(workspaceStorage.getItem(cleanupKey)?'Disable 30-day cleanup':'Enable 30-day cleanup',open(cleanupSettings),'trash'));
+    body.append(tools);
     dialog.append(body);
     dialog.onclose=()=>dialog.remove();
     document.body.append(dialog);
@@ -1724,7 +2369,7 @@ const agentTools=(()=>{
       triggers:[['New trigger',()=>agentEditor(null,{when:'task_added'},true)],['New reminder',()=>triggerEditor()]],
       logs:[['New agent',()=>agentEditor()],['New automation',()=>agentEditor(null,null,true)]],
       skills:[['New skill',()=>skillEditor()]],memory:[['New memory',()=>memoryEditor()]],
-      templates:[['New template',newTemplate],['New agent',()=>agentEditor()]]
+      templates:[['New template',()=>newTemplate()],['New agent',()=>agentEditor()]]
     };
     const bar=element('header','','agents-bar');
     const menu=(control,entries)=>{
@@ -1753,6 +2398,20 @@ const agentTools=(()=>{
     if(section==='memory')options.push([enabled?'Disable memory':'Enable memory',()=>{
       setWorkspacePreference('assistantMemory',String(!enabled));change('synchronous.assistantMemory');
     }]);
+    let logAgent='',logStart='',logEnd='';
+    const filterLogs=()=>toolDialog('Filter logs','Apply',form=>{
+      const agent=field('Agent','select','',form);
+      agent.add(new Option('All agents',''));
+      const names=new Map(logRecords().filter(r=>r.agent).map(r=>[r.agent.id,r.agent.name]));
+      for(const [key,name] of names)agent.add(new Option(name,key));
+      agent.value=logAgent;
+      const start=field('From','input',logStart,form),end=field('Through','input',logEnd,form);
+      start.type=end.type='date';
+      return ()=>[agent.value,start.value,end.value];
+    },([key,from,to])=>{
+      if(from && to && from>to)throw Error('Choose an end date on or after the start.');
+      logAgent=key;logStart=from;logEnd=to;filter();
+    });
     if(section==='templates')options.push(['Saved workflows',showWorkflows]);
     let selected=filters[0];
     const choose=value=>{
@@ -1782,15 +2441,23 @@ const agentTools=(()=>{
     bar.append(menu(iconAction('Sort '+title.toLowerCase(),'sliders',()=>{}),orders),find,
       optionsButton(auto?'Agent list options':title+' options',[...options,...orders]));
     page.append(search);
+    const logFilters=section==='logs'?element('div'):null;
+    if(logFilters){
+      logFilters.append(action('Filter by agent and date',filterLogs,'sliders'),
+        action('Clear filters',()=>{logAgent=logStart=logEnd=search.value='';choose(filters[0]);},'close'));
+      page.append(logFilters);
+    }
     if(section==='memory' && !enabled)page.append(element('p','Memory is off. Saved memories are not used in chats.','tool-domain'));
     page.append(list,blank);
     function filter(){
+      if(logFilters)logFilters.hidden=search.hidden && !logAgent && !logStart && !logEnd;
       const query=search.value.trim().toLowerCase();
       let count=0;
       for(const row of list.children){
         const category=row.dataset.category;
         const match=selected===filters[0] || category===selected;
-        row.hidden=!match || !(row.textContent+' '+(row.dataset.keywords || '')).toLowerCase().includes(query);
+        row.hidden=(section==='logs' && ((logAgent && row.dataset.agent!==logAgent) ||
+          (logStart && row.dataset.date<logStart) || (logEnd && row.dataset.date>logEnd))) || !match || !(row.textContent+' '+(row.dataset.keywords || '')).toLowerCase().includes(query);
         if(!row.hidden)count++;
       }
       blank.hidden=count>0;
@@ -1799,16 +2466,18 @@ const agentTools=(()=>{
     if(auto || trigger)renderAutomations(page,null,trigger,list);
     if(section==='skills'){
       const saved=scoutSkills();
+
       for(const item of [...saved,...skillTemplates.filter(t=>!saved.some(s=>s.name.toLowerCase()===t.name.toLowerCase()))]){
         const preset=skillTemplates.includes(item);
         const n=skillUsers(item.id).length;
         const open=goTo(section,item.id);
         const row=directoryRow(list,{icon:item.icon || 'skill',name:item.name,summary:skillSummary(item),
+
           meta:preset?'General':n+' agent'+(n===1?'':'s'),open,
           options:preset?[['View skill',open],['Use skill',()=>skillEditor(null,item)]]:
             [['Use in this chat',()=>useSkillInChat(item)],['Edit',()=>skillEditor(item)],['Delete',()=>deleteSkill(item)]]});
         row.dataset.category=preset?'General':'Custom';
-        row.dataset.keywords=item.instructions;
+        row.dataset.keywords=[item.instructions,...skillUsers(item.id).map(agent=>agent.name)].join(' ');
       }
     }
     if(section==='templates'){
@@ -1816,6 +2485,7 @@ const agentTools=(()=>{
         const open=goTo(section,item.id);
         const row=directoryRow(list,{icon:item,name:item.name,summary:item.description || item.task || item.instructions,
           open,control:action('Use',()=>useTemplate(item)),options:[['Preview',open],['Use template',()=>useTemplate(item)]]});
+        row.dataset.keywords=relatedText(item);
         row.dataset.category=templateOf(item.id)?'General':'Custom';
       }
     }
@@ -1823,7 +2493,10 @@ const agentTools=(()=>{
       scoutMemories().forEach((item,index)=>{
         const open=goTo(section,memoryId(item,index));
         const row=directoryRow(list,{icon:'brain',name:item.title || scoutMemoryLabel(item),summary:item.text,meta:dates(item.at),open,
+          status:item.expires && item.expires<=Date.now()?'Expired':item.thread?'Conversation':'Saved memory',
           options:[['View memory',open],['Edit',()=>memoryEditor(item)],['Forget',()=>forgetMemory(item)]]});
+        if(item.expires && item.expires<=Date.now())row.dataset.expired='';
+        row.dataset.keywords=item.agentId?agentTools.find(item.agentId)?.name || '':'';
         row.dataset.category=item.project?'Workspace':'Personal';
       });
     }
@@ -1832,8 +2505,9 @@ const agentTools=(()=>{
         const {agent,name,thread,state,at,message}=record;
         const open=goTo(section,record.id);
         const row=directoryRow(list,{icon:agent || 'activity',name,summary:message.text || thread.name,
-          meta:dates(at),status:state,open,options:[['View details',open],['Open conversation',()=>openLog(record)]]});
-        row.dataset.category=state;
+          meta:dates(at),status:state,open,options:record.hostedId?[['Stop',()=>stopHosted(agent,record.hostedId)]]:[['View details',open],['Open conversation',()=>openLog(record)]]});
+        row.dataset.keywords=[record.source?.text,agent?.task].join(' ');
+        row.dataset.category=state;row.dataset.agent=agent?.id || '';row.dataset.date=localDayKey(new Date(at));
       }
     }
     Array.from(list.children).forEach((row,index)=>row.dataset.index=index);
