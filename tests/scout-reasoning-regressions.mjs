@@ -180,3 +180,56 @@ test('relative clauses in evidence do not override actual answer instructions',a
     assert.equal(sent.grammar,undefined);
   }
 });
+
+test('two-variable elimination is independent of coefficient order and rejects unsupported constraints',()=>{
+  for(let x=-8;x<=8;x++)for(let y=-8;y<=8;y++){
+    const prompt='Given 3b + 5a = '+(3*y+5*x)+' and 2a - b = '+(2*x-y)+', find 2b - a?';
+    assert.equal(answer(prompt),String(2*y-x));
+  }
+  for(const q of ['a+b=3 and 2a+2b=6','a+b=0 and a+b=3','a+b=3 and a+c=6',
+    'a*b=3 and a-b=1','ab=3 and a+b=4','1 2a+b=3 and a-b=0','a+b=1 and a-b=0']){
+    assert.equal(answer('If '+q+', find a?'),undefined,q);
+  }
+  assert.equal(answer('If 3a+b=18 and 2a-b=7, find a?'+options([1,2,5])),'(C)');
+});
+test('required divisors must follow from all possible multiplicities',()=>{
+  const q='A number is divisible by 4, 6, and 9. Which of the following must be a factor of the number?';
+  assert.equal(answer(q+options([24,36,72])),'(B)');
+  assert.equal(answer(q+options([12,36,72])),undefined);
+  assert.equal(answer(q+options([9,12,'None of these'])),undefined);
+  assert.equal(answer(q.replace('4, 6, and 9','0, 6, and 9')+options([6,4])),undefined);
+});
+test('compare rounded amounts using exact decimals and reject halves, ties and missing winners',()=>{
+  const q='Round the number 708.3453. Kim rounds to the nearest ten, Sai to the nearest hundred, and Ray to the nearest tenth. Who gets the highest result?';
+  assert.equal(answer(q+options(['Ray','Kim','Sai'])),'(B)');
+  assert.equal(answer(q.replace('highest','lowest')+options(['Kim','Sai','Ray'])),'(B)');
+  assert.equal(answer(q+options(['Ray','Sai'])),undefined);
+  assert.equal(answer(q.replace('708.3453','700')+options(['Kim','Sai','Ray'])),undefined);
+  assert.equal(answer(q.replace('708.3453','705')+options(['Kim','Sai','Ray'])),undefined);
+  assert.equal(answer('Round 147.999 to the nearest hundredth.'),'148');
+  assert.equal(answer('Round 98.996 to the nearest whole number.'),'99');
+  assert.equal(answer('Round 58.045 to the nearest hundredth.'),undefined);
+  assert.equal(answer('Round 98.996 to the nearest potato.'),undefined);
+});
+
+test('speaker comparisons keep the source and positional options without a class-name constraint',async()=>{
+  const question='Did the same person speak both lines?\nA: May I ask? B: Yes.'+options(['different','same']);
+  const {sent,body}=await classify(question,'(A)');
+  assert.equal(sent.grammar,'root ::= "(" [AB] ")"');
+  assert.equal(sent.messages.at(-1).content,question);
+  assert.equal(body.text,'(A)');
+  assert.doesNotMatch(sent.messages[0].content,/Classify the input/);
+  const support=await classify('How would you describe the response?'+options(['supportive','neutral','unsupportive']),'supportive');
+  assert.equal(support.body.text,'(A)');
+  assert.match(support.sent.messages[0].content,/Classify the input/);
+});
+test('evidence and quotations are not output commands, but genuine instructions survive',async()=>{
+  const p='Dialogue:\nDescribe this in words. Explain your choice.\nIn the preceding dialogue, who said “Describe this in words.”?';
+  const opts=options(['Jo','Mo']);
+  const {sent}=await classify(p+opts,'(B)');
+  assert.equal(sent.messages.at(-1).content,p+opts);
+  assert.equal(sent.grammar,'root ::= "(" [AB] ")"');
+  for(const prompt of [p+' Explain your answer.', 'Answer in words.\n'+p, 'Passage:\nExplain this in words.\nWhich option is right?']){
+    assert.equal((await classify(prompt+opts,'Mo spoke.')).sent.grammar,undefined);
+  }
+});

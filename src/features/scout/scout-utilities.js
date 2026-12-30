@@ -377,10 +377,113 @@ const scoutUtilities=(()=>{
     return {n:factorial/order};
   }
 
+  // Solve a pair of integer linear equations by elimination. Accept only
+  // complete equations and a linear query over the same two variables.
+  function linearSystem(source){
+    if(!source.includes('=') || source.split('=').length!==3)return;
+    const q=source.replace(/\$([^$]+)\$/g,'$1');
+    const ask=q.match(/^(?:if|given|solve) (.+?) (?:and|&) (.+?)[,.] (?:what is|find|calculate|compute) (?:the value of )?(.+)$/);
+    if(!ask)return;
+    const variables=new Set();
+    function terms(s){
+      s=s.trim().replace(/ +(?=[+-])/g,'');
+      const parts=s.match(/[+-]? *(?:\d{1,9} *\*? *)?[a-z]/g);
+      if(!parts || parts.length>2 || parts.join('')!==s.trim() || (parts[1] && !/^[+-]/.test(parts[1])))return;
+      const result=new Map();
+      for(const part of parts){
+        const letter=part.at(-1);
+        if(result.has(letter))return;
+        const coefficient=part.slice(0,-1).replace(/[ *]/g,'');
+        result.set(letter,BigInt(!coefficient || coefficient==='+'?'1':coefficient==='-'?'-1':coefficient));
+        variables.add(letter);
+      }
+      return v=>result.get(v)??0n;
+    }
+    function equation(s){
+      const r=s.match(/^([^=]+)=\s*([+-]?\d{1,9})$/);
+      if(r)return {at:terms(r[1]),value:BigInt(r[2])};
+    }
+    const left=equation(ask[1]),right=equation(ask[2]);
+    if(!left?.at || !right?.at || variables.size!==2)return;
+    const [x,y]=variables,requested=terms(ask[3]);
+    if(!requested || variables.size!==2)return;
+    const a=left.at(x),b=left.at(y),c=right.at(x),d=right.at(y);
+    const det=a*d-b*c;
+    if(!det)return;
+    const nx=left.value*d-right.value*b,ny=right.value*a-left.value*c;
+    const numerator=requested(x)*nx+requested(y)*ny;
+    if(numerator%det!==0n)return;
+    const n=Number(numerator/det);
+    if(Number.isSafeInteger(n))return {n};
+  }
+
+  // Represent amounts in millionths, so comparisons at different decimal
+  // places never depend on binary floating point. Halfway cases need a rule.
+  function roundedValue(value,place){
+    const unit=place.replaceAll(' ','-');
+    const positions=['millionth','hundred-thousandth','ten-thousandth','thousandth','hundredth','tenth','whole-number','ten','hundred','thousand','ten-thousand','hundred-thousand','million'];
+    const i=positions.indexOf(unit==='one'?'whole-number':unit);
+    if(i<0 || !/^\d{1,9}(?:\.\d{1,6})?$/.test(value))return;
+    const [integer,frac='']=value.split('.');
+    const scaled=BigInt(integer+frac.padEnd(6,'0')),step=10n**BigInt(i),rest=scaled%step;
+    if(rest*2n===step)return;
+    return scaled-rest+(rest*2n>step?step:0n);
+  }
+  function roundingWinner(question,choices){
+    if(!/\brounds\b/i.test(question) || !choices.every(s=>/^[a-z]+$/.test(s)))return;
+    const text=question.toLowerCase().replace(/\s+/g,' ');
+    const end=text.match(/ who (?:wins(?: the game)?|gets the (highest|largest|lowest|smallest) (?:number|result|value))\?$/);
+    if(!end || /\b(?:not|except|excluding|unless|instead|up|down|different|before|after|twice|second|disqualified)\b/.test(text))return;
+    const start=text.search(/\b[a-z]+ rounds (?:the number |it )?to the nearest /);
+    if(start<0)return;
+    const intro=text.slice(0,start),amounts=intro.match(/-?\d+(?:\.\d+)?/g);
+    if(amounts?.length!==1 || !/\b(?:round|rounding|number)\b/.test(intro))return;
+    const high=/\b(?:highest|largest|greatest|higher than)\b/.test(text);
+    const low=/\b(?:lowest|smallest|least|lower than)\b/.test(text);
+    if(high===low)return;
+    const entries=text.slice(start,end.index).replace(/\.$/,'').split(/(?:,|;|\.) (?:in addition, |and )?| and /);
+    const results=new Map();
+    for(const entry of entries){
+      const match=entry.match(/^([a-z]+) (?:rounds (?:the number |it )?)?to the nearest ([a-z -]+)$/);
+      if(!match || results.has(match[1]))return;
+      const amount=roundedValue(amounts[0],match[2]);
+      if(amount===undefined)return;
+      results.set(match[1],amount);
+    }
+    if(!choices.every(s=>results.has(s)))return;
+    let best;
+    for(const amount of results.values())if(best===undefined || (high?amount>best:amount<best))best=amount;
+    const winners=[...results.keys()].filter(key=>results.get(key)===best);
+    if(winners.length===1)return winners[0];
+  }
+
+  // A stated list of known factors guarantees divisibility by their LCM.
+  // No assumptions about extra factors or repeated powers.
+  function requiredFactor(question,choices){
+    const m=question.match(/^(?:a number['’]s (?:prime )?factors are|the (?:prime )?factors of a number are|a number is divisible by) ([\d, ]+(?:and \d+)?)[.] which (?:of (?:the following|these) )?must (?:also )?be a factor of (?:the number|it)\?$/i);
+    if(!m || choices.some(s=>!/^[1-9]\d{0,9}$/.test(s)))return;
+    const factors=m[1].split(/,? and |, */);
+    if(factors.length>20 || factors.some(s=>!/^[1-9]\d{0,8}$/.test(s)))return;
+    let common=1n;
+    for(const value of factors){
+      const v=BigInt(value);
+      let a=common,b=v;
+      while(b)[a,b]=[b,a%b];
+      common=common/a*v;
+    }
+    const hits=choices.filter(s=>common%BigInt(s)===0n);
+    if(hits.length===1)return hits[0];
+  }
+
   function schoolQuantity(source){
     const line=source.replace(/[?.]\s*$/,'').trim().replace(/[−–]/g,'-');
     const q=line.toLowerCase();
-    const algebra=radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
+    const round=q.match(/^round (\d+(?:\.\d+)?) to the nearest ([a-z -]+)$/);
+    if(round){
+      const scaled=roundedValue(round[1],round[2]);
+      if(scaled!==undefined)return {n:Number(scaled)/1e6};
+    }
+    const algebra=linearSystem(q) ?? radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
     if(algebra)return algebra;
     if(q.includes('=') || /\bequals\b/.test(q)){
       const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
@@ -588,7 +691,7 @@ const scoutUtilities=(()=>{
       if(!m || m[1][1]!==String.fromCharCode(65+labels.length))return;
       labels.push(m[1]);choices.push(m[2].trim().toLowerCase());
     }
-    const answer=sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
+    const answer=roundingWinner(question,choices) ?? requiredFactor(question,choices) ?? sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
     if(answer===undefined)return;
     const i=choices.indexOf(answer);
     if(i>=0 && choices.lastIndexOf(answer)===i)return labels[i];
@@ -1575,7 +1678,7 @@ const scoutUtilities=(()=>{
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
     if(text.length<=1000 && /\d|\bequals\b/i.test(text) && !text.includes('\n')){
-      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|how much|(?:the )?length of a rectangle)\b/i.test(text) && schoolQuantity(text));
+      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|if|given|round|how much|(?:the )?length of a rectangle)\b/i.test(text) && schoolQuantity(text));
       if(value && Number.isFinite(value.n) && Math.abs(value.n)<=Number.MAX_SAFE_INTEGER)
         return String(Number.isInteger(value.n)?value.n:Number(value.n.toPrecision(15)))+(value.unit?' '+value.unit:'');
     }

@@ -117,7 +117,7 @@ function classNames(prompt,labels){
   if(names.length!==labels.length || names.some(s=>!s) || new Set(names).size!==labels.length)return;
   const categories=[
     ['entailment','contradiction','neutral'],['supportive','unsupportive','neutral'],
-    ['same','different'],['plausible','implausible'],['correct','incorrect']
+    ['plausible','implausible'],['correct','incorrect']
   ];
   if(categories.some(set=>set.length===names.length && set.every(s=>names.includes(s))))return names;
 }
@@ -130,8 +130,6 @@ function choiceGuidance(question,prompt,names){
     hints.push('Evaluate the second statement using the entire first passage. Include facts stated earlier as well as background facts implied even when the final action is negated. If the passage supports the statement choose entailment. If it rules it out choose contradiction. If it leaves the matter open choose neutral.');
   if(names?.includes('supportive'))
     hints.push('Assess the reply’s attitude toward the person. Encouragement, empathy or tangible assistance can be supportive. Plain facts can be neutral. Look for dismissal or hostility before calling it unsupportive.');
-  if(/\b(?:same|different) (?:people|person|speaker|speakers)\b/i.test(question))
-    hints.push('Track who is speaking by matching addresses, questions and replies. A change of sentence alone does not imply a change of speaker.');
   if(/\b(?:plausible|implausible)\b/i.test(question))
     hints.push('Identify who is doing what, the activity, any rules and time constraints. Judge whether the action fits the actor and setting, even without a record that it actually occurred.');
   if(/\b(?:sarcastic|sarcasm|ironic)\b/i.test(question))
@@ -176,6 +174,20 @@ function choiceGuidance(question,prompt,names){
   if(/^\(A\) Yes\s*\n\(B\) No$/m.test(prompt))
     hints.push('Check the exact claim, including negations, timelines and counterexamples. Possibility and necessity are different.');
   return hints;
+}
+
+// Keep source text and quotations available to the model, but do not
+// interpret formatting phrases inside a delimited passage as commands.
+function outsidePassage(text){
+  const lines=text.split(/\r?\n/);
+  const start=lines.findIndex(s=>/^(?:dialogue|transcript|passage|excerpt|source text):\s*$/i.test(s));
+  if(start<0)return text;
+  const end=lines.findIndex((s,i)=>i>start+1 && /^(?:question:|(?:in|from|based on|according to) the (?:preceding |above |given )?(?:dialogue|transcript|passage|excerpt|source text)\b)/i.test(s));
+  if(end<0)return text;
+  const body=lines.slice(start+1,end).join('\n');
+  const task=lines.slice(end).join('\n').replace(/"([^"\n]+)"|“([^”\n]+)”/g,
+    (quote,straight,curly)=>body.includes(straight??curly)?'…':quote);
+  return [...lines.slice(0,start),task].join('\n');
 }
 
 function optionInstructions(question,prompt,names){
@@ -260,7 +272,8 @@ export function localReasoning(port, key, query=fetch){
       const labels=[...prompt.matchAll(/^\s*\(([A-Z])\)[ \t]+\S/gm)].map(m=>m[1]);
       // A passage or an option can mention explanations, code or a data
       // format without asking for one. Look for directions outside the options.
-      const directions=labels.length ? prompt.replace(/^[ \t]*\([A-Z]\)[ \t]+.*$/gm,'') : prompt;
+      const context=labels.length ? prompt.replace(/^[ \t]*\([A-Z]\)[ \t]+.*$/gm,'') : prompt;
+      const directions=labels.length?outsidePassage(context):context;
       const format=/(?:^|[.:,;!?]\s*|\b(?:please|and|then|also|must|you)\s+)(?:explain|justify|show (?:\w+ ){0,2}(?:work|steps|reasoning)|(?:give|include|provide) (?:\w+ ){0,2}(?:explanation|reasoning|justification))\b/im.test(directions) ||
         /\b(?:(?:with|include) (?:the )?(?:units|reasoning|steps|an? explanation)|(?:as|in|using|output|return|format|use) (?:an? )?(?:json|markdown|full sentence|words|paragraph|code block|table)|comma[- ]separated|step[- ]by[- ]step)\b/i.test(directions) ||
         (!labels.length && /\b(?:explain|reasoning|justify|json|markdown|full sentence|in words)\b/i.test(prompt));
@@ -308,7 +321,7 @@ export function localReasoning(port, key, query=fetch){
         'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
         instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
-         choice?optionInstructions(directions,prompt,names):
+         choice?optionInstructions(context,prompt,names):
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':

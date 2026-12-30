@@ -15,6 +15,16 @@ On the separate set Scout gained 32 answers and lost seven. Three of those losse
 
 The second set covers different questions on the same 100 subjects. It measures how well the changes transfer within this question bank. Its reference is the earlier frozen app at `0f67ef5`. The original set uses the later [refinement results](scout-refinement-results.json) as its reference. Since these builds differ, keep the two comparisons separate. Each pass used 600 questions, twice each. The two passes account for **2,400 browser turns on 600 distinct questions**. The live site and the original six-hour diagnostic remain separate.
 
+## Follow-up after the complete runs
+
+The two full reruns above used the code saved in `da7181f`. The later fixes had focused reruns. The tables retain the original scores. Changes in the retested cases are listed here so improvements and losses both remain visible.
+
+* The separate 80-question language sample fell from 53/80 on `0f67ef5` to 45/80 in both modes on `da7181f`. Speaker identification dropped from 15/20 to 5/20. German pronoun translation rose from 9/20 to 12/20, sarcasm stayed at 16/20 and implicit facts slipped from 13/20 to 12/20.
+* Restoring ordinary option letters for speaker comparisons brought the same 20 cases back to 15/20. Over all 100 speaker questions, the first follow-up got 61 right per mode with three turn errors. Two source passages containing “in words” triggered unnecessary long replies. Keeping quotations out of format detection fixed both cases. The rerun scored **63/100** per mode, with no differing replies or request errors. The 20 are part of the 100. The other 60 language questions did not receive a third attempt.
+* In the original 300, the three speaker cases went from 3/3 to 0/3. In the separate 300 they went from 0/3 to 2/3. The tradeoff favors the larger speaker sample over the original three examples. The change to request formatting was checked across the entire 10,000-question bank. Only the 100 speaker prompts differed from the full-run version.
+* The new calculator handles integer linear systems, required common factors and decimal rounding comparisons. Across all 10,000 prompts exactly three direct outputs changed. These were all three high-school math misses in the separate 300. The tools now answer 1,676 correctly, defer 8,324 and return no incorrect direct answers in this bank. Both browser paths passed the three fixes and all 48 new math examples. The final regression run passed 1,181 tests.
+* As a check on the impact, the latest observed results for just the nine retested questions changed the original set by −3 and the separate set by +5. Carrying forward other results gives 246/300 (82%) and 216/300 (72%). Those figures combine different builds. Neither represents a new complete rerun.
+
 ## Why 100% would be misleading
 
 * Some answers still require stronger inference. On the original 300 the app missed all three questions about implicit facts and all three ASCII-rendered kanji meanings. The local fallback uses a small text model. A multi-step prompt can help on some inputs and hurt on others.
@@ -32,7 +42,7 @@ The final run compared fingerprints of browser requests to the local reasoning A
 
 The median turn in chat took 2.84 seconds on the original set and 2.91 seconds on the separate set. In call transcripts it took 2.87 and 3.02 seconds respectively. Other local benchmarks shared the machine. Timings include application handling after transcript submission and exclude microphone capture and playback. They are unsuitable as production latency estimates.
 
-The regression suite passed 1,176 tests. Independent enumeration checked 255 combinations of clues. A separate set of 160 generated reflections checked signs, axes and choice order. These examples are included inside the test suite. They do not add to the public benchmark score. The local browser checks also covered cross-mode corrections, interruption, format handling and service failure.
+At the time of the complete reruns, the regression suite passed 1,176 tests. Independent enumeration checked 255 combinations of clues. A separate set of 160 generated reflections checked signs, axes and choice order. These examples are included inside the test suite. They do not add to the public benchmark score. The local browser checks also covered cross-mode corrections, interruption, format handling and service failure.
 
 ## Reproduction
 
@@ -49,4 +59,6 @@ node tests/scout-balanced.cjs --report
 node tools/scout-lab/balanced.cjs --write
 ```
 
-The chart generator needs all four original attempt directories. It never writes to the baseline or modifies the raw logs. The chart and JSON in this folder open independently of those directories.
+For the supplemental checks, run `node tests/scout-balanced.cjs --language` on the full-run build and `node tests/scout-balanced.cjs --dialogue` on each speaker revision, with separate empty output directories. The math follow-up runs offline with `SCOUT_PREVIOUS_UTILITIES` pointing to the previous trusted copy of `scout-utilities.js`. Run `node tests/scout-balanced-math.cjs` without a model port.
+
+The chart generator needs all four original attempt directories. Set `SCOUT_FOLLOWUP_DIR` to the folder containing `transfer.json`, `extra-math.json`, `speaker/dialogue.jsonl` and `quotes/dialogue.jsonl` to include the focused reruns. It never writes to the baseline or modifies the raw logs. The chart and JSON in this folder open independently of those directories.

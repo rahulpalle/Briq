@@ -27,18 +27,24 @@
 <div class="metrics" id="metrics"></div>
 <p id="note"></p>
 </section>
+<section id="follow">
+<h2>Follow-up checks</h2>
+<p id="extra" style="margin-top:8px"></p>
+<p id="scopeChange" style="margin-top:8px"></p>
+<p style="margin-top:10px"><small>These checks overlap the sets above. The chart and subject scores keep the original results of the last full rerun.</small></p>
+</section>
 <section>
 <div class="flex"><h2>Subject results</h2><small id="count"></small></div>
 <div class="flex filters"><input id="search" type="search" aria-label="Find subject" placeholder="Find a subject"><select aria-label="Filter by outcome" id="filter"><option value="all">All results</option><option value="miss">Still missing answers</option><option value="gained">Score improved</option><option value="lost">Score declined</option><option value="perfect">All three correct</option></select></div>
 <table>
-<thead><tr><th scope="col">Subject</th><th scope="col">Before</th><th scope="col">Now</th><th scope="col">Change</th></tr></thead>
+<thead><tr><th scope="col">Subject</th><th scope="col">Before</th><th scope="col">Rerun</th><th scope="col">Change</th></tr></thead>
 <tbody id="rows"></tbody>
 </table>
-<p id="scope">Rows are sorted by current score, lowest first. Each question changes a subject score by one third. A perfect row covers only those three questions.</p>
+<p id="scope">Rows are sorted by full rerun score, lowest first. Each question changes a subject score by one third. A perfect row covers only those three questions.</p>
 </section>
 <details open>
 <summary>How to read this audit</summary>
-<p>The app received every question once in chat and once as a final voice transcript. “Both correct” counts a question only when both answers were right. The call path skips audio capture, speech recognition and playback.</p>
+<p>Each full run submitted every question once in chat and once as a final voice transcript. “Both correct” counts a question only when both answers were right. The call path skips audio capture, speech recognition and playback.</p>
 <p>Every panel uses a fixed question order, the same shuffled choices and the original answer key. Only spacing and case are normalized. An explanation can fail an exact letter check even if the explanation is useful. Failed requests remain in the denominator.</p>
 <p>These are local development samples from BIG-bench and MMLU. The earlier builds differ between panels. Scores describe this app and these inputs. The six-hour audit uses a separate frozen build.</p>
 <p id="technical"></p>
@@ -52,15 +58,28 @@ const label=k=>k.replace(/^mmlu-/,'MMLU · ').replace(/^bb-/,'BB · ').replaceAl
 const pct=n=>(n/3).toFixed(1)+'%';
 const sign=n=>(n>0?'+':'')+n;
 const cls=n=>n>0?'up':n<0?'down':'';
+if(data.followup){
+  const {math,dialogue,language,matched}=data.followup;
+  const id='bb-play_dialog_same_or_different';
+  el('extra').textContent='Both modes passed '+math.changed+' previously missed math questions and '+math.extra+' additional examples. On a separate set of 20 speaker comparisons, the earlier build got '+language.before.subjects[id].both+' right, the first revision got '+language.after.subjects[id].both+' and the follow-up got '+matched.both+'. Across the full 100 speaker questions, both modes were right on '+dialogue.totals.both+'.';
+}else el('follow').hidden=true;
 function display(){
   for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.run===run||b.dataset.mode===mode));
   const {before,first,after,changes}=data[run],a=before.totals[mode],b=after.totals[mode],net=b-a;
   el('headline').textContent=pct(b);
   el('delta').textContent=sign(net)+' correct compared with the earlier run';
   el('summary').textContent=b+' of 300 correct · '+(300-b)+' missed';
-  el('chart').innerHTML=[['Before',a],['First pass',first.totals[mode]],['Current',b]].map(([s,n],i)=>'<div class="row"><span>'+s+'</span><div class="bar '+(i===2?'':'earlier')+'"><span style="width:'+pct(n)+'"></span></div><b>'+n+' / 300</b></div>').join('');
+  el('chart').innerHTML=[['Before',a],['First pass',first.totals[mode]],['Full rerun',b]].map(([s,n],i)=>'<div class="row"><span>'+s+'</span><div class="bar '+(i===2?'':'earlier')+'"><span style="width:'+pct(n)+'"></span></div><b>'+n+' / 300</b></div>').join('');
   const delta=changes[mode];
   el('metrics').innerHTML=[['Recovered',delta.recovered.length,'up'],['Regressed',delta.lost.length,'down'],['Mode differences',after.totals.disagree,''],['Turn errors',after.totals.errors,'']].map(([name,value,c])=>'<div><small>'+name+'</small><strong class="'+c+'">'+value+'</strong></div>').join('');
+  if(data.followup){
+    const ids=run==='repeat'?[0,1,2]:[40,41,42];
+    const speaker='bb-play_dialog_same_or_different';
+    const missed=data.followup.dialogue.subjects[speaker].misses;
+    const old=after.subjects[speaker].both;
+    const last=ids.filter(i=>!missed.includes(i)).length;
+    el('scopeChange').textContent='On the three speaker questions in this set, the result changed from '+old+'/3 to '+last+'/3.'+(run==='crosscheck'?' The math checks above also recovered three misses in this set.':'');
+  }
   el('note').textContent=(run==='repeat'?'The previous refinement run used these same 300 questions.':'The comparison uses an older baseline from build 0f67ef5 and a separate 300 questions from rounds 41–43.')+' Mode differences compare the two replies. Errors count both modes across 600 turns.';
   const time=m=>(after.latency[m].median/1000).toFixed(2)+' s median, '+(after.latency[m].p95/1000).toFixed(2)+' s at the 95th percentile';
   const check=after.requestCheck;

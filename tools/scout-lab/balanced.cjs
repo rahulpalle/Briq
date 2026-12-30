@@ -70,6 +70,28 @@ function result(){
     }
     report[key]={before,first,after,changes};
   }
+  const followup=process.env.SCOUT_FOLLOWUP_DIR;
+  if(followup){
+    const read=file=>JSON.parse(fs.readFileSync(path.join(followup,file),'utf8'));
+    const language=read('transfer.json'),math=read('extra-math.json');
+    const rows=records(path.join(followup,'quotes','dialogue.jsonl'));
+    const questions=all.filter(q=>q.subject==='bb-play_dialog_same_or_different');
+    const initial=score(questions,records(path.join(followup,'speaker','dialogue.jsonl')),'dialogue');
+    const dialogue=score(questions,rows,'dialogue');
+    for(const k of Object.keys(dialogue.subjects))if(!dialogue.subjects[k].pairs)delete dialogue.subjects[k];
+    const panel=questions.filter(q=>q.index>=50 && q.index<70);
+    const matched=fromEarlier(panel,questions,rows,'dialogue').totals;
+    assert.equal(matched.pairs,20);
+    assert.equal(language.before.totals.pairs,80);
+    assert.equal(language.after.totals.pairs,80);
+    assert.equal(math.results.length,math.changed+math.extra);
+    assert.equal(new Set(math.results.map(q=>q.question)).size,math.results.length);
+    assert(math.results.every(q=>q.text && q.voice));
+    const outputs=math.results.filter(q=>q.subject);
+    assert.equal(outputs.length,math.changed);
+    for(const q of outputs)assert.equal(q.question,hash(all.find(r=>r.subject===q.subject && r.index===q.index).input));
+    report.followup={language,initialDialogue:initial.totals,dialogue,matched,math};
+  }
   return report;
 }
 function write(report){
