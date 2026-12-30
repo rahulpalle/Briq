@@ -80,7 +80,8 @@ async function test(){
       await page.evaluate(()=>{clip('start');clip('end');});
       await page.waitForFunction(()=>document.querySelector('#scout-voice').dataset.state!=='Transcribing');
     };
-    const caption=part=>page.waitForFunction(part=>document.querySelector('.voice-caption').textContent.includes(part),part);
+    // Let Mail's own 30-second load timeout surface before failing on the caption.
+    const caption=part=>page.waitForFunction(part=>document.querySelector('.voice-caption').textContent.includes(part),part,{timeout:35000});
     const shot=async name=>{
       if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png')});
     };
