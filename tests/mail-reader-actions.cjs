@@ -147,9 +147,13 @@ async function verify(browser,base,colorScheme){
     const compact=(await header.boundingBox()).width<=620;
     await checkShape(back,true);
     assert.equal(await toolbar.locator('.mail-action-label:visible').count(),compact?0:3);
-    const navDots=await nav.locator('.toolbar-more svg').last().boundingBox();
+    // Scout now follows the tab menu on wide screens. The reader's last
+    // action aligns with the trailing navigation control at each breakpoint.
+    const navEnd=await nav.locator(':scope > :is(.toolbar-more,#assistant):visible').last().boundingBox();
+    // Compact navigation narrows Scout to 27px, but Mail keeps a full toolbar slot.
+    const slot=await back.boundingBox();
     const mailDots=await more.locator('svg').boundingBox();
-    assert.ok(Math.abs(navDots.x+navDots.width/2-mailDots.x-mailDots.width/2)<1,JSON.stringify({width,navDots,mailDots,box:await more.boundingBox()}));
+    assert.ok(Math.abs(navEnd.x+navEnd.width-slot.width/2-mailDots.x-mailDots.width/2)<1,JSON.stringify({width,navEnd,mailDots,box:await more.boundingBox()}));
     const to=await header.locator('.mail-address-trigger').boundingBox();
     const sender=await header.locator('.mail-address-line strong').boundingBox();
     assert.ok(Math.abs(sender.y+sender.height/2-to.y-to.height/2)<1);

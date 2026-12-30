@@ -1618,6 +1618,7 @@ async function scoutMailPage(app,term,page,request,unreadOnly=false,bulk=false){
     if(box.rows.length)selected.push({box,remote:box.rows.shift()});
     else if(!state.boxes.some(b=>b.rows.length))break;
   }
+  request.submission?.voice?.mailEvent?.({type:'search',provider:app,term,unreadOnly,page});
   const matches=await Promise.all(selected.map(async({box,remote})=>{
     const params=new URLSearchParams({id:remote});
     if(box.connectionId)params.set('connection',box.connectionId);
@@ -1641,6 +1642,8 @@ async function scoutMailPage(app,term,page,request,unreadOnly=false,bulk=false){
   state.page++;
   const more=state.boxes.some(b=>b.rows.length||!b.done);
   state.finished=!more;
+  const hits=matches.filter(Boolean).map(hit=>request.mailItems.get(hit.id));
+  if(hits.length)request.submission?.voice?.mailEvent?.({type:'hits',hits});
   return {matches:matches.filter(Boolean),next:more?state.page:null,more,issues:[...issues]};
 }
 
@@ -2648,7 +2651,7 @@ function createScoutVoiceSession(signal,onReply){
       if(signal.aborted || entry.voice.cancelled)return;
       promptId=entry.voice.promptId;
       const reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
-      if(here())onReply(reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
+      if(here())onReply((reply && entry.voice.mailDraft?.(reply)) || reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
     }catch{
       if(!signal.aborted)onReply({text:'I couldn’t finish that request. Please try again.'});
     }
@@ -2725,7 +2728,7 @@ function createScoutVoiceSession(signal,onReply){
       (work.run?.steering || steer.test(command));
     const prompt=text.replace(next,'').replace(/^steer[, :]+/i,'').trim();
     if(!prompt)return 'What would you like me to do?';
-    const entry=captureScoutTurn(prompt,{signal,start});
+    const entry=captureScoutTurn(prompt,{signal,start,mailEvent:atStart?.mailEvent,mailPage:atStart?.mailPage,mailDraft:atStart?.mailDraft});
     // Follow-ups inherit saved conversation context, not another copy of
     // attachments still sitting in the text composer.
     if(work){entry.attachments=new Map();entry.upload=null;}
@@ -2775,7 +2778,12 @@ function createScoutVoiceSession(signal,onReply){
     }
     if(group.childElementCount)host.append(group);
   }
-  return {send,status,decide,queueAction,show,preview};
+  function mailAccess(){
+    if(signal.aborted || (id && !here()) || assistantReadingMode()!=='workspace' ||
+       assistantAgentRuns.has(assistantThreadId) || assistantConversation()?.agentRun)return null;
+    return {actions:assistantActionsEnabled()};
+  }
+  return {send,status,decide,queueAction,show,preview,mailAccess};
 }
 
 async function sendAssistantMessage(value,queued=null) {
@@ -2863,6 +2871,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const readingMode = assistantReadingMode();
   const useSelection=readingMode==='selection';
   let scope = assistantScope();
+  if(scope?.mode==='workspace' && submission.voice?.mailPage){
+    const page=submission.voice.mailPage();
+    if(page)scope={...scope,...page};
+  }
   const attached = [...submission.attachments.values()].map(source=>({...source}));
   if(unfinished?.sources?.length && !attached.length){
     for(const source of unfinished.sources){

@@ -1,0 +1,181 @@
+/* The rail, frame and dividers share the workspace sidebar colour. A grid
+   gap paints one rule even when any page gets promoted to the main slot. */
+#scout-voice .scout-live {
+  display:grid;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+  gap:1px;
+  background:var(--divider);
+  box-shadow:0 0 0 1px var(--divider);
+}
+#scout-voice .scout-live iframe {min-width:0;min-height:0}
+#scout-voice .scout-live[data-count="2"] {grid-template-columns:repeat(2,minmax(0,1fr))}
+#scout-voice .scout-live[data-count="2"].stacked {grid-template:repeat(2,minmax(0,1fr)) / minmax(0,1fr)}
+#scout-voice .scout-live[data-count="3"] {grid-template:repeat(2,minmax(0,1fr)) / minmax(0,1.56fr) minmax(0,1fr)}
+#scout-voice .scout-live[data-count="3"] [data-slot="1"] {grid-row:span 2}
+#scout-voice .scout-live[data-count="4"] {grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr))}
+#scout-voice .scout-pointer {z-index:1}
+#scout-voice .live-picker svg {width:16px;height:16px;color:var(--muted)}
+#scout-voice[data-live-mail] #voice-views {max-height:calc(100dvh - 100px);overflow-y:auto;z-index:5}
+#scout-voice .live-picker {
+  position:absolute;z-index:5;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);
+  width:min(240px,90vw);padding:6px;
+  background:var(--raised);border:1px solid var(--divider);border-radius:17px;
+  max-height:min(490px,calc(100dvh - 112px));overflow:auto;box-shadow:0 12px 36px #0002;
+  overscroll-behavior:contain
+}
+#scout-voice .live-picker > div {display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:4px}
+#scout-voice .live-picker button {
+  width:100%;height:34px;padding:0 10px;border-radius:10px;font-size:13px;
+  background:none;color:var(--text);justify-content:flex-start
+}
+#scout-voice .live-picker button:hover:not(:disabled) {background:var(--hover)}
+#scout-voice .live-picker button[aria-pressed=true] {background:var(--selected);color:var(--text)}
+#scout-voice .live-picker button:has(svg) {padding:0;justify-content:center}
+#scout-voice .live-picker button:disabled {opacity:.35}
+@media(max-width:500px){
+  #scout-voice[data-live-mail] time {display:none}
+  #scout-voice button.live-close {right:10px}
+}
+
+/* Only documents mounted by the call receive this class. */
+body.workspace-shell.scout-pane {
+  --sidebar-track:0px;--rail-width:0px;--context-track:0px;
+  --frame-line:var(--divider);transition:none;
+}
+body.scout-pane > .sidebar {visibility:hidden;overflow:hidden;border:none}
+body.scout-pane :is(.preview-account,#sidebar-footer,.workspace-page-header,.global-tab-bar) {display:none!important}
+body.scout-pane #scout-voice-launch {display:none}
+body.scout-pane .comm-mail-list {--mail-time-offset:0px}
+body.scout-pane .mail-list-item:has(.mail-row-actions) > time {margin-inline:18px 5px}
+body.scout-pane #local-workspace > .crm-page {padding-block-start:0}
+body.scout-pane .calendar-content #local-workspace {height:100dvh}
+body.scout-pane .fc {--fc-border-color:var(--divider)}
+body.workspace-shell.scout-pane .pane-head {
+  display:flex;align-items:center;flex-wrap:nowrap;box-sizing:border-box;
+  min-height:54px;height:54px;gap:5px;position:relative;
+  padding:0 0 0 4px;margin:0;flex:none;border:0
+}
+body.scout-pane .pane-head::after {
+  content:"";position:absolute;bottom:0;inset-inline:-24px;
+  border-bottom:1px solid var(--divider);pointer-events:none
+}
+body.workspace-shell.scout-pane .pane-head.calendar-workbar {padding-inline:20px 16px}
+body.scout-pane .pane-name,body.scout-pane .pane-location {
+  display:inline-flex;align-items:center;line-height:1;white-space:nowrap;color:var(--text)
+}
+body.scout-pane .pane-name {font-size:14px;font-weight:590;gap:9px;letter-spacing:-.015em;margin-right:4px}
+body.scout-pane .pane-name i {font:550 19px/1 system-ui;color:var(--muted)}
+body.scout-pane .pane-location {
+  position:relative;min-width:0;gap:6px;font-size:13px;font-weight:500;height:30px;
+  padding:0 9px 0 12px;background:var(--hover);border-radius:20px
+}
+body.scout-pane .pane-location span {overflow:hidden;text-overflow:ellipsis}
+body.scout-pane .pane-location svg {width:12px;height:12px;stroke-width:1.5;color:var(--muted);flex:none}
+body.scout-pane .pane-location:focus-within {outline:2px solid var(--muted)}
+body.workspace-shell.scout-pane .pane-location select {
+  position:absolute;inset:0;width:100%;height:100%;opacity:0;display:block;cursor:pointer
+}
+body.scout-pane .pane-head :is(.calendar-period,.calendar-view-picker),
+body.scout-pane .mail-toolbar .comm-tabs:empty {display:none!important}
+body.workspace-shell.scout-pane .pane-head :is(.comm-tools,.calendar-search-row,.record-tools,.crm-layout,.meeting-accounts),
+body.workspace-shell.scout-pane .pane-head > .task-menu-trigger,
+body.workspace-shell.scout-pane .pane-head > .crm-create:not(.record-tools + button,.crm-layout + button) {
+  margin-inline-start:auto;gap:5px
+}
+body.workspace-shell.scout-pane .pane-head :is(.record-tools,.task-toolbar-actions) {display:flex;align-items:center;gap:5px;margin-inline-start:0}
+body.workspace-shell.scout-pane .pane-head .record-tools {margin-inline-start:auto}
+body.workspace-shell.scout-pane .pane-head :is(.record-tools,.crm-layout) + button.crm-create {margin-inline-start:0}
+body.workspace-shell.scout-pane .pane-head :is(.mail-toolbar-menu-trigger,.calendar-create,.task-menu-trigger,.meeting-action.page-create,.crm-create) {
+  width:52px;min-width:0;height:32px;flex:none;gap:4px;padding-inline:0;justify-content:center
+}
+body.workspace-shell.scout-pane .pane-head .crm-create {width:32px}
+body.workspace-shell.scout-pane .pane-head :is(.mail-toolbar-menu-trigger,.calendar-create,.task-menu-trigger,.meeting-action.page-create,.crm-create)>span {display:none}
+body.scout-pane .pane-head .mail-toolbar-menu-trigger>svg:first-child {width:16px;height:16px;flex:none}
+body.scout-pane .pane-head .calendar-controls {padding:0 3px;height:32px;gap:0}
+body.workspace-shell.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button {
+  display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;
+  margin:0;padding:0;border:0;background:none;color:var(--muted)
+}
+body.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button svg {height:16px;width:16px;stroke-width:1.55}
+body.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button:hover {color:var(--text)}
+@media(max-width:455px){
+  body.workspace-shell.scout-pane .pane-head {height:48px;min-height:48px;gap:3px}
+  body.workspace-shell.scout-pane .pane-head.calendar-workbar {padding-inline:10px}
+  body.workspace-shell.scout-pane .pane-head :is(.mail-toolbar-menu-trigger,.calendar-create,.task-menu-trigger) {width:40px}
+  body.workspace-shell.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button {width:27px;min-width:0}
+  body.scout-pane .pane-name {font-size:13px;gap:5px;margin-right:1px}
+  body.scout-pane .pane-location {font-size:12px;padding-inline:8px;gap:4px}
+}
+@media(max-width:375px){
+  body.workspace-shell.scout-pane .pane-head {height:auto;min-height:46px;flex-wrap:wrap;padding-block:5px}
+  body.scout-pane .pane-head :is(.comm-tools,.calendar-search-row) {flex-shrink:0}
+}
+
+body.scout-pane .pane-person {padding:16px 5px 8px}
+body.scout-pane .pane-person header {
+  display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 12px;align-items:center;margin-bottom:12px
+}
+body.scout-pane .pane-person h2 {font-size:18px;letter-spacing:-.024em;line-height:22px}
+body.scout-pane .pane-initials {
+  grid-row:span 2;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;
+  background:var(--selected);font-size:15px;font-weight:520
+}
+body.scout-pane .pane-person .crm-notes {margin:0;font-size:13px;color:var(--muted);line-height:18px}
+body.scout-pane .pane-person :is(.short-relation,dl) {display:flex;align-items:center;min-height:33px;margin:0;gap:0;font-size:13px}
+body.scout-pane .pane-person :is(.short-relation h3,dt) {
+  flex:0 0 31.5%;display:inline-flex;align-items:center;gap:9px;margin:0;
+  font-size:13px;font-weight:450;color:var(--muted)
+}
+body.scout-pane .pane-person :is(dt,h3) svg {height:15px;width:15px;stroke-width:1.6}
+body.scout-pane .pane-person :is(dd,.short-relation button) {font-size:13px;line-height:1.3;padding-inline:0;min-width:0}
+body.scout-pane .short-relation .quiet {color:var(--muted)}
+body.scout-pane .short-relation .price {white-space:nowrap}
+body.scout-pane .pane-person button.linked-add {flex:none;width:30px;height:30px;padding:0;justify-content:center;margin-left:auto;color:var(--muted)}
+body.scout-pane .stage-chip {
+  display:inline-flex;align-items:center;background:var(--surface);padding:5px 10px;gap:6px;
+  font-size:12px;line-height:15px;font-weight:510;border-radius:30px
+}
+body.scout-pane .stage-chip::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--muted)}
+body.scout-pane .stage-chip[data-stage=Proposal]::before {background:#dba253}
+body.scout-pane .stage-chip[data-stage=Won]::before {background:#42967b}
+body.scout-pane .stage-chip[data-stage=Lost]::before {background:#c97171}
+body.scout-pane .fc-list-table {border-spacing:0 3px;border-collapse:separate}
+body.scout-pane .fc-list-table :is(th,td) {border:0;vertical-align:middle}
+body.scout-pane .fc-list-day .fc-list-day-cushion {
+  padding:12px 7px;color:var(--text);font-size:15px;font-weight:550;text-align:left
+}
+body.scout-pane .fc-list-table .fc-list-event td {padding:10px 5px;font-size:13px;line-height:18px}
+body.scout-pane .fc-list-event .fc-list-event-dot {
+  display:block;width:3px;height:22px;border-radius:5px;background:var(--faint);border:none
+}
+body.scout-pane .fc-list-event td:first-child {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+body.scout-pane .fc-list-table .fc-list-event-title {font-weight:500;overflow-wrap:anywhere}
+@media(max-width:400px){
+  body.scout-pane .pane-person .short-relation .price,body.scout-pane .pane-person .short-relation .quiet {display:none}
+  body.scout-pane .pane-person :is(.short-relation h3,dt) {flex-basis:36%;gap:5px}
+}
+
+body.workspace-shell.scout-pane .pane-head :is(.mail-toolbar-menu-trigger,.messages-new,.calendar-create,.task-menu-trigger,.meeting-action.page-create) {
+  display:inline-flex!important;flex-flow:row nowrap!important;justify-content:center!important;align-items:center!important;
+  width:var(--pane-menu-width,52px)!important;min-width:0!important;padding-inline:0!important;gap:4px!important
+}
+body.workspace-shell.scout-pane .pane-head :is(.mail-toolbar-menu-trigger,.calendar-create,.task-menu-trigger,.meeting-action.page-create)>svg:last-child {
+  width:12px!important;height:12px!important;stroke-width:1.5;flex:none
+}
+body.scout-pane .mail-summary>span:not(:first-child) {margin-left:4px}
+@media(max-width:455px){body.scout-pane {--pane-menu-width:40px}}
+
+body.workspace-shell.scout-pane {--shell-top-row:0px;--task-top:0px;--meeting-top:0px}
+body.workspace-shell.scout-pane #workspace-content:has(.crm-page),
+body.workspace-shell.scout-pane .comm-page:has(>.mail-toolbar) {padding-block-start:0!important}
+body.workspace-shell.scout-pane .pane-head:not([hidden]) {padding-block:0!important}
+body.workspace-shell.scout-pane .pane-head .crm-create {width:32px!important}
+body.workspace-shell.scout-pane .drive-task-controls.pane-head {top:0;position:sticky}
+body.workspace-shell.scout-pane .drive-task-controls + .page-search-row:not([hidden]) {top:54px}
+body.scout-pane .crm-workspace.has-selection .pane-person {padding-inline:4px}
+body.scout-pane .pane-head .comm-tools .mail-toolbar-menu-trigger {text-indent:0}
+
+/* The shell creates its sticky tab strip after routing. Do not reserve that
+   strip for an embedded document, including during the first layout. */
+body.workspace-shell.scout-pane > main > .topbar {display:none!important}
+body.workspace-shell.scout-pane .crm-toolbar.pane-head {top:0!important}
