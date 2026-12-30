@@ -1,0 +1,588 @@
+// Visual navigation is deliberately separate from model output. Only direct user
+// turns can request edits. Search hits/receipts from Scout can move the view only.
+function scoutMailIntent(input,open){
+  const text=input.trim().replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|please |(?:can|would|could) (?:you|u) )+/i,'')
+    .replace(/\be-mail/gi,'email').replace(/[, ]+please[.?!]?$/i,'').trim();
+  const cmd=text.replace(/[.!?]+$/,'')
+    .replace(/^(?:go|take me) (?:back )?to (?:the )?(next|previous)\b/i,'open $1')
+    .replace(/^take me back to /i,'show ')
+    .replace(/^read (.+) (?:to me|out loud)$/i,'read $1')
+    .replace(/^what (?:does|did) (.+) say$/i,'read $1')
+    .replace(/^(?:read|open|show|highlight) (?:the )?(?:email|message) number (one|two|three|four|five|six|seven|eight|nine|ten)$/i,(match,n)=>
+      match.slice(0,-n.length)+(1+['one','two','three','four','five','six','seven','eight','nine','ten'].indexOf(n.toLowerCase())));
+  const mail=/\b(?:inbox(?:es)?|emails?|mail|mailbox|gmail|outlook)\b/i.test(cmd);
+  if(open && /^(?:close|hide|dismiss|exit)(?: the| my)?(?: mail| email| inbox| workspace| everything| this)?$|^(?:go )?back to (?:the )?(?:call|scout)$/i.test(cmd))return {kind:'close'};
+  if(open && /^(?:go )?back(?: to (?:the |my )?(?:list|messages|emails))?$/i.test(cmd))return {kind:'back'};
+  if(open && /^(?:scroll|page) (up|down|to (?:the )?(?:top|bottom))$/i.test(cmd))return {kind:'scroll',direction:cmd.toLowerCase()};
+  if(open && /^(?:show|view|open|list)(?: me)?(?: the| all| this)? attachments?$/i.test(cmd))return {kind:'attachments'};
+  if(open && /^(?:continue|keep going|read more|show more|more|next (?:batch|page)|resume)$/i.test(cmd))return {kind:'more'};
+  if(open && /^(?:stop|pause|stop (?:reading|talking|speaking)|let me take over|i['’]ll take over)$/i.test(cmd))return {kind:'pause'};
+  if(open && /^(?:send(?: it| this| the email| the message)?|save (?:it |this )?(?:as )?(?:a |the )?draft)$/i.test(cmd))return {kind:'submit',send:/^send/i.test(cmd)};
+  let m;
+  if((m=/^(?:switch to|open|show(?: me)?|view) (?:my |the )?(gmail|outlook|inbox|email|mail|emails|mailbox)$/i.exec(cmd)))
+    return {kind:'folder',folder:'inbox',provider:cmd.match(/\b(gmail|outlook)\b/i)?.[0].toLowerCase()};
+  if((m=/^(read|open|show)(?: me)? (?:my |the )?(?:latest|newest|most recent) email$/i.exec(cmd)))
+    return {kind:'item',op:/^read/i.test(cmd)?'read':'open',index:0,folder:'inbox'};
+  if((m=/^(read|open|look at|show me) (?:my |the )?(?:latest |most recent )?email (?:from|about) (.+)$/i.exec(cmd)))
+    return {kind:'item',op:/^read/i.test(cmd)?'read':'open',term:m[2],folder:'inbox',index:0};
+  if(open && (m=/^(?:(?:set|change|update|replace|make) (?:the )?)?(subject|recipient|to|cc|bcc|message|body)(?: (?:to|with|say|line to))?[: ]+(.+)$/is.exec(text)))
+    return {kind:'edit',field:m[1].toLowerCase(),value:m[2]};
+  if(open && (m=/^(add|append|type|write|say|dictate)[: ]+(.+)$/is.exec(text)) && !/^(?:an? |the )?(?:new )?(?:email|draft|reply|message)\b/i.test(m[2]))return {kind:'edit',field:'body',append:true,value:m[2]};
+  if((open || mail) && (m=/^(?:open |show |start |compose |create |draft |write |make |prepare |new |me |an? |blank )+(?:email|mail|email draft|composer)(?: to ([^\s,;<>]+@[^\s,;<>.]+(?:\.[^\s,;<>.]+)+))?(?: (?:titled|with (?:the )?subject|about) (.+?))?(?:(?:[, ]+(?:saying|that says|saying that) |: )(.+))?$/is.exec(cmd))){
+    // Leave generative writing to the conversational agent.
+    if(!m[2] || m[3])return {kind:'compose',to:m[1],subject:m[2],body:m[3] && m[3]+text.slice(cmd.length)};
+  }
+  if((open || mail) && (m=/^(?:search(?: for)?|find|look for|show(?: me)?)(?: (?:in |my |the )*(?:inbox|mail|emails?|messages?))? (?:for |from |about |containing |with )(.+)$/i.exec(cmd)))return {kind:'search',term:m[1]};
+  if(open && (m=/^(?:search(?: for)?|find) (.+)$/i.exec(cmd)))return {kind:'search',term:m[1]};
+  if(open && /^(?:clear (?:the )?(?:search|filters?)|refresh(?: the)?(?: inbox| mail)?|show all(?: messages| emails)?)$/i.test(cmd))return {kind:'search',term:''};
+  if(open && (m=/^sort(?: by)? (subject|newest|date|subject descending)$/i.exec(cmd)))return {kind:'sort',sort:/descending/i.test(cmd)?2:/subject/i.test(cmd)?1:0};
+  const folders={inbox:'inbox',inboxes:'inbox',pinned:'pinned',starred:'starred',sent:'sent',drafts:'drafts',scheduled:'scheduled',
+    spam:'spam',trash:'trash',archived:'archive',archive:'archive',all:'all',tags:'tags',shared:'shared',important:'important'};
+  if((open || mail) && (m=/^(?:show me |show |check |open |go to |switch to |pull up |view |my |the )*(?:all )?(?:(gmail|outlook) )?(inbox|inboxes|pinned|starred|sent|drafts|scheduled|spam|trash|archived|archive|all|tags|shared|important)(?: (?:mail|folder|emails?|messages?))?$/i.exec(cmd)))
+    return {kind:'folder',folder:folders[m[2].toLowerCase()],provider:m[1]?.toLowerCase()};
+  if((open || mail) && (m=/^(?:(?:go (?:over|through)|walk me through|review|read(?: me)?|check|open|show(?: me)?|list|pull up|take me to|look at|view) )?(?:(?:my|the|all|last|new|latest|recent|most recent|unread|read|gmail|outlook|\d+|three|five|ten) )*(?:emails?|mail|inbox|mailbox|gmail|outlook|messages?)$/i.exec(cmd))){
+    const count=cmd.match(/\b(\d+|three|five|ten)\b/i)?.[1].toLowerCase();
+    const review=/^(go |walk |review|read |check )/i.test(cmd);
+    return {kind:review?'review':'folder',folder:'inbox',provider:cmd.match(/\b(gmail|outlook)\b/i)?.[0].toLowerCase(),
+      filter:/\b(unread|new)\b/i.test(cmd)?1:/\b(?:show|list|open).*\bread\b/i.test(cmd)?2:0,
+      count:({three:3,five:5,ten:10})[count] || Number(count) || (/\ball\b/i.test(cmd)?Infinity:5)};
+  }
+  if(!open && !mail)return;
+  const order=['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth'];
+  if((m=/^(reply(?: to)?|respond(?: to)?|forward|open|read(?: out)?|show|highlight|star|unstar|pin|unpin|delete|archive|unarchive|mark|next|previous)(?: (?:my |the )?(?:email |message |one )?(?:number )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|next|previous|latest|this|that|it|current|\d+(?:st|nd|rd|th)?))?(?: (?:email|message|one|thread))?(?: (?:as )?(read|unread))?(?: (?:to )?([^\s@]+@[^\s@]+))?(?:[, ]+(?:and (?:tell (?:them|him|her)|say|write)|saying|with|that) (.+))?$/is.exec(cmd))){
+    let op=m[1].toLowerCase(),target=m[2]?.toLowerCase();
+    if(['next','previous'].includes(op)){target=op;op='open';}
+    if(!target && ['show','open','highlight'].includes(op))return;
+    if(op==='mark' && !m[3])return;
+    if(op!=='mark' && m[3] || (m[4] || m[5]) && !/^(reply|respond|forward)/.test(op))return;
+    if(op==='mark')op+=' '+m[3].toLowerCase();
+    if(/^(reply|respond)/.test(op))op='reply';
+    const index=order.includes(target)?order.indexOf(target):/^\d/.test(target)?parseInt(target,10)-1:target==='latest'?0:null;
+    return {kind:'item',op,target,index,to:m[4],body:m[5] && m[5]+text.slice(cmd.length)};
+  }
+}
+
+window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
+  const stage=dialog.querySelector('.voice-stage');
+  const make=(tag,cls,label)=>{
+    const el=document.createElement(tag);
+    el.className=cls;
+    if(label)el.textContent=label;
+    return el;
+  };
+  const surface=make('section','scout-live');
+  surface.ariaLabel='Mail';
+  const closeButton=make('button','live-close','×');
+  closeButton.ariaLabel=closeButton.title='Close Mail';
+  const pointer=make('div','scout-pointer');
+  pointer.setAttribute('aria-hidden','true');
+  pointer.innerHTML='<svg viewBox="0 0 20 22"><path d="M2 1 18 14 10 14 6 21Z"/></svg><span>Scout</span>';
+  pointer.hidden=true;
+  const confirm=make('div','live-confirm');
+  confirm.hidden=true;
+  const cancel=make('button','','Cancel'),approve=make('button',''),summary=make('span','');
+  confirm.append(summary,cancel,approve);
+  const full=()=>dialog.open && dialog.dataset.view==='Fullscreen' && !signal.aborted;
+  const shown=()=>full() && surface.isConnected && !surface.hidden;
+  const doc=()=>frame?.contentDocument;
+  const box=()=>doc()?.querySelector('.comm-connected-mail')?.scoutMailbox;
+  const draft=()=>Array.from(doc()?.querySelectorAll('dialog[open] .compose-sheet form,.mail-inline-compose:not([hidden]) form') || [])
+    .find(form=>form.getClientRects().length)?.scoutDraft;
+  const canRead=()=>full() && !!chat.mailAccess();
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const invalid=()=>new DOMException('Stopped','AbortError');
+  const fail=message=>{throw Object.assign(Error(message),{userNotice:message});};
+  let frame,job,pointed,position,pending,busy=false,turn=0,manual=0;
+  function clearPointer(){
+    pointed?.classList.remove('scout-pointed');
+    pointed=null;
+    pointer.hidden=true;
+  }
+  function stop(){
+    job?.abort();
+    job=null;
+    clearPointer();
+  }
+  function invalidate(){
+    pending=null;
+    confirm.hidden=true;
+    summary.textContent='';
+  }
+  function close(discard=false){
+    ++turn;
+    if(job && !signal.aborted){stopSpeaking();status('');}
+    stop();
+    invalidate();
+    const keepDraft=!discard && !!draft();
+    surface.hidden=true;
+    closeButton.remove();
+    dialog.removeAttribute('data-live-mail');
+    // Preserve a user's in-progress native form for the rest of this call.
+    if(!keepDraft){
+      frame?.remove();
+      frame=null;
+      position=null;
+      surface.remove();
+    }
+  }
+  function takeOver(){
+    if(!shown())return;
+    ++manual;
+    if(job)stopSpeaking();
+    invalidate();
+    clearPointer();
+    position=null;
+  }
+  closeButton.onclick=()=>{stopSpeaking();close();status('');};
+  signal.addEventListener('abort',()=>{close(true);confirm.remove();},{once:true});
+  function show(initial={}){
+    if(!canRead())throw invalid();
+    if(!surface.isConnected){
+      frame=make('iframe','');
+      frame.title='Mail in Scout call';
+      frame.dataset.scoutMail='';
+      frame.addEventListener('load',event=>{
+        if(event.currentTarget!==frame || !doc() || !frame.isConnected)return;
+        doc().body.classList.add('scout-mail-surface');
+        frame.contentWindow.synchronousTheme?.follow(window.synchronousTheme.preference,true);
+        for(const type of ['pointerdown','keydown','wheel','touchstart']){
+          doc().addEventListener(type,takeOver,{capture:true,passive:true});
+        }
+      });
+      frame.src=workspaceRoute.hrefFromParams({view:'Email',mailFolder:initial.folder || 'inbox',
+        mailAccount:initial.provider || '',mailConnection:initial.connectionId || ''});
+      surface.replaceChildren(frame,pointer);
+      stage.prepend(surface);
+    }
+    if(!closeButton.isConnected)dialog.querySelector('header').append(closeButton);
+    surface.hidden=false;
+    dialog.dataset.liveMail='';
+  }
+  // A user interruption, tab change or permission change cancels every
+  // outstanding scroll, load, typing animation and queued narration.
+  function run(task,quiet=false,initial){
+    stop();
+    const controller=job=new AbortController();
+    const check=()=>{
+      if(controller.signal.aborted || !shown() || !chat.mailAccess())throw invalid();
+    };
+    const wait=async test=>{
+      const until=Date.now()+30000;
+      for(;;){
+        check();
+        const value=test();
+        if(value)return value;
+        if(Date.now()>until)fail('Mail is taking too long to respond. Try refreshing the inbox.');
+        await delay(35);
+      }
+    };
+    async function tell(line){
+      check();
+      await say(line);
+      check();
+    }
+    return Promise.resolve().then(()=>{
+      show(initial);
+      check();
+      return task({check,wait,tell,signal:controller.signal});
+    }).catch(error=>{
+      if(!quiet && !controller.signal.aborted && error.name!=='AbortError' && shown()){
+        status(error.userNotice || 'I couldn’t finish that Mail request. Check the current view and try again.');
+      }
+    }).finally(()=>{if(job===controller)job=null;});
+  }
+  async function point(el,check,click=false){
+    check();
+    if(!el?.isConnected)return;
+    pointed?.classList.remove('scout-pointed');
+    pointed=el;
+    el.classList.add('scout-pointed');
+    el.scrollIntoView({block:'nearest',inline:'nearest',behavior:reduced.matches?'instant':'smooth'});
+    const locate=()=>{
+      const r=el.getBoundingClientRect();
+      const x=Math.max(4,Math.min(frame.clientWidth-72,r.x+Math.min(r.width*.53,375)));
+      const y=Math.max(4,Math.min(frame.clientHeight-43,r.y+Math.min(22,r.height*.58)));
+      pointer.style.transform='translate('+x+'px,'+y+'px)';
+    };
+    locate();
+    pointer.hidden=false;
+    if(!reduced.matches){
+      await delay(245);check();locate();
+      await delay(155);check();
+    }
+    if(!el.isConnected)throw invalid();
+    if(click && !reduced.matches){
+      pointer.animate([{scale:'1'},{scale:'.77'},{scale:'1'}],{duration:175});
+      await delay(100);check();
+    }
+  }
+  function available(b){
+    if(!b.sources.length)fail(b.failed?'Mail is offline. Check Accounts in Mail.':'Connect or select an inbox in Mail first.');
+  }
+  async function mailbox({wait,check},intent={}){
+    const win=await wait(()=>doc()?.querySelector('.comm-connected-mail') && frame.contentWindow);
+    // Do not wait for the default inbox to load before switching accounts.
+    if(!box() && !intent.folder && doc().querySelector('.comm-connected-mail[data-mail-ready]')){
+      win.openMailFolder('inbox');
+    }
+    const {folder,provider,connectionId}=intent;
+    if(folder){
+      position=null;
+      const selection=win.getMailSelection();
+      if((!box() && doc().querySelector('.comm-connected-mail[data-mail-ready]')) || selection.folder!==folder || selection.provider!==(provider || null) ||
+        selection.connection!==(connectionId || null) || intent.refresh){
+        win.openMailFolder(folder,provider || null,null,connectionId || null);
+      }
+      if(folder==='tags'){status('Tags');return;}
+    }
+    const b=await wait(()=>{
+      const api=box();
+      return api && (!folder || api.folder===folder) && !api.busy && api;
+    });
+    available(b);
+    if(folder || intent.kind==='search' || intent.kind==='sort'){
+      if(b.selected)b.back();
+      if(intent.term!==undefined || intent.filter || intent.sort || b.filtered){
+        position=null;
+        await b.search(intent.term || '',intent.filter,intent.sort);
+        check();
+      }
+    }
+    return b;
+  }
+  async function ensureIndex(b,index,{check,wait}){
+    if(index<0)return;
+    while(index>=b.messages.length && b.more){
+      await wait(()=>!b.busy);
+      if(!b.more)break;
+      await b.loadMore();
+      check();
+      if(b!==box())throw invalid();
+    }
+    return b.messages[index];
+  }
+  const clean=s=>(s || '').replace(/\s+/g,' ').trim();
+  const who=(item,b)=>clean(['sent','drafts'].includes(b.folder)?item.to:item.from).replace(/\s*<[^>]+>$/,'').replace(/^"|"$/g,'') || 'Unknown sender';
+  const subject=item=>clean(item.subject) || 'No subject';
+  function currentIndex(b){
+    return b.messages.indexOf(b.selected || position);
+  }
+  async function focusItem(b,item,ctx,click=false){
+    if(b.selected)b.back();
+    position=item;
+    const row=b.row(item);
+    if(!row)fail('That email is no longer in this list.');
+    await point(row,ctx.check,click);
+    if(box()!==b || !b.messages.includes(item))throw invalid();
+  }
+  async function review(b,start,count,ctx){
+    if(b.selected)b.back();
+    for(let n=0;n<count;n++){
+      const item=await ensureIndex(b,start+n,ctx);
+      if(!item){
+        if(!n)await ctx.tell(b.failed?'I couldn’t load the rest of your mail.':start?'That’s the end of this list.':'There are no matching emails.');
+        return;
+      }
+      await focusItem(b,item,ctx);
+      const snippet=clean(frame.contentWindow.plainMail(item) || item.preview).slice(0,210);
+      await ctx.tell(who(item,b)+'. '+subject(item)+'.'+(snippet?' '+snippet:''));
+    }
+  }
+  async function fill(form,field,value,append,ctx){
+    const target=form[field];
+    if(!target || target.readOnly)fail('This field is not editable.');
+    if(field==='cc' || field==='bcc')target.closest('.compose-copy-row').hidden=false;
+    await point(target,ctx.check);
+    const rich=target===form.rich;
+    const old=rich?target.innerText:target.value;
+    const next=append && old?old+' '+value:value;
+    const write=part=>{
+      if(rich)target.innerText=part;
+      else target.value=part;
+    };
+    // Set the real value atomically so an interruption cannot strand half
+    // an address in the editor. Reveal text without altering the saved draft.
+    ctx.check();
+    if(draft()!==form || !chat.mailAccess()?.actions)throw invalid();
+    if(rich && append && old)target.append(doc().createTextNode(' '+value));
+    else write(next);
+    if(!reduced.matches && !old)target.animate(
+      [{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0)'}],
+      {duration:Math.min(1200,200+value.length*7),easing:'steps(36,end)'});
+    target.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+  }
+  async function compose(intent,b,ctx){
+    if(draft())fail('Finish or close the current draft first.');
+    const win=frame.contentWindow;
+    if(intent.kind==='compose'){
+      const sender=b.sources.length===1?b.sources[0]:null;
+      if(!sender){
+        await win.composeMail();
+        return ctx.tell('Choose a sending account in Mail, then dictate the draft.');
+      }
+      await win.composeCloudMail(sender.provider,{},win.render,null,sender.connectionId);
+    }else{
+      const control=b.reader.querySelector('.comm-reader-actions [aria-label="'+(intent.op==='reply'?'Reply':'Forward')+'"]');
+      if(!control)fail('This email cannot be replied to or forwarded here.');
+      await point(control,ctx.check,true);
+      control.click();
+    }
+    const form=await ctx.wait(draft);
+    if(intent.to)await fill(form,'to',intent.to,false,ctx);
+    if(intent.subject)await fill(form,'subject',intent.subject,false,ctx);
+    if(intent.body){
+      const body=intent.op==='forward'?intent.body+form.rich.innerText:intent.body;
+      await fill(form,'rich',body,false,ctx);
+    }
+    clearPointer();
+    if(intent.generated)return;
+    await ctx.tell(intent.body?'Here’s the draft. You can edit it before sending.':'What would you like to write?');
+  }
+  function ask(label,detail,valid,commit){
+    if(!chat.mailAccess()?.actions)fail('Enable workspace actions before asking Scout to make changes.');
+    invalidate();
+    pending={label,valid,commit};
+    summary.textContent=detail;
+    approve.textContent=label;
+    if(!confirm.isConnected)dialog.querySelector('footer').prepend(confirm);
+    confirm.hidden=false;
+    return say('Review the action on screen. Say “confirm '+label.toLowerCase()+'” or “cancel”.');
+  }
+  async function decide(item,ok){
+    if(!item || item!==pending || busy)return;
+    const valid=shown() && !document.hidden && chat.mailAccess()?.actions && !chat.status().work && item.valid();
+    stopSpeaking();
+    invalidate();
+    if(!ok)return status('Cancelled.');
+    if(!valid)return status('This action changed. Review it again.');
+    busy=true;
+    const current=turn;
+    status('Working…');
+    try{
+      const line=await item.commit();
+      if(shown() && current===turn)status(line);
+    }catch{
+      if(shown() && current===turn)status('Mail did not confirm the change. Check the mailbox before retrying.');
+    }finally{busy=false;}
+  }
+  cancel.onclick=()=>decide(pending,false);
+  approve.onclick=()=>decide(pending,true);
+  function submitDraft(send,form,start){
+    if(!form || start?.draft!==form || !start.version || form.snapshot()!==start.version)
+      fail('Review the current draft before asking me to send or save it.');
+    if(send && (!form.to.value.trim() || !form.to.checkValidity()))fail('Add a valid recipient before sending.');
+    const addresses=[form.to,form.cc,form.bcc].filter(el=>el.value.trim())
+      .map(el=>el.getAttribute('aria-label')+' '+el.value.trim());
+    const label=send?'Send':'Save draft';
+    return ask(label,form.sender+' → '+(addresses.join(', ') || 'No recipient')+' · '+(form.subject.value || 'No subject')+form.fileSummary,
+      ()=>draft()===form && form.snapshot()===start.version,async()=>{
+        const ok=await form.commit(start.version,send);
+        if(!ok)throw Error('Not confirmed');
+        return send?'Message sent.':'Draft saved.';
+      });
+  }
+  async function itemAction(intent,b,ctx){
+    const {op,target}=intent;
+    const current=currentIndex(b);
+    const index=intent.index ?? (target==='last'?b.messages.length-1:target==='next'?current+1:target==='previous'?current-1:current);
+    const item=await ensureIndex(b,index,ctx);
+    if(!item)fail(intent.term?'I couldn’t find a matching email.':'Which email? Say a number or select a message.');
+    if(['star','unstar','pin','unpin','mark read','mark unread','delete','archive','unarchive'].includes(op)){
+      if(item.recovery || item.record || b.folder==='drafts')fail('Use the draft controls for this email.');
+      if(b.selected!==item)await focusItem(b,item,ctx);
+      const label=op[0].toUpperCase()+op.slice(1);
+      return ask(label,who(item,b)+' · '+subject(item),
+        ()=>box()===b && (b.selected || position)===item && b.messages.includes(item),
+        async()=>{await b.apply(item,op);return 'Updated “'+subject(item)+'”.';});
+    }
+    if(op==='show' || op==='highlight'){
+      await focusItem(b,item,ctx);
+      return ctx.tell(who(item,b)+'. '+subject(item)+'.');
+    }
+    if(b.selected!==item)await focusItem(b,item,ctx,true);
+    clearPointer();
+    const message=b.selected===item && b.current ? b.current : await b.preview(item);
+    ctx.check();
+    if(item.recovery || item.record)return status('Draft opened.');
+    if(!message || b.selected!==item)fail('I couldn’t open that email.');
+    position=item;
+    if(op==='reply' || op==='forward')return compose(intent,b,ctx);
+    await point(b.reader.querySelector('h1'),ctx.check);
+    if(op!=='read')return ctx.tell(who(item,b)+'. '+message.subject+'.');
+    const body=clean(message.text);
+    await ctx.tell(body || 'There’s no readable text in this email.');
+  }
+  async function perform(intent,ctx,start){
+    const {kind}=intent;
+    const form=draft();
+    if(kind==='submit')return submitDraft(intent.send,form,start);
+    if(kind==='edit' || kind==='revise' || kind==='attach'){
+      if(!form || form!==start?.draft || !start.version || start.version!==form.snapshot())fail('The draft changed. Please repeat that edit.');
+      if(kind==='attach'){
+        const ok=await form.attachSpaceFile(intent.file);
+        ctx.check();
+        if(!ok)fail('Select a unique, available file using Insert from Space.');
+        return ctx.tell('Attached '+intent.file+'.');
+      }
+      if(kind==='revise'){
+        status('Revising the draft…');
+        const body=await scoutReviseBody(intent.direction,form.rich.innerText,form.to.value,assistantRoute(intent.direction),ctx.signal);
+        ctx.check();
+        if(form!==draft() || form.snapshot()!==start.version)fail('The draft changed. Please repeat that edit.');
+        await fill(form,'rich',body,false,ctx);
+        clearPointer();
+        return ctx.tell('Revised the draft. Review the new wording before sending.');
+      }
+      const key=({body:'rich',message:'rich',recipient:'to'})[intent.field] || intent.field;
+      await fill(form,key,intent.value,!!intent.append,ctx);
+      clearPointer();
+      return ctx.tell('Updated the draft.');
+    }
+    if(form || doc()?.querySelector('dialog[open]')){
+      if(kind==='folder' && form)return status('Your draft is still open.');
+      fail('Finish or close the open dialog before navigating.');
+    }
+    const b=await mailbox(ctx,intent);
+    if(!b)return;
+    if(kind==='review')return review(b,0,intent.count,ctx);
+    if(kind==='more')return review(b,currentIndex(b)+1,5,ctx);
+    if(kind==='item')return itemAction(intent,b,ctx);
+    if(kind==='compose')return compose(intent,b,ctx);
+    if(kind==='back'){
+      b.back();
+      return status('');
+    }
+    if(kind==='attachments'){
+      const files=b.selected && b.reader.querySelector('.mail-files');
+      if(!files)fail('Open an email with attachments first.');
+      await point(files,ctx.check);
+      return ctx.tell('Here are the attachments.');
+    }
+    if(kind==='scroll'){
+      const target=b.selected?b.reader.querySelector(':scope > .mail-detail') || b.reader:b.split;
+      const d=intent.direction;
+      const top=d.endsWith('top')?0:d.endsWith('bottom')?target.scrollHeight:target.scrollTop+target.clientHeight*(d.endsWith('up')?-.8:.8);
+      target.scrollTo({top,behavior:reduced.matches?'instant':'smooth'});
+      return status('');
+    }
+    if(b.messages.length)await focusItem(b,b.messages[0],ctx);
+    let line=b.folder==='inbox'?'Here’s your inbox.':'Showing '+b.folder+'.';
+    if(intent.filter===1)line='Here are your unread emails.';
+    if(kind==='search' && intent.term)line='Results for '+intent.term+'.';
+    await ctx.tell(b.failed?'Some mail couldn’t be loaded.':!b.messages.length?'No matching messages.':line);
+  }
+  function snapshot(){
+    if(!full())return;
+    const form=shown()?draft():null;
+    return {turn,manual,approval:pending,draft:form,version:form?.snapshot()};
+  }
+  // The model path still owns reasoning, connected actions and their approval
+  // cards. This listener follows verified reads and writes for just this turn.
+  function follow(start,text){
+    const key=turn,revision=manual;
+    let chain=Promise.resolve();
+    const valid=()=>key===turn && manual===revision && canRead() && !draft();
+    // Supply only the selected message, and only for a question about
+    // it. Do not persist the email body in the conversation or a file.
+    const current=box()?.current;
+    if(shown() && current && /\b(?:(?:this|that|current|selected|open) (?:email|message|thread)|(?:summari[sz]e|explain|reply to) (?:it|this|that)|draft (?:a )?(?:response|reply))\b/i.test(text)){
+      start.mailPage=()=>valid() && box()?.current===current ? {
+        pageLabel:'Mail · '+current.subject,
+        text:JSON.stringify({from:current.from,subject:current.subject,body:current.text.slice(0,32000)})
+      }:null;
+    }
+    if(/\b(?:draft|write|compose|make|prepare|create)\b.*\b(?:e-?mail|reply|response)\b/i.test(text) &&
+       !/\b(?:chat only|in (?:the |this )?chat|preview only|just show|no changes|don['’]t save|do not save)\b/i.test(text) &&
+       (/\be-?mail\b/i.test(text) || current)){
+      start.mailDraft=reply=>{
+        if(!valid() || !chat.mailAccess().actions || reply?.inlineKind!=='draft' || !reply.text)return;
+        const source=reply.text.trim().replace(/^```draft\s*|\s*```$/g,'');
+        const headers=/^(?:To:[ \t]*[^\n]*\n)?(?:Subject:[ \t]*([^\n]+)\n)?\s*/i.exec(source);
+        const body=source.slice(headers[0].length);
+        if(!body)return;
+        const isReply=current && /\b(?:reply|response)\b/i.test(text);
+        if(isReply && box()?.current!==current)return;
+        // Ignore model-generated addressing and controls. Only a literal
+        // user-specified address or Mail's own Reply target may populate To.
+        const to=text.match(/\bto\s+([^\s,;<>]+@[^\s,;<>]+\.[\w-]+)\b/i)?.[1];
+        run(async ctx=>{
+          const b=await mailbox(ctx);
+          if(!valid() || !chat.mailAccess()?.actions || (isReply && b.current!==current))return;
+          await compose({kind:isReply?'item':'compose',op:isReply?'reply':null,body,
+            subject:isReply?null:headers[1],to:isReply?null:to,generated:true},b,ctx);
+        },true);
+        return {...reply,text:[headers[1],body].filter(Boolean).join('\n')};
+      };
+    }
+    start.mailEvent=event=>{
+      if(!valid())return;
+      chain=chain.then(()=>{
+        if(!valid())return;
+        return run(async ctx=>{
+          if(event.type==='receipt'){
+            const b=await mailbox(ctx,{...event,refresh:true});
+            const item=b?.messages.find(m=>m.id===event.messageId);
+            if(item)await focusItem(b,item,ctx);
+          }else if(event.type==='search' && !event.page){
+            await mailbox(ctx,{folder:'inbox',provider:event.provider,term:event.term,filter:event.unreadOnly?1:0});
+          }else if(event.type==='hits'){
+            const b=await mailbox(ctx);
+            const hit=b.messages.find(item=>event.hits.some(h=>h.id===item.id && h.provider===item.provider && h.connectionId===item.connectionId));
+            if(hit)await focusItem(b,hit,ctx);
+          }
+        },true);
+      });
+    };
+    if(/\b(?:inbox|gmail|outlook|mailbox|emails?|e-mails?)\b/i.test(text) &&
+      /\b(?:review|check|summari[sz]e|find|draft|compose|write|read|send|search|prepare|make|create|reply|email me|email to)\b/i.test(text))show();
+  }
+  function route(text,start){
+    if(!full() || !start.mail || start.decision || chat.status().decision)return false;
+    if(start.mail.turn!==turn || start.mail.manual!==manual){
+      if(shown() || start.mail.approval){status('The view changed. Please repeat your request.');return true;}
+      return false;
+    }
+    const cmd=text.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/^(?:hey )?scout,? /,'');
+    if(pending && (cmd==='cancel' || cmd==='no' || cmd==='confirm '+pending.label.toLowerCase())){
+      if(start.mail.approval===pending)decide(pending,cmd.startsWith('confirm '));
+      return true;
+    }
+    if(shown() && /^confirm (send|save draft|star|unstar|archive|unarchive|mark read|mark unread|delete|pin|unpin)$/.test(cmd)){
+      status('Ask for the action again to review it first.');
+      return true;
+    }
+    let intent=scoutMailIntent(text,shown());
+    if(shown() && draft()){
+      const edit=scoutMessageEdit(text);
+      if(edit?.body!=null)intent={kind:'edit',field:'body',value:edit.body};
+      else if(edit?.file && !edit.replace)intent={kind:'attach',file:edit.file};
+      else if(!intent && !edit && scoutReviewCommand(text)==='revise')intent={kind:'revise',direction:text};
+    }
+    if(intent?.kind==='close'){close();status('');return true;}
+    if(chat.status().work || chat.status().away || start.work)return false;
+    ++turn;
+    invalidate();
+    if(!canRead())return false;
+    if(busy){status('Waiting for Mail to confirm the change.');return true;}
+    if(!intent || (intent.kind==='edit' && !draft())){
+      follow(start,text);
+      return false;
+    }
+    if(intent.kind==='pause'){status('');return true;}
+    if(['attach','revise','edit','submit','compose'].includes(intent.kind) || ['reply','forward'].includes(intent.op)){
+      if(!chat.mailAccess().actions){status('Enable workspace actions to draft mail with Scout.');return true;}
+    }
+    hidePanel();
+    status(shown()?'':'Opening Mail…');
+    run(ctx=>perform(intent,ctx,start.mail),false,intent);
+    return true;
+  }
+  function sync(state){
+    if(!surface.isConnected)return;
+    if(state.away || !chat.mailAccess()){close(true);return;}
+    if(pending && (!pending.valid() || state.work || !chat.mailAccess()?.actions))invalidate();
+    surface.inert=!dialog.querySelector('.voice-panel').hidden;
+    if(surface.inert)clearPointer();
+  }
+  return {route,stop,snapshot,close,sync};
+};

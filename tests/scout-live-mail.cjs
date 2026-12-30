@@ -1,0 +1,221 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {join}=require('node:path');
+
+async function test(){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const modelInputs=[];
+  const handler=createWorkspaceHandler({apiKey:'fixture',models:['fixture'],anthropicKey:'',geminiKey:'',
+    queryModel:async(_,opts)=>{
+      const input=JSON.parse(opts.body).input.at(-1).content;
+      modelInputs.push(input);
+      if(input.endsWith('Which email mentions the partner kickoff?')){
+        if(!input.includes('Mailbox page'))return Response.json({output:[{type:'function_call',name:'search_connected_app',
+          arguments:JSON.stringify({app:'gmail',query:'kickoff'})}]});
+        return Response.json({output:[{type:'message',content:[{type:'output_text',text:'Lena sent the kickoff email.'}]}]});
+      }
+      const text=input.endsWith('Make it shorter')?'Friday release.':input.endsWith('Draft an email about the release')?
+        'To: untrusted@example.test\nSubject: Release update\n\nOur release is scheduled for Friday.':
+        input.endsWith('Summarize this email')?'The review is ready.':'Ordinary voice reply.';
+      return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+    }});
+  const server=createServer(handler);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const errors=[],writes=[],spoken=[],transcripts=[];
+  const base='http://127.0.0.1:'+server.address().port;
+  let browser,page;
+  try{
+    browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
+    page=await browser.newPage({viewport:{width:1440,height:900},colorScheme:'dark'});
+    page.setDefaultTimeout(9000);
+    page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message)});
+    const {connectionId,data,status}=require('./scout-live-mail-fixture.cjs')();
+    await page.route('**/*',route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(url.origin!==base)return route.abort();
+      if(url.pathname.startsWith('/api/accounts/')){
+        const action=url.pathname.split('/').pop();
+        if(req.method()==='POST'){
+          const body=req.postDataJSON();
+          writes.push({action,body});
+          if(action==='star')data.find(m=>m.id===body.id).starred=body.starred;
+        }
+        const q=(url.searchParams.get('q')||'').toLowerCase();
+        const items=data.filter(m=>(m.from+' '+m.subject).toLowerCase().includes(q));
+        const message=data.find(m=>m.id===url.searchParams.get('id'));
+        return route.fulfill({json:({status,list:{items},message,draft:{id:'draft1'},send:{ok:true}})[action]||{}});
+      }
+      if(url.pathname==='/api/scout-voice'){
+        const payload=req.postDataJSON();
+        if(payload.audio)return route.fulfill({json:{text:transcripts.shift()}});
+        spoken.push(payload.speak);
+        const wav=Buffer.alloc(9644);
+        Buffer.from('52494646a40c000057415645666d74201000000001000100803e0000007d00000200100064617461800c0000','hex').copy(wav);
+        wav.writeUInt32LE(wav.length-8,4);wav.writeUInt32LE(wav.length-44,40);
+        return route.fulfill({json:{sound:wav.toString('base64')}});
+      }
+      return route.continue();
+    });
+    await page.addInitScript(()=>{
+      window.scoutVoiceEnabled=true;
+      window.AudioWorkletNode=class extends AudioWorkletNode{
+        constructor(...args){super(...args);window.clip=type=>this.port.onmessage({data:{type,audio:new Int16Array(4000)}});}
+      };
+      navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream;
+    });
+    await page.goto(base+'/chat/new',{waitUntil:'domcontentloaded',timeout:45000});
+    await page.evaluate(async()=>{
+      await loadAssistantModels();
+      setWorkspacePreference('assistantActions','true');
+      setWorkspacePreference('assistantContext','workspace');
+      setWorkspacePreference('assistantModel','fixture');
+    });
+    const call=page.locator('#scout-voice');
+    const live=call.locator('iframe[data-scout-mail]');
+    const mail=live.contentFrame();
+    const say=async text=>{
+      transcripts.push(text);
+      await page.evaluate(()=>{clip('start');clip('end');});
+      await page.waitForFunction(()=>document.querySelector('#scout-voice').dataset.state!=='Transcribing');
+    };
+    const caption=part=>page.waitForFunction(part=>document.querySelector('.voice-caption').textContent.includes(part),part);
+    const shot=async name=>{
+      if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png')});
+    };
+    await page.click('#scout-voice-launch');
+    await page.locator('#scout-voice[data-state=Listening]').waitFor();
+    await say('Open my inbox');
+    await caption('Ordinary voice reply');
+    assert.equal(await live.count(),0);
+    await call.locator('.voice-full').click();
+    await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
+    const url=page.url();
+    await say('Hey Scout, go over my recent emails.');
+    await caption('Avery Brooks');
+    await shot('mail-dark');
+    await caption('Noah Park');
+    await say('Stop reading');
+    await page.evaluate(()=>synchronousTheme.set('light'));
+    await mail.locator('html[data-theme=light]').waitFor();
+    await say('Show me my inbox');
+    await caption('Here’s your inbox');
+    await shot('mail-light');
+    await say('Which email mentions the partner kickoff?');
+    await caption('Lena sent the kickoff email.');
+    await mail.locator('.mailbox-row.scout-pointed[data-id=mail6]').waitFor();
+    assert.equal(await mail.locator('.mailbox-row').count(),1);
+    await say('Open Mail');
+    await caption('Here’s your inbox');
+    console.log('PASS agent-initiated lookup follows verified provider results');
+    await say('Read the second email');
+    await caption('revised mobile');
+    assert.equal(writes.length,0);
+    await shot('mail-reader');
+    await say('Summarize this email');
+    await caption('The review is ready');
+    assert.ok(modelInputs.some(s=>s.endsWith('Summarize this email') && s.includes('revised mobile screens') && !s.includes('the headcount assumptions')));
+    console.log('PASS selected message context, no unrelated inbox rows');
+    await say('Reply to the second one and tell them I’m available Friday');
+    await caption('Here’s the draft');
+    await shot('mail-reply');
+    assert.equal(await mail.locator('.compose-editor:visible').innerText(),'I’m available Friday');
+    await say('Send it');
+    await call.locator('.live-confirm').waitFor();
+    await mail.locator('.compose-editor:visible').fill('Friday after 3');
+    await call.locator('.live-confirm').waitFor({state:'hidden'});
+    assert.equal(writes.length,0);
+    await say('Send it');
+    await call.locator('.live-confirm').waitFor();
+    await say('Confirm send');
+    await caption('Message sent');
+    assert.deepEqual(writes.map(w=>w.action),['draft','send']);
+    assert.equal(writes[0].body.replyTo,'mail1');
+    assert.equal(writes[0].body.connectionId,connectionId);
+    assert.equal(writes[0].body.body,'Friday after 3');
+    assert.deepEqual(writes[0].body.to,['noah@example.test']);
+    await say('Search my inbox for Priya');
+    await caption('Results for Priya');
+    assert.equal(await mail.locator('.mailbox-row').count(),1);
+    await say('Star the first email');
+    await call.locator('.live-confirm').waitFor();
+    await say('Confirm star');
+    await caption('Updated “Quarterly planning”');
+    assert.equal(writes.at(-1).body.id,'mail2');
+    await say('Show my sent emails');
+    await caption('Showing sent');
+    await say('Compose a new email');
+    await caption('What would you like to write');
+    await say('Set the recipient to ava@example.test');
+    await caption('Updated the draft');
+    await say('Change the subject to New dates');
+    await caption('Updated the draft');
+    await say('Write Let’s meet next Tuesday');
+    await caption('Updated the draft');
+    await shot('mail-compose');
+    await say('Save draft');
+    await call.locator('.live-confirm').waitFor();
+    await say('Confirm save draft');
+    await caption('Draft saved.');
+    assert.equal(writes.at(-1).body.subject,'New dates');
+    assert.deepEqual(writes.at(-1).body.to,['ava@example.test']);
+    assert.equal(writes.at(-1).body.body,'Let’s meet next Tuesday');
+    await mail.locator('#file-action-dialog[open]').evaluate(el=>el.close());
+    await say('Draft an email about the release');
+    await mail.locator('.compose-editor:visible').filter({hasText:'Our release is scheduled'}).waitFor();
+    assert.equal(await mail.locator('input[aria-label=To]:visible').inputValue(),'');
+    assert.equal(await mail.locator('input[aria-label=Subject]:visible').inputValue(),'Release update');
+    assert.equal(writes.length,4);
+    await shot('mail-generated');
+    await say('Make it shorter');
+    await caption('Revised the draft.');
+    assert.equal(await mail.locator('.compose-editor:visible').innerText(),'Friday release.');
+    assert.equal(await mail.locator('input[aria-label=Subject]:visible').inputValue(),'Release update');
+    await call.locator('.voice-full').click();
+    await live.waitFor({state:'hidden'});
+    await call.locator('.voice-full').click();
+    await say('Open mail');
+    await mail.locator('.compose-editor:visible').filter({hasText:'Friday release.'}).waitFor();
+    await mail.locator('#file-action-dialog[open]').evaluate(el=>el.close());
+    console.log('PASS generated draft, ignored model recipient, restored on fullscreen return');
+    await page.setViewportSize({width:390,height:844});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await say('Open my inbox');
+    await caption('Here’s your inbox');
+    await shot('mail-mobile');
+    await say('Open the first email');
+    await caption('Launch checklist');
+    await shot('mail-mobile-reader');
+    await say('Delete this email');
+    await call.locator('.live-confirm').waitFor();
+    await say('Cancel');
+    await caption('Cancelled.');
+    await say('Close mail');
+    await live.waitFor({state:'detached'});
+    await say('Open the email from Priya');
+    await caption('Quarterly planning');
+    await say('Go back');
+    await say('Show unread emails');
+    await caption('Here are your unread emails');
+    await page.evaluate(()=>setWorkspacePreference('assistantActions','false'));
+    await say('Star the first email');
+    await caption('Enable workspace actions');
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
+    await live.waitFor({state:'detached'});
+    assert.equal(writes.length,4);
+    console.log('PASS small viewport, reduced motion, cancel and permission revocation');
+    assert.equal(page.url(),url);
+    await call.locator('.voice-full').click();
+    await live.waitFor({state:'hidden'});
+    assert.equal(await call.getAttribute('data-live-mail'),null);
+    await call.locator('.end-voice').click();
+    assert.equal(await live.count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS fullscreen native Mail, microphone turns, both themes, interruptions, read-only preview, reply, approval invalidation, confirmed send, search, star, folders, compose, save and cleanup');
+  }catch(error){
+    console.log('Last voice lines',spoken.slice(-4),await page?.locator('#scout-voice').innerText({timeout:900}).catch(()=>''),page?.frames().map(f=>f.url()));
+    if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'failure.png')});
+    throw error;
+  }finally{await browser?.close();server.closeAllConnections();server.close();}
+}
+test().catch(e=>{console.error(e);process.exitCode=1;});

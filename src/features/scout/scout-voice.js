@@ -141,6 +141,7 @@ window.installScoutVoice=function(logo){
   // Silence playback immediately on speech onset. Stopping the model, changing
   // its instructions and asking a new question are separate decisions.
   function interrupt(c){
+    c.live?.stop()
     c.speech?.abort()
     c.speech=null
     c.playback=Promise.resolve()
@@ -201,12 +202,13 @@ window.installScoutVoice=function(logo){
         }
       }
     })
+    return c.playback
   }
   function snapshot(c){
     const {work,decision,queue}=c.chat.status()
     // Never give an earlier utterance permission for an action which appeared
     // or changed while transcription was in flight.
-    return {work,submission:work?.submission || work,queue:queue?.slice(),input:++c.input,
+    return {mail:c.live?.snapshot(),work,submission:work?.submission || work,queue:queue?.slice(),input:++c.input,
       decision:decision?.key===c.displayed?.key?c.displayed:null}
   }
   function submit(c,text,start){
@@ -217,6 +219,7 @@ window.installScoutVoice=function(logo){
       speak(c,c.last)
       return
     }
+    if(c.live?.route(text,start))return
     const note=c.chat.send(text,start)
     if(!c.displayed && !note)hidePanel()
     listen(c,note==='Queued'?'':note || text)
@@ -361,6 +364,7 @@ window.installScoutVoice=function(logo){
     const state=c.chat.status()
     const {decision,queue:entries=[],work,away}=state
     const prev=c.displayed
+    c.live?.sync(state)
     if(away && !c.away){
       interrupt(c)
       hidePanel()
@@ -400,6 +404,7 @@ window.installScoutVoice=function(logo){
   function renderView(mode){
     dialog.dataset.view=mode
     const fullscreen=mode==='Fullscreen'
+    if(!fullscreen)active?.live?.close()
     full.title=full.ariaLabel=fullscreen?'Exit fullscreen':'Fullscreen'
     full.innerHTML=icon(fullscreen?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6')
     for(const item of views.children)item.setAttribute('aria-current',String(item.textContent===mode))
@@ -471,6 +476,12 @@ window.installScoutVoice=function(logo){
     const chat=(owner.createScoutVoiceSession || createScoutVoiceSession)(lifecycle.signal,reply=>answer(c,reply))
     const c=active={ctx,chat,lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),
       pending:0,generation:0,input:0,inputs:Promise.resolve(),playback:Promise.resolve()}
+    c.live=window.createScoutLiveMail?.({
+      dialog,chat,signal:lifecycle.signal,reduced,hidePanel,
+      stopSpeaking:()=>{interrupt(c);listen(c)},
+      say:line=>{c.last=line;listen(c,line);return speak(c,line)},
+      status:line=>listen(c,line)
+    })
     c.refresh=setInterval(()=>refresh(c),150)
     c.in.fftSize=c.out.fftSize=512
     c.out.connect(ctx.destination)
@@ -480,7 +491,7 @@ window.installScoutVoice=function(logo){
   }
   mute.onclick=()=>{if(active.stream||active.opening)micOff(active);else connect(active)}
   el('.voice-stage').onclick=e=>{
-    if(active?.speech && !panel.contains(e.target)){interrupt(active);listen(active)}
+    if(active?.speech && !panel.contains(e.target) && !e.target.closest('.scout-live')){interrupt(active);listen(active)}
   }
   el('.voice-key').onclick=()=>keyboard(form.hidden)
   form.onsubmit=e=>{

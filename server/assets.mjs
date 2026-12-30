@@ -104,6 +104,8 @@ const sources = new Map([
   ['scout-review.js', 'src/features/scout/scout-review.js'],
   ['scout-runs.js', 'src/features/scout/scout-runs.js'],
   ['scout-voice.css', 'src/features/scout/scout-voice.css'],
+  ['scout-live-mail.js', 'src/features/scout/scout-live-mail.js'],
+  ['scout-live-mail.css', 'src/features/scout/scout-live-mail.css'],
   ['scout-voice.js', 'src/features/scout/scout-voice.js'],
   ['scout-work.js', 'src/features/scout/scout-work.js'],
   ['voice-capture.js', 'src/features/scout/voice-capture.js'],

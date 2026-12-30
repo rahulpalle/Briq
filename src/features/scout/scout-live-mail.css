@@ -1,0 +1,46 @@
+/* The existing voice-glow layers keep driving both themes and audio amplitude. */
+#scout-voice[data-view=Fullscreen] .voice-glow{
+  transition:top .42s ease,left .42s ease,height .42s ease;
+}
+#scout-voice[data-view=Fullscreen][data-live-mail] .voice-glow{
+  height:min(25dvh,22vw);top:89%;left:90%;z-index:1;
+}
+#scout-voice[data-live-mail]{overflow:clip}
+#scout-voice[data-live-mail] .voice-stage{grid-template-areas:"live"}
+#scout-voice .scout-live,#scout-voice[data-live-mail] .voice-panel{grid-area:live}
+#scout-voice .scout-live{
+  position:relative;width:min(1440px,90%);height:calc(100% - 32px);min-height:0;
+  background:var(--bg);border-radius:20px;box-shadow:0 0 0 1px var(--line);
+  animation:scout-open-mail .32s both;overflow:hidden;
+}
+@keyframes scout-open-mail{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+#scout-voice .scout-live iframe{display:block;width:100%;height:100%;border:none;background:var(--bg)}
+#scout-voice .scout-live[inert]{opacity:.32;animation:none}
+#scout-voice[data-live-mail] .voice-panel{z-index:2;box-shadow:0 0 0 1px var(--line),0 8px 60px var(--shadow)}
+#scout-voice[data-live-mail] .voice-panel:has(.voice-actions:only-child){background:var(--surface)}
+#scout-voice button.live-close{position:absolute;right:82px;background:transparent;font-size:22px;color:var(--muted);height:36px;width:36px}
+#scout-voice button.live-close:hover{background:var(--hover)}
+#scout-voice .scout-pointer{position:absolute;top:0;left:0;color:var(--text);pointer-events:none;
+  transition:transform .34s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 2px 4px var(--shadow));text-align:left}
+#scout-voice .scout-pointer svg{display:block;width:19px;height:20px;stroke:var(--bg);fill:currentColor;stroke-width:1.4}
+#scout-voice .scout-pointer span{display:block;font-size:12px;font-weight:500;line-height:20px;
+  margin:-3px 0 0 14px;padding:0 8px;border-radius:3px 11px 11px;color:var(--bg);background:var(--text)}
+#scout-voice .live-confirm{display:flex;align-items:center;gap:10px;max-width:96%;font-size:14px}
+#scout-voice .live-confirm span{overflow:auto;max-height:65px;overflow-wrap:anywhere;text-align:left}
+#scout-voice .live-confirm button{width:auto;min-width:64px;border-radius:30px;height:34px;padding:0 16px;font-size:14px}
+#scout-voice .live-confirm button:last-child{background:var(--text);color:var(--bg)}
+#scout-voice[data-live-mail] .voice-caption{max-width:65vw;max-height:9dvh}
+body.scout-mail-surface .mail-list-item:has(.scout-pointed){background:var(--selected);border-radius:22px}
+body.scout-mail-surface .scout-pointed:not(.mailbox-row){outline:1px solid var(--faint);outline-offset:-1px}
+@media (max-width:760px),(max-height:550px){
+  #scout-voice[data-live-mail][open]{grid-template-rows:46px minmax(0,1fr) auto}
+  #scout-voice .scout-live{width:calc(100% - 16px);height:calc(100% - 10px);border-radius:14px}
+  #scout-voice[data-live-mail] > footer{padding:8px 8px max(10px,env(safe-area-inset-bottom));gap:6px}
+  #scout-voice[data-live-mail] .voice-caption{font-size:14px;max-width:90vw}
+  #scout-voice[data-view=Fullscreen][data-live-mail] .voice-glow{top:calc(100% - 38px);left:89%;height:min(18vw,78px)}
+  #scout-voice .live-confirm{flex-wrap:wrap;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){
+  #scout-voice[data-view=Fullscreen] .voice-glow,#scout-voice .scout-pointer{transition:none}
+  #scout-voice .scout-live{animation:none}
+}
