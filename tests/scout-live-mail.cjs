@@ -75,6 +75,42 @@ async function test(){
     const call=page.locator('#scout-voice');
     const live=call.locator('iframe[data-scout-mail]');
     const mail=live.contentFrame();
+    const frameBox=()=>live.evaluate(frame=>[frame.offsetLeft,frame.offsetTop,frame.offsetWidth,frame.offsetHeight,
+      frame.parentElement.offsetLeft,frame.parentElement.offsetTop]);
+    async function checkFooter(size){
+      const result=await call.evaluate(dialog=>{
+        const footer=dialog.querySelector('footer'),caption=footer.querySelector('.voice-caption');
+        const keyboard=footer.querySelector('form'),frame=dialog.querySelector('iframe[data-scout-mail]');
+        const before=[caption.hidden,caption.textContent,keyboard.hidden];
+        const sizes=new Set(),errors=[];
+        for(const text of ['', 'Brief.', 'This is a very long email. '.repeat(120)]){
+          for(const typed of [false,true]){
+            caption.textContent=text;
+            caption.hidden=!text;
+            keyboard.hidden=!typed;
+            const r=frame.getBoundingClientRect();
+            sizes.add([r.x,r.y,r.width,r.height].join(','));
+            for(const el of footer.children){
+              const b=el.getBoundingClientRect();
+              if(!b.width)continue;
+              if(b.top<r.bottom || b.bottom>innerHeight || b.left<0 || b.right>innerWidth)
+                errors.push(el.className+' outside footer');
+            }
+            if(text && caption.clientHeight+1<parseFloat(getComputedStyle(caption).lineHeight))errors.push('clipped caption');
+            if(text.length>1000 && caption.scrollHeight<=caption.clientHeight)errors.push('caption cannot scroll');
+            if(typed){
+              const k=keyboard.getBoundingClientRect(),controls=footer.querySelector('.voice-buttons').getBoundingClientRect();
+              if(k.bottom>controls.top && k.right>controls.left)errors.push('keyboard overlaps controls');
+            }
+          }
+        }
+        [caption.hidden,caption.textContent,keyboard.hidden]=before;
+        return {sizes:[...sizes],errors};
+      });
+      assert.deepEqual(result.errors,[],size);
+      assert.equal(result.sizes.length,1,size);
+      console.log('PASS stable Mail frame',size,result.sizes[0]);
+    }
     const say=async text=>{
       transcripts.push(text);
       await page.evaluate(()=>{clip('start');clip('end');});
@@ -93,15 +129,20 @@ async function test(){
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
     const url=page.url();
+    // The frame capture can take longer than the short fixture audio.
+    const secondRead=page.waitForRequest(req=>req.url()===base+'/api/scout-voice' && req.postDataJSON()?.speak?.includes('Noah Park'),{timeout:45000});
     await say('Hey Scout, go over my recent emails.');
     await caption('Avery Brooks');
+    const desktop=await frameBox();
     await shot('mail-dark');
-    await caption('Noah Park');
+    await secondRead;
     await say('Stop reading');
     await page.evaluate(()=>synchronousTheme.set('light'));
     await mail.locator('html[data-theme=light]').waitFor();
     await say('Show me my inbox');
     await caption('Here’s your inbox');
+    assert.deepEqual(await frameBox(),desktop);
+    await checkFooter('desktop');
     await shot('mail-light');
     await say('Which email mentions the partner kickoff?');
     await caption('Lena sent the kickoff email.');
@@ -124,6 +165,9 @@ async function test(){
     assert.equal(await mail.locator('.compose-editor:visible').innerText(),'I’m available Friday');
     await say('Send it');
     await call.locator('.live-confirm').waitFor();
+    assert.deepEqual(await frameBox(),desktop);
+    await checkFooter('desktop approval');
+    await shot('mail-approval');
     await mail.locator('.compose-editor:visible').fill('Friday after 3');
     await call.locator('.live-confirm').waitFor({state:'hidden'});
     assert.equal(writes.length,0);
@@ -192,12 +236,20 @@ async function test(){
     await page.emulateMedia({reducedMotion:'reduce'});
     await say('Open my inbox');
     await caption('Here’s your inbox');
+    const phone=await frameBox();
+    await checkFooter('phone');
     await shot('mail-mobile');
     await say('Open the first email');
     await caption('Launch checklist');
     await shot('mail-mobile-reader');
     await say('Delete this email');
     await call.locator('.live-confirm').waitFor();
+    assert.deepEqual(await frameBox(),phone);
+    await checkFooter('phone approval');
+    await shot('mail-mobile-approval');
+    await page.setViewportSize({width:844,height:390});
+    await checkFooter('landscape approval');
+    await page.setViewportSize({width:390,height:844});
     await say('Cancel');
     await caption('Cancelled.');
     await say('Close mail');

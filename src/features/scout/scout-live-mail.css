@@ -5,15 +5,39 @@
 #scout-voice[data-view=Fullscreen][data-live-mail] .voice-glow{
   height:min(25dvh,22vw);top:89%;left:90%;z-index:1;
 }
-#scout-voice[data-live-mail]{overflow:clip}
+/* Only the viewport determines the Mail rectangle. Text, approvals and
+   the keyboard share a bounded footer and never resize the native frame. */
+#scout-voice[open][data-live-mail]{
+  --call-header:68px;
+  --call-bottom:max(20px,env(safe-area-inset-bottom));
+  --call-footer:164px;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:var(--call-header) minmax(0,1fr) calc(var(--call-footer) + var(--call-bottom));
+  overflow:clip;
+}
+#scout-voice[data-live-mail] > footer{
+  min-height:0;justify-content:flex-end;gap:6px;padding:0 12px var(--call-bottom);
+}
+#scout-voice[data-live-mail] > footer > :not(.voice-caption){flex:none}
+#scout-voice[data-live-mail] output{line-height:18px}
+#scout-voice[data-live-mail] .voice-caption{
+  width:min(720px,70vw);min-height:0;max-height:none;flex:1 1 0;
+  align-content:safe center;line-height:1.4;overscroll-behavior:contain;
+}
+#scout-voice[data-live-mail] .voice-queue{order:-1}
+@media (min-width:761px){
+  #scout-voice[data-live-mail] form{
+    position:absolute;left:5%;bottom:calc(var(--call-bottom) + 2px);width:min(430px,45% - 118px);
+  }
+}
 #scout-voice[data-live-mail] .voice-stage{grid-template-areas:"live"}
 #scout-voice .scout-live,#scout-voice[data-live-mail] .voice-panel{grid-area:live}
 #scout-voice .scout-live{
-  position:relative;width:min(1440px,90%);height:calc(100% - 32px);min-height:0;
+  position:relative;width:min(1440px,88%);height:calc(100% - 24px);min-height:0;
   background:var(--bg);border-radius:20px;box-shadow:0 0 0 1px var(--line);
   animation:scout-open-mail .32s both;overflow:hidden;
 }
-@keyframes scout-open-mail{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes scout-open-mail{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 #scout-voice .scout-live iframe{display:block;width:100%;height:100%;border:none;background:var(--bg)}
 #scout-voice .scout-live[inert]{opacity:.32;animation:none}
 #scout-voice[data-live-mail] .voice-panel{z-index:2;box-shadow:0 0 0 1px var(--line),0 8px 60px var(--shadow)}
@@ -26,19 +50,28 @@
 #scout-voice .scout-pointer span{display:block;font-size:12px;font-weight:500;line-height:20px;
   margin:-3px 0 0 14px;padding:0 8px;border-radius:3px 11px 11px;color:var(--bg);background:var(--text)}
 #scout-voice .live-confirm{display:flex;align-items:center;gap:10px;max-width:96%;font-size:14px}
-#scout-voice .live-confirm span{overflow:auto;max-height:65px;overflow-wrap:anywhere;text-align:left}
+#scout-voice .live-confirm span{overflow:auto;max-height:34px;line-height:17px;min-width:0;overflow-wrap:anywhere;text-align:left}
 #scout-voice .live-confirm button{width:auto;min-width:64px;border-radius:30px;height:34px;padding:0 16px;font-size:14px}
 #scout-voice .live-confirm button:last-child{background:var(--text);color:var(--bg)}
-#scout-voice[data-live-mail] .voice-caption{max-width:65vw;max-height:9dvh}
 body.scout-mail-surface .mail-list-item:has(.scout-pointed){background:var(--selected);border-radius:22px}
 body.scout-mail-surface .scout-pointed:not(.mailbox-row){outline:1px solid var(--faint);outline-offset:-1px}
 @media (max-width:760px),(max-height:550px){
-  #scout-voice[data-live-mail][open]{grid-template-rows:46px minmax(0,1fr) auto}
+  #scout-voice[data-live-mail][open]{--call-header:46px;--call-footer:154px;--call-bottom:max(10px,env(safe-area-inset-bottom))}
   #scout-voice .scout-live{width:calc(100% - 16px);height:calc(100% - 10px);border-radius:14px}
-  #scout-voice[data-live-mail] > footer{padding:8px 8px max(10px,env(safe-area-inset-bottom));gap:6px}
-  #scout-voice[data-live-mail] .voice-caption{font-size:14px;max-width:90vw}
+  #scout-voice[data-live-mail] > footer{padding-inline:8px;gap:4px}
+  #scout-voice[data-live-mail] .voice-caption{font-size:14px;width:min(90vw,600px)}
   #scout-voice[data-view=Fullscreen][data-live-mail] .voice-glow{top:calc(100% - 38px);left:89%;height:min(18vw,78px)}
-  #scout-voice .live-confirm{flex-wrap:wrap;justify-content:center}
+  #scout-voice .live-confirm{gap:6px;max-width:100%;font-size:13px}
+  #scout-voice .live-confirm button{padding-inline:10px}
+}
+@media (max-width:760px){
+  #scout-voice[data-live-mail] form{height:40px;box-sizing:border-box}
+  #scout-voice[data-live-mail] footer:has(form:not([hidden])):has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
+}
+@media (max-height:550px) and (min-width:600px){
+  #scout-voice[open][data-live-mail]{--call-footer:118px}
+  #scout-voice[data-live-mail] form{position:absolute;left:2%;bottom:calc(var(--call-bottom) + 2px);width:calc(48% - 112px)}
+  #scout-voice[data-live-mail] footer:has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   #scout-voice[data-view=Fullscreen] .voice-glow,#scout-voice .scout-pointer{transition:none}
