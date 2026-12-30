@@ -133,11 +133,23 @@ const scoutUtilities=(()=>{
     ['metric-ton metric-tons tonne tonnes','mass',1000],
     ['us-ton us-tons short-ton short-tons','mass',2000*.45359237],
     ['imperial-ton imperial-tons long-ton long-tons','mass',2240*.45359237],
+    // Volumes in cubic metres. Unqualified cups and spoons vary by country.
+    ['us-gallon us-gallons','length^3',.003785411784],
+    ['us-quart us-quarts','length^3',.003785411784/4],
+    ['us-pint us-pints','length^3',.003785411784/8],
+    ['us-cup us-cups','length^3',.003785411784/16],
+    ['us-tablespoon us-tablespoons','length^3',.003785411784/256],
+    ['us-teaspoon us-teaspoons','length^3',.003785411784/768],
+    ['imperial-gallon imperial-gallons','length^3',.00454609],
+    ['imperial-pint imperial-pints','length^3',.00454609/8],
+    ['metric-cup metric-cups','length^3',.00025],
+    ['metric-tablespoon metric-tablespoons','length^3',.000015],
+    ['metric-teaspoon metric-teaspoons','length^3',.000005],
     ['minute minutes min','time',60],['hour hours hr h','time',3600],['day days','time',86400],['week weeks','time',604800]
   ])for(const alias of names.split(' '))metricNames.set(alias,{dimension,scale});
 
   function unitFactor(input){
-    const term=input.replace(/^light years?$/i,'light-year').replace(/^(metric|us|short|imperial|long) (tons?)$/i,'$1-$2')
+    const term=input.replace(/^light years?$/i,'light-year').replace(/^(metric|us|short|imperial|long) ((?:ton|gallon|pint|quart|cup|tablespoon|teaspoon)s?)$/i,'$1-$2')
       .replace(/μ/g,'µ').replace(/²/g,'^2').replace(/³/g,'^3').trim();
     const match=term.match(/^(?:(square|cubic) )?([a-zµ-]{1,24})(?:\^([23]))?$/i);
     if(!match || (match[1] && match[3]))return;
@@ -182,6 +194,13 @@ const scoutUtilities=(()=>{
       const reverse=question.match(/^(?:how many (.{1,52}?) (?:are |is )?(?:there )?in|when (?:converted to|expressed in) units of (.{1,52}?),) (-?\d+(?:\.\d+)?(?:e[+-]?\d{1,2})?) (.{1,52}?)(?: is)?$/i);
       if(!reverse)return;
       to=reverse[1]||reverse[2];value=reverse[3];from=reverse[4];
+    }
+    // A bare kitchen measure is ambiguous. For multiple choice, accept
+    // only a unique label agreed on by all supported conventions.
+    if(!ratio && options && /^(?:cup|teaspoon|tablespoon)s?$/i.test(from) &&
+       !/^(?:cup|teaspoon|tablespoon)s?$/i.test(to)){
+      const labels=['us','metric'].map(prefix=>conversion(value+' '+prefix+'-'+from+' to '+to+'\nOptions:\n'+options));
+      return labels[0]===labels[1]?labels[0]:undefined;
     }
     const a=measure(from),b=measure(to);
     let result;
@@ -1010,6 +1029,51 @@ const scoutUtilities=(()=>{
     }
     return count?String(matches.length):unique(matches);
   }
+  // Ground a single binary or ternary relation in an explicit, local
+  // dictionary. Preserve the order in the key, including source/destination.
+  // Quantifiers, passive voice and ambiguous names stay with the model.
+  function predicateChoice(text){
+    if(text.length>1200 || !/predicate logic/i.test(text))return;
+    const [source,options,...extra]=text.split(/\n(?:options|choices):\s*/i);
+    if(extra.length || !options)return;
+    const parts=source.match(/^(?:(?:select|choose) the (?:best |correct )?translation into predicate logic|translate (?:this |the statement )?(?:in)?to predicate logic)[.:] +([\p{L} '’]+)\. *\(([^()\n]+)\)$/iu);
+    if(!parts)return;
+    const names=new Map(),symbols=new Set();
+    const key=parts[2].split(/; */);
+    const rel=key.pop().match(/^([A-Z])(xy(?:z)?): (x [a-z ]+)$/);
+    if(!rel || key.length!==rel[2].length)return;
+    for(const item of key){
+      const m=item.match(/^([a-w]): (\p{Lu}\p{L}+)$/u);
+      if(!m || symbols.has(m[1]) || names.has(m[2]))return;
+      names.set(m[2],m[1]);symbols.add(m[1]);
+    }
+    let sentence=parts[1].replaceAll('’',"'");
+    const neg=/^\p{L}+ (?:does not |doesn't |is not |isn't )/u.test(sentence);
+    if(neg)sentence=sentence.replace(/ (?:isn't|is not) /,' is ')
+      .replace(/ (?:does not|doesn't) ([a-z]+)\b/,(_,verb)=>' '+verb+(/(?:sh|ch|[sxz])$/.test(verb)?'es':'s'));
+    sentence=sentence.replace(/ from (\p{Lu}\p{L}+) to (\p{Lu}\p{L}+)$/u,' to $2 from $1');
+    const words=sentence.split(' '),pattern=rel[3].split(' '),args={};
+    if(pattern.length!==words.length)return;
+    for(const [i,word] of pattern.entries()){
+      if(!/^[xyz]$/.test(word)){
+        if(word!==words[i])return;
+      }else{
+        if(!rel[2].includes(word) || args[word] || !names.has(words[i]))return;
+        args[word]=names.get(words[i]);
+      }
+    }
+    if(Object.keys(args).length!==rel[2].length)return;
+    const expected=(neg?'~':'')+rel[1]+[...rel[2]].map(c=>args[c]).join('');
+    const matches=[],rows=options.trim().split('\n');
+    if(rows.length<2 || rows.length>26)return;
+    for(const [i,row] of rows.entries()){
+      const m=row.match(/^(\([A-Z]\))\s+([a-zA-Z~¬]+)$/);
+      if(!m || m[1]!=='('+String.fromCharCode(65+i)+')')return;
+      if(m[2].replace('¬','~')===expected)matches.push(m[1]);
+    }
+    if(matches.length===1)return matches[0];
+  }
+
   function computedChoice(text){
     if(text.length>1800 || !/[0-9]/.test(text))return;
     const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
@@ -1840,7 +1904,7 @@ const scoutUtilities=(()=>{
         (text.includes('\n') && /how many/i.test(text)?legendChoice(text):undefined);
       if(lookup!==undefined)return lookup;
     }
-    return truthTable(text) ?? structuredChoice(text) ?? computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
+    return truthTable(text) ?? predicateChoice(text) ?? structuredChoice(text) ?? computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.

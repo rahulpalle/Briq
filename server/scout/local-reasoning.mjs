@@ -265,6 +265,51 @@ function exactFinalEquation(line){
   if(valid)return result;
 }
 
+// One-token decoding is fast, but numeric alternatives can require several
+// operations. Allow a bounded calculation before the selection. Stay on the
+// usual path for opinion polls, multi-select, advice and follow-ups.
+function calculationOptions(prompt,context){
+  if(!/\d/.test(context) || !/\b(?:what|how|find|calculate|estimate|determine|approximately|closest|equal|value|amount|cost|probability|number|rate|total|expect|worth|ratio)\b/i.test(context) ||
+     /\b(?:my|our|should i|advice|dose|dosage|prescription|diagnosis|send|transfer|schedule|post|search)\b/i.test(context))return false;
+  const parts=prompt.trim().split(/\r?\n(?:choices|options):\s*/i);
+  if(parts.length!==2)return false;
+  const rows=parts[1].split(/\r?\n/);
+  return rows.length>=3 && rows.length<=8 &&
+    rows.filter(row=>/^\([A-Z]\)\s*(?:[a-z]\s*[=<>]\s*)?[-+−($£€]?\s*(?:\d|\.\d)/i.test(row)).length>=3;
+}
+
+// For choices that refer to nested labels, translations or symbolic
+// expressions, let the model resolve the reference before committing.
+function verificationHint(prompt,context){
+  if(calculationOptions(prompt,context))return 'Calculate the requested quantity, checking units, signs and rounding. Give one short equation or numerical result.';
+  if(/\b(?:predicate logic|propositional logic|quantifiers?|logical equivalence)\b/i.test(context) ||
+     /[∀∃⊃∨∧]/.test(prompt))return 'Check the scope of each negation and quantifier, subject, object and direction of implication. State the matching relation in one short sentence.';
+  if(/\b(?:translation|translate)\b/i.test(context) && /\b(?:ambiguous|pronoun)\b/i.test(context))
+    return 'Resolve the referent from the original meaning and then check grammatical agreement in the target language. State only the matching referent and its form.';
+  if(/\([a-z]\).+\([a-z]\)/s.test(context) && /^\([A-Z]\) \([a-z]\)$/m.test(prompt))
+    return 'Identify the best inner statement first. Give its lowercase marker, then select the corresponding uppercase label in the outer list.';
+  if(/\b(?:entailment|contradiction)\b/i.test(context) && /\bneutral\b/i.test(context))
+    return 'Compare the hypothesis with the full premise, including earlier events, implied facts, negations and presuppositions. Give one short supporting fact. Distinguish an unknown claim from a false one.';
+  if(/\b(?:antecedent|pronouns?|referent)\b/i.test(context))
+    return 'Substitute each possible antecedent. Give the referent supported by grammar and context, or say ambiguous when more than one reading fits.';
+  if(/\b(?:context|excerpt|passage)\b/i.test(context) && /\b(?:according to|supported by|short answer|best evidence)\b/i.test(context))
+    return 'Check the subject, dates and quantity against the supplied passage. Give the decisive fact in a few words, ruling out statements about a different subject or date.';
+  if(/\b(?:sarcastic|anachronism|anachronistic)\b/i.test(context))
+    return 'Check what is implied against the literal claim, the relevant time period and ordinary expectations. Give the critical contrast in a few words.';
+  if(/\b(?:dialogue|transcript|speakers?)\b/i.test(context) && /\b(?:same|different) (?:person|people|speakers?)\b/i.test(context))
+    return 'Compare the quoted lines against turn boundaries, interruptions and forms of address. State the speaker relationship in a few words.';
+}
+
+// Only compare probability mass on allowed letters, never whitespace or
+// punctuation. If a runner omits scores the constrained answer still works.
+function closeChoices(result,labels){
+  const token=result?.logprobs?.content?.[0];
+  if(!token || !labels.includes(token.token) || token.token!==result.message?.content ||
+     result.finish_reason!=='stop' || !Number.isFinite(token.logprob) || !Array.isArray(token.top_logprobs))return false;
+  return token.top_logprobs.some(other=>other.token!==token.token && labels.includes(other.token) &&
+    Number.isFinite(other.logprob) && Math.abs(other.logprob-token.logprob)<Math.log(3));
+}
+
 export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT_LOCAL_PROFILE){
   if(!port)return null;
   if(!/^\d{4,5}$/.test(String(port)) || +port<1024 || +port>65535 || !key)
@@ -374,19 +419,68 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
          'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify.');
-      const response=await query(endpoint,{
-        method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
-        body:JSON.stringify({messages:[{role:'system',content:system},...previous,{role:'user',content:prompt}],
-          temperature:0,grammar,max_tokens:choice?12:ranked?128:brief?192:1024,stream:false})
-      });
-      if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
-      reason='invalid-response';
-      const {choices,usage}=await response.json();
-      const input=usage?.prompt_tokens,output=usage?.completion_tokens;
-      req.scoutMeasureUsage?.({input,output,cached:usage?.prompt_tokens_details?.cached_tokens,
-        measured:[input,output].every(n=>Number.isSafeInteger(n)&&n>=0)});
-      const result=choices?.[0];
+      const signal=AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]);
+      const verify=(tokenChoice || (names && profile==='qwen35-9b-q6')) && verificationHint(prompt,context);
+      const infer=async(instruction,rule,limit,deadline=signal)=>{
+        if(signal.aborted)throw signal.reason;
+        const response=await query(endpoint,{
+          method:'POST',redirect:'error',signal:deadline,
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+          body:JSON.stringify({messages:[{role:'system',content:instruction},...previous,{role:'user',content:prompt}],
+            // Only the explicitly loaded local projection is addressable.
+            // Free-form replies, other label sets and history never use it.
+            ...(tokenChoice && rule && labels.join('')==='ABCD' && process.env.SCOUT_CHOICE_ACTIVE==='1'
+              ?{lora:[{id:0,scale:1}]}:{}),
+            ...(tokenChoice && !verify && rule && limit===12?{logprobs:true,top_logprobs:8}:{}),
+            temperature:0,grammar:rule,max_tokens:limit,stream:false})
+        });
+        if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
+        reason='invalid-response';
+        const {choices,usage}=await response.json();
+        const input=usage?.prompt_tokens,output=usage?.completion_tokens;
+        req.scoutMeasureUsage?.({input,output,cached:usage?.prompt_tokens_details?.cached_tokens,
+          measured:[input,output].every(n=>Number.isSafeInteger(n)&&n>=0)});
+        return choices?.[0];
+      };
+      // Each local question gets at most two generations and a shared
+      // deadline. The second reading never sees the first guess.
+      const check=async hint=>{
+        const calculation=hint+' On the last line write Answer: followed by the single best option letter only. No other text.';
+        let computed;
+        try{
+          computed=await infer(calculation,undefined,96,AbortSignal.any([signal,AbortSignal.timeout(40000)]));
+        }catch(error){
+          if(signal.aborted || error?.name!=='TimeoutError')throw error;
+        }
+        if(signal.aborted)throw signal.reason;
+        const content=computed?.message?.content;
+        if(computed?.finish_reason==='stop' && typeof content==='string'){
+          const match=content.trim().match(/^(?:[^\r\n]{1,300}\r?\n)?Answer: *(?:\(([A-Z])\)|([A-Z]))\.?$/);
+          const picked=match?.[1]||match?.[2];
+          if(labels.includes(picked))return picked;
+        }
+      };
+      if(verify){
+        const picked=await check(verify);
+        if(picked)return reply(200,{text:'('+picked+')'});
+      }
+      let result=await infer(system,grammar,choice?12:ranked?128:brief?192:1024);
+      // A model may stop without emitting a label. Make at most one
+      // additional read-only attempt within the same cancellation budget.
+      if(choice && !verify && !signal.aborted && (result?.finish_reason==='length' ||
+         !result?.message?.content?.trim())){
+        result=await infer(system+' Return a complete selection.',grammar,24);
+      }
+      else if(tokenChoice && !verify && closeChoices(result,labels)){
+        // Optional verification cannot discard an already valid answer on
+        // overload or timeout. A cancelled turn never writes a reply.
+        try{
+          const picked=await check('Independently compare the options. Check exceptions, qualifications and negations. Give one short decisive fact or equation on a single line.');
+          if(picked)return reply(200,{text:'('+picked+')'});
+        }catch(error){
+          if(signal.aborted)throw error;
+        }
+      }
       let text=result?.message?.content?.trim();
       if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
       if(!text)throw Error();

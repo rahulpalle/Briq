@@ -33,7 +33,7 @@ async function questions(name){
   return selected.map((row,i)=>row.input?row:format(name,row,i));
 }
 const first=name=>name==='gsm8k'?200:Object.hasOwn(extra,name)?0:50;
-async function suite(name,{count=200,source=questions,start=first(name),compareRequests=false}={}){
+async function suite(name,{count=200,source=questions,start=first(name),compareRequests=false,requireReply=false}={}){
   if(source===questions&&!names.includes(name))throw Error('Invalid task '+name);
   const items=(await source(name)).slice(start,start+count);
   if(items.length!==count || new Set(items.map(x=>x.input)).size!==count)throw Error('Expected '+count+' different items.');
@@ -64,10 +64,18 @@ async function suite(name,{count=200,source=questions,start=first(name),compareR
           const {i,mode}=jobs[next++],{input,target}=items[i-start];
           const at=Date.now();
           let reply='',error;
-          try{reply=await turn(p,input,mode==='voice');}catch(e){error=e.name;}
+          try{
+            reply=await turn(p,input,mode==='voice',{requireReply});
+            if(requireReply && (typeof reply!=='string'||!reply.trim())){
+              error=reply===null?'missing-message':'empty-message';
+              reply='';
+            }
+          }catch(e){error=e.name;}
           const statuses=http.splice(0);
           if(statuses.some(s=>s!==200))error='reason-http';
+          const leading=requireReply && typeof reply==='string' && reply.trim().match(/^\(([A-Z])\)(?:\s|[.,:]|$)/i);
           const row={name,i,mode,question:hash(input),answer:hash(normalize(reply||'')),
+            ...(leading?{leadingLabel:leading[1].toUpperCase()}:{}),
             ...(compareRequests?{requests:packets.splice(0)}:{}),
             ...(name==='cruxeval'?{literalAnswer:hash(String(reply??'').trim())}:{}),elapsed:Date.now()-at,
             pass:!error && normalize(reply)===normalize(target),statuses,error};

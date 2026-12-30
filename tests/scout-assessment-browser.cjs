@@ -31,8 +31,8 @@ async function browserTest(run,settings={}){
     fs.rmSync(dir,{force:true,recursive:true});
   }
 }
-async function turn(p,prompt,voice,{followUp=false,context='off'}={}){
-  return p.evaluate(async({prompt,voice,followUp,context})=>{
+async function turn(p,prompt,voice,{followUp=false,context='off',requireReply=false}={}){
+  return p.evaluate(async({prompt,voice,followUp,context,requireReply})=>{
     setWorkspacePreference('assistantContext',context);
     if(!followUp)openAssistantThread(null);
     const controller=new AbortController();
@@ -47,8 +47,9 @@ async function turn(p,prompt,voice,{followUp=false,context='off'}={}){
         timer=setTimeout(()=>reject(Error('Turn timeout')),90000);
       })]);
       const reply=assistantConversation()?.content.at(-1);
+      if(requireReply && reply?.role!=='assistant')return null;
       return reply?.role==='assistant'?reply.text:$('assistant-status').textContent;
     }finally{clearTimeout(timer);controller.abort();}
-  },{prompt,voice,followUp,context});
+  },{prompt,voice,followUp,context,requireReply});
 }
 module.exports={browserTest,turn};

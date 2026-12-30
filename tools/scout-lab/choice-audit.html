@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout · Answer quality</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f7fa;--card:#fff;--ink:#162536;--mid:#526276;--line:#dce3ea;--a:#165ec5;--b:#06756a;--alert:#a04021;--tint:#edf4ff}
+@media(prefers-color-scheme:dark){:root{--bg:#101315;--card:#191e22;--ink:#eef4fc;--mid:#acb9c7;--line:#343e46;--a:#81b4ff;--b:#55d9c0;--alert:#ffad8e;--tint:#1e334b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.46 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{margin:auto;max-width:1100px;padding:40px 24px 60px}h1,h2,h3,p{margin:0 0 10px}
+h1{letter-spacing:-.045em;font-size:clamp(32px,5vw,48px);font-weight:670;line-height:1.1}h2{font-size:21px;letter-spacing:-.02em}small,.muted,p{color:var(--mid)}small{font-size:13px}header{margin-bottom:24px}
+.over{display:block;letter-spacing:.16em;font-size:12px;font-weight:700;margin-bottom:14px;color:var(--a)}
+section{border:1px solid var(--line);background:var(--card);border-radius:18px;padding:24px;margin-top:16px}
+.flex{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
+input,select,button{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button[aria-pressed=true]{border-color:var(--a);background:var(--tint);color:var(--a)}button{font-weight:550}
+nav{display:flex;gap:6px;flex-wrap:wrap}label{display:flex;gap:8px;align-items:center}
+#score{font-size:clamp(37px,6vw,52px);line-height:1.1;letter-spacing:-.05em;font-weight:650}#score span{font-size:.52em;color:var(--mid);letter-spacing:-.025em}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;border-block:1px solid var(--line);padding:19px 0;margin:20px 0}
+.metrics strong{display:block;font-size:24px;line-height:1.25;letter-spacing:-.03em}
+.chart{display:grid;grid-template-columns:minmax(120px,1fr) minmax(30px,2fr) 70px;align-items:center;gap:10px 14px;margin:18px 0}
+.chart strong{text-align:right}.track{position:relative;height:12px;display:block;background:var(--line);border-radius:4px}
+.track i{position:absolute;inset:0 auto 0 0;background:var(--mid);border-radius:4px}
+.track b{position:absolute;width:2px;top:-4px;height:20px;background:var(--ink)}.chat{color:var(--a)}.call{color:var(--b)}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:12px 5px;text-align:right}
+td:first-child,th:first-child{text-align:left;padding-left:0}th{font-size:13px;color:var(--mid);font-weight:550}th:last-child,td:last-child{padding-right:0}
+td:first-child{max-width:320px;overflow-wrap:anywhere}summary{font-weight:600}#rows summary{font-weight:500}
+#rows details[open] summary{margin-bottom:8px}td{vertical-align:top}
+.bad{color:var(--alert)}.good{color:var(--b)}#summary{margin:10px 0}
+#models,.meta{margin-top:16px}.detail{font-size:13px;color:var(--mid);margin:3px 0}#filters{display:flex;flex-wrap:wrap;gap:6px}#filters input{width:200px}
+@media(max-width:690px){main{padding:24px 12px}section{padding:16px}.metrics{grid-template-columns:1fr 1fr}.chart{grid-template-columns:minmax(88px,1fr) minmax(52px,1fr) 62px;gap:10px;font-size:13px}td,th{padding:10px 3px;font-size:12px}td:first-child{max-width:125px}input,select,button{font-size:13px}#filters input{width:142px}.detail{font-size:12px}}
+</style></head>
+<body><main>
+<header><span class="over">SCOUT &nbsp; / &nbsp; LOCAL EVALUATION</span><h1>Answer quality</h1>
+<p>2,300 distinct questions · 4,600 new browser turns · One exact score per mode</p>
+<div class="flex"><nav aria-label="Exam"><button data-key="rematch">1,700 shared</button><button data-key="repeat">Original 300</button><button data-key="crosscheck">Separate 300</button></nav>
+<nav aria-label="Mode"><button data-mode="text">Chat</button><button data-mode="voice">Call transcript</button></nav></div></header>
+<section aria-live="polite"><div class="flex"><div><h2 id="title"></h2><div id="score"></div></div><div id="goal"></div></div>
+<div id="compare" class="chart"></div><small id="goalnote"></small>
+<div class="metrics" id="metrics"></div><p id="issues"></p><small id="pair"></small>
+<details id="models"><summary>Comparison with 10 archived model versions</summary><div class="chart" id="peers"></div>
+<small>Each Scout mode is compared separately with the same Stanford HELM MMLU v1.13.0 archive. The systems saw the same test items under different inference settings. Stanford used examples. Scout used no examples. This is a local comparison of historical results.</small></details></section>
+<section><h2>Subject results</h2><p>Select a subject to inspect every question that missed the exact answer. Numbers refer to the original position within that subject.</p>
+<div class="flex"><div id="filters"><input id="find" type="search" aria-label="Find subject" placeholder="Find a subject"><select id="filter" aria-label="Show results"><option value="all">All subjects</option><option value="miss">With misses</option><option value="improved">Improved</option><option value="down">Regressed</option><option value="full">Perfect</option><option value="empty">Errors or blanks</option></select></div><small id="summary"></small></div>
+<table><thead><tr><th>Subject</th><th>Earlier 9B</th><th>Now</th><th>Change</th></tr></thead><tbody id="rows"></tbody></table></section>
+<section><h2>Training check</h2><p id="decision"></p>
+<table><thead><tr><th>Split</th><th>Base</th><th>Trained</th><th>Log loss<br>before → after</th></tr></thead><tbody id="training"></tbody></table>
+<p class="meta">Each trial adjusted the four answer-token rows on a 4-bit MLX copy. Training scores measure fit. Both other splits must improve in accuracy and log loss. Candidates advancing to the 6-bit runtime must increase accuracy on both splits again. Dashes indicate that log loss was not measured.</p></section>
+<section><h2>How to read the results</h2><p>Chat uses the composer. Call transcript submits the same words to the final voice handler. The comparison excludes audio recognition, microphone quality and speech playback.</p>
+<p>The original and separate sets contain three different questions per subject from MMLU and BIG-bench. Three correct answers are encouraging but too few to establish mastery. The 1,700-question set covers 17 MMLU subjects with 100 items each. All three are previously used exams.</p>
+<small>Each reply must match the full reference after trimming, normalizing whitespace and lowercasing. Failed turns stay in the denominator. A reply that begins with a correct letter and continues with an explanation still misses the exact match.</small></section>
+</main>
+<script>
+const data=__RESULTS__, el=id=>document.getElementById(id);
+let key='rematch',mode='text';
+const pct=(x,n)=>(100*x/n).toFixed(2)+'%', label=s=>s.replace(/^(?:mmlu-|bb-)/,'').replaceAll('__',' · ').replaceAll('_',' ').replace(/^./,l=>l.toUpperCase());
+const signed=v=>(v>0?'+':'')+v;
+function bars(id,rows,n,goal){
+  const box=el(id);box.replaceChildren();
+  for(const [title,value,color] of rows){
+    const a=document.createElement('span'),track=document.createElement('span'),fill=document.createElement('i'),b=document.createElement('strong');
+    a.textContent=title;b.textContent=pct(value,n);a.className=b.className=color||'';
+    track.className='track';track.title=value+' / '+n;fill.style.width=(100*value/n)+'%';
+    if(color)fill.style.background='var('+(color==='call'?'--b':'--a')+')';
+    track.append(fill);if(goal){const mark=document.createElement('b');mark.style.left=(100*goal/n)+'%';track.append(mark)}
+    box.append(a,track,b);
+  }
+}
+function display(){
+  const exam=data.exams[key],t=exam.totals[mode],n=exam.count,large=key==='rematch',target=exam.target;
+  for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode||b.dataset.key===key));
+  el('title').textContent=(mode==='text'?'Chat':'Call transcript')+' · '+({repeat:'Original set',crosscheck:'Separate set',rematch:'Shared MMLU set'})[key];
+  el('score').innerHTML=t.right.toLocaleString('en-US')+' <span>/ '+n.toLocaleString('en-US')+' · '+pct(t.right,n)+'</span>';
+  el('goal').textContent=t.right>=target?'Target reached':(target-t.right)+' more correct answers needed';
+  bars('compare',[['Earlier 4B',t.original],['Earlier 9B',t.prior],['Chat',exam.totals.text.right,'chat'],['Call transcript',exam.totals.voice.right,'call']],n,target);
+  el('goalnote').textContent='The vertical mark shows the target of '+target+' correct ('+pct(target,n)+').';
+  el('metrics').innerHTML=[[signed(t.right-t.prior),'Net vs earlier 9B'],[t.full+' / '+Object.keys(exam.subjects).length,'Perfect subjects'],[t.blank,'Blank replies'],[t.failedRequests,'Failed requests']].map(([v,k])=>'<div><strong>'+v+'</strong><small>'+k+'</small></div>').join('');
+  el('issues').textContent='Of '+(n-t.right)+' misses, '+t.wrong+' were wrong letters, '+t.other+' were other reply formats, '+t.blank+' were blanks and '+t.error+' were other failed turns. '+t.matchingPrefix+' extended replies began with the correct choice. Compared with the earlier 9B run, '+t.gains+' answers improved and '+t.losses+' regressed.';
+  const tm=exam.latency[mode];
+  el('pair').textContent=exam.differences+' different normalized replies across modes. Median turn '+((tm.medianMs??tm.median)/1000).toFixed(2)+' seconds, 95th percentile '+((tm.p95Ms??tm.p95)/1000).toFixed(2)+' seconds.';
+  el('models').hidden=!large;
+  if(large)bars('peers',[...data.peers.map(p=>[p.name,p.correct]),['Scout '+(mode==='text'?'chat':'call transcript'),t.right,mode==='text'?'chat':'call']].sort((a,b)=>b[1]-a[1]),n);
+  rows();
+}
+function rows(){
+  const s=data.exams[key].subjects,q=el('find').value.toLowerCase().trim(),f=el('filter').value;
+  const list=Object.entries(s).map(([k,v])=>[label(k),v[mode]]).filter(([name,r])=>name.toLowerCase().includes(q)&&({all:true,miss:r.right<r.items.length,full:r.right===r.items.length,down:r.right<r.prior,improved:r.right>r.prior,empty:r.items.some(t=>['blank','error'].includes(t.result))})[f]).sort((a,b)=>a[1].right-b[1].right||a[0].localeCompare(b[0]));
+  el('summary').textContent=list.length+' of '+Object.keys(s).length+' subjects';el('rows').replaceChildren();
+  for(const [name,r] of list){
+    const row=el('rows').insertRow(),cell=row.insertCell(),d=document.createElement('details'),h=document.createElement('summary');
+    h.textContent=name;d.append(h);cell.append(d);
+    const missed=r.items.filter(i=>i.result!=='right');
+    if(!missed.length)d.append('All correct');
+    for(const i of missed){
+      const p=document.createElement('div');p.className='detail';
+      p.textContent='#'+i.index+' · '+(i.matchingPrefix?'Matching prefix, extended reply':({wrong:'Wrong choice',blank:'Blank reply',error:'Failed turn',other:'Other reply format'})[i.result])+(i.error?' ('+i.error+')':'')+(i.prior==='right'?' · Previously correct':'');d.append(p);
+      if(i.review){
+        const v=document.createElement('div');v.className='detail';
+        v.textContent=(i.review.actual?'Scout '+i.review.actual+' · ':'')+'Key '+i.review.expected;d.append(v);
+      }
+    }
+    row.insertCell().textContent=r.prior+'/'+r.items.length;
+    row.insertCell().textContent=r.right+'/'+r.items.length;
+    const c=row.insertCell();c.textContent=signed(r.right-r.prior);c.className=r.right<r.prior?'bad':r.right>r.prior?'good':'';
+  }
+}
+for(const trial of data.trials){
+  const title=el('training').insertRow().insertCell();
+  title.colSpan=4;title.textContent=trial.name;title.className='chat';
+  for(const [k,v] of Object.entries(trial.head.splits)){
+  const r=el('training').insertRow();r.insertCell().textContent='4-bit · '+({train:'Training',check:'Validation',dev:'Development'})[k];
+  for(const s of [v.base,v.candidate])r.insertCell().textContent=s.correct+'/'+s.count;
+  r.insertCell().textContent=[v.base,v.candidate].map(s=>s.log_loss.toFixed(3)).join(' → ');
+}
+  if(trial.transfer)for(const k of ['check','dev']){
+    const v=trial.transfer[k],r=el('training').insertRow();
+    r.insertCell().textContent='6-bit · '+(k==='check'?'Validation':'Development');
+    r.insertCell().textContent=v.base+'/'+v.count;
+    r.insertCell().textContent=v.candidate+'/'+v.count;
+    r.insertCell().textContent='—';
+  }
+}
+el('decision').textContent=data.run.adapter?'The browser run used the trained update for eligible four-choice questions.':'Neither training update cleared both stages. The browser run used the original 6-bit weights with the revised Scout code.';
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{key=b.dataset.key||key;mode=b.dataset.mode||mode;el('filter').value='all';el('find').value='';display()});
+el('find').oninput=rows;el('filter').onchange=rows;display();
+</script></body></html>
