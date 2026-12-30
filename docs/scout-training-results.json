@@ -1,0 +1,1431 @@
+{
+  "revision": "Local Scout changes after 1fb181b. December 30, 2026.",
+  "scope": "Isolated browser. Voice in reasoning and workflow suites refers to the final transcript. Speech capture was measured separately.",
+  "model": "Qwen3 4B Instruct 2507, GGUF Q4_K_M for local application reasoning and MLX 4-bit for offline training",
+  "unitAndProvider": {
+    "passed": 1052,
+    "total": 1052
+  },
+  "conversationControls": {
+    "passed": 63,
+    "total": 63
+  },
+  "quickComplexWorkflows": {
+    "text": {
+      "passed": 36,
+      "total": 36,
+      "persisted": 36,
+      "p50Ms": 162,
+      "p95Ms": 444,
+      "groups": {
+        "Launch across four apps": {
+          "total": 3,
+          "passed": 3
+        },
+        "15 dependent operations": {
+          "total": 3,
+          "passed": 3
+        },
+        "Late duplicate, no partial writes": {
+          "total": 3,
+          "passed": 3
+        },
+        "Cross-turn project updates": {
+          "total": 3,
+          "passed": 3
+        },
+        "Spoken multi-step request": {
+          "total": 3,
+          "passed": 3
+        },
+        "Quoted commands as data": {
+          "total": 3,
+          "passed": 3
+        },
+        "Nested files and move": {
+          "total": 3,
+          "passed": 3
+        },
+        "Spoken unsent draft": {
+          "total": 3,
+          "passed": 3
+        },
+        "Invalid final date, no partial writes": {
+          "total": 3,
+          "passed": 3
+        },
+        "Conditional change withheld": {
+          "total": 3,
+          "passed": 3
+        },
+        "Two sources and retrieval": {
+          "total": 3,
+          "passed": 3
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    },
+    "transcript": {
+      "passed": 36,
+      "total": 36,
+      "persisted": 36,
+      "p50Ms": 159,
+      "p95Ms": 439,
+      "groups": {
+        "Launch across four apps": {
+          "total": 3,
+          "passed": 3
+        },
+        "15 dependent operations": {
+          "total": 3,
+          "passed": 3
+        },
+        "Late duplicate, no partial writes": {
+          "total": 3,
+          "passed": 3
+        },
+        "Cross-turn project updates": {
+          "total": 3,
+          "passed": 3
+        },
+        "Spoken multi-step request": {
+          "total": 3,
+          "passed": 3
+        },
+        "Quoted commands as data": {
+          "total": 3,
+          "passed": 3
+        },
+        "Nested files and move": {
+          "total": 3,
+          "passed": 3
+        },
+        "Spoken unsent draft": {
+          "total": 3,
+          "passed": 3
+        },
+        "Invalid final date, no partial writes": {
+          "total": 3,
+          "passed": 3
+        },
+        "Conditional change withheld": {
+          "total": 3,
+          "passed": 3
+        },
+        "Two sources and retrieval": {
+          "total": 3,
+          "passed": 3
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    }
+  },
+  "switching": {
+    "first": {
+      "passedByStartingMode": {
+        "text": 12,
+        "voice": 12
+      },
+      "totalTurns": 32,
+      "completeConversations": 10,
+      "totalConversations": 16,
+      "p50ms": 124,
+      "p95ms": 744,
+      "externalCalls": 0,
+      "sessions": [
+        {
+          "name": "recall",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            875,
+            590
+          ]
+        },
+        {
+          "name": "correction",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            120,
+            79
+          ]
+        },
+        {
+          "name": "calendar",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            122,
+            95
+          ]
+        },
+        {
+          "name": "calculation",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            105,
+            105
+          ]
+        },
+        {
+          "name": "physics",
+          "start": "text",
+          "passed": [
+            false,
+            false
+          ],
+          "ms": [
+            744,
+            77
+          ]
+        },
+        {
+          "name": "code",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            500,
+            468
+          ]
+        },
+        {
+          "name": "history",
+          "start": "text",
+          "passed": [
+            true,
+            false
+          ],
+          "ms": [
+            685,
+            85
+          ]
+        },
+        {
+          "name": "evidence",
+          "start": "text",
+          "passed": [
+            true,
+            false
+          ],
+          "ms": [
+            539,
+            119
+          ]
+        },
+        {
+          "name": "recall",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            643,
+            573
+          ]
+        },
+        {
+          "name": "correction",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            114,
+            124
+          ]
+        },
+        {
+          "name": "calendar",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            136,
+            75
+          ]
+        },
+        {
+          "name": "calculation",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            126,
+            76
+          ]
+        },
+        {
+          "name": "physics",
+          "start": "voice",
+          "passed": [
+            false,
+            false
+          ],
+          "ms": [
+            688,
+            91
+          ]
+        },
+        {
+          "name": "code",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            514,
+            412
+          ]
+        },
+        {
+          "name": "history",
+          "start": "voice",
+          "passed": [
+            true,
+            false
+          ],
+          "ms": [
+            667,
+            116
+          ]
+        },
+        {
+          "name": "evidence",
+          "start": "voice",
+          "passed": [
+            true,
+            false
+          ],
+          "ms": [
+            596,
+            90
+          ]
+        }
+      ]
+    },
+    "final": {
+      "passedByStartingMode": {
+        "text": 16,
+        "voice": 16
+      },
+      "totalTurns": 32,
+      "completeConversations": 16,
+      "totalConversations": 16,
+      "p50ms": 247,
+      "p95ms": 1903,
+      "externalCalls": 0,
+      "sessions": [
+        {
+          "name": "recall",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            767,
+            908
+          ]
+        },
+        {
+          "name": "correction",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            102,
+            73
+          ]
+        },
+        {
+          "name": "calendar",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            93,
+            91
+          ]
+        },
+        {
+          "name": "calculation",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            103,
+            66
+          ]
+        },
+        {
+          "name": "physics",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            2786,
+            505
+          ]
+        },
+        {
+          "name": "code",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            468,
+            463
+          ]
+        },
+        {
+          "name": "history",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            683,
+            619
+          ]
+        },
+        {
+          "name": "evidence",
+          "start": "text",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            601,
+            457
+          ]
+        },
+        {
+          "name": "recall",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            705,
+            696
+          ]
+        },
+        {
+          "name": "correction",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            103,
+            67
+          ]
+        },
+        {
+          "name": "calendar",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            91,
+            67
+          ]
+        },
+        {
+          "name": "calculation",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            92,
+            68
+          ]
+        },
+        {
+          "name": "physics",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            1903,
+            151
+          ]
+        },
+        {
+          "name": "code",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            222,
+            226
+          ]
+        },
+        {
+          "name": "history",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            433,
+            317
+          ]
+        },
+        {
+          "name": "evidence",
+          "start": "voice",
+          "passed": [
+            true,
+            true
+          ],
+          "ms": [
+            247,
+            304
+          ]
+        }
+      ]
+    }
+  },
+  "speechCapture": {
+    "before": {
+      "listening": {
+        "detected": 2570,
+        "speech": 2586,
+        "stop": 234,
+        "stopTotal": 242,
+        "falseStarts": 35,
+        "quiet": 200
+      },
+      "playback": {
+        "detected": 2521,
+        "speech": 2586,
+        "stop": 225,
+        "stopTotal": 242,
+        "falseStarts": 33,
+        "quiet": 200
+      }
+    },
+    "selected": {
+      "listening": {
+        "detected": 2556,
+        "speech": 2586,
+        "stop": 238,
+        "stopTotal": 242,
+        "falseStarts": 2,
+        "quiet": 200
+      },
+      "playback": {
+        "detected": 2544,
+        "speech": 2586,
+        "stop": 232,
+        "stopTotal": 242,
+        "falseStarts": 0,
+        "quiet": 200
+      }
+    }
+  },
+  "training": {
+    "adapter1": {
+      "base": 27,
+      "candidate": 0,
+      "total": 48,
+      "advanceToBroaderEvaluation": false,
+      "groups": {
+        "corrections": {
+          "base": 3,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            2,
+            3,
+            5
+          ],
+          "gains": []
+        },
+        "word problems": {
+          "base": 0,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [],
+          "gains": []
+        },
+        "code output": {
+          "base": 1,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            2
+          ],
+          "gains": []
+        },
+        "history": {
+          "base": 5,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "gains": []
+        },
+        "physics": {
+          "base": 4,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            1,
+            2,
+            3,
+            5
+          ],
+          "gains": []
+        },
+        "dates": {
+          "base": 3,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            1,
+            3,
+            4
+          ],
+          "gains": []
+        },
+        "evidence": {
+          "base": 6,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "gains": []
+        },
+        "instructions": {
+          "base": 5,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [
+            0,
+            2,
+            3,
+            4,
+            5
+          ],
+          "gains": []
+        }
+      },
+      "caseSensitive": {
+        "base": 26,
+        "candidate": 0,
+        "total": 48
+      }
+    },
+    "adapter2": {
+      "base": 27,
+      "candidate": 24,
+      "total": 48,
+      "advanceToBroaderEvaluation": false,
+      "groups": {
+        "corrections": {
+          "base": 3,
+          "candidate": 3,
+          "total": 6,
+          "regressions": [],
+          "gains": []
+        },
+        "word problems": {
+          "base": 0,
+          "candidate": 0,
+          "total": 6,
+          "regressions": [],
+          "gains": []
+        },
+        "code output": {
+          "base": 1,
+          "candidate": 1,
+          "total": 6,
+          "regressions": [],
+          "gains": []
+        },
+        "history": {
+          "base": 5,
+          "candidate": 5,
+          "total": 6,
+          "regressions": [],
+          "gains": []
+        },
+        "physics": {
+          "base": 4,
+          "candidate": 4,
+          "total": 6,
+          "regressions": [],
+          "gains": []
+        },
+        "dates": {
+          "base": 3,
+          "candidate": 2,
+          "total": 6,
+          "regressions": [
+            1
+          ],
+          "gains": []
+        },
+        "evidence": {
+          "base": 6,
+          "candidate": 5,
+          "total": 6,
+          "regressions": [
+            0
+          ],
+          "gains": []
+        },
+        "instructions": {
+          "base": 5,
+          "candidate": 4,
+          "total": 6,
+          "regressions": [
+            3
+          ],
+          "gains": []
+        }
+      },
+      "caseSensitive": {
+        "base": 26,
+        "candidate": 22,
+        "total": 48
+      }
+    }
+  },
+  "breadth": {
+    "totalPerMode": 190,
+    "passed": {
+      "text": 149,
+      "voice": 150
+    },
+    "bothPassed": 149,
+    "passDisagreements": {
+      "copa": [
+        8
+      ]
+    },
+    "executionErrors": 0,
+    "localReasoning": true,
+    "rows": [
+      {
+        "mode": "text",
+        "name": "arc-easy",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "arc-challenge",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "openbook",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "sciq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "qasc",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "quartz",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "commonsense",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          4
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "hellaswag",
+        "passed": 7,
+        "total": 10,
+        "misses": [
+          0,
+          6,
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "copa",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "winogrande",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "boolq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "strategy",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          2,
+          4,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "race",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-history",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          2
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-physics",
+        "passed": 5,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          7,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-math",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          1
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "codemmlu",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          5,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "aqua",
+        "passed": 4,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          6,
+          7,
+          8,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "cruxeval",
+        "passed": 3,
+        "total": 10,
+        "misses": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "arc-easy",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "arc-challenge",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "openbook",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "sciq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "qasc",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "quartz",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "commonsense",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          4
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "hellaswag",
+        "passed": 7,
+        "total": 10,
+        "misses": [
+          0,
+          6,
+          8
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "copa",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "winogrande",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "boolq",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "strategy",
+        "passed": 6,
+        "total": 10,
+        "misses": [
+          1,
+          2,
+          4,
+          6
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "race",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-history",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          2
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-physics",
+        "passed": 5,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4,
+          7,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-math",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          0,
+          1
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "codemmlu",
+        "passed": 8,
+        "total": 10,
+        "misses": [
+          5,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "aqua",
+        "passed": 4,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          6,
+          7,
+          8,
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "cruxeval",
+        "passed": 3,
+        "total": 10,
+        "misses": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "failures": []
+      }
+    ]
+  },
+  "beyond": {
+    "totalPerMode": 60,
+    "passed": {
+      "text": 52,
+      "voice": 52
+    },
+    "bothPassed": 52,
+    "passDisagreements": {},
+    "executionErrors": 0,
+    "model": "local",
+    "localReasoning": true,
+    "start": 100,
+    "rows": [
+      {
+        "mode": "text",
+        "name": "boolean_expressions",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 182,
+        "p95ms": 333
+      },
+      {
+        "mode": "text",
+        "name": "multistep_arithmetic_two",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 195,
+        "p95ms": 316
+      },
+      {
+        "mode": "text",
+        "name": "word_sorting",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 184,
+        "p95ms": 286
+      },
+      {
+        "mode": "text",
+        "name": "object_counting",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 200,
+        "p95ms": 272
+      },
+      {
+        "mode": "text",
+        "name": "date_understanding",
+        "total": 10,
+        "passed": 8,
+        "misses": [
+          101,
+          108
+        ],
+        "calls": 0,
+        "p50ms": 346,
+        "p95ms": 2742
+      },
+      {
+        "mode": "text",
+        "name": "gsm8k",
+        "total": 10,
+        "passed": 4,
+        "misses": [
+          100,
+          101,
+          104,
+          107,
+          108,
+          109
+        ],
+        "calls": 0,
+        "p50ms": 22479,
+        "p95ms": 48473
+      },
+      {
+        "mode": "voice",
+        "name": "boolean_expressions",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 208,
+        "p95ms": 337
+      },
+      {
+        "mode": "voice",
+        "name": "multistep_arithmetic_two",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 208,
+        "p95ms": 347
+      },
+      {
+        "mode": "voice",
+        "name": "word_sorting",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 162,
+        "p95ms": 202
+      },
+      {
+        "mode": "voice",
+        "name": "object_counting",
+        "total": 10,
+        "passed": 10,
+        "misses": [],
+        "calls": 0,
+        "p50ms": 238,
+        "p95ms": 572
+      },
+      {
+        "mode": "voice",
+        "name": "date_understanding",
+        "total": 10,
+        "passed": 8,
+        "misses": [
+          101,
+          108
+        ],
+        "calls": 0,
+        "p50ms": 357,
+        "p95ms": 1167
+      },
+      {
+        "mode": "voice",
+        "name": "gsm8k",
+        "total": 10,
+        "passed": 4,
+        "misses": [
+          100,
+          101,
+          104,
+          107,
+          108,
+          109
+        ],
+        "calls": 0,
+        "p50ms": 22284,
+        "p95ms": 47743
+      }
+    ]
+  },
+  "serialRepeat": {
+    "localReasoning": true,
+    "subset": [
+      "copa"
+    ],
+    "matchingLocalRequests": 10,
+    "requestDifferences": [],
+    "rows": [
+      {
+        "mode": "text",
+        "name": "copa",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "copa",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      }
+    ]
+  },
+  "pairedChecks": {
+    "transfer": {
+      "passedByStartingMode": {
+        "text": 16,
+        "voice": 16
+      },
+      "totalTurns": 32,
+      "completeConversations": 16,
+      "totalConversations": 16,
+      "p50ms": 247,
+      "p95ms": 1903
+    },
+    "breadth": {
+      "totalPerMode": 190,
+      "passed": {
+        "text": 149,
+        "voice": 150
+      },
+      "bothPassed": 149,
+      "passDisagreements": {
+        "copa": [
+          8
+        ]
+      },
+      "executionErrors": 0,
+      "newMisses": [],
+      "recovered": [
+        [
+          "voice",
+          "copa",
+          8
+        ]
+      ]
+    },
+    "additional": {
+      "totalPerMode": 60,
+      "passed": {
+        "text": 52,
+        "voice": 52
+      },
+      "bothPassed": 52,
+      "passDisagreements": {},
+      "executionErrors": 0
+    }
+  },
+  "longInput": {
+    "providerFixtureMaxExactCharactersPerMode": 64000,
+    "rejected": 64001
+  },
+  "graphics": {
+    "verifiedAfterReload": [
+      "image/png",
+      "video/webm"
+    ],
+    "modes": [
+      "text",
+      "voice transcript"
+    ],
+    "qualityGraded": false
+  }
+}

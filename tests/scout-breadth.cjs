@@ -59,9 +59,13 @@ function format(name,r,i){
 }
 async function assess(open){
   if(require('./scout-benchmark-model.cjs').model!=='local')throw Error('This test uses local inference only.');
+  const subset=process.argv.find(v=>v.startsWith('--tasks='))?.slice(8).split(',');
+  const names=subset || Object.keys(sources);
+  if(new Set(names).size!==names.length || names.some(n=>!Object.hasOwn(sources,n)))throw Error('Unknown or repeated task');
   const cases=[];
-  for(const name of Object.keys(sources))cases.push(...await read(name));
-  const rows=[];
+  for(const name of names)cases.push(...await read(name));
+  const rows=[],requests=new Map(),requestDifferences=[];
+  let compared=0;
   for(const voice of [false,true]){
     const scores=new Map();
     for(const {name} of cases)if(!scores.has(name)){
@@ -73,11 +77,22 @@ async function assess(open){
     if(!Number.isInteger(workers)||workers<1||workers>6)throw Error('Invalid worker count');
     await Promise.all(Array.from({length:workers},async()=>{
       while(next<cases.length)await open(async p=>{
+        // Compare the loopback request bodies, never persist prompts or headers.
+        const packets=[];
+        p.on('request',request=>{
+          if(new URL(request.url()).pathname==='/api/assistant/reason' && request.method()==='POST')
+            packets.push(crypto.createHash('sha256').update(request.postData() || '').digest('hex'));
+        });
         for(let k=0;k<50 && next<cases.length;k++){
           const {name,i,input,target}=cases[next++],row=scores.get(name);
           let answer;
           try{answer=await turn(p,input,voice);}
           catch(e){row.failures.push(i);console.error(name,i,e.message.slice(0,100));}
+          const key=name+'/'+i;
+          const packet=packets.splice(0).join('.');
+          if(!voice)requests.set(key,packet);
+          else if(requests.get(key)!==packet)requestDifferences.push(key);
+          else if(packet)compared++;
           if(answer?.trim()===target)row.passed++;
           else row.misses.push(i);
           if(++row.total===10){
@@ -88,6 +103,8 @@ async function assess(open){
       });
     }));
   }
-  console.log(JSON.stringify({localReasoning:!!process.env.SCOUT_LOCAL_REASONING_PORT,rows},null,2));
+  console.log(JSON.stringify({localReasoning:!!process.env.SCOUT_LOCAL_REASONING_PORT,subset,
+    matchingLocalRequests:compared,requestDifferences,rows},null,2));
+  if(requestDifferences.length)process.exitCode=1;
 }
 browserTest(assess).catch(e=>{console.error(e);process.exitCode=1;});

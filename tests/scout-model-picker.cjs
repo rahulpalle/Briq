@@ -40,9 +40,16 @@ async function main(){
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('https://**/*',r=>r.abort());
     const url='http://127.0.0.1:'+server.address().port+'/chat/new';
-    const trigger=page.locator('#assistant-model-trigger'),choice=page.locator('#assistant-model-choice');
-    const options=page.locator('#assistant-model-options button');
-    const slider=page.locator('#assistant-effort'),prompt=page.locator('#assistant-prompt');
+    let surface,trigger,choice,options,slider,prompt;
+    function useChat(root){
+      surface=root;
+      trigger=root.locator('#assistant-model-trigger');
+      choice=root.locator('#assistant-model-choice');
+      options=root.locator('#assistant-model-options button');
+      slider=root.locator('#assistant-effort');
+      prompt=root.locator('#assistant-prompt');
+    }
+    useChat(page);
     const label=()=>page.locator('#assistant-effort-label').textContent();
     const checkAuto=async()=>{
       assert.equal(await choice.innerText(),'Auto');
@@ -59,10 +66,10 @@ async function main(){
         const colors=Array.from(track.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g));
         assert.ok(colors.length>=2 && colors.every(([,r,g,b])=>r===g && g===b),track);
       }
-      const menu=page.locator('#assistant-provider-menu');
+      const menu=surface.locator('#assistant-provider-menu');
       if(await menu.isVisible()){
         const options=await menu.boundingBox();
-        const panel=await page.locator('.scout-model-panel').boundingBox();
+        const panel=await surface.locator('.scout-model-panel').boundingBox();
         assert.ok(Math.abs(options.y+options.height-panel.y)<1);
         assert.equal(await menu.evaluate(node=>getComputedStyle(node).boxShadow),'none');
       }
@@ -82,10 +89,10 @@ async function main(){
       await options.nth(index).click();
       await options.first().waitFor({state:'hidden'});
       assert.equal(await choice.isVisible(),true);
-      assert.equal(await page.locator('#settings-model').inputValue(),models[index-1] || ':auto');
+      assert.equal(await surface.locator('#settings-model').inputValue(),models[index-1] || ':auto');
       if(index===0)await checkAuto();
       else{
-        assert.ok(await page.locator('#assistant-effort-label').isVisible());
+        assert.ok(await surface.locator('#assistant-effort-label').isVisible());
         assert.ok(await slider.isVisible());
       }
     };
@@ -192,6 +199,9 @@ async function main(){
     await page.setViewportSize({width:1440,height:900});
     await page.goto(new URL('/recent',url).href);
     await page.locator('#assistant').click();
+    // The toolbar opens a second, live chat pane. The shell's copy is hidden.
+    useChat(page.frameLocator('iframe.live-tab-body[data-side=right]'));
+    await prompt.waitFor();
     await options.nth(5).waitFor({state:'attached'});
     await select(1);
     await slider.press('Home');
@@ -202,13 +212,13 @@ async function main(){
     createChart=true;
     await prompt.fill('Create a chart file named Regional sales with East 32 and West 24');
     await prompt.press('Enter');
-    const chartLink=page.locator('#assistant-thread').getByRole('button',{name:'Open Regional sales'});
+    const chartLink=surface.locator('#assistant-thread').getByRole('button',{name:'Open Regional sales'});
     await chartLink.first().waitFor();
     assert.equal(calls.at(-1).body.model,models[0]);
     assert.equal(calls.at(-1).body.reasoning.effort,'medium');
-    assert.ok(await page.evaluate(()=>files.some(file=>file.type==='Chart' && file.name==='Regional sales' && validChartReport(file.content))));
+    assert.ok(await prompt.evaluate(()=>files.some(file=>file.type==='Chart' && file.name==='Regional sales' && validChartReport(file.content))));
     await chartLink.first().click();
-    await page.frameLocator('iframe.live-tab-body:not([hidden])').locator('.report-plot svg').first().waitFor()
+    await page.frameLocator('iframe.live-tab-body[data-side=left]:not([hidden])').locator('.report-plot svg').first().waitFor()
       .catch(async error=>{await shot('chart-failure');throw error});
     await shot('chart');
     assert.deepEqual(errors,[]);

@@ -80,6 +80,16 @@ async function main(){
         const route=assistantRoute(sample);
         if(route.model!==complex.model || route.reasoningEffort!=='high')throw Error('Reasoning route missed '+sample);
       }
+      const previous='There are twenty children and four tables. How many seats per table?';
+      for(const sample of [previous,'What does this Python function return?','Compare the evidence for these two hypotheses',
+        'Explain the causes of the industrial revolution','Fix the error then rerun the tests','Why does the compiler throw an exception?']){
+        if(assistantRoute(sample).model!==complex.model)throw Error('Missing reasoning route: '+sample);
+      }
+      const correction=assistantRoute('Actually, use twelve instead.',{prior:previous,attachmentCount:0});
+      if(correction.model!==complex.model || correction.reasoningEffort!=='high')throw Error('Lost previous question');
+      if(assistantRoute('Hi there',{prior:previous,attachmentCount:0}).model!=='gpt-5-mini')throw Error('Unrelated turn inherited effort');
+      if(assistantRoute('Compare them',{attachmentCount:3}).model!==complex.model)throw Error('Dropped queued attachments');
+      if(assistantRoute('What is the weather?',{attachmentCount:0}).model!=='gpt-5-mini')throw Error('Unexpected high effort');
       setWorkspacePreference('assistantModel','gpt-5-mini');
       const manual=assistantRoute('Audit our quarterly plan');
       return [complex.model,complex.reasoningEffort,manual.model,manual.fallbackModel];

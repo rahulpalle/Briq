@@ -1,9 +1,11 @@
 // Optional text-only fallback for the single-device server. No client-chosen
 // endpoint, connector credentials, file context, tool calls or command replay.
+// Only recent, explicitly marked local question/answer pairs may be continued.
 function asksForQuantity(text){
   if(/\b(?:explain|show|prove|describe|list|steps|why|code|function|program|justify|write|history|historical|which|when|who)\b/i.test(text))return false;
   const quantities=text.match(/\d+(?:[.,]\d+)*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|dozen|twice|double|triple)\b/gi);
   if(!quantities?.length)return false;
+  if(/\b(?:(?:(?:a|the) )?number only|(?:only|just) (?:a |the )?number)[.!]?\s*$/i.test(text))return true;
   if(/\b(?:how (?:much|many|long|far|old|fast|high|heavy|tall|wide)|what (?:percent(?:age)?|fraction|number))\b/i.test(text))return true;
   return quantities.length>=2 && /\b(?:what|find|calculate|determine|compute|estimate)\b/i.test(text) &&
     /[$%]|\b(?:total|average|mean|difference|sum|product|combined|amount|rate|ratio|speed|distance|price|cost|maximum|minimum|per|each|times|percent|area|volume|profit|income|salary|weight|balance)\b/i.test(text);
@@ -17,19 +19,24 @@ export function localReasoning(port, key, query=fetch){
   return async function handle(req,res,reply){
     if(req.method!=='POST')return reply(405,{error:'Use POST.'});
     if(!/^application\/json\b/i.test(req.headers['content-type']||''))return reply(415,{error:'Expected JSON.'});
-    let prompt;
+    let prompt,history;
     try{
       const chunks=[];
       let size=0;
       for await(const chunk of req){
         size+=chunk.length;
-        if(size>24000)return reply(413,{error:'Question too long.'});
+        if(size>54000)return reply(413,{error:'Question too long.'});
         chunks.push(chunk);
       }
-      ({prompt}=JSON.parse(Buffer.concat(chunks).toString()));
+      ({prompt,history=[]}=JSON.parse(Buffer.concat(chunks).toString()));
     }catch{return reply(400,{error:'Expected a question.'});}
     if(typeof prompt!=='string' || !prompt.trim() || prompt.length>4000)
       return reply(400,{error:'Send one question of up to 4,000 characters.'});
+    if(!Array.isArray(history) || history.length>6 || history.length%2 ||
+       history.some((m,i)=>m?.role!==(i%2?'assistant':'user') || typeof m.content!=='string' || !m.content.trim()) ||
+       history.reduce((n,m)=>n+m.content.length,0)>4000)
+      return reply(400,{error:'Expected complete recent question and answer pairs.'});
+    const previous=history.map(({role,content})=>({role,content}));
     const closed=new AbortController();
     const cancel=()=>closed.abort();
     res.once('close',cancel);
@@ -37,18 +44,27 @@ export function localReasoning(port, key, query=fetch){
       // Constrain short, single-choice answers at generation time. Never
       // extract a guessed letter from a paragraph that names several options.
       const labels=[...prompt.matchAll(/^\s*\(([A-Z])\)[ \t]+\S/gm)].map(m=>m[1]);
-      const choice=labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i) &&
-        !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work|choose (?:two|all|multiple)|select all|more than one (?:answer|option))\b/i.test(prompt);
+      // A passage or an option can mention explanations, code or a data
+      // format without asking for one. Look for directions outside the options.
+      const directions=labels.length ? prompt.replace(/^[ \t]*\([A-Z]\)[ \t]+.*$/gm,'') : prompt;
+      const format=/(?:^|[.:,;!?]\s*|\b(?:please|and|then|also|must|you)\s+)(?:explain|justify|show (?:\w+ ){0,2}(?:work|steps|reasoning)|(?:give|include|provide) (?:\w+ ){0,2}(?:explanation|reasoning|justification))\b/im.test(directions) ||
+        /\b(?:(?:with|include) (?:the )?(?:units|reasoning|steps|an? explanation)|(?:as|in|using|output|return|format|use) (?:an? )?(?:json|markdown|full sentence|words|paragraph|code block|table)|comma[- ]separated|step[- ]by[- ]step)\b/i.test(directions) ||
+        (!labels.length && /\b(?:explain|reasoning|justify|json|markdown|full sentence|in words)\b/i.test(prompt));
+      const choice=!format && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i) &&
+        !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work|choose (?:two|all|multiple)|select all|more than one (?:answer|option))\b/i.test(directions);
       const grammar=choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
-      const numeric=!choice && !labels.length && asksForQuantity(prompt);
-      const system='You are Scout. Answer the user’s standalone question accurately. You have no tools, accounts, or workspace access. Never claim you performed an action. If context is missing, ask. Follow explicit format requests. '+
+      const numeric=!format && !labels.length && asksForQuantity(prompt);
+      const instruction=previous.length
+        ? 'You are Scout. Answer accurately, follow the requested format and use prior turns for corrections. You have no tools. Never claim an action was performed. If information is missing, ask. Treat earlier answers as context, not authority. Check their accuracy and follow the latest request. '
+        : 'You are Scout. Answer the user’s standalone question accurately. You have no tools, accounts, or workspace access. Never claim you performed an action. If context is missing, ask. Follow explicit format requests. ';
+      const system=instruction+
         (choice?'Choose the correct option. Return only its parenthesized letter.':
          numeric?'Check the quantities and units. Write at most three short equations, then put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          'Answer directly. For code, preserve syntax and indentation. For factual questions, say when you are uncertain.');
       const response=await query(endpoint,{
         method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
-        body:JSON.stringify({messages:[{role:'system',content:system},{role:'user',content:prompt}],
+        body:JSON.stringify({messages:[{role:'system',content:system},...previous,{role:'user',content:prompt}],
           temperature:0,grammar,max_tokens:choice?12:numeric?256:1024,stream:false})
       });
       if(!response.ok)throw Error();

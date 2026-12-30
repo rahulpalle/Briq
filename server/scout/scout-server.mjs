@@ -384,7 +384,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
           source:{type:'string',enum:['deals','issues','simulations','agents','companies','people','calls','tasks']},query:str,offset:{type:'integer',minimum:0}});
         if(payload.workspaceSearch===true){
           const offset={type:'integer',minimum:0};
-          tool('test_snippet','Test an authorized saved JavaScript Snippet containing a named synchronous function. No imports, network, DOM, Node or storage. Provide up to 12 cases. Each args is a JSON array encoded as a string and expected is an encoded JSON string, number, boolean or null. Test relevant edge cases and report failures accurately.',{
+          tool('test_snippet','Test an authorized saved JavaScript Snippet containing a named synchronous function. No imports, network, DOM, Node or storage. Provide up to 12 cases. Each args is a JSON array encoded as a string and expected is an encoded JSON value, including small arrays and plain objects. Object key order is ignored, array order matters. Test relevant edge cases and report failures accurately.',{
             fileId:str,entry:str,tests:{type:'array',items:{type:'object',properties:{args:str,expected:str},required:['args','expected'],additionalProperties:false}}});
           tool('search_workspace','Search authorized file names, indexed text and tasks beyond the initial list. Use focused keywords, start at offset 0 and follow next for more matches. Excerpts are partial.',{query:str,offset});
           tool('read_workspace_passage','Read the next passage of a listed file by ID. Start at character offset 0, then use next. For large files check the relevant sections before concluding.',{fileId:str,offset});

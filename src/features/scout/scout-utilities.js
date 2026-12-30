@@ -277,5 +277,43 @@ const scoutUtilities=(()=>{
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
     return countList(text) ?? calendar(text) ?? quantity(text) ?? expression(text);
   }
-  return {answer};
+  // Resolve only an unambiguous reference to the immediately preceding
+  // scalar. Never evaluate generated code or replay the last instruction.
+  function followUp(prompt,previous,original){
+    if(typeof previous!=='string' || prompt.length>140)return;
+    const q=spokenNumbers(prompt.toLowerCase().trim().replace(/[.?!]$/,'')
+      .replace(/^(?:(?:and|now|then|please|ok|okay|actually|no)[, ]+)+/,''));
+    if(/^\d{4}-\d\d-\d\d$/.test(previous)){
+      const when=q.match(/^(?:what (?:about|is|was) )?(\d{1,5} (?:days?|weeks?|months?|years?)) (later|earlier|before that|after that)$/);
+      if(when)return calendar('What is the date '+when[1]+(/earlier|before/.test(when[2])?' before ':' after ')+previous+'?');
+      return;
+    }
+    if(!/^-?\d+(?:\.\d+)?$/.test(previous) || Math.abs(Number(previous))>Number.MAX_SAFE_INTEGER)return;
+    // Only substitute one explicit operand in a previously verified calculation.
+    // A vague correction to a multi-number problem needs clarification.
+    const edit=q.match(/^(?:use|i meant|make it) (\d+(?:\.\d+)?) (?:instead of|not) (\d+(?:\.\d+)?)$/);
+    if(edit && typeof original==='string' && original.length<=500){
+      const input=spokenNumbers(original.toLowerCase());
+      if((quantity(input) ?? expression(input))!==previous)return;
+      const matches=[...input.matchAll(/\d+(?:\.\d+)?/g)].filter(m=>m[0]===edit[2]);
+      if(matches.length!==1 || /(?:negative|[-−])\s*$/.test(input.slice(0,matches[0].index)))return;
+      const i=matches[0].index;
+      const updated=input.slice(0,i)+edit[1]+input.slice(i+edit[2].length);
+      return quantity(updated) ?? expression(updated);
+    }
+    const target='(?:it|that|the (?:result|answer|total)|that (?:result|number|amount))';
+    const base='('+previous+')';
+    const op=q.match(new RegExp('^(multiply|divide) '+target+' by (-?\\d+(?:\\.\\d+)?)$'));
+    if(op)return expression(base+(op[1]==='multiply'?'*':'/')+op[2]);
+    const adjust=q.match(new RegExp('^(add|subtract) (-?\\d+(?:\\.\\d+)?) (to|from) '+target+'$'));
+    if(adjust && (adjust[1]==='add')===(adjust[3]==='to'))
+      return expression(base+(adjust[1]==='add'?'+':'-')+adjust[2]);
+    const simple=q.match(new RegExp('^(double|triple|halve|square) '+target+'$'));
+    if(simple)return expression(base+({double:'*2',triple:'*3',halve:'/2',square:'*'+base})[simple[1]]);
+    const pct=q.match(new RegExp("^(?:what(?: is|'s) )?(\\d+(?:\\.\\d+)?)\\s*(?:percent|%) of "+target+"$"));
+    if(pct)return expression(base+'*'+pct[1]+'/100');
+    const more=q.match(new RegExp("^(?:what(?: is|'s) )?"+target+" (plus|minus|times|divided by) (-?\\d+(?:\\.\\d+)?)$"));
+    if(more)return expression(base+' '+more[1]+' '+more[2]);
+  }
+  return {answer,followUp};
 })();

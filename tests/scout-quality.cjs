@@ -9,6 +9,13 @@ const {search,taskReport,excerpt}=require('../src/features/scout/scout-knowledge
 const {simulationLegacySeries}=require('../src/features/tools/simulations.js');
 const appSource=readFileSync(require.resolve('../src/features/scout/scout-apps.js'),'utf8');
 const apps=vm.runInNewContext(appSource+'\n;({scoutAppCommand,scoutBusinessRecords})',{assistantReadingMode:()=> 'workspace'});
+test('response formatting stays with the question, partial action plans stay blocked',()=>{
+  for(const prompt of ['Who took the notes? Just the name.', 'What year was it? Give just the year.',
+    'Correction, the elapsed time is 15 seconds. Give the new speed as a number only.',
+    'How many were present? Please give a total.'])assert.equal(parse(prompt),null,prompt);
+  for(const prompt of ['Create folder "Notes". Give a task.', 'Create folder "Notes". Just the name.'])
+    assert.throws(()=>parse(prompt),/clarify/,prompt);
+});
 const pick=(xs,i)=>xs[i%xs.length];
 const day=i=>new Date(Date.UTC(2032,0,1+i)).toISOString().slice(0,10);
 const stamp=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':');

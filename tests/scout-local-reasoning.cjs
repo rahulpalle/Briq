@@ -8,7 +8,7 @@ async function run(){
   assert.equal(localReasoning('',null),null);
   assert.throws(()=>localReasoning('9000',''));
   assert.throws(()=>localReasoning('9000/elsewhere','private'));
-  const requests=[],errors=[],hold=Promise.withResolvers();
+  const packets=[],requests=[],errors=[],hold=Promise.withResolvers();
   const server=createServer(async(req,res)=>{
     try{
       assert.equal(req.url,'/v1/chat/completions');
@@ -17,11 +17,16 @@ async function run(){
       for await(const chunk of req)raw+=chunk;
       const data=JSON.parse(raw),prompt=data.messages.at(-1).content;
       assert.equal(data.tools,undefined);
-      assert.equal(data.messages.length,2);
+      assert.equal(data.messages[0].role,'system');
+      assert.ok(data.messages.length<=8);
+      packets.push(data);
       requests.push(prompt);
       if(prompt==='Explain orbital motion')await hold.promise;
       let content='A shorter explanation';
-      if(prompt.includes('Options:')){
+      if(prompt.startsWith('Explain your choice')){
+        assert.equal(data.grammar,undefined);
+        content='Option B describes a group.';
+      }else if(prompt.includes('Options:')){
         assert.equal(data.grammar,'root ::= "(" [ABC] ")"');
         content='(B)';
       }else if(prompt.includes('How many'))content='14 + 3 = 17\n17';
@@ -56,7 +61,54 @@ async function run(){
       assert.equal(await page.evaluate(()=>assistantConversation().content.at(-1).text),'A shorter explanation');
       assert.equal(await page.locator('.scout-queued').count(),0);
       assert.match(await turn(page,'Please interrupt me during this explanation',false),/local reasoning model/i);
+      const next={followUp:true};
+      for(const voice of [true,false]){
+        const count=requests.length;
+        assert.equal(await turn(page,'What is eight times five?',voice),'40');
+        assert.equal(await turn(page,'Actually, use twelve instead of eight.',!voice,next),'60');
+        assert.equal(await turn(page,'What is the date 1 day after 2028-02-27?',voice),'2028-02-28');
+        assert.equal(await turn(page,'What about two days later?',!voice,next),'2028-03-01');
+        assert.equal(await turn(page,'What is 18 times 5?',voice),'90');
+        assert.equal(await turn(page,'Now double that',!voice,next),'180');
+        assert.equal(await turn(page,'And subtract 3 from it',voice,next),'177');
+        assert.equal(requests.length,count);
+        await turn(page,'Why did that work?',!voice,next);
+        const history=packets.at(-1).messages.slice(1,-1);
+        assert.deepEqual(history.map(m=>m.content),['What is 18 times 5?','90','Now double that','180','And subtract 3 from it','177']);
+        await turn(page,'Try a different explanation',voice,next);
+        assert.equal(packets.at(-1).messages.length,8);
+        assert.equal(packets.at(-1).messages[1].content,'Now double that');
+        await turn(page,mc,voice);
+        assert.equal(packets.at(-1).messages.length,2);
+        assert.equal(await turn(page,'These findings may explain a delay.\n'+mc.replace('tree','justifiable'),voice),'(B)');
+        assert.match(packets.at(-1).messages[0].content,/standalone/);
+        await turn(page,'Explain your choice for this:\n'+mc,!voice,next);
+        assert.match(packets.at(-1).messages[0].content,/prior turns/);
+        assert.equal(packets.at(-1).messages[2].content,'(B)');
+        assert.equal(packets.at(-1).grammar,undefined);
+        await turn(page,'How many grams are in 3 kilograms? Include units.',voice,next);
+        assert.doesNotMatch(packets.at(-1).messages[0].content,/without units/);
+        await turn(page,'hello',voice,next);
+        await turn(page,'Explain resonance',!voice,next);
+        assert.equal(packets.at(-1).messages.length,2);
+      }
+      const shape=await page.evaluate(()=>{
+        const u={id:'q',role:'user',scopeId:'current',text:'ours'};
+        const a={role:'assistant',replyTo:'q',localExchange:'off',text:'answer'};
+        const read=(q,r)=>scoutLocalHistory({scopeMode:'off',scopeProject:'current',thread:{content:[{...u,...q},{...a,...r}]}}).length;
+        return [read({},{}),read({scopeId:'other'},{}),read({sources:[{}]},{}),read({},{localExchange:'page'}),
+          read({},{deliveries:[{}]}),read({},{text:'z'.repeat(4001)}),read({},{replyTo:'other'})];
+      });
+      assert.deepEqual(shape,[2,0,0,0,0,0,0]);
+      const denied=await page.evaluate(async()=>{
+        const user={role:'user',content:'a'},answer={role:'assistant',content:'b'};
+        return Promise.all([[user],[answer,user],[{role:'system',content:'test'},answer],[user,{...answer,content:'x'.repeat(4000)}],
+          Array(4).fill([user,answer]).flat()].map(history=>fetch('/api/assistant/reason',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({prompt:'hello',history})}).then(r=>r.status)));
+      });
+      assert.deepEqual(denied,[400,400,400,400,400]);
       assert.deepEqual(errors,[]);
+      console.log('PASS cross-mode corrections, format overrides, history limits and isolation');
       console.log('PASS model isolation, numeric and choice answers, local steering and service failure');
     }),{reasoningPort:String(server.address().port),reasoningKey:'private'});
   }finally{

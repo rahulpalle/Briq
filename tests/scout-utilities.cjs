@@ -55,3 +55,28 @@ test('large literal script inspection reads the last line without interpreting c
   assert.equal(tools.answer('Find "token" in this script:\n'+block),'1 matching line\nLine 2001 · last token');
   assert.match(tools.answer('Count the lines in this script:\n'+block),/^2001 lines · 6002 words/);
 });
+test('follow-up arithmetic accepts complete operations on one scalar only',()=>{
+  for(const [query,n,result] of [
+    ['Now multiply that by twenty-five.', '12','300'],
+    ['And add 4 to the result', '-3','1'],
+    ['Subtract 12 from it.', '4','-8'],
+    ['What is 15% of that?', '300','45'],
+    ['What is that divided by two?', '-3','-1.5'],
+    ['Square that number.', '-7','49'],
+    ['Now halve the total', '77','38.5']
+  ])assert.equal(tools.followUp(query,n),result,query);
+  for(const [q,n] of [['divide that by zero','14'],['multiply it by 2 then send it','4'],
+      ['double it','2 meters'],['halve it','1+2'],['square it','99999999999'],
+      ['add 4 from it','7'],['subtract 4 to that','7'],['triple it',undefined]])
+    assert.equal(tools.followUp(q,n),undefined,q);
+});
+test('corrections edit only one known operand and anchored date shifts cross leap days',()=>{
+  assert.equal(tools.followUp('Use twelve instead of eight','40','What is eight times five?'),'60');
+  assert.equal(tools.followUp('I meant 20 not 10','8','What is 10% of $80?'),'16');
+  assert.equal(tools.followUp('Two days later','2028-02-28'),'2028-03-01');
+  assert.equal(tools.followUp('What about one week earlier?','2028-01-02'),'2027-12-26');
+  for(const [q,v,old] of [['Use 2 instead of 3','9','3 times 3'],['Use 2 instead of 3','9','3 times 4'],
+    ['Use 2 instead of 3','3','Send 3 items'],['Use 2 instead of 3','-3','negative three times one'],
+    ['One month later','2025-01-31'],['Three days later','2025-02-29'],['One day later and send the mail','2027-11-10']])
+    assert.equal(tools.followUp(q,v,old),undefined,q);
+});

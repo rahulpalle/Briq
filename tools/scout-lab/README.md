@@ -1,0 +1,55 @@
+# Scout tuning lab
+
+This is an offline experiment for an Apple silicon Mac with Python 3.12. The app does not load any adapter from this directory. [MLX LM](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md) trains small low-rank updates to a quantized [Qwen3 4B Instruct 2507 model](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/tree/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b). Checkpoints and generated examples stay outside the repository. No provider key, personal messages, workspace exports, recordings, or eval prompts are training inputs.
+
+## Reproduce
+
+From the project root in a new shell, download the pinned snapshot once. The weights take about 2.3 GB. A run also needs a temporary virtual environment and space for adapters. Keep the lab folder for comparisons.
+
+```sh
+export LAB="$(mktemp -d)"
+python3.12 -m venv "$LAB/venv"
+. "$LAB/venv/bin/activate"
+python -m pip install mlx-lm==0.32.2 mlx==0.33.0 transformers==5.27.1
+export HF_HOME="$LAB/hf" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+python -c 'from huggingface_hub import snapshot_download; import os; snapshot_download(repo_id="mlx-community/Qwen3-4B-Instruct-2507-4bit", revision="50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b", local_dir=os.environ["LAB"]+"/qwen", allow_patterns=["*.json","*.txt","*.jinja","*.safetensors"], token=False)'
+export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1
+python tools/scout-lab/examples.py "$LAB/data"
+python tools/scout-lab/prepare.py "$LAB/qwen" "$LAB/instruct"
+python tools/scout-lab/challenge.py "$LAB/qwen" "$LAB/base.json"
+```
+
+The original template added an empty reasoning field to final assistant training targets. The staged copy aligns the targets with normal instruct replies. For the second experiment use the following settings.
+
+```sh
+python -m mlx_lm lora --model "$LAB/instruct" --data "$LAB/data" \
+  --adapter-path "$LAB/adapter2" --train --mask-prompt --batch-size 4 \
+  --num-layers 8 --iters 24 --learning-rate 0.000008 --steps-per-report 8 \
+  --steps-per-eval 24 --val-batches 7 --save-every 24 --max-seq-length 256 --seed 91
+python tools/scout-lab/challenge.py "$LAB/instruct" "$LAB/tuned2.json" --adapter "$LAB/adapter2"
+python tools/scout-lab/compare.py "$LAB/base.json" "$LAB/tuned2.json"
+```
+
+For the first experiment use the original snapshot for training and evaluation, a separate output directory, 48 steps, a learning rate of 0.00005 and eight validation batches. Both adapters failed the screen. The 192 synthetic examples come from 16 patterns. A separate validation split uses the same patterns with changed parameters. Low loss on that split is weak evidence of transfer.
+
+The challenge is a small screening set. It uses greedy generation in batches of eight, up to 48 answer tokens, and exact comparison after trimming and case folding. Each multi-turn item supplies its earlier exchanges. Pass `--case-sensitive` to `compare.py` for a second, stricter check of transformations and code. The comparator recomputes correctness from the actual responses and rejects missing, duplicate and mismatched cases. Exit 1 means keep the base model. To advance, a candidate must gain overall with no category decline and preserve every previously correct evidence case. Exit 0 only qualifies it for further evaluation. Never select a release from this screen alone.
+
+## Measure chat and voice together
+
+These are application tests on the optional loopback server. Follow the [local server instructions](../../docs/SCOUT-QUEUE-AND-REASONING.md) with a fresh key, three slots and 24,576 context tokens in total. Set the results folder to an empty location. The public suites use cached public data or retrieve their pinned datasets. Run the three suites sequentially. The conversation test returns a nonzero status if any expected answer is missed. No real connector or audio transcription is used.
+
+```sh
+export RESULTS="$(mktemp -d)" SCOUT_WORKERS=3
+node tests/scout-local-transfer.cjs > "$RESULTS/transfer.json"
+node tests/scout-breadth.cjs > "$RESULTS/breadth.json"
+node tests/scout-public.cjs --start=100 --count=10 --workers=3 > "$RESULTS/beyond.json"
+python3 tools/scout-lab/paired.py "$RESULTS" --reference docs/scout-queue-results.json
+```
+
+To isolate a difference, repeat just the relevant category with one worker, for example `SCOUT_WORKERS=1 node tests/scout-breadth.cjs --tasks=copa`. The script compares checksums of the app’s requests to the local reasoning endpoint across modes, excluding headers. It saves only counts and the IDs of differing requests. Subset results cannot replace a full run.
+
+Stop the server as described in the local server instructions. The scorer rejects missing or duplicated rows and mismatched offsets. With a matching reference on the same dataset revision it also lists every newly missed and recovered breadth question. An incomplete transfer, execution error, difference in question pass outcomes between modes or new breadth miss gives a nonzero exit code. Both modes can still make the same mistakes. Its disagreements measure whether one mode passed a question that the other missed. Two wrong answers can differ and still count as the same outcome. The reported conversation times include app orchestration and local generation on final transcripts. They exclude speech processing and playback.
+
+## Next experiment
+
+Collect distinct, reviewed examples across multiple problem families. Split by template and source before training. Include missing information, revised assumptions, code results, corrections, short spoken requests, and long-form writing. Keep private data out unless specifically authorized and sanitized. Keep a fresh final test set sealed until the recipe is frozen. Score natural free-form quality, exact results, refusals, time to first response, memory use, and repeated workflow outcomes individually. Test any candidate in a controlled chat and call environment before considering it for an opt-in release. Never grant a model permission to make a write based on a benchmark score.

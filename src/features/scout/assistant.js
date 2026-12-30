@@ -1191,6 +1191,32 @@ function acceptScoutDirection(request,entry){
   return true;
 }
 
+// Keep a short, continuous exchange. Never forward workspace turns, connector
+// results, a pending review, a different scope or a partial pair to loopback.
+function scoutLocalHistory(request){
+  const messages=request.thread.content;
+  const history=[];
+  let left=4000;
+  for(let i=messages.length-1;i>0 && history.length<6;){
+    const answer=messages[i--];
+    if(answer.role!=='assistant' || answer.localExchange!==request.scopeMode ||
+       !answer.replyTo || !answer.text || answer.retryable || answer.changes?.length ||
+       answer.links?.length || answer.deliveries?.length || answer.attachmentInfo?.length ||
+       !scoutAvailableHistory(answer))break;
+    const directions=[];
+    while(i>=0 && messages[i].directionFor===answer.replyTo)directions.unshift(messages[i--]);
+    const question=messages[i--];
+    if(question?.id!==answer.replyTo || question.scopeId!==request.scopeProject ||
+       [question,...directions].some(m=>m.role!=='user' || !m.text || m.sources?.length ||
+         m.attachmentNames?.length || !scoutAvailableHistory(m)))break;
+    const content=[question,...directions].map(m=>m.text).join('\n\nAdditional direction: ');
+    left-=content.length+answer.text.length;
+    if(left<0)break;
+    history.unshift({role:'user',content},{role:'assistant',content:answer.text});
+  }
+  return history;
+}
+
 // Local reasoning has no action permissions. A steer supersedes only the
 // pending read-only completion, with the new direction saved in the same chat.
 async function scoutLocalTurn(request,prompt){
@@ -1216,7 +1242,7 @@ async function scoutLocalTurn(request,prompt){
     const inference=new AbortController();
     request.steer=()=>inference.abort();
     try{
-      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]));
+      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]),scoutLocalHistory(request));
       await scoutWaitForVoice(request);
       request.signal.throwIfAborted();
       if(!inference.signal.aborted){
@@ -1231,9 +1257,9 @@ async function scoutLocalTurn(request,prompt){
   }
 }
 
-async function scoutReasonLocally(prompt,signal){
+async function scoutReasonLocally(prompt,signal,history=[]){
   const response=await fetch(scoutEndpoint('reason'),{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({prompt}),signal});
+    body:JSON.stringify({prompt,history}),signal});
   const result=await response.json();
   signal?.throwIfAborted();
   if(!response.ok || !result.text)throw Error(result.error || 'Local reasoning is unavailable.');
@@ -1755,9 +1781,10 @@ async function scoutTestSnippet(file,{entry,tests},signal){
   if(typeof entry!=='string'||!/^[A-Za-z_$][\w$]{0,79}$/.test(entry)||!Array.isArray(tests)||!tests.length||tests.length>12)
     throw Error('Specify a JavaScript function name and 1–12 tests.');
   const cases=tests.map(({args,expected})=>{
+    if(typeof args!=='string'||typeof expected!=='string'||args.length>16000||expected.length>4000)
+      throw Error('Use small JSON inputs and expected results.');
     const input=JSON.parse(args),result=JSON.parse(expected);
-    if(!Array.isArray(input)||result!==null&&!['string','number','boolean'].includes(typeof result))
-      throw Error('Use an array of arguments and a primitive expected value.');
+    if(!Array.isArray(input))throw Error('Use a JSON array of arguments.');
     return {args:input,expected:result};
   });
   signal.throwIfAborted();
@@ -3298,7 +3325,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     inputError='Remove the attachments to work on the Office selection.';
   }
   const selectedScope=assistantProjects.get(assistantThreadId) || 'current';
-  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt);
+  const previous=priorMessages.at(-1);
+  const prior=previous?.role==='assistant' && !previous.retryable && previous.replyTo &&
+    priorMessages.findLast(m=>m.role==='user' && m.id===previous.replyTo && m.scopeId===selectedScope)?.text;
+  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior});
   const skills=chatSkills(assistantThreadId);
   const agent=chatAgent(assistantThreadId);
   const guided=Boolean(agent || skills.length);
@@ -3432,7 +3462,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         if(!localReasoningAvailable)throw Error('Choose a reasoning model in Settings → Chat to answer this question.');
         answer=await scoutLocalTurn(request,fullPrompt);
       }
-      if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true}))throw Error('Could not save the reply.');
+      if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
       return;
     }
     const media=!guided && !useSelection && !attached.length && !unfinished && !resume && scoutMedia.intent(fullPrompt);
@@ -3458,9 +3488,11 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       return;
     }
     if(model==='local' && !guided && !useSelection && !attached.length && !resume){
-      const answer=scoutUtilities.answer(fullPrompt);
+      const localTurns=scoutLocalHistory(request);
+      const answer=scoutUtilities.answer(fullPrompt) ??
+        scoutUtilities.followUp(fullPrompt,localTurns.at(-1)?.content,localTurns.at(-2)?.content);
       if(answer){
-        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true}))throw Error('Could not save the reply.');
+        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
         return;
       }
     }
@@ -3959,7 +3991,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       request.awaitingReply=false;
     }
     const latest = assistantConversation(id);
-    if (latest && !writeAssistantMessage(latest,'assistant',reply,{inlineKind:request.inlineKind || undefined,links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,
+    if (latest && !writeAssistantMessage(latest,'assistant',reply,{...(request.localQuestion?{localExchange:readingMode}:{}),inlineKind:request.inlineKind || undefined,links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,
       edits:artifact?[{after:scoutStoredFile(artifact.id) || artifact}]:[],finalAnswer:!artifact,appTarget:request.appTarget,notificationTarget:request.notificationTarget,
       ...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
     if (assistantThreadId === id) $('assistant-status').textContent = '';

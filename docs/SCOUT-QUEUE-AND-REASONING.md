@@ -4,6 +4,8 @@ Local branch `codex/scout-autonomy-benchmarks` · December 30, 2026 · Code `1d0
 
 **On the 300-question comparison set, Scout scored 276/300 in chat and 273/300 on voice transcripts with local reasoning enabled**. See the [question-level misses and timings](scout-queue-results.json), [source manifest](../tests/scout-breadth-sources.json) and [earlier evaluation](SCOUT-ASSESSMENT.md).
 
+See the [later chat and call audit](SCOUT-TRAINING-AUDIT.md) for updated local context handling, speech capture, cross-mode tests and model experiments. The following results describe the earlier checkpoint.
+
 ## Queue behavior
 
 The previous idle button said **Send** whenever a chat had no active request or pending submission. After Stop or cancellation that made a saved follow-up look like a delivery confirmation. The voice overlay also cached its button without tracking a change in the active request.

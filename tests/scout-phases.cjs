@@ -228,6 +228,10 @@ async function main(){
       return [await check('function check(){return [typeof fetch,typeof window,typeof localStorage,typeof process].join()}','"undefined,undefined,undefined,undefined"'),
         await check('function check(){while(true){}}','0')];
     });
+    const nested=await p.evaluate(()=>scoutTestSnippet({type:'Snippet',content:'function stats(xs){return {values:xs, count:xs.length}}'},{
+      entry:'stats',tests:[{args:'[[3,5]]',expected:'{"count":2,"values":[3,5]}'},
+        {args:'[[3,5]]',expected:'{"count":2,"values":[5,3]}'}]},new AbortController().signal));
+    assert.deepEqual(nested.results.map(r=>r.pass),[true,false]);
     assert.equal(isolated.passed,1);
     assert.equal(timeout.passed,0);
     console.log('PASS isolated JS tests, wrong output, no host primitives and infinite-loop timeout');

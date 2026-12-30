@@ -61,6 +61,9 @@ function scoutCommandPhrases(encoded,strings){
   }
   const sentences=sequence.replace(/\uE000(\d+)\uE001(?=\s+(?:Create|Make|Block|Give|Save|Draft|Add|Leave|Schedule|Put|Set up|Start)\s)/g,(token,n)=>/[.!?]$/.test(strings[n])?token+'.':token);
   const steps=sentences.split(/(?:[.!?]\s+|[;\n]+\s*|,?\s+(?:and\s+)?then\s+)(?=(?:then )?(?:please )?(?:create|make|block|give|save|draft|add|leave|schedule|put|set up|start|just|append|rename|move|mark|assign|complete|set|reschedule|open|star|unstar)\s)/i);
+  // Formatting requests such as "Just the number" can also follow a
+  // question. Only interpret later clauses as dependencies of a command.
+  if(steps.length>1 && !/^(?:create|make|add|block|save|draft|leave|schedule|put|store|start|append|rename|move|mark|assign|complete|set|reschedule|open|enter|star|unstar|cancel|prepare|write|take|(?:meeting )?notes?)\b/i.test(steps[0].trim().replace(polite,'')))return null;
   const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
   const normalizeDate=(_,month,day,year)=>year+'-'+String(months.indexOf(month.slice(0,3).toLowerCase())+1).padStart(2,'0')+'-'+day.padStart(2,'0');
   const date=/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) (\d\d?)(?:st|nd|rd|th)?,? (\d{4})\b/gi;
@@ -132,6 +135,7 @@ function assistantLocalActions(prompt) {
      /\b(?:only after|only upon|subject to|pending approval|as long as|after (?:you|we|they|the|my|our|approval|[^.!?\n]{1,90}\b(?:confirm|approv|repl|respond|accept)\w*))\b/i.test(protectedText))
     throw Error('Please ask again once the condition is met. No changes were made.');
   const encoded=scoutCommandPhrases(protectedText,strings);
+  if(encoded===null)return null;
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);
   const verb='(?:create|make|add|append|rename|move|open|enter|star|unstar|mark|assign|set|complete|schedule|reschedule|cancel|draft)';
   if(/\bthen (?:give|block|put|leave|save|start|set up)\b/i.test(encoded))return null;

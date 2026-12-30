@@ -2,8 +2,11 @@
 // actual capture processor. This measures gating, never word recognition.
 const fs=require('node:fs'),crypto=require('node:crypto'),zlib=require('node:zlib'),vm=require('node:vm');
 const path=process.env.SCOUT_SPEECH_DATA || require('node:path').join(require('node:os').tmpdir(),'bq-speech-test.tar.gz');
-const source=process.argv.includes('--baseline')
-  ? require('node:child_process').execFileSync('git',['show','9e32582:src/features/scout/voice-capture.js'],{encoding:'utf8'})
+const revision=process.argv.find(v=>v.startsWith('--revision='))?.slice(11) ??
+  (process.argv.includes('--baseline')?'9e32582':undefined);
+if(revision!==undefined && !/^[0-9a-f]{7,40}$/i.test(revision))throw Error('Use a commit hash for --revision');
+const source=revision
+  ? require('node:child_process').execFileSync('git',['show',revision+':src/features/scout/voice-capture.js'],{encoding:'utf8'})
   : fs.readFileSync('src/features/scout/voice-capture.js','utf8');
 const holdout=process.argv.includes('--holdout');
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
