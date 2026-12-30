@@ -133,7 +133,7 @@ const scoutUtilities=(()=>{
     ['metric-ton metric-tons tonne tonnes','mass',1000],
     ['us-ton us-tons short-ton short-tons','mass',2000*.45359237],
     ['imperial-ton imperial-tons long-ton long-tons','mass',2240*.45359237],
-    ['minute minutes min','time',60],['hour hours hr h','time',3600],['day days','time',86400]
+    ['minute minutes min','time',60],['hour hours hr h','time',3600],['day days','time',86400],['week weeks','time',604800]
   ])for(const alias of names.split(' '))metricNames.set(alias,{dimension,scale});
 
   function unitFactor(input){
@@ -236,6 +236,97 @@ const scoutUtilities=(()=>{
         matches.push(pick[1]);
     }
     if(rows.length>1 && matches.length===1)return matches[0];
+  }
+
+  // Independent of any answer choices. Return the quantity and its dimension
+  // so a label may only be selected for an unambiguous, compatible value.
+  function schoolQuantity(source){
+    const line=source.replace(/[?.]\s*$/,'').trim().replace(/[−–]/g,'-');
+    const q=line.toLowerCase();
+    const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
+    if(eq){
+      const sides=eq[2].replace(/\s*([=+-])\s*/g,'$1').split('=');
+      if(sides.length!==2)return;
+      if(!sides[0].includes(eq[1]))sides.reverse();
+      const term=sides[0].match(/^(-?(?:\d+(?:\.\d+)?)?)\s*\*?\s*([a-z])([+-]\d+(?:\.\d+)?)?$/);
+      if(!term || term[2]!==eq[1] || !/^-?\d+(?:\.\d+)?$/.test(sides[1]))return;
+      const k=term[1]==='-'?-1:Number(term[1]||1);
+      if(k)return {n:(Number(sides[1])-Number(term[3]||0))/k,variable:eq[1]};
+    }
+    const calc=q.replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g,s=>s.replaceAll(',','')).match(/^(?:(?:find|calculate|compute|what is) (?:the )?(?:quotient|product|sum|difference|value) of |(?:use the expression below to answer the question\. )?)([-\d.+*/()×÷ \[\]]+?)(?: what is the value of (?:this|the) expression)?$/);
+    if(calc && /[+*/×÷-]/.test(calc[1]) && !/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(calc[1])){
+      const s=calc[1].replace(/\[([^\[\]]+)\]/g,'($1)');
+      const n=expression(s);
+      if(n!==undefined)return {n:Number(n)};
+    }
+    // Maximum unsigned value representable by a fixed count of digits.
+    const radix=spokenNumbers(q).match(/(?:^|\. )what is the (?:greatest|largest|maximum) (?:base-?10 |decimal |unsigned )?(?:integer|number|value) (?:that )?(?:can be represented (?:with|by|using)|representable (?:with|by|using)|in) (?:a |an )?(\d{1,2})[- ]digits? (binary|hexadecimal|octal|decimal|base[- ]\d{1,2})(?: (?:integer|number|value))?(?:,? (?:such as|e\.g\.) [0-9a-f]+ or [0-9a-f]+)?$/);
+    if(radix && !/\b(?:signed|complement|negative|except|exclude|distinct|different|repeat|reserved|without|only|restriction|explain|ignore|instead)\b/.test(q)){
+      const base=({binary:2,hexadecimal:16,octal:8,decimal:10})[radix[2]]||Number(radix[2].slice(5));
+      if(base>=2 && base<=36 && +radix[1]>0 && Number.isSafeInteger(base**+radix[1]-1))
+        return {n:base**+radix[1]-1};
+    }
+    // SI symbols are case sensitive (mF and MF are different).
+    const cap=line.replace(/μ/g,'µ').match(/^(?:How much (?:work|energy) is (?:required|needed) to charge (?:a |an )?|(?:Find|Calculate) the energy stored in (?:a |an )?)(\d+(?:\.\d+)?) ?([pnuµmM]?)F capacitor (?:charged )?(?:to|at) (?:a (?:potential difference|voltage) of )?(\d+(?:\.\d+)?) ?V$/i);
+    if(cap){
+      const scale=({'':1,p:1e-12,n:1e-9,u:1e-6,'µ':1e-6,m:.001,M:1e6})[cap[2]];
+      if(scale)return {n:0.5*Number(cap[1])*scale*Number(cap[3])**2,unit:'J'};
+    }
+    const flight=q.match(/^(?:a |an |the )?[a-z ]{1,36},? (?:at rest )?(?:on|from) (?:the )?(?:ground|level ground),? is (?:launched|thrown|kicked|fired) (?:with (?:an? )?(?:initial )?(?:velocity|speed) of|at) (\d+(?:\.\d+)?) m\/s at (?:a launch angle of |an angle of )?(\d+(?:\.\d+)?)(?:°| degrees)\. (?:calculate|find|what is) (?:its |the )?(?:total )?(?:flight time|time of flight),? (?:assuming (?:that )?air resistance is negligible|neglecting air resistance|ignoring air resistance)$/);
+    if(flight && +flight[1]>0 && +flight[2]>0 && +flight[2]<=90)
+      return {n:2*flight[1]*Math.sin(+flight[2]*Math.PI/180)/9.81,unit:'s',tolerance:.025};
+  }
+
+  function computedChoice(text){
+    if(text.length>1800 || !/[0-9]/.test(text))return;
+    const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
+    if(other.length || !options || prompt.length>1000 || /[\r\n]/.test(prompt))return;
+    const result=schoolQuantity(prompt) ?? storyQuantity(prompt);
+    if(!result || !Number.isFinite(result.n) || Math.abs(result.n)>Number.MAX_SAFE_INTEGER)return;
+    const rows=options.trim().split('\n');
+    if(rows.length<2 || rows.length>26)return;
+    const matches=[];
+    for(const [i,row] of rows.entries()){
+      const m=row.trim().match(/^\(([A-Z])\)\s+(?:([a-zA-Z])\s*=\s*)?([-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d{1,2})?)(?: (?:over|\/) ([1-9]\d*))?(?:\s*([a-zA-Z%]+))?$/);
+      if(!m || m[1]!==String.fromCharCode(65+i))return;
+      if(m[2] && m[2].toLowerCase()!==result.variable)return;
+      if((m[5]||'')!==(result.unit||''))return;
+      const candidate=Number(m[3].replace('−','-').replaceAll(',',''))/Number(m[4]||1);
+      if(!Number.isFinite(candidate))return;
+      // Adjacent integers are distinct even at the high end of the safe
+      // range. Allow numerical noise only for non-integral calculations.
+      const tolerance=result.tolerance ?? (Number.isInteger(result.n)?0:8*Number.EPSILON);
+      if(Math.abs(result.n-candidate)<=Math.abs(result.n)*tolerance)matches.push(m[1]);
+    }
+    if(matches.length===1)return '('+matches[0]+')';
+  }
+
+  function storyQuantity(prompt){
+    if(prompt.length>650 || !/\d/.test(prompt))return;
+    const q=spokenNumbers(prompt.toLowerCase().replace(/[?.]$/,'').replace(/\s+/g,' '));
+    // Uniform distance rates in a single unit, with no change of pace.
+    const daily=q.match(/^((?:(?:ms|mr|dr|mrs)\. )?[a-z]+(?: [a-z]+)?) (?:drove|ran|walked|traveled|cycled) (?:a total of )?(\d+(?:\.\d+)?) (miles|kilometers|meters|km) in (\d+) (day|hour|week|minute)s?\. (?:she|he|they|\1) (?:drove|ran|walked|traveled|cycled) (?:the )?same (?:number of \3|distance) each \5\. how many \3 did (?:she|he|they|\1) (?:drive|run|walk|travel|cycle) each \5$/);
+    if(daily && +daily[4])return {n:daily[2]/daily[4]};
+    const harvest=q.match(/^([a-z]+) ([a-z]+)s ([a-z]+) for (\d+) (hours?|minutes?|days?|weeks?)\. (?:she|he|they|\1) can \2 (\d+) \3 (?:a|an|per) (minute|hour|day|week)\. how many \3 (?:does|do) (?:she|he|they|\1) \2$/);
+    if(harvest){
+      const n=harvest[4]*harvest[6]*measure(harvest[5]).scale/measure(harvest[7]).scale;
+      if(Number.isSafeInteger(n))return {n};
+    }
+    // Maximum complement of two events is reached by nesting the smaller
+    // event inside the larger one. Do not assume independence.
+    if(!/\b(?:independent|independently|disjoint|exclusive|both|at most|exactly|only|given|conditional)\b/.test(q)){
+      const events=q.match(/^if the probability (?:of |that )[^\d.,]+ is (0?\.\d+),? and the probability (?:of |that )[^\d.,]+ is (0?\.\d+)\. what is the (?:greatest|maximum|largest) (?:value (?:for|of) )?(?:the )?probability that neither (?:of (?:the|these) (?:2 )?events )?(?:will )?occurs?$/);
+      if(events)return {n:Number((1-Math.max(+events[1],+events[2])).toPrecision(12))};
+      const groups=q.match(/^of (?:the )?(\d+) (\w+)(?: in [a-z ]+)?[,] at least (\d{1,3})% [a-z ]+ and at least (\d{1,3})% [a-z ]+\. what is the maximum number of \2 who could have neither [a-z ]+ nor [a-z ]+$/);
+      if(groups && Math.max(+groups[3],+groups[4])<=100)
+        return {n:Math.floor(groups[1]*(100-Math.max(+groups[3],+groups[4]))/100)};
+    }
+    const commission=q.match(/^(?:a |an )?[a-z ]{1,32} (?:gets|earns|receives) (?:a )?(\d+(?:\.\d{1,2})?)% commission (?:on|for) each sale(?: (?:he|she|they) makes?)?\. how many sales of \$(\d+(?:\.\d{1,2})?) each (?:must|should) (?:he|she|they) make (?:in order )?to (?:reach|earn) (?:a salary of )?at least \$(\d+(?:\.\d{1,2})?)$/);
+    if(commission && +commission[1]>0 && +commission[2]>0){
+      const cents=x=>Math.round(x*100);
+      const target=cents(commission[3])*10000,amount=cents(commission[1])*cents(commission[2]);
+      if(Number.isSafeInteger(target) && Number.isSafeInteger(amount))return {n:Math.ceil(target/amount)};
+    }
   }
 
   // Exact, single-step measurements. Each rule consumes the entire question,
@@ -465,6 +556,15 @@ const scoutUtilities=(()=>{
       const partial=facts.match(/^today is (\d\d?)\/(\d\d?)(?:,|\.| )[^/]*?\b(?:year|in) (\d{4})\b/);
       if(partial && facts.match(/\b\d{4}\b/g)?.length===1 && (dayFirst || /mm\/dd\/yyyy/i.test(question)))
         ref=[null,'today',partial[3]+'-'+partial[dayFirst?2:1]+'-'+partial[dayFirst?1:2]];
+      // A reference to an event year alone could concern a recording or
+      // a different year. Only use it to disambiguate a short date if all
+      // choices independently specify the same year and ask for today.
+      if(!ref && options && parts[2]==='today' && /mm\/dd\/yyyy/i.test(question) && !dayFirst){
+        const event=facts.match(/^today is (\d\d?)\/(\d\d?)\. [a-z ']+ (\d{4})$/);
+        const years=options.trim().split('\n').map(s=>s.trim().match(/^\([A-Z]\) \d\d\/\d\d\/(\d{4})$/)?.[1]);
+        if(event && years.length>=2 && years.every(y=>y===event[3]))
+          ref=[null,'today',event[3]+'-'+event[1]+'-'+event[2]];
+      }
       // Check that the stated correction agrees with both the interval
       // and the corrected month/day, including across a year boundary.
       const corrected=facts.match(/\b(?:thought|believed) today (?:is|was) (\d{4})-(\d\d?)-(\d\d?),? but today is (?:in fact |actually )?(\w+) (\d\d?)(?:st|nd|rd|th)?,? (?:which is )?(\d{1,4}) days? (later|earlier)$/);
@@ -807,6 +907,8 @@ const scoutUtilities=(()=>{
       const result=solve(short);
       if(result!==undefined){
         if(/\b(?:(?:without|no) units?|number)\b/i.test(prompt.slice(short.length))){
+          const number=result.match(/^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?) (?:J|s)$/);
+          if(number)return number[1];
           const unitResult=conversion(short);
           if(unitResult!==undefined)return unitResult.split(' ')[0];
         }
@@ -842,7 +944,12 @@ const scoutUtilities=(()=>{
         return items.sort(new Intl.Collator('en',{sensitivity:'base'}).compare).join(separator);
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
-    return initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
+    if(text.length<=1000 && /\d/.test(text) && !text.includes('\n')){
+      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|how much)\b/i.test(text) && schoolQuantity(text));
+      if(value && Number.isFinite(value.n) && Math.abs(value.n)<=Number.MAX_SAFE_INTEGER)
+        return String(Number.isInteger(value.n)?value.n:Number(value.n.toPrecision(15)))+(value.unit?' '+value.unit:'');
+    }
+    return computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.

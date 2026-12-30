@@ -53,7 +53,7 @@ def between(op, a, b):
 METHODS = {
     str: (str.lower, str.upper, str.title, str.swapcase, str.capitalize,
           str.strip, str.lstrip, str.rstrip, str.isalpha, str.isnumeric,
-          str.isdigit, str.islower, str.isupper, str.isspace, str.isalnum,
+          str.isdigit, str.isdecimal, str.islower, str.isupper, str.isspace, str.isalnum,
           str.isascii, str.startswith, str.endswith, str.split, str.rsplit,
           str.splitlines, str.join, str.replace, str.find, str.rfind, str.index,
           str.rindex, str.count, str.partition, str.rpartition),
@@ -103,6 +103,51 @@ class Reducer:
                     return {'items': dict.items, 'keys': dict.keys, 'values': dict.values}[node.func.attr](owner)
         return self.value(node)
 
+    def sort_call(self, node):
+        # Only the built-in sort operations accept these keywords. Restrict
+        # keys to a pure projection over the current element. The projection
+        # is interpreted within the existing size and operation limits.
+        if isinstance(node.func, ast.Name) and node.func.id == 'sorted':
+            require('sorted' not in self.scope and len(node.args) == 1)
+            items = list(self.sequence(node.args[0]))
+            in_place = False
+        else:
+            require(isinstance(node.func, ast.Attribute) and node.func.attr == 'sort' and not node.args)
+            items = self.value(node.func.value)
+            require(type(items) is list)
+            in_place = True
+        check(items)
+        keywords = {kw.arg: kw.value for kw in node.keywords}
+        require(len(keywords) == len(node.keywords) and keywords.keys() <= {'reverse', 'key'})
+        reverse = keywords.get('reverse')
+        if reverse is not None:
+            require(isinstance(reverse, ast.Constant) and type(reverse.value) is bool)
+        projection = keywords.get('key')
+        key = None
+        if projection is not None:
+            require(isinstance(projection, ast.Lambda))
+            args = projection.args
+            require(len(args.args) == 1 and not (args.vararg or args.kwarg or args.posonlyargs
+                    or args.kwonlyargs or args.defaults))
+            binding = args.args[0].arg
+            allowed = {'abs', 'len', 'str', 'int', 'float'}
+            for part in ast.walk(projection.body):
+                require(isinstance(part, (ast.Name, ast.Load, ast.Constant, ast.Call, ast.Subscript)))
+                if isinstance(part, ast.Name):
+                    require(part.id == binding or (part.id in allowed and part.id not in self.scope))
+                if isinstance(part, ast.Call):
+                    require(isinstance(part.func, ast.Name) and part.func.id != binding
+                            and part.func.id in allowed and len(part.args) == 1 and not part.keywords)
+
+            def key(item):
+                outer, self.scope = self.scope, {binding: item}
+                try:
+                    return self.value(projection.body)
+                finally:
+                    self.scope = outer
+        items.sort(key=key, reverse=reverse.value if reverse else False)
+        return None if in_place else items
+
     def reduce(self, node):
         if isinstance(node, ast.Constant):
             return node.value
@@ -151,6 +196,8 @@ class Reducer:
                     check(output)
             self.scope = outer
             return output
+        if isinstance(node, ast.Call) and node.keywords:
+            return self.sort_call(node)
         if isinstance(node, ast.Call) and not node.keywords:
             if isinstance(node.func, ast.Name) and node.func.id not in self.scope:
                 # Materialize a generator only for a single pass over a bounded
@@ -240,7 +287,9 @@ class Reducer:
         require(isinstance(call.func, ast.Name) and call.func.id == definition.name and not call.keywords)
         names = [arg.arg for arg in args.args]
         require(len(set(names)) == len(names) == len(call.args))
-        require(not set(names).intersection(FUNCTIONS) and definition.name not in FUNCTIONS)
+        # A parameter can shadow a built-in. Calls always check the current
+        # scope before resolving a function, and a bound value is never callable.
+        require(definition.name not in FUNCTIONS)
         values = [self.value(arg) for arg in call.args]
         self.scope = dict(zip(names, values))
         try:

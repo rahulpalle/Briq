@@ -9,6 +9,7 @@ from app_screen import grade
 from challenge import PROBES, complete, questions
 from compare import compare, read
 from paired import paired, passed
+from subjects import SUBJECTS, BREADTH, summarize
 
 
 class Screen(unittest.TestCase):
@@ -75,6 +76,31 @@ class Screen(unittest.TestCase):
                     [dict(rows[0], prompt="different")] + rows[1:]]:
             with self.assertRaises(ValueError):
                 grade(bad)
+
+    def test_subjects_are_counted_once_and_require_every_answer(self):
+        def sample(names, size, start):
+            return dict(localReasoning=True, model='local', start=start,
+                        rows=[dict(name=n, mode=m, passed=size, total=size, misses=[])
+                              for n in names for m in ('text', 'voice')])
+        public = sample(SUBJECTS, 20, 180)
+        breadth = sample(BREADTH, 10, 0)
+        result = summarize(public, breadth)
+        self.assertTrue(result['pass'])
+        self.assertEqual(result['uniqueQuestions']['both'], 230)
+        self.assertEqual(result['breadth']['both'], 190)
+        for item in public['rows'] + breadth['rows']:
+            with self.subTest(name=item['name'], mode=item['mode']):
+                item.update(misses=[180 if item['name'] in SUBJECTS else 0], passed=item['total'] - 1)
+                result = summarize(public, breadth)
+                self.assertFalse(result['pass'])
+                self.assertEqual(result['uniqueQuestions']['both'], 229)
+                item.update(misses=[], passed=item['total'])
+        with self.assertRaises(ValueError):
+            summarize(dict(public, start=179), breadth)
+        with self.assertRaises(ValueError):
+            summarize(public, dict(breadth, rows=breadth['rows'][1:]))
+        with self.assertRaises(ValueError):
+            summarize(public, dict(breadth, requestDifferences=['sample/0']))
 
     def test_identical_failures_are_not_a_pass(self):
         rows = [dict(name="example", mode=m, passed=1, total=2, misses=[0]) for m in ("text", "voice")]

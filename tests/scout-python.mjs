@@ -36,3 +36,49 @@ test('single expression answers stay inside the bounded literal interpreter',
      'str.__class__','1;print("hi")','1\n2','"test".encode()','sum(x.pop() for x in [[1]])'])
     assert.equal(await expr(x),undefined,x);
 });
+test('bounded sorts, projections, decimal detection and shadowed names',
+    {skip:!literalPythonAvailable},async()=>{
+  const run=(body,args='values',values="[31, 5, 21, 4]")=>ask('def order('+args+'):\n    '+body+'\norder('+values+')');
+  assert.equal(await run('values.sort(reverse=True)\n    return values'), '[31, 21, 5, 4]');
+  assert.equal(await run('return sorted(values, key=lambda v: len(str(v)))'), '[5, 4, 31, 21]');
+  assert.equal(await run('return sorted(values.items(), key=lambda p: p[1], reverse=True)',
+    'values',"{'red': 4, 'blue': 8}"),"[('blue', 8), ('red', 4)]");
+  assert.equal(await run('return [c.isdecimal() for c in values]', 'values', "'٦½x7'"),'[True, False, False, True]');
+  assert.equal(await run('list.pop()\n    return list','list'),'[31, 5, 21]');
+  for(const bad of ['key=lambda x: x.pop()', 'key=lambda x: x.__class__', 'key=lambda x: 1+1',
+    'key=lambda x: len(values)', 'key=lambda x: open(x)', 'key=lambda x,y: x',
+    'reverse=True, reverse=True', 'reverse=values', 'key=lambda x: str(x), other=2'])
+    assert.equal(await run('return sorted(values, '+bad+')'),undefined,bad);
+  for(const name of ['sorted','list','range','str'])
+    assert.equal(await run('return '+name+'([2])',name),undefined);
+  assert.equal(await run('return sorted([7], key=lambda v: len(str(v)))','str'),undefined);
+  assert.equal(await run('return dict.fromkeys([1])','dict'),undefined);
+});
+
+test('local numeric answers extract only an exact final equation for standalone stories',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const {Readable}=await import('node:stream');
+  const {EventEmitter}=await import('node:events');
+  const story='A store had 40 boxes. A customer took 3. How many remain?';
+  async function askModel(last,prompt=story){
+    const req=Readable.from([Buffer.from(JSON.stringify({prompt}))]);
+    req.method='POST';
+    req.headers={'content-type':'application/json'};
+    const handler=localReasoning(20486,'fixture',async()=>({
+      ok:true,
+      json:async()=>({choices:[{finish_reason:'stop',message:{content:'Calculation\n'+last}}]})
+    }));
+    return handler(req,new EventEmitter(),(status,data)=>{assert.equal(status,200);return data.text;});
+  }
+  for(const [line,value] of [
+    ['Difference: 40 − 3 = 37','37'],['Total: 0.1 + 0.2 = 0.3','0.3'],
+    ['Final answer: -5 × 4 = -20','-20'],['Quotient: 13 ÷ 4 = 3.25','3.25'],
+    ['Result: 17 / 2 = 8.5.','8.5'],['\\(12 * 8 = 96\\)','96']
+  ])assert.equal(await askModel(line),value);
+  for(const line of ['Result: 40 - 3 = 36','Subtotal: 40 - 3 = 37','0 / 0 = 0',
+    '1 / 3 = 0.333','2 + 5 = 7 = 7','1 + 2 = 3 miles','2 * 2 = 4 or 5',
+    '1000000000000000 + 1 = 1000000000000000','2 + 2 = 4.000000000001'])
+    assert.equal(await askModel(line),'Calculation\n'+line);
+  const last='Difference: 40 - 3 = 37';
+  assert.equal(await askModel(last,story+' Explain your work.'),'Calculation\n'+last);
+});

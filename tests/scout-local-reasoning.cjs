@@ -93,8 +93,25 @@ async function run(){
         assert.match(packets.at(-1).messages[0].content,/decisive evidence/);
         await turn(page,'Explain your choice in detail.\n'+mc,voice);
         assert.equal(packets.at(-1).max_tokens,1024);
+        const pair='Identify the two even numbers.\nOptions:\n(A) 3 and 10\n(B) 8 and 12\n(C) 13 and 17';
+        assert.equal(await turn(page,pair,voice),'(B)');
+        assert.equal(packets.at(-1).grammar,'root ::= "(" [ABC] ")"');
+        assert.doesNotMatch(packets.at(-1).messages[0].content,/Ideal circuits|Gauss flux|wave speed/);
+        for(const [stem,reference] of [
+          ['How does wavelength change?',/speed = frequency times wavelength/],
+          ['How does capacitance change?',/Q=CV/],
+          ['How does the magnetic field change?',/Gauss flux/]
+        ]){
+          const prompt=stem+'\nOptions:\n(A) It increases\n(B) It decreases\n(C) It stays constant';
+          await turn(page,prompt,voice);
+          assert.equal(packets.at(-1).messages.at(-1).content,prompt);
+          assert.match(packets.at(-1).messages[0].content,reference);
+        }
         const multi='Which two are odd?\nOptions:\n(A) 1\n(B) 2\n(C) 3';
         assert.equal(await turn(page,multi,voice),'(A) and (C)');
+        assert.equal(packets.at(-1).grammar,undefined);
+        const selectTwo='Which two options contain fruit?\nOptions:\n(A) pears and dates\n(B) rice and beans\n(C) carrots and apples';
+        assert.equal(await turn(page,selectTwo,voice),'(A) and (C)');
         assert.equal(packets.at(-1).grammar,undefined);
         await turn(page,'How many grams are in 3 kilograms? Include units.',voice,next);
         assert.doesNotMatch(packets.at(-1).messages[0].content,/without units/);
@@ -112,6 +129,7 @@ async function run(){
         await turn(page,story,voice);
         assert.equal(packets.at(-1).messages.at(-1).content,story);
         assert.match(packets.at(-1).messages[0].content,/without units/);
+        assert.match(packets.at(-1).messages[0].content,/short equations/);
         assert.equal(packets.at(-1).max_tokens,1024);
         const limited='We had 9 bins, then removed 5. How many are left? Explain briefly in 20 words.';
         await turn(page,limited,voice);

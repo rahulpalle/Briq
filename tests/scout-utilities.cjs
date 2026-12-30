@@ -303,3 +303,68 @@ test('vary dates, quantities, units, labels and correction amounts over 1,024 in
   }
   assert.equal(prompts.size,1024);
 });
+
+test('choose only a unique computed quantity with consistent units and labels',()=>{
+  const ask=(q,rows)=>tools.answer(q+'\nOptions:\n'+rows.map((v,i)=>'('+String.fromCharCode(65+i)+') '+v).join('\n'));
+  assert.equal(ask('Find the value of t in 5t + 4 = 34?', ['t = 5','t = 6','t = 7']),'(B)');
+  assert.equal(ask('What is the value of x in -14 = -2x?', ['7','-7']),'(A)');
+  assert.equal(ask('Find the difference of 9,000 – 4.', ['4','8,996']),'(B)');
+  assert.equal(ask('Find the difference of 9,00 – 4.', ['4','896']),undefined);
+  assert.equal(ask('Find the quotient of 24 ÷ (−6).', ['1 over 3','−4']),'(B)');
+  assert.equal(ask('Find the quotient of 2 ÷ 5.', ['1 over 5','2 over 5']),'(B)');
+  assert.equal(ask('Calculate the energy stored in a 1 mF capacitor at 20 V?', ['0.2 J','2 J']),'(A)');
+  assert.equal(ask('Calculate the energy stored in a 1 mF capacitor at 20 V?', ['0.2 V','2 V']),undefined);
+  assert.equal(ask('A stone on the ground is launched at 20 m/s at 30 degrees. Find the time of flight, neglecting air resistance.', ['1 s','2 s','3 s']),'(B)');
+  assert.equal(ask('What is the maximum integer in a three-digit octal number?', ['511','512']),'(A)');
+  assert.equal(ask('What is the maximum integer in a signed two-digit binary number?', ['3','4']),undefined);
+  assert.equal(ask('What is the maximum integer in a two-digit base-1 number?', ['0','1']),undefined);
+  for(const options of [['y = 6','y = 5'],['6','6.00'],['6','not enough data'],['6','1 over 0'],['6','6 m']])
+    assert.equal(ask('What is the value of x in 3x = 18?',options),undefined);
+  assert.equal(tools.answer('Compute the sum of 1 + 3\nOptions:\n(A) 4\n(A) 8'),undefined);
+  assert.equal(tools.answer('Solve for x in x + 2 = 123456789012347'), '123456789012345');
+  assert.equal(ask('Solve for x in x + 2 = 123456789012347', ['123456789012344','123456789012345']),'(B)');
+  assert.equal(ask('Solve for x in x + 2 = 123456789012347', ['123456789012344','0']),undefined);
+  assert.equal(ask('Find the value of x in 0x = 4?', ['1','0']),undefined);
+  assert.equal(ask('Find the value of x in x + y = 4?', ['1','0']),undefined);
+  assert.equal(ask('Explain how to find the value of x in 2x = 4?', ['1','2']),undefined);
+});
+test('rates and complements preserve quantities and reject conflicting assumptions',()=>{
+  assert.equal(tools.answer('Sam runs a total of 16 miles in 2 days. He ran the same distance each day. How many miles did Sam run each day?'),undefined);
+  assert.equal(tools.answer('Sam ran a total of 16 miles in 2 days. He ran the same distance each day. How many miles did Sam run each day?'),'8');
+  assert.equal(tools.answer('Tess collects stamps for 3 weeks. She can collect 10 stamps per day. How many stamps does she collect?'),'210');
+  assert.equal(tools.answer('Tess collects stamps for 2 days. She can collect 10 coins per day. How many stamps does she collect?'),undefined);
+  const probability='If the probability of rain is 0.65, and the probability of wind is 0.3. What is the maximum probability that neither occurs?';
+  assert.equal(tools.answer(probability),'0.35');
+  assert.equal(tools.answer(probability.replace('rain','independent rain')),undefined);
+  assert.equal(tools.answer('Of 25 people, at least 15% dance and at least 70% sing. What is the maximum number of people who could have neither danced nor sung?'),'7');
+  assert.equal(tools.answer('A seller gets a 5% commission on each sale. How many sales of $32 each must they make to earn at least $180?'),'113');
+});
+test('partial dates only use a shared year from unambiguous calendar options',()=>{
+  const input='Today is 5/9. We watch the playoffs 2024. What is the date today in MM/DD/YYYY?\nOptions:\n(A) 05/08/2024\n(B) 05/09/2024';
+  assert.equal(tools.answer(input),'(B)');
+  assert.equal(tools.answer(input.replace('08/2024','08/2023')),undefined);
+  assert.equal(tools.answer(input.split('\n')[0]),undefined);
+  assert.equal(tools.answer('2028 is coming in 36 hours. What is the date yesterday?'),'2027-12-29');
+  assert.match(tools.answer('We married on Apr 6, 2011. It is our 7-year anniversary today. What is the date today?\nOptions:\n(A) 2017-04-06\n(B) 2019-04-06'),/2018-04-06.*missing/);
+});
+test('calculated choices follow changing values and option order across 1,215 cases',()=>{
+  const cases=new Set();
+  function check(q,value){
+    for(let pos=0;pos<3;pos++){
+      const opts=[value+2,value-1,value+1];
+      opts[pos]=value;
+      const text=q+'\nChoices:\n'+opts.map((n,i)=>'('+'ABC'[i]+') '+n).join('\n');
+      cases.add(text);
+      assert.equal(tools.answer(text),'('+'ABC'[pos]+')',text);
+    }
+  }
+  for(let i=1;i<=81;i++){
+    const k=1+i%8,v=i-43;
+    check('Find the value of p in '+k+'p + '+i+' = '+(k*v+i)+'?',v);
+    check('Find the quotient of '+i*k+' ÷ '+k+'.',i);
+    check('Ari ran '+i*k+' kilometers in '+k+' days. Ari ran the same distance each day. How many kilometers did Ari run each day?',i);
+    check('A seller earns a 10% commission on each sale. How many sales of $200 each must he make to earn at least $'+(20*i-1)+'?',i);
+    check('Of the '+(100*i)+' students, at least 63% sing and at least 42% run. What is the maximum number of students who could have neither sung nor run?',37*i);
+  }
+  assert.equal(cases.size,1215);
+});

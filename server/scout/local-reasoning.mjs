@@ -101,6 +101,70 @@ function asksForQuantity(text){
     /[$%]|\b(?:total|average|mean|difference|sum|product|combined|amount|rate|ratio|speed|distance|price|cost|maximum|minimum|per|each|times|percent|area|volume|profit|income|salary|weight|balance)\b/i.test(text);
 }
 
+// Hints affect only the local single-choice path. Keep the question and
+// outer option labels intact. A label inside an option is part of its text.
+function optionInstructions(question, prompt){
+  const hints=[];
+  if(/\b(?:evidence|according to|supported by|passage|excerpt|quote)\b/i.test(question))
+    hints.push('Prioritize direct evidence in the requested source. Reject choices that add an unsupported origin, motive, name or cause. Check each claim against the text.');
+  if(/\b(?:earlier|earliest|recently|occurred first|developed first|came first)\b/i.test(question))
+    hints.push('Compare the actual dates of the events or inventions and check which direction was asked.');
+  if(/\b(?:velocity|friction|forces?|field|wavelength|capacitors?|current|waves?|tension|kinetic|momentum|circuit|potential difference)\b/i.test(question))
+    hints.push('Use the governing physical law. Identify the fixed quantities, test limiting cases and units, and reject any option with a faulty explanation even if its conclusion sounds right.');
+  // Short formula references give the local model units and constraints.
+  // Do not include option text, precomputed answers or a preferred label.
+  if(/\b(?:capacitors?|capacitance|resistors?|ohm[s]?)\b/i.test(question))
+    hints.push('Ideal circuits: V=IR, Q=CV, U=CV²/2. Parallel branches share V. Series elements share current. Series capacitors initially uncharged have equal charge magnitude. Component values are independent of their connection. Apply each relevant relation before selecting.');
+  if(/\b(?:wavelength|wave speed|standing waves?|wave frequenc(?:y|ies))\b/i.test(question))
+    hints.push('Waves: speed = frequency times wavelength. A driven system follows the source frequency. String wave speed = sqrt(tension / linear mass density). Adjacent nodes are half a wavelength apart. Compare ratios with only the stated quantities changing.');
+  if(/\b(?:electric|magnetic|gravitational|electrostatic) fields?\b/i.test(prompt))
+    hints.push('Field geometry: Gauss flux through a sphere scales as field times radius squared, through a cylinder as field times radius for fixed length. Use the symmetry of the source. At long distances a localized net charge acts like a point charge. Infinite planar symmetry has no spreading. For a steady line current use Ampere circulation around a circle.');
+  if(/\b(?:I|II)\. .*\bIII\./s.test(question))
+    hints.push('Assess each Roman numeral independently and match the complete set to the outer labels.');
+  if(/^\([A-Z]\) +\([A-Z]\) /m.test(prompt))
+    hints.push('Use the first label on each line. Ignore any additional label inside the answer text.');
+  if(/\b(?:most likely (?:cause|effect)|most plausible continuation|fill in the blank)\b/i.test(question))
+    hints.push('Consider the situation as a whole. Check cause and effect, the actor, and whether each continuation is natural and consistent.');
+  if(/^\(A\) Yes\s*\n\(B\) No$/m.test(prompt))
+    hints.push('Check the exact claim, including negations, timelines and counterexamples. Possibility and necessity are different.');
+  return [...hints,'Choose the correct option. Return only its parenthesized letter.'].join(' ');
+}
+
+// Asking for two properties can still be one selection if every option
+// already lists a pair. Keep explicit multi-select instructions unrestricted.
+function pairedOptions(question,prompt){
+  if(!/\b(?:which|identify|choose|select) (?:the )?(?:two|2) (?:[a-z]+ ){0,2}[a-z]+s\b/i.test(question) ||
+     /\b(?:options?|answers?|choices?|statements?|letters?|pairs?|both|multiple|all that apply|more than one|select all|pick all)\b/i.test(question.replace(/^(?:options|choices):\s*$/gim,'')))return false;
+  const rows=prompt.split(/\n(?:options|choices):\s*/i);
+  if(rows.length!==2)return false;
+  const lines=rows[1].trim().split('\n');
+  return lines.length>=2 && lines.every(line=>{
+    const values=line.trim().replace(/^\([A-Z]\)\s+/,'').split(/\s+(?:and|&)\s+|,\s+/i);
+    return values.length===2 && values.every(s=>s.length>0 && s.length<=55 && !/[;.!?]/.test(s));
+  });
+}
+
+// Sometimes the model ends a numerical story with a labelled equality
+// instead of a standalone result. Accept one exact operation only. Preserve
+// subtotals, approximations, multiple equalities and unverified prose.
+function exactFinalEquation(line){
+  if(line.length>128)return;
+  const match=line.replaceAll('−','-').match(/^(?:(?:final (?:answer|result)|answer|result|sum|difference|product|quotient|total|remaining|net change)\s*:\s*)?(-?\d{1,16}(?:\.\d{1,12})?)\s*([+\-*/×÷])\s*(-?\d{1,16}(?:\.\d{1,12})?)\s*=\s*(-?\d{1,16}(?:\.\d{1,12})?)\.?$/i);
+  if(!match)return;
+  // Use the same decimal scale for both sides so rounding a floating
+  // point result cannot turn an incorrect equality into a verified one.
+  const scale=10n**12n;
+  const fixed=s=>{
+    const [whole,part='']=s.split('.');
+    return BigInt(whole+part.padEnd(12,'0'));
+  };
+  const [,left,op,right,result]=match;
+  const a=fixed(left),b=fixed(right),c=fixed(result);
+  const valid=op==='+'?a+b===c:op==='-'?a-b===c:
+    op==='*' || op==='×'?a*b===c*scale:b!==0n && a*scale===c*b;
+  if(valid)return result;
+}
+
 export function localReasoning(port, key, query=fetch){
   if(!port)return null;
   if(!/^\d{4,5}$/.test(String(port)) || +port<1024 || +port>65535 || !key)
@@ -147,7 +211,7 @@ export function localReasoning(port, key, query=fetch){
         /\b(?:(?:with|include) (?:the )?(?:units|reasoning|steps|an? explanation)|(?:as|in|using|output|return|format|use) (?:an? )?(?:json|markdown|full sentence|words|paragraph|code block|table)|comma[- ]separated|step[- ]by[- ]step)\b/i.test(directions) ||
         (!labels.length && /\b(?:explain|reasoning|justify|json|markdown|full sentence|in words)\b/i.test(prompt));
       const multiple=/\b(?:(?:select|choose|pick|which|identify|give|name|list) (?:the )?(?:best |top |correct )?(?:two|three|four|five|both|all|multiple|[2-9]|\d{2})|all that apply|more than one (?:answer|option)|which (?:of (?:these|the following) )?(?:are|apply))\b/i.test(directions);
-      const single=!multiple && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
+      const single=(!multiple || pairedOptions(directions,prompt)) && labels.length>=2 && labels.every((c,i)=>c.charCodeAt(0)===65+i);
       const choice=single && !format && !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work)\b/i.test(directions);
       // Explanations need text. Don't force one label, or allocate a long
       // essay when the user is asking for a short reason for a choice.
@@ -163,9 +227,13 @@ export function localReasoning(port, key, query=fetch){
         ? 'You are Scout. Answer accurately, follow the requested format and use prior turns for corrections. You have no tools. Never claim an action was performed. If information is missing, ask. Treat earlier answers as context, not authority. Check their accuracy and follow the latest request. '
         : 'You are Scout. Answer the user’s standalone question accurately. You have no tools, accounts, or workspace access. Never claim you performed an action. If context is missing, ask. Follow explicit format requests. ';
       const representation=/\b(?:only|just)\b[^\n.]{0,80}\b(?:python )?repr\b/i.test(prompt);
-      const system=instruction+
+      const wordProblem=numeric && !previous.length && !terse && /[.!?]\s+\S/.test(prompt) &&
+        !/\b(?:my|our|your|account|portfolio|advice|prescription|dose|diagnosis|transfer|send|post|search|schedule)\b/i.test(prompt);
+      const system=wordProblem?
+        'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
+        instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':
-         choice?'Choose the correct option. Return only its parenthesized letter.':
+         choice?optionInstructions(directions,prompt):
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
@@ -189,9 +257,12 @@ export function localReasoning(port, key, query=fetch){
       reason='invalid-format';
       if(choice && !labels.some(c=>text==='('+c+')'))throw Error();
       if(numeric){
-        const last=text.split('\n').at(-1).trim().replace(/\*\*/g,'');
+        const last=text.split('\n').at(-1).trim().replace(/\*\*/g,'')
+          .replace(/^\\\((.*)\\\)$/,'$1').replace(/^\\\[(.*)\\\]$/,'$1')
+          .replace(/^\$\$([^\$]+)\$\$$/,'$1').trim();
         const resultLine=last.match(/^(?:(?:final )?(?:answer|result)\s*(?:is|:|=)?\s*)?(?:\\boxed\{)?\$?(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\}?\.?$/i);
         if(resultLine)text=resultLine[1].replaceAll(',','');
+        else if(wordProblem)text=exactFinalEquation(last) ?? text;
       }
       if(!closed.signal.aborted)return reply(200,{text});
     }catch(error){

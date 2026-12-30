@@ -1,0 +1,1161 @@
+{
+  "description": "Local application on known samples. Voice begins at final transcripts. Previous, fullReplay and finalReplay each include 230 questions per mode. The focused rerun is separate and does not contribute to either full replay.",
+  "model": "Qwen3-4B-Instruct-2507 Q4_K_M / llama.cpp b13810",
+  "previous": {
+    "pass": false,
+    "uniqueQuestions": {
+      "perMode": 230,
+      "text": 178,
+      "voice": 177,
+      "both": 177,
+      "passDisagreements": [
+        [
+          "gsm8k",
+          194
+        ]
+      ]
+    },
+    "breadth": {
+      "perMode": 190,
+      "text": 149,
+      "voice": 149,
+      "both": 149,
+      "passDisagreements": []
+    },
+    "subjects": {
+      "date_understanding": {
+        "perMode": 20,
+        "text": 16,
+        "voice": 16,
+        "both": 16,
+        "passDisagreements": []
+      },
+      "gsm8k": {
+        "perMode": 20,
+        "text": 13,
+        "voice": 12,
+        "both": 12,
+        "passDisagreements": [
+          [
+            "gsm8k",
+            194
+          ]
+        ]
+      },
+      "arc-easy": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "arc-challenge": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "openbook": {
+        "perMode": 10,
+        "text": 6,
+        "voice": 6,
+        "both": 6,
+        "passDisagreements": []
+      },
+      "sciq": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "qasc": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "quartz": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "commonsense": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "hellaswag": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "copa": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "winogrande": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "boolq": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "strategy": {
+        "perMode": 10,
+        "text": 6,
+        "voice": 6,
+        "both": 6,
+        "passDisagreements": []
+      },
+      "race": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "mmlu-history": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "mmlu-physics": {
+        "perMode": 10,
+        "text": 5,
+        "voice": 5,
+        "both": 5,
+        "passDisagreements": []
+      },
+      "mmlu-math": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "codemmlu": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "aqua": {
+        "perMode": 10,
+        "text": 4,
+        "voice": 4,
+        "both": 4,
+        "passDisagreements": []
+      },
+      "cruxeval": {
+        "perMode": 10,
+        "text": 3,
+        "voice": 3,
+        "both": 3,
+        "passDisagreements": []
+      }
+    },
+    "misses": {
+      "text": {
+        "date_understanding": [
+          183,
+          184,
+          185,
+          194
+        ],
+        "gsm8k": [
+          180,
+          181,
+          183,
+          186,
+          187,
+          189,
+          199
+        ],
+        "arc-easy": [
+          0,
+          9
+        ],
+        "openbook": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "qasc": [
+          9
+        ],
+        "commonsense": [
+          4
+        ],
+        "hellaswag": [
+          0,
+          6,
+          8
+        ],
+        "copa": [
+          8
+        ],
+        "winogrande": [
+          0,
+          6
+        ],
+        "strategy": [
+          1,
+          2,
+          4,
+          6
+        ],
+        "mmlu-history": [
+          2
+        ],
+        "mmlu-physics": [
+          1,
+          3,
+          4,
+          7,
+          9
+        ],
+        "mmlu-math": [
+          0,
+          1
+        ],
+        "codemmlu": [
+          5,
+          9
+        ],
+        "aqua": [
+          1,
+          3,
+          6,
+          7,
+          8,
+          9
+        ],
+        "cruxeval": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "voice": {
+        "date_understanding": [
+          183,
+          184,
+          185,
+          194
+        ],
+        "gsm8k": [
+          180,
+          181,
+          183,
+          186,
+          187,
+          189,
+          194,
+          199
+        ],
+        "arc-easy": [
+          0,
+          9
+        ],
+        "openbook": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "qasc": [
+          9
+        ],
+        "commonsense": [
+          4
+        ],
+        "hellaswag": [
+          0,
+          6,
+          8
+        ],
+        "copa": [
+          8
+        ],
+        "winogrande": [
+          0,
+          6
+        ],
+        "strategy": [
+          1,
+          2,
+          4,
+          6
+        ],
+        "mmlu-history": [
+          2
+        ],
+        "mmlu-physics": [
+          1,
+          3,
+          4,
+          7,
+          9
+        ],
+        "mmlu-math": [
+          0,
+          1
+        ],
+        "codemmlu": [
+          5,
+          9
+        ],
+        "aqua": [
+          1,
+          3,
+          6,
+          7,
+          8,
+          9
+        ],
+        "cruxeval": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    "recordedTurnFailures": 0
+  },
+  "fullReplay": {
+    "pass": false,
+    "uniqueQuestions": {
+      "perMode": 230,
+      "text": 198,
+      "voice": 198,
+      "both": 198,
+      "passDisagreements": []
+    },
+    "breadth": {
+      "perMode": 190,
+      "text": 164,
+      "voice": 164,
+      "both": 164,
+      "passDisagreements": []
+    },
+    "subjects": {
+      "date_understanding": {
+        "perMode": 20,
+        "text": 17,
+        "voice": 17,
+        "both": 17,
+        "passDisagreements": []
+      },
+      "gsm8k": {
+        "perMode": 20,
+        "text": 17,
+        "voice": 17,
+        "both": 17,
+        "passDisagreements": []
+      },
+      "arc-easy": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "arc-challenge": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "openbook": {
+        "perMode": 10,
+        "text": 6,
+        "voice": 6,
+        "both": 6,
+        "passDisagreements": []
+      },
+      "sciq": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "qasc": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "quartz": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "commonsense": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "hellaswag": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "copa": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "winogrande": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "boolq": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "strategy": {
+        "perMode": 10,
+        "text": 6,
+        "voice": 6,
+        "both": 6,
+        "passDisagreements": []
+      },
+      "race": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "mmlu-history": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "mmlu-physics": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "mmlu-math": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "codemmlu": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "aqua": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "cruxeval": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      }
+    },
+    "misses": {
+      "text": {
+        "date_understanding": [
+          180,
+          184,
+          185
+        ],
+        "gsm8k": [
+          184,
+          187,
+          193
+        ],
+        "arc-easy": [
+          7,
+          9
+        ],
+        "openbook": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "qasc": [
+          9
+        ],
+        "commonsense": [
+          4
+        ],
+        "hellaswag": [
+          0,
+          6,
+          8
+        ],
+        "copa": [
+          8
+        ],
+        "winogrande": [
+          0,
+          6
+        ],
+        "strategy": [
+          1,
+          2,
+          3,
+          6
+        ],
+        "mmlu-history": [
+          2
+        ],
+        "mmlu-physics": [
+          1,
+          3,
+          4
+        ],
+        "codemmlu": [
+          9
+        ],
+        "aqua": [
+          1,
+          6,
+          7
+        ]
+      },
+      "voice": {
+        "date_understanding": [
+          180,
+          184,
+          185
+        ],
+        "gsm8k": [
+          184,
+          187,
+          193
+        ],
+        "arc-easy": [
+          7,
+          9
+        ],
+        "openbook": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "qasc": [
+          9
+        ],
+        "commonsense": [
+          4
+        ],
+        "hellaswag": [
+          0,
+          6,
+          8
+        ],
+        "copa": [
+          8
+        ],
+        "winogrande": [
+          0,
+          6
+        ],
+        "strategy": [
+          1,
+          2,
+          3,
+          6
+        ],
+        "mmlu-history": [
+          2
+        ],
+        "mmlu-physics": [
+          1,
+          3,
+          4
+        ],
+        "codemmlu": [
+          9
+        ],
+        "aqua": [
+          1,
+          6,
+          7
+        ]
+      }
+    },
+    "recordedTurnFailures": 0
+  },
+  "fullReplayTimings": [
+    {
+      "name": "date_understanding",
+      "mode": "text",
+      "p50ms": 462,
+      "p95ms": 616
+    },
+    {
+      "name": "gsm8k",
+      "mode": "text",
+      "p50ms": 24330,
+      "p95ms": 36306
+    },
+    {
+      "name": "date_understanding",
+      "mode": "voice",
+      "p50ms": 417,
+      "p95ms": 690
+    },
+    {
+      "name": "gsm8k",
+      "mode": "voice",
+      "p50ms": 19239,
+      "p95ms": 38501
+    }
+  ],
+  "breadthRequestChecks": {
+    "full": {
+      "matchingLocalRequests": 177,
+      "requestDifferences": []
+    },
+    "followUp": {
+      "matchingLocalRequests": 28,
+      "requestDifferences": []
+    },
+    "final": {
+      "matchingLocalRequests": 177,
+      "requestDifferences": []
+    }
+  },
+  "followUp": {
+    "summary": {
+      "totalPerMode": 30,
+      "passed": {
+        "text": 26,
+        "voice": 26
+      },
+      "bothPassed": 26,
+      "passDisagreements": {},
+      "executionErrors": 0
+    },
+    "rows": [
+      {
+        "mode": "text",
+        "name": "arc-easy",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "quartz",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "text",
+        "name": "mmlu-physics",
+        "passed": 7,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "arc-easy",
+        "passed": 9,
+        "total": 10,
+        "misses": [
+          9
+        ],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "quartz",
+        "passed": 10,
+        "total": 10,
+        "misses": [],
+        "failures": []
+      },
+      {
+        "mode": "voice",
+        "name": "mmlu-physics",
+        "passed": 7,
+        "total": 10,
+        "misses": [
+          1,
+          3,
+          4
+        ],
+        "failures": []
+      }
+    ]
+  },
+  "physicsTransfer": {
+    "total": 37,
+    "before": 18,
+    "after": 20,
+    "improved": [
+      "high_school_physics/16",
+      "high_school_physics/97",
+      "college_physics/80",
+      "high_school_physics/104"
+    ],
+    "regressed": [
+      "high_school_physics/142",
+      "high_school_physics/143"
+    ],
+    "errors": [],
+    "misses": [
+      "high_school_physics/19",
+      "high_school_physics/36",
+      "high_school_physics/24",
+      "high_school_physics/40",
+      "high_school_physics/47",
+      "high_school_physics/49",
+      "high_school_physics/66",
+      "high_school_physics/98",
+      "college_physics/1",
+      "college_physics/6",
+      "college_physics/28",
+      "college_physics/29",
+      "college_physics/44",
+      "college_physics/98",
+      "high_school_physics/128",
+      "high_school_physics/142",
+      "high_school_physics/143"
+    ]
+  },
+  "utilityCoverage": {
+    "before": {
+      "total": 10000,
+      "correct": 967,
+      "wrong": 0,
+      "deferred": 9033
+    },
+    "first": {
+      "total": 10000,
+      "correct": 974,
+      "wrong": 0,
+      "deferred": 9026
+    }
+  },
+  "finalReplay": {
+    "pass": false,
+    "uniqueQuestions": {
+      "perMode": 230,
+      "text": 200,
+      "voice": 200,
+      "both": 200,
+      "passDisagreements": []
+    },
+    "breadth": {
+      "perMode": 190,
+      "text": 165,
+      "voice": 165,
+      "both": 165,
+      "passDisagreements": []
+    },
+    "subjects": {
+      "date_understanding": {
+        "perMode": 20,
+        "text": 17,
+        "voice": 17,
+        "both": 17,
+        "passDisagreements": []
+      },
+      "gsm8k": {
+        "perMode": 20,
+        "text": 18,
+        "voice": 18,
+        "both": 18,
+        "passDisagreements": []
+      },
+      "arc-easy": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "arc-challenge": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "openbook": {
+        "perMode": 10,
+        "text": 6,
+        "voice": 6,
+        "both": 6,
+        "passDisagreements": []
+      },
+      "sciq": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "qasc": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "quartz": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "commonsense": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "hellaswag": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "copa": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "winogrande": {
+        "perMode": 10,
+        "text": 8,
+        "voice": 8,
+        "both": 8,
+        "passDisagreements": []
+      },
+      "boolq": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "strategy": {
+        "perMode": 10,
+        "text": 6,
+        "voice": 6,
+        "both": 6,
+        "passDisagreements": []
+      },
+      "race": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "mmlu-history": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "mmlu-physics": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "mmlu-math": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      },
+      "codemmlu": {
+        "perMode": 10,
+        "text": 9,
+        "voice": 9,
+        "both": 9,
+        "passDisagreements": []
+      },
+      "aqua": {
+        "perMode": 10,
+        "text": 7,
+        "voice": 7,
+        "both": 7,
+        "passDisagreements": []
+      },
+      "cruxeval": {
+        "perMode": 10,
+        "text": 10,
+        "voice": 10,
+        "both": 10,
+        "passDisagreements": []
+      }
+    },
+    "misses": {
+      "text": {
+        "date_understanding": [
+          180,
+          184,
+          185
+        ],
+        "gsm8k": [
+          184,
+          187
+        ],
+        "arc-easy": [
+          9
+        ],
+        "openbook": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "qasc": [
+          9
+        ],
+        "commonsense": [
+          4
+        ],
+        "hellaswag": [
+          0,
+          6,
+          8
+        ],
+        "copa": [
+          8
+        ],
+        "winogrande": [
+          0,
+          6
+        ],
+        "strategy": [
+          1,
+          2,
+          3,
+          6
+        ],
+        "mmlu-history": [
+          2
+        ],
+        "mmlu-physics": [
+          1,
+          3,
+          4
+        ],
+        "codemmlu": [
+          9
+        ],
+        "aqua": [
+          1,
+          6,
+          7
+        ]
+      },
+      "voice": {
+        "date_understanding": [
+          180,
+          184,
+          185
+        ],
+        "gsm8k": [
+          184,
+          187
+        ],
+        "arc-easy": [
+          9
+        ],
+        "openbook": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "qasc": [
+          9
+        ],
+        "commonsense": [
+          4
+        ],
+        "hellaswag": [
+          0,
+          6,
+          8
+        ],
+        "copa": [
+          8
+        ],
+        "winogrande": [
+          0,
+          6
+        ],
+        "strategy": [
+          1,
+          2,
+          3,
+          6
+        ],
+        "mmlu-history": [
+          2
+        ],
+        "mmlu-physics": [
+          1,
+          3,
+          4
+        ],
+        "codemmlu": [
+          9
+        ],
+        "aqua": [
+          1,
+          6,
+          7
+        ]
+      }
+    },
+    "recordedTurnFailures": 0
+  },
+  "finalReplayTimings": [
+    {
+      "name": "date_understanding",
+      "mode": "text",
+      "p50ms": 744,
+      "p95ms": 1250
+    },
+    {
+      "name": "gsm8k",
+      "mode": "text",
+      "p50ms": 21848,
+      "p95ms": 36266
+    },
+    {
+      "name": "date_understanding",
+      "mode": "voice",
+      "p50ms": 634,
+      "p95ms": 1084
+    },
+    {
+      "name": "gsm8k",
+      "mode": "voice",
+      "p50ms": 20938,
+      "p95ms": 31766
+    }
+  ],
+  "separateAppScreenBeforeFinalEquationChange": {
+    "perMode": 48,
+    "text": 48,
+    "voice": 48,
+    "both": 48,
+    "misses": [],
+    "disagreements": []
+  },
+  "thirdStandaloneMathDiagnostics": [
+    {
+      "index": 184,
+      "length": 3,
+      "lastLine": "100"
+    },
+    {
+      "index": 187,
+      "length": 6,
+      "lastLine": "106.12"
+    },
+    {
+      "index": 193,
+      "length": 313,
+      "lastLine": "Difference: 30 - 6 = 24"
+    }
+  ],
+  "checks": {
+    "unitPass": 1154,
+    "unitFailures": 0,
+    "skipped": 0,
+    "graderTestsPassed": 7,
+    "validEquationCases": 500,
+    "invalidEquationCases": 500,
+    "computedChoiceCases": 1215
+  }
+}

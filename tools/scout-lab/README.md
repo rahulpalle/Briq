@@ -78,6 +78,22 @@ To isolate a difference, repeat just the relevant category with one worker, for 
 
 Stop the server as described in the local server instructions. The scorer rejects missing or duplicated rows and mismatched offsets. With a matching reference it also lists newly missed and recovered questions. Any missed item in either mode, incomplete conversation or execution error gives a nonzero exit code. Response times exclude speech recognition and playback.
 
+## Reproduce the seven subject scores
+
+Run from the repository root with the [opt-in loopback model](../../docs/SCOUT-QUEUE-AND-REASONING.md) already running, its private port and key in the environment, and Chrome available. For the [subject audit](../../docs/SCOUT-SUBJECT-AUDIT.md) the model was Qwen3 4B Instruct 2507 Q4_K_M with three slots and 18,432 total context tokens. Use a new directory on each attempt. The two browser runners verify the original dataset checksums. Point `SCOUT_BENCH_DATA` and `SCOUT_EXTRA_DATA` to their populated caches to work offline.
+
+```sh
+set -eu
+out=$(mktemp -d)
+echo "$out"
+export SCOUT_WORKERS=3
+node tests/scout-breadth.cjs > "$out/breadth.json"
+node tests/scout-public.cjs --tasks=date_understanding,gsm8k --start=180 --count=20 --workers=3 > "$out/public.json"
+python3 tools/scout-lab/subjects.py "$out/public.json" "$out/breadth.json" > "$out/report.json"
+```
+
+A nonzero exit from the last command means there is a miss or invalid input. Read the report even on failure. The two 20-question sets and 19 ten-question sets total 230 questions, each required in both chat and the final voice transcript path. The four individually highlighted breadth subjects are already in the 190. They receive no extra weight. Missing, repeated, malformed or partial runs are rejected. Passing requires all 460 outcomes. Run `python3 tools/scout-lab/test_screen.py` to check the grader itself.
+
 ## Next experiment
 
 Collect distinct, reviewed examples across multiple problem families. Split by template and source before training. Include missing information, revised assumptions, code results, corrections, short spoken requests, and long-form writing. Keep private data out unless specifically authorized and sanitized. Keep a fresh final test set sealed until the recipe is frozen. Score natural free-form quality, exact results, refusals, time to first response, memory use, and repeated workflow outcomes individually. Test any candidate in a controlled chat and call environment before considering it for an opt-in release. Never grant a model permission to make a write based on a benchmark score.
