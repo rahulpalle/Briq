@@ -897,7 +897,10 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     root.dataset.mailReady='';
     root.dispatchEvent(new Event('mail-ready',{bubbles:true}));
   }
-  const known = mailSession.accounts;
+  // A call can act on the first ready row. Wait for the account check
+  // before exposing rows, including after a disconnect or reconnection.
+  const inScoutCall=window.frameElement?.hasAttribute('data-scout-mail');
+  const known = inScoutCall ? null : mailSession.accounts;
   host.append(root);
   const accounts = known || await getMailAccounts();
   if (!root.isConnected) return;
@@ -1615,7 +1618,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   });
   // Only the call's own Mail frame exposes navigation. Resolve against the
   // same filtered, threaded and virtualized rows the person actually sees.
-  if(window.frameElement?.hasAttribute('data-scout-mail')){
+  if(inScoutCall){
     root.scoutMailbox={
       folder,sources,split,reader,
       get messages(){return visibleThreads;},
@@ -1633,11 +1636,15 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
         if(!mounted.has(item))renderRows(index*(stride || 40));
         return mounted.get(item)?.querySelector('.mailbox-row');
       },
-      async search(value,filterValue=0,sortValue=0){
+      sortBy(value){
+        sort.value=String(value);
+        sort.onchange();
+      },
+      async search(value,filterValue=0){
         if(!sources.length)return;
         selectedMailMessage=null;
         filter.value=String(readFilter=filterValue);
-        sort.value=String(sortOrder=sortValue);
+        sort.value=String(sortOrder=0);
         search.querySelector('input').value=term=value;
         search.hidden=!value;
         root.querySelector('[aria-controls="'+search.id+'"]')?.setAttribute('aria-expanded',String(!!value));

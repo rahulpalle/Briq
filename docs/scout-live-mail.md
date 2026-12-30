@@ -20,7 +20,7 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 
 ## Connected environment
 
-Scout needs full workspace reading access for live Mail, and workspace actions enabled for edits. Existing Mail accounts, connection IDs and provider limitations apply. Additional requests such as “Summarize this email”, “Draft an email about the release” and “Make it shorter” use the configured Scout model. New messages with multiple possible sending accounts require sender selection in Mail. The user can also operate the native interface directly. Manual clicks, typing and scrolling stop automated navigation. Actions the user performs directly in Mail use its normal controls.
+Scout needs full workspace reading access for live Mail, and workspace actions enabled for edits. Existing Mail accounts, connection IDs and provider limitations apply. Additional requests such as “Summarize this email”, “Draft an email about the release” and “Make it shorter” use the configured Scout model. New messages with multiple possible sending accounts retain the dictated fields while the user chooses a sender in Mail. Sorting preserves the current query and read filter. The user can also operate the native interface directly. Manual clicks, typing and scrolling stop automated navigation. Actions the user performs directly in Mail use its normal controls.
 
 The visual surface has its own same-origin document and route history. User navigation and model search/receipt events are separate. There is no arbitrary model-driven DOM execution. Only the selected message is passed as transient page context for explicit questions about it. Delivery and mailbox changes from the live controls require a current, single-use confirmation. Changes to the draft, selection, conversation or permission invalidate pending approval. Leaving fullscreen hides open drafts for the rest of the call. Normal Mail recovery applies after hangup. Time-delayed sending has the existing Mail requirement that its page must stay open and online.
 
@@ -28,6 +28,6 @@ The visual surface has its own same-origin document and route history. User navi
 
 - `node tests/scout-live-mail.cjs` exercises a real browser, the Scout audio capture event path, simulated transcription and speech output, a fixture model, and simulated Mail endpoints. Set `SCOUT_PROOF` to an existing directory to save screenshots.
 - `npm run test:scout:voice`, `node tests/scout-drafts.cjs` and `node tests/mail-draft-rows.cjs` cover existing flows. Set `CHROME_PATH` when using installed Chrome in place of Playwright Chromium.
-- The separate `tests/mail-reader-actions.cjs` check at line 152 reports a 36 px difference in the navigation and reader menu positions at 1140 px on both the base version and this branch.
+- `node tests/mail-reader-actions.cjs` checks the reader at six widths in both themes. The alignment assertion uses the trailing navigation button because the Scout button now follows the menu. This test change does not alter the toolbar.
 
 The local implementation is based on 8e88333. Before combining with other Scout work, reconcile the session, review, playback and fullscreen hooks in scout-voice.js and assistant.js, then run the browser tests on the combined tree. Real microphones, provider credentials and production infrastructure were not used for verification.

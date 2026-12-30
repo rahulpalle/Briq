@@ -26,7 +26,7 @@ function scoutMailIntent(input,open){
   if((m=/^(read|open|look at|show me) (?:my |the )?(?:latest |most recent )?email (?:from|about) (.+)$/i.exec(cmd)))
     return {kind:'item',op:/^read/i.test(cmd)?'read':'open',term:m[2],folder:'inbox',index:0};
   if(open && (m=/^(?:(?:set|change|update|replace|make) (?:the )?)?(subject|recipient|to|cc|bcc|message|body)(?: (?:to|with|say|line to))?[: ]+(.+)$/is.exec(text)))
-    return {kind:'edit',field:m[1].toLowerCase(),value:m[2]};
+    return {kind:'edit',field:m[1].toLowerCase(),value:/^(?:recipient|to|cc|bcc)$/i.test(m[1])?m[2].replace(/[.!?]+$/,''):m[2]};
   if(open && (m=/^(add|append|type|write|say|dictate)[: ]+(.+)$/is.exec(text)) && !/^(?:an? |the )?(?:new )?(?:email|draft|reply|message)\b/i.test(m[2]))return {kind:'edit',field:'body',append:true,value:m[2]};
   if((open || mail) && (m=/^(?:open |show |start |compose |create |draft |write |make |prepare |new |me |an? |blank )+(?:email|mail|email draft|composer)(?: to ([^\s,;<>]+@[^\s,;<>.]+(?:\.[^\s,;<>.]+)+))?(?: (?:titled|with (?:the )?subject|about) (.+?))?(?:(?:[, ]+(?:saying|that says|saying that) |: )(.+))?$/is.exec(cmd))){
     // Leave generative writing to the conversational agent.
@@ -242,9 +242,12 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     available(b);
     if(folder || intent.kind==='search' || intent.kind==='sort'){
       if(b.selected)b.back();
-      if(intent.term!==undefined || intent.filter || intent.sort || b.filtered){
+      if(intent.kind==='sort'){
         position=null;
-        await b.search(intent.term || '',intent.filter,intent.sort);
+        b.sortBy(intent.sort);
+      }else if(intent.term!==undefined || intent.filter || b.filtered){
+        position=null;
+        await b.search(intent.term || '',intent.filter);
         check();
       }
     }
@@ -317,8 +320,11 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     if(intent.kind==='compose'){
       const sender=b.sources.length===1?b.sources[0]:null;
       if(!sender){
-        await win.composeMail();
-        return ctx.tell('Choose a sending account in Mail, then dictate the draft.');
+        // Use Mail's native account picker. Its callback must retain all
+        // requested fields even though choosing a sender stops navigation.
+        const {to,subject,body}=intent;
+        await win.composeMail({to,subject,body});
+        return ctx.tell('Choose a sending account in Mail to continue your draft.');
       }
       await win.composeCloudMail(sender.provider,{},win.render,null,sender.connectionId);
     }else{
@@ -468,6 +474,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     if(b.messages.length)await focusItem(b,b.messages[0],ctx);
     let line=b.folder==='inbox'?'Here’s your inbox.':'Showing '+b.folder+'.';
     if(intent.filter===1)line='Here are your unread emails.';
+    if(kind==='sort')line=['Newest first.','Sorted by subject A–Z.','Sorted by subject Z–A.'][intent.sort];
     if(kind==='search' && intent.term)line='Results for '+intent.term+'.';
     await ctx.tell(b.failed?'Some mail couldn’t be loaded.':!b.messages.length?'No matching messages.':line);
   }
