@@ -43,6 +43,8 @@ async function main(){
   const reply=text=>Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
   const tool=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});
   const requests=[],errors=[],spoken=[];
+  const secondPart='The remaining timeline is ready for your team.';
+  let dropSpeech=true;
   const gates=new Map();
   const slow=prompt=>{const gate=Promise.withResolvers();gates.set(prompt,gate);return gate;};
   const original='Prepare an agenda for our team';
@@ -87,6 +89,7 @@ async function main(){
       if(prompt==='Review our pricing plan')await planGate.promise;
       if(prompt==='Please email person@example.test that the agenda is ready')
         return tool('connected_action',{operation:'send_email',provider:'',to:'person@example.test',subject:'Agenda ready',body:'The agenda is ready.'});
+      if(prompt==='Read the project timeline')return reply('Here is the first part of the project timeline. '+secondPart);
       return reply('Answer for '+prompt);
     }}));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -105,6 +108,10 @@ async function main(){
         return route.fulfill({json:{text}});
       }
       spoken.push(data.speak);
+      if(data.speak===secondPart && dropSpeech){
+        dropSpeech=false;
+        return route.fulfill({status:502});
+      }
       const size=long?160000:3200;
       long=false;
       const wav=Buffer.alloc(size+44);
@@ -189,6 +196,15 @@ async function main(){
     await caption('missed part');
     assert.equal(requests.length,count);
     console.log('PASS delayed chunks join into a single turn, failed clips do not submit partial prompts');
+    await say('Read the project timeline');
+    await caption('Playback paused');
+    const beforeResume=requests.length;
+    await say('Keep reading');
+    await caption(secondPart);
+    await wait('Listening');
+    assert.deepEqual(spoken.slice(-2),[secondPart,secondPart]);
+    assert.equal(requests.length,beforeResume);
+    console.log('PASS failed speech resumes at the unheard sentence without resubmitting work');
     await say(original);
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
     await say('Actually, keep it to three items');
@@ -205,11 +221,16 @@ async function main(){
     assert.equal(await page.evaluate(()=>assistantQueues.size),0);
     await say('Summarize the launch plan');
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
-    for(const fragment of ['The current video.','Background noise.','Un fragment.']){
+    for(const fragment of ['The current video.','Background noise.','Un fragment.','Step','Something']){
       await say(fragment);
       await caption('not sure that was for me');
       assert.equal(await page.evaluate(()=>assistantQueues.size),0);
     }
+    await say('Start.');
+    await caption('stop or start');
+    await say('[BLANK_AUDIO]');
+    await caption('missed part');
+    assert.equal(await page.evaluate(()=>assistantQueues.size),0);
     await say('After that, who is leading it');
     await say('Queue this question for removal');
     await say('Cancel the last queued question');
@@ -286,6 +307,11 @@ async function main(){
     await say('Change the subject to Friday agenda');
     await review.filter({hasText:'Friday agenda'}).waitFor();
     await call.locator('.voice-primary:enabled').waitFor();
+    await say('Start');
+    await caption('stop or start');
+    await say('Yes, send it [BLANK_AUDIO]');
+    await caption('missed part');
+    assert.deepEqual(await page.evaluate(()=>[assistantQueues.size,assistantHeldReviews.size,mailWrites.length]),[0,0,0]);
     await say('Send the message');
     assert.deepEqual(await page.evaluate(()=>mailWrites),[]);
     await say('Send that to Missing Person instead.');

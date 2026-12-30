@@ -155,14 +155,20 @@ const {chromium}=require('playwright');
     const input=a.locator('.slack-main>.slack-composer textarea');
     const route='**/api/collab?action=send&*';
     let requestId;
+    // Under load a 450 ms window between the pending label and a failed
+    // request can expire between Playwright polls. Hold the broken connection
+    // until we observe the actual indicator, then exercise the retry.
+    let disconnect;
+    const held=new Promise(resolve=>{disconnect=resolve;});
     await a.route(route,async route=>{
       requestId=route.request().postDataJSON().id;
-      await new Promise(resolve=>setTimeout(resolve,1450));
+      await held;
       await route.abort();
     },{times:1});
     await input.fill('See you tomorrow.');
     await input.press('Enter');
-    await receipt(a).filter({hasText:'Sending…'}).waitFor();
+    try{await receipt(a).filter({hasText:'Sending…'}).waitFor();}
+    finally{disconnect();}
     await a.getByRole('button',{name:'Retry',exact:true}).click();
     await a.locator('.slack-message').filter({hasText:'See you tomorrow.'}).waitFor();
     const retry=(await history(a,id)).filter(m=>m.message==='See you tomorrow.');

@@ -9,6 +9,9 @@ const scoutMedia=(()=>{
   };
   function intent(prompt){
     if(prompt.length>1500)return;
+    const realistic=prompt.match(/^(?:(?:please|(?:can|could|would) you) )*(?:generate|create|make|draw|render|design)(?: me)? (?:an? )?(?:(\d+)[ -]?(?:seconds?|secs?|s) )?(?:photorealistic|photo-realistic|cinematic|realistic) (image|video|picture|photo|clip)\b(.+)$/i);
+    if(realistic && !/\b(?:then|and (?:send|share|save|email|post|create|make|upload)|unless|if)\b/i.test(realistic[3]))
+      return {prompt,provider:true,video:/video|clip/i.test(realistic[2]),seconds:Number(realistic[1] || 0)};
     const match=prompt.match(/^(?:(?:please|(?:can|could|would) you) )*(?:generate|create|make|draw|render|design)(?: me)? (?:an? )?(?:(\d+)[ -]?(?:seconds?|secs?|s) )?(?:(blue|green|purple|orange) )?(?:animated )?(image|illustration|picture|poster|video(?: intro)?|animation|title card|motion graphic|intro clip)\b(.*)$/i);
     if(!match)return;
     const [,length,color,kind,subject]=match;
@@ -138,6 +141,41 @@ const scoutMedia=(()=>{
       for(const track of stream.getTracks())track.stop();
     }
   }
+  async function renderProvider(s,request){
+    const {signal}=request;
+    const kind=s.video?'video':'image';
+    if(s.video && s.seconds && (s.seconds<3 || s.seconds>15))throw Error('Choose a video length between 3 and 15 seconds.');
+    const endpoint='/api/assistant/media';
+    if(workspaceStaticPreview || !workspaceHasServer || !await fetch(endpoint,{signal,cache:'no-store'})
+        .then(r=>r.ok && r.json()).then(info=>info?.available===true))
+      throw Error('Realistic media generation is unavailable here. I can make an illustration or an animated title card locally.');
+    await scoutApprove(request,'Send this prompt to Google Gemini to generate a '+kind+'? Provider charges may apply.\n\n'+s.prompt,'Generate '+kind);
+    setAssistantProgress(request,'Generating '+kind);
+    const response=await fetch(endpoint,{signal,method:'POST',headers:{'Content-Type':'application/json','X-Scout-Media':'reviewed'},
+      body:JSON.stringify({kind,prompt:s.prompt})});
+    if(!response.ok)throw Error((await response.json()).error || 'The render failed.');
+    const original=await response.blob();
+    if(!original.size || !original.type.startsWith(kind+'/'))throw Error('The render was incomplete.');
+    if(!s.video){
+      const image=await createImageBitmap(original);
+      image.close();
+    }else{
+      const video=document.createElement('video');
+      video.preload='metadata';
+      const url=URL.createObjectURL(original);
+      try{
+        await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(Error('The video could not be verified.')),10000);
+          video.onloadedmetadata=()=>{clearTimeout(timer);resolve();};
+          video.onerror=()=>{clearTimeout(timer);reject(Error('The video could not be opened.'));};
+          video.src=url;
+        });
+        if(!video.videoWidth || !Number.isFinite(video.duration) || video.duration<=0)throw Error('The video was incomplete.');
+      }finally{URL.revokeObjectURL(url);}
+    }
+    signal.throwIfAborted();
+    return {name:'Scout '+kind+'.'+original.type.split('/')[1],original};
+  }
   async function generate(s,model,signal){
     signal.throwIfAborted();
     if(s.video && (s.seconds<1||s.seconds>15))throw Error('Choose a silent clip between 1 and 15 seconds.');
@@ -158,5 +196,5 @@ const scoutMedia=(()=>{
     const title=s.title?.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').trim().slice(0,80) || (s.landscape?'Mountain sunrise':'Illustration');
     return {name:title+'.'+original.type.split('/')[1],original};
   }
-  return {intent,generate};
+  return {intent,generate,renderProvider};
 })();

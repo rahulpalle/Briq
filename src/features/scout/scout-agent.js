@@ -819,6 +819,32 @@ function scoutAttachmentPicker(request,available){
   };
 }
 
+// POST the send exactly once. A missing response, or Outlook accepting a
+// request for later processing, is not proof that a sent copy exists.
+async function scoutSendDraft(provider,connectionId,draft){
+  const payload={id:draft.id,connectionId,returnMessageId:true};
+  try{
+    const result=await accountRequest(provider,'send',payload,AbortSignal.timeout(30000));
+    if(result?.ok===true && (!draft.lookup || (provider==='gmail' && result.messageId)))return result;
+  }catch(error){
+    if(error.status>=400 && error.status<500 && error.status!==408)throw error;
+  }
+  if(draft.lookup){
+    const timeout=AbortSignal.timeout(8000);
+    for(const delay of [0,400,1200,2400]){
+      if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+      if(timeout.aborted)break;
+      try{
+        const status=await accountRequest(provider,'send-status',{id:draft.id,connectionId,lookup:draft.lookup},timeout);
+        if(status?.ok===true && status.recovered===true && typeof status.messageId==='string' && status.messageId)return status;
+      }catch(error){
+        if(error.status>=400 && error.status<500 && ![404,408].includes(error.status))break;
+      }
+    }
+  }
+  throw Error('I couldn’t confirm the send. Check Drafts and Sent before retrying. I haven’t sent it again.');
+}
+
 async function scoutExternal(a,request,included,messageFiles){
   scoutCheckRequest(request);
   const {operation,provider,id,subject,body,to}=a;
@@ -958,12 +984,19 @@ async function scoutExternal(a,request,included,messageFiles){
     scoutCheckRequest(request);
     for(const file of selected)file.check();
     request.externalAttempt=true;
+    if(send){
+      const attempts=request.mailAttempts??=new Set();
+      const key=JSON.stringify([destination,connectionId,final.recipients.map(r=>r.trim().toLowerCase()).sort(),
+        final.subject.trim(),final.body.trim(),selected.map(file=>file.id).sort()]);
+      if(attempts.has(key))throw Error('This email was already attempted. Check Sent before retrying.');
+      attempts.add(key);
+    }
     const draft=await accountRequest(destination,'draft',{
       connectionId,attachments,to:final.recipients,subject:final.subject,body:final.body,html:false,returnMessageId:true
     });
     if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
-    const receipt=send?await accountRequest(destination,'send',{id:draft.id,connectionId,returnMessageId:true}):draft;
-    if(send && !receipt.ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+    scoutCheckRequest(request);
+    const receipt=send?await scoutSendDraft(destination,connectionId,draft):draft;
     request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts',messageId:receipt.messageId};
     scoutActivity.record(request,request.notificationTarget,{...final,files:selected},labels[senderOptions?Number(final.sender):0]);
     if(!send)return 'I saved “'+final.subject+'” in Drafts.';

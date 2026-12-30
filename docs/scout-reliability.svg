@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="650" viewBox="0 0 1024 650" role="img" aria-labelledby="title description">
+<title id="title">Scout accuracy on seven repeated public samples</title>
+<desc id="description">Scores per mode improved from 597 to 664 out of 700. Each task used 100 questions. Text and voice transcript scores matched.</desc>
+<rect width="1024" height="650" fill="#fff" rx="18"/>
+<g font-family="Inter, Arial, sans-serif" font-size="16" fill="#10283d" style="font-variant-numeric:tabular-nums">
+<text x="44" y="48" font-size="14" font-weight="600" fill="#335370" letter-spacing="2">SCOUT   /   LOCAL EVALUATION</text>
+<text x="44" y="91" font-size="32" font-weight="650">Reasoning on the same 700 questions</text>
+<text x="44" y="123" fill="#516579">Text and voice transcripts earned the same scores. Each row covers 100 questions per mode.</text>
+<g font-weight="600" font-size="14" fill="#516579">
+<text x="44" y="161">Task</text>
+<text x="258" y="161">0</text><text x="483" y="161" text-anchor="middle">50</text><text x="708" y="161" text-anchor="end">100</text>
+<g text-anchor="end"><text x="788" y="161">Prior</text><text x="872" y="161">Current</text><text x="980" y="161">Change</text></g></g>
+<g transform="translate(0,198)">
+<text x="44" y="5">Python output</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="382.5" height="24" rx="4" fill="#2563c5"/>
+<path d="M420,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">36%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">85%</text>
+<text x="980" y="6" text-anchor="end" fill="#09765b">+49 pts</text></g>
+<g transform="translate(0,254)">
+<text x="44" y="5">Math word problems</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="409.5" height="24" rx="4" fill="#2563c5"/>
+<path d="M613.5,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">79%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">91%</text>
+<text x="980" y="6" text-anchor="end" fill="#09765b">+12 pts</text></g>
+<g transform="translate(0,310)">
+<text x="44" y="5">Date reasoning</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="396" height="24" rx="4" fill="#2563c5"/>
+<path d="M627,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">82%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">88%</text>
+<text x="980" y="6" text-anchor="end" fill="#09765b">+6 pts</text></g>
+<g transform="translate(0,366)">
+<text x="44" y="5">Object counting</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#2563c5"/>
+<path d="M708,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">100%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">100%</text>
+<text x="980" y="6" text-anchor="end" fill="#607184">—</text></g>
+<g transform="translate(0,422)">
+<text x="44" y="5">Arithmetic</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#2563c5"/>
+<path d="M708,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">100%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">100%</text>
+<text x="980" y="6" text-anchor="end" fill="#607184">—</text></g>
+<g transform="translate(0,478)">
+<text x="44" y="5">Boolean logic</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#2563c5"/>
+<path d="M708,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">100%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">100%</text>
+<text x="980" y="6" text-anchor="end" fill="#607184">—</text></g>
+<g transform="translate(0,534)">
+<text x="44" y="5">Word sorting</text>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#edf1f5"/>
+<rect x="258" y="-12" width="450" height="24" rx="4" fill="#2563c5"/>
+<path d="M708,-16 v32" stroke="#10283d" stroke-width="3"/>
+<text x="788" y="6" text-anchor="end" fill="#516579">100%</text>
+<text x="872" y="6" text-anchor="end" font-weight="650">100%</text>
+<text x="980" y="6" text-anchor="end" fill="#607184">—</text></g>
+<path d="M44 573H980" stroke="#dae3eb"/>
+<text x="44" y="606" font-weight="650" font-size="19">597 → 664 correct per mode</text>
+<text x="980" y="606" text-anchor="end" fill="#516579">The vertical mark shows the prior score. Blue bars show the current score.</text>
+</g></svg>

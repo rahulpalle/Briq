@@ -138,8 +138,9 @@ function formatMessage(raw,google,rich=false) {
     unread:raw.labelIds?.includes('UNREAD'),preview:cleanGmailSnippet(raw.snippet),body:selected.map(part=>Buffer.from(part.body.data,'base64url').toString('utf8')).join('\n'),
     html:selected[0]?.mimeType==='text/html',attachments};
 }
-function googleMime(data,reply) {
+function googleMime(data,reply,receiptId) {
   const lines = ['MIME-Version: 1.0','To: ' + data.to.join(', ')];
+  if(receiptId)lines.push('Message-ID: '+receiptId);
   for(const [name,addresses] of [['Cc',data.cc],['Bcc',data.bcc]]) if(addresses?.length) lines.push(name+': '+addresses.join(', '));
   if (reply) {
     const header = name => (reply.payload?.headers || []).find(h=>h.name.toLowerCase()===name)?.value || '';
@@ -422,6 +423,39 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
       (data.unread ? {addLabelIds:['UNREAD']} : {removeLabelIds:['UNREAD']}) : {isRead:!data.unread});
     return json(200,{ok:true});
   }
+  // A send acknowledgement can disappear after the provider has committed.
+  // Issue a short-lived lookup bound to the draft, account and connection.
+  // No recipient, subject, body or access token is retained.
+  const receiptMac=(id,payload)=>createHmac('sha256',cursorSecret).update(JSON.stringify([
+    'scout-mail-receipt-v1',provider,req.workspaceAccount || '',account.connectionId,id,payload
+  ])).digest();
+  if(!storage && action==='send-status'){
+    const id=idPart(data.id);
+    if(!cursorSecret || typeof data.lookup!=='string' || data.lookup.length>512)fail(400,'Missing send lookup.');
+    const [payload,mac,...rest]=data.lookup.split('.');
+    const supplied=Buffer.from(mac || '','base64url'),expected=receiptMac(data.id,payload);
+    if(rest.length || supplied.length!==expected.length || !timingSafeEqual(supplied,expected))fail(400,'Invalid send lookup.');
+    const [expires,identifier]=JSON.parse(Buffer.from(payload,'base64url').toString());
+    if(Date.now()>expires)fail(410,'Send lookup expired. Check Sent before retrying.');
+    if(google){
+      const query=new URLSearchParams({q:'rfc822msgid:'+identifier,labelIds:'SENT',maxResults:'2',fields:'messages/id,nextPageToken'});
+      const list=await read(gmail+'/messages?'+query);
+      if(!list.nextPageToken && list.messages?.length===1){
+        const found=list.messages[0].id;
+        const copy=await read(gmail+'/messages/'+idPart(found)+'?format=metadata&metadataHeaders=Message-ID');
+        const headers=copy.payload?.headers?.filter(h=>h.name?.toLowerCase()==='message-id');
+        if(copy.id===found && copy.labelIds?.includes('SENT') && !copy.labelIds.includes('DRAFT') &&
+           headers?.length===1 && headers[0].value===identifier)
+          return json(200,{ok:true,messageId:found,recovered:true});
+      }
+    }else{
+      const copy=await read(graph+'/mailFolders/sentitems/messages/'+id+'?$select=id,isDraft,sentDateTime',
+        'GET',undefined,{Prefer:'IdType="ImmutableId"'});
+      if(copy.id===data.id && copy.isDraft===false && Number.isFinite(Date.parse(copy.sentDateTime)))
+        return json(200,{ok:true,messageId:data.id,recovered:true});
+    }
+    return json(200,{ok:false});
+  }
   if (action==='draft') {
     if ([data.to,data.cc ?? [],data.bcc ?? []].some(group=>!Array.isArray(group) || group.length>100 || group.some(s=>typeof s!=='string' || !/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(s))) ||
         typeof data.body!=='string' || typeof data.subject!=='string' || /[\r\n]/.test(data.subject) || data.subject.length>998) fail(400,'Enter valid recipients and a single-line subject.');
@@ -436,7 +470,9 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     if(size>2*1024*1024)fail(413,'Attach up to 2 MiB in total.');
     const replyId = data.replyTo ? idPart(data.replyTo) : null;
     const original = replyId && google ? await read(gmail+'/messages/'+replyId+'?format=metadata') : null;
-    const dto = google ? {message:{raw:googleMime(data,original),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:data.html===true?'HTML':'Text',content:data.body},...Object.fromEntries([['toRecipients',data.to],['ccRecipients',data.cc],['bccRecipients',data.bcc]].map(([key,list])=>[key,(list || []).map(address=>({emailAddress:{address}}))]))};
+    const track=Boolean(data.returnMessageId && cursorSecret && !storage);
+    const receiptId=track && google?'<'+randomUUID()+'@briq.sh>':null;
+    const dto = google ? {message:{raw:googleMime(data,original,receiptId),...(original ? {threadId:original.threadId} : {})}} : {subject:data.subject,body:{contentType:data.html===true?'HTML':'Text',content:data.body},...Object.fromEntries([['toRecipients',data.to],['ccRecipients',data.cc],['bccRecipients',data.bcc]].map(([key,list])=>[key,(list || []).map(address=>({emailAddress:{address}}))]))};
     const endpoint = google ? gmail+'/drafts' : replyId ? graph+'/messages/'+replyId+'/createReply' : graph+'/messages';
     // A regular Outlook id changes when a draft moves to Sent Items.
     const result = await read(endpoint,'POST',replyId && !google ? {message:dto} : dto,
@@ -448,7 +484,12 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
         });
       } catch {fail(502,'Outlook created the draft, but an attachment could not be added. Open the draft in Outlook to finish it.');}
     }
-    return json(200,{id:result.id,...(data.returnMessageId?{messageId:google?result.message?.id:result.id}:{})});
+    let lookup;
+    if(track && result.id){
+      const payload=Buffer.from(JSON.stringify([Date.now()+900000,receiptId])).toString('base64url');
+      lookup=payload+'.'+receiptMac(result.id,payload).toString('base64url');
+    }
+    return json(200,{id:result.id,...(lookup?{lookup}:{}),...(data.returnMessageId?{messageId:google?result.message?.id:result.id}:{})});
   }
   if (action==='send') {
     const id=idPart(data.id);

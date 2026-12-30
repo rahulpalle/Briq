@@ -363,6 +363,18 @@ function scoutNamedApps(prompt=''){
   const all=/\b(?:every|all)(?: my)? connected (?:accounts|apps|tools|services)\b/i.test(text);
   return Object.keys(scoutDataApps).filter(type=>all||scoutDataApps[type].test(text));
 }
+// A short account request can survive transcription with a missing verb or
+// metric. Suggest a complete, supported read without looking up any account.
+function scoutVoiceReadHint(text){
+  if(text.length>100 || /\b(?:send|post to|publish|update|delete|draft|write|create|schedule|share|edit|reply|only|instead|ideas|should|explain|define|strategy|how to)\b/i.test(text))return;
+  const apps=scoutNamedApps(text);
+  if(apps.length!==1)return;
+  const example={instagram:'Show my Instagram posts',facebook:'Show my Facebook posts',github:'List my GitHub issues',
+    stripe:'Check Stripe revenue',shopify:'Review Shopify sales',hubspot:'Review the HubSpot pipeline',
+    airtable:'Show Airtable records',api:'Show my connected API data'}[apps[0]];
+  if(!example || !/^(?:show|check|get|list|review|read|summarize|fetch|count)\b|\b(?:posts?|reels?|feed|data|pipeline|revenue|records|issues|sales|orders)\.?$/i.test(text))return;
+  return 'I’m not sure I heard that request correctly. Try saying “'+example+'”.';
+}
 async function scoutReadSources(request,types){
   if(!types.length || typeof agentConnect==='undefined' || !agentConnect.supported())return [];
   const info=await agentConnect.load(true).catch(()=>null);
@@ -388,10 +400,26 @@ function scoutReferenceFollowUp(prompt,last){
 }
 async function scoutReferenceAnswer(prompt,request,scope,model,last){
   if(typeof agentAutomation==='undefined'||request.thread.agentRun||prompt.length>1000)return;
+  // A transcript can confuse the service name with an ordinary word.
+  // A bare "yes" is never enough to access a private account. Carry only
+  // the metric and time period, not arbitrary instructions from the prior turn.
+  if(scope?.mode==='workspace' && last?.role==='assistant' && last.referenceClarification &&
+      /^(?:(?:yes|yeah|correct|i meant|use)[, ]+)?stripe(?: please)?[.!]?$/i.test(prompt.trim())){
+    const {metric,period,workspace}=last.referenceClarification;
+    if(currentMessagesWorkspace()===workspace && ['payments','refunds','revenue'].includes(metric) &&
+        /^(?:today|yesterday|this month|last 24 hours|last 7 days|last 30 days)?$/.test(period))
+      prompt=('Review Stripe '+metric+' '+period).trim();
+  }
   if(scope?.mode==='workspace')prompt=scoutReferenceFollowUp(prompt,last?.referenceQuery);
   const text=prompt.trim().replace(/^(?:(?:please|can you|could you|would you|hey scout)[, ]+)+/i,'').replace(/[?!]$/,'');
-  if(request.submission?.voice&&/\bstrike (?:revenue|payments|refunds)\b/i.test(text)&&!/\bstripe\b/i.test(text))
+  if(request.submission?.voice&&/\bstrike (?:revenue|payments|refunds)\b/i.test(text)&&!/\bstripe\b/i.test(text)){
+    const simple=text.toLowerCase().match(/^(?:review|list|tell me about|give me|show me|summ[ae]ri[sz]e|check|get|read) (?:(?:my|our|the|all|latest|recent) ){0,3}strike (revenue|payments|refunds)(?: (?:for |over )?(?:the )?(today|yesterday|this month|last 24 hours|last 7 days|last 30 days))?\.?$/);
+    if(simple && scope?.mode==='workspace' && model==='local'){
+      request.referenceClarification={metric:simple[1],period:simple[2] || '',workspace:currentMessagesWorkspace()};
+      return 'Did you mean Stripe? Say “Yes, Stripe” to check '+simple[1]+(simple[2]?' for '+simple[2]:'')+'.';
+    }
     return 'Did you mean Stripe? Please repeat the request with the account name before I check it.';
+  }
   const yieldRequest=/^(?:(?:what(?: is| are|['’]s)|get|show(?: me)?|check|look up) )?(?:the )?(?:(?:current|latest|today['’]s) )?(?:u\.?s\.? )?(?:(\d{1,2}|two|five|ten|thirty)[ -](year|month) )?(?:u\.?s\.? )?treasury (?:par )?(?:yields?|rates?|yield curve)(?: today)?\.?$/i.exec(text);
   if(yieldRequest){
     setAssistantProgress(request,'Checking US Treasury yields');

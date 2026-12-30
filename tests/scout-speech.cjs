@@ -1,5 +1,5 @@
 // Speech Commands v0.02, Pete Warden, CC BY 4.0. Replay PCM into Scout's
-// actual capture processor. This measures gating, never word recognition.
+// actual capture processor. Use --words to test a local recognizer too.
 const fs=require('node:fs'),crypto=require('node:crypto'),zlib=require('node:zlib'),vm=require('node:vm');
 const path=process.env.SCOUT_SPEECH_DATA || require('node:path').join(require('node:os').tmpdir(),'bq-speech-test.tar.gz');
 const revision=process.argv.find(v=>v.startsWith('--revision='))?.slice(11) ??
@@ -12,10 +12,12 @@ const holdout=process.argv.includes('--holdout');
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 let Capture;
 class AudioWorkletProcessor{
-  constructor(){this.events=[];this.port={postMessage:m=>this.events.push(m.type)};}
+  constructor(){this.events=[];this.port={postMessage:m=>this.events.push(m)};}
 }
 vm.compileFunction(source,['AudioWorkletProcessor','sampleRate','registerProcessor'])(AudioWorkletProcessor,16000,(_,ctor)=>{Capture=ctor;});
 const silence=new Float32Array(128);
+const words=process.argv.includes('--words');
+const clips=[];
 function detect(audio,playback){
   const capture=new Capture();
   capture.port.onmessage({data:true});
@@ -51,7 +53,12 @@ async function run(){
       const mode=playback?'playback':'listening';
       const group=rows[mode]??={};
       const row=group[label]??={total:0,passed:0,starts:0};
-      const events=detect(audio,playback);
+      const messages=detect(audio,playback);
+      const events=messages.map(m=>m.type);
+      // Include every stop clip and a fixed sample of the other nine commands.
+      // Missing captures remain misses. No target words go to the recognizer.
+      if(words && playback && !silent && label!=='_unknown_' && (label==='stop'||row.total<24))
+        clips.push({label,id:hash(name),pcm:events.join(' ')==='start end'?messages.at(-1).audio:null});
       row.total++;
       if(events.includes('start'))row.starts++;
       if(silent?!events.length:events.join(' ')==='start end')row.passed++;
@@ -62,6 +69,15 @@ async function run(){
     const sum=key=>speech.reduce((n,r)=>n+r[key],0);
     console.error(mode,'speech',sum('passed'),sum('total'),'stop',group.stop.passed,group.stop.total,'quiet',group._silence_.passed,group._silence_.total);
   }
-  console.log(JSON.stringify({holdout,rows},null,2));
+  if(words){
+    const asr=await require('./scout-exam50-audio.cjs').openRecognizer();
+    try{
+      for(const {id,label,pcm} of clips){
+        const text=pcm?await asr.read(pcm):'';
+        const actual=text.trim().toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g,'');
+        console.log(JSON.stringify({id,label,heard:!!pcm,actual,correct:actual===label}));
+      }
+    }finally{await asr.close();}
+  }else console.log(JSON.stringify({holdout,rows},null,2));
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -86,6 +86,29 @@ test('Reject empty, malformed or unbounded requests before starting any work',as
   assert.equal(finish(),undefined);
 });
 
+test('a lost submission response is recoverable by the original account without replaying work',async()=>{
+  const release=Promise.withResolvers();
+  let calls=0;
+  const {invoke,finish}=runner(async(req,res,path,reply)=>{
+    calls++;
+    await release.promise;
+    return reply(200,{text:'Reviewed'});
+  });
+  const requestId=crypto.randomUUID();
+  const payload={...task,requestId,origin:'voice'};
+  assert.equal((await invoke('A','jobs',{...payload,requestId:'invalid'})).status,400);
+  const submitted=await Promise.all([invoke('A','jobs',payload),invoke('A','jobs',payload)]);
+  assert.deepEqual(submitted.map(r=>r.status).sort(),[202,409]);
+  assert.equal(submitted.find(r=>r.status===202).id,requestId);
+  assert.equal((await invoke('B','job',null,requestId)).status,404);
+  assert.equal((await invoke('A','job',null,requestId)).state,'working');
+  release.resolve();
+  await finish();
+  assert.equal((await invoke('A','jobs',payload)).status,409);
+  assert.equal((await invoke('A','job',null,requestId)).text,'Reviewed');
+  assert.equal(calls,2);
+});
+
 test('Hosted Scout routes keep drafts private and deliver the verified result across requests',async t=>{
   const env={
     SYNCHRONOUS_FILES_SUPABASE_URL:'https://store.example.test',

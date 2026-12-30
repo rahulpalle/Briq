@@ -1,8 +1,91 @@
 // Optional text-only fallback for the single-device server. No client-chosen
 // endpoint, connector credentials, file context, tool calls or command replay.
 // Only recent, explicitly marked local question/answer pairs may be continued.
+import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+
+// Use an installed interpreter directly. The macOS /usr/bin shim can
+// open an installation dialog when the developer tools are absent.
+const python=(process.platform==='darwin'?
+  ['/Library/Developer/CommandLineTools/usr/bin/python3','/Applications/Xcode.app/Contents/Developer/usr/bin/python3']:
+  ['/usr/bin/python3']).find(existsSync);
+export const literalPythonAvailable=Boolean(python);
+const reducer=fileURLToPath(new URL('./literal-python.py',import.meta.url));
+// Keep a single warm parser for consecutive questions. Each input gets a
+// fresh scope. Kill the worker on framing errors, timeout or cancellation.
+let parser;
+function reduceLiteral(source,signal){
+  if(!parser){
+    const child=spawn(python,['-I','-B','-S',reducer],{env:{},stdio:['pipe','pipe','ignore']});
+    const worker={child,queue:[],buffer:''};
+    const close=()=>{
+      if(parser!==worker)return;
+      parser=undefined;
+      clearTimeout(worker.idle);
+      child.kill('SIGKILL');
+      for(const job of worker.queue)job.done();
+      worker.queue=[];
+    };
+    worker.close=close;
+    child.once('error',close);
+    child.once('exit',close);
+    child.stdin.on('error',close);
+    child.stdout.setEncoding('utf8').on('data',chunk=>{
+      if(parser!==worker)return;
+      worker.buffer+=chunk;
+      while(worker.buffer.includes('\n')){
+        const end=worker.buffer.indexOf('\n');
+        let value;
+        try{value=JSON.parse(worker.buffer.slice(0,end));}catch{return close();}
+        worker.buffer=worker.buffer.slice(end+1);
+        if(!worker.queue.length || (value!==null && typeof value!=='string'))return close();
+        worker.queue.shift().done(value ?? undefined);
+      }
+      if(worker.buffer.length>32768)return close();
+      if(!worker.queue.length)worker.idle=setTimeout(close,3000);
+    });
+    parser=worker;
+  }
+  const worker=parser;
+  if(worker.queue.length>=4)return;
+  clearTimeout(worker.idle);
+  return new Promise(resolve=>{
+    const timer=setTimeout(worker.close,5000);
+    const abort=()=>worker.close();
+    signal?.addEventListener('abort',abort,{once:true});
+    worker.queue.push({done(value){
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',abort);
+      resolve(value);
+    }});
+    worker.child.stdin.write(JSON.stringify(source)+'\n');
+  });
+}
+export async function literalPython(prompt,signal){
+  const line=prompt.indexOf('\n');
+  if(!python || line<1 || prompt.length>4000 || signal?.aborted)return;
+  const question=prompt.slice(0,line).trim();
+  const explicit=/^(?:predict|what is|what does|find)\b.*\b(?:output|return value|return|print)\b/i.test(question) &&
+    /\bpython\b/i.test(question) && /\b(?:only|just)\b[^.]*\brepr\b/i.test(question) &&
+    !/\b(?:explain|why|show steps|without|ignore|except|instead|json|markdown)\b/i.test(question);
+  // Normal return-value questions shouldn't require knowing Python's repr
+  // terminology. Keep explanations and print formatting with the model.
+  const simple=/^what (?:does|will|would) (?:this|the following) (?:python )?(?:function|code|snippet|call) return[?.:]?$/i.test(question);
+  if(!explicit && !simple)return;
+  const source=prompt.slice(line+1).trim().replace(/^\x60{3}(?:python|py)?\s*\n([\s\S]+)\n\x60{3}$/i,'$1');
+  if(!/^def [a-z_]\w*\(/i.test(source))return;
+  // Only the fixed, isolated reducer runs. Send the snippet as data on stdin.
+  // Missing Python, a budget overrun or unsupported syntax falls back to inference.
+  return reduceLiteral(source,signal);
+}
+
 function asksForQuantity(text){
-  if(/\b(?:explain|show|prove|describe|list|steps|why|code|function|program|justify|write|history|historical|which|when|who)\b/i.test(text))return false;
+  if(/\b(?:explain|show|prove|describe|list|steps|why|code|function|program|justify|write|history|historical)\b/i.test(text))return false;
+  // A relative clause in the setup ("who had five ...") does not change
+  // the type of answer requested by the final question.
+  const question=text.trim().split(/[.!?]\s+/).at(-1);
+  if(/^(?:which|when|who)\b/i.test(question) || /\b(?:and|or) (?:which|when|who)\b/i.test(question))return false;
   const quantities=text.match(/\d+(?:[.,]\d+)*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|dozen|twice|double|triple)\b/gi);
   if(!quantities?.length)return false;
   if(/\b(?:(?:(?:a|the) )?number only|(?:only|just) (?:a |the )?number)[.!]?\s*$/i.test(text))return true;
@@ -42,6 +125,11 @@ export function localReasoning(port, key, query=fetch){
     res.once('close',cancel);
     let reason='unavailable';
     try{
+      if(!previous.length){
+        const value=await literalPython(prompt,closed.signal);
+        if(closed.signal.aborted)return;
+        if(value!==undefined)return reply(200,{text:value});
+      }
       // Constrain short, single-choice answers at generation time. Never
       // extract a guessed letter from a paragraph that names several options.
       const labels=[...prompt.matchAll(/^\s*\(([A-Z])\)[ \t]+\S/gm)].map(m=>m[1]);
@@ -68,11 +156,15 @@ export function localReasoning(port, key, query=fetch){
         method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify({messages:[{role:'system',content:system},...previous,{role:'user',content:prompt}],
-          temperature:0,grammar,max_tokens:choice?12:numeric?512:1024,stream:false})
+          temperature:0,grammar,max_tokens:choice?12:1024,stream:false})
       });
       if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
       reason='invalid-response';
-      const result=(await response.json()).choices?.[0];
+      const {choices,usage}=await response.json();
+      const input=usage?.prompt_tokens,output=usage?.completion_tokens;
+      req.scoutMeasureUsage?.({input,output,cached:usage?.prompt_tokens_details?.cached_tokens,
+        measured:[input,output].every(n=>Number.isSafeInteger(n)&&n>=0)});
+      const result=choices?.[0];
       let text=result?.message?.content?.trim();
       if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
       if(!text)throw Error();

@@ -46,10 +46,11 @@ class ScoutCapture extends AudioWorkletProcessor {
   // A vowel has repeating periods even when its volume is low. Check
   // 24 ms of 16 kHz audio for a pitch between 80 and 400 Hz before
   // interrupting playback. Subsample the correlation to bound work.
-  periodic(samples){
+  periodic(samples,loud){
     const w=this.window
     w.copyWithin(0,Math.min(samples.length,w.length))
     w.set(samples.subarray(-w.length),Math.max(0,w.length-samples.length))
+    if(!loud)return false
     let energy=0
     for(let i=200;i<w.length;i+=2)energy+=w[i]*w[i]
     if(energy<.0001)return false
@@ -61,7 +62,7 @@ class ScoutCapture extends AudioWorkletProcessor {
         dot+=w[i]*x
         power+=x*x
       }
-      if(dot>0 && dot*dot>.36*energy*power){
+      if(dot>0 && dot*dot>(this.peak>8*this.quiet ? .28 : .36)*energy*power){
         voiced=true
         if(dot*dot>.90*energy*power)return 2
       }
@@ -81,29 +82,34 @@ class ScoutCapture extends AudioWorkletProcessor {
     const rms=Math.sqrt(sum/samples.length)
     // Keep the stronger onset over speaker leakage, relaxing it in a quiet room.
     const overSpeech=this.playback&&!this.started
-    const threshold=overSpeech ? (this.quiet<.004 ? .012 : .021) : .005
-    const loud=rms>Math.max(threshold,this.noise*(overSpeech?3:2))
+    const lowFloor=this.quiet<.005 || this.peak>this.quiet*3
+    const threshold=overSpeech ? (lowFloor ? .006 : .021) : .004
+    const loud=rms>Math.max(threshold,this.noise*(overSpeech && !lowFloor ? 3 : 2))
     if(!this.started){
       // A steady hum can also have a pitch. Require a rise from the recent
       // floor, or a sustained strong periodic signal for speech already underway.
       this.envelope=this.envelope===null?rms:this.envelope*.6+rms*.4
       this.quiet=Math.min(this.envelope,this.quiet*1.01+.00002)
       this.peak=Math.max(this.envelope,this.peak*.98)
-      const voice=loud && this.periodic(samples)
+      // Retain the beginning of quiet vowels even across sub-threshold frames.
+      const voice=this.periodic(samples,loud)
       this.strong=voice===2 && rms>.07?this.strong+pcm.length:0
       if(voice)this.voiced+=pcm.length
       else {
         this.voiced=Math.max(0,this.voiced-pcm.length*.5)
         if(!loud){
           this.noise+=.025*(Math.min(.012,rms)-this.noise)
-          this.window.fill(0)
         }
       }
     }
     this.parts.push(pcm);this.size+=pcm.length
     if(loud){this.hot+=pcm.length;this.silent=0}
     else this.silent+=pcm.length
-    if(!this.started && loud && this.hot>sampleRate*(overSpeech ? .072 : .056) && this.voiced>=sampleRate*.024 &&
+    // Short commands may have only a few periodic frames. Accept a short
+    // vowel only after a distinct onset, not against a steady background.
+    const onset=this.peak>8*this.quiet
+    const voiced=this.voiced>=sampleRate*(onset ? .016 : .040)
+    if(!this.started && loud && this.hot>=sampleRate*(overSpeech && !lowFloor ? .072 : .056) && voiced &&
        (this.peak>this.quiet*2.8 || this.strong>=sampleRate*.048)){
       this.started=true
       this.port.postMessage({type:'start'})
@@ -112,7 +118,7 @@ class ScoutCapture extends AudioWorkletProcessor {
       if(this.silent>sampleRate*.09)this.hot=this.voiced=0
       while(this.size>sampleRate*.32)this.size-=this.parts.shift().length
     }else if(this.silent>sampleRate*.96){
-      if(this.hot>sampleRate*.088)this.emit(true)
+      if(this.hot>=sampleRate*.056)this.emit(true)
       else {this.port.postMessage({type:'discard'});this.reset()}
     }else if(this.size>=sampleRate*18 || (this.size>sampleRate*3 && this.silent>sampleRate*.22)){
       this.emit(false)

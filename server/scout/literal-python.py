@@ -1,0 +1,249 @@
+"""Reduce a single small Python function on literal inputs, or abstain.
+
+The caller passes source as data on stdin. Never import a submitted module,
+evaluate a code object, resolve an arbitrary attribute or call a user value.
+"""
+import ast
+import json
+import math
+import operator
+import sys
+
+
+def require(ok):
+    if not ok:
+        raise ValueError()
+
+
+def check(value, depth=0, remaining=4096):
+    require(depth < 12 and remaining > 0)
+    if type(value) in (list, tuple, dict):
+        require(len(value) <= 256)
+        for item in (value.items() if type(value) is dict else value):
+            remaining = check(item, depth + 1, remaining)
+    elif type(value) is str:
+        remaining -= len(value)
+    elif type(value) is int:
+        require(abs(value) <= 10**12)
+    elif type(value) is float:
+        require(math.isfinite(value))
+    else:
+        require(value is None or type(value) is bool)
+    require(remaining > 0)
+    return remaining - 1
+
+
+def limited_range(*args):
+    result = range(*args)
+    require(len(result) <= 256)
+    return result
+
+
+def between(op, a, b):
+    if isinstance(op, ast.Mult) and (type(a) in (list, tuple, str) or type(b) in (list, tuple, str)):
+        seq, count = (a, b) if type(b) is int else (b, a)
+        require(type(count) is int and abs(count) <= 256 and len(seq)*count <= 4096)
+    if isinstance(op, ast.Mod):
+        require(type(a) in (int, float))
+    return {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+            ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}[type(op)](a, b)
+
+
+# Bind descriptors here. A name in the input can only select an entry.
+METHODS = {
+    str: (str.lower, str.upper, str.title, str.swapcase, str.capitalize,
+          str.strip, str.lstrip, str.rstrip, str.isalpha, str.isnumeric,
+          str.isdigit, str.islower, str.isupper, str.isspace, str.isalnum,
+          str.isascii, str.startswith, str.endswith, str.split, str.rsplit,
+          str.splitlines, str.join, str.replace, str.find, str.rfind, str.index,
+          str.rindex, str.count, str.partition, str.rpartition),
+    list: (list.copy, list.append, list.extend, list.clear, list.remove,
+           list.insert, list.count, list.index, list.pop, list.reverse, list.sort),
+    dict: (dict.copy, dict.get, dict.clear, dict.update, dict.pop, dict.setdefault),
+    tuple: (tuple.count, tuple.index)
+}
+FUNCTIONS = {f.__name__: f for f in (str, int, bool, float, list, tuple, dict,
+                                      abs, len, all, any, sum, min, max, sorted, ord, chr)}
+COMPARE = {ast.Gt: operator.gt, ast.Lt: operator.lt, ast.GtE: operator.ge, ast.LtE: operator.le,
+           ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.In: lambda x, y: x in y,
+           ast.NotIn: lambda x, y: x not in y}
+
+
+class Returned(Exception):
+    pass
+
+
+class Reducer:
+    def __init__(self):
+        self.scope = {}
+        self.budget = 6000
+
+    def tick(self):
+        self.budget -= 1
+        require(self.budget >= 0)
+
+    def value(self, node):
+        self.tick()
+        result = self.reduce(node)
+        check(result)
+        return result
+
+    def sequence(self, node):
+        if isinstance(node, ast.Call) and not node.keywords:
+            if isinstance(node.func, ast.Name) and node.func.id not in self.scope:
+                if node.func.id == 'range':
+                    return limited_range(*(self.value(arg) for arg in node.args))
+                if node.func.id == 'reversed' and len(node.args) == 1:
+                    return reversed(self.value(node.args[0]))
+                if node.func.id == 'enumerate':
+                    return enumerate(*(self.value(arg) for arg in node.args))
+            if isinstance(node.func, ast.Attribute) and not node.args:
+                owner = self.value(node.func.value)
+                if type(owner) is dict:
+                    return {'items': dict.items, 'keys': dict.keys, 'values': dict.values}[node.func.attr](owner)
+        return self.value(node)
+
+    def reduce(self, node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return self.scope[node.id]
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return (list if isinstance(node, ast.List) else tuple)(self.value(e) for e in node.elts)
+        if isinstance(node, ast.Dict):
+            return {self.value(k): self.value(v) for k, v in zip(node.keys, node.values)}
+        if isinstance(node, ast.Subscript):
+            owner = self.value(node.value)
+            if isinstance(node.slice, ast.Slice):
+                s = node.slice
+                require(type(owner) in (str, list, tuple))
+                return owner[slice(*(self.value(p) if p else None for p in (s.lower, s.upper, s.step)))]
+            return owner[self.value(node.slice)]
+        if isinstance(node, ast.UnaryOp):
+            return {ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Not: operator.not_}[type(node.op)](self.value(node.operand))
+        if isinstance(node, ast.BinOp):
+            return between(node.op, self.value(node.left), self.value(node.right))
+        if isinstance(node, ast.Compare):
+            left = self.value(node.left)
+            for op, right_node in zip(node.ops, node.comparators):
+                right = self.value(right_node)
+                if not COMPARE[type(op)](left, right):
+                    return False
+                left = right
+            return True
+        if isinstance(node, ast.BoolOp):
+            for part in node.values:
+                result = self.value(part)
+                if bool(result) == isinstance(node.op, ast.Or):
+                    break
+            return result
+        if isinstance(node, ast.IfExp):
+            return self.value(node.body if self.value(node.test) else node.orelse)
+        if isinstance(node, ast.ListComp) and len(node.generators) == 1:
+            gen = node.generators[0]
+            require(not gen.is_async)
+            outer, self.scope = self.scope, self.scope.copy()
+            output = []
+            for item in self.sequence(gen.iter):
+                self.assign(gen.target, item)
+                if all(self.value(cond) for cond in gen.ifs):
+                    output.append(self.value(node.elt))
+                    check(output)
+            self.scope = outer
+            return output
+        if isinstance(node, ast.Call) and not node.keywords:
+            if isinstance(node.func, ast.Name) and node.func.id not in self.scope:
+                fn = FUNCTIONS[node.func.id]
+                if fn in (list, tuple, dict, min, max, all, any, sum, sorted) and len(node.args) == 1:
+                    return fn(self.sequence(node.args[0]))
+                return fn(*(self.value(arg) for arg in node.args))
+            if isinstance(node.func, ast.Attribute):
+                owner = self.value(node.func.value)
+                fn = next(f for f in METHODS[type(owner)] if f.__name__ == node.func.attr)
+                args = [self.value(arg) for arg in node.args]
+                check(owner)
+                if fn is str.join:
+                    require(len(args) == 1 and len(owner)*len(args[0]) <= 4096)
+                if fn is str.replace:
+                    require(len(args) >= 2 and len(owner) + owner.count(args[0])*len(args[1]) <= 4096)
+                result = fn(owner, *args)
+                check(owner)
+                return result
+        raise ValueError()
+
+    def assign(self, target, value):
+        check(value)
+        if isinstance(target, ast.Name):
+            self.scope[target.id] = value
+        elif isinstance(target, ast.Tuple):
+            require(len(target.elts) == len(value))
+            for item, part in zip(target.elts, value):
+                self.assign(item, part)
+        elif isinstance(target, ast.Subscript):
+            owner = self.value(target.value)
+            owner[self.value(target.slice)] = value
+            check(owner)
+        else:
+            raise ValueError()
+
+    def block(self, nodes, looping=False):
+        for s in nodes:
+            self.tick()
+            if isinstance(s, ast.Assign) and len(s.targets) == 1:
+                self.assign(s.targets[0], self.value(s.value))
+            elif isinstance(s, ast.AugAssign) and isinstance(s.target, ast.Name):
+                left = self.value(s.target)
+                require(type(left) in (str, int, float))
+                self.assign(s.target, between(s.op, left, self.value(s.value)))
+            elif isinstance(s, ast.Expr):
+                self.value(s.value)
+            elif isinstance(s, ast.Return):
+                raise Returned(self.value(s.value) if s.value else None)
+            elif isinstance(s, ast.If):
+                if self.block(s.body if self.value(s.test) else s.orelse, looping):
+                    return True
+            elif isinstance(s, ast.For) and not s.orelse:
+                for item in self.sequence(s.iter):
+                    self.assign(s.target, item)
+                    if self.block(s.body, True):
+                        break
+            elif isinstance(s, ast.While) and not s.orelse:
+                while self.value(s.test):
+                    if self.block(s.body, True):
+                        break
+            elif isinstance(s, ast.Break) and looping:
+                return True
+            else:
+                raise ValueError()
+
+    def solve(self, source):
+        require(len(source) <= 4000)
+        tree = ast.parse(source)
+        require(sum(1 for _ in ast.walk(tree)) <= 400)
+        definition, statement = tree.body
+        require(isinstance(definition, ast.FunctionDef) and not definition.decorator_list)
+        args = definition.args
+        require(not (args.vararg or args.kwarg or args.kwonlyargs or args.defaults or args.posonlyargs))
+        require(isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call))
+        call = statement.value
+        require(isinstance(call.func, ast.Name) and call.func.id == definition.name and not call.keywords)
+        names = [arg.arg for arg in args.args]
+        require(len(set(names)) == len(names) == len(call.args))
+        require(not set(names).intersection(FUNCTIONS) and definition.name not in FUNCTIONS)
+        values = [self.value(arg) for arg in call.args]
+        self.scope = dict(zip(names, values))
+        try:
+            self.block(definition.body)
+        except Returned as answer:
+            check(answer.args[0])
+            return repr(answer.args[0])
+        return 'None'
+
+
+if __name__ == '__main__':
+    for line in sys.stdin.buffer:
+        try:
+            answer = Reducer().solve(json.loads(line))
+        except Exception:
+            answer = None
+        print(json.dumps(answer), flush=True)

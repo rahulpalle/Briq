@@ -62,7 +62,8 @@ async function suite(name,{count=200,source=questions,start=first(name)}={}){
           try{reply=await turn(p,input,mode==='voice');}catch(e){error=e.name;}
           const statuses=http.splice(0);
           if(statuses.some(s=>s!==200))error='reason-http';
-          const row={name,i,mode,question:hash(input),answer:hash(normalize(reply||'')),elapsed:Date.now()-at,
+          const row={name,i,mode,question:hash(input),answer:hash(normalize(reply||'')),
+            ...(name==='cruxeval'?{literalAnswer:hash(String(reply??'').trim())}:{}),elapsed:Date.now()-at,
             pass:!error && normalize(reply)===normalize(target),statuses,error};
           fs.appendFileSync(dest,JSON.stringify(row)+'\n');
           existing.set(mode+i,row);

@@ -189,17 +189,26 @@ window.installScoutVoice=function(logo){
             player.onended=()=>{player.disconnect();resolve()}
             player.start()
           })
-          const next=prepare().catch(()=>null)
+          const remainder=rest
+          // Handle rejection right away, but distinguish a failed prefetch
+          // from the end of the answer. Keep the unplayed words for resume.
+          const next=prepare().then(value=>({value}),error=>({error}))
           await ended
           if(!current())return
           c.player=null
           c.capture?.port.postMessage({playback:false})
-          audio=await next
-          if(current() && answerText && !audio)c.unheard=''
+          if(answerText)c.unheard=remainder
+          const prepared=await next
+          if(prepared.error)throw prepared.error
+          audio=prepared.value
         }
       }catch{
         // Keep the response or approval visible if speech is unavailable.
-        if(current())keyboard(true)
+        if(current()){
+          if(answerText && c.unheard && c.stream)
+            listen(c,'Playback paused. Say “keep reading” to resume.')
+          else keyboard(true)
+        }
       }finally{
         if(current()){
           c.speech=null
@@ -292,7 +301,9 @@ window.installScoutVoice=function(logo){
       const parts=await Promise.all(turn.parts)
       if(signal.aborted || c!==active)return
       c.pending--
-      if(!parts.length || parts.some(part=>!part?.text)){
+      // A non-speech marker is a missing segment, including when the
+      // remaining segments alone would form an approval.
+      if(!parts.length || parts.some(part=>!part?.text || /\[(?:blank[_ ]audio|silence|inaudible|no speech)\]/i.test(part.text))){
         listen(c,'I missed part of that. Could you repeat it?')
         return
       }

@@ -40,7 +40,11 @@ function localJobStore(){
     },
     async write(key,value,{ifMatch}={}){
       if(entries.get(key)?.etag!==ifMatch)throw Object.assign(Error('The job changed.'),{status:412});
-      if(!ifMatch && entries.size>=500)entries.delete(entries.keys().next().value);
+      if(!ifMatch && entries.size>=500){
+        const evict=[...entries].find(([,row])=>row.value.state!=='working' || Date.now()-row.value.at>150000);
+        if(!evict)throw Object.assign(Error('No free background workers.'),{status:503});
+        entries.delete(evict[0]);
+      }
       const row={value,etag:(ifMatch || 0)+1};
       entries.set(key,row);
       return row;
@@ -100,8 +104,14 @@ export function scoutJobs(){
     }
     const {prompt,context,model,reasoningEffort}=data || {};
     if(typeof prompt!=='string' || !prompt.trim() || prompt.length>12000 || typeof context!=='string' ||
-      context.length>40000 || typeof model!=='string' || model.length>160 || model==='local')
+      context.length>40000 || typeof model!=='string' || model.length>160)
       return reply(400,{error:'Choose a connected model and a smaller background task.'});
+    // The local endpoint accepts standalone questions only. Do not route
+    // workspace snapshots, account activity or scheduled agents through it.
+    if(model==='local' && (typeof extra.localReasoning!=='function' || prompt.length>4000 ||
+        context!=='' || data.workspace || data.team || data.independentReview || data.resumeId ||
+        data.apps || data.memory || !['text','voice'].includes(data.origin)))
+      return reply(400,{error:'Local background tasks require a standalone text prompt.'});
     const team=data.team===true;
     const identity=createHash('sha256').update(JSON.stringify([model,reasoningEffort,prompt,context,team,data.independentReview===true])).digest('hex');
     let previous;
@@ -111,14 +121,25 @@ export function scoutJobs(){
         previous=prior.draft;
     }
     if((team||data.independentReview===true)&&prompt.length>11200)return reply(400,{error:'Shorten the review assignment.'});
-    const id=randomUUID(),at=Date.now();
+    // Persist the same account-scoped handle the client saved before POST.
+    // A repeated handle can never overwrite a task or start a second worker.
+    if(data.requestId!==undefined && (typeof data.requestId!=='string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.requestId)))
+      return reply(400,{error:'Invalid background request id.'});
+    const id=data.requestId ?? randomUUID(),at=Date.now();
     const {meter,measureUsage}=agentMeter();
     const origin=data.origin==='voice'?'voice':data.origin==='automation'?'automation':'text';
     const execution=req.scoutJobStore && req.scoutWaitUntil?'hosted':'local';
     const metrics={at,origin,execution,stepCount:0,retries:0,updatedAt:at};
     const snapshot=()=>({...metrics,usage:{...meter}});
     const phase=data.workspace?'Preparing sources':team?'Researching':previous?'Verifying':'Analyzing';
-    let job=await store.write(key(id),{...snapshot(),state:'working',phase},{ttlDays:7});
+    let job;
+    try{job=await store.write(key(id),{...snapshot(),state:'working',phase},{ttlDays:7});}
+    catch(error){
+      if(error.status===412)return reply(409,{error:'Already submitted. Check the existing job.'});
+      if(error.status===503)return reply(503,{error:'Background storage is unavailable. Check the task status.'});
+      throw error;
+    }
     async function checkpoint(phase,fields={}){
       if(Date.now()-at>150000)throw Error('Worker timed out.');
       metrics.updatedAt=Date.now();
@@ -160,6 +181,16 @@ export function scoutJobs(){
     async function work(){
       let result,draft=previous;
       try{
+        if(model==='local'){
+          if(!await active())return;
+          const input={method:'POST',scoutMeasureUsage:measureUsage,headers:{'content-type':'application/json'},
+            async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({prompt}));}};
+          const result=await extra.localReasoning(input,new EventEmitter(),(status,value)=>({status,value}));
+          if(result?.status!==200 || !result.value?.text)throw Error(result?.value?.error || 'Local reasoning failed.');
+          metrics.stepCount=1;
+          await finish({state:'done',text:result.value.text});
+          return;
+        }
         if(data.workspace && typeof data.workspace==='object'){
           const changes=Array.isArray(data.changes)?data.changes.filter(item=>typeof item==='string').slice(0,40).map(item=>item.slice(0,300)):[];
           let sources=[],unavailable=[];

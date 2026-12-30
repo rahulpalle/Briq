@@ -1,3 +1,5 @@
+import {localJobHistory} from './server/scout/local-job-history.mjs';
+import {mediaService} from './server/scout/scout-media.mjs';
 import {localReasoning} from './server/scout/local-reasoning.mjs';
 import {assetPath} from './server/assets.mjs';
 import {attachAgentSources,createScoutHandler} from './server/scout/scout-server.mjs';
@@ -32,6 +34,8 @@ const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm
 ]);
 const types = { png:"image/png", ico:"image/x-icon", jpeg:'image/jpeg', mjs:'text/javascript', wasm:'application/wasm', svg:'image/svg+xml', zip:'application/zip', ttf:'font/ttf', woff2:'font/woff2', txt:'text/plain; charset=utf-8', json: 'application/json', html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8' };
 export function createWorkspaceHandler({
+  persistScoutJobs=process.env.SCOUT_LOCAL_JOB_HISTORY==='1',
+  mediaKey=process.env.SCOUT_MEDIA_GEMINI_KEY,mediaQuery,
   reasoningPort=process.env.SCOUT_LOCAL_REASONING_PORT,reasoningKey=process.env.SCOUT_LOCAL_REASONING_KEY,
   workspaceOrigin,
   meetingOrigin=workspaceOrigin ? null : process.env.SYNCHRONOUS_MEETING_ORIGIN,
@@ -49,8 +53,9 @@ export function createWorkspaceHandler({
   collabDirectory=process.env.SYNCHRONOUS_COLLAB_DIR || '.synchronous-data/collab',
   agentScheduler=false,agentFetch
 } = {}) {
+  const media=!workspaceOrigin && mediaService(mediaKey,mediaQuery);
   const reason=!workspaceOrigin && localReasoning(reasoningPort,reasoningKey);
-  const assistant=createScoutHandler({localReasoning:!!reason,apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
+  const assistant=createScoutHandler({localReasoning:reason,apiKey,anthropicKey,geminiKey,models,assistantGrants,queryModel,assistantUsage,
     secure:workspaceOrigin?.startsWith('https:'),fetchPage:agentFetch});
   const calendars = createCalendarProviders({...calendarOptions,workspaceOrigin});
   const bridge=providerBridge({handle:calendars,origin:workspaceOrigin || 'http://127.0.0.1'});
@@ -72,6 +77,7 @@ export function createWorkspaceHandler({
     try{writeFileSync(file,randomBytes(32).toString('hex'),{mode:0o600,flag:'wx'});}catch(error){if(error.code!=='EEXIST')throw error;}
     return agentKey=Buffer.from(readFileSync(file,'utf8').trim(),'hex');
   };
+  const history=!workspaceOrigin && persistScoutJobs && localJobHistory(collabDirectory,loadKey);
   const collabApi=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler,agentProviders,agentKey:loadKey,agentFetch});
   const collab=collabApi.handler;
   attachAgentSources(assistant,(req,ids,zone)=>collabApi.agentSchedules.sources(req.workspaceAccount || 'local',ids,zone,req));
@@ -140,6 +146,9 @@ export function createWorkspaceHandler({
       }
       return meetings(request,response,pathname);
     }
+    if(history && ['/api/assistant/jobs','/api/assistant/job','/api/assistant/cancel-job'].includes(pathname))
+      request.scoutJobStore=history;
+    if(media && pathname==='/api/assistant/media')return media(request,response,reply);
     if(reason && pathname==='/api/assistant/reason')return reason(request,response,reply);
     if(pathname==='/api/assistant' || pathname.startsWith('/api/assistant/'))
       return assistant(request,response,pathname,reply);

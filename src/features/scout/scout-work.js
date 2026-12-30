@@ -60,11 +60,32 @@ async function scoutStopJob(item){
   scoutPendingChange(item.id);
 }
 async function scoutQueueJob(thread,{model,reasoningEffort,submission},prompt,context,meeting,project,promptId,independentReview=false,team=false,resumeId,agent){
-  if(model==='local')throw Error('Choose a connected model for background work.');
+  if(model==='local' && (!localReasoningAvailable || context!=='' || agent || meeting))
+    throw Error('Choose a connected model for this background assignment.');
   const {missed,...details}=agent || {};
   const origin=agent || meeting?'automation':submission?.voice?'voice':'text';
-  const {id,phase,execution}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId,...details,origin});
-  scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now(),origin,phase,execution,...(missed?{missed}:{})});
+  const requestId=crypto.randomUUID();
+  const pending={id:requestId,thread,meeting,project,promptId,at:Date.now(),origin,
+    phase:'Checking submission…',submitting:true,...(missed?{missed}:{})};
+  // Only the handle and routing metadata survive a lost acknowledgement.
+  // Do not retain or replay the original prompt, files or credentials.
+  scoutPendingChange(requestId,pending);
+  let result;
+  try{
+    result=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId,...details,origin,requestId});
+  }catch(error){
+    if(error.status>=400 && error.status<500 && ![408,409].includes(error.status)){
+      scoutPendingChange(requestId);
+      throw error;
+    }
+    // The server may have started work. Only poll, never resubmit.
+    return requestId;
+  }
+  const {id,phase,execution}=result;
+  if(!id || !scoutPending().some(item=>item.id===requestId))return requestId;
+  // An older server may still generate its own id.
+  if(id!==requestId)scoutPendingChange(requestId);
+  scoutPendingChange(id,{...pending,id,submitting:false,phase,execution});
   return id;
 }
 function scoutBackgroundAssignment(prompt){
@@ -94,7 +115,19 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   if(!assignmentText)return;
   if(scope?.mode==='selection' || attached.some(a=>a.image || a.plugin))
     throw Error('Use saved text or file sources for background work.');
-  if(model==='local')throw Error('Choose a connected model for background work.');
+  if(model==='local'){
+    if(!localReasoningAvailable)throw Error('Connect a model or start the local reasoning service to run background tasks.');
+    if(attached.length || chatAgent(id) || chatSkills(id).length || !scoutStandaloneQuestion(assignmentText) ||
+        /^(?:team|independent review)\s*:/i.test(assignmentText))
+      throw Error('Use a standalone question of up to 4,000 characters or choose a connected model for this task.');
+    await scoutApprove(request,'Answer just this question on the local server, without files, tools or account access? Keep the server and model running.\n\n'+assignmentText,'Run in background');
+    scoutCheckRequest(request);
+    request.backgroundId=await scoutQueueJob(id,request,assignmentText,'',null,request.project,request.promptId);
+    request.background=true;
+    return scoutPending().some(row=>row.id===request.backgroundId && row.submitting)
+      ? 'I’ll check whether the local task started. I won’t submit it again.'
+      : 'Working on the local server. Return to this chat for the answer or say “Cancel background task”.';
+  }
   const team=/^team\s*:\s*\S/i.test(assignmentText);
   const independentReview=/^independent review\s*:\s*\S/i.test(assignmentText);
   const task=assignmentText.replace(/^(?:independent review|team)\s*:\s*(?=\S)/i,'');
@@ -123,6 +156,8 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   const resumeId=recent?.resumeJob;
   request.backgroundId=await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId,independentReview,team,resumeId);
   request.background=true;
+  if(scoutPending().some(row=>row.id===request.backgroundId && row.submitting))
+    return 'I lost the submission response. I’ll check the task status here without starting it again.';
   return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
 }
 async function scoutPollWork(){
@@ -141,15 +176,18 @@ async function scoutPollWork(){
         let result;
         try{result=await scoutJobCall('job',null,item.id);}
         catch(error){
-          if(error.status!==404 && Date.now()-item.at<7*86400000)throw error;
-          result={state:'failed',error:error.message};
+          const age=Date.now()-item.at;
+          if(item.submitting && error.status===404 && age<30000)return;
+          if(error.status!==404 && age<7*86400000)throw error;
+          result={state:'failed',error:item.submitting?'I couldn’t verify that this task started. No duplicate was submitted.':error.message};
         }
         if(result.state==='working'){
           const {phase,usage,stepCount,updatedAt,retries}=result;
           const changed=phase!==item.phase || updatedAt!==item.updatedAt;
           if((changed || !item.checkedAt || Date.now()-item.checkedAt>=10000) && scoutPending().some(row=>row.id===item.id)){
             const checkedAt=Date.now();
-            scoutPendingChange(item.id,{...item,phase,usage,stepCount,updatedAt,retries,checkedAt,
+            scoutPendingChange(item.id,{...item,submitting:false,execution:result.execution || item.execution,
+              phase,usage,stepCount,updatedAt,retries,checkedAt,
               observedStart:Number.isFinite(result.elapsedMs)?checkedAt-result.elapsedMs:item.at});
           }
           return;
@@ -447,8 +485,7 @@ async function scoutReviewEach(send,anchor,notes,receipts){
       if(reply)try{draft=await accountRequest(provider,'draft',{...message,replyTo:item.thread.id.slice(cut+1)});}catch(error){if(![400,404,410].includes(error.status))throw error;}
       draft ||= await accountRequest(provider,'draft',message);
       if(!draft.id)throw Error('The mailbox did not confirm saving the draft.');
-      const receipt=await accountRequest(provider,'send',{id:draft.id,connectionId,returnMessageId:true});
-      if(!receipt.ok)throw Error('Delivery was not confirmed. Check Drafts and Sent before retrying.');
+      const receipt=await scoutSendDraft(provider,connectionId,draft);
       scoutActivity.record(receipts,{type:'Email',provider,connectionId,folder:'sent',messageId:receipt.messageId},final,labels[senderOptions?Number(final.sender):0]);
       notes.push('Sent “'+final.subject+'”.');
     }else{

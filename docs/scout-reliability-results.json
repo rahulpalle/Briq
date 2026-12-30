@@ -1,0 +1,1265 @@
+{
+  "public": {
+    "gsm8k": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 79,
+          "medianMs": 16032,
+          "p95Ms": 38957,
+          "misses": [
+            205,
+            212,
+            223,
+            226,
+            227,
+            229,
+            230,
+            231,
+            234,
+            236,
+            237,
+            238,
+            239,
+            242,
+            245,
+            255,
+            265,
+            281,
+            284,
+            287,
+            294
+          ],
+          "errors": [
+            205,
+            236
+          ]
+        },
+        "voice": {
+          "passed": 79,
+          "medianMs": 16200,
+          "p95Ms": 38816,
+          "misses": [
+            205,
+            212,
+            223,
+            226,
+            227,
+            229,
+            230,
+            231,
+            234,
+            236,
+            237,
+            238,
+            239,
+            242,
+            245,
+            255,
+            265,
+            281,
+            284,
+            287,
+            294
+          ],
+          "errors": [
+            205
+          ]
+        },
+        "both": 79,
+        "differentAnswers": 1
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 91,
+          "medianMs": 16439,
+          "p95Ms": 36936,
+          "misses": [
+            205,
+            226,
+            234,
+            236,
+            242,
+            245,
+            255,
+            284,
+            287
+          ],
+          "errors": [
+            205,
+            236
+          ]
+        },
+        "voice": {
+          "passed": 91,
+          "medianMs": 15821,
+          "p95Ms": 36753,
+          "misses": [
+            205,
+            226,
+            234,
+            236,
+            242,
+            245,
+            255,
+            284,
+            287
+          ],
+          "errors": [
+            205,
+            236
+          ]
+        },
+        "both": 91,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [
+            212,
+            223,
+            227,
+            229,
+            230,
+            231,
+            237,
+            238,
+            239,
+            265,
+            281,
+            294
+          ],
+          "regressed": []
+        },
+        "voice": {
+          "recovered": [
+            212,
+            223,
+            227,
+            229,
+            230,
+            231,
+            237,
+            238,
+            239,
+            265,
+            281,
+            294
+          ],
+          "regressed": []
+        }
+      }
+    },
+    "date_understanding": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 82,
+          "medianMs": 547,
+          "p95Ms": 2924,
+          "misses": [
+            52,
+            62,
+            73,
+            76,
+            83,
+            88,
+            95,
+            101,
+            108,
+            113,
+            115,
+            117,
+            118,
+            125,
+            138,
+            142,
+            146,
+            148
+          ],
+          "errors": []
+        },
+        "voice": {
+          "passed": 82,
+          "medianMs": 470,
+          "p95Ms": 3184,
+          "misses": [
+            52,
+            62,
+            73,
+            76,
+            83,
+            88,
+            95,
+            101,
+            108,
+            113,
+            115,
+            117,
+            118,
+            125,
+            138,
+            142,
+            146,
+            148
+          ],
+          "errors": []
+        },
+        "both": 82,
+        "differentAnswers": 0
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 88,
+          "medianMs": 368,
+          "p95Ms": 2114,
+          "misses": [
+            72,
+            73,
+            80,
+            83,
+            88,
+            102,
+            108,
+            117,
+            122,
+            138,
+            145,
+            146
+          ],
+          "errors": []
+        },
+        "voice": {
+          "passed": 88,
+          "medianMs": 338,
+          "p95Ms": 2241,
+          "misses": [
+            72,
+            73,
+            80,
+            83,
+            88,
+            102,
+            108,
+            117,
+            122,
+            138,
+            145,
+            146
+          ],
+          "errors": []
+        },
+        "both": 88,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [
+            52,
+            62,
+            76,
+            95,
+            101,
+            113,
+            115,
+            118,
+            125,
+            142,
+            148
+          ],
+          "regressed": [
+            72,
+            80,
+            102,
+            122,
+            145
+          ]
+        },
+        "voice": {
+          "recovered": [
+            52,
+            62,
+            76,
+            95,
+            101,
+            113,
+            115,
+            118,
+            125,
+            142,
+            148
+          ],
+          "regressed": [
+            72,
+            80,
+            102,
+            122,
+            145
+          ]
+        }
+      }
+    },
+    "object_counting": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 297,
+          "p95Ms": 524,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 310,
+          "p95Ms": 519,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 278,
+          "p95Ms": 425,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 280,
+          "p95Ms": 391,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [],
+          "regressed": []
+        },
+        "voice": {
+          "recovered": [],
+          "regressed": []
+        }
+      }
+    },
+    "multistep_arithmetic_two": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 331,
+          "p95Ms": 563,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 327,
+          "p95Ms": 602,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 251,
+          "p95Ms": 446,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 263,
+          "p95Ms": 451,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [],
+          "regressed": []
+        },
+        "voice": {
+          "recovered": [],
+          "regressed": []
+        }
+      }
+    },
+    "word_sorting": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 346,
+          "p95Ms": 600,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 347,
+          "p95Ms": 657,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 245,
+          "p95Ms": 328,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 242,
+          "p95Ms": 327,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [],
+          "regressed": []
+        },
+        "voice": {
+          "recovered": [],
+          "regressed": []
+        }
+      }
+    },
+    "boolean_expressions": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 379,
+          "p95Ms": 793,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 370,
+          "p95Ms": 621,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 100,
+          "medianMs": 238,
+          "p95Ms": 338,
+          "misses": [],
+          "errors": []
+        },
+        "voice": {
+          "passed": 100,
+          "medianMs": 237,
+          "p95Ms": 339,
+          "misses": [],
+          "errors": []
+        },
+        "both": 100,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [],
+          "regressed": []
+        },
+        "voice": {
+          "recovered": [],
+          "regressed": []
+        }
+      }
+    },
+    "cruxeval": {
+      "before": {
+        "cases": 100,
+        "text": {
+          "passed": 36,
+          "medianMs": 1343,
+          "p95Ms": 4002,
+          "misses": [
+            2,
+            3,
+            4,
+            5,
+            7,
+            8,
+            9,
+            10,
+            11,
+            13,
+            17,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            28,
+            30,
+            31,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            40,
+            41,
+            42,
+            43,
+            44,
+            47,
+            48,
+            50,
+            52,
+            54,
+            55,
+            56,
+            58,
+            60,
+            61,
+            63,
+            64,
+            65,
+            66,
+            68,
+            69,
+            72,
+            73,
+            75,
+            76,
+            77,
+            78,
+            81,
+            82,
+            83,
+            86,
+            87,
+            88,
+            89,
+            91,
+            95,
+            96,
+            97
+          ],
+          "errors": []
+        },
+        "voice": {
+          "passed": 36,
+          "medianMs": 1373,
+          "p95Ms": 3891,
+          "misses": [
+            2,
+            3,
+            4,
+            5,
+            7,
+            8,
+            9,
+            10,
+            11,
+            13,
+            17,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            28,
+            30,
+            31,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            40,
+            41,
+            42,
+            43,
+            44,
+            47,
+            48,
+            50,
+            52,
+            54,
+            55,
+            56,
+            58,
+            60,
+            61,
+            63,
+            64,
+            65,
+            66,
+            68,
+            69,
+            72,
+            73,
+            75,
+            76,
+            77,
+            78,
+            81,
+            82,
+            83,
+            86,
+            87,
+            88,
+            89,
+            91,
+            95,
+            96,
+            97
+          ],
+          "errors": []
+        },
+        "both": 36,
+        "differentAnswers": 1
+      },
+      "after": {
+        "cases": 100,
+        "text": {
+          "passed": 85,
+          "medianMs": 816,
+          "p95Ms": 3198,
+          "misses": [
+            22,
+            30,
+            35,
+            37,
+            40,
+            41,
+            42,
+            60,
+            61,
+            73,
+            77,
+            81,
+            87,
+            88,
+            95
+          ],
+          "errors": []
+        },
+        "voice": {
+          "passed": 85,
+          "medianMs": 772,
+          "p95Ms": 3438,
+          "misses": [
+            22,
+            30,
+            35,
+            37,
+            40,
+            41,
+            42,
+            60,
+            61,
+            73,
+            77,
+            81,
+            87,
+            88,
+            95
+          ],
+          "errors": []
+        },
+        "both": 85,
+        "differentAnswers": 0
+      },
+      "changes": {
+        "text": {
+          "recovered": [
+            2,
+            3,
+            4,
+            5,
+            7,
+            8,
+            9,
+            10,
+            11,
+            13,
+            17,
+            21,
+            23,
+            24,
+            25,
+            26,
+            28,
+            31,
+            33,
+            34,
+            36,
+            38,
+            43,
+            44,
+            47,
+            48,
+            50,
+            52,
+            54,
+            55,
+            56,
+            58,
+            63,
+            64,
+            65,
+            66,
+            68,
+            69,
+            72,
+            75,
+            76,
+            78,
+            82,
+            83,
+            86,
+            89,
+            91,
+            96,
+            97
+          ],
+          "regressed": []
+        },
+        "voice": {
+          "recovered": [
+            2,
+            3,
+            4,
+            5,
+            7,
+            8,
+            9,
+            10,
+            11,
+            13,
+            17,
+            21,
+            23,
+            24,
+            25,
+            26,
+            28,
+            31,
+            33,
+            34,
+            36,
+            38,
+            43,
+            44,
+            47,
+            48,
+            50,
+            52,
+            54,
+            55,
+            56,
+            58,
+            63,
+            64,
+            65,
+            66,
+            68,
+            69,
+            72,
+            75,
+            76,
+            78,
+            82,
+            83,
+            86,
+            89,
+            91,
+            96,
+            97
+          ],
+          "regressed": []
+        }
+      },
+      "strict": {
+        "cases": 100,
+        "text": {
+          "passed": 85,
+          "medianMs": 603,
+          "p95Ms": 2947,
+          "misses": [
+            22,
+            30,
+            35,
+            37,
+            40,
+            41,
+            42,
+            60,
+            61,
+            73,
+            77,
+            81,
+            87,
+            88,
+            95
+          ],
+          "errors": []
+        },
+        "voice": {
+          "passed": 85,
+          "medianMs": 620,
+          "p95Ms": 2901,
+          "misses": [
+            22,
+            30,
+            35,
+            37,
+            40,
+            41,
+            42,
+            60,
+            61,
+            73,
+            77,
+            81,
+            87,
+            88,
+            95
+          ],
+          "errors": []
+        },
+        "both": 85,
+        "differentAnswers": 0
+      }
+    }
+  },
+  "controlled": {
+    "relative": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 555,
+        "p95Ms": 979,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 574,
+        "p95Ms": 1018,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "weekday": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 568,
+        "p95Ms": 1012,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 563,
+        "p95Ms": 1029,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "quarter": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 554,
+        "p95Ms": 976,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 568,
+        "p95Ms": 1037,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "stock": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 564,
+        "p95Ms": 1087,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 579,
+        "p95Ms": 1232,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "count": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 606,
+        "p95Ms": 1066,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 591,
+        "p95Ms": 1084,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "rate": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 605,
+        "p95Ms": 1116,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 608,
+        "p95Ms": 1046,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "math": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 582,
+        "p95Ms": 1010,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 573,
+        "p95Ms": 992,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    },
+    "logic": {
+      "cases": 256,
+      "text": {
+        "passed": 256,
+        "medianMs": 551,
+        "p95Ms": 1005,
+        "misses": [],
+        "errors": []
+      },
+      "voice": {
+        "passed": 256,
+        "medianMs": 568,
+        "p95Ms": 1140,
+        "misses": [],
+        "errors": []
+      },
+      "both": 256,
+      "differentAnswers": 0
+    }
+  },
+  "capture": {
+    "development": {
+      "before": {
+        "listening": {
+          "speech": {
+            "passed": 1861,
+            "total": 1896
+          },
+          "stop": {
+            "total": 169,
+            "passed": 166,
+            "starts": 166
+          },
+          "quiet": {
+            "total": 208,
+            "passed": 204,
+            "starts": 4
+          }
+        },
+        "playback": {
+          "speech": {
+            "passed": 1827,
+            "total": 1896
+          },
+          "stop": {
+            "total": 169,
+            "passed": 162,
+            "starts": 162
+          },
+          "quiet": {
+            "total": 208,
+            "passed": 208,
+            "starts": 0
+          }
+        }
+      },
+      "after": {
+        "listening": {
+          "speech": {
+            "passed": 1866,
+            "total": 1896
+          },
+          "stop": {
+            "total": 169,
+            "passed": 166,
+            "starts": 166
+          },
+          "quiet": {
+            "total": 208,
+            "passed": 208,
+            "starts": 0
+          }
+        },
+        "playback": {
+          "speech": {
+            "passed": 1858,
+            "total": 1896
+          },
+          "stop": {
+            "total": 169,
+            "passed": 165,
+            "starts": 165
+          },
+          "quiet": {
+            "total": 208,
+            "passed": 208,
+            "starts": 0
+          }
+        }
+      }
+    },
+    "evaluation": {
+      "before": {
+        "listening": {
+          "speech": {
+            "passed": 2556,
+            "total": 2586
+          },
+          "stop": {
+            "total": 242,
+            "passed": 238,
+            "starts": 238
+          },
+          "quiet": {
+            "total": 200,
+            "passed": 198,
+            "starts": 2
+          }
+        },
+        "playback": {
+          "speech": {
+            "passed": 2544,
+            "total": 2586
+          },
+          "stop": {
+            "total": 242,
+            "passed": 232,
+            "starts": 232
+          },
+          "quiet": {
+            "total": 200,
+            "passed": 200,
+            "starts": 0
+          }
+        }
+      },
+      "after": {
+        "listening": {
+          "speech": {
+            "passed": 2565,
+            "total": 2586
+          },
+          "stop": {
+            "total": 242,
+            "passed": 242,
+            "starts": 242
+          },
+          "quiet": {
+            "total": 200,
+            "passed": 198,
+            "starts": 2
+          }
+        },
+        "playback": {
+          "speech": {
+            "passed": 2565,
+            "total": 2586
+          },
+          "stop": {
+            "total": 242,
+            "passed": 242,
+            "starts": 242
+          },
+          "quiet": {
+            "total": 200,
+            "passed": 200,
+            "starts": 0
+          }
+        }
+      }
+    }
+  },
+  "audio": {
+    "byWord": {
+      "yes": {
+        "total": 24,
+        "heard": 22,
+        "correct": 22,
+        "falseStop": 0
+      },
+      "no": {
+        "total": 24,
+        "heard": 23,
+        "correct": 22,
+        "falseStop": 0
+      },
+      "left": {
+        "total": 24,
+        "heard": 23,
+        "correct": 22,
+        "falseStop": 0
+      },
+      "go": {
+        "total": 24,
+        "heard": 23,
+        "correct": 20,
+        "falseStop": 0
+      },
+      "down": {
+        "total": 24,
+        "heard": 23,
+        "correct": 15,
+        "falseStop": 0
+      },
+      "off": {
+        "total": 24,
+        "heard": 22,
+        "correct": 10,
+        "falseStop": 0
+      },
+      "right": {
+        "total": 24,
+        "heard": 24,
+        "correct": 22,
+        "falseStop": 0
+      },
+      "stop": {
+        "total": 242,
+        "heard": 242,
+        "correct": 222,
+        "falseStop": 0
+      },
+      "up": {
+        "total": 24,
+        "heard": 24,
+        "correct": 16,
+        "falseStop": 0
+      },
+      "on": {
+        "total": 24,
+        "heard": 24,
+        "correct": 18,
+        "falseStop": 0
+      }
+    },
+    "field": {
+      "total": 100,
+      "passed": 90,
+      "clarified": [
+        5,
+        37,
+        53,
+        61,
+        69,
+        77,
+        85,
+        93
+      ],
+      "suggestedRetry": [
+        95,
+        96
+      ],
+      "misses": [
+        5,
+        37,
+        53,
+        61,
+        69,
+        77,
+        85,
+        93,
+        95,
+        96
+      ],
+      "callsOnMiss": 0
+    },
+    "arithmetic": {
+      "total": 200,
+      "text": 200,
+      "voice": 200,
+      "misses": []
+    }
+  }
+}

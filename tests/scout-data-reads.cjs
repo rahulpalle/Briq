@@ -55,6 +55,12 @@ test('yield and stock lookups never substitute a different term, date or ticker'
 test('ambiguous spoken payment names do not silently open a financial account',async()=>{
   const {ask,calls,request}=setup();
   request.submission={voice:{}};
-  assert.match(await ask('Review my strike revenue.'),/Did you mean Stripe/);
+  assert.match(await ask('Review my strike revenue yesterday.'),/Did you mean Stripe/);
+  const last={role:'assistant',referenceClarification:request.referenceClarification};
+  assert.equal(await ask('Yes',last),undefined);
+  assert.equal(await ask('Yes, Stripe.',{...last,referenceClarification:{...last.referenceClarification,workspace:'other'}}),undefined);
+  assert.equal(calls.length,0);
+  request.submission={};
+  assert.match(await ask('Yes, Stripe.',last),/Connect Stripe/);
   assert.equal(calls.length,0);
 });

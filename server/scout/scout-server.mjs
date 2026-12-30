@@ -272,7 +272,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
   const jobs=scoutJobs();
   return async function handleScout(request,response,pathname,reply){
     if(['/api/assistant/jobs','/api/assistant/job','/api/assistant/cancel-job'].includes(pathname)){
-      try{return await jobs(request,pathname,reply,handleScout,{sources:liveSources.get(handleScout),fetchPage});}
+      try{return await jobs(request,pathname,reply,handleScout,{localReasoning,sources:liveSources.get(handleScout),fetchPage});}
       catch(error){return reply(error.status || 503,{error:'Could not access the Scout task. Please try again.'});}
     }
     if (pathname === '/api/assistant/usage' && request.method === 'GET') {

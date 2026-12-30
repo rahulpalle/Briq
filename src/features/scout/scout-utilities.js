@@ -20,8 +20,11 @@ const scoutUtilities=(()=>{
       .replace(/\s*(?:=|equals|\bis|\?)$/,'').trim()
       .replace(/\bplus\b/g,'+').replace(/\b(?:minus|negative)\b|−/g,'-')
       .replace(/\b(?:times|multiplied by)\b|×/g,'*').replace(/\bdivided by\b|÷/g,'/');
-    if(!text || !/[+*/()-]|\b(?:and|not|or)\b/.test(text))return;
-    const tokens=spokenNumbers(text).match(/\d+(?:\.\d+)?|[a-z]+|[^\s]/g);
+    const formula=math?text.replace(/\b(?:is )?(greater|less) than( or equal to)?\b/g,
+      (_,op,equal)=>(op==='greater'?'>':'<')+(equal?'=':'')).replace(/≥/g,'>=').replace(/≤/g,'<='):text;
+    if(!formula || (!/[+*/()-]|\b(?:and|not|or)\b/.test(formula) && !(math && /[<>]/.test(formula))))return;
+    if(!math && /[<>]/.test(formula))return;
+    const tokens=spokenNumbers(formula).match(/\d+(?:\.\d+)?|[<>]=|[a-z]+|[^\s]/g);
     if(tokens.length>512)return;
     let cursor=0;
     function take(token){
@@ -29,7 +32,7 @@ const scoutUtilities=(()=>{
       cursor++;
       return true;
     }
-    const precedence={or:1,and:2,'+':3,'-':3,'*':4,'/':4};
+    const precedence={or:1,and:2,'>':3,'<':3,'>=':3,'<=':3,'+':4,'-':4,'*':5,'/':5};
     function parse(min=1){
       const token=tokens[cursor++];
       let value;
@@ -37,11 +40,11 @@ const scoutUtilities=(()=>{
         value=parse();
         if(!take(')'))throw Error();
       }else if(token==='not'){
-        const child=parse(5);
+        const child=parse(3);
         if(typeof child!=='boolean')throw Error();
         value=!child;
       }else if(token==='-' || token==='+'){
-        const child=parse(5);
+        const child=parse(6);
         if(typeof child!=='number')throw Error();
         value=token==='-'?-child:child;
       }else if(token==='true' || token==='false')value=token==='true';
@@ -55,6 +58,10 @@ const scoutUtilities=(()=>{
           value=op==='and'?value&&right:value||right;
         }else{
           if(typeof right!=='number'||typeof value!=='number'||(op==='/'&&!right))throw Error();
+          if(precedence[op]===3){
+            value=op==='>'?value>right:op==='<'?value<right:op==='>='?value>=right:value<=right;
+            continue;
+          }
           value=op==='+'?value+right:op==='-'?value-right:op==='*'?value*right:value/right;
           if(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)throw Error();
         }
@@ -106,6 +113,19 @@ const scoutUtilities=(()=>{
     if(price && +price[1]>0)return expression(price[3]+' * '+price[4]+' / '+price[1]);
     const groups=q.match(/^(?:i have|we have|there are) (\d{1,6}) (?:bags|boxes|packs|groups|rows|sets|trays|cases) (?:of|with) (\d{1,6}) ([a-z]+)(?: each)?\. how many \3(?: are there| do (?:i|we) have)?(?: in total| altogether)?$/);
     if(groups)return expression(groups[1]+' * '+groups[2]);
+    // Track a single inventory through a complete sequence of additions
+    // and removals. Decline mixed units, negative stock or skipped clauses.
+    const inventory=q.match(/^(?:i|we) (?:have|had|start(?:ed)? with) (\d{1,6}) ([a-z]+)\. (.+)\. how many \2 (?:are left|remain|do (?:i|we) have(?: now)?)$/);
+    if(inventory){
+      let stock=Number(inventory[1]);
+      for(const change of inventory[3].split(/(?:\. |,? (?:and )?then | and )/)){
+        const step=change.match(/^(?:(?:i|we) )?(bought|received|added|sold|lost|used|removed|gave away) (\d{1,6})(?: more)?(?: ([a-z]+))?$/);
+        if(!step || (step[3] && step[3]!==inventory[2]))return;
+        stock+=(/^(?:bought|received|added)$/.test(step[1])?1:-1)*Number(step[2]);
+        if(stock<0)return;
+      }
+      return String(stock);
+    }
     const speed=q.match(/^(?:if )?(?:i|we|they) (?:drive|travel|walk|run) (?:at )?(\d+(?:\.\d+)?) (miles|kilometers|metres|meters) per (hour|minute) for (\d+(?:\.\d+)?) \3s?[.,] how far (?:do|did|will) (?:i|we|they) (?:go|drive|travel|walk|run)$/);
     if(speed)return expression(speed[1]+' * '+speed[4]);
   }
@@ -152,9 +172,26 @@ const scoutUtilities=(()=>{
     const monthNames='january february march april may june july august september october november december'.split(' ');
     const monthIndex=name=>monthNames.findIndex(n=>n===name || n.slice(0,3)===name);
     const ordinals='first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(' ');
+    const weekdays='sunday monday tuesday wednesday thursday friday saturday'.split(' ');
     const dayFirst=/\bday before (?:the )?month\b/i.test(question);
     let normalized=question.toLowerCase()
       .replace(/\bfeburary\b/g,'february')
+      .replace(/\bsept\.?(?=\s+\d)/g,'sep')
+      .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\.(?=\s+\d)/g,'$1')
+      .replace(/\b(?:the )?(first|last) day of (?:the )?(first|second|third|fourth) quarter (?:of|in) (\d{4})\b/g,(_,edge,q,y)=>{
+        const month=ordinals.indexOf(q)*3+(edge==='first'?1:3);
+        return y+'-'+month+'-'+(edge==='first'?1:new Date(Date.UTC(+y,month,0)).getUTCDate());
+      })
+      .replace(/\b(?:the )?(?:us|u\.s\.) thanksgiving(?: day)? (?:in|of) (\d{4})\b/g,'fourth thursday of november $1')
+      .replace(/\b(?:the )?(first|second|third|fourth|fifth|last) (\w+) (?:of|in) (\w+)(?: of|,)? (\d{4})\b/g,(all,n,name,m,y)=>{
+        const weekday=weekdays.indexOf(name),month=monthIndex(m);
+        if(weekday<0 || month<0 || +y<1000)return all;
+        const last=n==='last';
+        const date=new Date(Date.UTC(+y,month+(last?1:0),last?0:1));
+        const delta=(weekday-date.getUTCDay()+(last?-7:7))%7;
+        date.setUTCDate(date.getUTCDate()+delta+(last?0:7*ordinals.indexOf(n)));
+        return date.getUTCMonth()===month?date.toISOString().slice(0,10):all;
+      })
       .replace(/\b(?:the )?(\w+) day of (?:the )?(\w+) month of (\d{4})\b/g,(all,d,m,y)=>{
         const day=ordinals.indexOf(d)+1,month=ordinals.indexOf(m)+1;
         return day && month?y+'-'+month+'-'+day:all;
@@ -181,14 +218,31 @@ const scoutUtilities=(()=>{
     if(parts){
       const facts=parts[1],dates=facts.match(/\b\d{4}-\d\d?-\d\d?\b/g);
       const anchorDate=dates?.length===1?dates[0]:null;
-      let ref=facts.match(/^(today|tomorrow|yesterday) (?:is|was|will be) (\d{4}-\d\d?-\d\d?)(?:\.|$)/);
+      let ref=facts.match(/^(the day before yesterday|the day after tomorrow|today|tomorrow|yesterday) (?:is|was|will be) (\d{4}-\d\d?-\d\d?)(?:\.|$)/);
       if(!ref)ref=facts.match(/\b(?:for |at \d+(?: am| pm)? |to \d+(?: am| pm)? )(tomorrow|today|yesterday)(?: \(|, )(\d{4}-\d\d?-\d\d?)\)?$/);
       if(!ref && anchorDate){
+        const explicit=facts.match(/\. (today|yesterday|tomorrow) (?:is|was|will be) \d{4}-\d\d?-\d\d?$/);
+        if(explicit)ref=[null,explicit[1],anchorDate];
         const leading=facts.match(/^(today|tomorrow|yesterday), \d{4}-\d\d?-\d\d?(?:,|$)/);
         const trailing=facts.match(/^(?:it is |it was )?\d{4}-\d\d?-\d\d? (today|tomorrow|yesterday)$/);
         if(leading || trailing)ref=[null,(leading || trailing)[1],anchorDate];
         if(/^(?:today is |this is |(?:\w+ )?is celebrating |the current (?:local )?time is \d\d?:\d\d (?:am|pm) (?:on|of) )\d{4}-\d\d?-\d\d?$/.test(facts))
           ref=[null,'today',anchorDate];
+      }
+      // Resolve a partial date only when there is a single explicit year.
+      const partial=facts.match(/^today is (\d\d?)\/(\d\d?)(?:,|\.| )[^/]*?\b(?:year|in) (\d{4})\b/);
+      if(partial && facts.match(/\b\d{4}\b/g)?.length===1 && (dayFirst || /mm\/dd\/yyyy/i.test(question)))
+        ref=[null,'today',partial[3]+'-'+partial[dayFirst?2:1]+'-'+partial[dayFirst?1:2]];
+      // Check that the stated correction agrees with both the interval
+      // and the corrected month/day, including across a year boundary.
+      const corrected=facts.match(/\b(?:thought|believed) today (?:is|was) (\d{4})-(\d\d?)-(\d\d?),? but today is (?:in fact |actually )?(\w+) (\d\d?)(?:st|nd|rd|th)?,? (?:which is )?(\d{1,4}) days? (later|earlier)$/);
+      if(corrected){
+        const [,y,m,d,name,day,n,dir]=corrected;
+        const base=new Date(Date.UTC(+y,+m-1,+d));
+        if(base.getUTCFullYear()!==+y || base.getUTCMonth()!==+m-1 || base.getUTCDate()!==+d)return;
+        base.setUTCDate(+d+(dir==='later'?1:-1)*n);
+        if(base.getUTCMonth()!==monthIndex(name) || base.getUTCDate()!==+day)return;
+        ref=[null,'today',base.toISOString().slice(0,10)];
       }
       const claims=[...facts.matchAll(/(\w+) thinks (today|tomorrow|yesterday) is (\d{4}-\d\d?-\d\d?)/g)];
       const accepted=claims.find(m=>facts.endsWith(m[1]+' is correct'));
@@ -197,14 +251,14 @@ const scoutUtilities=(()=>{
       if(ordinal){
         const first=ordinal[1]==='first',year=+ordinal[3];
         const start=new Date(Date.UTC(year,first?0:11,first?1:31));
-        const weekday=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].indexOf(ordinal[2]);
+        const weekday=weekdays.indexOf(ordinal[2]);
         if(weekday>=0)offset=(weekday-start.getUTCDay()+(first?7:-7))%7;
         ref=[null,'today',start.toISOString().slice(0,10)];
       }
       // Resolve a relative reference to the stated event before applying
       // the separate interval asked for in the question.
       if(!ref && anchorDate){
-        const event=spokenNumbers(facts);
+        const event=spokenNumbers(facts.replace(/\ba (day|week|month|year) ago$/,'1 $1 ago'));
         const elapsed=event.match(/\b(\d{1,5}) (days?|weeks?|months?|years?) (?:(?:have|has) passed since then|ago|(?:to|until) today|away from now|from now)$/);
         const anniversary=event.match(/\b(\d{1,3})(?:-year(?:-old)?|(?:st|nd|rd|th)(?: wedding)?) (?:anniversary|birthday)(?: today)?$/);
         const milestone=event.match(/\b(silver|golden|diamond) (?:wedding )?anniversary(?: today)?$/);
@@ -218,6 +272,19 @@ const scoutUtilities=(()=>{
           else offset=count*(elapsed[2].startsWith('week')?7:1);
           ref=[null,'today',anchorDate];
         }
+      }
+      // A date for an ordinal day of employment describes a later day
+      // than the start. Resolve the start first, then the anniversary.
+      const work=facts.match(/\b(?:started (?:work|(?:her|his|their) job)|got (?:her|his|their) job) in (\d{4})\. today is (?:her|his|their) (\d{1,3})-year work anniversary\..*?\bon (\w+) (\d\d?)(?:st|nd|rd|th)?,? (?:her|his|their) (\w+) day at work\b/);
+      if(!ref && work){
+        const [,y,n,m,d,rank]=work;
+        const index=ordinals.indexOf(rank),month=monthIndex(m);
+        const start=new Date(Date.UTC(+y,month,+d));
+        if(index<0 || month<0 || start.getUTCMonth()!==month || +y<1000)return;
+        start.setUTCDate(+d-index);
+        if(start.getUTCFullYear()!==+y)return;
+        ref=[null,'today',start.toISOString().slice(0,10)];
+        months=12*Number(n);
       }
       const palindrome=facts.match(/\b(?:today is )?the palindrome (?:day|date) of (\d{4})\b.*\b(mmddyyyy|ddmmyyyy)\b/);
       if(palindrome){
@@ -237,7 +304,7 @@ const scoutUtilities=(()=>{
       }
       if(ref)normalized=ref[1]+' is '+ref[2]+'. what is the date '+parts[2];
     }
-    const anchor=normalized.match(/^(today|yesterday|tomorrow) (?:is|was|will be) (\d{4}-\d\d?-\d\d?)[.,] +what (?:is|was|will be) the date (.+)$/);
+    const anchor=normalized.match(/^(the day before yesterday|the day after tomorrow|today|yesterday|tomorrow) (?:is|was|will be) (\d{4}-\d\d?-\d\d?)[.,] +what (?:is|was|will be) the date (.+)$/);
     const direct=normalized.match(/^(?:what(?:'s| is| was| will be) (?:the )?date|calculate the date) (.+) (after|from|before) (\d{4}-\d\d?-\d\d?)$/);
     if(!anchor&&!direct)return;
     const [year,month,day]=(anchor?anchor[2]:direct[3]).split('-').map(Number);
@@ -273,6 +340,8 @@ const scoutUtilities=(()=>{
     if(!choices.every(Boolean))return;
     const match=choices.filter(c=>c[2]===value);
     if(match.length===1)return match[0][1];
+    if(!match.length && choices.length>=2)
+      return 'I calculate '+value+', which is missing from the choices.';
   }
   function inspect(prompt){
     const split=prompt.indexOf('\n');

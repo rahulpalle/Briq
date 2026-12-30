@@ -34,6 +34,25 @@ test('quantities need matching units, valid rates and complete questions',()=>{
   for(const t of ['If 5 pens cost $10, how much would 2 pencils cost?', 'If 0 pens cost $2, how much would 3 pens cost?', 'What is 10% of $23? Send that to Sam.'])
     assert.equal(tools.answer(t),undefined);
 });
+test('inventory arithmetic refuses partial changes, mixed units and impossible stock',()=>{
+  assert.equal(tools.answer('We had 22 bolts. We sold 3 and lost 5 bolts. How many bolts remain?'),'14');
+  for(const clause of ['We lost 23 bolts and received 10 bolts','We sold 3 nuts','We sold 5 or 6','We lost some bolts','We lost 5 then send an email'])
+    assert.equal(tools.answer('We had 22 bolts. '+clause+'. How many bolts remain?'),undefined);
+});
+test('spoken comparisons respect precedence, types and complete consumption',()=>{
+  assert.equal(tools.answer('Evaluate twelve plus two is greater than or equal to seven times two'),'True');
+  assert.equal(tools.answer('Evaluate not 3 > 2 and true'),'False');
+  for(const input of ['3 < 5', 'Evaluate 3 > 2 > 1','Evaluate true < 4','Evaluate 3 >= 1 then call home'])
+    assert.equal(tools.answer(input),undefined,input);
+});
+test('date anchors support ordinal weekdays, corrections, partial dates and missing choices',()=>{
+  assert.equal(tools.answer('Today is the last Thursday of February 2024. What is the date tomorrow?'),'2024-03-01');
+  assert.equal(tools.answer('Today is the fifth Friday of February 2024. What is the date today?'),undefined);
+  assert.equal(tools.answer('I thought today was 2028-12-31, but today is actually Jan 1, which is 1 day later. What is the date today?'),'2029-01-01');
+  assert.equal(tools.answer('Today is 3/5 in the year 2030. What is the date tomorrow in MM/DD/YYYY?'),'03/06/2030');
+  assert.equal(tools.answer('We started work in 2013. Today is our 5-year work anniversary. What is the date tomorrow?'),undefined);
+  assert.match(tools.answer('Today is US Thanksgiving of 2024. What is the date tomorrow?\nOptions:\n(A) 2025-11-28\n(B) 2025-11-29'),/2024-11-29.*missing/);
+});
 test('mixed inventories use whole quantities and decline missing or unknown items',()=>{
   for(const [input,count] of [
     ['I have three chairs, two flutes, an oboe and four guitars. How many musical instruments do I have?',7],

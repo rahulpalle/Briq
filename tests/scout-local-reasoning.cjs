@@ -4,7 +4,7 @@ const {createServer}=require('node:http');
 const {once}=require('node:events');
 
 async function run(){
-  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const {localReasoning,literalPythonAvailable}=await import('../server/scout/local-reasoning.mjs');
   assert.equal(localReasoning('',null),null);
   assert.throws(()=>localReasoning('9000',''));
   assert.throws(()=>localReasoning('9000/elsewhere','private'));
@@ -90,6 +90,19 @@ async function run(){
         assert.doesNotMatch(packets.at(-1).messages[0].content,/without units/);
         await turn(page,'We had 9 bins, then removed 5. How many are left? Explain briefly.',voice);
         assert.equal(packets.at(-1).messages.at(-1).content,'We had 9 bins, then removed 5. How many are left? Explain briefly.');
+        const program='Predict the return value of this Python function. Reply only with its Python repr.\ndef sort_names(names):\n    return sorted([s.lower() for s in names])\nsort_names(["Eva", "ANNA"])';
+        if(literalPythonAvailable){
+          const beforeCode=requests.length;
+          assert.equal(await turn(page,program,voice),"['anna', 'eva']");
+          const plain='What does this function return?\ndef label(word):\n    return word.strip().upper()\nlabel("  Hello  ")';
+          assert.equal(await turn(page,plain,voice),"'HELLO'");
+          assert.equal(requests.length,beforeCode);
+        }
+        const story='A store buys 9 bins, then sells 5 to a client who needs them. How many bins are left?';
+        await turn(page,story,voice);
+        assert.equal(packets.at(-1).messages.at(-1).content,story);
+        assert.match(packets.at(-1).messages[0].content,/without units/);
+        assert.equal(packets.at(-1).max_tokens,1024);
         const limited='We had 9 bins, then removed 5. How many are left? Explain briefly in 20 words.';
         await turn(page,limited,voice);
         assert.equal(packets.at(-1).messages.at(-1).content,limited);

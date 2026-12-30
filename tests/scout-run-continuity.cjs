@@ -13,13 +13,15 @@ async function check(origin){
   const profile=await mkdtemp(join(tmpdir(),'scout-continuity-'));
   const draft=Promise.withResolvers(),review=Promise.withResolvers(),errors=[];
   let responses=0,context;
-  const server=createServer(createWorkspaceHandler({models:['fixture'],apiKey:'fixture',anthropicKey:'',geminiKey:'',
+  const restart=process.argv.includes('--restart');
+  const make=()=>createServer(createWorkspaceHandler({persistScoutJobs:restart,collabDirectory:join(profile,'fixture-data'),models:['fixture'],apiKey:'fixture',anthropicKey:'',geminiKey:'',
     queryModel:async()=>{
       const step=++responses;
       await (step===1?draft:review).promise;
       return Response.json({usage:{input_tokens:30,output_tokens:8,input_tokens_details:{cached_tokens:10}},
         output:[{content:[{type:'output_text',text:step===1?'Private preliminary report':'Verified launch report'}]}]});
     }}));
+  let server=make();
   try{
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const url='http://127.0.0.1:'+server.address().port;
@@ -36,6 +38,18 @@ async function check(origin){
     const page=await open('/chat/new');
     await page.locator('#assistant-prompt').waitFor();
     await require('./delegate-scout.cjs')(page);
+    const drop=process.argv.includes('--drop-ack');
+    if(drop)await page.evaluate(()=>{
+      const send=window.fetch;
+      window.submitted=0;
+      window.fetch=async(...args)=>{
+        if(args[0]!=='/api/assistant/jobs')return send(...args);
+        window.submitted++;
+        const result=await send(...args);
+        if(result.status===202)throw TypeError('Response lost');
+        return result;
+      };
+    });
     const job=await page.evaluate(async origin=>{
       await loadAssistantModels();
       setWorkspacePreference('assistantModel',':auto');
@@ -55,7 +69,11 @@ async function check(origin){
       return pending;
     },origin);
     assert.equal(job.origin,origin);
-    assert.equal(job.execution,'local');
+    if(drop){
+      assert.equal(await page.evaluate(()=>window.submitted),1);
+      await page.evaluate(()=>scoutPollWork());
+      await page.waitForFunction(()=>scoutPending()[0]?.execution==='local');
+    }else assert.equal(job.execution,'local');
     const order=await page.evaluate(job=>{
       // Rechecking an older job must not retarget “cancel my background task”.
       const newer={...job,id:crypto.randomUUID(),at:job.at+1};
@@ -92,6 +110,12 @@ async function check(origin){
     // No browser or status poll drives this worker.
     await pause(700);
     assert.equal(responses,2);
+    if(restart){
+      const port=server.address().port;
+      await new Promise(resolve=>server.close(resolve));
+      server=make();
+      await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve));
+    }
     const reopening=Date.now();
     const next=await open('/agents/logs');
     await next.waitForFunction(id=>files.some(f=>f.content?.some?.(m=>m.scoutJob===id)) && !scoutPending().length,job.id);

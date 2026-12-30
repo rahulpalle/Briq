@@ -1281,6 +1281,13 @@ function scoutStandaloneQuestion(text){
     !/\b(?:my|our|current|this|that|selected) (?:page|workspace|account|inbox|files?|calendar|document|attachments?|messages?|tasks?|screen|contacts?|spreadsheet|emails?)\b/i.test(text);
 }
 
+// A story about money or inventory can contain business keywords. In a
+// context-free question, keep the story out of workspace/report shortcuts.
+function scoutQuantityStory(text){
+  return /\d/.test(text) && /[.!]\s+(?:[^.!?]*\s)?(?:how (?:much|many|long|old|far|fast)|what(?:'s| is| was) (?:the )?(?:total|sum|difference|cost|price|amount|average|percentage))\b[^?]*\?\s*$/i.test(text) &&
+    !/\b(?:our|my|your|attached|account|latest|current|live|lookup|look up|search|connected|website|workspace|inbox|spreadsheet|calendar|file|revenue report|shopify|stripe|hubspot)\b/i.test(text);
+}
+
 function localAssistantReply(prompt, scope, attachments) {
   const message = prompt.toLowerCase().replace(/[.!?,'’…\s]+$/u,'');
   const summary=!attachments.length && scoutBusinessSummary(message,scope);
@@ -3095,6 +3102,9 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const {work,decision,held,parked,queue}=status();
     const command=text.trim().toLowerCase().replace(/[.!]+$/,'').replace(/\s+/g,' ').replace(/^(?:hey )?scout,? /,'').replace(/^please /,'').replace(/,? please$/,'');
     if(/^(stop (talking|speaking|reading)|quiet|be quiet)$/.test(command))return '';
+    // A bare “start” can be a misheard interruption. It has no target.
+    if(atStart?.microphone && (work || held || decision) && /^start\??$/.test(command))
+      return 'Did you want to stop or start something? Please repeat the request.';
     const question=command.replace(/\?$/,'').replace(/^(?:can|could|would) you (?:please )?/,'');
     const intent=scoutReviewCommand(command);
     if(decision && /^(?:who (?:is|are) (?:this|that|it) (?:going|addressed) to|who(?:'s|’s| is) (?:the )?recipient|read (?:it|this|that|the (?:draft|message)) back(?: to me)?|what does (?:it|this|that) say)$/.test(question))return decision.detail;
@@ -3163,7 +3173,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     // Clarify before it can park a review or become a new task. Deliberate
     // directions, queue commands, questions and typed input bypass this check.
     if(atStart?.microphone && (work || held) && !later && !direction &&
-       command.split(' ').length<=4 && /[.।۔。]$/.test(text.trim()) &&
+       (command.split(' ').length<=4 && /[.।۔。]$/.test(text.trim()) || /^[\p{L}\p{M}]+$/u.test(command)) &&
        !/^(?:what|when|who|where|which|why|how|can|could|would|will|is|are|do|does|did|show|read|summari[sz]e|list|check|find|compare|search|draft|write|create|make|schedule|translate|explain|calculate|tell|send|open|start|review|repeat|again|continue|resume|retry|help|go|next|yes|no)\b/i.test(command) &&
        !/^(?:(?:hey )?scout|please)\b/i.test(text))
       return 'I’m not sure that was for me. Say “queue” followed by your request to add it.';
@@ -3477,6 +3487,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     // A quoted option or a line of source code is data, never an action.
     if(model==='local' && !guided && !useSelection && !attached.length && !unfinished && !resume &&
        (/\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
+        /^what (?:does|will|would)\b[^\n]*\breturn\b[^\n]*\n\s*(?:\x60{3}(?:python|py)?\s*\n)?def [a-z_]\w*\(/i.test(fullPrompt) ||
         /^(?:predict|what is|what does|find)\b[^\n]*(?:output|return value|print)[\s\S]*\n/i.test(fullPrompt))){
       let answer=scoutUtilities.answer(fullPrompt);
       if(!answer){
@@ -3489,11 +3500,12 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     const media=!guided && !useSelection && !attached.length && !unfinished && !resume && scoutMedia.intent(fullPrompt);
     if(media){
       setAssistantProgress(request,media.video?'Rendering video':'Drawing image');
-      const output=await scoutMedia.generate(media,model,request.signal);
+      const output=media.provider?await scoutMedia.renderProvider(media,request):await scoutMedia.generate(media,model,request.signal);
       request.signal.throwIfAborted();
       const latest=assistantConversation(id);
       if(!latest)return;
-      const caption=media.video?'Here’s your silent animation.':'Here’s your illustration.';
+      const caption=media.provider?(media.video?'Here’s your video.':'Here’s your image.'):
+        media.video?'Here’s your silent animation.':'Here’s your illustration.';
       let cached;
       if(!writeAssistantMessage(latest,'assistant',caption,{generatedMedia:true,finalAnswer:true,
         onAttachmentSave:promise=>{cached=promise;},
@@ -3512,8 +3524,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       const localTurns=scoutLocalHistory(request);
       const answer=scoutUtilities.answer(fullPrompt) ??
         scoutUtilities.followUp(fullPrompt,localTurns.at(-1)?.content,localTurns.at(-2)?.content);
-      if(answer){
-        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
+      const story=!answer && !unfinished && readingMode==='off' && scoutStandaloneQuestion(fullPrompt) && scoutQuantityStory(fullPrompt) && !scoutBackgroundAssignment(fullPrompt);
+      if(answer || story){
+        const result=answer ?? await scoutLocalTurn(request,fullPrompt);
+        if(!writeAssistantMessage(assistantConversation(id),'assistant',result,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
         return;
       }
     }
@@ -3535,7 +3549,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         await scoutAccountAnswer(prompt,scope,request) ||
         (model==='local' && await scoutLocalInbox(prompt,history,scope,request));
       if(answer){
-        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,referenceQuery:request.referenceQuery}))throw Error('Could not save the reply.');
+        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,referenceQuery:request.referenceQuery,referenceClarification:request.referenceClarification}))throw Error('Could not save the reply.');
         return;
       }
     }
@@ -3999,7 +4013,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         reply=table || localAssistantReply(prompt,scope,reads.map(s=>[s.name,s.text]));
       }catch(error){
         if(error.code!=='SCOUT_MODEL_REQUIRED')throw error;
-        if(!attached.length && !guided && !useSelection && scoutStandaloneQuestion(prompt)){
+        const plain=!attached.length && !guided && !useSelection;
+        const hint=plain && submission.voice && !agent && scope?.mode==='workspace' && scoutVoiceReadHint(prompt);
+        if(hint)reply=hint;
+        else if(plain && scoutStandaloneQuestion(prompt)){
           reply=await scoutLocalTurn(request,prompt);
         }else{
           // The loopback voice demo has a separate offline model for general questions.

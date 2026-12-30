@@ -37,7 +37,7 @@ function question(i){
     ['What is '+a+' percent of '+100*b+'?',a*b],
     ['What is '+a+' plus '+b+' times '+c+'?',a+b*c]][i%4];
 }
-async function transcribe(file,count,question){
+async function openRecognizer(){
   const {scoutVoice}=await import('../server/scout/scout-voice.mjs');
   const home=path.resolve(process.env.SCOUT_ASR_HOME);
   const {pipeline,env}=createRequire(path.join(home,'package.json'))('@huggingface/transformers');
@@ -49,6 +49,14 @@ async function transcribe(file,count,question){
     for(let i=0;i<pcm.length;i++)pcm[i]=wav.readInt16LE(44+i*2)/32768;
     return Response.json({text:(await asr(pcm,{max_new_tokens:70})).text});
   }
+  return {close:()=>asr.dispose(),async read(pcm){
+    const audio=Buffer.from(pcm.buffer,pcm.byteOffset,pcm.byteLength).toString('base64');
+    const {text}=await scoutVoice({audio},'local-only',recognize);
+    return text;
+  }};
+}
+async function transcribe(file,count,question){
+  const asr=await openRecognizer();
   const dir=fs.mkdtempSync(path.join(root,'spoken-'));
   const known=new Map(fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(s=>{const r=JSON.parse(s);return [r.i,r];}):[]);
   try{
@@ -62,15 +70,13 @@ async function transcribe(file,count,question){
       execFileSync('/usr/bin/say',['-v',speaker,'-r',String(rate),'-o',wav,'--data-format=LEI16@16000','--',prompt],{timeout:90000});
       const events=capture(wav,playback),parts=[];
       for(const event of events)if(event.audio){
-        const audio=Buffer.from(event.audio.buffer).toString('base64');
-        const {text}=await scoutVoice({audio},'local-only',recognize);
-        parts.push(text);
+        parts.push(await asr.read(event.audio));
       }
       const r={i,prompt,target,speaker,rate,playback,events:events.map(e=>e.type),transcript:parts.join(' ')};
       fs.appendFileSync(file,JSON.stringify(r)+'\n');known.set(i,r);
       if(i%25===0)console.log('audio',i,r.transcript);
     }
-  }finally{fs.rmSync(dir,{recursive:true,force:true});await asr.dispose();}
+  }finally{fs.rmSync(dir,{recursive:true,force:true});await asr.close();}
   return known;
 }
 async function run(){
@@ -92,5 +98,5 @@ async function run(){
     });
   });
 }
-module.exports={transcribe};
+module.exports={openRecognizer,transcribe};
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -93,8 +93,25 @@ export function providerBridge({handle,origin}){
         const base='/api/accounts/'+box.provider+'/';
         const draft=await request(base+'draft',{connection:box.box},{connectionId:box.box,to:target.to,subject,body,html:false,returnMessageId:true});
         if(!draft.id)fail('The mailbox did not save the draft.');
-        try{return await request(base+'send',{connection:box.box},{id:draft.id,connectionId:box.box,returnMessageId:true});}
-        catch(error){fail(error.message+' Delivery was not confirmed. Check Drafts and Sent before sending again.',error.status || 502);}
+        const params={connection:box.box},identity={id:draft.id,connectionId:box.box};
+        try{
+          const sent=await request(base+'send',params,{...identity,returnMessageId:true});
+          if(sent?.ok===true && (!draft.lookup || (box.provider==='gmail' && sent.messageId)))return sent;
+        }catch(error){
+          if(error.status>=400 && error.status<500 && error.status!==408)throw error;
+        }
+        // Never replay a write after an ambiguous response, even when a
+        // scheduled job cannot ask its owner to check Sent immediately.
+        if(draft.lookup)for(const delay of [0,800,2000]){
+          if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+          try{
+            const receipt=await request(base+'send-status',params,{...identity,lookup:draft.lookup});
+            if(receipt?.ok===true && receipt.recovered===true && receipt.messageId)return receipt;
+          }catch(error){
+            if(error.status>=400 && error.status<500 && ![404,408].includes(error.status))break;
+          }
+        }
+        fail('Delivery was not confirmed. Check Drafts and Sent before sending again.',502);
       },
       async events(zone,now=Date.now()){
         const all=await accounts(),keys=['google','microsoft'].filter(key=>all[key]?.connected);
