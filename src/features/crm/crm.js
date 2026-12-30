@@ -14,7 +14,8 @@ const crmCurrencies = ['USD','EUR','GBP','CAD','AUD','JPY','CHF','INR'];
 function crmDealValue(record) {
   return record.amount!=='' && record.amount!=null ? new Intl.NumberFormat(undefined,{style:'currency',currency:record.currency || 'USD'}).format(record.amount) : '';
 }
-const crmStorageKey = () => 'briq.crm.records.v1.'+(window.briqIdentity?.id || window.betaAccount?.id || window.betaAccount?.email || 'local');
+const crmStorage=activeOrganization?workspaceStorage:localStorage;
+const crmStorageKey = () => activeOrganization?'briq.org.crm': 'briq.crm.records.v1.'+(window.briqIdentity?.id || window.betaAccount?.id || window.betaAccount?.email || 'local');
 const crmState = {kind:'deal',id:null,query:''};
 
 function crmSelection() { return {kind:crmState.kind,id:crmState.id}; }
@@ -40,8 +41,9 @@ function crmNavigate(kind,id=null) {
   workspaceNavigation.changed();
 }
 function renderCrmNavigation(ui) {
-  const createMenu=ui.disclosure('New','plus');
+  const createMenu=workspaceAccess('crm')===2&&ui.disclosure('New','plus');
   for(const [kind,{label,icon}] of Object.entries(crmKinds)){
+    if(!createMenu)break;
     const row=createMenu.item(label,icon,()=>crmEditor(kind));
     row.closest('details').classList.add('sidebar-create-menu');
   }
@@ -51,7 +53,7 @@ function renderCrmNavigation(ui) {
 }
 
 function crmRead() {
-  const records=JSON.parse(localStorage.getItem(crmStorageKey()) || '[]');
+  const records=JSON.parse(crmStorage.getItem(crmStorageKey()) || '[]');
   if(!Array.isArray(records))throw Error('CRM records could not be read.');
   return records;
 }
@@ -85,7 +87,7 @@ async function crmCommit(previous, next) {
   const commit=()=>{
     const merged=mergeChangedRecords(previous,next,crmRead());
     crmValidate(merged);
-    localStorage.setItem(key,JSON.stringify(merged));
+    crmStorage.setItem(key,JSON.stringify(merged));
     return merged;
   };
   return navigator.locks ? navigator.locks.request(key,commit) : commit();
@@ -108,6 +110,7 @@ function crmSorted(records) {
 }
 
 function crmEditor(kind,id=null,links={},onSave=crmNavigate) {
+  if(!requireWorkspaceEdit('crm'))return;
   const previous=crmRead();
   const saved=previous.find(item=>item.kind===kind && item.id===id);
   if(id && !saved)return workspaceAlert('This record is no longer available.');
@@ -278,6 +281,7 @@ function renderCrm(host){
   if(!definition)return crmOverview(page,kind,records);
   const byId=new Map(records.map(record=>[record.id,record]));
   const current=byId.get(id);
+  const editable=workspaceAccess('crm')===2;
   const toolbar=element('header','','crm-toolbar');
   const collection=element('select');collection.ariaLabel='CRM collection';
   for(const [key,kindDef] of Object.entries(crmViews))collection.add(new Option(kindDef.plural,key));
@@ -287,14 +291,14 @@ function renderCrm(host){
   const [find,searchField]=agendaSearch(search);
   if(search.value){searchField.hidden=false;find.setAttribute('aria-expanded','true');}
   const [more,options]=toolbarMore('More CRM actions',[
-    ['Import CRM records',crmImport],['Export CRM records',()=>chartExportCsv('CRM records',crmCsvRows(crmRead()))],
-    ...(current && current.kind===kind?[['Delete '+definition.label.toLowerCase(),()=>crmDelete(current,records)]]:[])
+    ...(editable?[['Import CRM records',crmImport]]:[]),['Export CRM records',()=>chartExportCsv('CRM records',crmCsvRows(crmRead()))],
+    ...(editable && current && current.kind===kind?[['Delete '+definition.label.toLowerCase(),()=>crmDelete(current,records)]]:[])
   ]);
-  let layout=localStorage.getItem(crmStorageKey()+'.layout')==='list'?'list':'board';
+  let layout=crmStorage.getItem(crmStorageKey()+'.layout')==='list'?'list':'board';
   toolbar.append(collection);
   const group=element('div','','crm-layout');group.setAttribute('role','group');group.ariaLabel='Deal layout';
   function setLayout(value){
-    layout=value;localStorage.setItem(crmStorageKey()+'.layout',value);
+    layout=value;crmStorage.setItem(crmStorageKey()+'.layout',value);
     for(const control of group.children)control.setAttribute('aria-pressed',String(control.dataset.layout===layout));
     draw();
   }
@@ -305,7 +309,8 @@ function renderCrm(host){
     }
     toolbar.append(group);
   }
-  toolbar.append(add,find,more,options);
+  if(editable)toolbar.append(add);
+  toolbar.append(find,more,options);
   page.append(toolbar,searchField);
   const area=element('div','','crm-workspace'),list=element('section','','crm-list');
   list.ariaLabel=definition.plural;
@@ -323,7 +328,7 @@ function renderCrm(host){
     const open=button('',()=>crmNavigate(kind,record.id),'crm-entry');
     open.setAttribute('aria-pressed',String(record.id===id));
     if(kind==='deal' && layout==='board'){
-      open.draggable=true;
+      open.draggable=editable;
       open.ondragstart=event=>{event.dataTransfer.setData('application/x-briq-deal',record.id);event.dataTransfer.effectAllowed='move';};
     }
     open.append(outlineIcon(definition.icon),element('strong',record.name));
@@ -338,14 +343,14 @@ function renderCrm(host){
     if(!found.length){
       if(!term && kind==='person'){
         const panel=emptyPanel('people','No contacts yet','Add your first contact to CRM.');
-        panel.append(button('Import records',crmImport));
+        if(editable)panel.append(button('Import records',crmImport));
         list.append(panel);
         return;
       }
       const empty=element('div','','crm-empty');
       empty.append(outlineIcon(definition.icon),element('h2',term?'No matching '+definition.plural.toLowerCase():'No '+definition.plural.toLowerCase()+' yet'));
       if(term)empty.append(button('Clear search',()=>{crmState.query=search.value='';draw();search.focus()}));
-      else empty.append(button('Import records',crmImport));
+      else if(editable)empty.append(button('Import records',crmImport));
       list.append(empty);return;
     }
     if(kind!=='deal' || layout==='list'){list.append(...found.map(row));return;}
@@ -376,7 +381,8 @@ function renderCrm(host){
   const head=element('header');
   const back=button('Back to '+definition.plural.toLowerCase(),()=>crmNavigate(kind),'crm-back');
   const heading=element('h2',current.name);
-  head.append(back,heading,button('Edit '+definition.label.toLowerCase(),()=>crmEditor(kind,id)));
+  head.append(back,heading);
+  if(editable)head.append(button('Edit '+definition.label.toLowerCase(),()=>crmEditor(kind,id)));
   detail.append(head);
   const facts=element('dl');
   function fact(label,value){if(value)facts.append(element('dt',label),element('dd',value));}
@@ -410,7 +416,7 @@ function renderCrm(host){
     for(const item of crmSorted(items)){
       const go=button(item.name,()=>crmNavigate(item.kind,item.id));go.prepend(outlineIcon(crmKinds[item.kind].icon));section.append(go);
     }
-    if(newKind)section.append(button('Add '+crmKinds[newKind].label.toLowerCase(),()=>crmEditor(newKind,null,kind==='company'?{companyId:id}:{personId:id,companyId:current.companyId})));
+    if(editable&&newKind)section.append(button('Add '+crmKinds[newKind].label.toLowerCase(),()=>crmEditor(newKind,null,kind==='company'?{companyId:id}:{personId:id,companyId:current.companyId})));
     detail.append(section);
   }
   if(current.companyId)related('Company',[byId.get(current.companyId)].filter(Boolean));

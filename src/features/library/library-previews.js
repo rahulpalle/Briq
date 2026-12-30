@@ -10,7 +10,7 @@ const libraryPreviews = (() => {
   const shortDate = new Intl.DateTimeFormat(undefined, {month:'short',day:'numeric'});
   // Viewing history is personal to this browser and does not modify the file or its edit date.
   function openedKey(id) {
-    return 'synchronous.opened.' + (window.betaAccount?.id || 'local') + '.' + id;
+    return 'synchronous.opened.' + (workspaceAccountKey || window.betaAccount?.id || 'local') + '.' + id;
   }
   function openedTime(id) {
     try { return Number(localStorage.getItem(openedKey(id))) || 0; } catch { return 0; }

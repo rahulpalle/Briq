@@ -196,6 +196,12 @@ function messageFolderActions(id,onChange){
   ];
 }
 function renderMessagesNavigation(ui) {
+  if(activeOrganization){
+    ui.section('Channels');
+    ui.item('General','channelHash',()=>ui.go('Messages'),true);
+    ui.item('Members','people',()=>navigate('Organizations',null,null,null,{section:'members',id:activeOrganization.id}));
+    return;
+  }
   const current = view === 'Messages' && !activeEditor ? messageNavigation : null;
   const state = current?.state();
   function invoke(action) {
@@ -239,7 +245,7 @@ function renderMessagesNavigation(ui) {
 
 let captureMessagePosition=null;
 let pendingMessagePosition=window.frameElement?.briqRestore?.state?.messages;
-const messageReloadKey='briq.messages.reload.'+location.pathname+'.'+(typeof betaAccount==='undefined'?'guest':betaAccount.id);
+const messageReloadKey='briq.messages.reload.'+(workspaceAccountKey||'')+'.'+location.pathname+'.'+(typeof betaAccount==='undefined'?'guest':betaAccount.id);
 window.addEventListener('briq-organizations-updated',()=>{
   messageNavigationVersion='';
   if(view==='Messages')window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Messages'}));
@@ -309,6 +315,7 @@ function messagesStartEmpty(compose,importConversation,emptyInbox=true){
   return wrap;
 }
 function renderMessages(host,localOnly=false,openImport=false){
+  if(activeOrganization)return renderOrganizationThread(host);
   if((workspaceStaticPreview || (workspaceHasServer && !window.betaAccount)) && !localOnly)return renderPublicMessages(host);
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
@@ -746,4 +753,77 @@ function renderMessages(host,localOnly=false,openImport=false){
     });
   }
   if(openImport)importHistory();
+}
+
+// The native Messages thread uses organization membership, independently of
+// personal provider channels and their address books.
+function renderOrganizationThread(host){
+  const org=activeOrganization;
+  const layout=element('section','','messages-workspace organization-thread');
+  const thread=element('section','','messages-thread');
+  const header=element('header','','messages-thread-header');
+  const history=element('div','','messages-history');
+  const log=element('ol','','messages-log');
+  log.role='log';
+  const finder=conversationFind(log);
+  const form=element('form','','messages-compose');
+  const input=field('Message','textarea',workspaceStorage.getItem('general.draft')||'',form);
+  input.placeholder='Message everyone in '+org.name;
+  input.required=true;input.maxLength=4000;input.rows=2;
+  input.oninput=()=>workspaceStorage.setItem('general.draft',input.value);
+  const actions=element('div','','messages-compose-actions');
+  const status=element('p','','messages-status');status.role='status';
+  const send=element('button','Send');send.type='submit';
+  actions.append(status,send);form.append(actions);
+  header.append(element('h2','General'),finder.trigger,ribbonTool('Refresh','refresh',()=>update()));
+  history.append(log);
+  thread.append(header,finder.bar,history);
+  if(workspaceAccess('messages')===2)thread.append(form);
+  else thread.append(element('p','You can read messages in this workspace.'));
+  layout.append(thread);host.append(layout);
+  let sequence=0,last;
+  async function update(operation='list',value=''){
+    const current=++sequence;
+    try{
+      const rows=await window.briqOrganizations(operation,org.id,value);
+      if(!thread.isConnected||current!==sequence)return;
+      const group=rows.find(r=>r.id===org.id&&r.accepted);
+      if(!group)return switchBriqWorkspace(null);
+      const messages=group.items.filter(item=>item.kind==='message').reverse();
+      status.textContent='';
+      if(operation==='message'){input.value='';input.oninput();}
+      const key=JSON.stringify(messages);
+      if(key===last)return;
+      last=key;
+      const bottom=history.scrollHeight-history.scrollTop-history.clientHeight<36;
+      log.replaceChildren();
+      for(const item of messages){
+        const mine=item.author===window.briqIdentity.id;
+        const bubble=element('li','','messages-bubble'+(mine?' outgoing':''));
+        const meta=element('div','','messages-bubble-meta');
+        const author=group.members.find(m=>m.id===item.author);
+        meta.append(element('strong',mine?'You':author?.email||'Former member'),element('time',new Date(item.time).toLocaleString()));
+        if(workspaceAccess('messages')===2&&(mine||group.admin||group.owner))meta.append(button('Delete',async()=>{
+          if(await workspaceConfirm('Delete this message?','Delete'))update('delete',JSON.stringify({id:item.id}));
+        },'messages-reply'));
+        bubble.append(meta,element('p',item.title));log.append(bubble);
+      }
+      if(!messages.length)log.append(element('li','No messages yet','messages-empty'));
+      if(bottom||operation==='message')history.scrollTop=history.scrollHeight;
+    }catch{status.textContent='Could not update this conversation. Try again.';}
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(!input.value.trim()||send.disabled)return;
+    send.disabled=input.disabled=true;
+    await update('message',JSON.stringify({title:input.value.trim()}));
+    send.disabled=input.disabled=false;
+    input.focus();
+  };
+  input.onkeydown=event=>{
+    if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit();}
+  };
+  const timer=setInterval(()=>{if(!document.hidden&&!send.disabled)update();},10000);
+  messageCleanup=()=>clearInterval(timer);
+  update();
 }

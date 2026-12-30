@@ -127,7 +127,7 @@ function warmOfficeOnIntent(control,file) {
   control.addEventListener('focusout',()=>queueMicrotask(leave));
 }
 
-const recentOfficeKey='synchronous.lastLocalOfficeFile';
+const recentOfficeKey='synchronous.lastLocalOfficeFile'+(activeOrganization?'.'+workspaceAccountKey:'');
 let libraryOfficeCandidate;
 function rememberLocalOfficeFile(file) {
   if (!canPrepareOfficeFile(file)) return;

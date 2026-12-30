@@ -2580,3 +2580,27 @@ body.tab-body-split:has(.global-tab-bar>.preview-sections:not([hidden]))>.split-
   .tab-body-split .pane-tab-group{min-width:28px}
   .tab-body-split .global-tab-bar>.preview-sections{left:1px}
 }
+.workspace-shell .messages-workspace.organization-thread:has(.messages-thread){display:block;max-width:840px;margin-inline:auto}
+.organization-thread .messages-history{overflow:auto}
+.preview-context>button.workspace-picker{
+  flex:none;min-width:0;height:var(--nav-row-height,36px);padding:0 9px;margin:10px 0 0;
+  border-radius:9px;font-weight:550;font-size:var(--ui-label-size);color:var(--text);
+}
+.preview-context>.workspace-picker span,.workspace-switch-menu .workspace-choice span span{
+  flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block;
+}
+.workspace-picker .outline-icon:last-child{width:14px;color:var(--muted)}
+.workspace-switch-menu{
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(288px,calc(100vw - 16px));overflow:auto;
+  padding:6px;background:var(--raised);color:var(--text);border:1px solid var(--selected);
+  border-radius:12px;box-shadow:0 10px 30px var(--shadow);font-size:var(--ui-label-size);
+}
+.workspace-switch-menu strong,.workspace-switch-menu>div>small{display:block;padding:8px 10px;font-size:var(--ui-detail-size);color:var(--muted)}
+.workspace-switch-menu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border:0;border-radius:8px;color:inherit;background:transparent;font:inherit}
+.workspace-switch-menu .workspace-choice>span{min-width:0;flex:1}
+.workspace-switch-menu small{display:block;color:var(--muted);font-size:var(--ui-detail-size);margin-top:3px}
+.workspace-switch-menu .outline-icon{flex:none;width:17px;height:17px;color:var(--muted)}
+.workspace-switch-menu hr{border:none;border-top:1px solid var(--divider,var(--line));margin:5px}
+.workspace-switch-menu button:is(:hover,:focus-visible),.preview-context .workspace-picker[aria-expanded=true]{background:var(--chrome-hover)}
+.workspace-switch-menu .workspace-choice[aria-current=true]{background:var(--chrome-selected)}
+.workspace-switch-menu .workspace-choice[aria-current=true]::after{content:'✓';margin-left:auto}
