@@ -1,0 +1,64 @@
+// Speech Commands v0.02, Pete Warden, CC BY 4.0. Replay PCM into Scout's
+// actual capture processor. This measures gating, never word recognition.
+const fs=require('node:fs'),crypto=require('node:crypto'),zlib=require('node:zlib'),vm=require('node:vm');
+const path=process.env.SCOUT_SPEECH_DATA || require('node:path').join(require('node:os').tmpdir(),'bq-speech-test.tar.gz');
+const source=process.argv.includes('--baseline')
+  ? require('node:child_process').execFileSync('git',['show','9e32582:src/features/scout/voice-capture.js'],{encoding:'utf8'})
+  : fs.readFileSync('src/features/scout/voice-capture.js','utf8');
+const holdout=process.argv.includes('--holdout');
+const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+let Capture;
+class AudioWorkletProcessor{
+  constructor(){this.events=[];this.port={postMessage:m=>this.events.push(m.type)};}
+}
+vm.compileFunction(source,['AudioWorkletProcessor','sampleRate','registerProcessor'])(AudioWorkletProcessor,16000,(_,ctor)=>{Capture=ctor;});
+const silence=new Float32Array(128);
+function detect(audio,playback){
+  const capture=new Capture();
+  capture.port.onmessage({data:true});
+  capture.port.onmessage({data:{playback}});
+  for(let i=0;i<audio.length;i+=128)capture.process([[audio.subarray(i,i+128)]]);
+  for(let i=0;i<130;i++)capture.process([[silence]]);
+  return capture.events;
+}
+async function run(){
+  const blob=fs.existsSync(path)?fs.readFileSync(path):Buffer.from(await (await fetch(
+    'https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz')).arrayBuffer());
+  if(hash(blob)!=='cc2a00c1147c2254e9be3fa0f779d8c17421dc349b86366567a8edfa9acd51df')throw Error('Unexpected audio archive');
+  if(!fs.existsSync(path))fs.writeFileSync(path,blob);
+  const archive=zlib.gunzipSync(blob),rows={};
+  // Fixed archive checksum, regular WAV entries only, no filesystem extraction.
+  for(let i=0;i+512<=archive.length;){
+    const name=archive.toString('ascii',i,i+100).split('\0')[0];
+    if(!name)break;
+    const size=parseInt(archive.toString('ascii',i+124,i+136),8);
+    const wav=archive.subarray(i+512,i+512+size);
+    i+=512+Math.ceil(size/512)*512;
+    if(!name.endsWith('.wav'))continue;
+    const label=name.split('/').at(-2),silent=label==='_silence_';
+    const speaker=name.split('/').at(-1).split('_nohash_')[0];
+    if((parseInt(hash(silent?name:speaker).slice(0,2),16)>=128)!==holdout)continue;
+    if(wav.toString('ascii',0,4)!=='RIFF'||wav.readUInt32LE(24)!==16000||wav.readUInt16LE(22)!==1||
+        wav.readUInt16LE(34)!==16||wav.readUInt16LE(20)!==1)throw Error('Expected PCM16 mono');
+    let start=12;
+    while(start+8<=size&&wav.toString('ascii',start,start+4)!=='data')start+=8+wav.readUInt32LE(start+4);
+    const audio=new Float32Array(wav.readUInt32LE(start+4)/2);
+    for(let j=0;j<audio.length;j++)audio[j]=wav.readInt16LE(start+8+2*j)/32768;
+    for(const playback of [false,true]){
+      const mode=playback?'playback':'listening';
+      const group=rows[mode]??={};
+      const row=group[label]??={total:0,passed:0,starts:0};
+      const events=detect(audio,playback);
+      row.total++;
+      if(events.includes('start'))row.starts++;
+      if(silent?!events.length:events.join(' ')==='start end')row.passed++;
+    }
+  }
+  for(const [mode,group] of Object.entries(rows)){
+    const speech=Object.entries(group).filter(([name])=>name!=='_silence_').map(([,row])=>row);
+    const sum=key=>speech.reduce((n,r)=>n+r[key],0);
+    console.error(mode,'speech',sum('passed'),sum('total'),'stop',group.stop.passed,group.stop.total,'quiet',group._silence_.passed,group._silence_.total);
+  }
+  console.log(JSON.stringify({holdout,rows},null,2));
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

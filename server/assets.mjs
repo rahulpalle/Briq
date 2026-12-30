@@ -84,6 +84,8 @@ const sources = new Map([
   ['slide-templates.js', 'src/features/office/slide-templates.js'],
   ['plugins.js', 'src/features/plugins/plugins.js'],
   ['projects.js', 'src/features/projects/projects.js'],
+  ['scout-media.js', 'src/features/scout/scout-media.js'],
+  ['scout-utilities.js', 'src/features/scout/scout-utilities.js'],
   ['assistant.js', 'src/features/scout/assistant.js'],
   ['scout-activity.js', 'src/features/scout/scout-activity.js'],
   ['scout-agent.js', 'src/features/scout/scout-agent.js'],

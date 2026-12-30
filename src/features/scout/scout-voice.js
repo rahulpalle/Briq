@@ -14,7 +14,7 @@ window.installScoutVoice=function(logo){
       <section class="voice-panel" hidden></section></div>
     <footer><div class="voice-caption" aria-live="polite"></div><output></output>
     <div class="voice-queue" hidden></div>
-    <form hidden><input placeholder="Talk to Scout…" aria-label="Message Scout" maxlength="4000" autocomplete="off"><button aria-label="Send">${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
+    <form hidden><input placeholder="Talk to Scout…" aria-label="Message Scout" maxlength="64000" autocomplete="off"><button aria-label="Send">${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
     <div class="voice-buttons"><button class="voice-mic"></button>
     <div class="voice-view">
       <button class="voice-full" title="Fullscreen" aria-label="Fullscreen"></button>

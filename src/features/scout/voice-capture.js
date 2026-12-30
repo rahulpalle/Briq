@@ -16,6 +16,8 @@ class ScoutCapture extends AudioWorkletProcessor {
     this.size=this.hot=this.silent=0
     this.started=this.overlap=false
     this.sent=0
+    this.voiced=0
+    this.window=new Float32Array(384)
   }
   emit(final){
     if(final && this.sent && this.sent===this.hot){
@@ -37,6 +39,27 @@ class ScoutCapture extends AudioWorkletProcessor {
       this.size=tail.reduce((n,p)=>n+p.length,0)
     }
   }
+  // A vowel has repeating periods even when its volume is low. Check
+  // 24 ms of 16 kHz audio for a pitch between 80 and 400 Hz before
+  // interrupting playback. Subsample the correlation to bound work.
+  periodic(samples){
+    const w=this.window
+    w.copyWithin(0,Math.min(samples.length,w.length))
+    w.set(samples.subarray(-w.length),Math.max(0,w.length-samples.length))
+    let energy=0
+    for(let i=200;i<w.length;i+=2)energy+=w[i]*w[i]
+    if(energy<.0001)return false
+    for(let lag=40;lag<=200;lag+=2){
+      let dot=0,power=0
+      for(let i=200;i<w.length;i+=2){
+        const x=w[i-lag]
+        dot+=w[i]*x
+        power+=x*x
+      }
+      if(dot>0 && dot*dot>.36*energy*power)return true
+    }
+    return false
+  }
   process(inputs){
     const samples=inputs[0]?.[0]
     if(!samples||!this.enabled)return true
@@ -50,20 +73,30 @@ class ScoutCapture extends AudioWorkletProcessor {
     const rms=Math.sqrt(sum/samples.length)
     // Require a stronger onset over speaker leakage, then follow quiet syllables.
     const overSpeech=this.playback&&!this.started
-    const loud=rms>Math.max(overSpeech?.032:this.started?.009:.014,this.noise*(overSpeech?4:2.5))
-    if(!this.started&&!loud)this.noise+=.015*(Math.min(.012,rms)-this.noise)
+    const threshold=overSpeech ? .021 : this.started ? .006 : .007
+    const loud=rms>Math.max(threshold,this.noise*(overSpeech?3:2))
+    if(!this.started){
+      if(loud && this.periodic(samples))this.voiced+=pcm.length
+      else {
+        this.voiced=Math.max(0,this.voiced-pcm.length*.5)
+        if(!loud){
+          this.noise+=.025*(Math.min(.012,rms)-this.noise)
+          this.window.fill(0)
+        }
+      }
+    }
     this.parts.push(pcm);this.size+=pcm.length
     if(loud){this.hot+=pcm.length;this.silent=0}
     else this.silent+=pcm.length
-    if(!this.started && this.hot>sampleRate*(overSpeech?.14:.105)){
+    if(!this.started && this.hot>sampleRate*(overSpeech ? .085 : .072) && this.voiced>=sampleRate*.032){
       this.started=true
       this.port.postMessage({type:'start'})
     }
     if(!this.started){
-      if(this.silent>sampleRate*.09)this.hot=0
+      if(this.silent>sampleRate*.09)this.hot=this.voiced=0
       while(this.size>sampleRate*.32)this.size-=this.parts.shift().length
     }else if(this.silent>sampleRate*.96){
-      if(this.hot>sampleRate*.15)this.emit(true)
+      if(this.hot>sampleRate*.10)this.emit(true)
       else {this.port.postMessage({type:'discard'});this.reset()}
     }else if(this.size>=sampleRate*18 || (this.size>sampleRate*3 && this.silent>sampleRate*.22)){
       this.emit(false)

@@ -9,6 +9,8 @@ let spaceChatOrigin;
 const assistantOpenTabs = new Set([assistantThreadId]);
 const assistantNewTabs = new Set([assistantThreadId]);
 const assistantRequests = new Map();
+const scoutPromptLimit=64000;
+const scoutPromptLimitNotice='Split this request into parts of 64,000 characters or fewer.';
 // A waiting card can yield the composer without resolving the approval.
 // Keep the live editor and its original request in memory only.
 const assistantHeldReviews = new Map();
@@ -872,7 +874,7 @@ function syncAssistantConversation() {
       }
       const names=Array.isArray(message.attachmentNames)?message.attachmentNames:[];
       const detail=[message.contextLabel==='Entire workspace'?'':message.contextLabel,
-        ...(role==='user'?scoutAttachmentViews.cards(entry,thread.id,message,names):names)].filter(Boolean);
+        ...(role==='user'||message.generatedMedia?scoutAttachmentViews.cards(entry,thread.id,message,names):names)].filter(Boolean);
       let results;
       function addResult(card){
         if(!results){
@@ -1856,7 +1858,6 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const text=scoutKnowledge.excerpt(source.text,question,max);
       const item={name:source.name,text,...(source.file?{id:source.file.id}:{})};
       while(item.text && JSON.stringify({...context,attachments:[...context.attachments,item]}).length>65000)item.text=item.text.slice(0,Math.floor(item.text.length*.8));
-      if(source.voiceTranscript && item.text!==source.text)throw Error('The spoken request is too large to read in full here. Please split it into shorter requests.');
       if(item.text)context.attachments.push(item);
       if(item.text || source.image)usedSources.push(source);
     }
@@ -1885,9 +1886,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(!digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
-      while(bytes>512000 && payload.messages.length>1){
+      while(bytes>512000 && payload.messages.length>1+(payload.steerCount || 0)){
         bytes-=new Blob([JSON.stringify(payload.messages.shift())]).size+1;
       }
+      if(bytes>512000)throw Error('The current request and its sources are too large. Split the request or remove an attachment.');
       // Retry only the model inference, never a tool, file write, or whole turn.
       let body=JSON.stringify(payload);
       let response;
@@ -2529,7 +2531,7 @@ function restoreScoutQueue(id){
       sessionStorage.removeItem(key);
       return;
     }
-    const queue=data.items.filter(item=>typeof item?.prompt==='string' && item.prompt.trim() && item.prompt.length<=4000)
+    const queue=data.items.filter(item=>typeof item?.prompt==='string' && item.prompt.trim() && item.prompt.length<=scoutPromptLimit)
       .map(({prompt,mode,project})=>({prompt,mode,project,editor:null,attachments:new Map(),autoApprove:false,recovered:true}));
     if(queue.length)assistantQueues.set(id,queue);
   }catch{ /* Ignore unavailable tab storage. */ }
@@ -2822,6 +2824,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
   }
   function send(text,atStart){
     if(signal.aborted)return;
+    if(text.length>4000 && text.trim().length>scoutPromptLimit)return scoutPromptLimitNotice;
     if(!id)show();
     if(!here())return 'Return to the original chat to continue this call.';
     const {work,decision,held,queue}=status();
@@ -2888,20 +2891,12 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const sameWork=work && (work.submission || work)===atStart?.submission;
     const direction=sameWork && !held && !later && !work.committing &&
       (work.run?.steering || steer.test(command));
-    const prompt=text.replace(next,'').replace(/^steer[, :]+/i,'').trim();
+    const prompt=(!work && text.length>4000?text:text.replace(next,'').replace(/^steer[, :]+/i,'')).trim();
     if(!prompt)return 'What would you like me to do?';
     const entry=captureScoutTurn(prompt,{signal,start,onPreview});
     // Follow-ups inherit saved conversation context, not another copy of
     // attachments still sitting in the text composer.
     if(work){entry.attachments=new Map();entry.upload=null;}
-    if(prompt.length>4000){
-      const name='Voice transcript.txt';
-      entry.prompt='Respond to my full spoken request in the attached voice transcript.';
-      for(let i=0;i<prompt.length;i+=12000){
-        const key='voice:'+crypto.randomUUID();
-        entry.attachments.set(key,{key,name:i?('Voice transcript part '+(i/12000+1)+'.txt'):name,text:prompt.slice(i,i+12000),voiceTranscript:true});
-      }
-    }
     if(work){
       queueScoutTurn(entry.prompt,entry);
       if(direction){
@@ -2921,6 +2916,8 @@ function createScoutVoiceSession(signal,onReply,onPreview){
   }
   function preview(host,reply,leave){
     const body=scoutReplyBody(reply);
+    if(reply.generatedMedia && Array.isArray(reply.attachmentNames))
+      scoutAttachmentViews.cards(host,id,reply,reply.attachmentNames);
     if(scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
       const content=element('div','','scout-rich-reply');
       scoutInline.append(content,body,reply.inlineKind);
@@ -2962,8 +2959,8 @@ async function sendAssistantMessage(value,queued=null) {
   $('assistant-model-menu').open=false;
   const thread=assistantThreadId;
   if(!value.trim())return;
-  if(value.trim().length>4000){
-    $('assistant-status').textContent='Use a message of 4,000 characters or fewer.';
+  if(value.trim().length>scoutPromptLimit){
+    $('assistant-status').textContent=scoutPromptLimitNotice;
     return;
   }
   const pending=assistantRequests.get(thread) || assistantSubmitting.get(thread);
@@ -3033,10 +3030,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const priorMessages=conversation?.content.filter(scoutAvailableHistory) || [];
   const resume=isScoutResumePrompt(submittedPrompt)&&scoutResumePoint(priorMessages);
   const unfinished=resume?.original || (isScoutResumePrompt(submittedPrompt) ? unfinishedScoutMessage(priorMessages) : null);
-  const prompt=unfinished?.text || submittedPrompt;
-  if (!prompt) return;
-  if (prompt.length > 4000) {
-    $('assistant-status').textContent = 'Use a message of 4,000 characters or fewer.';
+  const fullPrompt=unfinished?.text || submittedPrompt;
+  // Large pasted scripts can contain commands as data. Skip immediate command
+  // shortcuts and deliver the complete turn as a user instruction to inference.
+  const longInput=fullPrompt.length>4000;
+  const prompt=longInput?'Read the full request.':fullPrompt;
+  if (!fullPrompt) return;
+  if (fullPrompt.length > scoutPromptLimit) {
+    $('assistant-status').textContent = scoutPromptLimitNotice;
     return;
   }
   const contextEditor = scoutCurrentEditor();
@@ -3058,19 +3059,19 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     inputError='Remove the attachments to work on the Office selection.';
   }
   const selectedScope=assistantProjects.get(assistantThreadId) || 'current';
-  const {model,fallbackModel,reasoningEffort}=assistantRoute(prompt);
+  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt);
   const skills=chatSkills(assistantThreadId);
   const agent=chatAgent(assistantThreadId);
   const guided=Boolean(agent || skills.length);
-  let modelPrompt=prompt;
+  let modelPrompt=fullPrompt;
   if(agent) {
     if(model==='local')inputError='Choose a connected model to chat with '+agent.name+', or switch this chat to Scout for built-in actions.';
-    modelPrompt=chatAgentPrompt(agent,skills,prompt);
-    if(modelPrompt.length>12000)inputError='The request and this agent’s instructions exceed the model input limit. Shorten the instructions or detach a skill.';
+    modelPrompt=chatAgentPrompt(agent,skills,fullPrompt);
+    if(modelPrompt.length>scoutPromptLimit)inputError='The request and this agent’s instructions exceed the model input limit. Shorten the instructions or detach a skill.';
   } else if(skills.length) {
     if(model==='local')inputError='Choose a connected model to use attached skills, or detach them for built-in actions.';
-    modelPrompt=skillChatPrompt(skills,prompt);
-    if(modelPrompt.length>12000)inputError='The request and attached skills exceed the model input limit. Shorten the instructions or detach a skill.';
+    modelPrompt=skillChatPrompt(skills,fullPrompt);
+    if(modelPrompt.length>scoutPromptLimit)inputError='The request and attached skills exceed the model input limit. Shorten the instructions or detach a skill.';
   }
   const sheetFollowup=/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:build|create|make|put|convert|export|move|do|rebuild)\s+(?:it|that|this|(?:the |that |this )?(?:dashboard|report))\s+(?:in|on|as|to|into)\s+(?:(?:a|an|the|google|synchronous|new)\s+)*(?:sheets?|spreadsheet|workbook|excel)(?:\s+(?:with|w\/?)\s+(?:multi[- ]?page|(?:multiple|separate|different)\s+(?:pages|tabs|worksheets|sheets)))?(?:\s+(?:instead|please))?[.!?]*$/i.test(prompt);
   const receipt=sheetFollowup && !useSelection && !attached.length &&
@@ -3165,9 +3166,9 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     const history=assistantConversation(id).content.filter(m=>!m.retryable && scoutAvailableHistory(m)).slice(-80).map((message,index,messages)=>{
       let text=messageText(message);
       if(index<messages.length-1 && message.attachmentNames?.length)text+='\nAttached: '+message.attachmentNames.join(', ');
-      return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,12000)};
+      return {role:message.role==='assistant'?'assistant':'user',content:text.slice(0,message.role==='assistant'?12000:scoutPromptLimit)};
     });
-    if(unfinished || guided) history.at(-1).content=modelPrompt;
+    history.at(-1).content=modelPrompt;
     submission.saved=request.saved=true;
     if(assistantThreadId===id){
       if(!queued && $('assistant-prompt').value.trim()===submittedPrompt)$('assistant-prompt').value='';
@@ -3178,6 +3179,27 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     request.signal.throwIfAborted();
     if(inputError)throw Error(inputError);
     request.inlineKind=inlineKind;
+    const media=!guided && !useSelection && !attached.length && !unfinished && !resume && scoutMedia.intent(fullPrompt);
+    if(media){
+      setAssistantProgress(request,media.video?'Rendering video':'Drawing image');
+      const output=await scoutMedia.generate(media,model,request.signal);
+      request.signal.throwIfAborted();
+      const latest=assistantConversation(id);
+      if(!latest)return;
+      const caption=media.video?'Here’s your silent animation.':'Here’s your illustration.';
+      if(!writeAssistantMessage(latest,'assistant',caption,{generatedMedia:true,finalAnswer:true,
+        attachments:[output],attachmentNames:[output.name],sources:[{name:output.name,reattach:true}]}))
+        throw Error('Could not save the graphic in this chat.');
+      return;
+    }
+    if(model==='local' && !guided && !useSelection && !attached.length && !resume){
+      const answer=scoutUtilities.answer(fullPrompt);
+      if(answer){
+        if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true}))throw Error('Could not save the reply.');
+        return;
+      }
+    }
+    if(longInput && model==='local')throw Error('I saved the full request. Choose a connected model in Settings → Chat to work through a long script.');
     // A delegated assignment must not fall through to immediate send, edit or
     // calendar shortcuts because it happens to contain one of those verbs.
     if(!resume && !guided && scoutBackgroundAssignment(prompt)){
@@ -4121,7 +4143,7 @@ let inlineScoutBusy=false;
 async function answerScoutInline(question,audience) {
   const asked=String(question || '').trim();
   if(!asked)throw Error('Ask a question.');
-  if(asked.length>4000)throw Error('Use a message of 4,000 characters or fewer.');
+  if(asked.length>scoutPromptLimit)throw Error(scoutPromptLimitNotice);
   if(pendingAssistantModels)await pendingAssistantModels;
   else if($('settings-model')?.value===':auto' && resolvedAssistantModel()==='local')await loadAssistantModels();
   const scope=audience?audience.page:assistantScope(undefined,'page');
@@ -4131,7 +4153,7 @@ async function answerScoutInline(question,audience) {
     return 'Open a private Scout chat for personal files and connected accounts. Replies here are shared.';
   let text;
   if(model==='local'){
-    text=localAssistantReply(asked,scope,[]);
+    text=scoutUtilities.answer(asked) ?? localAssistantReply(asked,scope,[]);
   }else{
     const context={
       page:scope && {name:String(scope.label || 'Current page').slice(0,300),text:String(scope.text || '').slice(0,14000)},

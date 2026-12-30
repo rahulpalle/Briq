@@ -328,7 +328,7 @@ export function createScoutHandler({apiKey,anthropicKey,geminiKey,models=[],assi
       if (!payload || (!usePersonal && !available.includes(payload.model)) || !Array.isArray(payload.messages) ||
           !payload.messages.length || payload.messages.length > 80 ||
           payload.messages.some(entry => !entry || !['user', 'assistant'].includes(entry.role) ||
-            typeof entry.content !== 'string' || entry.content.length > 12000) ||
+            typeof entry.content !== 'string' || entry.content.length > (entry.role==='user'?64000:12000)) ||
           payload.messages.at(-1).role !== 'user' || typeof payload.context !== 'string' || payload.context.length > 65000) {
         return reply(400, { error: 'Choose a configured model and a valid conversation.' });
       }
