@@ -25,3 +25,14 @@ test('unsupported calls, excessive work, malformed definitions and side effects 
   assert.equal(await literalPython('What does this function print?\ndef f(): return 2\nf()'),undefined);
   assert.equal(await ask('def f(): return 2\nf()\nf()'),undefined);
 });
+test('single expression answers stay inside the bounded literal interpreter',
+    {skip:!literalPythonAvailable},async()=>{
+  const expr=s=>literalPython('Python repr of '+s);
+  assert.equal(await expr('"alphabet"[2::2]'),"'pae'");
+  assert.equal(await expr('sum(n * n for n in range(5) if n > 1)'),'29');
+  assert.equal(await expr('list(dict.fromkeys([4, 7, 4, 9]))'),'[4, 7, 9]');
+  assert.equal(await expr('";".join(["a","b"])'),undefined);
+  for(const x of ['open("abc")','dict.fromkeys(range(10**10))','sum(x for x in range(300))',
+     'str.__class__','1;print("hi")','1\n2','"test".encode()','sum(x.pop() for x in [[1]])'])
+    assert.equal(await expr(x),undefined,x);
+});

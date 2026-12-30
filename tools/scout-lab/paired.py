@@ -70,6 +70,14 @@ def transfer(run):
             "p95ms": times[math.ceil(len(times)*.95)-1]}
 
 
+def passed(stats):
+    return (stats["transfer"]["completeConversations"] == stats["transfer"]["totalConversations"]
+            and all(not stats[key]["executionErrors"] and not stats[key]["passDisagreements"]
+                    and stats[key]["bothPassed"] == stats[key]["totalPerMode"]
+                    for key in ("breadth", "additional"))
+            and not stats["breadth"].get("newMisses"))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
@@ -91,7 +99,5 @@ if __name__ == "__main__":
         paired({"localReasoning": True, **ref}, breadth)
         stats["breadth"].update(changes(batch["rows"], ref["rows"]))
     print(json.dumps(stats, indent=2))
-    if (stats["transfer"]["completeConversations"] != stats["transfer"]["totalConversations"] or
-            any(stats[key]["executionErrors"] or stats[key]["passDisagreements"] for key in ("breadth", "additional")) or
-            stats["breadth"].get("newMisses")):
+    if not passed(stats):
         raise SystemExit(1)

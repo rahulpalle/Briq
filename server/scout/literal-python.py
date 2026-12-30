@@ -153,11 +153,20 @@ class Reducer:
             return output
         if isinstance(node, ast.Call) and not node.keywords:
             if isinstance(node.func, ast.Name) and node.func.id not in self.scope:
+                # Materialize a generator only for a single pass over a bounded
+                # sequence of numbers. Reject mutations and arbitrary calls.
+                if node.func.id == 'sum' and len(node.args) == 1 and isinstance(node.args[0], ast.GeneratorExp):
+                    expr = node.args[0]
+                    require(not any(isinstance(t, ast.Attribute) for t in ast.walk(expr)))
+                    return sum(self.value(ast.ListComp(elt=expr.elt, generators=expr.generators)))
                 fn = FUNCTIONS[node.func.id]
                 if fn in (list, tuple, dict, min, max, all, any, sum, sorted) and len(node.args) == 1:
                     return fn(self.sequence(node.args[0]))
                 return fn(*(self.value(arg) for arg in node.args))
             if isinstance(node.func, ast.Attribute):
+                if (isinstance(node.func.value, ast.Name) and node.func.value.id == 'dict'
+                        and 'dict' not in self.scope and node.func.attr == 'fromkeys' and len(node.args) in (1, 2)):
+                    return dict.fromkeys(*(self.value(arg) for arg in node.args))
                 owner = self.value(node.func.value)
                 fn = next(f for f in METHODS[type(owner)] if f.__name__ == node.func.attr)
                 args = [self.value(arg) for arg in node.args]
@@ -220,6 +229,8 @@ class Reducer:
         require(len(source) <= 4000)
         tree = ast.parse(source)
         require(sum(1 for _ in ast.walk(tree)) <= 400)
+        if len(tree.body) == 1 and isinstance(tree.body[0], ast.Expr):
+            return repr(self.value(tree.body[0].value))
         definition, statement = tree.body
         require(isinstance(definition, ast.FunctionDef) and not definition.decorator_list)
         args = definition.args

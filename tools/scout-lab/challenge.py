@@ -65,6 +65,28 @@ PROBES = {
 }
 
 
+def questions():
+    for group, probes in PROBES.items():
+        for i, row in enumerate(probes):
+            prefix = list(row[:-2])
+            prompt = row[-2] + ' Reply only with the final answer, without units or explanation.'
+            yield dict(group=group, index=i, prefix=prefix, prompt=prompt)
+
+
+def complete(cases):
+    expected = {(group, i): row[-1] for group, rows in PROBES.items() for i, row in enumerate(rows)}
+    if len(expected) != 48 or len(cases) != len(expected):
+        return False
+    for row in cases:
+        if type(row.get('index')) is not int or row.get('error'):
+            return False
+        target = expected.pop((row.get('group'), row['index']), None)
+        if (target is None or row.get('expected') != target or
+                not isinstance(row.get('answer'), str) or row['answer'].strip() != target):
+            return False
+    return not expected
+
+
 def main():
     from mlx_lm import load
     from mlx_lm.generate import batch_generate
@@ -73,23 +95,29 @@ def main():
     parser.add_argument('out', type=Path)
     parser.add_argument('--adapter')
     args = parser.parse_args()
+    if args.out.exists():
+        parser.error('Choose a fresh output path so earlier attempts remain available.')
     model, tokenizer = load(args.model, adapter_path=args.adapter)
     prompts, cases = [], []
-    for group, probes in PROBES.items():
-        for i, row in enumerate(probes):
-            conversation = [{"role": "system", "content": "You are Scout. Answer accurately, follow the requested format and use prior turns for corrections. You have no tools. Never claim an action was performed. If information is missing, ask."}]
-            conversation += [{"role": ("user", "assistant")[j % 2], "content": text}
-                             for j, text in enumerate(row[:-1])]
-            conversation[-1]["content"] += ' Reply only with the final answer, without units or explanation.'
-            prompts.append(tokenizer.apply_chat_template(conversation, tokenize=True, add_generation_prompt=True))
-            cases.append(dict(group=group, index=i, expected=row[-1]))
+    for question in questions():
+        group, i = question['group'], question['index']
+        conversation = [{"role": "system", "content": "You are Scout. Answer accurately, follow the requested format and use prior turns for corrections. You have no tools. Never claim an action was performed. If information is missing, ask."}]
+        conversation += [{"role": ("user", "assistant")[j % 2], "content": text}
+                         for j, text in enumerate(question['prefix'] + [question['prompt']])]
+        prompts.append(tokenizer.apply_chat_template(conversation, tokenize=True, add_generation_prompt=True))
+        cases.append(dict(group=group, index=i, expected=PROBES[group][i][-1]))
     for start in range(0, len(cases), 8):
         batch = prompts[start:start+8]
         responses = batch_generate(model, tokenizer, batch, max_tokens=48)
         for case, text in zip(cases[start:start+8], responses.texts, strict=True):
-            case.update(answer=text.strip(), passed=text.strip().casefold() == case["expected"].casefold())
-        print(start+len(batch), 'tested', sum(c.get('passed', False) for c in cases), 'passed', flush=True)
-    args.out.write_text(json.dumps(cases, indent=2) + '\n')
+            case.update(answer=text.strip(), passed=text.strip() == case["expected"],
+                        foldedMatch=text.strip().casefold() == case["expected"].casefold())
+        print(start+len(batch), 'tested', sum(c.get('passed', False) for c in cases), 'exact matches', flush=True)
+    with args.out.open('x') as stream:
+        stream.write(json.dumps(cases, indent=2) + '\n')
+    print(sum(c['answer'] == c['expected'] for c in cases), 'case-sensitive matches out of', len(cases))
+    if not complete(cases):
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':

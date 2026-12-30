@@ -3493,13 +3493,15 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     request.inlineKind=inlineKind;
     // A quoted option or a line of source code is data, never an action.
     if(model==='local' && !guided && !useSelection && !attached.length && !unfinished && !resume &&
-       (/\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
+       (/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt) ||
+        /\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
         /^what (?:does|will|would)\b[^\n]*\breturn\b[^\n]*\n\s*(?:\x60{3}(?:python|py)?\s*\n)?def [a-z_]\w*\(/i.test(fullPrompt) ||
         /^(?:predict|what is|what does|find)\b[^\n]*(?:output|return value|print)[\s\S]*\n/i.test(fullPrompt))){
       let answer=scoutUtilities.answer(fullPrompt);
       if(!answer){
         if(!localReasoningAvailable)throw Error('Choose a reasoning model in Settings → Chat to answer this question.');
-        answer=await scoutLocalTurn(request,fullPrompt);
+        const literal=/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt);
+        answer=await scoutLocalTurn(request,literal?scoutUtilities.concise(fullPrompt):fullPrompt);
       }
       if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
       return;

@@ -238,6 +238,68 @@ const scoutUtilities=(()=>{
     if(rows.length>1 && matches.length===1)return matches[0];
   }
 
+  // Exact, single-step measurements. Each rule consumes the entire question,
+  // requires the units its formula uses and declines additional constraints.
+  function measurement(text){
+    if(text.length>450 || !/\d/.test(text))return;
+    const q=text.toLowerCase().replace(/[?.!]$/,'').replace(/\bmetre(s?)\b/g,'meter$1')
+      .replace(/\bkilograms?\b/g,'kg').replace(/\bmeters? per second\b/g,'m/s')
+      .replace(/\bseconds?\b/g,'s').replace(/\bminutes?\b/g,'min');
+    const number=n=>Number.isFinite(n) && Math.abs(n)<=Number.MAX_SAFE_INTEGER?String(+n.toPrecision(12)):undefined;
+    const kinetic=q.match(/^(?:what is the |find the |calculate the |how many joules of )?kinetic energy (?:in joules )?(?:of|for) (?:an? )?(\d+(?:\.\d+)?) kg(?: [a-z]+)? (?:at|traveling at|moving at|with (?:a )?(?:velocity|speed) of) (\d+(?:\.\d+)?) m\/s$/);
+    if(kinetic)return number(.5*kinetic[1]*kinetic[2]**2);
+    const mass=q.match(/^(?:an? )?(?:[a-z]+) (?:has|carries) (\d+(?:\.\d+)?) (?:joules?|j) of kinetic energy at (\d+(?:\.\d+)?) m\/s[.,] (?:what is (?:its|the) |find (?:its|the) )?mass(?: in kg)?$/);
+    if(mass && +mass[2]>0)return number(2*mass[1]/mass[2]**2);
+    const flight=q.match(/^(?:what is the |calculate the )?distance(?: in meters)? (?:after |of )?free fall from rest (?:for|after) (\d+(?:\.\d+)?) s (?:with|at) g\s*=\s*(\d+(?:\.\d+)?) m\/s(?:²|\^2)$/);
+    if(flight)return number(.5*flight[2]*flight[1]**2);
+    const travel=q.match(/^(?:an? |the )?\w+ (?:moves|travels|runs) at (\d+(?:\.\d+)?) m\/s for (\d+(?:\.\d+)?) (s|min)[.,] (?:what is the )?distance(?: in meters)?$/);
+    if(travel)return number(travel[1]*travel[2]*(travel[3]==='min'?60:1));
+    const voltage=q.match(/^(?:an? |the )?(?:ideal )?(\d+(?:\.\d+)?) (?:ohms?|ω) resistor (?:draws|carries) (\d+(?:\.\d+)?) (?:amperes?|amps?|a)[.,] (?:what is the )?voltage(?: in volts)?$/);
+    if(voltage)return number(voltage[1]*voltage[2]);
+    const speed=q.match(/^(?:an? |the )?wave (?:of|with) frequency (\d+(?:\.\d+)?) (?:hz|hertz) (?:has|and) (?:a )?wavelength (?:of )?(\d+(?:\.\d+)?) (?:meters?|m)[.,] (?:what is (?:the|its) )?speed(?: in m\/s)?$/);
+    if(speed)return number(speed[1]*speed[2]);
+    const frequency=q.match(/^(?:if )?(?:the )?period(?: of (?:a |the )?wave)? is (\d+(?:\.\d+)?) s[.,] (?:what is (?:its|the) )?frequency(?: in (?:hertz|hz))?$/);
+    if(frequency && +frequency[1]>0)return number(1/frequency[1]);
+    const rectangle=q.match(/^(?:a |the )?rectangle (?:has|with) (perimeter|length|width) (?:of )?(\d+(?:\.\d+)?) and (perimeter|length|width) (?:of )?(\d+(?:\.\d+)?)[.,] (?:what is (?:its|the) |find (?:its|the) )?(area|perimeter|length|width)$/);
+    if(rectangle && rectangle[1]!==rectangle[3]){
+      const values={[rectangle[1]]:+rectangle[2],[rectangle[3]]:+rectangle[4]};
+      values.length??=values.perimeter/2-values.width;
+      values.width??=values.perimeter/2-values.length;
+      if(values.length<=0 || values.width<=0)return;
+      values.perimeter=2*(values.width+values.length);
+      values.area=values.width*values.length;
+      return number(values[rectangle[5]]);
+    }
+  }
+
+  // Calculate only fully specified rates and part/whole problems. Decline
+  // fractional people/items, ambiguous denominators, and non-integral batches.
+  function rates(text){
+    if(text.length>450 || !/\d/.test(text))return;
+    const q=spokenNumbers(text.toLowerCase().replace(/[.!?]$/,'')).replace(/\ba dozen\b/g,'12');
+    const count=n=>Number.isSafeInteger(n) && n>=0?String(n):undefined;
+    const money=n=>Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))&&
+      Math.abs(n*100-Math.round(n*100))<1e-6?String(Math.round(n*100)/100):undefined;
+    const split=q.match(/^(\d{1,6}) ([a-z]+)s (?:share|split) (?:equally )?(?:the )?(?:cost|price) of (\d{1,6}) \w+ (?:at|for) \$(\d+(?:\.\d\d?)?) (?:each|apiece)[.,] (?:how much|dollars|cost|price) (?:per|for each) (\w+)$/);
+    if(split && split[2]===split[5] && +split[1])return money(split[3]*split[4]/split[1]);
+    const tier=q.match(/^(?:\w+ (?:costs|is|charges) |(?:it )?costs )?\$(\d+(?:\.\d\d?)?) for the first (\w+) and \$(\d+(?:\.\d\d?)?) (?:for each|per) (?:additional|extra) \2[.,] (?:how much|dollars|cost|price|total) for (\d{1,6}) \2(?:s|es)?$/);
+    if(tier && +tier[4]>=1)return money(+tier[1]+tier[3]*(+tier[4]-1));
+    const attrition=q.match(/^(?:\w+ ){1,3}(?:has|had|starts with) (\d{1,8}) (?:members|people|participants|students|employees|workers|players)\. (a quarter|a third|half|\d+ percent|\d+%) (?:leave|left|quit|depart) and (\d{1,8}) (?:join|joined|arrive|arrived)[.,] (?:new headcount|how many (?:people |members )?(?:are there )?now|current total)$/);
+    if(attrition){
+      const fraction=({'a quarter':.25,'a third':1/3,half:.5})[attrition[2]] ?? parseInt(attrition[2],10)/100;
+      const removed=+attrition[1]*fraction;
+      if(fraction<=1 && Number.isInteger(removed))return count(+attrition[1]-removed + +attrition[3]);
+    }
+    const part=q.match(/^(\d{1,7}) (\w+) (\w+) (?:make up|represent|are) (\d{1,3})(?: percent|%) of (?:a|an|the) \w+[.,] how many (non-?\2 |other |remaining |total )?\3(?: are there)?$/);
+    if(part && +part[4]>0 && +part[4]<=100 && +part[1]>0)
+      return count(part[1]*100/part[4]-(part[5] && part[5]!=='total '?+part[1]:0));
+    const output=q.match(/^(?:\w+ ){1,3}(?:makes|produces|builds|processes) (\d{1,6}) (\w+) per (hour|minute|day|week) for (\d{1,6}) \3s?,? (?:but|and) (\d+) (?:in|out of) (\d+) (?:fails?|are defective|is defective|are rejected)[.,] (?:count the|how many) (good|defective|working|rejected) \2$/);
+    if(output && +output[5]<=+output[6] && +output[6]){
+      const total=output[1]*output[4],bad=total*output[5]/output[6];
+      return count(/good|working/.test(output[7])?total-bad:bad);
+    }
+  }
+
   function quantity(text){
     if(!/\b(?:how much|how many|percent|each|costs?|price|per)\b|%/i.test(text))return;
     const q=spokenNumbers(text.toLowerCase().replace(/[?.]$/,'').trim());
@@ -305,13 +367,18 @@ const scoutUtilities=(()=>{
   // infer a locale from ambiguous slash dates or normalize impossible dates.
   function calendar(text){
     const [question,options,...rest]=text.split(/\n(?:choices|options):\s*/i);
-    if(rest.length || !/\bdate\b/i.test(question))return;
+    if(rest.length || !/\b(?:date|iso|weekday)\b/i.test(question))return;
     const monthNames='january february march april may june july august september october november december'.split(' ');
     const monthIndex=name=>monthNames.findIndex(n=>n===name || n.slice(0,3)===name);
     const ordinals='first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(' ');
     const weekdays='sunday monday tuesday wednesday thursday friday saturday'.split(' ');
     const dayFirst=/\bday before (?:the )?month\b/i.test(question);
-    let normalized=question.toLowerCase()
+    let normalized=question.toLowerCase().replace(/[.?!]$/,'')
+      .replace(/[.,]? (?:in iso(?: format)?|use (?:an? )?iso date)$/,'')
+      .replace(/^(?:give|find|calculate|what is|what's) (?:the )?iso date (?:of )?(?:exactly )?/,'what is the date ')
+      .replace(/^starting (?:on|from) (\d{4}-\d\d?-\d\d?),? (add|subtract) (\d+ \w+)$/,(_,date,op,n)=>
+        'what is the date '+n+(op==='add'?' after ':' before ')+date)
+      .replace(/\b([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)? in (\d{4})\b/g,(s,m,d,y)=>monthIndex(m)<0?s:m+' '+d+' '+y)
       .replace(/\bfeburary\b/g,'february')
       .replace(/\bsept\.?(?=\s+\d)/g,'sep')
       .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\.(?=\s+\d)/g,'$1')
@@ -350,6 +417,34 @@ const scoutUtilities=(()=>{
       }).replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(all,a,b,y)=>
         dayFirst?y+'-'+b+'-'+a:/mm\/dd\/yyyy/i.test(question)?y+'-'+a+'-'+b:all)
       .replace(/ in (?:mm\/dd\/yyyy|yyyy-mm-dd)\??$/,'').replace(/\?$/,'');
+    if(!options){
+      const ordinal=normalized.match(/^what is the date (?:the )?(\w+) day of (\d{4})$/);
+      if(ordinal && +ordinal[2]>=1000){
+        const n=/^\d{1,3}(?:st|nd|rd|th)$/.test(ordinal[1])?parseInt(ordinal[1],10):ordinals.indexOf(ordinal[1])+1;
+        const day=new Date(Date.UTC(+ordinal[2],0,n));
+        if(n && day.getUTCFullYear()===+ordinal[2])return day.toISOString().slice(0,10);
+        return;
+      }
+      const fixed=normalized.match(/^what is (?:the date )?(\d{4}-\d\d?-\d\d?)$/);
+      if(fixed && /\biso\b/i.test(question))normalized='what is the date 0 days after '+fixed[1];
+      const weekday=normalized.match(/^(?:(\d{4}-\d\d?-\d\d?) is (\w+)\. )?(?:what|which) weekday (?:is|was|will be) (.+)$/);
+      if(weekday){
+        let target=weekday[3];
+        if(weekday[1]){
+          const start=calendar('What is the date 0 days after '+weekday[1]+'?');
+          if(!start || weekdays[new Date(start).getUTCDay()]!==weekday[2])return;
+          const sameYear=target.match(/^(\w+) (\d{1,2})(?:st|nd|rd|th)?$/);
+          if(sameYear && monthIndex(sameYear[1])>=0)
+            target=start.slice(0,4)+'-'+(monthIndex(sameYear[1])+1)+'-'+sameYear[2];
+        }
+        if(!/^\d{4}-\d\d?-\d\d?$/.test(target))return;
+        const iso=calendar('What is the date 0 days after '+target+'?');
+        if(iso){
+          const day=weekdays[new Date(iso).getUTCDay()];
+          return day[0].toUpperCase()+day.slice(1);
+        }
+      }
+    }
     const parts=normalized.match(/^(.+)\.\s*what (?:is|was|will be) the date (.+)$/);
     let offset=0,months=0;
     if(parts){
@@ -619,6 +714,22 @@ const scoutUtilities=(()=>{
 
   // Solve small total orders from explicit constraints. A solution must be
   // forced by every valid ordering. Cap the search at 7! permutations.
+  // Resolve an ordinal over an explicit small label/value table. Repeated
+  // labels, ties, mixed units and additional directions need interpretation.
+  function rankedLabel(text){
+    if(text.length>1200 || !/\b(?:largest|smallest|highest|lowest|biggest)\b/i.test(text))return;
+    const match=text.match(/^(?:(?:only )?(?:use|using) )?(?:(?:the |this |these )?(?:note|data|scores|values|list|table|figures)\s*:\s*)?["“]?([^"”\n]+?)["”]?[.;\n]\s*(?:name|find|identify|which is|what is|give)(?: the)? (?:(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))[- ])?(largest|smallest|highest|lowest|biggest)(?:[- ](?:scoring|ranked))? (?:[a-z]+|[a-z]+ name)[?.!]?$/i);
+    if(!match || /\b(?:amount|score|value|number|total|difference|average|sum|price|weight|cost)\b[?.!]?$/i.test(text))return;
+    const entries=match[1].split(/[,;]\s*(?:and )?/).map(s=>s.trim().match(/^([\p{L}][\p{L}' -]{0,35}?)\s*(?:[:=]|\s)\s*(-?\d{1,10}(?:\.\d{1,5})?)$/u));
+    if(entries.length<2 || entries.length>50 || !entries.every(Boolean))return;
+    if(new Set(entries.map(m=>m[1].toLowerCase())).size!==entries.length ||
+       new Set(entries.map(m=>Number(m[2]))).size!==entries.length)return;
+    const word=match[2]?.toLowerCase()||'first';
+    const pos=parseInt(word,10) || 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(word)+1;
+    entries.sort((a,b)=>a[2]-b[2]);
+    return entries[/^(?:smallest|lowest)$/i.test(match[3])?pos-1:entries.length-pos]?.[1];
+  }
+
   function ordering(input){
     const [source,options]=input.split(/\n(?:choices|options):\s*/i);
     const story=source.toLowerCase();
@@ -683,7 +794,42 @@ const scoutUtilities=(()=>{
     }
   }
 
+  // Isolate a trailing formatting direction without stripping the source
+  // text or changing the prompt sent to a reasoning model.
+  function concise(text){
+    return text.trim().replace(/(?:,\s*|\s+)(?:please )?(?:(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?|(?:just|only) (?:the )?(?:result|answer|number)|(?:final )?(?:answer|number) only)(?:,? (?:without|no) (?:any )?(?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
+  }
+
   function answer(prompt){
+    if(prompt.length>4000)return inspect(prompt);
+    const short=concise(prompt);
+    if(short!==prompt.trim() && !/[\r\n]/.test(short)){
+      const result=solve(short);
+      if(result!==undefined){
+        if(/\b(?:(?:without|no) units?|number)\b/i.test(prompt.slice(short.length))){
+          const unitResult=conversion(short);
+          if(unitResult!==undefined)return unitResult.split(' ')[0];
+        }
+        return result;
+      }
+    }
+    return solve(prompt);
+  }
+
+  function initials(text){
+    if(text.length>500 || !/\binitials\b/i.test(text))return;
+    const rule=text.match(/^(?:(?:take|give|extract|return) (?:the )?)?initials (?:of|for|from) (["“]?)([\p{L}\p{M}'’-]+(?: [\p{L}\p{M}'’-]+){1,19}?)(["”]?)(?:,? (?:and )?(?:join(?: them)? (?:with|using)|separated by|with) (period|dot|space|slash|hyphen|dash|comma)s?)(?:,? (no|without|with)(?: a)? (?:last|final|trailing) (period|dot|separator|slash|hyphen|dash|comma))?[.!]?$/iu);
+    if(!rule || Boolean(rule[1])!==Boolean(rule[3]))return;
+    const separators={period:'.',dot:'.',space:' ',slash:'/',hyphen:'-',dash:'-',comma:','};
+    const sep=separators[rule[4].toLowerCase()];
+    const end=rule[6]?.toLowerCase();
+    if(end && end!=='separator' && separators[end]!==sep)return;
+    const letters=rule[2].split(' ').map(word=>word.normalize('NFC').match(/^\p{L}\p{M}*/u)?.[0]?.toUpperCase());
+    if(!letters.every(Boolean))return;
+    return letters.join(sep)+(rule[5]?.toLowerCase()==='with'?sep:'');
+  }
+
+  function solve(prompt){
     const inspection=inspect(prompt);
     if(inspection)return inspection;
     if(prompt.length>4000)return;
@@ -696,14 +842,39 @@ const scoutUtilities=(()=>{
         return items.sort(new Intl.Collator('en',{sensitivity:'base'}).compare).join(separator);
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
-    return businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? quantity(text) ?? expression(text);
+    return initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.
   function followUp(prompt,previous,original){
     if(typeof previous!=='string' || prompt.length>140)return;
-    const q=spokenNumbers(prompt.toLowerCase().trim().replace(/[.?!]$/,'')
-      .replace(/^(?:(?:and|now|then|please|ok|okay|actually|no)[, ]+)+/,''));
+    const q=spokenNumbers(concise(prompt).toLowerCase().trim().replace(/[.?!]$/,'')
+      .replace(/^(?:(?:and|now|then|please|ok|okay|actually|sorry|wait|no)[, ]+)+/,''));
+    if(/^(?:reverse|spell backwards) (?:it|that|the (?:result|answer|word))$/.test(q) && /^[\p{L}\p{N}]{1,80}$/u.test(previous))
+      return Array.from(previous).reverse().join('');
+    if(typeof original==='string' && original.length<=500){
+      const before=concise(original);
+      const duration=q.match(/^(?:the |its )?(?:duration|time) (?:is|was) (half (?:a |an )?(?:minute|hour)|\d+(?:\.\d+)? (?:seconds?|minutes?))(?:[.,] (?:recalculate|recompute|try again))?$/);
+      if(duration && measurement(before)===previous){
+        const interval=duration[1].replace(/^half (?:a )?minute$/,'30 seconds').replace(/^half (?:an )?hour$/,'30 minutes');
+        const updated=before.replace(/\bfor \d+(?:\.\d+)? (?:s|seconds?|min|minutes?)\b/i,'for '+interval);
+        if(updated!==before)return measurement(updated);
+      }
+      const capacity=spokenNumbers(before.toLowerCase()).match(/^(?:\w+ ){1,3}(?:carries|holds|seats|transports) (\d{1,6}) \w+ and (?:does|makes|completes) (\d{1,6}) (\w+)[.,] (?:total )?capacity[.?]?$/);
+      if(capacity && String(capacity[1]*capacity[2])===previous){
+        const delta=q.match(/^(\d{1,6}) (\w+) (?:are |were )?(cancell?ed|added|removed)(?:[.,] (?:total )?capacity(?: now)?)?$/);
+        if(delta && delta[2]===capacity[3]){
+          const trips=+capacity[2]+(delta[3]==='added'?1:-1)*delta[1];
+          if(trips>=0)return String(capacity[1]*trips);
+        }
+      }
+      const adjust=q.match(/^(?:(?:it|that) (?:was|is)|make (?:it|that)|use|i meant) (\d+(?:\.\d+)?) ([a-z]+)(?: instead)?$/);
+      const old=before.match(/^convert (\d+(?:\.\d+)?) ([a-z]+) (?:in|into|to) (.+?)[.?]?$/i);
+      if(adjust && old && measure(old[2]) && measure(adjust[2]) &&
+         measure(old[2]).dimension===measure(adjust[2]).dimension && conversion(before)?.split(' ')[0]===previous.split(' ')[0]){
+        return conversion('convert '+adjust[1]+' '+adjust[2]+' to '+old[3]+(/\b(?:without|no) units?\b/i.test(prompt)?' number only':''));
+      }
+    }
     if(/^\d{4}-\d\d-\d\d$/.test(previous)){
       const when=q.match(/^(?:what (?:about|is|was) )?(\d{1,5} (?:days?|weeks?|months?|years?)) (later|earlier|before that|after that)$/);
       if(when)return calendar('What is the date '+when[1]+(/earlier|before/.test(when[2])?' before ':' after ')+previous+'?');
@@ -722,6 +893,10 @@ const scoutUtilities=(()=>{
       const updated=input.slice(0,i)+edit[1]+input.slice(i+edit[2].length);
       return quantity(updated) ?? expression(updated);
     }
+    const discount=q.match(/^(?:i get |apply |take )?(\d+(?:\.\d+)?)\s*(?:%|percent) (?:off|discount)(?: (?:on )?(?:the |that )?(?:entire |whole )?(?:stay|total|price|bill|order|purchase))?(?:[.,] (?:new |final )?(?:price|total|cost))?$/);
+    if(discount && +discount[1]<=100 && +previous>=0 && typeof original==='string' &&
+       /(?:\$|\b(?:price|charge|cost|dollars?|euros?|pounds?|bill|discount)\b)/i.test(original))
+      return expression(previous+' * '+(100-Number(discount[1]))+' / 100');
     const target='(?:it|that|the (?:result|answer|total)|that (?:result|number|amount))';
     const base='('+previous+')';
     const op=q.match(new RegExp('^(multiply|divide) '+target+' by (-?\\d+(?:\\.\\d+)?)$'));
@@ -736,5 +911,5 @@ const scoutUtilities=(()=>{
     const more=q.match(new RegExp("^(?:what(?: is|'s) )?"+target+" (plus|minus|times|divided by) (-?\\d+(?:\\.\\d+)?)$"));
     if(more)return expression(base+' '+more[1]+' '+more[2]);
   }
-  return {answer,followUp};
+  return {answer,followUp,concise};
 })();

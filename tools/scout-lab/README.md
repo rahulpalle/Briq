@@ -2,6 +2,8 @@
 
 This is an offline experiment for an Apple silicon Mac with Python 3.12. The app does not load any adapter from this directory. [MLX LM](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md) trains small low-rank updates to a quantized [Qwen3 4B Instruct 2507 model](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/tree/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b). Checkpoints and generated examples stay outside the repository. No provider key, personal messages, workspace exports, recordings, or eval prompts are training inputs.
 
+See the [48-question audit](../../docs/SCOUT-SCREEN48.md) for measured model and app results.
+
 ## Reproduce
 
 From the project root in a new shell, download the pinned snapshot once. The weights take about 2.3 GB. A run also needs a temporary virtual environment and space for adapters. Keep the lab folder for comparisons.
@@ -32,7 +34,33 @@ python tools/scout-lab/compare.py "$LAB/base.json" "$LAB/tuned2.json"
 
 For the first experiment use the original snapshot for training and evaluation, a separate output directory, 48 steps, a learning rate of 0.00005 and eight validation batches. Both adapters failed the screen. The 192 synthetic examples come from 16 patterns. A separate validation split uses the same patterns with changed parameters. Low loss on that split is weak evidence of transfer.
 
-The challenge is a small screening set. It uses greedy generation in batches of eight, up to 48 answer tokens, and exact comparison after trimming and case folding. Each multi-turn item supplies its earlier exchanges. Pass `--case-sensitive` to `compare.py` for a second, stricter check of transformations and code. The comparator recomputes correctness from the actual responses and rejects missing, duplicate and mismatched cases. Exit 1 means keep the base model. To advance, a candidate must gain overall with no category decline and preserve every previously correct evidence case. Exit 0 only qualifies it for further evaluation. Never select a release from this screen alone.
+The model-only screen uses greedy generation in batches of eight with a 48-token limit. Each correction includes the previous exchanges. The runner stores the responses and exits with a failure unless all 48 trimmed strings match exactly, including case. Use a fresh filename for every attempt. The comparison still displays the historical case-folded score for continuity. Its exit status also requires every case to match with case preserved. Use `--case-sensitive` to display exact category scores. Never use a screening pass alone to select a release.
+
+## Reproduce the third experiment
+
+Use the same offline lab, Python environment and staged model as above. The script creates an independent training directory with 336 generated dialogues and 32 validation examples. Each validation family uses a different operation from training.
+
+```sh
+python tools/scout-lab/precision.py "$LAB/generated"
+python -m mlx_lm lora --model "$LAB/instruct" --data "$LAB/generated" \
+  --adapter-path "$LAB/adapter3" --train --mask-prompt --batch-size 4 \
+  --num-layers 8 --iters 84 --learning-rate 0.000006 --steps-per-report 7 \
+  --steps-per-eval 84 --val-batches 8 --save-every 84 --max-seq-length 256 --seed 175
+python tools/scout-lab/challenge.py "$LAB/instruct" "$LAB/candidate3.json" --adapter "$LAB/adapter3"
+python tools/scout-lab/compare.py "$LAB/base.json" "$LAB/candidate3.json"
+```
+
+## Repeat the screen in the app
+
+Set the loopback port and private key described below. Use local Chrome with the project's browser dependencies. In a fresh local workspace the replay supplies the original prior turns and submits the same final question independently through chat and final voice transcripts. It calls the local application tools and model. It does not load an MLX adapter. The grader runs outside the browser and expects a complete set of 96 exact answers with no failed requests.
+
+```sh
+python tools/scout-lab/test_screen.py
+python tools/scout-lab/app_screen.py "$LAB/app.jsonl"
+python tools/scout-lab/app_screen.py "$LAB/app.jsonl" --report
+```
+
+A new run always uses a new destination. Keep unsuccessful attempts. Regrading reads the saved rows without calling Scout. The model-only and app scores answer different questions. Full application coverage on a known sample cannot establish general intelligence, live audio accuracy or provider parity.
 
 ## Measure chat and voice together
 
@@ -48,7 +76,7 @@ python3 tools/scout-lab/paired.py "$RESULTS" --reference docs/scout-queue-result
 
 To isolate a difference, repeat just the relevant category with one worker, for example `SCOUT_WORKERS=1 node tests/scout-breadth.cjs --tasks=copa`. The script compares checksums of the app’s requests to the local reasoning endpoint across modes, excluding headers. It saves only counts and the IDs of differing requests. Subset results cannot replace a full run.
 
-Stop the server as described in the local server instructions. The scorer rejects missing or duplicated rows and mismatched offsets. With a matching reference on the same dataset revision it also lists every newly missed and recovered breadth question. An incomplete transfer, execution error, difference in question pass outcomes between modes or new breadth miss gives a nonzero exit code. Both modes can still make the same mistakes. Its disagreements measure whether one mode passed a question that the other missed. Two wrong answers can differ and still count as the same outcome. The reported conversation times include app orchestration and local generation on final transcripts. They exclude speech processing and playback.
+Stop the server as described in the local server instructions. The scorer rejects missing or duplicated rows and mismatched offsets. With a matching reference it also lists newly missed and recovered questions. Any missed item in either mode, incomplete conversation or execution error gives a nonzero exit code. Response times exclude speech recognition and playback.
 
 ## Next experiment
 

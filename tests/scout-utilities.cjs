@@ -198,3 +198,108 @@ test('unit conversions handle pressure, light years and explicit custom plurals'
     'Convert 37 feet to millimeters\nOptions:\n(A) 11000 mm\n(B) 11278 m'
   ])assert.equal(tools.answer(q),undefined,q);
 });
+
+test('ISO requests check the year boundary, the proposed weekday and leap centuries',()=>{
+  for(const [prompt,target] of [
+    ['Give the ISO date of the 366th day of 2024.','2024-12-31'],
+    ['Give the ISO date of the 366th day of 2025.',undefined],
+    ['What is the last day of February in 2400 in ISO format?','2400-02-29'],
+    ['What is the last day of February in 2200 in ISO format?','2200-02-28'],
+    ['What weekday was March 1, 2024?','Friday'],
+    ['July 4 2024 is Thursday. Which weekday is July 15?','Monday'],
+    ['July 4 2024 is Tuesday. Which weekday is July 15?',undefined],
+    ['Starting from 2024-03-01 subtract 48 hours. Use an ISO date.','2024-02-28'],
+    ['Starting from 2024-03-01 subtract 15 hours. Use an ISO date.',undefined],
+    ['Find the ISO date exactly 2 days before April 2nd in 1999.','1999-03-31']
+  ])assert.equal(tools.answer(prompt),target,prompt);
+});
+test('formula calculations require the full question, compatible measures and plausible dimensions',()=>{
+  for(const [prompt,target] of [
+    ['Calculate the kinetic energy of a 3 kg object moving at 12 m/s.','216'],
+    ['A cyclist has 800 J of kinetic energy at 4 m/s. Find its mass in kg.','100'],
+    ['A 9 ohm resistor carries 2 amps. What is the voltage?','18'],
+    ['A wave with frequency 10 hertz and wavelength of 6 m. What is its speed?','60'],
+    ['The period is 0.2 seconds. What is the frequency?','5'],
+    ['Distance of free fall from rest after 2 s with g = 9.8 m/s^2?','19.6'],
+    ['Rectangle with width 6 and length 4. Perimeter?','20'],
+    ['A rectangle has perimeter 40 and width 8. Find the length.','12'],
+    ['Rectangle with width 12 and perimeter 10. Area?',undefined],
+    ['Kinetic energy of 3 kg at 200 km/h',undefined],
+    ['Kinetic energy of 3 kg at 12 m/s. Explain it.',undefined],
+    ['The period is 0 seconds. What is its frequency?',undefined],
+    ['Convert 7 hours to seconds. Answer only with the value, no units or explanation.','25200']
+  ])assert.equal(tools.answer(prompt),target,prompt);
+});
+test('rates and counts refuse incomplete or fractional stock',()=>{
+  for(const [prompt,target] of [
+    ['Five teams split the cost of 4 rooms at $85 each. Cost per team?', '68'],
+    ['Mailing costs $3 for the first box and $2.50 per extra box. Price for 4 boxes?','10.5'],
+    ['A team has 24 players. A third leave and 6 join. New headcount?', '22'],
+    ['A team has 25 players. A third leave and 6 join. New headcount?', undefined],
+    ['12 blue tokens represent 40% of a bag. How many other tokens?', '18'],
+    ['7 blue tokens represent 0% of a bag. How many other tokens?', undefined],
+    ['The factory produces 50 widgets per day for 10 days and 3 out of 10 are defective. Count the working widgets.', '350'],
+    ['The factory produces 19 widgets per day for 3 days and 3 out of 10 are defective. Count the working widgets.', undefined]
+  ])assert.equal(tools.answer(prompt),target,prompt);
+});
+test('numeric corrections respect prior inputs and units',()=>{
+  const trip='A truck holds 8 cartons and makes 5 trips. Capacity?';
+  const motion='A car travels at 20 m/s for 4 s. Distance in meters?';
+  for(const [ask,prior,start,answer] of [
+    ['3 trips were added.','40',trip,'64'], ['7 trips cancelled.','40',trip,undefined],
+    ['3 trips were added.','45',trip,undefined],['3 cartons were removed.','40',trip,undefined],
+    ['The duration was 2 minutes.','80',motion,'2400'], ['The duration was 2 minutes.','20',motion,undefined],
+    ['I meant 1.5 hours.','3600 seconds','Convert 1 hour to seconds.','5400 seconds'],
+    ['I meant 1.5 meters.','3600','Convert 1 hour to seconds.',undefined],
+    ['Take 25 percent off the price.','152','What is the cost?','114'],
+    ['Take 25 percent off the price.','152','How many items?',undefined]
+  ])assert.equal(tools.followUp(ask,prior,start),answer,ask);
+});
+test('ranked labels return just the name and avoid ambiguous input',()=>{
+  for(const [prompt,target] of [
+    ['Scores: "Gold 5, Ice 10, Sun 8". Name the second highest team.', 'Sun'],
+    ['Data: North East: -2.5, North West: 0, Central: 1.5. Which is the lowest region?', 'North East'],
+    ['Values: Pine 4, Ash 8, Elm 2, Fir 1. Find the third smallest tree.', 'Pine'],
+    ['Data: Team 1, Team 3. Name the highest team.',undefined],
+    ['Data: A 8, B 8. Name the largest group.',undefined],
+    ['Data: A 5 kg, B 18. Name the largest group.',undefined],
+    ['Scores: "Sun 90, Sky 50". Give the highest score.',undefined],
+    ['Data: Sun 7, Sky 8. Name the second largest group and explain.',undefined]
+  ])assert.equal(tools.answer(prompt),target,prompt);
+});
+test('initials follow requested separator and final punctuation',()=>{
+  for(const [prompt,target] of [
+    ['Extract initials from Ada Byron Lovelace and join them with dots, no trailing dot.', 'A.B.L'],
+    ['Give the initials of James Earl Jones with periods, with a final period.', 'J.E.J.'],
+    ['Take the initials of Joan Alice Turner and join with periods, no last period.', 'J.A.T'],
+    ['Initials for "Léa Élodie" separated by hyphens.', 'L-É'],
+    ['Initials for A B with spaces, without a final dot.', undefined],
+    ['Take the initials of Quick Fox and join with dots. Then send them.', undefined]
+  ])assert.equal(tools.answer(prompt),target,prompt);
+});
+
+test('vary dates, quantities, units, labels and correction amounts over 1,024 inputs',()=>{
+  const prompts=new Set();
+  for(let i=1;i<=128;i++){
+    const year=1897+i;
+    const width=1+i%7;
+    const value=i*3+1;
+    const pairs=[
+      ['Find the ISO date '+i+' days after '+year+'-02-20.',new Date(Date.UTC(year,1,20+i)).toISOString().slice(0,10)],
+      ['A rectangle has perimeter '+(2*(width+i))+' and length '+i+'. Find the area.',width*i],
+      ['A rider travels at '+i+' m/s for '+width+' minutes. What is the distance in meters?',60*i*width],
+      ['A '+value+' ohm resistor draws '+width+' amperes. Voltage in volts?',value*width],
+      ['Five teams share the cost of '+i+' passes at $15 each. Dollars per team?',i*3],
+      ['A lab produces '+(10*i)+' parts per week for 2 weeks and 1 in 5 fails. Count the good parts.',16*i],
+      ['Scores: "Coral '+value+', Birch '+(value+(i%2?1:-1))+', Willow -1". Find the second highest team.',i%2?'Coral':'Birch'],
+      ['Apply '+(i%25)+' percent off the order.',i*(100-i%25),String(i*100),'What is the cost of '+i+' items?']
+    ];
+    for(const [q,target,prior,start] of pairs){
+      const key=JSON.stringify([q,prior,start]);
+      assert(!prompts.has(key));prompts.add(key);
+      const result=prior?tools.followUp(q,prior,start):tools.answer(q);
+      assert.equal(result,String(target),key);
+    }
+  }
+  assert.equal(prompts.size,1024);
+});

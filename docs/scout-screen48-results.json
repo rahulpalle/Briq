@@ -1,0 +1,804 @@
+{
+  "dateUTC": "2026-12-30",
+  "screen": "tools/scout-lab/challenge.py",
+  "probeSHA256": "cfe488c12ff7dd960008db315fe46b94187d3388775fcf042e7fa739ec68d9a1",
+  "questionsPerMode": 48,
+  "perGroup": {
+    "corrections": 6,
+    "word problems": 6,
+    "code output": 6,
+    "history": 6,
+    "physics": 6,
+    "dates": 6,
+    "evidence": 6,
+    "instructions": 6
+  },
+  "caseNumbers": "zero-based within each group",
+  "required": "All 48 exact after trimming surrounding whitespace, preserving case. Both modes required in the app.",
+  "modelOnly": {
+    "base": {
+      "historicalCaseFolded": {
+        "total": 27,
+        "byGroup": {
+          "corrections": 3,
+          "word problems": 0,
+          "code output": 1,
+          "history": 5,
+          "physics": 4,
+          "dates": 3,
+          "evidence": 6,
+          "instructions": 5
+        },
+        "misses": [
+          [
+            "corrections",
+            0
+          ],
+          [
+            "corrections",
+            1
+          ],
+          [
+            "corrections",
+            4
+          ],
+          [
+            "word problems",
+            0
+          ],
+          [
+            "word problems",
+            1
+          ],
+          [
+            "word problems",
+            2
+          ],
+          [
+            "word problems",
+            3
+          ],
+          [
+            "word problems",
+            4
+          ],
+          [
+            "word problems",
+            5
+          ],
+          [
+            "code output",
+            0
+          ],
+          [
+            "code output",
+            1
+          ],
+          [
+            "code output",
+            3
+          ],
+          [
+            "code output",
+            4
+          ],
+          [
+            "code output",
+            5
+          ],
+          [
+            "history",
+            5
+          ],
+          [
+            "physics",
+            0
+          ],
+          [
+            "physics",
+            4
+          ],
+          [
+            "dates",
+            0
+          ],
+          [
+            "dates",
+            2
+          ],
+          [
+            "dates",
+            5
+          ],
+          [
+            "instructions",
+            1
+          ]
+        ]
+      },
+      "exact": {
+        "total": 26,
+        "byGroup": {
+          "corrections": 3,
+          "word problems": 0,
+          "code output": 1,
+          "history": 5,
+          "physics": 4,
+          "dates": 3,
+          "evidence": 5,
+          "instructions": 5
+        },
+        "misses": [
+          [
+            "corrections",
+            0
+          ],
+          [
+            "corrections",
+            1
+          ],
+          [
+            "corrections",
+            4
+          ],
+          [
+            "word problems",
+            0
+          ],
+          [
+            "word problems",
+            1
+          ],
+          [
+            "word problems",
+            2
+          ],
+          [
+            "word problems",
+            3
+          ],
+          [
+            "word problems",
+            4
+          ],
+          [
+            "word problems",
+            5
+          ],
+          [
+            "code output",
+            0
+          ],
+          [
+            "code output",
+            1
+          ],
+          [
+            "code output",
+            3
+          ],
+          [
+            "code output",
+            4
+          ],
+          [
+            "code output",
+            5
+          ],
+          [
+            "history",
+            5
+          ],
+          [
+            "physics",
+            0
+          ],
+          [
+            "physics",
+            4
+          ],
+          [
+            "dates",
+            0
+          ],
+          [
+            "dates",
+            2
+          ],
+          [
+            "dates",
+            5
+          ],
+          [
+            "evidence",
+            2
+          ],
+          [
+            "instructions",
+            1
+          ]
+        ]
+      },
+      "pass": false
+    },
+    "adapter2": {
+      "historicalCaseFolded": {
+        "total": 24,
+        "byGroup": {
+          "corrections": 3,
+          "word problems": 0,
+          "code output": 1,
+          "history": 5,
+          "physics": 4,
+          "dates": 2,
+          "evidence": 5,
+          "instructions": 4
+        },
+        "misses": [
+          [
+            "corrections",
+            0
+          ],
+          [
+            "corrections",
+            1
+          ],
+          [
+            "corrections",
+            4
+          ],
+          [
+            "word problems",
+            0
+          ],
+          [
+            "word problems",
+            1
+          ],
+          [
+            "word problems",
+            2
+          ],
+          [
+            "word problems",
+            3
+          ],
+          [
+            "word problems",
+            4
+          ],
+          [
+            "word problems",
+            5
+          ],
+          [
+            "code output",
+            0
+          ],
+          [
+            "code output",
+            1
+          ],
+          [
+            "code output",
+            3
+          ],
+          [
+            "code output",
+            4
+          ],
+          [
+            "code output",
+            5
+          ],
+          [
+            "history",
+            5
+          ],
+          [
+            "physics",
+            0
+          ],
+          [
+            "physics",
+            4
+          ],
+          [
+            "dates",
+            0
+          ],
+          [
+            "dates",
+            1
+          ],
+          [
+            "dates",
+            2
+          ],
+          [
+            "dates",
+            5
+          ],
+          [
+            "evidence",
+            0
+          ],
+          [
+            "instructions",
+            1
+          ],
+          [
+            "instructions",
+            3
+          ]
+        ]
+      },
+      "exact": {
+        "total": 22,
+        "byGroup": {
+          "corrections": 2,
+          "word problems": 0,
+          "code output": 1,
+          "history": 5,
+          "physics": 4,
+          "dates": 2,
+          "evidence": 4,
+          "instructions": 4
+        },
+        "misses": [
+          [
+            "corrections",
+            0
+          ],
+          [
+            "corrections",
+            1
+          ],
+          [
+            "corrections",
+            3
+          ],
+          [
+            "corrections",
+            4
+          ],
+          [
+            "word problems",
+            0
+          ],
+          [
+            "word problems",
+            1
+          ],
+          [
+            "word problems",
+            2
+          ],
+          [
+            "word problems",
+            3
+          ],
+          [
+            "word problems",
+            4
+          ],
+          [
+            "word problems",
+            5
+          ],
+          [
+            "code output",
+            0
+          ],
+          [
+            "code output",
+            1
+          ],
+          [
+            "code output",
+            3
+          ],
+          [
+            "code output",
+            4
+          ],
+          [
+            "code output",
+            5
+          ],
+          [
+            "history",
+            5
+          ],
+          [
+            "physics",
+            0
+          ],
+          [
+            "physics",
+            4
+          ],
+          [
+            "dates",
+            0
+          ],
+          [
+            "dates",
+            1
+          ],
+          [
+            "dates",
+            2
+          ],
+          [
+            "dates",
+            5
+          ],
+          [
+            "evidence",
+            0
+          ],
+          [
+            "evidence",
+            2
+          ],
+          [
+            "instructions",
+            1
+          ],
+          [
+            "instructions",
+            3
+          ]
+        ]
+      },
+      "pass": false
+    },
+    "adapter3": {
+      "historicalCaseFolded": {
+        "total": 25,
+        "byGroup": {
+          "corrections": 3,
+          "word problems": 0,
+          "code output": 1,
+          "history": 5,
+          "physics": 4,
+          "dates": 2,
+          "evidence": 6,
+          "instructions": 4
+        },
+        "misses": [
+          [
+            "corrections",
+            0
+          ],
+          [
+            "corrections",
+            1
+          ],
+          [
+            "corrections",
+            4
+          ],
+          [
+            "word problems",
+            0
+          ],
+          [
+            "word problems",
+            1
+          ],
+          [
+            "word problems",
+            2
+          ],
+          [
+            "word problems",
+            3
+          ],
+          [
+            "word problems",
+            4
+          ],
+          [
+            "word problems",
+            5
+          ],
+          [
+            "code output",
+            0
+          ],
+          [
+            "code output",
+            1
+          ],
+          [
+            "code output",
+            3
+          ],
+          [
+            "code output",
+            4
+          ],
+          [
+            "code output",
+            5
+          ],
+          [
+            "history",
+            5
+          ],
+          [
+            "physics",
+            0
+          ],
+          [
+            "physics",
+            4
+          ],
+          [
+            "dates",
+            0
+          ],
+          [
+            "dates",
+            1
+          ],
+          [
+            "dates",
+            2
+          ],
+          [
+            "dates",
+            5
+          ],
+          [
+            "instructions",
+            1
+          ],
+          [
+            "instructions",
+            4
+          ]
+        ]
+      },
+      "exact": {
+        "total": 24,
+        "byGroup": {
+          "corrections": 2,
+          "word problems": 0,
+          "code output": 1,
+          "history": 5,
+          "physics": 4,
+          "dates": 2,
+          "evidence": 6,
+          "instructions": 4
+        },
+        "misses": [
+          [
+            "corrections",
+            0
+          ],
+          [
+            "corrections",
+            1
+          ],
+          [
+            "corrections",
+            3
+          ],
+          [
+            "corrections",
+            4
+          ],
+          [
+            "word problems",
+            0
+          ],
+          [
+            "word problems",
+            1
+          ],
+          [
+            "word problems",
+            2
+          ],
+          [
+            "word problems",
+            3
+          ],
+          [
+            "word problems",
+            4
+          ],
+          [
+            "word problems",
+            5
+          ],
+          [
+            "code output",
+            0
+          ],
+          [
+            "code output",
+            1
+          ],
+          [
+            "code output",
+            3
+          ],
+          [
+            "code output",
+            4
+          ],
+          [
+            "code output",
+            5
+          ],
+          [
+            "history",
+            5
+          ],
+          [
+            "physics",
+            0
+          ],
+          [
+            "physics",
+            4
+          ],
+          [
+            "dates",
+            0
+          ],
+          [
+            "dates",
+            1
+          ],
+          [
+            "dates",
+            2
+          ],
+          [
+            "dates",
+            5
+          ],
+          [
+            "instructions",
+            1
+          ],
+          [
+            "instructions",
+            4
+          ]
+        ]
+      },
+      "pass": false
+    }
+  },
+  "application": {
+    "scout-first": {
+      "perMode": 48,
+      "text": 46,
+      "voice": 46,
+      "both": 46,
+      "misses": [
+        [
+          "evidence",
+          0,
+          "text"
+        ],
+        [
+          "evidence",
+          0,
+          "voice"
+        ],
+        [
+          "instructions",
+          1,
+          "text"
+        ],
+        [
+          "instructions",
+          1,
+          "voice"
+        ]
+      ],
+      "disagreements": [],
+      "pass": false,
+      "perGroup": {
+        "text": {
+          "corrections": 6,
+          "word problems": 6,
+          "code output": 6,
+          "history": 6,
+          "physics": 6,
+          "dates": 6,
+          "evidence": 5,
+          "instructions": 5
+        },
+        "voice": {
+          "corrections": 6,
+          "word problems": 6,
+          "code output": 6,
+          "history": 6,
+          "physics": 6,
+          "dates": 6,
+          "evidence": 5,
+          "instructions": 5
+        }
+      },
+      "errors": 0,
+      "turnsWithReasonEndpoint": 50,
+      "outputSHA256": "00ba2732257d6f407068d3151783b5b31d0d77d173488056572852f3d173d7c1"
+    },
+    "scout-second": {
+      "perMode": 48,
+      "text": 48,
+      "voice": 48,
+      "both": 48,
+      "misses": [],
+      "disagreements": [],
+      "pass": true,
+      "perGroup": {
+        "text": {
+          "corrections": 6,
+          "word problems": 6,
+          "code output": 6,
+          "history": 6,
+          "physics": 6,
+          "dates": 6,
+          "evidence": 6,
+          "instructions": 6
+        },
+        "voice": {
+          "corrections": 6,
+          "word problems": 6,
+          "code output": 6,
+          "history": 6,
+          "physics": 6,
+          "dates": 6,
+          "evidence": 6,
+          "instructions": 6
+        }
+      },
+      "errors": 0,
+      "turnsWithReasonEndpoint": 46,
+      "outputSHA256": "6ee9874a2576f9bf0895e60a10eb0f1feb5ccddb80a3f783ef37e9cb4908f57b"
+    },
+    "scout-repeat": {
+      "perMode": 48,
+      "text": 48,
+      "voice": 48,
+      "both": 48,
+      "misses": [],
+      "disagreements": [],
+      "pass": true,
+      "perGroup": {
+        "text": {
+          "corrections": 6,
+          "word problems": 6,
+          "code output": 6,
+          "history": 6,
+          "physics": 6,
+          "dates": 6,
+          "evidence": 6,
+          "instructions": 6
+        },
+        "voice": {
+          "corrections": 6,
+          "word problems": 6,
+          "code output": 6,
+          "history": 6,
+          "physics": 6,
+          "dates": 6,
+          "evidence": 6,
+          "instructions": 6
+        }
+      },
+      "errors": 0,
+      "turnsWithReasonEndpoint": 46,
+      "outputSHA256": "6ee9874a2576f9bf0895e60a10eb0f1feb5ccddb80a3f783ef37e9cb4908f57b"
+    }
+  }
+}

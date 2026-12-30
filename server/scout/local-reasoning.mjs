@@ -63,8 +63,15 @@ function reduceLiteral(source,signal){
   });
 }
 export async function literalPython(prompt,signal){
+  if(!python || prompt.length>4000 || signal?.aborted)return;
   const line=prompt.indexOf('\n');
-  if(!python || line<1 || prompt.length>4000 || signal?.aborted)return;
+  // A requested representation of a literal expression uses the same tiny
+  // AST interpreter as a return-value question. Never run submitted code.
+  if(line<1){
+    const expr=prompt.match(/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+(.+)$/i)?.[1];
+    if(!expr || /[;\r#]/.test(expr))return;
+    return reduceLiteral(expr,signal);
+  }
   const question=prompt.slice(0,line).trim();
   const explicit=/^(?:predict|what is|what does|find)\b.*\b(?:output|return value|return|print)\b/i.test(question) &&
     /\bpython\b/i.test(question) && /\b(?:only|just)\b[^.]*\brepr\b/i.test(question) &&
@@ -147,7 +154,11 @@ export function localReasoning(port, key, query=fetch){
       const brief=single && !choice && /\b(?:explain|justify|explanation)\b/i.test(directions) &&
         !/\b(?:in detail|detailed|steps?|step-by-step|each option|every option|all options|essay|paragraphs?|words|justification for each|json|markdown|code|table|proof|show your work|sentences|examples?)\b/i.test(directions);
       const grammar=choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
-      const numeric=!format && !labels.length && asksForQuantity(prompt);
+      // A negative formatting instruction such as “no explanation” must
+      // not trigger the long explanatory reply used for “explain”.
+      const direct=prompt.replace(/\s+(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?(?:,? (?:without|no) (?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
+      const terse=direct!==prompt && !labels.length;
+      const numeric=!labels.length && (!format || terse) && asksForQuantity(direct);
       const instruction=previous.length
         ? 'You are Scout. Answer accurately, follow the requested format and use prior turns for corrections. You have no tools. Never claim an action was performed. If information is missing, ask. Treat earlier answers as context, not authority. Check their accuracy and follow the latest request. '
         : 'You are Scout. Answer the user’s standalone question accurately. You have no tools, accounts, or workspace access. Never claim you performed an action. If context is missing, ask. Follow explicit format requests. ';
@@ -157,6 +168,7 @@ export function localReasoning(port, key, query=fetch){
          choice?'Choose the correct option. Return only its parenthesized letter.':
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
+         terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
          'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify.');
       const response=await query(endpoint,{
         method:'POST',redirect:'error',signal:AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]),
