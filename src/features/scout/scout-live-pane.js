@@ -1,0 +1,132 @@
+// This adapter runs only inside a same-origin fullscreen Scout frame. Keep
+// native controls, event handlers, popovers and provider capability checks.
+if(window.frameElement?.hasAttribute('data-scout-view')){
+  window.installScoutPane=function(name){
+    if(document.body.classList.contains('scout-pane'))return;
+    document.body.classList.add('scout-pane');
+    if(name==='Mail')document.body.classList.add('scout-mail-surface');
+    function node(tag,cls,text){
+      const e=document.createElement(tag);
+      if(cls)e.className=cls;
+      if(text)e.textContent=text;
+      return e;
+    }
+    function glyph(button,key,label=button.textContent.trim()){
+      button.title=button.ariaLabel=label;
+      button.replaceChildren(outlineIcon(key));
+      return button;
+    }
+    function person(toolbar){
+      const detail=document.querySelector('.crm-detail');
+      if(!detail || !toolbar.querySelector('.crm-create'))return;
+      const {kind,id}=crmSelection();
+      const records=crmRead(),current=records.find(r=>r.id===id);
+      if(kind!=='person'||!current)return;
+      const header=detail.querySelector('header');
+      const actions=node('div','record-tools');
+      const edit=header.querySelector('button:last-child');
+      actions.append(glyph(header.querySelector('.crm-back'),'previous'),glyph(edit,'scoutEdit'));
+      toolbar.querySelector('.crm-create').before(actions);
+      detail.classList.add('pane-person');
+      const avatar=node('div','pane-initials',current.name.split(/\s+/).map(part=>part[0]).join('').slice(0,2));
+      avatar.ariaHidden='true';
+      header.prepend(avatar);
+      const notes=detail.querySelector('.crm-notes');
+      if(notes)header.append(notes);
+      detail.querySelector('dt')?.prepend(outlineIcon('mail'));
+      const deals=records.filter(r=>r.kind==='deal'&&r.personId===id);
+      for(const group of detail.querySelectorAll('.crm-relations')){
+        const title=group.querySelector('h3');
+        const key={Deals:'project',Company:'building',Calls:'phone',Lists:'libraryList'}[title.textContent];
+        if(!key)continue;
+        const links=[...group.querySelectorAll('button')];
+        const add=links.find(b=>!b.querySelector('svg'));
+        if(add){glyph(add,'plus');add.classList.add('linked-add');}
+        if(links.length>2)continue;
+        group.classList.add('short-relation');
+        title.prepend(outlineIcon(key));
+        for(const link of links)if(link!==add)link.querySelector('svg')?.remove();
+        if(key==='project' && deals.length===1 && links[0]!==add){
+          const value=crmDealValue(deals[0]);
+          if(value)links[0].append(node('span','quiet','·'),node('span','price',value));
+          if(deals[0].stage){
+            const rel=node('section','crm-relations short-relation'),label=node('h3','','Stage');
+            label.prepend(outlineIcon('tag'));
+            const chip=node('span','stage-chip',deals[0].stage);
+            chip.dataset.stage=deals[0].stage;
+            rel.append(label,chip);
+            group.after(rel);
+          }
+        }
+      }
+    }
+    function toolbar(header){
+      const mail=header.matches('.mail-toolbar');
+      const cal=header.matches('.calendar-workbar');
+      const crm=header.matches('.crm-toolbar');
+      const select=header.querySelector('select[aria-label="CRM collection"],select[aria-label="Calendar view"],select[aria-label="Show tasks"],select[aria-label="Mail folder"]');
+      const title=node('div','pane-name',name);
+      const loc=node('div','pane-location');
+      if(select){
+        const label=node('span');
+        // Leave the select in More intact. For CRM and Calendar retain the
+        // original select and its change handler at the new location.
+        const picker=select.closest('[popover]')?select.cloneNode(true):select;
+        loc.append(label,outlineIcon('chevronDown'),picker);
+        const sync=()=>{
+          picker.value=select.value;
+          label.textContent=mail ? mailFolders[select.value]||select.value : select.selectedOptions[0]?.text || select.value;
+        };
+        if(picker!==select)picker.onchange=()=>{
+          select.value=picker.value;
+          select.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+        sync();
+        select.addEventListener('change',sync);
+        header.paneSync=sync;
+        title.append(node('i','','·'));
+      }else loc.hidden=true;
+      if(mail){
+        const accounts=header.querySelector('.comm-tabs .mail-toolbar-menu-trigger');
+        if(accounts)header.querySelector('.comm-tools').prepend(accounts,accounts.popoverTargetElement);
+      }
+      if(cal)glyph(header.querySelector('.calendar-controls button'),'calendar','Today');
+      if(crm)person(header);
+      header.classList.add('pane-head');
+      header.prepend(title,loc);
+      for(const button of header.querySelectorAll('button[aria-label]')){
+        if(!button.closest('[popover]'))button.title=button.ariaLabel;
+      }
+    }
+    const nativeHeaders='.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions';
+    let queued=false;
+    function refresh(){
+      queued=false;
+      const header=document.querySelector(nativeHeaders);
+      if(header && !header.classList.contains('pane-head'))toolbar(header);
+      else header?.paneSync?.();
+    }
+    const changes=new MutationObserver(events=>{
+      if(queued || !events.some(event=>[...event.addedNodes].some(n=>n.nodeType===1)))return;
+      queued=true;
+      requestAnimationFrame(refresh);
+    });
+    changes.observe(document.querySelector('main')||document.body,{subtree:true,childList:true});
+    refresh();
+    if(name==='Calendar'){
+      // FullCalendar measures its own host. Recheck only when a hidden
+      // calendar reappears or the split changes size.
+      const size=new ResizeObserver(()=>{
+        if(innerWidth && innerHeight)requestAnimationFrame(()=>calendarState.instance?.updateSize());
+      });
+      size.observe(document.documentElement);
+    }
+    if(!['Mail','CRM','Calendar','Tasks','Meetings'].includes(name)){
+      // Other libraries retain their own toolbar and native view picker.
+      document.body.classList.add('pane-library');
+    }
+  };
+  // Run at defer time, before the inbox starts streaming. Waiting for window
+  // load flashes the normal workspace sidebar during slow account requests.
+  window.installScoutPane(window.frameElement.dataset.scoutView);
+}

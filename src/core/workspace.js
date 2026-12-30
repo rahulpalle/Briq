@@ -821,6 +821,7 @@ async function editRecord(record, occurrence = null) {
   const locationField = email ? null : field('Location', 'input', record.location || '', form);
   const guests = email ? null : field('Guests', 'input', (record.guests || []).join(', '), form);
   if (scheduling) locationField.parentElement.before(guests.parentElement);
+  const scoutInvite=record.type==='meeting' && !occurrence && !record.appointmentSchedule && workspaceHasServer && setupMeetingScoutInvite(guests,record);
   let availability, reminder;
   if (guests) {
     guests.type = 'email'; guests.multiple = true; guests.placeholder = scheduling ? 'Add email addresses' : 'name@example.com, colleague@example.com';
@@ -1124,6 +1125,7 @@ async function editRecord(record, occurrence = null) {
     }
     const changed = occurrence ? occurrenceChange(occurrence.record, occurrence.key, saved) : saved;
     if(persist(record.id ? workspaceRecords.map(item => item.id === record.id ? changed : item) : [...workspaceRecords, changed]) && !email){
+      if(scoutInvite)await scoutInvite(saved);
       const meeting=saved.type==='meeting';
       briqPreferences.notify(meeting?'meetings':'calendar',meeting?'Meeting saved.':'Event saved.',undefined,
         {type:meeting?'Meetings':'Calendar',recordId:changed.id,occurrence:occurrence?.key,label:saved.title});

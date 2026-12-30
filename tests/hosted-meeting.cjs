@@ -107,7 +107,8 @@ async function main(){
     await button(guest,'Join now').click();
     await guest.getByText('The host hasn’t started this meeting yet.',{exact:false}).waitFor();
     const hostCall=await (await frame.elementHandle()).contentFrame();
-    await hostCall.getByLabel('Your name').fill('Host');
+    const hostName=await hostCall.locator('#name').inputValue();
+    assert.ok(hostName);
     await hostCall.getByRole('button',{name:'Start meeting',exact:true}).click();
     await hostCall.getByRole('button',{name:'Meeting chat',exact:true}).waitFor();
     assert.equal(new URL(await hostCall.evaluate(()=>location.href)).hash.slice(1),room,'The organizer can share the visible URL without the host key.');
@@ -188,7 +189,7 @@ async function main(){
       await host.waitForFunction(()=>workspaceRecords.some(r=>r.meetingStats?.endedAt),null,{timeout:8000});
       const stats=await host.evaluate(()=>workspaceRecords.find(r=>r.meetingStats).meetingStats);
       assert.equal(stats.participantCount,2);
-      assert.deepEqual(stats.participants,['Host','Guest']);
+      assert.deepEqual(stats.participants,[hostName,'Guest']);
       assert.ok(stats.endedAt>stats.startedAt && !stats.pending);
     }
     console.log('Both participants joined the same hosted invite link; guests cannot start or access archived meetings.');
@@ -204,7 +205,7 @@ async function main(){
     await host.close();
     host=newHostTab;
     await host.goto(link);
-    await host.getByLabel('Your name').fill('Host');
+    await host.getByText('Ready to start?',{exact:true}).waitFor();
     await button(host,'Start meeting').click();
     await button(host,'Meeting chat').waitFor();
     await button(guest,'Join now').click();
@@ -215,7 +216,8 @@ async function main(){
     await host.keyboard.press('Escape');
     await button(guest,'Meeting chat').waitFor();
     await button(guest,'Participants').click();
-    await guest.getByText('Host · Host',{exact:true}).waitFor();
+    const returningHost=await host.locator('#name').inputValue();
+    await guest.getByText(returningHost+' · Host',{exact:true}).waitFor();
     await guest.getByText('Guest (you) · Participant',{exact:true}).waitFor();
     await button(host,'Leave meeting').click();
     await guest.getByText('Guest (you) · Host',{exact:true}).waitFor();
@@ -226,9 +228,9 @@ async function main(){
     assert.equal(await visitor.getByText(/participants? in the call/).count(),0);
     if(process.env.PROOF)await visitor.screenshot({path:process.env.PROOF+'/meeting-count.png'});
     await host.goto(link);
-    await host.getByLabel('Your name').fill('Host');
+    await host.getByText('Ready to start?',{exact:true}).waitFor();
     await button(host,'Start meeting').click();
-    await guest.getByText('Host · Participant',{exact:true}).waitFor();
+    await guest.getByText(returningHost+' · Participant',{exact:true}).waitFor();
     assert.equal(await visitor.getByText(/participants? in the call/).count(),0);
     await visitor.getByLabel('Your name').fill('Visitor');
     await button(visitor,'Join now').click();

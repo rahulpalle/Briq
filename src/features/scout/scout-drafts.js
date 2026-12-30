@@ -44,6 +44,22 @@ function scoutMessageEdit(direction){
   if(/^(?:(?:send )?(?:just|only) (?:the )?(?:attachments?|files?|deck)|remove (?:the )?(?:text|message))[.!]?$/i.test(text))return {filesOnly:true};
 }
 
+// Shared by Scout's approval pane and the fullscreen native Mail editor.
+// The revision endpoint has no tools and cannot change a recipient.
+async function scoutReviseBody(direction,body,recipient,request,signal){
+  const response=await fetch(scoutEndpoint(),{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
+    body:JSON.stringify({model:request.model,reasoningEffort:request.reasoningEffort,
+      reviseMessage:true,allowActions:false,
+      context:JSON.stringify({draft:body,recipient}),
+      messages:[{role:'user',content:direction}]})
+  });
+  const result=await response.json();
+  if(!response.ok || !result.text?.trim())throw Error('Could not revise this message. Try again or use Edit.');
+  return result.text.trim();
+}
+
 function scoutDraftPane(draft,onChange){
   let values={...draft.values},editing=false,version=0;
   const pane=element('section','','scout-draft-pane');
@@ -169,17 +185,7 @@ function scoutDraftPane(draft,onChange){
     }else if(edit?.body!=null){
       next.body=edit.body;
     }else{
-      const response=await fetch(scoutEndpoint(),{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        signal:AbortSignal.any([signal,AbortSignal.timeout(45000)]),
-        body:JSON.stringify({model:request.model,reasoningEffort:request.reasoningEffort,
-          reviseMessage:true,allowActions:false,
-          context:JSON.stringify({draft:next.body,recipient:draft.summary(next)}),
-          messages:[{role:'user',content:direction}]})
-      });
-      const result=await response.json();
-      if(!response.ok || !result.text?.trim())throw Error('Could not revise this message. Try again or use Edit.');
-      next.body=result.text.trim();
+      next.body=await scoutReviseBody(direction,next.body,draft.summary(next),request,signal);
     }
     signal.throwIfAborted();
     values={...next,...draft.validate(next)};

@@ -1,0 +1,848 @@
+'use strict';
+// Runs only for a message explicitly addressed to Scout in the meeting composer.
+// The composer removes the mention chip, including in "invite @Scout to this call".
+function meetingJoinIntent(input){
+  const raw=input.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").trim();
+  if(/["“”\x60]|\b(?:not|never|don't|dont|cannot|can't|cant|won't|wont|shouldn't|without|instead|unless|later|tomorrow|next week|next meeting|in \d+|at \d+|if|after|before|until|when|once|why|who|what time|how do|how can|how to|did|already joined|has joined)\b/.test(raw))return false;
+  const text=raw.replace(/[^\p{L}\p{N}']+/gu,' ')
+    .replace(/\b(?:please|pls|plz|kindly|just|right now|now|actually|quickly|go ahead and|for a moment|real quick|thanks|thank you|asap|hey|hi|hello|scout)\b/g,' ')
+    .replace(/\bu\b/g,'you').replace(/\s+/g,' ').trim();
+  const command=text.replace(/^(?:can you|could you|would you mind|would you|will you|can we get you to|can i get you to|mind|are you able to|is it possible for you to|i(?:'d| would)? (?:want|need|like) you to|we(?:'d| would)? (?:want|need|like) you to|let's|let us|can we|could we|can someone|could someone) /,'')
+    .replace(/^(?:to |come and |come |go )(?=join\b)/,'')
+    .replace(/ (?:with us|with me|here)$/,'')
+    .replace(/^(?:join in on|join in with) /,'join ')
+    .replace(/ and (?:listen|take notes|summari[sz]e|help|tell us|catch me up)\b.*$/,'');
+  // Restrict the object to this conversation. "Join two files" is a workspace request.
+  const target=/^(?:(?:us|me|everyone|the team)(?: (?:in|on|for|to))? ?)?(?:(?:the |our |this |my |current |the current |our current )?(?:meeting|call|video call|conference call|conversation|discussion|room|chat|meeting chat|session|group call|voice chat))?$/;
+  const verb=command.match(/^(?:re ?join|join(?:ing)?|enter(?:ing)?|attend|connect|reconnect|participate|take part|be (?:a )?part|listen in|start listening|come (?:on|in|into|to|aboard|back)|(?:hop|jump|dial|drop|pop|call|log) (?:in|into|on|onto|back in|back on)|(?:invite|add|bring|let|get)(?: you| the assistant)?(?: in| on| back)?)(?: |$)/);
+  if(!verb)return false;
+  const rest=command.slice(verb[0].length).replace(/^(?:back )?(?:into|in|to|on|for|of|onto) /,'').replace(/^(?:in|here|back|back in|back on)$/,'');
+  if(/^(?:invite|add|bring|let|get)\b/.test(command)&&/^(?:me|us|everyone|the team)\b/.test(rest))return false;
+  if(/^(?:bring|get|let|take part|be part|be a part)$/.test(command))return false;
+  return target.test(rest);
+}
+// Loaded by meeting hosts with participant support. All commands are scoped to one room.
+window.roomScout=(()=>{
+  const modes=['Notes only','On demand','Participate'];
+  const host=()=>session&&roomInfo.host===session.id;
+  let current,planned,version=0,playing=false,audio,utterance,activeUrl,latest;
+  const node=(tag,cls,text)=>{
+    const el=document.createElement(tag);
+    el.className=cls;
+    if(text)el.textContent=text;
+    return el;
+  };
+  function button(text,click,cls=''){
+    const b=node('button',cls,text);b.type='button';
+    b.onclick=async e=>{
+      b.disabled=true;
+      try{await click(e);}catch(err){notify(err.message);}finally{b.disabled=false;}
+    };
+    return b;
+  }
+  const orb=()=>node('i','ms-orb');
+  const dialog=node('dialog','ms-dialog');
+  dialog.setAttribute('aria-labelledby','ms-title');
+  const toast=node('div','ms-toast');
+  toast.hidden=true;toast.setAttribute('role','status');
+  document.body.append(dialog,toast);
+  let hideNotice;
+  function notify(text,action,arrival=false){
+    toast.classList.toggle('ms-arrival',arrival);
+    clearTimeout(hideNotice);
+    toast.replaceChildren(node('span','',text));
+    if(action)toast.append(action);
+    toast.hidden=false;
+    hideNotice=setTimeout(()=>toast.hidden=true,action?18000:4600);
+  }
+  const close=()=>dialog.close();
+  function modal(title){
+    const heading=node('h2','',title);heading.id='ms-title';
+    const x=button('×',close,'ms-x');x.setAttribute('aria-label','Close');
+    const bar=node('div','ms-bar');bar.append(orb(),heading,x);
+    dialog.replaceChildren(bar);
+    if(!dialog.open)dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  function contact(text,click){
+    const b=button('',click,'ms-contact');
+    b.append(orb(),node('strong','',text));
+    return b;
+  }
+  const lobby=contact('Invite Scout',()=>invite(planned?null:'On demand'));
+  lobby.id='ms-lobby';
+  byId('join-submit').before(lobby);
+  const plannedKey='meeting.invite.'+room;
+  function updateLobby(){
+    lobby.hidden=!organizer||!validRoom;
+    lobby.lastChild.textContent=planned?'Remove Scout':'Invite Scout';
+    lobby.title=planned?'Remove Scout from this meeting':'Scout transcribes unmuted speech and answers “Hey Scout”';
+  }
+  try{const saved=sessionStorage.getItem(plannedKey)??localStorage.getItem('meeting.planned.'+room);if(modes.includes(saved))planned=saved;}catch{}
+  let changedPlan=false;
+  const planReady=(async()=>{
+    if(!validRoom||!hostKey||sessionStorage.getItem(plannedKey)!==null)return;
+    try{
+      const res=await fetch('/api/meetings/'+room+'/participant-plan',{headers:{'X-Meeting-Archive':hostKey},cache:'no-store',signal:AbortSignal.timeout(3200)});
+      if(!res.ok)return;
+      const {mode}=await res.json();
+      if(!changedPlan&&mode!==null){planned=modes.includes(mode)?mode:null;updateLobby();}
+    }catch{if(!changedPlan){planned=null;updateLobby();notify('Check your Scout invitation before joining.');}}
+  })();
+  updateLobby();
+  new MutationObserver(updateLobby).observe(byId('meeting-access'),{attributes:true,attributeFilter:['hidden']});
+  const share=byId('invite-team').onclick;
+  function addParticipants(){
+    modal('Add participants');
+    const people=button('Share meeting link',e=>{close();return share(e);},'ms-contact');
+    people.prepend(meetingIcon('invite'));
+    const copy=button('Copy meeting link',async()=>{
+      const url=meetingLinks.invite(room);
+      try{
+        await navigator.clipboard.writeText(url);
+        close();notify('Meeting link copied.');
+      }catch{
+        const input=node('input','ms-find');
+        input.readOnly=true;input.value=url;input.setAttribute('aria-label','Meeting link');
+        copy.replaceWith(input);input.select();
+      }
+    },'ms-contact');
+    copy.prepend(meetingIcon('link'));
+    const scout=contact(current?'Scout is already here':host()?'Invite Scout':'Request Scout',()=>{
+      close();
+      if(!current&&session)return invite('On demand');
+    });
+    scout.disabled=!!current;
+    const options=node('div','ms-invites');
+    options.append(people,copy,scout);dialog.append(options);
+  }
+  byId('invite-team').onclick=e=>{
+    if(session)return addParticipants();
+    if(!organizer)return share(e);
+    modal('Invite teammates');
+    dialog.append(contact('Scout',()=>invite('On demand')),button('Share meeting link',()=>{close();return share(e);},'ms-wide'));
+  };
+  const cmd=(op,extra={})=>request('participant',{op,id:current?.id,...extra});
+  let pendingInvite;
+  function joinOnce(owner){
+    if(pendingInvite?.owner===owner)return pendingInvite.promise;
+    const attempt=async()=>{
+      for(let n=0;n<3&&session===owner;n++){
+        try{
+          const result=await request('participant',{op:'invite',mode:'On demand'},owner,{signal:AbortSignal.timeout(5000)});
+          if(session!==owner)return;
+          if(result.requested)notify('Scout is waiting for host approval.');
+          else if(result.value&&!current)sync(result.value);
+          return;
+        }catch(error){
+          if(session!==owner)return;
+          if(error.status&&error.status<500&&error.status!==408)throw error;
+          if(n===2){
+            notify('Could not confirm Scout joined.',button('Retry',()=>session===owner&&invite('On demand')));
+            return;
+          }
+          await new Promise(resolve=>setTimeout(resolve,350*(n+1)));
+        }
+      }
+    };
+    const promise=attempt().finally(()=>{if(pendingInvite?.promise===promise)pendingInvite=null;});
+    pendingInvite={owner,promise};
+    return promise;
+  }
+  async function invite(mode){
+    if(!session){
+      changedPlan=true;planned=mode;
+      try{if(mode)sessionStorage.setItem(plannedKey,mode);else sessionStorage.setItem(plannedKey,'');}catch{}
+      updateLobby();
+    }else{
+      await joinOnce(session);
+      return;
+    }
+    close();
+  }
+  const sharing=()=>current?.sharing.includes(session?.id)?current.id:undefined;
+  function toggleSpeech(){return cmd('consent',{enabled:!sharing()});}
+  const tile=node('div','tile ms-tile');tile.id='ms-tile';
+  const video=node('video','');video.hidden=true;video.muted=true;
+  const glow=node('div','ms-glow'),bar=node('div','tile-status');
+  const name=node('span','badge','Scout');
+  const indicators=node('div','tile-indicators'),mute=node('span','');
+  mute.dataset.indicator='audio';mute.title='Scout muted';mute.setAttribute('aria-label',mute.title);
+  mute.append(meetingIcon('audio',true));indicators.append(mute);
+  bar.append(name,indicators);tile.append(video,glow,bar);
+  const stateLabel=()=>playing?'Speaking':current.thinking?'Thinking':current.muted?'Muted':
+    current.listening?'Listening':'Ready';
+  function paint(){
+    if(!current)return;
+    tile.dataset.state=stateLabel();
+    tile.classList.toggle('speaking',playing);
+    mute.hidden=playing&&!current.muted;
+    name.title='Scout · '+stateLabel();
+    const row=byId('people').querySelector('.ms-person');
+    if(row&&row.dataset.state!==stateLabel())people();
+  }
+  function peopleRow(){
+    if(!session)return;
+    const list=byId('people');
+    if(current){
+      const li=node('li','ms-person');
+      const b=contact('Scout',showRecap);
+      li.append(b);list.append(li);
+      byId('people-button').dataset.count=peers.size+2;
+      li.dataset.state=stateLabel();b.append(node('small','',stateLabel()));
+      li.append(button(sharing()?'Pause sharing':'Resume sharing',toggleSpeech));
+      if(playing||current.thinking)li.append(button('Stop',()=>cmd('stop')));
+      if(host())li.append(button(current.muted?'Unmute':'Mute',()=>cmd('mute',{enabled:!current.muted})),button('Remove',()=>cmd('remove')));
+    }
+    const row=node('li','ms-add-row');
+    const add=button('Add participants',addParticipants,'ms-add');
+    add.prepend(meetingIcon('invite'));row.append(add);list.append(row);
+    if(current)byId('people').append(node('li','ms-disclosure',sharing()?
+      'Scout transcribes unmuted speech for the meeting recap. Say “Hey Scout” to ask a question. Click Scout for the recap.':
+      'Your speech is paused for Scout. Meeting captions and recording are separate.'));
+  }
+  let captured,source;
+  function stopAudio(){
+    if(source){source.onended=null;source.stop();source.disconnect();source=null;}
+    if(captured){captured.getTracks().forEach(track=>track.stop());captured=null;}
+    version++;playing=false;
+    if(audio){audio.pause();audio.removeAttribute('src');audio.load();audio=null;}
+    if(activeUrl){URL.revokeObjectURL(activeUrl);activeUrl=null;}
+    if(utterance){speechSynthesis.cancel();utterance=null;}
+    paint();
+  }
+  async function play(event){
+    stopAudio();
+    const v=version;
+    const done=()=>{if(v===version)stopAudio();};
+    const retry=()=>{if(v===version)notify('Scout audio paused.',button('Play reply',()=>{toast.hidden=true;return play(event);}));};
+    if(event.wav){
+      try{
+        const response=await meetingResponse('participant/'+event.token,session);
+        const blob=await response.blob();
+        if(v!==version)return;
+        const ctx=speakingContext;
+        if(ctx?.state==='running'&&!byId('speakers').value){
+          const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
+          if(v!==version)return;
+          source=ctx.createBufferSource();
+          source.buffer=decoded;
+          source.onended=done;
+          source.connect(ctx.destination);
+          source.start();playing=true;paint();
+          return;
+        }
+        const a=audio=new Audio();
+        a.src=activeUrl=URL.createObjectURL(blob);
+        a.onplaying=()=>{if(version===v){playing=true;paint();}};
+        a.onended=done;a.onerror=retry;
+        await applySpeaker(a);
+        if(version===v)await a.play();
+        return;
+      }catch(e){if(v!==version)return;if(e.name==='NotAllowedError')return retry();}
+    }
+    if(!window.speechSynthesis)return notify('Audio unavailable. Read Scout’s reply in chat.');
+    utterance=new SpeechSynthesisUtterance(event.text);
+    utterance.onstart=()=>{if(v===version){playing=true;paint();}};
+    utterance.onend=done;utterance.onerror=retry;
+    speechSynthesis.speak(utterance);
+  }
+  function sync(next){
+    const before=sharing();
+    const joining=next&&current?.id!==next.id;
+    if(!next||current?.id!==next.id){stopAudio();tile.remove();close();toast.hidden=true;}
+    if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
+    current=next;
+    if(current&&!tile.isConnected)byId('tiles').append(tile);
+    if(joining){
+      if(sharing())notify('Scout is here. Unmuted speech is transcribed for the recap.',button('Pause sharing',async()=>{
+        await cmd('consent',{enabled:false});toast.hidden=true;
+      }),true);
+      else notify('Scout is here. Your speech sharing is paused.',null,true);
+    }else if(!sharing()&&toast.classList.contains('ms-arrival'))toast.hidden=true;
+    if(before!==sharing()){
+      if(sharing()){
+        if(!joining)captionPaused=false;
+        maybeStartCaptions();
+      }else if(!meetingNeedsSpeech())stopSharingCaptions();
+      renderTranscriptControls();
+    }
+    paint();people();
+  }
+  function mention(text){
+    text=text.replace(/^(?:hi|hey|hello)[, !]+/i,'').trim();
+    // Treat a request to enter the room differently from a question about attendance.
+    const request=text.replace(/^[,!: .-]+/,'').replace(/\b(?:please|kindly|just|now|actually|quickly|go ahead and|for a moment)\b[, ]*/gi,'').trim();
+    if(meetingJoinIntent(text)){
+      if(current)notify('Scout is already here.');
+      else invite('On demand').catch(e=>notify(e.message));
+      return true;
+    }
+    if(current&&/^(?:leave|exit|leave the (?:call|meeting)|disconnect)[.!?]*$/i.test(request)){
+      cmd('remove').catch(e=>notify(e.message));return true;
+    }
+    if(current&&/^(?:mute|unmute)(?: yourself)?[.!?]*$/i.test(request)){
+      cmd('mute',{enabled:/^mute/i.test(request)}).catch(e=>notify(e.message));return true;
+    }
+    if(!current){
+      if(!/\b(?:e-?mail|mail|task|reminder|event|calendar|doc|document|sheet|spreadsheet|chart|graph|slides?|presentation|note|message|meeting|recap|summari[sz]e|discuss|decide|miss|agreed|next steps|action items)\b/i.test(text))return false;
+      cmd('chat-only',{question:text}).catch(e=>notify(e.message));return true;
+    }
+    cmd('ask',{question:text}).catch(e=>notify(e.message));return true;
+  }
+  function format(r){
+    return [['Discussion',r.highlights],['Decisions',r.decisions],['Action items',r.tasks]].map(([h,v])=>h+'\n'+(v.join('\n')||'None captured.')).join('\n\n');
+  }
+  function icon(b,label,path){
+    b.title=label;b.setAttribute('aria-label',label);
+    const svg=meetingIcon('audio');
+    svg.firstChild.setAttribute('d',path);
+    b.replaceChildren(svg);
+    return b;
+  }
+  function chatCard(label){
+    if(selectedPanel!=='chat')panel('chat');
+    const list=byId('messages'),card=node('li','ms-card');
+    const header=node('div','ms-header');
+    header.append(node('b','',label));
+    card.append(header);list.append(card);
+    const reveal=()=>requestAnimationFrame(()=>{
+      if(!card.isConnected||selectedPanel!=='chat')return;
+      card.scrollIntoView({block:card.offsetHeight>list.clientHeight?'start':'nearest'});
+    });
+    reveal();
+    return {card,header,reveal};
+  }
+  function followUp(r){
+    const lines=[...new Set([...r.decisions,...r.tasks])].slice(-8);
+    return lines.map(line=>{
+      const split=line.indexOf(' · ');
+      const name=line.slice(0,split);
+      return line.slice(split+3).replace(/^I(?: will|['’]ll)\b/i,()=>name+' will');
+    }).join('\n');
+  }
+  async function mailAccounts(){
+    const res=await fetch('/api/accounts/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!res.ok)return [];
+    const states=await res.json();
+    return ['gmail','outlook'].flatMap(provider=>{
+      const state=states[provider];
+      if(!state?.connected)return [];
+      return (state.mailboxes?.length?state.mailboxes:[state]).filter(box=>box.email&&
+        (!box.connectionId||/^[\w-]{16,128}$/.test(box.connectionId))).map(box=>({...box,provider}));
+    });
+  }
+  async function mailPost({provider,connectionId},action,data){
+    const query=connectionId?'?connection='+encodeURIComponent(connectionId):'';
+    const res=await fetch('/api/accounts/'+provider+'/'+action+query,{method:'POST',
+      headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},
+      signal:AbortSignal.timeout(30000),body:JSON.stringify({...data,connectionId,returnMessageId:true})});
+    if(!res.ok)throw Error('Mail request failed');
+    return res.json();
+  }
+  function draftTools({card,header,reveal},body,status,text){
+    const edit=icon(button('',()=>{body.focus();body.setSelectionRange(body.value.length,body.value.length);}),'Edit draft','M4 16 16 4l4 4L8 20H4zM14 6l4 4');
+    const copy=icon(button('',async()=>{
+      await navigator.clipboard.writeText(text());
+      status.textContent='Copied';
+    }),'Copy draft','M8 8h12v12H8zM4 15V4h11');
+    const view=button('',()=>{
+      const expanded=card.classList.toggle('ms-expanded');
+      resize();reveal();setView(expanded);
+    });
+    const setView=expanded=>icon(view,expanded?'Collapse draft':'Expand draft',expanded?
+      'M9 3v6H3m12 12v-6h6':'M3 9V3h6m12 12v6h-6M3 3l7 7m11 11-7-7');
+    setView(false);header.append(edit,copy,view);
+    function resize(){body.style.height='0px';body.style.height=body.scrollHeight+4+'px';}
+    body.oninput=resize;requestAnimationFrame(()=>{resize();reveal();});
+    return edit;
+  }
+  function artifactControl(card,footer,submit,kind,read){
+    const owner=session;
+    let previous,state='Draft',target,finalData,timer,pending;
+    const info=node('div','ms-feedback ms-artifact');
+    info.setAttribute('role','status');footer.before(info);
+    const save=button('Save',store,'ms-save');
+    save.title='Save to Artifacts';save.setAttribute('aria-label',save.title);
+    submit.before(save);save.hidden=true;
+    function schedule(){
+      clearTimeout(timer);
+      if(!finalData){info.textContent='Saving to Artifacts…';timer=setTimeout(store,350);}
+    }
+    card.addEventListener('input',schedule);
+    schedule();
+    function saved(ref){
+      previous=ref;card.dataset.artifact=ref.id;
+      info.textContent='Saved to Artifacts';save.hidden=true;
+      if(finalData)footer.remove();
+    }
+    function store(){
+      clearTimeout(timer);
+      if(pending)return pending;
+      pending=write().finally(()=>pending=null);
+      return pending;
+    }
+    async function write(){
+      try{
+        const w=await workspace();
+        if(!card.isConnected||owner!==session||!host())throw Error('Only the current host can save.');
+        saved(w.saveScoutArtifact(room,kind,finalData||read(),state,previous,target));
+      }catch(e){
+        info.textContent=e.message;save.hidden=false;
+        if(e.message.includes('File changed')){previous=null;save.textContent='Save copy';}
+      }
+    }
+    return {
+      get previous(){return previous;},
+      schedule,
+      async settle(){await store();},
+      save,
+      finish(result,data,id,ref){
+        state=result;target=id;finalData=data;
+        save.disabled=false;footer.replaceChildren(save);
+        if(ref)saved(ref);
+        else void store();
+      }
+    };
+  }
+  function emailCard(question,r){
+    const owner=session;
+    const {card,header,reveal}=chatCard('Email draft');
+    const field=(label,tag,value)=>{
+      const row=node('label','ms-field',label),input=node(tag,'');
+      input.setAttribute('aria-label',label);
+      if(value)input.value=value;
+      row.append(input);card.append(row);
+      return input;
+    };
+    const from=field('From','select');
+    const explicit=question.match(/\b(?:saying|body:|that says)\s+(.+)$/i);
+    const addressPart=question.split(/\b(?:saying|body:|that says|about|subject:)\s+/i)[0];
+    const to=field('To','input',(addressPart.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/ig)||[]).join(', '));
+    to.placeholder='Add recipient';
+    const subject=field('Subject','input',question.match(/\bsubject:\s*(.+?)(?=\s+body:|$)/i)?.[1]||'Meeting next steps');
+    const body=node('textarea','ms-body');
+    body.setAttribute('aria-label','Email body');
+    body.value=explicit?.[1]||['Hi team,',followUp(r)||'Thanks for meeting today. Please share any updates or next steps with the group.','Thanks!'].join('\n\n');
+    card.append(body);
+    const status=node('div','ms-feedback');status.setAttribute('role','status');
+    const footer=node('div','ms-footer');
+    const cancel=button('Cancel',()=>card.remove()),send=node('button','ms-send','Send');
+    send.type='button';send.disabled=true;
+    footer.append(cancel,send);card.append(status,footer);
+    const edit=draftTools({card,header,reveal},body,status,()=>(to.value?'To: '+to.value+'\n':'')+'Subject: '+subject.value+'\n\n'+body.value);
+    card.oninput=()=>{if(!send.disabled)status.textContent='';};
+    const read=()=>({from:accounts[from.selectedIndex]?.email||'',to:to.value,title:subject.value,body:body.value});
+    const archive=artifactControl(card,footer,send,'email',read);
+    const fields=[from,to,subject,body,edit,cancel,send,archive.save];
+    let accounts=[];
+    async function load(){
+      from.replaceChildren(new Option('Connecting…'));
+      accounts=await mailAccounts().catch(()=>[]);
+      from.replaceChildren(...accounts.map(a=>new Option(a.email)));
+      if(!accounts.length){
+        from.add(new Option('No mailbox'));
+        status.replaceChildren('Connect Gmail or Outlook. ',button('Retry',load));
+      }else{
+        status.textContent='';send.disabled=false;archive.schedule();
+      }
+      reveal();
+    }
+    void load();
+    send.onclick=async()=>{
+      const account=accounts[from.selectedIndex];
+      if(send.disabled||!account||!host()||session!==owner)return;
+      const recipients=to.value.split(/[,;]/).map(v=>v.trim()).filter(Boolean);
+      if(!recipients.length||recipients.length>100||recipients.some(v=>!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(v))){
+        status.textContent='Enter a valid recipient.';to.focus();return;
+      }
+      if(!subject.value.trim()||subject.value.length>998||!body.value.trim()||body.value.length>12000){
+        status.textContent='Check the subject and message length.';return;
+      }
+      fields.forEach(el=>el.disabled=true);
+      status.textContent='Saving draft…';
+      let attempted=false;
+      try{
+        await archive.settle();
+        if(!host()||session!==owner||!card.isConnected)throw Error();
+        const draft=await mailPost(account,'draft',{attachments:[],to:recipients,subject:subject.value.trim(),body:body.value,html:false});
+        if(!draft.id||!card.isConnected||session!==owner||!host())throw Error();
+        attempted=true;status.textContent='Sending…';
+        const receipt=await mailPost(account,'send',{id:draft.id});
+        if(!receipt.ok)throw Error();
+        status.textContent='Sent';header.firstChild.textContent='Email';edit.remove();archive.finish('Sent',read());
+      }catch{
+        if(attempted){
+          status.textContent='Delivery unconfirmed. Check Sent and Drafts.';
+          archive.finish('Unconfirmed',read());
+        }else{
+          fields.forEach(el=>el.disabled=false);
+          status.textContent='Email was not sent. Check Drafts before retrying.';
+        }
+      }
+    };
+  }
+  let readyWorkspace;
+  function workspace(){
+    if(window.parent!==window&&document.referrer&&new URL(document.referrer).origin===location.origin&&window.parent.commitMeetingDraft)return Promise.resolve(window.parent);
+    if(!readyWorkspace){
+      const frame=node('iframe','ms-workspace');
+      frame.hidden=true;frame.src='/meetings';
+      readyWorkspace=new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>{
+          readyWorkspace=null;frame.remove();reject(Error('Workspace unavailable. Try again.'));
+        },30000);
+        frame.onload=()=>{
+          if(!frame.contentWindow?.commitMeetingDraft)return;
+          clearTimeout(timer);resolve(frame.contentWindow);
+        };
+        document.body.append(frame);
+      });
+    }
+    return readyWorkspace;
+  }
+  const kinds={task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Spreadsheet',chart:'Chart',slide:'Presentation',message:'Message'};
+  function draftKind(q){
+    const word=q.match(/\b(task|reminder|event|calendar|meeting|appointment|doc(?:ument)?|notes?|spreadsheet|sheet|chart|graph|slides?|deck|presentation|message)\b/i)?.[1].toLowerCase();
+    if(/\bmeeting notes?\b/i.test(q)&&!/\b(?:schedule|book)\b/i.test(q))return 'note';
+    if(/^(?:please )?(?:schedule|book)\b/i.test(q))return 'event';
+    if(/^(?:please )?(?:assign|remind)\b/i.test(q))return 'task';
+    return ({task:'task',reminder:'task',event:'event',calendar:'event',meeting:'event',appointment:'event',
+      doc:'doc',document:'doc',notes:'note',note:'note',spreadsheet:'sheet',sheet:'sheet',chart:'chart',graph:'chart',
+      slides:'slide',slide:'slide',presentation:'slide',deck:'slide',message:'message'})[word];
+  }
+  function draftDate(q){
+    const iso=q.match(/\b\d{4}-\d\d-\d\d\b/);
+    if(iso)return iso[0];
+    const date=new Date();
+    const day=q.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+    if(day){
+      const target='sun mon tue wed thu fri sat'.split(' ').indexOf(day[1].slice(0,3).toLowerCase());
+      date.setDate(date.getDate()+((target-date.getDay()+7)%7||7));
+    }else if(/\btomorrow\b/i.test(q))date.setDate(date.getDate()+1);
+    else if(!/\btoday\b/i.test(q))return '';
+    return new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  }
+  function workspaceCard(kind,q,r){
+    const owner=session, label=kinds[kind];
+    const ctx=chatCard(label+' draft'),{card,header,reveal}=ctx;
+    card.dataset.kind=kind;
+    const inputs={},names={};
+    function field(key,name,value='',type='text'){
+      const row=node('label','ms-field',name);
+      const el=node(Array.isArray(type)?'select':'input','');
+      if(Array.isArray(type))for(const option of type)el.add(new Option(...option));
+      else el.type=type;
+      el.value=value;el.setAttribute('aria-label',name);
+      inputs[key]=el;names[key]=name;row.append(el);card.append(row);
+      return el;
+    }
+    const title=q.match(/["“]([^"”]+)["”]/)?.[1]||q.replace(/^(?:(?:please|could you|can you|would you|create|make|add|draft|write|generate|prepare|build|schedule|book|a|an|new|task|event|calendar|doc(?:ument)?|note|spreadsheet|sheet|slide[s]?|presentation|to|for|called|titled)\s+)+/i,'')
+      .replace(/\s+(?:by|on|at|tomorrow|today|with|about)\b.*$/i,'').replace(/^./,v=>v.toUpperCase());
+    if(kind!=='message')field('title','Title',title||'Meeting follow-up');
+    else card.append(node('div','ms-hint','To everyone in this meeting'));
+    let folder;
+    if(kind==='task'){
+      folder=field('folder','Folder','',[['New folder','']]);
+      const name=field('newFolder','Name','Meeting tasks');
+      folder.onchange=()=>{name.parentElement.hidden=!!folder.value;};
+      field('assignee','Assignee',q.match(/\bassign(?:ed)? to ([\w.-]+)/i)?.[1]||'').placeholder='Unassigned';
+      field('due','Due',draftDate(q),'date');
+      field('priority','Priority','',[['None',''],['Low'],['Medium'],['High'],['Urgent']]);
+    }
+    if(kind==='event'){
+      const times=[...q.matchAll(/\b(\d{1,2})(?::(\d\d))?\s*(am|pm)\b/gi)].map(([,hour,min,ampm])=>
+        +hour>12||+hour<1?'':String(+hour%12+(/pm/i.test(ampm)?12:0)).padStart(2,'0')+':'+(min||'00'));
+      field('date','Date',draftDate(q),'date');
+      field('start','Start',times[0]||'','time');field('end','End',times[1]||'','time');
+      const more=node('details','ms-details');more.ontoggle=reveal;more.append(node('summary','','Event options'));card.append(more);
+      for(const el of [field('location','Location'),field('guests','Guests'),
+        field('repeat','Repeat','',[['Never',''],['Daily','DAILY'],['Weekly','WEEKLY'],['Monthly','MONTHLY']]),
+        field('reminder','Alert','',[['Off',''],['At start','0'],['10 min before','10'],['1 hour before','60']])])more.append(el.parentElement);
+      card.append(node('div','ms-hint','Local calendar · No invitations sent'));
+    }
+    const body=node('textarea','ms-body');body.setAttribute('aria-label','Description');
+    const summary=followUp(r)||r.highlights.map(v=>v.split(' · ').slice(1).join(' · ')).join('\n');
+    body.value=q.match(/\b(?:saying|body:|that says)\s+(.+)$/i)?.[1]||summary;
+    if(kind==='sheet'){
+      const rows=[...r.decisions.map(v=>['Decision',v]),...r.tasks.map(v=>['Action',v])];
+      if(!rows.length)rows.push(...r.highlights.map(v=>['Discussion',v]));
+      body.value=['Type\tSpeaker\tDetails',...rows.map(([type,v])=>type+'\t'+v.replace(/[\t\n]/g,' ').replace(' · ','\t'))].join('\n');
+      body.wrap='off';
+    }
+    if(kind==='chart'){
+      const counts=new Map();
+      for(const row of [...r.decisions,...r.tasks]){
+        const name=row.split(' · ')[0];
+        counts.set(name,(counts.get(name)||0)+1);
+      }
+      body.value=[...counts].map(([name,count])=>name+'\t'+count).join('\n');
+    }
+    if(kind==='message')body.maxLength=4000;
+    card.append(body);
+    const status=node('div','ms-feedback');status.setAttribute('role','status');
+    const footer=node('div','ms-footer'),cancel=button('Cancel',()=>card.remove());
+    const submit=node('button','ms-send',kind==='message'?'Send':'Create');submit.type='button';
+    footer.append(cancel,submit);card.append(status,footer);
+    const edit=draftTools(ctx,body,status,()=>Object.entries(inputs).filter(([,el])=>!el.parentElement.hidden&&el.value)
+      .map(([key,el])=>names[key]+': '+(el.selectedOptions?.[0]?.text||el.value)).concat('',body.value).join('\n').trim());
+    if(kind==='sheet'||kind==='chart'){
+      const grid=node('div','ms-grid');
+      body.before(grid);body.hidden=true;
+      const rows=body.value?body.value.split('\n').map(line=>line.split('\t')):[['','']];
+      const refresh=()=>{
+        body.value=rows.map(row=>row.join('\t')).join('\n');
+        if(kind==='chart'){
+          const max=Math.max(1,...rows.map(row=>Number(row[1])||0));
+          grid.querySelectorAll('meter').forEach((bar,i)=>{bar.max=max;bar.value=Number(rows[i][1])||0;});
+        }
+      };
+      function add(row,i){
+        const line=node('div','ms-grid-row');
+        if(kind==='chart')line.append(node('meter',''));
+        row.forEach((cell,j)=>{
+          const input=node('input','');input.value=cell;input.readOnly=true;
+          input.setAttribute('aria-label','Row '+(i+1)+' column '+(j+1));
+          input.oninput=()=>{row[j]=input.value;refresh();};
+          line.append(input);
+        });
+        grid.append(line);
+      }
+      rows.forEach(add);refresh();
+      edit.onclick=()=>{
+        grid.querySelectorAll('input').forEach(el=>el.readOnly=false);
+        grid.querySelector('input').focus();
+        if(!grid.querySelector('button'))grid.append(button('Add row',()=>{
+          const row=kind==='chart'?['','0']:['','',''];rows.push(row);add(row,rows.length-1);refresh();
+          grid.append(grid.querySelector('button'));grid.lastElementChild.previousElementSibling.querySelector('input').focus();
+        }));
+      };
+    }
+    if(folder)workspace().then(w=>{
+      for(const f of w.meetingDraftFolders()){
+        folder.add(new Option(f.name,f.id));
+        if(f.name==='Meeting tasks'&&!folder.value&&inputs.newFolder.value===f.name)folder.value=f.id;
+      }
+      folder.onchange();
+    }).catch(e=>status.textContent=e.message);
+    card.oninput=()=>status.textContent='';
+    const read=()=>({body:body.value,...Object.fromEntries(Object.entries(inputs).map(([key,el])=>[key,el.value.trim()]))});
+    const archive=artifactControl(card,footer,submit,kind,read);
+    submit.onclick=async()=>{
+      if(submit.disabled||session!==owner||!host())return;
+      const data=read();
+      if(kind==='message')data.body=data.body.trim();
+      let ref;
+      if(inputs.title&&!data.title){inputs.title.focus();status.textContent='Enter a title.';return;}
+      if(kind==='message'&&(!data.body||data.body.length>4000)){status.textContent='Enter a message up to 4,000 characters.';return;}
+      const controls=[...Object.values(inputs),body,cancel,submit,edit,archive.save,...card.querySelectorAll('.ms-grid input,.ms-grid button')];
+      controls.forEach(el=>el.disabled=true);
+      status.textContent=kind==='message'?'Sending…':'Saving…';
+      try{
+        await archive.settle();
+        if(!host()||session!==owner||!card.isConnected)throw Error('Host changed.');
+        if(kind==='message')await publishMeetingScoutChat(data.body);
+        else{
+          const w=await workspace();
+          if(!card.isConnected||owner!==session||!host())throw Error('Host changed. Nothing saved.');
+          const result=w.commitMeetingDraft(kind,data,room,archive.previous);
+          if(typeof result==='object')ref=result;
+          card.dataset.saved=ref?.id||result;
+        }
+        header.firstChild.textContent=label;edit.remove();card.querySelector('.ms-grid button')?.remove();
+        status.textContent=kind==='message'?'Sent':'Created';
+        archive.finish(status.textContent,data,card.dataset.saved,ref);
+      }catch(e){
+        status.textContent=e.message;controls.forEach(el=>el.disabled=false);
+      }
+      reveal();
+    };
+  }
+  function handoff(question,r){
+    const inline=!!session;
+    if(inline&&dialog.open&&dialog.querySelector(".ms-summary"))close();
+    const target=inline?chatCard('Workspace draft').card:dialog;
+    const dismiss=()=>inline?target.remove():close();
+    if(!inline)modal('Review in Scout');
+    const draft=node('textarea','ms-draft');draft.setAttribute('aria-label','Workspace request');
+    draft.value=question+'\n\n'+(followUp(r)||format(r)).slice(0,3000);
+    const choice=node('select','ms-find');
+    choice.setAttribute('aria-label','Destination');
+    const labels={chat:'Open Scout draft',task:'Review task',event:'Review event',draft:'Review email',doc:'Create document'};
+    for(const [id,label] of Object.entries({chat:'Scout',task:'Tasks',event:'Calendar',draft:'Mail',doc:'Docs'}))
+      choice.add(new Option(label,id));
+    if(inline){
+      for(const [kind,name] of Object.entries(kinds))if(!labels[kind])choice.add(new Option(name,kind));
+    }
+    const title=node('input','ms-find');
+    title.setAttribute('aria-label','Title');title.placeholder='Title';
+    title.value=question.replace(/^(?:(?:please|could you|can you|create|make|draft|schedule|prepare|a|an|new|task|event|email|document|to|for)\s+)+/i,'').trim().slice(0,120)||'Meeting follow-up';
+    const hint=node('p','ms-hint');
+    const status=node('p','ms-hint');status.setAttribute('role','status');
+    const launch=button(labels.chat,async()=>{
+      const kind=choice.value;
+      if(kind!=='chat'&&!title.value.trim()){title.focus();return;}
+      const path=kind==='chat'?'/chat/new':'/meetings';
+      const win=window.open(path,'_blank');
+      if(!win)throw Error('Allow pop-ups to open your workspace.');
+      status.textContent='Opening workspace…';
+      choice.disabled=title.disabled=draft.disabled=true;
+      const end=Date.now()+45000;
+      try{
+        let ready;
+        while(!win.closed&&(inline||dialog.open)&&draft.isConnected&&Date.now()<end){
+          await new Promise(resolve=>setTimeout(resolve,150));
+          if((!inline&&!dialog.open)||!draft.isConnected||win.closed)return;
+          if(win.location.origin!==location.origin||win.document.readyState!=='complete'||win.location.pathname!==path)continue;
+          ready??=Date.now();
+          if(Date.now()-ready<1000)continue;
+          if(kind==='chat'){
+            const input=win.document.getElementById('assistant-prompt');
+            if(!input||input.value||!input.getClientRects().length)continue;
+            input.focus();input.value=draft.value;
+            input.dispatchEvent(new win.Event('input',{bubbles:true}));
+          }else{
+            if(!win.openMeetingFollowUp)continue;
+            await win.openMeetingFollowUp(kind,title.value.trim(),draft.value);
+          }
+          dismiss();return;
+        }
+        status.textContent='Your draft is still here. Copy it or try again.';
+      }catch(e){status.textContent=e.message||'Could not open the workspace.';}
+      finally{choice.disabled=title.disabled=draft.disabled=false;}
+    },'ms-primary');
+    choice.onchange=()=>{
+      if(inline&&choice.value!=='chat'&&host()){
+        dismiss();
+        if(choice.value==='draft')emailCard('',r);
+        else workspaceCard(choice.value,'Meeting follow-up',r);
+        return;
+      }
+      title.hidden=choice.value==='chat';
+      launch.textContent=labels[choice.value];
+      hint.textContent=choice.value==='doc'?'Create a local document with this title and text.':'Review and edit before continuing. Nothing is sent automatically.';
+    };
+
+    choice.onchange();
+    target.append(choice,title,draft,hint,status,launch,button('Copy draft',()=>navigator.clipboard.writeText(draft.value),'ms-wide'));
+    if(inline)target.append(button('Cancel',dismiss));
+  }
+  async function showRecap(){
+    if(current)remember((await request('participant')).recap);
+    if(!latest)return;
+    modal('Meeting recap');
+    const content=node('div','ms-summary');
+    const find=node('input','ms-find');find.placeholder='Search recap';find.setAttribute('aria-label','Search recap');
+    const render=()=>{
+      content.replaceChildren();
+      for(const [label,lines] of [['Decisions',latest.decisions],['Action items',latest.tasks],['Discussion',latest.highlights]]){
+        const hits=lines.filter(line=>line.toLowerCase().includes(find.value.toLowerCase()));
+        if(!hits.length&&find.value)continue;
+        content.append(node('strong','',label));
+        for(const line of hits.length?hits:['None captured.'])content.append(node('p','',line));
+      }
+      if(!content.children.length)content.textContent='No matches';
+    };
+    find.oninput=render;render();
+    dialog.append(find,content,button('Continue in Scout',()=>handoff('Draft a follow-up with decisions, owners and next steps.',latest),'ms-primary'),
+      button('Download recap',()=>{
+        const a=node('a','');a.href=URL.createObjectURL(new Blob([format(latest)],{type:'text/plain'}));a.download='Meeting recap.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+      },'ms-wide'));
+  }
+  const historyKey='meeting.scout.recap.'+room;
+  function remember(value){
+    if(!value)return;
+    latest=value;
+    recapButton.hidden=false;
+    try{sessionStorage.setItem(historyKey,JSON.stringify(value));}catch{}
+  }
+  const recapButton=button('Meeting recap',showRecap,'ms-wide');recapButton.hidden=true;lobby.after(recapButton);
+  try{if(organizer)remember(JSON.parse(sessionStorage.getItem(historyKey)));}catch{}
+  function renderReport(line,{chart,rows},sourceId){
+    const box=node('div','ms-report');
+    if(chart){
+      const tally=new Map();
+      for(const [,value] of rows){
+        const name=value.split(' · ')[0];
+        tally.set(name,(tally.get(name)||0)+1);
+      }
+      for(const [name,count] of tally){
+        const bar=node('div','ms-count'),meter=node('meter','');
+        meter.max=Math.max(...tally.values());meter.value=count;
+        meter.setAttribute('aria-label',name);
+        bar.append(node('span','',name),meter,node('b','',String(count)));box.append(bar);
+      }
+    }else{
+      const table=node('table','');
+      for(const [i,cells] of [['Type','Shared by'],...rows].entries()){
+        const tr=table.insertRow();
+        for(const cell of cells)tr.append(node(i?'td':'th','',cell));
+      }
+      box.append(table);
+    }
+    box.append(button('Download CSV',()=>{
+      const quote=value=>'"'+value.replace(/^([=+@-])/,"'$1").replaceAll('"','""')+'"';
+      const csv=[['Type','Shared by','Discussion'],...rows.map(([type,value])=>{
+        const [source,...text]=value.split(' · ');return [type,source,text.join(' · ')];
+      })].map(row=>row.map(quote).join(',')).join('\r\n');
+      const a=node('a','');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='Meeting actions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    }));
+    line.append(box);
+    const owner=session;
+    if(host()&&sourceId&&rows.length){
+      const data=chart?{title:'Decisions and actions by speaker',
+        body:[...box.querySelectorAll('meter')].map(el=>el.getAttribute('aria-label')+'\t'+el.value).join('\n')}:
+        {title:'Meeting decisions and actions',body:['Type\tSpeaker\tDiscussion',...rows.map(([type,value])=>
+          type+'\t'+value.replace(/[\t\n]/g,' ').replace(' · ','\t'))].join('\n')};
+      workspace().then(w=>{
+        if(owner===session&&host())w.saveScoutArtifact(room,chart?'chart':'sheet',data,'Created',null,null,sourceId);
+      }).catch(()=>notify('Could not save the meeting report to Artifacts.'));
+    }
+  }
+  return {people:peopleRow,sharing,mention,renderReport,isInvite:meetingJoinIntent,
+    tracks(){
+      if(playing&&source){
+        if(!captured){
+          const sink=source.context.createMediaStreamDestination();
+          source.connect(sink);captured=sink.stream;
+        }
+        return captured.getAudioTracks();
+      }
+      if(!playing||!audio?.captureStream)return [];
+      try{captured??=audio.captureStream();return captured.getAudioTracks();}catch{return [];}
+    },
+    async join(owner){
+      latest=null;recapButton.hidden=true;
+      sync(owner.participant);
+      await planReady;
+      if(session?.id!==owner.id)return;
+      if(planned&&host()&&!current)invite(planned).catch(e=>notify(e.message));
+      planned=null;try{sessionStorage.removeItem(plannedKey);}catch{}updateLobby();
+    },
+    async save(){
+      if(!current)return;
+      try{remember((await request('participant',undefined,session,{signal:AbortSignal.timeout(1500)})).recap);}catch{}
+    },
+    leave(){
+      if(current)sync(null);
+      toast.hidden=true;close();recapButton.hidden=!latest;
+    },
+    event(e){
+      if(e.type==='scout-state')sync(e.value);
+      if(e.type==='scout-request'&&host()&&!current){
+        notify(e.name+' requested Scout.',button('Invite Scout',()=>invite('On demand')));
+      }
+      if(e.type==='scout-recap')remember(e.recap);
+      if(e.type==='scout-ack')notify('Draft shared privately with the host.');
+      if(e.type==='scout-review'&&host()&&(!e.id||current?.id===e.id)){
+        if(e.email)emailCard(e.question,e.recap);
+        else if(draftKind(e.question))workspaceCard(draftKind(e.question),e.question,e.recap);
+        else handoff(e.question,e.recap);
+      }
+      if(!current||current.id!==e.id)return;
+
+      if(e.type==='scout-stop'){stopAudio();paint();}
+      if(e.type==='scout-audio'&&e.version===current.version&&!current.muted)void play(e);
+    }
+  };
+})();

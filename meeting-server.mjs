@@ -27,11 +27,17 @@ function meetingCors(requestOrigin){
     'Access-Control-Max-Age':'600'
   };
 }
-const handle = createMeetingService({...meetingNetwork(),archiveDirectory:process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',apiKey:process.env.OPENAI_API_KEY,askModel:process.env.SYNCHRONOUS_MEETING_ASK_MODEL});
+const handle = createMeetingService({...meetingNetwork(),meetingParticipant:{},archiveDirectory:process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',apiKey:process.env.OPENAI_API_KEY,askModel:process.env.SYNCHRONOUS_MEETING_ASK_MODEL});
 const assets = new Map([['/meeting-links.js','text/javascript'],['/meeting-exit.js','text/javascript'],['/meeting-exit.css','text/css'],['/theme.js','text/javascript'],['/theme.css','text/css'],['/apple-touch-icon.png','image/png'],['/favicon-32.png','image/png'],['/favicon.ico','image/x-icon'],['/vendor/briq-tab.svg','image/svg+xml'],['/vendor/briq-mark.svg','image/svg+xml'],['/workspace-icons.js','text/javascript'],['/workspace-dialog.js','text/javascript'],['/workspace-dialog.css','text/css'],['/vendor/fonts/instrument-sans.ttf','font/ttf'],['/vendor/fonts/inter.woff2','font/woff2'],['/call.html','text/html'],['/call.css','text/css'],['/attachment-cards.css','text/css'],['/attachment-cards.js','text/javascript'],['/meeting-attachments.js','text/javascript'],['/query-data.js','text/javascript'],['/office-package.js','text/javascript'],['/vendor/pdf/pdf.min.mjs','text/javascript'],['/vendor/pdf/pdf.worker.min.mjs','text/javascript'],['/vendor/charts/xlsx-0.20.3.min.js','text/javascript'],['/call.js','text/javascript'],['/camera-background.js', 'text/javascript'],['/vendor/meeting/vision_wasm_nosimd_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_nosimd_internal.js', 'text/javascript'],['/vendor/meeting/selfie.tflite', 'application/octet-stream'],['/vendor/meeting/vision_wasm_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_internal.js', 'text/javascript'],['/vendor/meeting/vision_bundle.mjs', 'text/javascript'],['/meeting-transcript.js','text/javascript'],['/meeting-speech.js','text/javascript'],['/call-recorder.js','text/javascript'],['/zip-store.js','text/javascript']]);
+assets.set('/participant.js','text/javascript');
+assets.set('/participant.css','text/css');
 createServer(async (req,res) => {
   const path = req.url.split('?')[0];
   const pathname = /^\/[\w-]{22}$/.test(path) ? '/call.html' : path;
+  if(pathname==='/api/meeting-settings' && req.method==='GET'){
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+    return res.end(JSON.stringify({origin,participant:true}));
+  }
   if (pathname.startsWith('/api/meetings/')) {
     const requestOrigin=req.headers.origin;
     const cors=meetingCors(requestOrigin);
@@ -48,7 +54,7 @@ createServer(async (req,res) => {
     }
     for(const [key,value] of Object.entries(cors))res.setHeader(key,value);
     if(workspaceBinary)res.setHeader('Cross-Origin-Resource-Policy','cross-origin');
-    if(/^\/api\/meetings\/[^/]+\/(reserve$|archive(?:\/|$))/i.test(pathname) &&
+    if(/^\/api\/meetings\/[^/]+\/(reserve$|participant-plan$|archive(?:\/|$))/i.test(pathname) &&
       !timingSafeEqual(hash(req.headers['x-synchronous-meeting-proxy'] || ''),proxyDigest)){
       res.writeHead(403,{'Content-Type':'application/json'});
       return res.end(JSON.stringify({error:'Use the organizer workspace to manage this room.'}));
@@ -65,7 +71,8 @@ createServer(async (req,res) => {
   }
   if (!['GET','HEAD'].includes(req.method) || !assets.has(pathname)) {res.writeHead(404);res.end();return;}
   try {
-    const content = await readFile(new URL(assetPath(pathname.slice(1)),import.meta.url));
+    let content = await readFile(new URL(assetPath(pathname.slice(1)),import.meta.url));
+    if(pathname==='/call.html')content=content.toString().replace('</head>','<link rel="stylesheet" href="/participant.css"><script defer src="/participant.js"></script></head>');
     res.writeHead(200,{'Content-Type':assets.get(pathname) + '; charset=utf-8','X-Content-Type-Options':'nosniff',
       'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Cross-Origin-Resource-Policy':'cross-origin','Cross-Origin-Embedder-Policy':'require-corp','Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'none'"});
     res.end(req.method==='HEAD'?undefined:content);

@@ -329,6 +329,7 @@ function people() {
     }
     return row;
   }));
+  window.roomScout?.people();
 }
 async function syncState() {
   const owner=session;
@@ -609,6 +610,7 @@ async function translateEntry(entry) {
   }catch{}
 }
 function appendMeetingEntry(entry, live=false) {
+  if(window.roomScout&&entry.messageId&&meetingChatEntries.some(e=>e.messageId===entry.messageId))return;
   const chat=entry.type==='chat', log=byId(chat?'messages':'transcript-lines');
   if(chat){
     const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
@@ -656,6 +658,7 @@ function appendMeetingEntry(entry, live=false) {
     };
     text.onblur=()=>{tapped=false;revealTime(false);};
     line.append(speaker,time,text);
+    if(scout&&entry.report)window.roomScout?.renderReport(line,entry.report,entry.messageId||entry.at);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
     log.append(line);
     if(thinking)log.append(thinking);
@@ -720,7 +723,7 @@ function renderTranscriptEmpty() {
 }
 
 function meetingNeedsSpeech() {
-  return Boolean(roomInfo.transcribing || roomInfo.speechRequested);
+  return Boolean(roomInfo.transcribing || roomInfo.speechRequested || window.roomScout?.sharing());
 }
 function transcriptionSelected() {
   return transcriptionEnabled || Boolean(session && roomInfo.host===session.id && roomInfo.transcribing);
@@ -825,7 +828,7 @@ function commitMeetingCaption(caption, owner=session, scoutSession=scoutCaptionC
   lastLocalCaption={...caption,correction,sharedAt:Date.now()};
   showLiveCaption({...caption,id:owner.id,name:owner.name || localCaptionSpeaker(),correction});
   if(!correction)markSpeaking(owner.id);
-  const save=request('caption',{text,timing,utterance,revision,correction,scoutSession},owner,
+  const save=request('caption',{text,timing,utterance,revision,correction,scoutSession,participant:window.roomScout?.sharing()},owner,
     {signal:AbortSignal.timeout(5000)}).catch(error=>{
       if(session===owner && error.status!==409)say(error.message);
     }).finally(()=>captionSaves.delete(save));
@@ -908,7 +911,7 @@ function startOpenAICaptions() {
         currentCaption=undefined;
       }else{
         previewMeetingCaption(caption,owner);
-        request('caption',{text,timing:caption.timing,utterance:caption.utterance,revision:caption.revision,final:false},owner).catch(()=>{});
+        request('caption',{text,timing:caption.timing,utterance:caption.utterance,revision:caption.revision,final:false,participant:window.roomScout?.sharing()},owner).catch(()=>{});
       }
     },
     onError:error=>{
@@ -930,6 +933,7 @@ function startOpenAICaptions() {
 
 function noteCaptionProblem(message) {
   captionPaused=true;
+  if(window.roomScout?.sharing())request('participant',{op:'consent',enabled:false,id:window.roomScout.sharing()}).catch(()=>{});
   captionNotice=message;
   stopSharingCaptions();
   renderTranscriptControls();
@@ -1015,7 +1019,7 @@ function startCaptionSharing() {
         previewMeetingCaption(caption,owner);
         if(!earlier || at-lastInterim>=150){
           lastInterim=at;
-          request('caption',{text,timing:caption.timing,utterance:caption.utterance,revision:caption.revision,final:false},owner).catch(()=>{});
+          request('caption',{text,timing:caption.timing,utterance:caption.utterance,revision:caption.revision,final:false,participant:window.roomScout?.sharing()},owner).catch(()=>{});
         }
       }
     }
@@ -1357,7 +1361,7 @@ async function startRecording(owner) {
   recordingStopped=new Promise(resolve=>{stopped=resolve;});
   try {
     recording = await captureMeeting(() => [...byId('tiles').querySelectorAll('.tile')],
-      () => [...local.getAudioTracks(), ...[...peers.values()].flatMap(peer => peer.tile.querySelector('video').srcObject?.getAudioTracks() || [])],
+      () => [...local.getAudioTracks(), ...(window.roomScout?.tracks()||[]), ...[...peers.values()].flatMap(peer => peer.tile.querySelector('video').srcObject?.getAudioTracks() || [])],
       (blob,picture) => {
         recording = null;
         if(session===owner && blob && owner.archiveEnabled){
@@ -1419,6 +1423,10 @@ async function saveStoppedRecording() {
   return savingRecording;
 }
 async function handleEvent(event) {
+  if(event.type.startsWith('scout-') && window.roomScout){
+    try{window.roomScout.event(event);}catch{say('Scout controls unavailable.');}
+    return;
+  }
   if(event.type==='lobby') {
     renderWaitingRoom(event.guests);
     say(event.guests.length?event.guests.length+' waiting to join':'');
@@ -1484,6 +1492,18 @@ async function listen(owner) {
   const handleError=error=>{if(session===owner)say(error.message);};
   while (session === owner) {
     try {
+      if(restoreTranscript && window.roomScout){
+        const restored=await request('materials',undefined,owner,{signal});
+        if(session!==owner)return;
+        window.roomScout.event({type:'scout-state',value:restored.participant});
+        for(const entry of restored.chat||[]){
+          if(!meetingChatEntries.some(old=>old.at===entry.at&&old.id===entry.id&&old.text===entry.text))
+            appendMeetingEntry(entry);
+        }
+        for(const entry of restored.transcript||[])if(entry.transcriptId)appendMeetingEntry(entry);
+        renderTranscriptLists();
+        restoreTranscript=false;
+      }
       const batch = await request('events',undefined,owner,{signal});
       for(const item of batch){
         if(session!==owner)return;
@@ -1499,8 +1519,9 @@ async function listen(owner) {
         }
       }
       if(restoreTranscript && session===owner){
-        const {transcript}=await request('materials',undefined,owner,{signal});
+        const {transcript,participant}=await request('materials',undefined,owner,{signal});
         if(session!==owner)return;
+        if(participant!==undefined)window.roomScout?.event({type:'scout-state',value:participant});
         for(const entry of transcript || []){
           if(entry.transcriptId)appendMeetingEntry(entry);
         }
@@ -1568,6 +1589,7 @@ function leave({meeting,notify=false,ended=false,unloading=false}={}) {
     else meetingExit.forget(room);
   }
   meetingAttachments.close();
+  window.roomScout?.leave();
   session=null;
   activeSpeakerTile=null;
   openaiCaptions=false;
@@ -1709,6 +1731,7 @@ async function leaveMeeting(){
   try{await saveStoppedRecording();}
   catch(error){if(!await workspaceConfirm(error.message+' Leave with the recording available as a download?', 'Leave meeting'))return;}
   if(session===owner)await flushMeetingCaptions();
+  if(session===owner)await window.roomScout?.save();
   if(session===owner)leave({notify:true});
   return true;
 }
@@ -1890,6 +1913,7 @@ byId('join').onsubmit = async event => {
     byId('tiles').prepend(preview); byId('stage').hidden = false; byId('room-controls').hidden = false; byId('lobby').hidden = true;
     meetingExit.clear();
     setCallView(true);roomControls(joined.room);say('');
+    window.roomScout?.join(joined);
     publishMeetingScoutContext();
     await syncState();
     for (const info of joined.peers) {
@@ -2001,7 +2025,7 @@ byId('meeting-conversation-tabs').onkeydown=event=>{
   if(selectedPanel!==next)panel(next);
   byId('meeting-'+next+'-tab').focus();
 };
-const meetingScoutMentionToken=/(^|[\s])@scout(?![a-z0-9._-])/i;
+const meetingScoutMentionToken=/(^|[\s])@scout(?![a-z0-9_-]|\.[a-z0-9])/i;
 let meetingScoutHistory=[], meetingScoutBusy=false, meetingScoutPending=null;
 function meetingScoutContext(){
   if(!session)return null;
@@ -2170,9 +2194,9 @@ function takeMeetingScoutAsk(field){
   if(!field._scoutMention)return false;
   const question=String(field.value || '').trim();
   if(!question)return true;
-  if(meetingScoutBusy)return true;
+  if(meetingScoutBusy&&!window.roomScout?.isInvite(question))return true;
   clearMeetingScoutMention(field,true);
-  void beginMeetingScoutAsk(question,crypto.randomUUID());
+  if(!window.roomScout?.mention(question))void beginMeetingScoutAsk(question,crypto.randomUUID());
   return true;
 }
 addEventListener('message',event=>{
@@ -2218,6 +2242,8 @@ byId('end-meeting').onclick=async event=>{
     }
     if(session!==owner)return;
     await flushMeetingCaptions();
+    await window.roomScout?.save();
+    if(session!==owner)return;
     const result=await request('end',{},owner);
     if(session===owner)leave({meeting:result.meeting,notify:true,ended:true});
   }catch(error){if(session===owner)say(error.message);}
@@ -2348,7 +2374,7 @@ byId('notes-form').onsubmit=async event=>{
   catch(error){if(session===owner)byId('notes-status').textContent=error.message;}
 };
 for(const [action,log] of [['chat','messages'],['transcript','transcript-lines']]){
-  byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].filter(line=>!line.matches('.scout-thinking,.meeting-attachment')).map(line=>{
+  byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].filter(line=>!line.matches('.scout-thinking,.meeting-attachment,.ms-card')).map(line=>{
     const [speaker,time,text]=line.children;
     return '['+time.dateTime+'] '+speaker.textContent+': '+text.textContent;
   }).join('\n'));
@@ -3029,4 +3055,19 @@ function setupMeetingUI(){
   raise.replaceChildren(raise.title);
   extras.append(raise);
   setCallView(false);
+}
+
+// On the workspace domain the client and meeting service deploy separately.
+// Older hosts keep the original chat and participant controls.
+if(document.querySelector('meta[name="briq-meeting-origin"]')){
+  fetch('/api/meeting-settings',{cache:'no-store',signal:AbortSignal.timeout(4500)})
+    .then(r=>r.ok?r.json():null).then(settings=>{
+      if(!settings?.participant||window.roomScout)return;
+      const css=document.createElement('link');
+      css.rel='stylesheet';css.href='/participant.css';
+      const script=document.createElement('script');
+      script.src='/participant.js';
+      script.onload=()=>{if(session)window.roomScout?.join(session);};
+      document.head.append(css,script);
+    }).catch(()=>{});
 }

@@ -1005,6 +1005,7 @@ async function scoutExternal(a,request,included,messageFiles){
     scoutCheckRequest(request);
     const receipt=send?await scoutSendDraft(destination,connectionId,draft):draft;
     request.notificationTarget={type:'Email',provider:destination,connectionId,folder:send?'sent':'drafts',messageId:receipt.messageId};
+    request.submission?.voice?.mailEvent?.({...request.notificationTarget, type:'receipt'});
     scoutActivity.record(request,request.notificationTarget,{...final,files:selected},labels[senderOptions?Number(final.sender):0]);
     if(!send)return 'I saved “'+final.subject+'” in Drafts.';
     return 'I sent “'+final.subject+'” to '+(final.recipients.length===1?final.recipients[0]:final.recipients.length+' recipients')+'.';
@@ -1021,6 +1022,7 @@ async function scoutExternal(a,request,included,messageFiles){
   request.notificationTarget={type:'Email',provider,connectionId:message.connectionId,
     folder:({archive_email:'archive',unarchive_email:'inbox',trash_email:'trash',star_email:'starred'})[operation] || 'all',
     messageId:operation==='mark_unread'?undefined:message.id};
+  request.submission?.voice?.mailEvent?.({...request.notificationTarget,type:'receipt'});
   return 'Applied “'+label+'” to “'+message.subject+'”.';
 }
 

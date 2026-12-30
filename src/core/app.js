@@ -2905,6 +2905,9 @@ window.addEventListener('storage',event => {
   if (event.key === 'synchronous.files' && event.newValue) files = folderRecords(JSON.parse(workspaceStorage.getItem(event.key) || event.newValue));
   else if (event.key === recordsKey && event.newValue) workspaceRecords = JSON.parse(event.newValue);
   else return;
+  // Saving the parent Scout transcript is not a Mail navigation. Keep the
+  // current thread, filters and unsent inline editor mounted across chat saves.
+  if(window.frameElement?.hasAttribute('data-scout-mail') && ['Email','Drafts'].includes(view))return;
   render();
 });
 const linkedLibraries=new Map(['Docs','Sheets','Slides','Drawings','Messages','Meetings'].map(name=>['#'+name.toLowerCase(),name]));

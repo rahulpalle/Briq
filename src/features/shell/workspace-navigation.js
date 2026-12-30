@@ -393,7 +393,8 @@ const workspaceNavigation = (() => {
       (entry.draftChat && params.get('chat')===entry.draftChat && (prior.get('chat')==='new' || (isFullPageScout()&&!prior.has('chat'))));
     // A frame and its parent share Chrome's session history. Only the
     // parent should push the destination when navigating out of Settings.
-    const push = !replace && !savedDraft && (url!==entry.url || !!history.state?.settingsPage) &&
+    // A transient call surface must not add entries to the outer tab's history.
+    const push = !window.frameElement?.hasAttribute('data-scout-view') && !replace && !savedDraft && (url!==entry.url || !!history.state?.settingsPage) &&
       !(window!==top && currentSettings());
     const tabOwnsLocation = window.parent===window && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
     entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};

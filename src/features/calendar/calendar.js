@@ -568,6 +568,7 @@ function restoreCalendarScroll(top){
 }
 
 function renderMonthCalendar(host) {
+  const inScout=window.frameElement?.dataset.scoutView==='Calendar';
   const toolbar = element('div', '', 'calendar-toolbar');
   const controls = element('div', '', 'calendar-controls');
   const heading = element('h2');
@@ -731,7 +732,14 @@ function renderMonthCalendar(host) {
     navLinks:true, eventResizableFromStart:true, defaultTimedEventDuration:'00:30:00', forceEventDuration:true,
     views: {multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false}},
     eventsSet(events){showDayAgenda(events,calendar.getDate())},
+    eventDidMount({event,el,view}){
+      if(!inScout || view.type!=='listWeek')return;
+      const palette=['#69ac99','#a18bd6','#6397d2','#d4a051'];
+      const color=event.backgroundColor || event.borderColor || palette[Array.from(event.id).reduce((sum,c)=>sum+c.charCodeAt(0),0)%palette.length];
+      el.style.setProperty('--event-mark',color);
+    },
     dayHeaderContent(info) {
+      if(inScout && info.view.type==='listWeek')return info.date.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
       if(info.view.type==='dayGridMonth'){
         const name=element('span',info.text,'month-day-full'),initial=element('span',info.date.toLocaleDateString(undefined,{weekday:'narrow'}),'month-day-initial');
         initial.title=info.date.toLocaleDateString(undefined,{weekday:'long'});return {domNodes:[name,initial]};
