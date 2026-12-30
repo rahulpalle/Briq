@@ -215,8 +215,16 @@ export function localReasoning(port, key, query=fetch){
       const choice=single && !format && !/\b(?:explain (?:your|why)|justify (?:your|the)|show (?:your|all) work)\b/i.test(directions);
       // Explanations need text. Don't force one label, or allocate a long
       // essay when the user is asking for a short reason for a choice.
+      // "Using the provided examples, explain..." describes the source, not
+      // the requested length. A labeled source sentence may also mention
+      // words like "code". Only remove source cues for this budget check.
+      // Keep the complete original request, including all evidence, for inference.
+      const detail=directions
+        .replace(/^\s*(?:in|from|using|given|based on) (?:these|the (?:following|supplied|provided|above|given)) (?:sentences|passages|paragraphs|examples|words|table|code)\s*[,:]\s*(?=(?:please )?(?:explain|justify)\b)/i,'')
+        .replace(/^(?:sentence|passage|excerpt|quotation|source text):[ \t]+.*$/gim,line=>
+          /\b(?:please|explain|justify|give|provide|write|answer|return|show|include|respond|output)\b/i.test(line)?line:'');
       const brief=single && !choice && /\b(?:explain|justify|explanation)\b/i.test(directions) &&
-        !/\b(?:in detail|detailed|steps?|step-by-step|each option|every option|all options|essay|paragraphs?|words|justification for each|json|markdown|code|table|proof|show your work|sentences|examples?)\b/i.test(directions);
+        !/\b(?:in detail|detailed|steps?|step-by-step|each option|every option|all options|essay|paragraphs?|words|justification for each|json|markdown|code|table|proof|show your work|sentences|examples?)\b/i.test(detail);
       const grammar=choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       // A negative formatting instruction such as “no explanation” must
       // not trigger the long explanatory reply used for “explain”.

@@ -46,6 +46,16 @@ The separate browser sample for this change has eight generated patterns and 64 
 
 At 10:52 UTC the first repair passed 360 paired workspace scenarios, or 720/720 turns. Service scenarios are scheduled after workspace cases. Both groups use test fixtures.
 
+### Workspace replay and explanation handling · 12:52 UTC
+
+The isolated workspace replay on `85af26b` completed **3,600/3,600 paired scenarios** across 36 families. All 7,200 browser turns passed, with no model requests or browser errors. Median chat and call times were 539 and 550 ms. The call path starts at the final transcript. These are controlled fixtures. The separate service replay had reached 70/1,400 pairs at that check.
+
+The frozen `0f67ef5` diagnostic had completed 5,393/10,000 pairs, with 3,412 correct in both modes, 16 mismatched replies and 17 failed turns. Thirteen of those errors occurred on pronoun disambiguation. The 53 paired attempts in that subject had no exact matches. Its prompts ask for an explanation but the grader accepts only a single option label. The original grading and failures are unchanged.
+
+The follow-up to the [paired refinement audit](SCOUT-REFINEMENT.md) addresses one source of long responses. A phrase naming supplied sentences or examples could cause the local server to budget 1,024 tokens for a simple explanation. Scout now distinguishes that input from a request for detail, keeps the complete user prompt and budgets 192 tokens for short explanations. Explicit requests for examples, multiple sentences or detailed analysis keep the full budget.
+
+A mock inspection of all 144 explanation-related prompts in the manifest found 100 shorter budgets, all in the pronoun family. The other 44 retained their previous budget. No prompts or option grammars changed. The browser check exercises eight additional requests per mode, including short answers and explicit length requirements. These checks measure request formatting. Any reduction in model timeouts or improvement in answer quality needs a separate inference replay.
+
 ## Reproduction
 
 Use an isolated checkout with the browser dependencies in the [previous audit](SCOUT-RELIABILITY.md). Set `SCOUT_EXAM_DIR` to an isolated directory with `next/<subject>.json` matching the manifest. The run requires an authenticated loopback model configured with `SCOUT_LOCAL_REASONING_PORT` and `SCOUT_LOCAL_REASONING_KEY`. Regrading and chart creation are read-only and require no model. Run only one writer per directory.
@@ -56,6 +66,7 @@ node tests/scout-audit100.cjs --report
 node tests/scout-audit100.cjs --utilities
 node tests/scout-audit100-view.cjs > progress.html
 node --test tests/scout-audit100.test.cjs tests/scout-utilities.cjs
+node tests/scout-local-reasoning.cjs
 node tests/scout-control-benchmark.cjs --interruptions
 node tests/scout-control-benchmark.cjs --conversation
 node tests/scout-control-benchmark.cjs --exam

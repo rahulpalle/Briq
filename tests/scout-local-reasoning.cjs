@@ -23,7 +23,7 @@ async function run(){
       requests.push(prompt);
       if(prompt==='Explain orbital motion')await hold.promise;
       let content='A shorter explanation';
-      if(prompt.startsWith('Explain your choice')){
+      if(prompt.startsWith('Explain your choice') || /^(?:Using the supplied|In these|From the provided|In the following)/.test(prompt)){
         assert.equal(data.grammar,undefined);
         content='Option B describes a group.';
       }else if(prompt.startsWith('Which two')){
@@ -93,6 +93,23 @@ async function run(){
         assert.match(packets.at(-1).messages[0].content,/decisive evidence/);
         await turn(page,'Explain your choice in detail.\n'+mc,voice);
         assert.equal(packets.at(-1).max_tokens,1024);
+        for(const [lead,limit] of [
+          ['In these sentences, explain your choice.',192],
+          ['In these sentences, explain your choice.\nExcerpt: The team reviews code.',192],
+          ['In these sentences, explain your choice.\nSentence: The team reads code.\nProvide examples.',1024],
+          ['Using the supplied examples, justify the best answer.',192],
+          ['From the provided table, explain the difference.',192],
+          ['In the following paragraphs, explain your choice in five sentences.',1024],
+          ['In these sentences, explain your choice with examples.',1024],
+          ['Using the supplied examples, justify each option.',1024]
+        ]){
+          const prompt=lead+'\n'+mc;
+          assert.equal(await turn(page,prompt,voice),'Option B describes a group.');
+          const packet=packets.at(-1);
+          assert.equal(packet.messages.at(-1).content,prompt);
+          assert.equal(packet.max_tokens,limit,lead);
+          assert.equal(packet.grammar,undefined);
+        }
         const pair='Identify the two even numbers.\nOptions:\n(A) 3 and 10\n(B) 8 and 12\n(C) 13 and 17';
         assert.equal(await turn(page,pair,voice),'(B)');
         assert.equal(packets.at(-1).grammar,'root ::= "(" [ABC] ")"');
