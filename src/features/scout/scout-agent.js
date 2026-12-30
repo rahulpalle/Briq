@@ -4,12 +4,28 @@ function scoutEditorHere(){return typeof activeEditor==='undefined'?null:activeE
 function scoutHost(){
   return window.frameElement?.matches('iframe.live-tab-body, iframe#scout-chat-drawer') ? window.parent : window;
 }
+// The navigation focus can be on either side of a split. A visible chat
+// owns the conversation, while its adjacent app provides page context.
+function scoutVisiblePanes(){
+  const host=scoutHost(),doc=host.document;
+  const frames=[...doc.querySelectorAll('iframe.live-tab-body:not([hidden])')];
+  const active=frames.find(frame=>frame.hasAttribute('data-nav-active'));
+  const pane=frame=>frame ? frame.contentDocument?.defaultView : host;
+  const primary=pane(active);
+  if(!doc.body.classList.contains('tab-body-split') || doc.querySelector('#settings-dialog[open]'))return [primary];
+  const other=frames.find(frame=>frame!==active);
+  return [primary,pane(other)];
+}
+function scoutPageOwner(){
+  const [primary,adjacent]=scoutVisiblePanes();
+  // The frame scripts can be present before the new route has initialized.
+  if(adjacent?.tabNavigationController && primary?.tabNavigationController &&
+    primary.isFullPageScout?.() && adjacent.isFullPageScout?.()===false)return adjacent;
+  return primary;
+}
 function scoutCurrentEditor(){
-  const host=scoutHost();
-  if(host.document.querySelector('#settings-dialog[open]'))return null;
-  const current=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
-  // contentDocument is null for cross-origin previews or an unloading tab.
-  return current ? current.contentDocument?.defaultView?.scoutEditorHere?.() : host.scoutEditorHere?.();
+  if(scoutHost().document.querySelector('#settings-dialog[open]'))return null;
+  return scoutPageOwner()?.scoutEditorHere?.();
 }
 function scoutEditors(){
   const host=scoutHost();

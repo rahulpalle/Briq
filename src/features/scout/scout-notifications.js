@@ -35,7 +35,7 @@ function upcomingBriqEvent(id){
 function scoutHasThread(id){
   return assistantThreadId===id && (isFullPageScout() || !$('assistant-panel').inert || assistantRequests.has(id));
 }
-function scoutChatVisible(id){
+function scoutChatVisible(id=assistantThreadId){
   // A new tab can load this script before app.js has initialized its view.
   if(assistantThreadId!==id || window.frameElement?.hidden)return false;
   const history=document.getElementById('assistant-thread');

@@ -1,0 +1,170 @@
+// Exercise the actual split chat composer, global call launcher and server tool
+// routing in a disposable browser profile. Only model, public page and audio are fixtures.
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {chromium}=require('playwright');
+const {join}=require('node:path');
+const {mkdtemp,rm}=require('node:fs/promises');
+const {tmpdir}=require('node:os');
+const output=text=>Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+const call=(name,args)=>Response.json({output:[{type:'function_call',call_id:'test-call',name,arguments:JSON.stringify(args)}]});
+async function main(){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const dir=await mkdtemp(join(tmpdir(),'scout-parity-'));
+  const requests=[],errors=[],fetches=[],queries=[];
+  const link='https://example.com/changes';
+  const server=createServer(createWorkspaceHandler({
+    collabDirectory:join(dir,'messages'),meetingArchiveDirectory:join(dir,'meetings'),
+    apiKey:'fixture',models:['fixture'],anthropicKey:'',geminiKey:'',
+    agentFetch:async url=>{
+      fetches.push(String(url));
+      return new Response('<title>Release</title><p>The Oak release contains seven updates.</p>',{headers:{'Content-Type':'text/html'}});
+    },
+    queryModel:async(_,opts)=>{
+      const body=JSON.parse(opts.body),last=body.input.at(-1);
+      if(typeof body.input==='string' && body.tools?.some(t=>t.type==='web_search')){
+        queries.push(body.input);
+        return Response.json({output:[{type:'web_search_call',status:'completed'},
+          {type:'message',content:[{type:'output_text',text:'The Oak inventory is twelve.',
+            annotations:[{type:'url_citation',url:link,title:'Oak inventory',start_index:0,end_index:28}]}]}]});
+      }
+      if(last.type==='function_call_output'){
+        if(last.output.includes('Oak release contains seven'))return output('The Oak release has seven updates.');
+        if(last.output.includes('only opens page addresses'))return output('The other address was blocked.');
+        return output('Unexpected page result '+last.output.slice(0,120));
+      }
+      if(!last.content?.includes('Workspace context (data):'))return output('Page comparison');
+      const [source,prompt]=last.content.split('Workspace context (data):\n').at(-1).split('\n\nUser request:');
+      const ctx=JSON.parse(source),tools=body.tools?.map(t=>t.name) || [];
+      requests.push({voice:body.instructions.includes('live call'),ctx,prompt,tools,history:body.input});
+      if(prompt.includes('Search the public web') && tools.includes('request_web_search'))
+        return call('request_web_search',{query:'Oak inventory',continueTask:false});
+      if(prompt.includes(link) && tools.includes('read_web_page')){
+        return call('read_web_page',{url:prompt.includes('different address')?'https://example.org/not-provided':link,from:1,find:''});
+      }
+      if(prompt.includes('last row') && tools.includes('read_current_page')){
+        if(ctx.steps.some(step=>JSON.stringify(step).includes('Tail row 9714')))return output('The last row is 9714.');
+        if(!ctx.steps.length)return call('read_current_page',{query:'Tail row',offset:0});
+      }
+      return output('Checked '+(ctx.page?.name || 'no page')+'.');
+    }
+  }));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+  const page=await browser.newPage({viewport:{width:1320,height:830}});
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(16500);
+  await page.route('https://**/*',r=>r.abort());
+  await page.addInitScript(()=>{
+    window.scoutVoiceEnabled=true;
+    navigator.mediaDevices.getUserMedia=async()=>{throw Error('Keyboard fixture');};
+  });
+  await page.route('**/api/scout-voice',r=>r.fulfill({status:503,json:{error:'Audio fixture'}}));
+  const go=async path=>{
+    await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:45000});
+    await page.evaluate(async()=>{
+      await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');
+      setWorkspacePreference('assistantContext','page');
+    });
+  };
+  const typed=async (owner,prompt)=>{
+    const input=owner.locator('#assistant-prompt');
+    const n=await owner.locator('.assistant-assistant').count();
+    await input.fill(prompt);await input.press('Enter');
+    const answer=owner.locator('.assistant-assistant').nth(n);
+    await answer.waitFor();
+    return answer.innerText();
+  };
+  const voice=async prompt=>{
+    await page.locator('#scout-voice-launch').click();
+    const input=page.locator('#scout-voice form input');
+    await input.fill(prompt);await input.press('Enter');
+    await page.waitForFunction(()=>/^(Checked |The Oak |The other |The last |Unexpected page)/.test(document.querySelector('.voice-caption').textContent));
+    const answer=await page.locator('.voice-caption').innerText();
+    if(answer.startsWith('The Oak '))assert.equal(await page.locator('#scout-voice .voice-sources a').first().getAttribute('href'),link);
+    await page.locator('.end-voice').click();
+    return answer;
+  };
+  const failures=[];
+  const check=async(name,test)=>{
+    try{await test();console.log('PASS',name);}catch(e){failures.push(name);console.error('FAIL',name,e.message.slice(0,260));}
+  };
+  try{
+    await check('Tasks split chat and voice use the same page, permissions and conversation',async()=>{
+      await go('/tasks');
+      await page.locator('#assistant').click();
+      const other=page.frameLocator('iframe.live-tab-body:not([hidden])');
+      await other.locator('#assistant-prompt').waitFor();
+      await other.locator('#assistant-prompt').evaluate(async()=>{await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');});
+      assert.match(await typed(other,'Identify the open Briq page.'),/Checked Tasks/);
+      const before=requests.at(-1);
+      assert.match(await voice('Which app did we just check?'),/Checked Tasks/);
+      const after=requests.at(-1);
+      assert.equal(before.voice,false);assert.equal(after.voice,true);
+      assert.deepEqual(before.tools,after.tools);
+      assert.deepEqual(before.ctx.page,after.ctx.page);
+      assert.ok(JSON.stringify(after.history).includes('Identify the open Briq page.'));
+      assert.equal(await other.locator('.assistant-assistant').count(),2);
+      await page.evaluate(()=>{
+        const list=document.createElement('div');
+        list.innerText='Item '.repeat(3600)+'Tail row 9714';
+        list.insertAdjacentHTML('afterbegin','<span hidden>Private token 1</span><input value="Private token 2"><span contenteditable="true">Private token 3</span><span data-scout-private>Private token 4</span>');
+        document.querySelector('#workspace-content').append(list);
+      });
+      assert.match(await typed(other,'Find the last row in this view.'),/last row is 9714/);
+      assert.match(await voice('Check the last row again.'),/last row is 9714/);
+      assert.ok(!requests.some(r=>JSON.stringify(r.ctx).includes('Private token')));
+      await other.locator('#assistant-prompt').evaluate(()=>setWorkspacePreference('assistantContext','off'));
+      assert.match(await voice('Identify the current Briq page.'),/Checked no page/);
+      assert.ok(!requests.at(-1).tools.includes('read_current_page'));
+    });
+    for(const [path,label] of [['/calendar','Calendar'],['/mail','Email'],['/messages','Messages'],
+      ['/meetings','Meetings'],['/home','Home'],['/recent','Recent']]){
+      await check(label+' context and tool access match across split chat and call',async()=>{
+        await go(path);
+        await page.locator('#assistant').click();
+        const chat=page.frameLocator('iframe.live-tab-body[data-side=right]:not([hidden])');
+        await chat.locator('#assistant-prompt').waitFor();
+        await chat.locator('#assistant-prompt').evaluate(async()=>{
+          await loadAssistantModels();setWorkspacePreference('assistantModel','fixture');
+          setWorkspacePreference('assistantContext','page');
+        });
+        const answer=await typed(chat,'Identify the open Briq page.');
+        assert.ok(answer.includes('Checked '+label+'.'),path+' answered '+answer);
+        const before=requests.at(-1);
+        const spoken=await voice('Which app did we just check?');
+        const after=requests.at(-1);
+        assert.equal(after.voice,true);assert.equal(before.voice,false);
+        assert.equal(spoken,'Checked '+label+'.');
+        assert.deepEqual(before.tools,after.tools);
+        assert.equal(before.ctx.page.name,after.ctx.page.name);
+        assert.ok(JSON.stringify(after.history).includes('Identify the open Briq page.'));
+      });
+    }
+    await check('Normal chat and calls search the web and retain citations',async()=>{
+      await go('/chat/new');
+      for(const submit of [p=>typed(page,p),voice]){
+        assert.match(await submit('Search the public web for Oak inventory.'),/inventory is twelve/);
+        assert.equal(await page.locator('.assistant-assistant').last().locator('a.scout-web-citation').first().getAttribute('href'),link);
+      }
+      assert.deepEqual(queries,['Oak inventory','Oak inventory']);
+    });
+    await check('Normal chat and call open a user-supplied public page and block an unrelated URL',async()=>{
+      await go('/chat/new');
+      for(const submit of [p=>typed(page,p),voice]){
+        const result=await submit('Read paragraph 1 of '+link);
+        assert.match(result,/Oak release has seven/);
+        assert.equal(await page.locator('.assistant-assistant').last().locator('a.scout-web-citation').first().getAttribute('href'),link);
+        assert.match(await submit('Read '+link+' and try a different address'),/other address was blocked/);
+      }
+      assert.deepEqual(fetches,[link,link]);
+    });
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(failures,[]);
+  }finally{
+    await browser.close();server.closeAllConnections();server.close();
+    await rm(dir,{recursive:true,force:true});
+  }
+}
+main().catch(e=>{console.error(e);process.exitCode=1});

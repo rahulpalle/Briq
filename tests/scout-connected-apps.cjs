@@ -98,11 +98,20 @@ async function main(){
       setWorkspacePreference('assistantModel',':auto');
       if(assistantReadingMode()!=='workspace')throw Error('The default private chat must see its workspace.');
     });
-    const ask=async question=>p.evaluate(async q=>{
-      openAssistantThread(null);
-      await sendAssistantMessage(q);
+    const ask=(question,fresh=true)=>p.evaluate(async({question,fresh,voice})=>{
+      if(fresh)openAssistantThread(null);
+      if(voice){
+        const controller=new AbortController(),done=Promise.withResolvers();
+        const session=createScoutVoiceSession(controller.signal,done.resolve);
+        const timer=setTimeout(()=>done.reject(Error('Voice lookup timed out')),45000);
+        try{
+          const routed=session.send(question,session.status());
+          if(routed)throw Error(routed);
+          await done.promise;
+        }finally{clearTimeout(timer);controller.abort();}
+      }else await sendAssistantMessage(question);
       return assistantConversation()?.content.at(-1)?.text || $('assistant-status').textContent;
-    },question);
+    },{question,fresh,voice:process.argv.includes('--voice')});
     requests.length=0;
     const prompt='brief me on all unread emails';
     const reply=await ask(prompt);
@@ -124,7 +133,7 @@ async function main(){
     assert.deepEqual(contexts.at(-1).calendars,['google','microsoft']);
     assert.doesNotMatch(JSON.stringify(contexts.at(-1)),/@example.test/);
     for(const q of ['now give me a summary on unread emails','unread emails are connected','j bruh chck my inbox']){
-      await p.evaluate(q=>sendAssistantMessage(q),q);
+      await ask(q,false);
       assert.match(await p.evaluate(()=>assistantConversation().content.at(-1).text),/Checked 68 unread emails/,q);
     }
     mode='denyBrief';

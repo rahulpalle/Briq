@@ -16,6 +16,12 @@ async function main(){
     const input=frame.locator('#assistant-prompt');
     await input.fill(text);await input.press('Enter');
   };
+  const splitChat=async()=>{
+    if(await page.locator('#assistant-prompt').isVisible())return page;
+    const frame=page.locator('iframe.live-tab-body:not([hidden])').last();
+    await frame.contentFrame().locator('#assistant-prompt').waitFor();
+    return (await frame.elementHandle()).contentFrame();
+  };
   const screenshot=async name=>{
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png'),animations:'disabled'});
   };
@@ -26,7 +32,7 @@ async function main(){
       await require('./delegate-scout.cjs')(page);
       await page.evaluate(dark=>synchronousTheme.set(dark?'dark':'light'),sidebar);
       if(sidebar)await page.locator('#assistant').click();
-      const frame=sidebar?page.frameLocator('#scout-chat-drawer'):page;
+      const frame=sidebar?page.frameLocator('iframe.live-tab-body[data-side=right]:not([hidden])'):page;
       const input=frame.locator('#assistant-prompt');
       await input.waitFor();
       const id=await input.evaluate((_,sidebar)=>{
@@ -56,7 +62,7 @@ async function main(){
         await page.waitForFunction(id=>scoutCurrentEditor()?.routeFile?.id===id,id,{timeout:30000});
         assert.ok(await frame.locator('.assistant-assistant').filter({hasText:'Added a table'}).isVisible());
       }
-      console.log('PASS one submission created a native table on the original Weekly metrics sheet',sidebar?'drawer, seeded data':'chat, formulas intact');
+      console.log('PASS one submission created a native table on the original Weekly metrics sheet',sidebar?'split, seeded data':'chat, formulas intact');
     }
     await page.goto(base+'/chat/new');
     const xlsx=require('../vendor/charts/xlsx-0.20.3.min.js');
@@ -66,7 +72,8 @@ async function main(){
     await page.locator('#assistant-file').setInputFiles({name:'Teams.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer:Buffer.from(xlsx.write(book,{type:'array',bookType:'xlsx'}))});
     await send(page,prompt);
-    const reply=text=>page.locator('.assistant-assistant').filter({hasText:text}).last().waitFor();
+    let owner=page;
+    const reply=text=>owner.locator('.assistant-assistant').filter({hasText:text}).last().waitFor();
     await reply('Which worksheet');
     await send(page,'Scores');
     await reply('Which range');
@@ -90,12 +97,13 @@ async function main(){
     const editor=page.frameLocator('.office-frame');
     await editor.locator('#commands[aria-busy="false"]').waitFor({timeout:90000});
     if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
-    await send(page,'Summarize this sheet');
+    owner=await splitChat();
+    await send(owner,'Summarize this sheet');
     await reply('Revenue');
-    await send(page,prompt);
+    await send(owner,prompt);
     await reply('Added a table');
     await editor.locator('#commands[aria-busy="false"]').waitFor({timeout:90000});
-    await page.waitForFunction(()=>!assistantRequests.size);
+    await owner.waitForFunction(()=>!assistantRequests.size);
     await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
     const cell=editor.getByLabel('Cell address');
     await cell.fill('C2');await cell.press('Enter');
@@ -109,47 +117,48 @@ async function main(){
     await page.goto(base+'/calendar');await page.locator('#assistant').click();
     const event=page.locator('.fc-event').filter({hasText:'Design review'}).first();
     await event.waitFor();
-    await send(page,'What is on my screen?');
+    owner=await splitChat();
+    await send(owner,'What is on my screen?');
     await reply('Design review');
     await event.scrollIntoViewIfNeeded();
     await screenshot('scout-screen');
-    await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
-    await send(page,'What is on my screen?');
+    await owner.evaluate(()=>setWorkspacePreference('assistantContext','off'));
+    await send(owner,'What is on my screen?');
     await reply('current reading scope');
-    await page.evaluate(()=>{
+    await owner.evaluate(()=>{
       const original=readScoutUpload;
       const pending=Promise.withResolvers();
       window.finishReading=pending.resolve;
       readScoutUpload=async file=>{await pending.promise;return original(file)};
     });
-    await page.locator('#assistant-file').setInputFiles({name:'Results.csv',mimeType:'text/csv',buffer:Buffer.from('City,Revenue\nAustin,9543\nBoston,2301')});
-    await send(page,'Summarize this file');
-    const original=await page.evaluate(()=>{
+    await owner.locator('#assistant-file').setInputFiles({name:'Results.csv',mimeType:'text/csv',buffer:Buffer.from('City,Revenue\nAustin,9543\nBoston,2301')});
+    await send(owner,'Summarize this file');
+    const original=await owner.evaluate(()=>{
       const id=assistantThreadId;
       openAssistantThread(null);
       finishReading();
       return id;
     });
-    await page.waitForFunction(id=>!!assistantSubmitting.get(id)?.resume,original);
-    assert.equal(await page.locator('.assistant-user').count(),0);
-    await page.evaluate(id=>openAssistantThread(id),original);
-    await page.locator('.assistant-assistant').filter({hasText:'9543'}).last().waitFor();
-    assert.equal(await page.locator('.assistant-user').filter({hasText:'Summarize this file'}).count(),1);
-    await send(page,'Summarize the attached file again');
-    await send(page,'Tell me the history of trains');
-    await page.locator('.assistant-assistant').filter({hasText:'9543'}).nth(1).waitFor();
-    await page.locator('.assistant-assistant').last().filter({hasText:'connected model'}).waitFor();
-    await page.evaluate(()=>{
+    await owner.waitForFunction(id=>!!assistantSubmitting.get(id)?.resume,original);
+    assert.equal(await owner.locator('.assistant-user').count(),0);
+    await owner.evaluate(id=>openAssistantThread(id),original);
+    await owner.locator('.assistant-assistant').filter({hasText:'9543'}).last().waitFor();
+    assert.equal(await owner.locator('.assistant-user').filter({hasText:'Summarize this file'}).count(),1);
+    await send(owner,'Summarize the attached file again');
+    await send(owner,'Tell me the history of trains');
+    await owner.locator('.assistant-assistant').filter({hasText:'9543'}).nth(1).waitFor();
+    await owner.locator('.assistant-assistant').last().filter({hasText:'connected model'}).waitFor();
+    await owner.evaluate(()=>{
       const original=readScoutUpload,pending=Promise.withResolvers();
       window.finishReading=pending.resolve;
       readScoutUpload=async file=>{await pending.promise;return original(file)};
     });
-    await page.locator('#assistant-file').setInputFiles({name:'unsupported.bin',mimeType:'application/octet-stream',buffer:Buffer.from('bad')});
-    await send(page,'Open this file');
-    await page.evaluate(()=>finishReading());
+    await owner.locator('#assistant-file').setInputFiles({name:'unsupported.bin',mimeType:'application/octet-stream',buffer:Buffer.from('bad')});
+    await send(owner,'Open this file');
+    await owner.evaluate(()=>finishReading());
     await reply('unsupported file type');
     assert.deepEqual(errors,[]);
-    console.log('PASS current Calendar screen and attached CSV read from the drawer');
+    console.log('PASS current Calendar screen and attached CSV read from split chat');
   }catch(error){
     await screenshot('scout-first-error');
     console.error(errors,await Promise.all(page.frames().map(f=>f.evaluate(()=>[document.querySelector('#assistant-status')?.textContent,document.querySelector('#assistant-thread')?.innerText?.slice(-260)]).catch(()=>null))));

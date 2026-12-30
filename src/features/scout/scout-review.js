@@ -57,8 +57,7 @@ async function scoutRenderPage(file,page,signal){
 // Controls must be visible in the current Briq page or first-party editor.
 // Never accept selectors, scripts, URLs or arbitrary key sequences from a model.
 function scoutControlTarget(scope){
-  const host=scoutHost(),frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
-  const owner=frame?frame.contentDocument?.defaultView:host;
+  const host=scoutHost(),owner=scoutPageOwner();
   const editor=scoutCurrentEditor(),id=editor?.routeFile?.id;
   if(!owner || host.document.querySelector('#settings-dialog[open]') ||
     (editor ? (!id || id!==scope?.item?.id) : !['page','workspace'].includes(scope?.mode)))

@@ -73,10 +73,9 @@ function assistantActivePage(item,includeText,automatic=false){
   const host=scoutHost();
   if(host.document.querySelector('#settings-dialog[open]'))
     return withLiveMeetingContext(host.currentAssistantPage(null,includeText),includeText);
-  const frame=host.document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
+  const owner=scoutPageOwner();
   // A live pane may still be loading its app helpers, or closing mid-navigation.
-  const owner=frame ? frame.contentDocument?.defaultView : host;
-  if(frame && !owner?.tabNavigationController)return {label:'Current page',text:''};
+  if(owner!==host && !owner?.tabNavigationController)return {label:'Current page',text:''};
   const page=item && !includeText ? {label:item.name || 'Untitled file',item} :
     owner?.currentAssistantPage?.(item,includeText,automatic) || {label:'Current page',text:''};
   return withLiveMeetingContext(page,includeText);
@@ -132,11 +131,30 @@ function withLiveMeetingContext(page,includeText=true) {
   const stage=host.document.getElementById('meeting-call-stage');
   const meetingFillsScreen=stage && !stage.classList.contains('meeting-call-compact') &&
     (page.label==='Meetings' || host.document.body?.dataset.route==='Meetings' || host.view==='Meetings');
-  if(meetingFillsScreen)return {...page,label:live.label,text:live.text};
+  if(meetingFillsScreen)return {...page,label:live.label,text:live.text,pageSnapshot:undefined};
   if(!includeText)return page;
   return {...page,text:[page.text,live.text].filter(Boolean).join('\n\n').slice(0,14000)};
 }
 
+// Only the initial excerpt is sent by default. More passages can be read
+// from the same snapshot, never by switching to a different tab mid-turn.
+function scoutRenderedPage(label,text){
+  const page={label,text:text.slice(0,14000)};
+  if(text.length>page.text.length)page.pageSnapshot=text;
+  return page;
+}
+function scoutVisibleText(root){
+  const skip='[hidden],[inert],[aria-hidden=true],input,textarea,[role=textbox],[contenteditable]:not([contenteditable=false]),[data-scout-private],script,style';
+  function read(node){
+    if(node.nodeType===Node.TEXT_NODE)return node.textContent;
+    if(node.nodeType!==Node.ELEMENT_NODE || node.matches(skip))return '';
+    const style=getComputedStyle(node);
+    if(style.display==='none' || style.visibility!=='visible')return '';
+    if(style.display!=='contents' && !node.querySelector(skip))return node.getClientRects().length?node.innerText || '':'';
+    return Array.from(node.childNodes,read).filter(Boolean).join('\n');
+  }
+  return read(root).trim();
+}
 function currentAssistantPage(item,includeText=true,automatic=false) {
   const settings=$('settings-dialog');
   if(settings.open){
@@ -144,7 +162,7 @@ function currentAssistantPage(item,includeText=true,automatic=false) {
     return {label:'Settings',text:section};
   }
   const hub=document.querySelector('.workspace-hub:not([hidden]) .hub-grid');
-  if(hub?.getClientRects().length)return {label:'Home',text:includeText?hub.innerText.trim().slice(0,14000):''};
+  if(hub?.getClientRects().length)return scoutRenderedPage('Home',includeText?scoutVisibleText(hub):'');
   if (item && !(automatic && (item.trash || item.assistantChat)))
     return { label: item.name || 'Untitled file', text: assistantFileText(item), item };
   const current = files.find(file => file.id === folder && !file.trash);
@@ -164,7 +182,7 @@ function currentAssistantPage(item,includeText=true,automatic=false) {
     const period=calendarViews[type]+' view · '+title;
     const agenda=events.map(e=>e.start.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+' · '+
       (e.allDay?'All day':e.start.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}))+' · '+e.title);
-    return {label,text:[period,...(agenda.length?agenda:['No events shown in this view.'])].join('\n').slice(0,14000)};
+    return scoutRenderedPage(label,[period,...(agenda.length?agenda:['No events shown in this view.'])].join('\n'));
   }
   // Personal instructions, prompt history and scoped memories stay out of automatic page context.
   if(view==='Agents')return {label,text:$('local-workspace').querySelector('.tool-header h2')?.textContent || ''};
@@ -179,13 +197,13 @@ function currentAssistantPage(item,includeText=true,automatic=false) {
     // Use the rendered Briq view, never input values, the sidebar or hidden mailbox records.
     const content=$('workspace-content');
     const visible=includeText && content.getClientRects().length>0;
-    const page={label,text:visible?content.innerText.trim().slice(0,14000):''};
+    let page=scoutRenderedPage(label,visible?scoutVisibleText(content):'');
     if(visible && view==='CRM'){
       const collection=content.querySelector('[aria-label="CRM collection"]')?.selectedOptions[0];
       if(collection){
         const records=['.crm-detail','.crm-list'].map(selector=>content.querySelector(selector))
-          .filter(node=>node?.getClientRects().length).map(node=>node.innerText);
-        page.text=[collection.text,...records].join('\n').slice(0,14000);
+          .filter(node=>node?.getClientRects().length).map(scoutVisibleText);
+        page=scoutRenderedPage(label,[collection.text,...records].join('\n'));
       }
     }
     if(visible && view==='Simulations'){
@@ -822,11 +840,12 @@ function syncAssistantConversation() {
           const openTarget=(preview=false)=>{
             const current=scoutResultTarget(link);
             if(!current)return;
-            // The embedded drawer has no workspace canvas. Reveal its results in the host tab strip.
-            if(window.frameElement?.id==='scout-chat-drawer' || link.taskId || link.showTasks){
+            // Keep split chat visible when opening a result in the workspace.
+            if(scoutHost().document.body.classList.contains('tab-body-split') ||
+                window.frameElement?.id==='scout-chat-drawer' || link.taskId || link.showTasks){
               const destination=link.record?{recordId:link.id,preview}:
                 {fileId:link.id,taskId:link.taskId,showTasks:link.showTasks};
-              if(!scoutHost().showNotificationTarget?.(destination))
+              if(!scoutHost().showNotificationTarget?.(destination,window))
                 $('assistant-status').textContent='I couldn’t open this item. Check that it’s still available.';
               return;
             }
@@ -858,7 +877,7 @@ function syncAssistantConversation() {
       for(const event of message.calendarReceipts || []){
         const open=()=>{
           const day=localDayKey(calendarDate(event.when));
-          if(!scoutHost().showNotificationTarget?.({type:'Calendar',provider:event.provider,day}))
+          if(!scoutHost().showNotificationTarget?.({type:'Calendar',provider:event.provider,day},window))
             $('assistant-status').textContent='Unable to open this calendar.';
         };
         addResult(scoutAttachmentViews.resultCard(event,{record:true},open));
@@ -866,7 +885,7 @@ function syncAssistantConversation() {
       if(role==='assistant' && ['Code','CRM','Simulations'].includes(message.appTarget?.type)){
         const target=message.appTarget;
         entry.append(openInIcon(button('Open in '+target.type,()=>{
-          if(!scoutHost().showNotificationTarget?.(target))$('assistant-status').textContent='Unable to open this result.';
+          if(!scoutHost().showNotificationTarget?.(target,window))$('assistant-status').textContent='Unable to open this result.';
         })));
       }
       if(role==='assistant' && Array.isArray(message.changes) && message.changes.length)
@@ -1771,7 +1790,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   };
   async function query(allowRead,webQuery,signal=request.signal,digest){
     const usedSources=[];
-    const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
+    const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),...(scope.pageSnapshot?{availableCharacters:scope.pageSnapshot.length}:{}),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
       ...(request.chatCharts?.length?{lastReplyCharts:request.chatCharts.slice(0,8).map(({id,name})=>({id,name}))}:{}),
       ...(lastReplyIds.length && lastReplyIds.length<=8 && lastReplyIds.every(id=>included.has(id))?{lastReplyFileIds:lastReplyIds}:{}),
       ...(completed.length?{completed}:{}),
@@ -1808,7 +1827,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       (selection ? 'Reviewing the selection' : '');
     setAssistantProgress(request,activity || plan?.remaining[0]);
     const customAgent=!webQuery && !selection && !artifactType && request.thread?.id?chatAgent(request.thread.id):null;
-    const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort || customAgent ? 95000 : 45000);
+    const pages=!webQuery && !selection && !digest && !briefing?
+      [...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20)
+        .flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
+        .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20):[];
+    const readWeb=customAgent || (!webQuery && !selection && !digest && !briefing &&
+      (pages.length || history.some(m=>m.role==='user' && /https?:\/\/|\bwww\.|(?<![@.\w-])(?:[\w-]+\.)+[a-z]{2,24}(?:\/|\b)/i.test(m.content))));
+    const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort || readWeb ? 95000 : 45000);
     const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
       const payload=digest || briefing?{
@@ -1817,12 +1842,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }:
         {timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
-        {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
-          ...(customAgent?{agentTools:{apps:(Array.isArray(customAgent.apps)?customAgent.apps:[]).map(app=>app?.id).filter(Boolean),
-            pages:[...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20).flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
-              .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20)}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
+        {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,pageRead:!selection && !!scope?.pageSnapshot,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
+          ...(readWeb?{agentTools:{apps:(Array.isArray(customAgent?.apps)?customAgent.apps:[]).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
       if(request.submission?.voice)payload.voiceCall=true;
-      if(!digest && !selection && !webQuery && !customAgent && (briefing || !allowActions &&
+      if(!digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
       while(bytes>512000 && payload.messages.length>1){
@@ -2055,6 +2078,19 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     if(result.agentStep){
       const {name,args}=result.agentStep;
       if(selection)throw Error('Choose a wider reading scope first.');
+      if(name==='read_current_page'){
+        const snapshot=scope?.pageSnapshot,offset=args.offset,term=args.query;
+        if(!snapshot || !['page','workspace'].includes(scope.mode) || !Number.isSafeInteger(offset) || offset<0 ||
+          offset>snapshot.length || typeof term!=='string' || term.length>160)throw Error('Choose a passage from the current page.');
+        const key=JSON.stringify([name,offset,term]);
+        if(lookups.has(key))throw Error('That passage was already checked. Try another search term.');
+        lookups.add(key);
+        const match=term.trim()?snapshot.toLowerCase().indexOf(term.trim().toLowerCase(),offset):offset;
+        const start=Math.max(offset,match-500),end=Math.min(snapshot.length,start+6000);
+        recordStep(args,{page:scope.pageLabel || scope.label,match:match>=0,
+          text:match>=0?snapshot.slice(start,end):'',next:match>=0 && end<snapshot.length?end:null});
+        continue;
+      }
       if(name==='inspect_account' && automatic){
         const key='account:'+args.source;
         const prompts={usage:'how much usage do i have left',files:'how many files do i have',connections:'list connected apps'};
@@ -2694,7 +2730,8 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const work=pending();
     if(!mine(work) || work.committing)return;
     if(work.submission)work.abort();
-    else work.voice.cancelled=true;
+    else if(work.voice)work.voice.cancelled=true;
+    else work.cancelled=true;
   }
   signal.addEventListener('abort',()=>{
     // Ending audio is independent of stopping a submitted task. Keep pending
@@ -2836,11 +2873,33 @@ function createScoutVoiceSession(signal,onReply,onPreview){
         leave();
         const destination=link.record?{recordId:link.id,preview:true}:
           {fileId:link.id,taskId:link.taskId,showTasks:link.showTasks};
-        if(!scoutHost().showNotificationTarget?.(destination))show();
+        if(!scoutHost().showNotificationTarget?.(destination,window))show();
       };
       group.append(scoutAttachmentViews.resultCard(target,link,open,open));
     }
+    const addReceipt=card=>{
+      if(!card)return;
+      card.addEventListener('click',leave,{capture:true});
+      group.append(card);
+    };
+    if(reply.agentReceipt?.id)addReceipt(scoutActivity.agentCard(reply.agentReceipt));
+    for(const item of Array.isArray(reply.deliveries)?reply.deliveries:[])addReceipt(scoutActivity.deliveryCard(item));
+    if(reply.agentDelivery?.preview)addReceipt(scoutActivity.deliveryCard(reply.agentDelivery.preview));
     if(group.childElementCount)host.append(group);
+    const sources=element('div','','voice-sources'),seen=new Set();
+    for(const cite of Array.isArray(reply.webCitations)?reply.webCitations:[]){
+      let url;
+      try{url=new URL(cite?.url);}catch{continue;}
+      if(!['http:','https:'].includes(url.protocol) || seen.has(url.href))continue;
+      seen.add(url.href);
+      const link=element('a',cite.title || url.hostname);
+      link.href=url.href;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.title=url.hostname;
+      sources.append(link);
+    }
+    if(sources.childElementCount)host.append(sources);
   }
   return {send,status,decide,queueAction,show,preview,listen};
 }
@@ -2881,7 +2940,7 @@ async function sendAssistantMessage(value,queued=null) {
     }
     // A different chat owns the composer after a tab switch. Keep this send
     // with the original chat until its scope can be resolved again.
-    if(submission.voice?.cancelled)return;
+    if(submission.cancelled || submission.voice?.cancelled)return;
     while(assistantThreadId!==thread && assistantOpenTabs.has(thread)){
       submission.resume=Promise.withResolvers();
       await submission.resume.promise;

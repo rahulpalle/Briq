@@ -308,6 +308,7 @@ async function main(){
     await say('Create agent');
     await idle();
     await caption('Scheduled a single check.');
+    await page.locator('#scout-voice .attachment-group').filter({hasText:'Follow-up check'}).waitFor();
     await say('Monitor completed tasks for me');
     await review.filter({hasText:'Launch'}).waitFor();
     await say('Create agent');

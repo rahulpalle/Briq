@@ -99,6 +99,8 @@ body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
 #scout-voice :is(.voice-actions,.voice-queue) button:hover{opacity:.8}
 #scout-voice :is(.voice-actions,.voice-queue) button:disabled{opacity:.45;cursor:default}
 #scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) :is(.voice-queue,.voice-panel){display:none}
+#scout-voice .voice-sources{display:grid;gap:6px;font-size:13px;text-align:center}
+#scout-voice .voice-sources a{color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-underline-offset:3px}
 #scout-voice .voice-content .attachment-group{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 #scout-voice .voice-content .scout-file-card{width:min(100%,240px)}
 #scout-voice .voice-content .scout-rich-reply{font-size:14px}

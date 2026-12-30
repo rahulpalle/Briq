@@ -3174,8 +3174,18 @@ if(window.parent===window){
 }
 if(window.parent===window){
   // Only accept known Briq destinations. Never follow URLs in a model response.
-  window.showNotificationTarget=target=>{
+  window.showNotificationTarget=(target,fromChat)=>{
     const {type,fileId,recordId,provider,connectionId}=target;
+    // When opening a Scout result, keep the originating chat and its call
+    // visible. Reuse the other side even if focus has shifted since the reply.
+    const side=fromChat && document.body.classList.contains('tab-body-split') ?
+      splitItems.findIndex(tab=>(liveBodies.get(tab)?.contentWindow || window)===fromChat):-1;
+    const reveal=tab=>{
+      if(side<0)return showBodies(tab);
+      const destination=tab || paneTabs.flat().find(item=>slotOf(item)===nativeTabKey);
+      if(destination && destination!==splitItems[side])placeInPane(destination,1-side);
+      else if(!destination)showBodies(tab);
+    };
     if($('file-action-dialog').open)return false;
     if($('settings-dialog').open)window.hideSettingsPage();
     if(type==='Space' && target.sharedFileId){void openSharedFile(target.sharedFileId);return true;}
@@ -3205,7 +3215,7 @@ if(window.parent===window){
         owner?.scoutEditorHere?.()?.routeFile?.id===fileId;
       const match=[...liveBodies].find(([,frame])=>matches(frame.contentDocument?.defaultView));
       if(match || matches(window)){
-        showBodies(match?.[0] || null);
+        reveal(match?.[0] || null);
         if(target.showTasks)showTasks(match?.[1].contentDocument || document);
         return true;
       }
@@ -3260,7 +3270,7 @@ if(window.parent===window){
         });
       },{once:true});
     }
-    showBodies(tab);
+    reveal(tab);
     return true;
   };
   // Reveal the original conversation without replacing the current editor or draft.

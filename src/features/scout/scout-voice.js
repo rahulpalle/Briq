@@ -492,9 +492,8 @@ window.installScoutVoice=function(logo){
     if(active)return setView("Window")
     const ctx=new AudioContext({sampleRate:16000})
     const drawer=document.querySelector('#scout-chat-drawer:not([hidden])')
-    const frame=document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])')
-    const pane=frame?.contentDocument?.defaultView
-    const owner=drawer?.contentDocument?.defaultView || (pane?.isFullPageScout?.()?pane:window)
+    const chatPane=scoutVisiblePanes().find(pane=>pane?.tabNavigationController && pane.isFullPageScout?.() && pane.scoutChatVisible?.())
+    const owner=drawer?.contentDocument?.defaultView || chatPane || window
     const lifecycle=new AbortController()
     const chat=(owner.createScoutVoiceSession || createScoutVoiceSession)(lifecycle.signal,reply=>answer(c,reply),preview=>{
       if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away)listen(c,preview)

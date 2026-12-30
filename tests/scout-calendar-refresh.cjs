@@ -10,7 +10,15 @@ async function verify(browser,base,mode,width){
   page.setDefaultNavigationTimeout(30000);
   await page.route('https://**/*',route=>route.abort());
   await page.addInitScript(value=>window===top && localStorage.setItem('synchronous.theme',value),mode);
-  await page.clock.setFixedTime(new Date('2026-12-21T18:00:00Z'));
+  // Only freeze the date. A full clock mock erases the navigation timing
+  // entry the app uses to distinguish an actual reload from a fresh visit.
+  await page.addInitScript(now=>{
+    const RealDate=Date;
+    window.Date=class extends RealDate{
+      constructor(...args){super(...(args.length?args:[now]));}
+      static now(){return now;}
+    };
+  },Date.parse('2026-12-21T18:00:00Z'));
   const posts=[];
   await page.route('**/api/calendars/status',r=>r.fulfill({json:{google:{connected:true,email:'qa@example.test'}}}));
   await page.route('**/api/calendars/google/events*',r=>{
@@ -18,39 +26,47 @@ async function verify(browser,base,mode,width){
     return r.fulfill({json:{ok:true,events:[]}});
   });
   await page.goto(base+'/calendar/timeGridWeek/2026-12-21',{waitUntil:'domcontentloaded'});
-  const trigger=page.locator('.global-tab-bar #assistant'), prompt=page.locator('#assistant-prompt');
+  const trigger=page.locator('.global-tab-bar #assistant');
+  const chat=page.frameLocator('iframe.live-tab-body[data-side=right]:not([hidden])');
+  const prompt=chat.locator('#assistant-prompt');
   await page.locator('.calendar-grid.fc').waitFor();
   await page.evaluate(()=>setWorkspacePreference('assistantModel','local'));
   assert.equal(await trigger.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   await trigger.click();
+  await prompt.waitFor();
+  await prompt.evaluate(async()=>{
+    await loadAssistantModels();
+    setWorkspacePreference('assistantModel','local');
+  });
   async function ask(text){
+    await prompt.waitFor();
     await prompt.fill(text);
     await prompt.press('Enter');
   }
   await ask('hi');
-  await page.locator('.assistant-assistant').first().waitFor();
+  await chat.locator('.assistant-assistant').first().waitFor();
   await page.reload({waitUntil:'domcontentloaded'});
   await prompt.waitFor();
   assert.equal(await trigger.getAttribute('aria-expanded'),'true');
-  await page.locator('.assistant-assistant').first().waitFor();
+  await chat.locator('.assistant-assistant').first().waitFor();
   await ask('add event for today at 4 pm central. invite guest@example.test');
-  await page.locator('.scout-approve').waitFor();
+  await chat.locator('.scout-approve').waitFor();
   assert.equal(posts.length,0);
-  await page.locator('.scout-approve').click();
-  await page.locator('.assistant-assistant').filter({hasText:'on Google Calendar'}).waitFor();
+  await chat.locator('.scout-approve').click();
+  await chat.locator('.assistant-assistant').filter({hasText:'on Google Calendar'}).waitFor();
   assert.equal(posts.length,1);
   assert.equal(posts[0].start,'2026-12-21T22:00:00.000Z');
   assert.deepEqual(posts[0].guests,['guest@example.test']);
   await ask('hello');
-  await page.locator('.assistant-assistant').nth(2).waitFor();
-  if(process.env.SCREENSHOTS)await page.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-scout.png'});
+  await chat.locator('.assistant-assistant').nth(2).waitFor();
+  if(process.env.SCREENSHOTS)await chat.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-scout.png'});
   await page.route('**/api/calendars/status',r=>r.fulfill({json:{}}));
   await page.reload({waitUntil:'domcontentloaded'});
   await ask('add event for today at 4 pm central. invite guest@example.test');
-  await page.locator('.assistant-assistant').filter({hasText:'Connect Google Calendar'}).waitFor();
-  assert.equal(await page.locator('#assistant-status').textContent(),'');
+  await chat.locator('.assistant-assistant').filter({hasText:'Connect Google Calendar'}).waitFor();
+  assert.equal(await chat.locator('#assistant-status').textContent(),'');
   assert.equal(posts.length,1);
-  if(process.env.SCREENSHOTS)await page.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-disconnected.png'});
+  if(process.env.SCREENSHOTS)await chat.locator('#assistant-panel').screenshot({path:process.env.SCREENSHOTS+'/'+mode+'-disconnected.png'});
   await trigger.click();
   assert.equal(await trigger.getAttribute('aria-expanded'),'false');
   const hoverColor=async control=>{
@@ -61,7 +77,7 @@ async function verify(browser,base,mode,width){
       return getComputedStyle(el).backgroundColor;
     });
   };
-  const menu=page.locator('.global-tab-bar [aria-label="Selected tab actions"]');
+  const menu=page.locator('.global-tab-bar button[aria-label="Selected tab actions"]');
   const reference=await hoverColor(menu);
   assert.notEqual(reference,'rgba(0, 0, 0, 0)');
   assert.equal(await hoverColor(trigger),reference);

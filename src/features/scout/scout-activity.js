@@ -28,7 +28,7 @@ const scoutActivity=(()=>{
       const {provider,connectionId,messageId,roomId,workspace}=target;
       const destination=mail?{type:'Email',provider,connectionId,messageId,folder:draft?'drafts':'sent'}:
         {type:'Messages',roomId,workspace,messageId};
-      if(!scoutHost().showNotificationTarget?.(destination))
+      if(!scoutHost().showNotificationTarget?.(destination,window))
         $('assistant-status').textContent='I couldn’t open this '+(mail?'email.':'conversation.');
     };
     function preview(){
@@ -82,7 +82,7 @@ const scoutActivity=(()=>{
   }
   function agentCard({name,id,task,when}){
     const open=()=>{
-      if(!scoutHost().showNotificationTarget?.({type:'Agents',section:'agent',id}))
+      if(!scoutHost().showNotificationTarget?.({type:'Agents',section:'agent',id},window))
         $('assistant-status').textContent='I couldn’t open the agent.';
     };
     const card=attachmentCardsUI.card({name,type:'Agent'},{open,icon:outlineIcon('agents'),expand:outlineIcon('expandPreview'),label:'Open '+name});
