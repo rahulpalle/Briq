@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scout · Matched model comparison</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6fa;--paper:#fff;--ink:#102641;--muted:#516681;--soft:#e9eff5;--rule:#dbe3ed;--blue:#2059ce;--green:#037b73;--peer:#7489a3;--accent:var(--blue);--warn:#ac4b10}
+@media(prefers-color-scheme:dark){:root{--bg:#0a101a;--paper:#111c2a;--ink:#edf4ff;--muted:#a7b8ce;--rule:#27374a;--soft:#1d2b3c;--blue:#79a9ff;--green:#46cebc;--peer:#758ea9;--warn:#f9b975}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:32px 28px 50px}p,h1,h2,h3{margin:0}a,.label{color:var(--blue)}
+.label{font-size:12px;text-transform:uppercase;letter-spacing:2px;font-weight:700}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.15;margin:9px 0;letter-spacing:-.04em}
+h2{font-size:21px;letter-spacing:-.02em}p{color:var(--muted)}.flex{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+section{margin-top:20px;background:var(--paper);border:1px solid var(--rule);border-radius:20px;padding:22px 26px}
+nav{display:flex;gap:4px;background:var(--soft);border-radius:12px;padding:4px}
+button,select{background:transparent;border:0;border-radius:9px;line-height:1.35;font-family:inherit;font-size:14px;font-weight:600;color:var(--ink);padding:10px 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--accent);color:var(--paper)}select{border:1px solid var(--rule);max-width:100%;background:var(--paper)}
+#stats{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:20px;margin:22px 0 12px}
+#stats b{display:block;line-height:1.15;font-size:clamp(24px,3vw,34px);letter-spacing:-.04em;margin:5px 0}
+small,.muted,th{color:var(--muted);font-size:13px}#stats div:first-child b,.focus{color:var(--accent)}
+#plot{margin:20px 0 14px}.barrow{display:grid;grid-template-columns:28px minmax(205px,28%) 1fr 76px;align-items:center;gap:8px;margin:9px 0;font-size:14px}
+.barrow span:first-child{text-align:left}.barrow span:last-child{text-align:right}
+.scale{font-size:12px;color:var(--muted)}.scale div{display:flex;justify-content:space-between}
+.track{height:16px;position:relative;border-radius:4px;background:var(--soft)}
+.track b{display:block;height:100%;background:var(--peer);border-radius:4px}
+.focus .track b{background:var(--accent)}.focus{font-weight:700}.track i{position:absolute;left:80%;height:calc(100% + 6px);top:-3px;border-left:1px dashed var(--ink)}
+#note{margin-top:16px;border-top:1px solid var(--rule);padding-top:13px;font-size:14px}
+table{width:100%;border-collapse:collapse;text-align:right;margin-top:10px}
+th,td{border-bottom:1px solid var(--rule);padding:10px 6px}
+th:first-child,td:first-child{text-align:left;padding-left:0}tr:last-child td{border:0}
+summary{cursor:pointer;color:var(--blue);font-weight:600;margin:16px 0 4px}tbody tr:hover{background:var(--soft)}.down{color:var(--warn)}.up{color:var(--green)}
+footer{margin-top:18px;font-size:13px}footer p{margin-top:8px}
+@media(max-width:720px){main{padding:20px 12px}section{padding:16px}#stats{grid-template-columns:1fr 1fr;gap:15px}.barrow{grid-template-columns:23px 1fr 63px;font-size:13px;gap:4px;margin:12px 0}.track{grid-column:2;grid-row:2;height:11px}.scale{display:none}.barrow span:last-child{grid-row:1;grid-column:3}.barrow span:nth-child(2){grid-column:2}td,th{font-size:12px;padding:9px 4px}.extra{display:none}select{width:100%}}
+</style>
+<main>
+<div class="label">Scout &nbsp; / &nbsp; Local evaluation</div>
+<div class="flex"><h1>Accuracy on the same questions</h1><nav aria-label="Scout mode"><button data-mode="text">Chat</button><button data-mode="voice">Call transcript</button></nav></div>
+<p>17 MMLU subjects · 100 questions each · Ten historical model results from Stanford HELM v1.13.0</p>
+<section id="overall"><div class="flex"><h2 id="heading">Model comparison</h2><select aria-label="Question set" id="set"><option value="">All 17 subjects</option></select></div>
+<div id="stats"></div>
+<div id="plot"></div>
+<small>Dashed line at 80%. Each mode ranks separately against the same ten models. Tied scores share a rank.</small>
+<p id="note"></p>
+</section>
+<section><h2>What changed by subject</h2><p>Each row shows the number correct out of 100. The earlier run used the 4B model.</p>
+<table><thead><tr><th>Subject</th><th>Before</th><th>Chat</th><th>Call</th><th class="extra">Both correct</th><th class="extra">5th peer</th></tr></thead><tbody id="detail"></tbody></table>
+</section>
+<section id="repair" hidden><h2>Follow-up on changed questions</h2><p id="repairNote"></p><div id="repairTable"></div></section>
+<section id="retest" hidden><h2>Separate reasoning and knowledge tests</h2>
+<p>Each cell shows the number correct per mode. These samples overlap with other tests and do not affect the model ranking.</p>
+<div id="retestTable"></div><p id="python" style="margin-top:12px"></p><p id="math" style="margin-top:12px"></p><details><summary>See all 21 parts of the 230-question sample</summary><div id="parts"></div></details></section>
+<section><h2>Voice checks</h2><p id="paired"></p><div id="audio"></div></section>
+<footer><p>Scout used the local Qwen3.5-9B Q6_K model and app tools. Stanford supplied five examples per question. Scout received none. Both modes ran independently. Call tests start at the final transcript. This comparison uses identical question text, options and keys with different inference settings. It measures one sample, and cannot establish a current provider ranking.</p>
+<p><a href="https://crfm.stanford.edu/helm/mmlu/v1.13.0/">Stanford HELM archive</a> · <a href="scout-rematch.json">Results</a> · <a href="SCOUT-REMATCH.md">Method and limitations</a></p></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const el=id=>document.getElementById(id),d=JSON.parse(el('data').textContent);
+const names=['World history','Physics','Computer science','Marketing','Management','Professional accounting','Business ethics','Public relations','Econometrics','Statistics','Macroeconomics','Microeconomics','Clinical knowledge','Professional medicine','Sociology','Formal logic','Psychology'];
+let mode='text';
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+d.subjects.forEach((s,i)=>el('set').add(new Option(names[i],String(i))));
+const num=n=>n.toLocaleString('en-US');
+const fifth=arr=>[...arr].sort((a,b)=>b-a)[4];
+function render(){
+  const selected=el('set').value,idx=selected===''?null:+selected;
+  const rows=idx===null?d.subjects:[d.subjects[idx]],total=rows.length*100;
+  const pct=n=>(n/total*100).toFixed(2)+'%';
+  const sum=f=>rows.reduce((n,s)=>n+f(s),0);
+  const peers=d.competitors.map(p=>({...p,score:sum(s=>s.before[p.id])}));
+  const before=sum(s=>s.before[mode]),now=sum(s=>s[mode].correct),rank=1+peers.filter(p=>p.score>now).length;
+  const label=mode==='text'?'Scout chat':'Scout call transcript';
+  document.documentElement.style.setProperty('--accent',mode==='text'?'var(--blue)':'var(--green)');
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+  const threshold=fifth(peers.map(p=>p.score)),need=Math.max(0,threshold+1-now);
+  el('stats').innerHTML=[[label,pct(now),num(now)+' / '+num(total)+' correct'],['Earlier Scout',pct(before),num(before)+' / '+num(total)+' correct'],['Rank','#'+rank,(peers.some(p=>p.score===now)?'Tied · ':'')+'11 entries'],['5th peer',pct(threshold),need?num(need)+' more to exceed':'Cleared']].map(([t,a,b])=>'<div><small>'+t+'</small><b>'+a+'</b><small>'+b+'</small></div>').join('');
+  const all=[...peers,{id:'scout',name:label,score:now}].sort((a,b)=>b.score-a.score);
+  el('plot').innerHTML='<div class="barrow scale"><span></span><span>System</span><div><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div><span>Accuracy</span></div>'+all.map(p=>'<div class="barrow model '+(p.id==='scout'?'focus':'')+'"><span>'+(all.findIndex(a=>a.score===p.score)+1)+'</span><span>'+esc(p.name)+'</span><div class="track"><b style="width:'+pct(p.score)+'"></b><i></i></div><span>'+pct(p.score)+'</span></div>').join('');
+  el('note').textContent=label+' gained '+sum(s=>s[mode].gained.length)+' answers and lost '+sum(s=>s[mode].lost.length)+' against its earlier run. '+num(total-now)+' missed, including '+sum(s=>s[mode].errors)+' request errors. '+(now>total*.8?'It cleared 80%.':num(Math.floor(total*.8)+1-now)+' more correct answers would put it above 80%.');
+}
+el('detail').innerHTML=d.subjects.map((s,i)=>{
+  const prior=s.before.text===s.before.voice?s.before.text:s.before.text+' / '+s.before.voice;
+  const both=[...s.text.bits].filter((b,j)=>b==='1'&&s.voice.bits[j]==='1').length;
+  return '<tr><td>'+names[i]+'</td><td>'+prior+'</td>'+['text','voice'].map(m=>'<td class="'+(s[m].correct<s.before[m]?'down':s[m].correct>s.before[m]?'up':'')+'">'+s[m].correct+'</td>').join('')+'<td class="extra">'+both+'</td><td class="extra">'+fifth(d.competitors.map(p=>s.before[p.id]))+'</td></tr>';
+}).join('');
+el('paired').textContent='The modes both answered '+num(d.pairs.both)+' of '+num(d.count)+' correctly. Their responses differed on '+d.pairs.differentAnswers+' questions.';
+if(d.repair){
+  const {perMode,before,after,fullTablesWithMatchingChoice:tables}=d.repair;
+  el('repair').hidden=false;
+  el('repairNote').textContent='The repairs affected '+perMode+' prompts. This separate replay leaves the original ranking unchanged. The last column counts misses where Scout returned the correct letter with the requested truth table. The grader accepts only a letter.';
+  el('repairTable').innerHTML='<table><thead><tr><th>Mode</th><th>Before</th><th>After</th><th>Errors before / after</th><th>Table misses</th></tr></thead><tbody>'+
+    ['text','voice'].map(m=>'<tr><td>'+(m==='text'?'Chat':'Call')+'</td><td>'+before[m].correct+'/'+perMode+'</td><td>'+after[m].correct+'/'+perMode+'</td><td>'+before[m].errors+' / '+after[m].errors+'</td><td>'+tables[m]+'</td></tr>').join('')+'</tbody></table>';
+}
+if(d.retest){
+  const labels={gsm8k:'GSM8K word problems',date_understanding:'Date reasoning',object_counting:'Object counting',multistep_arithmetic_two:'Arithmetic',word_sorting:'Word sorting',boolean_expressions:'Boolean logic',cruxeval:'Python output'};
+  const {reasoning,subjects,prior}=d.retest;
+  const line=(t,n,a,b,x,y)=>'<tr><td>'+esc(t)+'</td><td>'+n+'</td><td class="extra">'+(a===b?a:a+' / '+b)+'</td><td>'+x+'</td><td>'+y+'</td></tr>';
+  const sum=(m,k)=>reasoning.reduce((v,r)=>v+r[m][k],0);
+  const all=subjects.uniqueQuestions;
+  const small=subjects.breadth;
+  el('retestTable').innerHTML='<table><thead><tr><th>Test</th><th>Count</th><th class="extra">Before</th><th>Chat</th><th>Call</th></tr></thead><tbody>'+
+    reasoning.map(r=>line(labels[r.name],r.total,r.text.before,r.voice.before,r.text.correct,r.voice.correct)).join('')+
+    line('Seven tests combined',700,sum('text','before'),sum('voice','before'),sum('text','correct'),sum('voice','correct'))+
+    line('Separate subject sample',all.perMode,prior.uniqueQuestions.text,prior.uniqueQuestions.voice,all.text,all.voice)+
+    line('Of which broader knowledge',small.perMode,prior.breadth.text,prior.breadth.voice,small.text,small.voice)+'</tbody></table>';
+  const titles={...labels,'arc-easy':'ARC Easy','arc-challenge':'ARC Challenge',openbook:'OpenBookQA',sciq:'SciQ',qasc:'QASC',quartz:'QuaRTz',commonsense:'CommonsenseQA',hellaswag:'HellaSwag',copa:'COPA',winogrande:'WinoGrande',boolq:'BoolQ',strategy:'StrategyQA',race:'RACE','mmlu-history':'World history','mmlu-physics':'Physics','mmlu-math':'Mathematics',codemmlu:'Computer science',aqua:'AQuA'};
+  el('parts').innerHTML='<table><thead><tr><th>Test</th><th>Count</th><th class="extra">Before</th><th>Chat</th><th>Call</th></tr></thead><tbody>'+
+    Object.entries(subjects.subjects).map(([id,s])=>line(titles[id]||id,s.perMode,prior.subjects[id].text,prior.subjects[id].voice,s.text,s.voice)).join('')+'</tbody></table>';
+  if(d.retest.pythonReplay){
+    const {text,voice,total}=d.retest.pythonReplay;
+    el('python').textContent='A separate Python replay after the evaluator update scored '+text.correct+'/'+total+' in chat and '+voice.correct+'/'+total+' by call transcript. The original seven-test total stays unchanged.';
+  }
+  if(d.retest.mathReplay){
+    const {text,voice}=d.retest.mathReplay;
+    const summary=r=>r.correct+'/100 and '+r.smallerSample.correct+'/20';
+    el('math').textContent='The shorter math instruction scored '+summary(text)+' in chat and '+summary(voice)+' by transcript. These are separate replays on the original questions.';
+  }
+  el('retest').hidden=false;
+}
+if(d.audio)el('audio').innerHTML='<table><tbody>'+d.audio.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+num(a.passed)+' / '+num(a.total)+'</td><td>'+(a.passed/a.total*100).toFixed(1)+'%</td></tr>').join('')+'</tbody></table>';
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;render()});
+el('set').onchange=render;render();
+</script>
+</html>

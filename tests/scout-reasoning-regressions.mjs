@@ -318,6 +318,20 @@ test('ranked plural choices can return several labels without triggering a long 
   }
 });
 
+test('compact math respects profile, format and action boundaries',async()=>{
+  const prompt='The shop packed 8 crates, 7 bottles each. How many bottles are there?';
+  const query=(input,profile='qwen35-9b-q6')=>classify(input,'8 * 7 = 56\nAnswer: 56',undefined,profile);
+  const {sent,body}=await query(prompt);
+  assert.match(sent.messages[0].content,/short plain-text equations/);
+  assert.equal(body.text,'56');
+  assert.equal(sent.messages.at(-1).content,prompt);
+  for(const [input,profile] of [[prompt,null],['Explain the steps. '+prompt],['Send the results. '+prompt],
+      [prompt+options(['48','56'])],[prompt+' Give only the final answer.']]){
+    const {sent}=await query(input,profile);
+    assert.doesNotMatch(sent.messages[0].content,/short plain-text equations/);
+  }
+});
+
 test('the 9B profile validates a single token and leaves ordinary requests unconstrained',async()=>{
   const prompt='Which path is shorter?'+options(['2 km','5 km','3 km']);
   const ask=(text,reply)=>classify(text,reply,undefined,'qwen35-9b-q6');

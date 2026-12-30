@@ -361,7 +361,10 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       const representation=/\b(?:only|just)\b[^\n.]{0,80}\b(?:python )?repr\b/i.test(prompt);
       const wordProblem=numeric && !previous.length && !terse && /[.!?]\s+\S/.test(prompt) &&
         !/\b(?:my|our|your|account|portfolio|advice|prescription|dose|diagnosis|transfer|send|post|search|schedule)\b/i.test(prompt);
-      const system=tokenChoice?'Choose the single best answer. Return only its letter.':wordProblem?
+      const compactMath=wordProblem && profile==='qwen35-9b-q6';
+      const system=tokenChoice?'Choose the single best answer. Return only its letter.':compactMath?
+        'You are Scout. Solve the quantitative question with short plain-text equations. Track units, counts and time periods. Distinguish one-time and recurring amounts, totals and per-unit amounts. Check the requested quantity. For a determined answer, end on its own line with Answer: followed by only a number, without units or separators. Do not repeat the question or use markup. If essential information is missing, ask for it. You have no tools and cannot perform actions.':
+        wordProblem?
         'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
         instruction+
         (representation?'Follow Python semantics, including ordering, mutations and string escaping. Output only the returned value in Python repr syntax with no code fences or explanation.':

@@ -1,6 +1,14 @@
 # Scout local audit · December 30, 2026 UTC
 
-**In progress.** The public diagnostic measures the unchanged code at `0f67ef5`. Fixes have their own test runs. This is a local engineering comparison. There is no score for any external provider and no model training in this run.
+**Completed on the earlier 4B build.** The [interactive audit](scout-audit100.html) and [results by subject](scout-audit100.json) cover 10,000 pairs on revision `0f67ef5`. A second grading pass reproduced the same result byte for byte.
+
+| Mode | Correct | Accuracy |
+|---|---:|---:|
+| Chat | 6,322 / 10,000 | 63.22% |
+| Call transcript | 6,321 / 10,000 | 63.21% |
+| Both correct | 6,320 / 10,000 | 63.20% |
+
+Of the 100 suites, three passed every question in both modes. The two modes differed on 31 answers. The 30 request errors count as misses across 20,000 attempts. This run measures the earlier configuration. Later fixes have separate tests. The [matched model comparison](SCOUT-REMATCH.md) uses a different sample.
 
 ## How to interpret the scores
 

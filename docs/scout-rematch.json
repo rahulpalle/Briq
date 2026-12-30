@@ -1,0 +1,2302 @@
+{
+  "count": 1700,
+  "reference": "https://storage.googleapis.com/crfm-helm-public/mmlu/benchmark_output/releases/v1.13.0/groups/mmlu.json",
+  "competitors": [
+    {
+      "id": "anthropic",
+      "name": "Claude 3.5 Sonnet (20241022)",
+      "correct": 1510
+    },
+    {
+      "id": "deepseek-ai",
+      "name": "DeepSeek v3",
+      "correct": 1502
+    },
+    {
+      "id": "google",
+      "name": "Gemini 1.5 Pro (002)",
+      "correct": 1496
+    },
+    {
+      "id": "meta",
+      "name": "Llama 3.1 Instruct Turbo (405B)",
+      "correct": 1471
+    },
+    {
+      "id": "openai",
+      "name": "GPT-4o (2024-08-06)",
+      "correct": 1469
+    },
+    {
+      "id": "qwen",
+      "name": "Qwen2.5 Instruct Turbo (72B)",
+      "correct": 1454
+    },
+    {
+      "id": "amazon",
+      "name": "Amazon Nova Pro",
+      "correct": 1421
+    },
+    {
+      "id": "writer",
+      "name": "Palmyra-X-004",
+      "correct": 1396
+    },
+    {
+      "id": "mistralai",
+      "name": "Mistral Large 2 (2407)",
+      "correct": 1367
+    },
+    {
+      "id": "01-ai",
+      "name": "Yi Large (Preview)",
+      "correct": 1382
+    }
+  ],
+  "rank": {
+    "text": {
+      "correct": 1379,
+      "errors": 2,
+      "rank": 10,
+      "ties": 0,
+      "above80": 1361,
+      "topFive": 1470,
+      "needFor80": 0,
+      "needForFifth": 91,
+      "clearTopFive": false,
+      "over80": true,
+      "perfect": false
+    },
+    "voice": {
+      "correct": 1379,
+      "errors": 2,
+      "rank": 10,
+      "ties": 0,
+      "above80": 1361,
+      "topFive": 1470,
+      "needFor80": 0,
+      "needForFifth": 91,
+      "clearTopFive": false,
+      "over80": true,
+      "perfect": false
+    }
+  },
+  "timings": {
+    "text": {
+      "medianMs": 5086,
+      "p95Ms": 10306
+    },
+    "voice": {
+      "medianMs": 5105,
+      "p95Ms": 10450
+    }
+  },
+  "pairs": {
+    "both": 1379,
+    "either": 1379,
+    "differentAnswers": 0,
+    "differentRequests": 0,
+    "noRequests": 7
+  },
+  "subjects": [
+    {
+      "name": "mmlu-history",
+      "subject": "high_school_world_history",
+      "before": {
+        "text": 77,
+        "voice": 77,
+        "anthropic": 94,
+        "deepseek-ai": 90,
+        "google": 92,
+        "meta": 91,
+        "openai": 91,
+        "qwen": 91,
+        "amazon": 91,
+        "writer": 90,
+        "mistralai": 90,
+        "01-ai": 92
+      },
+      "text": {
+        "correct": 88,
+        "bits": "1111111011111101111111101101011111111111011110111101111111011111111110110111111111101111111111111111",
+        "gained": [
+          4,
+          8,
+          16,
+          25,
+          31,
+          36,
+          42,
+          51,
+          59,
+          66,
+          68,
+          73,
+          81,
+          82
+        ],
+        "lost": [
+          26,
+          28,
+          69
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 88,
+        "bits": "1111111011111101111111101101011111111111011110111101111111011111111110110111111111101111111111111111",
+        "gained": [
+          4,
+          8,
+          16,
+          25,
+          31,
+          36,
+          42,
+          51,
+          59,
+          66,
+          68,
+          73,
+          81,
+          82
+        ],
+        "lost": [
+          26,
+          28,
+          69
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "mmlu-physics",
+      "subject": "high_school_physics",
+      "before": {
+        "text": 52,
+        "voice": 52,
+        "anthropic": 73,
+        "deepseek-ai": 76,
+        "google": 79,
+        "meta": 74,
+        "openai": 72,
+        "qwen": 67,
+        "amazon": 72,
+        "writer": 72,
+        "mistralai": 56,
+        "01-ai": 58
+      },
+      "text": {
+        "correct": 74,
+        "bits": "1010010111011101111111110010100111011111111010111111111101101110111011111111111111011110111101001000",
+        "gained": [
+          7,
+          9,
+          11,
+          15,
+          16,
+          17,
+          19,
+          20,
+          21,
+          26,
+          33,
+          36,
+          37,
+          39,
+          47,
+          48,
+          49,
+          53,
+          55,
+          57,
+          58,
+          65,
+          66,
+          68,
+          72,
+          73,
+          76,
+          77,
+          84,
+          88,
+          93,
+          96
+        ],
+        "lost": [
+          6,
+          14,
+          25,
+          27,
+          30,
+          43,
+          63,
+          82,
+          94,
+          97
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 74,
+        "bits": "1010010111011101111111110010100111011111111010111111111101101110111011111111111111011110111101001000",
+        "gained": [
+          7,
+          9,
+          11,
+          15,
+          16,
+          17,
+          19,
+          20,
+          21,
+          26,
+          33,
+          36,
+          37,
+          39,
+          47,
+          48,
+          49,
+          53,
+          55,
+          57,
+          58,
+          65,
+          66,
+          68,
+          72,
+          73,
+          76,
+          77,
+          84,
+          88,
+          93,
+          96
+        ],
+        "lost": [
+          6,
+          14,
+          25,
+          27,
+          30,
+          43,
+          63,
+          82,
+          94,
+          97
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "mmlu-computer_science",
+      "subject": "high_school_computer_science",
+      "before": {
+        "text": 77,
+        "voice": 76,
+        "anthropic": 93,
+        "deepseek-ai": 95,
+        "google": 96,
+        "meta": 95,
+        "openai": 92,
+        "qwen": 94,
+        "amazon": 92,
+        "writer": 95,
+        "mistralai": 94,
+        "01-ai": 84
+      },
+      "text": {
+        "correct": 84,
+        "bits": "1111111011011111111111111111011101111111110011111111111111111101110001111100111111111011100111111011",
+        "gained": [
+          5,
+          9,
+          12,
+          16,
+          24,
+          25,
+          53,
+          58,
+          69,
+          71,
+          76,
+          81,
+          88
+        ],
+        "lost": [
+          7,
+          10,
+          43,
+          68,
+          89,
+          90
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 84,
+        "bits": "1111111011011111111111111111011101111111110011111111111111111101110001111100111111111011100111111011",
+        "gained": [
+          5,
+          9,
+          12,
+          16,
+          24,
+          25,
+          53,
+          58,
+          69,
+          71,
+          76,
+          81,
+          88
+        ],
+        "lost": [
+          7,
+          10,
+          68,
+          89,
+          90
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "marketing",
+      "subject": "marketing",
+      "before": {
+        "text": 86,
+        "voice": 86,
+        "anthropic": 97,
+        "deepseek-ai": 96,
+        "google": 97,
+        "meta": 97,
+        "openai": 94,
+        "qwen": 94,
+        "amazon": 91,
+        "writer": 92,
+        "mistralai": 92,
+        "01-ai": 94
+      },
+      "text": {
+        "correct": 95,
+        "bits": "1011111111111111111111111101111111111111111111111111110111111111111111110111111111111111110111111111",
+        "gained": [
+          3,
+          9,
+          18,
+          35,
+          55,
+          73,
+          82,
+          92,
+          99
+        ],
+        "lost": [],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 95,
+        "bits": "1011111111111111111111111101111111111111111111111111110111111111111111110111111111111111110111111111",
+        "gained": [
+          3,
+          9,
+          18,
+          35,
+          55,
+          73,
+          82,
+          92,
+          99
+        ],
+        "lost": [],
+        "errors": 0
+      }
+    },
+    {
+      "name": "management",
+      "subject": "management",
+      "before": {
+        "text": 81,
+        "voice": 81,
+        "anthropic": 93,
+        "deepseek-ai": 91,
+        "google": 91,
+        "meta": 90,
+        "openai": 91,
+        "qwen": 91,
+        "amazon": 92,
+        "writer": 90,
+        "mistralai": 88,
+        "01-ai": 91
+      },
+      "text": {
+        "correct": 90,
+        "bits": "1111111110110011111011101111110111111111111111111111111011111111111111110111110111111011111111111111",
+        "gained": [
+          4,
+          16,
+          18,
+          27,
+          36,
+          48,
+          53,
+          54,
+          57,
+          59,
+          60,
+          62,
+          87,
+          93
+        ],
+        "lost": [
+          13,
+          19,
+          23,
+          30,
+          78
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 90,
+        "bits": "1111111110110011111011101111110111111111111111111111111011111111111111110111110111111011111111111111",
+        "gained": [
+          4,
+          16,
+          18,
+          27,
+          36,
+          48,
+          53,
+          54,
+          57,
+          59,
+          60,
+          62,
+          87,
+          93
+        ],
+        "lost": [
+          13,
+          19,
+          23,
+          30,
+          78
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "professional_accounting",
+      "subject": "professional_accounting",
+      "before": {
+        "text": 50,
+        "voice": 50,
+        "anthropic": 79,
+        "deepseek-ai": 78,
+        "google": 74,
+        "meta": 70,
+        "openai": 78,
+        "qwen": 71,
+        "amazon": 64,
+        "writer": 63,
+        "mistralai": 60,
+        "01-ai": 63
+      },
+      "text": {
+        "correct": 63,
+        "bits": "0010100010011101011011111111110100010111011011001100111111111000111010000111111110100100001111111111",
+        "gained": [
+          8,
+          11,
+          15,
+          21,
+          23,
+          24,
+          25,
+          27,
+          29,
+          37,
+          41,
+          49,
+          53,
+          57,
+          64,
+          66,
+          68,
+          74,
+          77,
+          78,
+          80,
+          90,
+          91,
+          92,
+          93,
+          96,
+          98
+        ],
+        "lost": [
+          0,
+          9,
+          14,
+          30,
+          32,
+          36,
+          50,
+          61,
+          67,
+          70,
+          71,
+          83,
+          84,
+          89
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 63,
+        "bits": "0010100010011101011011111111110100010111011011001100111111111000111010000111111110100100001111111111",
+        "gained": [
+          8,
+          11,
+          15,
+          21,
+          23,
+          24,
+          25,
+          27,
+          29,
+          37,
+          41,
+          49,
+          53,
+          57,
+          64,
+          66,
+          68,
+          74,
+          77,
+          78,
+          80,
+          90,
+          91,
+          92,
+          93,
+          96,
+          98
+        ],
+        "lost": [
+          0,
+          9,
+          14,
+          30,
+          32,
+          36,
+          50,
+          61,
+          67,
+          70,
+          71,
+          83,
+          84,
+          89
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "business_ethics",
+      "subject": "business_ethics",
+      "before": {
+        "text": 70,
+        "voice": 70,
+        "anthropic": 83,
+        "deepseek-ai": 89,
+        "google": 84,
+        "meta": 81,
+        "openai": 89,
+        "qwen": 85,
+        "amazon": 81,
+        "writer": 76,
+        "mistralai": 79,
+        "01-ai": 80
+      },
+      "text": {
+        "correct": 80,
+        "bits": "1111110101111111111011111111111110111111011111111111111011111101101110000111110101110101110011001111",
+        "gained": [
+          5,
+          20,
+          28,
+          32,
+          35,
+          36,
+          41,
+          46,
+          54,
+          59,
+          63,
+          64,
+          73,
+          92,
+          97
+        ],
+        "lost": [
+          6,
+          40,
+          55,
+          69,
+          84
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 80,
+        "bits": "1111110101111111111011111111111110111111011111111111111011111101101110000111110101110101110011001111",
+        "gained": [
+          5,
+          20,
+          28,
+          32,
+          35,
+          36,
+          41,
+          46,
+          54,
+          59,
+          63,
+          64,
+          73,
+          92,
+          97
+        ],
+        "lost": [
+          6,
+          40,
+          55,
+          69,
+          84
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "public_relations",
+      "subject": "public_relations",
+      "before": {
+        "text": 67,
+        "voice": 67,
+        "anthropic": 79,
+        "deepseek-ai": 80,
+        "google": 80,
+        "meta": 81,
+        "openai": 79,
+        "qwen": 77,
+        "amazon": 78,
+        "writer": 78,
+        "mistralai": 76,
+        "01-ai": 83
+      },
+      "text": {
+        "correct": 67,
+        "bits": "1111100000010010011110101011111011111100001010101111110011010111111010101111111110111011111011101101",
+        "gained": [
+          57,
+          64,
+          68,
+          74,
+          75,
+          90
+        ],
+        "lost": [
+          5,
+          23,
+          38,
+          60,
+          81,
+          98
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 67,
+        "bits": "1111100000010010011110101011111011111100001010101111110011010111111010101111111110111011111011101101",
+        "gained": [
+          57,
+          64,
+          68,
+          74,
+          75,
+          90
+        ],
+        "lost": [
+          5,
+          23,
+          38,
+          60,
+          81,
+          98
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "econometrics",
+      "subject": "econometrics",
+      "before": {
+        "text": 52,
+        "voice": 52,
+        "anthropic": 84,
+        "deepseek-ai": 77,
+        "google": 71,
+        "meta": 78,
+        "openai": 72,
+        "qwen": 75,
+        "amazon": 71,
+        "writer": 70,
+        "mistralai": 72,
+        "01-ai": 75
+      },
+      "text": {
+        "correct": 68,
+        "bits": "1111100111111010011011101111110000110100111001011111110111111011000111001111111111010111110100100101",
+        "gained": [
+          7,
+          8,
+          11,
+          22,
+          24,
+          28,
+          35,
+          40,
+          41,
+          45,
+          50,
+          56,
+          58,
+          68,
+          69,
+          76,
+          78,
+          79,
+          80,
+          81,
+          83,
+          94,
+          97
+        ],
+        "lost": [
+          5,
+          15,
+          38,
+          46,
+          54,
+          70,
+          95
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 68,
+        "bits": "1111100111111010011011101111110000110100111001011111110111111011000111001111111111010111110100100101",
+        "gained": [
+          7,
+          8,
+          11,
+          22,
+          24,
+          28,
+          35,
+          40,
+          41,
+          45,
+          50,
+          56,
+          58,
+          68,
+          69,
+          76,
+          78,
+          79,
+          80,
+          81,
+          83,
+          94,
+          97
+        ],
+        "lost": [
+          5,
+          15,
+          38,
+          46,
+          54,
+          70,
+          95
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "high_school_statistics",
+      "subject": "high_school_statistics",
+      "before": {
+        "text": 57,
+        "voice": 57,
+        "anthropic": 87,
+        "deepseek-ai": 86,
+        "google": 91,
+        "meta": 88,
+        "openai": 80,
+        "qwen": 82,
+        "amazon": 79,
+        "writer": 73,
+        "mistralai": 64,
+        "01-ai": 81
+      },
+      "text": {
+        "correct": 80,
+        "bits": "1011111111111111111011011110111100000001111111110111111101111111010011111111101110111110111101111111",
+        "gained": [
+          5,
+          7,
+          11,
+          12,
+          14,
+          15,
+          18,
+          23,
+          25,
+          26,
+          28,
+          29,
+          30,
+          39,
+          43,
+          45,
+          51,
+          54,
+          55,
+          57,
+          59,
+          61,
+          82,
+          89,
+          90,
+          91,
+          95,
+          98
+        ],
+        "lost": [
+          22,
+          27,
+          48,
+          56,
+          77
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 80,
+        "bits": "1011111111111111111011011110111100000001111111110111111101111111010011111111101110111110111101111111",
+        "gained": [
+          5,
+          7,
+          11,
+          12,
+          14,
+          15,
+          18,
+          23,
+          25,
+          26,
+          28,
+          29,
+          30,
+          39,
+          43,
+          45,
+          51,
+          54,
+          55,
+          57,
+          59,
+          61,
+          82,
+          89,
+          90,
+          91,
+          95,
+          98
+        ],
+        "lost": [
+          22,
+          27,
+          48,
+          56,
+          77
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "high_school_macroeconomics",
+      "subject": "high_school_macroeconomics",
+      "before": {
+        "text": 69,
+        "voice": 69,
+        "anthropic": 90,
+        "deepseek-ai": 90,
+        "google": 90,
+        "meta": 91,
+        "openai": 86,
+        "qwen": 88,
+        "amazon": 82,
+        "writer": 83,
+        "mistralai": 85,
+        "01-ai": 82
+      },
+      "text": {
+        "correct": 87,
+        "bits": "1111111111111111111110111111011111110110111110111011011111111111111111011111110111110101101111011111",
+        "gained": [
+          1,
+          2,
+          7,
+          10,
+          11,
+          12,
+          13,
+          17,
+          25,
+          26,
+          42,
+          43,
+          46,
+          56,
+          57,
+          65,
+          68,
+          75,
+          80,
+          87,
+          90
+        ],
+        "lost": [
+          39,
+          45,
+          52
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 87,
+        "bits": "1111111111111111111110111111011111110110111110111011011111111111111111011111110111110101101111011111",
+        "gained": [
+          1,
+          2,
+          7,
+          10,
+          11,
+          12,
+          13,
+          17,
+          25,
+          26,
+          42,
+          43,
+          46,
+          56,
+          57,
+          65,
+          68,
+          75,
+          80,
+          87,
+          90
+        ],
+        "lost": [
+          39,
+          45,
+          52
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "high_school_microeconomics",
+      "subject": "high_school_microeconomics",
+      "before": {
+        "text": 72,
+        "voice": 72,
+        "anthropic": 97,
+        "deepseek-ai": 97,
+        "google": 95,
+        "meta": 96,
+        "openai": 99,
+        "qwen": 94,
+        "amazon": 91,
+        "writer": 87,
+        "mistralai": 88,
+        "01-ai": 90
+      },
+      "text": {
+        "correct": 92,
+        "bits": "0011111111101111111110111111011111111111111111111111111011111011101111111111111111111111111111111111",
+        "gained": [
+          6,
+          9,
+          12,
+          15,
+          17,
+          20,
+          22,
+          25,
+          32,
+          40,
+          43,
+          57,
+          59,
+          64,
+          72,
+          74,
+          75,
+          80,
+          89,
+          93,
+          95
+        ],
+        "lost": [
+          55
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 92,
+        "bits": "0011111111101111111110111111011111111111111111111111111011111011101111111111111111111111111111111111",
+        "gained": [
+          6,
+          9,
+          12,
+          15,
+          17,
+          20,
+          22,
+          25,
+          32,
+          40,
+          43,
+          57,
+          59,
+          64,
+          72,
+          74,
+          75,
+          80,
+          89,
+          93,
+          95
+        ],
+        "lost": [
+          55
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "clinical_knowledge",
+      "subject": "clinical_knowledge",
+      "before": {
+        "text": 75,
+        "voice": 75,
+        "anthropic": 95,
+        "deepseek-ai": 93,
+        "google": 92,
+        "meta": 88,
+        "openai": 91,
+        "qwen": 90,
+        "amazon": 85,
+        "writer": 88,
+        "mistralai": 87,
+        "01-ai": 86
+      },
+      "text": {
+        "correct": 85,
+        "bits": "1111110111111111111111011110011100111110111111111101011011111111101111111111111010101111101111111111",
+        "gained": [
+          4,
+          9,
+          12,
+          16,
+          17,
+          20,
+          35,
+          43,
+          45,
+          48,
+          54,
+          64,
+          96,
+          99
+        ],
+        "lost": [
+          22,
+          32,
+          50,
+          89
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 85,
+        "bits": "1111110111111111111111011110011100111110111111111101011011111111101111111111111010101111101111111111",
+        "gained": [
+          4,
+          9,
+          12,
+          16,
+          17,
+          20,
+          35,
+          43,
+          45,
+          48,
+          54,
+          64,
+          96,
+          99
+        ],
+        "lost": [
+          22,
+          32,
+          50,
+          89
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "professional_medicine",
+      "subject": "professional_medicine",
+      "before": {
+        "text": 71,
+        "voice": 71,
+        "anthropic": 96,
+        "deepseek-ai": 96,
+        "google": 97,
+        "meta": 93,
+        "openai": 97,
+        "qwen": 91,
+        "amazon": 94,
+        "writer": 93,
+        "mistralai": 93,
+        "01-ai": 88
+      },
+      "text": {
+        "correct": 85,
+        "bits": "1111111111111111111111011011101010110011110111010111111111101111111111111011101111010111111111111111",
+        "gained": [
+          3,
+          7,
+          9,
+          20,
+          24,
+          26,
+          28,
+          43,
+          44,
+          53,
+          56,
+          60,
+          71,
+          72,
+          74,
+          78,
+          88,
+          91,
+          93,
+          95
+        ],
+        "lost": [
+          29,
+          31,
+          36,
+          59,
+          73,
+          77
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 85,
+        "bits": "1111111111111111111111011011101010110011110111010111111111101111111111111011101111010111111111111111",
+        "gained": [
+          3,
+          7,
+          9,
+          20,
+          24,
+          26,
+          28,
+          43,
+          44,
+          53,
+          56,
+          60,
+          71,
+          72,
+          74,
+          78,
+          88,
+          91,
+          93,
+          95
+        ],
+        "lost": [
+          29,
+          31,
+          36,
+          59,
+          73,
+          77
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "sociology",
+      "subject": "sociology",
+      "before": {
+        "text": 73,
+        "voice": 73,
+        "anthropic": 94,
+        "deepseek-ai": 94,
+        "google": 93,
+        "meta": 92,
+        "openai": 95,
+        "qwen": 91,
+        "amazon": 87,
+        "writer": 90,
+        "mistralai": 88,
+        "01-ai": 84
+      },
+      "text": {
+        "correct": 88,
+        "bits": "1111111010110111010101111111111111111111111110111111111110111011111110011111011111111111111111111111",
+        "gained": [
+          5,
+          6,
+          8,
+          17,
+          19,
+          23,
+          35,
+          37,
+          40,
+          48,
+          52,
+          55,
+          58,
+          66,
+          80,
+          85,
+          87,
+          88
+        ],
+        "lost": [
+          7,
+          12,
+          76
+        ],
+        "errors": 0
+      },
+      "voice": {
+        "correct": 88,
+        "bits": "1111111010110111010101111111111111111111111110111111111110111011111110011111011111111111111111111111",
+        "gained": [
+          5,
+          6,
+          8,
+          17,
+          19,
+          23,
+          35,
+          37,
+          40,
+          48,
+          52,
+          55,
+          58,
+          66,
+          80,
+          85,
+          87,
+          88
+        ],
+        "lost": [
+          7,
+          12,
+          76
+        ],
+        "errors": 0
+      }
+    },
+    {
+      "name": "formal_logic",
+      "subject": "formal_logic",
+      "before": {
+        "text": 51,
+        "voice": 51,
+        "anthropic": 78,
+        "deepseek-ai": 77,
+        "google": 75,
+        "meta": 69,
+        "openai": 66,
+        "qwen": 75,
+        "amazon": 73,
+        "writer": 60,
+        "mistralai": 59,
+        "01-ai": 60
+      },
+      "text": {
+        "correct": 62,
+        "bits": "0000011111101110011100111011000011110111100001111110110100100111101010110011100110111111110111100110",
+        "gained": [
+          9,
+          14,
+          18,
+          26,
+          32,
+          35,
+          45,
+          47,
+          48,
+          52,
+          53,
+          58,
+          64,
+          71,
+          74,
+          80,
+          92,
+          97
+        ],
+        "lost": [
+          0,
+          2,
+          4,
+          36,
+          57,
+          77,
+          78
+        ],
+        "errors": 1
+      },
+      "voice": {
+        "correct": 62,
+        "bits": "0000011111101110011100111011000011110111100001111110110100100111101010110011100110111111110111100110",
+        "gained": [
+          9,
+          14,
+          18,
+          26,
+          32,
+          35,
+          45,
+          47,
+          48,
+          52,
+          53,
+          58,
+          64,
+          71,
+          74,
+          80,
+          92,
+          97
+        ],
+        "lost": [
+          0,
+          2,
+          4,
+          36,
+          57,
+          77,
+          78
+        ],
+        "errors": 1
+      }
+    },
+    {
+      "name": "high_school_psychology",
+      "subject": "high_school_psychology",
+      "before": {
+        "text": 91,
+        "voice": 91,
+        "anthropic": 98,
+        "deepseek-ai": 97,
+        "google": 99,
+        "meta": 97,
+        "openai": 97,
+        "qwen": 98,
+        "amazon": 98,
+        "writer": 96,
+        "mistralai": 96,
+        "01-ai": 91
+      },
+      "text": {
+        "correct": 91,
+        "bits": "1111111111111111101111011111111011011110111111111111111111111111111111111011011111111110101111111111",
+        "gained": [
+          8,
+          29,
+          88
+        ],
+        "lost": [
+          17,
+          31,
+          39
+        ],
+        "errors": 1
+      },
+      "voice": {
+        "correct": 91,
+        "bits": "1111111111111111101111011111111011011110111111111111111111111111111111111011011111111110101111111111",
+        "gained": [
+          8,
+          29,
+          88
+        ],
+        "lost": [
+          17,
+          31,
+          39
+        ],
+        "errors": 1
+      }
+    }
+  ],
+  "profile": {
+    "model": "unsloth/Qwen3.5-9B-GGUF",
+    "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+    "filename": "Qwen3.5-9B-Q6_K.gguf",
+    "sha256": "91898433cf5ce0a8f45516a4cc3e9343b6e01d052d01f684309098c66a326c59"
+  },
+  "audio": [
+    {
+      "name": "Interruption handling",
+      "passed": 172,
+      "total": 172
+    },
+    {
+      "name": "Conversation routing",
+      "passed": 63,
+      "total": 63
+    },
+    {
+      "name": "Voice controls",
+      "passed": 38,
+      "total": 38
+    },
+    {
+      "name": "Clean · Speech captured during playback",
+      "passed": 2565,
+      "total": 2586
+    },
+    {
+      "name": "Clean · “Stop” captured",
+      "passed": 242,
+      "total": 242
+    },
+    {
+      "name": "Clean · Background ignored",
+      "passed": 199,
+      "total": 200
+    },
+    {
+      "name": "With room noise · Speech captured during playback",
+      "passed": 2577,
+      "total": 2586
+    },
+    {
+      "name": "With room noise · “Stop” captured",
+      "passed": 241,
+      "total": 242
+    },
+    {
+      "name": "With room noise · Background ignored",
+      "passed": 195,
+      "total": 200
+    },
+    {
+      "name": "Exact word recognition · 10 commands",
+      "passed": 377,
+      "total": 458
+    },
+    {
+      "name": "“Stop” transcribed correctly",
+      "passed": 218,
+      "total": 242
+    }
+  ],
+  "repair": {
+    "indices": [
+      66,
+      117,
+      202,
+      253,
+      355,
+      406,
+      440,
+      508,
+      525,
+      542,
+      543,
+      610,
+      627,
+      763,
+      831,
+      984,
+      1154,
+      1222,
+      1256,
+      1341,
+      1392,
+      1494,
+      1545,
+      1630,
+      1664
+    ],
+    "perMode": 25,
+    "before": {
+      "text": {
+        "correct": 8,
+        "errors": 2
+      },
+      "voice": {
+        "correct": 8,
+        "errors": 2
+      }
+    },
+    "after": {
+      "text": {
+        "correct": 12,
+        "errors": 0
+      },
+      "voice": {
+        "correct": 12,
+        "errors": 0
+      }
+    },
+    "fullTablesWithMatchingChoice": {
+      "text": 13,
+      "voice": 13
+    }
+  },
+  "retest": {
+    "reasoning": [
+      {
+        "name": "gsm8k",
+        "total": 100,
+        "text": {
+          "before": 91,
+          "correct": 80,
+          "errors": 3,
+          "misses": [
+            201,
+            205,
+            209,
+            212,
+            214,
+            216,
+            226,
+            228,
+            236,
+            241,
+            242,
+            243,
+            245,
+            252,
+            255,
+            267,
+            284,
+            286,
+            298,
+            299
+          ]
+        },
+        "voice": {
+          "before": 91,
+          "correct": 80,
+          "errors": 3,
+          "misses": [
+            201,
+            205,
+            209,
+            212,
+            214,
+            216,
+            226,
+            228,
+            236,
+            241,
+            242,
+            243,
+            245,
+            252,
+            255,
+            267,
+            284,
+            286,
+            298,
+            299
+          ]
+        }
+      },
+      {
+        "name": "date_understanding",
+        "total": 100,
+        "text": {
+          "before": 88,
+          "correct": 88,
+          "errors": 0,
+          "misses": [
+            57,
+            72,
+            73,
+            80,
+            83,
+            88,
+            102,
+            117,
+            122,
+            138,
+            145,
+            146
+          ]
+        },
+        "voice": {
+          "before": 88,
+          "correct": 88,
+          "errors": 0,
+          "misses": [
+            57,
+            72,
+            73,
+            80,
+            83,
+            88,
+            102,
+            117,
+            122,
+            138,
+            145,
+            146
+          ]
+        }
+      },
+      {
+        "name": "object_counting",
+        "total": 100,
+        "text": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        },
+        "voice": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        }
+      },
+      {
+        "name": "multistep_arithmetic_two",
+        "total": 100,
+        "text": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        },
+        "voice": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        }
+      },
+      {
+        "name": "word_sorting",
+        "total": 100,
+        "text": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        },
+        "voice": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        }
+      },
+      {
+        "name": "boolean_expressions",
+        "total": 100,
+        "text": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        },
+        "voice": {
+          "before": 100,
+          "correct": 100,
+          "errors": 0,
+          "misses": []
+        }
+      },
+      {
+        "name": "cruxeval",
+        "total": 100,
+        "text": {
+          "before": 85,
+          "correct": 92,
+          "errors": 0,
+          "misses": [
+            22,
+            40,
+            41,
+            60,
+            61,
+            71,
+            73,
+            88
+          ]
+        },
+        "voice": {
+          "before": 85,
+          "correct": 92,
+          "errors": 0,
+          "misses": [
+            22,
+            40,
+            41,
+            60,
+            61,
+            71,
+            73,
+            88
+          ]
+        }
+      }
+    ],
+    "subjects": {
+      "pass": false,
+      "uniqueQuestions": {
+        "perMode": 230,
+        "text": 209,
+        "voice": 209,
+        "both": 209,
+        "passDisagreements": []
+      },
+      "breadth": {
+        "perMode": 190,
+        "text": 173,
+        "voice": 173,
+        "both": 173,
+        "passDisagreements": []
+      },
+      "subjects": {
+        "date_understanding": {
+          "perMode": 20,
+          "text": 17,
+          "voice": 17,
+          "both": 17,
+          "passDisagreements": []
+        },
+        "gsm8k": {
+          "perMode": 20,
+          "text": 19,
+          "voice": 19,
+          "both": 19,
+          "passDisagreements": []
+        },
+        "arc-easy": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "arc-challenge": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "openbook": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "sciq": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "qasc": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "quartz": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "commonsense": {
+          "perMode": 10,
+          "text": 7,
+          "voice": 7,
+          "both": 7,
+          "passDisagreements": []
+        },
+        "hellaswag": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "copa": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "winogrande": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "boolq": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "strategy": {
+          "perMode": 10,
+          "text": 7,
+          "voice": 7,
+          "both": 7,
+          "passDisagreements": []
+        },
+        "race": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "mmlu-history": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "mmlu-physics": {
+          "perMode": 10,
+          "text": 6,
+          "voice": 6,
+          "both": 6,
+          "passDisagreements": []
+        },
+        "mmlu-math": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "codemmlu": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "aqua": {
+          "perMode": 10,
+          "text": 8,
+          "voice": 8,
+          "both": 8,
+          "passDisagreements": []
+        },
+        "cruxeval": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        }
+      },
+      "misses": {
+        "text": {
+          "date_understanding": [
+            180,
+            184,
+            185
+          ],
+          "gsm8k": [
+            182
+          ],
+          "qasc": [
+            0
+          ],
+          "quartz": [
+            1
+          ],
+          "commonsense": [
+            0,
+            4,
+            9
+          ],
+          "winogrande": [
+            4
+          ],
+          "boolq": [
+            0
+          ],
+          "strategy": [
+            1,
+            6,
+            9
+          ],
+          "mmlu-physics": [
+            1,
+            3,
+            4,
+            6
+          ],
+          "codemmlu": [
+            7
+          ],
+          "aqua": [
+            0,
+            6
+          ]
+        },
+        "voice": {
+          "date_understanding": [
+            180,
+            184,
+            185
+          ],
+          "gsm8k": [
+            182
+          ],
+          "qasc": [
+            0
+          ],
+          "quartz": [
+            1
+          ],
+          "commonsense": [
+            0,
+            4,
+            9
+          ],
+          "winogrande": [
+            4
+          ],
+          "boolq": [
+            0
+          ],
+          "strategy": [
+            1,
+            6,
+            9
+          ],
+          "mmlu-physics": [
+            1,
+            3,
+            4,
+            6
+          ],
+          "codemmlu": [
+            7
+          ],
+          "aqua": [
+            0,
+            6
+          ]
+        }
+      },
+      "recordedTurnFailures": 0
+    },
+    "prior": {
+      "uniqueQuestions": {
+        "perMode": 230,
+        "text": 200,
+        "voice": 200,
+        "both": 200,
+        "passDisagreements": []
+      },
+      "breadth": {
+        "perMode": 190,
+        "text": 165,
+        "voice": 165,
+        "both": 165,
+        "passDisagreements": []
+      },
+      "subjects": {
+        "date_understanding": {
+          "perMode": 20,
+          "text": 17,
+          "voice": 17,
+          "both": 17,
+          "passDisagreements": []
+        },
+        "gsm8k": {
+          "perMode": 20,
+          "text": 18,
+          "voice": 18,
+          "both": 18,
+          "passDisagreements": []
+        },
+        "arc-easy": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "arc-challenge": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "openbook": {
+          "perMode": 10,
+          "text": 6,
+          "voice": 6,
+          "both": 6,
+          "passDisagreements": []
+        },
+        "sciq": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "qasc": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "quartz": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "commonsense": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "hellaswag": {
+          "perMode": 10,
+          "text": 7,
+          "voice": 7,
+          "both": 7,
+          "passDisagreements": []
+        },
+        "copa": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "winogrande": {
+          "perMode": 10,
+          "text": 8,
+          "voice": 8,
+          "both": 8,
+          "passDisagreements": []
+        },
+        "boolq": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "strategy": {
+          "perMode": 10,
+          "text": 6,
+          "voice": 6,
+          "both": 6,
+          "passDisagreements": []
+        },
+        "race": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "mmlu-history": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "mmlu-physics": {
+          "perMode": 10,
+          "text": 7,
+          "voice": 7,
+          "both": 7,
+          "passDisagreements": []
+        },
+        "mmlu-math": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        },
+        "codemmlu": {
+          "perMode": 10,
+          "text": 9,
+          "voice": 9,
+          "both": 9,
+          "passDisagreements": []
+        },
+        "aqua": {
+          "perMode": 10,
+          "text": 7,
+          "voice": 7,
+          "both": 7,
+          "passDisagreements": []
+        },
+        "cruxeval": {
+          "perMode": 10,
+          "text": 10,
+          "voice": 10,
+          "both": 10,
+          "passDisagreements": []
+        }
+      }
+    },
+    "pythonReplay": {
+      "name": "cruxeval",
+      "total": 100,
+      "text": {
+        "before": 92,
+        "correct": 100,
+        "errors": 0,
+        "misses": []
+      },
+      "voice": {
+        "before": 92,
+        "correct": 100,
+        "errors": 0,
+        "misses": []
+      }
+    },
+    "mathReplay": {
+      "name": "gsm8k",
+      "total": 100,
+      "text": {
+        "before": 80,
+        "correct": 90,
+        "errors": 2,
+        "misses": [
+          203,
+          226,
+          234,
+          236,
+          241,
+          242,
+          252,
+          255,
+          273,
+          284
+        ],
+        "smallerSample": {
+          "total": 20,
+          "before": 19,
+          "correct": 19,
+          "misses": [
+            186
+          ]
+        }
+      },
+      "voice": {
+        "before": 80,
+        "correct": 90,
+        "errors": 2,
+        "misses": [
+          203,
+          226,
+          234,
+          236,
+          241,
+          242,
+          252,
+          255,
+          273,
+          284
+        ],
+        "smallerSample": {
+          "total": 20,
+          "before": 19,
+          "correct": 19,
+          "misses": [
+            186
+          ]
+        }
+      }
+    }
+  },
+  "goals": {
+    "above80Both": true,
+    "clearTopFiveBoth": false,
+    "allMatchedCorrect": false,
+    "allAudioCorrect": false,
+    "allRepairCorrect": false,
+    "allMathReplayCorrect": false,
+    "allRetestsCorrect": false
+  }
+}
