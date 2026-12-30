@@ -8,7 +8,7 @@ const cwd=fileURLToPath(new URL('..',import.meta.url));
 const git=(...args)=>execFileSync('git',args,{cwd,maxBuffer:8*1024*1024});
 const main=git('rev-parse','origin/main').toString().trim();
 const paths=git('ls-files','--deduplicate','src/features/agents/*.js','src/features/scout/*.js',
-  'src/features/scout/scout-voice.css','src/features/shell/preview-shell.js').toString().trim().split('\n');
+  'src/features/scout/*.css','src/features/shell/preview-shell.js').toString().trim().split('\n');
 const results=[];
 let next=0;
 async function compare(){
