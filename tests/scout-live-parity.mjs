@@ -8,12 +8,13 @@ const cwd=fileURLToPath(new URL('..',import.meta.url));
 const git=(...args)=>execFileSync('git',args,{cwd,maxBuffer:8*1024*1024});
 const main=git('rev-parse','origin/main').toString().trim();
 const paths=git('ls-files','--deduplicate','src/features/agents/*.js','src/features/scout/*.js',
-  'src/features/scout/*.css','src/features/shell/preview-shell.js').toString().trim().split('\n');
+  'src/features/scout/*.css','src/features/shell/preview-shell.js','src/features/settings/workspace-settings.js',
+  'src/features/sharing/public-collab.js','src/styles/style.css','vendor/scout/worker.js').toString().trim().split('\n');
 const results=[];
 let next=0;
 async function compare(){
   while(next<paths.length){
-    const path=paths[next++],file=basename(path);
+    const path=paths[next++],file=path.startsWith('vendor/')?path:basename(path);
     try{
       const url=new URL(file,'https://www.briq.sh/');
       const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000),cache:'no-store'});

@@ -27,7 +27,24 @@ Several late HTTP 503 responses arrived roughly 76 seconds after submission unde
 
 All 1,170 JavaScript regression checks and six Python training tests passed. The suite includes the new paired comparison validator, timeout and cancellation behavior, live audio framing, invalid field edits and source checks. Isolated browser checks covered voice corrections, stopping and resuming, queued requests, stale approvals, readback in the Note editor and background work after closing a tab. Account and provider responses were simulated.
 
-The merged release passed 1,203 Node checks plus 15 additional capture, data and snippet checks. All 100 organization checks passed on an unchanged rerun after the original assessment exited. Earlier runs timed out loading the workspace during two browser checks. The final run kept the original timeout limits. The browser tests also verified both modes with simulated connected apps and exercised the six report views and their subject filters.
+After integrating the production Mail, multiview and meeting changes, the combined release passed 1,223 Node checks and all 100 organization checks. Earlier runs timed out loading the workspace during two browser checks. The final run kept the original timeout limits. Separate browser checks exercised six report views and their subject filters. A queue test previously used “Discard this” as an ordinary sample prompt. Added Chat and Call checks distinguish a quoted phrase from a standalone cancellation. All 324 control checks passed again after the merge.
+
+### Paired model comparison
+
+The [matched run](scout-upgrade-comparison.json) completed 468 turns on the repair branch at 09504e8. Each model answered the same 117 questions in Chat and again through the final Call transcript handler. The two modes had identical scores and identical gains and losses. The table shows the results for one mode. The figures apply to the local models and these specific questions.
+
+| Questions | 9B | 27B | Newly correct | Previously correct answers lost |
+| --- | ---: | ---: | ---: | ---: |
+| Archived replay | 14/17 | 14/17 | 1 | 1 |
+| Business operations | 11/20 | 18/20 | 8 | 1 |
+| Code reading | 11/20 | 14/20 | 7 | 4 |
+| Editing | 20/20 | 20/20 | 0 | 0 |
+| Cash flows | 20/20 | 20/20 | 0 | 0 |
+| Evidence | 20/20 | 20/20 | 0 | 0 |
+| All new questions | 82/100 | 92/100 | 15 | 5 |
+| Overall | 96/117 | 106/117 | 16 | 6 |
+
+The comparison validated the manifest and matching requests. All turns produced a reply. The 27B candidate missed 11 questions per mode and regressed on six previously correct answers. It failed the no-regression check and remains disabled by default. The 100 new questions use five generated formats. They do not establish performance on open-ended work, real microphone audio or a live Grok Bot comparison.
 
 ### What changed
 

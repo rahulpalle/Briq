@@ -1,0 +1,137 @@
+{
+  "manifest": {
+    "seed": 1891158101,
+    "hash": "430c5b175951ebf1b3b928fe43c654feb17d450a7c638dfc419254ab4d3a6d9c",
+    "count": 117
+  },
+  "commit": "09504e82c7f2912c72415e4214e9b6cd2d21270e",
+  "before": "qwen35-9b-q6",
+  "after": "qwen36-27b-q3",
+  "eligibleForFullEvaluation": false,
+  "results": {
+    "text": {
+      "replay": {
+        "count": 17,
+        "before": 14,
+        "after": 14,
+        "gained": 1,
+        "lost": 1,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "business": {
+        "count": 20,
+        "before": 11,
+        "after": 18,
+        "gained": 8,
+        "lost": 1,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "code": {
+        "count": 20,
+        "before": 11,
+        "after": 14,
+        "gained": 7,
+        "lost": 4,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "writing": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "finance": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "evidence": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      }
+    },
+    "voice": {
+      "replay": {
+        "count": 17,
+        "before": 14,
+        "after": 14,
+        "gained": 1,
+        "lost": 1,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "business": {
+        "count": 20,
+        "before": 11,
+        "after": 18,
+        "gained": 8,
+        "lost": 1,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "code": {
+        "count": 20,
+        "before": 11,
+        "after": 14,
+        "gained": 7,
+        "lost": 4,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "writing": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "finance": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "evidence": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      }
+    }
+  }
+}
