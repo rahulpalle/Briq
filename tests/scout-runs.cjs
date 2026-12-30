@@ -94,6 +94,14 @@ async function main(){
       await click('Resume');
       await waitForCall();
       await card.getByText('Running · 1 of 3 complete').waitFor();
+      const elapsed=card.locator('[data-scout-clock]');
+      const first=await elapsed.innerText();
+      await page.waitForFunction(first=>document.querySelector('.scout-run [data-scout-clock]')?.textContent!==first,first);
+      assert.match(await elapsed.innerText(),/\d+s/);
+      const live=await page.evaluate(()=>liveScoutRequests().find(row=>row.planned));
+      assert.equal(live.stepCount,1);
+      assert.equal(live.usage.requests,3);
+      assert.equal(live.usage.measured,0);
       await shot('running');
       await click('Collapse plan');
       assert.equal(await card.locator('li:visible').count(),0);

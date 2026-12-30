@@ -19,6 +19,7 @@
     "benchmark:scout:public": "node tests/scout-public.cjs",
     "benchmark:scout:speech": "node tests/scout-speech.cjs",
     "benchmark:scout:exam": "node --test tests/scout-boundaries.cjs && node tests/scout-control-benchmark.cjs --exam && node tests/scout-workflows.cjs --exam && node tests/scout-workflows.cjs --exam --voice && node tests/scout-workflows.cjs --holdout && node tests/scout-workflows.cjs --holdout --voice && node tests/scout-workflows.cjs --mixed && node tests/scout-workflows.cjs --mixed --voice",
+    "benchmark:scout:runtime": "node --test tests/scout-jobs.mjs tests/scout-specialists.mjs tests/agent-*.mjs && node tests/scout-runs.cjs && node tests/scout-run-continuity.cjs && node tests/collab-session.cjs && node tests/message-receipts.cjs",
     "benchmark:scout:autonomy": "node tests/scout-control-benchmark.cjs && node --test tests/agent-schedules.mjs && node tests/collab-session.cjs && node tests/scout-workflows.cjs --complex && node tests/scout-workflows.cjs --complex --voice && node tests/scout-boardroom.cjs && node tests/scout-boardroom.cjs --voice",
     "benchmark:scout:voice": "node tests/scout-workflows.cjs --voice",
     "benchmark:scout:workflows": "node tests/scout-workflows.cjs",

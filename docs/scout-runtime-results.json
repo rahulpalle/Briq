@@ -1,0 +1,549 @@
+{
+  "scope": "Local development runs with simulated providers. Voice workflow inputs are final transcripts. See SCOUT-RUNTIME-AUDIT.md for methods and limitations.",
+  "dateUTC": "2026-12-30",
+  "browserRestart": [
+    {
+      "origin": "text",
+      "workerMs": 2112,
+      "finishAfterBrowserExitMs": 1,
+      "recoveredMs": 1409,
+      "responses": 2,
+      "receipts": 1,
+      "steps": 2,
+      "tokens": 76
+    },
+    {
+      "origin": "voice",
+      "workerMs": 2044,
+      "finishAfterBrowserExitMs": 1,
+      "recoveredMs": 1280,
+      "responses": 2,
+      "receipts": 1,
+      "steps": 2,
+      "tokens": 76
+    }
+  ],
+  "simulatedDailySchedule": {
+    "days": 7,
+    "invocations": 14,
+    "results": 7,
+    "uniqueIds": 7,
+    "injectedStartDelayMinutes": [
+      0,
+      1,
+      2,
+      5,
+      7,
+      10,
+      14
+    ]
+  },
+  "directMessage": {
+    "droppedAckAndInboxFailure": {
+      "preFixTimeoutMs": 15000,
+      "deliveredAfterMs": 2824
+    }
+  },
+  "speechCommandsCapture": {
+    "listening": {
+      "speech": {
+        "total": 2586,
+        "passed": 2556
+      },
+      "stopSubset": {
+        "total": 242,
+        "passed": 238,
+        "starts": 238
+      },
+      "quiet": {
+        "total": 200,
+        "passed": 198,
+        "starts": 2
+      }
+    },
+    "playback": {
+      "speech": {
+        "total": 2586,
+        "passed": 2544
+      },
+      "stopSubset": {
+        "total": 242,
+        "passed": 232,
+        "starts": 232
+      },
+      "quiet": {
+        "total": 200,
+        "passed": 200,
+        "starts": 0
+      }
+    }
+  },
+  "localWorkflows": [
+    {
+      "channel": "text",
+      "complex": true,
+      "exam": null,
+      "score": {
+        "passed": 96,
+        "total": 96,
+        "persisted": 96,
+        "p50Ms": 233,
+        "p95Ms": 601
+      },
+      "summary": {
+        "Launch across four apps": {
+          "total": 8,
+          "passed": 8
+        },
+        "15 dependent operations": {
+          "total": 8,
+          "passed": 8
+        },
+        "Late duplicate, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Cross-turn project updates": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken multi-step request": {
+          "total": 8,
+          "passed": 8
+        },
+        "Quoted commands as data": {
+          "total": 8,
+          "passed": 8
+        },
+        "Nested files and move": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken unsent draft": {
+          "total": 8,
+          "passed": 8
+        },
+        "Invalid final date, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Conditional change withheld": {
+          "total": 8,
+          "passed": 8
+        },
+        "Two sources and retrieval": {
+          "total": 8,
+          "passed": 8
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    {
+      "channel": "transcript",
+      "complex": true,
+      "exam": null,
+      "score": {
+        "passed": 96,
+        "total": 96,
+        "persisted": 96,
+        "p50Ms": 230,
+        "p95Ms": 593
+      },
+      "summary": {
+        "Launch across four apps": {
+          "total": 8,
+          "passed": 8
+        },
+        "15 dependent operations": {
+          "total": 8,
+          "passed": 8
+        },
+        "Late duplicate, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Cross-turn project updates": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken multi-step request": {
+          "total": 8,
+          "passed": 8
+        },
+        "Quoted commands as data": {
+          "total": 8,
+          "passed": 8
+        },
+        "Nested files and move": {
+          "total": 8,
+          "passed": 8
+        },
+        "Spoken unsent draft": {
+          "total": 8,
+          "passed": 8
+        },
+        "Invalid final date, no partial writes": {
+          "total": 8,
+          "passed": 8
+        },
+        "Conditional change withheld": {
+          "total": 8,
+          "passed": 8
+        },
+        "Two sources and retrieval": {
+          "total": 8,
+          "passed": 8
+        },
+        "Alternate phrasing, dependent tasks": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    {
+      "channel": "text",
+      "complex": false,
+      "exam": "challenge",
+      "score": {
+        "passed": 60,
+        "total": 60,
+        "persisted": 60,
+        "p50Ms": 209,
+        "p95Ms": 323
+      },
+      "summary": {
+        "Overnight block": {
+          "total": 3,
+          "passed": 3
+        },
+        "Compound duration": {
+          "total": 3,
+          "passed": 3
+        },
+        "Shared meridiem": {
+          "total": 3,
+          "passed": 3
+        },
+        "Explicit 24 hour range": {
+          "total": 3,
+          "passed": 3
+        },
+        "Dependent sentences": {
+          "total": 3,
+          "passed": 3
+        },
+        "Natural coordination": {
+          "total": 3,
+          "passed": 3
+        },
+        "Numbered cross-app": {
+          "total": 3,
+          "passed": 3
+        },
+        "Checklist with punctuation": {
+          "total": 3,
+          "passed": 3
+        },
+        "Note in existing folder": {
+          "total": 3,
+          "passed": 3
+        },
+        "Literal multiline": {
+          "total": 3,
+          "passed": 3
+        },
+        "Edit and rename": {
+          "total": 3,
+          "passed": 3
+        },
+        "Owner before project": {
+          "total": 3,
+          "passed": 3
+        },
+        "Delayed prerequisite": {
+          "total": 3,
+          "passed": 3
+        },
+        "Unsupported send dependency": {
+          "total": 3,
+          "passed": 3
+        },
+        "No prefix on bad date": {
+          "total": 3,
+          "passed": 3
+        },
+        "No prefix on missing file": {
+          "total": 3,
+          "passed": 3
+        },
+        "Unsent instruction as data": {
+          "total": 3,
+          "passed": 3
+        },
+        "Independent lookup": {
+          "total": 3,
+          "passed": 3
+        },
+        "No access": {
+          "total": 3,
+          "passed": 3
+        },
+        "List then calendar": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    },
+    {
+      "channel": "transcript",
+      "complex": false,
+      "exam": "challenge",
+      "score": {
+        "passed": 60,
+        "total": 60,
+        "persisted": 60,
+        "p50Ms": 203,
+        "p95Ms": 336
+      },
+      "summary": {
+        "Overnight block": {
+          "total": 3,
+          "passed": 3
+        },
+        "Compound duration": {
+          "total": 3,
+          "passed": 3
+        },
+        "Shared meridiem": {
+          "total": 3,
+          "passed": 3
+        },
+        "Explicit 24 hour range": {
+          "total": 3,
+          "passed": 3
+        },
+        "Dependent sentences": {
+          "total": 3,
+          "passed": 3
+        },
+        "Natural coordination": {
+          "total": 3,
+          "passed": 3
+        },
+        "Numbered cross-app": {
+          "total": 3,
+          "passed": 3
+        },
+        "Checklist with punctuation": {
+          "total": 3,
+          "passed": 3
+        },
+        "Note in existing folder": {
+          "total": 3,
+          "passed": 3
+        },
+        "Literal multiline": {
+          "total": 3,
+          "passed": 3
+        },
+        "Edit and rename": {
+          "total": 3,
+          "passed": 3
+        },
+        "Owner before project": {
+          "total": 3,
+          "passed": 3
+        },
+        "Delayed prerequisite": {
+          "total": 3,
+          "passed": 3
+        },
+        "Unsupported send dependency": {
+          "total": 3,
+          "passed": 3
+        },
+        "No prefix on bad date": {
+          "total": 3,
+          "passed": 3
+        },
+        "No prefix on missing file": {
+          "total": 3,
+          "passed": 3
+        },
+        "Unsent instruction as data": {
+          "total": 3,
+          "passed": 3
+        },
+        "Independent lookup": {
+          "total": 3,
+          "passed": 3
+        },
+        "No access": {
+          "total": 3,
+          "passed": 3
+        },
+        "List then calendar": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    },
+    {
+      "channel": "text",
+      "complex": false,
+      "exam": "transfer",
+      "score": {
+        "passed": 30,
+        "total": 30,
+        "persisted": 30,
+        "p50Ms": 137,
+        "p95Ms": 164
+      },
+      "summary": {
+        "Year and month boundary": {
+          "total": 3,
+          "passed": 3
+        },
+        "Numbered office pack": {
+          "total": 3,
+          "passed": 3
+        },
+        "Embedded step names": {
+          "total": 3,
+          "passed": 3
+        },
+        "Time range and named month": {
+          "total": 3,
+          "passed": 3
+        },
+        "Conditional follow-through": {
+          "total": 3,
+          "passed": 3
+        },
+        "Multiple edits": {
+          "total": 3,
+          "passed": 3
+        },
+        "Reassignment and completion": {
+          "total": 3,
+          "passed": 3
+        },
+        "Bad minute at end": {
+          "total": 3,
+          "passed": 3
+        },
+        "Quoted folder and literal payload": {
+          "total": 3,
+          "passed": 3
+        },
+        "Late duplicate across documents": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    },
+    {
+      "channel": "transcript",
+      "complex": false,
+      "exam": "transfer",
+      "score": {
+        "passed": 30,
+        "total": 30,
+        "persisted": 30,
+        "p50Ms": 137,
+        "p95Ms": 182
+      },
+      "summary": {
+        "Year and month boundary": {
+          "total": 3,
+          "passed": 3
+        },
+        "Numbered office pack": {
+          "total": 3,
+          "passed": 3
+        },
+        "Embedded step names": {
+          "total": 3,
+          "passed": 3
+        },
+        "Time range and named month": {
+          "total": 3,
+          "passed": 3
+        },
+        "Conditional follow-through": {
+          "total": 3,
+          "passed": 3
+        },
+        "Multiple edits": {
+          "total": 3,
+          "passed": 3
+        },
+        "Reassignment and completion": {
+          "total": 3,
+          "passed": 3
+        },
+        "Bad minute at end": {
+          "total": 3,
+          "passed": 3
+        },
+        "Quoted folder and literal payload": {
+          "total": 3,
+          "passed": 3
+        },
+        "Late duplicate across documents": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    },
+    {
+      "channel": "text",
+      "complex": false,
+      "exam": "mixed",
+      "seed": 63481,
+      "score": {
+        "passed": 32,
+        "total": 32,
+        "persisted": 32,
+        "p50Ms": 154,
+        "p95Ms": 188
+      },
+      "summary": {
+        "Interleaved four-app workflow": {
+          "total": 24,
+          "passed": 24
+        },
+        "Late rollback after eleven actions": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    },
+    {
+      "channel": "transcript",
+      "complex": false,
+      "exam": "mixed",
+      "seed": 63481,
+      "score": {
+        "passed": 32,
+        "total": 32,
+        "persisted": 32,
+        "p50Ms": 157,
+        "p95Ms": 192
+      },
+      "summary": {
+        "Interleaved four-app workflow": {
+          "total": 24,
+          "passed": 24
+        },
+        "Late rollback after eleven actions": {
+          "total": 8,
+          "passed": 8
+        }
+      }
+    }
+  ]
+}

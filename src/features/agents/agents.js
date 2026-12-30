@@ -8,7 +8,11 @@ function stopBotRequest(id,prompt){
   return true;
 }
 function liveScoutRequests(){
-  return [...assistantRequests.values(),...assistantHeldReviews.values()].map(r=>({thread:r.thread.id,promptId:r.promptId,at:r.thread.updated}));
+  return [...assistantRequests.values(),...assistantHeldReviews.values()].map(r=>({
+    thread:r.thread.id,promptId:r.promptId,at:r.thread.updated,execution:'foreground',usage:r.agentUsage,retries:r.agentRetries,origin:r.submission?.voice?'voice':'text',
+    phase:r.review || assistantHeldReviews.has(r.promptId) || r.run?.review?'Waiting for approval':
+      r.run?.waiter?'Paused':r.committing?'Saving':r.run?.plan?.remaining[0] || r.progress || 'Working',stepCount:r.run?.done.length || 0,planned:!!r.run
+  }));
 }
 
 const agentTools=(()=>{
@@ -1611,26 +1615,32 @@ const agentTools=(()=>{
     const records=[];
     const jobs=[...scoutPending(),...contexts().flatMap(owner=>owner.liveScoutRequests?.() || [])];
     for(const thread of files){
-      if(!thread.assistantChat || thread.trash || (!thread.agentRun && !workspaceStorage.getItem(scoutAgentRefKey(thread.id))))continue;
+      if(!thread.assistantChat || thread.trash)continue;
+      const assigned=thread.agentRun || workspaceStorage.getItem(scoutAgentRefKey(thread.id));
+      const pending=new Map(jobs.filter(job=>job.thread===thread.id && (assigned || job.planned || job.execution && job.execution!=='foreground')).map(job=>[job.promptId,job]));
+      if(!assigned && !pending.size && !thread.content.some(m=>m.scoutJob || m.activity))continue;
       const agent=chatAgent(thread.id);
-      const pending=new Map(jobs.filter(job=>job.thread===thread.id).map(job=>[job.promptId,job]));
       let prompt;
       for(const message of thread.content){
         if(message.role==='user')prompt=message;
         const job=pending.get(message.id);
-        if(!job && message.role!=='assistant')continue;
+        // One log entry per request, even when an intermediate receipt
+        // already exists while the worker or an approval is still pending.
+        if(!job && (message.role!=='assistant' || pending.has(message.replyTo) ||
+            !assigned && !message.scoutJob && !message.activity))continue;
         const source=message.replyTo?thread.content.find(m=>m.id===message.replyTo) || prompt:prompt;
         const at=message.agentFinishedAt || message.at || job?.at || thread.updated;
         const state=job?'Running':message.agentStopped?'Stopped':message.retryable || message.agentFailed || ['failed','unknown'].includes(message.agentDelivery?.state)?'Failed':'Completed';
         const id=thread.id+'_'+(source?.id || message.id);
         const name=agent?.name || thread.name || 'Scout';
-        records.push({thread,message,source,agent,id,state,at,name});
+        records.push({thread,message,source,agent,id,state,at,name,job});
       }
     }
     for(const agent of savedAgents().filter(agentAutomation.hosted)){
-      const {runningId,runningAt}=agentAutomation.status(agent.id);
+      const {runningId,runningAt,progress,execution,observedStart}=agentAutomation.status(agent.id);
       if(runningId && !files.some(f=>f.id===runningId))records.push({id:'running-'+runningId,hostedId:runningId,
-        agent,name:agent.name,at:runningAt || agent.updated,state:'Running',message:{text:agent.task}});
+        agent,name:agent.name,at:runningAt || agent.updated,state:'Running',message:{text:agent.task},
+        job:{...progress,execution,observedStart,origin:'automation',at:runningAt,retries:(progress?.attempt || 1)-1}});
     }
     return records.sort((a,b)=>b.at-a.at);
   }
@@ -1663,15 +1673,50 @@ const agentTools=(()=>{
     };
     panel.append(result);host.append(panel);
   }
+  function timing(host,record){
+    const {job,agent,source,message}=record;
+    const origin=job?.origin || message.agentOrigin;
+    const execution=job?.execution || message.agentExecution;
+    const start=job?.observedStart || message.agentStartedAt || (job?.execution==='foreground'?source?.at:job?.at) || source?.at;
+    const end=message.agentFinishedAt || message.at;
+    if(origin)fact(host,'message','Input',{voice:'Call Scout',text:'Chat',automation:'Automation'}[origin]);
+    if(execution)fact(host,'activity','Worker',{local:'Local server',hosted:'Cloud',foreground:'This tab'}[execution]);
+    if(job && start){
+      fact(host,'recent','Elapsed','…');
+      scoutLiveClock(host.lastElementChild.lastElementChild,()=>{
+        const last=record.hostedId?agentAutomation.status(agent.id).checkedAt:
+          job.id?scoutPending().find(item=>item.id===job.id)?.checkedAt || job.at:null;
+        return last && Date.now()-last>20000?'Checking status…':scoutRuns.duration(Date.now()-start);
+      });
+      fact(host,'activity','Phase',job.phase || 'Running');
+    }else if(message.agentExpired)fact(host,'recent','Worker','Timed out');
+    else if(start && end>=start && (!message.scoutJob || message.agentFinishedAt)){
+      const elapsed=message.agentElapsedMs ?? end-start;
+      fact(host,'recent','Elapsed',elapsed<1000?'<1s':scoutRuns.duration(elapsed));
+    }
+    const count=job?.stepCount ?? message.agentStepCount ?? message.activity?.steps?.length;
+    if(count!=null)fact(host,'checkmark','Steps',String(count));
+    const lag=job?.lagMs ?? message.agentLagMs;
+    if(lag!=null)fact(host,'scheduledMail','Start delay',Math.ceil(lag/1000)+' s');
+    const retries=job?.retries ?? message.agentRetries;
+    if(retries)fact(host,'recent','Retries',String(retries));
+    const usage=job?.usage || message.agentUsage;
+    if(usage){
+      fact(host,'activity','Model responses',String(usage.requests));
+      fact(host,'activity','Reported tokens',usage.measured?String(usage.tokens)+(usage.measured<usage.requests?' (partial)':''):'Unavailable');
+      if(!job)usageEstimate(host,usage);
+    }
+  }
   function logDetail(page,id){
-    const record=logRecords().find(row=>row.id===id);
+    const record=logRecords().find(row=>row.id===id || id==='running-'+row.thread?.id);
     if(!record)return unavailable(page,'logs');
     const {source,message,thread,agent,state,at,name}=record;
     const controls=[];
     if(record.hostedId){
-      const {main}=detail(page,'logs',name,agent,[workspaceTools.action('Stop',()=>stopHosted(agent,record.hostedId),'close')]);
+      const {main,aside}=detail(page,'logs',name,agent,record.job.committing?[]:[workspaceTools.action('Stop',()=>stopHosted(agent,record.hostedId),'close')]);
       part(main,'Running',agent.task);
       fact(main,'recent','Started',stamp(at));
+      timing(part(aside,'Run details'),record);
       return;
     }
     if(state==='Running')controls.push(workspaceTools.action('Stop',async()=>{
@@ -1679,9 +1724,7 @@ const agentTools=(()=>{
       const job=scoutPending().find(j=>j.thread===thread.id && j.promptId===source?.id);
       if(contexts().some(c=>c.stopBotRequest?.(thread.id,source?.id)))return;
       if(job && !job.live){
-        try{await scoutJobCall('cancel-job',{id:job.id});scoutPendingChange(job.id);
-          writeAssistantMessage(assistantConversation(thread.id),'assistant','Stopped by you.',{replyTo:source.id,agentStopped:true});
-        }catch(error){return workspaceAlert(error.message);}
+        try{await scoutStopJob(job);}catch(error){return workspaceAlert(error.message);}
       }else return workspaceAlert('This run is committing an action or is active in another tab.');
       runsChanged();
     },'stop'));
@@ -1716,15 +1759,9 @@ const agentTools=(()=>{
     if(sources.length)part(aside,'Sources',sources.join(' · '));
     const info=part(aside,'Run details');
     fact(info,'activity','Status',state);
-    if(message.agentUsage){
-      fact(info,'activity','Model requests',String(message.agentUsage.requests));
-      fact(info,'activity','Reported tokens',message.agentUsage.measured?String(message.agentUsage.tokens):'Unavailable');
-    }
-    if(message.agentUsage)usageEstimate(info,message.agentUsage);
-    if(source?.at)fact(info,'recent','Started',stamp(source.at));
-    const end=message.agentFinishedAt || (message.scoutJob && thread.agentRun!=='manual'?null:message.at);
-    if(source?.at && end>=source.at && state!=='Running')fact(info,'recent','Elapsed',Math.ceil((end-source.at)/1000)+' s');
-    fact(info,'scheduledMail','Source',thread.agentRun || 'Chat');
+    if(source?.at)fact(info,'recent','Started',stamp(message.agentStartedAt || source.at));
+    timing(info,record);
+    if(thread.agentRun)fact(info,'scheduledMail','Source',thread.agentRun);
     aside.append(workspaceTools.action('Open conversation',()=>openLog(record),'message'));
   }
   function reminderDetail(page,id,section){
@@ -1851,7 +1888,8 @@ const agentTools=(()=>{
       if(!section)fact(task,'scheduledMail',automationLabel(item),plan.paused?'Paused':'Active',goTo(item.schedule?'automations':'triggers',item.id));
       if(plan.paused)fact(task,'play','Test with sample','',()=>sampleRun(item));
       const status=agentAutomation.status(item.id);
-      if(!plan.paused)note(task,status.hosted && item.background?'Runs even when Briq is closed.':
+      if(!plan.paused)note(task,status.hosted && item.background?(status.execution==='hosted'?'Runs in the cloud while Briq is closed.':
+        status.execution==='local'?'Runs while the local server is awake.':'Checking the background worker.'):
         item.tokenLimit || item.trigger?.event==='webhook'?'Waiting for background sync.':'Runs while Briq is open.');
       if(item.linked || item.background)agentConnect.peek();
       for(const line of agentConnect.describe(item))note(task,line);
@@ -1872,11 +1910,18 @@ const agentTools=(()=>{
       if(status.history?.length){
         const usage=part(aside,'Background history');
         if(status.balance)note(usage,status.balance.day+' · '+status.balance.requests+' model requests · '+status.balance.tokens+' reported tokens');
-        for(const row of status.history.slice(0,6))fact(usage,'recent',stamp(row.at),row.state+' · '+Math.ceil((row.finishedAt-row.at)/1000)+' s');
+        for(const row of status.history.slice(0,6)){
+          const details=[row.state,Math.ceil((row.finishedAt-row.at)/1000)+' s',row.stepCount && row.stepCount+(row.stepCount===1?' step':' steps'),
+            row.lagMs!=null && 'delay '+Math.ceil(row.lagMs/1000)+' s'].filter(Boolean);
+          fact(usage,'recent',stamp(row.at),details.join(' · '));
+        }
       }
-      if(status.runningId)task.append(action('Stop background run',()=>stopHosted(item,status.runningId),'close'));
+      if(status.runningId){
+        fact(task,'activity','Running',status.progress?.phase || 'Running',goTo('logs','running-'+status.runningId));
+        if(!status.progress?.committing)task.append(action('Stop background run',()=>stopHosted(item,status.runningId),'close'));
+      }
       if(item.trigger?.match && !trigger)note(task,'Only for email mentioning '+item.trigger.match+'.');
-      if(item.quiet)note(task,'Runs with nothing to report stay quiet and are left out of this history.');
+      if(item.quiet)note(task,'Quiet runs appear in background history without a new chat.');
       if(!plan.paused && item.background && status.error)note(task,(status.hosted?'The latest changes haven’t reached Briq’s server yet and will be retried. ':'Background runs are unavailable right now. ')+status.error+
         (item.linked && !status.hosted?' Runs made while Briq is open don’t send or archive anything automatically.':''));
       if(!section)task.append(action((plan.paused?'Resume ':'Pause ')+kind,()=>toggleSchedule(item,items),'scheduledMail'));
@@ -2562,7 +2607,11 @@ const agentTools=(()=>{
         const {agent,name,thread,state,at,message}=record;
         const open=goTo(section,record.id);
         const row=directoryRow(list,{icon:agent || 'activity',name,summary:message.text || thread.name,
-          meta:dates(at),status:state,open,options:record.hostedId?[['Stop',()=>stopHosted(agent,record.hostedId)]]:[['View details',open],['Open conversation',()=>openLog(record)]]});
+          meta:dates(at),status:state,open,options:record.hostedId?(record.job.committing?[]:[['Stop',()=>stopHosted(agent,record.hostedId)]]):[['View details',open],['Open conversation',()=>openLog(record)]]});
+        if(record.job){
+          const clock=row.querySelector('.bot-meta span:last-child');
+          if(clock)scoutLiveClock(clock,()=>scoutRuns.duration(Date.now()-(record.job.observedStart || at)));
+        }
         row.dataset.keywords=[record.source?.text,agent?.task].join(' ');
         row.dataset.category=state;row.dataset.agent=agent?.id || '';row.dataset.date=localDayKey(new Date(at));
       }
@@ -2589,6 +2638,15 @@ const agentTools=(()=>{
     addEventListener('load',()=>{
       setTimeout(runSchedules,2000);
       setInterval(runSchedules,30000);
+      let observing=false;
+      async function observe(){
+        if(observing || scheduling || document.hidden || !contexts().some(owner=>owner.document.querySelector('.agents-page')))return;
+        observing=true;
+        try{await agentAutomation.observeRuns(savedAgents());}
+        finally{observing=false;}
+      }
+      setInterval(observe,4000);
+      addEventListener('online',observe);
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)void runSchedules();});
     });
   }

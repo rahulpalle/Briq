@@ -130,6 +130,7 @@ function collabUrl(action,query={}) {
 }
 async function collabRequest(action,query={},data,signal) {
   const response=await fetch(collabUrl(action,query),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',signal,
+    keepalive:action==='message-ack',
     headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
   if(!response.headers.get('content-type')?.includes('application/json')){
     const expired=response.status===401 || (response.redirected && new URL(response.url).pathname==='/sign-in.html');
@@ -153,18 +154,34 @@ function acknowledgeBatch(scope,ids,seen,send){
   });
   for(let i=0;i<pending.length;i+=16){
     const batch=pending.slice(i,i+16);
-    send(batch).catch(()=>{
-      for(const id of batch){
-        const key=scope+'/'+id;
-        if(messageAcknowledgements.get(key)===state)messageAcknowledgements.delete(key);
+    async function confirm(attempt){
+      const active=batch.filter(id=>messageAcknowledgements.get(scope+'/'+id)===state);
+      if(!active.length)return;
+      try{await send(active);}
+      catch(error){
+        // A private unread cursor may have advanced already. Retry the
+        // actual receipt independently, only for this signed-in client.
+        if(attempt<2 && (!error.status || error.status>=500 || error.status===408)){
+          setTimeout(()=>void confirm(attempt+1),attempt?2000:500);
+          return;
+        }
+        for(const id of active){
+          const key=scope+'/'+id;
+          if(messageAcknowledgements.get(key)===state)messageAcknowledgements.delete(key);
+        }
       }
-    });
+    }
+    void confirm(0);
   }
 }
 function acknowledgeMessages(workspace,room,ids,seen=false){
-  const scope=[window.briqIdentity?.id,workspace,room].join('/');
-  acknowledgeBatch(scope,ids,seen,batch=>collabRequest('message-ack',{workspace,room},
-    batch.length===1?{messageId:batch[0],seen}:{messageIds:batch,seen}));
+  const owner=window.briqIdentity?.id;
+  const scope=[owner,workspace,room].join('/');
+  acknowledgeBatch(scope,ids,seen,batch=>{
+    if(window.briqIdentity?.id!==owner)throw Object.assign(Error('Account changed.'),{status:401});
+    return collabRequest('message-ack',{workspace,room},
+      batch.length===1?{messageId:batch[0],seen}:{messageIds:batch,seen},AbortSignal.timeout(10000));
+  });
 }
 function acknowledgeInbox(workspace,rooms){
   for(const room of rooms)if(room.deliveryId)acknowledgeMessages(workspace,room.id,[room.deliveryId]);
@@ -318,7 +335,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   const callCards=watchMessageCalls(signal);
   const status=element('p','','messages-status');status.setAttribute('role','status');
   host.append(surface);
-  let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,generation=0,query='',pane='channel';
+  let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,query='',pane='channel';
   let threadRoot=null,threadPaint,directory={members:[]},historySince=0,workspaces=[],workspaceId=currentMessagesWorkspace();
   let inspectVisible;
   const queueVisibilityCheck=watchMessageVisibility(surface,signal,()=>inspectVisible?.());
@@ -391,7 +408,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(data.history.room?.id===room.id)threadPaint?.(data.history);
     }else if(mode==='thread' && room){
       if(listSectionOpen())paintSection();
-      void request('history',{room:room.id}).then(page=>{if(room?.id===page.room?.id)threadPaint?.(page);}).catch(errorText);
+      void sync();
     }else if(mode==='section')paintSection();
     else if(mode==='inbox')inbox();
     void refreshExtras();
@@ -421,9 +438,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         deferNetwork=true;
         enter(window.briqIdentity.id,{name:window.briqIdentity.name,email:window.briqIdentity.email});
         deferNetwork=false;
-        const data=await loadMessagesBootstrap(request,pendingRoom);
-        applyBootstrap(data);
-        startLiveUpdates();
+        try{applyBootstrap(await loadMessagesBootstrap(request,pendingRoom));}
+        finally{if(!signal.aborted)startLiveUpdates();}
         return;
       }
       const session=await ensureLocalMessagesSession(request);
@@ -1085,7 +1101,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   }
   async function refreshLists(){
     const requested=workspaceId;
-    const inboxPage=await request('inbox');
+    const inboxPage=await collabRequest('inbox',{workspace:requested},undefined,AbortSignal.any([signal,AbortSignal.timeout(15000)]));
     if(requested!==workspaceId || signal.aborted)return;
     rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
     acknowledgeInbox(requested,rooms);
@@ -1420,8 +1436,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     let marked=0;
     const received=new Set();
     const receiptTargets=new Set();
-    const supportsReceipts=['direct','dm','group'].includes(item.kind);
-    const eligible=m=>supportsReceipts && !m.deleted && !m.call && !m.scout && m.author!=='scout';
+    const eligible=m=>['direct','dm','group'].includes(item.kind) && !m.deleted && !m.call && !m.scout && m.author!=='scout';
     inspectVisible=()=>{
       if(!log.isConnected || room?.id!==item.id || mode!=='thread')return;
       let at=0,seenThread;
@@ -1685,6 +1700,9 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     threadPaint=(page,cached=false)=>{
       if(!page || (page.room && page.room.id!==item.id))return;
       if(page.room){
+        // A restored tab may only know the room ID. Use the verified
+        // conversation kind for both painting and acknowledging messages.
+        if(page.room.kind && page.room.kind!==item.kind){item={...item,...page.room};painted=null;}
         room={...item,...page.room};
         topic.textContent=page.room.topic || page.room.members.map(displayName).join(', ');
         memberCount.textContent=(page.room.members?.length || 0)===1?'1 member':(page.room.members?.length || 0)+' members';
@@ -1743,10 +1761,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       sectionKey=null;
       paintSection();
     }
-    if(!deferNetwork){
-      void request('history',{room:item.id}).then(page=>{if(room?.id===item.id)threadPaint?.(page);}).catch(errorText);
-      void sync();
-    }
+    if(!deferNetwork)void sync();
   }
   function composer(item,draft,after,replyTo=null){
     const form=element('form','','messages-compose slack-composer');
@@ -2006,8 +2021,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     }
     main.replaceChildren(box);
   }
-  let syncIndex=0;
-  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden && user)void sync();},{signal});
+  let syncIndex=0,listSync;
+  const resumeSync=()=>{clearTimeout(timer);if(!document.hidden && user)void sync();};
+  document.addEventListener('visibilitychange',resumeSync,{signal});
+  window.addEventListener('online',resumeSync,{signal});
+  window.addEventListener('pageshow',event=>{if(event.persisted)resumeSync();},{signal});
   window.addEventListener('briq-organization-changed',async event=>{
     const next=event.detail?.id;
     if(!user || !next || next===workspaceId)return;
@@ -2031,15 +2049,25 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   window.addEventListener('briq-call-invited',()=>{if(user)void sync();},{signal});
   async function sync(){
     clearTimeout(timer);if(!user)return;
-    const version=generation,ticket=++syncIndex;
-    if(mode==='thread')callCards.refresh();
+    const ticket=++syncIndex,workspace=workspaceId,paint=threadPaint;
+    // A slow inbox must never block the conversation or its next poll.
+    if(!listSync || listSync.workspace!==workspace){
+      const pending=refreshLists().catch(error=>{
+        if(!signal.aborted && error.status===401 && mode!=='thread')void boot();
+        else errorText(error);
+      }).finally(()=>{
+        if(listSync?.pending===pending)listSync=null;
+      });
+      listSync={workspace,pending};
+    }
     try{
-      const historyRequest=mode==='thread' && room?request('history',{room:room.id,thread:threadRoot,...(historySince?{since:historySince}:{})}):null;
-      // Both requests can abort together when a caller navigates away.
-      const [page]=await Promise.all([historyRequest,refreshLists()]);
-      if(page && !signal.aborted && version===generation && ticket===syncIndex)threadPaint?.(page);
-    }catch(e){if(e.status===401)boot();else errorText(e);}
-    finally{if(!signal.aborted && !document.hidden && user)timer=setTimeout(sync,mode==='thread'?2500:6000);}
+      if(mode!=='thread' || !room)return await listSync.pending;
+      callCards.refresh();
+      const page=await collabRequest('history',{workspace,room:room.id,thread:threadRoot,...(historySince?{since:historySince}:{})},
+        undefined,AbortSignal.any([signal,AbortSignal.timeout(15000)]));
+      if(!signal.aborted && workspace===workspaceId && ticket===syncIndex && paint===threadPaint)paint?.(page);
+    }catch(e){if(!signal.aborted && ticket===syncIndex){if(e.status===401)void boot();else errorText(e);}}
+    finally{if(ticket===syncIndex && !signal.aborted && !document.hidden && user)timer=setTimeout(sync,mode==='thread'?2500:6000);}
   }
   boot();
 }

@@ -254,7 +254,24 @@ export function agentToolbox(workspace,memory,changes,{live,sources=[]}={}){
   return {tools,call,lookup,refs,refOf,searchable};
 }
 
-export async function runAgent({scout,owner,cookie,usage,measureUsage,model,reasoningEffort,prompt,workspace,memory=[],changes=[],reason='',timeZone='UTC',syncedAt,quiet=false,
+// Count provider responses even when the provider omits token usage. Never
+// place prompts, tool arguments, source data or credentials in live progress.
+export function agentMeter(){
+  const meter={requests:0,measured:0,tokens:0};
+  function measureUsage(row){
+    meter.requests++;
+    if(!row.measured)return;
+    meter.measured++;
+    for(const key of ['input','cached','output']){
+      const count=Number.isSafeInteger(row[key]) && row[key]>=0?row[key]:0;
+      meter[key]=(meter[key] || 0)+count;
+      if(key!=='cached')meter.tokens+=count;
+    }
+  }
+  return {meter,measureUsage};
+}
+
+export async function runAgent({scout,owner,cookie,usage,measureUsage,onProgress,model,reasoningEffort,prompt,workspace,memory=[],changes=[],reason='',timeZone='UTC',syncedAt,quiet=false,
   live,sources=[],delivery,autoArchive=false,fresh=[],unavailable=[],newMail=[],fetchPage}){
   const clock=localClock(timeZone);
   const box=agentToolbox(workspace,memory,changes,{live,sources});
@@ -282,7 +299,7 @@ export async function runAgent({scout,owner,cookie,usage,measureUsage,model,reas
   const started=Date.now();
   const failed=new Set();
   const agentLoop={
-    measureUsage,tools:box.tools,web,quiet:quiet===true,crm:Boolean(workspace.crm),mail:Boolean(workspace.mail),delivery,autoArchive,
+    measureUsage,progress:()=>onProgress?.(steps.length),tools:box.tools,web,quiet:quiet===true,crm:Boolean(workspace.crm),mail:Boolean(workspace.mail),delivery,autoArchive,
     async step(name,raw,signal){
       let args={};
       try{args=JSON.parse(raw) || {};}catch{}
@@ -308,6 +325,7 @@ export async function runAgent({scout,owner,cookie,usage,measureUsage,model,reas
   };
   const input={method:'POST',headers:{'content-type':'application/json',cookie},workspaceAccount:owner,scoutAccountUsage:usage,agentLoop,
     body:{model,reasoningEffort,timeZone:clock.zone,context:JSON.stringify(context).slice(0,60000),messages:[{role:'user',content:prompt}]}};
+  await onProgress?.(0);
   const result=await scout(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
   if(!result?.value?.text)throw Object.assign(Error(result?.value?.error || 'The agent did not return a result.'),{status:result?.status});
   const answer=result.value.text,shown=agentDisplayText(answer);

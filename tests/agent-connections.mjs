@@ -301,3 +301,58 @@ test('Background token threshold prevents another same-day event run',async t=>{
   await f.run(nine+86400000);
   assert.equal(f.world.calls.length,2);
 });
+
+test('Hosted schedule exposes measured work and start delay, across overlap and acknowledgement',async t=>{
+  const f=await fixture(t),item=agent();
+  await f.call('sync',item);
+  const reviewing=Promise.withResolvers(),finish=Promise.withResolvers();
+  f.world.answer=async()=>{
+    if(f.world.calls.length===1)return use('list_tasks',{query:'Private search',status:'open'});
+    reviewing.resolve();
+    await finish.promise;
+    return Response.json({usage:{input_tokens:10,output_tokens:5},output:[{content:[{type:'output_text',text:'Done'}]}]});
+  };
+  const running=f.run(nine+75000);
+  await reviewing.promise;
+  try{
+    f.clock.now+=2500;
+    const row=(await f.call('status')).agents[0];
+    assert.equal(row.execution,'hosted');
+    assert.equal(row.elapsedMs,2500);
+    assert.equal(row.progress.phase,'Working with sources');
+    assert.equal(row.progress.stepCount,1);
+    assert.equal(row.progress.usage.requests,1);
+    assert.equal(row.progress.lagMs,75000);
+    assert.ok(!JSON.stringify(row).includes('Private search'));
+    assert.deepEqual((await f.call('status',null,randomUUID())).agents,[]);
+    await f.run();
+    assert.equal(f.world.calls.length,2);
+  }finally{finish.resolve();}
+  const [result]=await running;
+  assert.equal(result.state,'done');
+  assert.equal(result.stepCount,1);
+  assert.equal(result.usage.requests,2);
+  assert.equal(result.usage.measured,1);
+  assert.equal(result.usage.tokens,15);
+  await f.call('ack',{agent:item.id,ids:[result.id]});
+  const status=await f.call('status');
+  assert.deepEqual(status.results,[]);
+  assert.equal(status.agents[0].running,false);
+  assert.equal(status.agents[0].history[0].lagMs,75000);
+  assert.equal(status.agents[0].history[0].finishedAt-result.at,2500);
+});
+
+test('Expired worker cannot report success or replay a scheduled action',async t=>{
+  const f=await fixture(t),item=agent();
+  await f.call('sync',item);
+  f.world.answer=()=>{f.clock.now+=360000;return reply('Too late');};
+  assert.deepEqual(await f.run(nine),[]);
+  const results=await f.run();
+  assert.deepEqual(results.map(row=>row.state),['failed']);
+  assert.equal(results[0].expired,true);
+  const {agents}=await f.call('status');
+  assert.equal(agents[0].history[0].state,'expired');
+  await f.run();
+  assert.equal(f.world.calls.length,1);
+  assert.equal(f.world.posts.length,0);
+});

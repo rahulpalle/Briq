@@ -144,3 +144,62 @@ test('Hosted Scout routes keep drafts private and deliver the verified result ac
   }
   assert.fail('Hosted job never completed');
 });
+
+for(const origin of ['text','voice']){
+  test(origin+' background status survives a model retry and hides the review checkpoint',async()=>{
+    const reviewing=Promise.withResolvers(),release=Promise.withResolvers();
+    let calls=0;
+    const {invoke,finish}=runner(async(req,res,path,reply)=>{
+      if(++calls===1)return reply(503,{modelBusy:true});
+      req.scoutMeasureUsage({measured:1,input:17,output:3,cached:9});
+      if(!req.scoutReview)return reply(200,{text:'Private material'});
+      reviewing.resolve();
+      await release.promise;
+      return reply(200,{text:'Checked'});
+    });
+    const {id}=await invoke('A','jobs',{...task,origin});
+    await reviewing.promise;
+    try{
+      const live=await invoke('A','job',null,id);
+      assert.equal(live.origin,origin);
+      assert.equal(live.phase,'Verifying');
+      assert.equal(live.retries,1);
+      assert.equal(live.stepCount,1);
+      assert.equal(live.usage.tokens,20);
+      assert.equal(live.draft,undefined);
+      assert.equal(live.identity,undefined);
+      assert.ok(!JSON.stringify(live).includes('Private material'));
+      assert.equal((await invoke('B','job',null,id)).status,404);
+    }finally{release.resolve();}
+    await finish();
+    const result=await invoke('A','job',null,id);
+    assert.equal(result.usage.tokens,40);
+    assert.equal(result.elapsedMs,result.finishedAt-result.at);
+    assert.equal(result.stepCount,2);
+    assert.equal(result.text,'Checked');
+  });
+
+  test(origin+' interrupted worker times out without replaying its private draft',async t=>{
+    let clock=Date.now();
+    t.mock.method(Date,'now',()=>clock);
+    const reviewing=Promise.withResolvers(),release=Promise.withResolvers();
+    const {invoke,finish}=runner(async(req,res,path,reply)=>{
+      if(!req.scoutReview)return reply(200,{text:'Private draft'});
+      reviewing.resolve();
+      await release.promise;
+      return reply(200,{text:'Late'});
+    });
+    const {id}=await invoke('A','jobs',{...task,origin});
+    await reviewing.promise;
+    clock+=160000;
+    release.resolve();
+    await finish();
+    const result=await invoke('A','job',null,id);
+    assert.equal(result.state,'failed');
+    assert.equal(result.resumable,true);
+    assert.equal(result.elapsedMs,150000);
+    assert.equal(result.text,undefined);
+    assert.equal(result.draft,undefined);
+    assert.equal((await invoke('A','cancel-job',{id})).status,409);
+  });
+}

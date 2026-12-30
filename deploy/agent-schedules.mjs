@@ -1,5 +1,5 @@
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
-import {agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,matchesConditions,runAgent,watchState} from '../server/agents/agent-runtime.mjs';
+import {agentMeter,agentEventNames,baselineOf,changesSince,cleanMemory,cleanWorkspace,detectEvents,dueOccurrence,localClock,matchesConditions,runAgent,watchState} from '../server/agents/agent-runtime.mjs';
 import {agentDisplayText} from '../server/agents/agent-web.mjs';
 import {approvalBinding,casUpdate,check,cleanAppIds,createAgentConnections,uuid} from './agent-connections.mjs';
 
@@ -62,7 +62,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     if(agent.tokenLimit && agent.balance?.day===localClock(agent.timeZone,at).day && agent.balance.tokens>=agent.tokenLimit)return null;
     if(agent.lease?.until>at || agent.retry?.after>at)return null;
     const occurrence=dueOccurrence(agent.schedule,agent.timeZone,at);
-    if(occurrence && agent.lastDay!==occurrence.day)return {kind:'schedule',day:occurrence.day,reason:'Scheduled run',late:at-occurrence.at>lateMs};
+    if(occurrence && agent.lastDay!==occurrence.day)return {kind:'schedule',day:occurrence.day,dueAt:occurrence.at,reason:'Scheduled run',late:at-occurrence.at>lateMs};
     if(agent.trigger && agent.pending?.length){
       const today=localClock(agent.timeZone,at).day;
       const count=agent.eventDay===today?agent.eventCount || 0:0;
@@ -157,10 +157,18 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       const before=await load(owner,id);
       if(!before)return false;
       if(before.lease && before.lease.until<=at){
-        await update(path,current=>current.lease && current.lease.until<=at?{...current,lease:null,results:[...(current.results || []),
-          {id:current.lease.run || current.lease.token,agent:id,at:current.lease.at || current.lease.until-leaseMs,task:current.task,project:current.project,
-            kind:current.lease.kind || 'schedule',reason:current.lease.reason || 'Scheduled run',state:'failed',
-            error:'This run stopped before it finished. Check the destination if it was set to send a message.'}].slice(-10)}:null);
+        await update(path,current=>{
+          const lease=current.lease;
+          if(!lease || lease.until>at)return null;
+          // An expired lease proves no more progress was recorded. The
+          // detection time is not a successful worker completion time.
+          const entry={id:lease.run || lease.token,at:lease.at || lease.until-leaseMs,kind:lease.kind || 'schedule',
+            finishedAt:lease.until,state:'expired',stepCount:lease.stepCount || 0,...lease.usage};
+          return {...current,lease:null,history:[entry,...(current.history || [])].slice(0,30),
+            results:[...(current.results || []),{...entry,agent:id,task:current.task,project:current.project,
+              reason:lease.reason || 'Scheduled run',state:'failed',expired:true,
+              error:'This run stopped before it finished. Check the destination if it was set to send a message.'}].slice(-10)};
+        });
       }
       const fetched=await poll(owner,before,at),live=fetched && !fetched.missed?fetched:null;
       if(fetched?.problem && before.problem!==fetched.problem)await update(path,current=>({...current,problem:fetched.problem}));
@@ -180,19 +188,20 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
         const seen=observe(current,at,live);
         run=nextRun(seen,at);
         if(!run)return null;
-        return {...seen,lease:{token,until:at+leaseMs,at,run:runId,kind:run.kind,reason:run.reason.slice(0,500)},
+        return {...seen,lease:{token,until:at+leaseMs,at,run:runId,kind:run.kind,reason:run.reason.slice(0,500),
+          phase:'Preparing sources',updatedAt:at,stepCount:0,attempt:1+(seen.retry?.count || 0),
+          ...(run.dueAt && {lagMs:Math.max(0,at-run.dueAt)})},
           ...(run.kind==='schedule'?{lastDay:run.day}:{pending:[],eventDay:run.day,eventCount:run.count+1,lastEventAt:at})};
       });
       if(!agent || agent.lease?.token!==token)return false;
       const result={id:runId,agent:id,at,task:agent.task,project:agent.project,kind:run.kind,reason:run.reason};
-      const meter={requests:0,measured:0,tokens:0};
-      const measureUsage=row=>{
-        meter.requests++;
-        if(row.measured){
-          meter.measured++;
-          meter.tokens+=row.input+row.output;
-          for(const key of ['input','cached','output'])meter[key]=(meter[key] || 0)+(row[key] || 0);
-        }
+      const {meter,measureUsage}=agentMeter();
+      const onProgress=async stepCount=>{
+        const updatedAt=now();
+        const saved=await update(path,current=>current.lease?.token===token && current.lease.until>updatedAt?
+          {...current,lease:{...current.lease,phase:stepCount?'Working with sources':'Analyzing',
+            stepCount,updatedAt,usage:{...meter}}}:null);
+        if(!saved)throw Error('This run is no longer active.');
       };
       let retry=false;
       try{
@@ -203,7 +212,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
         // One bad fetch should not spoil the day's delivery. Try again shortly.
         if(auto && input.unavailable.length && (agent.retry?.count || 0)<1 && input.unavailable.some(text=>/too long|could not|limit|paused/i.test(text)))
           throw Object.assign(Error(input.unavailable[0]),{status:503});
-        const output=await runAgent({scout:scout(),owner:owner==='local'?undefined:owner,usage:usage(owner),measureUsage,model:agent.model,
+        const output=await runAgent({scout:scout(),owner:owner==='local'?undefined:owner,usage:usage(owner),measureUsage,onProgress,model:agent.model,
           reasoningEffort:agent.reasoningEffort,prompt:agent.prompt,...input,fetchPage,memory:agent.memory || [],
           changes:changesSince(agent.baseline,agent.workspace),reason:run.reason,timeZone:agent.timeZone,syncedAt:agent.syncedAt,quiet:agent.quiet,
           ...(target?{delivery:{kind:target.kind,limit:target.limit}}:{}),autoArchive:Boolean(grant?.archive && input.live),
@@ -215,8 +224,8 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
           Object.assign(result,{state:'done',text,steps:output.steps});
           try{
             Object.assign(result,await links.act(owner,agent,grant,{id:runId},{output,live:input.live,late:run.late,
-              active:async()=>{const claimed=await update(path,current=>current.lease?.token===token && approvalBinding(current)===approvalBinding(agent)?
-                {...current,lease:{...current.lease,committing:true}}:null);
+              active:async()=>{const claimed=await update(path,current=>current.lease?.token===token && current.lease.until>now() && approvalBinding(current)===approvalBinding(agent)?
+                {...current,lease:{...current.lease,committing:true,phase:'Delivering',updatedAt:now(),usage:{...meter}}}:null);
               return claimed?.lease?.token===token && claimed.lease.committing;}}));
           }catch(error){
             console.error('Agent delivery failure:',error.name,error.status || 'internal');
@@ -228,13 +237,17 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
         Object.assign(result,{state:'failed',error:String(error.message || 'The agent could not finish.').slice(0,400)});
       }
       await update(path,current=>{
-        if(current.lease?.token!==token)return null;
+        if(current.lease?.token!==token || current.lease.until<=now())return null;
         result.finishedAt=now();
+        result.stepCount=result.steps?.length ?? current.lease.stepCount;
+        result.attempt=current.lease.attempt;
+        if(current.lease.lagMs!=null)result.lagMs=current.lease.lagMs;
         result.usage=meter;
         const day=localClock(agent.timeZone,at).day;
         const prior=current.balance?.day===day?current.balance:null;
         const balance={day,tokens:(prior?.tokens || 0)+meter.tokens,requests:(prior?.requests || 0)+meter.requests};
-        const entry={id:runId,at,finishedAt:result.finishedAt,kind:run.kind,state:retry?'retry':result.delivery?.state || result.state,...meter};
+        const entry={id:runId,at,finishedAt:result.finishedAt,kind:run.kind,stepCount:result.stepCount,attempt:result.attempt,
+          ...(result.lagMs!=null && {lagMs:result.lagMs}),state:retry?'retry':result.delivery?.state || result.state,...meter};
         current={...current,balance,history:[entry,...(current.history || [])].slice(0,30)};
         const done=result.state==='done';
         if(retry)return {...current,lease:null,retry:{count:(current.retry?.count || 0)+1,after:now()+retryGap},
@@ -304,7 +317,11 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
     const rows=await Promise.all((await owned(owner)).map(id=>store.read(key(owner,id))));
     const agents=rows.filter(Boolean).map(row=>row.value);
     const saved=agents.length?await links.grants(owner):[];
-    return {agents:agents.map(agent=>({id:agent.id,syncedAt:agent.syncedAt,running:agent.lease?.until>now(),...(agent.lease?.until>now() && !agent.lease.committing?{runningId:agent.lease.run,runningAt:agent.lease.at}:{}),lastDay:agent.lastDay || null,
+    return {agents:agents.map(agent=>({id:agent.id,execution:local?'local':'hosted',syncedAt:agent.syncedAt,running:agent.lease?.until>now(),...(agent.lease?.until>now()?{
+        runningId:agent.lease.run,runningAt:agent.lease.at,elapsedMs:Math.max(0,now()-agent.lease.at),progress:{
+          phase:agent.lease.phase || 'Running',stepCount:agent.lease.stepCount || 0,updatedAt:agent.lease.updatedAt || agent.lease.at,
+          attempt:agent.lease.attempt || 1,lagMs:agent.lease.lagMs,usage:agent.lease.usage,committing:!!agent.lease.committing}
+      }:{}),lastDay:agent.lastDay || null,
       ...(agent.history?{history:agent.history,balance:agent.balance}:{}),
       ...(agent.lastRunAt?{lastRunAt:agent.lastRunAt}:{}),...(agent.problem?{problem:agent.problem}:{})})),
       grants:saved.map(grant=>links.grantView(grant,agents.find(agent=>agent.id===grant.id))),
@@ -424,7 +441,7 @@ export function createAgentSchedules({store,body,json,background,scout,usage=()=
       const stopped=await update(key(owner,data.id),current=>{
         const lease=current.lease;
         if(!lease || lease.run!==data.run || lease.committing)return null;
-        return {...current,lease:null,retry:null,history:[{id:data.run,kind:lease.kind,at:lease.at,finishedAt:now(),state:'stopped'},...(current.history || [])].slice(0,30),results:[...(current.results || []),{id:data.run,agent:data.id,
+        return {...current,lease:null,retry:null,history:[{id:data.run,kind:lease.kind,at:lease.at,finishedAt:now(),state:'stopped',stepCount:lease.stepCount,...lease.usage},...(current.history || [])].slice(0,30),results:[...(current.results || []),{id:data.run,agent:data.id,
           at:lease.at,finishedAt:now(),task:current.task,kind:lease.kind,reason:lease.reason,state:'stopped',error:'Stopped by you.'}].slice(-10)};
       });
       check(stopped?.results?.some(r=>r.id===data.run && r.state==='stopped'),409,'This run has finished or started delivery.');

@@ -296,7 +296,9 @@ const agentAutomation=(()=>{
     if(files.some(file=>file.id===result.id))return true;
     bindChatAgent(thread.id,item);
     if(!save([...files,thread]))return false;
-    if(!writeAssistantMessage(assistantConversation(thread.id),'assistant',text,{links:[],edits:[],scoutJob:result.id,agentUsage:result.usage,agentFinishedAt:result.finishedAt,agentStopped:result.state==="stopped",replyTo:promptId,finalAnswer:true,proposal,
+    if(!writeAssistantMessage(assistantConversation(thread.id),'assistant',text,{links:[],edits:[],scoutJob:result.id,agentUsage:result.usage,agentFinishedAt:result.finishedAt,agentExpired:result.expired,
+      agentStartedAt:result.at,agentStepCount:result.stepCount,agentLagMs:result.lagMs,agentRetries:result.attempt-1 || 0,
+      agentExecution:readState()[item.id]?.execution,agentOrigin:'automation',agentStopped:result.state==="stopped",replyTo:promptId,finalAnswer:true,proposal,
       ...(delivery?{agentDelivery:delivery}:{}),...(agentMemory?{agentMemory}:{}),
       ...(result.steps?.length?{agentSteps:result.steps}:{}),...(result.state!=='done'?{agentFailed:true}:{})}))return false;
     syncAssistantConversation();
@@ -337,17 +339,27 @@ const agentAutomation=(()=>{
       }
     }
     if(!handled.size)return handled;
+    await refreshStatus(handled,true);
+    return handled;
+  }
+  // Only the scheduler dispatches work. A visible log can observe an existing
+  // run without requesting a second run, granting access or uploading sources.
+  async function refreshStatus(handled,tick=false){
     try{
-      const {results,agents:running=[],grants=[]}=await request('tick',{});
+      const {results,agents:running=[],grants=[]}=await request(tick?'tick':'status',tick?{}:undefined);
       agentConnect.observe(grants,running);
       for(const id of handled){
         const row=running.find(agent=>agent.id===id);
         if(row?.history && row.history[0]?.id!==readState()[id]?.history?.[0]?.id){
           updateState(id,{history:row.history,balance:row.balance});agentTools.runsChanged();
         }
-        if((readState()[id]?.runningId || null)!==(row?.runningId || null)){
-          updateState(id,{runningId:row?.runningId || null,runningAt:row?.runningAt || null});
-          agentTools.runsChanged();
+        const previous=readState()[id] || {};
+        const display={runningId:row?.runningId || null,runningAt:row?.runningAt || null,
+          progress:row?.progress || null,execution:row?.execution || null};
+        const changed=Object.entries(display).some(([key,value])=>!sameScoutValue(previous[key] ?? null,value));
+        if(changed || row?.running){
+          updateState(id,{...display,checkedAt:Date.now(),observedStart:row?.running?Date.now()-row.elapsedMs:null});
+          if(changed)agentTools.runsChanged();
         }
         if(row?.lastDay)agentTools.ranOn(id,row.lastDay);
         // The server lost its copy, so send it again next time.
@@ -361,7 +373,13 @@ const agentAutomation=(()=>{
       for(const [agent,ids] of acks)await request('ack',{agent,ids});
       if(acks.size)agentTools.runsChanged();
     }catch{}
-    return handled;
+  }
+  async function observeRuns(agents){
+    const active=agents.filter(hosted).map(item=>item.id);
+    if(!active.length || !workspaceHasServer && !workspaceStaticPreview)return;
+    const observe=()=>refreshStatus(new Set(active));
+    if(navigator.locks)await navigator.locks.request('briq-agent-schedule',{ifAvailable:true},lock=>lock && observe());
+    else await observe();
   }
   // Event checks for agents that only run while Briq is open.
   async function localEvents(item){
@@ -387,6 +405,6 @@ const agentAutomation=(()=>{
     updateState(item.id,{pending:[],watch:agentEvents.watchState(workspace,zone(),now),eventDay:today,eventCount:count+1,lastEventAt:now});
     return {workspace,reason:pending.slice(-20).map(event=>event.text).join('\n').slice(0,2000)};
   }
-  return {request,sync,grant,forgetGrant,holding,triggers,access,zone,snapshot,memory,changes,remember,forget,manualContext,sourceContext,syncHosted,localEvents,hosted,
+  return {request,sync,grant,forgetGrant,holding,triggers,access,zone,snapshot,memory,changes,remember,forget,manualContext,sourceContext,syncHosted,observeRuns,localEvents,hosted,
     status:id=>readState()[id] || {},drop:id=>updateState(id,null)};
 })();

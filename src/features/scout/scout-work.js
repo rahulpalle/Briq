@@ -8,8 +8,11 @@ function scoutPending(){
 }
 let scoutPollTimer,scoutPolling=false;
 function scoutPendingChange(id,entry){
-  const rest=scoutPending().filter(job=>job.id!==id);
-  workspaceStorage.setItem(scoutPendingKey,JSON.stringify(entry?[...rest,entry]:rest));
+  // Status refreshes must preserve submission order for “cancel my background task”.
+  const jobs=scoutPending(),index=jobs.findIndex(job=>job.id===id);
+  if(index>=0)jobs.splice(index,1,...(entry?[entry]:[]));
+  else if(entry)jobs.push(entry);
+  workspaceStorage.setItem(scoutPendingKey,JSON.stringify(jobs));
   agentTools.runsChanged();
   if(entry)scoutHost().scoutSchedulePoll();
 }
@@ -25,11 +28,43 @@ async function scoutJobCall(action,body,id){
   if(!response.ok)throw Object.assign(Error(result.error || 'Could not check Scout task.'),{status:response.status});
   return result;
 }
-async function scoutQueueJob(thread,{model,reasoningEffort},prompt,context,meeting,project,promptId,independentReview=false,team=false,resumeId,agent){
+// Update just the visible text. Never rebuild a form or announce every
+// elapsed second to a screen reader. Detached cards release their timer.
+function scoutLiveClock(node,read){
+  node.dataset.scoutClock='';
+  node.textContent=read();
+  function tick(){
+    if(!node.isConnected)return;
+    if(!document.hidden)node.textContent=read();
+    setTimeout(tick,1000);
+  }
+  setTimeout(tick,1000);
+}
+function scoutBackgroundLabel(job){
+  const elapsed=Date.now()-(job.observedStart || job.at);
+  const stale=Date.now()-(job.checkedAt || job.at)>20000;
+  return [stale?'Checking status…':job.phase || 'Queued',job.execution==='hosted'?'Cloud':job.execution==='local'?'Local server':'',
+    !stale && scoutRuns.duration(Math.max(0,elapsed)),job.stepCount && job.stepCount+(job.stepCount===1?' step':' steps'),job.usage?.measured && job.usage.tokens+' reported tokens'].filter(Boolean).join(' · ');
+}
+function scoutJobMetrics(result){
+  const {at,finishedAt,stepCount,usage,origin,execution,retries,elapsedMs,expiresAt}=result;
+  return {agentStartedAt:at,agentFinishedAt:finishedAt,agentUsage:usage,agentOrigin:origin,agentExecution:execution,
+    agentStepCount:stepCount,agentRetries:retries,agentElapsedMs:elapsedMs,agentExpired:!!expiresAt};
+}
+async function scoutStopJob(item){
+  const receipt=await scoutJobCall('cancel-job',{id:item.id});
+  const thread=assistantConversation(item.thread);
+  if(thread && !thread.content.some(m=>m.scoutJob===item.id) && !writeAssistantMessage(thread,'assistant','Stopped by you.',
+    {replyTo:item.promptId,agentStopped:true,scoutJob:item.id,finalAnswer:true,...scoutJobMetrics(receipt)}))
+    throw Error('Stopped the worker. Could not save its receipt.');
+  scoutPendingChange(item.id);
+}
+async function scoutQueueJob(thread,{model,reasoningEffort,submission},prompt,context,meeting,project,promptId,independentReview=false,team=false,resumeId,agent){
   if(model==='local')throw Error('Choose a connected model for background work.');
   const {missed,...details}=agent || {};
-  const {id}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId,...details});
-  scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now(),...(missed?{missed}:{})});
+  const origin=agent || meeting?'automation':submission?.voice?'voice':'text';
+  const {id,phase,execution}=await scoutJobCall('jobs',{model,reasoningEffort,prompt,context,independentReview,team,resumeId,...details,origin});
+  scoutPendingChange(id,{id,thread,meeting,project,promptId,at:Date.now(),origin,phase,execution,...(missed?{missed}:{})});
   return id;
 }
 function scoutBackgroundAssignment(prompt){
@@ -47,14 +82,13 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   if(/^cancel (?:my )?background (?:task|job)[.!]?$/i.test(prompt)){
     const item=scoutPending().findLast(item=>item.thread===id && !item.live);
     if(!item)throw Error('No background assignment is pending in this chat.');
-    await scoutJobCall('cancel-job',{id:item.id});
-    scoutPendingChange(item.id);
+    await scoutStopJob(item);
     request.outcome='stopped';
     return 'Cancelled the background assignment. No result will be delivered.';
   }
   if(/^(?:what(?:’s|'s| is) (?:the )?(?:status of )?my background (?:task|job)|(?:check|show) (?:my |the )?background (?:task|job)s?(?: status)?)[.!?]*$/i.test(prompt)){
     const jobs=scoutPending().filter(job=>job.thread===id && !job.live);
-    return jobs.length?jobs.map(job=>(job.phase || 'Queued')+' · '+(request.thread.content.find(m=>m.id===job.promptId)?.text?.slice(0,120) || 'Background task')).join('\n'):'No background tasks are pending in this chat.';
+    return jobs.length?jobs.map(job=>scoutBackgroundLabel(job)+' · '+(request.thread.content.find(m=>m.id===job.promptId)?.text?.slice(0,120) || 'Background task')).join('\n'):'No background tasks are pending in this chat.';
   }
   const assignmentText=scoutBackgroundAssignment(prompt);
   if(!assignmentText)return;
@@ -87,7 +121,7 @@ async function scoutWorkCommand(prompt,request,scope,attached){
   }
   const recent=request.thread.content.findLast(m=>m.role==='assistant');
   const resumeId=recent?.resumeJob;
-  await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId,independentReview,team,resumeId);
+  request.backgroundId=await scoutQueueJob(id,request,assignment,context,null,request.project,request.promptId,independentReview,team,resumeId);
   request.background=true;
   return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
 }
@@ -111,8 +145,13 @@ async function scoutPollWork(){
           result={state:'failed',error:error.message};
         }
         if(result.state==='working'){
-          if(result.phase && result.phase!==item.phase && scoutPending().some(row=>row.id===item.id))
-            scoutPendingChange(item.id,{...item,phase:result.phase});
+          const {phase,usage,stepCount,updatedAt,retries}=result;
+          const changed=phase!==item.phase || updatedAt!==item.updatedAt;
+          if((changed || !item.checkedAt || Date.now()-item.checkedAt>=10000) && scoutPending().some(row=>row.id===item.id)){
+            const checkedAt=Date.now();
+            scoutPendingChange(item.id,{...item,phase,usage,stepCount,updatedAt,retries,checkedAt,
+              observedStart:Number.isFinite(result.elapsedMs)?checkedAt-result.elapsedMs:item.at});
+          }
           return;
         }
         const latest=assistantConversation(item.thread);
@@ -135,8 +174,8 @@ async function scoutPollWork(){
             if(!existing)edits.push({after:note});
           }
           if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,...(result.resumable?{resumeJob:item.id}:{}),
-            ...(result.steps?.length?{agentSteps:result.steps}:{}),
-            ...(latest.agentRun && result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
+            ...scoutJobMetrics(result),...(result.steps?.length?{agentSteps:result.steps}:{}),
+            ...(result.state==='cancelled'?{agentStopped:true}:result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
           syncAssistantConversation();
           if(latest.agentRun==='scheduled' || latest.agentRun==='event')agentTools.delivered(latest.id,result.state==='done');
           else if(!scoutChatVisible(latest.id)||document.hidden){
@@ -158,7 +197,9 @@ async function scoutPollWork(){
   }finally{scoutPolling=false;scoutSchedulePoll();}
 }
 if(window===top){
-  addEventListener('load',scoutSchedulePoll);
+  addEventListener('load',()=>{if(scoutPending().length)void scoutPollWork();});
+  addEventListener('online',()=>{if(scoutPending().length)void scoutPollWork();});
+  addEventListener('pageshow',event=>{if(event.persisted && scoutPending().length)void scoutPollWork();});
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden && scoutPending().length)void scoutPollWork();
   });

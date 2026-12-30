@@ -816,8 +816,17 @@ function syncAssistantConversation() {
       else {
         const prior=messages[index-1];
         const start=message.replyTo?sentAt.get(message.replyTo):prior?.role==='user'?prior.at:null;
-        const label=scoutWorkLabel(start,message.at);
-        if(message.activity && !message.retryable && !message.checkpoint){
+        const finish=message.agentFinishedAt || message.at;
+        const elapsed=message.agentElapsedMs ?? (finish-start);
+        const label=message.agentExpired?'Worker timed out':scoutWorkLabel(0,elapsed);
+        if(message.backgroundId && !message.scoutJob){
+          const progress=element('strong');
+          scoutLiveClock(progress,()=>{
+            const job=scoutPending().find(item=>item.id===message.backgroundId);
+            return job?scoutBackgroundLabel(job):'';
+          });
+          entry.append(progress);
+        }else if(message.activity && !message.retryable && !message.checkpoint){
           const count=message.activity.steps?.length || 0;
           const text=(count && !message.activity.partial?'Completed '+count+' step'+(count===1?'':'s')+' in ':'Worked for ')+scoutRuns.duration(message.activity.ms);
           const summary=element('details','','scout-milestones scout-run-summary');
@@ -827,7 +836,7 @@ function syncAssistantConversation() {
           for(const step of message.activity.steps || [])list.append(element('li',step));
           summary.append(heading,list);
           entry.append(count?summary:element('strong',text));
-        }else if(label && message.at-start>=3000)
+        }else if(label && (message.agentExpired || elapsed>=3000))
           entry.append(element('strong',label));
       }
       if(role==='assistant' && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
@@ -1990,9 +1999,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
       if(bytes>512000)throw Error('The current request and its sources are too large. Split the request or remove an attachment.');
       // Retry only the model inference, never a tool, file write, or whole turn.
+      payload.runMetrics=true;
       let body=JSON.stringify(payload);
       let response;
       for(let attempt=0;attempt<2;attempt++){
+        if(attempt)request.agentRetries=(request.agentRetries || 0)+1;
         try{
           response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
           if(attempt || ![408,502,503,504].includes(response.status))break;
@@ -2023,6 +2034,14 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         request.signal.throwIfAborted();
         throw Error('Scout couldn’t read the server response. Please retry.');
       });
+      if(result?.runUsage){
+        const totals=request.agentUsage ??= {requests:0,measured:0,tokens:0,input:0,cached:0,output:0};
+        for(const key of Object.keys(totals)){
+          const count=result.runUsage[key];
+          if(Number.isSafeInteger(count) && count>=0)totals[key]+=count;
+        }
+        delete result.runUsage;
+      }
       if(response.status===502 && result.rejectedTool && !selection && !webQuery)return result;
       if(!response.ok)throw Object.assign(Error(result.error || 'The model request failed.'),{status:response.status});
       if(digest || briefing){

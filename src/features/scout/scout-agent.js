@@ -411,6 +411,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
         delete request.canRevise;
         request.signal.removeEventListener('abort',abort);
         delete request.review;
+        if(request.run || request.thread.agentRun)agentTools.runsChanged();
         if(assistantThreadId===id){
           renderAssistantQueue();
           updateAssistantSend();
@@ -441,6 +442,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
     }
     for(const held of assistantHeldReviews.values())if(held.thread.id===id)held.returnToReview=false;
     request.review=card;
+    if(request.run || request.thread.agentRun)agentTools.runsChanged();
     // The call uses the same live preview, validation and single-use approval
     // controls as chat. Never recreate an approval from a transcript or reply.
     request.voiceReview=()=>({

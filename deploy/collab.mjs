@@ -523,7 +523,7 @@ export function createCollabApi(store=blobStore, options={}){
     }
     return {unread,mentions,attentionId};
   }
-  async function inbox(user){
+  async function inbox(user,recoverDelivery=false){
     const ids=(await listAll('inbox/'+user+'/')).map(b=>b.pathname.split('/').pop());
     const reads=await readState(user);
     const people={};
@@ -539,7 +539,14 @@ export function createCollabApi(store=blobStore, options={}){
         const {last,events}=await recentRoom(room);
         if(room.kind==='board')return summary(room,user,last);
         await cachedPeople(roomMembers(room));
-        return summary(room,user,last,{people,...await unreadFor(user,room,last,reads,events)});
+        const view=summary(room,user,last,{people,...await unreadFor(user,room,last,reads,events)});
+        // A browser can close between the private read cursor and the
+        // independent delivery POST. On startup offer the latest missing
+        // receipt again. A fetch alone never changes the sender's status.
+        if(recoverDelivery && !view.deliveryId && room.kind==='direct' && last?.author!==user &&
+           receiptMessage(room,last) && !await read(receiptPath(room,last,user)+'delivered'))
+          view.deliveryId=last.id;
+        return view;
       }catch(e){if(e.status===404)return null;throw e;}
     })));
     return result.filter(Boolean).sort((a,b)=>b.updated-a.updated);
@@ -1211,7 +1218,7 @@ export function createCollabApi(store=blobStore, options={}){
           const [info,workspaces,rooms,history]=await Promise.all([
             profile(user),
             listWorkspaces(user),
-            inbox(user),
+            inbox(user,true),
             roomId?openRoom(user,roomId).then(opened=>eventHistory(opened,user)).catch(error=>{if(error.status===404)return null;throw error;}):null
           ]);
           return json(res,{user,name:info?.name,email:info?.email,briq:Boolean(req.briqAccountId),workspace:workspaceId(),workspaces,rooms,history});

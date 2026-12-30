@@ -7,6 +7,15 @@ function scoutReplyThread(thread,message,edits=[],finalAnswer=false){
   // Tool steps can commit separately. Use the initiating prompt to find the
   // same reply even when a different background task posts in between.
   const request=!message.scoutJob && !message.replyTo && assistantRequests.get(thread.id);
+  if(request?.backgroundId)message.backgroundId=request.backgroundId;
+  if(request?.submission && (request.run || request.backgroundId || thread.agentRun || request.agentReceipt)){
+    message.agentOrigin=request.submission.voice?'voice':'text';
+    if(!request.backgroundId){
+      message.agentExecution='foreground';
+      if(request.agentUsage)message.agentUsage={...request.agentUsage};
+      if(request.agentRetries)message.agentRetries=request.agentRetries;
+    }
+  }
   if(request?.calendarReceipts?.length)message.calendarReceipts=[...request.calendarReceipts];
   if(request?.deliveries?.length)message.deliveries=[...request.deliveries];
   if(request?.agentReceipt)message.agentReceipt=request.agentReceipt;

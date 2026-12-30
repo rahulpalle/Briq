@@ -3,6 +3,7 @@
 // handlers can commit changes or ask for a send confirmation.
 const scoutRuns=(()=>{
   function refresh(request){
+    agentTools.runsChanged();
     if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
   }
   function update(request,args,plan){
@@ -84,6 +85,7 @@ const scoutRuns=(()=>{
     if(previous!==card){
       previous?.remove();
       history.append(card);
+      run.signature=null;
     }
     if(run.editing)return true;
     const remaining=plan.remaining;
@@ -97,7 +99,14 @@ const scoutRuns=(()=>{
     const heading=element('div','','scout-run-title');
     const meta=element('span',status+' · '+count);
     meta.setAttribute('role','status');
-    heading.append(element('strong',run.title),meta);
+    const line=element('span');
+    line.append(meta);
+    if(!review && !run.waiter && !run.failed){
+      const clock=element('span');
+      scoutLiveClock(clock,()=>' · '+duration(Date.now()-run.started));
+      line.append(clock);
+    }
+    heading.append(element('strong',run.title),line);
     header.append(outlineIcon('scout'),heading);
     const panel=element('div','','scout-run-panel');
     const rows=element('ol');

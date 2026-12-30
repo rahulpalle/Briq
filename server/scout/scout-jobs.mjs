@@ -1,6 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
-import {cleanWorkspace,cleanMemory,runAgent} from '../agents/agent-runtime.mjs';
+import {agentMeter,cleanWorkspace,cleanMemory,runAgent} from '../agents/agent-runtime.mjs';
 import knowledge from '../../src/features/scout/scout-knowledge.js';
 
 // Only pure computations and searches on the already-authorized snapshot.
@@ -60,8 +60,11 @@ export function scoutJobs(){
       const row=await store.read(key(id));
       if(!row)return reply(404,{error:'This task is unavailable or expired.'});
       const {identity,draft,...value}=row.value;
-      if(value.state==='working' && Date.now()-value.at>150000)
-        return reply(200,{state:'failed',resumable:Boolean(draft),error:'The worker timed out. No workspace changes were applied.'});
+      const now=Date.now();
+      if(value.state==='working' && now-value.at>150000)
+        return reply(200,{...value,state:'failed',phase:'Timed out',resumable:Boolean(draft),elapsedMs:150000,
+          expiresAt:value.at+150000,error:'The worker timed out. No workspace changes were applied.'});
+      if(value.state==='working')return reply(200,{...value,elapsedMs:Math.max(0,now-value.at)});
       return reply(200,value.state==='failed'&&draft?{...value,resumable:true}:value);
     }
     if(path==='/api/assistant/job')return reply(405,{error:'Use GET to check a task.'});
@@ -81,10 +84,19 @@ export function scoutJobs(){
     }catch{return reply(400,{error:'Invalid task.'});}
     if(path==='/api/assistant/cancel-job'){
       if(!/^[0-9a-f-]{36}$/.test(data?.id))return reply(400,{error:'Invalid task id.'});
-      const job=await store.read(key(data.id));
-      if(!job || job.value.state!=='working')return reply(409,{error:'The task is no longer running.'});
-      await store.write(key(data.id),{state:'cancelled',at:Date.now()},{ttlDays:1,ifMatch:job.etag});
-      return reply(200,{state:'cancelled'});
+      // A progress checkpoint may race with Stop. Retry against the new
+      // version, never against a finished or timed-out assignment.
+      for(let attempt=0;attempt<3;attempt++){
+        const job=await store.read(key(data.id)),finishedAt=Date.now();
+        if(!job || job.value.state!=='working' || finishedAt-job.value.at>150000)break;
+        const {identity,draft,...value}=job.value;
+        const receipt={...value,state:'cancelled',phase:'Stopped',finishedAt,elapsedMs:Math.max(0,finishedAt-value.at)};
+        try{
+          await store.write(key(data.id),receipt,{ttlDays:1,ifMatch:job.etag});
+          return reply(200,receipt);
+        }catch(error){if(error.status!==412)throw error;}
+      }
+      return reply(409,{error:'The task has changed. Check its status.'});
     }
     const {prompt,context,model,reasoningEffort}=data || {};
     if(typeof prompt!=='string' || !prompt.trim() || prompt.length>12000 || typeof context!=='string' ||
@@ -100,7 +112,18 @@ export function scoutJobs(){
     }
     if((team||data.independentReview===true)&&prompt.length>11200)return reply(400,{error:'Shorten the review assignment.'});
     const id=randomUUID(),at=Date.now();
-    let job=await store.write(key(id),{state:'working',phase:'Analyzing',at},{ttlDays:7});
+    const {meter,measureUsage}=agentMeter();
+    const origin=data.origin==='voice'?'voice':data.origin==='automation'?'automation':'text';
+    const execution=req.scoutJobStore && req.scoutWaitUntil?'hosted':'local';
+    const metrics={at,origin,execution,stepCount:0,retries:0,updatedAt:at};
+    const snapshot=()=>({...metrics,usage:{...meter}});
+    const phase=data.workspace?'Preparing sources':team?'Researching':previous?'Verifying':'Analyzing';
+    let job=await store.write(key(id),{...snapshot(),state:'working',phase},{ttlDays:7});
+    async function checkpoint(phase,fields={}){
+      if(Date.now()-at>150000)throw Error('Worker timed out.');
+      metrics.updatedAt=Date.now();
+      job=await store.write(key(id),{...snapshot(),state:'working',phase,...fields},{ttlDays:7,ifMatch:job.etag});
+    }
     const active=async()=>Date.now()-at<=150000 && (await store.read(key(id)))?.etag===job.etag;
     // Never store cookies, original requests or the source snapshot. A draft
     // checkpoint is discarded on success or cancellation and never sent by GET.
@@ -112,13 +135,15 @@ export function scoutJobs(){
         {role:'user',content:'Check the draft against the original assignment and sources. Resolve disagreements from evidence, flag remaining uncertainty and correct mistakes. Cite relevant source names. Return the finished deliverable only.'});
       for(let attempt=0;attempt<2;attempt++){
         if(!await active())throw Error('Worker stopped.');
-        const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
+        const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutMeasureUsage:measureUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
         const result=await run(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
         if(!attempt && (result?.value?.modelBusy||result?.status===429)){
+          metrics.retries++;
           if(result.status===429)await new Promise(resolve=>setTimeout(resolve,600));
           continue;
         }
         if(result?.status!==200||typeof result?.value?.text!=='string'||!result.value.text.trim())throw Error(result?.value?.error || 'No draft was produced.');
+        metrics.stepCount++;
         return result.value.text;
       }
     }
@@ -142,10 +167,15 @@ export function scoutJobs(){
             try{sources=await extra.sources?.(req,data.apps,data.timeZone) || [];}catch{}
             if(sources.length<data.apps.length)unavailable=['A connected app could not be reached'];
           }
-          const {text,steps,quiet,archive}=await runAgent({sources,unavailable,fetchPage:extra.fetchPage,scout:run,owner:req.workspaceAccount,cookie:req.headers.cookie,usage:req.scoutAccountUsage,
+          const onProgress=async count=>{
+            metrics.stepCount=count;
+            await checkpoint(count?'Working with sources':'Analyzing');
+          };
+          const {text,steps,quiet,archive}=await runAgent({measureUsage,onProgress,sources,unavailable,fetchPage:extra.fetchPage,scout:run,owner:req.workspaceAccount,cookie:req.headers.cookie,usage:req.scoutAccountUsage,
             model,reasoningEffort,prompt,workspace:cleanWorkspace(data.workspace),memory:cleanMemory(data.memory),changes,
             reason:typeof data.reason==='string'?data.reason.slice(0,2000):'',timeZone:typeof data.timeZone==='string'?data.timeZone.slice(0,80):'UTC',quiet:data.quiet===true});
-          if(await active())await store.write(key(id),quiet?{state:'quiet',at}:{state:'done',text,steps,...(archive?{archive}:{}),at},{ttlDays:7,ifMatch:job.etag});
+          metrics.stepCount=steps.length;
+          await finish(quiet?{state:'quiet'}:{state:'done',text,steps,...(archive?{archive}:{})});
           return;
         }
         if(!draft){
@@ -154,6 +184,7 @@ export function scoutJobs(){
             const roles=specialists(prompt),reports=[];
             for(let i=0;i<roles.length;i+=2){
               reports.push(...await Promise.all(roles.slice(i,i+2).map(specialist)));
+              if(i+2<roles.length)await checkpoint('Comparing findings');
             }
             draft=reports.join('\n\n');
           }
@@ -167,16 +198,22 @@ export function scoutJobs(){
         }
         if(!await active())return;
         draft=draft.slice(0,12000);
-        job=await store.write(key(id),{state:'working',phase:'Verifying',identity,draft,at},{ttlDays:7,ifMatch:job.etag});
+        await checkpoint('Verifying',{identity,draft});
         const final=await pass(draft);
         result={state:'done',text:final};
       }catch(error){
         result={state:'failed',error:error.message || 'Could not finish this assignment.',...(draft?{draft,identity}:{})};
       }
-      if(await active())await store.write(key(id),{...result,at},{ttlDays:7,ifMatch:job.etag});
+      await finish(result);
+    }
+    async function finish(result){
+      if(!await active())return;
+      const finishedAt=Date.now();
+      await store.write(key(id),{...snapshot(),...result,finishedAt,updatedAt:finishedAt,elapsedMs:Math.max(0,finishedAt-at)},
+        {ttlDays:7,ifMatch:job.etag});
     }
     const task=work().catch(error=>{if(error.status!==412)console.error('Scout task storage failed',error.status);});
     req.scoutWaitUntil?.(task);
-    return reply(202,{id,state:'working'});
+    return reply(202,{id,state:'working',phase,at,execution,origin});
   };
 }

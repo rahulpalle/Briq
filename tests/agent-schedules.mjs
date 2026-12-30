@@ -295,3 +295,46 @@ test('A one-time follow-up survives sync and duplicate dispatch and never repeat
   assert.equal(results.length,1);
   assert.equal(results[0].state,'done');
 });
+
+test('Seven unattended days survive fresh workers, duplicate ticks and a delayed client reconnect',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'agent-reconnect-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const owner=randomUUID(),item=agent();
+  const start=Date.parse('2026-12-28T09:00:00Z');
+  let clock=start-3600000,calls=0;
+  // Only the workspace store survives between scheduler invocations.
+  function worker(){
+    const scout=createScoutHandler({apiKey:'fixture',models:['fixture'],queryModel:async()=>{
+      calls++;
+      clock+=225;
+      return Response.json({usage:{input_tokens:12,output_tokens:3},output:[{content:[{type:'output_text',text:'Brief '+calls}]}]});
+    }});
+    return createAgentSchedules({store:createFsCollabStore(dir),body:async req=>req.body,json:(res,value)=>{res.value=value;},
+      background:()=>assert.fail('Unexpected client task'),scout:()=>scout,secret:'fixture',now:()=>clock});
+  }
+  async function client(action,body){
+    const res={};
+    await worker().handler({method:body?'POST':'GET',headers:{host:'briq.test',origin:'https://briq.test'},body},
+      res,new URL('https://briq.test/?action='+action),owner);
+    return res.value;
+  }
+  await client('sync',item);
+  const lags=[0,60000,120000,300000,420000,600000,840000];
+  for(const [day,offset] of lags.entries()){
+    clock=start+86400000*day+offset;
+    await worker().dispatch();
+    await worker().dispatch();
+    assert.equal(calls,day+1);
+  }
+  clock+=3600000;
+  const {agents,results}=await client('status');
+  assert.equal(results.length,7);
+  assert.equal(new Set(results.map(result=>result.id)).size,7);
+  assert.deepEqual(results.map(result=>result.lagMs),lags);
+  assert.ok(results.every(r=>r.state==='done' && r.finishedAt-r.at===225 && r.usage.tokens===15));
+  await client('ack',{agent:item.id,ids:results.map(result=>result.id)});
+  const later=await client('status');
+  assert.deepEqual(later.results,[]);
+  assert.deepEqual(later.agents[0].history,agents[0].history);
+  assert.equal(later.agents[0].history.length,7);
+});

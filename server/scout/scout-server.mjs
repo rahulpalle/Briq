@@ -1,7 +1,7 @@
 import {scoutJobs} from './scout-jobs.mjs';
 import {createAssistantProvider} from './assistant-provider.mjs';
 import assistantActions from '../../src/features/scout/assistant-actions.js';
-import {appResult,appTool,bounded,pageGuard,pageResult,webPageTool} from '../agents/agent-runtime.mjs';
+import {agentMeter,appResult,appTool,bounded,pageGuard,pageResult,webPageTool} from '../agents/agent-runtime.mjs';
 const liveSources=new WeakMap();
 // Lets chat and background requests read the apps connected to an owner's agents.
 export function attachAgentSources(handler,load){liveSources.set(handler,load);}
@@ -466,7 +466,9 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
       const pageCitations=new Map();
       // A page lookup may lead to another tool before the final answer.
       // Carry only URLs resolved by the reader across that round trip.
-      const respond=data=>reply(200,pageCitations.size?{...data,webCitations:
+      const telemetry=payload.runMetrics===true?agentMeter():null;
+      const success=data=>reply(200,telemetry?{...data,runUsage:telemetry.meter}:data);
+      const respond=data=>success(pageCitations.size?{...data,webCitations:
         [...pageCitations].map(([url,title])=>({url,title,...(data.text?{after:data.text.length}:{})}))}:data);
       let chatSources=[],chatPages=null;
       if(customAgent){
@@ -635,6 +637,8 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
           }
           const record=async(row,toolCalls)=>{
           agentLoop?.measureUsage?.(row);
+          request.scoutMeasureUsage?.(row);
+          telemetry?.measureUsage(row);
           if(request.scoutAccountUsage){
             try{await request.scoutAccountUsage.record(row,toolCalls);}
             catch(error){console.error('Scout account usage could not be recorded.',error.status || 'storage error');}
@@ -667,7 +671,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             if(gemini)for(const chunk of raw.candidates?.[0]?.groundingMetadata?.groundingChunks || []){
               if(/^https?:\/\//i.test(chunk.web?.uri))answer.webCitations.push({url:chunk.web.uri,title:chunk.web.title || chunk.web.uri,after:answer.text.length});
             }
-            return answer.text && answer.webCitations.length ? reply(200,answer) :
+            return answer.text && answer.webCitations.length ? success(answer) :
               reply(502,{error:'Scout could not verify an answer from web sources.'});
           }
           call=data.output?.find(entry=>entry.type==='function_call');
@@ -726,6 +730,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             }else{
               ({result:found,more}=await agentLoop.step(call.name,call.arguments,signal));
             }
+            await agentLoop.progress?.();
             turns.add(raw,call,found);
             if(!more)turns.stop();
             providerBody=turns.body();

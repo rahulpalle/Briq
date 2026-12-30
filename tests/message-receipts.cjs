@@ -94,8 +94,21 @@ const {chromium}=require('playwright');
     await open(a,id);
     await check(a,/^Sent$/);
     await assert.rejects(api(a,'message-ack',{room:id},{messageId:sent.id,seen:true}),/Only recipients/);
+    // Receipt-only updates must survive an unrelated inbox outage. The first
+    // recipient confirmation is lost. Neither browser manually refreshes.
+    const inboxRoute='**/api/collab?action=inbox&*';
+    let dropped=0,acks=0;
+    await a.route(inboxRoute,r=>{dropped++;return r.abort();});
+    await b.route('**/api/collab?action=message-ack&*',r=>{
+      if(r.request().postDataJSON().messageId===sent.id && ++acks===1)return r.abort();
+      return r.continue();
+    });
+    const start=Date.now();
     await inbox(b);
-    await check(a,/^Delivered$/);
+    await receipt(a).filter({hasText:/^Delivered$/}).waitFor({timeout:15000});
+    assert.ok(acks>=2 && dropped>0,{acks,dropped});
+    console.log('PASS automatic Sent → Delivered after lost ack and inbox failure in',Date.now()-start,'ms');
+    await a.unroute(inboxRoute);
     await a.locator('.pref-toast').waitFor({state:'hidden'});
     await capture(a,'delivered');
     assert.equal((await api(b,'read-receipts')).enabled,false);
