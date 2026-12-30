@@ -1,0 +1,54 @@
+// Uses the shipping composer and voice transcript session with isolated, disposable storage.
+const {chromium}=require('playwright');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+const bench=require('./scout-benchmark-model.cjs');
+async function browserTest(run,settings={}){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'scout-assessment-'));
+  const server=http.createServer(createWorkspaceHandler({...bench.settings,...settings,
+    meetingOrigin:null,meetingArchiveDirectory:path.join(dir,'meetings'),collabDirectory:path.join(dir,'collab')}));
+  let browser;
+  try{
+    await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'});
+    await run(async task=>{
+      const ctx=await browser.newContext({timezoneId:'UTC'}),errors=[];
+      try{
+        await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+        const p=await ctx.newPage();
+        p.on('pageerror',e=>errors.push(e.message));
+        await p.goto(origin+'/chat/new',{waitUntil:'domcontentloaded',timeout:90000});
+        await p.locator('#assistant-prompt').waitFor();
+        await bench.select(p);
+        await task(p);
+        if(errors.length)throw Error(errors.join('\n'));
+      }finally{await ctx.close();}
+    });
+  }finally{
+    await browser?.close();
+    server.close();
+    fs.rmSync(dir,{force:true,recursive:true});
+  }
+}
+async function turn(p,prompt,voice){
+  return p.evaluate(async({prompt,voice})=>{
+    setWorkspacePreference('assistantContext','off');
+    openAssistantThread(null);
+    const controller=new AbortController();
+    let timer;
+    try{
+      const sent=voice?new Promise((resolve,reject)=>{
+        const session=createScoutVoiceSession(controller.signal,resolve);
+        const note=session.send(prompt,session.status());
+        if(note)reject(Error('Unexpected routing: '+note));
+      }):sendAssistantMessage(prompt);
+      await Promise.race([sent,new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(Error('Turn timeout')),90000);
+      })]);
+      const reply=assistantConversation()?.content.at(-1);
+      return reply?.role==='assistant'?reply.text:$('assistant-status').textContent;
+    }finally{clearTimeout(timer);controller.abort();}
+  },{prompt,voice});
+}
+module.exports={browserTest,turn};
