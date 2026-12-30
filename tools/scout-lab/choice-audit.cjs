@@ -88,6 +88,9 @@ function summary(key,items,before,rows,privateReview=false){
   const target=large?1650:key==='crosscheck'?271:286;
   return {count,target,totals,subjects,differences,latency};
 }
+function passes(row){
+  return row.scoreMet && row.allSubjectsPerfect && row.completeReplies;
+}
 function goals(report){
   const goals=[];
   for(const [key,{count,target,totals}] of Object.entries(report.exams)){
@@ -97,7 +100,7 @@ function goals(report){
       assert.equal(target,threshold);
       assert.equal(count,key==='rematch'?1700:300);
       goals.push({key,mode,correct:t.right,required:target,gap:Math.max(0,target-t.right),
-        scoreMet:t.right>=target,allSubjectsPerfect:t.right===count,
+        scoreMet:t.right>=target,allSubjectsPerfect:t.right===count,remaining:count-t.right,
         completeReplies:t.blank===0&&t.error===0&&t.failedRequests===0});
     }
   }
@@ -142,7 +145,7 @@ async function main(){
   report.goals=goals(report);
   if(action==='gate'){
     console.table(report.goals);
-    if(report.goals.some(t=>!t.scoreMet||!t.completeReplies||(t.key!=='rematch'&&!t.allSubjectsPerfect)))process.exitCode=1;
+    if(!report.goals.every(passes))process.exitCode=1;
   }
   if(action==='report'||action==='review'){
     report.run=JSON.parse(fs.readFileSync(metadata));
@@ -162,5 +165,5 @@ async function main(){
     fs.writeFileSync(path.join(directory,'scout-choice-audit.html'),template.replace('__RESULTS__',()=>json));
   }
 }
-module.exports={summary,kind,validate,sets,goals};
+module.exports={summary,kind,validate,sets,goals,passes};
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});

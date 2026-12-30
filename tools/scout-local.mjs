@@ -11,22 +11,35 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export const profile={
+  id:'qwen35-9b-q6',
   model:'unsloth/Qwen3.5-9B-GGUF',revision:'3885219b6810b007914f3a7950a8d1b469d598a5',
   filename:'Qwen3.5-9B-Q6_K.gguf',sha256:'91898433cf5ce0a8f45516a4cc3e9343b6e01d052d01f684309098c66a326c59'
 };
-export function flags(file,port,head){
+export const candidate={
+  id:'qwen36-27b-q3',model:'unsloth/Qwen3.6-27B-GGUF',revision:'82d411acf4a06cfb8d9b073a5211bf410bfc29bf',
+  filename:'Qwen3.6-27B-Q3_K_M.gguf',sha256:'bdfa99d488b501f5ca711f35c930f005319a064eabcaae23290571a25c499eeb'
+};
+export function selectProfile(checksum,head){
+  const selected=[profile,candidate].find(item=>item.sha256===checksum);
+  if(!selected)throw Error('Unexpected weights. Check the model filename and revision.');
+  if(head && selected!==profile)throw Error('The 9B answer adapter cannot run on a different base model.');
+  return selected;
+}
+export function flags(file,port,head,selected=profile){
+  const large=selected===candidate;
+  if(large && head)throw Error('Incompatible 9B answer adapter.');
   return ['-m',resolve(file),'--host','127.0.0.1','--port',String(port),'--no-ui',
     ...(head?['--lora-scaled',resolve(head)+':0','--lora-init-without-apply']:[]),
-    '--reasoning','off','-np','4','-c','16384','--kv-unified','--cache-ram','0',
-    '-b','1024','-ub','512','-fa','on'];
+    '--reasoning','off','-np',large?'1':'4','-c',large?'8192':'16384','--kv-unified','--cache-ram','0',
+    '-b',large?'512':'1024','-ub',large?'256':'512','-fa','on'];
 }
 async function main(){
   const file=process.env.SCOUT_GGUF;
-  if(!file)throw Error('Set SCOUT_GGUF to '+profile.filename);
+  if(!file)throw Error('Set SCOUT_GGUF to '+profile.filename+' or '+candidate.filename);
   const digest=createHash('sha256');
   for await(const chunk of createReadStream(file))digest.update(chunk);
-  if(digest.digest('hex')!==profile.sha256)throw Error('Unexpected weights. Check the model filename and revision.');
   const head=process.env.SCOUT_CHOICE_GGUF;
+  const selected=selectProfile(digest.digest('hex'),head);
   if(head){
     const checksum=createHash('sha256');
     for await(const chunk of createReadStream(head))checksum.update(chunk);
@@ -56,7 +69,7 @@ async function main(){
   process.once('SIGTERM',stop);
   process.once('SIGINT',stop);
   try{
-    const model=start(process.env.LLAMA_SERVER||'llama-server',flags(file,port,head),{
+    const model=start(process.env.LLAMA_SERVER||'llama-server',flags(file,port,head,selected),{
       PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,LLAMA_API_KEY:key
     });
     const base='http://127.0.0.1:'+port;
@@ -81,7 +94,7 @@ async function main(){
     const args=process.argv.slice(2);
     const app=start(process.execPath,args.length?args:['server.mjs'],{
       ...process.env,SCOUT_LOCAL_REASONING_PORT:String(port),SCOUT_LOCAL_REASONING_KEY:key,
-      SCOUT_LOCAL_PROFILE:'qwen35-9b-q6',SCOUT_CHOICE_ACTIVE:head?'1':'0'
+      SCOUT_LOCAL_PROFILE:selected.id,SCOUT_CHOICE_ACTIVE:head?'1':'0'
     });
     process.exitCode=await Promise.race([app.done,model.done.then(()=>1)]);
   }finally{

@@ -73,7 +73,8 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "@vercel/blob": "2.9.0",
-    "@vercel/functions": "^3.12.2"
+    "@vercel/functions": "^3.12.2",
+    "ws": "8.23.4"
   },
   "overrides": {
     "@vercel/cli-config": {

@@ -34,6 +34,7 @@ const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm
 ]);
 const types = { png:"image/png", ico:"image/x-icon", jpeg:'image/jpeg', mjs:'text/javascript', wasm:'application/wasm', svg:'image/svg+xml', zip:'application/zip', ttf:'font/ttf', woff2:'font/woff2', txt:'text/plain; charset=utf-8', json: 'application/json', html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8' };
 export function createWorkspaceHandler({
+  realtimeVoice=false,
   persistScoutJobs=process.env.SCOUT_LOCAL_JOB_HISTORY==='1',
   mediaKey=process.env.SCOUT_MEDIA_GEMINI_KEY,mediaQuery,
   reasoningPort=process.env.SCOUT_LOCAL_REASONING_PORT,reasoningKey=process.env.SCOUT_LOCAL_REASONING_KEY,
@@ -146,6 +147,10 @@ export function createWorkspaceHandler({
       }
       return meetings(request,response,pathname);
     }
+    if(!workspaceOrigin && realtimeVoice && pathname==='/api/scout-voice'){
+      const {speakLocally}=await import('./server/scout/scout-stream.mjs');
+      return speakLocally(request,reply,apiKey,queryModel);
+    }
     if(history && ['/api/assistant/jobs','/api/assistant/job','/api/assistant/cancel-job'].includes(pathname))
       request.scoutJobStore=history;
     if(media && pathname==='/api/assistant/media')return media(request,response,reply);
@@ -180,8 +185,10 @@ export function createWorkspaceHandler({
     const asset = /^\/join\/[\w-]{22}$/.test(pathname) ? 'call.html' : pathname === '/' || pathname === '/index.html' ? 'index.html' : pathname.slice(1);
     const pdfResource = /^vendor\/pdf\/(standard_fonts|cmaps|iccs|wasm)\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(asset);
     const workspaceRoute = !pathname.includes('.') && !/^\/(api|beta|shared|office|vendor)(\/|$)/.test(pathname);
-    if (workspaceRoute && ['GET','HEAD'].includes(request.method) && !assets.has(asset) && !pdfResource) {
-      const content = await readFile(new URL('index.html', import.meta.url));
+    const live=realtimeVoice && !workspaceOrigin;
+    if (['GET','HEAD'].includes(request.method) && (workspaceRoute && !assets.has(asset) && !pdfResource || live && asset==='index.html')) {
+      let content = await readFile(new URL('index.html', import.meta.url));
+      if(live)content=content.toString().replace('<html lang="en">','<html lang="en" data-scout-live>');
       response.writeHead(200, { 'Content-Type': types.html, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return request.method === 'HEAD' ? response.end() : response.end(content);
     }
@@ -222,7 +229,7 @@ function applyEnvFile(file) {
   }
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+async function startWorkspaceServer(){
   applyEnvFile(fileURLToPath(new URL('./deploy/.env', import.meta.url)));
   const port = Number(process.env.SYNCHRONOUS_PORT ?? 8080);
   const origin = process.env.SYNCHRONOUS_SHARE_ORIGIN;
@@ -231,7 +238,16 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (origin) {
     createServer(publicShareHandler(origin,shareService)).listen(Number(process.env.SYNCHRONOUS_SHARE_PORT || 8082),'127.0.0.1');
   }
-  createServer(createWorkspaceHandler({shareService,agentScheduler:true})).listen(port, '127.0.0.1', () => {
+  const realtimeVoice=process.env.SCOUT_LOCAL_VOICE==='realtime';
+  const app=createServer(createWorkspaceHandler({shareService,agentScheduler:true,realtimeVoice}));
+  if(realtimeVoice){
+    const {attachTranscription}=await import('./server/scout/scout-stream.mjs');
+    attachTranscription(app,process.env.OPENAI_API_KEY);
+  }
+  app.listen(port, '127.0.0.1', () => {
     console.log('Synchronous: http://127.0.0.1:' + port);
   });
 }
+
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url)
+  startWorkspaceServer().catch(error=>{console.error(error.message);process.exitCode=1;});

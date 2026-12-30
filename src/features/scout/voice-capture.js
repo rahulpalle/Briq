@@ -8,7 +8,11 @@ class ScoutCapture extends AudioWorkletProcessor {
       if(typeof data==='boolean'){
         this.reset()
         this.enabled=data
-      }else this.playback=data.playback
+      }else {
+        if(typeof data.playback==='boolean')this.playback=data.playback
+        if(typeof data.live==='boolean')this.live=data.live
+        if(typeof data.earlyClip==='boolean')this.earlyClip=data.earlyClip
+      }
     }
   }
   reset(){
@@ -158,9 +162,26 @@ class ScoutCapture extends AudioWorkletProcessor {
         this.edgeMax=0
       }
       while(this.size>sampleRate*.32)this.size-=this.parts.shift().length
+    }else if(this.live){
+      // Realtime frames go through the same onset/interrupt detector. Keep
+      // all pre-roll and send every sample once, with no split-word overlap.
+      const end=this.silent>sampleRate*.96
+      if(end || this.size>=sampleRate*.20){
+        const audio=new Int16Array(this.size)
+        let at=0
+        for(const part of this.parts){audio.set(part,at);at+=part.length}
+        this.port.postMessage({type:end?'end':'chunk',audio},[audio.buffer])
+        this.parts=[]
+        this.size=0
+        if(end)this.reset()
+      }
     }else if(this.silent>sampleRate*.96){
       if(this.hot>=sampleRate*.040)this.emit(true)
       else {this.port.postMessage({type:'discard'});this.reset()}
+    }else if(this.earlyClip && !this.sent && this.silent>sampleRate*.48){
+      // Start transcription in the second half of a pause. The user may
+      // continue or correct themselves until the original end boundary.
+      this.emit(false)
     }else if(this.size>=sampleRate*18 || (this.size>sampleRate*3 && this.silent>sampleRate*.22)){
       this.emit(false)
     }

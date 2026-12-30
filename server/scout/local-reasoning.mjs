@@ -1,6 +1,7 @@
 // Optional text-only fallback for the single-device server. No client-chosen
 // endpoint, connector credentials, file context, tool calls or command replay.
 // Only recent, explicitly marked local question/answer pairs may be continued.
+import {specialists,reviewIssue,exactFinalEquation} from './scout-checks.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -244,27 +245,6 @@ function pairedOptions(question,prompt){
   });
 }
 
-// Sometimes the model ends a numerical story with a labelled equality
-// instead of a standalone result. Accept one exact operation only. Preserve
-// subtotals, approximations, multiple equalities and unverified prose.
-function exactFinalEquation(line){
-  if(line.length>128)return;
-  const match=line.replaceAll('−','-').match(/^(?:(?:final (?:answer|result)|answer|result|sum|difference|product|quotient|total|remaining|net change)\s*:\s*)?(-?\d{1,16}(?:\.\d{1,12})?)\s*([+\-*/×÷])\s*(-?\d{1,16}(?:\.\d{1,12})?)\s*=\s*(-?\d{1,16}(?:\.\d{1,12})?)\.?$/i);
-  if(!match)return;
-  // Use the same decimal scale for both sides so rounding a floating
-  // point result cannot turn an incorrect equality into a verified one.
-  const scale=10n**12n;
-  const fixed=s=>{
-    const [whole,part='']=s.split('.');
-    return BigInt(whole+part.padEnd(12,'0'));
-  };
-  const [,left,op,right,result]=match;
-  const a=fixed(left),b=fixed(right),c=fixed(result);
-  const valid=op==='+'?a+b===c:op==='-'?a-b===c:
-    op==='*' || op==='×'?a*b===c*scale:b!==0n && a*scale===c*b;
-  if(valid)return result;
-}
-
 // One-token decoding is fast, but numeric alternatives can require several
 // operations. Allow a bounded calculation before the selection. Stay on the
 // usual path for opinion polls, multi-select, advice and follow-ups.
@@ -314,6 +294,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
   if(!port)return null;
   if(!/^\d{4,5}$/.test(String(port)) || +port<1024 || +port>65535 || !key)
     throw Error('Local reasoning needs a valid model port and private key.');
+  const knownProfile=profile==='qwen35-9b-q6' || profile==='qwen36-27b-q3';
   const endpoint='http://127.0.0.1:'+port+'/v1/chat/completions';
   return async function handle(req,res,reply){
     if(req.method!=='POST')return reply(405,{error:'Use POST.'});
@@ -393,7 +374,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       // The optional local profile can decode a single answer token instead
       // of generating punctuation around it. Reapply the user's label format
       // only after validating that the decoded token is one of the choices.
-      const tokenChoice=choice && !names && !previous.length && profile==='qwen35-9b-q6';
+      const tokenChoice=choice && !names && !previous.length && knownProfile;
       const grammar=tokenChoice?'root ::= ['+labels.join('')+']':names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       // A negative formatting instruction such as “no explanation” must
       // not trigger the long explanatory reply used for “explain”.
@@ -406,7 +387,10 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       const representation=/\b(?:only|just)\b[^\n.]{0,80}\b(?:python )?repr\b/i.test(prompt);
       const wordProblem=numeric && !previous.length && !terse && /[.!?]\s+\S/.test(prompt) &&
         !/\b(?:my|our|your|account|portfolio|advice|prescription|dose|diagnosis|transfer|send|post|search|schedule)\b/i.test(prompt);
-      const compactMath=wordProblem && profile==='qwen35-9b-q6';
+      const compactMath=wordProblem && knownProfile;
+      const focus=knownProfile && !labels.length && !numeric && !terse && !representation
+        ? specialists(prompt).filter(r=>r.name!=='Research' || /\b(?:research|citations?|sources?)\b/i.test(prompt))
+          .map(r=>r.goal).join(' ') : '';
       const system=tokenChoice?'Choose the single best answer. Return only its letter.':compactMath?
         'You are Scout. Solve the quantitative question with short plain-text equations. Track units, counts and time periods. Distinguish one-time and recurring amounts, totals and per-unit amounts. Check the requested quantity. For a determined answer, end on its own line with Answer: followed by only a number, without units or separators. Do not repeat the question or use markup. If essential information is missing, ask for it. You have no tools and cannot perform actions.':
         wordProblem?
@@ -418,9 +402,10 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
          terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
-         'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify.');
+         'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify. '+focus);
+      const started=performance.now();
       const signal=AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]);
-      const verify=(tokenChoice || (names && profile==='qwen35-9b-q6')) && verificationHint(prompt,context);
+      const verify=(tokenChoice || (names && knownProfile)) && verificationHint(prompt,context);
       const infer=async(instruction,rule,limit,deadline=signal)=>{
         if(signal.aborted)throw signal.reason;
         const response=await query(endpoint,{
@@ -429,7 +414,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
           body:JSON.stringify({messages:[{role:'system',content:instruction},...previous,{role:'user',content:prompt}],
             // Only the explicitly loaded local projection is addressable.
             // Free-form replies, other label sets and history never use it.
-            ...(tokenChoice && rule && labels.join('')==='ABCD' && process.env.SCOUT_CHOICE_ACTIVE==='1'
+            ...(profile==='qwen35-9b-q6' && tokenChoice && rule && labels.join('')==='ABCD' && process.env.SCOUT_CHOICE_ACTIVE==='1'
               ?{lora:[{id:0,scale:1}]}:{}),
             ...(tokenChoice && !verify && rule && limit===12?{logprobs:true,top_logprobs:8}:{}),
             temperature:0,grammar:rule,max_tokens:limit,stream:false})
@@ -457,7 +442,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
         if(computed?.finish_reason==='stop' && typeof content==='string'){
           const match=content.trim().match(/^(?:[^\r\n]{1,300}\r?\n)?Answer: *(?:\(([A-Z])\)|([A-Z]))\.?$/);
           const picked=match?.[1]||match?.[2];
-          if(labels.includes(picked))return picked;
+          if(labels.includes(picked) && !reviewIssue(content))return picked;
         }
       };
       if(verify){
@@ -467,18 +452,38 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       let result=await infer(system,grammar,choice?12:ranked?128:brief?192:1024);
       // A model may stop without emitting a label. Make at most one
       // additional read-only attempt within the same cancellation budget.
-      if(choice && !verify && !signal.aborted && (result?.finish_reason==='length' ||
+      const incompleteExplanation=reply=>reply?.finish_reason==='length' ||
+        !reply?.message?.content?.trim() || /^(?:answer:\s*)?(?:\([a-z]\)|[a-z])[.:]?\s*$/i.test(reply.message.content.trim());
+      if(brief && !previous.length && !representation && !signal.aborted &&
+         !/\b(?:send|post|delete|transfer|purchase|schedule|publish|upload)\b/i.test(directions) &&
+         incompleteExplanation(result)){
+        // Retry the original read-only prompt once. Never append a guess to
+        // a truncated explanation or let a bare label satisfy the request.
+        result=await infer(system+' Include the reason in one complete sentence. Keep it short.',undefined,256);
+        if(incompleteExplanation(result) && result?.finish_reason!=='length'){
+          reason='invalid-response';
+          throw Error();
+        }
+      }
+      else if(choice && !verify && !signal.aborted && (result?.finish_reason==='length' ||
          !result?.message?.content?.trim())){
         result=await infer(system+' Return a complete selection.',grammar,24);
       }
-      else if(tokenChoice && !verify && closeChoices(result,labels)){
+      else if(tokenChoice && !verify && !signal.aborted && performance.now()-started<65000 && closeChoices(result,labels)){
         // Optional verification cannot discard an already valid answer on
         // overload or timeout. A cancelled turn never writes a reply.
         try{
           const picked=await check('Independently compare the options. Check exceptions, qualifications and negations. Give one short decisive fact or equation on a single line.');
           if(picked)return reply(200,{text:'('+picked+')'});
         }catch(error){
-          if(signal.aborted)throw error;
+          if(closed.signal.aborted)throw error;
+        }
+      }
+      if(knownProfile && !labels.length && !representation && !terse && result?.finish_reason==='stop'){
+        const issue=reviewIssue(result.message?.content);
+        if(issue){
+          result=await infer(system+' '+issue+' Recompute independently. Give the corrected answer only.',undefined,1024);
+          if(reviewIssue(result?.message?.content)){reason='unverified';throw Error();}
         }
       }
       let text=result?.message?.content?.trim();
@@ -506,7 +511,8 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       if(!closed.signal.aborted)return reply(200,{text});
     }catch(error){
       if(error?.name==='TimeoutError')reason='timeout';
-      const detail={'token-limit':'The local reasoning model ran out of room. Try a shorter question or split it into steps.',
+      const detail={unverified:'I could not verify the calculation or syntax after checking twice. Please review the inputs.',
+        'token-limit':'The local reasoning model ran out of room. Try a shorter question or split it into steps.',
         timeout:'The local reasoning model timed out. Please retry.',
         busy:'The local reasoning model is busy. Try again shortly.'};
       if(!closed.signal.aborted)return reply(503,{reason,error:detail[reason]||'The local reasoning model did not finish. Check its connection or retry.'});

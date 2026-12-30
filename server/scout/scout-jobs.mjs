@@ -1,21 +1,11 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {agentMeter,cleanWorkspace,cleanMemory,runAgent} from '../agents/agent-runtime.mjs';
+import {specialists,reviewIssue} from './scout-checks.mjs';
 import knowledge from '../../src/features/scout/scout-knowledge.js';
 
 // Only pure computations and searches on the already-authorized snapshot.
 // Specialists have no credentials, network tools, file writes or send actions.
-function specialists(prompt){
-  const roles=[
-    [/\b(?:analysis|forecast|financial|revenue|budget|compare|scenarios?|simulat\w*)\b/i,'Analyst','Reconcile figures and units, compute scenarios and flag assumptions.'],
-    [/\b(?:test|debug|code|implementation|bug|software)\b/i,'Developer','Trace the defect and propose a focused patch and regression cases. Never imply code was run.'],
-    [/\b(?:slides?|presentation|deck|layout)\b/i,'Designer','Plan the slide structure, legibility, labels and visual hierarchy.'],
-    [/\b(?:meeting|schedule|deadlines?|tasks?|workflow|operations)\b/i,'Operations','Check dependencies, owners, dates, unresolved approvals and conflicts.'],
-    [/\b(?:email|write|draft|report|brief|summary)\b/i,'Writer','Prepare a clear draft for the audience. Preserve names, figures and open issues.']
-  ];
-  const selected=roles.filter(([pattern])=>pattern.test(prompt)).slice(0,2).map(([,name,goal])=>({name,goal}));
-  return [{name:'Research',goal:'Find source passages for the requested facts and identify contradictions.'},...selected];
-}
 function snapshotTool(raw,context){
   let action;
   try{action=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return;}
@@ -230,7 +220,14 @@ export function scoutJobs(){
         if(!await active())return;
         draft=draft.slice(0,12000);
         await checkpoint('Verifying',{identity,draft});
-        const final=await pass(draft);
+        let final=await pass(draft);
+        // Only a read-only draft can be repaired. Never repeat a workspace action.
+        const issue=reviewIssue(final,context);
+        if(issue){
+          await checkpoint('Checking supporting evidence',{identity,draft});
+          final=await pass(final,'Independent check failed. '+issue+' Repair the draft using the supplied evidence.');
+          if(reviewIssue(final,context))throw Error('A calculation, code example or source could not be verified. The draft was held for review.');
+        }
         result={state:'done',text:final};
       }catch(error){
         result={state:'failed',error:error.message || 'Could not finish this assignment.',...(draft?{draft,identity}:{})};

@@ -1267,12 +1267,25 @@ async function scoutLocalTurn(request,prompt){
 }
 
 async function scoutReasonLocally(prompt,signal,history=[]){
-  const response=await fetch(scoutEndpoint('reason'),{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({prompt,history}),signal});
-  const result=await response.json();
-  signal?.throwIfAborted();
-  if(!response.ok || !result.text)throw Error(result.error || 'Local reasoning is unavailable.');
-  return result.text;
+  // Only replay a read-only local completion when a successful response
+  // carried no usable payload. Never resend the surrounding workspace turn.
+  const body=JSON.stringify({prompt,history});
+  const started=performance.now();
+  for(let attempt=0;attempt<2;attempt++){
+    signal?.throwIfAborted();
+    const response=await fetch(scoutEndpoint('reason'),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
+    let result;
+    try{result=await response.json();}
+    catch(error){
+      signal?.throwIfAborted();
+      if(!response.ok || !(error instanceof SyntaxError || error instanceof TypeError))throw error;
+    }
+    signal?.throwIfAborted();
+    if(!response.ok)throw Error(result?.error || 'Local reasoning is unavailable.');
+    if(typeof result?.text==='string' && result.text.trim())return result.text;
+    if(result?.error || performance.now()-started>5000)break;
+  }
+  throw Error('Scout received an empty or incomplete local reply. Please retry.');
 }
 
 function scoutStandaloneQuestion(text){

@@ -338,7 +338,9 @@ async function main(){
     assert.ok(readButton,JSON.stringify(controls.map(x=>x.label)));
     const click={operation:'click',value:'',id:readButton.id};
     const applying=control(click);await approve('Apply');
-    assert.equal((await applying).controls.find(c=>c.label==='Read').pressed,'true');
+    const clicked=await applying;
+    assert.equal(clicked.controls.find(c=>c.label==='Read').pressed,'true');
+    assert.equal(clicked.verified,true);
     await assert.rejects(control(click),/current control/);
     console.log('PASS real Note editor controls, reviewed click and stale control rejection');
     assert.deepEqual(errors,[]);

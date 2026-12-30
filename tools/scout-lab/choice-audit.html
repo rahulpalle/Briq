@@ -72,9 +72,9 @@ function display(){
   for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode||b.dataset.key===key));
   el('title').textContent=(mode==='text'?'Chat':'Call transcript')+' · '+({repeat:'Original set',crosscheck:'Separate set',rematch:'Shared MMLU set'})[key];
   el('score').innerHTML=t.right.toLocaleString('en-US')+' <span>/ '+n.toLocaleString('en-US')+' · '+pct(t.right,n)+'</span>';
-  el('goal').textContent=t.right>=target?'Score threshold reached':(target-t.right)+' more correct answers needed';
+  el('goal').textContent=t.right===n?'All answers correct':(n-t.right)+' more correct answers needed for 100%';
   bars('compare',[['Earlier 4B',t.original],['Earlier 9B',t.prior],['Chat',exam.totals.text.right,'chat'],['Call transcript',exam.totals.voice.right,'call']],n,target);
-  el('goalnote').textContent='The vertical mark shows the target of '+target+' correct ('+pct(target,n)+').';
+  el('goalnote').textContent='The vertical mark shows the earlier threshold of '+target+' correct ('+pct(target,n)+').';
   el('metrics').innerHTML=[[signed(t.right-t.prior),'Net vs earlier 9B'],[t.full+' / '+Object.keys(exam.subjects).length,'Perfect subjects'],[t.blank,'Blank replies'],[t.failedRequests,'Failed requests']].map(([v,k])=>'<div><strong>'+v+'</strong><small>'+k+'</small></div>').join('');
   el('issues').textContent='Of '+(n-t.right)+' misses, '+t.wrong+' were wrong letters, '+t.other+' were other reply formats, '+t.blank+' were blanks and '+t.error+' were other failed turns. '+t.matchingPrefix+' extended replies began with the correct choice. Compared with the earlier 9B run, '+t.gains+' answers improved and '+t.losses+' regressed.';
   const tm=exam.latency[mode];

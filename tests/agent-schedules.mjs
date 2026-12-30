@@ -12,10 +12,11 @@ import {dueOccurrence,detectEvents,watchState,cleanWorkspace,pageGuard,runAgent}
 async function fixture(t,local=false){
   const dir=await mkdtemp(join(tmpdir(),'agent-schedules-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const calls=[];
+  const calls=[],delays=[];
   const scout=createScoutHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,opts)=>{
     const payload=JSON.parse(opts.body);
     calls.push(payload);
+    clock.now+=delays.shift() || 0;
     if(payload.tools && !payload.input[0].content.includes('Tool result list_tasks'))
       return Response.json({output:[{type:'function_call',name:'list_tasks',arguments:JSON.stringify({status:'open',query:''})}]});
     return Response.json({output:[{content:[{type:'output_text',text:'Result '+calls.length}]}]});
@@ -33,7 +34,7 @@ async function fixture(t,local=false){
     await Promise.all(pending.splice(0));
     return {status:res.statusCode,...res.value};
   };
-  return {call,clock,calls,owner};
+  return {call,clock,calls,owner,delays};
 }
 const workspace={label:'Entire workspace',files:[{id:'f1',name:'Plan',type:'Note',updated:1,text:'Launch in May'}],
   tasks:[{id:'t1',title:'Confirm venue',board:'Launch',status:'To do'}],events:[]};
@@ -337,4 +338,34 @@ test('Seven unattended days survive fresh workers, duplicate ticks and a delayed
   assert.deepEqual(later.results,[]);
   assert.deepEqual(later.agents[0].history,agents[0].history);
   assert.equal(later.agents[0].history.length,7);
+});
+
+test('Hosted worker expiry permits one delayed recovery for unchanged read-only tasks only',async t=>{
+  for(const mode of ['recover','expired twice','edited','actions']){
+    const {call,clock,calls,delays}=await fixture(t);
+    const item=agent({actions:mode==='actions'});
+    const dispatch=()=>call('dispatch',null,null,{authorization:'Bearer secret'});
+    await call('sync',item);
+    clock.now=Date.parse('2026-12-28T09:05:00Z');
+    delays.push(360000);
+    await dispatch();
+    await dispatch();
+    const count=calls.length;
+    if(mode==='edited')await call('sync',{...item,prompt:'A different task'});
+    if(mode==='expired twice')delays.push(360000);
+    clock.now+=299000;
+    await dispatch();
+    assert.equal(calls.length,count);
+    clock.now+=2000;
+    await dispatch();
+    await dispatch();
+    const after=calls.length;
+    assert.equal(after>count,['recover','expired twice'].includes(mode));
+    clock.now+=360000;
+    await dispatch();
+    assert.equal(calls.length,after);
+    const status=await call('status');
+    if(mode==='recover')assert.equal(status.results[0].attempt,2);
+    if(mode==='actions'||mode==='expired twice')assert.equal(status.results[0].expired,true);
+  }
 });

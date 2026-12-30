@@ -35,6 +35,8 @@ async function turn(p,prompt,voice,{followUp=false,context='off',requireReply=fa
   return p.evaluate(async({prompt,voice,followUp,context,requireReply})=>{
     setWorkspacePreference('assistantContext',context);
     if(!followUp)openAssistantThread(null);
+    const threadId=assistantThreadId;
+    const priorCount=assistantConversation(threadId)?.content.length??0;
     const controller=new AbortController();
     let timer;
     try{
@@ -46,8 +48,17 @@ async function turn(p,prompt,voice,{followUp=false,context='off',requireReply=fa
       await Promise.race([sent,new Promise((_,reject)=>{
         timer=setTimeout(()=>reject(Error('Turn timeout')),90000);
       })]);
+      // A late background notification or focus change must not substitute
+      // another thread's last message for the response under assessment.
+      if(requireReply){
+        const added=assistantConversation(threadId)?.content.slice(priorCount)??[];
+        const sentPrompt=added.find(m=>m.role==='user' && m.text===prompt.trim() && !m.directionFor);
+        if(!sentPrompt)return null;
+        const matched=added.find(m=>m.role==='assistant' && m.replyTo===sentPrompt.id);
+        if(matched?.retryable || matched?.checkpoint)throw Error('Unfinished assistant reply');
+        return matched?.text??null;
+      }
       const reply=assistantConversation()?.content.at(-1);
-      if(requireReply && reply?.role!=='assistant')return null;
       return reply?.role==='assistant'?reply.text:$('assistant-status').textContent;
     }finally{clearTimeout(timer);controller.abort();}
   },{prompt,voice,followUp,context,requireReply});

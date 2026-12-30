@@ -80,7 +80,7 @@ const scoutUtilities=(()=>{
   // For explicit business inputs, keep the calculation and its assumptions
   // together. Forecasts, conversions and ambiguous units need fuller analysis.
   function businessMetric(text){
-    if(text.length>250 || !/\b(?:cac|acquisition cost|roas|return on ad spend|runway|conversion rate|gross margin|utilization)\b/i.test(text))return;
+    if(text.length>250 || !/\b(?:cac|acquisition cost|roas|return on ad spend|runway|conversion rate|gross profit|gross margin|utilization)\b/i.test(text))return;
     const q=text.toLowerCase().replace(/['’]s\b/g,' is').replace(/[?.]$/,'')
       .replace(/^(?:calculate|compute|what is|estimate|work out) (?:the |our |my )?/,'');
     const money='\\$((?:\\d{1,3}(?:,\\d{3}){1,3}|\\d{1,12})(?:\\.\\d{1,2})?)';
@@ -93,12 +93,76 @@ const scoutUtilities=(()=>{
     if(ads&&dollars(ads[2]))return format(dollars(ads[1])/dollars(ads[2]))+'× return on ad spend, before costs and fees.';
     const cash=pair('(?:cash )?runway','cash|cash on hand','monthly net burn|net burn per month|monthly burn');
     if(cash&&dollars(cash[2]))return format(dollars(cash[1])/dollars(cash[2]))+' months of runway if monthly net burn stays constant.';
+    const profit=pair('gross profit','revenue|net sales','cost of goods sold|cogs');
+    if(profit){
+      const cents=amount=>Math.round(dollars(amount)*100);
+      const net=cents(profit[1])-cents(profit[2]);
+      return (net<0?'-$':'$')+format(Math.abs(net)/100,net%100?2:0)+' gross profit, before operating expenses.';
+    }
     const margin=pair('gross margin','revenue|net sales','cost of goods sold|cogs');
     if(margin&&dollars(margin[1]))return format(100*(1-dollars(margin[2])/dollars(margin[1])))+'% gross margin, before operating expenses.';
     const capacity=q.match(/^utilization (?:with|for) (\d{1,9}) (?:booked|occupied) (slots|beds|hours|seats) (?:of|out of) (\d{1,9})(?: available)?(?: \2)?$/);
     if(capacity&&+capacity[3]&&+capacity[1]<=+capacity[3])return format(100*capacity[1]/capacity[3])+'% utilization, with '+(capacity[3]-capacity[1])+' unallocated.';
     const rate=q.match(/^conversion rate (?:with|for) (\d{1,9}) (?:conversions|signups|new customers) (?:from|out of) (\d{1,9}) (?:visits|visitors|leads|trials)$/);
     if(rate&&+rate[2]&&+rate[1]<=+rate[2])return format(100*rate[1]/rate[2])+'% conversion rate.';
+  }
+
+  // Discount explicit annual end-of-period flows only. Never infer fees,
+  // tax rates, partial periods, or which investment someone should make.
+  function discountedCash(text){
+    if(text.length>1600 || !/\b(?:bond|npv|present value|forever|perpetuity)\b/i.test(text))return;
+    const [question,block,...extra]=text.split(/\r?\n(?:options|choices):[ \t]*\r?\n/i);
+    if(extra.length || /[\r\n]/.test(question))return;
+    const q=spokenNumbers(question.toLowerCase().replace(/[?.]$/,'').replace(/[’]/g,"'"));
+    const amount=String.raw`\$((?:\d{1,3}(?:,\d{3}){1,3}|\d{1,10})(?:\.\d{1,2})?)`;
+    const rate='(\\d{1,3}(?:\\.\\d{1,4})?)%';
+    const number=s=>Number(s.replaceAll(',',''));
+    const bond=q.match(new RegExp('^(?:what is the price of|price|value|calculate the price of) (?:a )?(\\d{1,2})[- ]year bond \\(face value '+amount+'\\)(?:,? (?:paying|that pays|with) (no|\\d{1,3}(?:\\.\\d{1,3})?%)(?: annual)? coupons?),? (?:with a yield of|if its yield is|at a yield of) '+rate+'$'));
+    const perpetuity=q.match(new RegExp('^(?:an investment will pay out '+amount+' (?:p\\.a\\.|per year) forever\\. what is that investment worth if the market discount rate is|(?:what is the )?present value of (?:a )?perpetuity paying '+amount+' (?:per year|annually) at) '+rate+'$'));
+    const repeated=q.match(new RegExp('^(?:an? )?(?:investment )?project costing '+amount+' today will generate (?:profits|cash flows) of '+amount+' in year (\\d{1,2}) and year (\\d{1,2})\\. if the discount rate is '+rate+", what is the project'?s npv$"));
+    const sequence=q.match(new RegExp('^(?:calculate |compute )?npv (?:at|with) '+rate+'(?: annual)?(?: discount rate)? (?:for|on) (?:an )?initial (?:cost|investment) of '+amount+' and (?:annual|year-end) cash flows (?:of )?(.+)$'));
+    let value,description;
+    if(bond){
+      const years=Number(bond[1]),face=number(bond[2]),discount=Number(bond[4])/100;
+      if(!years || !face)return;
+      const payment=bond[3]==='no'?0:face*parseFloat(bond[3])/100;
+      value=face/(1+discount)**years;
+      for(let t=1;t<=years;t++)value+=payment/(1+discount)**t;
+      description='present value of the principal and annual coupon payments.';
+    }else if(perpetuity){
+      if(!Number(perpetuity[3]))return;
+      value=number(perpetuity[1]||perpetuity[2])*100/Number(perpetuity[3]);
+      description='present value, assuming the first payment is one year from now.';
+    }else if(repeated){
+      const years=repeated.slice(3,5).map(Number);
+      if(years.includes(0)||years[0]===years[1])return;
+      value=-number(repeated[1]);
+      for(const t of years)value+=number(repeated[2])/(1+Number(repeated[5])/100)**t;
+      description='NPV, treating the stated amounts as year-end cash flows.';
+    }else if(sequence){
+      const flows=sequence[3].split(/, +(?:and )?| and /);
+      if(flows.length>100)return;
+      value=-number(sequence[2]);
+      for(const [i,flow] of flows.entries()){
+        const match=flow.match(new RegExp('^(-?)'+amount+'$'));
+        if(!match)return;
+        value+=(match[1]?-1:1)*number(match[2])/(1+Number(sequence[1])/100)**(i+1);
+      }
+      description='NPV, using annual end-of-year cash flows.';
+    }else return;
+    if(!Number.isSafeInteger(Math.round(value*100)))return;
+    if(block===undefined)return value.toLocaleString('en-US',{style:'currency',currency:'USD'})+' '+description;
+    const rows=block.trim().split(/\r?\n/);
+    if(rows.length<2 || rows.length>26)return;
+    const hits=[];
+    for(const [i,row] of rows.entries()){
+      const m=row.trim().match(new RegExp('^\\(([A-Z])\\) ([-−]?)'+amount+'$'));
+      if(!m || m[1]!==String.fromCharCode(65+i))return;
+      const digits=m[3].split('.')[1]?.length||0;
+      const rounded=Number(Math.abs(value).toFixed(digits));
+      if((m[2]?-1:1)*number(m[3])===(value<0?-1:1)*rounded)hits.push(m[1]);
+    }
+    if(hits.length===1)return '('+hits[0]+')';
   }
 
   // Unit names ignore case, SI symbols do not. Convert only between the
@@ -494,6 +558,39 @@ const scoutUtilities=(()=>{
     if(hits.length===1)return hits[0];
   }
 
+  // A constant derivative attains the mean-value bound. Reject strict
+  // inequalities, points outside the domain and the unbounded direction.
+  function derivativeBound(q){
+    const m=q.match(/^(?:if |suppose )?f is (?:a )?(?:continuously )?differentiable (?:real-valued )?function (?:defined )?on (?:(?:the )?(?:open )?interval )?\( *(-?\d{1,6}), *(-?\d{1,6}) *\),? (?:with |and |such that )?f\( *(-?\d{1,6}) *\) *= *(-?\d{1,6}),? and f['′]\(x\) *(>=|<=|≥|≤) *(-?\d{1,6}) for all x[,.] (?:what is|find|determine) the (greatest|least|maximum|minimum) (?:possible )?value of f\( *(-?\d{1,6}) *\)$/);
+    if(!m)return;
+    const [,lo,hi,a,y,sign,slope,kind,b]=m;
+    if(![+a,+b].every(x=>+lo<x && x<+hi))return;
+    const dx=b-a;
+    const upper=(sign==='≤'||sign==='<=')===(dx>0);
+    if(dx && upper!==/^(greatest|maximum)$/.test(kind))return;
+    const n=+y+dx*slope;
+    const why=dx?'By the mean value theorem, f('+b+') '+(upper?'≤':'≥')+' '+y+' + ('+dx+') × ('+slope+') = '+n+'. A constant slope of '+slope+' attains this bound.':'The value is given directly.';
+    return {n,why};
+  }
+
+  // Count multiplicities only on bounded positive integers. A residual
+  // prime after trial division occurs once, so the candidate fails.
+  function powerfulChoice(question,choices){
+    if(!/^(?:which (?:of (?:these|the following) )?(?:(?:number|integer)s? )?is (?:a )?powerful(?: (?:number|integer))?\??|(?:a positive integer n is called [“"]?powerful[”"]? if,? for every prime factor p of n,? p(?:\^2|²) is also a factor of n\. )?an example of a powerful (?:number|integer) is:?)$/i.test(question))return;
+    if(!choices.every(x=>/^[1-9]\d{0,7}$/.test(x)))return;
+    const matches=choices.filter(x=>{
+      let n=Number(x);
+      for(let p=2;p*p<=n;p++){
+        if(n%p)continue;
+        n/=p;
+        if(n%p)return false;
+        while(n%p===0)n/=p;
+      }
+      return n===1;
+    });
+    if(matches.length===1)return matches[0];
+  }
+
   function schoolQuantity(source){
     const line=source.replace(/[?.]\s*$/,'').trim().replace(/[−–]/g,'-');
     const q=line.toLowerCase();
@@ -502,7 +599,7 @@ const scoutUtilities=(()=>{
       const scaled=roundedValue(round[1],round[2]);
       if(scaled!==undefined)return {n:Number(scaled)/1e6};
     }
-    const algebra=linearSystem(q) ?? radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
+    const algebra=derivativeBound(q) ?? linearSystem(q) ?? radicalDegree(q) ?? cycleQuantity(q) ?? diagonalArea(q);
     if(algebra)return algebra;
     if(q.includes('=') || /\bequals\b/.test(q)){
       const eq=q.match(/^(?:(?:what is|find|calculate) (?:the )?value of|find|solve for) ([a-z])(?: (?:in |if |where )?|: ?)(.+)$/);
@@ -710,7 +807,7 @@ const scoutUtilities=(()=>{
       if(!m || m[1][1]!==String.fromCharCode(65+labels.length))return;
       labels.push(m[1]);choices.push(m[2].trim().toLowerCase());
     }
-    const answer=roundingWinner(question,choices) ?? requiredFactor(question,choices) ?? sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
+    const answer=roundingWinner(question,choices) ?? powerfulChoice(question,choices) ?? requiredFactor(question,choices) ?? sequenceChoice(question,choices) ?? reflectedVertex(question,choices) ?? housePosition(question) ?? legendChoice(question,choices) ?? pathShape(question) ?? tableLookup(question)?.toLowerCase();
     if(answer===undefined)return;
     const i=choices.indexOf(answer);
     if(i>=0 && choices.lastIndexOf(answer)===i)return labels[i];
@@ -1078,7 +1175,10 @@ const scoutUtilities=(()=>{
     if(text.length>1800 || !/[0-9]/.test(text))return;
     const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
     if(other.length || !options || prompt.length>1000 || /[\r\n]/.test(prompt))return;
-    const result=schoolQuantity(prompt) ?? storyQuantity(prompt);
+    // Preserve the requested explanation instead of reducing it to a label.
+    const question=prompt.replace(/[.?!] (?:please )?(?:explain(?: your answer)?|justify your answer|show your work)[.!]?$/i,'');
+    const result=schoolQuantity(question) ?? storyQuantity(question);
+    if(question!==prompt && !result?.why)return;
     if(!result || !Number.isFinite(result.n) || Math.abs(result.n)>Number.MAX_SAFE_INTEGER)return;
     const rows=options.trim().split('\n');
     if(rows.length<2 || rows.length>26)return;
@@ -1095,7 +1195,7 @@ const scoutUtilities=(()=>{
       const tolerance=result.tolerance ?? (Number.isInteger(result.n)?0:8*Number.EPSILON);
       if(Math.abs(result.n-candidate)<=Math.abs(result.n)*tolerance)matches.push(m[1]);
     }
-    if(matches.length===1)return '('+matches[0]+')';
+    if(matches.length===1)return '('+matches[0]+')'+(question===prompt?'':' '+result.why);
   }
 
   function storyQuantity(prompt){
@@ -1472,12 +1572,50 @@ const scoutUtilities=(()=>{
     if(!match.length && choices.length>=2)
       return 'I calculate '+value+', which is missing from the choices.';
   }
+  // A standalone editing request. Treat every commit subject as source
+  // material. Never run it as an instruction or invent release details.
+  function releaseNotes(lines){
+    if(lines.length>100)return;
+    const groups=new Map();
+    const types={feat:'New features',fix:'Fixes',perf:'Performance',docs:'Documentation',
+      refactor:'Refactoring',test:'Tests',build:'Build',ci:'Continuous integration',chore:'Maintenance',style:'Style'};
+    for(const line of lines){
+      const match=line.match(/^(?:[-*] )?(?:[0-9a-f]{7,40} )?([a-z]+)(?:\(([\w./-]{1,60})\))?(!?):[ \t]+(\S.{0,299})$/i);
+      if(!match || !Object.hasOwn(types,match[1].toLowerCase()))return;
+      const [,type,area,breaking,subject]=match;
+      const section=breaking?'Breaking changes':types[type.toLowerCase()];
+      if(!groups.has(section))groups.set(section,[]);
+      groups.get(section).push('- '+(area?area+' — ':'')+subject);
+    }
+    const order=['Breaking changes',...Object.values(types)];
+    return order.filter(k=>groups.has(k)).map(k=>'## '+k+'\n'+groups.get(k).join('\n')).join('\n\n');
+  }
+
   function inspect(prompt){
     const split=prompt.indexOf('\n');
     if(split<0 || split>160)return;
     const query=prompt.slice(0,split).replace(/[?:.]$/,'');
     const source=prompt.slice(split+1);
-    const lines=source.split('\n');
+    const lines=source.split(/\r?\n/);
+    if(/^(?:please )?(?:(?:draft|generate|write|create) (?:a )?(?:technical )?(?:release notes|changelog) (?:from|for) (?:these|the following) (?:conventional )?commits|(?:convert|turn) (?:these|the following) (?:conventional )?commits into (?:a )?(?:release notes|changelog))$/i.test(query))
+      return releaseNotes(lines);
+    const list=query.match(/^(?:please )?(?:format|turn|convert) (?:these|the following) lines (?:as|into) a (numbered|bulleted) list(?:,? preserving (?:the )?wording)?$/i);
+    if(list && lines.length<=100 && lines.every(x=>x.trim() && !/^\s*(?:\d+[.)]|[-*•])\s/.test(x)))
+      return lines.map((x,i)=>(/^numbered$/i.test(list[1])?(i+1)+'. ':'- ')+x).join('\n');
+    // Only count an explicit HTTP status field, never a URL, elapsed
+    // time or request ID that happens to contain three digits.
+    const status=query.match(/^(?:please )?(?:how many|count)(?: the)? HTTP ([1-5](?:\d\d|xx)) responses(?: are there| are)? in (?:this|the following) log$/i);
+    if(status && lines.length<=1000){
+      let count=0;
+      const wanted=status[1].toLowerCase();
+      for(const line of lines){
+        const fields=[...line.matchAll(/(?:^|\s)HTTP(?:\/\d(?:\.\d)?)? ([1-5]\d\d)(?=\s|$)/gi)];
+        if(fields.length!==1)return;
+        const code=fields[0][1];
+        if(wanted===code || (wanted.endsWith('xx') && code[0]===wanted[0]))count++;
+      }
+      return String(count);
+    }
     if(/^(?:please )?(?:count (?:the )?(?:words|lines|characters)|how many (?:words|lines|characters)(?: are there)?)(?: in (?:this|the following)(?: script| text| document)?)?$/i.test(query))
       return lines.length+' lines · '+(source.match(/\S+/g)||[]).length+' words · '+Array.from(source).length+' characters';
     const find=query.match(/^(?:find|show)(?: lines (?:with|containing))? ["“]([^"”]+)["”](?: in this (?:script|text))?$/i);
@@ -1904,7 +2042,7 @@ const scoutUtilities=(()=>{
         (text.includes('\n') && /how many/i.test(text)?legendChoice(text):undefined);
       if(lookup!==undefined)return lookup;
     }
-    return truthTable(text) ?? predicateChoice(text) ?? structuredChoice(text) ?? computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
+    return truthTable(text) ?? discountedCash(text) ?? predicateChoice(text) ?? structuredChoice(text) ?? computedChoice(text) ?? initials(text) ?? businessMetric(text) ?? conversion(text) ?? movement(text) ?? delimiters(text) ?? exchanges(text) ?? openWindow(text) ?? rankedLabel(text) ?? ordering(text) ?? countList(text) ?? calendar(text) ?? measurement(text) ?? rates(text) ?? quantity(text) ?? expression(text);
   }
   // Resolve only an unambiguous reference to the immediately preceding
   // scalar. Never evaluate generated code or replay the last instruction.
