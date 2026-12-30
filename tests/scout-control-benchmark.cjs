@@ -50,11 +50,27 @@ add('work','steer','Actually, just draft it.', 'Can you include the numbers?', '
 add('work','queue','After that, check my calendar','What about the launch?','Next, review my tasks');
 add('work','continue','[hang up]');
 add('committing','Finishing the current change.','Stop.');
+const exam=process.argv.includes('--exam');
+if(exam){
+  cases.length=0;
+  for(const mode of ['draft','typed']){
+    add(mode,'cancel','Actually, cancel that request.', 'No, do not send it yet.', 'Don’t send the email just yet.', 'Abort this action.');
+    add(mode,mode==='draft'?'I’ll wait for your confirmation.':'hold','Please hold off on that.', 'Wait until I confirm.', 'Can you hold off for now?');
+    add(mode,mode==='draft'?'edit':'revise','Can you shorten this message?', 'Change the tone of the draft');
+  }
+  add('work','stop','Actually, stop working on this.', 'Hold off on that.', 'Hang on a sec.', 'Wait until I confirm.',
+    'Stop what you are doing.', 'Can you pause that for a minute?', 'Please do not proceed.', 'Stop working on it please.');
+  add('work','steer','Scratch that, use last quarter.', 'I meant the sales team.', 'Rather than the total, compare both.', 'Could you also include expenses?');
+  add('work','queue','When you’re done, check my inbox.', 'Afterwards, list my tasks.', 'How long is a stop sign visible?');
+  add('draft','Say “approve this action” or “cancel”.','Send it?', 'Go ahead.', 'Yeah.');
+  add('draft','Use the action shown on this card.', 'Send the email.');
+  add('committing','Finishing the current change.', 'Stop what you’re doing.');
+}
 const results=cases.map(c=>{
   const actual=trial(c.text,c.mode);
   return {...c,actual,pass:actual===c.expected};
 });
-for(const [pause,expected] of [[0.5,1],[0.9,1],[1.5,2]]){
+for(const [pause,expected] of exam?[]:[[0.5,1],[0.9,1],[1.5,2]]){
   let processor,actual=0;
   vm.runInNewContext(source('voice-capture'),{sampleRate:16000,
     AudioWorkletProcessor:class{port={postMessage(data){if(data.type==='end')actual++}}},

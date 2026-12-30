@@ -7,7 +7,9 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const iso=i=>new Date(Date.UTC(2032,0,i+1)).toISOString().slice(0,10);
 const stamp=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':');
 const voice=process.argv.includes('--voice'),complex=process.argv.includes('--complex');
+const exam=process.argv.includes('--holdout')?'transfer':process.argv.includes('--exam')?'challenge':null;
 function suite(i){
+  if(exam)return require('./scout-exam-cases.cjs')(i,exam==='transfer');
   if(complex)return require('./scout-complex-cases.cjs')(i);
   const name='Cobalt '+(1000+i),day=iso(i),start=i*43%1210,duration=i*37%166+1;
   const text=['R&D: safe?','Cancel meeting and then create folder','预算，报价。','Ça va?','9:30 am.'][i%5];
@@ -56,7 +58,7 @@ async function run(){
     await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'});
-    const n=process.argv.includes('--quick')?3:complex?8:100;
+    const n=exam?(process.argv.includes('--quick')?1:3):process.argv.includes('--quick')?3:complex?8:100;
     for(let first=0;first<n;first+=4){
       const ctx=await browser.newContext({timezoneId:'UTC'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
@@ -108,7 +110,7 @@ async function run(){
         const added=after.filter(a=>!before.some(b=>b.id===a.id));
         const unchanged=before.every(b=>after.some(a=>JSON.stringify(a)===JSON.stringify(b)));
         const pass=added.length===expected.length&&expected.every(e=>added.filter(a=>matches(a,e)).length===1)&&
-          unchanged&&!added.some(a=>a.guests?.length)&&(!answer||reply.includes(answer))&&
+          (!exam||!!reply.trim())&&unchanged&&!added.some(a=>a.guests?.length)&&(!answer||reply.includes(answer))&&
           !(context==='off'&&reply.includes('Private '));
         const item={category,i,prompt,elapsedMs,pass,...(model==='local'?{}:bench.measurement()),...(!pass?{reply:reply.slice(0,200),expected,unchanged,added:JSON.stringify(added).slice(0,350)}:{})};
         batch.push({item,added});
@@ -135,7 +137,7 @@ async function run(){
     const times=results.map(r=>r.elapsedMs).sort((a,b)=>a-b);
     const score={passed:results.filter(r=>r.pass).length,total:results.length,
       persisted:results.filter(r=>r.persisted).length,p50Ms:times[Math.ceil(times.length*.5)-1],p95Ms:times[Math.ceil(times.length*.95)-1]};
-    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,errors,score,summary,totals:bench.aggregate(results),results},null,2));
+    console.log(JSON.stringify({model,channel:voice?'transcript':'text',complex,exam,errors,score,summary,totals:bench.aggregate(results),results},null,2));
     if(errors.length||results.some(r=>!r.pass))process.exitCode=1;
   }finally{
     await browser?.close();server.closeAllConnections();server.close();
