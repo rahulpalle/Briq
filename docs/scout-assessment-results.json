@@ -1,0 +1,1209 @@
+{
+  "dateUTC": "2026-12-30",
+  "revision": "d6a51b3",
+  "baseline": "9e32582",
+  "harness": "b20c055",
+  "basis": "Local browser tests, final transcripts, no real inference. Custom exact-answer samples, not official leaderboard scores.",
+  "publicQuestions": {
+    "before": {
+      "model": "local",
+      "start": 0,
+      "rows": [
+        {
+          "mode": "text",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 120,
+          "p95ms": 153
+        },
+        {
+          "mode": "text",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 116,
+          "p95ms": 149
+        },
+        {
+          "mode": "text",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 117,
+          "p95ms": 148
+        },
+        {
+          "mode": "text",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 117,
+          "p95ms": 161
+        },
+        {
+          "mode": "text",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 125,
+          "p95ms": 188
+        },
+        {
+          "mode": "text",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 157,
+          "p95ms": 244
+        },
+        {
+          "mode": "voice",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 127,
+          "p95ms": 191
+        },
+        {
+          "mode": "voice",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 121,
+          "p95ms": 154
+        },
+        {
+          "mode": "voice",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 123,
+          "p95ms": 173
+        },
+        {
+          "mode": "voice",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 128,
+          "p95ms": 164
+        },
+        {
+          "mode": "voice",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 125,
+          "p95ms": 155
+        },
+        {
+          "mode": "voice",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 119,
+          "p95ms": 148
+        }
+      ]
+    },
+    "firstPass": {
+      "model": "local",
+      "start": 0,
+      "rows": [
+        {
+          "mode": "text",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 111,
+          "p95ms": 176
+        },
+        {
+          "mode": "text",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 112,
+          "p95ms": 135
+        },
+        {
+          "mode": "text",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 112,
+          "p95ms": 140
+        },
+        {
+          "mode": "text",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 143,
+          "p95ms": 203
+        },
+        {
+          "mode": "text",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 116,
+          "p95ms": 150
+        },
+        {
+          "mode": "text",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 117,
+          "p95ms": 178
+        },
+        {
+          "mode": "voice",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 113,
+          "p95ms": 159
+        },
+        {
+          "mode": "voice",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 111,
+          "p95ms": 150
+        },
+        {
+          "mode": "voice",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 112,
+          "p95ms": 152
+        },
+        {
+          "mode": "voice",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 113,
+          "p95ms": 148
+        },
+        {
+          "mode": "voice",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 116,
+          "p95ms": 142
+        },
+        {
+          "mode": "voice",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 114,
+          "p95ms": 175
+        }
+      ]
+    },
+    "revised": {
+      "model": "local",
+      "start": 0,
+      "rows": [
+        {
+          "mode": "text",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 151,
+          "p95ms": 256
+        },
+        {
+          "mode": "text",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 197,
+          "p95ms": 268
+        },
+        {
+          "mode": "text",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 200,
+          "p95ms": 273
+        },
+        {
+          "mode": "text",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 175,
+          "p95ms": 300
+        },
+        {
+          "mode": "text",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 3,
+          "misses": [0,1,2,3,4,5,6,8,9,10,11,12,13,15,16,17,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 138,
+          "p95ms": 242
+        },
+        {
+          "mode": "text",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 136,
+          "p95ms": 214
+        },
+        {
+          "mode": "voice",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 127,
+          "p95ms": 216
+        },
+        {
+          "mode": "voice",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 129,
+          "p95ms": 216
+        },
+        {
+          "mode": "voice",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 127,
+          "p95ms": 214
+        },
+        {
+          "mode": "voice",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 132,
+          "p95ms": 194
+        },
+        {
+          "mode": "voice",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 3,
+          "misses": [0,1,2,3,4,5,6,8,9,10,11,12,13,15,16,17,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 140,
+          "p95ms": 214
+        },
+        {
+          "mode": "voice",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49],
+          "calls": 0,
+          "p50ms": 137,
+          "p95ms": 225
+        }
+      ]
+    },
+    "holdout": {
+      "model": "local",
+      "start": 50,
+      "rows": [
+        {
+          "mode": "text",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 175,
+          "p95ms": 265
+        },
+        {
+          "mode": "text",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 204,
+          "p95ms": 270
+        },
+        {
+          "mode": "text",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 200,
+          "p95ms": 318
+        },
+        {
+          "mode": "text",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99],
+          "calls": 0,
+          "p50ms": 151,
+          "p95ms": 252
+        },
+        {
+          "mode": "text",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 3,
+          "misses": [50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,98],
+          "calls": 0,
+          "p50ms": 134,
+          "p95ms": 204
+        },
+        {
+          "mode": "text",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99],
+          "calls": 0,
+          "p50ms": 134,
+          "p95ms": 179
+        },
+        {
+          "mode": "voice",
+          "name": "boolean_expressions",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 133,
+          "p95ms": 192
+        },
+        {
+          "mode": "voice",
+          "name": "multistep_arithmetic_two",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 139,
+          "p95ms": 203
+        },
+        {
+          "mode": "voice",
+          "name": "word_sorting",
+          "total": 50,
+          "passed": 50,
+          "misses": [],
+          "calls": 0,
+          "p50ms": 130,
+          "p95ms": 186
+        },
+        {
+          "mode": "voice",
+          "name": "object_counting",
+          "total": 50,
+          "passed": 0,
+          "misses": [50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99],
+          "calls": 0,
+          "p50ms": 134,
+          "p95ms": 168
+        },
+        {
+          "mode": "voice",
+          "name": "date_understanding",
+          "total": 50,
+          "passed": 3,
+          "misses": [50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,98],
+          "calls": 0,
+          "p50ms": 138,
+          "p95ms": 200
+        },
+        {
+          "mode": "voice",
+          "name": "gsm8k",
+          "total": 50,
+          "passed": 0,
+          "misses": [50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99],
+          "calls": 0,
+          "p50ms": 134,
+          "p95ms": 194
+        }
+      ]
+    },
+    "repeatIdenticalMissIndices": true
+  },
+  "speech": {
+    "basis": "Speech Commands v0.02 audio capture only, no transcription. One start and end per speech clip, no events for background.",
+    "developmentBefore": {
+      "holdout": false,
+      "rows": {
+        "listening": {
+          "yes": {
+            "total": 169,
+            "passed": 163,
+            "starts": 167
+          },
+          "no": {
+            "total": 169,
+            "passed": 165,
+            "starts": 168
+          },
+          "_silence_": {
+            "total": 208,
+            "passed": 74,
+            "starts": 134
+          },
+          "left": {
+            "total": 160,
+            "passed": 156,
+            "starts": 159
+          },
+          "go": {
+            "total": 165,
+            "passed": 160,
+            "starts": 160
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 191,
+            "starts": 194
+          },
+          "down": {
+            "total": 163,
+            "passed": 158,
+            "starts": 161
+          },
+          "off": {
+            "total": 176,
+            "passed": 172,
+            "starts": 174
+          },
+          "right": {
+            "total": 172,
+            "passed": 164,
+            "starts": 169
+          },
+          "stop": {
+            "total": 169,
+            "passed": 158,
+            "starts": 161
+          },
+          "up": {
+            "total": 183,
+            "passed": 153,
+            "starts": 171
+          },
+          "on": {
+            "total": 166,
+            "passed": 157,
+            "starts": 158
+          }
+        },
+        "playback": {
+          "yes": {
+            "total": 169,
+            "passed": 139,
+            "starts": 140
+          },
+          "no": {
+            "total": 169,
+            "passed": 143,
+            "starts": 143
+          },
+          "_silence_": {
+            "total": 208,
+            "passed": 116,
+            "starts": 92
+          },
+          "left": {
+            "total": 160,
+            "passed": 117,
+            "starts": 117
+          },
+          "go": {
+            "total": 165,
+            "passed": 145,
+            "starts": 145
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 160,
+            "starts": 160
+          },
+          "down": {
+            "total": 163,
+            "passed": 142,
+            "starts": 143
+          },
+          "off": {
+            "total": 176,
+            "passed": 137,
+            "starts": 137
+          },
+          "right": {
+            "total": 172,
+            "passed": 145,
+            "starts": 145
+          },
+          "stop": {
+            "total": 169,
+            "passed": 124,
+            "starts": 124
+          },
+          "up": {
+            "total": 183,
+            "passed": 72,
+            "starts": 73
+          },
+          "on": {
+            "total": 166,
+            "passed": 141,
+            "starts": 141
+          }
+        }
+      }
+    },
+    "developmentAfter": {
+      "holdout": false,
+      "rows": {
+        "listening": {
+          "yes": {
+            "total": 169,
+            "passed": 167,
+            "starts": 167
+          },
+          "no": {
+            "total": 169,
+            "passed": 168,
+            "starts": 169
+          },
+          "_silence_": {
+            "total": 208,
+            "passed": 174,
+            "starts": 34
+          },
+          "left": {
+            "total": 160,
+            "passed": 157,
+            "starts": 158
+          },
+          "go": {
+            "total": 165,
+            "passed": 163,
+            "starts": 163
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 202,
+            "starts": 202
+          },
+          "down": {
+            "total": 163,
+            "passed": 159,
+            "starts": 159
+          },
+          "off": {
+            "total": 176,
+            "passed": 175,
+            "starts": 175
+          },
+          "right": {
+            "total": 172,
+            "passed": 166,
+            "starts": 166
+          },
+          "stop": {
+            "total": 169,
+            "passed": 162,
+            "starts": 162
+          },
+          "up": {
+            "total": 183,
+            "passed": 177,
+            "starts": 177
+          },
+          "on": {
+            "total": 166,
+            "passed": 163,
+            "starts": 164
+          }
+        },
+        "playback": {
+          "yes": {
+            "total": 169,
+            "passed": 166,
+            "starts": 166
+          },
+          "no": {
+            "total": 169,
+            "passed": 166,
+            "starts": 166
+          },
+          "_silence_": {
+            "total": 208,
+            "passed": 177,
+            "starts": 31
+          },
+          "left": {
+            "total": 160,
+            "passed": 153,
+            "starts": 153
+          },
+          "go": {
+            "total": 165,
+            "passed": 158,
+            "starts": 159
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 188,
+            "starts": 189
+          },
+          "down": {
+            "total": 163,
+            "passed": 152,
+            "starts": 152
+          },
+          "off": {
+            "total": 176,
+            "passed": 173,
+            "starts": 173
+          },
+          "right": {
+            "total": 172,
+            "passed": 163,
+            "starts": 163
+          },
+          "stop": {
+            "total": 169,
+            "passed": 155,
+            "starts": 155
+          },
+          "up": {
+            "total": 183,
+            "passed": 168,
+            "starts": 168
+          },
+          "on": {
+            "total": 166,
+            "passed": 153,
+            "starts": 153
+          }
+        }
+      }
+    },
+    "heldOutBefore": {
+      "holdout": true,
+      "rows": {
+        "listening": {
+          "yes": {
+            "total": 250,
+            "passed": 245,
+            "starts": 249
+          },
+          "no": {
+            "total": 236,
+            "passed": 236,
+            "starts": 236
+          },
+          "_silence_": {
+            "total": 200,
+            "passed": 87,
+            "starts": 113
+          },
+          "left": {
+            "total": 252,
+            "passed": 249,
+            "starts": 250
+          },
+          "go": {
+            "total": 237,
+            "passed": 237,
+            "starts": 237
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 198,
+            "starts": 203
+          },
+          "down": {
+            "total": 243,
+            "passed": 243,
+            "starts": 243
+          },
+          "off": {
+            "total": 226,
+            "passed": 224,
+            "starts": 226
+          },
+          "right": {
+            "total": 224,
+            "passed": 221,
+            "starts": 222
+          },
+          "stop": {
+            "total": 242,
+            "passed": 229,
+            "starts": 237
+          },
+          "up": {
+            "total": 242,
+            "passed": 208,
+            "starts": 231
+          },
+          "on": {
+            "total": 230,
+            "passed": 229,
+            "starts": 230
+          }
+        },
+        "playback": {
+          "yes": {
+            "total": 250,
+            "passed": 202,
+            "starts": 202
+          },
+          "no": {
+            "total": 236,
+            "passed": 211,
+            "starts": 211
+          },
+          "_silence_": {
+            "total": 200,
+            "passed": 119,
+            "starts": 81
+          },
+          "left": {
+            "total": 252,
+            "passed": 203,
+            "starts": 203
+          },
+          "go": {
+            "total": 237,
+            "passed": 215,
+            "starts": 215
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 166,
+            "starts": 166
+          },
+          "down": {
+            "total": 243,
+            "passed": 223,
+            "starts": 225
+          },
+          "off": {
+            "total": 226,
+            "passed": 182,
+            "starts": 182
+          },
+          "right": {
+            "total": 224,
+            "passed": 194,
+            "starts": 194
+          },
+          "stop": {
+            "total": 242,
+            "passed": 184,
+            "starts": 184
+          },
+          "up": {
+            "total": 242,
+            "passed": 111,
+            "starts": 111
+          },
+          "on": {
+            "total": 230,
+            "passed": 204,
+            "starts": 204
+          }
+        }
+      }
+    },
+    "heldOutAfter": {
+      "holdout": true,
+      "rows": {
+        "listening": {
+          "yes": {
+            "total": 250,
+            "passed": 248,
+            "starts": 248
+          },
+          "no": {
+            "total": 236,
+            "passed": 236,
+            "starts": 236
+          },
+          "_silence_": {
+            "total": 200,
+            "passed": 165,
+            "starts": 35
+          },
+          "left": {
+            "total": 252,
+            "passed": 249,
+            "starts": 250
+          },
+          "go": {
+            "total": 237,
+            "passed": 237,
+            "starts": 237
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 203,
+            "starts": 203
+          },
+          "down": {
+            "total": 243,
+            "passed": 243,
+            "starts": 243
+          },
+          "off": {
+            "total": 226,
+            "passed": 226,
+            "starts": 226
+          },
+          "right": {
+            "total": 224,
+            "passed": 223,
+            "starts": 223
+          },
+          "stop": {
+            "total": 242,
+            "passed": 234,
+            "starts": 234
+          },
+          "up": {
+            "total": 242,
+            "passed": 241,
+            "starts": 241
+          },
+          "on": {
+            "total": 230,
+            "passed": 230,
+            "starts": 230
+          }
+        },
+        "playback": {
+          "yes": {
+            "total": 250,
+            "passed": 245,
+            "starts": 246
+          },
+          "no": {
+            "total": 236,
+            "passed": 232,
+            "starts": 232
+          },
+          "_silence_": {
+            "total": 200,
+            "passed": 167,
+            "starts": 33
+          },
+          "left": {
+            "total": 252,
+            "passed": 246,
+            "starts": 247
+          },
+          "go": {
+            "total": 237,
+            "passed": 235,
+            "starts": 235
+          },
+          "_unknown_": {
+            "total": 204,
+            "passed": 194,
+            "starts": 195
+          },
+          "down": {
+            "total": 243,
+            "passed": 241,
+            "starts": 241
+          },
+          "off": {
+            "total": 226,
+            "passed": 226,
+            "starts": 226
+          },
+          "right": {
+            "total": 224,
+            "passed": 218,
+            "starts": 218
+          },
+          "stop": {
+            "total": 242,
+            "passed": 225,
+            "starts": 225
+          },
+          "up": {
+            "total": 242,
+            "passed": 233,
+            "starts": 234
+          },
+          "on": {
+            "total": 230,
+            "passed": 226,
+            "starts": 226
+          }
+        }
+      }
+    },
+    "repeatIdenticalCounts": true
+  },
+  "workflows": [
+    {
+      "channel": "text",
+      "exam": "challenge",
+      "errors": [],
+      "score": {
+        "passed": 60,
+        "total": 60,
+        "persisted": 60,
+        "p50Ms": 291,
+        "p95Ms": 446
+      }
+    },
+    {
+      "channel": "transcript",
+      "exam": "challenge",
+      "errors": [],
+      "score": {
+        "passed": 60,
+        "total": 60,
+        "persisted": 60,
+        "p50Ms": 348,
+        "p95Ms": 516
+      }
+    },
+    {
+      "channel": "text",
+      "exam": "transfer",
+      "errors": [],
+      "score": {
+        "passed": 30,
+        "total": 30,
+        "persisted": 30,
+        "p50Ms": 203,
+        "p95Ms": 254
+      }
+    },
+    {
+      "channel": "transcript",
+      "exam": "transfer",
+      "errors": [],
+      "score": {
+        "passed": 30,
+        "total": 30,
+        "persisted": 30,
+        "p50Ms": 207,
+        "p95Ms": 272
+      }
+    },
+    {
+      "channel": "text",
+      "exam": "mixed",
+      "errors": [],
+      "score": {
+        "passed": 32,
+        "total": 32,
+        "persisted": 32,
+        "p50Ms": 232,
+        "p95Ms": 358
+      }
+    },
+    {
+      "channel": "transcript",
+      "exam": "mixed",
+      "errors": [],
+      "score": {
+        "passed": 32,
+        "total": 32,
+        "persisted": 32,
+        "p50Ms": 249,
+        "p95Ms": 334
+      }
+    }
+  ],
+  "controls": [
+    {
+      "passed": 38,
+      "total": 38
+    },
+    {
+      "passed": 51,
+      "total": 51
+    }
+  ],
+  "scriptAndMedia": [
+    "text 4001 exact",
+    "text 12001 exact",
+    "text 24000 exact",
+    "text 48000 exact",
+    "text 64000 exact",
+    "text local script last line and no writes",
+    "text 64001 rejected",
+    "voice 4001 exact",
+    "voice 12001 exact",
+    "voice 24000 exact",
+    "voice 48000 exact",
+    "voice 64000 exact",
+    "voice local script last line and no writes",
+    "voice 64001 rejected",
+    "Night Shift.png {\"width\":1280,\"height\":720,\"colors\":975,\"changed\":0}",
+    "text built-in Night Shift.png 205288 bytes 0 changed channels",
+    "Launch Day.webm {\"width\":1280,\"height\":720,\"colors\":2180,\"changed\":2966,\"time\":1.1035}",
+    "text built-in Launch Day.webm 430944 bytes 2966 changed channels",
+    "Orbit.png {\"width\":1280,\"height\":720,\"colors\":70,\"changed\":0}",
+    "text fixture Orbit.png 26263 bytes 0 changed channels",
+    "Orbit.webm {\"width\":1280,\"height\":720,\"colors\":196,\"changed\":943,\"time\":1.1393}",
+    "text fixture Orbit.webm 152173 bytes 943 changed channels",
+    "invalid scene and cancellation passed",
+    "Night Shift.png {\"width\":1280,\"height\":720,\"colors\":975,\"changed\":0}",
+    "voice built-in Night Shift.png 205288 bytes 0 changed channels",
+    "Launch Day.webm {\"width\":1280,\"height\":720,\"colors\":2223,\"changed\":2978,\"time\":1.1337}",
+    "voice built-in Launch Day.webm 426160 bytes 2978 changed channels",
+    "Orbit.png {\"width\":1280,\"height\":720,\"colors\":70,\"changed\":0}",
+    "voice fixture Orbit.png 26263 bytes 0 changed channels",
+    "Orbit.webm {\"width\":1280,\"height\":720,\"colors\":207,\"changed\":935,\"time\":1.1362}",
+    "voice fixture Orbit.webm 147978 bytes 935 changed channels",
+    "invalid scene and cancellation passed"
+  ],
+  "voice": [
+    "PASS voice capture, file context, Scout actions, speech playback, shared history, draft and hangup",
+    "PASS 53 seconds of continuous speech, silence at a split, short noise and mute",
+    "PASS actual microphone track interrupts five-second playback and the new question uses chat history",
+    "PASS delayed chunks join into a single turn, failed clips do not submit partial prompts",
+    "PASS voice steering supersedes pending inference, independent follow-ups drain in order",
+    "PASS revise and send once, rejecting ambiguous, mismatched, stale and repeated approvals",
+    "PASS in-call plan approval, pause and resume",
+    "PASS spoken email revision and explicit send through the simulated provider",
+    "PASS inline voice chart in both themes",
+    "PASS longer than 4000 character transcript reaches the model",
+    "PASS an unverified conditional model write is rejected before creating a folder",
+    "PASS voice goal requires approval and is available for a follow-up",
+    "PASS voice creates a reviewed one-time check and event monitor with distinct saved receipts",
+    "PASS a saved monitor with failed background registration never claims it is running",
+    "PASS pending inference waits for a delayed interruption and cannot race past Stop",
+    "PASS cancellation, mute, hangup and preserving the unsent composer",
+    "PASS hanging up ends audio while accepted work and a queued follow-up finish in chat",
+    "PASS queued text survives reload without replaying approvals or sending automatically"
+  ],
+  "parity": [
+    "PASS Tasks split chat and voice use the same page, permissions and conversation",
+    "PASS Calendar context and tool access match across split chat and call",
+    "PASS Email context and tool access match across split chat and call",
+    "PASS Messages context and tool access match across split chat and call",
+    "PASS Meetings context and tool access match across split chat and call",
+    "PASS Home context and tool access match across split chat and call",
+    "PASS Recent context and tool access match across split chat and call",
+    "PASS Normal chat and calls search the web and retain citations",
+    "PASS Normal chat and call open a user-supplied public page and block an unrelated URL",
+    "PASS chat retains a page source through a separate calculation",
+    "PASS chat cannot treat a list of connections as client approval",
+    "PASS voice retains a page source through a separate calculation",
+    "PASS voice cannot treat a list of connections as client approval",
+    "PASS a workspace document alone cannot authorize a conditional creation",
+    "PASS all 68 unread messages, distinct account IDs, read exclusion and multiple digest batches",
+    "PASS inbox corrections, full file count, weekly usage, account discovery and lookup recovery",
+    "PASS provider selection, failed status, partial results and empty inbox",
+    "PASS 166 messages, multi-stage summaries, repeated cursors and cancellation",
+    "PASS automatic connected file and note discovery, tool-driven mail search, no reads on unrelated prompts and restricted scope",
+    "PASS all 68 unread messages, distinct account IDs, read exclusion and multiple digest batches",
+    "PASS inbox corrections, full file count, weekly usage, account discovery and lookup recovery",
+    "PASS provider selection, failed status, partial results and empty inbox",
+    "PASS 166 messages, multi-stage summaries, repeated cursors and cancellation",
+    "PASS automatic connected file and note discovery, tool-driven mail search, no reads on unrelated prompts and restricted scope"
+  ],
+  "splitPaneRetry": {
+    "initial": "15s timeout on changes panel under concurrent load",
+    "isolated": [
+      "PASS inline approval, one response, four actual note edits, dropdown, individual changes, show more and undo",
+      "PASS two writes to the same note, 180-line final response, one saved reply and one undo",
+      "PASS mixed creation and update, recoverable Trash, app issue undo",
+      "PASS replacement preview shows the text removed and added",
+      "PASS all-or-nothing stale undo and change history after refresh",
+      "PASS narrow sidebar preview and undo"
+    ]
+  }
+}
