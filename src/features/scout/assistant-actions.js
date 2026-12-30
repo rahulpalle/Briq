@@ -115,6 +115,45 @@ function scoutCommandPhrases(encoded,strings){
   return normalized.join(', then ');
 }
 
+// Resolve a single backlog assignment after protecting quotes and checking
+// conditions. Leave normal review, board lookup and duplicate checks intact.
+function scoutBacklogTask(encoded,strings){
+  const request=encoded.replace(/^(?:please |(?:can|could|would) you |i need to )/i,'')
+    .replace(/[.?]?\s+can you do that\?$/i,'').replace(/[.?]$/,'');
+  const start=/^(?:add|create) (?:a )?(?:new )?task (.+)$/i.exec(request);
+  if(!start || !/\bbacklog\b/i.test(start[1]) || !/\bassign (?:it|this|the task) to\b/i.test(start[1]))return;
+  // Never fall back to a greedy task title on an incomplete assignment.
+  const assignment=/^(.+?)\s+and assign (?:it|this|the task) to ([\p{L}][\p{L}'’-]*(?: [\p{L}][\p{L}'’-]*){0,3}|\uE000\d+\uE001)[.?]?\s+(?:it['’]s |it is )?due (?:on )?(.+)$/iu.exec(start[1]);
+  if(!assignment)return null;
+  const [,description,owner,date]=assignment;
+  const first=/^(?:in|to) (?:the )?(.+?) backlog (?:named|called|titled) (.+)$/i.exec(description);
+  const last=/^(?:named|called|titled) (.+) (?:to|in) (?:the )?(.+?) backlog$/i.exec(description);
+  if(!!first===!!last)return null;
+  const board=first?first[1]:last[2],title=first?first[2]:last[1];
+  const restore=value=>{
+    const token=/^\uE000(\d+)\uE001$/.exec(value);
+    if(token)return strings[+token[1]];
+    if(!/^[\p{L}\d][\p{L}\d '+&/’_-]*$/u.test(value) ||
+       /\b(?:then|also|unless|after|before|instead|pending|only|backlog|(?:and|or) (?:add|send|post|delete|create|move|assign|schedule|cancel|draft|email|give|rename|remove|mark|share))\b/i.test(value))return;
+    return value;
+  };
+  const [folder,task,assignee]=[board,title,owner].map(restore);
+  if(!folder||!task||!assignee||/\b(?:or|and|due)\b/i.test(owner))return null;
+  let due=date;
+  if(!/^(?:today|tomorrow|\d{4}-\d\d-\d\d)$/i.test(date)){
+    const raw=/^([a-z]+) (\d{1,2})(?:,? (\d{4}))?$/i.exec(date);
+    if(!raw)return null;
+    const month='january february march april may june july august september october november december'.split(' ').indexOf(raw[1].toLowerCase())+1;
+    if(!month)return null;
+    const now=new Date(),d=+raw[2];
+    const future=month>now.getMonth()+1 || (month===now.getMonth()+1 && d>=now.getDate());
+    const year=raw[3]?+raw[3]:now.getFullYear()+(future?0:1);
+    if(year<1000 || !d || d>new Date(year,month,0).getDate())return null;
+    due=year+'-'+String(month).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+  }
+  return validateAssistantActions([{action:'add_task',title:task,folder,assignee,due}]);
+}
+
 function assistantLocalActions(prompt) {
   // A narrative followed by a quantitative question can include "then".
   // Do not treat the story as a series of workspace instructions.
@@ -139,6 +178,8 @@ function assistantLocalActions(prompt) {
   if(/\b(?:create|make|add|schedule|block|save|move|rename|start|assign|draft|complete|mark)\b/i.test(protectedText) &&
      /\b(?:only after|only upon|subject to|pending approval|as long as|after (?:you|we|they|the|my|our|approval|[^.!?\n]{1,90}\b(?:confirm|approv|repl|respond|accept)\w*))\b/i.test(protectedText))
     throw Error('Please ask again once the condition is met. No changes were made.');
+  const backlog=scoutBacklogTask(protectedText,strings);
+  if(backlog!==undefined)return backlog;
   const encoded=scoutCommandPhrases(protectedText,strings);
   if(encoded===null)return null;
   const read=value=>(value || '').trim().replace(/\uE000(\d+)\uE001/g,(token,n)=>strings[n]??token);

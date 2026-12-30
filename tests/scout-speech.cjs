@@ -17,6 +17,8 @@ class AudioWorkletProcessor{
 vm.compileFunction(source,['AudioWorkletProcessor','sampleRate','registerProcessor'])(AudioWorkletProcessor,16000,(_,ctor)=>{Capture=ctor;});
 const silence=new Float32Array(128);
 const words=process.argv.includes('--words');
+const stream=process.argv.includes('--stream-capture');
+if(stream && (words || process.stdout.isTTY))throw Error('Pipe captures to the offline training process only.');
 const clips=[];
 const room=process.argv.includes('--room');
 // Deterministic stress test. Simulate a running microphone with 0.5 s
@@ -72,6 +74,11 @@ async function run(){
       const row=group[label]??={total:0,passed:0,starts:0};
       const messages=detect(signal,playback);
       const events=messages.map(m=>m.type);
+      if(stream && playback){
+        const pcm=events.join(' ')==='start end'?messages.at(-1).audio:null;
+        const record={id:hash(name),speaker:hash(silent?name:speaker),label,pcm:pcm?Buffer.from(pcm.buffer,pcm.byteOffset,pcm.byteLength).toString('base64'):null};
+        if(!process.stdout.write(JSON.stringify(record)+'\n'))await require('node:events').once(process.stdout,'drain');
+      }
       // Include every stop clip and a fixed sample of the other nine commands.
       // Missing captures remain misses. No target words go to the recognizer.
       if(words && playback && !silent && label!=='_unknown_' && (label==='stop'||row.total<24))
@@ -86,6 +93,7 @@ async function run(){
     const sum=key=>speech.reduce((n,r)=>n+r[key],0);
     console.error(mode,'speech',sum('passed'),sum('total'),'stop',group.stop.passed,group.stop.total,'quiet',group._silence_.passed,group._silence_.total);
   }
+  if(stream)return;
   if(words){
     const asr=await require('./scout-exam50-audio.cjs').openRecognizer();
     try{
