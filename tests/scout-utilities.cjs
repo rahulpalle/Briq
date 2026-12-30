@@ -1,5 +1,49 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const tools=require('node:vm').runInNewContext(require('node:fs').readFileSync('src/features/scout/scout-utilities.js','utf8')+'\nscoutUtilities');
+test('bounded JavaScript array questions preserve indices, precedence, signs and exact choices',()=>{
+  const ask=source=>'What does this JavaScript expression return?\n'+source;
+  for(const [source,result] of [
+    ['[1, 2, 4, 8].filter((v,i) => v - i > 1).length',2],
+    ['[9,3,6].slice(-2).map((n,i) => n * (i+1)).at(-1)',12],
+    ['[1,2,3,4].filter(k=> k%2!==0).reduce((sum,x,j)=> sum + j * x, 2)',5],
+    ['[12,15].findIndex(n => n < 10)',-1],
+    ['[].reduce((a, item) => a + item, -7)',-7],
+    ['Array.from({length: 12}, (unused,j) => 2*j+1).filter(v=>v>=8).length;',8],
+    ['`[10, 11].at(0)`',10],
+    ['```js\n[5, 3].map(item => item-5).at(1)\n```',-2]
+  ])assert.equal(tools.answer(ask(source)),String(result),source);
+  const q=ask('[4,-1,2].filter(x => x < 0).length');
+  assert.equal(tools.answer(q+'\nOptions:\n(A) 2\n(B) 1'),'(B)');
+  for(const options of ['(A) 1\n(B) 1.0','(B) 1\n(A) 2','(A) 1\n(B) two','(A) 2\n(B) 3'])
+    assert.equal(tools.answer(q+'\nOptions:\n'+options),undefined);
+});
+test('array solver declines unsupported syntax, unsafe arithmetic and extra requests',()=>{
+  const prompt='Evaluate this JavaScript expression: ';
+  for(const code of [
+    '[1,2].map(v=>alert(v)).length','[3].map(x=>this.x).length','[5].map(n=>n*n).constructor',
+    'Array.from({length:1000000000},(_,i)=>i).length','Array.from({length:3},x=>x).length',
+    '[1].map((x,x)=>x).length','[1].filter(x=>undeclared).length','[1].map(x=>x++).length',
+    '[1].map(x=>x--1).length','[0].map(x=>1/x).at(0)','[1].map(v=>v/3).at(0)',
+    '[1].map(v=>v%0).at(0)','[1].map((x)\n=>x).length','[1,,3].length','[02].length',
+    '[1].length; fetch("https://example.invalid")','[1].length then save this','[1].length. Explain.',
+    '[9007199254740991].map(v=>v+1).at(0)','[1].at(4)','[1].reduce((a,b)=>a+b)',
+    '[4].filter(x=>x = 1).length','[2].map(class=>class).length','[1].map(n=>n).length + 9',
+    '[1].filter(x=>x>0).length\nExplain your reasoning.\nOptions:\n(A) 1\n(B) 2'
+  ])assert.equal(tools.answer(prompt+code),undefined,code);
+});
+test('partition counts subtract included subsets once and reject inconsistent descriptions',()=>{
+  const ask='There are 145 devices. 32 devices are damaged, including 10 leased devices. The rest are available. How many are available?';
+  assert.equal(tools.answer(ask),'113');
+  assert.equal(tools.answer(ask.replace('available?','damaged?')),'32');
+  assert.equal(tools.answer(ask+' Explain your answer.\nOptions:\n(A) 103\n(B) 113'),
+    '(B) The subgroup is already included in the first count. 145 − 32 = 113.');
+  assert.equal(tools.answer('The warehouse holds 100 boxes. 0 are damaged. All other boxes are intact. How many boxes are intact?'),'100');
+  for(const changed of [ask.replace('32','300'),ask.replace('10','40'),ask.replace('including','plus'),
+    ask.replace('leased devices','leased cars'),ask.replace('leased devices','available devices'),
+    ask.replace('are damaged','are not damaged'),ask.replace('The rest','Some others'),
+    ask.replace('many are','many trucks are'),ask.replace('available?','leased?'),ask+' Send it to Tim.'])
+    assert.equal(tools.answer(changed),undefined,changed);
+});
 test('typed and dictated expressions, nested logic, sorting and repeats',()=>{
   for(const [prompt,result] of [
     ['What is twenty-one times four?', '84'],['what is negative six plus ninety two?', '86'],

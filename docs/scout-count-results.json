@@ -1,0 +1,197 @@
+{
+  "scope": "Local application, final transcripts, no provider",
+  "results": {
+    "text": {
+      "replay": {
+        "count": 17,
+        "before": 14,
+        "after": 14,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "business": {
+        "count": 20,
+        "before": 11,
+        "after": 20,
+        "gained": 9,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 20,
+        "different": 0
+      },
+      "code": {
+        "count": 20,
+        "before": 11,
+        "after": 20,
+        "gained": 9,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 20,
+        "different": 0
+      },
+      "writing": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "finance": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "evidence": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      }
+    },
+    "voice": {
+      "replay": {
+        "count": 17,
+        "before": 14,
+        "after": 14,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "business": {
+        "count": 20,
+        "before": 11,
+        "after": 20,
+        "gained": 9,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 20,
+        "different": 0
+      },
+      "code": {
+        "count": 20,
+        "before": 11,
+        "after": 20,
+        "gained": 9,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 20,
+        "different": 0
+      },
+      "writing": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "finance": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      },
+      "evidence": {
+        "count": 20,
+        "before": 20,
+        "after": 20,
+        "gained": 0,
+        "lost": 0,
+        "failed": 0,
+        "unmatched": 0,
+        "different": 0
+      }
+    }
+  },
+  "archiveQuestions": 11700,
+  "archiveChanges": 0,
+  "handledReplay": {
+    "business": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    },
+    "code": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    }
+  },
+  "freshSeed": 44204478,
+  "fresh": {
+    "range": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    },
+    "sum": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    },
+    "index": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    },
+    "subset": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    },
+    "partition": {
+      "count": 20,
+      "text": 20,
+      "voice": 20
+    }
+  },
+  "workflows": {
+    "seed": 2678298887,
+    "totals": {
+      "projects": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "tech": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "business": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "writing": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      }
+    },
+    "perfect": true
+  }
+}

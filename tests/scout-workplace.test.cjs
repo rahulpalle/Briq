@@ -2,6 +2,21 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {assistantLocalActions:parse}=require('../src/features/scout/assistant-actions.js');
 const {answer}=require('node:vm').runInNewContext(require('node:fs').readFileSync('src/features/scout/scout-utilities.js','utf8')+'\nscoutUtilities');
 const {generate,score}=require('./scout-workplace.cjs');
+test('count report requires both exact responses, distinct questions and original categories',()=>{
+  const {createHash}=require('node:crypto');
+  const hash=s=>createHash('sha256').update(s).digest('hex');
+  const {exact}=require('../tools/scout-lab/count-report.cjs');
+  const items=[{input:'One',group:'x',target:'4'},{input:'Two',group:'y',target:'12'}];
+  const records=items.map(({input,target,group})=>({input:hash(input),group,
+    text:{reply:hash(target),pass:true},voice:{reply:hash(target),pass:true}}));
+  const [a,b]=records;
+  assert.deepEqual(exact(items,[b,a]).x,{count:1,text:1,voice:1});
+  assert.equal(exact(items,[{...a,voice:{reply:null,pass:false}},b]).x.voice,0);
+  for(const rows of [[a],[a,a],[{...a,group:'y'},b],[{...a,voiceError:'TimeoutError'},b],
+    [{...a,voice:{reply:hash('4.'),pass:true}},b]]){
+    assert.throws(()=>exact(items,rows));
+  }
+});
 const {fixtures}=require('./scout-cash-transfer.cjs');
 test('backlog task ownership, board boundaries, quotes and calendar',()=>{
   const q='Please add a task named Fix regression in checkout to the Client tools backlog and assign it to Ana Lee. Due February 29, 2032.';

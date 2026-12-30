@@ -1171,13 +1171,152 @@ const scoutUtilities=(()=>{
     if(matches.length===1)return matches[0];
   }
 
+  // Compute scalar results of bounded, pure array operations. Parse only
+  // integers, callback parameters and a closed set of operators. The input
+  // cannot look up names, invoke arbitrary methods, or execute JavaScript.
+  function arrayQuantity(question){
+    if(question.length>1000 || !/\b(?:javascript|js)\b/i.test(question))return;
+    const query=question.replace(/^(?:for|in) (?:issue|example|case|exercise|task|ticket) #?[a-z0-9-]{1,32},\s*/i,'');
+    const intro=query.match(/^(?:(?:in (?:javascript|js),? )?(?:(?:what|which value) (?:does|will) (?:this|the following)(?: (?:javascript|js))? (?:expression|code|snippet) (?:return|evaluate to)|what is the (?:result|value|output) of (?:this|the following)(?: (?:javascript|js))? (?:expression|code|snippet))|(?:evaluate|compute) (?:this|the following) (?:javascript|js) expression)[:?]\s*/i);
+    if(!intro || !/\b(?:javascript|js)\b/i.test(intro[0]))return;
+    let code=query.slice(intro[0].length).trim();
+    const fenced=code.match(/^\x60{3}(?:javascript|js)?[ \t]*\r?\n([\s\S]+?)\r?\n\x60{3}$/i) || code.match(/^\x60([^\x60\n]+)\x60$/);
+    if(fenced)code=fenced[1].trim();
+    if(!/^(?:\[|Array\s*\.)/.test(code)||/(\+\+|--|\n[ \t]*=>|\r[ \t]*=>)/.test(code))return;
+    const tokens=code.match(/[A-Za-z_]\w*|\d+|===|!==|=>|<=|>=|\S/g);
+    if(!tokens || tokens.length>180)return;
+    let pos=0;
+    const take=t=>tokens[pos]===t && (++pos,true);
+    const check=ok=>{if(!ok)throw Error();};
+    const expect=t=>check(take(t));
+    const integer=v=>{check(Number.isSafeInteger(v));return v;};
+    function literal(){
+      const sign=take('-')?-1:1,s=tokens[pos++];
+      check(/^(?:0|[1-9]\d*)$/.test(s));
+      return integer(sign*Number(s));
+    }
+    const ops={'===':1,'!==':1,'<':2,'>':2,'<=':2,'>=':2,'+':3,'-':3,'*':4,'/':4,'%':4};
+    function combine(op,x,y){
+      integer(x);integer(y);
+      if(op==='===')return x===y;
+      if(op==='!==')return x!==y;
+      if(op==='<')return x<y;
+      if(op==='>')return x>y;
+      if(op==='<=')return x<=y;
+      if(op==='>=')return x>=y;
+      return integer(op==='+'?x+y:op==='-'?x-y:op==='*'?x*y:op==='/'?x/y:x%y);
+    }
+    function callback(max){
+      const grouped=take('('),names=[tokens[pos++]];
+      if(grouped){
+        while(take(','))names.push(tokens[pos++]);
+        expect(')');
+      }
+      check(names.length<=max && new Set(names).size===names.length);
+      for(const name of names){
+        check(/^[a-zA-Z_]\w*$/.test(name) && !/^(?:arguments|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|eval|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield)$/.test(name));
+      }
+      expect('=>');
+      function parse(min=1){
+        let value;
+        if(take('(')){
+          value=parse();
+          expect(')');
+        }else if(names.includes(tokens[pos])){
+          const index=names.indexOf(tokens[pos++]);
+          value=args=>integer(args[index]);
+        }else{
+          const constant=literal();
+          value=()=>constant;
+        }
+        while(Object.hasOwn(ops,tokens[pos])&&ops[tokens[pos]]>=min){
+          const op=tokens[pos++],left=value,right=parse(ops[op]+1);
+          value=args=>combine(op,left(args),right(args));
+        }
+        return value;
+      }
+      const compute=parse();
+      return (...args)=>compute(args);
+    }
+    try{
+      let values=[];
+      if(take('[')){
+        if(!take(']')){
+          do{values.push(literal());}while(take(','));
+          expect(']');
+        }
+      }else{
+        for(const t of ['Array','.','from','(','{','length',':'])expect(t);
+        const size=literal();
+        check(size>=0 && size<=2048);
+        expect('}');expect(',');
+        const map=callback(2);
+        expect(')');
+        for(let i=0;i<size;i++)values.push(integer(map(undefined,i)));
+      }
+      let n;
+      for(let step=0;step<10;step++){
+        expect('.');
+        const op=tokens[pos++];
+        if(op==='length'){n=values.length;break;}
+        expect('(');
+        if(op==='at')n=values.at(literal());
+        else if(op==='slice'){
+          const start=literal(),end=take(',')?literal():undefined;
+          values=values.slice(start,end);
+        }else{
+          const fn=callback(op==='reduce'?3:2);
+          if(op==='filter')values=values.filter(fn);
+          else if(op==='map')values=values.map((v,i)=>integer(fn(v,i)));
+          else if(op==='findIndex')n=values.findIndex(fn);
+          else if(op==='reduce'){
+            expect(',');
+            n=values.reduce((sum,v,i)=>integer(fn(sum,v,i)),literal());
+          }else return;
+        }
+        expect(')');
+        if(op==='at'||op==='findIndex'||op==='reduce')break;
+      }
+      take(';');
+      if(pos===tokens.length && Number.isSafeInteger(n) && !Object.is(n,-0))return {n};
+    }catch{return;}
+  }
+
+  // An explicit partition gives two disjoint counts. A subgroup introduced
+  // by "including" is already part of the first count, never a second debit.
+  function partitionQuantity(q){
+    const lines=q.split(/[.;] /);
+    if(lines.length!==4)return;
+    const total=lines[0].match(/^(?:there (?:are|were)|we (?:have|had)|(?:the |a |our )?(?:[a-z]+)(?: [a-z0-9-]{1,32})? (?:has|holds|contains)) (\d{1,10}) ([a-z]{2,24})s$/);
+    if(!total)return;
+    const [,size,unit]=total;
+    const [part,subset,...extra]=lines[1].split(/,? including /);
+    if(extra.length)return;
+    const group=part.match(/^(?:exactly )?(\d{1,10})(?: ([a-z]+))? (?:are|were) ([a-z]+)$/);
+    if(!group || (group[2]&&group[2]!==unit+'s') || +group[1]>+size)return;
+    const rest=lines[2].match(/^(?:(?:the rest|all others|the remainder)(?: (?:are|were))?|(?:all (?:other|remaining)|the remaining) ([a-z]+)(?: (?:are|were))?|every other ([a-z]+)(?: (?:is|was))?) ([a-z]+)$/);
+    if(!rest || (rest[1]&&rest[1]!==unit+'s') || (rest[2]&&rest[2]!==unit) || rest[3]===group[3])return;
+    if(subset!==undefined){
+      const sub=subset.match(/^(?:all )?(\d{1,10}) (?:([a-z]+) )?([a-z]+)(?: (?:on|in|for) ([a-z]+))?$/);
+      if(!sub || +sub[1]>+group[1] || sub[3]!==unit+'s' || sub[2]===rest[3] || sub[4]===rest[3])return;
+    }
+    const ask=lines[3].match(/^(?:how many|what number|which count)(?: ([a-z]+))?(?: (?:are|were|have|had))? ([a-z]+)$/);
+    if(!ask)return;
+    // "How many are closed?" has no explicit noun.
+    if(ask[1] && !['are','were','have','had',unit+'s'].includes(ask[1]))return;
+    if(ask[2]===group[3])return {n:+group[1],why:'The stated count is '+group[1]+'.'};
+    if(ask[2]!==rest[3])return;
+    const n=size-group[1];
+    return {n,why:(subset?'The subgroup is already included in the first count. ':'')+size+' − '+group[1]+' = '+n+'.'};
+  }
+
   function computedChoice(text){
     if(text.length>1800 || !/[0-9]/.test(text))return;
     const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
-    if(other.length || !options || prompt.length>1000 || /[\r\n]/.test(prompt))return;
+    if(other.length || !options || prompt.length>1000)return;
     // Preserve the requested explanation instead of reducing it to a label.
     const question=prompt.replace(/[.?!] (?:please )?(?:explain(?: your answer)?|justify your answer|show your work)[.!]?$/i,'');
-    const result=schoolQuantity(question) ?? storyQuantity(question);
+    const result=arrayQuantity(question) ?? (!/[\r\n]/.test(prompt) && (schoolQuantity(question) ?? storyQuantity(question)));
     if(question!==prompt && !result?.why)return;
     if(!result || !Number.isFinite(result.n) || Math.abs(result.n)>Number.MAX_SAFE_INTEGER)return;
     const rows=options.trim().split('\n');
@@ -1201,6 +1340,8 @@ const scoutUtilities=(()=>{
   function storyQuantity(prompt){
     if(prompt.length>650 || !/\d/.test(prompt))return;
     const q=spokenNumbers(prompt.toLowerCase().replace(/[?.]$/,'').replace(/\s+/g,' '));
+    const partition=partitionQuantity(q);
+    if(partition)return partition;
     // Uniform distance rates in a single unit, with no change of pace.
     const daily=q.match(/^((?:(?:ms|mr|dr|mrs)\. )?[a-z]+(?: [a-z]+)?) (?:drove|ran|walked|traveled|cycled) (?:a total of )?(\d+(?:\.\d+)?) (miles|kilometers|meters|km) in (\d+) (day|hour|week|minute)s?\. (?:she|he|they|\1) (?:drove|ran|walked|traveled|cycled) (?:the )?same (?:number of \3|distance) each \5\. how many \3 did (?:she|he|they|\1) (?:drive|run|walk|travel|cycle) each \5$/);
     if(daily && +daily[4])return {n:daily[2]/daily[4]};
@@ -2024,6 +2165,8 @@ const scoutUtilities=(()=>{
     if(inspection)return inspection;
     if(prompt.length>4000)return;
     const text=prompt.trim().replace(/^(?:please|(?:could|can|would) you)\s+/i,'');
+    const computed=arrayQuantity(text);
+    if(computed)return String(computed.n);
     const sort=text.match(/^(?:alphabeti[sz]e|sort(?: (?:the |these )?(?:following )?(?:words|names|items|list))? (?:alphabetically|in alphabetical order|a to z))\s*:\s*(?:list\s*:\s*)?(.+)$/is);
     if(sort){
       const separator=/[,\n]/.test(sort[1])?', ':' ';

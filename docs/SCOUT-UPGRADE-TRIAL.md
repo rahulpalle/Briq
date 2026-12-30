@@ -58,6 +58,10 @@ The comparison validated the manifest and matching requests. All turns produced 
 
 The offline speech experiment used 1,855 training captures and disjoint speakers. A rejection threshold learned from training examples reduced false stops from 25 to 4, with 198/242 genuine stops detected versus 223/242 before. On the 458 clips shared with the offline recognizer, it got 365 right versus 377, gaining 48 and losing 60. Rejections count as misses. The classifier stays disabled. It cannot stop a live call or approve a task.
 
+### Follow-up on the local application
+
+The [count and code replay](SCOUT-COUNT-TRANSFER.md) reached 114/117 per mode with the existing 9B model and new calculator support. It changed how 40 questions were handled. The original model comparison remains unchanged.
+
 ## Reproducing the comparison
 
 The work directory is /private/tmp/scout-upgrade-1b46c00 on this Mac. Full outputs and model weights are outside Git. The saved matched manifest uses seed 1891158101. It contains 17 randomly selected replay questions, one per subject, and 100 generated multiple-choice cases across business operations, code reading, editing, cash flows and evidence. These generated cases test known structures and are separate from the workplace tests and the full public evaluation. The older trial manifest was superseded during generator validation before inference.
