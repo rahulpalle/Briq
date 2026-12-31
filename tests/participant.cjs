@@ -275,7 +275,9 @@ const assert=require('node:assert/strict');
    ['chart','create a chart "Decisions and actions"','45-chart'],
    ['message','draft a message saying Thanks everyone! Please share the revised brief by Tuesday.','43-message']
  ]){
-   if(kind==='chart'){
+   // Twelve turns have already been sent including the spoken calculation.
+   // Let the real room rate limit reset before the remaining draft checks.
+   if(kind==='sheet'){
      const gap=61000-(Date.now()-started);
      if(gap>0&&!process.env.ARTIFACTS_ONLY)await h.waitForTimeout(gap);
    }
