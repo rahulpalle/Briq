@@ -213,6 +213,36 @@ test('business ratios round decimal ties once and never print negative zero',()=
     'CAC for $3 spend and 0 new customers','ROAS on $4 ad revenue with $0 ad spend'])
     assert.equal(tools.answer(q),undefined,q);
 });
+test('short metric replies apply the requested units, scale and rounding once',()=>{
+  for(const [prompt,expected] of [
+    ['Please calculate ROAS for $124.97 ad revenue and $100 ad spend, just the number to 1 decimal place','1.2'],
+    ['Gross margin for $8 revenue and $9 COGS? Return only the percentage rounded to zero decimal places.','-13%'],
+    ['Gross profit for $91 revenue and $92.50 COGS. Dollar amount only to 0 decimal places.','-$2'],
+    ['Gross profit with $30 revenue and $30.03 COGS. Just the answer to one decimal place.','$0.0'],
+    ['Runway for $70 cash and $70 monthly burn, answer only','1 month'],
+    ['What is our CAC for $2,280.50 spend and 2 new customers? Return only the number.','1140.25'],
+    ['CAC for $2,010.02 spend for 2 new customers. Return only the dollar amount to 4 decimal places.','$1005.0100'],
+    ['Utilization for 2 booked seats of 16 seats. Number only, no units.','12.5'],
+    ['Conversion rate with 7 signups from 21 trials?\nRound to exactly six decimal places.','33.333333%'],
+    ['Conversion rate with 2 conversions from 9 visits? Answer only, without units.','22.22'],
+    ['Gross profit for $999,999,999,999.99 net sales and $0.01 COGS, give just the number with 6 decimal places','999999999999.980000'],
+    ['Gross profit for $9,000 net sales and $1 COGS','$8,999 gross profit, before operating expenses.']
+  ])assert.equal(tools.answer(prompt),expected,prompt);
+});
+test('a formatting directive cannot hide missing premises, mixed units or actions',()=>{
+  const base='Conversion rate for 8 signups from 18 visits? ';
+  for(const prompt of [
+    base+'Return the dollar amount only.',base+'Answer only and explain the rounding.',
+    base+'Explain how you computed this. Just the number.',
+    base+'Email the result to finance. Number only.',base+'Return JSON with two decimal places.',
+    base+'Return just the number to 16 decimal places.',base+'Round to -1 decimal places.',
+    base+'Number only, rounded to 2 decimal places and update the sheet.',
+    'CAC with $400 spend and 0 new customers. Number only.',
+    'Runway with $30 cash and $10 monthly burn. Percentage only.',
+    'Gross profit with $12,36 net sales and $1 COGS. Just the answer.',
+    'Utilization for 18 occupied beds of 9 available beds, answer only to 2 decimal places'
+  ])assert.equal(tools.answer(prompt),undefined,prompt);
+});
 test('conversions keep dimensions, SI case, ratios, powers and requested units',()=>{
   for(const [q,a] of [
     ['Convert 1.3 MW to kW','1300 kW'],['Convert 5 mW to W','0.005 W'],

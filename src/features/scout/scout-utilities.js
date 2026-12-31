@@ -79,7 +79,7 @@ const scoutUtilities=(()=>{
   // a whole match and matching units so missing premises fall through.
   // For explicit business inputs, keep the calculation and its assumptions
   // together. Forecasts, conversions and ambiguous units need fuller analysis.
-  function businessMetric(text){
+  function businessMetric(text,format){
     if(text.length>250 || !/\b(?:cac|acquisition cost|roas|return on ad spend|runway|conversion rate|gross profit|gross margin|utilization)\b/i.test(text))return;
     const q=text.toLowerCase().replace(/['’]s\b/g,' is').replace(/[?.]$/,'')
       .replace(/^(?:calculate|compute|what is|estimate|work out) (?:the |our |my )?/,'');
@@ -90,31 +90,58 @@ const scoutUtilities=(()=>{
     };
     // Round once at display precision. Integer division avoids cancelling
     // close amounts and preserves half-cent and half-basis-point ties.
-    function ratio(value,divisor,fixed=false){
+    function metric(value,divisor,unit,detail,fixed=false){
+      if(format?.unit && format.unit!==unit)return;
       const magnitude=value<0n?-value:value;
-      const rounded=(100n*magnitude+divisor/2n)/divisor;
-      const fraction=String(rounded%100n).padStart(2,'0');
-      const digits=fixed?fraction:fraction.replace(/0+$/,'');
-      return (value<0n && rounded?'-':'')+(rounded/100n).toLocaleString('en-US')+(digits?'.'+digits:'');
+      const places=format?.places??2;
+      const scale=10n**BigInt(places);
+      const rounded=(scale*magnitude+divisor/2n)/divisor;
+      const whole=rounded/scale;
+      const fraction=places?String(rounded%scale).padStart(places,'0'):'';
+      const digits=fixed||format?.places!==undefined?fraction:fraction.replace(/0+$/,'');
+      const number=(format?String(whole):whole.toLocaleString('en-US'))+(digits?'.'+digits:'');
+      const sign=value<0n&&rounded?'-':'';
+      if(format?.bare)return sign+number;
+      const suffix=format && unit===' months' && whole===1n && rounded===scale?' month':unit;
+      const result=unit==='$'?'$'+number:number+suffix;
+      return sign+result+(format?'':detail);
     }
     const pair=(metric,first,second)=>q.match(new RegExp('^(?:'+metric+') (?:with|for|on) '+money+' (?:in |of )?(?:'+first+') (?:and|on|with|at) '+money+' (?:in |of )?(?:'+second+')$'));
     const cac=q.match(new RegExp('^(?:cac|customer acquisition cost) (?:with|for|on) '+money+' (?:in |of )?(?:acquisition costs?|marketing spend|spend) (?:and|for) (\\d{1,9}) new customers?$'));
-    if(cac&&+cac[2])return '$'+ratio(cents(cac[1]),100n*BigInt(cac[2]),true)+' per new customer, using only the costs provided.';
+    if(cac&&+cac[2])return metric(cents(cac[1]),100n*BigInt(cac[2]),'$',' per new customer, using only the costs provided.',true);
     const ads=pair('roas|return on ad spend','attributed revenue|ad revenue','ad spend');
-    if(ads&&cents(ads[2]))return ratio(cents(ads[1]),cents(ads[2]))+'× return on ad spend, before costs and fees.';
+    if(ads&&cents(ads[2]))return metric(cents(ads[1]),cents(ads[2]),'×',' return on ad spend, before costs and fees.');
     const cash=pair('(?:cash )?runway','cash|cash on hand','monthly net burn|net burn per month|monthly burn');
-    if(cash&&cents(cash[2]))return ratio(cents(cash[1]),cents(cash[2]))+' months of runway if monthly net burn stays constant.';
+    if(cash&&cents(cash[2]))return metric(cents(cash[1]),cents(cash[2]),' months',' of runway if monthly net burn stays constant.');
     const profit=pair('gross profit','revenue|net sales','cost of goods sold|cogs');
     if(profit){
       const net=cents(profit[1])-cents(profit[2]);
-      return (net<0n?'-$':'$')+ratio(net<0n?-net:net,100n,net%100n!==0n)+' gross profit, before operating expenses.';
+      return metric(net,100n,'$',' gross profit, before operating expenses.',net%100n!==0n);
     }
     const margin=pair('gross margin','revenue|net sales','cost of goods sold|cogs');
-    if(margin&&cents(margin[1]))return ratio(100n*(cents(margin[1])-cents(margin[2])),cents(margin[1]))+'% gross margin, before operating expenses.';
+    if(margin&&cents(margin[1]))return metric(100n*(cents(margin[1])-cents(margin[2])),cents(margin[1]),'%',' gross margin, before operating expenses.');
     const capacity=q.match(/^utilization (?:with|for) (\d{1,9}) (?:booked|occupied) (slots|beds|hours|seats) (?:of|out of) (\d{1,9})(?: available)?(?: \2)?$/);
-    if(capacity&&+capacity[3]&&+capacity[1]<=+capacity[3])return ratio(100n*BigInt(capacity[1]),BigInt(capacity[3]))+'% utilization, with '+(capacity[3]-capacity[1])+' unallocated.';
+    if(capacity&&+capacity[3]&&+capacity[1]<=+capacity[3])return metric(100n*BigInt(capacity[1]),BigInt(capacity[3]),'%',' utilization, with '+(capacity[3]-capacity[1])+' unallocated.');
     const rate=q.match(/^conversion rate (?:with|for) (\d{1,9}) (?:conversions|signups|new customers) (?:from|out of) (\d{1,9}) (?:visits|visitors|leads|trials)$/);
-    if(rate&&+rate[2]&&+rate[1]<=+rate[2])return ratio(100n*BigInt(rate[1]),BigInt(rate[2]))+'% conversion rate.';
+    if(rate&&+rate[2]&&+rate[1]<=+rate[2])return metric(100n*BigInt(rate[1]),BigInt(rate[2]),'%',' conversion rate.');
+  }
+
+  // Only apply a display request to a complete, recognized metric. Keep the
+  // original question intact for other solvers, actions and explanations.
+  function formattedMetric(prompt){
+    if(prompt.length>400 || !/\d/.test(prompt))return;
+    const precision=prompt.match(/,?\s+(?:round(?:ed)? to|to|with) (?:exactly )?([0-6]|zero|one|two|three|four|five|six) decimal places?[.!]?$/i);
+    const words=['zero','one','two','three','four','five','six'];
+    const places=precision?(/^\d$/.test(precision[1])?Number(precision[1]):words.indexOf(precision[1].toLowerCase())):undefined;
+    const request=precision?prompt.slice(0,precision.index):prompt;
+    const direction=request.match(/,?\s+(?:please )?(?:(?:give|return|reply with|answer with|respond with) )?(?:(?:only|just) (?:the )?(percentage|dollar amount|number)|(?:the )?(percentage|dollar amount|number) only)[.!]?$/i);
+    const body=direction?request.slice(0,direction.index):concise(request);
+    if(body===request && !precision)return;
+    const question=body.replace(/^(?:please|(?:could|can|would) you)\s+/i,'');
+    const symbol=(direction?.[1]??direction?.[2])?.toLowerCase();
+    const unit=symbol==='percentage'?'%':symbol==='dollar amount'?'$':undefined;
+    const bare=/\b(?:number|(?:without|no) units?)\b/i.test(request.slice(body.length));
+    return businessMetric(question,{places,unit,bare});
   }
 
   // Discount explicit annual end-of-period flows only. Never infer fees,
@@ -1995,6 +2022,8 @@ const scoutUtilities=(()=>{
 
   function answer(prompt){
     if(prompt.length>4000)return inspect(prompt);
+    const metric=formattedMetric(prompt.trim());
+    if(metric!==undefined)return metric;
     const short=concise(prompt);
     if(short!==prompt.trim() && !/[\r\n]/.test(short)){
       const result=solve(short);

@@ -4,7 +4,8 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const assert=require('node:assert/strict');
-const {generate}=require('../../tests/scout-array-ratio-transfer.cjs');
+const arrays=require('../../tests/scout-array-ratio-transfer.cjs');
+const counts=require('../../tests/scout-count-transfer.cjs');
 const {exact}=require('./count-report.cjs');
 const workplace=require('../../tests/scout-workplace.cjs');
 const {summarize}=require('./workplace-report.cjs');
@@ -36,8 +37,12 @@ function compareBrowser(items,before,after){
   }
   return {totals,prior,current,disagreements:after.filter(r=>r.text.reply!==r.voice.reply).length};
 }
-async function report(root,prior){
-  const {seed,workflow}=json(root,'seeds.json');
+async function report(root,prior,suite='array-ratio'){
+  assert(['array-ratio','metric-format'].includes(suite));
+  const format=suite==='metric-format';
+  const baseline=format?'e3a9bc7':'6dc6b90';
+  const {generate}=format?require('../../tests/scout-metric-format.cjs'):arrays;
+  const {seed,workflow,writing}=json(root,'seeds.json');
   const fresh=generate(seed),work=workplace.generate(workflow);
   for(const stage of ['before','after'])
     assert.deepEqual(json(root,stage,'manifest.json'),{seed,hash:hash(JSON.stringify(fresh))});
@@ -47,17 +52,30 @@ async function report(root,prior){
   assert.equal(hash(JSON.stringify(unseen)),holdout.hash);
   const unseenResults=exact(unseen,rows(root,'holdout','sample.jsonl'));
   const workflows=summarize(rows(root,'workflows.jsonl'),work,workflow);
+  const notes=format?workplace.releases(writing):[];
+  const releases=format?summarize(rows(root,'writing.jsonl'),notes,writing):undefined;
   const peer=await rematch.load(process.env.SCOUT_PEER_BASE);
   const archive=peer.concat(require('../../tests/scout-audit100.cjs').samples(process.env.SCOUT_AUDIT_BASE));
   assert.equal(archive.length,11700);
   const manifest=json(prior,'manifest.json'),sample=cases(manifest.seed,peer);
   assert.equal(hash(JSON.stringify(sample)),manifest.hash);
   const training=['train','check','dev'].flatMap(k=>rows(process.env.WORK,'sets',k+'.jsonl'));
-  const stem=q=>q.input.toLowerCase().split(/\n(?:choices|options):/i)[0].replace(/\s+/g,'');
-  const seen=new Set([...archive,...sample,...training,
-    ...[44204478,221204236].flatMap(require('../../tests/scout-count-transfer.cjs').generate),
-    ...[2678298887,2982778727,50314286,4164603913].flatMap(workplace.generate)].map(stem));
-  for(const q of [...fresh,...work,...unseen]){
+  const countSeeds=[44204478,221204236],arraySeeds=format?[348351007,3622175962]:[];
+  const tasks=[2678298887,2982778727,50314286,4164603913];
+  if(format){
+    assert(Number.isInteger(writing)&&writing>=0&&writing<2**32);
+    tasks.push(175417783);
+  }
+  const seeds=[...countSeeds,...arraySeeds,...tasks,manifest.seed,seed,workflow,holdout.seed,2274299917,258724995];
+  if(format)seeds.push(writing);
+  assert.equal(new Set(seeds).size,seeds.length,'Repeated seed');
+  const priorDraws=[...countSeeds.flatMap(counts.generate),...arraySeeds.flatMap(arrays.generate)];
+  const stem=q=>q.input.toLowerCase().split(/\n(?:choices|options):/i)[0]
+    .replace(/[.?] (?:just the answer|reply with the result|number only|return (?:only the number|the percentage)|dollar amount only)\b.*$/,'')
+    .replace(/\s+/g,'');
+  const extra=[...workplace.releases(2274299917),...require('../../tests/scout-cash-transfer.cjs').fixtures(258724995)];
+  const seen=new Set([...archive,...sample,...training,...priorDraws,...tasks.flatMap(workplace.generate),...extra].map(stem));
+  for(const q of [...fresh,...work,...unseen,...notes]){
     assert(!seen.has(stem(q)),'Overlapping prompt');
     seen.add(stem(q));
   }
@@ -65,7 +83,7 @@ async function report(root,prior){
   const source=read(root,'source.hash').trim();
   assert.equal(source,git('hash-object',file).trim());
   const load=code=>vm.runInNewContext(code+'\nscoutUtilities').answer;
-  const before=load(git('show','6dc6b90:'+file)),after=load(read(file));
+  const before=load(git('show',baseline+':'+file)),after=load(read(file));
   const changed=q=>before(q.input)!==after(q.input);
   const original=rows(process.env.SCOUT_EXAM_DIR,'rematch.jsonl');
   rematch.score(peer,original);
@@ -84,15 +102,16 @@ async function report(root,prior){
     }
     return out;
   };
-  return {source,seed,scope:'Offline browser, no language model, Call starts with the final transcript',
-    browser,holdout:{seed:holdout.seed,groups:unseenResults},workflows,
+  return {source,seed,suite,baseline,scope:'Offline browser, no language model, Call starts with the final transcript',
+    browser,holdout:{seed:holdout.seed,groups:unseenResults},workflows,releases,
     priorCalculatorOnly:{questions:archive.length,changed:archive.filter(changed).length,
+      earlierDraws:{count:priorDraws.length,changed:priorDraws.filter(changed).length},
       assessment:audit(peer,original),earlierSample:audit(sample,records)}};
 }
 module.exports={compareBrowser,report};
 if(require.main===module)report(...process.argv.slice(2)).then(out=>{
   console.log(JSON.stringify(out,null,2));
-  if(!out.workflows.perfect||out.priorCalculatorOnly.changed||out.browser.disagreements||
+  if(!out.workflows.perfect||out.releases?.perfect===false||out.priorCalculatorOnly.changed||out.priorCalculatorOnly.earlierDraws.changed||out.browser.disagreements||
     Object.values(out.holdout.groups).some(r=>r.text!==r.count||r.voice!==r.count)||
     Object.values(out.priorCalculatorOnly.earlierSample).some(r=>r.changedCorrect||r.changedMissed)||
     Object.values(out.browser.totals).some(r=>r.lost||r.after!==r.count))process.exitCode=1;
