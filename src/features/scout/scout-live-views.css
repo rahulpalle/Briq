@@ -83,7 +83,17 @@ body.workspace-shell.scout-pane :is(.tool-header,.catalog-toolbar,.inbox-title).
 body.scout-pane .pane-strip :is(h1,h2){font-size:14px;line-height:1.2;margin-block:0}
 body.scout-pane .pane-strip .tool-action {flex-shrink:0}
 body.scout-pane .tool-header.pane-strip h2 {flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.scout-pane main:has(.pane-fallback) .scout-home-title{margin-top:10px}
+body.scout-pane.scout-hub-loading .scout-home-page {display:none!important}
+body.scout-pane .hub-head.pane-head > .pane-name {margin-right:auto}
+body.scout-pane .hub-head.pane-head .mail-toolbar-menu-trigger {margin-right:0}
+body.scout-pane .hub-head.pane-head .hub-new {display:flex;justify-content:center;padding:0;width:42px;gap:3px}
+body.scout-pane .hub-head.pane-head .hub-new span {display:none}
+body.scout-pane .hub-head.pane-head .hub-customize {width:32px;padding:0;justify-content:center}
+body.scout-pane .hub-head.pane-head .hub-customize svg {display:block}
+@media(max-width:330px){
+  body.workspace-shell.scout-pane .hub-head.pane-head > button {width:30px;padding:0;justify-content:center}
+  body.scout-pane .hub-head.pane-head :is(.mail-toolbar-menu-trigger,.hub-new) svg:last-child {display:none}
+}
 @media(max-width:620px){
   body.workspace-shell.scout-pane .tool-header.pane-strip > .tool-action:has(svg) {
     width:32px;height:32px;min-width:0;gap:0;justify-content:center;padding:0;

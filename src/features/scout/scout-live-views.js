@@ -23,7 +23,8 @@ const scoutLiveViews=(()=>{
     'task list':'Tasks','to dos':'Tasks','to-dos':'Tasks',doc:'Docs',document:'Docs',sheet:'Sheets',
     spreadsheet:'Sheets',presentation:'Slides',file:'Files',folder:'Files',form:'Forms',drawing:'Drawings',
     database:'Databases',chart:'Charts',slide:'Slides',snippet:'Snippets',pdf:'PDFs',recents:'Space','shared files':'Shared',
-    'starred files':'Starred','chat history':'Chats','c r m':'CRM'};
+    'starred files':'Starred','chat history':'Chats','chat list':'Chats','recent chats':'Chats',
+    hub:'Home','home hub':'Home','home dashboard':'Home','c r m':'CRM'};
   const destinations=new Map([...names.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases)]);
   // Only match the names of known sections in questions. Singular nouns
   // like "file", "form" and "agent" are too ambiguous outside navigation.
@@ -114,7 +115,7 @@ const scoutLiveViews=(()=>{
     // "Open X" navigates. "Open X in split screen" adds X, even if
     // the caller did not repeat the names of the panes already on screen.
     const side=/ (?:on|to|in) (?:the |my )?(left|right)(?: hand)?(?: side| pane| panel| screen)?$/.exec(text);
-    const relative=/ (?:alongside|next to|beside|along with|with) (?:it|this|that|this one|the others?|(?:the |my )?(?:current|other|existing) (?:view|screen|pane|page|one))$/;
+    const relative=/ (?:alongside|next to|beside|along with|with) (?:it|this|that|this one|them|these|those|both(?: of them)?|all of them|the others?|(?:the |my )?(?:current|other|existing) (?:view|screen|pane|page|one)s?)$/;
     const extra=/ (?:too|also|as well|(?:in|on|as) (?:an? |the )?(?:new|another|other|separate|second|third|fourth|next) (?:view|screen|pane|panel|window|side|half))$/;
     const split=/\bsplit screen\b|^split (?!from )/.test(text);
     if(side)text=text.slice(0,side.index);

@@ -20,7 +20,7 @@ const scoutLiveWorkflows=(()=>{
     Messages:'.message-section-row',Organizations:'.tool-open',Plugins:'.plugin-entry',
     Meetings:'.meeting-entry-title',
     Code:'.tool-open,.snippet-row',Simulations:'.tool-open,.scenario-row',
-    Activity:'.activity-entry,.activity-row',Home:'.scout-home-title',
+    Activity:'.activity-entry,.activity-row',Home:'.workspace-hub .hub-card .hub-title',
     Trash:'.space-file-name,.tool-open,.trash-row'
   };
   // This map is used for visual context only. It never authorizes a write.

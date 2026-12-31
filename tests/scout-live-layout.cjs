@@ -10,6 +10,10 @@ const check=(text,before,expected,history=core,previous=[])=>{
   assert.deepEqual(action?.views,expected,text+' from '+before);
   checks++;
 };
+check('Show my Home hub and Chats',[],['Home','Chats']);
+check('Show chat history and the hub screen',[],['Chats','Home']);
+check('Add Bots alongside them',['Mail','Calendar'],['Mail','Calendar','Bots']);
+assert.ok(plan('Add Bots alongside them',core).notice);
 function permutations(list){
   return list.length?list.flatMap(n=>permutations(list.filter(m=>m!==n)).map(rest=>[n,...rest])):[[]];
 }
@@ -18,6 +22,9 @@ for(const before of [[],...layouts]){
   for(const after of layouts)check('Hey Scout, show me only '+after.join(' and ')+'.',before,after);
   for(const key of core){
     check('Add '+key,before,[...new Set([...before,key])]);
+    for(const suffix of ['alongside them','next to both of them','beside the existing panes','with the others']){
+      check('Add '+key+' '+suffix,before,[...new Set([...before,key])]);
+    }
     if(before.length)check('Close '+key,before,before.filter(p=>p!==key));
     check('Keep only '+key,before,[key]);
   }

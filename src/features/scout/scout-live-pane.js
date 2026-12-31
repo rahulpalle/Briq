@@ -5,6 +5,17 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
     if(document.body.classList.contains('scout-pane'))return;
     document.body.classList.add('scout-pane');
     if(name==='Mail')document.body.classList.add('scout-mail-surface');
+    // /home normally mounts through the tab launcher after account startup.
+    // Call frames skip the launcher. /chats uses its own library route.
+    if(name==='Home' && workspaceRoute.paramsFromLocation(location).has('splitSearch')){
+      document.body.classList.add('scout-hub-loading');
+      document.addEventListener('DOMContentLoaded',async()=>{
+        await window.workspaceShellReady;
+        if(!window.frameElement)return;
+        if(!document.querySelector('.workspace-hub'))window.restoreTabSearch(new URLSearchParams({splitSearch:''}));
+        document.body.classList.remove('scout-hub-loading');
+      },{once:true});
+    }
     function node(tag,cls,text){
       const e=document.createElement(tag);
       if(cls)e.className=cls;
@@ -100,18 +111,19 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       }
       if(cal)glyph(header.querySelector('.calendar-controls button'),'calendar','Today');
       if(crm)person(header);
+      if(header.matches('.hub-head'))glyph(header.querySelector('.hub-customize'),'sliders','Customize');
       header.classList.add('pane-head');
       header.prepend(title,loc);
       for(const button of header.querySelectorAll('button[aria-label]')){
         if(!button.closest('[popover]'))button.title=button.ariaLabel;
       }
     }
-    const nativeHeaders='.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions,.agents-bar:has(.tool-action)';
+    const nativeHeaders='.workspace-hub .hub-head,.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions,.agents-bar:has(.tool-action)';
     // Some pages already have a title and toolbar. Keep those controls in
     // place. File lists normally get their title from the hidden workspace tab.
     const nativeStrips='.messages-toolbar:not(.mail-toolbar),.tool-page > .tool-header,.bot-heading,.task-inspector-heading,#plugin-catalog:not([hidden]) > .catalog-toolbar,.activity-page > .inbox-title';
     const fallbackNames=['Notes','Docs','Sheets','Slides','Files','Forms','Drawings','Charts','Databases',
-      'Snippets','PDFs','Space','Shared','Starred','Chats','Home','Trash'];
+      'Snippets','PDFs','Space','Shared','Starred','Chats','Trash'];
     if(fallbackNames.includes(name)){
       const strip=node('header','pane-head pane-fallback');
       strip.append(node('div','pane-name',name));

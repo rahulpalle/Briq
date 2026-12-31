@@ -23,6 +23,9 @@ async function test(){
     await page.route('**/*',route=>{
       const req=route.request(),u=new URL(req.url());
       if(u.origin!==new URL(url).origin)return route.abort();
+      if(u.pathname==='/api/collab' && u.searchParams.get('action')==='inbox' && req.method()==='GET'){
+        return route.fulfill({json:{rooms:[{id:'launch',name:'Launch team',last:'Review is ready',updated:Date.now()}]}});
+      }
       if(u.pathname==='/api/scout-voice'){
         const payload=req.postDataJSON();
         if(payload.audio)return route.fulfill({json:{text:utterance}});
@@ -121,6 +124,60 @@ async function test(){
     await type('Close all views');
     assert.deepEqual(await shown(),[]);
     console.log('PASS voice grid, positional commands, native Mail, Calendar, Tasks and bot detail');
+    await show(['Mail','Calendar']);
+    await voice('Add Bots alongside them.');
+    await pane('Bots').locator('.agents-page').waitFor();
+    assert.deepEqual(await shown(),['Mail','Calendar','Bots']);
+    await type('Add Tasks next to both of them');
+    assert.deepEqual(await shown(),grid);
+    await once('Add CRM beside the existing panes','Up to four views');
+    assert.deepEqual(await shown(),grid);
+    // Give the native Chats page real records to distinguish it from a
+    // blank new conversation, including after it changes position.
+    await page.evaluate(()=>{
+      const key='synchronous.files',seed=JSON.parse(localStorage.getItem(key));
+      for(const [name,text] of [['Weekly planning','Summarize the project timeline.'],['Design review','Review the new screens.']]){
+        seed.push({type:'Chat',id:crypto.randomUUID(),name,assistantChat:true,updated:Date.now(),parent:null,
+          content:[{role:'user',text,id:crypto.randomUUID()}]});
+      }
+      localStorage.setItem(key,JSON.stringify(seed));
+    });
+    await type('Show the Home hub and Chats');
+    const hub=pane('Home'),chats=pane('Chats');
+    await hub.locator('.workspace-hub .hub-grid .hub-title').first().waitFor();
+    await chats.locator('main #file-section').waitFor();
+    assert.deepEqual(await shown(),['Home','Chats']);
+    const checkHub=async()=>{
+      await hub.locator('.hub-head.pane-head').waitFor();
+      await chats.locator('#file-section .space-file-name').filter({hasText:'Weekly planning'}).first().waitFor();
+      assert.ok(await chats.locator('#file-section .space-file-name').filter({hasText:'Design review'}).count());
+      assert.ok(await hub.locator('.hub-card .hub-title:visible').count()>1);
+      assert.equal(await hub.locator('.scout-home-title:visible,#file-section:visible').count(),0);
+      assert.equal(await chats.locator('.workspace-hub:visible,.scout-home-title:visible').count(),0);
+      assert.equal(await frame('Chats').evaluate(f=>f.contentWindow.location.pathname),'/chats');
+      assert.equal(await frame('Home').evaluate(f=>f.contentWindow.location.pathname),'/home');
+      assert.equal(page.url(),parent);
+    };
+    await checkHub();
+    await verifyHeaders('dark',['Home','Chats']);
+    await shot('home-chats-dark');
+    await type('Show only Chats');
+    assert.deepEqual(await shown(),['Chats']);
+    await type('Add Home beside it');
+    await hub.locator('.hub-grid .hub-title').first().waitFor();
+    assert.deepEqual(await shown(),['Chats','Home']);
+    await page.setViewportSize({width:880,height:780});
+    await verifyHeaders('light',['Chats','Home']);
+    await checkHub();
+    await shot('home-chats-light');
+    await type('Show only Home');
+    assert.deepEqual(await shown(),['Home']);
+    await page.setViewportSize({width:1350,height:920});
+    await verifyHeaders('dark',['Home']);
+    await shot('home-hub-dark');
+    await type('Close all views');
+    assert.deepEqual(await shown(),[]);
+    console.log('PASS additive plural requests, native Home widgets and independent chat list in both themes');
     const names=await page.evaluate(()=>scoutLiveViews.names);
     assert.equal(names.length,33);
     assert.ok(names.includes('Calls'));
