@@ -238,3 +238,34 @@ test('short facts independently retry detected errors once and never publish an 
     assert.doesNotMatch(JSON.stringify(packets[1]),/25% of 80/);
   }
 });
+
+test('a truncated factual reply never publishes part of a date in the meeting',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const question='What was the release date? Just the answer. Do not guess.';
+  let attempts=0;
+  const reason=localReasoning(8888,'test-key',async()=>{
+    attempts++;
+    return Response.json({choices:[{message:{content:'July 23, 20'},finish_reason:'length'}]});
+  });
+  const answer=await localMeetingAnswer(reason)({question,signal:new AbortController().signal});
+  assert.equal(answer,"I can't verify that answer. My response was cut short.");
+  assert.equal(attempts,2);
+});
+
+test('cancelling a short fact retry discards the partial reply and the fallback',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const abort=new AbortController();
+  let calls=0;
+  const reason=localReasoning(8888,'test-key',async(_,{signal})=>{
+    if(++calls===2){
+      abort.abort();
+      assert(signal.aborted);
+      signal.throwIfAborted();
+    }
+    return Response.json({choices:[{message:{content:'Unverified guess'},finish_reason:'length'}]});
+  });
+  await assert.rejects(localMeetingAnswer(reason)({
+    question:'Which date was approved? Just the answer. Never guess.',signal:abort.signal
+  }),/abort/i);
+  assert.equal(calls,2);
+});

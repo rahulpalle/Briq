@@ -561,7 +561,16 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
          (result?.finish_reason==='length'||!result?.message?.content?.trim()||reviewIssue(result.message.content))){
         // Never send the rejected text back as context. A second invalid
         // result still fails verification below.
-        result=await infer(system+' Check the answer independently. Answer briefly. If unsure, state that directly.',undefined,128);
+        // Leave time for the room and browser to receive the result before
+        // their own timeout. A user cancellation must still win this race.
+        const remaining=Math.max(1,Math.floor(55000-(performance.now()-started)));
+        const retryLimit=AbortSignal.timeout(remaining);
+        try{
+          result=await infer(system+' Check independently. Return the complete answer on one line. If unsure, say only “I do not know.”',
+            undefined,128,AbortSignal.any([signal,retryLimit]));
+        }catch(error){
+          if(signal.aborted || !retryLimit.aborted || result?.finish_reason!=='length')throw error;
+        }
       }
       else if(brief && !previous.length && !representation && !signal.aborted &&
          !/\b(?:send|post|delete|transfer|purchase|schedule|publish|upload)\b/i.test(directions) &&
@@ -594,6 +603,13 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
           result=await infer(system+' '+issue+' Recompute independently. Give the corrected answer only.',undefined,1024);
           if(reviewIssue(result?.message?.content)){reason='unverified';throw Error();}
         }
+      }
+      // A truncated short fact can look complete (for example, part of a date).
+      // Keep the failure reason and never speak or display that fragment.
+      if(factOnly && result?.finish_reason==='length'){
+        if(signal.aborted)throw signal.reason;
+        return reply(200,{incomplete:true,reason:'token-limit',
+          text:"I can't verify that answer. My response was cut short."});
       }
       if(factOnly && reviewIssue(result?.message?.content||'')){reason='unverified';throw Error();}
       let text=result?.message?.content?.trim();

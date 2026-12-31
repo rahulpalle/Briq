@@ -65,6 +65,7 @@ async function run(dir,name,output=name,streams='chat,call,meeting',select=()=>t
               else if(mode==='meeting')reply=meetingCalculation(input)??await ask({question:input,spoken:true,signal:AbortSignal.timeout(70000)});
               else reply=await turn(page,input,mode!=='chat',{requireReply:true});
               if(!reply?.trim())error??='blank';
+              if(reply==="I can't verify that answer. My response was cut short.")error='token-limit';
             }catch(e){error=e.name==='TimeoutError'?'timeout':'turn failed';}
             const record={mode,i:row.i,profile,source:row.id,input:digest(input),reply:reply||'',error,ms:Date.now()-start};
             fs.appendFileSync(file,JSON.stringify(record)+'\n',{mode:0o600});
