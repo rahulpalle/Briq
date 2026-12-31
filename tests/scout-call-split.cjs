@@ -21,6 +21,17 @@ const {chromium}=require('playwright');
         window.scoutVoiceEnabled=true;
         navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream;
       });
+      // Production may restore an account's file manifest after the frame load event.
+      if(start==='app')await page.route('**/account-storage.js',async route=>{
+        const response=await route.fetch();
+        const delay=`
+          if(window.name==='briq-split-tab'){
+            workspaceStorage.filesReady=Promise.all([workspaceStorage.filesReady,
+              new Promise(resolve=>window.addEventListener('load',()=>setTimeout(resolve,150),{once:true}))]);
+          }
+        `;
+        await route.fulfill({response,body:await response.text()+delay});
+      });
       const turns=[];
       page.on('request',r=>{
         if(r.method()==='POST' && r.url().endsWith('/api/assistant'))turns.push(r.postDataJSON());

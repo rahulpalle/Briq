@@ -2529,20 +2529,30 @@ if(window===top){
   window.openScoutCallPane=async signal=>{
     const frame=openChatSplit();
     if(!frame)return null;
-    await new Promise(resolve=>{
-      const finish=()=>{
+    return new Promise(resolve=>{
+      const finish=pane=>{
         clearTimeout(timer);
-        frame.removeEventListener('load',finish);
-        signal.removeEventListener('abort',finish);
-        resolve();
+        frame.removeEventListener('load',loaded);
+        signal.removeEventListener('abort',stop);
+        resolve(pane);
       };
-      const timer=setTimeout(finish,15000);
-      signal.addEventListener('abort',finish,{once:true});
-      frame.addEventListener('load',finish,{once:true});
+      const stop=()=>finish(null);
+      const loaded=async()=>{
+        // A signed-in frame can finish loading before its file manifest
+        // and chat route have been restored. Never route to a replacement tab.
+        const doc=frame.contentDocument,pane=doc?.defaultView;
+        if(!pane)return stop();
+        try{
+          await pane.workspaceShellReady;
+          if(signal.aborted || !frame.isConnected || frame.hidden || frame.contentDocument!==doc ||
+            !scoutIsChatPane(pane) || !pane.scoutChatVisible?.())return stop();
+          finish(pane);
+        }catch{stop();}
+      };
+      const timer=setTimeout(stop,30000);
+      signal.addEventListener('abort',stop,{once:true});
+      frame.addEventListener('load',loaded,{once:true});
     });
-    const pane=frame.contentWindow;
-    return !signal.aborted && frame.isConnected && !frame.hidden &&
-      scoutIsChatPane(pane) && pane.scoutChatVisible?.() ? pane : null;
   };
   window.showScoutCallChat=(owner,thread,message)=>{
     if(!scoutIsChatPane(owner) || !owner.scoutHasThread(thread))return false;
@@ -3397,5 +3407,5 @@ if(embeddedScout){
   }).observe(chatPanel,{attributes:true,attributeFilter:['inert']});
 }
 }
-if(workspaceReady)workspaceReady.then(startWorkspaceShell);
+if(workspaceReady)window.workspaceShellReady=workspaceReady.then(startWorkspaceShell);
 else startWorkspaceShell();
