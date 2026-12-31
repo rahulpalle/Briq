@@ -72,6 +72,7 @@ const assert=require('node:assert/strict');
     narrations.some(t=>t.includes(phrase)),{phrase,realVoice});
   const download=async(p,el,label)=>{
     const file=p.waitForEvent('download');await click(el,label);const saved=await file;
+    if(label==='Download slides')assert.match(saved.suggestedFilename(),/\.pptx$/i);
     if(process.env.SHOTS&&label==='Download slides')await saved.saveAs(resolvePath(process.env.SHOTS,saved.suggestedFilename().startsWith('Operations update')?'manual.pptx':'meeting-test.pptx'));
     return readFile(await saved.path(),'utf8');
   };
@@ -222,7 +223,11 @@ const assert=require('node:assert/strict');
     await g.locator('.ms-toast').filter({hasText:/Only the host/}).waitFor();
     await click(stage(h),'Previous slide');
     await stage(g).getByText(/Gather team input/).waitFor();
+    // A direct guest link cannot load a signed-in workspace.
+    const lookups=[];
+    await g.route('**/meetings',route=>{lookups.push(route.request().url());return route.abort();});
     const deck=await download(g,stage(g),'Download slides');
+    assert.deepEqual(lookups,[],'Slide download should only use the shared stage');
     assert.equal(deck.slice(0,2),'PK');
     for(const text of ['ppt/slides/slide3.xml','Start with pilots','Gather team input','Read comments','Publish changes'])assert.ok(deck.includes(text),text);
     assert.doesNotMatch(deck,/Private notes|For presenter eyes only/);

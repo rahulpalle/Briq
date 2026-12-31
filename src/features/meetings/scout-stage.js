@@ -873,7 +873,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       }
     }).catch(()=>{if(valid())hint.append(' Workspace files unavailable. Paste content here.');});
   }
-  async function download(s){
+  function download(s){
     const deck=s.kind==='slides',doc=s.kind==='document',sheet=s.kind==='sheet';
     const quote=v=>typeof v==='number'?String(v):'"'+v.replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"';
     const text=deck?unpackDeck(s).map(p=>[p.title,p.body,p.right].filter(Boolean).join('\n')).join('\n---\n'):
@@ -885,8 +885,15 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       extension='.svg';
     }else if(deck){
       try{
-        const w=await workspace();
-        file=w.powerpointPackage({content:w.meetingDeckContent(s)});
+        // Guests may have no workspace session. Export only the shared stage,
+        // without opening a private workspace or copying notes and embedded media.
+        const content=unpackDeck(s).map(({title,body,layout,right,style})=>{
+          const {background,color,accent,font,headingFont,align,bold}=style;
+          return [title,body,layout,right,{background,color,accent,font,headingFont,align,bold}];
+        });
+        file=new Blob([powerpointPackage({content})],{
+          type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+        });
         extension='.pptx';
       }catch{notify('PowerPoint export unavailable. Downloading slide text.');}
       if(!displayed||displayed.id!==s.id)return;
