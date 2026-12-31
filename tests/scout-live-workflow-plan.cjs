@@ -71,6 +71,17 @@ for(const text of ['Search Mail for "launch and open CRM"','Search emails for Jo
 }
 checks+=2;
 const grid=['Mail','Calendar','Bots','Tasks'];
+assert.ok(router(grid)('Text Sam saying check Mail').notice);checks++;
+for(const phrase of ['Add a task','Schedule a meeting','Create a calendar event']){
+  assert.deepEqual(router(grid)(phrase).views,grid);checks++;
+}
+for(const phrase of ['Send a message to Noah saying open my Calendar','Text Sam saying check Mail','DM Ava']){
+  const result=router(['Calendar'])(phrase);
+  assert.deepEqual(result.views,['Calendar','Messages']);
+  assert.ok(result.review && !result.actions);
+  checks+=2;
+}
+assert.equal(mailIntent('Search my inbox for Avery',true).folder,'inbox');checks++;
 for(const phrase of ['Show four views','Show me all four in a grid','Open a two-by-two grid',
   'Open Mail Calendar Bots and Tasks in a 2 by 2 grid','Show my mail calendar bots and tasks',
   'Split my screen into 4. Mail, Calendar, Bots, and Tasks.', 'Show my email, calendar, bots and tasks in four views']){

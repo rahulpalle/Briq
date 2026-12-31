@@ -277,6 +277,7 @@ async function test(){
     await call.locator('.live-confirm').waitFor();
     await say('Confirm send');
     await caption('Message sent');
+    await mail.locator('.pane-location span').filter({hasText:'Sent'}).waitFor();
     assert.deepEqual(writes.map(w=>w.action),['draft','send']);
     assert.equal(writes[0].body.replyTo,'mail1');
     assert.equal(writes[0].body.connectionId,connectionId);
@@ -316,7 +317,8 @@ async function test(){
     assert.equal(writes.at(-1).body.subject,'New dates');
     assert.deepEqual(writes.at(-1).body.to,['ava@example.test']);
     assert.equal(writes.at(-1).body.body,'Let’s meet next Tuesday');
-    await mail.locator('#file-action-dialog[open]').evaluate(el=>el.close());
+    await mail.locator('#file-action-dialog[open]').waitFor({state:'hidden'});
+    await mail.locator('.pane-location span').filter({hasText:'Drafts'}).waitFor();
     await say('Draft an email about the release');
     await mail.locator('.compose-editor:visible').filter({hasText:'Our release is scheduled'}).waitFor();
     assert.equal(await mail.locator('input[aria-label=To]:visible').inputValue(),'');

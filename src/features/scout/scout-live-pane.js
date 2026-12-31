@@ -1,9 +1,69 @@
+// Connected apps do not generate storage events. Notify just the open
+// workspace and its call panes. No bodies, recipients or credentials cross
+// documents. Each page reads its own authenticated data, even when hidden.
+window.scoutDataChanged=change=>{
+  try{
+    const host=window.frameElement?.hasAttribute('data-scout-view')?parent:window;
+    const panes=host.document.querySelectorAll('#scout-voice iframe[data-scout-view]');
+    if(!panes.length)return;
+    if(host===window)workspaceDashboard.refresh(change.app);
+    for(const target of [host,...Array.from(panes,f=>f.contentWindow)]){
+      if(!target || target===window)continue;
+      try{
+        if(target.briqIdentity?.id!==window.briqIdentity?.id || target.betaAccount?.id!==window.betaAccount?.id)continue;
+        target.dispatchEvent(new target.CustomEvent('scout-data-changed',{detail:change}));
+      }catch{} // A pane may have closed or navigated during the write.
+    }
+  }catch{} // A display update cannot change the outcome of a provider write.
+};
+window.addEventListener('scout-data-changed',({detail})=>{
+  const {app,provider}=detail;
+  if(app==='Calendar'){
+    upcomingCalendarCache.delete(provider);
+    calendarState.instance?.getEventSourceById(provider)?.refetch();
+    if(view==='Meetings')document.querySelector('.meeting-accounts')?.dispatchEvent(new Event('scout-calendar-refresh'));
+    if(view==='Scheduled' && !document.querySelector('dialog[open]'))render();
+  }
+  if(app==='Mail')document.querySelector('.comm-connected-mail')?.dispatchEvent(new CustomEvent('scout-mail-refresh',{detail}));
+  workspaceDashboard.refresh(app);
+});
+
 // This adapter runs only inside a same-origin Scout call frame. Keep
 // native controls, event handlers, popovers and provider capability checks.
 if(window.frameElement?.hasAttribute('data-scout-view')){
   window.installScoutPane=function(name){
     if(document.body.classList.contains('scout-pane'))return;
     document.body.classList.add('scout-pane');
+    // Consume the new store snapshot without remounting unrelated editors
+    // on every saved call transcript. Keep native filters and selection.
+    window.scoutPaneStorage=(key,previous)=>{
+      const records=key===recordsKey;
+      if(name==='Home' && document.querySelector('.workspace-hub')){
+        workspaceDashboard.refresh(records?'Calendar':'Files');
+        return true;
+      }
+      if(view==='Calendar'){
+        // FullCalendar's built-in local source is unnamed. The provider
+        // sources have explicit IDs and must not be queried on a local save.
+        if(records)calendarState.instance?.getEventSources().find(s=>!s.id)?.refetch();
+        return true;
+      }
+      if(view==='Messages')return true;
+      if(view==='Email' || view==='Drafts'){
+        if(records)document.querySelector('.comm-connected-mail')?.dispatchEvent(new Event('scout-local-drafts'));
+        return true;
+      }
+      if(view==='Tasks'){
+        const tasks=items=>items.filter(f=>f.type==='Folder').map(f=>[f.id,f.name,f.trash,f.tasks]);
+        if(!records && JSON.stringify(tasks(previous))!==JSON.stringify(tasks(files)))
+          document.querySelector('.drive-task-controls')?.dispatchEvent(new Event('scout-tasks-refresh'));
+        return true;
+      }
+      if(records)return view!=='Meetings' && view!=='Scheduled';
+      if(view==='Chats' || view==='Trash' || view==='Starred')return false;
+      const content=items=>items.filter(f=>!f.assistantChat);
+      return JSON.stringify(content(previous))===JSON.stringify(content(files));
+    };
     if(name==='Mail')document.body.classList.add('scout-mail-surface');
     // /home normally mounts through the tab launcher after account startup.
     // Call frames skip the launcher. /chats uses its own library route.

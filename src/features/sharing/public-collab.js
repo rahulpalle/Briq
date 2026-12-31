@@ -129,6 +129,8 @@ function collabUrl(action,query={}) {
   return '/api/collab?'+params;
 }
 async function collabRequest(action,query={},data,signal) {
+  const sending=action==='send' || action==='send-status';
+  const workspace=sending && (query.workspace || currentMessagesWorkspace());
   const response=await fetch(collabUrl(action,query),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',signal,
     keepalive:action==='message-ack',
     headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
@@ -138,6 +140,8 @@ async function collabRequest(action,query={},data,signal) {
   }
   const result=await response.json();
   if(!response.ok)throw Object.assign(Error(result.error || 'Request failed.'),{status:response.status});
+  if(sending && result.ok===true && (action==='send' || result.id))
+    window.scoutDataChanged?.({app:'Messages',workspace});
   return result;
 }
 // Only acknowledge data that reached a Messages client. Search, Scout and cached
@@ -1105,10 +1109,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     otherRooms=pages.flat();
     if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
   }
+  let listRevision=0;
   async function refreshLists(){
-    const requested=workspaceId;
+    const requested=workspaceId,revision=++listRevision;
     const inboxPage=await collabRequest('inbox',{workspace:requested},undefined,AbortSignal.any([signal,AbortSignal.timeout(15000)]));
-    if(requested!==workspaceId || signal.aborted)return;
+    if(requested!==workspaceId || signal.aborted || revision!==listRevision)return;
     rooms=(inboxPage.rooms || []).filter(r=>r.kind!=='board');
     acknowledgeInbox(requested,rooms);
     briqPreferences.updateMessageActivity(workspaceId,rooms);
@@ -2046,6 +2051,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     main.replaceChildren(box);
   }
   let syncIndex=0,listSync;
+  // A read that began before the send cannot confirm the new inbox.
+  // Fetch a fresh list without tearing down the current thread or draft.
+  window.addEventListener('scout-data-changed',({detail})=>{
+    if(detail.app!=='Messages' || detail.workspace!==workspaceId || !user)return;
+    listSync=null;
+    void sync();
+  },{signal});
   const resumeSync=()=>{clearTimeout(timer);if(!document.hidden && user)void sync();};
   document.addEventListener('visibilitychange',resumeSync,{signal});
   window.addEventListener('online',resumeSync,{signal});

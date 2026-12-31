@@ -924,5 +924,6 @@ function renderAllTasks(host){
   }
   filter.onchange=()=>changeTaskNavigation(filter.value,taskAccountScope);
   controls.addEventListener('task-navigation',updateTaskNavigation);
+  controls.addEventListener('scout-tasks-refresh',()=>draw());
   updateTaskNavigation();
 }

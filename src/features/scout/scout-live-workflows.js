@@ -73,6 +73,10 @@ const scoutLiveWorkflows=(()=>{
   }
   function infer(input){
     const text=clean(normalize(input)).toLowerCase();
+    // A delivery request can suggest a pane, never a recipient or a send.
+    // Ignore the dictated content, including any page names it contains.
+    if(!noScreens(text) && /^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:send (?:a |an |the )?(?:direct |slack |discord )?(?:text(?: message)?|message|dm) to |(?:dm|text) [\p{L}@])/u.test(text))
+      return ['Messages'];
     if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|are there|do i|move|turn|use|build|open|who|where|any|anything|catch me up|brief me|can i|am i|is there|see if|block|remind me|pull up)\b/.test(text) ||
        /\b(?:except|without|do not|don['’]t|never|no screens?|chat only)\b/.test(text) ||
        /^(?:what (?:is|are)|what['’]s) (?:a|an) \w+\??$/.test(text))return [];
@@ -354,6 +358,13 @@ const scoutLiveWorkflows=(()=>{
       const explicit=source && (kinds[source] || identify(source));
       const reference=explicit || (references.test(request)?current()?.name || focus():null);
       const pages=targets.length?targets:layout.views;
+      // Keep the user's current comparison in place for ordinary edits.
+      // An explicit request to switch views still takes precedence above.
+      if(!reference && /^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:create|make|add|update|schedule|book|reschedule|send|text|dm)\b/i.test(request)){
+        const combined=unique(pages.length===1?[...views.active,...pages]:[...pages,...views.active]);
+        if(combined.length>4)return {notice:'Up to four views fit at once. Which four should I use?'};
+        return {views:combined,review:true};
+      }
       // Keep an explicit source and any requested panes. If they are all
       // already displayed, a follow-up question should leave the grid intact.
       const keep=reference && views.active.includes(reference) && pages.every(name=>views.active.includes(name));
@@ -660,18 +671,42 @@ const scoutLiveWorkflows=(()=>{
             await wait(125);check();
             const title=clean(data.title).toLowerCase();
             const matches=el=>data.taskId?el.closest('[data-task-id]')?.dataset.taskId===data.taskId:
+              data.roomId?el.dataset.conversationId===data.roomId:
               title && textOf(el).toLowerCase().includes(title);
-            let item=rows(root,name).find(matches);
+            const findItem=()=>{
+              if(data.roomId && data.messageId){
+                const sent=root.querySelector('[data-room="'+CSS.escape(data.roomId)+'"] [data-source-message="'+CSS.escape(data.messageId)+'"]');
+                if(visible(sent))return sent;
+              }
+              return rows(root,name).find(matches);
+            };
+            let item=findItem();
             if(!item && data.taskId && name==='Tasks' && !doc.querySelector('dialog[open],.task-detail-layout')){
+              const search=root.querySelector('input[placeholder="Search tasks"]');
+              if(search?.value && !clean(data.title).toLowerCase().includes(search.value.trim().toLowerCase())){
+                search.value='';
+                search.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
+                item=findItem();
+              }
               // A newly saved task can be hidden by a previous section filter.
               // Switch the list, without changing the chosen account.
               const picker=root.querySelector('.pane-location select[aria-label="Show tasks"]');
-              if(visible(picker) && !['All','Stream'].includes(picker.value)){
+              if(!item && visible(picker) && !['All','Stream'].includes(picker.value)){
                 picker.value='All';
                 picker.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));
                 await wait(100);check();
                 item=rows(root,name).find(matches);
               }
+            }
+            // A confirmed write may beat the matching storage event or GET.
+            // Wait only for its rendered row. Never repeat the underlying write.
+            if(data.taskId || data.roomId || (name==='Calendar' && data.day && title)){
+              for(let n=0;!item && n<20;n++){
+                await wait(75);check();
+                if(pending.has(name) || frame.contentDocument!==doc || doc.querySelector('dialog[open]'))break;
+                item=findItem();
+              }
+              if(pending.has(name) || frame.contentDocument!==doc || doc.querySelector('dialog[open]'))continue;
             }
             const dateRow=day && root.querySelector('.fc-list-day[data-date="'+day+'"]');
             const node=item || dateRow || root.querySelector('.pane-name,.agents-bar,.tool-header,h1,h2') || rows(root,name)[0];
@@ -696,7 +731,9 @@ const scoutLiveWorkflows=(()=>{
           if(page!=='Mail' && scoutLiveViews.names.includes(page))pending.set(page,data);
         };
         if(name)add(name,{section:target?.section || ({deals:'deal',people:'person',companies:'company',calls:'call'})[source],
-          day:target?.day,title:result?.items?.[0]?.name || result?.items?.[0]?.title || target?.label});
+          roomId:target?.roomId,messageId:target?.messageId,day:target?.day,
+          title:result?.items?.[0]?.name || result?.items?.[0]?.title || target?.label ||
+            (name==='Calendar' && result?.calendarReceipts?.at(-1)?.title)});
         for(const item of Array.isArray(result.outputs)?result.outputs:[]){
           if(item?.type==='Folder' && views.active.includes('Tasks'))continue;
           add(filePages[item?.type] || (item?.when?'Calendar':null),{title:item?.name || item?.title,day:typeof item?.when==='string'?item.when.slice(0,10):null});

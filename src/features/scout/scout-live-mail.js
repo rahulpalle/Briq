@@ -103,7 +103,8 @@ function scoutMailIntent(input,open){
     // Leave generative writing to the conversational agent.
     if(!m[2] || m[3])return {kind:'compose',to:m[1],subject:m[2],body:m[3] && m[3]+text.slice(cmd.length)};
   }
-  if((open || mail) && (m=/^(?:search(?: for)?|find|look for|show(?: me)?)(?: (?:in |my |the )*(?:inbox|mail|emails?|messages?))? (?:for |from |about |containing |with )(.+)$/i.exec(cmd)))return {kind:'search',term:m[1]};
+  if((open || mail) && (m=/^(?:search(?: for)?|find|look for|show(?: me)?)(?: (?:in |my |the )*(inbox|mail|emails?|messages?))? (?:for |from |about |containing |with )(.+)$/i.exec(cmd)))
+    return {kind:'search',term:m[2],...(/^inbox$/i.test(m[1])?{folder:'inbox'}:{})};
   if(open && (m=/^(?:search(?: for)?|find) (.+)$/i.exec(cmd)))return {kind:'search',term:m[1]};
   if(open && /^(?:clear (?:the )?(?:search|filters?)|refresh(?: the)?(?: inbox| mail)?|show all(?: messages| emails)?)$/i.test(cmd))return {kind:'search',term:''};
   if(open && (m=/^sort(?: by)? (subject|newest|date|subject descending)$/i.exec(cmd)))return {kind:'sort',sort:/descending/i.test(cmd)?2:/subject/i.test(cmd)?1:0};

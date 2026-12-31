@@ -17,10 +17,17 @@ async function accountRequest(key,action,data,signal) {
   if (!result || typeof result!=='object' || Array.isArray(result)) throw Error('The provider returned an incomplete response.');
   if (!response.ok) throw Object.assign(Error(typeof result.error==='string' ? result.error : 'Account request failed.'),{status:response.status});
   if (data && mailProviders.includes(key) && !action.startsWith('image')) {
+    const operation=action.split('?')[0];
     for (const account of mailSession.accounts || []) {
       if (account.provider!==key || (data.connectionId && data.connectionId!==account.connectionId)) continue;
       const box=mailBoxCache(account);
-      if (action.split('?')[0]==='mark') {
+      // A read already in flight has the pre-write snapshot. Never reuse it
+      // for the confirmation view or let it evict a newer request.
+      for(const pending of box.pending.keys()){
+        if(pending.startsWith('list?') || (pending.startsWith('message?') &&
+            new URLSearchParams(pending.slice(8)).get('id')===data.id))box.pending.delete(pending);
+      }
+      if (operation==='mark') {
         for (const page of box.pages.values()) {
           const row=page.items.find(entry=>entry.id===data.id);
           if (row) row.unread=data.unread;
@@ -36,6 +43,11 @@ async function accountRequest(key,action,data,signal) {
         mailSession.boxes.delete(mailBoxKey(account));
         mailSession.accounts=null;
       }
+    }
+    if((operation==='draft' && result.id) ||
+       (['send','send-status','mark','star','archive','trash'].includes(operation) && result.ok===true)){
+      window.scoutDataChanged?.({app:'Mail',provider:key,connectionId:data.connectionId,operation,
+        id:data.id,unread:data.unread,starred:data.starred});
     }
   }
   if(data && mailProviders.includes(key) && /^(?:mark|archive|trash|disconnect)(?:\?|$)/.test(action))
@@ -377,7 +389,7 @@ function mailRead(box,provider,action) {
       }
     }
   };
-  const pending = read().finally(()=>box.pending.delete(action));
+  const pending = read().finally(()=>{if(box.pending.get(action)===pending)box.pending.delete(action);});
   box.pending.set(action,pending);
   return pending;
 }
@@ -497,6 +509,7 @@ function setMailPin(account,item,pinned){
     pins.push({id,subject,from,fromName,preview,to,date,provider:account.provider,threadId,unread,starred});
   }
   workspaceStorage.setItem(pinStore(account),JSON.stringify(pins));
+  window.scoutDataChanged?.({app:'Mail',provider:account.provider,connectionId:account.connectionId,operation:'pin'});
 }
 // Wait for provider confirmation before another folder reads this mailbox.
 async function setMailStar(account,id,starred){
@@ -976,7 +989,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     if (offset && stepThread(offset)) event.preventDefault();
   });
 
-  let currentMail=null,limited=false;
+  let currentMail=null,limited=false,refreshOnBack=false;
   function resetReader() {
     currentMail=null;
     selected = null;
@@ -1003,6 +1016,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     const back = ribbonTool('Back to messages', 'previous', () => {
       selectedMailMessage=null;workspaceNavigation.changed();
       resetReader();draw(false,inboxScrollTop);
+      if(refreshOnBack){refreshOnBack=false;void load();}
       split.scrollTop = inboxScrollTop;
       Array.from(list.querySelectorAll('.mailbox-row')).find(row=>row.dataset.id===item.id && row.dataset.provider===item.provider && (row.dataset.connection || '') === (item.connectionId || ''))?.focus({preventScroll:true});
     });
@@ -1620,6 +1634,24 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     }
     if(!selected && !loading && !list.querySelector(':popover-open'))draw();
   });
+  root.addEventListener('scout-mail-refresh',({detail})=>{
+    const {provider,connectionId,operation,id}=detail;
+    if(!sources.some(a=>a.provider===provider && (!connectionId || a.connectionId===connectionId)))return;
+    if(operation==='draft' && folder!=='drafts')return;
+    if(['send','send-status'].includes(operation) && !['sent','drafts','all'].includes(folder))return;
+    if((operation==='mark' || operation==='star') && !loading && folder!=='starred'){
+      for(const item of messages.values()){
+        if(item.provider!==provider || item.id!==id || (connectionId && item.connectionId!==connectionId))continue;
+        if(operation==='mark')item.unread=detail.unread;
+        else item.starred=detail.starred;
+      }
+      draw();
+      return;
+    }
+    // Do not close a message or replace a reply in progress on a remote save.
+    if(selected){refreshOnBack=true;return;}
+    void load();
+  });
   // Only the call's own Mail frame exposes navigation. Resolve against the
   // same filtered, threaded and virtualized rows the person actually sees.
   if(inScoutCall){
@@ -1694,11 +1726,16 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   });
   split.classList.toggle('grid-mail', list.classList.contains('record-grid'));
   if (folder === 'drafts') {
-    if (!provider) for (const record of localRecordsFor('Drafts')) {
-      deviceDrafts.push({
-        id:'record:'+record.id, record, provider:'local', to:record.recipient,
-        subject:record.title, body:record.body, date:record.draftUpdatedAt, unread:false
-      });
+    if (!provider) {
+      function localDrafts(){
+        for(let i=deviceDrafts.length-1;i>=0;i--)if(deviceDrafts[i].record)deviceDrafts.splice(i,1);
+        for(const record of localRecordsFor('Drafts'))deviceDrafts.push({
+          id:'record:'+record.id, record, provider:'local', to:record.recipient,
+          subject:record.title, body:record.body, date:record.draftUpdatedAt, unread:false
+        });
+      }
+      localDrafts();
+      root.addEventListener('scout-local-drafts',()=>{localDrafts();draw();});
     }
     for (const account of sources.filter(source => source.connectionId)) {
       try {
@@ -3021,7 +3058,11 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
         briqPreferences.notify('mail','Message sent.',undefined,{type:'Email',provider:key,connectionId,folder:'sent'});
       }
       if (connectionId) await clearMailRecovery(recoveryId).catch(()=>{});
-      if(body.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
+      // A late confirmation must not replace a new composer or navigate
+      // away from a different message the user has since opened.
+      if(form.scoutDraft && !schedule && !form.isConnected)return true;
+      const showResult=form.scoutDraft && !schedule && form.getClientRects().length;
+      if(form.isConnected) body.replaceChildren(element('p',deliver?'Message sent.':'Draft saved in '+cloudApps[key]+'.'));
       if(schedule){
         const info=element('p','Scheduled for '+schedule.toLocaleString()+'. Keep this tab open and online.');
         let timer;
@@ -3050,7 +3091,14 @@ async function composeCloudMail(key,initial,refresh,container=null,connectionId=
         }
         deliverDraft();
       }
-      refresh();
+      if(showResult){
+        // The provider has confirmed this write. A navigation failure must
+        // never record it as uncertain or prompt a second submission.
+        try{
+          body.closest('dialog[open]')?.close();
+          openMailFolder(deliver?'sent':'drafts',key,null,connectionId);
+        }catch(error){console.warn('Could not open the updated mail folder.',error);}
+      }else refresh();
       return true;
     } catch(error) {
       status.textContent=error.message+' Check Drafts and Sent before retrying.';
