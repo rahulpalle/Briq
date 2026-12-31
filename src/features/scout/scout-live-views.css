@@ -86,6 +86,7 @@ html[data-theme=light]:not(.custom-palette) body.workspace-shell.scout-pane {
 html[data-theme=light]:not(.custom-palette) body.scout-pane :is(.pane-head,.pane-strip) :is(button,.pane-location,.calendar-controls) {
   --hover:#e2e2e5;
 }
+body.workspace-shell.scout-pane #plugin-catalog .catalog-toolbar.pane-strip:not([hidden]),
 body.workspace-shell.scout-pane :is(.pane-head,.pane-strip):not([hidden]) {
   box-sizing:border-box;flex:none;position:relative;
   width:100vw;max-width:none;margin:0 calc(50% - 50vw);
