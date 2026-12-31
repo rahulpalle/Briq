@@ -371,9 +371,14 @@ const scoutLiveViews=(()=>{
         frame.dataset.scoutMail='';
         Object.assign(params,{mailFolder:initial?.folder || 'inbox',mailAccount:initial?.provider || '',mailConnection:initial?.connectionId || ''});
       }
-      frame.addEventListener('load',()=>{
+      // Install the bridge as soon as the native pane is interactive.
+      // Plugin icons and other resources can delay load long after that.
+      const mounted=new WeakSet();
+      frame.scoutPaneReady=()=>{
         if(frames.get(name)!==frame || !frame.contentDocument)return;
         const doc=frame.contentDocument,win=frame.contentWindow;
+        if(mounted.has(doc))return;
+        mounted.add(doc);
         doc.documentElement.toggleAttribute('data-scout-three',displayed.length===3);
         win.scoutToggleFile=()=>toggleFile(name,frame);
         win.scoutFileExpanded?.(expanded?.name===name);
@@ -389,7 +394,8 @@ const scoutLiveViews=(()=>{
           doc.addEventListener(type,event=>{toggle(false);interact(name,event);},{capture:true,passive:true});
         }
         win.installScoutPane?.(name);
-      });
+      };
+      frame.addEventListener('load',frame.scoutPaneReady);
       frame.src=workspaceRoute.hrefFromParams(params);
       frames.set(name,frame);
       surface.insertBefore(frame,pointer);

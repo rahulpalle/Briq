@@ -64,3 +64,42 @@ test('ambiguous spoken payment names do not silently open a financial account',a
   assert.match(await ask('Yes, Stripe.',last),/Connect Stripe/);
   assert.equal(calls.length,0);
 });
+
+test('Scout calls project summaries for every supported named data source and keep private fields out of previews',async()=>{
+  const responses={
+    instagram:['Show my Instagram posts',{matchingPosts:7},'7 posts'],
+    facebook:['Show my Facebook posts',{matchingPosts:5},'5 posts'],
+    github:['List my GitHub issues',{opened:13,closed:4},'13 issues'],
+    stripe:['Check Stripe revenue',{current:{payments:23,net:{USD:700},refunds:{USD:40}}},'USD 700'],
+    shopify:['Check Shopify orders',{current:{orders:19,revenue:{USD:600},unfulfilled:2}},'19 orders'],
+    hubspot:['Review the HubSpot pipeline',{openDeals:11,value:{USD:880}},'11 open deals'],
+    api:['Show my connected API data',{data:{count:73,apiKey:'PRIVATE'}},'73'],
+    airtable:['Show Airtable records',{records:[{name:'North',token:'PRIVATE'}],count:1},'North'],
+    alphavantage:['Check the stock price of XYZ',{symbol:'XYZ',price:42,asOf:'2026-10-10'},'42']
+  };
+  const cards=[],reads=[];
+  const apps=Object.keys(responses).map(type=>({name:'Sample '+type,service:type,kind:'data',type,id:'private-id-'+type}));
+  const mocks={URL,currentMessagesWorkspace:()=>'',setAssistantProgress(){},scoutCheckReading(){},
+    agentConnect:{supported:()=>true,load:async()=>({apps})},
+    agentAutomation:{request:async(_,args)=>{
+      const app=apps.find(a=>a.id===args.id);
+      reads.push(app.type);
+      return responses[app.type][1];
+    }}};
+  const {ask,types}=vm.runInNewContext(fs.readFileSync('src/features/scout/scout-connectors.js','utf8')+
+    '\n;({ask:scoutReferenceAnswer,types:Object.keys(scoutDataApps)})',mocks);
+  assert.deepEqual([...types].sort(),Object.keys(responses).sort());
+  const request={thread:{},signal:new AbortController().signal,submission:{voice:{live:{step:(action,data)=>cards.push({action,data})}}}};
+  for(const [type,[question,,needle]] of Object.entries(responses)){
+    const before=cards.length;
+    await ask(question,request,{mode:'workspace'},'local');
+    assert.equal(cards.length,before+1,type);
+    assert.equal(reads.at(-1),type);
+    assert.equal(cards.at(-1).action,'preview');
+    assert(cards.at(-1).data.items[0].text.includes(needle),type);
+    assert.doesNotMatch(JSON.stringify(cards),/private-id-|PRIVATE/);
+  }
+  await ask('Check Stripe revenue',request,{mode:'off'},'local');
+  assert.equal(reads.length,9);
+  assert.equal(cards.length,9);
+});

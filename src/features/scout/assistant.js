@@ -1909,6 +1909,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const appSources=await scoutDiscoverApps(sources,request,automatic);
   const dataConnections=automatic&&!chatAgent(request.thread.id)&&!sources.length
     ?await scoutReadSources(request,scoutNamedApps(request.prompt)):[];
+  const callSources=new Set();
   const searches=new Map(),mailReviews=[];
   let briefing=false;
   const memories=selection?[]:scoutRecall(request.project,history.at(-1).content,chatAgent(request.thread.id)?.id);
@@ -2191,6 +2192,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       signal.throwIfAborted();
       request.awaitingReply=false;
       if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+      if(request.submission?.voice?.live && Array.isArray(result.callSources)){
+        for(const name of result.callSources)if(typeof name==='string')callSources.add(scoutSourceText(name));
+      }
       rememberSources(result,!!result.text);
       if(result.webQuery && !webResearch){
         const answer=await query(false,result.webQuery,signal);
@@ -2304,6 +2308,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         }else if(name==='search_workspace'){
           setAssistantProgress(request,'Searching '+(scope?.label||'files'));
           const found=scoutKnowledge.search(scopedFiles(),args.query,offset);
+          scoutCallPreview(request,'Workspace search',found.items.map(({name,type,excerpt})=>({name,text:[type,excerpt].filter(Boolean).join(' · ')})),
+            found.next!=null?'More results available.':undefined,true);
           milestone('Searched workspace files');
           for(const {id,name,type} of found.items){
             const file=scoutStoredFile(id);
@@ -2325,6 +2331,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
             evidence.add(fileId);
             if(text.slice(offset,end).trim())hasReviewMaterial=true;
           }
+          request.submission?.voice?.live?.saved?.(file);
           recordStep(args,{id:fileId,name:file.name,offset,text:text.slice(offset,end),next:text.length>end?end:null});
         }
       }else if(name==='test_snippet'){
@@ -2396,7 +2403,18 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const key='read_cloud_file:'+result.external.id;
       if(lookups.has(key))throw Error('This file was already read in this turn.');
       lookups.add(key);
-      const document=await scoutFileConnector(result.external,request);
+      const {previewBook,...document}=await scoutFileConnector(result.external,request);
+      scoutCheckReading(request);
+      const handle=request.cloudFiles.get(result.external.id);
+      if(!pluginAccounts[handle.app]?.connected || pluginAccounts[handle.app].email!==handle.account)
+        throw Error('The account changed. Please search again.');
+      const live=request.submission?.voice?.live;
+      if(live?.step && !request.thread?.agentRun){
+        const title=document.name;
+        const items=[{name:appSources.get(handle.app)?.name,text:document.text}];
+        const note=document.truncated || driveService(handle.app)?'Read-only excerpt':'Read-only preview';
+        live.step('preview',{title,items,note,previewBook});
+      }
       if(document.text?.trim())hasReviewMaterial=true;
       recordStep('read_cloud_file',document);
       continue;
@@ -2422,6 +2440,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           (request.outputs ||= []).push(row);
         }
         if(summary.message)request.applied=true;
+        if(!file && summary.message)scoutCallPreview(request,'Microsoft OneNote',[{text:summary.message}]);
         recordStep(result.external.operation,summary);
         if(summary.message && !result.external.continueTask)return file?{completed:true}:{text:summary.message};
         continue;
@@ -2500,6 +2519,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const data=mail?await scoutMailPage(app,term,page,request,unreadOnly):await scoutCloudPage(app,term,page,request);
       scoutCheckReading(request);
       if(!mail)milestone('Searched '+source.name);
+      if(!mail)scoutCallPreview(request,source.name,data.matches.map(item=>({name:item.name,
+        text:[item.folder?'Folder':item.ext || item.kind,item.updated].filter(Boolean).join(' · ')})),
+        data.next!=null?'More results available.':undefined);
       if(source.automatic && !sources.includes(source))sources.push(source);
       source.text=JSON.stringify({provider:source.name,query:term,page,unreadOnly,...data});
       if(mail && data.matches.length)hasReviewMaterial=true;
@@ -2601,6 +2623,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
       if(!readIds.has(id)){
         const source=(await assistantSources('',null,[{name:file.name,file}],request))[0];
+        scoutCheckReading(request);
+        if(scoutStoredFile(id)?.updated===file.updated)request.submission?.voice?.live?.saved?.(file);
         sources.push(source);
         if(source.text)evidence.add(id);
         readIds.add(id);
@@ -2608,6 +2632,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
     }
     request.signal.throwIfAborted();
+  }
+  if(result.text && callSources.size){
+    scoutCallPreview(request,'Connected apps',[{name:[...callSources].join(' · '),text:result.text}],'Scout summary');
   }
   if(result.text && mailReviews.length){
     const issues=mailReviews.flatMap(review=>review.issues);

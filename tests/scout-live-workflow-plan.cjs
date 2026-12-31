@@ -215,3 +215,33 @@ assert.ok(!route('Open the first item then delete it')?.actions);
 assert.ok(!route('Search Docs for launch and send a message')?.actions);
 assert.ok(!route('Try again'));
 console.log('PASS',checks+8,'call routing, cross-app context and negative checks');
+
+// Spoken prefaces can accompany literal names. Never split a quoted
+// catalog name on "and", or interpret an exact file name as an action.
+{
+  const read=path=>readFileSync(require.resolve('../'+path),'utf8');
+  const directory=read('vendor/plugin-directory.js')+'\n'+read('src/features/plugins/plugins.js').split('let pluginAccounts =')[0];
+  const files=[{id:'first',type:'Doc',name:'Research and planning'},
+    {id:'second',type:'Folder',name:'Research'},{id:'legacy',type:'Space',name:'Design'}];
+  let readable=true;
+  const [apps,resolve]=require('node:vm').runInNewContext(
+    directory+'\n'+source('views')+'\n'+source('workflows')+
+    '\n;[pluginApps,scoutLiveWorkflows.create({views:{active:[],displayed:[]},canRead}).plan]',
+    {files,canRead:()=>readable,isContainer:f=>['Folder','Space'].includes(f.type),workspaceStorage:{getItem:()=>null}});
+  for(const app of apps){
+    const action=resolve('Hey Scout, can you open the "'+app.name+'" plugin?')?.actions?.[0];
+    assert.equal(action?.kind,'catalog',app.name);
+    assert.equal(action.term,app.name);
+  }
+  for(const [phrase,id] of [['Can you open the file named "Research and planning"?','first'],
+    ['Scout, open the Space named Research','second'],['Please show my Space called Design','legacy']]){
+    assert.equal(resolve(phrase)?.actions?.[0]?.fileId,id,phrase);
+  }
+  assert.ok(!resolve('Do not open the "Shopify" plugin')?.actions);
+  files.push({id:'other',type:'Space',name:'Research'});
+  assert.match(resolve('Open the space named Research').notice,/More than one/);
+  readable=false;
+  assert.ok(!resolve('Open the space named Research')?.notice);
+  assert.ok(!resolve('Open the file named Research and planning')?.actions?.[0]?.fileId);
+  console.log('PASS spoken names for',apps.length,'plugins, workspace file, current and legacy Space, duplicates and scope');
+}

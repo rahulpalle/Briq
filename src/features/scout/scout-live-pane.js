@@ -196,8 +196,9 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
     const nativeStrips='.messages-toolbar:not(.mail-toolbar),.tool-page > .tool-header,.bot-heading,.task-inspector-heading,#plugin-catalog:not([hidden]) > .catalog-toolbar,.activity-page > .inbox-title';
     const fallbackNames=['Notes','Docs','Sheets','Slides','Files','Forms','Drawings','Charts','Databases',
       'Snippets','PDFs','Space','Shared','Starred','Chats','Trash'];
-    if(fallbackNames.includes(name)){
+    if(fallbackNames.includes(name) || name==='Plugins'){
       const strip=node('header','pane-head pane-fallback');
+      strip.hidden=name==='Plugins';
       strip.append(node('div','pane-name',name));
       document.querySelector('body > main')?.prepend(strip);
       installCallFiles(name,strip);
@@ -286,6 +287,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
   // Run at defer time, before the inbox starts streaming. Waiting for window
   // load flashes the normal workspace sidebar during slow account requests.
   window.installScoutPane(window.frameElement.dataset.scoutView);
+  window.frameElement?.scoutPaneReady?.();
 }
 
 // Keep saved files inside their own same-origin call pane. The workbook
@@ -331,8 +333,10 @@ function installCallFiles(name,strip){
     output?.remove();
     output=null;
     strip.querySelector('.scout-output-tools')?.remove();
+    if(name==='Plugins')strip.hidden=true;
   }
   function tools(title,back,edit){
+    strip.hidden=false;
     const bar=element('div','','scout-output-tools');
     const text=element('span',title);
     text.title=title;
@@ -344,6 +348,52 @@ function installCallFiles(name,strip){
     strip.append(bar);
     window.scoutFileExpanded(window.frameElement?.hasAttribute('data-file-expanded'));
     return bar;
+  }
+  // Folders and Spaces use Briq's native library route. Keep navigation
+  // inside the pane and restore its header after closing a child editor.
+  function showLibrary(){
+    close();
+    if((name!=='Files' && name!=='Space') || !folder || view!=='Home')return;
+    const item=scoutStoredFile(folder);
+    if(item && isContainer(item))tools(item.name,()=>navigate(name==='Files'?'Folders':'Recent'));
+  }
+  if(name==='Files' || name==='Space'){
+    document.addEventListener('workspace-page-navigated',()=>{
+      if(!output && !scoutEditorHere())showLibrary();
+    });
+    window.scoutOpenContainer=async(id,title,valid)=>{
+      const ticket=++sequence;
+      await window.workspaceShellReady;
+      if(ticket!==sequence || !valid() || !safeToSwitch())return;
+      scoutSyncFiles();
+      const item=scoutStoredFile(id);
+      if(!item || !isContainer(item) || item.name!==title)return;
+      close();
+      navigate('Home',id);
+      if(view==='Home' && folder===id)return strip.querySelector('.scout-output-tools');
+    };
+  }
+  if(name==='Plugins'){
+    const detail=document.getElementById('plugin-detail');
+    const sync=()=>{
+      if(output)return;
+      const title=detail.hidden?null:detail.querySelector('#plugin-detail-title');
+      if(!title){close();return;}
+      if(strip.querySelector('.scout-output-tools > span')?.textContent===title.textContent)return;
+      close();
+      tools(title.textContent,()=>window.scoutOpenPlugin());
+    };
+    new MutationObserver(sync).observe(detail,{childList:true,attributeFilter:['hidden']});
+    window.scoutOpenPlugin=label=>{
+      const app=label && pluginApps.find(item=>item.name===label);
+      if((label && !app) || !safeToSwitch())return;
+      close();
+      addedPlugins=new Set(JSON.parse(workspaceStorage.getItem(pluginStorageKey) || '[]'));
+      if(app)openPluginDetail(app);
+      else if(!detail.hidden)navigate('Plugins');
+      sync();
+      return detail.hidden?null:detail.querySelector('#plugin-detail-title');
+    };
   }
   function safeToSwitch(){
     const editor=scoutEditorHere();
@@ -378,7 +428,33 @@ function installCallFiles(name,strip){
       if(scoutEditorHere()?.routeFile?.id===file.id)return strip;
     }
     const panel=element('section','','scout-output');
-    if(data.inline){
+    if(data.preview){
+      // Provider values are text, even when they contain links or markup.
+      // These read-only results are never registered as local editable files.
+      const preview=data.preview;
+      if(preview.previewBook){
+        try{
+          const book=await callXlsx(preview.previewBook);
+          if(!available())return;
+          showCallGrid(panel,book);
+        }catch{
+          panel.scoutGridSize?.disconnect();
+          panel.classList.remove('scout-workbook');
+          panel.replaceChildren();
+        }
+      }
+      if(!panel.childElementCount){
+        panel.classList.add('scout-source-preview');
+        for(const item of preview.items){
+          const row=element('section');
+          if(item.name)row.append(element('strong',String(item.name)));
+          if(item.text)row.append(element('div',String(item.text)));
+          panel.append(row);
+        }
+        if(preview.note)panel.append(element('p',preview.note));
+        if(!panel.childElementCount)panel.append(element('p','No results.'));
+      }
+    }else if(data.inline){
       const {text,kind,preview}=data.inline;
       function renderData(markdown){
         const rendered=document.createElement('div');
@@ -438,8 +514,8 @@ function installCallFiles(name,strip){
       panel.dataset.fileId=file.id;
       panel.scoutSource=file;
     }
-    panel.ariaLabel=file?.name || name+' preview';
-    tools(file?.name || 'Preview',close,file && (()=>{
+    panel.ariaLabel=file?.name || data.preview?.title || name+' preview';
+    tools(file?.name || data.preview?.title || 'Preview',name==='Plugins'?()=>window.scoutOpenPlugin():showLibrary,file && (()=>{
       const latest=scoutStoredFile(file.id);
       if(latest && safeToSwitch()){
         close();
@@ -455,7 +531,7 @@ function installCallFiles(name,strip){
   // The standard file path is hidden in a call. Keep its native Back action
   // available, including the existing save-before-leaving checks.
   new MutationObserver(()=>{
-    if(editor.hidden){if(!output)close();return;}
+    if(editor.hidden){if(!output)showLibrary();return;}
     close();
     const bar=tools(document.querySelector('#file-path input')?.value || name,()=>{
       document.querySelector('#file-path .editor-back')?.click();
@@ -524,10 +600,15 @@ async function callWorkbook(file){
         cell:(r,c)=>String(rows[r]?.[c]??'')};
     }};
   }
-  const blob=await savedOfficeBlob(file);
+  return callXlsx(await savedOfficeBlob(file));
+}
+async function callXlsx(blob){
   if(blob.size>24*1024*1024)throw Error('Use full editor');
   const library=await chartLibrary('workbook');
-  const book=library.read(await blob.arrayBuffer(),{type:'array',cellStyles:true,cellFormula:true});
+  // A cloud Blob may belong to the parent document. Give the workbook
+  // reader a byte view in this frame so it recognizes the binary package.
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  const book=library.read(bytes,{type:'array',cellStyles:true,cellFormula:true});
   const names=book.SheetNames.filter((name,i)=>!book.Workbook?.Sheets?.[i]?.Hidden);
   return {names,read(name){
     const sheet=book.Sheets[name];

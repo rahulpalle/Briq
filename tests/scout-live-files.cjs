@@ -2,7 +2,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 
-async function test(exercise,batch){
+async function test(exercise,batch,settings={}){
   const {createWorkspaceHandler}=await import('../server.mjs');
   const modelInputs=[];
   const rows=[['Month','Subscriptions','Services'],['Jan',180,65],['Feb',240,97],['Mar',315,115],['Apr',362,146],['May',431,180],['Jun',485,207]];
@@ -42,7 +42,7 @@ async function test(exercise,batch){
         if(sheet)return invoke('edit_workspace_file',{fileId:sheet.id,edit:{operation:'append_rows',worksheet:'',rows:[['Jul',557,250]]}});
       }
       return Response.json({output:[{type:'message',content:[{type:'output_text',text:'No matching file.'}]}]});
-    }});
+    },...settings});
   const server=createServer(handler);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const errors=[],writes=[];

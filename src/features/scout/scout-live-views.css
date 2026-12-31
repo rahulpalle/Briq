@@ -323,6 +323,11 @@ body.workspace-shell.scout-pane .crm-toolbar.pane-head {top:0!important}
 body.scout-pane:has(>.scout-output) #workspace-content {display:none!important}
 body.scout-pane > .scout-output {position:fixed;inset:var(--pane-bar) 0 0;background:var(--bg);z-index:2;overflow:auto;font-size:13px}
 body.scout-pane > .scout-output-inline {padding:12px 18px}
+body.scout-pane > .scout-source-preview {padding:0 var(--pane-edge);overscroll-behavior:contain;overflow-wrap:anywhere;line-height:1.55}
+.scout-source-preview > section {padding:12px 4px;white-space:pre-wrap;color:var(--text-soft)}
+.scout-source-preview > section + section {border-top:1px solid var(--divider)}
+.scout-source-preview strong {display:block;color:var(--text);font-weight:550}
+.scout-source-preview > p {color:var(--muted)}
 .scout-doc-preview > div {margin:auto;max-width:78ch;padding:clamp(12px,3vw,36px);font-size:14px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-soft)}
 .scout-doc-preview > div > div:empty {height:1lh}
 .scout-doc-preview :is(h1,h2,h3,p) {margin:0 0 .75em}
@@ -361,7 +366,8 @@ body.scout-pane .scout-output-tools .scout-chart-toggle {display:none}
     & .report-plot {height:max(112px,calc(100dvh - var(--pane-bar) - 42px))}
   }
 }
-html[data-scout-three] body.workspace-shell.scout-pane:has(.scout-output-tools) {--pane-bar:42px;--pane-edge:8px}
+html[data-scout-three] body.workspace-shell.scout-pane:has(.scout-output-tools,#plugin-catalog:not([hidden])) {--pane-bar:42px;--pane-edge:8px}
+body.workspace-shell.scout-pane #plugin-catalog .catalog-toolbar.pane-strip > h1 {font-size:14px;line-height:1.2;margin:0}
 @media(max-width:520px),(max-height:300px){
   body.workspace-shell.scout-pane:has(.scout-output-tools) {--pane-bar:42px;--pane-edge:8px}
   .scout-output-tools {gap:2px}
