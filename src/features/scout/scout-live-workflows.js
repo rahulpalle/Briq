@@ -106,6 +106,27 @@ const scoutLiveWorkflows=(()=>{
     const match=/^(?:what about|how about|and|what if|now) (today|tomorrow|yesterday|(?:next|last|this) (?:week|month|day))$/i.exec(clean(input).replace(/[.!?]+$/,''));
     return match?.[1].toLowerCase();
   }
+  // Questions are anchored to the user's local day. Only explicit navigation
+  // such as "move to next week" is relative to the week already on screen.
+  function calendarQuestionDay(input){
+    let when=dateFollowUp(input);
+    if(!when){
+      const request=requestText(input);
+      if(!infer(input).includes('Calendar') ||
+         /\b(?:draft|write|send|book|reschedule|create|delete|move|update|cancel|reply|compose|block|add|schedule (?:a|an|the|my))\b/.test(request))return;
+      const dates=request.match(/\b(?:today|tomorrow|yesterday|(?:next|last|this) (?:day|week|month)|\d{4}-\d\d-\d\d)\b/g);
+      if(dates?.length!==1)return;
+      when=dates[0];
+      const clause=request.split(/\b(?:and|or|then|also)\b|[;,]/).find(s=>s.includes(when));
+      if(!clause || !infer('check '+clause).includes('Calendar'))return;
+    }
+    if(/^\d/.test(when))return localDayKey(new Date(when+'T12:00:00'))===when?when:undefined;
+    const day=new Date();
+    const offset=/^(?:yesterday|last)/.test(when)?-1:/^(?:tomorrow|next)/.test(when)?1:0;
+    if(when.endsWith('month'))day.setMonth(day.getMonth()+offset,1);
+    else day.setDate(day.getDate()+offset*(when.endsWith('week')?7:1));
+    return localDayKey(day);
+  }
   function parse(input,focus){
     let s=clean(input).replace(/[.!?]+$/,'').replace(/[, ]+please$/i,'')
       .replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|(?:ok(?:ay)?|please|now|then|and then|next,)[ ,]+|(?:can|would|could|will) (?:you|u) )+/i,'');
@@ -593,8 +614,8 @@ const scoutLiveWorkflows=(()=>{
       // Follow verified native tool results. Data can only select predefined
       // routes and highlight existing rows. It can never trigger a click.
       const pending=new Map();
-      const when=dateFollowUp(input);
-      if(when && views.active.includes('Calendar'))pending.set('Calendar',{relative:when.startsWith('this ')?'today':when});
+      const requestedDay=views.active.includes('Calendar') && calendarQuestionDay(input);
+      if(requestedDay)pending.set('Calendar',{day:requestedDay});
       let painting=false;
       async function flush(){
         if(painting || !valid())return;
@@ -613,8 +634,18 @@ const scoutLiveWorkflows=(()=>{
             if(!pane)continue;
             const {root,doc,frame}=pane;
             let day;
-            if(name==='Calendar' && (data.relative || /^\d{4}-\d\d-\d\d$/.test(data.day)))
-              day=doc.defaultView.scoutCalendarDate?.(data.relative || data.day);
+            if(name==='Calendar'){
+              const targetDay=/^\d{4}-\d\d-\d\d$/.test(data.day)?data.day:requestedDay;
+              // An iframe can be ready before FullCalendar mounts. Retry only
+              // absolute dates while this same turn and pane are still current.
+              for(let i=0;targetDay && i<25;i++){
+                if(!views.visible(name) || frame.contentDocument!==doc || doc.querySelector('dialog[open]') || pending.has(name))break;
+                day=doc.defaultView.scoutCalendarDate?.(targetDay);
+                if(day)break;
+                await wait(80);check();
+              }
+              if(pending.has(name) || frame.contentDocument!==doc)continue;
+            }
             if(data.section && name==='CRM'){
               const menu=root.querySelector('select[aria-label="CRM collection"]');
               if(menu && Array.from(menu.options).some(o=>o.value===data.section) && menu.value!==data.section){

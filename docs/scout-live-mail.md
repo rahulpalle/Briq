@@ -48,7 +48,7 @@ A request for a comparison can show the named pages and pass the question to the
 
 ## Conversations across screens
 
-In a call, ask for the information you need. For example, “Catch me up on my inbox and deadlines” brings up Mail and Tasks. “When am I free tomorrow?” uses Calendar. “What about next week?” keeps the current layout and moves Calendar forward. “And my inbox?” adds Mail if there is room.
+In a call, ask for the information you need. For example, “Catch me up on my inbox and deadlines” brings up Mail and Tasks. “When am I free tomorrow?” opens Calendar on tomorrow’s date. “What about next week?” keeps the current layout and shows next week relative to today, even if you ask twice. A question with multiple dates leaves the date selection to the result of the lookup. “And my inbox?” adds Mail if there is room.
 
 Scout can carry out a sequence of supported navigation steps such as “Show Mail and Calendar, then open the second email” or “Show Calendar and search Bots for research and open the first result.” If a record is ambiguous, choose a result before continuing. Moving to another tab, taking over a pane, or speaking again during a lookup interrupts navigation.
 
