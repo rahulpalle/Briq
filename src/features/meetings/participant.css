@@ -351,3 +351,15 @@ iframe.rb-media{height:clamp(150px,55cqw,55dvh);background:white}
 .rb-overlap{display:block;margin-bottom:12px}
 .rb[data-kind=values] .rb-time{padding:7px 2px;border-bottom:1px solid var(--line)}
 .rb[data-kind=values] .rb-time:last-child{border-bottom:0}
+
+.rv-sources{display:flex;align-items:baseline;gap:3px 9px;flex-wrap:wrap;padding:0 2px 9px;font-size:12px;color:var(--muted)}
+.rv-sources a{color:inherit;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.rv-sources a:hover,.rv-sources a:focus-visible{color:var(--text)}
+.rv-sources time{font-variant-numeric:tabular-nums}
+.rv-sources [role=status]{color:var(--text);font-weight:600}
+.rv-live.rv-inactive:before{background:var(--muted)}
+@container (max-width:460px){.rv-sources{font-size:11px;padding-bottom:6px}}
+@container (max-width:540px){
+  .rv-sources ~ .rv-grid .rv-graph:not([data-style=table]){height:clamp(38px,calc(100cqh - 248px),134px)}
+  .rv-sources ~ .rv-grid .rv-metric b{font-size:14px}
+}

@@ -64,7 +64,7 @@ export function suggestion(entries,summary){
 }
 export function visualEntries(entries){
   return entries.filter(e=>typeof e.text==='string'&&!e.scout&&!e.scoutPrompt&&!e.draft&&e.type!=='caption-interim'&&
-    !/\b(?:private(?:ly)?|confidential|off the record|do not share|don't share|don’t share|keep this between us)\b/i.test(e.text));
+    !/\b(?:private(?:ly)?|confidential|secret|password|off the record|do not share|don't share|don’t share|keep this between us)\b/i.test(e.text));
 }
 
 export function visualRequest(text,previous,entries=[]){
@@ -73,6 +73,9 @@ export function visualRequest(text,previous,entries=[]){
   if(/\b(private(?:ly)?|my|workspace|home|file|sheet|spreadsheet|crm|inbox|email|slides?|deck|presentation|draft|send|save|don’t|don't|do not|never|just me|only me|confidential|no need to|without showing)\b/i.test(text))return;
   if(/\b(?:message|document|doc|note|folder|appointment|event|reminder|mail|call|microphone|camera|recording)\b/i.test(text.split(/:\s/)[0]))return;
   if(/\b(?:not to|shouldn't|won't|can't|cannot|no need to|avoid|without showing|stop|cancel|nevermind|never mind|off the record)\b/i.test(text))return;
+  if(previous?.style==='mock'&&!previous.raw&&/\b(?:headline|heading|title|hero text|subheading|button|tagline|call to action|cta)(?: text| label)? (?:to|should (?:say|be|read)|says?|is|reads?)\b/i.test(text)){
+    return {...previous,corrections:[...(previous.corrections||[]).slice(-19),{text,at:Date.now()}],revisionTurn:true};
+  }
   if(previous&&/^(?:(?:please|can you|could you) )?(?:actually|correction|make that|sorry|change|adjust|revise|update|correct)\b/i.test(text)&&
       /\d/.test(digits(text))&&!/\b(?:task|event|appointment|reminder|note|message|call|meeting|schedule|invite|file|chart|graph|table)\b/i.test(text)&&
       (previous.kind==='data'||['pie','donut','kpi','calendar','gantt','candles','scatter','heat'].includes(previous.style))){

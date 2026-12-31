@@ -1,4 +1,6 @@
-import {questions,interpretBoard} from './conversation-visual.mjs';
+import {automaticVisual,conversationalCue,acknowledgement} from './visual-director.mjs';
+import {sourceRequest,fetchVisual,sourceFormat} from './web-visual.mjs';
+import {questions,interpretBoard,visualPhrase} from './conversation-visual.mjs';
 import {statuses,examples} from './visual-board.mjs';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
@@ -16,7 +18,7 @@ export function recap(lines){
   const format=a=>a.slice(-30).map(e=>e.name+' · '+clip(e.text,320));
   return {highlights:format(lines.slice(-5)),decisions:format(lines.filter(e=>decision.test(e.text))),tasks:format(lines.filter(e=>task.test(e.text)&&!e.text.trim().endsWith('?')))};
 }
-export function participantService({broadcast,deliver,shareEntry,apiKey,askModel,askShared,transcribeFetch,voice}){
+export function participantService({broadcast,deliver,shareEntry,apiKey,askModel,askShared,transcribeFetch,voice,visualFetch}){
   // Generate one room-scoped reply. Local meeting previews supply their own voice.
   if(!voice&&apiKey&&transcribeFetch)voice=async(text,signal)=>{
     const res=await transcribeFetch('https://api.openai.com/v1/audio/speech',{
@@ -42,6 +44,9 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function cancel(room,s,all=true){
     clearTimeout(s.drain);
     if(all){
+      clearTimeout(s.autoTimer);
+      stopData(s);
+      if(s.visual?.loading)s.visual=s.spec=null;
       s.interpretation?.abort();
       for(const id of s.pending.keys())clearPending(s,id);
       s.queue=[];
@@ -63,6 +68,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   function revoke(peer,s){
     s.sharing.delete(peer.id);
+    s.recent=s.recent.filter(e=>!e.key||e.id!==peer.id);
+    clearTimeout(s.autoTimer);
     delete peer.scoutReview;
     clearPending(s,peer.id);
     s.histories.delete(peer.id);
@@ -98,16 +105,115 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const recent=ordered.slice(-150);
     return [...s.important.filter(e=>!recent.includes(e)),...recent];
   }
+  function stopData(s){
+    clearTimeout(s.refreshTimer);
+    s.loading?.abort();
+    s.loading=null;
+  }
+  function closeVisual(room,s){
+    clearTimeout(s.autoTimer);
+    s.interpretation?.abort();
+    stopData(s);
+    s.visual=s.spec=s.suggestion=null;
+    s.recent=[];
+    publish(room);
+  }
+  function updateSource(room,s,spec){
+    if(rooms.get(room)!==s||s.spec!==spec||s.stage||s.loading)return;
+    clearTimeout(s.refreshTimer);
+    const controller=s.loading=new AbortController();
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(spec.plan.kind==='search'?28000:11000)]);
+    const current=()=>!controller.signal.aborted&&rooms.get(room)===s&&s.spec===spec&&!s.stage;
+    void fetchVisual(spec.plan,{signal,fetchPage:visualFetch,search:askShared?.search}).then(view=>{
+      if(!current())return;
+      spec.snapshot=view;
+      view=sourceFormat(view,spec.plan,spec.display)||view;
+      showVisual(room,s,spec,{...view,automatic:spec.automatic},s.visual.id);
+    }).catch(()=>{
+      if(!current())return;
+      const failure=spec.plan.kind==='search'?'No verified results. Try a specific public source.':
+        spec.plan.kind==='feed'?'I couldn’t read a public table. Try a public CSV or JSON link.':
+        'The data source is unavailable. Try refreshing.';
+      const view=s.visual.sources?{...s.visual,stale:true}:{...s.visual,loading:false,example:failure};
+      showVisual(room,s,spec,view,s.visual.id);
+    }).finally(()=>{
+      if(!current())return;
+      s.loading=null;
+      if(spec.plan.interval){
+        s.refreshTimer=setTimeout(()=>updateSource(room,s,spec),spec.plan.interval);
+        s.refreshTimer.unref?.();
+      }
+    });
+  }
+  function requestSource(peer,s,plan,automatic){
+    const room=peer.room,now=Date.now();
+    if(s.stage)return false;
+    s.webTurns=(s.webTurns||[]).filter(t=>now-t<60000);
+    const same=s.spec?.kind==='external'&&JSON.stringify(plan)===JSON.stringify(s.spec.plan);
+    if(same&&s.loading)return true;
+    if(s.webTurns.length>=8){
+      if(!automatic)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Please wait a moment before another lookup.'});
+      return true;
+    }
+    s.webTurns.push(now);
+    const spec=same?s.spec:{kind:'external',plan,names:[],automatic};
+    if(!same){
+      s.recent=[];
+      const loading={kind:'canvas',style:'pending',title:plan.title,columns:[],rows:[],example:'Checking public sources…',loading:true,automatic};
+      showVisual(room,s,spec,loading,automatic&&s.visual?.automatic?s.visual.id:undefined);
+    }
+    updateSource(room,s,spec);
+    return true;
+  }
+  function activeEvidence(room,s){
+    // After a format change keep following the same topic, even if earlier
+    // parts of the meeting contained similar figures.
+    if(s.spec?.since!=null)return visualEntries(s.spec.automatic?s.recent:lines(room,s)).filter(e=>e.at>=s.spec.since);
+    return visualEntries(lines(room,s));
+  }
+  function automaticTurn(room,s,entry){
+    if(s.stage||s.paused||!entry.id||!visualEntries([entry]).length)return;
+    const peer=room.get(entry.id);
+    if(!peer||entry.key&&!s.sharing.has(entry.id))return;
+    if(acknowledgement.test(entry.text.trim())&&!s.recent.some(e=>entry.key&&e.key===entry.key))return;
+    const cue=conversationalCue(entry.text,s.visual);
+    const source=sourceRequest(entry.text,s.spec?.plan,visualEntries(s.recent));
+    if(!cue&&!source){
+      if(entry.key)s.recent=s.recent.filter(e=>e.key!==entry.key);
+      s.recent=[...s.recent.slice(-15),entry];
+    }
+    clearTimeout(s.autoTimer);
+    s.autoTimer=setTimeout(()=>{
+      if(rooms.get(room)!==s||s.paused||s.stage||!room.has(peer.id)||s.pending.size||s.thinking||
+        entry.key&&(!s.sharing.has(peer.id)||!peer.state.audio))return;
+      if(source)return requestSource(peer,s,source,true);
+      if(cue){
+        // A format change should use the active discussion, including after Close for all.
+        const evidence=activeEvidence(room,s).filter(e=>e!==entry);
+        visualTurn(peer,s,cue,evidence);
+        return;
+      }
+      if(s.visual&&(!s.visual.automatic||s.visual.loading))return;
+      const recent=visualEntries(s.recent);
+      const next=automaticVisual(recent,recap(recent));
+      if(next&&JSON.stringify(next.view)!==s.projection)showVisual(room,s,next.spec,next.view,s.visual?.id);
+    },cue||source?180:650);
+    s.autoTimer.unref?.();
+  }
   function retain(room,entry){
     const s=rooms.get(room);
     if(!s||entry.scout||entry.scoutPrompt)return;
+    automaticTurn(room,s,entry);
     // Chat is appended immediately after retain. Coalesce edits before rendering.
     if(!s.visualTimer)s.visualTimer=setTimeout(()=>{
       s.visualTimer=null;
       if(rooms.get(room)!==s||s.stage)return;
       const entries=visualEntries(lines(room,s)),summary=recap(entries);
       if(s.visual){
-        const next=projectVisual(s.spec,entries,summary);
+        if(s.spec.kind==='external')return;
+        const evidence=s.spec.since!=null?activeEvidence(room,s):entries;
+        const next=projectVisual(s.spec,evidence,s.spec.since!=null?recap(evidence):summary);
+        if(next&&s.spec.automatic)next.automatic=true;
         if(!next){s.visual=s.spec=null;publish(room);}
         else if(JSON.stringify(next)!==s.projection)showVisual(room,s,s.spec,next,s.visual.id);
       }else{
@@ -190,7 +296,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(s.stageTurns.length>=120)return {error:'Please slow down and try again.'};
     s.stageTurns.push(now);
     cancel(room,s,false);
-    if(next){s.interpretation?.abort();s.visual=s.spec=s.suggestion=null;}
+    if(next){
+      clearTimeout(s.autoTimer);stopData(s);s.recent=[];
+      s.interpretation?.abort();s.visual=s.spec=s.suggestion=null;
+    }
     s.stage=next;
     s.stageRevision++;
     const explain=next&&!s.muted&&(data.action==='explain'||next.narrate&&
@@ -290,18 +399,44 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
   }
   function showVisual(room,s,spec,projection,id=randomUUID()){
+    if(s.spec!==spec)stopData(s);
+    if(!spec.automatic&&s.spec!==spec)clearTimeout(s.autoTimer);
     s.interpretation?.abort();
     s.suggestion=null;
     s.spec=spec;
     s.projection=JSON.stringify(projection);
     s.visual={...projection,id,revision:randomUUID()};
-    if(projection.example&&(!spec.raw||projection.question))s.visual.example=projection.question||questions[spec.style];
+    if(projection.example&&(!spec.raw||projection.question))s.visual.example=projection.question||questions[spec.style]||projection.example;
     publish(room);
   }
-  function visualTurn(peer,s,question){
-    const room=peer.room,entries=visualEntries(lines(room,s));
-    const spec=visualRequest(question,s.spec,entries);
+  function visualTurn(peer,s,question,ambient){
+    const room=peer.room;
+    let entries=ambient||visualEntries(lines(room,s));
+    const external=s.spec?.kind==='external';
+    if(!ambient){
+      const source=sourceRequest(question,s.spec?.plan,entries,true);
+      if(source)return requestSource(peer,s,source,false);
+    }
+    const format=external&&visualPhrase(question,s.spec).match(/^switch that to a (table|bar|line|pie|donut|doughnut)\b/i);
+    if(format){
+      const style=format[1].toLowerCase().replace('doughnut','donut');
+      const next=sourceFormat(s.spec.snapshot,s.spec.plan,style);
+      if(next){
+        s.spec.display=style;
+        showVisual(room,s,s.spec,{...next,stale:s.visual.stale,automatic:s.spec.automatic},s.visual.id);
+      }else if(!s.spec.snapshot&&s.visual.loading)s.spec.display=style;
+      else if(!ambient)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'This format does not fit the current source data.'});
+      return true;
+    }
+    const spec=visualRequest(question,external?null:s.spec,entries);
     if(!spec)return false;
+    if(ambient){
+      if(['site','image','board'].includes(spec.style)||spec.raw)return false;
+      const view=projectVisual(spec,entries,recap(entries));
+      if(!view||view.example||view.question)return false;
+    }
+    if(spec.since!=null)entries=activeEvidence(room,s);
+    if(spec.automatic)delete spec.automatic;
     const keepView=spec.revisionTurn;
     if(spec.corrections?.length&&!spec.corrections.at(-1).name)spec.corrections.at(-1).name=peer.name;
     if(spec.kind==='canvas')spec.speaker??=peer.name;
@@ -332,7 +467,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
     s.turns.push({who:peer.id,at:now});
     showVisual(room,s,spec,view,keepView?s.visual?.id:undefined);
-    if(askShared&&!spec.raw&&(spec.kind==='highlights'||view.example&&!view.question)){
+    if(!ambient&&askShared&&!spec.raw&&(spec.kind==='highlights'||view.example&&!view.question)){
       const controller=s.interpretation=new AbortController();
       const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
       void interpretBoard(askShared,spec,entries,signal,spec.kind==='highlights'?examples:view.example).then(result=>{
@@ -354,10 +489,20 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(result.error)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:result.error});
       return true;
     }
+    if(s&&!s.stage&&/^(?:please )?(?:pause|stop|disable|resume|enable|start|turn on|turn off) (?:automatic |auto |proactive )visuals[.?!]*$/i.test(question.trim())){
+      if(peer.room.host!==peer.id)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Only the host can change automatic visuals.'});
+      else{
+        s.paused=/\b(pause|stop|disable|turn off)\b/i.test(question);
+        clearTimeout(s.autoTimer);s.recent=[];
+        if(s.paused&&s.visual?.automatic)closeVisual(peer.room,s);
+        message(peer.room,s.paused?'Automatic visuals paused. You can still ask for a visual.':'Automatic visuals resumed.');
+      }
+      return true;
+    }
     if(stageInsight(s?.stage,question)||visualInsight(s?.visual,question))return false;
     if(s?.visual&&!s.stage&&/^(?:please )?(?:stop showing|take down|close|hide|dismiss|remove) (?:that|this|the|our|your)(?: (?:visual|chart|graph|board|whiteboard|diagram|map|dashboard|table))?[.!?]*$/i.test(question.trim())){
       if(peer.room.host!==peer.id)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Only the host can close it for everyone. Use Dismiss to hide it in your view.'});
-      else{s.interpretation?.abort();s.visual=s.spec=null;publish(peer.room);}
+      else closeVisual(peer.room,s);
       return true;
     }
     if(s&&!s.stage&&visualTurn(peer,s,question)){
@@ -433,7 +578,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       s.pending.set(peer.id,{who:peer.id,key,text:full,until:now+(q?2000:8000)});
     }else{
       s.speech=s.speech.filter(e=>e.key!==key).slice(-149);
-      const item={key,name:peer.name,text,at:entry.at};
+      const item={key,id:peer.id,name:peer.name,text,at:entry.at};
       s.speech.push(item);retain(room,item);
     }
     for(const turn of s.pending.values())settle(room,s,turn);
@@ -490,7 +635,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {requested:!s};
     }
     if(op==='invite'&&host&&!s){
-      s={id:randomUUID(),stageRevision:0,stage:null,mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
+      s={id:randomUUID(),recent:[],stageRevision:0,stage:null,mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
       for(const member of room.values()){
         delete member.lastInvite;
         delete member.scoutReview;
@@ -526,13 +671,14 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         if(!row||!statuses.includes(data.to))return {error:'Task changed. Try again.'};
         spec.moves=[...new Map(spec.moves).set(data.task,data.to)].slice(-40);
       }
-      const entries=visualEntries(lines(room,s));
+      const entries=activeEvidence(room,s);
+      spec.automatic=false;
       showVisual(room,s,spec,projectVisual(spec,entries,recap(entries)),v.id);
       return {};
     }
     if(op==='close-visual'){
       if(!host||!s.visual||s.visual.id!==data.visualId)return {error:'Only the host can close the current visual for everyone.'};
-      s.interpretation?.abort();s.visual=s.spec=null;publish(room);return {};
+      closeVisual(room,s);return {};
     }
     if(op==='stage')return present(peer,s,data);
     if(op==='consent'){

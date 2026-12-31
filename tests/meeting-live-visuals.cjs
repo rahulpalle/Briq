@@ -22,7 +22,7 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
   };
   const wait=(p,selector)=>card(p).locator(selector).first().waitFor();
   if(process.env.SHOTS)await Promise.all([h,g].map(p=>p.locator('.ms-arrival').waitFor({state:'hidden'})));
-  if(process.env.CONVERSATION){
+  if(process.env.CONVERSATION||process.env.AUTO_VISUALS){
     for(const p of [h,g]){
       if(!await p.evaluate(()=>state().audio))await p.click('#audio');
       await p.waitForFunction(()=>state().audio&&roomScout.sharing());
@@ -32,10 +32,97 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
       await p.waitForFunction(()=>window.testRecognizer?.onresult,{},{timeout:8000});
       await p.evaluate(async text=>{
         const result=Object.assign([{transcript:text}],{isFinal:true});
-        window.testRecognizer.onresult({resultIndex:0,results:[result]});
+        // Chrome fake microphones emit periodic tones. Pair each simulated
+        // local utterance with its own voice activity so the remote tone
+        // does not suppress it as an echo between beeps.
+        const meter=speakingMeters.get(session.id);
+        if(meter)meter.independentVoiceAt=performance.now();
+        const recognizer=window.testRecognizer;
+        const results=recognizer.testResults??=[];
+        results.push(result);
+        recognizer.onresult({resultIndex:results.length-1,results});
         await flushMeetingCaptions();
       },text);
     };
+    if(process.env.AUTO_VISUALS){
+      await recognize(h,'Marketing gets forty percent.');
+      const started=Date.now();
+      await recognize(g,'Product gets sixty percent.');
+      await card(h).locator('.rb[data-kind=pie]').waitFor({timeout:8000});
+      await card(g).getByText(/Marketing +40%/).waitFor({timeout:5000});
+      console.log('Final caption to both views',Date.now()-started);
+      assert.equal(await h.locator('#messages').getByText(/@Scout/).count(),0);
+      await capture('auto');
+      await recognize(g,'How about a donut instead?');
+      await card(h).locator('.rb[data-kind=donut]').waitFor({timeout:5000});
+      await capture('donut');
+      await recognize(h,'Actually marketing gets thirty percent and product gets seventy percent.');
+      await card(g).getByText(/Product +70%/).waitFor({timeout:5000});
+      await capture('update',g);
+      await chat(g,'Can we see that in a table?');
+      await card(h).locator('.rv-graph[data-style=table]').waitFor({timeout:5000});
+      await capture('table');
+      await click(card(h),'Close for all');
+      await card(g).waitFor({state:'hidden',timeout:5000});
+      await recognize(h,'I am free Monday from nine to eleven am.');
+      await recognize(g,'Monday works from ten am until two pm.');
+      await card(h).getByText(/Overlap · Monday 10:00 – 11:00/).waitFor({timeout:5000});
+      await capture('overlap');
+      await click(card(h),'Close for all');
+      await card(g).waitFor({state:'hidden',timeout:5000});
+      await recognize(h,'Design scored three, seven and five.');
+      await recognize(g,'Product scored nine, three and eight.');
+      await card(h).locator('.rb[data-kind=heat]').waitFor({timeout:5000});
+      await capture('heat');
+      const online=async(name,source)=>{
+        try{
+          await Promise.all([h,g].map(p=>card(p).locator('.rv-sources a').filter({hasText:source}).first().waitFor({timeout:22000})));
+        }catch(error){console.error('Source state',await card(h).innerText());throw error;}
+        assert.ok(await card(g).locator('time').getAttribute('datetime'));
+        await capture(name);
+      };
+      await recognize(g,'The button should say Start planning.');
+      await recognize(h,'The headline should be A better way to travel.');
+      await card(g).getByText('A better way to travel',{exact:true}).waitFor({timeout:6000});
+      await recognize(g,'The tagline should say One plan for the whole team.');
+      await card(h).getByText('One plan for the whole team',{exact:true}).waitFor({timeout:6000});
+      await capture('design');
+      await recognize(h,'Change the button to Plan together.');
+      await card(g).getByText('Plan together',{exact:true}).waitFor({timeout:6000});
+      assert.equal(await card(g).getByText('Start planning',{exact:true}).count(),0);
+      await capture('revised');
+      await recognize(h,'Our next team visit is in London.');
+      await recognize(g,'What is the weather forecast there?');
+      await online('weather','Open-Meteo');
+      await chat(h,'What about Tokyo?');
+      await card(g).getByText('Tokyo forecast').waitFor({timeout:6000});
+      await online('follow','Open-Meteo');
+      await chat(g,'Compare the population of Canada and Japan.');
+      await online('population','World Bank');
+      await chat(g,'Show the USD to EUR and GBP exchange rates');
+      await online('rates','Frankfurter');
+      const sheet=await download(h,card(h),'Download');
+      assert.match(sheet,/api.frankfurter.dev/);
+      await ask(h,'Look up solar power on the web');
+      await online('lookup','Solar');
+      await ask(h,'Pause automatic visuals');
+      await g.getByText(/Automatic visuals paused/).first().waitFor({timeout:5000});
+      await click(card(h),'Close for all');
+      await card(g).waitFor({state:'hidden',timeout:5000});
+      await recognize(h,'Revenue reached 50000 dollars.');
+      await recognize(g,'Expenses were 20000 dollars.');
+      await g.waitForTimeout(1100);
+      assert.equal(await card(g).isVisible(),false);
+      await ask(h,'Resume automatic visuals');
+      await g.getByText(/Automatic visuals resumed/).first().waitFor({timeout:5000});
+      await recognize(h,'Revenue reached 55000 dollars.');
+      await recognize(g,'Expenses were 23000 dollars.');
+      await card(h).locator('.rb[data-kind=kpi]').waitFor({timeout:6000});
+      await card(h).getByText('$55,000',{exact:true}).waitFor({timeout:5000});
+      await capture('resume');
+      assert.deepEqual(errors,[]);
+      return;
+    }
     await recognize(h,'Marketing gets forty percent.');
     await recognize(g,'Product gets sixty percent.');
     const start=Date.now();

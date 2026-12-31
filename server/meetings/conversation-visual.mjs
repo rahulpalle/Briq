@@ -62,7 +62,7 @@ export function visualPhrase(text,previous){
 
 const title=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
-const places={
+export const places={
   'New York':[40.71,-74.01],Boston:[42.36,-71.06],London:[51.51,-.13],Paris:[48.86,2.35],Tokyo:[35.68,139.69],Sydney:[-33.87,151.21],Berlin:[52.52,13.4],Madrid:[40.42,-3.7],Singapore:[1.35,103.82],Toronto:[43.65,-79.38],Chicago:[41.88,-87.63],Seattle:[47.61,-122.33],'San Francisco':[37.77,-122.42],'Los Angeles':[34.05,-118.24],Austin:[30.27,-97.74],Miami:[25.76,-80.19],Dubai:[25.2,55.27],Mumbai:[19.08,72.88],Delhi:[28.61,77.21],Bengaluru:[12.97,77.59],Amsterdam:[52.37,4.9],Dublin:[53.35,-6.26],Atlanta:[33.75,-84.39],Denver:[39.74,-104.99],Dallas:[32.78,-96.8],Houston:[29.76,-95.37],Seoul:[37.57,126.98],Beijing:[39.9,116.41],Shanghai:[31.23,121.47],Melbourne:[-37.81,144.96],Mexico:[23.63,-102.55],Brazil:[-14.24,-51.93],India:[20.59,78.96],Canada:[56.13,-106.35],France:[46.23,2.21],Germany:[51.17,10.45],Japan:[36.2,138.25]
 };
 const locations=new RegExp('\\b('+Object.keys(places).join('|')+')\\b','gi');
@@ -80,7 +80,8 @@ export function spokenInput(spec,entries){
     gap=0;
     rows.set(key.toLowerCase(),s);
   };
-  let lastDay='',design=[];
+  let lastDay='';
+  const design=new Map();
   const request=spec.prompt||'';
   const source=[...entries.slice(-100),{text:request,name:spec.speaker,at:spec.at},...(spec.corrections||[])].sort((a,b)=>a.at-b.at);
   if(k==='calendar')return availability(source).map(row=>row.slice(0,2).join(' ')+' '+row.slice(2).join('-')).join('; ');
@@ -135,8 +136,14 @@ export function spokenInput(spec,entries){
         if(m)put(m[1],m[1]+' | '+(m[2].replace(/^(?:be|is) $/i,'')+m[3]).split(/ and |, /).join(' | '));
       }
     }else if(k==='mock'){
-      const m=raw.match(/(?:headline|heading|title|hero text|subheading|button|tagline|call to action|cta) (?:should (?:say|be)|says?|is|reads?|called|will be) ["“]?(.+?)["”]?$/i);
-      if(m)design.push(m[1]);
+      // Store each design slot separately so revisions replace the original
+      // copy, even if someone described the button before the headline.
+      for(const part of raw.split(/(?:[,;.] | and )(?=(?:the |our )?(?:headline|heading|hero text|subheading|button|tagline|call to action|cta)\b)/i)){
+        const m=part.match(/\b(headline|heading|title|hero text|subheading|button|tagline|call to action|cta)(?: text| label)? (?:should (?:say|be|read)|says?|is|reads?|called|will (?:be|say)|to|needs to say) ["“]?(.+?)["”]?$/i);
+        if(!m||/\b(?:not|never|don't|shouldn't)\b/i.test(part.split(m[1])[0]))continue;
+        const key=/button|cta|call to action/i.test(m[1])?'button':/tagline|subheading/i.test(m[1])?'tagline':'heading';
+        design.set(key,m[2].replace(/[|;]/g,' ').slice(0,100));
+      }
     }else if(k==='math'){
       const expr=t.match(/(?:y\s*(?:=|equals|is)|graph|plot|function is|equation is)\s+(.+)$/i)?.[1];
       if(expr&&/\bx\b|sin|cos|\dx/i.test(expr)){
@@ -157,7 +164,7 @@ export function spokenInput(spec,entries){
       if(a.length>=2&&(k==='heat'||a.length===2)&&label.length<45)put(label,label+' '+a.join(' '));
     }
   }
-  if(k==='mock')return design.slice(-5).join(' | ');
+  if(k==='mock')return ['heading','tagline','button'].map(k=>design.get(k)).filter(Boolean).join(' | ');
   return [...rows.values()].slice(-40).join('; ');
 }
 

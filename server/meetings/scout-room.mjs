@@ -67,21 +67,26 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
   const allowed=models.filter(m=>m&&m!=='local'&&(m.startsWith('claude-')?anthropicKey:m.startsWith('gemini-')?geminiKey:apiKey));
   if(!handler||!allowed.length)return;
   const levels=Object.fromEntries(allowed.map(m=>[m,modelReasoningLevels(m)]));
-  return async({question,entries,history,signal,spoken})=>{
+  const answerMeeting=async({question,entries,history,signal,spoken},webQuery)=>{
     signal.throwIfAborted();
     const {complex,reasoningEffort}=scoutUtilities.turnRoute(question,0,history.at(-2)?.content);
     const [model]=scoutUtilities.routeOptions(allowed[0],allowed,complex,levels);
     const context={page:{name:'Shared meeting',text:meetingAskContext({transcript:entries})},files:[],attachments:[]};
     const body={sharedReply:true,voiceCall:!!spoken,suiteAgent:false,allowRead:false,allowFileEdit:false,allowActions:false,
       connectedApps:[],model,reasoningEffort,messages:[...history,{role:'user',content:question}],context:JSON.stringify(context)};
+    if(webQuery)body.webQuery=webQuery;
     const response=new EventEmitter(),cancel=()=>response.emit('close');
     signal.addEventListener('abort',cancel,{once:true});
     try{
       let answer;
       await handler({headers:{'content-type':'application/json'},method:'POST',body,sharedMeeting:true},
-        response,'/api/assistant',(status,data)=>{if(status===200 && typeof data.text==='string')answer=data.text.trim();});
+        response,'/api/assistant',(status,data)=>{if(status===200 && typeof data.text==='string')answer=webQuery?{text:data.text,citations:data.webCitations}:data.text.trim();});
       signal.throwIfAborted();
       return answer;
     }finally{signal.removeEventListener('abort',cancel);}
   };
+  // Web requests have no access to the transcript, prior turns or tools
+  // beyond the configured provider's existing public web search.
+  answerMeeting.search=(question,signal)=>answerMeeting({question,entries:[],history:[],signal},question);
+  return answerMeeting;
 }

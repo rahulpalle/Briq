@@ -379,6 +379,14 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
   const saved=new Set();
   const clean=v=>String(v).replace(/[\t\r\n]/g,' ').replace(/^(\s*[=+@-])/,"'$1");
   function cells(v){
+    const rows=visualCells(v);
+    if(v.sources){
+      rows.push([],['Source','URL','Observation date','Retrieved','Status']);
+      for(const src of v.sources)rows.push([src.name,src.url,src.date||'',new Date(v.checkedAt).toISOString(),v.stale?'Last refresh failed':'Snapshot']);
+    }
+    return rows;
+  }
+  function visualCells(v){
     if(v.columns)return [v.columns,...v.rows];
     if(v.panels)return [['Metric','Label','Value','Unit'],...v.panels.flatMap(p=>p.rows.map(([k,n])=>[p.name,k,n,p.unit]))];
     if(v.steps)return [['Step','Description'],...v.steps.map((x,i)=>[i+1,x])];
@@ -395,6 +403,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
     const panel=v.panels?.[0],single=v.panels?.length===1;
     const data=single?{title:v.title,presentation:{metric:panel.name+(panel.unit?' ('+panel.unit+')':''),rows:panel.rows,style:mode}}:
       {title:v.title,body:cells(v).map(row=>row.map(x=>typeof x==='number'?x:clean(x)).join('\t')).join('\n')};
+    if(single&&v.sources)data.body=cells(v).slice(panel.rows.length+2).map(row=>row.join('\t')).join('\n');
     w.saveScoutArtifact(room,single?'chart':'sheet',data,'Created',null,null,v.revision);
     saved.add(v.revision);draw();
   }
@@ -467,6 +476,22 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
     const title=node('h2','',v.title);
     head.append(node('i','ms-orb'),title,tool('Minimize',()=>{mini=true;expanded=false;draw();}),
       tool(expanded?'Restore':'Expand',()=>{expanded=!expanded;draw();}),tool('Dismiss',()=>{hidden=true;expanded=false;draw();}));
+    if(v.sources){
+      const line=node('div','rv-sources');
+      const checked=new Date(v.checkedAt);
+      for(const src of v.sources){
+        const link=node('a','',src.name+' ↗');
+        link.href=src.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.interactive='';
+        link.title=src.url;
+        line.append(link);
+        if(src.date)line.append(node('span','',src.date));
+      }
+      const time=node('time','',(v.stale?'Refresh failed · last checked ':'Checked ')+checked.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+      time.dateTime=checked.toISOString();time.title=checked.toLocaleString();
+      if(v.stale)time.setAttribute('role','status');
+      line.append(time);
+      body.append(line);
+    }
     if(v.kind==="canvas")body.append(roomBoard(v,node,button,cmd));
     else if(v.panels){
       const tabs=node('div','rv-tabs');
@@ -488,7 +513,11 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       }
       body.append(list);
     }
-    foot.append(node('span','rv-live',v.example?'Waiting for details':'Live · Meeting'));
+    const status=v.loading?'Looking up…':v.stale?'Last result':v.style==='pending'?'Unavailable':v.example?'Waiting for details':v.sources?'Public data':v.automatic?'Auto · Meeting':'Live · Meeting';
+    const badge=node('span','rv-live',status);
+    badge.title=v.automatic?'Scout chose this visual from the meeting. The host can ask Scout to pause automatic visuals.':status;
+    if(v.stale||v.style==='pending')badge.classList.add('rv-inactive');
+    foot.append(badge);
     if(!v.example){
       const store=tool(saved.has(v.revision)?'Saved':'Save to Artifacts',()=>save(view));
       store.disabled=saved.has(v.revision);
@@ -537,7 +566,7 @@ function roomBoard(v,node,button,cmd){
   box.dataset.kind=k;
   if(v.example){
     box.setAttribute('role','status');
-    if(v.example.endsWith('?'))box.append(node('div','rb-block',v.example));
+    if(k==='pending'||v.example.endsWith('?'))box.append(node('div','rb-block',v.example));
     else box.append(node('strong','','Share data after the request, for example'),node('div','rb-block',v.example));
     return box;
   }
