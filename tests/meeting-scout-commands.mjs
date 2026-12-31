@@ -200,3 +200,42 @@ test('slide boundaries, review cleanup, mute and stop invalidate pending narrati
   op(host,'remove');
   assert.equal(service.state(room),null);
 });
+
+test('public visuals respect private requests, corrections, permission boundaries and stage priority',async()=>{
+  const {ask,host,guest,room,service,op}=setup();
+  const visual=()=>service.state(room).visual;
+  const share=text=>{
+    const item={name:'Team',text,at:Date.now()};
+    service.retain(room,item);room.chat.push(item);
+  };
+  share('Sales: Jan $100, Feb $175');
+  ask(guest,'privately show me a chart of sales');
+  assert.ok(!visual());
+  ask(guest,'show us a sales chart');
+  assert.deepEqual(visual().panels[0].rows,[['January',100],['February',175]]);
+  const id=visual().id;
+  assert.ok(op(guest,'close-visual',{visualId:id}).error);
+  share('Sales: Feb $160');
+  await delay(180);
+  assert.equal(visual().id,id);
+  assert.equal(visual().panels[0].rows[1][1],160);
+  ask(guest,'compare that against last quarter');
+  assert.match(guest.events.at(-1).error,/adjacent quarters/);
+  assert.equal(visual().id,id);
+  ask(guest,'show us a chart of sales in my spreadsheet');
+  assert.equal(visual().id,id);
+  op(host,'stage',{action:'start',revision:0,content:{kind:'slides',title:'Reviewed',rows:[['One','A']]}});
+  ask(guest,'show us a sales dashboard');
+  assert.equal(service.state(room).stage.title,'Reviewed');
+  assert.ok(!visual());
+  op(host,'remove');
+});
+
+test('meeting chart and report are both available to a guest, and private review is unnecessary',()=>{
+  const {ask,guest,room,service}=setup();
+  room.chat.push({name:'Maya',text:'We agreed to launch on Thursday.',at:Date.now()});
+  ask(guest,'show us a chart of meeting decisions');
+  assert.deepEqual(service.state(room).visual.panels[0].rows,[['Maya',1]]);
+  assert.ok(room.chat.some(entry=>entry.report?.chart));
+  assert.ok(!guest.scoutReview);
+});

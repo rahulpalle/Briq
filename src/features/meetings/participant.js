@@ -250,6 +250,7 @@ window.roomScout=(()=>{
     speechSynthesis.speak(utterance);
   }
   const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current});
+  const syncVisual=createRoomVisual({node,button,cmd,host,workspace});
   const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
   function sync(next){
@@ -259,6 +260,7 @@ window.roomScout=(()=>{
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
     stage.sync();
+    syncVisual(current);
     controls.sync();
     if(current&&!tile.isConnected)byId('tiles').append(tile);
     if(joining){

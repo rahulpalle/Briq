@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
+import {projectVisual,visualRequest,suggestion,visualInsight} from './live-visual.mjs';
 import {roomIntent} from './scout-room.mjs';
 
 const stop=/^(?:hey\s+)?(?:scout[, ]+)?(?:please )?(?:stop(?: talking| speaking)?|quiet|pause|hold on|be quiet)[.! ]*$/i;
@@ -28,7 +29,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   const rooms=new WeakMap();
   function state(room){
     const s=rooms.get(room);
-    return s?{id:s.id,stage:s.stage,stageRevision:s.stageRevision,mode:s.mode,muted:s.muted,thinking:s.thinking,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
+    return s?{id:s.id,visual:s.visual,suggestion:s.suggestion,stage:s.stage,stageRevision:s.stageRevision,mode:s.mode,muted:s.muted,thinking:s.thinking,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
   }
   function publish(room){broadcast(room,null,{type:'scout-state',value:state(room)});}
   function clearPending(s,id){
@@ -97,6 +98,20 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function retain(room,entry){
     const s=rooms.get(room);
     if(!s||entry.scout||entry.scoutPrompt)return;
+    // Chat is appended immediately after retain. Coalesce edits before rendering.
+    if(!s.visualTimer)s.visualTimer=setTimeout(()=>{
+      s.visualTimer=null;
+      if(rooms.get(room)!==s||s.stage)return;
+      const entries=lines(room,s),summary=recap(entries);
+      if(s.visual){
+        const next=projectVisual(s.spec,entries,summary);
+        if(!next){s.visual=s.spec=null;publish(room);}
+        else if(JSON.stringify(next)!==s.projection)showVisual(room,s,s.spec,next,s.visual.id);
+      }else{
+        const hint=suggestion(entries,summary);
+        if(hint!==s.suggestion){s.suggestion=hint;publish(room);}
+      }
+    },120);
     if(entry.key)s.important=s.important.filter(e=>e.key!==entry.key);
     if(decision.test(entry.text)||task.test(entry.text))s.important=[...s.important.slice(-59),entry];
   }
@@ -172,6 +187,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(s.stageTurns.length>=120)return {error:'Please slow down and try again.'};
     s.stageTurns.push(now);
     cancel(room,s,false);
+    if(next)s.visual=s.spec=s.suggestion=null;
     s.stage=next;
     s.stageRevision++;
     const explain=next&&!s.muted&&(data.action==='explain'||next.narrate&&
@@ -201,7 +217,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const entries=lines(room,s);
       if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
       const history=s.histories.get(s.requestedBy)||[];
-      const insight=stageInsight(s.stage,question);
+      const insight=stageInsight(s.stage,question)??visualInsight(s.visual,question);
       if(insight?.index!==undefined&&s.requestedBy===room.host&&s.stage.index!==insight.index){
         s.stage={...s.stage,index:insight.index};
         s.stageRevision++;
@@ -226,6 +242,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         review(room,room.get(s.requestedBy),question,entries);
         return;
       }else {
+        if(s.visual)entries.push({name:'Shared meeting visual',text:JSON.stringify(s.visual).slice(0,4000)});
         if(s.stage){
           const {title,kind,index,rows,metric}=s.stage;
           entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'?[rows[index]]:rows})});
@@ -269,6 +286,37 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       break;
     }
   }
+  function showVisual(room,s,spec,projection,id=randomUUID()){
+    s.suggestion=null;
+    s.spec=spec;
+    s.projection=JSON.stringify(projection);
+    s.visual={...projection,id,revision:randomUUID()};
+    publish(room);
+  }
+  function visualTurn(peer,s,question){
+    const spec=visualRequest(question,s.spec);
+    if(!spec)return false;
+    const room=peer.room,entries=lines(room,s);
+    const view=projectVisual(spec,entries,recap(entries));
+    if(!view){
+      if(roomIntent(question)||spec.meeting)return false;
+      const error=spec.quarter?'Share two adjacent quarters or six complete monthly figures to compare.':
+        spec.kind==='flow'?'Share the steps in order, separated by arrows or “then”.':
+        spec.kind==='timeline'?'Share a milestone, decision or action item first.':
+        'Share labeled figures in the meeting first, like Sales: Jan 120, Feb 150.';
+      deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error});
+      return true;
+    }
+    const now=Date.now();
+    s.turns=s.turns.filter(t=>now-t.at<60000);
+    if(s.turns.filter(t=>t.who===peer.id).length>=24||s.turns.length>=60){
+      deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Please wait before requesting another visual.'});
+      return true;
+    }
+    s.turns.push({who:peer.id,at:now});
+    showVisual(room,s,spec,view);
+    return true;
+  }
   function propose(peer,s,question,spoken){
     delete peer.scoutReview;
     const update=stageCommand(s?.stage,question);
@@ -277,7 +325,15 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(result.error)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:result.error});
       return true;
     }
-    if(stageInsight(s?.stage,question)!==undefined)return false;
+    if(stageInsight(s?.stage,question)||visualInsight(s?.visual,question))return false;
+    if(s&&!s.stage&&visualTurn(peer,s,question)){
+      // Preserve the existing inline report, CSV and artifact path as well.
+      if(/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
+        return false;
+      }
+      if(!spoken)shareEntry(peer.room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:Date.now(),scoutPrompt:true});
+      return true;
+    }
     const intent=roomIntent(question);
     if(!intent)return false;
     const id=s?.id??null,actor=peer.id;
@@ -413,6 +469,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {value:state(room)};
     }
     if(!s||data.id!==s.id)return {error:'Scout is no longer in this meeting.'};
+    if(op==='close-visual'){
+      if(!host||!s.visual||s.visual.id!==data.visualId)return {error:'Only the host can close the current visual for everyone.'};
+      s.visual=s.spec=null;publish(room);return {};
+    }
     if(op==='stage')return present(peer,s,data);
     if(op==='consent'){
       peer.scoutPaused=data.enabled!==true;
