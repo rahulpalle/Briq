@@ -1,3 +1,4 @@
+import {commonWindows} from './visual-schedules.mjs';
 // Public meeting data only. Each format includes an example for empty rooms.
 const formats={
   pie:[/\bpie(?: chart)?\b|break down .* by/i,'Breakdown','Marketing 40, Product 35, Operations 25'],
@@ -19,6 +20,7 @@ const formats={
   mock:[/\bmock-?up|wireframe|design could look/i,'Design preview','Product launch | Meet the team | Get started'],
   math:[/\bequation|(?:graph|plot) (?:y\s*=|f\(x\)|.*\bx\b)/i,'Function graph','y = sin(x)']
 };
+export const examples=Object.fromEntries(['pie','kpi','heat','scatter','candles','gantt','mind','org','compare','calendar','kanban','mock'].map(k=>[k,formats[k][2]]));
 export function boardRequest(q,prev){
   if(!/^(show|display|pull up|bring up|put up|plot|graph|draw|compare|visuali[sz]e|switch|turn|make|create|build|give|open|map|break down|sketch|organize|refresh)\b/i.test(q))return;
   if(/^refresh\b/i.test(q)&&prev?.kind==='canvas')return prev;
@@ -92,6 +94,12 @@ export function boardView(spec,entries,groups,summary,facts){
       const latest=entries.map(e=>facts([e]).groups[0]).reverse().find(g=>g&&spec.names.every(n=>g.rows.some(([key])=>key.toLowerCase()===n)));
       rows=latest?latest.rows.filter(([key])=>spec.names.includes(key.toLowerCase())).map(([key,n])=>[key,n,latest.unit]):[];
     }
+    if(spec.values)rows=spec.values;
+    if(style!=='kpi'&&rows[0]?.[2]==='%'){
+      const total=rows.reduce((sum,row)=>sum+row[1],0);
+      if(Math.abs(total-100)>0.001)return {kind:'canvas',style,title:label,columns,rows:[],example,
+        question:'These shares total '+Number(total.toFixed(3))+'%. '+(total<100?'What accounts for the remaining '+Number((100-total).toFixed(3))+'%?':'Which percentages should I correct?')};
+    }
     if(style!=='kpi'&&(rows.some(r=>r[1]<0)||!rows.some(r=>r[1]>0)))rows=[];
   }else if(style==='mind'||style==='org'){
     columns=['Parent','Child'];const parents=new Map();
@@ -137,5 +145,7 @@ export function boardView(spec,entries,groups,summary,facts){
       rows.push([m[1],...a]);
     }
   }
-  return {kind:'canvas',style,title:label,columns,rows,example:rows.length?'':example};
+  const view={kind:'canvas',style,title:label,columns,rows,example:rows.length?'':example};
+  if(style==='calendar'&&new Set(rows.map(row=>row[0])).size>1)view.shared=commonWindows(rows);
+  return view;
 }

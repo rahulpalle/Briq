@@ -40,7 +40,10 @@ const assert=require('node:assert/strict');
       return r.continue();
     });
     await p.addInitScript(real=>{
-      window.SpeechRecognition=window.MeetingCaptionEngine=class{start(){}abort(){}};
+      window.SpeechRecognition=window.MeetingCaptionEngine=class{
+        start(){window.testRecognizer=this;this.onaudiostart?.();}
+        abort(){if(window.testRecognizer===this)window.testRecognizer=null;}
+      };
       window.narrations=[];window.spokenOnStage=[];
       new MutationObserver(()=>{
         if(document.querySelector('#ms-tile')?.dataset.state==='Speaking'){

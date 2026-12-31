@@ -1,9 +1,9 @@
 import {questions,interpretBoard} from './conversation-visual.mjs';
-import {statuses} from './visual-board.mjs';
+import {statuses,examples} from './visual-board.mjs';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
-import {projectVisual,visualRequest,suggestion,visualInsight} from './live-visual.mjs';
+import {projectVisual,visualRequest,suggestion,visualInsight,visualEntries} from './live-visual.mjs';
 import {roomIntent} from './scout-room.mjs';
 
 const stop=/^(?:hey\s+)?(?:scout[, ]+)?(?:please )?(?:stop(?: talking| speaking)?|quiet|pause|hold on|be quiet)[.! ]*$/i;
@@ -105,7 +105,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(!s.visualTimer)s.visualTimer=setTimeout(()=>{
       s.visualTimer=null;
       if(rooms.get(room)!==s||s.stage)return;
-      const entries=lines(room,s),summary=recap(entries);
+      const entries=visualEntries(lines(room,s)),summary=recap(entries);
       if(s.visual){
         const next=projectVisual(s.spec,entries,summary);
         if(!next){s.visual=s.spec=null;publish(room);}
@@ -295,15 +295,26 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.spec=spec;
     s.projection=JSON.stringify(projection);
     s.visual={...projection,id,revision:randomUUID()};
-    if(projection.example&&!spec.raw)s.visual.example=questions[spec.style];
+    if(projection.example&&(!spec.raw||projection.question))s.visual.example=projection.question||questions[spec.style];
     publish(room);
   }
   function visualTurn(peer,s,question){
-    const room=peer.room,entries=lines(room,s);
+    const room=peer.room,entries=visualEntries(lines(room,s));
     const spec=visualRequest(question,s.spec,entries);
     if(!spec)return false;
-    if(spec.kind==='canvas')spec.speaker=peer.name;
-    const view=projectVisual(spec,entries,recap(entries));
+    const keepView=spec.revisionTurn;
+    if(spec.corrections?.length&&!spec.corrections.at(-1).name)spec.corrections.at(-1).name=peer.name;
+    if(spec.kind==='canvas')spec.speaker??=peer.name;
+    let view=projectVisual(spec,entries,recap(entries));
+    if(!view&&!spec.quarter&&!spec.meeting&&!s.visual&&!roomIntent(question)?.host&&
+      (spec.kind==='highlights'||/\b(?:trend|chart|graph|table|timeline|diagram|process|flowchart|plot)\b/i.test(question))){
+      spec.title=spec.kind==='flow'?'Process flow':spec.kind==='timeline'?'Meeting timeline':spec.kind==='highlights'?'Recent discussion':'Meeting data';
+      spec.awaitData=spec.kind==='flow'?'What happens first, and what comes next?':
+        spec.kind==='timeline'?'What milestones or decisions should I include?':
+        spec.kind==='highlights'?'What should I capture from the discussion?':
+        'Which '+(spec.names.join(' and ')||'')+' figures should I compare?';
+      view=projectVisual(spec,entries,recap(entries));
+    }
     if(!view){
       if(roomIntent(question)||spec.meeting)return false;
       const error=spec.quarter?'Share two adjacent quarters or six complete monthly figures to compare.':
@@ -320,17 +331,17 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return true;
     }
     s.turns.push({who:peer.id,at:now});
-    showVisual(room,s,spec,view);
-    if(askShared&&view.example&&!spec.raw){
+    showVisual(room,s,spec,view,keepView?s.visual?.id:undefined);
+    if(askShared&&!spec.raw&&(spec.kind==='highlights'||view.example&&!view.question)){
       const controller=s.interpretation=new AbortController();
       const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
-      void interpretBoard(askShared,spec,entries,signal,view.example).then(raw=>{
-        if(!raw||signal.aborted||rooms.get(room)!==s||s.spec!==spec||s.stage||!room.has(peer.id))return;
-        const current=lines(room,s);
+      void interpretBoard(askShared,spec,entries,signal,spec.kind==='highlights'?examples:view.example).then(result=>{
+        if(!result||signal.aborted||rooms.get(room)!==s||s.spec!==spec||s.stage||!room.has(peer.id))return;
+        const current=visualEntries(lines(room,s));
         if(entries.length!==current.length||entries.some((entry,i)=>entry!==current[i]))return;
-        const resolved={...spec,interpreted:raw};
+        const resolved={...spec,kind:'canvas',style:result.style,interpreted:result.data,awaitData:null,moves:[]};
         const next=projectVisual(resolved,current,recap(current));
-        if(next?.rows.length)showVisual(room,s,resolved,next,s.visual.id);
+        if(next?.rows?.length)showVisual(room,s,resolved,next,s.visual.id);
       }).catch(()=>{}); // Keep the contextual question if extraction is inconclusive.
     }
     return true;
@@ -344,6 +355,11 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return true;
     }
     if(stageInsight(s?.stage,question)||visualInsight(s?.visual,question))return false;
+    if(s?.visual&&!s.stage&&/^(?:please )?(?:stop showing|take down|close|hide|dismiss|remove) (?:that|this|the|our|your)(?: (?:visual|chart|graph|board|whiteboard|diagram|map|dashboard|table))?[.!?]*$/i.test(question.trim())){
+      if(peer.room.host!==peer.id)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Only the host can close it for everyone. Use Dismiss to hide it in your view.'});
+      else{s.interpretation?.abort();s.visual=s.spec=null;publish(peer.room);}
+      return true;
+    }
     if(s&&!s.stage&&visualTurn(peer,s,question)){
       // Preserve the existing inline report, CSV and artifact path as well.
       if(/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
@@ -510,7 +526,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         if(!row||!statuses.includes(data.to))return {error:'Task changed. Try again.'};
         spec.moves=[...new Map(spec.moves).set(data.task,data.to)].slice(-40);
       }
-      const entries=lines(room,s);
+      const entries=visualEntries(lines(room,s));
       showVisual(room,s,spec,projectVisual(spec,entries,recap(entries)),v.id);
       return {};
     }

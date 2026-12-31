@@ -342,3 +342,12 @@ iframe.rb-media{height:clamp(150px,55cqw,55dvh);background:white}
 .rb[data-kind=map] button{display:inline-block}
 .rb[data-kind=map] .rb-meta{display:inline-flex;margin-left:8px}
 .rb .rb-plot{max-width:none}
+
+/* Keep exact values on one line when viewing metrics in the Scout tile. */
+.rb[data-kind=kpi] .rb-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(116px,13ch)),1fr))}
+.rb[data-kind=kpi] .rb-block b{font-variant-numeric:tabular-nums;font-size:clamp(14px,4.5cqw,22px);overflow-wrap:normal}
+.rb[data-kind=kpi] .rb-block{padding:clamp(8px,2cqw,14px);min-width:0}
+.rb[data-kind=kpi] .rb-block:has(b[data-long]){grid-column:1/-1}
+.rb-overlap{display:block;margin-bottom:12px}
+.rb[data-kind=values] .rb-time{padding:7px 2px;border-bottom:1px solid var(--line)}
+.rb[data-kind=values] .rb-time:last-child{border-bottom:0}

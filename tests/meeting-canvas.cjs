@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-module.exports=async({h,g,ask,capture,card,click,errors,download,chat})=>{
+module.exports=async({h,g,ask,capture,card,click,errors,download,chat,say})=>{
   const cases={
     kpi:'show KPIs: Revenue $50k, Expenses $32k, Profit $18k',
     pie:'show a pie chart: Design 35, Growth 40, Support 25',
@@ -26,12 +26,32 @@ module.exports=async({h,g,ask,capture,card,click,errors,download,chat})=>{
     if(route.request().url().endsWith('.png'))return route.fulfill({path:require('node:path').join(__dirname,'../public/icons/apple-touch-icon.png'),contentType:'image/png'});
     return route.fulfill({contentType:'text/html',body:'<body style="font:14px system-ui;padding:12px"><h2>Example Domain</h2>Local meeting preview</body>'});
   });
-  for(const [k,q] of Object.entries(cases)){
+  const spoken=process.env.SPOKEN_BOARDS;
+  const turns=spoken?require('./meeting-conversation-fixtures.cjs'):Object.entries(cases);
+  if(spoken){
+    assert.deepEqual(turns.map(t=>t[0]).sort(),Object.keys(cases).sort());
+    for(const p of [h,g]){
+      if(!await p.evaluate(()=>state().audio))await p.click('#audio');
+      await p.waitForFunction(()=>state().audio&&roomScout.sharing());
+    }
+  }
+  for(const [k,q,first,second] of turns){
     console.log('Request',k);
-    await ask(g,q);
+    if(spoken){
+      if(k==='site'||k==='image'){
+        await chat(h,first);
+        await g.waitForFunction(text=>document.querySelector('#messages').textContent.includes(text),first,{timeout:5000});
+      }else await say(h,first);
+      await say(g,second);
+    }
+    await ask(g,spoken?'Could we '+q+'?':q);
     const sel='.rb[data-kind='+k+']';
     await Promise.all([h,g].map(p=>p.locator(sel).waitFor({timeout:8000})));
     assert.doesNotMatch(await h.locator(sel).innerText(),/Share data after/);
+    if(spoken){
+      assert.equal(await h.locator(sel+'[role=status]').count(),0,await h.locator(sel).innerText());
+      assert.equal(await card(g).getByRole('button',{name:'Download'}).count(),1,k);
+    }
     if(k==='board'){
       const rect=await g.locator(sel+' svg').boundingBox();
       await g.mouse.move(rect.x+15,rect.y+rect.height*.65);await g.mouse.down();

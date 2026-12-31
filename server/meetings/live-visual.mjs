@@ -1,6 +1,7 @@
 // Only public room entries and explicitly addressed public turns are inputs.
 // No file lookup, model call, or access to speaker histories on this path.
-import {visualPhrase,spokenSeries,spokenInput,suggestedFormat} from './conversation-visual.mjs';
+import {digits,spokenSeries,spokenValues} from './visual-values.mjs';
+import {visualPhrase,spokenInput,suggestedFormat} from './conversation-visual.mjs';
 import {boardRequest,boardView} from './visual-board.mjs';
 import {stageInsight} from './scout-stage.mjs';
 
@@ -61,20 +62,39 @@ export function suggestion(entries,summary){
   if(groups.length)return 'Show '+groups[0].name.toLowerCase()+' chart';
   if(summary.tasks.length+summary.decisions.length>=3)return 'Show meeting timeline';
 }
+export function visualEntries(entries){
+  return entries.filter(e=>typeof e.text==='string'&&!e.scout&&!e.scoutPrompt&&!e.draft&&e.type!=='caption-interim'&&
+    !/\b(?:private(?:ly)?|confidential|off the record|do not share|don't share|don’t share|keep this between us)\b/i.test(e.text));
+}
+
 export function visualRequest(text,previous,entries=[]){
+  if(!text||text.length>4000)return;
+  text=text.replace(/[‘’]/g,"'");
   if(/\b(private(?:ly)?|my|workspace|home|file|sheet|spreadsheet|crm|inbox|email|slides?|deck|presentation|draft|send|save|don’t|don't|do not|never|just me|only me|confidential|no need to|without showing)\b/i.test(text))return;
+  if(/\b(?:message|document|doc|note|folder|appointment|event|reminder|mail|call|microphone|camera|recording)\b/i.test(text.split(/:\s/)[0]))return;
+  if(/\b(?:not to|shouldn't|won't|can't|cannot|no need to|avoid|without showing|stop|cancel|nevermind|never mind|off the record)\b/i.test(text))return;
+  if(previous&&/^(?:(?:please|can you|could you) )?(?:actually|correction|make that|sorry|change|adjust|revise|update|correct)\b/i.test(text)&&
+      /\d/.test(digits(text))&&!/\b(?:task|event|appointment|reminder|note|message|call|meeting|schedule|invite|file|chart|graph|table)\b/i.test(text)&&
+      (previous.kind==='data'||['pie','donut','kpi','calendar','gantt','candles','scatter','heat'].includes(previous.style))){
+    const correction={text:text.replace(/^(?:please|can you|could you) /i,''),at:Date.now()};
+    return {...previous,corrections:[...(previous.corrections||[]).slice(-19),correction],revisionTurn:true};
+  }
   let q=visualPhrase(text,previous);
-  if(q==='show conversation visual')q='show '+suggestedFormat(entries);
+  if(q==='show conversation visual'){
+    const format=suggestedFormat(visualEntries(entries));
+    if(format==='discussion highlights')return {kind:'highlights',style:'list',names:[],prompt:text,at:Date.now()};
+    q='show '+format;
+  }
   if(/\b(?:do not|not to|shouldn't|won't|can't|don't|cannot|no need to|don't want|avoid|without showing|stop|cancel|nevermind|never mind)\b/i.test(q))return;
   const switchTo=q.match(/^switch that to a (bar|line|table|pie|donut|doughnut)\b/i)?.[1]?.toLowerCase();
   if(switchTo&&previous?.kind==='canvas'&&['pie','donut','kpi'].includes(previous.style)){
-    if(['bar','line','table'].includes(switchTo))return {...previous,display:switchTo};
-    return {...previous,style:switchTo==='pie'?'pie':'donut',display:null};
+    if(['bar','line','table'].includes(switchTo))return {...previous,display:switchTo,revisionTurn:true};
+    return {...previous,style:switchTo==='pie'?'pie':'donut',display:null,revisionTurn:true};
   }
   const board=boardRequest(q,previous);
   if(board){
     if(board.style==='math'&&!/^[0-9x.^+*/() -]+$/i.test(board.raw||'')&&!/\w+\(/.test(board.raw||''))board.raw=null;
-    if(switchTo&&previous?.kind==='data')return {...board,prompt:text,names:previous.names,source:previous};
+    if(switchTo&&previous?.kind==='data')return {...board,prompt:text,names:previous.names,source:previous,revisionTurn:true};
     return {...board,prompt:text};
   }
   if(previous?.kind==='canvas')previous=null;
@@ -94,14 +114,14 @@ export function visualRequest(text,previous,entries=[]){
   else if(follow)kind=previous.kind;
   if(!kind)return;
   if(follow&&kind==='data'&&previous.kind!=='data'&&!q.match(metrics)&&!hasData)return;
-  if(!hasData&&!follow&&/^(?:create|make|build) (?:a |an )?(?:chart|graph)\b/i.test(q))return;
+  if(!hasData&&!follow&&/^(?:create|make|build) (?:a |an )?(?:chart|graph)\b/i.test(q)&&!q.match(metrics))return;
   const meeting=!q.match(metrics)&&/\b(meeting|decisions?|tasks?|next steps|action items?|discussion|recap|actions)\b/i.test(q);
   if(kind==='data'&&!meeting&&!follow&&!hasData&&!q.match(metrics)&&!/(?:dashboard|visual|chart|graph|table|plot)/i.test(q))return;
   const style=/\bline\b/i.test(q)?'line':/\btable\b/i.test(q)?'table':/\bbar\b/i.test(q)?'bar':follow?previous.style:'bar';
   const names=q.match(metrics)?.map(s=>s.toLowerCase())||[];
   if(follow&&!meeting&&(!names.length||/^(?:add|compare)\b/i.test(q)))names.unshift(...previous.names);
   const inline=inlineFlow||(hasData?q:null);
-  return {kind,style,meeting:meeting||!!(follow&&previous.meeting&&!names.length),names:[...new Set(names)],
+  return {kind,style,prompt:follow?previous.prompt:text,at:follow?previous.at:Date.now(),revisionTurn:!!switchTo||!!(follow&&previous.kind===kind),corrections:follow?previous.corrections:undefined,meeting:meeting||!!(follow&&previous.meeting&&!names.length),names:[...new Set(names)],
     all:/\b(dashboard|overview|compare|comparison)\b/i.test(q)||!!(follow&&previous.all),
     quarter:/\b(?:last|previous|prior) quarter\b/i.test(q)||!!(follow&&previous.quarter),
     currentQuarter:/\b(?:this|current) quarter\b/i.test(q)||!!(follow&&previous.currentQuarter),
@@ -109,13 +129,26 @@ export function visualRequest(text,previous,entries=[]){
     scope:meeting?(/decisions?/i.test(q)?'decisions':'')+(/action|task|next steps/i.test(q)?'actions':''):follow?previous.scope:''};
 }
 export function projectVisual(spec,entries,summary){
+  entries=visualEntries(entries);
   const {kind,style,focus}=spec;
-  const source=kind==='data'?spokenSeries(entries):entries;
+  if(spec.awaitData){
+    const result=projectVisual({...spec,awaitData:false},entries,summary);
+    if(result)return result;
+    return {kind:'canvas',style:spec.style,title:spec.title,columns:[],rows:[],example:spec.awaitData,question:spec.awaitData};
+  }
+  if(kind==='highlights'){
+    const recent=entries.slice(-6);
+    return recent.length?{kind:'timeline',title:'Recent discussion',items:recent.map(e=>['Shared',e.name,e.text.slice(0,300)])}:null;
+  }
+  const source=kind==='data'?spokenSeries([...entries,...(spec.corrections||[])].sort((a,b)=>a.at-b.at)):entries;
   const {flow,groups}=facts(spec.inline?[...source,spec.inline].sort((a,b)=>a.at-b.at):source);
   if(kind==='canvas'){
     if(spec.display){
       const original=projectVisual({...spec,display:null},entries,summary);
-      if(!original?.rows?.length||!original.rows.every(row=>row[2]===original.rows[0][2]))return original;
+      if(!original?.rows?.length)return original;
+      if(!original.rows.every(row=>row[2]===original.rows[0][2])){
+        return {...original,style:'values',title:'Key metrics'};
+      }
       const panel={name:original.title,unit:original.rows[0][2],rows:original.rows.map(([k,n])=>[k,n])};
       return {kind:'data',style:spec.display,title:original.title,panels:[panel]};
     }
@@ -123,7 +156,11 @@ export function projectVisual(spec,entries,summary){
       const src=projectVisual(spec.source,entries,summary);
       if(src?.panels?.length===1)return boardView(spec,entries,src.panels,summary,facts);
     }
-    if(!spec.raw&&style!=='board'){
+    if(!spec.raw&&['pie','donut','kpi'].includes(style)){
+      const values=spokenValues(spec,entries);
+      if(values===null)return {...boardView(spec,[],[],summary,facts),question:'Which figures should I use for the split?'};
+      if(values.length)return boardView({...spec,values},[],[],summary,facts);
+    }else if(!spec.raw&&style!=='board'){
       const inferred=spokenInput(spec,entries);
       if(inferred){
         const view=boardView({...spec,raw:inferred,at:Infinity},entries,groups,summary,facts);
@@ -131,7 +168,10 @@ export function projectVisual(spec,entries,summary){
       }
     }
     const board=boardView(spec,entries,groups,summary,facts);
-    if(!board.rows.length&&spec.interpreted)return boardView({...spec,raw:spec.interpreted,at:Infinity},entries,groups,summary,facts);
+    if(!board.rows.length&&spec.interpreted){
+      const answer=boardView({...spec,raw:spec.interpreted,at:Infinity},entries,groups,summary,facts);
+      if(answer.rows.length)return {...answer,interpreted:true};
+    }
     return board;
   }
   if(kind==='flow')return flow&&{kind,title:'Process flow',steps:flow};
@@ -147,6 +187,18 @@ export function projectVisual(spec,entries,summary){
   if(spec.style==='table'&&spec.meeting){
     const selected=items.filter(([type])=>type!=='Milestone'&&(!spec.scope||spec.scope.includes(type.toLowerCase())));
     return selected.length?{kind:'timeline',title:'Meeting notes',items:selected.slice(-30)}:null;
+  }
+  // A direct bar or table request should work with the same spoken
+  // categories as a pie chart. Keep unlike units in separate table cells.
+  if(!panels.length&&!spec.meeting&&!spec.quarter&&!spec.currentQuarter&&!spec.inline){
+    const categories=spec.names.length===1&&['budget','spend','cost','costs','expenses'].includes(spec.names[0]);
+    const rows=spokenValues({...spec,style:categories?'categories':'figures',names:categories?[]:spec.names},entries);
+    if(rows?.length>=2){
+      const title=categories?pretty(spec.names[0]):'Key figures';
+      const unit=rows[0][2];
+      if(rows.some(r=>r[2]!==unit))return {kind:'canvas',style:'values',title,columns:['Label','Value','Unit'],rows};
+      return {kind,style,focus,title,panels:[{name:title,unit,rows:rows.map(([k,n])=>[k,n])}]};
+    }
   }
   if(spec.meeting||(!panels.length&&!spec.names.length&&!spec.quarter)){
     panels=[];
@@ -188,6 +240,16 @@ export function projectVisual(spec,entries,summary){
 // Reuse the reviewed stage's exact-label arithmetic without giving a viewer
 // permission to change that stage or picking a metric on their behalf.
 export function visualInsight(view,question){
+  if(view?.kind==='canvas'&&view.rows.length){
+    if(view.style==='calendar'&&view.shared&&/\b(?:overlap|common (?:time|window)|when can we (?:all )?meet)\b/i.test(question))
+      return {text:view.shared.length?'Shared availability from the hours mentioned: '+view.shared.map(([d,a,b])=>d+' '+a+' to '+b).join(', ')+'.':'There’s no shared time in the hours mentioned.'};
+    if(['pie','donut','kpi'].includes(view.style)&&/\b(?:highest|lowest|largest|biggest|smallest|most|least)\b/i.test(question)&&new Set(view.rows.map(r=>r[2])).size===1){
+      const low=/\b(?:lowest|smallest|least)\b/i.test(question);
+      const n=(low?Math.min:Math.max)(...view.rows.map(r=>r[1]));
+      const labels=view.rows.filter(r=>r[1]===n).map(r=>r[0]),unit=view.rows[0][2];
+      return {text:labels.join(' and ')+(labels.length>1?' tie for':' has')+' the '+(low?'smallest':'largest')+' value at '+(unit==='%'?n+'%':unit+n.toLocaleString('en-US'))+'.'};
+    }
+  }
   if(!view?.panels)return;
   const named=view.panels.filter(p=>question.toLowerCase().split(/[^a-z0-9]+/).includes(p.name.toLowerCase()));
   const panels=named.length?named:view.panels;

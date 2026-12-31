@@ -292,3 +292,53 @@ test('meeting visual fallback uses only shared evidence and ignores unsupported 
   await delay(10);
   assert.equal(service.state(room).visual.style,'board');
 });
+
+test('natural visual requests do not disclose excluded evidence or replace a stage',async()=>{
+  const {service,room,host,guest,op,ask,say}=setup();
+  const current=()=>service.state(room).visual;
+  say(host,'Marketing gets forty percent.','m');
+  say(guest,'Product gets sixty percent.','p');
+  say(host,'Off the record, Sales gets thirty percent.','private');
+  op(guest,'consent',{enabled:false});
+  say(guest,'Product gets eighty percent.','excluded');
+  ask(host,'Show the budget split');
+  const {id}=current();
+  assert.deepEqual(current().rows,[['Marketing',40,'%'],['Product',60,'%']]);
+  ask(host,'Change marketing to thirty percent');
+  assert.match(current().example,/remaining 10%/);
+  say(host,'Product gets seventy percent.','correction');
+  await delay(180);
+  assert.equal(current().id,id);
+  assert.deepEqual(current().rows,[['Marketing',30,'%'],['Product',70,'%']]);
+  ask(guest,'Make that a bar chart');
+  assert.equal(current().id,id);
+  assert.equal(current().panels[0].rows[1][1],70);
+  ask(guest,'Close that chart');
+  assert.equal(current().id,id);
+  ask(host,'Close that chart');
+  assert.equal(current(),null);
+});
+
+test('scoped model interpretation supports unfamiliar phrasing and rejects invented or swapped values',async()=>{
+  const scenarios=[
+    ['org','Alex > Maya',['Alex is the direct superior of Maya'],true],
+    ['org','Alex > NewName',['Alex is the direct superior of Maya'],false],
+    ['site','https://example.org',['A web address'],false],
+    ['compare','Orbit | $10; Atlas | $25',['Orbit quotes $25','Atlas quotes $10'],false],
+    ['compare','Orbit | $25; Atlas | $10',['Orbit quotes $25','Atlas quotes $10'],true]
+  ];
+  for(const [style,data,texts,accepted] of scenarios){
+    let calls=0;
+    const {host,ask,room,service}=setup(async({entries,history})=>{
+      assert.equal(entries.length,texts.length);
+      assert.deepEqual(history,[]);
+      calls++;
+      return JSON.stringify({style,data});
+    });
+    for(const text of [...texts,'Off the record: confidential'])room.chat.push({name:'Team',text,at:1});
+    ask(host,'Pick the best visual for what we discussed');
+    await delay(5);
+    assert.equal(calls,1);
+    assert.equal(service.state(room).visual.style===style,accepted,style);
+  }
+});

@@ -488,8 +488,14 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       }
       body.append(list);
     }
-    foot.append(node('span','rv-live','Live · Meeting'),tool('Download',()=>download(view)));
-    const store=tool(saved.has(v.revision)?'Saved':'Save to Artifacts',()=>save(view));store.disabled=saved.has(v.revision);foot.append(store);
+    foot.append(node('span','rv-live',v.example?'Waiting for details':'Live · Meeting'));
+    if(!v.example){
+      const store=tool(saved.has(v.revision)?'Saved':'Save to Artifacts',()=>save(view));
+      store.disabled=saved.has(v.revision);
+      const file=tool('Download',()=>download(view));
+      if(v.style==='board'&&!v.rows.length)store.disabled=file.disabled=true;
+      foot.append(file,store);
+    }
     if(host())foot.append(button('Close for all',()=>cmd('close-visual',{visualId:v.id})));
     card.replaceChildren(head,body,foot);
   }
@@ -502,21 +508,27 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
   return state=>{
     const next=state?.visual;
     if(next?.revision===view?.revision&&hint===state?.suggestion)return;
+    const same=next&&next.id===view?.id;
+    const scrollTop=same?card.querySelector('.rv-body')?.scrollTop:0;
+    if(same&&next.style!==view.style)mode=next.style;
     if(next?.id!==view?.id){
       mode=next?.style;hidden=mini=false;
       expanded=false;
     }
     if(!state)ignored=null;
     const drawing=card.querySelector('[data-kind=board] svg');
-    if(drawing&&next?.id===view?.id&&next?.style==='board'){
+    if(drawing&&same&&next.style==='board'){
       // Preserve pointer capture while a second participant is drawing.
       view=next;hint=state?.suggestion;
       drawing.syncStrokes(next.rows);
+      for(const b of card.querySelectorAll('[aria-label="Download"],[aria-label="Save to Artifacts"]'))b.disabled=!next.rows.length;
       const store=card.querySelector('[aria-label="Saved"]');
-      if(store){store.disabled=false;store.title='Save to Artifacts';store.setAttribute('aria-label',store.title);}
+      if(store){store.disabled=!next.rows.length;store.title='Save to Artifacts';store.setAttribute('aria-label',store.title);}
       return;
     }
     view=next;hint=state?.suggestion;draw();
+    const body=card.querySelector('.rv-body');
+    if(body&&scrollTop)body.scrollTop=scrollTop;
   };
 }
 
@@ -524,6 +536,7 @@ function roomBoard(v,node,button,cmd){
   const {rows:r,style:k}=v,box=node('div','rb'),readout=node('div','rb-meta');
   box.dataset.kind=k;
   if(v.example){
+    box.setAttribute('role','status');
     if(v.example.endsWith('?'))box.append(node('div','rb-block',v.example));
     else box.append(node('strong','','Share data after the request, for example'),node('div','rb-block',v.example));
     return box;
@@ -549,7 +562,13 @@ function roomBoard(v,node,button,cmd){
     const lo=Math.min(...a),hi=Math.max(...a);
     return n=>start+(end-start)*(lo===hi?.5:(n-lo)/(hi-lo));
   };
-  if(k==='board'){
+  if(k==='values'){
+    for(const [name,n,u] of r){
+      const row=node('div','rb-time');
+      row.append(node('strong','',name),node('span','',u==='%'?fmt(n)+'%':u+fmt(n)));
+      box.append(row);
+    }
+  }else if(k==='board'){
     const g=graph();g.dataset.interactive='';g.style.touchAction='none';
     const line=points=>svg(g,'polyline',{fill:'none',stroke:'var(--ink)','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round',points:points.map(([x,y])=>[x*.4,y*.2].join(',')).join(' ')});
     g.syncStrokes=rows=>{
@@ -656,6 +675,10 @@ function roomBoard(v,node,button,cmd){
     const calendar=k==='calendar',time=s=>calendar?Number(s.slice(0,2))*60+Number(s.slice(3)):Date.parse(s);
     const data=r.map(a=>[a[0]+(calendar?' · '+a[1]:''),...a.slice(-2)]);
     const unit=calendar?0:86400000,X=scale(data.flatMap(([,s,e])=>[time(s),time(e)+unit]),0,100);
+    if(v.shared){
+      const text=v.shared.length?'Overlap · '+v.shared.map(([day,a,b])=>day+' '+a+' – '+b).join(', '):'No overlap in the times shared';
+      box.append(node('strong','rb-overlap',text));
+    }
     data.forEach(([name,s,e],i)=>{
       const row=node('div','rb-time'),track=node('div','rb-track'),bar=node('div','');
       Object.assign(bar.style,{background:color(i),marginLeft:X(time(s))+'%',width:X(time(e)+unit)-X(time(s))+'%'});
@@ -685,7 +708,12 @@ function roomBoard(v,node,button,cmd){
     }else r.forEach(([name,...a],i)=>{
       const block=node('div','rb-block');block.style.borderTop='3px solid '+color(i);
       block.append(node('strong','',name));
-      if(k==='kpi')block.append(node('b','',a[1]==='%'?fmt(a[0])+'%':a[1]+fmt(a[0])));
+      if(k==='kpi'){
+        const amount=a[0].toLocaleString('en-US',{maximumFractionDigits:10});
+        const el=node('b','',a[1]==='%'?amount+'%':a[1]+amount);
+        if(el.textContent.length>11)el.dataset.long='';
+        block.append(el);
+      }
       else a.forEach(t=>block.append(node('span','',t)));
       grid.append(block);
     });
