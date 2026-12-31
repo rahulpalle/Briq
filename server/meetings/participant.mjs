@@ -1,3 +1,4 @@
+import {statuses} from './visual-board.mjs';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
@@ -469,6 +470,33 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {value:state(room)};
     }
     if(!s||data.id!==s.id)return {error:'Scout is no longer in this meeting.'};
+    if(op==='canvas-edit'){
+      const v=s.visual,spec=s.spec;
+      if(!v||v.id!==data.visualId||v.kind!=='canvas'||!['board','kanban'].includes(v.style))return {error:'This board is no longer open.'};
+      const now=Date.now();
+      if(now-(peer.boardAt||0)<65)return {error:'Please slow down.'};
+      peer.boardAt=now;
+      if(v.style==='board'){
+        const a=spec.strokes;
+        if(data.undo){
+          const i=a.findLastIndex(x=>x.owner===peer.id);
+          if(i<0)return {};
+          a.splice(i,1);
+        }else{
+          const p=data.points;
+          if(a.length>=48)return {error:'Board full. Undo a stroke or open a fresh board.'};
+          if(!Array.isArray(p)||!p.length||p.length>80||!p.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(n=>Number.isInteger(n)&&n>=0&&n<=1000)))return {error:'Invalid stroke.'};
+          a.push({owner:peer.id,points:p});
+        }
+      }else{
+        const row=v.rows.find(([status,task])=>task===data.task&&data.from===status);
+        if(!row||!statuses.includes(data.to))return {error:'Task changed. Try again.'};
+        spec.moves=[...new Map(spec.moves).set(data.task,data.to)].slice(-40);
+      }
+      const entries=lines(room,s);
+      showVisual(room,s,spec,projectVisual(spec,entries,recap(entries)),v.id);
+      return {};
+    }
     if(op==='close-visual'){
       if(!host||!s.visual||s.visual.id!==data.visualId)return {error:'Only the host can close the current visual for everyone.'};
       s.visual=s.spec=null;publish(room);return {};

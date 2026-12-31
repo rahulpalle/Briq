@@ -311,3 +311,34 @@ html[data-theme=light] .ms-field input{color-scheme:light}
   .rv-card .rv-head h2{font-size:12px}
   .rv-card .rv-foot button{font-size:10px;padding-inline:4px}
 }
+
+/* Shared Scout visuals. Size to the participant tile, including pinned layouts. */
+.rb{font-size:clamp(11px,3cqw,14px);overflow:auto;overflow-wrap:anywhere;line-height:1.45}
+.rb-plot,.rb-media{display:block;width:100%;max-height:55dvh;border:0;border-radius:12px;background:var(--control);object-fit:contain}
+iframe.rb-media{height:clamp(150px,55cqw,55dvh);background:white}
+.rb[data-kind=board] svg{cursor:crosshair;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/15px 15px,var(--control)}
+.rb-meta,.rb-time{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;color:var(--muted);margin-top:7px;font-variant-numeric:tabular-nums}
+.rb-meta a,.rb strong{color:var(--text)}
+.rb-grid,.rb-heat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(28%,165px),1fr));gap:6px}
+.rb-block{display:flex;flex-direction:column;gap:8px;border-radius:10px;background:var(--control);padding:clamp(7px,2.5cqw,20px);color:var(--muted)}
+.rb-block b{font-size:clamp(14px,4.3cqw,29px);letter-spacing:-.04em;color:var(--text)}
+.rb .rb-block button,.rb[data-kind=mock] .rb-block span:last-child{border-radius:8px;padding:8px;background:var(--raised);color:var(--text);text-align:left}
+.rb[data-kind=mock] .rb-block{padding:6%;background:linear-gradient(125deg,var(--control),color-mix(in srgb,var(--ink) 24%,var(--raised)));align-items:flex-start}
+.rb[data-kind=mock] strong{font-size:clamp(18px,5cqw,44px);letter-spacing:-.04em}
+.rb[data-kind=mock] .rb-block span:last-child{padding:6px 14px;border-radius:30px;color:var(--raised);background:var(--text)}
+.rb-heat>*{padding:7px;text-align:center;border-radius:6px}
+.rb-split{display:grid;grid-template-columns:45% 1fr;gap:5%;align-items:center;max-width:760px;margin:auto}
+.rb-split svg{width:100%}
+.rb-split button{display:block;border-radius:3px;padding:3px 8px;text-align:left;margin:5px 0;color:var(--text)}
+.rb-track{width:100%;background:var(--control);border-radius:10px}
+.rb-track div{height:10px;border-radius:10px}
+.rb-tree,.rb-tree>div{display:flex;align-items:center;gap:9px;justify-content:center;min-width:max-content}
+.rb-tree>div{flex-direction:column;border-left:1px solid var(--line);padding-left:9px}
+.rb-tree strong{padding:7px 10px;border-radius:22px;background:color-mix(in srgb,var(--ink) 16%,var(--control))}
+.rb[data-kind=org] .rb-tree{flex-direction:column}
+.rb[data-kind=org] .rb-tree>div{flex-direction:row;border:0;border-top:1px solid var(--line);padding:9px 0 0}
+.rb[data-kind=org] strong{border-radius:8px}
+.rv-card .rb svg{height:auto;stroke:none;display:block}
+.rb[data-kind=map] button{display:inline-block}
+.rb[data-kind=map] .rb-meta{display:inline-flex;margin-left:8px}
+.rb .rb-plot{max-width:none}

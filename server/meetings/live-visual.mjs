@@ -1,5 +1,6 @@
 // Only public room entries and explicitly addressed public turns are inputs.
 // No file lookup, model call, or access to speaker histories on this path.
+import {boardRequest,boardView} from './visual-board.mjs';
 import {stageInsight} from './scout-stage.mjs';
 
 const months='January February March April May June July August September October November December'.split(' ');
@@ -63,6 +64,9 @@ export function visualRequest(text,previous){
   const q=text.trim().replace(/^(?:(?:can|could|would|will) you )?(?:please )?/i,'').replace(/[.!?]+$/,'');
   if(/\b(private(?:ly)?|my|workspace|home|file|sheet|spreadsheet|crm|inbox|email|slides?|deck|presentation|draft|send|save)\b/i.test(q))return;
   if(/\b(?:don’t|don't|do not|never|just me|only me|confidential)\b/i.test(q))return;
+  const board=boardRequest(q,previous);
+  if(board)return board;
+  if(previous?.kind==='canvas')previous=null;
   if(!/^(?:show|display|pull up|bring up|put up|plot|graph|chart|draw|compare|visuali[sz]e|switch|change|turn|make|create|build|give|open|update|add|map|refresh|highlight|break down)\b/i.test(q))return;
   if(/^(?:show|open) (?:everyone |the room )?(?:the )?dashboard$/i.test(q))return;
   // Do not claim ordinary workspace or call commands that mention a metric.
@@ -96,6 +100,7 @@ export function visualRequest(text,previous){
 export function projectVisual(spec,entries,summary){
   const {kind,style,focus}=spec;
   const {flow,groups}=facts(spec.inline?[...entries,spec.inline].sort((a,b)=>a.at-b.at):entries);
+  if(kind==='canvas')return boardView(spec,entries,groups,summary,facts);
   if(kind==='flow')return flow&&{kind,title:'Process flow',steps:flow};
   const items=[];
   for(const e of entries){

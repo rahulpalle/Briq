@@ -239,3 +239,34 @@ test('meeting chart and report are both available to a guest, and private review
   assert.ok(room.chat.some(entry=>entry.report?.chart));
   assert.ok(!guest.scoutReview);
 });
+
+test('board edits stay scoped to their visual and participant',async()=>{
+  const {ask,host,guest,room,service,op}=setup();
+  const current=()=>service.state(room).visual;
+  ask(guest,'open a whiteboard');
+  const visualId=current().id;
+  assert.ok(op(host,'canvas-edit',{visualId,points:[[1001,0]]}).error);
+  assert.ok(!op(guest,'canvas-edit',{visualId,points:[[40,100],[300,500]]}).error);
+  await delay(80);
+  op(host,'canvas-edit',{visualId,undo:true});
+  assert.equal(current().rows.length,1);
+  ask(host,'show a kanban: To do | Launch');
+  assert.ok(op(guest,'canvas-edit',{visualId,undo:true}).error);
+  assert.deepEqual(current().rows,[['To do','Launch']]);
+});
+
+test('public boards require valid data and do not execute expressions',async()=>{
+  const {visualRequest,projectVisual}=await import('../server/meetings/live-visual.mjs');
+  const entries=[{text:'Revenue $50k, Expenses $32k, Profit $18k',at:1}];
+  const show=q=>projectVisual(visualRequest(q),entries,{tasks:[]});
+  assert.equal(visualRequest('show my availability'),undefined);
+  assert.equal(visualRequest('show a private mind map'),undefined);
+  assert.equal(show('show a pie chart: invalid').rows.length,0);
+  assert.equal(show('show KPIs: Revenue $50k, Expenses $32k, Profit $18k').rows[2][1],18000);
+  assert.equal(show('show our revenue, expenses and profit').rows.length,3);
+  assert.equal(show('show a map of customers: Here 99 120').rows.length,0);
+  assert.equal(show('show candlesticks: Jan 5 4 3 2').rows.length,0);
+  assert.equal(show('show website https://user:password@example.org').rows.length,0);
+  assert.equal(show('graph y = process.exit()').rows.length,0);
+  assert.equal(show('graph y = 2x^2 - 1').rows[120][1],7);
+});

@@ -22,6 +22,7 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
   };
   const wait=(p,selector)=>card(p).locator(selector).first().waitFor();
   if(process.env.SHOTS)await Promise.all([h,g].map(p=>p.locator('.ms-arrival').waitFor({state:'hidden'})));
+  if(process.env.CANVAS)return require('./meeting-canvas.cjs')({h,g,ask,capture,card,click,errors,download,chat});
   await chat(h,'Sales: Jan $24k, Feb $31k, Mar $28k, Apr $42k, May $39k, Jun $56k');
   await dock(g).getByText('Show sales chart').waitFor();
   await capture('suggestion',g);
