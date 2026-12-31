@@ -227,12 +227,12 @@ async function restoreArchive({manifest:m,blocks}) {
     const payloads=[['synchronous.files',JSON.stringify(nextFiles),previousFiles],[recordsKey,JSON.stringify(nextRecords),previousRecords],[pluginStorageKey,JSON.stringify(apps),workspaceStorage.getItem(pluginStorageKey)]];
     let crmCount=0;
     if(recoveredCrm.length){
-      const crmKey=crmStorageKey(),previous=crmStorage.getItem(crmKey);
+      const crmKey=crmStorageKey(),previous=localStorage.getItem(crmKey);
       const current=JSON.parse(previous || '[]'),known=new Set(current.map(record=>record.id));
       const added=recoveredCrm.filter(record=>!known.has(record.id));
       if(added.length){
         const merged=[...current,...added];crmValidate(merged);
-        payloads.push([crmKey,JSON.stringify(merged),previous,crmStorage]);crmCount=added.length;
+        payloads.push([crmKey,JSON.stringify(merged),previous,localStorage]);crmCount=added.length;
       }
     }
     if(m.brandKits?.length){

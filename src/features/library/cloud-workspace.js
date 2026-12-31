@@ -8,7 +8,6 @@ function mailConnectionId(value) {
 }
 
 async function accountRequest(key,action,data,signal) {
-  if(activeOrganization)throw Error('Switch to Personal to use connected accounts.');
   if (data && typeof data.connectionId === 'string' && data.connectionId && !/[?&]connection=/.test(action))
     action += (action.includes('?') ? '&' : '?') + 'connection=' + encodeURIComponent(data.connectionId);
   const response = await fetch(cloudEndpoint(key,action),{method:data ? 'POST' : 'GET',cache:'no-store',signal,
@@ -243,7 +242,7 @@ let mailRecoveryDatabase;
 function mailRecoveryStore(mode, operation) {
   if (!mailRecoveryDatabase) {
     mailRecoveryDatabase = new Promise((resolve,reject) => {
-      const request = indexedDB.open('briq.mail-recovery'+(workspaceAccountKey ? '.'+workspaceAccountKey : ''),1);
+      const request = indexedDB.open('briq.mail-recovery'+(window.briqIdentity ? '.'+window.briqIdentity.id : ''),1);
       request.onupgradeneeded = () => {
         const store = request.result.createObjectStore('drafts',{keyPath:'id'});
         store.createIndex('connection','connection');

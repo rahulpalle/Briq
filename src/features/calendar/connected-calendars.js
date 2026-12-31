@@ -37,7 +37,6 @@ function upcomingCloudEvents(provider) {
 }
 
 async function cloudCalendarRequest(path,method='GET',data) {
-  if(activeOrganization)throw Error('Switch to Personal to use connected accounts.');
   const response = await fetch('/api/calendars/' + path,{method,cache:'no-store',
     headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:data ? JSON.stringify(data) : undefined});
   const result = await response.json();

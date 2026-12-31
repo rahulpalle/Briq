@@ -1,6 +1,5 @@
 // The rail owns focus and dismissal. Choices only change the workspace when activated.
 function renderRailChoices(group, ui) {
-  if(!workspaceAccess(group))return;
   const route = (label, icon, destination = label) =>
     ui.item(label, icon, () => ui.go(destination));
   switch (group) {
@@ -18,7 +17,6 @@ function renderRailChoices(group, ui) {
       const original = $('new-menu');
       const addOption = button => {
         const type = button.dataset.createType;
-        if(workspaceAccess(type)!==2)return;
         const label = type==='Scout' ? 'Chat' : type==='Folder' ? 'Folder' : types[type][1];
         const icon = type==='Scout' ? 'draft' : types[type][0];
         const row = ui.item(label,icon,()=>button.click());

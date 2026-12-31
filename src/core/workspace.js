@@ -767,7 +767,6 @@ function restoreDraftFormatting(editor,html){
 }
 
 async function editRecord(record, occurrence = null) {
-  if(!requireWorkspaceEdit(record.type))return;
   if (record.type === 'draft' && !workspaceRecords.some(r=>r.type==='draft' && r.id===record.id) &&
       !(await getMailAccounts()).some(account => account.connected)) return openMailConnections();
   if (record.scheduleOccurrence) occurrence = { record: workspaceRecords.find(item => item.id === record.id), key: record.scheduleOccurrence };

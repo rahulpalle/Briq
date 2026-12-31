@@ -1,6 +1,5 @@
 const messagesWorkspaceKey='briq.messages.workspace';
 function currentMessagesWorkspace(){
-  if(window.briqIdentity && typeof activeOrganization!=='undefined' && activeOrganization)return activeOrganization.id;
   try{return localStorage.getItem(messagesWorkspaceKey) || 'default';}catch{return 'default';}
 }
 function setMessagesWorkspace(id){
@@ -130,19 +129,6 @@ function collabUrl(action,query={}) {
   return '/api/collab?'+params;
 }
 async function collabRequest(action,query={},data,signal) {
-  if(typeof activeOrganization!=='undefined' && activeOrganization){
-    if(query.workspace && query.workspace!==activeOrganization.id)throw Error('Switch to the selected workspace first.');
-    if(!['inbox','history','search','session'].includes(action))throw Error('Open Messages in this workspace to use General.');
-    const group=await readOrganization();
-    const room={id:group.id,name:'General',kind:'channel',members:group.members.filter(m=>m.accepted).map(m=>m.id)};
-    if(query.room&&query.room!==room.id)throw Error('Conversation unavailable.');
-    const items=group.items.filter(i=>i.kind==='message').reverse().map(i=>({
-      id:i.id,author:i.author,message:i.title,sent:Date.parse(i.time),room:room.id,name:room.name
-    }));
-    const latest=items.at(-1);
-    return {user:window.briqIdentity.id,workspace:group.id,items,rooms:latest?[{...room,last:latest.message,updated:latest.sent}]:[],
-      matches:items.filter(i=>i.message.toLowerCase().includes((query.q||'').toLowerCase()))};
-  }
   const response=await fetch(collabUrl(action,query),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',signal,
     keepalive:action==='message-ack',
     headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
@@ -2188,7 +2174,6 @@ function messageCallCard(call,own,author,id){
 
 // The top workspace owns the ring even when Messages is in a split pane.
 function startIncomingCalls(){
-  if(activeOrganization)return;
   if(window!==top || window.incomingCalls || !workspaceHasProviderAPI)return;
   let current,card,timer,ringTimer,expiry,audio,busy=false;
   let handled;

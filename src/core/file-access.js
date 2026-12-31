@@ -76,7 +76,6 @@ function updateSharedActivity(items,openedId){
 }
 let checkingSharedActivity=false;
 async function checkSharedActivity(){
-  if(activeOrganization)return;
   if(window!==top || document.hidden || checkingSharedActivity || !workspaceHasProviderAPI ||
      !(window.briqIdentity || window.betaAccount))return;
   checkingSharedActivity=true;
@@ -101,7 +100,6 @@ if(window===top){
   window.addEventListener('focus',()=>void checkSharedActivity());
 }
 function renderSharedLibrary(target){
-  if(activeOrganization)return renderOrganizationDrive(target);
   const section=element('section','','shared-drive');
   const status=element('div','','home-empty');
   status.setAttribute('role','status');
@@ -905,89 +903,4 @@ async function runScoutGrant(grant,scope,attached,request,id){
   const latest=assistantConversation(id);
   if(latest)writeAssistantMessage(latest,'assistant','I gave '+grant.member+' '+grant.role+' access to **'+file.name+'**.',
     {links:[{id:file.id,name:file.name}],sharedFileId:shared.id});
-}
-
-function renderOrganizationDrive(target){
-  const org=activeOrganization;
-  const section=element('section','','shared-drive');
-  const list=element('div','','shared-library-list space-file-list');
-  const status=element('div','','home-empty');status.role='status';
-  const search=element('input');search.type='search';search.placeholder=search.ariaLabel='Search shared files';
-  const searchRow=toolbarSearch(search);
-  const toolbar=element('div','','library-toolbar file-library-toolbar drive-controls');
-  const upload=element('input');upload.type='file';upload.hidden=true;upload.ariaLabel='Choose file';
-  const add=pageCreate('Upload file','plus',()=>upload.click());
-  if(workspaceAccess("files")===2)toolbar.append(add);
-  toolbar.append(ribbonTool('Refresh','refresh',()=>load()),pageSearchToggle(searchRow));
-  $('collection-actions').replaceChildren(toolbar);
-  section.append(upload,status,list);target.append(searchRow,section);
-  let group;
-  async function load(operation='list',args=''){
-    try{
-      const rows=await window.briqOrganizations(operation,org.id,args);
-      if(!section.isConnected)return;
-      group=rows.find(row=>row.id===org.id&&row.accepted);
-      if(!group)return switchBriqWorkspace(null);
-      draw();
-    }catch{status.textContent='Could not update shared files. Try again.';}
-  }
-  function draw(){
-    list.replaceChildren();
-    const items=group.items.filter(i=>i.kind==='file'&&i.title.toLowerCase().includes(search.value.trim().toLowerCase()));
-    status.replaceChildren();
-    if(!items.length)status.append(driveEmptyState('folder',search.value?'No matching files':'No shared files yet','Upload files up to 2 MB to share with everyone in '+org.name+'.'));
-    for(const item of items){
-      const download=async()=>{
-        try{
-          const data=await window.briqOrganizations('download',org.id,JSON.stringify({id:item.id}));
-          downloadFile(item.title,'application/octet-stream',Uint8Array.from(atob(data),c=>c.charCodeAt(0)));
-        }catch{workspaceAlert('Could not download this file.');}
-      };
-      const actions=[button('Download',download)];
-      const ext=item.title.split('.').at(-1).toLowerCase();
-      if(canRunOffice && Object.hasOwn(officeExtensions,ext)&&workspaceAccess(officeExtensions[ext]))actions.unshift(button('Edit a copy',async()=>{
-        try{
-          const data=await window.briqOrganizations('download',org.id,JSON.stringify({id:item.id}));
-          const copy=create(officeExtensions[ext],item.title.slice(0,-ext.length-1)||'Untitled');
-          copy.officeExtension=ext;
-          const saved=await commitOfficeBlob(copy,undefined,new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]));
-          openWorkspaceFile(saved);
-        }catch{workspaceAlert('Could not open this copy.');}
-      }));
-      if(workspaceAccess('files')===2&&(group.owner||group.admin||item.author===window.briqIdentity.id))actions.push(button('Delete',async()=>{
-        if(await workspaceConfirm('Delete '+item.title+' for everyone?','Delete'))load('delete',JSON.stringify({id:item.id}));
-      }));
-      const [trigger,panel]=spaceFileOptions(item.title,actions);
-      const {row}=spaceFileRow({id:item.id,name:item.title,type:'File'},download,{actions:trigger,stamp:Date.parse(item.time),kind:Math.ceil(item.size/1024)+' KB'});
-      row.append(panel);list.append(row);
-    }
-  }
-  upload.onchange=()=>{
-    const file=upload.files[0];upload.value='';
-    if(!file)return;
-    if(file.size>2097152)return workspaceAlert('Choose a file up to 2 MB.');
-    const reader=new FileReader();
-    reader.onload=()=>load('file',JSON.stringify({title:file.name,data:reader.result.split(',')[1]}));
-    reader.onerror=()=>workspaceAlert('Could not read this file.');
-    reader.readAsDataURL(file);
-  };
-  search.oninput=()=>{if(group)draw();};
-  load();
-}
-
-async function publishOrganizationCopy(file){
-  if(!requireWorkspaceEdit('files'))return;
-  if(!await workspaceConfirm('Everyone in '+activeOrganization.name+' can download this copy. Later edits stay on this device.','Share copy'))return;
-  try{
-    const blob=await savedOfficeBlob(file);
-    if(blob.size>2097152)return workspaceAlert('Choose a file up to 2 MB.');
-    const data=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onload=()=>resolve(reader.result.split(',')[1]);
-      reader.onerror=reject;
-      reader.readAsDataURL(blob);
-    });
-    await window.briqOrganizations('file',activeOrganization.id,JSON.stringify({title:file.name+'.'+file.officeExtension,data}));
-    if(await workspaceConfirm('Copy added to Shared.','Open Shared'))navigate('Shared');
-  }catch{workspaceAlert('Could not share this copy. Please try again.');}
 }

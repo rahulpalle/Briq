@@ -330,11 +330,7 @@ const workspaceDashboard=(()=>{
       if(current())draw();
     }
     await Promise.all([
-      layout.includes('Organizations')&&window.briqOrganizations&&load('Organizations',()=>window.briqOrganizations('list',null,''),rows=>{
-        window.briqOrganizationDirectory=rows.filter(r=>r.accepted).map(({name,id})=>({name,id}));
-      }),
       load('Shared',async()=>{
-        if(activeOrganization)return (await readOrganization()).items.filter(i=>i.kind==='file').map(i=>({id:i.id,name:i.title,updated:Date.parse(i.time)}));
         if(!window.betaAccount && !window.briqIdentity)return files.filter(f=>!f.trash).map(f=>({...f,id:f.sharedDocument||existingSharedId(f)})).filter(f=>f.id);
         return (await fileAccountRequest(null,'file-list',{after:''})).items;
       },items=>{state.shared=items;}),
@@ -357,7 +353,7 @@ const workspaceDashboard=(()=>{
         state.mail=data.mail;state.drafts=data.drafts;notify();}),
       load('Messages',()=>collabRequest('inbox'),data=>{
         state.rooms=(data.rooms||[]).filter(r=>r.kind!=='board'&&!r.archived&&!r.trash).sort((a,b)=>stamp(b.updated)-stamp(a.updated));
-        if(!activeOrganization)acknowledgeInbox(currentMessagesWorkspace(),state.rooms);
+        acknowledgeInbox(currentMessagesWorkspace(),state.rooms);
       }),
       load('Calendar',async()=>calendarUpcoming('all',await getCalendarAccounts()),data=>{state.events=data.events;}),
       layout.includes('Usage')&&load('Storage',()=>workspaceStorageSummary(),data=>{state.storage=data;}),
@@ -391,7 +387,6 @@ const workspaceDashboard=(()=>{
   function openTool(id,item){
     const [glyph,page]=widgets[id];
     active.visit({name:id,glyph,open:()=>{
-      if(page==='Organizations'&&window.briqIdentity)return navigate('Organizations',null,null,null,{section:'organization',id:item?.id});
       if(page==='CRM')return crmNavigate(toolSections[id],item?.id);
       if(item && id==='Skills')return agentTools.openSkill(item);
       if(item && id==='Workflows')return agentTools.openWorkflow(item);
@@ -408,7 +403,6 @@ const workspaceDashboard=(()=>{
     }else if(id==='Skills')rows=scoutSkills();
     else if(id==='Workflows')rows=agentTools.tool.store.read();
     else if(id==='Bots')rows=toolRecords('agents').read().filter(item=>!item.agentState);
-    else if(id==='Organizations'&&window.briqIdentity)rows=window.briqOrganizationDirectory||[];
     else rows=crmRead().filter(r=>r.kind===toolSections[id]);
     const timestamp=r=>stamp(r.when||r.updated||r.created);
     const items=rows.filter(r=>!r.trash&&!r.archived&&matches(r,timestamp(r)?localDayKey(new Date(timestamp(r))):null));
@@ -591,7 +585,7 @@ const workspaceDashboard=(()=>{
       body.append(grid);
     }else if(id==='Shared'){
       for(const item of active.shared.filter(f=>matches(f,localDayKey(new Date(f.updated)))).slice(0,4)){
-        const row=line(item.name,'',item.role||'',()=>visit({name:item.name,glyph:'link',open:()=>activeOrganization?navigate('Shared'):openSharedFile(item.id)}));
+        const row=line(item.name,'',item.role||'',()=>visit({name:item.name,glyph:'link',open:()=>openSharedFile(item.id)}));
         row.prepend(workspaceTabIcon(item.type,types[item.type]?.[0]||'doc'));body.append(row);
       }
     }else if(id==='Scheduled'){
@@ -617,7 +611,7 @@ const workspaceDashboard=(()=>{
       }
     }else if(id==='Messages'){
       for(const r of rooms.filter(r=>matches(r,localDayKey(new Date(r.updated)))).slice(0,3)){
-        const row=line(r.name,r.last,when(r.updated),()=>visit({name:'Messages',glyph:'message',open:()=>activeOrganization?navigate('Messages'):openMessageSearchResult({id:r.id,room:r})}));
+        const row=line(r.name,r.last,when(r.updated),()=>visit({name:'Messages',glyph:'message',open:()=>openMessageSearchResult({id:r.id,room:r})}));
         row.prepend(element('span',taskAssigneeInitials(r.name||'?'),'hub-avatar'));body.append(row);
       }
     }else if(id==='Checklist'){

@@ -270,19 +270,7 @@ function editTaskChecklist(form,task){
   for(const item of taskChecklist(task))append(item,false);
   return ()=>Array.from(rows.children).map(row=>({id:row.dataset.id,title:row.children[1].value.trim(),done:row.children[0].checked})).filter(item=>item.title);
 }
-function suggestOrganizationMembers(input){
-  if(!activeOrganization)return;
-  const options=element('datalist');
-  options.id='members-'+crypto.randomUUID();
-  for(const member of activeOrganization.members.filter(m=>m.accepted)){
-    options.append(new Option(member.email,member.email));
-  }
-  input.setAttribute('list',options.id);
-  input.parentElement.append(options);
-  input.title='Shared with '+activeOrganization.name;
-}
 function projectTaskDialog(project,task,onSave) {
-  if(!requireWorkspaceEdit('folders'))return;
   const dialog=$('file-action-dialog');
   $('file-action-title').textContent=task?'Edit task':'New task';
   const form=element('form'),title=field('Task name','input',task?.title || '',form);
@@ -290,7 +278,6 @@ function projectTaskDialog(project,task,onSave) {
   const richTask=task?.descriptionHtml!==undefined;
   const desc=richTask?null:field('Description','textarea',task?.description || '',form);
   const assignee=field('Assignee','input',task?.assignee || '',form);
-  suggestOrganizationMembers(assignee);
   const due=field('Due date','input','',form);due.type='date';due.value=task?.due || '';
   const priority=taskPriorityField(form,task?.priority);
   const stage=field('Status','select','',form);
@@ -444,7 +431,6 @@ async function saveTaskComposition(form,composition,commit){
 }
 
 function sourceTaskDialog(source, bucket) {
-  if(!requireWorkspaceEdit('folders'))return;
   const dialog=$('file-action-dialog');
   if(dialog.open)dialog.close();
   $('file-action-title').textContent=source?'Create linked task':bucket==='Backlog'?'New backlog task':bucket==='Queue'?'New queued task':'New task';
@@ -466,7 +452,6 @@ function sourceTaskDialog(source, bucket) {
   function toggle(){newName.parentElement.hidden=!!project.value;newName.required=!project.value}
   project.onchange=toggle;toggle();
   const owner=field('Assignee','input','',form),due=field('Due date','input','',form);due.type='date';
-  suggestOrganizationMembers(owner);
   const priority=taskPriorityField(form);
   let composition;
   if(source){

@@ -49,8 +49,7 @@ function showRoute(route, sectionTitle = null){
       assistantHomeTabs.add(assistantThreadId);
       renderAssistantTabs();
     }
-  }else if(route==='Organizations' && activeOrganization)navigate('Organizations',null,null,null,{section:'organization',id:activeOrganization.id});
-  else if(route==='Email')openMailFolder('inbox',null,null,undefined,sectionTitle);
+  }else if(route==='Email')openMailFolder('inbox',null,null,undefined,sectionTitle);
   else if(route==='Skills')navigate('Agents',null,null,sectionTitle,{section:'skills'});
   else navigate(route,null,null,sectionTitle);
   sync();
@@ -426,20 +425,13 @@ function accountMenu(){
   detail.replaceChildren();
   const divider=()=>detail.append(document.createElement('hr'));
   const settings=section=>{closeAccountDetail(true);openWorkspaceSettings(section)};
-  const name=workspaceStorage.getItem(displayNameKey) || user?.name || user?.email || 'Your profile';
+  const name=workspaceStorage.getItem(displayNameKey) || user?.name || 'Your profile';
   const identity=element('div','','profile-menu-identity');
   const icon=element('span','','profile-menu-avatar');
   icon.append(outlineIcon('profile'));
   const labels=element('div');
   labels.append(element('b',name),element('small',user?.plan || $('sidebar-profile-plan').textContent));
   identity.append(icon,labels);detail.append(identity);divider();
-  if(window.briqIdentity){
-    detailButton('Switch workspace',()=>{
-      closeAccountDetail(true);openContextSidebar();
-      requestAnimationFrame(()=>context.querySelector('.workspace-picker')?.click());
-    });
-    divider();
-  }
   detailButton('Personalization',()=>settings('memory'));
   detailButton('Profile',()=>settings('profile'));
   detail.append(notificationButton);
@@ -623,115 +615,6 @@ new MutationObserver(()=>{if(contextFilter.value)filterContextChoices()}).observ
 const filterBar=element('div','','sidebar-filter-bar');
 filterBar.append(outlineIcon('find'),contextFilter);
 context.append(contextHead,filterBar,contextBody);
-// Use only app-level destinations across workspace boundaries.
-window.switchCurrentAppWorkspace=id=>{
-  if((activeOrganization?.id||null)===id)return;
-  const editorType=activeEditor?.type;
-  const destination=editorType?types[editorType]?.[1]:folder?'Folders':view;
-  const params={view:destination||'Home'};
-  if(!searchPage.hidden)params.view='Home';
-  else if(editorType==='Chat'||(!editorType&&isFullPageScout()))params.chat='new';
-  else if(destination==='Calendar'){
-    const current=workspaceNavigation.currentParams();
-    for(const key of ['calendar','date'])if(current.get(key))params[key]=current.get(key);
-  }else if(destination==='Organizations' && id){
-    params.toolSection='organization';params.toolItem=id;
-  }else if(destination==='Recent' && library.spaceSection)params.spaceSection=library.spaceSection;
-  switchBriqWorkspace(id,workspaceRoute.pathFromParams(new URLSearchParams(params)));
-};
-window.openOrganizationSection=(section='',id=null)=>{
-  if(!searchPage.hidden)workspaceSearch.close();
-  navigate('Organizations',null,null,null,{section,id});
-};
-function organizationSection(section,id){
-  const owner=activeTabFrame()?.contentWindow||window;
-  owner.openOrganizationSection(section,id);
-}
-function installWorkspacePicker(){
-  const current=activeOrganization?.name||'Personal';
-  const trigger=buttonFor('Switch workspace: '+current,activeOrganization?'building':'profile',toggle);
-  trigger.className='workspace-picker';
-  trigger.append(element('span',current),outlineIcon('chevronDown'));
-  const popup=element('div','','workspace-switch-menu');
-  popup.id='workspace-switch-menu';
-  popup.popover='auto';
-  popup.role='group';popup.ariaLabel='Workspaces';
-  trigger.setAttribute('aria-controls',popup.id);
-  trigger.ariaExpanded='false';
-  context.prepend(trigger);
-  document.body.append(popup);
-  const pick=id=>{
-    popup.hidePopover();
-    const owner=activeTabFrame()?.contentWindow||window;
-    owner.switchCurrentAppWorkspace(id);
-  };
-  function choice(id,name,role){
-    const row=button('',()=>pick(id),'workspace-choice');
-    row.ariaLabel=name;
-    const label=element('span');
-    label.append(element('span',name),element('small',role));
-    row.append(outlineIcon(id?'building':'profile'),label);
-    if(id===(activeOrganization?.id||null))row.ariaCurrent='true';
-    return row;
-  }
-  const action=(name,icon,section,id=null)=>{
-    const row=button(name,()=>{popup.hidePopover();organizationSection(section,id);});
-    row.prepend(outlineIcon(icon));
-    return row;
-  };
-  let generation=0;
-  function toggle(){
-    if(popup.matches(':popover-open'))return popup.hidePopover();
-    const ticket=++generation;
-    const list=element('div');
-    const pending=element('div');
-    const personal=choice(null,'Personal','Only you');
-    popup.replaceChildren(element('strong','Workspaces'),personal,list,element('hr'),pending,
-      action('Create organization','plus','new'),action('All organizations','building',''));
-    if(activeOrganization){
-      const manager=activeOrganization.owner||activeOrganization.admin;
-      popup.append(action(manager?'Admin center':'Directory',manager?'shield':'people',manager?'organization':'members',activeOrganization.id));
-    }
-    const fill=rows=>{
-      list.replaceChildren(...rows.filter(o=>o.accepted).map(o=>choice(o.id,o.name,o.owner?'Owner':o.admin?'Admin':o.roleName||'Member')));
-      const count=rows.filter(o=>!o.accepted).length;
-      if(count)pending.replaceChildren(action('Invitations ('+count+')','mail',''));
-    };
-    if(activeOrganization)fill([activeOrganization]);
-    const box=trigger.getBoundingClientRect();
-    popup.style.left=Math.max(8,Math.min(box.left,innerWidth-296))+'px';
-    popup.style.top=box.bottom+4+'px';
-    popup.style.maxHeight=Math.max(100,innerHeight-box.bottom-16)+'px';
-    popup.showPopover({source:trigger});trigger.ariaExpanded='true';
-    personal.focus({preventScroll:true});
-    list.ariaBusy='true';
-    Promise.resolve().then(()=>window.briqOrganizations('list',null,'')).then(rows=>{
-      if(ticket!==generation)return;
-      window.briqOrganizationDirectory=rows.filter(o=>o.accepted).map(({id,name})=>({id,name}));
-      const focused=list.contains(document.activeElement)?document.activeElement.ariaLabel:null;
-      fill(rows);
-      if(focused)Array.from(list.children).find(row=>row.ariaLabel===focused)?.focus();
-    }).catch(()=>{
-      if(ticket===generation)list.append(element('small','Could not load workspaces. Reopen to retry.'));
-    }).finally(()=>list.removeAttribute('aria-busy'));
-  }
-  popup.addEventListener('beforetoggle',e=>{
-    if(e.newState==='closed'){generation++;trigger.ariaExpanded='false';}
-  });
-  popup.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){e.preventDefault();popup.hidePopover();trigger.focus();return;}
-    if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
-    e.preventDefault();
-    const rows=Array.from(popup.querySelectorAll('button'));
-    const index=rows.indexOf(document.activeElement);
-    rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(index+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length].focus();
-  });
-  // Associate the trigger with the popover so clicking it again closes it.
-  trigger.popoverTargetElement=popup;
-  trigger.onclick=e=>{e.preventDefault();toggle();};
-}
-if(window.briqIdentity)installWorkspacePicker();
-
 
 // The sliding panel retains its width even while clipped behind the rail.
 function syncSidebarToggle(){
@@ -767,8 +650,7 @@ function renderToolsNavigation(ui,page=view){
     taskNavigation.forEach(([label,icon])=>{
       if(label==='Archive'){
         for(const [name,section,glyph] of [['Teams','teams','people'],['Organizations','','building'],['Projects','projects','project']]){
-          const row=ui.item(name,glyph,()=>section==='projects'?navigate('Folders'):
-            navigate('Organizations',null,null,null,{section,id:section?activeOrganization?.id:null}));
+          const row=ui.item(name,glyph,()=>navigate('Organizations',null,null,null,{section}));
           if(section==='teams')row.classList.add('task-sidebar-section-start');
         }
       }
@@ -825,13 +707,6 @@ function renderContext(group){
   const ui=sectionControls(group,contextBody,contextActions,run=>run());
   if(group==='More')(frame?.contentWindow.renderToolsNavigation || renderToolsNavigation)(ui);
   else (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
-  if(activeOrganization && location!=='Organizations'){
-    ui.section('Organization');
-    ui.item('People directory','people',()=>organizationSection('members',activeOrganization.id));
-    if(location!=='Tasks')ui.item('Teams','group',()=>organizationSection('teams',activeOrganization.id));
-    if(activeOrganization.owner||activeOrganization.admin)
-      ui.item('Admin center','shield',()=>organizationSection('organization',activeOrganization.id));
-  }
   groupSidebarChoices(contextBody);
   for(const item of contextBody.querySelectorAll('.section-disclosure')){
     const label=item.firstElementChild.ariaLabel;
@@ -1887,15 +1762,13 @@ function creationGroups(){
   const tool=name=>workspaceTools.createOptions(name).map(([label,icon,run])=>['New '+label.toLowerCase(),icon,run]);
   const fileKinds=['Doc','Sheet','Slide','Drawing','Chart','Note','Form','Database','Snippet','Chat'];
   const names={Doc:'document',Sheet:'spreadsheet',Slide:'presentation',Chat:'workspace chat'};
-  const workspaceFiles=fileKinds.filter(type=>workspaceAccess(type)).map(type=>['New '+(names[type] || type.toLowerCase()),types[type][0],
+  const workspaceFiles=fileKinds.map(type=>['New '+(names[type] || type.toLowerCase()),types[type][0],
     ()=>openWorkspaceFile(create(type),true,{blank:type!=='Chat'})]);
   return [
     ['Chat','composeChat','Start a conversation with Scout.',[['New chat','composeChat',()=>openPage('chat=new')]]],
     ['Mail','mail','Compose, schedule, or organize your email.',mailCreateActions().map(([label,run])=>[
       label==='Schedule'?'Schedule email':'New '+label.toLowerCase(),
       {Email:'mail',Schedule:'calendar',Draft:'draft',Tag:'tag'}[label],run]),'Email'],
-    activeOrganization?['Messages','message','Write to everyone in '+activeOrganization.name+'.',[
-      ['New message','message',()=>$('local-workspace').querySelector('.organization-thread textarea')?.focus()]],'Messages']:
     ['Messages','message','Start a conversation with a person or group.',[
       ['New message','message',message('compose')],['New channel','channelHash',message('channel')],contact],'Messages'],
     ['Calendar','calendar','Plan an event or share your availability.',[
@@ -1909,8 +1782,7 @@ function creationGroups(){
         const name=(await workspacePrompt('New folder name'))?.trim();
         if(name)save([...files,create('Folder',name)]);
       }],
-      ...workspaceFiles].filter(action=>action[0]!=='New folder'||workspaceAccess('folders')===2)],
-    activeOrganization?['Contacts','profile','Add someone to your CRM.',[['New contact','people',()=>crmEditor('person')]],'CRM']:
+      ...workspaceFiles]],
     ['Contacts','profile','Add someone to your contacts.',[contact],'Messages'],
     ['CRM','people','Manage people, companies, and deals.',Object.entries(crmKinds).map(([key,item])=>
       ['New '+item.label.toLowerCase(),item.icon,()=>crmEditor(key)]),'CRM'],
@@ -1923,8 +1795,7 @@ function creationGroups(){
     ['Simulations','simulation','Create a scenario or group scenarios into a suite.',tool('Simulations'),'Simulations'],
     ['Bots','agents','Create an agent that can work in Briq, look things up, or prepare a brief to send.',tool('Agents'),'Agents'],
     ['Plugins','plug','Connect the apps you use to Briq.',[['Browse plugins','plug',()=>openPage('view=Plugins')]]]
-  ].filter(([name,,,actions,route])=>actions.length&&workspaceAccess(route||name)===2)
-    .map(([name,icon,description,actions,route])=>({name,icon,description,actions,route}));
+  ].map(([name,icon,description,actions,route])=>({name,icon,description,actions,route}));
 }
 window.runCreationAction=(name,label)=>{
   const group=creationGroups().find(item=>item.name===name);

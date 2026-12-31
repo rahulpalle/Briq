@@ -853,7 +853,7 @@ function rememberGuestMeeting({room,startedAt,attendanceToken,participants}){
     return existing.id;
   }
   const when=new Date(startedAt).toISOString();
-  const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',personalMeeting:true,
+  const record={...(existing || {id:crypto.randomUUID(),type:'meeting',title:'Untitled meeting',
     when,allDay:false,url:meetingLinks.invite(room)}),
     meetingStats:{room,startedAt,created:when,pending:true,attendanceToken:token,legacyAttendance:!token}};
   const saved=persistAttendance(record);
@@ -1644,7 +1644,6 @@ function renderMeetingLobby(host, toolbar, meetingSaved) {
   const invite = element('div','','meeting-invite'); invite.hidden = true;
   const later = ribbonTool('Create invite link','link',() => saveRoom(false),true);
   async function saveRoom(startNow) {
-  if(!requireWorkspaceEdit('meetings'))return;
     trigger.disabled=later.disabled=true;
     try{
       const now=new Date(), end=new Date(now.getTime()+(parseInt(briqPreferences.get('duration'),10)||60)*60000);
@@ -2743,8 +2742,6 @@ function meetingDraftFolders(){
   return files.filter(f=>f.type==='Folder'&&!f.trash).map(({id,name})=>({id,name}));
 }
 function commitMeetingDraft(kind,data,room,previous){
-  if(['task','event'].includes(kind)&&workspaceAccess(kind==='task'?'Tasks':'Calendar')!==2)
-    throw Error('Your role cannot create this item.');
   const {title,body}=data;
   if(!title.trim())throw Error('Enter a title.');
   if(kind==='event'){
@@ -2793,7 +2790,6 @@ function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
     const lines=Object.entries(fields).filter(([,value])=>value).map(([k,v])=>k+': '+v);
     file=create('Doc',name,[state+' · '+label,...lines,'',data.body].join('\n'));
   }else file=nativeMeetingFile(kind,title,data.body,name);
-  if(workspaceAccess(file.type)!==2)throw Error('Your role cannot save this file.');
   file.parent=old?.parent??null;
   file.meetingId=old?.meetingId||record?.id;
   file.scoutArtifact={room,state,kind,label,targetId,sourceId};

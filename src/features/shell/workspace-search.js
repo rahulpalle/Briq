@@ -221,11 +221,6 @@ function initializeWorkspaceSearch() {
         (async()=>{
           try {
             if(!searchMessages) return;
-            if(activeOrganization){
-              const result=await collabRequest('search',{q:term});
-              for(const item of result.matches)rows.push({name:item.message,type:'Message · General',glyph:'message',time:item.sent,open:()=>navigate('Messages')});
-              return;
-            }
             if(window.betaAccount) {
               if(!parsed.scope('message'))return;
               const response=await betaRequest('/beta/messages?'+new URLSearchParams({q:term}),{signal});
@@ -325,9 +320,7 @@ function initializeWorkspaceSearch() {
         results.push({key:type+':'+item.id,name:item.name,type,section:category,glyph:icons[category],time:item.updated||0,open});
       };
       try{
-        if(category==='Organizations' && window.briqIdentity){
-          for(const item of window.briqOrganizationDirectory||[])add(item,'Organization',()=>navigate('Organizations',null,null,null,{section:'organization',id:item.id}));
-        }else if(category==='Contacts' || category==='Organizations'){
+        if(category==='Contacts' || category==='Organizations'){
           for(const item of crmRead()){
             if(category==='Contacts' && item.kind==='person')add(item,'Contact',()=>crmNavigate('person',item.id),[item.email,item.phone]);
             if(category==='Organizations' && item.kind==='company')add(item,'Organization',()=>navigate('Organizations',null,null,null,{section:'company',id:item.id}));

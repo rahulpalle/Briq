@@ -3280,7 +3280,6 @@ function createScoutVoiceSession(signal,onReply,onPreview){
 }
 
 async function sendAssistantMessage(value,queued=null) {
-  if(!requireWorkspaceEdit('Scout'))return;
   $('assistant-model-menu').open=false;
   const thread=assistantThreadId;
   if(!value.trim())return;

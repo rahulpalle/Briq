@@ -13,16 +13,3 @@ client.auth.onAuthStateChange((_event,session)=>{
   }
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-
-window.briqOrganizations=async(operation,org,input)=>{
-  const {data,error}=await client.rpc('briq_organizations',{operation,org,input});
-  if(error)throw error;
-  return data;
-};
-window.dispatchEvent(new Event('briq-organizations-ready'));
-
-window.briqWorkspaceRecords=async(org,changes=[])=>{
-  const {data,error}=await client.rpc('briq_workspace_records',{org,changes});
-  if(error)throw error;
-  return data;
-};

@@ -10,7 +10,6 @@ function notifyCalendarNavigation() {
 }
 
 function calendarNewEvent(start = new Date(), end = null, allDay = false, title = '') {
-  if(!requireWorkspaceEdit('events'))return;
   const provider = calendarState.source === 'all' ? cloudCalendars.destination : calendarState.source;
   if (Object.hasOwn(calendarNames,provider)) {
     if (!cloudCalendars.accounts[provider]?.connected) return calendarAccounts();
@@ -95,7 +94,6 @@ function visibleCalendarRecord(record) {
   return !hiddenCalendarProviders.has('apple') || !/^PRODID:[^\r\n]*\bApple(?: Inc\.)?\/\//im.test(record.icalSource || record.series || '');
 }
 function calendarNewAppointment(){
-  if(!requireWorkspaceEdit('events'))return;
   const start = new Date(calendarState.date || Date.now());
   start.setHours(9, 0, 0, 0);
   const end = new Date(start);
