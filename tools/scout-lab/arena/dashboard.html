@@ -102,7 +102,7 @@ if(d.evidence){
  if(e.regressionTests)make(el('gains').parentNode,'p',num(e.regressionTests)+' regression tests passed. Separate randomized component checks passed '+num(e.randomPassed)+' of '+num(e.randomTested)+'.');
  if(e.reusedClips)make(el('voice').parentNode,'p','The final check reused baseline transcriptions for '+num(e.reusedClips)+' byte-identical recordings. The separate peak tracking trial recognized '+e.intermediateRecognized+' of '+s.words+' words and was also discarded.');
 
- make(el('summary').parentElement,'p','Gateway balance after the trial $'+e.balance.toFixed(2)+' · Spend $'+e.spent.toFixed(2)+' · Limit $'+e.cap.toFixed(2)+'.');
+ make(el('summary').parentElement,'p','Gateway balance at the latest check $'+e.balance.toFixed(2)+' · Team usage since start $'+e.spent.toFixed(2)+' · Trial limit $'+e.cap.toFixed(2)+'.');
 }
 text('version','Seed '+d.seed+' · '+d.version+' · '+d.voice+' · Run fingerprint '+d.manifest.slice(0,16));
 </script></html>

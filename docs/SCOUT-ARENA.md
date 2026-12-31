@@ -94,7 +94,7 @@ There were 1,290 passing Node tests, 27 voice browser checks, 16 meeting browser
 
 The hosted candidate used Claude Opus 5.6 behind Scout’s handlers. Specialist instructions changed before the second round. Follow-up Chat missed a formal logic question and Call missed a public relations question. Keep the rounds separate. The direct-model results include four Gemini errors or incomplete outputs in round one, five in round two, and two for Grok in each round.
 
-On 12 additional synthetic workplace prompts, both local browser paths, the meeting calculator and Claude passed 12, Grok passed 11, Gemini passed 9 and GPT passed 8. Formatting and incomplete outputs affected the results. All four direct models completed a scored attempt on each of 60 prompts across these three samples. No full text bank was purchased. The measured Gateway balance went from $5.00 to $2.70258 and no billing settings changed.
+On 12 additional synthetic workplace prompts, both local browser paths, the meeting calculator and Claude passed 12, Grok passed 11, Gemini passed 9 and GPT passed 8. Formatting and incomplete outputs affected the results. All four direct models completed a scored attempt on each of 60 prompts across these three samples. No full text bank was purchased. The team’s Gateway balance was $5.00 at the start, $2.70258 immediately after the trial and $2.564664 at the later balance check. The $2.435336 decrease is team-wide and may include delayed metering or other traffic. No billing settings changed.
 
 | Offline 4B training | Steps | Learning rate | Training seed | Evaluation seed | Base → trial | Gains / losses |
 | --- | --- | --- | --- | --- | --- | --- |
