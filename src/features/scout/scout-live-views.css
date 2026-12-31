@@ -12,8 +12,27 @@
 #scout-voice .scout-live[data-count="2"].stacked {grid-template:repeat(2,minmax(0,1fr)) / minmax(0,1fr)}
 #scout-voice .scout-live[data-count="3"] {grid-template:repeat(2,minmax(0,1fr)) / minmax(0,1.56fr) minmax(0,1fr)}
 #scout-voice .scout-live[data-count="3"] [data-slot="1"] {grid-row:span 2}
+#scout-voice .scout-live[data-count="3"].even-split {grid-template-columns:repeat(2,minmax(0,1fr))}
 #scout-voice .scout-live[data-count="4"] {grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr))}
 #scout-voice .scout-pointer {z-index:1}
+#scout-voice[data-view=Fullscreen][data-live-mail] .scout-live {
+  width:calc(100% - clamp(16px,3vw,52px));height:calc(100% - 8px)
+}
+#scout-voice[data-expanded-file][data-live-mail] .scout-live {width:calc(100% - 16px);height:100%}
+/* The floating player grows only when needed for a split. Each card
+   remains a live, unscaled document with its own scrolling surface. */
+#scout-voice[open][data-view=Miniplayer][data-live-mail][data-live-count] {
+  --frame-height:clamp(330px,42dvh,460px)
+}
+#scout-voice[open][data-view=Miniplayer][data-live-mail]:is([data-live-count="2"],[data-live-count="3"],[data-live-count="4"]) {
+  --frame-width:clamp(796px,54vw,900px)
+}
+#scout-voice[open][data-view=Miniplayer][data-live-mail]:is([data-live-count="3"],[data-live-count="4"]) {
+  --frame-height:clamp(592px,65dvh,710px)
+}
+@media(max-width:640px){
+  #scout-voice[open][data-view=Miniplayer][data-live-mail][data-live-count="2"] {--frame-height:580px}
+}
 #scout-voice #voice-views {max-height:calc(100dvh - 100px);overflow-y:auto;z-index:5}
 #scout-voice .live-picker {
   position:absolute;z-index:5;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);
@@ -293,3 +312,93 @@ body.scout-pane .pane-head .comm-tools .mail-toolbar-menu-trigger {text-indent:0
    strip for an embedded document, including during the first layout. */
 body.workspace-shell.scout-pane > main > .topbar {display:none!important}
 body.workspace-shell.scout-pane .crm-toolbar.pane-head {top:0!important}
+
+/* Saved outputs stay inside the same call card and its standard header. */
+.scout-output-tools {display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.scout-output-tools i {font:550 19px/1 system-ui;color:var(--muted)}
+.scout-output-tools > span {flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;color:var(--text-soft)}
+.scout-output-tools .ribbon-tool,.scout-sheet-tabs .ribbon-tool {box-sizing:border-box;flex:none;width:30px;height:30px;min-width:0;padding:0;border:0;background:transparent;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.scout-output-tools .ribbon-tool svg,.scout-sheet-tabs .ribbon-tool svg {width:16px;height:16px}
+.scout-output-tools .ribbon-tool:hover,.scout-sheet-tabs button:hover {background:var(--hover);color:var(--text)}
+body.scout-pane:has(>.scout-output) #workspace-content {display:none!important}
+body.scout-pane > .scout-output {position:fixed;inset:var(--pane-bar) 0 0;background:var(--bg);z-index:2;overflow:auto;font-size:13px}
+body.scout-pane > .scout-output-inline {padding:12px 18px}
+body.scout-pane > .scout-source-preview {padding:0 var(--pane-edge);overscroll-behavior:contain;overflow-wrap:anywhere;line-height:1.55}
+.scout-source-preview > section {padding:12px 4px;white-space:pre-wrap;color:var(--text-soft)}
+.scout-source-preview > section + section {border-top:1px solid var(--divider)}
+.scout-source-preview strong {display:block;color:var(--text);font-weight:550}
+.scout-source-preview > p {color:var(--muted)}
+.scout-doc-preview > div {margin:auto;max-width:78ch;padding:clamp(12px,3vw,36px);font-size:14px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--text-soft)}
+.scout-doc-preview > div > div:empty {height:1lh}
+.scout-doc-preview :is(h1,h2,h3,p) {margin:0 0 .75em}
+.scout-doc-preview table {table-layout:auto;width:100%}
+.scout-output-inline .scout-data {margin:0 auto 12px;max-width:1080px}
+.scout-workbook {display:grid;grid-template-rows:minmax(0,1fr) auto}
+.scout-sheet-scroll {overflow:auto;overscroll-behavior:contain;scroll-padding:35px 0 0 48px}
+.scout-sheet-scroll table {table-layout:auto;width:max-content;min-width:100%;height:100%;border-spacing:0;border-collapse:separate;font-size:13px;line-height:1.35;color:var(--text-soft);font-variant-numeric:tabular-nums}
+.scout-sheet-scroll :is(td,th) {box-sizing:border-box;min-width:var(--grid-column,128px);max-width:var(--grid-column,128px);height:var(--grid-row,33px);line-height:1.25;padding:0 11px;border:solid var(--divider);border-width:0 1px 1px 0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left}
+.scout-sheet-scroll th {position:sticky;left:0;z-index:1;background:var(--raised);font-size:12px;color:var(--muted);font-weight:500;text-align:center}
+.scout-sheet-scroll thead th {top:0;left:auto;height:29px;z-index:2}
+.scout-sheet-scroll th:first-child {left:0;min-width:44px;max-width:44px;padding:0 4px}
+.scout-sheet-scroll thead th:first-child {z-index:3}
+.scout-sheet-scroll .is-numeric {text-align:right}
+.scout-sheet-scroll td:not(:empty) {white-space:pre-wrap;overflow-wrap:anywhere;padding-block:1px}
+.scout-sheet-scroll td[aria-selected=true] {background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--text);color:var(--text)}
+.scout-sheet-tabs {display:flex;align-items:center;gap:5px;overflow:auto;border-top:1px solid var(--divider);padding:6px 12px;background:var(--raised)}
+.scout-sheet-tabs button {flex:none;padding:6px 12px;border-radius:18px;background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer}
+.scout-sheet-tabs button[aria-pressed=true] {background:var(--hover);color:var(--text);font-weight:550}
+.scout-sheet-tabs button.ribbon-tool {padding:0}
+body.scout-pane main:has(> .pane-fallback):has(#editor:not([hidden]) .comm-note-editor) {
+  display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;overflow:hidden
+}
+body.scout-pane main:has(> .pane-fallback) #editor:has(.comm-note-editor) {min-height:0;overflow:auto}
+body.scout-pane .scout-output-tools .scout-chart-toggle {display:none}
+/* In a short split pane, put the plot first. The pencil restores the full
+   native chart controls in place without interrupting the linked report. */
+@media (max-height:460px) {
+  body.scout-pane .scout-output-tools .scout-chart-toggle {display:grid}
+  body.scout-pane .scout-chart-toggle[aria-pressed=true] {background:var(--hover)}
+  body.scout-pane #editor:not(.scout-chart-controls) .report-editor:not(:has(.report-data,.editing-visual)) {
+    & :is(.file-bars,.report-page-bar,.report-page-filters,.report-meta) {display:none}
+    & .report-host {padding:0 8px}
+    & .report-canvas {padding:5px 0;gap:6px}
+    & .report-card header {padding-top:4px}
+    & .report-plot {height:max(112px,calc(100dvh - var(--pane-bar) - 42px))}
+  }
+}
+html[data-scout-three] body.workspace-shell.scout-pane:has(.scout-output-tools,#plugin-catalog:not([hidden])) {--pane-bar:42px;--pane-edge:8px}
+body.workspace-shell.scout-pane #plugin-catalog .catalog-toolbar.pane-strip > h1 {font-size:14px;line-height:1.2;margin:0}
+@media(max-width:520px),(max-height:300px){
+  body.workspace-shell.scout-pane:has(.scout-output-tools) {--pane-bar:42px;--pane-edge:8px}
+  .scout-output-tools {gap:2px}
+  .scout-output-tools > span {font-size:12px}
+  .scout-sheet-scroll :is(td,th) {padding-inline:6px;font-size:12px}
+  .scout-sheet-scroll th:first-child {min-width:32px;max-width:32px;padding:0}
+  .scout-sheet-tabs {padding:3px 6px}
+  .scout-sheet-tabs button {padding:3px 8px}
+  .scout-output-tools .ribbon-tool {height:28px;width:28px}
+}
+@media(max-width:320px){
+  body.workspace-shell.scout-pane .pane-head:has(.scout-output-tools) {gap:1px;padding:0 4px}
+  .scout-output-tools :is(i,span) {display:none}
+  .scout-output-tools {justify-content:flex-end;gap:0}
+  .scout-output-tools .ribbon-tool {width:25px}
+}
+body.scout-pane .scout-output-tools .scout-note-toggle {display:none}
+@media(max-width:500px),(max-height:300px) {
+  body.scout-pane .scout-output-tools .scout-note-toggle {display:grid}
+  body.scout-pane #editor:not(.scout-note-controls) .comm-note-editor .file-bars {display:none}
+  body.scout-pane #editor .comm-note-tools {flex-wrap:wrap}
+  body.scout-pane #editor-body .comm-note-editor .note-writing-area {font-size:13px;min-height:100px}
+  .scout-doc-preview > div {font-size:13px;line-height:1.45}
+}
+@media(min-height:461px) {
+  body.scout-pane .report-host:has(.report-layout:not(.editing-visual) .report-canvas > .report-card:only-child .report-plot svg) {
+    display:flex;flex-direction:column;padding-bottom:0;
+    & > :not(.report-layout) {flex:none}
+    & .report-layout {flex:1;min-height:190px}
+    & .report-canvas {height:100%;grid-template-rows:minmax(0,1fr);padding:8px 0 12px;box-sizing:border-box}
+    & .report-card {display:flex;flex-direction:column;height:100%;box-sizing:border-box}
+    & .report-plot {flex:1;min-height:0}
+  }
+}

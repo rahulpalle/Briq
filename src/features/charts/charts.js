@@ -450,7 +450,7 @@ function chartEditor(file,surface,options={}) {
       if(disposed || original!==report.source)return;
       const cloudStatus=cached && ('Last successful refresh '+new Date(cached.completedAt).toLocaleString()+(cached.error?' · Latest attempt failed: '+cached.error:''));
       if(cached && !cached.rows){setRefreshStatus(cloudStatus);return;}
-      const matrix=cached?cached.rows:database?database.matrix:src?(await chartWorkbook(src)).read(source.tab):await readReportFeed(source,signal);
+      const matrix=cached?cached.rows:database?database.matrix:src?(await chartWorkbook(src,undefined,callPane?scoutCallCalculate:undefined)).read(source.tab):await readReportFeed(source,signal);
       if(disposed || original!==report.source)return;
       let data=chartDataset(matrix,{allowEmpty:true});
       const joins=[];
@@ -1015,10 +1015,34 @@ function chartEditor(file,surface,options={}) {
   }
   draw();
   scheduleRefresh();
+  const callPane=window.frameElement?.dataset.scoutView==='Charts';
+  if(callPane){
+    window.addEventListener('synchronous-theme',draw);
+    let pending=false;
+    async function refreshLinkedSheet(){
+      if(!report.source.sheetId || report.source.url || report.source.databaseId)return;
+      if(pending)return;
+      pending=true;
+      try{
+        // Coalesce consecutive edits. If another revision lands during
+        // this read, fetch it before leaving the chart at an older version.
+        let source;
+        do{
+          source=findSource(report.source.sheetId);
+          if(!source || report.source.stamp===sourceStamp(source) || !await refreshData(true))break;
+        }while(!disposed && report.source.sheetId===source.id &&
+          sourceStamp(source)!==sourceStamp(findSource(source.id) || source));
+      }finally{pending=false;}
+    }
+    surface.addEventListener('scout-sheet-updated',refreshLinkedSheet);
+    // A workbook can also change while this pane is closed.
+    if(report.source.stamp)queueMicrotask(refreshLinkedSheet);
+  }
   if(refreshTimer){queueMicrotask(onVisibility);}
   document.addEventListener('visibilitychange',onVisibility);
   if(options.chooseData)queueMicrotask(()=>{if(!disposed)chooseData();});
   return {content:()=>report,dispose:()=>{
+    if(callPane)window.removeEventListener('synchronous-theme',draw);
     disposed=true;renderId++;dismiss();stopPlots();clearInterval(refreshTimer);refreshRequest?.abort();
     document.removeEventListener('visibilitychange',onVisibility);
   }};

@@ -2894,9 +2894,11 @@ window.addEventListener('storage',event => {
   if (event.key === autosaveKey) return applyAutosave(event.newValue !== 'false');
   // A tab can save an edit and its parent can save Scout's receipt before
   // the first storage event arrives. Never roll either frame back to that older value.
+  const previousFiles=files;
   if (event.key === 'synchronous.files' && event.newValue) files = folderRecords(JSON.parse(workspaceStorage.getItem(event.key) || event.newValue));
-  else if (event.key === recordsKey && event.newValue) workspaceRecords = JSON.parse(event.newValue);
+  else if (event.key === recordsKey && event.newValue) workspaceRecords = JSON.parse(workspaceStorage.getItem(event.key) || event.newValue);
   else return;
+  if(window.scoutPaneStorage?.(event.key,previousFiles))return;
   // Saving the parent Scout transcript is not a Mail navigation. Keep the
   // current thread, filters and unsent inline editor mounted across chat saves.
   if(window.frameElement?.hasAttribute('data-scout-mail') && ['Email','Drafts'].includes(view))return;

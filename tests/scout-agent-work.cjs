@@ -228,10 +228,10 @@ async function main(){
     assert.match(await page.evaluate(async()=>scoutWorkbookExcerpt(await savedOfficeBlob(files.find(f=>f.name==='Plan')))),/March/);
     console.log('PASS simulated Drive search and approved import using an opaque file reference');
     const plugin=operation=>page.evaluate(operation=>scoutPluginDirectory({operation,query:'Canva'},new AbortController()),operation);
-    assert.ok((await plugin('search')).some(p=>p.name==='Canva' && p.connector==='shortcut only'));
+    assert.ok((await plugin('search')).some(p=>p.name==='Canva' && p.connector==='canva'));
     const add=plugin('add_shortcut');await approve('Add shortcut');assert.equal((await add).shortcut,true);
     const remove=plugin('remove_shortcut');await approve('Remove shortcut');assert.equal((await remove).shortcut,false);
-    console.log('PASS search, add, and remove a catalog-only shortcut with approval');
+    console.log('PASS search for a connected app and add and remove its shortcut with approval');
     const pdf=await page.pdf({pageRanges:'1'});
     await page.evaluate(async bytes=>{
       const file=create('PDF','Page',{annotations:[]});

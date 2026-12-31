@@ -413,7 +413,7 @@ async function readReportDatabase(source,signal,scheduled=false){
   return {matrix:[result.columns,...result.rows],fetchedAt:result.fetchedAt,refreshError:result.refreshError};
 }
 
-async function chartWorkbook(file,sourceBlob) {
+async function chartWorkbook(file,sourceBlob,prepareCells) {
   if(file.responseSourceForm){
     const rows=await linkedFormRows(file);
     return {names:['Responses'],read:()=>rows};
@@ -429,7 +429,7 @@ async function chartWorkbook(file,sourceBlob) {
   const XLSX=await chartLibrary('workbook');
   const blob=sourceBlob || await savedOfficeBlob(file);
   if (blob.size>24*1024*1024) throw Error('Choose a workbook smaller than 24 MB.');
-  const book=XLSX.read(await blob.arrayBuffer(),{type:'array',cellDates:true,dense:true,sheetRows:10002});
+  const book=XLSX.read(await blob.arrayBuffer(),{type:'array',cellDates:true,dense:true,sheetRows:10002,sheetStubs:!!prepareCells});
   async function queryTables(){
     const archive=await readOfficeArchive(blob),tables=[];
     let total=0;
@@ -494,6 +494,7 @@ async function chartWorkbook(file,sourceBlob) {
     if (!sheet) throw Error('The worksheet is missing.');
     const range=XLSX.utils.decode_range(sheet['!fullref'] || sheet['!ref'] || 'A1');
     if (range.e.r-range.s.r>=10001 || range.e.c-range.s.c>=128) throw Error('Use up to 128 fields and 10,000 data rows per report.');
+    if(typeof prepareCells==='function')prepareCells(sheet,XLSX);
     const raw=XLSX.utils.sheet_to_json(sheet,{header:1,raw:true,blankrows:false,defval:''});
     return raw.map(row=>row.map(v=>v instanceof Date ? XLSX.SSF.format('yyyy-mm-dd hh:mm:ss',v).replace(/ 00:00:00$/,'') : v));
   }};

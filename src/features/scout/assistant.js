@@ -1426,7 +1426,8 @@ async function assistantSources(prompt,scope,attached,request) {
     include(scope.item);
     const current=sources.find(s=>s.file?.id===scope.item.id);
     current.file=scope.item;
-    current.liveEdits=Boolean(scoutCurrentEditor()?.dirty());
+    const editor=request.submission?.voice?.live && request.scopeMode==='workspace'?request.scopeEditor:scoutCurrentEditor();
+    current.liveEdits=Boolean(editor?.dirty());
     current.text=assistantFileText(scope.item);
   }
   if(sources.length)setAssistantProgress(request,assistantSourceActivity(sources));
@@ -1461,7 +1462,7 @@ async function assistantSources(prompt,scope,attached,request) {
     if(source.file?.type==='Sheet' && source.file.officeBlob && !source.liveEdits){
       const blob=await savedOfficeBlob(source.file);
       if(blob.size<=12*1024*1024){
-        try{source.text=await scoutWorkbookExcerpt(blob);}
+        try{source.text=await scoutWorkbookExcerpt(blob,!!request.submission?.voice?.live);}
         catch(error){if(!source.text)throw error;}
       }
     }
@@ -1908,6 +1909,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const appSources=await scoutDiscoverApps(sources,request,automatic);
   const dataConnections=automatic&&!chatAgent(request.thread.id)&&!sources.length
     ?await scoutReadSources(request,scoutNamedApps(request.prompt)):[];
+  const callSources=new Set();
   const searches=new Map(),mailReviews=[];
   let briefing=false;
   const memories=selection?[]:scoutRecall(request.project,history.at(-1).content,chatAgent(request.thread.id)?.id);
@@ -2190,6 +2192,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       signal.throwIfAborted();
       request.awaitingReply=false;
       if(request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
+      if(request.submission?.voice?.live && Array.isArray(result.callSources)){
+        for(const name of result.callSources)if(typeof name==='string')callSources.add(scoutSourceText(name));
+      }
       rememberSources(result,!!result.text);
       if(result.webQuery && !webResearch){
         const answer=await query(false,result.webQuery,signal);
@@ -2303,6 +2308,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         }else if(name==='search_workspace'){
           setAssistantProgress(request,'Searching '+(scope?.label||'files'));
           const found=scoutKnowledge.search(scopedFiles(),args.query,offset);
+          scoutCallPreview(request,'Workspace search',found.items.map(({name,type,excerpt})=>({name,text:[type,excerpt].filter(Boolean).join(' · ')})),
+            found.next!=null?'More results available.':undefined,true);
           milestone('Searched workspace files');
           for(const {id,name,type} of found.items){
             const file=scoutStoredFile(id);
@@ -2324,6 +2331,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
             evidence.add(fileId);
             if(text.slice(offset,end).trim())hasReviewMaterial=true;
           }
+          request.submission?.voice?.live?.saved?.(file);
           recordStep(args,{id:fileId,name:file.name,offset,text:text.slice(offset,end),next:text.length>end?end:null});
         }
       }else if(name==='test_snippet'){
@@ -2395,7 +2403,18 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const key='read_cloud_file:'+result.external.id;
       if(lookups.has(key))throw Error('This file was already read in this turn.');
       lookups.add(key);
-      const document=await scoutFileConnector(result.external,request);
+      const {previewBook,...document}=await scoutFileConnector(result.external,request);
+      scoutCheckReading(request);
+      const handle=request.cloudFiles.get(result.external.id);
+      if(!pluginAccounts[handle.app]?.connected || pluginAccounts[handle.app].email!==handle.account)
+        throw Error('The account changed. Please search again.');
+      const live=request.submission?.voice?.live;
+      if(live?.step && !request.thread?.agentRun){
+        const title=document.name;
+        const items=[{name:appSources.get(handle.app)?.name,text:document.text}];
+        const note=document.truncated || driveService(handle.app)?'Read-only excerpt':'Read-only preview';
+        live.step('preview',{title,items,note,previewBook});
+      }
       if(document.text?.trim())hasReviewMaterial=true;
       recordStep('read_cloud_file',document);
       continue;
@@ -2421,6 +2440,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           (request.outputs ||= []).push(row);
         }
         if(summary.message)request.applied=true;
+        if(!file && summary.message)scoutCallPreview(request,'Microsoft OneNote',[{text:summary.message}]);
         recordStep(result.external.operation,summary);
         if(summary.message && !result.external.continueTask)return file?{completed:true}:{text:summary.message};
         continue;
@@ -2499,6 +2519,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const data=mail?await scoutMailPage(app,term,page,request,unreadOnly):await scoutCloudPage(app,term,page,request);
       scoutCheckReading(request);
       if(!mail)milestone('Searched '+source.name);
+      if(!mail)scoutCallPreview(request,source.name,data.matches.map(item=>({name:item.name,
+        text:[item.folder?'Folder':item.ext || item.kind,item.updated].filter(Boolean).join(' · ')})),
+        data.next!=null?'More results available.':undefined);
       if(source.automatic && !sources.includes(source))sources.push(source);
       source.text=JSON.stringify({provider:source.name,query:term,page,unreadOnly,...data});
       if(mail && data.matches.length)hasReviewMaterial=true;
@@ -2600,6 +2623,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
       if(!readIds.has(id)){
         const source=(await assistantSources('',null,[{name:file.name,file}],request))[0];
+        scoutCheckReading(request);
+        if(scoutStoredFile(id)?.updated===file.updated)request.submission?.voice?.live?.saved?.(file);
         sources.push(source);
         if(source.text)evidence.add(id);
         readIds.add(id);
@@ -2607,6 +2632,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }
     }
     request.signal.throwIfAborted();
+  }
+  if(result.text && callSources.size){
+    scoutCallPreview(request,'Connected apps',[{name:[...callSources].join(' · '),text:result.text}],'Scout summary');
   }
   if(result.text && mailReviews.length){
     const issues=mailReviews.flatMap(review=>review.issues);
@@ -3384,13 +3412,20 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     $('assistant-status').textContent = scoutPromptLimitNotice;
     return;
   }
-  const contextEditor = scoutCurrentEditor();
+  let contextEditor = scoutCurrentEditor();
   const readingMode = assistantReadingMode();
   const useSelection=readingMode==='selection';
   let scope = assistantScope();
   if(scope?.mode==='workspace' && submission.voice?.live){
     const page=submission.voice.live.context();
-    if(page)scope={...scope,...page,pageSnapshot:undefined};
+    if(page){
+      // Never apply a call follow-up to an unrelated editor behind the call.
+      // Re-resolve the visible file against this turn's allowed workspace.
+      const {fileId,worksheet,...visible}=page;
+      const item=fileId && scope.items?.find(f=>f.id===fileId);
+      contextEditor=item && submission.voice.live.editor?.(item.id);
+      scope={...scope,...visible,item:contextEditor?.readFile() || item,worksheet,pageSnapshot:undefined};
+    }
   }
   if(scope?.mode==='workspace' && submission.voice?.mailPage){
     const page=submission.voice.mailPage();
@@ -3842,6 +3877,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       const saved=JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]').find(row=>row.id===request.artifactId);
       if(!file || file.type!==type || file.name!==result.name || file.updated!==result.updated || !sameScoutValue(saved,file))
         throw Error('Scout could not verify the saved file. Check the workspace before continuing.');
+      submission.voice?.live?.saved?.(file);
       if(continuing){
         const links=[{id:file.id,name:file.name}];
         const checkpoint=progressPoint(continuing,files,links);
@@ -3883,6 +3919,11 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       const visible=request.outputs?{...scope,items:[...(scope?.items || []),...request.outputs]}:scope;
       const prepare=()=>prepareAssistantActions(actions,visible || (project ? {parent:project.id} : null),attached,last,request.events,request);
       let plan=prepare();
+      if(submission.voice?.live?.linkChart && actions.some(a=>a.action==='write_file' && a.fileType==='Chart')){
+        await submission.voice.live.linkChart(plan);
+        scoutCheckRequest(request);
+        if(planSnapshot!==files || recordSnapshot!==workspaceRecords)plan=prepare();
+      }
       if(plan.cancelled.length){
         await scoutApprove(request,plan.preview+'\nThis will not send cancellations.\n'+plan.cancelled.map(r=>r.title+' · '+r.when).join('\n'),'Remove');
         scoutCheckRequest(request);
@@ -3950,6 +3991,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(assistantThreadId===id){
         $('assistant-status').textContent='';
         const target=files.find(file=>file.id===plan.openFile && !file.trash);
+        if(target && request.submission?.voice?.live?.handlesFile?.(target))return plan;
         if(target && window.frameElement?.id==='scout-chat-drawer')scoutHost().showNotificationTarget({fileId:target.id});
         else if(target)openWorkspaceFile(target);
         else if(plan.openFile===null)navigate('Home');
@@ -3966,8 +4008,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     const uploaded=explicit.length===1 && !target && explicit[0].matrix?explicit[0]:null;
     request.tableTarget=target?.id || uploaded?.uploadId;
     const clarification=!inlineKind && scoutTableAnswer(prompt,request.tableTarget,priorMessages.at(-1)?.tableQuestion);
-    const literal=target && (clarification || !inlineKind && scoutLiteralEdit(prompt,target));
+    const callSheet=submission.voice?.live && target?.type==='Sheet' && scope?.item?.id===target.id && !attached.length;
+    const literal=target && (clarification || !inlineKind && scoutLiteralEdit(prompt,target,callSheet?{cell:scope.selectedCell}:null));
     if(literal){
+      if(target.type==='Sheet' && scope?.item?.id===target.id && scope.worksheet && !literal.worksheet)literal.worksheet=scope.worksheet;
       const file=scoutStoredFile(target.id) || (contextEditor?.isNew() && contextEditor.routeFile.id===target.id?target:null);
       if(!file)throw Error('Save the current file before editing.');
       setAssistantProgress(request,'Editing '+file.name);
@@ -4011,18 +4055,26 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if(!actionsEnabled && (localActions || artifactType))throw Error('Enable workspace actions in Settings to make this change.');
     let chartSource;
     if (!sampleFinancialDashboard && (scoutInline.isData(inlineKind) || ['Slide','Chart'].includes(artifactType)) && !attached.length &&
-        scope?.item?.type==='Sheet' && contextEditor?.readChartWorksheet) {
+        scope?.item?.type==='Sheet' && (contextEditor?.readChartWorksheet || scope.worksheet)) {
       setAssistantProgress(request,'Reading '+scope.item.name);
       const worksheet=prompt.match(/(?:tab|worksheet)\s+["“]([^"”]+)["”]/i)?.[1];
-      const {matrix,tab}=await contextEditor.readChartWorksheet(request.signal,worksheet);
+      const tabName=worksheet || scope.worksheet;
+      const {matrix,tab}=contextEditor?.readChartWorksheet?
+        await contextEditor.readChartWorksheet(request.signal,tabName):
+        {matrix:(await chartWorkbook(scope.item,undefined,scoutCallCalculate)).read(tabName),tab:tabName};
       const text=tab+'\n'+matrix.map(row=>row.join('\t')).join('\n').slice(0,12000);
       chartSource={file:scope.item,name:scope.item.name,text,matrix,tab};
       scope={...scope,text:[scope.parent ? scope.text : '',text].filter(Boolean).join('\n')};
     } else if (!sampleFinancialDashboard && scope?.item && contextEditor?.requestContext) {
       setAssistantProgress(request,'Reading '+scope.item.name);
       await contextEditor.requestContext();
-      if(contextEditor!==scoutCurrentEditor())throw Error('Your active file changed. Try again.');
-      scope=assistantScope(selectedScope,readingMode);
+      if(submission.voice?.live && scope.mode==='workspace'){
+        if(contextEditor!==submission.voice.live.editor(scope.item.id))throw Error('Your active file changed. Try again.');
+        scope={...scope,item:contextEditor.readFile()};
+      }else{
+        if(contextEditor!==scoutCurrentEditor())throw Error('Your active file changed. Try again.');
+        scope=assistantScope(selectedScope,readingMode);
+      }
       // Office may deliver the last keystrokes while serving the context request.
       if(contextEditor.scoutVersion && scope?.item)request.versions.set(scope.item.id,{editor:contextEditor,version:contextEditor.scoutVersion()});
     }
@@ -4033,7 +4085,19 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     request.signal.throwIfAborted();
     let reply, draft, artifact, actions=localActions;
-    if (model !== 'local' && !localActions && !sampleFinancialDashboard) {
+    // A plain request to plot the whole visible sheet needs no model round
+    // trip. Leave filtering, aggregation and explicit file creation to tools.
+    if(submission.voice?.live && chartSource && scoutInline.isData(inlineKind) && !guided && !artifactType &&
+        /^(?:(?:please|(?:can|could|would) (?:you|u)) )*(?:(?:chart|plot|graph|visuali[sz]e) |(?:show|make|give|draw|create)(?: me)? (?:a )?(?:bar )?(?:chart|graph|table) (?:of|from|for) )(?:(?:this|the|my|that|current) )?(?:spreadsheet|worksheet|sheet|data|this|it)[.!?]*$/i.test(prompt.trim())){
+      const [header,...rows]=chartSource.matrix;
+      if(inlineKind==='table' || (header?.length>1 && header.length<=9 && rows.length>=2 && rows.length<=100 &&
+          rows.every(row=>row.length===header.length && row.slice(1).every(v=>String(v).trim() && Number.isFinite(Number(v)))))){
+        reply=scoutInline.fromSource(chartSource);
+        if(reply && !contextEditor && inlineKind!=='table')
+          submission.voice.live.previewSource?.(chartSource.file.id,chartSource.tab);
+      }
+    }
+    if (!reply && model !== 'local' && !localActions && !sampleFinancialDashboard) {
       const result=await assistantModelReply({model,artifactType,history,scope,sources,request});
       if(result.completed){committed=true;return;}
       if(result.webCitations)request.webCitations=result.webCitations;
