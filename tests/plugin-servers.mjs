@@ -59,6 +59,18 @@ try{
   assert.equal(await form.locator('li').count(),2);
   assert.ok(!(await form.innerText()).includes('must-not-render'));
   assert.equal(await secret.inputValue(),'');
+  const before=received.length;
+  const snapshot=await page.evaluate(async name=>{
+    const session=meetingSourceSession(),signal=new AbortController().signal;
+    const {entries}=await session.discover(signal);
+    const entry=entries.find(e=>e.name===name);
+    const data=await session.read(entry.key,{},signal);
+    await data.verify(signal);
+    return {entry,data};
+  },app);
+  assert.equal(received.length,before+1);
+  assert.deepEqual(snapshot.data.tables[0].cells,[['Name'],['Sample item'],['Second item']]);
+  assert.doesNotMatch(JSON.stringify(snapshot),/fixture-test-token|must-not-render|127\.0\.0\.1/);
   await submit.click();await expectStatus('2 records');
   assert.equal(received.at(-1).headers.authorization,'Bearer fixture-test-token');
   assert.ok(received.every(r=>!r.headers.cookie && !r.headers.referer && r.method==='GET'));

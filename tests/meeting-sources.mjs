@@ -131,3 +131,35 @@ test('workspace tables, files, summaries and text readers respect local visibili
   assert.ok(Object.keys(results).length>=17);
   files[1].updated++;assert.throws(results.Notes.verify,/file changed/);
 });
+test('read-only plugin lists and server labels stay private until selected and rechecked',async()=>{
+  const reads=[],account={connected:true,email:'owner@example.test'};
+  let connected=true;
+  const {meeting}=fixture({
+    pluginReaders:new Map([['Google Tasks',['googletasks']],['Slack',['slack']]]),
+    refreshPluginAccounts:async()=>({googletasks:account}),
+    accountRequest:async(key,path,data)=>{
+      assert.equal(data,undefined);reads.push([key,path]);
+      return {items:path==='list'?[{title:'Work',list:'private/id'}]:[{title:'Launch',detail:'Ready',url:'private/url'}]};
+    },
+    pluginApps:[{name:'Superset'}],pluginServers:{isServer:()=>true,preview:()=>({
+      verify:()=>{if(!connected)throw Error('disconnected');},
+      load:async()=>{reads.push('server');return {labels:['Sales'],count:4,token:'private/token'};}
+    })}
+  });
+  const src=meeting.session(),{entries}=await src.discover(signal);
+  assert.equal(reads.length,0);
+  assert.ok(!entries.some(e=>e.tag==='slack'));
+  const list=await src.read(entries.find(e=>e.tag==='googletasks').key,{},signal);
+  const tasks=await src.read(list.items[0].key,{},signal);
+  assert.equal(reads[1][1],'list?list=private%2Fid');
+  assert.equal(tasks.tables[0].cells[1][0],'Launch');
+  const server=await src.read(entries.find(e=>e.tag==='server').key,{},signal);
+  assert.equal(server.tables[0].cells[1][0],'Sales');
+  assert.doesNotMatch(JSON.stringify([entries,list,tasks,server]),/private\/|owner@example/);
+  connected=false;account.connected=false;
+  assert.throws(()=>server.verify(signal),/disconnected/);
+  await assert.rejects(tasks.verify(signal),/changed/);
+  for(const q of ['show our Google Tasks','present my Jira dashboard','show the self-hosted Superset plugin']){
+    assert.equal(presentationIntent(q)?.sourceTag,'plugins');
+  }
+});

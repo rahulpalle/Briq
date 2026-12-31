@@ -333,7 +333,7 @@ const meetingSources=(()=>{
       }
       return entries;
     }
-    const connectionIdentity=a=>a?.connected?JSON.stringify([a.email,a.connectionId,a.mailboxes?.map(m=>[m.email,m.connectionId])]):null;
+    const connectionIdentity=a=>a?.connected?JSON.stringify([a.email,a.connectionId,a.site,a.mailboxes?.map(m=>[m.email,m.connectionId])]):null;
     async function discover(signal){
       grant(signal);
       const [status,calendars,info]=await Promise.all([
@@ -426,9 +426,49 @@ const meetingSources=(()=>{
           return {...reportTables(app,topic,data),verify};
         }));
       }
+      // Use the same read-only projection as Plugins. Discovery never loads records.
+      if(typeof pluginReaders!=='undefined')for(const [name,[key]] of pluginReaders){
+        const identity=connectionIdentity(status?.[key]);
+        if(!identity||available.has(key))continue;
+        available.add(key);
+        const verify=async signal=>{
+          grant(signal);
+          const latest=await refreshPluginAccounts(signal);
+          grant(signal);
+          if(connectionIdentity(latest?.[key])!==identity)throw Error('The connected account changed. Reopen the preview.');
+        };
+        async function load(list,signal){
+          await verify(signal);
+          const result=await accountRequest(key,'list'+(list?'?list='+encodeURIComponent(list):''),undefined,signal);
+          grant(signal);
+          const rows=result.items||[];
+          const warning=result.partial?'First page only.':'';
+          if(rows.some(r=>r.list)&&!list){
+            const choices=rows.filter(r=>r.list).map(r=>[safe(r.title),(_,s)=>load(r.list,s)]);
+            return {...choice('List',choices),warning};
+          }
+          const cells=[['Title','Details','Date'],...rows.map(r=>[r.title,r.detail,r.date].map(safe))];
+          return {tables:[{name,cells}],warning,verify};
+        }
+        entries.push(add({name:name+' · Records',tag:key,group:'Connected apps'},(_,s)=>load('',s)));
+      }
+      if(typeof pluginServers!=='undefined'&&typeof pluginApps!=='undefined')for(const app of pluginApps){
+        if(!pluginServers.isServer(app))continue;
+        const preview=pluginServers.preview(app);
+        if(!preview)continue;
+        const verify=s=>{grant(s);preview.verify(s);};
+        entries.push(add({name:app.name,tag:'server',group:'Connected apps'},async(_,s)=>{
+          verify(s);
+          const {labels,count}=await preview.load(s);
+          verify(s);
+          const cells=labels.length?[['Name'],...labels.map(v=>[safe(v)])]:[['Records'],[String(count)]];
+          return {tables:[{name:app.name,cells}],verify,warning:labels.length<count?
+            'Showing '+labels.length+' labels from '+count+' records.':''};
+        }));
+      }
       for(const name of addedPlugins||[]){
         const provider=pluginAccountKeys.get(name)||fileConnectors.get(name)?.account;
-        if(!available.has(provider)&&!entries.some(e=>e.name===name||e.tag===name.toLowerCase()))
+        if(!available.has(provider)&&!entries.some(e=>e.name===name||e.name===name+' · Records'||e.tag===name.toLowerCase()))
           unreadable.add(name);
       }
       return {entries,unreadable:[...unreadable],incomplete:!info||!status||!calendars};

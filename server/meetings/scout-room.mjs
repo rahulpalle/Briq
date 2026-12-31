@@ -13,7 +13,7 @@ const presentationSources={
   gmail:/\bgmail\b/i,outlook:/\boutlook\b/i,github:/\bgithub\b/i,alphavantage:/\balpha ?vantage\b/i,
   facebook:/\bfacebook\b/i,instagram:/\binstagram\b/i,stripe:/\bstripe\b/i,shopify:/\bshopify\b/i,
   hubspot:/\bhubspot\b/i,airtable:/\bairtable\b/i,api:/\b(?:custom|connected) api\b/i,
-  plugins:/\b(?:connected (?:apps?|sources?)|plugins?)\b/i
+  plugins:/\b(?:connected (?:apps?|sources?|accounts?|servers?)|plugins?|self[- ]hosted|(?:my|our|connected|from) (?:basecamp|bigcommerce|bitbucket|cal\.com|calendly|clickup|coda|egnyte|figma|framer|google (?:keep|tasks|chat|meet)|intercom|jira|jotform|make\.com|microsoft (?:lists|power apps|power automate|power bi|to do|planner|teams|sharepoint)|miro|monday\.com|n8n|penpot|postman|square|surveymonkey|tableau|tally|trello|twist|unsplash|vercel|webex|webflow|whereby|woocommerce|zapier|zendesk|zoom|typeform|slack|discord|box|canva|dropbox|linear|todoist|gitlab|asana|sharepoint|power bi))\b/i
 };
 const recordSources={deals:/\b(?:crm|pipeline|deals)\b/i,people:/\bcontacts\b/i,companies:/\b(?:companies|organizations)\b/i,
   tasks:/\btasks?\b/i,calls:/\bcalls\b/i,agents:/\b(?:bots|agents)\b/i,issues:/\bissues\b/i,

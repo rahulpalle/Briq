@@ -260,7 +260,9 @@ function stageSourcePicker({d,node,field,button,source,mode,valid,clear,accept,e
     try{
       const data=await bridge.discover(signal);
       if(!isCurrent(signal))return;
-      const matches=data.entries.filter(i=>i.tag===tag);
+      const matches=data.entries.filter(i=>tag==='plugins'
+        ?command.toLowerCase().includes(i.name.split(' · ')[0].toLowerCase())
+        :i.tag===tag);
       account.replaceChildren(new Option(data.entries.length?'Choose an app…':'No readable apps connected',''),
         ...data.entries.map(item=>new Option(item.name,item.key)));
       account.disabled=!data.entries.length;

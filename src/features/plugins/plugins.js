@@ -300,7 +300,24 @@ const pluginServers=(()=>{
     };
     url.focus();
   }
-  return {isServer,status,open};
+  // A private preview can read the existing connection, never its URL or headers.
+  function preview(app){
+    const saved=profile(app);
+    if(!saved)return;
+    function verify(signal){
+      signal?.throwIfAborted();
+      if(profile(app)!==saved)throw Error('The connection changed. Reopen the preview.');
+    }
+    return {verify,async load(signal){
+      verify(signal);
+      const headers=credentials.get(app.name);
+      if(saved.method!=='none'&&!headers)throw Error('Reconnect '+app.name+' in Plugins in this tab to preview records.');
+      const result=await read(saved,headers,AbortSignal.any([signal,AbortSignal.timeout(12000)]));
+      verify(signal);
+      return result;
+    }};
+  }
+  return {isServer,status,open,preview};
 })();
 
 const pluginStorageKey = 'synchronous.addedApps';
