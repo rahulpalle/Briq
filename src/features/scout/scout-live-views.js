@@ -13,6 +13,7 @@ const scoutLiveViews=(()=>{
     Starred:{view:'Starred'},Chats:{view:'Chats'},Home:{splitSearch:''},Trash:{view:'Trash'}
   };
   const names=Object.keys(pages),limit=4;
+  const grid=['Mail','Calendar','Bots','Tasks'];
   const aliases={inbox:'Mail',email:'Mail',emails:'Mail',mailbox:'Mail',agenda:'Calendar',schedule:'Calendar',
     contacts:'CRM',people:'CRM',task:'Tasks','to do list':'Tasks','to-do list':'Tasks',documents:'Docs',
     spreadsheets:'Sheets',presentations:'Slides',folders:'Files',meeting:'Meetings',note:'Notes',
@@ -52,6 +53,15 @@ const scoutLiveViews=(()=>{
       .replace(/^(?:go |switch |change |move )?from (?:\d+|one|two|three|four)(?: views?| screens?)? to /,'switch to ')
       .replace(/^(?:open|add|bring up|show) (?:me )?(?:a |the )?(?:new|another|second|third|fourth) (?:screen|view|pane) (?:for|with|showing) /,'add ')
       .replace(/^switch from (.+) to (.+)$/,'replace $1 with $2').trim();
+    // A grid can be requested before or after the app list. Keep any
+    // history when filling empty slots, but explicit lists always win.
+    const fill=count=>unique([...active,...recent,...(count===limit?grid:names)]).slice(0,count);
+    text=text.replace(/\b(?:(?:2|two)[ -]?(?:x|×|by)[ -]?(?:2|two)|(?:4|four)[ -]way|quad)(?: (?:grid|split screen|layout|view))?\b/g,'four views')
+      .replace(/\b(4|four)[ -](?:view|pane|screen)s? (?:grid|layout)\b/g,'four views')
+      .replace(/^split screen (?:in|into) (?:4|four)(?: (?:views|screens|panes))?([.,: ]+|$)/,(_,sep)=>sep?'show ':'show four views')
+      .replace(/^(?:show|give|open|use|make|display) (?:me )?(?:a |the )?four views (?:with|of|for|showing) /,'show ')
+      .replace(/ (?:in|on|as|using) (?:a |the )?(?:grid(?: view| layout)?|(?:4|four) (?:views|screens|panes))$/,'')
+      .replace(/^(?:show|give|open|use|make|display) (?:me )?(?:a |the )?(?:all (?:four|4)|(?:four|4) views)$/,'show four views');
     const result=(keys,extra={})=>{
       const views=unique(keys);
       return views.length>limit?{notice:capacity}:{views,...extra};
@@ -70,7 +80,12 @@ const scoutLiveViews=(()=>{
     const reviewVerb=/^(?:compare|review|check|go over|walk me through|go through|look at)$/;
     const list=source=>{
       const parts=source.replace(/[,.;]? (?:and )?then (?:please )?/g,' and ').replace(/, (?:and|plus) /g,',').split(/\s*(?:,|&|\+|\/)\s*| (?:and|plus|with|alongside|next to|beside|as well as|together with|against|versus|vs\.?) /);
-      const items=parts.map(p=>label(p.replace(/^(?:also |show (?:me )?|open (?:up )?|add |pull up |bring up |check |look at |review |go over |put |display )+/,'').trim()));
+      const items=parts.flatMap(p=>{
+        const part=p.replace(/^(?:also |show (?:me )?|open (?:up )?|add |pull up |bring up |check |look at |review |go over |put |display )+/,'').trim();
+        const key=label(part);
+        // Speech recognition can drop every comma between app names.
+        return key?[key]:part.replace(/^(?:my|the) /,'').split(' ').map(word=>destinations.get(word));
+      });
       return items.every(Boolean)?unique(items):null;
     };
     if(/^(?:close|hide|dismiss|exit) (?:the |all )?(?:workspace|everything|all|views|screens|panes|all views|all screens)$|^(?:go )?back to (?:the )?(?:call|scout|orb)$/.test(text))
@@ -81,10 +96,10 @@ const scoutLiveViews=(()=>{
     if(m && (/\b(?:views?|screens?|panes?|windows?|columns?)\b/.test(text)||active.length&&/\b(?:back|switch|reduce|expand|down|up|make it|return|just|only)\b/.test(text))){
       const count=({'all four':4,'all 4':4,single:1,dual:2,triple:3,quad:4})[m[1]]??(/^\d+$/.test(m[1])?Number(m[1]):numbers.indexOf(m[1]));
       if(count>limit)return {notice:capacity};
-      return result(unique([...active,...recent,...names]).slice(0,count));
+      return result(fill(count));
     }
     if(/^(?:max it out|show all four|show all 4|show everything together|show all views)$/.test(text))
-      return result(unique([...active,...recent,...names]).slice(0,limit));
+      return result(fill(limit));
     if((m=/^(replace|swap|switch|change) (.+?) (?:for|with|to|and) (.+)$/.exec(text))){
       const from=label(m[2]),to=label(m[3]);
       if(from && to && active.includes(from)){
@@ -115,7 +130,9 @@ const scoutLiveViews=(()=>{
         .replace(/^(?:open|show|put|display|bring up) (?:it|this|them) with /,'add ')
         .trim();
     }
-    const alongside=!!side || relative.test(text) || extra.test(text);
+    const here=/ (?:in here|here|in (?:this|the) call)$/;
+    const alongside=!!side || relative.test(text) || extra.test(text) || here.test(text);
+    text=text.replace(here,'');
     text=text.replace(relative,'').replace(extra,'')
       .replace(/ (?:together|at (?:the )?same time|all at once|at once)$/,'')
       .replace(/^(?:keep|leave) (.+?) (?:open|visible) (?:and |while )/,'show $1 and ')
@@ -239,7 +256,9 @@ const scoutLiveViews=(()=>{
       // Never scale a page down. On narrow displays show a subset, keeping
       // every other page in the picker, with its document still mounted.
       const columns=w>=760?2:1;
-      const rows=h>=460?2:1;
+      // Two 210px rows still leave room for the toolbar and several items
+      // when the browser's content area is 720px high.
+      const rows=h>=(columns===2?420:460)?2:1;
       const capacity=columns*rows;
       displayed=active.slice(0,capacity);
       if(active.length<=capacity)promoted=null;

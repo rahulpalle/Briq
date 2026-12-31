@@ -50,17 +50,50 @@ body.scout-pane .mail-list-item:has(.mail-row-actions) > time {margin-inline:18p
 body.scout-pane #local-workspace > .crm-page {padding-block-start:0}
 body.scout-pane .calendar-content #local-workspace {height:100dvh}
 body.scout-pane .fc {--fc-border-color:var(--divider)}
+/* Each native toolbar owns its full strip, including the divider. Drawing
+   outside a padded toolbar gets clipped by Tasks' horizontal scroller. */
+body.workspace-shell.scout-pane {--pane-bar:54px;--pane-edge:16px}
+body.workspace-shell.scout-pane :is(.pane-head,.pane-strip):not([hidden]) {
+  box-sizing:border-box;flex:none;position:relative;
+  width:100vw;max-width:none;margin:0 calc(50% - 50vw);
+  height:var(--pane-bar);min-height:var(--pane-bar);
+  padding:0 var(--pane-edge) 0 calc(var(--pane-edge) + 4px);
+  background:var(--raised);border:0;border-bottom:1px solid var(--divider);
+  border-radius:0;box-shadow:none;
+}
 body.workspace-shell.scout-pane .pane-head {
-  display:flex;align-items:center;flex-wrap:nowrap;box-sizing:border-box;
-  min-height:54px;height:54px;gap:5px;position:relative;
-  padding:0 0 0 4px;margin:0;flex:none;border:0
+  display:flex;align-items:center;flex-wrap:nowrap;gap:5px
 }
-body.scout-pane .pane-head::after {
-  content:"";position:absolute;bottom:0;inset-inline:-24px;
-  border-bottom:1px solid var(--divider);pointer-events:none
+body.workspace-shell.scout-pane :is(.agents-bar.pane-head,.bot-heading.pane-strip):not([hidden]) {position:sticky;top:0}
+body.workspace-shell.scout-pane .agents-page > .automation-search:not([hidden]) {margin-top:10px}
+/* The mail reader keeps the second row for the sender and actions. */
+body.scout-pane .comm-connected-mail:has(>.comm-mail-surface.drill) {
+  background:linear-gradient(var(--raised) calc(var(--pane-bar) - 1px),var(--divider) 0 var(--pane-bar),transparent 0);
 }
-body.workspace-shell.scout-pane .pane-head.calendar-workbar {padding-inline:20px 16px}
-body.workspace-shell.scout-pane .agents-bar.pane-head {position:sticky;top:0;margin-block-start:-8px}
+body.scout-pane .comm-mail-surface.drill .comm-reader-actions {grid-template-rows:var(--pane-bar)}
+body.workspace-shell.scout-pane #workspace-content:has(.agents-page,.tool-header,#plugin-catalog:not([hidden]),.activity-page,.task-inspector-heading),
+body.workspace-shell.scout-pane .tool-page:has(>.pane-head,>.pane-strip),
+body.workspace-shell.scout-pane .comm-page:has(>.messages-toolbar),
+body.workspace-shell.scout-pane .activity-page:has(>.pane-strip),
+body.workspace-shell.scout-pane .slack-inbox-pane:has(>.pane-strip),
+body.workspace-shell.scout-pane #plugin-catalog:has(>.pane-strip) {margin-block-start:0;padding-block-start:0!important}
+body.workspace-shell.scout-pane :is(.tool-header,.catalog-toolbar,.inbox-title).pane-strip {
+  display:flex;align-items:center;gap:6px;
+}
+body.scout-pane .pane-strip :is(h1,h2){font-size:14px;line-height:1.2;margin-block:0}
+body.scout-pane .pane-strip .tool-action {flex-shrink:0}
+body.scout-pane .tool-header.pane-strip h2 {flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.scout-pane main:has(.pane-fallback) .scout-home-title{margin-top:10px}
+@media(max-width:620px){
+  body.workspace-shell.scout-pane .tool-header.pane-strip > .tool-action:has(svg) {
+    width:32px;height:32px;min-width:0;gap:0;justify-content:center;padding:0;
+  }
+  body.scout-pane .tool-header.pane-strip .tool-action:has(svg) span:not(:has(svg)) {display:none}
+}
+body.scout-pane .pane-strip.messages-toolbar{align-items:center}
+body.scout-pane .pane-head + .page-search-row:not([hidden]){margin-top:6px}
+body.workspace-shell.scout-pane .pane-fallback.pane-head{position:sticky;top:0;z-index:3}
+body.scout-pane main:has(.pane-fallback) #empty{border-top:0}
 body.scout-pane .agents-bar.pane-head .pane-agent-filter {margin-inline-end:auto}
 body.scout-pane .agents-bar.pane-head .pane-agent-filter svg:first-child {display:none}
 body.scout-pane .agents-bar.pane-head [aria-label="Create agent"] {font-size:0;gap:0}
@@ -107,15 +140,15 @@ body.workspace-shell.scout-pane .pane-head :is(.calendar-controls,.record-tools)
 body.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button svg {height:16px;width:16px;stroke-width:1.55}
 body.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button:hover {color:var(--text)}
 @media(max-width:455px){
-  body.workspace-shell.scout-pane .pane-head {height:48px;min-height:48px;gap:3px}
-  body.workspace-shell.scout-pane .pane-head.calendar-workbar {padding-inline:10px}
+  body.workspace-shell.scout-pane {--pane-bar:48px;--pane-edge:10px}
+  body.workspace-shell.scout-pane .pane-head {gap:3px}
   body.workspace-shell.scout-pane .pane-head :is(.mail-toolbar-menu-trigger,.calendar-create,.task-menu-trigger) {width:40px}
   body.workspace-shell.scout-pane .pane-head :is(.calendar-controls,.record-tools)>button {width:27px;min-width:0}
   body.scout-pane .pane-name {font-size:13px;gap:5px;margin-right:1px}
   body.scout-pane .pane-location {font-size:12px;padding-inline:8px;gap:4px}
 }
 @media(max-width:375px){
-  body.workspace-shell.scout-pane .pane-head {height:auto;min-height:46px;flex-wrap:wrap;padding-block:5px}
+  body.workspace-shell.scout-pane :is(.pane-head,.pane-strip):not([hidden]) {height:auto;flex-wrap:wrap;padding-block:5px}
   body.scout-pane .pane-head :is(.comm-tools,.calendar-search-row) {flex-shrink:0}
 }
 
@@ -176,10 +209,9 @@ body.scout-pane .mail-summary>span:not(:first-child) {margin-left:4px}
 body.workspace-shell.scout-pane {--shell-top-row:0px;--task-top:0px;--meeting-top:0px}
 body.workspace-shell.scout-pane #workspace-content:has(.crm-page),
 body.workspace-shell.scout-pane .comm-page:has(>.mail-toolbar) {padding-block-start:0!important}
-body.workspace-shell.scout-pane .pane-head:not([hidden]) {padding-block:0!important}
 body.workspace-shell.scout-pane .pane-head .crm-create {width:32px!important}
-body.workspace-shell.scout-pane .drive-task-controls.pane-head {top:0;position:sticky}
-body.workspace-shell.scout-pane .drive-task-controls + .page-search-row:not([hidden]) {top:54px}
+body.workspace-shell.scout-pane .drive-task-controls.pane-head:not([hidden]) {top:0;position:sticky}
+body.workspace-shell.scout-pane .drive-task-controls + .page-search-row:not([hidden]) {top:var(--pane-bar)}
 body.scout-pane .crm-workspace.has-selection .pane-person {padding-inline:4px}
 body.scout-pane .pane-head .comm-tools .mail-toolbar-menu-trigger {text-indent:0}
 

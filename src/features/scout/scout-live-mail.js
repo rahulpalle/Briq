@@ -632,7 +632,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
   }
   function route(text,start){
     if(!inCall() || !start.mail || start.decision || chat.status().decision)return false;
-    const command=scoutLiveWorkflows.normalize(text);
+    const command=scoutLiveWorkflows.normalize(text,views.displayed);
     const focused=shown() && workflow.focus()==='Mail';
     const local=scoutMailIntent(command,shown());
     const named=local?.kind==='folder'?null:scoutMailOpenRequest(text,focused);

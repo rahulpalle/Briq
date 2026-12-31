@@ -27,14 +27,25 @@ const scoutLiveWorkflows=(()=>{
   const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inbox|mail|emails?|gmail|outlook|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?)\b/gi;
   // Normalize spoken navigation only. Preserve dictated text and never
   // reinterpret confirmation, delivery, or edit commands.
-  function normalize(input){
+  function normalize(input,displayed=[]){
     const command=clean(input)
       .replace(/^(?:(?:hey|hi|scout|please|now|ok(?:ay)?)[ ,.!]+|(?:can|could|would|will) (?:you|u) (?:please )?)+/i,'')
       .replace(/^(?:(?:can|could|may) i see|let me see|i (?:want|need) to see|put up|bring up|pull up|display|take me to|switch (?:this )?chat to) /i,'show ')
       .replace(/^(show|open)(?: me)? (?:the |a )?(?:screen|page|view|app) (?:for|with|of|showing) /i,'$1 ')
       .replace(/^(show|open|switch to)(?: me)? (.+?) (?:on (?:my |the |this )?screen|on here|in (?:this|the) call|screen|page|app)(?: too| as well)?[.?!]*$/i,
         (whole,verb,what)=>identify(what)?verb+' '+what:whole)
-      .replace(/^(add|also show) (.+?) to (?:this|the|my) (?:screen|view|call|layout)[.?!]*$/i,'add $2');
+      .replace(/^(add|also show) (.+?) to (?:this|the|my) (?:screen|view|call|layout)[.?!]*$/i,'add $2')
+      .replace(/^(open|click(?: on)?|read) (.+? (?:email|message|thread|one)|it) (?:in here|here|in this (?:pane|view|call))[.?!]*$/i,'$1 $2');
+    // Refer to the mounted four panes, never a hidden pane or an old order.
+    if(displayed.length===4){
+      const corner=/^(open|click(?: on)?|select|highlight|read) (.+?) (?:in|on|from) (?:the )?(top|bottom)[ -](left|right)(?: pane| view| screen| panel| corner)?[.?!]*$/i.exec(command);
+      if(corner && !/["“]|\b(?:then|and|called|named|titled|from|about|send|delete|draft)\b/i.test(corner[2])){
+        const name=displayed[(corner[3].toLowerCase()==='bottom'?2:0)+(corner[4].toLowerCase()==='right'?1:0)];
+        if(name!=='Mail')return corner[1]+' '+corner[2]+' in '+name;
+        const order=/^(?:the )?(\w+)(?: one| result| item| email| message| row)?$/i.exec(corner[2]);
+        if(order && number(order[1].toLowerCase())!==null)return corner[1]+' '+order[1]+' email';
+      }
+    }
     return /^(?:show|open|check|read|add|review|search|find|look at|go over|go through|walk me through|switch to|what|when|which|how many|are there|do i|prepare|plan|compare|list|summari[sz]e|see)\b/i.test(command) &&
       !/\b(?:subject|body|saying|say|titled|called|named|send|delete|approve|draft|reply|compose|write|archive)\b|["“]/i.test(command)?command:input;
   }
@@ -73,7 +84,10 @@ const scoutLiveWorkflows=(()=>{
       .replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|(?:ok(?:ay)?|please|now|then|and then|next,)[ ,]+|(?:can|would|could|will) (?:you|u) )+/i,'');
     const relative=/ (?:in (?:a )?split[- ]?(?:screen|view)|next to it|beside it|alongside it|side by side)$/i.test(s);
     s=s.replace(/ (?:in (?:a )?split[- ]?(?:screen|view)|next to it|beside it|alongside it|side by side)$/i,'');
+    s=s.replace(/^(?:click(?: on| into)?|open up) /i,'open ');
     if(/^(?:next|previous)(?: one| item| result)?$/i.test(s))s='open '+s;
+    if(/^(?:open|select|highlight|read) /i.test(s) && !/["“]|\b(?:called|named|from|about|titled)\b/i.test(s))
+      s=s.replace(/ (?:in here|in this (?:pane|view|call)|here)$/i,'');
     const op=(name,kind,args={})=>name && (name!=='Mail' || kind==='scroll')?{name,kind,relative,...args}:null;
     let m;
     if((m=/^(?:search|filter|find in|look in) (?:in )?(.+?) (?:for|by|to) (.+)$/i.exec(s)) && identify(m[1]))
@@ -98,16 +112,37 @@ const scoutLiveWorkflows=(()=>{
        (/calend[ae]r/i.test(s) || focus==='Calendar'))return op('Calendar','date',{value:m[1].toLowerCase()});
     if((m=/^(?:show|read|list)(?: me)? (?:what['’]s visible|the visible (?:items|rows|results)|the results)(?: (?:in|on) (.+))?$/i.exec(s)))
       return op(m[1]?identify(m[1]):focus,'read');
+    if((m=/^(open|select|highlight|point to|show|read) (it|this|that|next|previous) (?:in|on|from) (.+)$/i.exec(s)))
+      return op(identify(m[3]),'item',{index:m[2].toLowerCase(),verb:m[1].toLowerCase()});
     if((m=/^(open|select|highlight|point to|show|read) (?:me )?(?:the |my )?(\w+)(?: (.+?))?(?: (?:in|on|from) (?:the |my )?(.+))?$/i.exec(s.toLowerCase()))){
       const [,verb,index,noun='',page]=m;
       const item=/^(?:one|it|item|result|row|entry|that one|this one|selected one|highlighted one)?$/.test(noun);
       const name=page?identify(page):item?focus:kinds[noun]||identify(noun);
-      if(page && !item && number(index)!=null)return null;
+      if(page && !item && number(index)!=null && (kinds[noun]||identify(noun))!==name &&
+         !(name==='Calendar' && noun==='meeting'))return null;
       if(number(index)!=null || /^(this|that|it|selected|highlighted|next|previous)$/.test(index))
         return op(name,'item',{index,verb});
     }
+    if(!/^(?:open|select|highlight|point to) /i.test(s) ||
+       /[;\n]|\b(?:and|then) (?:also |then )?(?:send|delete|run|start|join|write|reply|add|make|create|mark|archive|update|tell|review|check|read|summari[sz]e|draft|approve|edit)\b/i.test(s))return null;
+    const named=(verb,title,name)=>{
+      const term=title.trim().replace(/^["“'‘](.+)["”'’]$/,'$1').trim();
+      return term?op(name,'item',{term,verb:verb.toLowerCase()}):null;
+    };
     if((m=/^(open|select|highlight|point to) (.+?) (?:in|on|from) (.+)$/i.exec(s)) && identify(m[3]))
-      return op(identify(m[3]),'item',{term:m[2],verb:m[1].toLowerCase()});
+      return named(m[1],m[2],identify(m[3]));
+    // A named record opens through its native list. The title is data.
+    if((m=/^(open|select|highlight) (?:the |my )?(\w+|calendar event) (?:called|named|titled) (.+)$/i.exec(s))){
+      const noun=m[2].toLowerCase();
+      return named(m[1],m[3],noun==='calendar event'?'Calendar':kinds[noun]||identify(noun));
+    }
+    if((m=/^(open|select|highlight) (?:the |my )?(.+?) (bot|agent|task|event|appointment|meeting|contact|skill|automation|folder|document|note|sheet|scenario|organization|plugin)$/i.exec(s))){
+      const term=m[2],noun=m[3].toLowerCase();
+      if(/\b(?:and|plus|email|mail|from|with|alongside|in|for|about|called|titled|named)\b/i.test(term) ||
+         /^(?:a|an|new|another|blank|create|add|my|the)$/i.test(term) || identify(term))return null;
+      const page=noun==='meeting' && /^\d{1,2}:\d{2}(?: ?[ap]m)?$/i.test(term)?'Calendar':kinds[noun]||identify(noun);
+      return named(m[1],term,page);
+    }
     return null;
   }
 
@@ -144,6 +179,24 @@ const scoutLiveWorkflows=(()=>{
          selection.doc.URL!==selection.url || (!selection.open && (!visible(selection.node) || textOf(selection.node)!==selection.title)))return;
       return selection;
     }
+    // A title without an app name must match exactly one loaded row.
+    // Recheck its identity after the pointer moves. Never infer a button by text.
+    function byTitle(part){
+      const m=/^(?:open|click(?: on)?) (?:the |my )?(.+?)(?: in here| in this view)?[.?!]*$/i.exec(part);
+      if(!m || !views.frame || identify(m[1]) || /\b(?:email|mail|message|thread|send|delete|run|join|and|then|from|about|draft|reply|new|first|last|next|previous)\b/i.test(m[1]))return;
+      const term=m[1].toLowerCase();
+      const matches=[];
+      for(const name of views.displayed){
+        if(name==='Mail' || name==='Home')continue;
+        const root=views.frame(name)?.contentDocument?.querySelector('body.scout-pane main');
+        if(!root)continue;
+        for(const node of rows(root,name)){
+          const title=node.querySelector('.fc-list-event-title')?.innerText || node.title || node.innerText?.split('\n')[0];
+          if(clean(title).toLowerCase()===term)matches.push({name,kind:'item',verb:'open',node});
+        }
+      }
+      return matches.length===1?matches[0]:null;
+    }
     function plan(input){
       const active=views.active;
       if(/^(?:retry|try (?:that )?again)[.!]?$/i.test(input.trim()) && failed)return failed;
@@ -165,6 +218,7 @@ const scoutLiveWorkflows=(()=>{
       const actions=[];
       for(const part of parts){
         let action=parse(part,name);
+        if(!action && parts.length===1)action=byTitle(part);
         if(!action && parts.length>1){
           const m=/^(?:open|show|add|bring up) (.+?)(?: in (?:a )?split[- ]?(?:view|screen))?$/i.exec(part);
           const app=m && identify(m[1]);
@@ -318,8 +372,16 @@ const scoutLiveWorkflows=(()=>{
       const {term,index,verb}=action;
       const prior=current();
       let at=number(index);
-      if(term){
-        const matches=list.filter(el=>textOf(el).toLowerCase().includes(term.toLowerCase()));
+      if(action.node)at=list.indexOf(action.node);
+      else if(term){
+        const key=text=>clean(text).toLowerCase().replace(/(\d) (am|pm)\b/g,'$1$2');
+        const target=key(term);
+        const matches=list.filter(el=>{
+          const text=key(textOf(el));
+          if(name==='Calendar' && /^\d{1,2}:\d{2}(?:[ap]m)?$/.test(target))
+            return text.split(' ')[0].replace(/(am|pm)$/,'')===target || text.split(' ')[0]===target;
+          return text.includes(target);
+        });
         if(matches.length>1)fail('Several results match in '+name+'. Which number?');
         at=list.indexOf(matches[0]);
       }else if(at===-1)at=list.length-1;
@@ -347,7 +409,7 @@ const scoutLiveWorkflows=(()=>{
         if(frame.contentDocument!==doc || doc.URL!==before || !visible(node) ||
            doc.querySelector('dialog[open],.crm-detail,.task-detail-layout,.conversation-open') || node.getAttribute('aria-current')==='true'){
           selection={name,node,doc,title:label,url:doc.URL,open:true};
-          return '';
+          return 'Opened in '+name+'.';
         }
         fail('I selected '+label+' but couldn’t verify it opened.');
       }

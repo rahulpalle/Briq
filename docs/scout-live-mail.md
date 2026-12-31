@@ -21,6 +21,8 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 | Search my inbox for Priya | Show results in Mail. |
 | Star the first email | Highlight the target and wait for confirmation. |
 | Open sent mail | Show the Sent folder. |
+| Show four views | In a fresh call, open Mail and Calendar above Bots and Tasks. |
+| Show Mail, Calendar, Bots and Tasks in a two-by-two grid | Request those four apps in that order, even after viewing other apps. |
 | Show Mail and Calendar | Show the two pages side by side on a wide screen. |
 | Add CRM | Keep the first page large and stack the other two. |
 | Also show Tasks | Arrange four pages in a grid. |
@@ -28,7 +30,7 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 | Swap the first and last views | Exchange the two pages without reloading either. |
 | Keep only CRM and Mail | Show two pages in the requested order. |
 | Show only Calendar | Focus on one page. |
-| Go back to four views | Reuse recent pages, filling any empty slots from Mail, CRM, Calendar and Tasks. |
+| Go back to four views | Reuse recent pages, filling any empty slots from Mail, Calendar, Bots and Tasks. |
 | Restore the previous layout | Return to the last ordered set of pages. |
 | Replace CRM with Tasks | Change just that slot, or swap if Tasks is already shown. |
 | Close Mail | Remove Mail. An open draft stays available in the current call. |
@@ -38,7 +40,7 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 
 Open the arrow next to the fullscreen control at the bottom and choose **Manage views**. Select an open page to move it first, use plus to add another page, or remove a page with its close control. A fifth view prompts for a replacement. Each destination has at most one frame. The 32 destinations are Mail, CRM, Calendar, Tasks, Meetings, Notes, Messages, Docs, Sheets, Slides, Files, Bots, Skills, Automations, Triggers, Code, Simulations, Organizations, Plugins, Forms, Drawings, Charts, Databases, Activity, Snippets, PDFs, Space, Shared, Starred, Chats, Home and Trash.
 
-The workspace shows two columns when at least 760 CSS pixels are available and two rows when at least 460 pixels of content height are available. A smaller screen retains all selected pages in the picker. The picker highlights the visible pages. Returning to a larger window restores the grid. Captions, typing, and confirmation controls use the footer.
+The two-by-two grid needs 760 by 420 CSS pixels inside the call’s workspace. A narrow window stacks two pages when at least 460 pixels of content height are available. A smaller screen retains all selected pages in the picker. The picker highlights the visible pages. Returning to a larger window restores the grid. Captions, typing, and confirmation controls use the footer.
 
 An explicitly closed page may need to reload when reopened. Focusing or rearranging pages keeps the original documents. A protected editor can occupy a hidden slot until it is closed. A layout change invalidates a pending Mail confirmation. Leaving the conversation, revoking workspace access or ending the call releases the frames.
 
@@ -52,6 +54,10 @@ A request for a comparison can show the named pages and pass the question to the
 | Show next week in Calendar | Move the current Calendar forward a week. Dates such as 2027-01-08 also work. |
 | Show completed tasks | Choose Completed in the Tasks filter. |
 | Search Bots for research | Filter the native list. “Open that one” opens the highlighted result. |
+| Open the second email | Open the native reader while keeping the other panes in place. |
+| Open the first event on my calendar | Open the event in Calendar. |
+| Open the Research analyst bot | Open the matching bot without running it. |
+| Open the first item in the bottom right | In a four-pane grid, use the app currently in that position. |
 | Put this on the left | Move the last active pane to the first position. |
 | Read the visible results | Read up to five visible rows in the focused list. |
 | Plan my day | Open Calendar and Tasks together and pass the entire request to Scout. |

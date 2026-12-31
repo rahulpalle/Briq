@@ -1,4 +1,4 @@
-// This adapter runs only inside a same-origin fullscreen Scout frame. Keep
+// This adapter runs only inside a same-origin Scout call frame. Keep
 // native controls, event handlers, popovers and provider capability checks.
 if(window.frameElement?.hasAttribute('data-scout-view')){
   window.installScoutPane=function(name){
@@ -91,7 +91,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
           title.append(node('i','','·'));
           const [filter,create]=header.querySelectorAll('.tool-action');
           filter?.classList.add('pane-agent-filter');
-          if(create)create.ariaLabel='Create agent';
+          if(create && name==='Bots')create.ariaLabel='Create agent';
         }
       }
       if(mail){
@@ -106,13 +106,36 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         if(!button.closest('[popover]'))button.title=button.ariaLabel;
       }
     }
-    const nativeHeaders='.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions,.agents-bar:has([aria-label="Search agents"])';
+    const nativeHeaders='.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions,.agents-bar:has(.tool-action)';
+    // Some pages already have a title and toolbar. Keep those controls in
+    // place. File lists normally get their title from the hidden workspace tab.
+    const nativeStrips='.messages-toolbar:not(.mail-toolbar),.tool-page > .tool-header,.bot-heading,.task-inspector-heading,#plugin-catalog:not([hidden]) > .catalog-toolbar,.activity-page > .inbox-title';
+    const fallbackNames=['Notes','Docs','Sheets','Slides','Files','Forms','Drawings','Charts','Databases',
+      'Snippets','PDFs','Space','Shared','Starred','Chats','Home','Trash'];
+    if(fallbackNames.includes(name)){
+      const strip=node('header','pane-head pane-fallback');
+      strip.append(node('div','pane-name',name));
+      document.querySelector('body > main')?.prepend(strip);
+    }
     let queued=false;
     function refresh(){
       queued=false;
       const header=document.querySelector(nativeHeaders);
       if(header && !header.classList.contains('pane-head'))toolbar(header);
       else header?.paneSync?.();
+      const strip=document.querySelector('main')?.querySelector(nativeStrips);
+      if(strip && !strip.classList.contains('pane-strip')){
+        strip.classList.add('pane-strip');
+        for(const button of strip.querySelectorAll('.tool-header > .tool-action:has(svg)')){
+          const label=button.textContent.trim();
+          if(!label)continue;
+          if(!button.title)button.title=label;
+          if(!button.ariaLabel)button.ariaLabel=label;
+          for(const child of [...button.childNodes]){
+            if(child.nodeType===Node.TEXT_NODE)child.replaceWith(node('span','pane-action-label',child.textContent));
+          }
+        }
+      }
     }
     const changes=new MutationObserver(events=>{
       if(queued || !events.some(event=>[...event.addedNodes].some(n=>n.nodeType===1)))return;

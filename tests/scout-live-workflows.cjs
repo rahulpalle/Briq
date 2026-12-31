@@ -72,6 +72,55 @@ async function test(){
       await Promise.all(names.map(name=>pane(name).locator('body.scout-pane main').waitFor()));
       assert.deepEqual(await shown(),names);
     };
+    async function verifyHeaders(theme,names){
+      await page.evaluate(t=>synchronousTheme.set(t),theme);
+      await Promise.all(names.map(name=>pane(name).locator('html[data-theme='+theme+'] main :is(.pane-head,.pane-strip):visible').first().waitFor()));
+      const headers=await call.locator('iframe:visible').evaluateAll(frames=>frames.map(f=>{
+        const bar=[...f.contentDocument.querySelectorAll('main .pane-head,main .pane-strip')].find(el=>el.offsetHeight);
+        const r=bar.getBoundingClientRect(),style=getComputedStyle(bar);
+        const buttons=[...bar.querySelectorAll('button')].filter(n=>n.offsetHeight && !n.closest('[popover]') && n.checkVisibility());
+        return {name:f.dataset.scoutView,fill:style.backgroundColor,border:style.borderBottomWidth,height:r.height,
+          flush:Math.abs(r.x)<1 && r.top===0 && Math.abs(r.width-f.clientWidth)<1 && bar.scrollWidth<=f.clientWidth+1,
+          fit:buttons.every(n=>{const b=n.getBoundingClientRect();return b.x>=-1 && b.right<=f.clientWidth+1 && b.y>=-1 && b.bottom<=r.bottom+1;})};
+      }));
+      assert.equal(headers.length,names.length);
+      for(const head of headers){
+        assert.equal(head.fill,theme==='light'?'rgb(247, 247, 248)':'rgb(23, 23, 23)',head.name);
+        assert.equal(head.border,'1px',head.name);
+        assert.equal(head.height,headers[0].height,head.name);
+        assert.ok(head.flush && head.fit,JSON.stringify(head));
+      }
+    }
+    const grid=['Mail','Calendar','Bots','Tasks'];
+    await page.setViewportSize({width:1280,height:720});
+    await voice('Show four views.');
+    await Promise.all(grid.map(name=>pane(name).locator('.pane-head').waitFor()));
+    assert.deepEqual(await shown(),grid);
+    await page.setViewportSize({width:1050,height:820});
+    await type('Show only Calendar');
+    assert.deepEqual(await shown(),['Calendar']);
+    await voice('Show Mail, Calendar, Bots, and Tasks together.');
+    await pane('Mail').locator('.mailbox-row').first().waitFor();
+    await pane('Tasks').locator('.preview-task-row').first().waitFor();
+    await pane('Calendar').locator('.fc-list-event').first().waitFor();
+    await pane('Bots').locator('.agents-open').first().waitFor();
+    await once('Search bots for research','Search applied in Bots');
+    assert.deepEqual(await shown(),grid);
+    await once('Highlight the first one in the bottom right','Check revised mobile screens');
+    await voice('Open the second one in the top left');
+    await pane('Mail').locator('.comm-reader-actions h1').filter({hasText:'Design review'}).waitFor();
+    await type('Open the first event on my calendar');
+    const event=pane('Calendar').locator('dialog[open]');
+    await event.filter({hasText:'Product sync'}).waitFor();
+    await event.evaluate(d=>d.close());
+    await voice('Open the task called Prepare weekly update');
+    await pane('Tasks').locator('.task-detail-heading-title').filter({hasText:'Prepare weekly update'}).waitFor();
+    await type('Open the Research analyst bot');
+    await page.waitForFunction(()=>document.querySelector('iframe[data-scout-view=Bots]').contentDocument.URL.endsWith('/general-research'));
+    assert.deepEqual(await shown(),grid);
+    await type('Close all views');
+    assert.deepEqual(await shown(),[]);
+    console.log('PASS voice grid, positional commands, native Mail, Calendar, Tasks and bot detail');
     const names=await page.evaluate(()=>scoutLiveViews.names);
     assert.equal(names.length,32);
     for(let i=0;i<names.length;i+=4){
@@ -79,8 +128,12 @@ async function test(){
       await page.waitForFunction(()=>[...document.querySelectorAll('.scout-live iframe:not([hidden])')].every(f=>
         f.contentDocument?.readyState==='complete' && f.contentWindow.tabNavigationController && f.contentDocument.body.innerText.trim()));
       assert.equal(page.url(),parent);
+      await page.setViewportSize({width:880,height:780});
+      await verifyHeaders('light',names.slice(i,i+4));
+      await page.setViewportSize({width:1440,height:900});
+      await verifyHeaders('dark',names.slice(i,i+4));
     }
-    console.log('PASS all 32 native destinations opened in groups of four');
+    console.log('PASS 32 native destinations with full-width toolbars in both themes');
     await show(['Mail','CRM','Calendar','Tasks']);
     await pane('CRM').locator('.crm-entry').first().waitFor();
     await once('Search CRM for Noah','Search applied in CRM',true);
