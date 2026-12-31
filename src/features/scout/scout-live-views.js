@@ -210,9 +210,36 @@ const scoutLiveViews=(()=>{
     return icon;
   }
 
-  function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded}){
+  function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded,showFileMode}){
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
+    let expanded;
+    const fileViews=new Set(['Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
+    // Expansion is a presentation change. Never rebuild the layout, unload
+    // another editor, or change the user's previous-layout history.
+    function exitFile(){
+      if(!expanded)return;
+      const {origin}=expanded;
+      expanded=null;
+      delete dialog.dataset.expandedFile;
+      resize();
+      return origin;
+    }
+    function restoreFile(){
+      const origin=exitFile();
+      if(!origin)return false;
+      if(origin!==dialog.dataset.view)showFileMode(origin);
+      return true;
+    }
+    function toggleFile(name,frame){
+      if(suspended || frames.get(name)!==frame || !displayed.includes(name) || !dialog.open || surface.inert)return;
+      if(restoreFile())return;
+      expanded={name,origin:dialog.dataset.view};
+      dialog.dataset.expandedFile=name;
+      pointer.hidden=true;
+      if(expanded.origin!=='Fullscreen')showFileMode('Fullscreen');
+      resize();
+    }
     const header=dialog.querySelector('header');
     const options=dialog.querySelector('.voice-options');
     const modes=dialog.querySelector('#voice-views');
@@ -296,20 +323,33 @@ const scoutLiveViews=(()=>{
       // Reserve the real card gap before deciding whether two native pages
       // fit. Compact panes can be promoted without shrinking their controls.
       const gap=parseFloat(getComputedStyle(surface).gap);
-      const columns=w>=760+gap?2:1;
-      const rows=h>=(columns===2?420:460)+gap?2:1;
+      const filesOnly=active.every(name=>fileViews.has(name));
+      const columns=w>=(filesOnly?320:760)+gap && !(filesOnly && active.length===2 && w<600 && h>=420+gap)?2:1;
+      const rows=h>=(filesOnly?340:columns===2?420:460)+gap?2:1;
       const capacity=columns*rows;
       displayed=active.slice(0,capacity);
       if(active.length<=capacity)promoted=null;
       if(active.length>capacity && promoted && !displayed.includes(promoted))displayed[capacity-1]=promoted;
+      if(expanded)displayed=[expanded.name];
       surface.dataset.count=displayed.length;
       surface.classList.toggle('stacked',columns===1);
+      surface.classList.toggle('even-split',w<970);
       for(const [name,f] of frames){
         const slot=displayed.indexOf(name);
+        const returning=f.hidden && slot>=0;
         f.hidden=slot<0;
         f.inert=slot<0;
+        if(returning)f.contentWindow?.scoutRefreshPreview?.();
         f.style.order=String(slot);
         f.dataset.slot=String(slot+1);
+        // The tall pane in a three-way split cannot infer the height of
+        // the two smaller panes from its own media queries.
+        f.contentDocument?.documentElement?.toggleAttribute('data-scout-three',displayed.length===3);
+        const zoomed=expanded?.name===name;
+        if(zoomed!==f.hasAttribute('data-file-expanded')){
+          f.toggleAttribute('data-file-expanded',zoomed);
+          f.contentWindow?.scoutFileExpanded?.(zoomed);
+        }
       }
       const caption=displayed.length===active.length ? active.length+(active.length===1?' view':' views'):
         displayed.length+' of '+active.length;
@@ -334,6 +374,16 @@ const scoutLiveViews=(()=>{
       frame.addEventListener('load',()=>{
         if(frames.get(name)!==frame || !frame.contentDocument)return;
         const doc=frame.contentDocument,win=frame.contentWindow;
+        doc.documentElement.toggleAttribute('data-scout-three',displayed.length===3);
+        win.scoutToggleFile=()=>toggleFile(name,frame);
+        win.scoutFileExpanded?.(expanded?.name===name);
+        doc.addEventListener('keydown',e=>{
+          if(e.key==='Escape' && !e.defaultPrevented && expanded?.name===name &&
+              !doc.querySelector('dialog[open],:popover-open')){
+            e.preventDefault();
+            restoreFile();
+          }
+        });
         win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
         for(const type of ['pointerdown','keydown','wheel','touchstart']){
           doc.addEventListener(type,event=>{toggle(false);interact(name,event);},{capture:true,passive:true});
@@ -357,6 +407,8 @@ const scoutLiveViews=(()=>{
       discarded(key);
     }
     function clear(discard){
+      exitFile();
+      delete dialog.dataset.liveCount;
       toggle(false);
       suspended=false;
       size.disconnect();
@@ -382,11 +434,13 @@ const scoutLiveViews=(()=>{
       const removable=[...frames.keys()].filter(p=>!views.includes(p)&&!protectedPage(frames.get(p)));
       const count=frames.size+needed.length-limit;
       if(count>removable.length)return 'Finish the open editor before replacing that view.';
+      if(expanded && active.join()!==views.join())exitFile();
       for(const key of removable)if(drop.includes(key)||frames.size+needed.length>limit)remove(key);
       if(active.length && active.join()!==views.join())previous=active;
       const added=views.filter(p=>!active.includes(p));
       promoted=added.length===1 && active.every(p=>views.includes(p)) ? added[0] : null;
       active=views;
+      dialog.dataset.liveCount=String(views.length);
       recent=unique([...active,...recent]);
       surface.hidden=false;
       if(!surface.isConnected){surface.append(pointer);stage.prepend(surface);}
@@ -409,6 +463,7 @@ const scoutLiveViews=(()=>{
     // pane is eligible for automation, nor can it receive user input.
     function suspend(){
       if(!active.length || suspended)return;
+      exitFile();
       suspended=true;
       toggle(false);
       size.disconnect();
@@ -423,10 +478,11 @@ const scoutLiveViews=(()=>{
     }
     function reveal(name){
       if(!active.includes(name) || suspended)return false;
+      if(expanded && expanded.name!==name)exitFile();
       if(!displayed.includes(name)){promoted=name;resize();}
       return displayed.includes(name);
     }
-    return {clear,apply,ensureMail,suspend,resume,reveal,resize,
+    return {clear,apply,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},

@@ -146,7 +146,7 @@ function scoutCallMailRead(part,focus){
   if(intent?.kind==='folder' && intent.folder!=='tags')return intent;
 }
 
-window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
+window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
   const stage=dialog.querySelector('.voice-stage');
   const make=(tag,cls,label)=>{
     const el=document.createElement(tag);
@@ -193,7 +193,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     confirm.hidden=true;
     summary.textContent='';
   }
-  const views=scoutLiveViews.create({dialog,surface,stage,pointer,closeButton,signal,
+  const views=scoutLiveViews.create({dialog,surface,stage,pointer,closeButton,signal,showFileMode,
     change:action=>{
       if(!inCall() || chat.status().away || busy || chat.status().decision)return;
       if(dialog.dataset.view==='Minimize')showReview();
@@ -861,5 +861,6 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     if(!links.every(link=>!link.record && !link.taskId && panes.some(win=>win?.scoutFileContext?.()?.id===link.id)))return false;
     return links.length>0 || !!reply.id && panes.some(win=>win?.document.querySelector('.scout-output-inline')?.dataset.reply===reply.id);
   }
-  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,get open(){return views.open;}};
+  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,
+    exitFile:views.exitFile,restoreFile:views.restoreFile,get open(){return views.open;}};
 };

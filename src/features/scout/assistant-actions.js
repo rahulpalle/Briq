@@ -15,7 +15,7 @@ function validateAssistantActions(actions) {
   if (!Array.isArray(actions) || !actions.length || actions.length>32) throw Error('Use between one and 32 actions in a request.');
   // Larger batches are only for atomic, local creation. Keep the existing
   // ceiling for edits to existing data, calendar reservations and drafts.
-  if(actions.length>12 && actions.some(a=>!['create_folder','add_task','create_note','create_file'].includes(a?.action)))
+  if(actions.length>12 && actions.some(a=>!['create_folder','add_task','create_note','create_file','write_file'].includes(a?.action)))
     throw Error('Use up to twelve actions for mixed edits or meeting and email requests.');
   for (const action of actions) {
     const fields=action && Object.hasOwn(assistantActionFields,action.action) && assistantActionFields[action.action];

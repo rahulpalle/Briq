@@ -264,7 +264,8 @@ async function test(){
     assert.deepEqual(await shown(),['Tasks','Mail','CRM','Calendar']);
     await call.locator('.voice-back').click();
     await call.locator('.voice-restore').waitFor();
-    assert.deepEqual(await shown(),['Tasks']);
+    assert.equal(await call.getAttribute('data-view'),'Miniplayer');
+    assert.deepEqual(await shown(),['Tasks','Mail','CRM','Calendar']);
     await call.locator('.voice-restore').click();
     await call.locator('.voice-full').click();
     await frame('Tasks').waitFor();

@@ -131,7 +131,8 @@ async function test(){
     await call.locator('.voice-restore').waitFor();
     resume();
     await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='Finished.');
-    assert.deepEqual(await visible(),['Calendar']);
+    assert.equal(await call.getAttribute('data-view'),'Miniplayer');
+    assert.deepEqual(await visible(),['Calendar','Tasks']);
     await call.locator('.voice-restore').click();
     await call.locator('.voice-full').click();
     await pane('Calendar').locator('.calendar-controls').waitFor();

@@ -64,6 +64,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         return true;
       }
       if(records)return view!=='Meetings' && view!=='Scheduled';
+      window.scoutRefreshPreview?.();
       if(name==='Charts' && scoutEditorHere()?.type==='Chart'){
         const report=scoutEditorHere().readFile().content;
         const source=report.source?.sheetId && scoutStoredFile(report.source.sheetId);
@@ -290,9 +291,43 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
 // Keep saved files inside their own same-origin call pane. The workbook
 // inspector never registers a second editing session or saves a preview.
 function installCallFiles(name,strip){
-  let output,sequence=0;
+  let output,refreshTimer,sequence=0;
+  // Storage changes also arrive for every new chat turn. Refresh a
+  // read-only preview only if its own saved file changed. Let the call's
+  // more specific edit (with its target range) take priority.
+  window.scoutRefreshPreview=()=>{
+    const panel=output,file=panel?.scoutSource;
+    if(!file || window.frameElement?.hidden)return;
+    const latest=scoutStoredFile(file.id);
+    if(!latest || latest.type!==file.type){backToList(close);return;}
+    if(sameScoutValue(file,latest))return;
+    const token=sequence;
+    clearTimeout(refreshTimer);
+    refreshTimer=setTimeout(()=>{
+      if(token!==sequence || output!==panel || !safeToSwitch())return;
+      const {sheet,cell}=panel.dataset;
+      const edit=cell?{worksheet:sheet,range:cell}:undefined;
+      window.scoutShowOutput({fileId:file.id,type:file.type,edit},()=>output===panel).catch(()=>{
+        if(output===panel)backToList(close);
+      });
+    },200);
+  };
+  window.scoutFileExpanded=expanded=>{
+    const button=strip.querySelector('.scout-pane-expand');
+    if(!button)return;
+    button.title=button.ariaLabel=expanded?'Restore file layout':'Expand file to fullscreen';
+    button.setAttribute('aria-pressed',String(expanded));
+    button.querySelector('path')?.setAttribute('d',expanded?
+      'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6');
+  };
+  function backToList(back){
+    if(window.frameElement?.hasAttribute('data-file-expanded'))window.scoutToggleFile?.();
+    back();
+  }
   function close(){
     sequence++;
+    clearTimeout(refreshTimer);
+    output?.scoutGridSize?.disconnect();
     output?.remove();
     output=null;
     strip.querySelector('.scout-output-tools')?.remove();
@@ -303,8 +338,11 @@ function installCallFiles(name,strip){
     text.title=title;
     bar.append(element('i','·'),text);
     if(edit)bar.append(ribbonTool('Open full editor','scoutEdit',edit));
-    bar.append(ribbonTool('Back to '+name,'previous',back));
+    const expand=ribbonTool('Expand file to fullscreen','expandPreview',()=>window.scoutToggleFile?.());
+    expand.classList.add('scout-pane-expand');
+    bar.append(ribbonTool('Back to '+name,'previous',()=>backToList(back)),expand);
     strip.append(bar);
+    window.scoutFileExpanded(window.frameElement?.hasAttribute('data-file-expanded'));
     return bar;
   }
   function safeToSwitch(){
@@ -370,6 +408,13 @@ function installCallFiles(name,strip){
           }
         });
       }
+    }else if(file?.type==='Doc' && !file.officeBlob && !file.sharedDocument && !existingSharedId(file)){
+      // Render the complete saved document through Briq's allowlisted reader.
+      // Imported packages and shared files always go to the native editor.
+      const doc=documentContent(file);
+      for(const link of doc.querySelectorAll('a'))link.removeAttribute('href');
+      panel.classList.add('scout-doc-preview');
+      panel.append(doc);
     }else if(file?.type==='Sheet' && !file.sharedDocument && !existingSharedId(file)){
       try{
         const book=await callWorkbook(file);
@@ -389,7 +434,10 @@ function installCallFiles(name,strip){
       return strip;
     }
     output=panel;
-    if(file)panel.dataset.fileId=file.id;
+    if(file){
+      panel.dataset.fileId=file.id;
+      panel.scoutSource=file;
+    }
     panel.ariaLabel=file?.name || name+' preview';
     tools(file?.name || 'Preview',close,file && (()=>{
       const latest=scoutStoredFile(file.id);
@@ -412,15 +460,16 @@ function installCallFiles(name,strip){
     const bar=tools(document.querySelector('#file-path input')?.value || name,()=>{
       document.querySelector('#file-path .editor-back')?.click();
     });
-    if(name==='Charts'){
-      const toggle=ribbonTool('Chart controls','scoutEdit',()=>{
-        const expanded=editor.classList.toggle('scout-chart-controls');
+    if(name==='Charts' || name==='Notes'){
+      const kind=name==='Charts'?'chart':'note';
+      const toggle=ribbonTool(name==='Charts'?'Chart controls':'Note controls','scoutEdit',()=>{
+        const expanded=editor.classList.toggle('scout-'+kind+'-controls');
         toggle.setAttribute('aria-pressed',String(expanded));
       });
-      editor.classList.remove('scout-chart-controls');
-      toggle.classList.add('scout-chart-toggle');
+      editor.classList.remove('scout-'+kind+'-controls');
+      toggle.classList.add('scout-'+kind+'-toggle');
       toggle.setAttribute('aria-pressed','false');
-      bar.insertBefore(toggle,bar.lastChild);
+      bar.insertBefore(toggle,bar.querySelector('button'));
     }
   }).observe(editor,{attributeFilter:['hidden']});
 }
@@ -505,6 +554,26 @@ function showCallGrid(panel,book,edit,prior){
   const scroll=element('div','','scout-sheet-scroll'),tabs=element('div','','scout-sheet-tabs');
   panel.classList.add('scout-workbook');
   panel.append(scroll,tabs);
+  // Fit whole cells between the fixed headings and worksheet tabs. Keep
+  // native scrolling for additional rows, columns and wrapped cell text.
+  let usedRows=0;
+  function fit(){
+    const corner=scroll.querySelector('thead th');
+    if(!corner || !scroll.clientHeight)return;
+    const width=scroll.clientWidth-corner.offsetWidth,height=scroll.clientHeight-corner.offsetHeight;
+    if(width<=0 || height<=0)return;
+    const small=innerWidth<=520 || innerHeight<=300;
+    const columns=Math.max(1,Math.round(width/(small?116:159)));
+    let rows=Math.max(1,Math.round(height/(small?26:33)));
+    if(usedRows>rows && height/usedRows>=(small?18:20))rows=usedRows;
+    scroll.style.setProperty('--grid-row',Math.max(18,height/rows)+'px');
+    scroll.style.setProperty('--grid-column',Math.max(86,width/columns)+'px');
+    // A distant edit may move outside the viewport as the cell size
+    // changes. Keep it in view without changing sheets or reloading data.
+    scroll.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  panel.scoutGridSize=new ResizeObserver(fit);
+  panel.scoutGridSize.observe(scroll);
   // Render a bounded window, even for a sheet with very distant cells.
   function show(name){
     const sheet=book.read(name);
@@ -512,6 +581,7 @@ function showCallGrid(panel,book,edit,prior){
     const focus=edited===name && first;
     let row=focus?Math.floor(first.r/80)*80:0,col=focus?Math.floor(first.c/20)*20:0;
     function paint(){
+      usedRows=Math.min(80,sheet.height-row);
       delete panel.dataset.cell;
       const table=element('table');
       table.ariaLabel=name;
@@ -552,6 +622,7 @@ function showCallGrid(panel,book,edit,prior){
       move('Next rows','next',row+80<sheet.height,80,0);
       move('Previous columns','previous',col>0,0,-20);
       move('Next columns','next',col+20<sheet.width,0,20);
+      fit();
     }
     paint();
   }

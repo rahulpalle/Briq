@@ -2,7 +2,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 
-async function test(){
+async function test(exercise,batch){
   const {createWorkspaceHandler}=await import('../server.mjs');
   const modelInputs=[];
   const rows=[['Month','Subscriptions','Services'],['Jan',180,65],['Feb',240,97],['Mar',315,115],['Apr',362,146],['May',431,180],['Jun',485,207]];
@@ -14,6 +14,7 @@ async function test(){
       const ctx=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
       modelInputs.push({prompt,ctx});
       const invoke=(name,args)=>Response.json({output:[{type:'function_call',name,arguments:JSON.stringify(args)}]});
+      if(batch && prompt.startsWith('Build the regional pack'))return invoke('run_workspace_actions',{actions:batch(prompt)});
       const create=(fileType,name,data,continueTask=false)=>invoke('run_workspace_actions',{continueTask,actions:[
         {action:'write_file',fileType,name,text:JSON.stringify(data)}
       ]});
@@ -27,6 +28,8 @@ async function test(){
         return create('Chart','Monthly revenue',chart);
       }
       if(prompt.startsWith('Build a separate'))return create('Chart','Quarterly targets',[['Quarter','Goal'],['Q1',180],['Q2',250]]);
+      if(prompt.startsWith('Create a document'))return create('Doc','Revenue brief',
+        'July revenue review\n\nSubscriptions reached 557 and services reached 250. Together they contributed 807, up from 692 in June.\n\nNext step\nCompare the forecast with August renewals.');
       if(prompt.startsWith('Create a note'))return invoke('run_workspace_actions',{actions:[
         {action:'create_note',name:'Revenue highlights',text:'July subscriptions reached 557.'}
       ]});
@@ -96,6 +99,12 @@ async function test(){
       if(proof)await page.screenshot({path:proof+'/'+name+'.png'});
     };
     await page.evaluate(()=>workspaceStorage.setItem(scoutApprovalKey,'auto'));
+    if(exercise){
+      await exercise({page,call,type,pane,cell,wait,shot,proof,stored});
+      assert.deepEqual(writes,[]);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     await type('Build my monthly revenue spreadsheet, correct B3 to 272 and then create a chart of the results');
     await cell('B3').filter({hasText:'272'}).waitFor();
     await chart.locator('.report-plot svg').first().waitFor();
@@ -232,4 +241,5 @@ async function test(){
     throw e;
   }finally{await browser?.close();server.closeAllConnections();server.close();}
 }
-test().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports=test;
+if(require.main===module)test().catch(e=>{console.error(e);process.exitCode=1;});

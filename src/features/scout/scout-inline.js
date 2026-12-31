@@ -35,7 +35,7 @@ const scoutInline=(()=>{
     const outline=/\b(?:presentation|slide deck|deck|report|memo|document) outline\b/.test(text) && !/\b(?:into|as|in) (?:a |an |the )?(?:file|doc|deck|presentation|slides?)\b/.test(text);
     const displayOnly=noFile || inChat || explain || reading || chatOnly || outline;
     if(!displayOnly && (/\b(?:named|called|blank|empty|dashboard|pivot table|xlsx|docx|pptx|pdf|downloadable|editable|as a file)\b/.test(destination) ||
-      /\b(?:create|make|build|generate|new|into|as|to|in|add|produce|draft|write|prepare|put together)\b[^.?!]{0,75}\b(?:files?|spreadsheet|sheet|workbook|doc|document|slides?|deck|presentation|note|form|tasks?|folders?|event|meeting|survey|questionnaire|space)\b/.test(destination) ||
+      /\b(?:create|make|build|generate|new|into|as|to|in|add|produce|draft|write|prepare|put together)\b[^.?!]{0,75}\b(?:files?|spreadsheets?|sheets?|workbooks?|docs?|documents?|slides?|decks?|presentations?|notes?|forms?|tasks?|folders?|event|meeting|survey|questionnaire|space)\b/.test(destination) ||
       /\b(?:draft|prepare|write|create)\b.*\b(?:email|message|reply)\b.*\b(?:to|for)\s+\S/.test(text)))return null;
     if(/\b(?:code snippet|code sample|sample code|regular expression|regex|sql query|write (?:the |some |a )?(?:code|function|script)|example (?:in|of) (?:python|javascript|sql))\b/.test(text))return 'code';
     if(explain || /\b(?:explain|summari[sz]e|describe|read|analy[sz]e|review)\b.*\b(?:chart|graph|table)s?\b/.test(text))return 'answer';
