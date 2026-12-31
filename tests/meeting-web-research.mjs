@@ -111,6 +111,23 @@ test('uncited values, malformed data and unsafe links cannot create a chart',asy
   assert.equal(bare.items[0][2],'A summary');
 });
 
+test('a cited legend does not displace the requested chart or shift row citations',()=>{
+  const plan=direct('Search the web for the populations of Canada, Mexico and the United States in 2023 and show a bar chart');
+  assert.equal(plan.style,'bar');
+  assert.equal(plan.title,'Populations of Canada, Mexico and the United States in 2023');
+  assert.doesNotMatch(researchPrompt(plan),/and show a bar chart/i);
+  const rows=['Canada | 40 | million people | 2023','Mexico | 129 | million people | 2023','United States | 335 | million people | 2023'];
+  const caption='Mid-2023 population — each full block represents 10 million people.';
+  const result=citedVisual(plan,evidence([rows[0],caption,...rows.slice(1)]));
+  assert.equal(result.style,'bar');
+  assert.deepEqual(result.panels[0].rows,[['Canada',40],['Mexico',129],['United States',335]]);
+  assert.deepEqual(result.attribution,[['Canada','2023','1'],['Mexico','2023','1'],['United States','2023','2']]);
+  for(const extra of ['Unknown | ? | million people | 2023','Revenue | 200 | USD | 2023']){
+    assert.equal(citedVisual(plan,evidence([...rows,extra,caption])).style,'list');
+  }
+  assert.equal(citedVisual({...plan,style:'timeline'},evidence([...rows,caption])).items.length,4);
+});
+
 test('a cited pie can switch to a doughnut without re-querying or retaining inline markers',async()=>{
   const plan=direct('Look up a pie chart of the regional share of wind power online');
   const reply=evidence(['North | 40 | % | 2024 ([Source](https://example.org/north))','South | 60 | % | 2024 (reference)']);

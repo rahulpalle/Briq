@@ -183,7 +183,11 @@ test('cited web comparisons preserve the source for every amount and reject unci
   assert.equal(result.sources.length,2);
   citations.pop();
   const partial=await run();
-  assert.equal(partial.style,'list');assert.doesNotMatch(JSON.stringify(partial),/55/);
+  assert.equal(partial.style,'list');
+  const {checkedAt,...content}=partial;
+  assert.ok(Number.isFinite(checkedAt));
+  assert.doesNotMatch(JSON.stringify(content),/55/);
+  assert.deepEqual(content.items,[['Web','Apples','$40 · per crate']]);
 });
 
 test('brief acknowledgements keep the pending visual and closed topics stay out of follow-ups',t=>{
