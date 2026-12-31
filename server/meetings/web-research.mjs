@@ -57,6 +57,7 @@ export function researchRequest(question,previous,{addressed,connected}){
     (visual.test(q)&&namedComparison&&!/[:$%]|\b(?:plan|option|vendor|proposal|task)s?\b/i.test(q))||
     (factual&&/^(?:what|which|how|when|who|where|why|is|does|did)\b/i.test(q)&&q.split(/\s+/).length>=4)))))return;
   const subject=q.replace(/^(?:(?:please|show us|show me|show|find|give us|pull up|look up|search|check|research|get|fetch|the|on|public|web|online|internet|for|about|from|using|data on|results for|overview of|and)\s+)+/i,'')
+    .replace(/\s+(?:and (?:then )?(?:build|make|create|show|display|draw|plot)(?: (?:me|us))?|as|in) (?:a |an |the )?(?:(?:bar|line|pie|doughnut|donut) (?:chart|graph)|scatter plot|heat ?map|table|timeline)$/i,'')
     .replace(/\s+(?:online|on the (?:web|internet)|from the web)$/i,'').trim();
   if(subject.length<3||/^(?:this|that|it|these|those|them|what we|what they)\b/i.test(subject)||/^(?:the )?(?:web|website|internet|chart|results|latest|numbers|data)$/i.test(subject))return;
   let style=q.match(format)?.[1]?.toLowerCase();
@@ -73,7 +74,7 @@ export function researchPrompt(plan){
     ' Give a pipe-delimited header followed by up to twelve rows, each with a short label and numeric cells only. '+
     'Cite every row at the end of its own line. No Markdown table separator. Never estimate, interpolate or fill missing values.';
   return plan.subject+'\nUse live public web search. Prepare a visual for this question. '+
-    'Use reliable sources and the correct dates. Give up to 12 comparable observations in chronological order for a trend. '+
+    'Return just the data. The client draws the chart. No commentary, headings, drawn bars or legends. Use reliable sources and the correct dates. Give up to 12 comparable observations in chronological order for a trend. '+
     'One observation per line: label | number | unit | observation date or period. For time series put the period in the label. Use a consistent unit, decimal point, no thousands separators, no table header. '+
     'If comparison is inappropriate, give up to five concise lines: topic | finding. Cite each individual line immediately on that line. Never estimate missing figures. Omit unverified claims.';
 }
@@ -107,7 +108,7 @@ function measure(value){
 export function citedVisual(plan,result){
   const text=result?.text;
   if(!text||!Array.isArray(result.citations))return;
-  const sources=[],facts=[];
+  const sources=[],observations=[];
   const dashboard=plan.style==='dashboard';
   let omitted=false;
   const matrix=Object.hasOwn(layout,plan.style);
@@ -166,23 +167,29 @@ export function citedVisual(plan,result){
     }
     if(!links.length)continue;
     const date=matrix?'':period||((amount?.[1]&&measure(detail)!==amount[1])?detail:'');
-    facts.push({metric,points,label:numeric?label:label.slice(0,64),value:numeric?amount[0]:undefined,unit,date,links,
+    observations.push({metric,points,prose:cells.length===1,label:numeric?label:label.slice(0,64),value:numeric?amount[0]:undefined,unit,date,links,
       legacy:cells.length===3&&!!amount?.[1]&&!!date,text:cells.length===1?line:cells.slice(1).filter(Boolean).join(' · ')});
-    if(facts.length===(dashboard?32:12)){
+    if(observations.length===(dashboard?32:12)){
       if(dashboard&&text.slice(m.index+m[0].length).includes('|'))omitted=true;
       break;
     }
   }
-  if(!facts.length)return;
-  if(dashboard)return dashboardView(plan,facts,sources,omitted);
+  if(!observations.length)return;
+  if(dashboard)return dashboardView(plan,observations,sources,omitted);
   const {title,style}=plan;
+  // A provider can append a cited chart legend. Exclude free prose only when
+  // the requested plot has a complete comparable series. Keep every structured
+  // row in the check so malformed or mixed-unit results still fall back to a list.
+  const rows=observations.filter(f=>!f.prose);
+  const comparable=rows.length>1&&rows.every(f=>f.value!==undefined&&f.unit===rows[0].unit);
+  const plot=comparable&&(rows.length===observations.length||['bar','line','pie','donut'].includes(style));
+  const facts=plot?rows:observations;
   const proof={sources,attribution:facts.map(({label,date,links})=>[label,date,links.join(', ')])};
   if(matrix){
     if(facts.length<2)return;
     return {...proof,kind:'canvas',title,style,columns,rows:facts.map(f=>[f.label,...f.points])};
   }
-  const comparable=facts.length>1&&facts.every(f=>f.value!==undefined&&f.unit===facts[0].unit);
-  if(!comparable||style==='timeline'){
+  if(!plot||style==='timeline'){
     return {...proof,kind:'timeline',style:'list',title,items:facts.map(f=>['Web',f.text===f.label?'Finding':f.label,f.text])};
   }
   const unit=facts[0].unit,symbol=['£','$','€','%'].includes(unit)?unit:'';
