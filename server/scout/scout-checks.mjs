@@ -15,8 +15,19 @@ export function specialists(prompt){
 }
 // Ordinary conversation has no research bundle. Keep source collection and
 // mandatory citation syntax confined to the dedicated research workflow.
+// Keep the same evidence checks when the caller needs a very short answer.
+export function evidenceChecks(prompt){
+  const checks=[];
+  if(/\b(?:blocked|ineligible|disqualified|unavailable|on hold|excluded|suspended)\b/i.test(prompt) &&
+     /\b(?:order|priority|first|next|queue|eligible|earliest|last)\b/i.test(prompt))
+    checks.push('Apply the stated eligibility rules before ranking. Remove excluded entries, then order only the eligible candidates by the requested rule.');
+  if(/\b(?:whose|authored|author|credited|credit|originated|originally|attributed|invented)\b/i.test(prompt))
+    checks.push('Separate the original author from the person who submitted, edited, approved or relayed the work. Match the requested role and version to the evidence. An attribution following “by” can name the creator.');
+  return checks;
+}
+
 export function specialistChecks(prompt){
-  const checks=specialists(prompt).filter(role=>role.name!=='Research').map(role=>role.goal);
+  const checks=[...evidenceChecks(prompt),...specialists(prompt).filter(role=>role.name!=='Research').map(role=>role.goal)];
   if(/\b(?:inventory|fifo|lifo|weighted average|receivables?|cost of goods|payables?)\b/i.test(prompt))
     checks.push('Separate units, unit costs and totals. Reconcile opening quantities, changes and closing quantities using the requested convention.');
   if(/\b(?:implication|propositions?|truth tables?|entailment|necessary|sufficient|inconsistent|contradiction)\b/i.test(prompt))

@@ -2036,7 +2036,7 @@ const scoutUtilities=(()=>{
   // Isolate a trailing formatting direction without stripping the source
   // text or changing the prompt sent to a reasoning model.
   function concise(text){
-    return text.trim().replace(/(?:,\s*|\s+)(?:please )?(?:(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?|(?:just|only) (?:the )?(?:result|answer|number)|(?:final )?(?:answer|number) only)(?:,? (?:without|no) (?:any )?(?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
+    return text.trim().replace(/(?:,\s*|\s+)(?:please )?(?:(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?|(?:just|only) (?:the )?(?:result|answer|number)|(?:final )?(?:answer|number) only)(?:,? (?:without|no) (?:any )?(?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!?]?$/i,'');
   }
 
   function answer(prompt){
@@ -2246,6 +2246,188 @@ const scoutUtilities=(()=>{
     if(!Number.isSafeInteger(Number(total)))return;
     return String(Number((Number(total)/(1e6*divisor)).toPrecision(15)));
   }
+  // Closed-form counts for unambiguous, unit-stride integer ranges. A change
+  // to an endpoint changes the number of terms by one, but changes their sum
+  // by the value of that endpoint (including its sign).
+  function intervalCalculation(q){
+    const format=q.match(/^(?:what is the |calculate the |find the )?(sum of (?:the )?integers|how many integers(?: are there)?|count (?:the )?integers) from (-?\d{1,12}) (through|up to but (?:not including|excluding)|to) (-?\d{1,12})(?:,? (inclusive|exclusive))?$/);
+    if(format){
+      const [,op,start,join,end,kind]=format;
+      if((join==='to'&&!kind)||(join!=='to'&&kind))return;
+      const a=BigInt(start)+(kind==='exclusive'?1n:0n);
+      const b=BigInt(end)-(kind==='exclusive'||join.startsWith('up')?1n:0n);
+      if(a>b)return;
+      const size=b-a+1n;
+      return String(op.startsWith('sum')?(a+b)*size/2n:size);
+    }
+    const code=q.match(/^(?:what is |evaluate |calculate )?(sum|len)\(range\((-?\d{1,12}),\s*(-?\d{1,12})(?:,\s*(-?\d{1,12}))?\)\)$/);
+    if(code){
+      const [,op,start,end,stride='1']=code,a=BigInt(start),b=BigInt(end),step=BigInt(stride);
+      if(!step)return;
+      const dist=step>0n?b-a:a-b,unit=step>0n?step:-step;
+      const size=dist<=0n?0n:(dist+unit-1n)/unit;
+      return String(op==='sum'?size*(2n*a+(size-1n)*step)/2n:size);
+    }
+    const error=q.match(/^(?:(?:a ?|the )?(?:loop|program|function) (?:adds|sums|counts)|(?:we |i )(?:sum|add|count)) (?:the )?integers from (-?\d{1,12}) (?:up )?to (?:but )?(?:not including|excluding) (-?\d{1,12})[.,] (?:the )?(?:last integer|upper (?:bound|limit|endpoint)|excluded endpoint) (?:is|was) (?:mistakenly|incorrectly|accidentally) included[.?,] (?:by how much is the (sum|count|total) too (high|low)|how much (?:higher|larger) is the (sum|count))$/);
+    if(error){
+      const [,a,b,op,direction,larger]=error;
+      if(Number(b)<=Number(a)||op==='total'&&/\bcounts?\b/.test(q))return;
+      const delta=(op||larger)==='count'?1:Number(b);
+      if(direction==='low'?delta>0:delta<0)return;
+      return String(Math.abs(delta));
+    }
+  }
+
+  // Multiply without rounding, also for coefficients above Number.MAX_SAFE_INTEGER.
+  function selections(n,k,ordered){
+    if(k>n||k>500)return;
+    let ways=1n;
+    for(let i=0;i<k;i++){
+      ways*=BigInt(n-i);
+      if(!ordered)ways/=BigInt(i+1);
+    }
+    return String(ways);
+  }
+  // Ground short attribution questions in explicit subject, verb and byline
+  // relations. Never resolve a conflict by picking the first or last name.
+  const documentActions=new Map();
+  for(const [role,verbs] of Object.entries({
+    author:['wrote','drafted','authored','composed','created'],
+    submitter:['submitted','uploaded','filed'],
+    sender:['sent','forwarded','delivered','shared'],
+    editor:['edited','proofread','revised','updated'],
+    reviewer:['reviewed','checked'],
+    approver:['approved','signed']
+  }))for(const verb of verbs)documentActions.set(verb,role);
+  function documentRole(text){
+    if(text.length>800||!/^(?:.*[.]\s+)(?:who|whose)\b/i.test(text)||/[\r\n]/.test(text))return;
+    const lines=text.trim().replace(/[?.!]$/,'').split(/\.\s+/);
+    const question=lines.pop().toLowerCase();
+    const who=question.match(/^who ([a-z]+) (?:the |this )?(?:original )?([a-z]+)$/);
+    const whose=question.match(/^whose ([a-z]+) was ([a-z]+)$/);
+    if(!who&&!whose)return;
+    const role=who?documentActions.get(who[1]):'author';
+    const work=who?who[2]:whose[1];
+    if(!role||!/^(?:analysis|article|proposal|presentation|manuscript|essay|report|memo|draft|submission|story|book|brief|pitch|paper|plan|document|script|design|drawing|note|song|review|letter|poem)$/.test(work))return;
+    if(whose&&!documentActions.has(whose[2]))return;
+    const assignments=new Map(),actions=new Set();
+    const bind=(role,name)=>{
+      if(!role||!name||!/^\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*)?$/u.test(name)||
+         /^(?:He|She|They|We|It|Someone|Nobody|Who|I|The|A|An)\b/i.test(name))return false;
+      if(assignments.has(role)&&assignments.get(role)!==name)return false;
+      assignments.set(role,name);return true;
+    };
+    for(const line of lines){
+      // A byline modifies the work. In a passive clause, by modifies the verb.
+      const active=line.match(/^(\S+(?: \S+){0,1}?) ([a-z]+) (?:the |a |an )?(?:original )?([a-z]+)(?: (?:written |authored |created )?by (.+))?$/i);
+      const passive=line.match(/^(?:the |a |an )?(?:original )?([a-z]+) was ([a-z]+) by (.+)$/i);
+      const credit=line.match(/^(?:the )?(?:record|notes|log|file|byline) credits (.+?) (?:for|with) (?:a |the )?(?:later |subsequent )?(revision|edit|original|authorship)$/i);
+      if(credit){
+        if(!bind(/revision|edit/i.test(credit[2])?'editor':'author',credit[1]))return;
+        continue;
+      }
+      if(!passive&&!active)return;
+      const noun=(passive?passive[1]:active[3]).toLowerCase();
+      if(noun!==work&&!(noun==='it'&&actions.size))return;
+      const verb=(passive?passive[2]:active[2]).toLowerCase();
+      if(!bind(documentActions.get(verb),passive?passive[3]:active[1]))return;
+      actions.add(verb);
+      if(!passive&&active[4]&&!bind('author',active[4]))return;
+    }
+    if(whose&&!actions.has(whose[2]))return;
+    if(who&&role!=='author'&&!actions.has(who[1]))return;
+    return assignments.get(role);
+  }
+
+  function discreteQuantity(text){
+    if(text.length>480 || /[\r\n]/.test(text))return;
+    const q=spokenNumbers(text.toLowerCase().replace(/[?.!]$/,'').replace(/\s+/g,' '));
+    if(/\b(?:integers|range)\b/.test(q))return intervalCalculation(q);
+    const direct=q.match(/^(?:(?:what is|compute|calculate|evaluate) )?(?:(\d{1,6}) (choose|permute) (\d{1,3})|([cp])\((\d{1,6}), ?(\d{1,3})\))$/);
+    if(direct)return selections(+(direct[1]||direct[5]),+(direct[3]||direct[6]),direct[2]==='permute'||direct[4]==='p');
+    const selection=q.match(/^(?:in )?how many ways (?:can|could) (?:we|i|you) (?:pick|select|choose) (\d{1,3}) (?:distinct |different )?[a-z]+ (?:out of|from) (\d{1,6})(?: [a-z]+)?(?: without (?:replacement|repetition))?,? (?:if|when|where) order (does not matter|doesn't matter|matters|is important|is irrelevant)$/);
+    if(selection)return selections(+selection[2],+selection[1],['matters','is important'].includes(selection[3]));
+    const roles=q.match(/^from (\d{1,6}) (?:[a-z]+ ){1,2}(?:we|i|you) (?:choose|select|pick|appoint) (?:1|a|an) ([a-z]+) and (?:a|1) different ([a-z]+)\. how many (?:distinct |different )?assignments are possible$/);
+    if(roles&&roles[2]!==roles[3])return selections(+roles[1],2,true);
+    // Affine interpolation through two distinct points. Return only an exact integer.
+    const rule=q.match(/^if (-?\d{1,9}) (?:maps to|becomes) (-?\d{1,9}) and (-?\d{1,9}) (?:maps to|becomes) (-?\d{1,9})[,.]? what does (-?\d{1,9}) (?:map to|become) (?:using|under) (?:this|the same|the) linear (?:function|rule|mapping)$/);
+    if(rule){
+      const [x,y,u,v,z]=rule.slice(1).map(BigInt);
+      if(u===x||(z-x)*(v-y)%(u-x))return;
+      return String(y+(z-x)*(v-y)/(u-x));
+    }
+    return revisedAllocation(q)??deduplication(q)??restMotion(q)??scaledBalance(q);
+  }
+
+  // A constant *net* force on a fixed mass initially at rest. No direction,
+  // changing acceleration, or other forces can be inferred from this model.
+  function restMotion(q){
+    const a=q.match(/^(?:a |an )?(\d{1,6}(?:\.\d{1,4})?)\s*(kg|kilograms?|g|grams?)(?: [a-z]+)? (?:starts|begins|is initially) at rest[.,] (?:a |the )?(?:constant )?net force of (\d{1,6}(?:\.\d{1,4})?)\s*(?:n|newton(?:['’]?s)?) (?:acts|is applied) for (\d{1,6}(?:\.\d{1,4})?)\s*(s|seconds?|minutes?|min)[.,] (?:what is|calculate|find) (?:its|the) (?:final )?(speed|acceleration|distance traveled) in (meters per second squared|metres per second squared|m\/s²|m\/s\^2|meters per second|metres per second|m\/s|meters|metres|m)$/);
+    if(!a||+a[1]===0)return;
+    const mass=+a[1]*(a[2].startsWith('g') ? 0.001 : 1);
+    const t=+a[4]*(a[5].startsWith('m')?60:1),acc=+a[3]/mass;
+    const metric=/squared|²|\^2/.test(a[7])?'acceleration':/second|\/s/.test(a[7])?'speed':'distance traveled';
+    if(metric!==a[6])return;
+    const value=metric==='acceleration'?acc:metric==='speed'?acc*t:acc*t*t/2;
+    if(Number.isFinite(value)&&value<1e12)return String(Number(value.toPrecision(12)));
+  }
+
+  function scaledBalance(q){
+    // Handle dictated values such as "$23,000" and "23 thousand dollars".
+    // Only an explicit replacement and a single spend define this balance.
+    const text=q.replace(/\b(\d{1,3}(?:,\d{3}){1,3})\b/g,n=>n.replaceAll(',',''));
+    const parts=text.match(/^(?:the |a )?(?:draft|tentative|proposed|preliminary) (?:budget|allocation) (?:was|is) (.+?)[.,] (?:[a-z]+ )?(?:approved|authorized|confirmed) (.+?)[.,] after (?:spending|using|paying) (.+?)[.,] how many (thousand|million|dollars) (?:are left|remain|are available)$/);
+    if(!parts)return;
+    const scale={thousand:1000,million:1000000,dollars:1};
+    const amounts=parts.slice(1,4).map(s=>s.match(/^(?:\$)?(\d{1,10})(?: (thousand|million))?(?: dollars?)?$/));
+    if(amounts.some(m=>!m)||!/\$|\bdollars?\b/.test(q))return;
+    const values=amounts.map(m=>BigInt(m[1])*BigInt(scale[m[2]]||1));
+    // Reject a mixture of scaled phrases with a bare number, whose unit is unclear.
+    if(amounts.some(m=>m[2])&&amounts.some(m=>/^\d+$/.test(m[0])))return;
+    const remaining=values[1]-values[2],unit=BigInt(scale[parts[4]]);
+    if(remaining>=0n&&remaining%unit===0n)return String(remaining/unit);
+  }
+
+  // Calculator only. A quantity question can quote a superseded request.
+  // Require the same unit in the replacement and the question. No booking,
+  // tool call, or state change is implied by the result.
+  function revisedAllocation(q){
+    const unit=/^(?:chairs?|tables?|tickets?|seats?|box(?:es)?|bottles?|desks?|cop(?:y|ies)|rooms?|badges?|pass(?:es)?|kits?|meals?|towels?|shirts?|books?|bags?|units?|places?|portions?|cards?)$/;
+    const sentence=q.match(/^(.+?)[.!] (?:correction|actually|sorry|instead)[,:.]? (.+?)[.!] how many ([a-z]+) (?:should (?:be |we )?(?:reserved|ordered|requested|booked|reserve|order|book|request)|(?:do we|do i) need|are needed|in total)(?: in total)?$/);
+    if(!sentence)return;
+    const [,old,change,kind]=sentence;
+    if(!unit.test(kind))return;
+    const start=old.match(/^(?:book|order|reserve|request|we need|i need|allocate) \d{1,7} ([a-z]+)$/);
+    const replacement=change.match(/^(?:make (?:that|it)|reserve|book|order|request|allocate|we need|i need) (\d{1,7}) ([a-z]+) (?:in |for )?each of (\d{1,7}) [a-z]+(?: (?:and|plus) (\d{1,7}) (?:additional |extra )?([a-z]+)(?: for the (?!group|team|class|room|hall|rest|other)[a-z]+)?)?$/);
+    if(!start||!replacement)return;
+    const [,per,units,count,extra='0',extraUnit=kind]=replacement;
+    const singular=w=>w.replace(/ies$/,'y').replace(/(box|pass)es$/,'$1').replace(/([a-rt-z])s$/,'$1');
+    if([start[1],units,extraUnit].some(w=>singular(w)!==singular(kind)))return;
+    return String(BigInt(per)*BigInt(count)+BigInt(extra));
+  }
+  function deduplication(q){
+    // Merge a group of equivalent records, or remove a known number of
+    // surplus copies for each distinct record. Only count like units.
+    const parts=q.match(/^(?:a |an |the )?[a-z]+ (?:has|contains) (\d{1,8}) (rows|entries|lines|records|files|items)\. (.+)[.?] (?:after (?:removing|deleting) (?:just )?(?:the )?duplicates,? )?how many (rows|entries|lines|records|files|items) (?:are (?:left|retained)|remain)$/);
+    if(!parts)return;
+    const [,n,unit,body,out]=parts;
+    const same=word=>word===unit||(/^(entries|lines)$/.test(unit)&&/^(entries|lines)$/.test(word));
+    if(!same(out))return;
+    let count=+n,merged=false;
+    for(const step of body.split(/,? (?:and )?then /)){
+      const drop=step.match(/^(?:remove|delete|discard) (\d{1,8}) (?:[a-z]+ )?([a-z]+)$/);
+      const merge=step.match(/^(?:collapse|merge|combine) (\d{1,8}) (?:remaining )?(?:identical|equivalent) ([a-z]+) (?:in)?to (\d{1,8})$/);
+      const copies=step.match(/^each of (\d{1,8}) (?:different|distinct) ([a-z]+) has (\d{1,8}) (?:additional|extra) (?:identical )?(?:copy|copies) (?:among those|in the) ([a-z]+)$/);
+      if(drop&&same(drop[2])&&+drop[1]<=count)count-=+drop[1];
+      else if(merge&&same(merge[2])&&+merge[1]<=count&&+merge[3]>=1&&+merge[3]<=+merge[1]){
+        count-=merge[1]-merge[3];merged=true;
+      }else if(copies&&same(copies[2])&&same(copies[4])&&copies[1]*(+copies[3]+1)<=count&&q.includes('duplicates,')){
+        count-=copies[1]*copies[3];merged=true;
+      }else return;
+    }
+    if(merged)return String(count);
+  }
+
   function quantitativeRequest(text){
     if(text.length>900 || /[\r\n]/.test(text))return;
     const q=text.toLowerCase().replace(/[?.!]$/,'').replace(/^(?:what(?: is|'s)|calculate|compute|find|give me|determine) (?:the )?/,'');
@@ -2283,6 +2465,10 @@ const scoutUtilities=(()=>{
     if(inspection)return inspection;
     if(prompt.length>4000)return;
     const text=prompt.trim().replace(/^(?:please|(?:could|can|would) you)\s+/i,'');
+    const attribution=documentRole(text);
+    if(attribution!==undefined)return attribution;
+    const discrete=discreteQuantity(text);
+    if(discrete!==undefined)return discrete;
     const quantitative=quantitativeRequest(text);
     if(quantitative!==undefined)return quantitative;
     const computed=arrayQuantity(text);

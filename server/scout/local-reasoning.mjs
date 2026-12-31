@@ -2,7 +2,7 @@
 // endpoint, connector credentials, file context, tool calls or command replay.
 // Only recent, explicitly marked local question/answer pairs may be continued.
 import scoutUtilities from '../../src/features/scout/scout-utilities.js';
-import {specialists,reviewIssue,exactFinalEquation} from './scout-checks.mjs';
+import {specialists,evidenceChecks,reviewIssue,exactFinalEquation} from './scout-checks.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -429,7 +429,14 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       const worked=knownProfile && !labels.length && !previous.length &&
         /\b(?:step by step|step-by-step|show (?:your |the )?work|show (?:your |the )?steps)\b/i.test(prompt) &&
         /\bfinal answer\b/i.test(prompt) && !/\b(?:essay|detailed|in detail|full proof|long|code|json|program)\b/i.test(prompt);
-      const numeric=!worked && !labels.length && (!format || terse) && asksForQuantity(direct);
+      // A request for just a fact may mention dates, prices or quantities.
+      // Preserve the option to abstain and do not convert such a question into
+      // an arithmetic problem just because it contains two numbers.
+      const factOnly=!previous.length && !worked && !labels.length &&
+        /\b(?:just (?:the )?answer|answer only|no explanation|only (?:the )?(?:answer|fact))\b/i.test(prompt) &&
+        /\b(?:if (?:you(?:'re| are)? )?(?:do not know|don['’]t know|are unsure|unsure|uncertain|not sure)|(?:do not|don['’]t|never) (?:guess|speculate)|(?:say|admit) (?:you|when you) (?:do not|don['’]t) know)\b/i.test(prompt) &&
+        !/\b(?:transcript|send|post|delete|transfer|purchase|schedule|publish|upload|calculate|compute|show your|step by step|json|explain why)\b/i.test(prompt);
+      const numeric=!factOnly && !worked && !labels.length && (!format || terse) && asksForQuantity(direct);
       const transcript=knownProfile && /\b(?:transcript|meeting (?:excerpt|minutes))\b/i.test(prompt) &&
         /\n[^\n:]{1,64}:\s+\S/.test(prompt);
       const instruction=transcript?
@@ -449,7 +456,9 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       const focus=knownProfile && !transcript && !labels.length && !numeric && !terse && !representation
         ? specialists(prompt).filter(r=>r.name!=='Research' || /\b(?:research|citations?|sources?)\b/i.test(prompt))
           .map(r=>r.goal).join(' ') : '';
-      const system=worked ? instruction+'Give a concise worked solution with the essential equations in at most 60 words. Preserve the requested final answer line and units. Do not restate the question.' : shortCalculation && wordProblem ? instruction+'Check the quantities and return only the final answer as requested. If ambiguous ask for clarification.' : tokenChoice?'Choose the single best answer. Return only its letter.':compactMath?
+      const evidenceHint=knownProfile && !labels.length && !numeric && !transcript && !representation
+        ?evidenceChecks(prompt).join(' '):'';
+      const system=factOnly ? instruction+'Give only the requested fact, without a preamble. Verify the entity, time period, and units. If you cannot recall the complete answer confidently or need a source, say you do not know. Do not invent a plausible answer.' : worked ? instruction+'Give a concise worked solution with the essential equations in at most 60 words. Preserve the requested final answer line and units. Do not restate the question.' : shortCalculation && wordProblem ? instruction+'Check the quantities and return only the final answer as requested. If ambiguous ask for clarification.' : tokenChoice?'Choose the single best answer. Return only its letter.':compactMath?
         'You are Scout. Solve the quantitative question with short plain-text equations. Track units, counts and time periods. Distinguish one-time and recurring amounts, totals and per-unit amounts. Check the requested quantity. For a determined answer, end on its own line with Answer: followed by only a number, without units or separators. Do not repeat the question or use markup. If essential information is missing, ask for it. You have no tools and cannot perform actions.':
         wordProblem?
         'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
@@ -459,8 +468,8 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
          ranked?'Return the parenthesized letter of the best option. If multiple options meet the requested criterion, give their parenthesized letters separated by commas. If the information is insufficient, say so briefly.':
          brief?'Give the best option first, including its parenthesized letter. Explain the decisive evidence in one or two short sentences. If the evidence is ambiguous, say why. Respect the requested format.':
          numeric?'Check the quantities, order of operations, units and what is actually being asked. Use concise calculations. Put the numeric result alone on the final line, without units, currency symbols or thousands separators.':
-         terse?'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
-         'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify. '+focus);
+         terse?(evidenceHint?evidenceHint+' ':'')+'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
+         (evidenceHint?evidenceHint+' ':'')+'Lead with a clear answer in the user’s language. Match their audience, length and tone. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify. '+focus);
       const started=performance.now();
       const signal=AbortSignal.any([closed.signal,AbortSignal.timeout(75000)]);
       const verify=(tokenChoice || (names && knownProfile)) && verificationHint(prompt,context);
@@ -533,12 +542,16 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
         const picked=await check(verify);
         if(picked)return reply(200,{text:'('+picked+')'});
       }
-      let result=await infer(shortCalculation && wordProblem && constraints ? system+' '+constraints:system,grammar,choice?12:ranked?128:brief?192:worked?192:shortCalculation && wordProblem?96:1024);
+      let result=await infer(shortCalculation && wordProblem && constraints ? system+' '+constraints:system,grammar,factOnly?128:choice?12:ranked?128:brief?192:worked?192:shortCalculation && wordProblem?96:1024);
       // A model may stop without emitting a label. Make at most one
       // additional read-only attempt within the same cancellation budget.
       const incompleteExplanation=reply=>reply?.finish_reason==='length' ||
         !reply?.message?.content?.trim() || /^(?:answer:\s*)?(?:\([a-z]\)|[a-z])[.:]?\s*$/i.test(reply.message.content.trim());
-      if(brief && !previous.length && !representation && !signal.aborted &&
+      if(factOnly && !signal.aborted && performance.now()-started<55000 &&
+         (result?.finish_reason==='length'||!result?.message?.content?.trim())){
+        result=await infer(system+' Answer briefly. If unsure, state that directly.',undefined,128);
+      }
+      else if(brief && !previous.length && !representation && !signal.aborted &&
          !/\b(?:send|post|delete|transfer|purchase|schedule|publish|upload)\b/i.test(directions) &&
          incompleteExplanation(result)){
         // Retry the original read-only prompt once. Never append a guess to
@@ -563,13 +576,14 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
           if(closed.signal.aborted)throw error;
         }
       }
-      if(knownProfile && !labels.length && !representation && !terse && result?.finish_reason==='stop'){
+      if(knownProfile && !factOnly && !labels.length && !representation && !terse && result?.finish_reason==='stop'){
         const issue=reviewIssue(result.message?.content);
         if(issue){
           result=await infer(system+' '+issue+' Recompute independently. Give the corrected answer only.',undefined,1024);
           if(reviewIssue(result?.message?.content)){reason='unverified';throw Error();}
         }
       }
+      if(factOnly && reviewIssue(result?.message?.content||'')){reason='unverified';throw Error();}
       let text=result?.message?.content?.trim();
       if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
       if(!text)throw Error();

@@ -103,6 +103,8 @@ const sources = new Map([
   ['scout-file-edit.js', 'src/features/scout/scout-file-edit.js'],
   ['scout-finance.js', 'src/features/scout/scout-finance.js'],
   ['scout-inline.js', 'src/features/scout/scout-inline.js'],
+  ['scout-passage-model.js', 'src/features/scout/scout-passage-model.js'],
+  ['scout-evidence.js', 'src/features/scout/scout-evidence.js'],
   ['scout-knowledge.js', 'src/features/scout/scout-knowledge.js'],
   ['scout-memory.js', 'src/features/scout/scout-memory.js'],
   ['scout-notifications.js', 'src/features/scout/scout-notifications.js'],

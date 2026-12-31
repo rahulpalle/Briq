@@ -19,7 +19,14 @@ function scoutRecall(project,query,agentId){
   if(workspacePreference('assistantMemory')!=='true')return [];
   const eligible=scoutMemories().filter(item=>memoryVisible(item,project,agentId) && typeof item.text==='string');
   const ranked=scoutKnowledge.rank(eligible.map(item=>({name:item.text,updated:item.at,item})),query,{contents:false});
-  const weight=row=>row.score+(row.file.item.project?2:0)+(row.file.item.kind==='goal'?1:0);
+  // Rank only the caller's visible entries. Keep the eligibility check for private
+  // procedures below, as well as the existing priority for goals and project memories.
+  if(typeof scoutEvidence!=='undefined'&&eligible.length>1){
+    const scores=scoutEvidence.rankSessions(eligible.map(item=>item.text),query);
+    const relevance=new Map(scores.map(({index,score})=>[eligible[index],score]));
+    if(scores[0]?.score>0)for(const row of ranked)row.orderScore=relevance.get(row.file.item)||0;
+  }
+  const weight=row=>(row.orderScore??row.score)+(row.file.item.project?2:0)+(row.file.item.kind==='goal'?1:0);
   const ordered=ranked.sort((a,b)=>weight(b)-weight(a)||b.file.updated-a.file.updated);
   const result=new Set();
   let budget=4100;

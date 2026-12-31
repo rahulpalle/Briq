@@ -280,7 +280,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       if(!saved)return unavailable();
       const {startedAt,endedAt,recordings,transcript,transcriptLines}=saved;
       return reply(res,200,{startedAt,endedAt,recordings,transcript,
-        transcriptLines:transcriptLines?.map(({id,name,at,text,timing})=>({id,name,at,text,timing}))});
+        transcriptLines:transcriptLines?.map(({id,name,at,text,timing,scout,scoutPrompt,type})=>({
+          id,name,at,text,timing,...(scout?{scout:true}:{}),...(scoutPrompt?{scoutPrompt:true}:{}),
+          ...(type==='caption-interim'?{type}:{})
+        }))});
     }
     if(/^recording-[a-f0-9-]{36}\.(webm|mp4)$/i.test(file || '') &&
       await archive.download(res,key,run,file))return;

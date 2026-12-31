@@ -23,6 +23,13 @@ async function gateway(limit,floor){
   async function available(){
     return used+.14<=limit && (await balance())>=reserve+.14;
   }
+  // For short, single direct requests only. The catalog checks above cap
+  // a 2,000-token prompt plus 384 completion tokens below five cents.
+  async function availableDirect(model,input){
+    price(model);
+    assert(models.includes(model)&&Buffer.byteLength(input)<550);
+    return used+.05<=limit && (await balance())>=reserve+.05;
+  }
   async function answer(record,input){
     const {mode,model}=record;
     const hosted=!mode.includes('/'),rate=price(model);
@@ -56,6 +63,6 @@ async function gateway(limit,floor){
     assert(Buffer.byteLength(input)<550);
     used+=.05;
   }
-  return {available,answer,reserveTimeout,summary: async()=>console.log('Opening',initial,'Estimated',used,'Latest',await balance())};
+  return {available,availableDirect,answer,reserveTimeout,summary: async()=>console.log('Opening',initial,'Estimated',used,'Latest',await balance())};
 }
 module.exports={gateway};

@@ -572,6 +572,7 @@ async function scoutInspect({source,start,end,id,query='',offset=0},request,scop
     const record=request.events.get(id);
     if(!record || record.type!=='meeting')throw Error('Find this meeting on your Briq calendar first.');
     await scoutApprove(request,'Read saved notes and the latest available transcript for “'+record.title+'” with Scout?', 'Read materials',{allowAuto:true});
+    scoutCheckReading(request);
     const notes=files.filter(f=>f.meetingId===id && !f.trash && f.type==='Note').map(noteText);
     const room=meetingRoomId(record.url);
     if(room && record.meetingArchiveAccess){
@@ -581,10 +582,14 @@ async function scoutInspect({source,start,end,id,query='',offset=0},request,scop
         return response.json();
       };
       const {sessions}=await get('');
+      scoutCheckReading(request);
       const latest=sessions.sort((a,b)=>Date.parse(b.created)-Date.parse(a.created))[0];
       if(latest){
         const saved=await get('/'+encodeURIComponent(latest.id)+'/summary');
-        return {notes:[...notes,saved.notes],transcript:saved.transcript};
+        scoutCheckReading(request);
+        const highlights=typeof scoutEvidence==='undefined'?'':scoutEvidence.highlights(
+          saved.transcriptLines,query||request.prompt||'');
+        return {notes:[...notes,saved.notes],...(highlights?{highlights}:{}),transcript:saved.transcript};
       }
     }
     return {notes,transcript:null};

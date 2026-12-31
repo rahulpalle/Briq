@@ -1,3 +1,4 @@
+import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
@@ -103,6 +104,11 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function fallback(question,entries){
     const r=recap(entries);
     if(/^(?:hi|hello|hey|are you there)[!? .]*$/i.test(question))return 'I’m here. Ask me about the discussion or the next steps.';
+    if(entries.length>5&&/\b(?:recap|summari[sz]e|summary|catch me up|highlights)\b/i.test(question)&&
+       !/\b(?:action|task|decision|next step|follow.up)\b/i.test(question)){
+      const lines=scoutEvidence.highlights(entries,question);
+      if(lines)return 'From the shared discussion\n'+clip(lines,850);
+    }
     const words=question.toLowerCase().match(/[a-z]{4,}/g)||[];
     const relevant=entries.filter(e=>words.some(w=>e.text.toLowerCase().includes(w)));
     const selected=/action|task|next step|follow.up/i.test(question)?r.tasks:
