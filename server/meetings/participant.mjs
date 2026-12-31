@@ -228,7 +228,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }else {
         if(s.stage){
           const {title,kind,index,rows,metric}=s.stage;
-          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'?[rows[index]]:rows})});
+          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'?[[...rows[index],s.stage.slides?.[index]?.right].filter(Boolean)]:rows})});
         }
         if(askShared){
           try{

@@ -2,6 +2,9 @@
   "name": "synchronous-workspace",
   "private": true,
   "scripts": {
+    "benchmark:scout:frontier": "node tools/scout-local.mjs tools/scout-lab/frontier/run.cjs",
+    "benchmark:scout:frontier:fresh": "node tools/scout-local.mjs tools/scout-lab/frontier/round.cjs",
+    "benchmark:scout:frontier:report": "node tools/scout-lab/frontier/report.cjs",
     "benchmark:scout:arena": "node tools/scout-lab/arena/run.cjs",
     "benchmark:scout:monitor": "node tools/scout-lab/arena/watch.cjs",
     "build:scout-worker": "esbuild deploy/scout-snippet-worker.mjs --bundle --platform=browser --minify --outfile=vendor/scout/worker.js",

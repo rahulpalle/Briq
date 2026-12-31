@@ -55,6 +55,16 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&stage.classList.contains('ms-expanded')&&!editor){stage.classList.remove('ms-expanded');expandLabel();}
   });
+  document.addEventListener('keydown',e=>{
+    if(!host()||stage.hidden||editor||displayed?.kind!=='slides'||e.repeat||e.defaultPrevented||
+        e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable],dialog'))return;
+    if(!expanded()&&!stage.contains(document.activeElement))return;
+    const from=displayed.index,end=displayed.rows.length-1;
+    const index=({ArrowRight:from+1,ArrowLeft:from-1,PageDown:from+1,PageUp:from-1,Home:0,End:end})[e.key];
+    if(!Number.isInteger(index))return;
+    e.preventDefault();
+    if(index>=0&&index<=end&&index!==from)cmd('stage',{action:'select',index,revision}).catch(err=>notify(err.message));
+  });
   async function expand(){
     if(document.fullscreenElement===stage)await document.exitFullscreen();
     else if(stage.classList.contains('ms-expanded'))stage.classList.remove('ms-expanded');
@@ -64,6 +74,161 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     }
     expandLabel();
   }
+  // All edits stay in this dialog until a trusted host confirms the review.
+  function pageView(page,index,count){
+    const slide=node('article','ms-slide'),style=page.style||{};
+    slide.dataset.layout=page.layout;
+    slide.style.backgroundColor='#'+(style.background||'FFFFFF');
+    slide.style.color='#'+(style.color||'162436');
+    slide.style.fontFamily=style.font||'Arial';
+    slide.style.textAlign=style.align?.toLowerCase()||(page.layout==='cover'?'center':'left');
+    if(style.bold)slide.style.fontWeight='bold';
+    if(style.accent)slide.style.setProperty('--deck-accent','#'+style.accent);
+    const heading=node('h3','',page.title);
+    if(style.headingFont)heading.style.fontFamily=style.headingFont;
+    const body=node('div','ms-slide-body');
+    body.append(node('p','',page.body));
+    if(page.layout==='columns')body.append(node('p','',page.right));
+    slide.setAttribute('aria-label','Slide '+(index+1)+' of '+count);
+    slide.append(node('small','','Slide '+(index+1)+' of '+count),heading,body);
+    return slide;
+  }
+  function unpackDeck(s){
+    return s.rows.map(([title,body],i)=>{
+      const {layout=i?'standard':'cover',right='',style={}}=s.slides?.[i]||{};
+      return {title,body,layout,right,style:{...style}};
+    });
+  }
+  function deckEditor(field,status){
+    const root=node('section','ms-deck-edit'),toolbar=node('div','ms-deck-buttons');
+    const picker=field('Current slide','select',root);
+    const canvas=node('div','ms-deck-preview');
+    root.append(toolbar,canvas);
+    const title=field('Slide heading','input',root);title.maxLength=140;
+    const grid=node('div','ms-stage-fields');root.append(grid);
+    const layout=field('Layout','select',grid),theme=field('Design','select',grid);
+    const themes={
+      Paper:['FFFFFF','162436','09635D'], Midnight:['111F39','F7FAFF','64D6CC'],
+      Sage:['EBF3EA','153E2A','267254'], Plum:['382438','FFF5E5','F9BD77']
+    };
+    for(const [key,label] of [['cover','Cover'],['standard','Title and body'],['columns','Two columns']])layout.add(new Option(label,key));
+    theme.add(new Option('Current colors',''));for(const name of Object.keys(themes))theme.add(new Option(name,name));
+    const fields=node('div','ms-deck-copy');root.append(fields);
+    const body=field('Slide text','textarea',fields),right=field('Right column','textarea',fields);
+    for(const el of [body,right]){el.rows=4;el.maxLength=1200;}
+    const styles=node('div','ms-stage-fields');root.append(styles);
+    const align=field('Text alignment','select',styles);
+    for(const k of ['Layout default','Left','Center','Right'])align.add(new Option(k,k));
+    const font=field('Typeface','select',styles);
+    for(const k of ['Keep current fonts','Arial','Georgia','Verdana','Helvetica','Calibri'])font.add(new Option(k,k));
+    const weight=field('Text weight','select',styles);
+    for(const k of ['Regular','Bold'])weight.add(new Option(k,k));
+    const warning=node('p','ms-hint');
+    warning.setAttribute('aria-live','polite');
+    canvas.after(warning);
+    let pages=[],at=0,undo=[],redo=[],typing;
+    function snapshot(){return JSON.stringify({pages,at});}
+    function remember(){
+      undo.push(snapshot());if(undo.length>50)undo.shift();redo=[];
+    }
+    function restore(from,to){
+      if(!from.length)return;
+      to.push(snapshot());({pages,at}=JSON.parse(from.pop()));show();
+    }
+    function change(fn){remember();fn();show();}
+    // Toolbar buttons are synchronous. Do not let the generic async
+    // button wrapper restore an enabled state after the last page moves.
+    function editButton(label,fn){
+      const b=node('button','',label);b.type='button';b.onclick=fn;return b;
+    }
+    const add=editButton('Add slide',()=>change(()=>pages.splice(++at,0,{title:'',body:'',layout:'standard',right:'',style:{}})));
+    const duplicate=editButton('Duplicate',()=>change(()=>{const copy=structuredClone(pages[at]);pages.splice(++at,0,copy);}));
+    const remove=editButton('Delete slide',()=>change(()=>{pages.splice(at,1);at=Math.min(at,pages.length-1);}));
+    const move=delta=>change(()=>{
+      const page=pages.splice(at,1)[0];at+=delta;pages.splice(at,0,page);
+    });
+    const earlier=editButton('Move up',()=>move(-1)),later=editButton('Move down',()=>move(1));
+    const back=editButton('Undo',()=>restore(undo,redo)),again=editButton('Redo',()=>restore(redo,undo));
+    const applyAll=editButton('Apply design to all',()=>change(()=>{
+      const {background,color,accent}=pages[at].style;
+      for(const page of pages){
+        // Preserve the layout, fonts and alignment of the receiving slides.
+        for(const [key,value] of Object.entries({background,color,accent})){
+          if(value)page.style[key]=value;
+          else delete page.style[key];
+        }
+      }
+    }));
+    toolbar.append(add,duplicate,earlier,later,remove,back,again,applyAll);
+    function paint(){
+      const p=pages[at];
+      canvas.replaceChildren(pageView(p,at,pages.length));
+      picker.options[at].text=(at+1)+'. '+(p.title||'Untitled');
+      back.disabled=!undo.length;again.disabled=!redo.length;applyAll.disabled=pages.length<2;
+      const crowded=pages.flatMap((page,i)=>{
+        const limit=page.layout==='columns'?260:page.layout==='cover'?180:490;
+        const long=text=>text.length>limit||text.split('\n').length>7;
+        return page.title.length>70||long(page.body)||long(page.right)?[i+1]:[];
+      });
+      warning.hidden=!crowded.length;
+      warning.textContent=crowded.length?'Check slide '+crowded.join(', ')+'. Long text may wrap outside the slide in PowerPoint.':'';
+
+    }
+    function show(){
+      typing=null;status.textContent='';
+      picker.replaceChildren(...pages.map((p,i)=>new Option((i+1)+'. '+(p.title||'Untitled'),String(i))));
+      picker.selectedIndex=at;
+      const p=pages[at];title.value=p.title;body.value=p.body;right.value=p.right;
+      layout.value=p.layout;right.parentNode.hidden=p.layout!=='columns';
+      fields.classList.toggle('ms-stage-fields',p.layout==='columns');
+      align.value=p.style.align||'Layout default';
+      weight.value=p.style.bold?'Bold':'Regular';
+      font.selectedIndex=0;
+      if(p.style.font===p.style.headingFont&&[...font.options].some(o=>o.value===p.style.font))font.value=p.style.font;
+      theme.value=Object.keys(themes).find(key=>themes[key].join('')===[p.style.background,p.style.color,p.style.accent].join(''))||'';
+      earlier.disabled=at===0;later.disabled=at===pages.length-1;remove.disabled=pages.length<2;
+      add.disabled=duplicate.disabled=pages.length>=40;paint();
+    }
+    picker.onchange=()=>{at=picker.selectedIndex;show();};
+    for(const [el,k] of [[title,'title'],[body,'body'],[right,'right']]){
+      el.oninput=()=>{
+        if(typing!==el)remember();
+        typing=el;pages[at][k]=el.value;paint();
+      };
+      el.onblur=()=>{typing=null;};
+    }
+    layout.onchange=()=>{
+      const p=pages[at],next=layout.value;
+      if(next!=='columns'&&p.right&&[p.body,p.right].filter(Boolean).join('\n').length>1200){
+        layout.value=p.layout;status.textContent='Shorten the text before merging columns.';return;
+      }
+      change(()=>{
+        if(next!=='columns'&&p.right){p.body=[p.body,p.right].filter(Boolean).join('\n');p.right='';}
+        p.layout=next;
+      });
+    };
+    theme.onchange=()=>{if(theme.value)change(()=>{
+      const [background,color,accent]=themes[theme.value];
+      Object.assign(pages[at].style,{background,color,accent});
+    });};
+    align.onchange=()=>change(()=>{
+      if(align.selectedIndex)pages[at].style.align=align.value;
+      else delete pages[at].style.align;
+    });
+    weight.onchange=()=>change(()=>{pages[at].style.bold=weight.value==='Bold';});
+    font.onchange=()=>{if(font.selectedIndex)change(()=>Object.assign(pages[at].style,{font:font.value,headingFont:font.value}));};
+    return {root,load(s){
+      pages=unpackDeck(s);at=s.index||0;undo=[];redo=[];
+      if(!pages.length)throw Error('The deck has no slides.');
+      show();
+    },read(){
+      const empty=pages.findIndex(p=>!p.title.trim());
+      if(empty>=0){at=empty;show();title.focus();throw Error('Add a heading to slide '+(empty+1)+'.');}
+      return {rows:pages.map(p=>[p.title,p.body.trim()]),
+        slides:pages.map(({layout,right,style})=>({layout,right:right.trim(),style})),index:at};
+    }};
+  }
+
   function review({deck=false,command='',body='',title='',metric='',spoken=false,existing}={}){
     if(!host()||!current())return notify('Invite Scout as host to present in this meeting.');
     closeEditor();
@@ -96,6 +261,19 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const speak=field('Explain aloud to everyone');speak.type='checkbox';speak.checked=existing?.narrate??true;
     speak.parentElement.className='ms-stage-speak';
     const status=node('div','ms-stage-error');status.setAttribute('role','alert');d.append(status);
+    const pages=deckEditor(field,status);
+    const openDeck=button('Edit individual slides',()=>{
+      try{usePages({rows:input.value.trim()?parse():[['','']]});}catch(e){error(e);}
+    });
+    d.insertBefore(openDeck,speak.parentElement);d.insertBefore(pages.root,speak.parentElement);
+    function usePages(data){
+      if(data.rows.length>40)throw Error('Use at most 40 slides.');
+      pages.load(data);
+      pages.root.hidden=false;
+      openDeck.hidden=input.parentNode.hidden=true;
+      hint.textContent='Review each slide before presenting. Speaker notes and media stay private.'+
+        (data.simplified?' This preview omits embedded charts, images and custom objects.':'');
+    }
     const quarter=/\bthis quarter\b/i.test(command);
     const sales=/\b(?:sales|revenue)\b/i.test(command);
     const valid=()=>editor===d&&host()&&current()?.id===sessionId&&
@@ -118,19 +296,24 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
       }catch(e){error(e);}
     }
     category.onchange=measure.onchange=importTable;
+    let sourceVersion=0;
     function load(){
+      const version=++sourceVersion;
+      pages.root.hidden=true;openDeck.hidden=!deck;input.parentNode.hidden=false;
+      if(deck)hint.textContent='One title line followed by slide text. Separate slides with --- on its own line. Only reviewed text and design are shared.';
       axes.hidden=true;input.value='';status.textContent='';
       name.value=title||(sales?(quarter?'This quarter’s sales':'Sales'):deck?'Meeting slides':'Meeting dashboard');
       unit.value=metric||(sales?'Sales':'Value');
       if(source.value==='manual')return;
       if(source.value==='draft'){
+        if(deck&&existing){usePages(existing);return;}
         input.value=existing?serialize(existing.rows):deck?serialize([[name.value,''],
           ...body.split('\n').filter(Boolean).map((line,i)=>['Point '+(i+1),line])]):body;
         return;
       }
       if(source.value==='meeting'){
         request('participant').then(({recap})=>{
-          if(!valid()||source.value!=='meeting'||!recap)return;
+          if(!valid()||version!==sourceVersion||source.value!=='meeting'||!recap||input.value||!pages.root.hidden)return;
           const decisions=/\bdecisions?\b/i.test(command),actions=/\b(?:actions?|tasks?|next steps)\b/i.test(command);
           const sections=[];
           if(decisions||!actions)sections.push(['Decisions',recap.decisions]);
@@ -155,8 +338,8 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
       }
       try{
         table=w.meetingStageData(source.value);
-        if(!quarter)name.value=source.selectedOptions[0].dataset.name;
-        if(deck){input.value=serialize(table.rows);return;}
+        if(deck||!quarter)name.value=source.selectedOptions[0].dataset.name;
+        if(deck){usePages(table);return;}
         for(const el of [category,measure]){
           el.replaceChildren();
           table.columns.forEach((v,i)=>el.add(new Option(v||'Column '+(i+1),String(i))));
@@ -197,12 +380,17 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const send=button(existing?'Update for everyone':'Present to everyone',async e=>{
       try{
         if(!e.isTrusted||!valid())throw Error('Meeting permissions changed. Review again.');
-        const content={kind:mode.value,title:name.value.trim(),rows:parse(),metric:unit.value.trim(),style:style.value,narrate:speak.checked};
+        const values=deck&&!pages.root.hidden?pages.read():{rows:parse()};
+        if(!name.value.trim())throw Error('Enter a presentation title.');
+        const content={kind:mode.value,title:name.value.trim(),...values,metric:unit.value.trim(),style:style.value,narrate:speak.checked};
+        // Previewing a page must not change the opening slide of a new deck.
+        if(!existing||source.value!=='draft')delete content.index;
         await cmd('stage',{action:'start',content,revision:expected});
         if(editor===d)closeEditor();
       }catch(err){error(err);}
     },'ms-primary');
-    d.append(send,button('Cancel',closeEditor,'ms-wide'));
+    const controls=node('div','ms-review-actions');
+    controls.append(send,button('Cancel',closeEditor,'ms-wide'));d.append(controls);
     document.body.append(d);sources(true);d.showModal();
     function addFiles(){
       for(const f of w.meetingStageSources(deck)){
@@ -217,13 +405,13 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
   async function download(s){
     const deck=s.kind==='slides';
     const quote=v=>typeof v==='number'?String(v):'"'+v.replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"';
-    const text=deck?s.rows.map(r=>r.join('\n')).join('\n---\n'):
+    const text=deck?unpackDeck(s).map(p=>[p.title,p.body,p.right].filter(Boolean).join('\n')).join('\n---\n'):
       [['Label',s.metric],...s.rows].map(r=>r.map(quote).join(',')).join('\r\n');
     let file=new Blob([text],{type:deck?'text/plain':'text/csv'}),extension=deck?'.txt':'.csv';
     if(deck){
       try{
         const w=await workspace();
-        file=w.powerpointPackage({content:s.rows.map(([t,b],i)=>[t,b,i?'standard':'cover'])});
+        file=w.powerpointPackage({content:w.meetingDeckContent(s)});
         extension='.pptx';
       }catch{notify('PowerPoint export unavailable. Downloading slide text.');}
       if(!displayed||displayed.id!==s.id)return;
@@ -297,10 +485,17 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const title=node('h2','',s.title);
     content.append(title);
     if(deck){
-      const slide=node('article','ms-slide'),[heading,body]=s.rows[s.index];
+      const slide=pageView(unpackDeck(s)[s.index],s.index,s.rows.length);
       slide.setAttribute('aria-live','polite');
-      slide.append(node('small','','Slide '+(s.index+1)+' of '+s.rows.length),node('h3','',heading),node('p','',body));
-      content.append(slide);
+      const mat=node('div','ms-slide-mat');mat.append(slide);content.append(mat);
+      if(host()){
+        const jump=node('select','ms-slide-jump');
+        jump.setAttribute('aria-label','Go to slide');
+        s.rows.forEach(([heading],i)=>jump.add(new Option((i+1)+'. '+heading,String(i))));
+        jump.selectedIndex=s.index;
+        jump.onchange=()=>update('select',{index:jump.selectedIndex});
+        foot.append(jump);
+      }
     }else content.append(graph(s,update));
     if(host()){
       if(deck){
@@ -331,7 +526,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const restore=stage.contains(focus)?focus:null;
     stage.replaceChildren(head,content,foot);expandLabel();
     if(restore){
-      const match=[...stage.querySelectorAll('button')].find(b=>b.textContent===restore.textContent&&b.dataset.point===restore.dataset.point);
+      const match=restore.matches('.ms-slide-jump')?stage.querySelector('.ms-slide-jump'):[...stage.querySelectorAll('button')].find(b=>b.textContent===restore.textContent&&b.dataset.point===restore.dataset.point);
       match?.focus({preventScroll:true});
     }
   }

@@ -42,7 +42,7 @@ async function openRecognizer(){
   const home=path.resolve(process.env.SCOUT_ASR_HOME);
   const {pipeline,env}=createRequire(path.join(home,'package.json'))('@huggingface/transformers');
   env.allowRemoteModels=false;env.localModelPath=home+'/';
-  const asr=await pipeline('automatic-speech-recognition','whisper',{dtype:'q8',session_options:{intraOpNumThreads:1}});
+  const asr=await pipeline('automatic-speech-recognition',process.env.SCOUT_ASR_MODEL==='base'?'base/whisper':'whisper',{dtype:'q8',session_options:{intraOpNumThreads:1}});
   async function recognize(_,opts){
     const wav=Buffer.from(await opts.body.get('file').arrayBuffer());
     const pcm=new Float32Array((wav.length-44)/2);
@@ -65,7 +65,7 @@ async function transcribe(file,count,question){
         if(known.get(i).prompt!==question(i)[0])throw Error('Mismatched speech input');
         continue;
       }
-      const [prompt,target]=question(i),speaker=i%3===0?'Daniel':'Samantha',rate=[152,178,210][Math.floor(i/5)%3];
+      const [prompt,target,speaker=i%3===0?'Daniel':'Samantha']=question(i),rate=[152,178,210][Math.floor(i/5)%3];
       const wav=path.join(dir,i+'.wav'),playback=i%8>=4;
       execFileSync('/usr/bin/say',['-v',speaker,'-r',String(rate),'-o',wav,'--data-format=LEI16@16000','--',prompt],{timeout:90000});
       const events=capture(wav,playback),parts=[];

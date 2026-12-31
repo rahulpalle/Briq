@@ -12,7 +12,7 @@ import {createFsCollabStore} from './deploy/collab-fs.mjs';
 import { createShareService } from './server/services/share-service.mjs';
 import { createCalendarProviders } from './server/integrations/calendar-providers.mjs';
 import { createMeetingService, meetingNetwork } from './server/meetings/meeting-service.mjs';
-import {sharedMeetingAnswer} from './server/meetings/scout-room.mjs';
+import {sharedMeetingAnswer,localMeetingAnswer} from './server/meetings/scout-room.mjs';
 import { createServer, request as requestHttp } from 'node:http';
 import { request as requestHttps } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
@@ -83,7 +83,7 @@ export function createWorkspaceHandler({
   const collabApi=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler,agentProviders,agentKey:loadKey,agentFetch});
   const collab=collabApi.handler;
   attachAgentSources(assistant,(req,ids,zone)=>collabApi.agentSchedules.sources(req.workspaceAccount || 'local',ids,zone,req));
-  const meetings = createMeetingService({askShared:sharedMeetingAnswer(assistant,models,{apiKey,anthropicKey,geminiKey}),
+  const meetings = createMeetingService({askShared:sharedMeetingAnswer(assistant,models,{apiKey,anthropicKey,geminiKey})||localMeetingAnswer(reason),
     ...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory,apiKey,transcribeFetch:queryModel});
   const remoteMeetings=meetingOrigin ? new URL(meetingOrigin) : null;
   if(remoteMeetings && (remoteMeetings.origin!==meetingOrigin ||

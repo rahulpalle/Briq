@@ -2810,10 +2810,32 @@ function meetingStageSources(deck){
   return files.filter(f=>!f.trash&&!f.officeBlob&&(deck?f.type==='Slide':['Chart','Sheet'].includes(f.type)))
     .map(({id,type,name})=>({id,type,name}));
 }
+function meetingDeckContent(stage){
+  return stage.rows.map(([title,body],i)=>{
+    const slide=stage.slides?.[i];
+    return [title,body,slide?.layout||(i?'standard':'cover'),slide?.right||'',{...slide?.style}];
+  });
+}
 function meetingStageData(id){
   const f=files.find(f=>f.id===id&&!f.trash&&!f.officeBlob);
-  if(f?.type==='Slide'&&Array.isArray(f.content))
-    return {rows:f.content.map(s=>[s[0],[s[1],s[2]==='columns'?s[3]:''].filter(Boolean).join('\n')])};
+  if(f?.type==='Slide'&&Array.isArray(f.content)){
+    const slides=f.content.map(([, ,layout='standard',right='',original={}])=>{
+      const style={};
+      for(const key of ['background','color','accent']){
+        const value=slideColor(original?.[key]);
+        if(value)style[key]=value;
+      }
+      for(const key of ['font','headingFont']){
+        const font=original?.[key];
+        if(typeof font==='string'&&/^[A-Za-z][A-Za-z0-9 -]{0,47}$/.test(font))style[key]=font;
+      }
+      if(['Left','Center','Right'].includes(original?.align))style.align=original.align;
+      if(original?.bold===true)style.bold=true;
+      return {layout,right:layout==='columns'?right:'',style};
+    });
+    return {rows:f.content.map(([t,b])=>[t,b]),slides,
+      simplified:!!f.slideBrand?.logo||f.content.some(s=>s[4]?.composition||s[4]?.media)};
+  }
   if(f?.type==='Chart'){
     const {columns,rows}=f.content;
     return {columns,rows};
@@ -2853,7 +2875,7 @@ function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
     const lines=Object.entries(fields).filter(([,value])=>value).map(([k,v])=>k+': '+v);
     file=create('Doc',name,[state+' · '+label,...lines,'',data.body].join('\n'));
   }else if(data.presentation&&kind==='slide'){
-    file=create('Slide',name,data.presentation.rows.map(([heading,body],i)=>i?[heading,body]:[heading,body,'cover']));
+    file=create('Slide',name,meetingDeckContent(data.presentation));
   }else if(data.presentation&&kind==='chart'){
     const {metric,rows,style}=data.presentation;
     const report=newChartReport();

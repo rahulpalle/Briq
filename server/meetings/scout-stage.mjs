@@ -8,6 +8,27 @@ function field(value,max){
   return value.trim();
 }
 const styles=['bar','line','table'];
+// Copy only fields shown in the review. In particular never copy speaker
+// notes, HTML, media, attachment links, animations or the source file ID.
+function slideDetails(raw,i){
+  const layout=raw?.layout??(i?'standard':'cover');
+  if(!['cover','standard','columns'].includes(layout))throw Error('Choose a slide layout.');
+  const right=layout==='columns'&&raw?.right?field(raw.right,1200):'';
+  const style={},source=raw?.style;
+  for(const k of ['background','color','accent']){
+    if(source?.[k]===undefined)continue;
+    if(typeof source[k]!=='string'||!/^[0-9a-f]{6}$/i.test(source[k]))throw Error('Choose a slide color.');
+    style[k]=source[k].toUpperCase();
+  }
+  for(const k of ['font','headingFont']){
+    if(source?.[k]===undefined)continue;
+    if(typeof source[k]!=='string'||!/^[A-Za-z][A-Za-z0-9 -]{0,47}$/.test(source[k]))throw Error('Choose a supported typeface.');
+    style[k]=source[k];
+  }
+  if(['Left','Center','Right'].includes(source?.align))style.align=source.align;
+  if(source?.bold===true)style.bold=true;
+  return {layout,right,style};
+}
 function content(data){
   const title=field(data?.title,120);
   const rows=data.rows;
@@ -23,6 +44,14 @@ function content(data){
       if(!Number.isFinite(pair[1])||Math.abs(pair[1])>1e12)throw Error('Enter a valid number in every row.');
       return [label,pair[1]];
     })};
+  if(deck && data.slides!==undefined){
+    if(!Array.isArray(data.slides)||data.slides.length!==rows.length)throw Error('Check the slide layouts.');
+    result.slides=data.slides.map(slideDetails);
+    if(data.index!==undefined){
+      if(!Number.isInteger(data.index)||data.index<0||data.index>=rows.length)throw Error('Choose a starting slide.');
+      result.index=data.index;
+    }
+  }
   if(!deck){
     if(!styles.includes(data.style))throw Error('Choose a graph type.');
     result.style=data.style;
@@ -46,7 +75,7 @@ export function changeStage(current,command){
 const format=n=>n.toLocaleString('en-US',{maximumSignificantDigits:15});
 export function describeStage(stage){
   const {title,index,rows,metric}=stage;
-  if(stage.kind==='slides')return 'Slide '+(index+1)+' of '+rows.length+'. '+rows[index].filter(Boolean).join('. ');
+  if(stage.kind==='slides')return 'Slide '+(index+1)+' of '+rows.length+'. '+[...rows[index],stage.slides?.[index]?.right].filter(Boolean).join('. ');
   if(index!==null)return metric+' for '+rows[index][0]+': '+format(rows[index][1])+'.';
   if(rows.length===1)return title+'. '+metric+' for '+rows[0][0]+': '+format(rows[0][1])+'.';
   const max=Math.max(...rows.map(r=>r[1]));
@@ -61,7 +90,18 @@ export function stageInsight(stage,question){
   const q=question.trim().toLowerCase().replace(/[?.!]+$/,'');
   if(/^(?:explain|summari[sz]e|describe|read)(?: (?:this|the|current|shared|this shared))? (?:slide|dashboard|graph|chart|presentation|data)$/.test(q))
     return {text:describeStage(stage)};
-  if(stage.kind==='slides')return;
+  if(stage.kind==='slides'){
+    if(/^(?:how many slides(?: are there| are in (?:this|the) (?:presentation|deck))?|what is the slide count)$/.test(q))
+      return {text:stage.rows.length+' slide'+(stage.rows.length===1?'':'s')+'.'};
+    if(/^(?:what slide (?:is this|are we on)|what is the current slide)$/.test(q))
+      return {text:'Slide '+(stage.index+1)+' of '+stage.rows.length+'. '+stage.rows[stage.index][0]};
+    const read=q.match(/^(?:read|describe|what(?: is|'s) on) slide (\d{1,3})$/);
+    if(read){
+      const index=Number(read[1])-1;
+      return {text:stage.rows[index]?describeStage({...stage,index}):'There is no slide '+read[1]+' in this presentation.'};
+    }
+    return;
+  }
   const {rows,metric}=stage;
   const escaped=metric.toLowerCase().replace(/[.*+?^$()|[\]\\]/g,'\\$&');
   const prefix="^(?:what(?:'s| is| was| are| were)|show(?: me| us)?|give me|calculate) (?:the )?";
@@ -104,7 +144,14 @@ export function stageCommand(stage,question){
   if(stage.kind==='slides'){
     if((m=/^(?:go to (?:the )?)?(next|previous|prior|last|first)(?: slide)?$/.exec(q)))
       return {action:'select',index:({first:0,last:stage.rows.length-1,next:stage.index+1})[m[1]]??stage.index-1};
-    if((m=/^(?:show |go to )?slide (\d+)$/.exec(q)))return {action:'select',index:Number(m[1])-1};
+    if((m=/^(?:show |go to |jump to |move to )?(?:the )?slide (?:number )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/.exec(q))){
+      const words='one two three four five six seven eight nine ten'.split(' ');
+      return {action:'select',index:/^\d+$/.test(m[1])?Number(m[1])-1:words.indexOf(m[1])};
+    }
+    if((m=/^(?:show|go to|jump to) (?:the )?slide (?:called |titled |named )(.+)$/.exec(q))){
+      const ids=stage.rows.flatMap(([title],i)=>title.toLowerCase()===m[1]?[i]:[]);
+      return {action:'select',index:ids.length===1?ids[0]:-1};
+    }
   }else{
     if((m=/^(?:switch to|change to|show|switch (?:it|this|the chart) to|show (?:it|this) as) (?:a |the )?(bar|line|table)(?: chart| graph)?$/.exec(q)))
       return {action:'style',style:m[1]};

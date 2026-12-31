@@ -10,7 +10,7 @@ function generate(seed){
   assert(Number.isInteger(seed)&&seed>=0&&seed<2**32);
   let state=seed;
   const draw=n=>Math.floor(((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32)*n);
-  const rows=[];
+  const rows=[],grossProfitPairs=new Set();
   const add=(category,name,input,expected,fixture=null,kind='question')=>{
     const id=hash([input,fixture]);
     rows.push({id,category,name,input,fixture,kind,expected:String(expected)});
@@ -40,7 +40,14 @@ function generate(seed){
     if(k===2)add('coding','filter map',js+'.filter(x=>x%2===0).map(x=>x*3).length',nums.filter(x=>x%2===0).length);
     if(k===3)add('coding','reverse fold',js+'.reduceRight((s,x)=>x-s,0)',nums.reduceRight((s,x)=>x-s,0));
     if(k===4)add('coding','branch','Evaluate the following JS expression: ['+nums+'].map(x=>x<0?-x:x).at(-2)',b);
-    if(k===0)add('business','gross profit','Calculate gross profit with $'+(a+b)+' in revenue and $'+b+' in cost of goods sold.','$'+a.toLocaleString('en-US')+' gross profit, before operating expenses.');
+    if(k===0){
+      // Preserve the random stream and all unaffected fixtures on a collision.
+      let profit=a;
+      while(grossProfitPairs.has(profit+','+b))profit+=10000;
+      grossProfitPairs.add(profit+','+b);
+      add('business','gross profit','Calculate gross profit with $'+(profit+b)+' in revenue and $'+b+' in cost of goods sold.',
+        '$'+profit.toLocaleString('en-US')+' gross profit, before operating expenses.');
+    }
     if(k===1)add('business','change','What is the percentage change from '+n*100+' to '+n*(100+b)+'?',b+'%');
     if(k===2)add('business','decrease','Calculate the percent change from '+n*100+' to '+n*(100-b)+'.','-'+b+'%');
     if(k===3)add('business','gross margin','Calculate gross margin with $'+100*n+' in revenue and $'+(100-b)*n+' in cost of goods sold.',b+'% gross margin, before operating expenses.');
