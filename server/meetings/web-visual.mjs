@@ -5,6 +5,7 @@ import feeds from '../../src/features/data/query-data.js';
 import {places} from './conversation-visual.mjs';
 import {quantity} from './visual-values.mjs';
 import {excluded} from './visual-director.mjs';
+import {roomIntent} from './scout-room.mjs';
 
 const cities=Object.keys(places).filter(k=>!['Mexico','Brazil','India','Canada','France','Germany','Japan'].includes(k));
 const cityNames=Object.fromEntries(cities.map(name=>[name,name]));
@@ -35,6 +36,8 @@ const queryCue=/\b(?:show|look up|find|pull|read|chart|graph|check|plot|give|sea
 export function sourceRequest(text,previous,entries=[],addressed=false,connected=false){
   const q=text.replace(/[’‘]/g,"'").trim();
   if(!q||q.length>500||/[|;]|:\s+(?!https:)/.test(q)||excluded.test(q)||keepLocal.test(q)||/[\n@]|\b(?:delete|post|publish|summarize the meeting|upload)\b/i.test(q))return;
+  // Keep private navigation on the existing review path, including searches with a contact name.
+  if(roomIntent(q)?.kind==='navigate'||/\b(?:search|filter|find|look up|check)\s+(?:in\s+)?(?:the\s+)?(?:crm|contacts?|e-?mail|slack|teams|jira|notion|calendar|drive|dropbox|hubspot|messages?|docs|notes|projects|files)\b/i.test(q))return;
   if(previous&&/^(?:please )?(?:refresh|update|check again|refresh (?:that|this|it|the data)|pull (?:that|it) again)[.!?]*$/i.test(q))return addressed?previous:undefined;
   const follow=previous&&/^(?:how about|what about|and |instead |now (?:for|in))\b/i.test(q);
   const research=researchRequest(q,previous,{addressed,connected});
