@@ -1,5 +1,6 @@
 // Only public room entries and explicitly addressed public turns are inputs.
 // No file lookup, model call, or access to speaker histories on this path.
+import {visualPhrase,spokenSeries,spokenInput,suggestedFormat} from './conversation-visual.mjs';
 import {boardRequest,boardView} from './visual-board.mjs';
 import {stageInsight} from './scout-stage.mjs';
 
@@ -60,12 +61,22 @@ export function suggestion(entries,summary){
   if(groups.length)return 'Show '+groups[0].name.toLowerCase()+' chart';
   if(summary.tasks.length+summary.decisions.length>=3)return 'Show meeting timeline';
 }
-export function visualRequest(text,previous){
-  const q=text.trim().replace(/^(?:(?:can|could|would|will) you )?(?:please )?/i,'').replace(/[.!?]+$/,'');
-  if(/\b(private(?:ly)?|my|workspace|home|file|sheet|spreadsheet|crm|inbox|email|slides?|deck|presentation|draft|send|save)\b/i.test(q))return;
-  if(/\b(?:don’t|don't|do not|never|just me|only me|confidential)\b/i.test(q))return;
+export function visualRequest(text,previous,entries=[]){
+  if(/\b(private(?:ly)?|my|workspace|home|file|sheet|spreadsheet|crm|inbox|email|slides?|deck|presentation|draft|send|save|don’t|don't|do not|never|just me|only me|confidential|no need to|without showing)\b/i.test(text))return;
+  let q=visualPhrase(text,previous);
+  if(q==='show conversation visual')q='show '+suggestedFormat(entries);
+  if(/\b(?:do not|not to|shouldn't|won't|can't|don't|cannot|no need to|don't want|avoid|without showing|stop|cancel|nevermind|never mind)\b/i.test(q))return;
+  const switchTo=q.match(/^switch that to a (bar|line|table|pie|donut|doughnut)\b/i)?.[1]?.toLowerCase();
+  if(switchTo&&previous?.kind==='canvas'&&['pie','donut','kpi'].includes(previous.style)){
+    if(['bar','line','table'].includes(switchTo))return {...previous,display:switchTo};
+    return {...previous,style:switchTo==='pie'?'pie':'donut',display:null};
+  }
   const board=boardRequest(q,previous);
-  if(board)return board;
+  if(board){
+    if(board.style==='math'&&!/^[0-9x.^+*/() -]+$/i.test(board.raw||'')&&!/\w+\(/.test(board.raw||''))board.raw=null;
+    if(switchTo&&previous?.kind==='data')return {...board,prompt:text,names:previous.names,source:previous};
+    return {...board,prompt:text};
+  }
   if(previous?.kind==='canvas')previous=null;
   if(!/^(?:show|display|pull up|bring up|put up|plot|graph|chart|draw|compare|visuali[sz]e|switch|change|turn|make|create|build|give|open|update|add|map|refresh|highlight|break down)\b/i.test(q))return;
   if(/^(?:show|open) (?:everyone |the room )?(?:the )?dashboard$/i.test(q))return;
@@ -99,8 +110,30 @@ export function visualRequest(text,previous){
 }
 export function projectVisual(spec,entries,summary){
   const {kind,style,focus}=spec;
-  const {flow,groups}=facts(spec.inline?[...entries,spec.inline].sort((a,b)=>a.at-b.at):entries);
-  if(kind==='canvas')return boardView(spec,entries,groups,summary,facts);
+  const source=kind==='data'?spokenSeries(entries):entries;
+  const {flow,groups}=facts(spec.inline?[...source,spec.inline].sort((a,b)=>a.at-b.at):source);
+  if(kind==='canvas'){
+    if(spec.display){
+      const original=projectVisual({...spec,display:null},entries,summary);
+      if(!original?.rows?.length||!original.rows.every(row=>row[2]===original.rows[0][2]))return original;
+      const panel={name:original.title,unit:original.rows[0][2],rows:original.rows.map(([k,n])=>[k,n])};
+      return {kind:'data',style:spec.display,title:original.title,panels:[panel]};
+    }
+    if(spec.source){
+      const src=projectVisual(spec.source,entries,summary);
+      if(src?.panels?.length===1)return boardView(spec,entries,src.panels,summary,facts);
+    }
+    if(!spec.raw&&style!=='board'){
+      const inferred=spokenInput(spec,entries);
+      if(inferred){
+        const view=boardView({...spec,raw:inferred,at:Infinity},entries,groups,summary,facts);
+        if(view.rows.length)return view;
+      }
+    }
+    const board=boardView(spec,entries,groups,summary,facts);
+    if(!board.rows.length&&spec.interpreted)return boardView({...spec,raw:spec.interpreted,at:Infinity},entries,groups,summary,facts);
+    return board;
+  }
   if(kind==='flow')return flow&&{kind,title:'Process flow',steps:flow};
   const items=[];
   for(const e of entries){

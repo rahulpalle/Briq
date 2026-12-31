@@ -1,3 +1,4 @@
+import {questions,interpretBoard} from './conversation-visual.mjs';
 import {statuses} from './visual-board.mjs';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
@@ -41,6 +42,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function cancel(room,s,all=true){
     clearTimeout(s.drain);
     if(all){
+      s.interpretation?.abort();
       for(const id of s.pending.keys())clearPending(s,id);
       s.queue=[];
       for(const peer of room.values())delete peer.scoutReview;
@@ -188,7 +190,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(s.stageTurns.length>=120)return {error:'Please slow down and try again.'};
     s.stageTurns.push(now);
     cancel(room,s,false);
-    if(next)s.visual=s.spec=s.suggestion=null;
+    if(next){s.interpretation?.abort();s.visual=s.spec=s.suggestion=null;}
     s.stage=next;
     s.stageRevision++;
     const explain=next&&!s.muted&&(data.action==='explain'||next.narrate&&
@@ -288,16 +290,19 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
   }
   function showVisual(room,s,spec,projection,id=randomUUID()){
+    s.interpretation?.abort();
     s.suggestion=null;
     s.spec=spec;
     s.projection=JSON.stringify(projection);
     s.visual={...projection,id,revision:randomUUID()};
+    if(projection.example&&!spec.raw)s.visual.example=questions[spec.style];
     publish(room);
   }
   function visualTurn(peer,s,question){
-    const spec=visualRequest(question,s.spec);
-    if(!spec)return false;
     const room=peer.room,entries=lines(room,s);
+    const spec=visualRequest(question,s.spec,entries);
+    if(!spec)return false;
+    if(spec.kind==='canvas')spec.speaker=peer.name;
     const view=projectVisual(spec,entries,recap(entries));
     if(!view){
       if(roomIntent(question)||spec.meeting)return false;
@@ -316,6 +321,18 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
     s.turns.push({who:peer.id,at:now});
     showVisual(room,s,spec,view);
+    if(askShared&&view.example&&!spec.raw){
+      const controller=s.interpretation=new AbortController();
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
+      void interpretBoard(askShared,spec,entries,signal,view.example).then(raw=>{
+        if(!raw||signal.aborted||rooms.get(room)!==s||s.spec!==spec||s.stage||!room.has(peer.id))return;
+        const current=lines(room,s);
+        if(entries.length!==current.length||entries.some((entry,i)=>entry!==current[i]))return;
+        const resolved={...spec,interpreted:raw};
+        const next=projectVisual(resolved,current,recap(current));
+        if(next?.rows.length)showVisual(room,s,resolved,next,s.visual.id);
+      }).catch(()=>{}); // Keep the contextual question if extraction is inconclusive.
+    }
     return true;
   }
   function propose(peer,s,question,spoken){
@@ -499,7 +516,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
     if(op==='close-visual'){
       if(!host||!s.visual||s.visual.id!==data.visualId)return {error:'Only the host can close the current visual for everyone.'};
-      s.visual=s.spec=null;publish(room);return {};
+      s.interpretation?.abort();s.visual=s.spec=null;publish(room);return {};
     }
     if(op==='stage')return present(peer,s,data);
     if(op==='consent'){

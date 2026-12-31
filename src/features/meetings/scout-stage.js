@@ -524,7 +524,8 @@ function roomBoard(v,node,button,cmd){
   const {rows:r,style:k}=v,box=node('div','rb'),readout=node('div','rb-meta');
   box.dataset.kind=k;
   if(v.example){
-    box.append(node('strong','','Share data after the request, for example'),node('div','rb-block',v.example));
+    if(v.example.endsWith('?'))box.append(node('div','rb-block',v.example));
+    else box.append(node('strong','','Share data after the request, for example'),node('div','rb-block',v.example));
     return box;
   }
   const colors=['var(--ink)','var(--jade)','#f0a549','#b887ee','#ee7188','#40bbd9'];
@@ -592,9 +593,17 @@ function roomBoard(v,node,button,cmd){
     const wrap=node('div','rb-split'),g=svg(wrap,'svg',{viewBox:'0 0 110 110'}),legend=node('div','');
     let start=0;const sum=r.reduce((a,x)=>a+x[1],0);
     r.forEach(([name,n,u],i)=>{
-      const pct=n/sum*100,rad=k==='pie'?25:40;
-      const arc=svg(g,'circle',{cx:55,cy:55,r:rad,fill:'none',stroke:color(i),'stroke-width':k==='pie'?50:20,pathLength:100,'stroke-dasharray':pct+' '+(100-pct),'stroke-dashoffset':-start,transform:'rotate(-90 55 55)'});
-      const text=name+' · '+u+fmt(n);
+      const pct=n/sum*100;
+      const point=(percent,radius)=>{
+        const angle=percent*Math.PI/50;
+        return [55+radius*Math.sin(angle),55-radius*Math.cos(angle)].join(' ');
+      };
+      const mid=start+pct/2,end=start+pct;
+      // Two half-arcs also render a complete circle for a single category.
+      const outer='M'+point(start,50)+' A50 50 0 0 1 '+point(mid,50)+' A50 50 0 0 1 '+point(end,50);
+      const inner=k==='pie'?' L55 55':' L'+point(end,30)+' A30 30 0 0 0 '+point(mid,30)+' A30 30 0 0 0 '+point(start,30);
+      const arc=svg(g,'path',{d:outer+inner+' Z',fill:color(i),stroke:'none'});
+      const text=name+' · '+(u==='%'?fmt(n)+'%':u+fmt(n));
       hint(arc,text);start+=pct;
       const item=button(name+'  '+fmt(Math.round(pct*10)/10)+'%',()=>readout.textContent=text);
       item.style.borderLeft='4px solid '+color(i);legend.append(item);

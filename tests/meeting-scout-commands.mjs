@@ -270,3 +270,25 @@ test('public boards require valid data and do not execute expressions',async()=>
   assert.equal(show('graph y = process.exit()').rows.length,0);
   assert.equal(show('graph y = 2x^2 - 1').rows[120][1],7);
 });
+
+test('meeting visual fallback uses only shared evidence and ignores unsupported answers',async()=>{
+  let data='Alex > Maya';
+  const {host,guest,ask,room,service}=setup(async({entries,history})=>{
+    assert.deepEqual(history,[]);
+    assert.deepEqual(entries,[{name:'Team',text:'Alex is the direct superior of Maya'}]);
+    return JSON.stringify({data});
+  });
+  room.chat.push({name:'Team',text:'Alex is the direct superior of Maya',at:1});
+  ask(guest,'Show our team hierarchy');
+  await delay(10);
+  assert.deepEqual(service.state(room).visual.rows,[['Alex','Maya']]);
+  data='Alex > Invented';
+  ask(host,'Show our team hierarchy');
+  await delay(10);
+  assert.deepEqual(service.state(room).visual.rows,[]);
+  data='Alex > Maya';
+  ask(guest,'Show our team hierarchy');
+  ask(host,'Open a whiteboard');
+  await delay(10);
+  assert.equal(service.state(room).visual.style,'board');
+});

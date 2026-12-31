@@ -22,6 +22,40 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
   };
   const wait=(p,selector)=>card(p).locator(selector).first().waitFor();
   if(process.env.SHOTS)await Promise.all([h,g].map(p=>p.locator('.ms-arrival').waitFor({state:'hidden'})));
+  if(process.env.CONVERSATION){
+    for(const p of [h,g]){
+      if(!await p.evaluate(()=>state().audio))await p.click('#audio');
+      await p.waitForFunction(()=>state().audio&&roomScout.sharing());
+    }
+    await say(h,'Marketing gets forty percent.');
+    await say(g,'Product gets sixty percent.');
+    await say(g,'Hey Scout, can we see how the budget is split?');
+    await wait(h,'.rb[data-kind=pie]');
+    await card(h).getByText(/Marketing +40%/).waitFor();
+    await capture('spoken');
+    await say(h,'Actually, marketing gets thirty percent and product gets seventy percent.');
+    await card(g).getByText(/Marketing +30%/).waitFor();
+    await card(h).getByText(/Product +70%/).waitFor();
+    await card(h).locator('.rb-meta').filter({hasText:'Marketing · 30%'}).waitFor();
+    assert.equal(await card(h).locator('.rb path').first().evaluate(el=>el.isPointInFill(new DOMPoint(85,55))&&!el.isPointInFill(new DOMPoint(55,85))),true);
+    await capture('corrected');
+    await ask(g,'Make that a bar chart');
+    await wait(h,'.rv-graph[data-style=bar]');
+    await capture('reformat');
+    await say(h,'I am free Monday from nine to eleven am.');
+    await say(g,'I am free Monday from ten am until two pm.');
+    await ask(g,'Could you visualize what we just discussed?');
+    await wait(h,'.rb[data-kind=calendar]');
+    await card(h).getByText(/Maya · Monday/).waitFor();
+    await capture('availability');
+    await ask(g,'Can you show us who reports to whom?');
+    await card(h).getByText('Who reports to whom?').waitFor();
+    await say(h,'I report to Maya.');
+    await card(g).locator('.rb-tree').first().waitFor();
+    await capture('reports');
+    assert.deepEqual(errors,[]);
+    return;
+  }
   if(process.env.CANVAS)return require('./meeting-canvas.cjs')({h,g,ask,capture,card,click,errors,download,chat});
   await chat(h,'Sales: Jan $24k, Feb $31k, Mar $28k, Apr $42k, May $39k, Jun $56k');
   await dock(g).getByText('Show sales chart').waitFor();
