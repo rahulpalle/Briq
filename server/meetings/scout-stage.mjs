@@ -67,7 +67,7 @@ export function stageInsight(stage,question){
   const prefix="^(?:what(?:'s| is| was| are| were)|show(?: me| us)?|give me|calculate) (?:the )?";
   const measure='(?:'+escaped+'|values?)';
   const scope='(?: (?:on|in|of|for) (?:this|the) (?:dashboard|chart|graph|table|data))?$';
-  const summary=new RegExp(prefix+'(total|average|mean|highest|lowest|maximum|minimum)(?: '+measure+')?'+scope).exec(q);
+  const summary=new RegExp(prefix+'(total|average|mean|median|range|highest|lowest|maximum|minimum)(?: '+measure+')?'+scope).exec(q);
   const specific=new RegExp(prefix+measure+' (?:for|in) (.+)$').exec(q);
   if(specific){
     const matches=rows.flatMap(([label],i)=>label.toLowerCase()===specific[1]?[i]:[]);
@@ -78,6 +78,12 @@ export function stageInsight(stage,question){
   const extreme=new RegExp('^which (?:month|day|category|point|speaker) (?:was|is|has|had) (?:the )?(highest|lowest|largest|smallest|most|least)(?: '+measure+')?$').exec(q);
   if(!summary&&!extreme)return;
   const requested=(summary||extreme)[1];
+  if(requested==='median'||requested==='range'){
+    const sorted=rows.map(([,value])=>value).sort((a,b)=>a-b),m=Math.floor(sorted.length/2);
+    const value=requested==='range'?sorted.at(-1)-sorted[0]:
+      sorted.length%2?sorted[m]:(sorted[m-1]+sorted[m])/2;
+    return {text:(requested==='range'?'Range ':'Median ')+metric+': '+format(value)+'.'};
+  }
   if(/^(total|average|mean)$/.test(requested)){
     const total=requested==='total';
     const value=rows.reduce((a,r)=>a+r[1],0)/(total?1:rows.length);

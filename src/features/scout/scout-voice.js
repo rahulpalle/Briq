@@ -328,7 +328,10 @@ window.installScoutVoice=function(logo){
     signal.addEventListener('abort',abort,{once:true})
     return {result,abort,write(value){
       if(finished)return
-      if(frames.length>50 || socket.bufferedAmount>640000)return abort()
+      // Bound queued audio in bytes so shorter frames retain the same
+      // connection grace period. Never drop only part of an instruction.
+      if(frames.reduce((n,x)=>n+(x.byteLength||0),0)+(value.byteLength||0)>320000 ||
+         socket.bufferedAmount>640000)return abort()
       frames.push(value)
       flush()
     }}

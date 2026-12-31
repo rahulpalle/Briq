@@ -24,6 +24,9 @@ const scoutKnowledge=(()=>{
     const family=group.split(' ');
     for(const word of family)concepts.set(word,family);
   }
+  // Matching an invoice, product identifier or year inside another
+  // identifier is misleading. Keep substring matching for ordinary prose.
+  const contains=(text,word,getTokens)=>/\p{N}/u.test(word)?getTokens().has(word):text.includes(word);
   const related=(word,set)=>concepts.get(word)?.some(t=>set.has(t));
   // Do not parse binary data or execute formulas to build a search index.
   function preview(file){
@@ -61,7 +64,7 @@ const scoutKnowledge=(()=>{
         let body;
         for(const word of words){
           if(hits.get(word)===5)continue;
-          if(text.includes(word))hits.set(word,Math.max(hits.get(word)||0,1));
+          if(contains(text,word,()=>body??=new Set(tokens(text))))hits.set(word,Math.max(hits.get(word)||0,1));
           else if(!hits.has(word)&&concepts.has(word)&&related(word,body??=new Set(tokens(text))))hits.set(word,0.35);
         }
       }
@@ -73,6 +76,20 @@ const scoutKnowledge=(()=>{
       if(row.hits.size && row.hits.size===words.length)row.score+=[...row.hits.values()].every(w=>w===1||w===5)?12:2;
     }
     return matches.sort((a,b)=>b.score-a.score || (b.score && (Number(b.file.updated)||0)-(Number(a.file.updated)||0)));
+  }
+  function compareSources(files,queries){
+    if(!Array.isArray(queries)||queries.length<2||queries.length>4)throw Error('Use two to four source queries.');
+    const results=[],seen=new Set();
+    const missing=[];
+    for(const query of queries){
+      const found=search(files,query);
+      if(!found.total)missing.push(query);
+      for(const item of found.items.slice(0,3)){
+        const key=JSON.stringify([item.id,item.excerpt]);
+        if(!seen.has(key)){seen.add(key);results.push(item);}
+      }
+    }
+    return {items:results,missing};
   }
   function search(files,query,offset=0){
     if(typeof query!=='string'||!query.trim()||query.length>240||!Number.isSafeInteger(offset)||offset<0)
@@ -96,7 +113,7 @@ const scoutKnowledge=(()=>{
     for(let at=header;at<text.length;at+=stride){
       const part=normalize(text.slice(at,at+width));
       let body;
-      const score=words.reduce((n,w)=>n+(part.includes(w)?1:concepts.has(w)&&related(w,body??=new Set(tokens(part)))?0.35:0),0);
+      const score=words.reduce((n,w)=>n+(contains(part,w,()=>body??=new Set(tokens(part)))?1:concepts.has(w)&&related(w,body??=new Set(tokens(part)))?0.35:0),0);
       if(score)rows.push({at,score});
     }
     if(!rows.length)return text.slice(0,limit-gap.length)+gap;
@@ -149,6 +166,6 @@ const scoutKnowledge=(()=>{
     if(![result].flat().every(Number.isFinite))throw Error('Calculation overflow.');
     return {operation,values,result};
   }
-  return {terms,rank,search,excerpt,taskReport,calculate};
+  return {terms,rank,search,compareSources,excerpt,taskReport,calculate};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutKnowledge;

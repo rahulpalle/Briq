@@ -46,13 +46,13 @@ async function submit({prompt,context,mode}){
     return outputs;
   }finally{controller.abort();}
 }
-async function batch(p,i,mode){
+async function batch(p,i,mode,cases=generate(i)){
   await p.emulateMedia({reducedMotion:'reduce'});
   await require('./delegate-scout.cjs')(p);
   await p.evaluate(i=>save([...files,create('Note','Private '+i,'privatecode'+(i+500))]),i);
   let before=JSON.parse(await p.evaluate(snapshot));
   const results=[],writes=[];
-  for(const {name,prompt,context,expected,answer} of generate(i)){
+  for(const {name,prompt,context,expected,answer} of cases){
     const at=Date.now();
     let replies=[],error;
     try{replies=await p.evaluate(submit,{prompt,context,mode});}
@@ -118,5 +118,5 @@ async function run(open,count=200){
     }
   }));
 }
-module.exports={run};
+module.exports={run,batch};
 if(require.main===module)browserTest(run).catch(error=>{console.error(error);process.exitCode=1;});

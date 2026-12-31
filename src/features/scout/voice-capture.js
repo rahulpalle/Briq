@@ -166,7 +166,9 @@ class ScoutCapture extends AudioWorkletProcessor {
       // Realtime frames go through the same onset/interrupt detector. Keep
       // all pre-roll and send every sample once, with no split-word overlap.
       const end=this.silent>sampleRate*.96
-      if(end || this.size>=sampleRate*.20){
+      // Deliver short frames during live dictation without submitting a
+      // partial command or reducing the correction window.
+      if(end || this.size>=sampleRate*.08){
         const audio=new Int16Array(this.size)
         let at=0
         for(const part of this.parts){audio.set(part,at);at+=part.length}

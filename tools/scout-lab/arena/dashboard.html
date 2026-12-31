@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scout • Evaluation lab</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;color:#1a2d31;background:#f3f5f4;--teal:#006d65;--line:#dce3e1;--muted:#4f6366}
+*{box-sizing:border-box}body{margin:0}main{max-width:1130px;margin:auto;padding:34px 4vw 80px}
+header,section{margin:20px 0}header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font:600 clamp(30px,4vw,44px)/1.15 system-ui;letter-spacing:-.04em}h2{font-size:20px;letter-spacing:-.02em}
+small,.detail,p{color:var(--muted);font-size:14px}.eyebrow{font-size:12px;letter-spacing:.14em;color:var(--teal);font-weight:700;text-transform:uppercase}
+.box,section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(192px,1fr));gap:12px}
+.box strong{display:block;font-size:31px;font-variant-numeric:tabular-nums;letter-spacing:-.045em}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:16px;white-space:nowrap;font-size:14px}
+td,th{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line)}th{font-weight:600;font-size:12px;color:var(--muted)}
+tr:last-child td{border:0}td:first-child,th:first-child{text-align:left;padding-left:0}td:first-child{font-weight:550}
+tr:hover td{background:#f4f9f9}.ok{color:var(--teal)}.problem{color:#a0420e}.track{width:100%;min-width:95px;background:#e7ecea;height:7px;border-radius:5px}
+.bar{height:100%;background:var(--teal);border-radius:5px}select,button{font:inherit;color:inherit;border:1px solid #c7d3d0;border-radius:9px;background:white;padding:6px 12px;cursor:pointer}
+.split{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}p{margin-top:8px;max-width:87ch}#stamp{font-size:12px}
+</style>
+<main>
+<header><div><div class="eyebrow">Briq &nbsp; / &nbsp; Scout</div><h1>Evaluation lab</h1></div><div class="detail" id="stamp"></div></header>
+<div class="grid" id="summary"></div>
+<section><div class="split"><h2>Public model comparison</h2><div><select aria-label="Round" id="round"></select> <select aria-label="Subject" id="subject"></select></div></div>
+<p>Same multiple-choice questions, no workspace tools. The local model used the app in the first round. The hosted Scout candidate used Claude Opus 5.6 through Scout’s server. The Call and Meeting paths received text. A timeout or incomplete response counts as a miss.</p><div id="peers"></div>
+<p>Small pilot only. Scores cover the selected items under these settings. No overall winner has been established. Median response times include different software paths and local machine load.</p></section>
+<section id="openPanel"><h2>Fresh workplace questions</h2><p id="openDetail"></p><div id="openScore"></div></section>
+<section id="portablePanel"><h2>Full text bank coverage</h2><p>These questions are part of the local suite. The twelve-question workplace pilot uses different inputs. Missing runs have no score.</p><div id="portable"></div></section>
+<section><h2>10,000-case local suite</h2><p>Each case counts once. Workspace tasks require passes in both browser paths. Focused component checks, template variations and speech detection measure different skills. The total measures these checks only.</p><div id="coverage"></div></section>
+<section><h2>Repeatability and transfer</h2><p id="gains"></p><div id="transfer"></div><p id="adapt"></p></section>
+<section><h2>Speech under noise</h2><p id="voice"></p><p>Capture checks detect the start and end of a recorded word. The optional transcript check uses local Whisper on isolated words. Neither measures a live phone call.</p></section>
+<section><div class="split"><h2>Missed cases</h2><button id="download">Export CSV</button></div><div id="failures"></div></section>
+<small id="version"></small>
+</main>
+<script>
+const d=/*DATA*/null,el=id=>document.getElementById(id),num=n=>n.toLocaleString('en-US');
+const text=(id,t)=>el(id).textContent=t;
+const percent=r=>r.n?(100*r.passed/r.n).toFixed(1)+'%':'—';
+const label=s=>({'chat':'Scout 9B · Chat','call-transcript':'Scout 9B · Call transcript','scout-chat':'Scout hosted · Chat','scout-call':'Scout hosted · Call transcript','scout-meeting':'Scout hosted · Meeting'}[s]||s);
+function make(parent,tag,t,cls){const e=document.createElement(tag);e.textContent=t||'';e.className=cls||'';parent.appendChild(e);return e}
+function grid(id,headers,rows){
+  const box=el(id);box.replaceChildren();const tbl=make(make(box,'div','','scroll'),'table');
+  const th=make(make(tbl,'thead'),'tr');headers.forEach(h=>make(th,'th',h));const body=make(tbl,'tbody');
+  for(const row of rows){
+    const tr=make(body,'tr');
+    for(const c of row){
+      const td=make(tr,'td',typeof c==='object'?'':String(c));
+      if(typeof c==='object'&&c.bar!==undefined)make(make(td,'div','','track'),'div','','bar').style.width=(100*c.bar)+'%';
+      if(typeof c==='object'&&c.count!==undefined){td.textContent=c.count;td.className=c.count?'problem':'ok'}
+    }
+  }
+}
+text('stamp',new Date(d.at).toLocaleString()+'  ·  '+(d.complete?'Local run complete':'Partial run'));
+for(const [title,value,caption] of [
+ ['Local cases',num(d.total),'of 10,000 required'],
+ ['Local misses',d.misses.length,'includes capture failures'],
+ ['Browser disagreements',d.mismatches,'paired workspace outcomes'],
+ ['Public questions',(d.pilot?.expected||0)+(d.holdout?.expected||0),d.pilot?.matched&&(!d.holdout||d.holdout.matched)?(d.holdout?'both rounds scored':'first round scored'):'comparison pending']]){
+ const card=make(el('summary'),'div','','box');make(card,'div',title,'detail');make(card,'strong',String(value));make(card,'small',caption);
+}
+if(d.pilot){
+ const options=el('subject'),round=el('round');
+ round.add(new Option('First pilot','pilot'));
+ if(d.holdout)round.add(new Option('Separate follow-up','holdout'));
+ for(const subject of ['All subjects',...Object.keys(Object.values(d.pilot.byModel)[0].subjects)])options.add(new Option(subject.replaceAll('_',' '),subject));
+ function peers(){grid('peers',['Configuration','Correct / tested','Rate','Incomplete or failed','Median','P95'],Object.entries(d[round.value].byModel).map(([k,a])=>{
+    const r=options.selectedIndex?a.subjects[options.value]:a;
+    return [label(k),r.passed+' / '+r.n,percent(r),{count:r.errors},...[r.median,r.p95].map(n=>n==null?'—':(n/1000).toFixed(2)+'s')];
+ }))}
+ options.onchange=round.onchange=peers;peers();
+}
+if(d.workplacePilot){
+  text('openDetail','A subset of '+d.workplacePilot.expected+' short questions from the browser transfer run. Covers calculations, science, code tracing, business, CSV and writing. The meeting path used the shared calculator. Formatting is graded and these cases are separate from the public comparison.');
+  grid('openScore',['Configuration','Correct','Tested','Planned','Rate'],Object.entries(d.workplacePilot.byModel).map(([k,r])=>[label(k).replace('Scout 9B','Scout local'),r.passed,r.n,d.workplacePilot.expected,percent(r)]));
+}else el('openPanel').hidden=true;
+if(d.portable){
+ const q=d.portable;
+ grid('portable',['Configuration','Completed','Planned','Pass rate'],[['Scout shared calculator',q.local],...Object.entries(q.byModel)].map(([name,v])=>[label(name),num(v.n),num(q.expected),v.n===q.expected?percent(v):'—']));
+}else el('portablePanel').hidden=true;
+grid('coverage',['Category','Test path','Correct','Tested','Planned','Misses','Pass rate',''],d.categories.map(r=>[r.category,r.modes.join(' · '),num(r.passed),num(r.n),num(r.quota),{count:r.n-r.passed},percent(r),{bar:r.passed/r.quota}]));
+const c=d.components;
+text('gains',c.baseline.n?'Shared checks went from '+num(c.baseline.passed)+' to '+num(c.passed)+' out of '+num(c.n)+'. Gains '+(c.gained??'pending')+' · Losses '+(c.lost??'pending')+'.':'No paired baseline was provided.');
+grid('transfer',['Test','Correct','Tested','Rate','Median','P95'],[...d.workspace.map(r=>({...r,mode:'Workspace · '+r.mode})),...d.transfer.map(r=>({...r,mode:'Fresh · '+r.mode}))].map(r=>[r.mode,r.passed,r.n,percent(r),...([r.median,r.p95].map(t=>t===null?'—':t+'ms'))]));
+if(d.development){const a=d.development;text('adapt','Offline 4B training trial on the development screen improved from '+a.before+' to '+a.after+' out of '+a.total+'. The adapter is experimental and disabled.')}
+if(d.adapter){const a=d.adapter;el('adapt').textContent+=' On 100 new examples the base scored '+a.before+' and the adapter scored '+a.after+'. Gains '+a.gained+' · Losses '+a.lost+'.';}
+if(d.second){const a=d.second;make(el('adapt').parentNode,'p','Second training round, different test set. Original model '+a.before+'/100 · New adapter '+a.after+'/100 · Gains '+a.gained+' · Losses '+a.lost+'.');}
+if(d.third){const a=d.third;make(el('adapt').parentNode,'p','Balanced third trial on 100 more cases. Original model '+a.before+'/100 · New adapter '+a.after+'/100 · Gains '+a.gained+' · Losses '+a.lost+'.');}
+const s=d.speech;
+text('voice','Capture checks passed '+s.captured.passed+' of '+s.captured.n+'. Baseline recognizer processed '+s.asrRows+' clips and recognized '+s.correct+' of '+s.words+' labeled commands, including '+s.stops+' of '+s.stopCount+' stops. False stops occurred on '+s.falseStops+' of '+s.nonStops+' other clips.');
+if(s.after?.asrRows){
+ const a=s.after;el('voice').textContent+=' Updated recognizer input produced '+a.correct+' correct out of '+a.words+' labeled words, with '+a.stops+' of '+a.stopCount+' stops and '+a.falseStops+' false stops among '+a.nonStops+' other clips.';
+}
+if(s.rejected?.asrRows){
+ const r=s.rejected;
+ make(el('voice').parentNode,'p','Longer audio buffer trial, excluded from the final configuration. Recognized '+r.correct+' of '+r.words+' commands, including '+r.stops+' of '+r.stopCount+' stops. False stops on '+r.falseStops+' of '+r.nonStops+' other clips.');
+}
+if(d.complete)make(el('summary').parentNode,'p',d.misses.length?'Local release gate failed. Review the missed cases below.':'All planned local checks passed.');
+const missed=[...d.misses.map(r=>[r.category,r.mode,r.name,r.issues.join(', '),r.id.slice(0,12)]),...['pilot','holdout','workplacePilot'].flatMap(s=>(d[s]?.misses||[]).map(r=>[s,label(r.model),r.subject,r.error,r.id.slice(0,12)]))];
+const cols=['Suite','Path','Case','Issue','ID'];
+grid('failures',cols,missed);
+el('download').onclick=()=>{const csv=[cols,...missed].map(row=>row.map(s=>'"'+s.replaceAll('"','""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='scout-misses.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+if(d.evidence){
+ const e=d.evidence;
+ if(e.regressionTests)make(el('gains').parentNode,'p',num(e.regressionTests)+' regression tests passed. Separate randomized component checks passed '+num(e.randomPassed)+' of '+num(e.randomTested)+'.');
+ if(e.reusedClips)make(el('voice').parentNode,'p','The final check reused baseline transcriptions for '+num(e.reusedClips)+' byte-identical recordings. The separate peak tracking trial recognized '+e.intermediateRecognized+' of '+s.words+' words and was also discarded.');
+
+ make(el('summary').parentElement,'p','Gateway balance after the trial $'+e.balance.toFixed(2)+' · Spend $'+e.spent.toFixed(2)+' · Limit $'+e.cap.toFixed(2)+'.');
+}
+text('version','Seed '+d.seed+' · '+d.version+' · '+d.voice+' · Run fingerprint '+d.manifest.slice(0,16));
+</script></html>

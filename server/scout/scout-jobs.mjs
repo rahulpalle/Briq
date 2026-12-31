@@ -11,10 +11,11 @@ function snapshotTool(raw,context){
   try{action=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));}catch{return;}
   if(!action?.tool)return;
   if(action.tool==='calculate')return knowledge.calculate(action);
-  if(action.tool!=='search')throw Error('Unknown snapshot tool.');
+  if(!['search','compare'].includes(action.tool))throw Error('Unknown snapshot tool.');
   const data=JSON.parse(context);
   const files=(data.sources||[]).slice(0,30).map((s,i)=>({id:i+1,name:s.name,type:'Note',content:String(s.text||'')}));
   if(data.text)files.push({id:0,name:data.page||'Workspace',type:'Note',content:String(data.text)});
+  if(action.tool==='compare')return knowledge.compareSources(files,action.queries);
   return knowledge.search(files,action.query);
 }
 
@@ -148,9 +149,17 @@ export function scoutJobs(){
         if(!await active())throw Error('Worker stopped.');
         const input={method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie},workspaceAccount:req.workspaceAccount,scoutAccountUsage:req.scoutAccountUsage,scoutMeasureUsage:measureUsage,scoutDraft:true,scoutReview:Boolean(draft),body};
         const result=await run(input,new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
-        if(!attempt && (result?.value?.modelBusy||result?.status===429)){
+        // Only retry a read-only provider draft. Never replay sends or writes.
+        // Preserve cancellation and the original absolute job deadline.
+        const transient=[429,502,504].includes(result?.status) ||
+          (result?.status===503 && result.value?.retryable===true);
+        if(!attempt && (result?.value?.modelBusy||transient) && Date.now()-at<140000){
           metrics.retries++;
-          if(result.status===429)await new Promise(resolve=>setTimeout(resolve,600));
+          if(transient){
+            const delay=Number(result.value?.retryAfterMs);
+            if(Number.isFinite(delay)&&delay>4000)throw Error('The provider requested a longer wait. Resume the draft later.');
+            await new Promise(resolve=>setTimeout(resolve,Math.max(600,delay||0)));
+          }
           continue;
         }
         if(result?.status!==200||typeof result?.value?.text!=='string'||!result.value.text.trim())throw Error(result?.value?.error || 'No draft was produced.');
@@ -159,12 +168,12 @@ export function scoutJobs(){
       }
     }
     async function specialist({name,goal}){
-      const request=name+'. '+goal+' Use source names. For one optional tool call, return JSON only {"tool":"search","query":"keywords"} or {"tool":"calculate","operation":"sum|average|change_percent|forecast","values":[numbers]}. Forecast uses [initial,inflow,outflow,growth percent,periods]. Otherwise return your findings.';
+      const request=name+'. '+goal+' Use source names. For one optional tool call, return JSON only {"tool":"search","query":"keywords"} or {"tool":"compare","queries":["first topic","second topic"]} or {"tool":"calculate","operation":"sum|average|change_percent|forecast","values":[numbers]}. Forecast uses [initial,inflow,outflow,growth percent,periods]. Otherwise return your findings.';
       let text=await pass(null,request);
       const result=snapshotTool(text,context);
       if(result){
         const computation=result.operation?JSON.stringify(result).slice(0,1200):'';
-        text=computation+'\n'+await pass(null,name+'. '+goal+' Incorporate the result below and cite sources. No more tool calls.',result);
+        text=computation+'\n'+await pass(null,name+'. '+goal+' Compare the supplied results. Identify conflicting facts and missing evidence explicitly. Cite exact sources and passages. No more tool calls.',result);
       }
       return name+'\n'+text.slice(0,3850);
     }

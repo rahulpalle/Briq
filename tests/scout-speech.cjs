@@ -76,7 +76,7 @@ async function run(){
       const events=messages.map(m=>m.type);
       if(stream && playback){
         const pcm=events.join(' ')==='start end'?messages.at(-1).audio:null;
-        const record={id:hash(name),speaker:hash(silent?name:speaker),label,pcm:pcm?Buffer.from(pcm.buffer,pcm.byteOffset,pcm.byteLength).toString('base64'):null};
+        const record={...(process.argv.includes('--event-counts')?{events}:{}),id:hash(name),speaker:hash(silent?name:speaker),label,pcm:pcm?Buffer.from(pcm.buffer,pcm.byteOffset,pcm.byteLength).toString('base64'):null};
         if(!process.stdout.write(JSON.stringify(record)+'\n'))await require('node:events').once(process.stdout,'drain');
       }
       // Include every stop clip and a fixed sample of the other nine commands.

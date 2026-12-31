@@ -16,7 +16,14 @@ export function specialists(prompt){
 // Ordinary conversation has no research bundle. Keep source collection and
 // mandatory citation syntax confined to the dedicated research workflow.
 export function specialistChecks(prompt){
-  return specialists(prompt).filter(role=>role.name!=='Research').map(role=>role.goal);
+  const checks=specialists(prompt).filter(role=>role.name!=='Research').map(role=>role.goal);
+  if(/\b(?:inventory|fifo|lifo|weighted average|receivables?|cost of goods|payables?)\b/i.test(prompt))
+    checks.push('Separate units, unit costs and totals. Reconcile opening quantities, changes and closing quantities using the requested convention.');
+  if(/\b(?:implication|propositions?|truth tables?|entailment|necessary|sufficient|inconsistent|contradiction)\b/i.test(prompt))
+    checks.push('Check implication direction, negations and quantifiers. Test a possible counterexample before concluding.');
+  if(/\b(?:which|what|choose|select|identify|determine)\b/i.test(prompt) && /\n\s*\(?A[.)]\s[\s\S]*\n\s*\(?B[.)]\s/i.test(prompt))
+    checks.push('Independently work out what would satisfy the question, including any exception. Check all alternatives and verify the selected label matches the answer. Preserve the requested reply format.');
+  return checks;
 }
 function checkEquation(line){
   if(line.length>128)return;
@@ -58,6 +65,12 @@ export function reviewIssue(text,context){
   }
   const prose=blocks.filter((_,i)=>i%2===0).join('\n');
   for(const raw of prose.split(/\r?\n/)){
+    const percent=raw.trim().match(/^(-?\d{1,12}(?:\.\d{1,6})?)%\s+of\s+(-?\d{1,12}(?:\.\d{1,6})?)\s*=\s*(-?\d{1,12}(?:\.\d{1,6})?)\.?$/i);
+    if(percent){
+      const scaled=n=>{const [a,b='']=n.split('.');return BigInt(a+b.padEnd(6,'0'));};
+      if(scaled(percent[1])*scaled(percent[2])!==scaled(percent[3])*100000000n)
+        return 'An explicit percentage calculation failed. Recheck the percentage and its base.';
+    }
     const checked=checkEquation(raw.trim());
     if(checked && !checked.valid && (!checked.division || checked.zero))
       return 'An explicit arithmetic equality failed an independent decimal check. Verify the operands and result.';
@@ -68,8 +81,19 @@ export function reviewIssue(text,context){
   const sources=Array.isArray(data?.sources)?data.sources.slice(0,30):[];
   if(data?.text)sources.push({name:data.page||'Workspace',text:data.text});
   const normalize=s=>String(s??'').trim().replace(/\s+/g,' ');
-  for(const [,name,quote] of prose.matchAll(/\[Source: *([^\]\n]{1,200})\](?:[ \t]*[“"]([^”"\n]{1,1200})[”"])?/g)){
-    if(!sources.some(item=>item?.name===name.trim() && (!quote || normalize(item.text).includes(normalize(quote)))))
+  for(const token of prose.matchAll(/\[Source:/g)){
+    const tail=prose.slice(token.index,token.index+1500);
+    const match=tail.match(/^\[Source: *([^\]\n]{1,200})\]/);
+    if(!match)return 'Complete the source name in square brackets.';
+    const name=match[1].trim(),after=tail.slice(match[0].length).trimStart();
+    let quote;
+    if(/^["“]/.test(after)){
+      const end=after.indexOf(after[0]==='“'?'”':'"',1);
+      if(end<1||end>1201||!normalize(after.slice(1,end)))
+        return 'Use a complete, nonempty quotation from the named source.';
+      quote=normalize(after.slice(1,end));
+    }
+    if(!sources.some(item=>item?.name===name && (!quote || normalize(item.text).includes(quote))))
       return 'One source name or quoted passage is absent from the supplied snapshot. Use an exact source and quotation or identify the missing evidence.';
   }
 }

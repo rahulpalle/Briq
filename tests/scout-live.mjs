@@ -95,6 +95,8 @@ test('live worklet sends short ordered frames and exactly one end even after a m
   assert(!events.some(e=>e.type==='end'));
   feed(32,.2);feed(140,0);
   assert.equal(events.filter(e=>e.type==='end').length,1);
+  // First frame includes pre-roll. Every subsequent packet covers at most 80 ms.
+  assert(events.slice(2).every(e=>e.audio.length<=1280));
   const audio=events.slice(1).flatMap(e=>Array.from(e.audio));
   assert.equal(audio.filter(v=>v>0).length,72*128);
   const before=events.length;

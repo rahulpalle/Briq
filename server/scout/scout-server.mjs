@@ -41,8 +41,8 @@ export function hostedScoutModels(configured=process.env.SYNCHRONOUS_MODELS){
 }
 export function modelReasoningLevels(model) {
   const family = model.replace(/-\d{4}-\d{2}-\d{2}$/,'');
-  if(family==='claude-opus-5-5') return [...standardReasoning,'xhigh'];
-  if (/^(gpt-6\.2-(sol|astra)|gpt-6\.1-terra|gpt-6-luna|gpt-5\.(2|4|5|6)|gpt-5\.4-(mini|nano))$/.test(family))
+  if(/^claude-opus-5-[56]$/.test(family)) return [...standardReasoning,'xhigh'];
+  if (/^(gpt-6\.3-astra|gpt-6\.2-(sol|astra)|gpt-6\.1-terra|gpt-6-luna|gpt-5\.(2|4|5|6)|gpt-5\.4-(mini|nano))$/.test(family))
     return [...standardReasoning,'xhigh'];
   if (/^(gpt-5(-mini|-nano|\.1)?|gpt-6\.1-sol|o3(-mini)?|o4-mini)$/.test(family)) return standardReasoning;
   return [];
@@ -83,7 +83,7 @@ function claudeScoutRequest({model,instructions,input,tools,max_output_tokens,re
   }
   if(messages[0]?.role==='assistant') messages.unshift({role:'user',content:'Continue the conversation.'});
   return {model,system:instructions,messages,max_tokens:max_output_tokens,
-    ...(model==='claude-opus-5-5' ? {output_config:{effort:reasoning?.effort || 'low'}} : {}),
+    ...(/^claude-opus-5-[56]$/.test(model) ? {output_config:{effort:reasoning?.effort || 'low'}} : {}),
     ...(tools?.length ? {tools:tools.map(({name,description,parameters})=>({name,description,input_schema:parameters})),
       tool_choice:{type:'auto',disable_parallel_tool_use:true}} : {})};
 }
@@ -531,6 +531,9 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
         if(!digest&&!brief&&!selectionKind){
           const focus=payload.messages.filter(m=>m.role==='user').at(-1)?.content||'';
           const checks=specialistChecks(focus);
+          if(payload.messages.some(m=>m.role==='assistant') &&
+            /\b(?:wrong|incorrect|misheard|misunderstood|you missed|i meant|check your (?:answer|work|math)|try again)\b/i.test(focus))
+            checks.push('Re-evaluate the disputed part against the original evidence and the latest correction. Verify the previous outcome before proposing another action. Do not repeat a completed write or treat a correction as approval.');
           if(checks.length)parameters.instructions+=' Use these checks only where relevant to the request. '+checks.join(' ');
           if(payload.voiceCall)parameters.instructions+=' Speak naturally. Lead with the answer and keep the spoken summary short. Leave references, code and detailed tables readable in chat. Ask one clarifying question only when needed.';
           if(/\b(?:stock|invest|financial|trading|portfolio|markets?|ticker|quote|earnings|valuation|funds?)\b/i.test(focus))
