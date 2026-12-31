@@ -3,6 +3,7 @@
 import {digits,spokenSeries,spokenValues} from './visual-values.mjs';
 import {visualPhrase,spokenInput,suggestedFormat} from './conversation-visual.mjs';
 import {boardRequest,boardView} from './visual-board.mjs';
+import {processView} from './process-visual.mjs';
 import {stageInsight} from './scout-stage.mjs';
 
 const months='January February March April May June July August September October November December'.split(' ');
@@ -70,6 +71,11 @@ export function visualEntries(entries){
 export function visualRequest(text,previous,entries=[]){
   if(!text||text.length>4000)return;
   text=text.replace(/[‘’]/g,"'");
+  // Only an explicit diagram request can describe actions such as sending email.
+  const flow=text.match(/^(?:(?:can|would|could) you |please )*(?:show|map|draw|diagram|build|visuali[sz]e|make|outline|sketch|design|chart|create|walk us through)\b[^:]{0,100}?\b(?:workflow|process map|process diagram|process|flow ?chart|decision tree|approval flow)\b(?:\s*(?::|—|[-–] )\s*([\s\S]+))?[.?! ]*$/i);
+  if(flow&&!/\b(?:private|secret|my|password|confidential|do not|don't|never|off the record)\b/i.test(text)){
+    return {kind:'flow',style:'flow',names:[],prompt:text,at:Date.now(),inline:flow[1]?{text:flow[1],at:Date.now()}:null};
+  }
   if(/\b(private(?:ly)?|my|workspace|home|file|sheet|spreadsheet|crm|inbox|email|slides?|deck|presentation|draft|send|save|don’t|don't|do not|never|just me|only me|confidential|no need to|without showing)\b/i.test(text))return;
   if(/\b(?:message|document|doc|note|folder|appointment|event|reminder|mail|call|microphone|camera|recording)\b/i.test(text.split(/:\s/)[0]))return;
   if(/\b(?:not to|shouldn't|won't|can't|cannot|no need to|avoid|without showing|stop|cancel|nevermind|never mind|off the record)\b/i.test(text))return;
@@ -177,7 +183,7 @@ export function projectVisual(spec,entries,summary){
     }
     return board;
   }
-  if(kind==='flow')return flow&&{kind,title:'Process flow',steps:flow};
+  if(kind==='flow')return processView(entries,spec.inline?.text)||(flow&&{kind,title:'Process flow',steps:flow});
   const items=[];
   for(const e of entries){
     const value=e.name+' · '+(e.text.length>320?e.text.slice(0,319)+'…':e.text);
@@ -254,11 +260,13 @@ export function visualInsight(view,question){
     }
   }
   if(!view?.panels)return;
-  const named=view.panels.filter(p=>question.toLowerCase().split(/[^a-z0-9]+/).includes(p.name.toLowerCase()));
-  const panels=named.length?named:view.panels;
+  const named=view.panels.filter(p=>(' '+question.toLowerCase().replace(/[?!.,]/g,' ')+' ').includes(' '+p.name.toLowerCase()+' '));
+  // Prefer the most specific label, for example Revenue growth over Revenue.
+  const panels=named.length?named.filter(p=>!named.some(other=>other!==p&&
+    other.name.toLowerCase()!==p.name.toLowerCase()&&other.name.toLowerCase().includes(p.name.toLowerCase()))):view.panels;
   if(panels.length!==1)return;
   const panel=panels[0];
-  if(panel.unit==='%'&&/\btotal\b/i.test(question))return;
+  if((panel.unit==='%'||view.sources)&&/\btotal\b/i.test(question))return {text:'These observations may not be additive. Compare a single measure instead.'};
   const answer=stageInsight({kind:'dashboard',metric:panel.name,rows:panel.rows,title:view.title,index:null},question);
-  if(answer)return {text:answer.text};
+  if(answer)return {text:answer.text+(view.sources?' '+[panel.unit,panel.period||view.sources[0].date].filter(Boolean).join(' · '):'')};
 }

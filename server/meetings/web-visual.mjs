@@ -1,3 +1,4 @@
+import {treasuryDashboard} from './dashboard.mjs';
 import {researchRequest,researchPrompt,citedVisual} from './web-research.mjs';
 import {publicRequest,pageText} from '../agents/agent-web.mjs';
 import feeds from '../../src/features/data/query-data.js';
@@ -51,6 +52,10 @@ export function sourceRequest(text,previous,entries=[],addressed=false,connected
     }
     return [];
   }
+  if(addressed&&/\b(?:us |u\.s\. )?treasury (?:yield|yields|curve|rates|dashboard|spread)|\byield curve\b/i.test(q)&&
+    !/\b(?:last|historical|history|previous|forecast|compare|vs|since|over|other|foreign|global|uk|european|japan|20\d\d)\b/i.test(q))
+    return {kind:'treasury',title:'US Treasury curve',interval:900000};
+  if(research?.style==='dashboard')return research;
   const weather=/\b(?:weather|temperature|(?:weather )?forecast|rain(?:fall)?|degrees outside)\b/i.test(q)||follow&&previous.kind==='weather';
   const comparison=/\b(?:and|vs\.?|versus|compared (?:to|with))\b/i.test(q);
   const city=weather&&!comparison&&!/\b(?:yesterday|history|historical|last year|next month|previous|20\d\d)\b/i.test(q)?entities(cityNames)[0]:null;
@@ -74,6 +79,19 @@ export function sourceRequest(text,previous,entries=[],addressed=false,connected
     if(url&&!new URL(url).search)return {kind:'feed',url,title:new URL(url).hostname,table:/\btable\b/i.test(q)};
   }
   return research;
+}
+
+// Parse both orders of a compound request before the private file picker.
+// Never append the transcript or a selected file to a public deck search.
+export function publicSlideRequest(text,connected){
+  const q=text.trim().replace(/^(?:(?:can|could|would|will) you |please |hey scout[, ]+)+/i,'');
+  if(q.length>480||/\b(?:my|our|your|we|meeting|discussion|transcript|documents?|docs?|spreadsheets?|sheets?|workbooks?|workspace|folders?|files?|projects?|brief|private|internal|secret|confidential|notes?|send|email|upload|draft|do not|don't|never)\b|https?:|@/i.test(q))return;
+  const target='(?:slide deck|slides|deck|presentation)';
+  const after=new RegExp('^(.+?) (?:and (?:then )?|then |as )(?:make |turn (?:this|it|that|the results|those numbers) into |present |create |build |prepare |put (?:this|it|that) in )?(?:a |an )?'+target+'(?: for everyone)?[.!?]*$','i').exec(q);
+  if(after)return sourceRequest(after[1],null,[],true,connected);
+  const before=new RegExp('^(?:prepare|make|create|present|build|give us|generate|show us|put together) (?:a |an )?'+target+' (?:of|about|on|for|comparing) (.{4,300})$','i').exec(q);
+  if(before&&/\b(?:web|public|current|today|news|online|latest|earnings|stock|benchmarks|research|market cap|treasury|financial results|annual reports?|filings?)\b/i.test(before[1]))
+    return sourceRequest('Search the web for '+before[1],null,[],true,connected);
 }
 
 const headers={'User-Agent':'BriqMeetingPreview/1.0 (+https://briq.sh)','Accept':'application/json,text/csv,text/html;q=0.8'};
@@ -153,6 +171,7 @@ export async function fetchVisual(plan,{signal,fetchPage,search}){
   };
   const {title,kind}=plan;
   let view,sources=[];
+  if(kind==='treasury')return treasuryDashboard({signal,fetchPage});
   if(kind==='weather'){
     const [lat,lon]=places[plan.city],field=plan.rain?'precipitation_sum':'temperature_2m_max';
     const url='https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&daily='+field+'&timezone=auto&forecast_days=5'+(plan.fahrenheit?'&temperature_unit=fahrenheit':'');
@@ -195,7 +214,7 @@ export async function fetchVisual(plan,{signal,fetchPage,search}){
       return {...(sourceFormat(snapshot,plan,plan.style)||snapshot),checkedAt:Date.now()};
     }
     const items=[];
-    if(plan.fresh||/\b(?:latest|current|now|today|live|prices?|news|earnings)\b/i.test(plan.subject))throw Error('Live search unavailable');
+    if(plan.style==='dashboard'||plan.fresh||/\b(?:latest|current|now|today|live|prices?|news|earnings)\b/i.test(plan.subject))throw Error('Live search unavailable');
     const {pages}=await json('https://en.wikipedia.org/w/rest.php/v1/search/page?q='+encodeURIComponent(plan.subject)+'&limit=3');
     // An exact topic match wins over similarly named people, works or places.
     const exact=pages.find(p=>p.title.toLowerCase()===plan.subject.toLowerCase());

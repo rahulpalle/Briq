@@ -1,12 +1,13 @@
+import {designRequest,designProcess} from './process-visual.mjs';
 import {automaticVisual,conversationalCue,acknowledgement} from './visual-director.mjs';
-import {sourceRequest,fetchVisual,sourceFormat} from './web-visual.mjs';
+import {sourceRequest,fetchVisual,sourceFormat,publicSlideRequest} from './web-visual.mjs';
 import {questions,interpretBoard,visualPhrase} from './conversation-visual.mjs';
 import {statuses,examples} from './visual-board.mjs';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
 import {projectVisual,visualRequest,suggestion,visualInsight,visualEntries} from './live-visual.mjs';
-import {roomIntent} from './scout-room.mjs';
+import {roomIntent,presentationIntent} from './scout-room.mjs';
 
 const stop=/^(?:hey\s+)?(?:scout[, ]+)?(?:please )?(?:stop(?: talking| speaking)?|quiet|pause|hold on|be quiet)[.! ]*$/i;
 const wake=/^hey[\s,!.:-]+(?:scout|briq)\b[,.:!?\s-]*/i;
@@ -146,9 +147,17 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       spec.snapshot=view;
       view=sourceFormat(view,spec.plan,spec.display)||view;
       showVisual(room,s,spec,{...view,automatic:spec.automatic},s.visual.id);
+      const request=spec.presentation;
+      delete spec.presentation;
+      if(request&&room.get(room.host)===request.peer&&request.peer.scoutLookup===request.token&&
+        (!request.spoken||s.sharing.has(room.host)&&request.peer.state.audio)){
+        offer(request.peer,s,{kind:'present',host:true,deck:true,format:'slides',useVisual:true,
+          visualRevision:s.visual.revision,command:'Turn these public results into slides'},request.spoken);
+      }
     }).catch(()=>{
       if(!current())return;
       // Do not incur further model calls after an unsuccessful update.
+      delete spec.presentation;
       spec.rechecks=0;
       const failure=spec.plan.kind==='search'?
         (search?'No verified results. Try a specific public source.':'Connect a Scout Chat model for a broader web search.'):
@@ -162,7 +171,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       scheduleSource(room,s,spec);
     });
   }
-  function requestSource(peer,s,plan,automatic){
+  function requestSource(peer,s,plan,automatic,presentation){
     const room=peer.room,now=Date.now();
     if(s.stage)return false;
     s.webTurns=(s.webTurns||[]).filter(t=>now-t<60000);
@@ -170,13 +179,17 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const same=previous?.kind===plan.kind&&(plan.kind==='search'?
       plan.subject.toLowerCase()===previous.subject.toLowerCase()&&plan.style===previous.style:
       JSON.stringify(plan)===JSON.stringify(previous));
-    if(same&&s.loading)return true;
+    if(same&&s.loading){
+      if(presentation)s.spec.presentation=presentation;
+      return true;
+    }
     if(s.webTurns.length>=8){
       if(!automatic)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Please wait a moment before another lookup.'});
       return true;
     }
     s.webTurns.push(now);
     const spec=same?s.spec:{kind:'external',plan,names:[],automatic};
+    spec.presentation=presentation;
     if(!same){
       s.recent=[];
       const loading={kind:'canvas',style:'pending',title:plan.title,columns:[],rows:[],example:'Checking public sources…',loading:true,automatic};
@@ -230,7 +243,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(rooms.get(room)!==s||s.stage)return;
       const entries=visualEntries(lines(room,s)),summary=recap(entries);
       if(s.visual){
-        if(s.spec.kind==='external')return;
+        if(['external','proposal'].includes(s.spec.kind))return;
         const evidence=s.spec.since!=null?activeEvidence(room,s):entries;
         const next=projectVisual(s.spec,evidence,s.spec.since!=null?recap(evidence):summary);
         if(next&&s.spec.automatic)next.automatic=true;
@@ -323,7 +336,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.stage=next;
     s.stageRevision++;
     const explain=next&&!s.muted&&(data.action==='explain'||next.narrate&&
-      (data.action==='start'||data.action==='select'&&next.kind==='slides'));
+      (data.action==='start'||data.action==='select'&&['slides','document'].includes(next.kind)));
     s.thinking=!!explain;
     publish(room);
     if(explain){
@@ -377,7 +390,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         if(s.visual)entries.push({name:'Shared meeting visual',text:JSON.stringify(s.visual).slice(0,4000)});
         if(s.stage){
           const {title,kind,index,rows,metric}=s.stage;
-          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'?[rows[index]]:rows})});
+          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'||kind==='document'?[rows[index]]:kind==='sheet'?[rows[0],rows[index]]:rows})});
         }
         if(askShared){
           try{
@@ -499,6 +512,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   function propose(peer,s,question,spoken){
     delete peer.scoutReview;
+    delete peer.scoutLookup;
     const update=stageCommand(s?.stage,question);
     if(update){
       const result=present(peer,s,{...update,revision:s.stageRevision});
@@ -528,8 +542,56 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }
       return true;
     }
+    const design=s&&!s.stage&&designRequest(question,s.visual);
+    if(design&&askShared&&s.model!=='local'){
+      const room=peer.room,now=Date.now();
+      s.turns=s.turns.filter(t=>now-t.at<60000);
+      if(s.turns.filter(t=>t.who===peer.id).length>=12||s.turns.length>=60){
+        deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Please wait before requesting another workflow.'});
+        return true;
+      }
+      s.turns.push({who:peer.id,at:now});
+      const spec={kind:'proposal',names:[]};
+      const old=design.previous?s.visual:null;
+      if(!spoken)shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:now,scoutPrompt:true});
+      showVisual(room,s,spec,{kind:'canvas',style:'pending',title:'Workflow',columns:[],rows:[],example:'Preparing a proposed workflow…',loading:true},old?.id);
+      const controller=s.interpretation=new AbortController();
+      const valid=()=>rooms.get(room)===s&&s.spec===spec&&!controller.signal.aborted&&!s.stage;
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+      void designProcess(design,askShared,signal,s.model).then(view=>{
+        if(!valid())return;
+        if(!room.has(peer.id)||spoken&&!s.sharing.has(peer.id)){closeVisual(room,s);return;}
+        showVisual(room,s,spec,view,s.visual.id);
+      }).catch(()=>{
+        if(!valid())return;
+        if(old){
+          showVisual(room,s,spec,old,old.id);
+          deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'I couldn’t validate the changes. The previous workflow is still visible.'});
+        }else showVisual(room,s,spec,{kind:'canvas',style:'pending',title:'Workflow',columns:[],rows:[],
+          example:'I couldn’t build a reliable plan. Describe the steps and conditions in order.'},s.visual.id);
+      });
+      return true;
+    }
+    if(design&&(!askShared||s.model==='local')&&!/(?:then|otherwise|in parallel|→|->)/i.test(question)){
+      deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Connect a shared Scout Chat model to design new workflows, or describe the steps in order.'});
+      return true;
+    }
+    // Keep private file names on the review path. A compound public request
+    // builds the cited view first and offers the host slides of that revision.
+    const deckPlan=s&&!s.stage&&publicSlideRequest(question,!!meetingSearch(s));
+    if(deckPlan){
+      const token=peer.scoutLookup=randomUUID();
+      return requestSource(peer,s,deckPlan,false,peer.room.host===peer.id?{peer,token,spoken}:undefined);
+    }
+    const projection=presentationIntent(question);
+    if(projection){
+      if(projection.useVisual&&s?.visual)projection.visualRevision=s.visual.revision;
+      return offer(peer,s,projection,spoken);
+    }
     // A fresh web question such as “which has the highest price today?”
     // should not be answered as an inspection of an unrelated visible chart.
+    if(s?.visual?.panels&&/\b(?:highest|lowest|maximum|minimum|total|average|mean|values? for)\b/i.test(question)&&
+      !/\b(?:online|web|current|today|latest|now)\b/i.test(question)&&visualInsight(s.visual,question))return false;
     const web=s&&!s.stage&&sourceRequest(question,s.spec?.plan,visualEntries(lines(peer.room,s)),true,!!meetingSearch(s));
     if(!web&&(stageInsight(s?.stage,question)||visualInsight(s?.visual,question)))return false;
     if(s?.visual&&!s.stage&&/^(?:please )?(?:stop showing|take down|close|hide|dismiss|remove) (?:that|this|the|our|your)(?: (?:visual|chart|graph|board|whiteboard|diagram|map|dashboard|table))?[.!?]*$/i.test(question.trim())){
@@ -547,6 +609,9 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
     const intent=roomIntent(question);
     if(!intent)return false;
+    return offer(peer,s,intent,spoken);
+  }
+  function offer(peer,s,intent,spoken){
     const id=s?.id??null,actor=peer.id;
     if(intent.host&&peer.room.host!==actor){
       deliver(peer,{type:'scout-control',id,actor,error:'Only the host can do that in this meeting.'});

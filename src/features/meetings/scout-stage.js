@@ -23,7 +23,100 @@ function stageQuarter(rows,dateIndex,valueIndex,now=new Date()){
   return [...totals].sort(([a],[b])=>a-b).map(([month,value])=>[
     new Date(now.getFullYear(),month,1).toLocaleDateString('en-US',{month:'long'}),Number(value.toPrecision(15))]);
 }
-function createScoutStage({node,button,notify,toast,host,workspace,cmd,current}){
+// Build plain editable snapshots on the host. All ranges refer to the selected
+// visible worksheet. Shared coordinates restart at A1, with no workbook metadata.
+function stageColumn(i){
+  let name='';
+  for(i++;i;i=Math.floor((i-1)/26))name=String.fromCharCode(65+(i-1)%26)+name;
+  return name;
+}
+function stageSelection(cells,range){
+  const width=cells.reduce((max,r)=>Math.max(max,r.length),0);
+  let start=0,top=0,end=width-1,bottom=cells.length-1;
+  if(range.trim()){
+    const m=/^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/i.exec(range.trim());
+    if(!m)throw Error('Enter a range such as B2:E12.');
+    const index=s=>[...s.toUpperCase()].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;
+    start=index(m[1]);top=+m[2]-1;end=index(m[3]||m[1]);bottom=+(m[4]||m[2])-1;
+  }
+  if(start>end||top>bottom||bottom>=cells.length||end>=width)throw Error('Choose a range within the selected sheet.');
+  if(bottom-top>=500||end-start>=32)throw Error('Select up to 500 rows and 32 columns.');
+  return cells.slice(top,bottom+1).map(row=>Array.from({length:end-start+1},(_,i)=>
+    String(row[start+i]??'').replace(/[\r\n\t]+/g,' ').trim()));
+}
+function stagePages(text,title,limit=1500){
+  const pages=[];
+  let heading='',body='';
+  function flush(){
+    if(body||heading)pages.push([heading||title,body||heading]);
+    body=heading='';
+  }
+  for(let line of text.split(/\r?\n/)){
+    if(/^#{1,6}\s+\S/.test(line)&&line.length<=140){
+      flush();heading=line.replace(/^#{1,6}\s+/,'');continue;
+    }
+    if(!line.trim()&&!body)continue;
+    if(body&&body.length+line.length>=limit)flush();
+    while(line.length>limit){
+      const space=line.lastIndexOf(' ',limit),at=space>limit/2?space:limit;
+      body=line.slice(0,at);flush();line=line.slice(at).trimStart();
+    }
+    body=body?body+'\n'+line:line;
+  }
+  flush();return pages;
+}
+function stageTableSlides(rows,title){
+  if(!rows.length)throw Error('Choose a range first.');
+  const slides=[],head=rows[0].join('\t');
+  let page=head,count=0;
+  for(const row of rows.slice(1)){
+    const line=row.join('\t');
+    if(count&&(page.length+line.length>750||count>=7)){
+      slides.push([title,page]);page=head;count=0;
+    }
+    page+='\n'+line;count++;
+  }
+  slides.push([title,page]);
+  return slides;
+}
+function stageProcessRows(view){
+  return view.blocks.flatMap((group,i)=>group.paths.flatMap(path=>
+    path.steps.map((step,j)=>[String(i+1),group.kind,path.label,
+      group.kind==='parallel'||path.parallel?'Parallel':String(j+1),step])));
+}
+function stageVisualSlides(v){
+  const list=[];
+  if(v.panels){
+    let offset=0;
+    for(const p of v.panels){
+      const lines=p.rows.map(([label,n],i)=>{
+        const ref=v.attribution?.[i+offset];
+        return [label,n.toLocaleString('en-US',{maximumSignificantDigits:15}),...(ref?['['+ref[2]+']']:[])];
+      });
+      const name=[p.name,p.unit,p.period].filter(Boolean).join(' · ');
+      list.push(...stageTableSlides([['Category','Value',...(v.attribution?['Source']:[])],...lines],name));
+      offset+=p.rows.length;
+    }
+  }else if(v.blocks){
+    if(v.proposed)list.push([v.title,v.notice]);
+    for(const group of v.blocks){
+      const name={branch:'Decision',parallel:'In parallel',sequence:'Steps'}[group.kind];
+      const body=group.paths.map(p=>(p.label?p.label+' · ':'')+p.steps.join(p.parallel?' + ':' → ')).join('\n');
+      list.push(...stagePages(body,name,540));
+    }
+  }else if(v.steps)list.push(...stagePages(v.steps.map((s,i)=>String(i+1)+'. '+s).join('\n'),v.title,520));
+  else if(v.items)list.push(...v.items.map(([tag,label,body],i)=>[label,body+(v.attribution?.[i]?' ['+v.attribution[i][2]+']':'')]));
+  else if(v.rows?.length&&v.style!=='board')list.push(...stageTableSlides([v.columns,...v.rows],v.title));
+  if(!list.length)throw Error('Wait for a complete visual before preparing slides.');
+  if(v.sources){
+    const stamp='Checked '+new Date(v.checkedAt).toLocaleString()+(v.stale?' · Refresh failed':'');
+    const evidence=v.sources.map((src,i)=>'['+(i+1)+'] '+[src.name,src.date,src.url].filter(Boolean).join(' · '));
+    list.push(...stagePages([stamp,...evidence].join('\n'),'Sources',800));
+  }
+  return list;
+}
+
+function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,speaking}){
   const container=document.querySelector('.meeting-video');
   const stage=node('section','ms-stage'),compact=button('Show presentation',()=>minimize(false),'ms-restore');
   stage.setAttribute('aria-label','Scout presentation');
@@ -31,12 +124,29 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
   byId('tiles').after(stage,compact);
   const format=n=>n.toLocaleString('en-US',{maximumSignificantDigits:15});
   const saved=new Set();
-  let editor,displayed,revision,owner;
+  let editor,displayed,revision,owner,autoTimer,autoId;
+  function pause(){
+    clearTimeout(autoTimer);
+    autoId=null;
+    const toggle=stage.querySelector('.ms-auto');
+    if(toggle)toggle.textContent='Play slides';
+  }
+  function advance(s,expected){
+    clearTimeout(autoTimer);
+    if(autoId!==s.id||!host()||s.kind!=='slides'||s.index===s.rows.length-1)return pause();
+    const next=()=>{
+      if(editor||!host()||autoId!==s.id||current()?.stageRevision!==expected||stage.hidden)return pause();
+      if(speaking()||current().thinking){autoTimer=setTimeout(next,500);return;}
+      cmd('stage',{action:'select',index:s.index+1,revision:expected}).catch(e=>{pause();notify(e.message);});
+    };
+    autoTimer=setTimeout(next,Math.max(8000,Math.min(45000,s.rows[s.index].join(' ').length*65)));
+  }
   function closeEditor(){
     editor?.close();editor?.remove();editor=null;
   }
   function minimize(hide){
     if(hide||!displayed){
+      pause();
       if(toast.parentElement===container)document.body.append(toast);
     }else container.prepend(toast);
     if(hide&&document.fullscreenElement===stage)document.exitFullscreen().catch(()=>{});
@@ -64,7 +174,12 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     }
     expandLabel();
   }
-  function review({deck=false,command='',body='',title='',metric='',spoken=false,existing}={}){
+  function review({deck=false,command='',body='',title='',metric='',spoken=false,existing,
+    format,useVisual=false,visualRevision,meeting=false}={}){
+    pause();
+    if(sharing)return notify('Stop sharing your screen before reviewing workspace files.');
+    const visual=current()?.visual;
+    if(visualRevision&&visualRevision!==visual?.revision)return notify('That visual changed. Ask again to use the newest result.');
     if(!host()||!current())return notify('Invite Scout as host to present in this meeting.');
     closeEditor();
     const sessionId=current().id,expected=current().stageRevision;
@@ -82,7 +197,12 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const group=node('div','ms-stage-fields');d.append(group);
     const mode=field('Format','select',group),source=field('Source','select',group);
     mode.add(new Option('Dashboard','dashboard'));mode.add(new Option('Slides','slides'));
-    mode.value=deck?'slides':'dashboard';
+    mode.add(new Option('Sheet','sheet'));mode.add(new Option('Document','document'));
+    mode.value=existing?.kind||format||(deck?'slides':'dashboard');
+    const selection=node('div','ms-stage-fields');selection.hidden=true;d.append(selection);
+    const worksheet=field('Worksheet','select',selection),range=field('Range','input',selection);
+    range.placeholder='All visible cells';
+    const initialRange=command.match(/\b[A-Z]{1,3}\d+:[A-Z]{1,3}\d+\b/i)?.[0]||'';
     const name=field('Presentation title');name.maxLength=120;
     const axes=node('div','ms-stage-fields');axes.hidden=true;d.append(axes);
     const category=field('Labels','select',axes),measure=field('Values','select',axes);
@@ -98,11 +218,12 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const status=node('div','ms-stage-error');status.setAttribute('role','alert');d.append(status);
     const quarter=/\bthis quarter\b/i.test(command);
     const sales=/\b(?:sales|revenue)\b/i.test(command);
-    const valid=()=>editor===d&&host()&&current()?.id===sessionId&&
+    const valid=()=>editor===d&&!sharing&&host()&&current()?.id===sessionId&&
       (!spoken||current().sharing.includes(session.id)&&state().audio);
     d.canPresent=valid;
     let w,table;
-    const serialize=rows=>deck?rows.map(([t,b])=>[t,b].filter(Boolean).join('\n')).join('\n---\n'):
+    const serialize=rows=>mode.value==='sheet'?rows.map(r=>r.join('\t')).join('\n'):
+      deck||mode.value==='document'?rows.map(([t,b])=>[t,b].filter(Boolean).join('\n')).join('\n---\n'):
       rows.map(([t,v])=>String(t??'').replace(/[\r\n\t]/g,' ')+'\t'+v).join('\n');
     function error(e){status.textContent=e.message;}
     function importTable(){
@@ -118,11 +239,51 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
       }catch(e){error(e);}
     }
     category.onchange=measure.onchange=importTable;
+    function readSelection(){
+      const rows=stageSelection(table.cells,range.value);
+      input.value=mode.value==='sheet'?serialize(rows):serialize(stageTableSlides(rows,name.value));
+    }
+    function updateSelection(){
+      axes.hidden=true;
+      input.value=status.textContent='';
+      try{
+        table=w.meetingStageData(source.value,worksheet.value);
+        if(mode.value==='dashboard'){
+          if(range.value){
+            const [columns,...rows]=stageSelection(table.cells,range.value);
+            table={...table,columns,rows};
+          }
+          setupAxes();
+        }else readSelection();
+      }catch(e){error(e);}
+    }
+    range.oninput=worksheet.onchange=updateSelection;
+    function setupAxes(){
+      if(!table.columns?.length||table.columns.length<2)throw Error('Choose a range containing labels and a measure.');
+      for(const el of [category,measure]){
+        el.replaceChildren();
+        table.columns.forEach((v,i)=>el.add(new Option(v||'Column '+(i+1),String(i))));
+      }
+      const date=table.columns.findIndex(c=>/\bdate\b/i.test(c));
+      const amount=table.columns.findIndex(c=>/\b(sales|revenue|amount)\b/i.test(c));
+      category.selectedIndex=quarter&&date>=0?date:0;
+      measure.selectedIndex=sales&&amount>=0?amount:1;
+      axes.hidden=false;importTable();
+    }
     function load(){
-      axes.hidden=true;input.value='';status.textContent='';
+      axes.hidden=selection.hidden=true;input.value='';status.textContent='';
+      range.value=initialRange;
       name.value=title||(sales?(quarter?'This quarter’s sales':'Sales'):deck?'Meeting slides':'Meeting dashboard');
       unit.value=metric||(sales?'Sales':'Value');
+      if(mode.value==='document'||mode.value==='sheet')name.value=title||(mode.value==='sheet'?'Shared sheet':'Shared document');
       if(source.value==='manual')return;
+      if(source.value==='visual'){
+        try{
+          name.value=visual.title;
+          input.value=serialize(stageVisualSlides(visual));
+        }catch(e){error(e);}
+        return;
+      }
       if(source.value==='draft'){
         input.value=existing?serialize(existing.rows):deck?serialize([[name.value,''],
           ...body.split('\n').filter(Boolean).map((line,i)=>['Point '+(i+1),line])]):body;
@@ -133,6 +294,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
           if(!valid()||source.value!=='meeting'||!recap)return;
           const decisions=/\bdecisions?\b/i.test(command),actions=/\b(?:actions?|tasks?|next steps)\b/i.test(command);
           const sections=[];
+          if(meeting&&!decisions&&!actions&&recap.highlights?.length)sections.push(['Discussion',recap.highlights]);
           if(decisions||!actions)sections.push(['Decisions',recap.decisions]);
           if(actions||!decisions)sections.push(['Action items',recap.tasks]);
           if(deck){
@@ -155,35 +317,45 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
       }
       try{
         table=w.meetingStageData(source.value);
-        if(!quarter)name.value=source.selectedOptions[0].dataset.name;
-        if(deck){input.value=serialize(table.rows);return;}
-        for(const el of [category,measure]){
-          el.replaceChildren();
-          table.columns.forEach((v,i)=>el.add(new Option(v||'Column '+(i+1),String(i))));
+        if(!quarter||mode.value!=='dashboard')name.value=source.selectedOptions[0].dataset.name;
+        if(table.text!==undefined){input.value=serialize(stagePages(table.text,name.value,deck?500:1500));return;}
+        if(table.cells){
+          selection.hidden=false;
+          worksheet.replaceChildren(...table.tabs.map(v=>new Option(v,v)));
+          worksheet.value=table.tab;
+          updateSelection();return;
         }
-        const date=table.columns.findIndex(c=>/\bdate\b/i.test(c));
-        const amount=table.columns.findIndex(c=>/\b(sales|revenue|amount)\b/i.test(c));
-        category.selectedIndex=quarter&&date>=0?date:0;
-        measure.selectedIndex=sales&&amount>=0?amount:1;
-        axes.hidden=false;importTable();
+        if(deck){input.value=serialize(table.columns?stageTableSlides([table.columns,...table.rows],name.value):table.rows);return;}
+        setupAxes();
       }catch(e){error(e);}
     }
     function sources(first=false){
       deck=mode.value==='slides';
-      config.hidden=deck;
-      hint.textContent=deck?'One title line followed by slide text. Separate slides with --- on its own line. Only text is shared.':
-        'One label and value per line, separated by a tab or comma. Sheets use the first visible tab.'+(quarter?' Files are grouped by month for the current calendar quarter.':'');
-      input.placeholder=deck?'Slide title\nKey point\n---\nNext slide\nDetails':'January, 1200\nFebruary, 1400';
-      source.replaceChildren(new Option('Enter manually','manual'),new Option('Meeting recap','meeting'));
+      config.hidden=mode.value!=='dashboard';
+      input.classList.toggle('ms-cell-input',mode.value==='sheet');
+      hint.textContent=mode.value==='sheet'?'Only the values below will be shared. Use tabs between cells. The selection starts at A1 for viewers.':
+        mode.value==='document'?'Review each page title and text. Separate pages with --- on its own line.':
+        deck?'One title line followed by slide text. Separate slides with --- on its own line. Only text is shared.':
+        'One label and value per line, separated by a tab or comma. Choose a visible tab or a range with a header.'+(quarter?' Files are grouped by month for the current calendar quarter.':'');
+      input.placeholder=mode.value==='sheet'?'Region\tBudget\nNorth\t1500':mode.value==='document'?'Page title\nText':deck?'Slide title\nKey point\n---\nNext slide\nDetails':'January, 1200\nFebruary, 1400';
+      source.replaceChildren(new Option('Enter manually','manual'));
+      if(deck||!config.hidden)source.add(new Option('Meeting recap','meeting'));
+      if(deck&&visual&&!visual.example&&visual.style!=='board')source.add(new Option('Shared visual','visual'));
       if(first&&(body||existing)){source.add(new Option('Current draft','draft'));source.value='draft';}
-      else if(first&&/\b(decisions?|action items?|meeting recap)\b/i.test(command))source.value='meeting';
+      else if(first&&deck&&useVisual&&source.querySelector('[value=visual]'))source.value='visual';
+      else if(first&&(deck||!config.hidden)&&(meeting||/\b(decisions?|action items?|meeting recap)\b/i.test(command)))source.value='meeting';
       if(w)addFiles();
       load();
     }
     source.onchange=load;mode.onchange=()=>sources();
     function parse(){
       if(!name.value.trim()||!input.value.trim())throw Error('Choose a source or enter the title and content first.');
-      if(deck)return input.value.trim().split(/\n---[ \t]*(?:\n|$)/).map(part=>{
+      if(mode.value==='sheet'){
+        const rows=input.value.replace(/\r/g,'').split('\n').map(line=>line.split('\t').map(cell=>cell.trim()));
+        if(rows.some(r=>r.length!==rows[0].length))throw Error('Use the same number of cells on every row.');
+        return rows;
+      }
+      if(deck||mode.value==='document')return input.value.trim().split(/\n---[ \t]*(?:\n|$)/).map(part=>{
         const [t,...rest]=part.trim().split('\n');
         return [t,rest.join('\n')];
       });
@@ -196,6 +368,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     }
     const send=button(existing?'Update for everyone':'Present to everyone',async e=>{
       try{
+        if(source.value==='visual'&&visual.revision!==current()?.visual?.revision)throw Error('The shared visual changed. Review the newest result before presenting.');
         if(!e.isTrusted||!valid())throw Error('Meeting permissions changed. Review again.');
         const content={kind:mode.value,title:name.value.trim(),rows:parse(),metric:unit.value.trim(),style:style.value,narrate:speak.checked};
         await cmd('stage',{action:'start',content,revision:expected});
@@ -205,21 +378,38 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     d.append(send,button('Cancel',closeEditor,'ms-wide'));
     document.body.append(d);sources(true);d.showModal();
     function addFiles(){
-      for(const f of w.meetingStageSources(deck)){
-        const opt=new Option(f.type+' · '+f.name,f.id);opt.dataset.name=f.name;source.add(opt);
+      const files=w.meetingStageSources(mode.value);
+      const names=new Set(),duplicates=new Set();
+      for(const f of files){
+        const key=f.type+' · '+f.name;
+        if(names.has(key))duplicates.add(key);
+        names.add(key);
+      }
+      for(const f of files){
+        const key=f.type+' · '+f.name;
+        const detail=duplicates.has(key)?' · '+(f.artifact?'Meeting artifact':'Workspace')+
+          (f.updated?' · '+new Date(f.updated).toLocaleString():''):'';
+        const opt=new Option(key+detail,f.id);opt.dataset.name=f.name;source.add(opt);
       }
     }
     workspace().then(win=>{
       if(!valid())return;
       w=win;addFiles();
+      if(source.value==='manual'&&!input.value&&!existing){
+        const words=s=>' '+s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+        const key=words(command);
+        const matches=[...source.options].filter(o=>o.dataset.name&&words(o.dataset.name).length>=5&&key.includes(words(o.dataset.name)));
+        if(matches.length===1){source.value=matches[0].value;load();}
+        else if(matches.length>1)status.textContent='Several files match. Choose one from Source to preview it privately.';
+      }
     }).catch(()=>{if(valid())hint.append(' Workspace files unavailable. Paste content here.');});
   }
   async function download(s){
-    const deck=s.kind==='slides';
+    const deck=s.kind==='slides',doc=s.kind==='document',sheet=s.kind==='sheet';
     const quote=v=>typeof v==='number'?String(v):'"'+v.replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"';
-    const text=deck?s.rows.map(r=>r.join('\n')).join('\n---\n'):
-      [['Label',s.metric],...s.rows].map(r=>r.map(quote).join(',')).join('\r\n');
-    let file=new Blob([text],{type:deck?'text/plain':'text/csv'}),extension=deck?'.txt':'.csv';
+    const text=deck||doc?s.rows.map(r=>r.join('\n')).join('\n---\n'):
+      (sheet?s.rows:[['Label',s.metric],...s.rows]).map(r=>r.map(quote).join(',')).join('\r\n');
+    let file=new Blob([text],{type:deck||doc?'text/plain':'text/csv'}),extension=deck||doc?'.txt':'.csv';
     if(deck){
       try{
         const w=await workspace();
@@ -287,27 +477,73 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     return plot;
   }
   function render(s){
-    const deck=s.kind==='slides',expected=revision;
+    const deck=s.kind==='slides',doc=s.kind==='document',sheet=s.kind==='sheet',expected=revision;
+    if(autoId)advance(s,expected);
     const update=(action,extra)=>cmd('stage',{action,revision:expected,...extra});
     const head=node('div','ms-stage-top'),foot=node('div','ms-stage-bottom');
-    const brand=node('span','ms-stage-brand','Scout · '+(deck?'Slides':'Live dashboard'));
+    const brand=node('span','ms-stage-brand','Scout · '+(deck?'Slides':sheet?'Sheet':doc?'Document':'Live dashboard'));
     brand.prepend(node('i','ms-orb'));
     head.append(brand,button('Full screen',expand,'ms-expand'),button('Minimize',()=>minimize(true)));
     const content=node('div','ms-stage-content');
     const title=node('h2','',s.title);
     content.append(title);
-    if(deck){
-      const slide=node('article','ms-slide'),[heading,body]=s.rows[s.index];
+    if(sheet){
+      const wrap=node('div','ms-cells'),tbl=node('table','');
+      tbl.setAttribute('aria-label',s.title);
+      const header=tbl.createTHead().insertRow();
+      header.append(node('th',''));
+      s.rows[0].forEach((_,i)=>header.append(node('th','',stageColumn(i))));
+      const data=tbl.createTBody();
+      s.rows.forEach((r,i)=>{
+        const tr=data.insertRow(),num=node('th','');
+        if(host())num.append(button(String(i+1),()=>update('select',{index:i})));
+        else num.textContent=String(i+1);
+        tr.append(num);
+        if(i===s.index)tr.setAttribute('aria-current','true');
+        for(const text of r)tr.append(node('td','',text));
+      });
+      wrap.append(tbl);content.append(wrap);
+      requestAnimationFrame(()=>{
+        const row=data.rows[s.index];
+        if(row)wrap.scrollTop=Math.max(0,row.offsetTop-wrap.clientHeight/2);
+      });
+    }else if(deck||doc){
+      const slide=node('article',doc?'ms-page':'ms-slide'),[heading,body]=s.rows[s.index];
       slide.setAttribute('aria-live','polite');
-      slide.append(node('small','','Slide '+(s.index+1)+' of '+s.rows.length),node('h3','',heading),node('p','',body));
+      slide.append(node('small','',(doc?'Page ':'Slide ')+(s.index+1)+' of '+s.rows.length),node('h3','',heading));
+      const lines=body.split('\n');
+      if(deck&&lines.length>1&&lines.every(l=>l.includes('\t'))){
+        const matrix=node('table','ms-slide-data');
+        for(const [i,line] of lines.entries()){
+          const tr=matrix.insertRow();
+          for(const c of line.split('\t'))tr.append(node(i?'td':'th','',c));
+        }
+        slide.append(matrix);
+      }else slide.append(node('p','',body));
       content.append(slide);
     }else content.append(graph(s,update));
     if(host()){
-      if(deck){
-        for(const [label,offset] of [['Previous slide',-1],['Next slide',1]]){
+      if(deck||doc||sheet){
+        const part=deck?'slide':doc?'page':'row';
+        for(const [label,offset] of [['Previous '+part,-1],['Next '+part,1]]){
           const index=s.index+offset;
           const b=button(label,()=>update('select',{index}));
           b.disabled=index<0||index>=s.rows.length;foot.append(b);
+        }
+        if(!sheet){
+          const jump=node('select','ms-jump');
+          jump.setAttribute('aria-label','Go to '+part);
+          s.rows.forEach(([title],i)=>jump.add(new Option((i+1)+' · '+title,String(i))));
+          jump.value=String(s.index);
+          jump.onchange=()=>update('select',{index:Number(jump.value)}).catch(e=>notify(e.message));
+          foot.append(jump);
+        }
+        if(deck&&s.index<s.rows.length-1){
+          const toggle=button(autoId?'Pause slides':'Play slides',()=>{
+            if(autoId)return pause();
+            autoId=s.id;toggle.textContent='Pause slides';advance(s,expected);
+          },'ms-auto');
+          foot.append(toggle);
         }
       }else{
         for(const style of ['bar','line','table']){
@@ -322,10 +558,12 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
     const save=button(saved.has(s.id)?'Saved to Artifacts':'Save to Artifacts',async()=>{
       const w=await workspace();
       if(displayed?.id!==s.id)throw Error('The presentation has changed.');
-      w.saveScoutArtifact(room,deck?'slide':'chart',{title:s.title,presentation:s},'Created',null,null,s.id);
+      const body=sheet?s.rows.map(r=>r.join('\t')).join('\n'):
+        doc?s.rows.map(([heading,text])=>heading+'\n'+text).join('\n\n'):undefined;
+      w.saveScoutArtifact(room,deck?'slide':sheet?'sheet':doc?'doc':'chart',{title:s.title,presentation:s,body},'Created',null,null,s.id);
       saved.add(s.id);save.textContent='Saved to Artifacts';
     });
-    foot.append(button(deck?'Download slides':'Download CSV',()=>download(s)),save);
+    foot.append(button(deck?'Download slides':doc?'Download text':'Download CSV',()=>download(s)),save);
     if(host())foot.append(button('Stop presenting',()=>update('stop'),'ms-stop-stage'));
     const focus=document.activeElement;
     const restore=stage.contains(focus)?focus:null;
@@ -358,7 +596,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
 
 // A compact room visual leaves the video grid and the chat mounted. Viewing
 // controls are personal. Addressing Scout changes the projection for everyone.
-function createRoomVisual({tile,node,button,cmd,host,workspace}){
+function createRoomVisual({tile,node,button,cmd,host,workspace,review}){
   const card=node('section','rv-card'),dock=node('div','rv-dock');
   card.hidden=dock.hidden=true;
   card.setAttribute('aria-label','Scout live visual');
@@ -390,6 +628,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
   function visualCells(v){
     if(v.columns)return [v.columns,...v.rows];
     if(v.panels)return [['Metric','Label','Value','Unit'],...v.panels.flatMap(p=>p.rows.map(([k,n])=>[p.name,k,n,p.unit]))];
+    if(v.blocks)return [...(v.proposed?[[v.notice]]:[]),['Stage','Type','Condition','Order','Task'],...stageProcessRows(v)];
     if(v.steps)return [['Step','Description'],...v.steps.map((x,i)=>[i+1,x])];
     return [['Type','Speaker','Discussion'],...v.items];
   }
@@ -409,41 +648,46 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
     saved.add(v.revision);draw();
   }
   const selections=new WeakMap();
-  function plot(p){
+  function plot(p,index){
+    const offset=view.panels.slice(0,index).reduce((sum,x)=>sum+x.rows.length,0);
+    const style=mode==='dashboard'?p.style:mode;
     const panel=node('div','rv-panel'),rows=p.rows;
-    const format=n=>(p.unit==='%'?'':p.unit)+n.toLocaleString('en-US',{maximumSignificantDigits:12})+(p.unit==='%'?'%':'');
+    const prefix=['$','£','€'].includes(p.unit);
+    const format=n=>(prefix?p.unit:'')+n.toLocaleString('en-US',{maximumSignificantDigits:12})+
+      (prefix||!p.unit?'':p.unit==='%'?'%':' '+p.unit);
     const label=node('div','rv-metric'),value=node('b',''),key=node('span','');
     label.append(node('strong','',p.name),key,value);panel.append(label);
     const scroll=node('div','rv-scroll'),graph=node('div','rv-graph');
-    graph.dataset.style=mode;
+    graph.dataset.style=style;
     const low=Math.min(0,...rows.map(r=>r[1])),high=Math.max(0,...rows.map(r=>r[1]));
     const y=n=>100*(high-n)/(high-low||1);
-    if(mode!=='table'){
-      graph.style.minWidth=rows.length*40+'px';
+    if(style!=='table'){
+      graph.style.minWidth=rows.length*(rows.every(([k])=>k.length<=3)?32:40)+'px';
       graph.style.setProperty('--zero',y(0)+'%');
     }
-    if(mode==='line'){
+    if(style==='line'){
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),line=document.createElementNS(svg.namespaceURI,'polyline');
       svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
       line.setAttribute('points',rows.map(([,n],i)=>[(i+.5)*100/rows.length,y(n)].join(',')).join(' '));
       line.setAttribute('vector-effect','non-scaling-stroke');svg.append(line);graph.append(svg);
     }
     function inspect(i){
-      key.textContent=rows[i][0]+(view.attribution?.[i]?' ['+view.attribution[i][2]+']':'');value.textContent=format(rows[i][1]);
+      const ref=view.attribution?.[i+offset];
+      key.textContent=rows[i][0]+(p.period?' · '+p.period:'')+(ref?' ['+ref[2]+']':'');value.textContent=format(rows[i][1]);
       graph.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
     rows.forEach(([name,n],i)=>{
       const b=button('',()=>{selections.set(p,i);inspect(i);});b.title=name+' · '+format(n);b.setAttribute('aria-label',b.title);
       b.onfocus=b.onpointerenter=()=>inspect(i);
       const mark=node('i','');
-      mark.style.top=(mode==='line'?y(n):Math.min(y(0),y(n)))+'%';
-      if(mode==='bar')mark.style.height=Math.abs(y(n)-y(0))+'%';
-      b.append(mark,node('span','',mode!=='table'&&rows.length>4&&/^(January|February|March|April|May|June|July|August|September|October|November|December)$/.test(name)?name.slice(0,3):name),node('b','',format(n)));graph.append(b);
+      mark.style.top=(style==='line'?y(n):Math.min(y(0),y(n)))+'%';
+      if(style==='bar')mark.style.height=Math.abs(y(n)-y(0))+'%';
+      b.append(mark,node('span','',style!=='table'&&rows.length>4&&/^(January|February|March|April|May|June|July|August|September|October|November|December)$/.test(name)?name.slice(0,3):name),node('b','',format(n)));graph.append(b);
     });
     const focus=rows.findIndex(([label])=>label.toLowerCase()===view.focus?.toLowerCase());
     inspect(selections.get(p)??(focus<0?rows.length-1:focus));
     scroll.append(graph);panel.append(scroll);
-    if(mode!=='table')requestAnimationFrame(()=>{scroll.scrollLeft=focus<0?scroll.scrollWidth:Math.max(0,focus*40-scroll.clientWidth/2);});
+    if(style!=='table')requestAnimationFrame(()=>{scroll.scrollLeft=focus<0?scroll.scrollWidth:Math.max(0,focus*40-scroll.clientWidth/2);});
     return panel;
   }
   card.addEventListener('click',event=>{
@@ -473,6 +717,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       if(dock.childElementCount){dock.prepend(node('i','ms-orb'));dock.hidden=false;}
       return;
     }
+    card.classList.toggle('rv-summary',view.panels?.length>1&&!!view.sources);
     const v=view,head=node('div','rv-head'),body=node('div','rv-body'),foot=node('div','rv-foot');
     const title=node('h2','',v.title);
     head.append(node('i','ms-orb'),title,tool('Minimize',()=>{mini=true;expanded=false;draw();}),
@@ -493,15 +738,35 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       line.append(time);
       body.append(line);
     }
+    if(v.notice)body.append(node('p','rv-notice',v.notice));
     if(v.kind==="canvas")body.append(roomBoard(v,node,button,cmd));
     else if(v.panels){
       const tabs=node('div','rv-tabs');
-      for(const style of ['bar','line','table']){
-        const b=button(style,()=>{mode=style;draw();});b.setAttribute('aria-pressed',String(mode===style));tabs.append(b);
+      for(const style of v.style==='dashboard'?['dashboard','bar','line','table']:['bar','line','table']){
+        const b=button(style==='dashboard'?'Auto':style,()=>{mode=style;draw();});b.setAttribute('aria-pressed',String(mode===style));tabs.append(b);
       }
       body.append(tabs);
       const grid=node('div','rv-grid');
       grid.append(...v.panels.map(plot));body.append(grid);
+    }else if(v.blocks){
+      const process=node('ol','rv-process');
+      for(const group of v.blocks){
+        const item=node('li','');
+        item.dataset.route=group.kind;
+        if(group.kind!=='sequence')item.append(node('strong','',group.kind==='branch'?'Decision':'In parallel'));
+        const paths=node('div','rv-paths');
+        for(const path of group.paths){
+          const lane=node('div','rv-lane');
+          if(path.label)lane.append(node('small','',path.label+(path.parallel?' · Parallel':'')));
+          for(const [i,step] of path.steps.entries()){
+            if(i)lane.append(node('span','',path.parallel?'+':'↓'));
+            lane.append(node('div','',step));
+          }
+          paths.append(lane);
+        }
+        item.append(paths);process.append(item);
+      }
+      body.append(process);
     }else if(v.steps){
       const flow=node('ol','rv-flow');
       v.steps.forEach((step,i)=>{const el=node('li','');el.append(node('small','',String(i+1).padStart(2,'0')),node('strong','',step));flow.append(el);});
@@ -515,7 +780,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       }
       body.append(list);
     }
-    const status=v.loading?'Looking up…':v.stale?'Last result':v.style==='pending'?'Unavailable':v.example?'Waiting for details':v.sources?'Public data':v.automatic?'Auto · Meeting':'Live · Meeting';
+    const status=v.loading?'Looking up…':v.stale?'Last result':v.style==='pending'?'Unavailable':v.example?'Waiting for details':v.proposed?'Proposal':v.sources?'Public data':v.automatic?'Auto · Meeting':'Live · Meeting';
     const badge=node('span','rv-live',status);
     badge.title=v.automatic?'Scout chose this visual from the meeting. The host can ask Scout to pause automatic visuals.':status;
     if(v.stale||v.style==='pending')badge.classList.add('rv-inactive');
@@ -525,6 +790,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       store.disabled=saved.has(v.revision);
       const file=tool('Download',()=>download(view));
       if(v.style==='board'&&!v.rows.length)store.disabled=file.disabled=true;
+      if(host()&&v.style!=='board'&&expanded)foot.append(button('Make slides',()=>review({deck:true,useVisual:true,visualRevision:v.revision})));
       foot.append(file,store);
     }
     if(host())foot.append(button('Close for all',()=>cmd('close-visual',{visualId:v.id})));

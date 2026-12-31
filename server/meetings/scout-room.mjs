@@ -5,10 +5,31 @@ import scoutUtilities from '../../src/features/scout/scout-utilities.js';
 
 // Only a participant's own addressed, complete turn reaches this parser.
 // An intent proposes a local review. It carries no permission to execute.
+export function presentationIntent(question){
+  const q=question.trim().replace(/^(?:(?:can|would|could|will) you |please |hey scout[, ]+)+/i,'').replace(/[.?!]+$/,'');
+  if(!/^(?:show|share|present|pull up|display|bring up|walk (?:us|everyone) through|put|turn|convert|make|build|create|prepare|generate|give us|go through)\b/i.test(q)||
+    /\b(?:don't|do not|never|privately|just me|send|delete|publish|upload|email|do we|maybe|no need)\b/i.test(q))return;
+  const deck=/\b(?:slide deck|slides|presentation|deck|powerpoint)\b/i.test(q);
+  const sheet=/\b(?:workbook|sheet|spreadsheet)\b/i.test(q.replace(/\bbalance sheets?\b/gi,''));
+  const doc=/\b(?:doc|document|memo)\b/i.test(q);
+  const useVisual=deck&&/\b(?:this|that|it|these|the current|the shared|the results|the dashboard|the graph|the visual|the chart|those)\b/i.test(q)&&!doc&&!sheet;
+  const meeting=deck&&/\b(?:meeting (?:recap|notes|summary)|discussion|decisions|action items|what we (?:said|discussed))\b/i.test(q);
+  if(!useVisual&&!meeting&&!sheet&&!doc&&!deck)return;
+  if(sheet&&/\b(?:spreadsheet|sheet) (?:formula|function|errors?|help|syntax)\b/i.test(q))return;
+  if(!useVisual&&!meeting&&!/^(?:show|share|present|pull up|display|bring up|walk|go through|put)\b/i.test(q)&&!(deck&&(sheet||doc)))return;
+  if(!useVisual&&!meeting&&!(deck&&(sheet||doc))&&!/^(?:present|share|walk|go through)\b/i.test(q)&&
+    !/\b(?:everyone|the room|us|the team|on (?:the )?(?:stage|screen)|to the meeting|to the group|my|our|from|named|called|deck)\b|["“]/i.test(q)&&
+    !/^(?:show|display|pull up|bring up) (?:the )?.+ (?:doc|document|sheet|spreadsheet|workbook|slides)$/i.test(q))return;
+  const kind=deck?'slides':sheet&&!/\b(?:dashboard|chart|graph)\b/i.test(q)?'sheet':doc?'document':'dashboard';
+  return {kind:'present',host:true,command:q,deck,format:kind,useVisual:useVisual&&!meeting,meeting};
+}
+
 export function roomIntent(text) {
   const original=text.trim().replace(/^(?:(?:hey )?(?:scout|briq)[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?/i,'').trim();
   const q=original.replace(/[.!?]+$/,'');
   let match;
+  const projection=presentationIntent(q);
+  if(projection)return projection;
   // Preserve private workspace navigation and ordinary screen sharing.
   const workspaceView=/^(?:show (?:everyone|the room)|present) (?:my |the )?(?:home |workspace )?dashboard$/i.test(q);
   if(!workspaceView&&/^(?:present|share|show us|show everyone|show the room|put on stage|show .+ (?:to everyone|on (?:the )?stage)$|show (?:a |the )?dashboard (?:of|for))\b/i.test(q)&&

@@ -279,8 +279,8 @@ window.roomScout=(()=>{
     utterance.onend=done;utterance.onerror=retry;
     speechSynthesis.speak(utterance);
   }
-  const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current});
-  const syncVisual=createRoomVisual({tile,node,button,cmd,host,workspace});
+  const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current,speaking:()=>playing});
+  const syncVisual=createRoomVisual({tile,node,button,cmd,host,workspace,review:stage.review});
   const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
   function sync(next){
@@ -1120,7 +1120,7 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
   function unchanged(p){
     check(p);
     const {kind,enabled}=p.intent;
-    if(privateKinds.includes(kind)&&sharing)throw Error('Stop presenting before opening private content.');
+    if((kind==='present'||privateKinds.includes(kind))&&sharing)throw Error('Stop presenting before opening private content.');
     if(JSON.stringify(targets(p))!==JSON.stringify(p.targets))throw Error('Participants changed. Ask again.');
     const current={screen:!!sharing,mic:state().audio,camera:state().video,lock:!!roomInfo.locked,waiting:!!roomInfo.waitingRoom,
       transcribe:!!roomInfo.transcribing,record:!!roomInfo.recording};
