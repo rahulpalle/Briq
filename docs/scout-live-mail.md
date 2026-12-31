@@ -1,6 +1,6 @@
-# Fullscreen Scout views and Mail
+# Scout call views and Mail
 
-The workspace belongs to one fullscreen Scout call. It uses Briq’s Mail route, existing theme propagation, reader, draft editor, account selection and animated voice glow. Normal chat, windowed calls, compact calls and meetings do not mount this stage.
+Window, Fullscreen and Miniplayer share one set of native Briq screens. Users can start on a blank chat tab and ask for Mail, Calendar or another supported app. No existing file or open app is required. A green dot marks the tab with the active call. Ending the call restores the page icon. Meetings keep their red indicator.
 
 ## Try the offline preview
 
@@ -8,6 +8,9 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 
 | Request | Expected behavior |
 | --- | --- |
+| Hey, can you show me my emails? | Open the native inbox and speak a confirmation. |
+| Show me the screen for my emails. | Display Mail in the current call. |
+| Search my inbox for Priya and check my calendar | Search only for Priya and bring up Calendar alongside Mail when space permits. |
 | Go over my recent emails | Move through five recent threads with captions. Say “Continue” for the next set or ask for a number. |
 | Open the second email | Open the highlighted thread without automatically marking it read. |
 | Reply saying Friday at five works | Populate the native inline reply. |
@@ -56,16 +59,19 @@ A request for a comparison can show the named pages and pass the question to the
 
 The controls available depend on the page, account and current selection. A page without a visible search field can still locate a matching row in a supported list. Scout can request the labels of visible controls and use Briq’s existing review flow for an action. Each approval is bound to the original pane, page, control and value. If the target changes, Scout stops. A successful control change only verifies the visible state. Saved work is tracked using the native tools’ receipts.
 
-Minimizing a call preserves its panes. Work already running through Scout can continue in the open session. Cursor actions pause, and controls in hidden panes are unavailable. Return to fullscreen to continue. Ending the call releases the panes.
+Miniplayer displays one native page at a time. Use **Manage views** to switch pages, or restore the window for the full grid. Minimize keeps the 40-pixel bar and accepts voice requests. Restore the call to see the requested screens or review a Mail change.
+
+Selecting another Briq tab hides the call, stops its spoken playback and suspends microphone input. An in-flight transcript from a previous tab visit cannot issue a command in the new tab. Select the green dot to return to the same session. Closing the call tab ends the call and releases the screens.
 
 ## Connected environment
 
 Scout needs full workspace reading access for live Mail, and workspace actions enabled for edits. Existing Mail accounts, connection IDs and provider limitations apply. Additional requests such as “Summarize this email”, “Draft an email about the release” and “Make it shorter” use the configured Scout model. New messages with multiple possible sending accounts retain the dictated fields while the user chooses a sender in Mail. Sorting preserves the current query and read filter. The user can also operate the native interface directly. Manual clicks, typing and scrolling stop automated navigation. Actions the user performs directly in Mail use its normal controls.
 
-Each pane uses a same-origin workspace document. Navigation replaces the frame location without adding a page to the parent history. User navigation and model search/receipt events are separate. There is no arbitrary model-driven DOM execution. Visible pane names and the selected row title can provide temporary context for follow-up questions. Explicit references to an open email can include the selected message. Delivery and mailbox changes from the live controls require a current, single-use confirmation. Changes to the draft, selection, conversation or permission invalidate pending approval. Returning to fullscreen restores any mounted draft. Normal Mail recovery applies after hangup. Time-delayed sending has the existing Mail requirement that its page must stay open and online.
+Each pane uses a same-origin workspace document. Navigation replaces the frame location without adding a page to the parent history. User navigation and model search/receipt events are separate. There is no arbitrary model-driven DOM execution. Visible pane names and the selected row title can provide temporary context for follow-up questions. Explicit references to an open email can include the selected message. Delivery and mailbox changes from the live controls require a current, single-use confirmation. Changes to the draft, selection, conversation or permission invalidate pending approval. Changing call size preserves any mounted draft. Normal Mail recovery applies after hangup. Time-delayed sending has the existing Mail requirement that its page must stay open and online.
 
 ## Local verification
 
+- `node tests/scout-call-modes.cjs` checks Mail on a blank tab, the four call sizes, tab isolation, the active indicator and cleanup in both themes.
 - `node tests/scout-live-workflow-plan.cjs` checks contextual requests, multi-step navigation, negative cases and all destination names.
 - `node tests/scout-live-workflows.cjs` exercises the 32 destinations, search, selection, dates, manual scrolling, mobile layouts, resuming and interruption in Chrome.
 - `node tests/scout-live-controls.cjs` drives Scout’s control and workspace tools with a fixture model. It checks approval, changed targets, contextual follow-ups, minimized calls and a saved task and event.

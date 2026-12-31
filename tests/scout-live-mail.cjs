@@ -124,11 +124,11 @@ async function test(){
     await page.click('#scout-voice-launch');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await say('Open my inbox');
-    await caption('Ordinary voice reply');
-    assert.equal(await live.count(),0);
+    await caption('Here’s your inbox.');
+    await live.waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
-    const url=page.url();
+    assert.equal(page.url(),base+'/chat/new','Direct Mail navigation should not create a chat turn');
     // The frame capture can take longer than the short fixture audio.
     const secondRead=page.waitForRequest(req=>req.url()===base+'/api/scout-voice' && req.postDataJSON()?.speak?.includes('Noah Park'),{timeout:45000});
     await say('Hey Scout, go over my recent emails.');
@@ -146,6 +146,8 @@ async function test(){
     await shot('mail-light');
     await say('Which email mentions the partner kickoff?');
     await caption('Lena sent the kickoff email.');
+    const url=page.url();
+    assert.equal(url,base+'/chat/'+await page.evaluate(()=>assistantConversation().id));
     await mail.locator('.mailbox-row.scout-pointed[data-id=mail6]').waitFor();
     assert.equal(await mail.locator('.mailbox-row').count(),1);
     await say('Open Mail');
@@ -226,7 +228,7 @@ async function test(){
     assert.equal(await mail.locator('.compose-editor:visible').innerText(),'Friday release.');
     assert.equal(await mail.locator('input[aria-label=Subject]:visible').inputValue(),'Release update');
     await call.locator('.voice-full').click();
-    await live.waitFor({state:'hidden'});
+    await live.waitFor();
     await call.locator('.voice-full').click();
     await say('Open mail');
     await mail.locator('.compose-editor:visible').filter({hasText:'Friday release.'}).waitFor();

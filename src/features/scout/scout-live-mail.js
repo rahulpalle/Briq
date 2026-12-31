@@ -62,7 +62,7 @@ function scoutMailIntent(input,open){
   }
 }
 
-window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
+window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
   const stage=dialog.querySelector('.voice-stage');
   const make=(tag,cls,label)=>{
     const el=document.createElement(tag);
@@ -82,13 +82,13 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
   confirm.hidden=true;
   const cancel=make('button','','Cancel'),approve=make('button',''),summary=make('span','');
   confirm.append(summary,cancel,approve);
-  const full=()=>dialog.open && dialog.dataset.view==='Fullscreen' && !signal.aborted;
-  const shown=()=>full() && views.visible('Mail');
+  const inCall=()=>dialog.open && !signal.aborted;
+  const shown=()=>inCall() && views.visible('Mail');
   const doc=()=>frame?.contentDocument;
   const box=()=>doc()?.querySelector('.comm-connected-mail')?.scoutMailbox;
   const draft=()=>Array.from(doc()?.querySelectorAll('dialog[open] .compose-sheet form,.mail-inline-compose:not([hidden]) form') || [])
     .find(form=>form.getClientRects().length)?.scoutDraft;
-  const canRead=()=>full() && !!chat.mailAccess();
+  const canRead=()=>inCall() && !!chat.mailAccess();
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const invalid=()=>new DOMException('Stopped','AbortError');
   const fail=message=>{throw Object.assign(Error(message),{userNotice:message});};
@@ -117,7 +117,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
       changeViews(action);
     },
     interact:(name,event)=>{
-      if(!full() || (name!=='resize' && !views.visible(name)))return;
+      if(!inCall() || (name!=='resize' && !views.visible(name)))return;
       ++manual;
       workflow.interact(name,event);
       if(job)stopSpeaking();
@@ -350,16 +350,18 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
   function ask(label,detail,valid,commit){
     if(!chat.mailAccess()?.actions)fail('Enable workspace actions before asking Scout to make changes.');
     invalidate();
+    if(dialog.dataset.view==='Miniplayer')showReview();
     pending={label,valid,commit};
     summary.textContent=detail;
     approve.textContent=label;
     if(!confirm.isConnected)dialog.querySelector('footer').prepend(confirm);
     confirm.hidden=false;
+    if(dialog.dataset.view==='Minimize')return say('Restore the call to review this action.');
     return say('Review the action on screen. Say “confirm '+label.toLowerCase()+'” or “cancel”.');
   }
   async function decide(item,ok){
     if(!item || item!==pending || busy)return;
-    const valid=shown() && !document.hidden && chat.mailAccess()?.actions && !chat.status().work && item.valid();
+    const valid=shown() && dialog.dataset.view!=='Minimize' && !document.hidden && chat.mailAccess()?.actions && !chat.status().work && item.valid();
     stopSpeaking();
     invalidate();
     if(!ok)return status('Cancelled.');
@@ -482,13 +484,16 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     await ctx.tell(b.failed?'Some mail couldn’t be loaded.':!b.messages.length?'No matching messages.':line);
   }
   function snapshot(){
-    if(!full())return;
+    if(!inCall())return;
     const form=shown()?draft():null;
     return {turn,manual,focus:workflow.focus(),approval:pending,draft:form,version:form?.snapshot()};
   }
   // The model path still owns reasoning, connected actions and their approval
   // cards. This listener follows verified reads and writes for just this turn.
   function follow(start,text){
+    if(/\b(?:inbox|gmail|outlook|mailbox|mail|emails?|e-mails?)\b/i.test(text) &&
+      !/\b(?:chat only|no screens?|without (?:showing|opening)|don['’]t (?:show|open)|do not (?:show|open))\b/i.test(text) &&
+      /\b(?:show|see|open|screen|display|pull up|bring up|look at|go over|what|which|any|how many|review|check|summari[sz]e|find|draft|compose|write|read|send|search|prepare|make|create|reply|email me|email to)\b/i.test(text))show();
     start.live=workflow.follow(text);
     const key=turn,revision=manual;
     let chain=Promise.resolve();
@@ -547,13 +552,13 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
         },true);
       });
     };
-    if(/\b(?:inbox|gmail|outlook|mailbox|emails?|e-mails?)\b/i.test(text) &&
-      /\b(?:review|check|summari[sz]e|find|draft|compose|write|read|send|search|prepare|make|create|reply|email me|email to)\b/i.test(text))show();
   }
   function route(text,start){
-    if(!full() || !start.mail || start.decision || chat.status().decision)return false;
-    const navigation=workflow.plan(text);
-    const layout=navigation || workflow.suggest(text,views.parse(text));
+    if(!inCall() || !start.mail || start.decision || chat.status().decision)return false;
+    const command=scoutLiveWorkflows.normalize(text);
+    const sequence=scoutLiveWorkflows.mailSequence(command);
+    const navigation=sequence || workflow.plan(command);
+    const layout=navigation || workflow.suggest(command,views.parse(command));
     // Two spoken commands may be captured before either transcript arrives.
     // Only a named addition can be rebased onto the preceding visible layout.
     // Never carry an approval, ordinal or edit across turns.
@@ -582,15 +587,21 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     if(layout && !navigation?.stop && canRead() && !chat.status().away && (!layout.review || (!start.work && !chat.status().work))){
       if(busy){status('Waiting for Mail to confirm the change.');return true;}
       const note=changeViews(layout);
+      if(!note && layout.search){
+        const search=scoutMailIntent(layout.search,true);
+        if(search?.kind==='search')run(ctx=>perform(search,ctx,start.mail),false,search);
+        return true;
+      }
       if(!note && layout.actions){workflow.execute(layout,say);return true;}
       if(!note && layout.review){
         // Layout is local. Let the existing workspace agent answer the question.
         follow(start,text);
         return false;
       }
+      if(!note && layout.views?.length)void say('Showing '+new Intl.ListFormat('en').format(layout.views)+'.');
       return true;
     }
-    let intent=scoutMailIntent(text,shown());
+    let intent=scoutMailIntent(command,shown());
     if(shown() && draft()){
       const edit=scoutMessageEdit(text);
       if(edit?.body!=null)intent={kind:'edit',field:'body',value:edit.body};
@@ -598,7 +609,10 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
       else if(!intent && !edit && scoutReviewCommand(text)==='revise')intent={kind:'revise',direction:text};
     }
     if(intent?.kind==='close'){close();status('');return true;}
-    if(chat.status().work || chat.status().away || start.work)return false;
+    // A previous spoken answer may still be finishing when the user asks
+    // to see Mail. Read-only navigation does not need a new model turn.
+    const reading=['folder','review','search'].includes(intent?.kind);
+    if(chat.status().away || (!reading && (chat.status().work || start.work)))return false;
     ++turn;
     invalidate();
     if(!canRead())return false;
@@ -616,7 +630,7 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     status(shown()?'':'Opening Mail…');
     // Reserve the pane before starting asynchronous Mail loading, so
     // immediately following split requests see it in the active layout.
-    if(intent.kind==='folder' && !shown() && !show(intent))return true;
+    if(reading && !shown() && !show(intent))return true;
     run(ctx=>perform(intent,ctx,start.mail),false,intent);
     return true;
   }
@@ -624,7 +638,8 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     if(!surface.isConnected)return;
     if(state.away || !chat.mailAccess()){close(true);return;}
     if(pending && (!pending.valid() || state.work || !chat.mailAccess()?.actions))invalidate();
-    surface.inert=!dialog.querySelector('.voice-panel').hidden;
+    const panel=dialog.querySelector('.voice-panel');
+    surface.inert=!panel.hidden && panel.getClientRects().length>0 && !panel.classList.contains('voice-receipt');
     if(surface.inert)clearPointer();
   }
   function suspend(){
@@ -638,5 +653,9 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     views.resume();
     workflow.resume();
   }
-  return {route,stop,snapshot,close,sync,suspend,resume};
+  function resize(){
+    if(dialog.dataset.view==='Minimize')invalidate();
+    if(views.open)views.resize();
+  }
+  return {route,stop,snapshot,close,sync,suspend,resume,resize,get open(){return views.open;}};
 };

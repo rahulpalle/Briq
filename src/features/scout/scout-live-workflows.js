@@ -1,4 +1,4 @@
-// Fullscreen Scout. Direct navigation is deliberately a small vocabulary of
+// Scout calls. Direct navigation is deliberately a small vocabulary of
 // read-only operations. Anything that can edit data stays with the existing
 // agent tools and their approval flow. Never execute page or model text here.
 const scoutLiveWorkflows=(()=>{
@@ -25,13 +25,39 @@ const scoutLiveWorkflows=(()=>{
   };
   // This map is used for visual context only. It never authorizes a write.
   const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inbox|mail|emails?|gmail|outlook|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?)\b/gi;
+  // Normalize spoken navigation only. Preserve dictated text and never
+  // reinterpret confirmation, delivery, or edit commands.
+  function normalize(input){
+    const command=clean(input)
+      .replace(/^(?:(?:hey|hi|scout|please|now|ok(?:ay)?)[ ,.!]+|(?:can|could|would|will) (?:you|u) (?:please )?)+/i,'')
+      .replace(/^(?:(?:can|could|may) i see|let me see|i (?:want|need) to see|put up|bring up|pull up|display|take me to|switch (?:this )?chat to) /i,'show ')
+      .replace(/^(show|open)(?: me)? (?:the |a )?(?:screen|page|view|app) (?:for|with|of|showing) /i,'$1 ')
+      .replace(/^(show|open|switch to)(?: me)? (.+?) (?:on (?:my |the |this )?screen|on here|in (?:this|the) call|screen|page|app)(?: too| as well)?[.?!]*$/i,
+        (whole,verb,what)=>identify(what)?verb+' '+what:whole)
+      .replace(/^(add|also show) (.+?) to (?:this|the|my) (?:screen|view|call|layout)[.?!]*$/i,'add $2');
+    return /^(?:show|open|check|read|add|review|search|find|look at|go over|go through|walk me through|switch to|what|when|which|how many|are there|do i|prepare|plan|compare|list|summari[sz]e|see)\b/i.test(command) &&
+      !/\b(?:subject|body|saying|say|titled|called|named|send|delete|approve|draft|reply|compose|write|archive)\b|["“]/i.test(command)?command:input;
+  }
+  // A second explicit screen request ends a Mail query. Never infer an
+  // instruction from a quoted search term or execute a consequential action.
+  function mailSequence(input){
+    if(/["“”]|\b(?:send|approve|delete|write|reply|archive|draft|save|confirm)\b/i.test(input))return;
+    const m=/^((?:search|find|look for) (?:in )?(?:my |the )?(?:emails?|inbox|mail) (?:for|from|about|containing) .+?)[,;]? (?:and then|then|and) (?:open|show(?: me)?|check|review|add|bring up|pull up) (.+?)(?: in (?:a )?split[- ]?(?:screen|view))?[.?!]*$/i.exec(input);
+    const name=m && identify(m[2]);
+    if(name && name!=='Mail')return {views:['Mail',name],search:m[1]};
+  }
   function infer(input){
-    const text=clean(input).toLowerCase();
-    if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|move|turn|use|build|open)\b/.test(text) ||
+    const text=clean(normalize(input)).toLowerCase();
+    if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|are there|do i|move|turn|use|build|open)\b/.test(text) ||
        /\b(?:except|without|do not|don['’]t|never|no screens?|chat only)\b/.test(text))return [];
     // Don't interpret a message body, quoted content or file title as a command.
     const command=text.split(/\b(?:saying|subject|body|titled|named|called|containing|about)\b|["“]|https?:/)[0];
     if(/^(?:search|find|filter|look up) (?:in )?(?:my )?(?:mail|emails?|inbox|gmail|outlook) (?:for|from|about) /i.test(command))return [];
+    if(/\b(?:what does (?:my |the )?(?:day|week|tomorrow) look like|what['’]s (?:on (?:my )?plate|ahead) (?:for )?(?:today|tomorrow))\b/.test(command))return ['Calendar','Tasks'];
+    if(/\b(?:free time|open slots?|time slots?|openings|availability)\b/.test(command) ||
+       /\bmeetings?\b/.test(command) && /\b(?:today|tomorrow|this week|do i have|am i in|next meeting)\b/.test(command))
+      return ['Calendar'];
+    if(/\b(?:my|our|the) (?:sales )?pipeline\b/.test(command))return ['CRM'];
     const targets=unique((command.match(nouns)||[]).map(noun=>({
       availability:'Calendar',events:'Calendar',appointments:'Calendar',contacts:'CRM',deals:'CRM',
       'sales pipeline':'CRM',companies:'CRM',gmail:'Mail',outlook:'Mail',scenarios:'Simulations',issues:'Code',
@@ -163,9 +189,11 @@ const scoutLiveWorkflows=(()=>{
       const targets=infer(input);
       const prior=references.test(input)?current()?.name || focus():null;
       if(!layout && !targets.length)return;
+      if(targets.length===1 && targets[0]==='Calendar' && layout?.views?.length===1 && layout.views[0]==='Meetings')
+        return {views:targets,review:true};
       if(!prior && targets.length<2 && layout)return layout;
       if(!layout && targets.length===1 && targets[0]==='Mail')return layout;
-      if(!prior && !layout && targets.length===1 && !/^(?:(?:please|hey scout,?|can you|could you) )*(?:plan|organize|schedule|book|check|review|go over|list|summari[sz]e|create|make|update|set up|turn|move|build|add (?:a |an |new ))\b/i.test(input.trim()))return layout;
+      if(!prior && !layout && targets.length===1 && !/^(?:(?:please|hey scout,?|can you|could you) )*(?:plan|prepare|organize|schedule|book|check|review|go over|go through|what|which|when|do i|are there|how many|list|summari[sz]e|create|make|update|set up|turn|move|build|add (?:a |an |new ))\b/i.test(input.trim()))return layout;
       const pages=unique([...(prior?[prior]:[]),...(layout?.views||[]),...targets]);
       return pages.length>4?{notice:'Up to four views fit at once. Which four should I use?'}:{views:pages,review:true};
     }
@@ -255,18 +283,13 @@ const scoutLiveWorkflows=(()=>{
         if(field){
           await aim(field);
           const value=action.term;
-          const input=part=>{
-            valid();
-            if(!visible(field)||field.disabled||field.readOnly)fail('Search is no longer available.');
-            field.value=part;
-            field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
-          };
-          // Emit partial values only for local filters, never remote searches.
-          if(['Tasks','CRM','Bots','Skills','Automations','Triggers'].includes(name) && !reducedMotion()){
-            const chars=Array.from(value);
-            for(let i=1;i<chars.length;i+=Math.ceil(chars.length/16)){input(chars.slice(0,i).join(''));await wait(32);}
-          }
-          input(value);
+          // Commit a single filter change. A manual takeover while the
+          // pointer is moving must never leave a partial search in the app.
+          if(!reducedMotion())await wait(180);
+          valid();
+          if(!visible(field)||field.disabled||field.readOnly)fail('Search is no longer available.');
+          field.value=value;
+          field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
           await wait(220);valid();
           if(!visible(field) || field.value!==value)fail('The search changed. Please try again.');
           const first=rows(root,name)[0];
@@ -363,8 +386,8 @@ const scoutLiveWorkflows=(()=>{
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
       const selected=references.test(input)?current():null;
-      const apps=views.displayed;
       const context=()=>{
+        const apps=views.displayed;
         if(!valid() || !apps.length)return;
         const item=selected && current()===selected?{pane:selected.name,title:selected.title}:undefined;
         return {pageLabel:'Scout call · '+apps.join(', '),text:JSON.stringify({visiblePanes:apps,selectedItem:item})};
@@ -484,7 +507,7 @@ const scoutLiveWorkflows=(()=>{
       const visual=fn=>(...args)=>{
         try{fn(...args);}catch{pending.clear();}
       };
-      following={get panes(){return !!apps.length || !!views.active.length;},context,targets,indicate,
+      following={get panes(){return !!views.active.length;},context,targets,indicate,
         step:visual(step),committed:visual(committed),flush};
       return following;
     }
@@ -492,5 +515,5 @@ const scoutLiveWorkflows=(()=>{
       changed(name){revision++;following=null;failed=null;if(name)last=name;},
       resume(){void following?.flush();}};
   }
-  return {parse,infer,create};
+  return {normalize,mailSequence,parse,infer,create};
 })();

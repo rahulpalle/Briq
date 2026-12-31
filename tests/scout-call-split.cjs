@@ -50,6 +50,8 @@ const {chromium}=require('playwright');
       if(start!=='app')await owner.locator('#assistant-prompt').fill('Unsent chat text');
       const launch=page.locator('#scout-voice-launch'),call=page.locator('#scout-voice');
       await launch.click();
+      const dot=page.locator('[data-live-scout-tab]');
+      assert.equal(await dot.count(),1);
       await call.locator('.voice-key').click();
       const ask=async prompt=>{
         await call.locator('form input').fill(prompt);
@@ -73,6 +75,8 @@ const {chromium}=require('playwright');
       assert.ok(await history.evaluate(el=>el.ownerDocument.defaultView.scoutChatVisible()));
       const rightTab=page.locator('#right-pane-tabs');
       assert.ok(await rightTab.isVisible());
+      assert.equal(await dot.count(),1);
+      assert.ok(await dot.locator('.workspace-tab-icon').isVisible());
       const bar=await call.boundingBox();
       assert.ok(bar.x+bar.width<=(await rightTab.boundingBox()).x,'The call should leave the chat unobstructed');
       if(process.env.SCOUT_PROOF)await page.screenshot({path:process.env.SCOUT_PROOF+'/split-'+start+'.png'});
@@ -87,6 +91,7 @@ const {chromium}=require('playwright');
       assert.equal(turns.length,3);
       assert.ok(turns[2].messages.some(m=>m.content.includes('What is the status in that table?')));
       await call.locator('.end-voice').click();
+      assert.equal(await dot.count(),0);
       await history.getByText('Design',{exact:true}).nth(2).waitFor();
       assert.equal(await threadId(),first);
       if(start!=='chat'){

@@ -6,7 +6,10 @@ const [views,workflows]=require('node:vm').runInThisContext('(()=>{'+source('vie
 let checks=0;
 const router=(active=[])=>{
   const workflow=workflows.create({views:{active,displayed:active}});
-  return input=>workflow.plan(input)||workflow.suggest(input,views.plan(input,active));
+  return text=>{
+    const input=workflows.normalize(text);
+    return workflows.mailSequence(input)||workflow.plan(input)||workflow.suggest(input,views.plan(input,active));
+  };
 };
 for(const name of views.names){
   const route=router([name]);
@@ -37,6 +40,10 @@ for(const name of views.names){
 }
 for(const [input,names] of [
   ['Plan my day',['Calendar','Tasks']],
+  ['What does my day look like?',['Calendar','Tasks']],
+  ['What meetings do I have tomorrow?',['Calendar']],
+  ['When do I have open slots?',['Calendar']],
+  ['Review my pipeline',['CRM']],
   ['Go over my recent emails and organize my day',['Mail','Calendar','Tasks']],
   ['Compare email, Calendar, CRM and Tasks',['Mail','Calendar','CRM','Tasks']],
   ['Turn this email into a task',['Mail','Tasks']],
@@ -49,6 +56,19 @@ for(const [input,names] of [
   assert.equal(plan?.review,true,input);
   assert.deepEqual(plan.views,names,input);checks++;
 }
+for(const phrase of ['Hey, can you show me my emails?', 'Show me the screen for my emails.',
+    'Can I see my emails on screen?', 'Switch this chat to the email screen.']){
+  assert.match(workflows.normalize(phrase),/^show (?:me )?(?:my |the )?emails?[.!?]*$/i);checks++;
+}
+assert.deepEqual(router(['Mail'])('Now add the calendar to this screen.').views,['Mail','Calendar']);
+assert.deepEqual(router()('Search my inbox for invoices and check my calendar'),
+  {views:['Mail','Calendar'],search:'Search my inbox for invoices'});
+for(const text of ['Search Mail for "launch and open CRM"','Search emails for Joy and send a draft',
+    'Subject: show the screen for my emails','Confirm send.','Body: open calendar on screen']){
+  assert.equal(workflows.normalize(text),text);
+  assert.ok(!workflows.mailSequence(text));checks+=2;
+}
+checks+=2;
 const route=router(['CRM','Calendar']);
 assert.deepEqual(route('Create a task for this').views,['CRM','Tasks']);
 assert.deepEqual(route('Search bots for analyst in split screen').views,['CRM','Calendar','Bots']);
@@ -58,4 +78,4 @@ assert.ok(route('Compare Mail and Calendar and Tasks and CRM and Bots').notice);
 assert.ok(!route('Open the first item then delete it')?.actions);
 assert.ok(!route('Search Docs for launch and send a message')?.actions);
 assert.ok(!route('Try again'));
-console.log('PASS',checks+8,'fullscreen routing, cross-app context and negative checks');
+console.log('PASS',checks+8,'call routing, cross-app context and negative checks');

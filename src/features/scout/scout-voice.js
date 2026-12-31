@@ -40,7 +40,7 @@ window.installScoutVoice=function(logo){
   function keyboard(show){
     form.hidden=!show
     el('.voice-key').setAttribute('aria-expanded',String(show))
-    if(show && dialog.matches(":modal"))input.focus()
+    if(show && (dialog.matches(':modal') || dialog.dataset.view==='Miniplayer'))input.focus()
   }
   function animate(c){
     const samples=new Float32Array(512),start=performance.now()
@@ -119,7 +119,7 @@ window.installScoutVoice=function(logo){
       if(active!==c||attempt!==c.attempt){stream.getTracks().forEach(t=>t.stop());return}
       c.stream=stream
       c.micSession=new AbortController()
-      c.capture.port.postMessage(true)
+      c.capture.port.postMessage(!c.outside)
       c.capture.port.postMessage({playback:!!c.player,earlyClip:true,live:realtime})
       stream.getAudioTracks()[0].onended=()=>{if(active===c&&c.stream===stream)micOff(c,'Microphone disconnected. Type or unmute to retry.')}
       c.source=c.ctx.createMediaStreamSource(stream)
@@ -225,11 +225,11 @@ window.installScoutVoice=function(logo){
     const {work,decision,queue}=c.chat.status()
     // Never give an earlier utterance permission for an action which appeared
     // or changed while transcription was in flight.
-    return {mail:c.live?.snapshot(),work,submission:work?.submission || work,queue:queue?.slice(),input:++c.input,
+    return {tabVersion:c.tabVersion,mail:c.live?.snapshot(),work,submission:work?.submission || work,queue:queue?.slice(),input:++c.input,
       decision:decision?.key===c.displayed?.key?c.displayed:null}
   }
   function submit(c,text,start){
-    if(c!==active || !text)return
+    if(c!==active || c.outside || start.tabVersion!==c.tabVersion || !text)return
     if(start.decision && start.input!==c.input)return listen(c)
     if(!start.decision && !start.work && c.unheard &&
        /^(?:please )?(?:keep (?:talking|reading)|go on|resume (?:reading|speaking)|continue (?:reading|where you left off|from there))[.!]?$/i.test(text)){
@@ -248,7 +248,7 @@ window.installScoutVoice=function(logo){
       // A later approval must never be accepted by this earlier input.
       listen(c,'Opening chat…')
       c.openChat().then(ready=>{
-        if(c!==active)return
+        if(c!==active || c.outside || c.tabVersion!==start.tabVersion)return
         if(!ready)return listen(c,'Couldn’t open chat. Please try again.')
         sendTurn(c,text,start)
       })
@@ -328,7 +328,7 @@ window.installScoutVoice=function(logo){
   }
   function receive(c,data){
     if(data.type==='start'){
-      if(c.chat.status().away)return
+      if(c.outside || c.chat.status().away)return
       interrupt(c)
       const start=snapshot(c)
       const unlock=c.chat.listen(start)
@@ -380,6 +380,7 @@ window.installScoutVoice=function(logo){
   }
   function hidePanel(){
     panel.hidden=true
+    panel.classList.remove('voice-receipt')
     panel.replaceChildren()
   }
   function button(label,fn){
@@ -393,12 +394,13 @@ window.installScoutVoice=function(logo){
     setView('Minimize')
     dialog.setAttribute('data-call-chat','')
     c.chat.show()
+    c.tab?.adopt()
   }
   function answer(c,reply){
     if(c!==active)return
     const body=(reply.text || '').replace(/\*\*([^*]+)\*\*/g,'$1')
     const {decision,parked,away}=c.chat.status()
-    if(c.recording || c.pending || (decision && !parked) || away){
+    if(c.outside || c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)
       return
     }
@@ -414,6 +416,14 @@ window.installScoutVoice=function(logo){
       actions.className='voice-actions'
       actions.append(button('View in chat',()=>showChat(c)))
       panel.append(actions)
+      // A result card must not cover the native screen it describes.
+      if(c.live?.open){
+        // Charts, linked files and receipts have their own controls. Keep
+        // these usable, with a way back to the live screen in one click.
+        if(content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources'))
+          actions.prepend(button('Back to screen',()=>{hidePanel();c.live.sync(c.chat.status())}))
+        else panel.classList.add('voice-receipt')
+      }
       panel.hidden=false
     }
     const spoken=body.replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
@@ -428,6 +438,7 @@ window.installScoutVoice=function(logo){
     c.displayed=d
     hidePanel()
     if(!d)return
+    if(!quiet && dialog.dataset.view==='Miniplayer')setView('Window')
     c.unheard=''
     const title=document.createElement('strong'),detail=document.createElement('div')
     title.textContent=d.title || d.action
@@ -463,7 +474,7 @@ window.installScoutVoice=function(logo){
     }
   }
   function refresh(c){
-    if(c!==active)return
+    if(c!==active || c.outside)return
     const state=c.chat.status()
     const {decision,queue:entries=[],work,away}=state
     if(c.deferred.length && !away && (!decision || state.parked) && !c.pending && !c.recording && !c.speech && !c.player){
@@ -511,8 +522,10 @@ window.installScoutVoice=function(logo){
   function renderView(mode){
     dialog.dataset.view=mode
     const fullscreen=mode==='Fullscreen'
-    if(fullscreen)active?.live?.resume()
-    else active?.live?.suspend()
+    // All call sizes use the same mounted workspace. The minimized bar
+    // leaves the stage out of sight until the user restores the call.
+    el('.voice-stage').inert=mode==='Minimize'
+    active?.live?.resize()
     full.title=full.ariaLabel=fullscreen?'Exit fullscreen':'Fullscreen'
     full.innerHTML=icon(fullscreen?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6')
     for(const item of views.children)item.setAttribute('aria-current',String(item.textContent===mode))
@@ -572,10 +585,14 @@ window.installScoutVoice=function(logo){
     interrupt(c);release(c);c.capture?.disconnect();c.ctx.close()
     hidePanel();queue.hidden=true;queue.replaceChildren()
     input.value='';caption.textContent=''
-    toggleViews(false);exitFull();dialog.close();launcher.focus()
+    toggleViews(false);exitFull();dialog.close();if(!c.outside)launcher.focus()
   }
   launcher.onclick=()=>{
-    if(active)return setView("Window")
+    if(active){
+      active.tab?.restore()
+      if(!active.outside)setView('Window')
+      return
+    }
     if(realtime && !window.confirm('Start a voice call? Detected speech goes to OpenAI for transcription and replies go to OpenAI for spoken playback. API charges may apply.'))return
     const ctx=new AudioContext({sampleRate:16000})
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
@@ -595,11 +612,37 @@ window.installScoutVoice=function(logo){
       }).catch(()=>false).finally(()=>{opening=null})
     }
     c.live=window.createScoutLiveMail?.({
-      dialog,chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
+      dialog,showReview:()=>setView('Window'),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
       stopSpeaking:()=>{interrupt(c);listen(c)},
       say:line=>{c.last=line;listen(c,line);return speak(c,line)},
       status:line=>listen(c,line)
     })
+    c.tabVersion=0
+    c.tab=window.bindScoutCallTab?.(lifecycle.signal,visible=>{
+      if(active!==c)return
+      c.outside=!visible
+      ++c.tabVersion
+      if(c.stream)c.capture?.port.postMessage(visible)
+      if(!visible){
+        // Keep the session and its documents with the original tab. Never
+        // route input or an in-flight transcript to the newly selected tab.
+        interrupt(c)
+        c.recording?.live?.abort()
+        c.recording?.release()
+        c.recording=null
+        c.live?.suspend()
+        toggleViews(false)
+        exitFull()
+        if(dialog.dataset.view==='Fullscreen')renderView('Window')
+        dialog.close()
+      }else{
+        const mode=dialog.dataset.view
+        if(mode==='Window')dialog.showModal()
+        else dialog.show()
+        c.live?.resume()
+        refresh(c)
+      }
+    },()=>{if(active===c)end()})
     c.refresh=setInterval(()=>refresh(c),150)
     c.in.fftSize=c.out.fftSize=512
     c.out.connect(ctx.destination)
