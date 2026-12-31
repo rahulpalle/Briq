@@ -2,6 +2,7 @@ import {Readable} from 'node:stream';
 import {EventEmitter} from 'node:events';
 import {meetingAskContext} from './meeting-ask.mjs';
 import {modelReasoningLevels} from '../scout/scout-server.mjs';
+import scoutCatalog from '../../src/features/scout/scout-catalog.js';
 import scoutUtilities from '../../src/features/scout/scout-utilities.js';
 
 // Only a participant's own addressed, complete turn reaches this parser.
@@ -10,6 +11,7 @@ export function roomIntent(text) {
   const original=text.trim().replace(/^(?:(?:hey )?(?:scout|briq)[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?/i,'').trim();
   const q=original.replace(/[.!?]+$/,'');
   let match;
+  if(scoutCatalog.privateRequest(original))return {kind:'chat',prompt:original};
   // Preserve private workspace navigation and ordinary screen sharing.
   const workspaceView=/^(?:show (?:everyone|the room)|present) (?:my |the )?(?:home |workspace )?dashboard$/i.test(q);
   if(!workspaceView&&/^(?:present|share|show us|show everyone|show the room|put on stage|show .+ (?:to everyone|on (?:the )?stage)$|show (?:a |the )?dashboard (?:of|for))\b/i.test(q)&&

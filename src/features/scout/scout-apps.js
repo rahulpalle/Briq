@@ -49,7 +49,7 @@ function scoutBusinessRecords({source,query,offset},scope,{status}={}){
       ({id,name,companyId,personId,when,updated}));
   }else if(source==='tasks'){
     records=files.filter(f=>f.type==='Folder'&&!f.trash&&!f.assistantChat).flatMap(p=>
-      (p.tasks||[]).filter(task=>!dueBefore || scoutTaskOverdue(task,dueBefore)).map(({id,title,assignee,due,status})=>({id,name:title,project:p.name,projectId:p.id,assignee,due,status,updated:p.updated})));
+      (p.tasks||[]).filter(task=>!task.trash&&(!dueBefore || scoutTaskOverdue(task,dueBefore))).map(({id,title,assignee,due,status})=>({id,name:title,project:p.name,projectId:p.id,assignee,due,status,updated:p.updated})));
   }else if(source==='issues'){
     records=codeTools.store.read().filter(r=>r.kind==='issue'&&!r.trash).map(({id,name,closed,updated})=>({id,name,status:closed?'closed':'open',updated}));
   }else if(source==='agents'){
@@ -85,6 +85,30 @@ function scoutBusinessRecords({source,query,offset},scope,{status}={}){
     result.byStage=[...groups.values()].map(g=>({...g,amount:g.amount/100}));
   }
   return result;
+}
+
+// Local title lookup for an explicit whole-workspace search. Keep draft
+// bodies, participant lists, CRM fields and connection details out of results.
+function scoutWorkspaceTitles(query,scope){
+  if(scope?.mode!=='workspace'||assistantReadingMode()!=='workspace')return [];
+  const term=query.trim().normalize('NFKC').toLowerCase();
+  if(!term)return [];
+  const sections=[];
+  function collect(label,read){
+    try{
+      const matches=read().filter(name=>typeof name==='string'&&name.normalize('NFKC').toLowerCase().includes(term));
+      if(matches.length)sections.push({label,total:matches.length,names:matches.slice(0,5).map(scoutSourceText)});
+    }catch{sections.push({label,unavailable:true});}
+  }
+  collect('CRM',()=>crmRead().filter(r=>!r.trash&&['call','company','person','deal'].includes(r.kind)).map(r=>r.name));
+  collect('Calendar and meetings',()=>workspaceRecords.filter(r=>!r.trash&&!r.private&&
+    ['event','meeting'].includes(r.type)&&visibleCalendarRecord(r)).map(r=>r.title));
+  collect('Saved drafts',()=>workspaceRecords.filter(r=>!r.trash&&r.type==='draft').map(r=>r.title));
+  collect('Code issues',()=>codeTools.store.read().filter(r=>!r.trash&&r.kind==='issue').map(r=>r.name));
+  collect('Bots',()=>agentTools.directory().map(r=>r.name));
+  collect('Simulations',()=>simulations.store.read().filter(r=>!r.trash&&['scenario','run','queue'].includes(r.kind)).map(r=>r.name));
+  collect('Added plugins',()=>pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>app.name));
+  return sections;
 }
 
 function scoutBusinessSummary(message,scope){

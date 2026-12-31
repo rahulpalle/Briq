@@ -414,9 +414,10 @@ function openPluginDetail(app) {
 
 function attachScoutPlugin(app) {
   const connector = fileConnectors.get(app.name);
+  const info=scoutCatalog.entry(app);
   const text = connector
     ? app.name+' files are available through the connected '+connector.account+' app. Search that app for '+app.description.toLowerCase()+'.'
-    : app.name+' · '+app.description+'. App reference only. Private account data is available only through an authorized tool or material the user supplies.';
+    : app.name+' · '+app.description+'. '+info.capability+'. Use private data only through an authorized tool or material the user supplies.';
   addAssistantAttachment(app.name,text,{plugin:true});
 }
 

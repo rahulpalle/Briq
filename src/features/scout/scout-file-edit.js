@@ -6,9 +6,10 @@ function scoutEditableOfficeFile(file){
 
 async function scoutWorkbookExcerpt(blob){
   const lib=await chartLibrary('workbook'),book=lib.read(await blob.arrayBuffer(),{type:'array',dense:true,sheetRows:120});
-  const excerpts=['Worksheets: '+book.SheetNames.join(', ')];
-  const budget=Math.floor(11000/Math.max(1,Math.min(book.SheetNames.length,12)));
-  for(const name of book.SheetNames.slice(0,12)){
+  const visible=book.SheetNames.filter((name,i)=>!book.Workbook?.Sheets?.[i]?.Hidden);
+  const excerpts=['Worksheets: '+visible.join(', ')];
+  const budget=Math.floor(11000/Math.max(1,Math.min(visible.length,12)));
+  for(const name of visible.slice(0,12)){
     const sheet=book.Sheets[name],range=lib.utils.decode_range(sheet['!ref'] || 'A1');
     range.e.c=Math.min(range.e.c,range.s.c+39);
     const rows=lib.utils.sheet_to_json(sheet,{header:1,raw:false,range,blankrows:false});

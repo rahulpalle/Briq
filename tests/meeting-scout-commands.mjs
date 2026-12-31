@@ -200,3 +200,26 @@ test('slide boundaries, review cleanup, mute and stop invalidate pending narrati
   op(host,'remove');
   assert.equal(service.state(room),null);
 });
+
+test('workspace and connected app questions go to the requester for review in text, voice and chat-only rooms',async()=>{
+  const {host,guest,ask,say,events,room,service}=setup();
+  for(const question of ['Search my workspace for Cobalt','Show everyone the Stripe dashboard','List my GitHub issues',
+    'What is in my Google Drive?','List my connected integrations','Find plugin Canva','Show my CRM deals',
+    'Which plugins are available?','What apps are connected?','Remove Slack plugin']){
+    ask(guest,question);
+    assert.deepEqual(guest.events.pop().intent,{kind:'chat',prompt:question},question);
+  }
+  say(host,'Hey Scout show my Shopify sales','scoped');
+  await delay(950);
+  assert.equal(host.events.at(-1).intent.prompt,'show my Shopify sales');
+  assert.equal(room.chat.length,0);
+  assert.doesNotMatch(JSON.stringify(events),/Cobalt|Stripe|Canva|Shopify/);
+  for(const q of ['Show my calendar','Open Plugins','Show my CRM','Show everyone my workspace dashboard'])
+    assert.equal(roomIntent(q)?.kind,'views',q);
+  assert.equal(roomIntent('What did we say about Stripe?'),null);
+  const isolated={room:new Map(),id:'alone',name:'Guest',events:[]};
+  isolated.room.set(isolated.id,isolated);
+  service.command(isolated,{op:'chat-only',question:'Find plugin Canva'});
+  assert.equal(isolated.events.at(-1).intent.prompt,'Find plugin Canva');
+  assert.equal(isolated.room.chat?.length||0,0);
+});

@@ -97,6 +97,7 @@ const sources = new Map([
   ['scout-audit.js', 'src/features/scout/scout-audit.js'],
   ['scout-board.js', 'src/features/scout/scout-board.js'],
   ['scout-changes.js', 'src/features/scout/scout-changes.js'],
+  ['scout-catalog.js', 'src/features/scout/scout-catalog.js'],
   ['scout-connectors.js', 'src/features/scout/scout-connectors.js'],
   ['scout-drafts.js', 'src/features/scout/scout-drafts.js'],
   ['scout-editors.js', 'src/features/scout/scout-editors.js'],

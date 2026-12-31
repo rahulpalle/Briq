@@ -277,14 +277,14 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   function propose(peer,s,question,spoken){
     delete peer.scoutReview;
-    const update=stageCommand(s?.stage,question);
+    const intent=roomIntent(question);
+    const update=intent?.kind==='chat'?null:stageCommand(s?.stage,question);
     if(update){
       const result=present(peer,s,{...update,revision:s.stageRevision});
       if(result.error)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:result.error});
       return true;
     }
-    if(stageInsight(s?.stage,question)!==undefined)return false;
-    const intent=roomIntent(question);
+    if(intent?.kind!=='chat'&&stageInsight(s?.stage,question)!==undefined)return false;
     if(!intent)return false;
     const id=s?.id??null,actor=peer.id;
     if(intent.host&&peer.room.host!==actor){

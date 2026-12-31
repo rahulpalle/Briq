@@ -55,6 +55,8 @@ function scoutStoredFile(id){
 }
 function scoutCheckReading(request){
   request.signal.throwIfAborted();
+  if(request.dataWorkspace!==undefined&&request.dataWorkspace!==currentMessagesWorkspace())
+    throw Error('Your workspace changed. Retry in the current workspace.');
   if(request.scopeMode && request.scopeMode!==assistantReadingMode())throw Error('Your reading scope changed. Retry with the new scope.');
   if(request.thread && !assistantConversation(request.thread.id))throw Error('This conversation is no longer available.');
 }
@@ -90,25 +92,27 @@ function scoutReplaceOnce(text,find,value){
 }
 // PDFs keep their original bytes. Read only the text layer and store page notes
 // in the same annotation list used by the reader.
-async function scoutPdf(file,signal,readText=true,upload){
+async function scoutPdf(file,signal,readText=true,upload,forSearch=false){
   const engine=await pdfEngine();
   const data=await (upload || await savedOfficeBlob(file)).arrayBuffer();
   const loader=engine.getDocument({data,isEvalSupported:false});
   try{
     const doc=await loader.promise;
     const lines=[doc.numPages+' pages'];
-    let length=0;
+    const maxPages=forSearch?200:40,maxChars=forSearch?1000000:11000;
+    let length=0,partial=false;
     if(readText){
       for(let page=1;page<=doc.numPages;page++){
         signal.throwIfAborted();
-        if(page>40 || length>=11000){lines.push('[Excerpt only]');break;}
+        if(page>maxPages || length>=maxChars){partial=true;lines.push('[Excerpt only]');break;}
         const text=(await (await doc.getPage(page)).getTextContent()).items.map(t=>t.str).join(' ');
-        lines.push('Page '+page+': '+text.slice(0,11000-length));
+        if(!text.trim() || text.length>maxChars-length)partial=true;
+        lines.push('Page '+page+': '+text.slice(0,maxChars-length));
         length+=text.length;
       }
       for(const mark of file.content.annotations)lines.push('Page '+mark.page+' '+mark.kind+': '+mark.text);
     }
-    return {pages:doc.numPages,text:lines.join('\n')};
+    return {pages:doc.numPages,text:lines.join('\n'),partial};
   }finally{await loader.destroy();}
 }
 function scoutPatchContent(file,edit){

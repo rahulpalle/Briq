@@ -7,10 +7,14 @@ const agentConnect=(()=>{
   const supported=()=>Boolean(workspaceHasServer || workspaceStaticPreview);
   const call=(action,data)=>agentAutomation.request(action,data,currentMessagesWorkspace());
   // Shared by every tab frame in this window.
-  const shared=()=>scoutHost().agentConnectState ||= {grants:{},problems:{},data:null,at:0};
+  const shared=()=>{
+    const host=scoutHost(),workspace=currentMessagesWorkspace();
+    if(host.agentConnectState?.workspace!==workspace)
+      host.agentConnectState={workspace,grants:{},problems:{},data:null,at:0,failedAt:0};
+    return host.agentConnectState;
+  };
   const label=app=>app.name===app.service?app.name:app.name+' ('+app.service+')';
   const emailPattern=/^[^\s,;<>@"()\\:]{1,64}@[^\s,;<>@"()\\:]+\.[^\s,;<>@"()\\:]+$/;
-  let loading=null,failedAt=0;
 
   function remember(grants,problems=shared().problems){
     const state=shared(),before=JSON.stringify([state.grants,state.problems]);
@@ -32,18 +36,19 @@ const agentConnect=(()=>{
     const state=shared();
     if(!supported())return Promise.reject(Error('Connected apps need a Briq server.'));
     if(state.data && !force && Date.now()-state.at<60000)return Promise.resolve(state.data);
-    return loading ||= call('connections').then(data=>{
+    return state.loading ||= call('connections').then(data=>{
+      if(shared()!==state)throw Error('Workspace changed. Check connections again.');
       if(!Array.isArray(data?.apps))throw Error('Connected apps are unavailable right now.');
       const changed=JSON.stringify([state.data?.apps,state.data?.mailboxes])!==JSON.stringify([data.apps,data.mailboxes]);
       state.data=data;state.at=Date.now();
       remember(data.grants || []);
       if(changed)agentTools.runsChanged();
       return data;
-    }).catch(error=>{failedAt=Date.now();throw error;}).finally(()=>{loading=null;});
+    }).catch(error=>{state.failedAt=Date.now();throw error;}).finally(()=>{state.loading=null;});
   }
   // Used while rendering a page. A change redraws it.
   function peek(){
-    if(supported() && Date.now()-failedAt>60000)load().catch(()=>{});
+    if(supported() && Date.now()-shared().failedAt>60000)load().catch(()=>{});
     return shared().data;
   }
 

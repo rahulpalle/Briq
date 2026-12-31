@@ -32,13 +32,16 @@ function assistantFileText(file) {
   if (file.type === 'Chart') return chartReportText(file.content);
   if (file.type === 'Note') return noteText(file);
   if (file.type === 'Chat') return file.content.map(messageText).join('\n');
-  if (file.type === 'Folder') return [...(file.tasks || []).map(t=>[t.title,t.status,t.assignee,t.due,t.description].filter(Boolean).join(' · ')),...files.filter(f=>f.parent===file.id && !f.trash).map(f=>f.name)].join('\n');
-  if (file.type === 'Sheet') return workbookSheets(file.content).map((sheet, index, sheets) =>
-    sheet.name + '\n' + evaluateSheet(sheet.rows,sheets,sheet.name).map(row => row.join('\t')).join('\n')).join('\n\n');
+  if (file.type === 'Form' || file.type === 'Database') return scoutKnowledge.preview(file);
+  if (isContainer(file)) return [scoutKnowledge.preview(file),...files.filter(f=>f.parent===file.id && !f.trash && !f.assistantChat).map(f=>f.name)].filter(Boolean).join('\n');
+  if (file.type === 'Sheet') {
+    const sheets=workbookSheets(file.content);
+    return sheets.filter(sheet=>!sheet.hidden).map(sheet=>
+      sheet.name + '\n' + evaluateSheet(sheet.rows,sheets,sheet.name).map(row => row.join('\t')).join('\n')).join('\n\n');
+  }
   if (file.type === 'Slide') return file.content.map(([title, body, , right], i) =>
     'Slide ' + (i + 1) + ': ' + [title, body, right].filter(Boolean).join('\n')).join('\n\n');
   if (file.type === 'Drawing') return 'Drawing with ' + (file.content?.length ?? 0) + ' strokes.';
-  if (isContainer(file)) return files.filter(item => item.parent === file.id && !item.trash).map(item => item.name).join('\n');
   return typeof file.content === 'string' ? file.content : JSON.stringify(file.content);
 }
 
@@ -1468,6 +1471,55 @@ async function assistantSources(prompt,scope,attached,request) {
   }
   return sources;
 }
+// Search saved binaries only when a scoped search is requested. Keep their
+// extracted text in this turn. The model receives matching excerpts only.
+async function scoutWorkspaceSearch(getFiles,query,offset,request){
+  scoutCheckReading(request);
+  const originals=getFiles();
+  const binary=originals.filter(f=>!f.trash&&!f.assistantChat&&f.officeBlob&&
+    ['Doc','Slide','PDF','Sheet'].includes(f.type));
+  if(!binary.length)return scoutKnowledge.search(originals,query,offset);
+  const cache=request.searchExcerpts??=new Map();
+  for(const file of binary){
+    const cached=cache.get(file.id);
+    if(cached?.revision===file.officeBlob && cached.updated===file.updated)continue;
+    scoutCheckReading(request);
+    const row={revision:file.officeBlob,updated:file.updated,partial:true,text:''};
+    try{
+      if(file.type!=='Sheet'&&file.type!=='PDF'&&file.officeExcerpt)row.text=file.officeExcerpt;
+      else{
+        // Skip unreadable or oversized binaries, preserving their names and any approved excerpts.
+        const blob=await savedOfficeBlob(file);
+        scoutCheckReading(request);
+        if(blob.size<=12*1024*1024){
+          if(file.type==='PDF'){
+            const result=await scoutPdf(file,request.signal,true,blob,true);
+            row.text=result.text;
+            row.partial=result.partial;
+          }else if(file.type==='Sheet')row.text=await scoutWorkbookExcerpt(blob);
+          else row.text=(await officeContext(blob,file.type)).officeExcerpt||'';
+        }
+      }
+    }catch{scoutCheckReading(request);}
+    cache.set(file.id,row);
+  }
+  scoutCheckReading(request);
+  let partial=0;
+  const current=getFiles().map(file=>{
+    if(!file.officeBlob)return file;
+    const row=cache.get(file.id);
+    if(!row||row.revision!==file.officeBlob||row.updated!==file.updated){
+      partial++;
+      return {...file,officeExcerpt:''};
+    }
+    if(row.partial)partial++;
+    return {...file,officeExcerpt:row.text};
+  });
+  const result=scoutKnowledge.search(current,query,offset);
+  if(partial)result.coverage=partial+' saved file'+(partial===1?' was':'s were')+' searched by name and available excerpts only.';
+  return result;
+}
+
 function assistantSampleFinancialReport() {
   const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const revenue=[84000,91000,95000,98000,104000,108000,106000,114000,121000,126000,132000,143000];
@@ -1906,8 +1958,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   let hasReviewMaterial=false,confirmedCondition;
   const automatic=!selection && scope?.mode==='workspace' && !request.thread.agentRun;
   const appSources=await scoutDiscoverApps(sources,request,automatic);
-  const dataConnections=automatic&&!chatAgent(request.thread.id)&&!sources.length
-    ?await scoutReadSources(request,scoutNamedApps(request.prompt)):[];
+  const dataConnections=automatic&&!chatAgent(request.thread.id)
+    ?await scoutReadSources(request,scoutRequestedData(request.prompt,sources)):[];
   const searches=new Map(),mailReviews=[];
   let briefing=false;
   const memories=selection?[]:scoutRecall(request.project,history.at(-1).content,chatAgent(request.thread.id)?.id);
@@ -1918,7 +1970,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const root=scope?.readRoot && current.get(scope.readRoot);
     if(scope?.readRoot&&!root)throw Error('The selected folder is no longer available.');
     const allowed=root && new Set(fileTree(root).map(f=>f.id));
-    return visible.map(f=>current.get(f.id)).filter(f=>f&&(!allowed||allowed.has(f.id)));
+    return [...(root?[root]:[]),...visible.map(f=>current.get(f.id)).filter(f=>f&&(!allowed||allowed.has(f.id)))];
   };
   // A Mail or Messages attachment may come from this chat, a listed workspace file,
   // or an output created earlier in this run. Recheck the scope before upload.
@@ -2031,6 +2083,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       let body=JSON.stringify(payload);
       let response;
       for(let attempt=0;attempt<2;attempt++){
+        scoutCheckReading(request);
         if(attempt)request.agentRetries=(request.agentRetries || 0)+1;
         try{
           response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
@@ -2062,6 +2115,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         request.signal.throwIfAborted();
         throw Error('Scout couldn’t read the server response. Please retry.');
       });
+      scoutCheckReading(request);
       if(result?.runUsage){
         const totals=request.agentUsage ??= {requests:0,measured:0,tokens:0,input:0,cached:0,output:0};
         for(const key of Object.keys(totals)){
@@ -2302,7 +2356,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           recordStep(args,report);
         }else if(name==='search_workspace'){
           setAssistantProgress(request,'Searching '+(scope?.label||'files'));
-          const found=scoutKnowledge.search(scopedFiles(),args.query,offset);
+          const found=await scoutWorkspaceSearch(scopedFiles,args.query,offset,request);
+          if(!offset&&!selection&&!request.thread.agentRun&&!chatAgent(request.thread.id)&&
+              /\bworkspace\b/i.test(request.prompt)){
+            const related=scoutWorkspaceTitles(args.query,scope);
+            if(related.length)found.relatedTitles=related;
+          }
           milestone('Searched workspace files');
           for(const {id,name,type} of found.items){
             const file=scoutStoredFile(id);
@@ -3486,6 +3545,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   request.fallbackModel=fallbackModel;
   request.reasoningEffort=reasoningEffort;
   request.scopeMode=readingMode;
+  request.dataWorkspace=currentMessagesWorkspace();
   request.scopeProject=selectedScope;
   request.scopeEditor=contextEditor;
   request.project=project?.id || scope?.readRoot || null;
@@ -3544,7 +3604,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     // the configured provider. Selections, files and guided work keep their context.
     const standalone=!guided && !useSelection && !attached.length && !unfinished && !resume;
     if(standalone){
-      const computed=scoutUtilities.answerTurn(fullPrompt,scoutLocalHistory(request));
+      const directory=!agent ? scoutCatalog.answer(fullPrompt,pluginApps) : undefined;
+      const computed=directory??scoutUtilities.answerTurn(fullPrompt,scoutLocalHistory(request));
       if(computed!==undefined){
         if(!writeAssistantMessage(assistantConversation(id),'assistant',computed,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
         return;
@@ -3603,14 +3664,16 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         throw Error('The job was submitted but I couldn’t save its receipt.');
       return;
     }
-    if(!attached.length && !useSelection && !resume && !guided){
-      if(scoutFileAudit.matches(prompt)){
+    const dataOnly=attached.length && !useSelection && !resume && !guided && !unfinished &&
+      model==='local' && scoutRequestedData(prompt,attached).length>0;
+    if((!attached.length || dataOnly) && !useSelection && !resume && !guided){
+      if(!attached.length && scoutFileAudit.matches(prompt)){
         await scoutFileAudit.scan(request,scope,prompt);
         return;
       }
       const answer=(!agent && !unfinished && await scoutReferenceAnswer(prompt,request,scope,model,priorMessages.at(-1))) ||
-        await scoutAccountAnswer(prompt,scope,request) ||
-        (model==='local' && await scoutLocalInbox(prompt,history,scope,request));
+        (!attached.length && (await scoutAccountAnswer(prompt,scope,request) ||
+          (model==='local' && await scoutLocalInbox(prompt,history,scope,request))));
       if(answer){
         if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,referenceQuery:request.referenceQuery,referenceClarification:request.referenceClarification}))throw Error('Could not save the reply.');
         return;
@@ -4048,14 +4111,31 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       return;
     }
     let taskLinks=request.evidenceLinks||[];
-    const lookup=model==='local' && /^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:find|search|look up|show)(?: me)? (?:my |the |our |all )?(?:files|documents|notes|workspace)(?: (?:for|mentioning|containing|related to|about|matching))\s+(.+?)[?.!]?$/i.exec(prompt);
-    if(lookup && !artifactType){
-      const term=lookup[1].replace(/^["“]|["”]$/g,'');
-      const pool=[...new Map([...(scope?.items||[]),scope?.item,...attached.map(s=>s.file)].filter(f=>f?.id).map(f=>[f.id,f])).values()];
-      const {items,total}=scoutKnowledge.search(pool,term);
+    const lookup=model==='local' && /^(?:(?:please|(?:can|could|would) (?:you|u))\s+)*(?:find|search|look up|show)(?: me)? (?:my |the |our |all )?(files|documents|docs|notes|workspace|chats|pdfs|spreadsheets|sheets|charts|slides|presentations|forms|databases|snippets|drawings|folders)(?: (?:for|mentioning|containing|related to|about|matching))\s+(.+?)[?.!]?$/i.exec(prompt);
+    if(lookup && !artifactType && !useSelection){
+      const term=lookup[2].replace(/^["“]|["”]$/g,'');
+      const filter={documents:'Doc',docs:'Doc',notes:'Note',chats:'Chat',pdfs:'PDF',sheets:'Sheet',spreadsheets:'Sheet',
+        slides:'Slide',presentations:'Slide',charts:'Chart',forms:'Form',databases:'Database',snippets:'Snippet',
+        drawings:'Drawing',folders:'Folder'}[lookup[1].toLowerCase()];
+      const pool=()=>{
+        const root=scope?.readRoot&&scoutStoredFile(scope.readRoot);
+        if(scope?.readRoot&&!root)throw Error('The selected folder is no longer available.');
+        const current=new Map((root?fileTree(root):files).filter(f=>!f.trash&&!f.assistantChat).map(f=>[f.id,f]));
+        const scoped=(scope?.items||[]).map(f=>current.get(f.id));
+        if(scope?.item&&current.has(scope.item.id))scoped.push(scope.item);
+        const items=[root,...scoped,...attached.map(s=>s.file&&scoutStoredFile(s.file.id))];
+        return [...new Map(items.filter(f=>f?.id&&(!filter||f.type===filter)).map(f=>[f.id,f])).values()];
+      };
+      const {items,total,coverage}=await scoutWorkspaceSearch(pool,term,0,request);
       taskLinks=items.map(({id,name})=>({id,name}));
       reply=items.length?'Top matches ('+items.length+' of '+total+')\n'+items.map(f=>'• '+f.name+(f.excerpt?' — '+scoutKnowledge.excerpt(f.excerpt,term,200):'')).join('\n'):
-        pool.length?'No matches in the accessible file names and indexed text.':'Attach a file or select a folder or workspace to search.';
+        scope||attached.length?'No matches in the accessible file names and indexed text.':'Attach a file or select a folder or workspace to search.';
+      if(coverage)reply+='\n'+coverage;
+      if(lookup[1].toLowerCase()==='workspace'&&!request.thread.agentRun&&!guided){
+        const sections=scoutWorkspaceTitles(term,scope);
+        if(sections.length)reply+='\n'+sections.map(r=>r.unavailable?r.label+' unavailable':
+          r.label+' ('+r.total+') · '+r.names.join(', ')).join('\n');
+      }
     }else if(model==='local' && /\b(?:open|outstanding|remaining|pending|overdue|upcoming|past due|today)\b.*\btasks?\b|\btasks?\b.*\b(?:open|outstanding|remaining|pending|overdue|upcoming|past due|today|assigned to)\b/i.test(prompt)){
       const folders=[...(scope?.items||[]),...(scope?.readRoot?[scoutStoredFile(scope.readRoot)]:[]),scope?.item].filter(f=>f?.type==='Folder'&&!f.trash);
       const projects=[...new Map(folders.map(f=>[f.id,f])).values()];

@@ -255,23 +255,33 @@ const scoutAttachmentViews=(()=>{
     const bar=header(item),target=surface(item);
     if(openFile)bar.append(openInIcon(button('Open in editor',()=>{dialog.close();openFile();})));
     if(canDownload(item))bar.append(download(item));
-    bar.append(iconButton('Close preview','close',()=>dialog.close()));
+    const close=iconButton('Close preview','close',()=>dialog.close());
+    close.autofocus=true;
+    bar.append(close);
     dialog.append(bar,target);
     document.body.append(dialog);
-    dialog.addEventListener('close',()=>{clearMedia(dialog);dialog.remove();},{once:true});
-    // Close the focused preview before a drawer or shortcut can consume Esc.
-    dialog.addEventListener('keydown',event=>{
-      if(event.key!=='Escape' || event.defaultPrevented || event.target.closest('dialog')!==dialog)return;
+    // The download control can disappear during preview loading, leaving
+    // focus on the document. Keep Escape with the modal, ahead of the drawer.
+    const dismiss=event=>{
+      if(!dialog.open||event.key!=='Escape'||event.defaultPrevented||event.isComposing)return;
+      const owner=event.target.closest?.('dialog');
+      if(owner!==dialog && !(event.target===document.body && document.querySelectorAll('dialog:modal').length===1))return;
       event.preventDefault();
       event.stopPropagation();
       dialog.close();
-    });
+    };
+    dialog.addEventListener('close',()=>{
+      window.removeEventListener('keydown',dismiss,true);
+      clearMedia(dialog);
+      dialog.remove();
+    },{once:true});
     dialog.addEventListener('click',event=>{
       if(event.target!==dialog)return;
       const rect=dialog.getBoundingClientRect();
       if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom)dialog.close();
     });
     dialog.showModal();
+    window.addEventListener('keydown',dismiss,true);
     void render(item,target,true);
   }
 
