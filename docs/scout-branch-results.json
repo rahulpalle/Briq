@@ -1,0 +1,187 @@
+{
+  "source": "1e80fc06235a5f31ab5b76d203a86f32b2d66154",
+  "seed": 3159210201,
+  "suite": "branches",
+  "baseline": "d491af9",
+  "scope": "Offline browser, no language model, Call starts with the final transcript",
+  "browser": {
+    "totals": {
+      "text": {
+        "count": 100,
+        "before": 20,
+        "after": 100,
+        "gained": 80,
+        "lost": 0,
+        "failedBefore": 80,
+        "failedAfter": 0
+      },
+      "voice": {
+        "count": 100,
+        "before": 20,
+        "after": 100,
+        "gained": 80,
+        "lost": 0,
+        "failedBefore": 80,
+        "failedAfter": 0
+      }
+    },
+    "prior": {
+      "control": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "conditions": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      },
+      "conditional": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      },
+      "reverse": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      },
+      "negation": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      }
+    },
+    "current": {
+      "control": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "conditions": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "conditional": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "reverse": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "negation": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      }
+    },
+    "disagreements": 0
+  },
+  "holdout": {
+    "seed": 405021693,
+    "groups": {
+      "control": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "conditions": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "conditional": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "reverse": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "negation": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      }
+    }
+  },
+  "workflows": {
+    "seed": 2894353545,
+    "totals": {
+      "projects": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "tech": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "business": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "writing": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      }
+    },
+    "perfect": true
+  },
+  "releases": {
+    "seed": 2376207798,
+    "totals": {
+      "release notes": {
+        "count": 100,
+        "text": 100,
+        "voice": 100
+      }
+    },
+    "perfect": true
+  },
+  "priorCalculatorOnly": {
+    "questions": 11700,
+    "changed": 0,
+    "earlierDraws": {
+      "count": 600,
+      "changed": 0
+    },
+    "assessment": {
+      "text": {
+        "previousCorrect": 1375,
+        "previousMissed": 325,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      },
+      "voice": {
+        "previousCorrect": 1374,
+        "previousMissed": 326,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      }
+    },
+    "earlierSample": {
+      "text": {
+        "previousCorrect": 114,
+        "previousMissed": 3,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      },
+      "voice": {
+        "previousCorrect": 114,
+        "previousMissed": 3,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      }
+    }
+  }
+}

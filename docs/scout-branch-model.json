@@ -1,0 +1,128 @@
+{
+  "scope": "Frozen 4-bit model, four answer tokens, no calculator or browser",
+  "training": {
+    "projected": false,
+    "trainable": 16384,
+    "shape": [
+      4096,
+      4
+    ],
+    "rounds": [
+      {
+        "replayed": 58,
+        "count": 308,
+        "correct": 256,
+        "log_loss": 0.50418
+      },
+      {
+        "replayed": 52,
+        "count": 308,
+        "correct": 257,
+        "log_loss": 0.49171
+      },
+      {
+        "replayed": 51,
+        "count": 308,
+        "correct": 259,
+        "log_loss": 0.47935
+      },
+      {
+        "replayed": 49,
+        "count": 308,
+        "correct": 263,
+        "log_loss": 0.46794
+      },
+      {
+        "replayed": 45,
+        "count": 308,
+        "correct": 264,
+        "log_loss": 0.45728
+      },
+      {
+        "replayed": 44,
+        "count": 308,
+        "correct": 264,
+        "log_loss": 0.44796
+      }
+    ],
+    "scale": 1.0,
+    "splits": {
+      "train": {
+        "base": {
+          "count": 308,
+          "correct": 250,
+          "log_loss": 0.56746
+        },
+        "candidate": {
+          "count": 308,
+          "correct": 263,
+          "log_loss": 0.45201
+        },
+        "gained": 13,
+        "lost": 0
+      },
+      "check": {
+        "base": {
+          "count": 87,
+          "correct": 71,
+          "log_loss": 0.65561
+        },
+        "candidate": {
+          "count": 87,
+          "correct": 73,
+          "log_loss": 0.51837
+        },
+        "gained": 3,
+        "lost": 1
+      },
+      "dev": {
+        "base": {
+          "count": 83,
+          "correct": 65,
+          "log_loss": 0.64556
+        },
+        "candidate": {
+          "count": 83,
+          "correct": 65,
+          "log_loss": 0.60794
+        },
+        "gained": 4,
+        "lost": 4
+      }
+    },
+    "margin_projection": true,
+    "eligible_for_trial": false,
+    "correction_sha256": "b075e303a6d0800859e824504033e2cc2be6510589358f96c12cd677a08418ed"
+  },
+  "fresh": {
+    "after": {
+      "base": {
+        "count": 100,
+        "correct": 32,
+        "log_loss": 1.39741
+      },
+      "candidate": {
+        "count": 100,
+        "correct": 31,
+        "log_loss": 1.35115
+      },
+      "gained": 4,
+      "lost": 5
+    },
+    "holdout": {
+      "base": {
+        "count": 100,
+        "correct": 34,
+        "log_loss": 1.49592
+      },
+      "candidate": {
+        "count": 100,
+        "correct": 31,
+        "log_loss": 1.43075
+      },
+      "gained": 4,
+      "lost": 7
+    }
+  },
+  "enabled": false
+}

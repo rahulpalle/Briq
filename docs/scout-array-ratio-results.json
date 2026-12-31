@@ -1,0 +1,189 @@
+{
+  "source": "d02c3b308f0e71661ba94386d8c3e8c82d265f28",
+  "seed": 348351007,
+  "scope": "Offline browser, no language model, Call starts with the final transcript",
+  "browser": {
+    "totals": {
+      "text": {
+        "count": 100,
+        "before": 32,
+        "after": 100,
+        "gained": 68,
+        "lost": 0,
+        "failedBefore": 30,
+        "failedAfter": 0
+      },
+      "voice": {
+        "count": 100,
+        "before": 32,
+        "after": 100,
+        "gained": 68,
+        "lost": 0,
+        "failedBefore": 30,
+        "failedAfter": 0
+      }
+    },
+    "prior": {
+      "forward": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      },
+      "reverse": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      },
+      "predicate": {
+        "count": 20,
+        "text": 0,
+        "voice": 0
+      },
+      "margin": {
+        "count": 20,
+        "text": 14,
+        "voice": 14
+      },
+      "acquisition": {
+        "count": 20,
+        "text": 18,
+        "voice": 18
+      }
+    },
+    "current": {
+      "forward": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "reverse": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "predicate": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "margin": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "acquisition": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      }
+    },
+    "disagreements": 0
+  },
+  "holdout": {
+    "seed": 3622175962,
+    "groups": {
+      "forward": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "reverse": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "predicate": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "margin": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      },
+      "acquisition": {
+        "count": 20,
+        "text": 20,
+        "voice": 20
+      }
+    }
+  },
+  "workflows": {
+    "seed": 175417783,
+    "totals": {
+      "projects": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "tech": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "business": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "writing": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      }
+    },
+    "perfect": true
+  },
+  "priorCalculatorOnly": {
+    "questions": 11700,
+    "changed": 0,
+    "assessment": {
+      "text": {
+        "previousCorrect": 1375,
+        "previousMissed": 325,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      },
+      "voice": {
+        "previousCorrect": 1374,
+        "previousMissed": 326,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      }
+    },
+    "earlierSample": {
+      "text": {
+        "previousCorrect": 114,
+        "previousMissed": 3,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      },
+      "voice": {
+        "previousCorrect": 114,
+        "previousMissed": 3,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      }
+    }
+  },
+  "referenceCheck": {
+    "commit": "74f2118",
+    "scope": "Temporary three-way merge, pure calculator with empty history only",
+    "inspected": 11817,
+    "stats": [
+      {
+        "seed": 348351007,
+        "prior": 32,
+        "after": 100
+      },
+      {
+        "seed": 3622175962,
+        "prior": 31,
+        "after": 100
+      }
+    ]
+  },
+  "regressionChecks": 1230,
+  "simulatedVoiceChecks": 23
+}

@@ -2,6 +2,21 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {assistantLocalActions:parse}=require('../src/features/scout/assistant-actions.js');
 const {answer}=require('node:vm').runInNewContext(require('node:fs').readFileSync('src/features/scout/scout-utilities.js','utf8')+'\nscoutUtilities');
 const {generate,score}=require('./scout-workplace.cjs');
+test('array and ratio comparisons preserve failures, gains and losses across reordered rows',()=>{
+  const {compareBrowser}=require('../tools/scout-lab/array-ratio-report.cjs');
+  const hash=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
+  const items=[{input:'a',target:'(D)',group:'code'},{input:'b',target:'26',group:'business'}];
+  const [a,b]=items.map(({input,target,group})=>({input:hash(input),group,
+    text:{reply:hash(target),pass:true},voice:{reply:hash(target),pass:true}}));
+  const miss=row=>({...row,textError:'Error',text:{pass:false,reply:null}});
+  const old=[a,miss(b)],latest=[b,miss(a)];
+  const report=compareBrowser(items,old,latest);
+  assert.deepEqual(report.totals.text,{count:2,before:1,after:1,gained:1,lost:1,failedBefore:1,failedAfter:1});
+  assert.equal(report.totals.voice.after,2);
+  assert.equal(report.disagreements,1);
+  assert.throws(()=>compareBrowser(items,old,[b]));
+  assert.throws(()=>compareBrowser(items,old,[b,{...a,textError:'Error'}]));
+});
 test('count report requires both exact responses, distinct questions and original categories',()=>{
   const {createHash}=require('node:crypto');
   const hash=s=>createHash('sha256').update(s).digest('hex');

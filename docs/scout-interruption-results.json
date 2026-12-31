@@ -1,0 +1,251 @@
+{
+  "baseline": "3011dba",
+  "paired": 3850518682,
+  "fresh": 3539409299,
+  "scores": {
+    "text": {
+      "total": {
+        "count": 100,
+        "before": 20,
+        "after": 100,
+        "gained": 80,
+        "lost": 0,
+        "heldOut": 100
+      },
+      "groups": {
+        "current": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "working": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "commit": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "incomplete": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 13,
+            "aborted": 7
+          },
+          "heldOut": 20
+        },
+        "mention": {
+          "count": 20,
+          "before": 20,
+          "after": 20,
+          "gained": 0,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        }
+      }
+    },
+    "voice": {
+      "total": {
+        "count": 140,
+        "before": 21,
+        "after": 140,
+        "gained": 119,
+        "lost": 0,
+        "heldOut": 140
+      },
+      "groups": {
+        "current": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "working": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "commit": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "incomplete": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 13,
+            "aborted": 7
+          },
+          "heldOut": 20
+        },
+        "mention": {
+          "count": 20,
+          "before": 20,
+          "after": 20,
+          "gained": 0,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 20
+          },
+          "heldOut": 20
+        },
+        "playback": {
+          "count": 20,
+          "before": 1,
+          "after": 20,
+          "gained": 19,
+          "lost": 0,
+          "priorOutcomes": {
+            "queued": 19,
+            "silent": 1
+          },
+          "heldOut": 20
+        },
+        "changed": {
+          "count": 20,
+          "before": 0,
+          "after": 20,
+          "gained": 20,
+          "lost": 0,
+          "priorOutcomes": {
+            "unexpected": 20
+          },
+          "heldOut": 20
+        }
+      }
+    }
+  },
+  "priorControls": {
+    "base": 51,
+    "exam": 38,
+    "conversation": 63,
+    "interruptions": 172
+  },
+  "workflows": {
+    "seed": 1017153235,
+    "totals": {
+      "projects": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "tech": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "business": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      },
+      "writing": {
+        "count": 25,
+        "text": 25,
+        "voice": 25
+      }
+    },
+    "perfect": true
+  },
+  "releases": {
+    "seed": 1154745616,
+    "totals": {
+      "release notes": {
+        "count": 100,
+        "text": 100,
+        "voice": 100
+      }
+    },
+    "perfect": true
+  },
+  "reviewAndApprovalIntentOnly": {
+    "archive": {
+      "count": 11700,
+      "changed": 0
+    },
+    "earlier": {
+      "count": 1500,
+      "changed": 0
+    },
+    "assessment": {
+      "count": 1700,
+      "changed": 0,
+      "text": {
+        "correct": 1375,
+        "missed": 325,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      },
+      "voice": {
+        "correct": 1374,
+        "missed": 326,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      }
+    },
+    "application": {
+      "count": 117,
+      "changed": 0,
+      "text": {
+        "correct": 114,
+        "missed": 3,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      },
+      "voice": {
+        "correct": 114,
+        "missed": 3,
+        "changedCorrect": 0,
+        "changedMissed": 0
+      }
+    }
+  }
+}

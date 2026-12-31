@@ -260,8 +260,12 @@ function scoutReviewCommand(text){
       /^(?:stop|cancel)(?: working)? (?:right )?now$/.test(interruption))return 'cancel';
   if(/^(?:no[,.! ]+)?(wait|hold on|pause)(?:[,.! ]+\1)*$/.test(interruption))return 'hold';
   const veto=interruption.replace(/^(?:(?:no|wait|actually|hold on|please|(?:can|could|would) you)[, ]+)+(?=please |cancel|stop|do[n ]|never|discard|abort|pause|wait|hold)/,'')
-    .replace(/[, ]+please$/,'').replace(/\?$/,'');
-  const halt=/^(?:stop (?:working(?: on (?:this|that|it))?|what you(?: are|['’]re) doing)|(?:don['’]?t|do not) (?:proceed|continue))$/.test(veto);
+    .replace(/\?$/,'').replace(/[, ]+please$/,'');
+  // An article without a target is a cut-off command, not a request to abort
+  // whatever is running. Match the whole instruction, including its scope.
+  if(/^(?:stop|cancel|abort|discard) (?:(?:the|my)(?: current)?|this current|current)$/.test(veto))return 'incomplete';
+  const current=/^(?:stop|cancel|abort|discard|stop working on) (?:(?:the|my|this) )?current (?:task|request|action|run|job)(?: (?:immediately|(?:right )?now))?$/.test(veto);
+  const halt=current || /^(?:stop (?:working(?: on (?:this|that|it))?|what you(?: are|['’]re) doing)|(?:don['’]?t|do not) (?:proceed|continue))(?: (?:immediately|(?:right )?now))?$/.test(veto);
   const cancel=halt || command==='no' || /^(?:never ?mind|(?:cancel|stop|discard|abort|(?:don['’]?t|do not|never) send)(?: (?:it|that|this|the))?(?: (?:message|email|draft|action|request|task))?(?: (?:now|(?:just )?yet|anymore|for now))?)$/.test(veto);
   if(/^(?:wait|hold off) until i (?:confirm|approve|say so)$/.test(veto))return 'hold';
   if(!cancel && /^(?:(?:stop|pause|wait|hold off)(?: (?:on )?(?:this|it|that))?|hold (?:on|up)|hang on|give me|one (?:moment|second))(?: (?:for )?(?:(?:a|one) )?(?:sec(?:ond)?|minute|moment|now))?$/.test(veto))return 'hold';
@@ -466,7 +470,7 @@ function scoutReviewInChat(detail,action,label,{request,anchor,summary,draft,fie
       approve.disabled=busy || !!revision;
     };
     const editable=draft?.title==='Email draft' || (action==='Send message' && !!preview);
-    request.canRevise=text=>editable && !revision && !['cancel','hold','send','approve'].includes(scoutReviewCommand(text));
+    request.canRevise=text=>editable && !revision && !['cancel','hold','incomplete','send','approve'].includes(scoutReviewCommand(text));
     request.respondToReview=(text,typed)=>{
       if(assistantThreadId!==id || request.review!==card || !card.isConnected ||
          (assistantRequests.get(id)!==request && scoutHeldReview(id)!==request))return false;
