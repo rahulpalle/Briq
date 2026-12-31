@@ -58,6 +58,7 @@ const sources = new Map([
   ['library-previews.js', 'src/features/library/library-previews.js'],
   ['trash-views.js', 'src/features/library/trash-views.js'],
   ['call.css', 'src/features/meetings/call.css'],
+  ['scout-stage.js', 'src/features/meetings/scout-stage.js'],
   ['participant.js', 'src/features/meetings/participant.js'],
   ['participant.css', 'src/features/meetings/participant.css'],
   ['call.html', 'src/features/meetings/call.html'],

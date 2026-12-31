@@ -197,6 +197,7 @@ window.roomScout=(()=>{
     const row=node('li','ms-add-row');
     const add=button('Add participants',addParticipants,'ms-add');
     add.prepend(meetingIcon('invite'));row.append(add);list.append(row);
+    if(current&&host())row.append(button('Present with Scout',()=>stage.review(),'ms-add'));
     if(current)byId('people').append(node('li','ms-disclosure',sharing()?
       'Scout transcribes unmuted speech for the meeting recap. Say “Hey Scout, show Home” or type “@Scout privately” followed by a task. Click Scout for the recap.':
       'Your speech is paused for Scout. Meeting captions and recording are separate.'));
@@ -248,7 +249,8 @@ window.roomScout=(()=>{
     utterance.onend=done;utterance.onerror=retry;
     speechSynthesis.speak(utterance);
   }
-  const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,
+  const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current});
+  const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
   function sync(next){
     const before=sharing();
@@ -256,6 +258,7 @@ window.roomScout=(()=>{
     if(!next||current?.id!==next.id){stopAudio();tile.remove();close();toast.hidden=true;}
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
+    stage.sync();
     controls.sync();
     if(current&&!tile.isConnected)byId('tiles').append(tile);
     if(joining){
@@ -742,6 +745,9 @@ window.roomScout=(()=>{
     const footer=node('div','ms-footer'),cancel=button('Cancel',()=>card.remove());
     const submit=node('button','ms-send',kind==='message'?'Send':'Create');submit.type='button';
     footer.append(cancel,submit);card.append(status,footer);
+    if(host()&&['slide','chart'].includes(kind))footer.prepend(button('Present',()=>stage.review({
+      title:inputs.title.value,deck:kind==='slide',body:body.value,metric:'Count'
+    })));
     const edit=draftTools(ctx,body,status,()=>Object.entries(inputs).filter(([,el])=>!el.parentElement.hidden&&el.value)
       .map(([key,el])=>names[key]+': '+(el.selectedOptions?.[0]?.text||el.value)).concat('',body.value).join('\n').trim());
     if(kind==='sheet'||kind==='chart'){
@@ -936,7 +942,7 @@ window.roomScout=(()=>{
   }
   const recapButton=button('Meeting recap',showRecap,'ms-wide');recapButton.hidden=true;lobby.after(recapButton);
   try{if(organizer)remember(JSON.parse(sessionStorage.getItem(historyKey)));}catch{}
-  function renderReport(line,{chart,rows},sourceId){
+  function renderReport(line,{chart,rows,title},sourceId){
     const box=node('div','ms-report');
     if(chart){
       const tally=new Map();
@@ -959,7 +965,7 @@ window.roomScout=(()=>{
       box.append(table);
     }
     box.append(button('Download CSV',()=>{
-      const quote=value=>'"'+value.replace(/^([=+@-])/,"'$1").replaceAll('"','""')+'"';
+      const quote=value=>'"'+value.replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"';
       const csv=[['Type','Shared by','Discussion'],...rows.map(([type,value])=>{
         const [source,...text]=value.split(' · ');return [type,source,text.join(' · ')];
       })].map(row=>row.map(quote).join(',')).join('\r\n');
@@ -968,9 +974,9 @@ window.roomScout=(()=>{
     line.append(box);
     const owner=session;
     if(sourceId&&rows.length){
-      const data=chart?{title:'Decisions and actions by speaker',
+      const data=chart?{title:title||'Decisions and actions by speaker',
         body:[...box.querySelectorAll('meter')].map(el=>el.getAttribute('aria-label')+'\t'+el.value).join('\n')}:
-        {title:'Meeting decisions and actions',body:['Type\tSpeaker\tDiscussion',...rows.map(([type,value])=>
+        {title:title||'Meeting decisions and actions',body:['Type\tSpeaker\tDiscussion',...rows.map(([type,value])=>
           type+'\t'+value.replace(/[\t\n]/g,' ').replace(' · ','\t'))].join('\n')};
       const store=async()=>{
         const w=await workspace();
@@ -979,6 +985,7 @@ window.roomScout=(()=>{
         save.textContent='Saved to Artifacts';
       };
       const save=button('Save to Artifacts',store);
+      if(chart&&host())box.append(button('Present',()=>stage.review({...data,metric:'Count'})));
       box.append(save);
       if(host())store().catch(()=>notify('Could not save the meeting report to Artifacts.'));
     }
@@ -1031,7 +1038,7 @@ window.roomScout=(()=>{
 
 // Each proposal belongs to one participant and one live Scout session. The
 // server consumes its token before any account access or meeting operation.
-function meetingScoutControls({node,button,notify,host,workspace,addParticipants,id,consent}){
+function meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,id,consent}){
   let pending,panel,privateChat,navigation,previewTrack;
   const same=(a,b)=>a.trim().normalize('NFC').toLowerCase()===b.trim().normalize('NFC').toLowerCase();
   const trusted=e=>e.isTrusted&&!document.hidden;
@@ -1086,6 +1093,7 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
     const {kind,name,enabled,command,share,camera,prompt,media}=p.intent;
     const members=p.targets.map(m=>m.name).join(', ');
     return ({
+      present:['Prepare a shared presentation',command+'. Choose and review the data privately before presenting it to everyone.','Review content'],
       views:[share?'Preview before presenting':'Open a private view',command+'. Only you will see the preview. Presenting requires a separate screen selection.','Preview'],
       navigate:['Navigate in your private preview',command+'. Results stay in this preview.','Allow once'],
       mic:[enabled?'Unmute your microphone':'Mute your microphone','This changes your microphone for everyone in this meeting.'],
@@ -1299,6 +1307,10 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
   }
   async function execute(p){
     const {kind,enabled,name}=p.intent;
+    if(kind==='present'){
+      dismiss();
+      return stage.review({...p.intent,spoken:p.spoken});
+    }
     if(kind==='chat'||kind==='vision'){
       const image=kind==='vision'?await snapshot(p):null;
       unchanged(p);return openPrivateChat(p,image);

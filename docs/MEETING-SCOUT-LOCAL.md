@@ -43,6 +43,15 @@ Type `@Scout` or `@Briq` in meeting chat. For voice, invite Scout and say “Hey
 
 The meeting service directs reviews to the requester. Each token can be used once, expires after a minute and is scoped to the participant and Scout session. The service rechecks host status and voice permissions. The client verifies the reviewed participant list again. The room server enforces host permissions on the actual controls.
 
+## Present with Scout
+
+Invite Scout, then open **People → Present with Scout** as the host. You can also say “Hey Scout, show us a dashboard of this quarter’s sales” or type “@Scout present slides to everyone”. Review the title, measure, rows or slide text, and the narration option. **Present to everyone** publishes that selection to the room, including later arrivals. A viewer can save or download a copy. Stopping the presentation does not delete copies.
+
+- Choose a native chart, a sheet’s first visible tab, a native slide deck, the meeting recap or manual input. Quarterly grouping uses calendar quarters and dates in YYYY-MM-DD format. Check both columns before presenting. Source changes require a new review.
+- A dashboard shows one series with up to 100 points. Ask “Which month had the highest sales?”, “Highlight May” or “Switch to a line chart”. Host selections and view changes update the shared stage. Guests can ask questions and inspect values independently.
+- A deck supports up to 40 text slides. “Next slide”, “Previous slide” and “Show slide 3” change the room’s slide. Slide text is shared without embedded media, custom layouts or speaker notes. Use ordinary screen sharing when the exact visual layout matters. The combined presentation must fit within 32 KB.
+- Each viewer controls full screen and minimize. Download CSV or PowerPoint, or save an editable copy to Artifacts in an available workspace. If the PowerPoint exporter is unavailable, download provides a text copy. Say “Stop presenting” or use the host button to clear the stage.
+
 ## Boundaries
 
 The participant uses shared chat, notes and consented caption events. It synthesizes one clip per spoken turn. A persistent macOS worker warms up on server start. Slow synthesis falls back to the browser after 1.6 seconds for short replies or 3.5 seconds above 100 characters. The timeout excludes recognition, question answering, audio device startup and transport. Voice quality depends on the platform. The service does not provide full-duplex audio streaming.
@@ -52,6 +61,8 @@ Without a key, meeting answers use local calculations and extracts. The optional
 Public answers use the shared Scout handler with tools disabled. Each speaker has a separate history of up to four exchanges. Removing Scout or leaving clears this follow-up history. Room chat, transcripts and archived materials have their own retention. Private tools need a signed-in, same-origin workspace. Private chat history follows normal Scout settings. Automated tests use simulated recognition, model responses and media devices. A real meeting is needed to evaluate microphone recognition, device prompts and audio quality.
 
 ## Tests
+
+Run `node tests/meeting-scout-stage.cjs` for local host, guest and late-join coverage. Set `STAGE_VOICE=1` on macOS to require local speech synthesis and playback. The test injects captions and uses simulated media devices. It checks stage updates, controls, reports, downloads, artifacts and data separation.
 
 Set CHROME_PATH to the Chrome executable and run each test separately with Node. For screenshot captures, set SHOTS to an existing directory. In capture mode the test holds one reply for the Thinking view. Run without SHOTS for timings.
 

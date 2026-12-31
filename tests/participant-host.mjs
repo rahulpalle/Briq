@@ -17,7 +17,7 @@ try{
   const get=path=>fetch(base+path);
   assert.equal((await (await get('/api/meeting-settings')).json()).participant,true);
   assert.match(await (await get('/call.html')).text(),/participant.js/);
-  for(const asset of ['/participant.js','/participant.css'])assert.equal((await get(asset)).status,200);
+  for(const asset of ['/scout-stage.js','/participant.js','/participant.css'])assert.equal((await get(asset)).status,200);
   const post=(action,data,headers={})=>fetch(base+'/api/meetings/'+room+'/'+action,{method:'POST',
     headers:{'content-type':'application/json',...headers},body:JSON.stringify(data)});
   const auth={'x-synchronous-meeting-proxy':proxy,'x-meeting-archive':secret};
@@ -33,6 +33,7 @@ try{
     const origin='http://127.0.0.1:'+workspace.address().port;
     assert.deepEqual(await (await fetch(origin+'/api/meeting-settings')).json(),{origin:base,participant:true});
     assert.equal((await fetch(origin+'/participant.js')).status,200);
+    assert.equal((await fetch(origin+'/scout-stage.js')).status,200);
     assert.equal((await fetch(origin+'/api/meetings/'+room+'/participant-plan')).status,403);
     const path=origin+'/api/meetings/'+room+'/';
     const headers={'Content-Type':'application/json'};
@@ -51,6 +52,11 @@ try{
     assert.equal(review.intent.kind,'views');
     assert.equal(review.actor,peer.id);
     assert.ok((await send('participant',{op:'approve',id,token:review.token})).approved);
+    const content={kind:'dashboard',title:'Results',rows:[['A',4]],style:'bar',metric:'Count'};
+    assert.ok((await send('participant',{op:'stage',id,action:'start',revision:0,content})).ok);
+    const materials=await (await fetch(path+'materials',{headers})).json();
+    assert.deepEqual(materials.participant.stage.rows,content.rows);
+    assert.ok((await send('participant',{op:'stage',id,action:'stop',revision:1})).ok);
     assert.equal((await send('ask',{question:'What is 26 times 7?'})).answer,'182');
     await send('leave',{});
     console.log('PASS separate meeting service and workspace proxy from discovery through approval');

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
+import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
 import {roomIntent} from './scout-room.mjs';
 
 const stop=/^(?:hey\s+)?(?:scout[, ]+)?(?:please )?(?:stop(?: talking| speaking)?|quiet|pause|hold on|be quiet)[.! ]*$/i;
@@ -27,7 +28,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   const rooms=new WeakMap();
   function state(room){
     const s=rooms.get(room);
-    return s?{id:s.id,mode:s.mode,muted:s.muted,thinking:s.thinking,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
+    return s?{id:s.id,stage:s.stage,stageRevision:s.stageRevision,mode:s.mode,muted:s.muted,thinking:s.thinking,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
   }
   function publish(room){broadcast(room,null,{type:'scout-state',value:state(room)});}
   function clearPending(s,id){
@@ -145,6 +146,48 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     broadcast(peer.room,null,{type:'scout-draft',messageId,draft:d});
     return {draft:d};
   }
+  async function speak(room,s,text,abort,current,version){
+    const token=randomUUID();
+    let bytes;
+    try{bytes=await voice?.(text,abort.signal);}catch{}
+    if(!current()||s.muted)return;
+    // Let another speaker finish. Stale answers remain available in chat.
+    const deadline=Date.now()+8000;
+    while(current()&&Date.now()<s.quietAfter){
+      if(Date.now()>=deadline)return;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    if(!current()||s.muted)return;
+    s.audio={token,bytes,text,echoUntil:Date.now()+(bytes?.length/44.1||text.length*75)+1200,until:Date.now()+60000};
+    broadcast(room,null,{type:'scout-audio',id:s.id,version,token,text,wav:!!bytes});
+  }
+  function present(peer,s,data){
+    const room=peer.room;
+    if(room.host!==peer.id)return {error:'Only the host can control the shared presentation.'};
+    if(data.revision!==s.stageRevision)return {error:'The presentation changed. Review the current version.'};
+    let next;
+    try{next=changeStage(s.stage,data);}catch(error){return {error:error.message};}
+    const now=Date.now();
+    s.stageTurns=(s.stageTurns||[]).filter(t=>now-t<60000);
+    if(s.stageTurns.length>=120)return {error:'Please slow down and try again.'};
+    s.stageTurns.push(now);
+    cancel(room,s,false);
+    s.stage=next;
+    s.stageRevision++;
+    const explain=next&&!s.muted&&(data.action==='explain'||next.narrate&&
+      (data.action==='start'||data.action==='select'&&next.kind==='slides'));
+    s.thinking=!!explain;
+    publish(room);
+    if(explain){
+      const version=s.version,abort=s.controller=new AbortController();
+      s.requestedBy=peer.id;
+      const current=()=>rooms.get(room)===s&&version===s.version;
+      void speak(room,s,describeStage(next),abort,current,version).finally(()=>{
+        if(current()){s.thinking=false;publish(room);nextTurn(room,s);}
+      });
+    }else nextTurn(room,s);
+    return {ok:true};
+  }
   async function respond(room,s,question,spoken){
     if(rooms.get(room)!==s)return;
     cancel(room,s,false);
@@ -158,31 +201,46 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const entries=lines(room,s);
       if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
       const history=s.histories.get(s.requestedBy)||[];
-      const computed=meetingCalculation(question,history);
+      const insight=stageInsight(s.stage,question);
+      if(insight?.index!==undefined&&s.requestedBy===room.host&&s.stage.index!==insight.index){
+        s.stage={...s.stage,index:insight.index};
+        s.stageRevision++;
+        publish(room);
+      }
+      const computed=insight?.text??meetingCalculation(question,history);
       let answer,report;
       if(computed!==undefined){
         answer=computed;
       }else if(!/^(?:please )?(?:create|draft|make|build|generate)\b/i.test(question)&&!/\b(?:sheet|spreadsheet|document|slides?|email)\b/i.test(question)&&/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
         const r=recap(entries);
         const chart=/\b(?:chart|graph)\b/i.test(question);
-        const rows=[...r.decisions.map(t=>['Decision',t]),...r.tasks.map(t=>['Action',t])];
+        const decisions=/\bdecisions?\b/i.test(question),actions=/\b(?:actions?|action items?|tasks?|next steps)\b/i.test(question);
+        const rows=[...(decisions||!actions?r.decisions:[]).map(t=>['Decision',t]),
+          ...(actions||!decisions?r.tasks:[]).map(t=>['Action',t])];
+        const topic=decisions===actions?'decisions and actions':decisions?'decisions':'action items';
         if(rows.length){
-          report={chart,rows};
-          answer=chart?'Decisions and actions by speaker':'Meeting decisions and actions';
-        }else answer='No decisions or action items captured yet.';
+          answer='Meeting '+topic+(chart?' by speaker':'');
+          report={chart,rows,title:answer};
+        }else answer='No '+topic+' captured yet.';
       }else if(action.test(question)){
         review(room,room.get(s.requestedBy),question,entries);
         return;
-      }else if(askShared){
-        try{
-          answer=await askShared({question,history,entries,spoken,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
-        }catch{ /* Shared transcript fallback below. */ }
-      }else if(apiKey&&entries.length&&question.length<=500){
-        try{
-          const deadline=AbortSignal.any([abort.signal,AbortSignal.timeout(6000)]);
-          answer=await answerMeetingQuestion({apiKey,model:askModel,question:clip(question),history,
-            transcript:entries,fetchImpl:(url,init)=>transcribeFetch(url,{...init,signal:AbortSignal.any([init.signal,deadline])})});
-        }catch{ /* An extractive answer remains available without the provider. */ }
+      }else {
+        if(s.stage){
+          const {title,kind,index,rows,metric}=s.stage;
+          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'?[rows[index]]:rows})});
+        }
+        if(askShared){
+          try{
+            answer=await askShared({question,history,entries,spoken,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
+          }catch{ /* Shared transcript fallback below. */ }
+        }else if(apiKey&&entries.length&&question.length<=500){
+          try{
+            const deadline=AbortSignal.any([abort.signal,AbortSignal.timeout(6000)]);
+            answer=await answerMeetingQuestion({apiKey,model:askModel,question:clip(question),history,
+              transcript:entries,fetchImpl:(url,init)=>transcribeFetch(url,{...init,signal:AbortSignal.any([init.signal,deadline])})});
+          }catch{ /* An extractive answer remains available without the provider. */ }
+        }
       }
       if(!current())return;
       answer=answer||fallback(question,entries);
@@ -190,19 +248,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       message(room,answer,report);
       if(!spoken||s.muted)return;
       const text=answer.length>550?clip(answer,500)+' The rest is in the meeting chat.':answer;
-      const token=randomUUID();
-      let bytes;
-      try{bytes=await voice?.(text,abort.signal);}catch{}
-      if(!current()||s.muted)return;
-      // Let another speaker finish. Stale answers remain available in chat.
-      const deadline=Date.now()+8000;
-      while(current()&&Date.now()<s.quietAfter){
-        if(Date.now()>=deadline)return;
-        await new Promise(resolve=>setTimeout(resolve,100));
-      }
-      if(!current()||s.muted)return;
-      s.audio={token,bytes,text,echoUntil:Date.now()+(bytes?.length/44.1||text.length*75)+1200,until:Date.now()+60000};
-      broadcast(room,null,{type:'scout-audio',id:s.id,version,token,text,wav:!!bytes});
+      await speak(room,s,text,abort,current,version);
     }finally{if(current()){s.thinking=false;publish(room);nextTurn(room,s);}}
   }
   function nextTurn(room,s){
@@ -225,6 +271,13 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   function propose(peer,s,question,spoken){
     delete peer.scoutReview;
+    const update=stageCommand(s?.stage,question);
+    if(update){
+      const result=present(peer,s,{...update,revision:s.stageRevision});
+      if(result.error)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:result.error});
+      return true;
+    }
+    if(stageInsight(s?.stage,question)!==undefined)return false;
     const intent=roomIntent(question);
     if(!intent)return false;
     const id=s?.id??null,actor=peer.id;
@@ -347,7 +400,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {requested:!s};
     }
     if(op==='invite'&&host&&!s){
-      s={id:randomUUID(),mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
+      s={id:randomUUID(),stageRevision:0,stage:null,mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
       for(const member of room.values()){
         delete member.lastInvite;
         delete member.scoutReview;
@@ -360,6 +413,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {value:state(room)};
     }
     if(!s||data.id!==s.id)return {error:'Scout is no longer in this meeting.'};
+    if(op==='stage')return present(peer,s,data);
     if(op==='consent'){
       peer.scoutPaused=data.enabled!==true;
       if(data.enabled===true)s.sharing.add(peer.id);

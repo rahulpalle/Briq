@@ -119,3 +119,84 @@ test('per-speaker traffic limits, queued answers, untruncated text and memory er
   assert.match(host.events.at(-1).error,/busy/);
   ask(guest,'What is 6 times 17?');assert.equal(room.chat.at(-1).text,'102');
 });
+
+const visual={kind:'dashboard',title:'Net sales',metric:'Sales',rows:[['West',0],['East',-4]],style:'bar'};
+test('presentation requests are private, preserve regular workspace views and require the host',()=>{
+  const {ask,host,guest,room,service}=setup();
+  assert.equal(roomIntent('show dashboard').kind,'views');
+  assert.equal(roomIntent('present my dashboard').kind,'views');
+  assert.equal(roomIntent('present the launch slides').deck,true);
+  assert.equal(roomIntent('do not present the launch slides'),null);
+  ask(guest,'show us a dashboard of sales');
+  assert.match(guest.events.at(-1).error,/Only the host/);
+  ask(host,"show us a dashboard of this quarter's sales");
+  assert.equal(host.events.at(-1).intent.kind,'present');
+  assert.equal(room.chat.length,0);
+  assert.equal(service.state(room).stage,null);
+});
+
+test('invalid presentation input and stale or unauthorized controls never replace a live view',()=>{
+  const {host,guest,op,service,room}=setup();
+  const start=(content,revision=0)=>op(host,'stage',{action:'start',revision,content});
+  for(const rows of [[],[['Missing']],[[1,1]],[['Blank',null]],[['West',Infinity]],[['West','20']],[['West',0,'extra']],
+    Array(101).fill(['A',1])])assert.ok(start({...visual,rows}).error);
+  assert.ok(start({...visual,style:'external'}).error);
+  assert.ok(start({kind:'slides',title:'Too big',rows:Array(40).fill(['A','B'.repeat(1000)])}).error);
+  assert.equal(start({...visual,secret:'secret',id:'untrusted'}).ok,true);
+  const live=service.state(room).stage;
+  assert.equal(live.secret,undefined);
+  assert.notEqual(live.id,'untrusted');
+  for(const action of ['stop','select','start','style','explain']){
+    assert.match(op(guest,'stage',{action,revision:1}).error,/host/);
+    assert.match(op(host,'stage',{action,revision:0}).error,/changed/);
+  }
+  assert.ok(op(host,'stage',{action:'select',index:4,revision:1}).error);
+  assert.deepEqual(service.state(room).stage,live);
+  op(host,'stage',{action:'stop',revision:1});
+  assert.equal(service.state(room).stage,null);
+  assert.match(start(visual).error,/changed/);
+  service.left(host);
+  assert.equal(service.state(room),null);
+});
+
+test('numeric follow-ups handle ties, zero, negative values and mismatched metrics without letting guests steer',async()=>{
+  const {host,guest,op,service,room,ask}=setup(async()=> 'Ask about a displayed measure.');
+  const present=(rows,revision)=>op(host,'stage',{action:'start',content:{...visual,rows},revision});
+  present(visual.rows,0);
+  const reply=()=>room.chat.at(-1).text;
+  ask(guest,'What are sales for East?');
+  assert.equal(reply(),'Sales for East: -4.');
+  assert.equal(service.state(room).stage.index,null);
+  ask(host,'Which category had the most sales?');
+  assert.equal(reply(),'Highest Sales: 0 (West).');
+  assert.equal(service.state(room).stage.index,0);
+  ask(guest,'What is the average sales?');
+  assert.equal(reply(),'Average Sales: -2.');
+  ask(guest,'What is the total profit?');await delay(0);
+  assert.equal(reply(),'Ask about a displayed measure.');
+  present([['East',1],['East',3],['North',3]],2);
+  ask(host,'What is the highest sales?');
+  assert.equal(reply(),'Highest Sales: 3 (East, North).');
+  assert.equal(service.state(room).stage.index,null);
+  ask(host,'What are sales for East?');
+  assert.match(reply(),/More than one/);
+  ask(host,'What are sales for South?');
+  assert.match(reply(),/not on the current dashboard/);
+});
+
+test('slide boundaries, review cleanup, mute and stop invalidate pending narration',async()=>{
+  const {host,op,service,room,ask,events}=setup();
+  const content={kind:'slides',title:'Plan',rows:[['Pilot','First'],['Launch','Second']],narrate:true};
+  op(host,'stage',{action:'start',revision:0,content});
+  ask(host,'next slide');
+  ask(host,'next slide');
+  assert.equal(service.state(room).stage.index,1);
+  assert.match(host.events.at(-1).error,/slide/);
+  ask(host,'stop presenting');await delay(0);
+  assert.equal(service.state(room).stage,null);
+  op(host,'mute',{enabled:true});
+  op(host,'stage',{action:'start',revision:3,content});await delay(0);
+  assert.equal(events.some(e=>e.type==='scout-audio'),false);
+  op(host,'remove');
+  assert.equal(service.state(room),null);
+});
