@@ -7,6 +7,15 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
     for(const theme of ['light','dark']){
       await p.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;},theme);
       await p.evaluate(()=>document.fonts.ready);
+      const geometry=await p.evaluate(()=>{
+        const tile=document.querySelector('#ms-tile'),visual=document.querySelector('.rv-card:not([hidden]),.rv-dock:not([hidden])');
+        if(!visual)return 'dismissed';
+        if(visual.classList.contains('rv-wide'))return 'expanded';
+        const r=visual.getBoundingClientRect(),bounds=tile.getBoundingClientRect();
+        return tile.contains(visual)&&r.width>0&&r.height>0&&r.left>=bounds.left-1&&r.top>=bounds.top-1&&
+          r.right<=bounds.right+1&&r.bottom<=tile.querySelector('.tile-status').getBoundingClientRect().top+1;
+      });
+      assert.equal(geometry,['expanded','dismissed'].includes(name)?name:true,name+' stays inside Scout and above its name');
       await shot(p,name+'-'+theme);
     }
     console.log('PASS',name);

@@ -358,11 +358,11 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current})
 
 // A compact room visual leaves the video grid and the chat mounted. Viewing
 // controls are personal. Addressing Scout changes the projection for everyone.
-function createRoomVisual({node,button,cmd,host,workspace}){
+function createRoomVisual({tile,node,button,cmd,host,workspace}){
   const card=node('section','rv-card'),dock=node('div','rv-dock');
   card.hidden=dock.hidden=true;
   card.setAttribute('aria-label','Scout live visual');
-  byId('tiles').after(card,dock);
+  tile.append(card,dock);
   const paths={
     Minimize:'M5 12h14',Expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
     Restore:'M10 4v6H4m10-6v6h6m0 4h-6v6m-4 0v-6H4',
@@ -437,6 +437,9 @@ function createRoomVisual({node,button,cmd,host,workspace}){
   function draw(){
     card.hidden=!view||mini||hidden;
     card.classList.toggle('rv-wide',expanded&&!card.hidden);
+    // Only an explicit Expand can escape the tile's clipping and size containment.
+    const parent=expanded&&!card.hidden?document.body:tile;
+    if(card.parentElement!==parent)parent.append(card);
     dock.hidden=true;dock.replaceChildren();
     if(card.hidden){
       card.replaceChildren();
@@ -488,7 +491,7 @@ function createRoomVisual({node,button,cmd,host,workspace}){
     if(next?.revision===view?.revision&&hint===state?.suggestion)return;
     if(next?.id!==view?.id){
       mode=next?.style;hidden=mini=false;
-      if(!next)expanded=false;
+      expanded=false;
     }
     if(!state)ignored=null;
     view=next;hint=state?.suggestion;draw();

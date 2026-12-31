@@ -250,7 +250,7 @@ window.roomScout=(()=>{
     speechSynthesis.speak(utterance);
   }
   const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current});
-  const syncVisual=createRoomVisual({node,button,cmd,host,workspace});
+  const syncVisual=createRoomVisual({tile,node,button,cmd,host,workspace});
   const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
   function sync(next){
